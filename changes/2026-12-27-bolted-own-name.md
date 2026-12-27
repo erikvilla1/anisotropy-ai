@@ -1,0 +1,1 @@
+Fixed: a bolted joint's plate called by the name the joint already has for it ("Does the lug hold?", "Make the lug 5 mm thick") is answered again instead of asked about, and a question about a new material is about the part that was named (ADR-0236 amendment 17).

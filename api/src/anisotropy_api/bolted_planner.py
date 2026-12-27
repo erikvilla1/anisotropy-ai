@@ -545,14 +545,14 @@ def _parts_changed(sentence: str, table: dict[str, Any], entries: list[dict[str,
     return out
 
 
-def _with_the_new_names(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any], carried: Carried, alike: list[Alike]) -> tuple[list[dict[str, Any]], list[str]]:
+def _with_the_new_names(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any], carried: Carried, alike: list[Alike], as_written: Callable[[str], str] = str) -> tuple[list[dict[str, Any]], list[str]]:
     """The entries with the name of a material the sentence may give a part, where the plan says nothing that tells it from the one before and values
     of that one would stay: the middle plate for a brass one, planned as its thickness alone, or the bolts beside it left out. And those names."""
     names = []
     changed = {part: one.words for one in alike for part in one.parts}  # a part said to be as another part is
     for part, name in {**_parts_changed(sentence, table, entries, carried), **changed}.items():
         key, side = _KEYS[part]
-        path = f"members.{side}.name" if side else "bolt.name"
+        path, name = f"members.{side}.name" if side else "bolt.name", as_written(name)
         if (key, side) in bolted_left_behind(table, describe_bolted(table, entries, keep=True), entries):
             continue
         new = [*(entry for entry in entries if entry["path"] != path), {"path": path, "value": name[:80].strip(), "unit": None}]
@@ -1081,11 +1081,170 @@ def _said_beside(sentence: str, entries: list[dict[str, Any]], table: dict[str, 
     return out
 
 
+_AT_A_PLACE = {("inner",): "middle plate", ("outer",): "outer plate", ("bolt",): "bolt", ("inner", "outer"): "plate"}
+_POSITION = re.compile(r"\b(?:(?P<outer>outer|outside|cover)|(?P<inner>middle|inner|inside|centre|center|central)|other)\s+$", re.I)
+_A_TIE = re.compile(rf"\b(?:from|like|as|match\w*|mirror\w*|cop(?:y|ies)\s+of)\s+(?:(?:an?|the|our)\s+)?(?:{_A_PART}|plates?\b)", re.I)
+_FOR_ANOTHER = re.compile(r"\bfor\s+(?:an?|the)\b.*\bones?\b", re.I | re.S)  # "change the lug for a 5 mm one"
+# What a question may ask of a part beside `_ITS_OWN`; a few of them not right before a plate, where they would say which: "the strongest plate".
+_IT_ASKS = re.compile(r"\b(?:(?:strong|stiff|thick|wide|long|big|large)\s+enough|how\s+(?:strong|stiff)|which\s+(?:(?:one|size)\s+)?(?:is|works?|would\s+be)\s+(?:the\s+)?best|(?:weakest|strongest|critical|safe|ok|okay|best)(?!\s+(?:(?:middle|outer|inner)\s+)?(?:plates?|bolts?|one)))\b", re.I)
+_ALSO_ASKED = frozenset("why before after there that not still so then happen happens govern governs limit limits survive survives work works see sees pull pulls stand stands help helps any we i you know utilisation utilization reserve".split())
+_ALL_OR_IT = re.compile(rf"{_EVERY.pattern}|\b(?:it|they|them|these|those|ones?)\s+(?:(?:is|are|be|now|all|to|of|from|in|as)\s+)*(?:the|our)\b", re.I)
+_ALSO_SAID = frozenset("compare set go goes pull pulls pulled see sees we i".split())
+_EACH_OF_IT = re.compile(rf"\b(?:each|every|both|all)\s+(?:(?:of\s+)?(?:the|our)\s+)?(?={_A_PART})", re.I)
+_SEVERAL_VALUES = re.compile(r"(?<![\w.])(?:\d+(?:\.\d+)?\s*(?:,|\band\b|\bor\b)\s*(?:(?:and|or)\s+)?)+(?=\d+(?:\.\d+)?\s*(?:[kMG]?Pa|[kM]?si)\b)", re.I)  # "70, 72 and " of "70, 72 and 74 GPa"
+_ANOTHERS = re.compile(r"\bthe\s+other\s+(?=\w)", re.I)  # "from the other joint" is not of both plates
+_GREETING = re.compile(r"^\W*(?:please|thanks|thank\s+you|ok|okay|hi|hello)\b", re.I)
+
+
+@dataclass(frozen=True)
+class ByPlace:
+    """A message with each name that the joint holds for a part, said again, written as that part's place ("the lug" as "the middle plate"), so that it
+    is read as the part it is and as no sign of another material. `spans`: where, with the parts; `swaps`: what stood there."""
+
+    text: str
+    spans: tuple[tuple[int, int, tuple[str, ...]], ...] = ()
+    swaps: tuple[tuple[str, str], ...] = ()
+
+    def as_written(self, words: str) -> str:
+        """Words of `text` as the engineer wrote them."""
+        for place, name in self.swaps:
+            words = re.sub(rf"\b{place}\b", lambda _, name=name: name, words, count=1)
+        return words
+
+
+def _one_of(word: str) -> str:
+    """A word for a part without its plural."""
+    word = re.sub(r"['’]s?$", "", word.lower())
+    return word if word == "clevis" else word.removesuffix("s")
+
+
+def _by_place(sentence: str, table: dict[str, Any]) -> ByPlace:
+    """The message by place. A word for what a plate is a part of ("lug") is that plate wherever the joint's own name for it holds the word. Any other name, which
+    may be a material's ("7075 aluminium"), is the part only where the message points at it as there already ("the 7075 aluminium", and not "use the 7075
+    aluminium") and names no other part beside it, since "the outer plates are the 7075 aluminium now" gives that one the material."""
+    rows = {"inner": (table.get("members") or {}).get("inner") or {}, "outer": (table.get("members") or {}).get("outer") or {}, "bolt": table.get("bolt") or {}}
+    names = {part: str(row["name"]) for part, row in rows.items() if row.get("name")}
+    a_part = re.compile(rf"\b{material_words._PART_WORDS}\b", re.I)
+    found: list[tuple[int, int, tuple[str, ...]]] = []
+
+    def take(start: int, stop: int, of: tuple[str, ...]) -> None:
+        if of in _AT_A_PLACE and not any(start < b and a < stop for a, b, _ in found):
+            position = _POSITION.search(sentence[:start])
+            if position and position.lastgroup and of != (position.lastgroup,) and position.lastgroup in of:
+                of = (position.lastgroup,)
+            if position and of != (position.lastgroup,):
+                return  # "the outer lug", where the middle plate is the lug
+            found.append((position.start() if position else start, stop, of))
+
+    for name in sorted({name for name in names.values() if a_part.search(name)}, key=len, reverse=True):
+        for match in re.finditer(rf"\b{r'\s+'.join(re.escape(word) for word in name.split())}s?(?![\w-])(?:\s+{_PLATES}\b)?", sentence, re.I):
+            take(*match.span(), tuple(part for part, held in names.items() if held.lower() == name.lower()))
+    for match in re.finditer(rf"(?<![\w-]){material_words._PART_WORDS}(?![\w/-])(?:\s+{_PLATES}\b)?", sentence, re.I):
+        word = _one_of(match.group().split()[0])
+        take(*match.span(), tuple(part for part, held in names.items() if word in {_one_of(each) for each in a_part.findall(held)}))
+    for start, stop in material_words._unplaced(sentence, frozenset()):
+        ahead, after = sentence[:start], sentence[stop:]
+        own = f"{material_words._SENTENCE.split(ahead)[-1]} {material_words._SENTENCE.split(after, maxsplit=1)[0]}"
+        if re.search(r"\b(?:the|our|this|that)\s+$", ahead, re.I) and not material_words._TAKES.search(ahead) and not material_words.parts_of(own):
+            take(start, stop, tuple(part for part, held in names.items() if material_words.is_named(sentence[start:stop], held)))
+    text, at, spans, swaps = "", 0, [], []
+    for start, stop, of in sorted(found):
+        many = re.search(r"s$", sentence[start:stop], re.I) is not None and _one_of(sentence[start:stop].split()[-1]) != sentence[start:stop].split()[-1].lower() and of != ("inner",)
+        place = _AT_A_PLACE[of] + ("s" if many else "")
+        text += sentence[at:start]
+        spans.append((len(text), len(text) + len(place), of))
+        swaps.append((place, sentence[start:stop]))
+        text, at = text + place, stop
+    return ByPlace(text + sentence[at:], tuple(spans), tuple(swaps))
+
+
+def _steps_by_place(steps: list[Any], table: dict[str, Any]) -> list[Any]:
+    """The plan's steps with the names of their options and their quotes by place."""
+    out = []
+    for step in steps:
+        if isinstance(step, dict) and isinstance(step.get("args"), dict):
+            cases = [case | {"name": _by_place(str(case.get("name") or ""), table).text} if isinstance(case, dict) else case for case in step["args"].get("cases") or []]
+            step = step | {"quote": _by_place(str(step.get("quote") or ""), table).text, "args": step["args"] | ({"cases": cases} if cases else {})}
+        out.append(step)
+    return out
+
+
+def _says_no_more(text: str, asks: bool, names_it: bool) -> bool:
+    """Whether a piece of a message says or asks nothing of a part but its size, its place, its load, a value with its unit, or that it stays. These are
+    listed; every other word is asked about ("spare", "taken", "other"), as no list of the words for another material is complete."""
+    if _FOR_ANOTHER.search(text):
+        return False
+    text = _GREETING.sub(" ", _VALUE.sub(" 1 mm ", _SAFETY.sub(" ", text)))
+    if asks:
+        text = _IT_ASKS.sub(" ", text)
+    sized = _LENGTH_OR_LOAD.sub(" ", _SAME_SIZE.sub(" ", _KEEPS.sub(" ", _KEPT_BESIDE.sub(" ", text))))
+    left = re.sub(rf"{_A_PART}(?:['’]s)?", " ", _EACH_OF_IT.sub(" ", _FEW.sub(" ", sized)), flags=re.I)
+    if _A_SIGN.search(left):
+        return False
+    for token in material_words._TOKEN.findall(left):
+        if not (token.lower().replace("’", "'") in _ITS_OWN | _ALSO_SAID or asks and token.lower() in _ALSO_ASKED or re.fullmatch(r"\d{1,2}(?:st|nd|rd|th)?", token)):
+            return False
+    return asks or not names_it or sized != text or _own_words(text, None, True) != "more"  # "change the lug" says nothing that is its own
+
+
+def _more_said(by: ByPlace, table: dict[str, Any], entries: list[dict[str, Any]], unsure: list[Alike], news: list[material_words.Named]) -> list[Alike]:
+    """The parts called by the joint's own name for them of which the message says more than `_says_no_more` allows, in that piece of it or one that
+    goes on about them: "swap the lug for a spare", "250 N/mm on the lug. It is from the other joint." Where the words make another plate as the
+    named one is ("outer plates from the lug"), it is that other plate that is asked about."""
+    by = replace(by, text=_SEVERAL_VALUES.sub(lambda match: " " * len(match.group()), by.text))  # one value, so that no comma of the list parts it
+    pieces, out = _pieces(by.text, _CUTS), []
+    last: tuple[tuple[str, ...], int] | None = None
+
+    def ask(parts: tuple[str, ...], words: str) -> None:
+        for part in parts:
+            if not any(part in one.parts for one in [*unsure, *out]):
+                quotes = [" ".join(by.as_written(each).split()) for each in (words, by.text)]
+                held = str(((table.get(_KEYS[part][0]) or {}).get(_KEYS[part][1]) if _KEYS[part][1] else table.get("bolt") or {}).get("name") or "")
+                out.append(Alike((part,), None, next((each for each in quotes if renamed(held, each)), f"{quotes[0]} (another)"), (0, 0), False))
+
+    for start, stop, n in pieces:
+        text = by.text[start:stop]
+        whole = [piece for piece in pieces if piece[2] == n]
+        asks = by.text[whole[-1][1]:whole[-1][1] + 1] == "?"
+        mine = tuple(dict.fromkeys(part for a, b, of in by.spans if start <= a < stop for part in of))
+        others = {part for part in _plates_and_bolts(text) if part not in mine}
+        if mine:
+            last = (mine, n)
+        elif others and (last is None or last[1] != n):
+            last = None
+        about = mine or (last[0] if last else ())
+        if not about and _POINTS_BACK.search(text) and not others:  # "It is from the other joint. Does the lug hold?"
+            about = tuple(dict.fromkeys(part for _, _, of in by.spans for part in of))
+        if not about:
+            continue
+        if any(one.name in text and one.parts and not set(one.parts) & set(about) for one in news):
+            continue  # another part's new material, which is asked about there
+        tie = _A_TIE.search(text) if mine and "bolt" not in mine else None
+        touched = _plates_or_bolts([entry["path"] for entry in entries]) - {"bolt"}
+        near = {part for a, b, m in pieces if m == n for part in _plates_and_bolts(by.text[a:b])} | touched
+        if tie and (made := tuple(sorted(near - set(mine) - {"bolt"})) or (tuple(touched) if len(touched) < len(mine) else ())):
+            if not _same_values(table):
+                ask(made, text)
+            continue
+        if mine and not asks and "bolt" not in mine and not any(set(one.parts) & set(mine) for one in unsure):
+            beside = _plates_and_bolts(_SIZE_OR_PLACE.sub(" ", text)) - {"bolt"}
+            if _ALL_OR_IT.search(_ANOTHERS.sub(" ", _KEEPS.sub(" ", _EACH_OF_IT.sub(" ", _FEW.sub(" ", text))))):  # "Both are the 7075 aluminium", "it is the lug's metal"
+                beside |= {"inner", "outer"}
+            if len(beside) > 1:  # one part said to be the other, whatever the words are: "the outer plates are lugs now"
+                ask(tuple(sorted(beside)) if len(mine) > 1 else tuple(sorted(beside - set(mine))), text)
+                continue
+        if not _says_no_more(text, asks, bool(mine)):
+            ask(about, text)
+    return out
+
+
 def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any], whole: bool, steps: list[Any]) -> tuple[list[dict[str, Any]], dict[str, Any], str, material_words.Doubt | None]:
     """A description's entries once it is settled what the values of the material before are worth: the entries, the joint they make, what the
     step's line says of those values, and the question where the engineer has to be asked first."""
     if whole or not table:
         return entries, describe_bolted(table or None, entries, whole), "", None
+    by = _by_place(sentence, table) if not material_words._A_LOAD_AT.fullmatch(sentence) else ByPlace(sentence)
+    sentence, steps = by.text, _steps_by_place(steps, table)
     touched = tuple(sorted(_plates_or_bolts([entry["path"] for entry in entries])))
     of_options = _words_of_the_option(sentence, steps, table)[0]
     alike = [one for one in _alike(sentence, table, touched=touched) if one.span not in {each.span for each in of_options} and ("bolt" in (one.of, *one.parts) or not _same_values(table))]
@@ -1098,8 +1257,11 @@ def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]
     beside = _without(sentence, [one for one in [*alike, *of_options] if not one.parts or not set(one.parts) <= has])  # "do the same with the middle plate" is said of that one, where the other has its material
     told = {path[:2] for entry in entries if (path := bolted_path(entry["path"])) and path[2] == "name"}
     unsure = [*_said_beside(beside, entries, table, steps), *(one for one in [*alike, *_same_as_the_new(read, entries, table)] if "bolt" not in (one.of, *one.parts) or re.search(rf"\b{_MATERIAL}\b", one.words, re.I))]
+    if by.spans:
+        used = frozenset(float(entry["value"]) for entry in entries if isinstance(entry["value"], (int, float)))
+        unsure += _more_said(by, table, entries, unsure, material_words.named(sentence, tuple(_held_names(table).values()), used))
     unsure = [replace(one, parts=tuple(part for part in one.parts if not told & {_KEYS[part], ("members", "all")})) for one in unsure]
-    named, names = _with_the_new_names(entries, read, table, _carried(steps, table), unsure)
+    named, names = _with_the_new_names(entries, read, table, _carried(steps, table), unsure, by.as_written)
     stands = describe_bolted(table, named)
     left = _of_the_material_before(stands, named, table, False)
     wanted = [step["args"].get("asks") if step.get("tool") == "answer" else None for step in steps if isinstance(step, dict) and step.get("tool") != "describe" and isinstance(step.get("args"), dict)]
@@ -1180,8 +1342,12 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
                         refuse(reason)
                 continue
             if stands:
-                more = _words_of_the_option(sentence, steps, stands)[1]
-                settled = [_as_another_part(option, stands, sentence, more.get(n + first, ""), written[n], _words_after(sentence, written, n), stated_whole) for n, option in enumerate(options)]
+                # a name the joint held before this message is the part's place; a joint this message states whole has `_only_a_part`
+                placed = str if stated_whole else lambda words, held=stands: _by_place(words, held).text
+                message, theirs = placed(sentence), [placed(name) for name in written]
+                more = _words_of_the_option(message, steps if stated_whole else _steps_by_place(steps, stands), stands)[1]
+                settled = [_as_another_part({**option, "name": placed(option["name"])}, stands, message, more.get(n + first, ""), theirs[n], _words_after(message, theirs, n), stated_whole) for n, option in enumerate(options)]
+                settled = [({**one, "name": option["name"]}, doubt) for (one, doubt), option in zip(settled, options, strict=True)]
                 if doubt := next((doubt for _, doubt in settled if doubt), None):
                     refuse(doubt.reason)
                     out.asking, out.ask_now = doubt.question, doubt.at_once
@@ -1226,7 +1392,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             path = entries[0]["path"]
             also = [entry for entry in _holes_too([*entries, *also], sentence, stands or {}) if entry["path"] == "bolt.holes"] if path == "bolt.diameter" else []
             said = ", ".join(f"{entry['value']:g}{f' {entry["unit"]}' if entry['unit'] else ''}" if isinstance(entry["value"], (int, float)) else str(entry["value"]) for entry in entries)
-            modulus, materials = path.rpartition(".")[2] == "modulus", path.rpartition(".")[2] == "modulus" and _of_materials(quote, path, stands or {}, stated_whole)
+            modulus, materials = path.rpartition(".")[2] == "modulus", path.rpartition(".")[2] == "modulus" and _of_materials(quote if stated_whole or not stands else _by_place(quote, stands).text, path, stands or {}, stated_whole)
             with_it = "" if not modulus else ", each another material, so with no strength of the one before" if materials else ", with the strengths as they are"
             varied = [] if materials else [{"path": path, "value": None}]
             stay = _strengths_that_stay(stands, stands, varied, "", []) if stands and varied else ""
@@ -1240,7 +1406,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             refuse("the joint is described once, in one step, before any answer or comparison")
             continue
         whole = args.get("whole") is True or not table
-        entries, reasons = ([], []) if not whole and not args.get("stated") and any(one.sure for one in _alike(sentence, table)) else _stated(args.get("stated"), sentence)
+        entries, reasons = ([], []) if not whole and not args.get("stated") and any(one.sure for one in _alike(_by_place(sentence, table).text, table)) else _stated(args.get("stated"), sentence)
         if reasons:
             for reason in reasons:
                 refuse(reason)
