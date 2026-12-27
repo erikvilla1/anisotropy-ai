@@ -383,14 +383,14 @@ test("a question that asks for a verdict is told the page gives none, with what 
   // with a load named in the repair's unit, the page compares it with the engine's limit load: still not a verdict
   assert.equal(say("can it carry 200 N/mm?").lines[0], "By hand, the adhesive is still elastic at 200 N/mm: it reaches that limit at 237.1 N/mm.");
   assert.equal(say("will it fail at 300 N/mm").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
-  assert.equal(say("can it carry 1500 lb/in?").lines[0], "By hand, the adhesive reaches its elastic limit in shear at 237.1 N/mm; the load stated is 100 N/mm.", "another unit is not converted on the page");
+  assert.equal(say("can it carry 1500 lb/in?").lines[0], "By hand, the adhesive is past its elastic limit at 262.7 N/mm: it reaches that limit at 237.1 N/mm.", "a load per width is compared in the repair's own unit (amendment 16)");
   assert.equal(say("is it strong enough?").offer, "solve");
   // a yes or no about the elastic limit opens with it
   assert.equal(say("is the adhesive still elastic at 200 N/mm?").heading, "Yes, by hand: still elastic at 200 N/mm");
   assert.equal(say("is the adhesive still elastic at 200 N/mm?").lines[0], "The adhesive reaches its elastic limit in shear at 237.1 N/mm, at the inner end of the ledge of step 1.");
   assert.equal(say("does it stay elastic at 250").heading, "No, by hand: past its elastic limit at 250 N/mm");
   assert.equal(say("is the adhesive still elastic?").heading, "Yes, by hand: still elastic at 100 N/mm");
-  assert.equal(say("is the adhesive still elastic at 1500 lb/in").heading, "The adhesive reaches its elastic limit at 237.1 N/mm by hand");
+  assert.equal(say("is the adhesive still elastic at 1500 lb/in").heading, "No, by hand: past its elastic limit at 262.7 N/mm");
 });
 
 test("a question of why, how or what a thing is goes to the reference pages, beside the repair's own number", () => {
