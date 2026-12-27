@@ -47,9 +47,11 @@ test("ways a ply fails named together, and a loading left out that the result ho
 });
 
 test("a multiple joined to a number in a way that is not read is asked about, never answered at the smaller one", () => {
-  for (const words of ["at 3 through 0.5 times the load", "from triple to 0.5 times the load", "at 2.5 to only 0.5 times the load", "at 2.5 to as little as 0.5 times the load", "at three quarters to a quarter of the load"]) {
+  for (const words of ["at 3 through 0.5 times the load", "from triple to 0.5 times the load", "at 2.5 to only 0.5 times the load", "at 2.5 to as little as 0.5 times the load", "at three quarters to a quarter of the load",
+    // from a load in figures to a multiple of the load solved are two loads, never 10 kN twice over (register VR-938)
+    "at 10 kN to 2 times the load", "at 8 kN to 2 times the load"]) {
     assert.notEqual(askedLevel(`does it hold ${words}?`).unread, null, words);
     assert.doesNotMatch(ask(`does it hold ${words}?`).heading, /^(?:Yes|No)\b/, words);
   }
-  for (const words of ["at 10 kN to 2 times the load", "in ply 3 to 2 times the load", "at 45 degrees and 2 times the load", "with plies 1 to 4 at 2 times the load"]) assert.equal(askedLevel(`does it hold ${words}?`).unread, null, words);
+  for (const words of ["in ply 3 to 2 times the load", "at 45 degrees and 2 times the load", "with plies 1 to 4 at 2 times the load"]) assert.equal(askedLevel(`does it hold ${words}?`).unread, null, words);
 });

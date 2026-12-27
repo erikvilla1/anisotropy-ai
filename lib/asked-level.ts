@@ -364,7 +364,7 @@ function secondLoad(text: string): string | null {
   let rest = text;
   for (let found = oneMultiple(rest); found && !("unread" in found) && times.length < 6; found = oneMultiple(rest)) {
     const said = text.slice(found.at, found.end), before = text.slice(0, found.at);
-    const own = /\b(?:that|it|this|as\s+much|more|less|higher|lower|extra|additional|greater)\s*$/i.test(said) || GOES_UP.test(before) || (/\bthen\s+(?:at\s+)?$/i.test(before) && /[\d%]|times/i.test(said) && !/\bload\b/i.test(said));
+    const own = /\b(?:that|it|this|as\s+much|more|less|higher|lower|extra|additional|greater)\s*$/i.test(said) || GOES_UP.test(before) || (/\bthen\s+(?:at\s+)?$/i.test(before) && /[\d%]|times/i.test(said) && !/\bload\b/i.test(`${said}${text.slice(found.end, found.end + 20)}`));
     times.push({ at: found.at, end: found.end, back: own || FROM_BEFORE.test(text.slice(found.end)) });
     rest = `${rest.slice(0, found.at)}${"¤".repeat(found.end - found.at)}${rest.slice(found.end)}`;
   }
