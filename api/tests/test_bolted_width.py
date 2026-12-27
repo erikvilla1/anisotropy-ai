@@ -325,3 +325,24 @@ def test_a_load_that_was_one_per_width_is_asked_about_where_the_joint_gets_anoth
 @pytest.mark.parametrize("more", ["That is for one bolt and the shear strength is 60 MPa.", "Forget that load; the shear strength is 60 MPa."])
 def test_words_that_take_the_load_back_before_a_strength_are_asked_about(more):
     assert told(f"The load is 8 kN on 80 mm.{ASK} The joint is 110 mm wide and carries 11 kN in all. {more}", [KN, ON], joint()[0])[0] == WHICH
+
+
+def test_a_design_is_laid_out_at_the_width_asked_for():
+    ask = "Lay out the bolts for an 80 mm wide joint that carries 20 kN."
+    checked, found = planned(ask, step("design", ask, [said("design.force", "20", "kN")], question=ask, cases=[{"name": "", "stated": [OWN]}]))
+    design = next(iter(found["compared"].values()))
+    assert found["table"]["layout"]["width"] == design["width"] == 80.0 and "80 mm wide" in checked.steps[0]["line"]
+    # two 12 mm bolts leave 56 mm of plate, 16.8 kN; one leaves 68 mm, 20.4 kN
+    across, carried = design["chosen"]["across"], design["chosen"]["load"] * 80
+    assert carried == pytest.approx((80 - 12 * across) * 300) and design["need"]["met"] == (carried >= 20000)
+
+
+@pytest.mark.parametrize("ask, cases", [("Lay out the bolts for 80 or 90 mm wide joints.", [{"name": "", "stated": [OWN, said("layout.width", "90", "mm")]}]),
+                                        ("Lay out the bolts for 80 or 90 mm wide joints.", [{"name": "80", "stated": [OWN]}, {"name": "90", "stated": [said("layout.width", "90", "mm")]}]),
+                                        ("Lay out the bolts for 14 kN over 80 mm.", [{"name": "", "stated": [OWN]}]), ("Lay out the bolts for 14 kN on an 80 mm wide strip.", [{"name": "", "stated": [OWN]}])])
+def test_a_design_at_several_widths_or_at_one_in_doubt_is_asked_about(ask, cases):
+    laid = step("design", ask, [], question=ask, cases=cases)
+    out = bp.check_bolted_plan(plan(laid), ask, joint()[0])
+    assert out.asking and "How wide is the joint, and what is the whole load on it?" in out.asking
+    _, found = planned(ask + BOTH, laid)
+    assert found["table"]["layout"]["width"] == 110.0 and found["table"]["applied"] == {"force": 12000.0}

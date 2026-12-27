@@ -341,7 +341,8 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     """The layout of a bolted joint or patch whose plates and bolts are stated and whose rows, spacings and distances are open: see the
     module's own words. `options`: the materials or plates on offer, each a name and entries as a description's, where several entries under one path are the values to choose
     from. `limits`, in the table's units: `longest`, how long the patch may be, `load`, what it has to carry per unit width, or `force`, the same as a total force on
-    the width, and `aim`: the "lightest" that carries that load, as where a load is stated and no aim, or the "strongest". With neither, the load the joint itself is stated to carry is what it has to. Returns the table chosen, its report, what was laid out by which rule, and the best of each option and thickness."""
+    the width, and `aim`: the "lightest" that carries that load, as where a load is stated and no aim, or the "strongest". With neither, the load the joint itself is stated to carry is what it has to. Returns the table chosen, its report, what was laid out by which rule, and the best of each option and thickness.
+    A width that the options state is the joint's, and they all state the same one."""
     limits = limits or {}
     table = copy.deepcopy(data)
     patch = table.get("kind") == "patch"
@@ -355,7 +356,12 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     if width is None:
         raise MissingValues("The design needs the width the bolts go in", ["the width of the skin" if patch else "the width of the joint"])
     found, taken, refused, worked = [], set(), None, 0
-    for candidate in _candidates(table, options or [{"name": "", "stated": []}]):
+    candidates = _candidates(table, options or [{"name": "", "stated": []}])
+    widths = {round(one["table"]["layout"]["width"] / width, 9) for one in candidates}
+    if len(widths) > 1:  # the load on each width would be another one, and the layouts not to be compared
+        raise ValueError("A layout is worked at one width of the joint: ask for each width on its own")
+    width = candidates[0]["table"]["layout"]["width"] if candidates else width  # the width an option states is the one it is laid out at
+    for candidate in candidates:
         plain = candidate["table"]
         if patch:
             taken |= {(candidate["name"], key) for key in _taken_from_skin(plain)}
@@ -402,7 +408,7 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
         total = limits["force"]
         need = total * FORCES[UNIT_SYSTEMS[table["units"]]["N"][1]][0] / (width * length) / UNIT_SYSTEMS[table["units"]]["N"][0]
     elif need is None and fitting[0]["report"]["at"] and {"load", "force"} & set(table.get("applied") or {}):  # a load told with the joint, and not again as the design's
-        need, total = fitting[0]["report"]["at"]["load"], table["applied"].get("force")
+        need, total = fitting[0]["report"]["at"]["load"], fitting[0]["table"]["applied"].get("force")
     factor = (table.get("safety") or {}).get("factor", 1.0)
     carries = [one for one in fitting if need is not None and keeps(one["load"], need * factor)]
 

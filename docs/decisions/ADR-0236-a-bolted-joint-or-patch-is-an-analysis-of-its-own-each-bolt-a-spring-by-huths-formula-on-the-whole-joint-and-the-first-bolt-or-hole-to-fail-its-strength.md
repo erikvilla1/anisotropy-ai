@@ -282,11 +282,13 @@ The naming moves no number: 6,000 made-up joints, with the changes, sizes, compa
 - A width that the plan leaves out is always asked about, however plainly it is said. So is any length, bigger than a bolt, that no step takes and that stands in a sentence of a load: "4 kN with 80 mm loaded". A length under two bolts wide that is the plates' thickness is none, "on the 5 mm plates", unless a word of width stands beside it. A joint described anew is never asked.
 - A load on each so much width of a joint just that wide is the joint's total load, and so is one on "the joint's whole 80 mm of width", in a first message too.
 
+- A design asked for at another width, "Lay out the bolts for an 80 mm wide joint that carries 20 kN" on a joint 110 mm wide, is laid out at that width and its plan says so. Before, the 80 mm was left out without a word, and two bolts that carry 16.8 kN there were said to carry the 20 kN. A design at several widths, or at a width not said to be the joint's, is asked about.
+
 **Alternatives.** Asking which width holds, and reading short answers ("80 mm", "the old one"): built first and dropped. The answer settled the joint's width and left the load's to be guessed, and there was always one more wording that was guessed too high. Taking the narrower width as the safe side: wrong where the bolts govern, since 9 kN on each 80 mm of 110 mm is 12.4 kN on the same bolts. Taking the latest width: right for a correction, wrong for a slip.
 
 **Limits.** A short answer costs one more question. "The joint is 80 mm wide" said of one that is 110 mm is asked about, though it may well be a correction. Loads are not compared, with that sentence or without it, and the answer says so. A bolt's diameter or a number of rows still asked for after that sentence brings the question back once more, unless it is told before it.
 
-**As built.** `bolted_width.py` in the API (`another_width`, `both_stated`, `whole_width`, `each_width`), called by `check_bolted_plan`; the engine is unchanged.
+**As built.** `bolted_width.py` in the API (`another_width`, `both_stated`, `whole_width`, `each_width`), called by `check_bolted_plan`. In the engine `design_bolted` alone: the width the options state is the one laid out at, and several are refused.
 
 **Evidence.** `tests/test_bolted_width.py`: plans written by hand, the model not asked, margins worked by hand, also of a joint whose bolts govern.
 
