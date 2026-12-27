@@ -3,7 +3,7 @@
  * answered by the engine or the solver (ADR-0001); this file words and picks, and computes nothing. Pure, so `tests/repair-card.test.ts`
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
-import { NOT_MADE, readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
+import { NOT_MADE, readPlannedAsk, readRepairAsk, repairElsewhere, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
 import { runsAsked } from "./repair-level";
 import { askedAgain, NO_FACTOR, recordOf, saysFactor, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
 import type { JointForm } from "./joint-card";
@@ -31,7 +31,7 @@ export const sliceLines = (slice: SliceReport): SliceLines => ({ load: slice.loa
 /** A question of the result answered from what the page holds, as a card's answer; or what the page says instead where it has none. */
 export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: RepairHeld, form: RepairForm, question: string): RepairCardAnswer | RepairSaid {
   const said = repairAnswer(ask, held);
-  return said.kind === "none" || said.kind === "redirect" || said.kind === "ask" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question, ...(said.data.counted === true ? { counted: true } : {}), ...(said.data.level === true ? { level: true } : {}) };
+  return said.kind === "none" || said.kind === "redirect" || said.kind === "ask" || said.kind === "other-case" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question, ...(said.data.counted === true ? { counted: true } : {}), ...(said.data.level === true ? { level: true } : {}) };
 }
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
 export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid, before: readonly string[] = []): RepairCardAnswer | RepairSaid =>
@@ -53,18 +53,25 @@ function withFactors(ask: Extract<RepairAsk, { route: "repair-result" | "repair-
   const { times: named, ...plain } = read, times = own === (counts ?? 1) ? named ?? own : ((named ?? own) / own) * (counts ?? 1);
   return times === 1 && counts === undefined ? plain : { ...plain, times };
 }
-export const askWithin = (question: string, talk: readonly string[], held: RepairHeld): RepairAsk => withStated(readRepairAsk(question, kindOf(held.repair), undefined, talk.length ? talk : undefined), question, talk);
+/** Where a question comes from: typed (false), a plan's of the repair its steps left (true, or "changed" where a step before it changed the repair), or answered anew after a change ("again"). */
+export type Planned = boolean | "changed" | "again";
+export function askWithin(question: string, talk: readonly string[], held: RepairHeld, planned: Planned = false): RepairAsk {
+  const kind = kindOf(held.repair), said = talk.length ? talk : undefined, read = planned && planned !== "again" ? readPlannedAsk(question, kind, planned === "changed", said) : readRepairAsk(question, kind, undefined, said);
+  return withStated(planned === "again" ? { ...read, text: undefined } : read, question, talk);
+}
 export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCardAnswer => "asks" in found;
 
 /** A question as a card answers it: of the result, or why a value of it is so (`explains`, whose words our pages give); with no question, the
  * whole. A question of something else comes back as the page's own words for it. `talk` is the message the question is part of, or all the
- * person's messages up to it: a factor of safety stated in them is the question's too (amendment 14). */
-export function questionAnswered(question: string, form: RepairForm, held: RepairHeld, said: string | readonly string[] = ""): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
+ * person's messages up to it: a factor of safety stated in them is the question's too (amendment 14). `planned`: the question is a plan's, of
+ * the repair as its steps left it (`readPlannedAsk`); "changed" where a step before it changed the repair; "again" where it was answered
+ * before and is answered anew after a change, so a value in it that is no longer the repair's is the one just changed. */
+export function questionAnswered(question: string, form: RepairForm, held: RepairHeld, said: string | readonly string[] = "", planned: Planned = false): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
   const talk = typeof said !== "string" ? said : said ? [said] : [];
   if (!question) return { found: wholeAnswer(held, statedFactors("", talk), talk), explains: false };
-  const ask = runsAsked(askWithin(question, talk, held), held); // asked yes or no at a load, it is of the runs held (amendment 15)
+  const ask = runsAsked(askWithin(question, talk, held, planned), held); // asked yes or no at a load, it is of the runs held (amendment 15)
   if (ask.route === "repair-result") return { found: cardAnswer(ask, held, form, question), explains: form === "explanation" };
-  if (ask.route === "repair-reference" && ask.topic) {
+  if (ask.route === "repair-reference" && ask.topic && !repairElsewhere(ask, held.repair)) {
     const found = cardAnswer({ route: "repair-result", topic: ask.topic, ...(ask.safety !== undefined ? { safety: ask.safety } : {}), ...(ask.level ? { level: ask.level } : {}), ...(ask.waits ? { waits: ask.waits } : {}) }, held, "explanation", question);
     if (isCard(found)) return { found, explains: true };
   }

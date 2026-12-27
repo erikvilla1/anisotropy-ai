@@ -81,7 +81,10 @@ test("what a study runs over and a source are no share of the load; a thing that
   }
 });
 test("the next item of a statement is never the load's unit or share", () => {
-  for (const load of ["150, t = 0.2 mm", "150 N/mm. Each ply is 0.2 mm thick.", "150 N/mm. A patch of 8 plies", "150 N/mm, a patch of 8 plies", "150 N/mm, a step of 12 mm", "150 N/mm\nEach ply is 0.2 mm"]) assert.match(asked(load).heading, /^Yes, by hand: still elastic at 150 N\/mm$/, load);
+  for (const load of ["150 N/mm. Each ply is 0.2 mm thick.", "150 N/mm. A patch of 8 plies", "150 N/mm, a patch of 8 plies", "150 N/mm, a step of 12 mm", "150 N/mm\nEach ply is 0.2 mm"]) {
+    const ask = readRepairAsk(`is it still elastic at ${load}?`); // some of these name another repair, which the answer then says (amendment 13)
+    assert.ok(ask.route === "repair-result" && ask.topic === "elastic" && ask.load?.value === 150 && !ask.unread, load);
+  }
   // a second bare number beside a load with no unit may be a factor of either, so the page asks (amendment 14), and quotes only the load
-  for (const load of ["150, k = 2", "150, N = 8", "150, T is 23 C", "150\nt = 0.2 mm", "150\n0.2 mm glue"]) { const said = asked(load); assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, load); assert.match(said.lines.join(" "), /is not read as a load/, load); }
+  for (const load of ["150, t = 0.2 mm", "150, k = 2", "150, N = 8", "150, T is 23 C", "150\nt = 0.2 mm", "150\n0.2 mm glue"]) { const said = asked(load); assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, load); assert.ok(said.heading.startsWith("This result is for ") || /is not read as a load/.test(said.lines.join(" ")), load); }
 });

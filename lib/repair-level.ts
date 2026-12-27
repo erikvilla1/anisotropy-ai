@@ -142,7 +142,7 @@ function readAgainst(level: AskedLevel, text: string, held: RepairHeld): Read | 
   const amount = amountOnLoad(text);
   if (amount) { // "if the load rises by 200 N/mm": the load stated and that much more, never 200 N/mm
     const said = `${shown(value)} ${unitText(unit)} ${amount.sign > 0 ? "more" : "less"}`;
-    if (own === undefined || level.times !== 1 || MULTIPLIED_FIGURE.test(text) || (own < 0 ? PULL : PUSH).test(text)) return none(`“${said}” than which load? Give the load asked for as one number, in ${unitText(unit)}.`);
+    if (amount.from === "other" || own === undefined || level.times !== 1 || MULTIPLIED_FIGURE.test(text) || (own < 0 ? PULL : PUSH).test(text)) return none(`“${said}” than which load? Give the load asked for as one number, in ${unitText(unit)}.`);
     const size = Math.abs(own) + amount.sign * value;
     if (size <= 0) return none(`${said} than the ${shown(own)} ${unitText(unit)} stated leaves no load. Give the load asked for as one number, in ${unitText(unit)}.`);
     const plain = own < 0 ? -size : size;
@@ -205,6 +205,24 @@ const GOES_ON = /^\s*(?:(?:and|or|but|then)\s+)?(?:times|plus|minus|more|less|mu
 function besideLoad(read: string): string[] {
   const clauses = read.split(/[,;]\s+/).reduce<string[]>((all, clause) => (all.length && GOES_ON.test(clause) ? [...all.slice(0, -1), `${all.at(-1)}, ${clause}`] : [...all, clause]), []);
   return clauses.flatMap((clause) => { const level = askedLevel(clause); return loadsOf(level, clause).some((q) => q.dimension === "running load") ? unusedIn(clause, level) : []; });
+}
+
+const SENSE = /\b(?:a\s+)?(?:push|pull)\s+of\s+(?=[-−]?\s*\d)|\s+(?:in|under)\s+(?:compression|tension)\b|\b(?:in|under)\s+(?:a\s+)?(?:push|pull)\b/gi;
+const FROM_ONE = new RegExp(String.raw`\bfrom\s+(?:${LOAD_FIGURE}|${NUMBER_SOURCE})\s+(?=(?:down\s+|up\s+)?to\b)`, "gi");
+const BARE_LOAD = new RegExp(String.raw`\b(?:an?\s+|the\s+)?(?:load|pull|push)\s+of\s+${NUMBER_SOURCE}(?!\s*[a-z%°/.\d])`, "gi");
+const TWO_LOADS = new RegExp(String.raw`(?<![\w.,/^#-])(?:${LOAD_FIGURE}|${NUMBER_SOURCE})\s*(?:-|–|,|and|or|to|,\s*(?:and|or))\s*(?=${LOAD_FIGURE})`, "gi");
+const TIMES_IT = new RegExp(String.raw`(?<![\w.,/^#-])${MULTIPLE}(?:\s+(?:of\s+)?(?:that|it|(?:(?:the|its|this|our|my)\s+)?(?:(?:applied|stated|present)\s+)?load))?(?![\w/])(?!\s+(?:of\s+)?(?:(?:the|its|our|my|this|that|each|every|an?)\s+)?(?!(?:load|pull|push|and|or|with|without|in|if|when|is|are|does|will|instead|then|now|on|under|at|for|applied|by)\b)[a-z])`, "gi");
+/** The words of a question the page answers at the load it names, with that load as one plain figure: its multiple, its sense and what the page
+ * quotes as not read are the load reader's, and name no other repair (amendment 13). */
+export function withoutLoadAsked(text: string, quoted: readonly string[], loads = true): string {
+  let out = loadsSpelled(text);
+  const change = amountOnLoad(out);
+  if (change) out = out.replace(change.phrase, `at ${change.words}`);
+  for (const words of quoted) out = out.replace(new RegExp(words.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "i"), /\b(?:k?n|lbf?|kips?)\s*(?:\/|per\b)/i.test(words) ? "the load" : " ");
+  if (quoted.length) out = out.replace(/\b(?:if|when)\s+(?:i|we|you)\s+multiply\s+(?:it|that|the\s+load)\s+by\b/i, " ");
+  if (!loads) return out.replace(/ {2,}/g, " ");
+  out = out.replace(new RegExp(MULTIPLE_BEHIND.source, "gi"), "$1").replace(new RegExp(TURNED_BEHIND.source, "gi"), "$1").replace(new RegExp(SIGNED_BEFORE.source, "gi"), "");
+  return multipliedOut(out).replace(SENSE, " ").replace(FROM_ONE, "").replace(/(?<![\w\d.,])[-−]\s*(?=\d[\d.,]*\s*(?:k?n\/m|lbf?\/in|pli))/gi, "").replace(TIMES_IT, "the load").replace(TWO_LOADS, "").replace(BARE_LOAD, "the load").replace(/(?:,\s*|\s+(?:and|or|to|at)\s+)(?:at\s+)?the load(?=\s*(?:[,?.!;]|$))/gi, "").replace(/\s+(?=[?,.!;])/g, "").replace(/ {2,}/g, " ");
 }
 
 /** What the person said before that may state a level, message by message, with each sentence as the reader takes it and as it was written. */
@@ -281,7 +299,7 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   return { ...at, others: told.filter((s) => s !== at.stated) };
 }
 
-const YES_NO = /(?:^|[,.;:?!]\s*|\b(?:so|then|and|but|load|loads|n\/mm|lb\/in)\s+)(?:does|do|did|is|are|was|will|would|can|could|has|have|had|should|won't|doesn't|isn't|didn't)\b/i;
+export const YES_NO = /(?:^|[,.;:?!]\s*|\b(?:so|then|and|but|load|loads|n\/mm|lb\/in)\s+)(?:does|do|did|is|are|was|will|would|can|could|has|have|had|should|won't|doesn't|isn't|didn't)\b/i;
 const PLIES_BREAK = /\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix|laminate)\b[^?]*\b(?:fail\w*|break\w*|broke\w*|crack\w*|split\w*|damag\w*)\b/i;
 const CARRIED = /\b(?:carr(?:y|ies)|holds?|tak(?:e|es)|withstands?|supports?|survives?|bears?)\b/i;
 const LIMIT_NAMED = /\b(?:limit|elastic|yield\w*)\b/i, PAST_LIMIT = /\b(?:past|beyond|over|above|exceed\w*|yield\w*|reach\w*|pass(?:es|ed)?)\b/i;
@@ -296,7 +314,7 @@ function askedOfRuns(ask: RepairAsk, held: RepairHeld): RepairAsk {
   if ((ask.route !== "repair-result" && ask.route !== "repair-reference") || !ask.level) return ask;
   const { question } = ask.level, text = withoutFactor(question), runs = held.plies && !held.pliesStale;
   const broken = (): Partial<ResultAsk> => ({ failed: true, ...(/\bfib(?:er|re)s?\b/i.test(text) ? { crack: "fibre" as const } : /\bmatrix\b|\bcrack/i.test(text) ? { crack: "matrix" as const } : {}) });
-  const rest = { route: "repair-result" as const, level: ask.level, ...(ask.safety !== undefined ? { safety: ask.safety } : {}) };
+  const rest = { route: "repair-result" as const, level: ask.level, ...(ask.text !== undefined ? { text: ask.text } : {}), ...(ask.safety !== undefined ? { safety: ask.safety } : {}) };
   if (!YES_NO.test(text) || (ask.route === "repair-result" && ask.pushed)) return ask;
   if (ask.topic === null) { // read as a question of what a thing is, where at a load it asks what has become of the bond there
     if (REPAIR_HOLDS.test(text)) return { ...rest, topic: runs ? "carries" : "verdict" };

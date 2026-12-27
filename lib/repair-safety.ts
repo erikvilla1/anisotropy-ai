@@ -266,6 +266,10 @@ export function unreadWords(message: string): string[] {
     return [said, ...left.filter((run) => run.end > shown).map((run) => { const { start, end } = clauseOf(sentence, run); return cut(sentence.slice(start, end).replace(/[\s.,;:?!]+$/, "")); })]; // a number past the end of a long sentence's quote
   }).concat(stated(message).length ? leftIn([message], stated(message)[0].value!) : []).filter((said, i, all) => said !== "" && !all.some((other, j) => j !== i && other.includes(said) && (other !== said || j < i)));
 }
+/** A message without the words of a factor that is not read, which the page asks about by themselves: "and 3 against failure" names no other
+ * repair. A load or a size among them stays. */
+export const withoutUnread = (message: string): string => unreadWords(message).filter((words) => !LOAD_GIVEN.test(words) && !new RegExp(ITS_SIZES.source, "i").test(words)).reduce((text, words) => text.replace(words, " "), message);
+const LOAD_GIVEN = /[0-9]\s*(?:k?n|lbf?|kips?)\s*(?:\/|per\b)/i;
 /** The one factor a message states, said once or more; null where it states none, or more than one. */
 function factorOf(message: string): number | null {
   const whole = saidFactor(message), each = factorsIn(message);

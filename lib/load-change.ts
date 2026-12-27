@@ -1,0 +1,74 @@
+/** A change of the load said in words: an amount with its unit that is a difference from the load held, "raise the load by 5 kN", "take 40 N/mm
+ * off the load", "200 N/mm more", "a drop of 40 N/mm", and never the load itself (ADR-0099 amendment 20, ADR-0136 amendment 15). One rule for
+ * every page that reads a load: the page works from the load it holds, or gives no Yes and no No. Pure: it reads words, and imports nothing. */
+
+/** What was said: the amount as written, whether it adds (1) or takes away (-1), and where it stands in the text; `phrase` is the whole that says so. `from` is "other" where the
+ * amount is measured from something else than the load held, "40 N/mm below the elastic limit", "200 N/mm more than 300 N/mm": no load is known. */
+export interface LoadChange { words: string; sign: 1 | -1; from: "load" | "other"; start: number; end: number; phrase: string }
+
+const LOADED = String.raw`(?:(?:line|running)\s+load|loads?|loading|pull|push|tension|compression|force|pressure|displacement|stretch|extension|moment|it|that|this|things)`;
+/** The load a change is of, between the verb and the amount: "raise the applied load by". */
+const ITS = String.raw`(?:(?:the|its|our|my|this|that|an?)\s+)?(?:(?:applied|stated|present|current|design|total|limit|ultimate|allowable|safe|pulling|pushing)\s+)*${LOADED}`;
+const UP = String.raw`(?:ris(?:es?|ing|en)|rose|(?:go(?:es|ing|ne)?|went|com(?:es?|ing)|came|turn(?:s|ed|ing)?|step(?:s|ped|ping)?|bump(?:s|ed|ing)?|push(?:es|ed|ing)?|move[sd]?|bring|brought|take[sn]?|crank(?:s|ed)?|is|was|were|be)\s+up|up(?:ped|ping|s)?|increas(?:e|es|ed|ing)|gr(?:ows?|ew|own|owing)|climb(?:s|ed|ing)?|jump(?:s|ed|ing)?|rais(?:e|es|ed|ing)|lift(?:s|ed|ing)?|bump(?:s|ed|ing)?|boost(?:s|ed|ing)?|step(?:s|ped)?|exceed(?:s|ed|ing)?|gain(?:s|ed|ing)?|increment(?:s|ed)?|higher|greater|larger|bigger|heavier|more|over(?:load(?:s|ed)?|shoots?|shot))`;
+const DOWN = String.raw`(?:drop(?:s|ped|ping)?|fall(?:s|en|ing)?|fell|(?:go(?:es|ing|ne)?|went|com(?:es?|ing)|came|turn(?:s|ed|ing)?|step(?:s|ped|ping)?|move[sd]?|bring|brought|take[sn]?|is|was|were|be)\s+down|down|decreas(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|lower(?:s|ed|ing)?|cut(?:s|ting)?|trim(?:s|med|ming)?|shav(?:e|es|ed|ing)|eas(?:e|es|ed|ing)(?:\s+off)?|back(?:s|ed|ing)?\s+off|let\s+off|slacken(?:s|ed)?|reliev(?:e|es|ed|ing)|relax(?:es|ed|ing)?|unload(?:s|ed|ing)?|diminish(?:es|ed|ing)?|shrink(?:s|ing)?|shrank|shrunk|declin(?:e|es|ed|ing)|los(?:e|es|ing)|lost|smaller|less|lighter|under(?:shoots?|shot)|short|dial(?:s|led|ed|ling|ing)?(?:\s+(?:it|the\s+load))?\s+(?:down|back)|(?:back|let|eas|knock|tak)\w*\s+(?:it|the\s+load)\s+(?:off|back|down))`;
+const PUTS = String.raw`(?:add(?:s|ed|ing)?|put(?:s|ting)?|pil(?:e|es|ed|ing)|appl(?:y|ies|ied|ying)|hang(?:s|ing)?|hung|stack(?:s|ed|ing)?|throw(?:s|n|ing)?|threw|give[sn]?|gave|have|has|had|with|get|gets|got|carr(?:y|ies|ied|ying))`;
+const TAKES = String.raw`(?:tak(?:e|es|en|ing)|took|knock(?:s|ed|ing)?|shav(?:e|es|ed|ing)|cut(?:s|ting)?|trim(?:s|med|ming)?|remov(?:e|es|ed|ing)|subtract(?:s|ed|ing)?|deduct(?:s|ed|ing)?|drop(?:s|ped|ping)?|shed(?:s|ding)?|pull(?:s|ed|ing)?|strip(?:s|ped|ping)?|lift(?:s|ed|ing)?|let|bleed(?:s|ing)?|bled|chop(?:s|ped)?|slic(?:e|es|ed)|discount(?:s|ed)?|reliev(?:e|es|ed|ing)|unload(?:s|ed|ing)?|get|gets|got|lose[sn]?|lost|bring|brought)`;
+const BEFORE = String.raw`(?:(?:a|an|the|about|around|roughly|some|just|only|say|maybe|another|extra|additional|added|further|exactly|nearly|almost|as\s+much\s+as|at\s+least|at\s+most|(?<=\bby\s+)up\s+to)\s+)*`;
+const MORE = String.raw`(?:another|(?:an?\s+|the\s+|some\s+)?(?:extra|additional|added|further|second|more))`;
+const HELD = String.raw`(?:(?:(?:the|its|our|my|this|that)\s+)?(?:(?:stated|applied|present|current|existing|given|original|same|held|worked)\s+)*(?:load(?:ing)?|pull|push|tension|value|one|figure)(?:\s+(?:stated|applied|held|given|here|now))?(?!\s+(?:at|of|that|where|when|to|it)\b)|(?:that|this|it)(?!\s+(?!(?:is|was|has|now|today|does|will|would|and|or|then|stay\w*|hold\w*)\b)[a-z])|here|now|today|before|what\s+(?:it\s+is|we\s+have|is\s+(?:stated|applied|there|on\s+it))(?:\s+now)?|(?:it|is)\s+(?:is|was|stated|now)|is\s+stated|stated|usual|at\s+present|currently)\b`;
+/** What stands behind "more" or "off": what the amount is measured from, where it is said. */
+const THAN = String.raw`(?:\s+(?:than|from|off|of|on|onto|to|above|over|below|under|beyond|past|compared\s+(?:with|to)|against)\s+(?:top\s+of\s+)?)`;
+/** "With 5 kN over the width": where the load stands, and nothing it is more than. */
+const PLACE = String.raw`(?!\s+(?:(?:the|its|our|my|this|that|an?|each|every|whole|full)\s+)*(?:width|length|panel|patch|repair|hole|cut|laminate|skin|steps?|ledges?|edges?|ends?|area|top|part|cover|plies|ply|bond\s?line|joint|time)\b)`;
+/** Between the word of change and "by": no other clause, and no other thing done. */
+const GAP = String.raw`(?:(?!\b(?:and|or|then|but|to)\b)[^.?!;,\d]){0,48}?`;
+const JOINED = String.raw`(?:\s+(?:is|are|was|were|gets?|got|goes|comes?|came|been|be|being|has|have|had|then|to\s+be))*`;
+
+const COMPARED = /(?:^|[,.;:?!])\W*(?:(?:and|so|but|then|ok(?:ay)?)\W+)*(?:is|are|was|would|will|does)\s+(?:(?:a|an|the)\s+)?(?:(?:load|pull|push|force)\s+of\s+)?$/i;
+const OF_IT = new RegExp(String.raw`^\s+(?:to|from|off|of|on|onto|than|above|below|over|under)\s+${ITS}\b`, "i");
+/** A reader of changes of the load for the amounts given: the source of a pattern for a number with its unit, without a capturing group. */
+export function changesOfLoad(figure: string): (text: string) => LoadChange | null {
+  const AMOUNT = `${BEFORE}(?<amount>(?:(?:load|push|pull|force)\\s+of\\s+)?${figure})`;
+  const ALONE = String.raw`(?!${BEFORE}(?:load|push|pull|force)\s+of\b)`; // "is a lower load of 5 kN fine": the load
+  const adds = [
+    String.raw`\b${UP}\s+(?:${ITS}\s+)?(?:(?:up\s+)?by\s+)?${ALONE}${AMOUNT}`, String.raw`\b${UP}\b${GAP}\s(?:up\s+)?by\s+${AMOUNT}`, String.raw`\bup\s+(?:by\s+)?${AMOUNT}`,
+    String.raw`\b(?:rise|increase|growth|gain|jump|raise|climb|step|increment|addition|overload|bump|surcharge)\s+(?:in\s+(?:the\s+)?(?:\w+\s+)?(?:load|pull|push|tension)\s+)?of\s+${AMOUNT}`,
+    String.raw`${AMOUNT}\s+(?:load\s+)?(?:increase|rise|jump|growth|overload|addition|increment|raise|step\s+up)\b`,
+    String.raw`\b(?:plus|add(?:s|ed|ing)?(?:\s+(?:on|in))?|and\s+then|on\s+top\s+of\s+(?:that|this|it)\s*,?)\s+${AMOUNT}`, String.raw`\b${MORE}\s+(?:of\s+)?${AMOUNT}`, String.raw`\b(?:loads?|pull|push|tension|that|it|this)\s*\+\s*${AMOUNT}`,
+    String.raw`\b${PUTS}\s+${AMOUNT}(?:\s+of\s+(?:load|pull|tension))?\s+(?:on\s+top|(?:on\s+to|onto|on)\s+(?:(?:the|its|that|this)\s+)(?:\w+\s+)?load)\b`,
+    String.raw`(?<!\bor\s+)${AMOUNT}(?:\s+of\s+(?:load|pull|push|force|tension|it|that))?${JOINED}\s+(?:of\s+)?(?<than>more|extra|higher|greater|larger|bigger|heavier|harder|stronger|further|additional|added|on\s+top|up|(?:above|over|beyond|past|in\s+excess(?:\s+of)?)${PLACE})\b`,
+  ], takes = [
+    String.raw`\b${DOWN}\s+(?:${ITS}\s+)?(?:(?:down\s+)?by\s+)?${ALONE}${AMOUNT}`, String.raw`\b${DOWN}\b${GAP}\s(?:down\s+)?by\s+${AMOUNT}`, String.raw`\bdown\s+(?:by\s+)?${AMOUNT}`,
+    String.raw`\b(?:drop|fall|decrease|reduction|cut|decline|loss|relief|cutback|dip|discount|lowering)\s+(?:in\s+(?:the\s+)?(?:\w+\s+)?(?:load|pull|push|tension)\s+)?of\s+${AMOUNT}`,
+    String.raw`${AMOUNT}\s+(?:load\s+)?(?:decrease|reduction|drop|cut|fall|cutback|dip|step\s+down)\b`,
+    String.raw`\b(?:minus|less|without|remov(?:e|es|ed|ing)|subtract(?:s|ed|ing)?|deduct(?:s|ed|ing)?|shed(?:s|ding)?|(?:tak(?:e|es|en|ing)|took|knock(?:s|ed|ing)?|cut(?:s|ting)?|trim(?:s|med|ming)?|shav(?:e|es|ed|ing)|com(?:e|es|ing)|eas(?:e|es|ed|ing)|back(?:s|ed|ing)?|let)\s+(?:off|away|out|down))\s+(?:by\s+)?${AMOUNT}`,
+    String.raw`\b(?:loads?|pull|push|tension|that|it|this)\s+[-−–]\s+${AMOUNT}`,
+    String.raw`(?<!\bor\s+)${AMOUNT}${JOINED}\s+(?:of\s+(?:(?:(?:the|its|that)\s+)?(?:applied\s+|stated\s+)?load\s+|it\s+|that\s+)?)?${JOINED}\s*(?:(?:taken|knocked|removed|shaved|cut|trimmed|dropped|subtracted|deducted|shed|lifted|relieved|unloaded|gone|lost|goes|comes)\s*)?(?<than>off(?![\s-]+(?:the\s+)?(?:cent(?:re|er)|axis|set\b|side|angle))|away|out\s+of|less(?!\s+(?:the|its|a)\s+(?:cover|ply|patch|step|adhesive|glue))|lower|lighter|smaller|softer|gentler|down|(?:below|under|beneath)${PLACE}|short(?:\s+of)?|shy(?:\s+of)?|fewer|removed|subtracted|deducted|taken|dropped|shed|gone|lost)\b`,
+    String.raw`\b${TAKES}\s+${AMOUNT}(?:\s+(?:of\s+(?:load|pull|tension|it|that)))?(?<than>\s+(?:from|off(?![\s-]+(?:the\s+)?(?:cent(?:re|er)|axis|side))|away|out))\b`,
+  ];
+  const held = new RegExp(String.raw`^\s*${HELD}`, "i"), than = new RegExp(`^${THAN}`, "i");
+  const read = [...adds.map((p) => [new RegExp(p, "i"), 1] as const), ...takes.map((p) => [new RegExp(p, "i"), -1] as const)];
+  return (text) => {
+    const found = read.flatMap(([pattern, sign]) => {
+      const m = pattern.exec(text);
+      if (!m) return [];
+      const words = m.groups!.amount.trim(), start = m.index + m[0].indexOf(words), end = start + words.length;
+      const from = measured(text.slice(m.index + m[0].length), m.groups!.than);
+      if (from === "other" && COMPARED.test(text.slice(0, start))) return []; // "is 5 kN more than it can take?": the load, held against another
+      return [{ words, sign, from, start, end, phrase: m[0] + (OF_IT.exec(text.slice(m.index + m[0].length))?.[0] ?? "") } as LoadChange];
+    }).sort((a, b) => a.start - b.start || b.phrase.length - a.phrase.length); // the longest of one amount's readings holds its verb too
+    // "lower the load to 40 N/mm more than ...": two readings of one amount that do not agree give no load
+    return found.length ? { ...found[0], from: found.some((f) => f.start === found[0].start && f.sign !== found[0].sign) ? "other" : found.filter((f) => f.start === found[0].start).some((f) => f.from === "other") ? "other" : "load" } : null;
+  };
+  function measured(rest: string, word?: string): "load" | "other" {
+    if (word && /^\s*(?:above|over|beyond|past|below|under|beneath|short\s+of|shy\s+of|out\s+of|off|from)\s*$/i.test(word)) return !/^\s+(?:the|its|our|my|an?|any|what|that|this|\d|[a-z]+\s+limit)/i.test(rest) || held.test(rest) ? "load" : "other";
+    const behind = than.exec(rest);
+    return !behind || held.test(rest.slice(behind[0].length)) || !/^\s*(?:the|its|our|my|an?|any|what|that|this|it|\d)/i.test(rest.slice(behind[0].length)) ? "load" : "other";
+  }
+}
+
+const AT = changesOfLoad("¤");
+/** Whether the amount written from `at` to `end` in the text is added to a load (1) or taken off one (-1); null where it is a load itself. */
+export function changeOfLoad(text: string, at: number, end: number): 1 | -1 | null {
+  return AT(`${text.slice(Math.max(0, at - 120), at)}¤${text.slice(end, end + 60)}`)?.sign ?? null;
+}

@@ -6,7 +6,8 @@ import { talk } from "./assistant-questions/harness";
 import type { Page } from "./assistant-questions/harness";
 import { readFileSync } from "node:fs";
 import { isCard, questionAnswered } from "../lib/repair-card";
-import type { RepairHeld } from "../lib/repair-chat";
+import { EXAMPLE_REPAIR } from "../lib/repair";
+import { readRepairAsk, type RepairHeld } from "../lib/repair-chat";
 import { notAtAsked } from "../lib/repair-level";
 
 const ask = (page: Page, ...words: string[]) => {
@@ -73,7 +74,7 @@ test("two loads named in one question are asked back, whichever comes last", () 
   assert.equal(ask("repair-bond", "does the bond let go at twice 700 N/mm?").heading, "Yes: the bond has let go at 1,400 N/mm");
   assert.equal(ask("repair-bond", "is it still elastic at 1.5 x 200 N/mm?").heading, "No, by hand: past its elastic limit at 300 N/mm");
   assert.equal(ask("repair-bond", "does the bond let go at 1,400 N/mm?").heading, "Yes: the bond has let go at 1,400 N/mm");
-  assert.equal(ask("repair-bond", "with 4 plies and 1400 N/mm, does the bond let go?").heading, "Yes: the bond has let go at 1,400 N/mm");
+  assert.equal(ask("repair-bond", "with 4 plies and 1400 N/mm, does the bond let go?").kind, "other-case"); // of another repair, whatever its load (amendment 13)
 });
 
 test("a multiple that is not read as one number is asked for, never left out", () => {
@@ -136,7 +137,7 @@ test("a number beside the load that was not used is named, and there is no Yes a
       const before = ask(page, `the load is ${at}`, `${question.replace(/ at$/, "")}${/carry$/.test(question) ? " it" : ""}?`);
       assert.doesNotMatch(before.heading, /^(?:Yes|No)\b|still elastic/i, `earlier: ${at} / ${question}: ${whole(before)}`);
     }
-  for (const question of ["does the 45 degree ply stay elastic at 100 N/mm?", "is it still elastic at 100 N/mm for 3 load cases?", "is step 2 still elastic at 100 N/mm?"]) assert.match(ask("repair-solved", question).heading, /^Yes, by hand: still elastic at 100 N\/mm$/, question);
+  for (const question of ["does the 45 degree ply stay elastic at 100 N/mm?", "is step 2 still elastic at 100 N/mm?"]) assert.match(ask("repair-solved", question).heading, /^Yes, by hand: still elastic at 100 N\/mm$/, question);
 });
 
 test("a load added to, a range up to its own multiple and a multiple said after the full stop get no Yes and no No (VR-488)", () => {
@@ -182,5 +183,38 @@ test("a load said in words that no reader takes is asked about, and the load sta
     assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, at);
     assert.ok(whole(said).includes(`“${at}” is not read as a load.`), `${at}: ${whole(said)}`);
   }
-  assert.match(whole(ask("repair-solved", "What is the shear stress if I pull twice as hard?")), /“twice” is not used/);
+  assert.equal(ask("repair-solved", "What is the shear stress if I pull twice as hard?").kind, "other-case"); // a stress is of the load solved (amendment 13)
+});
+
+test("a change of the load is worked from the load held and never judged as the load itself: 40 N/mm off 280 N/mm is past the limit at 240", () => {
+  const rd = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/repair/${name}.json`, import.meta.url), "utf8")), report = rd("example-answer").report;
+  const repair = { ...EXAMPLE_REPAIR, applied: { ...(EXAMPLE_REPAIR.applied as object), load: 280 } };
+  const at280 = { repair, report: { ...report, lap: { ...report.lap, load: 280 } }, slice: null, sliceStale: false, needs: [], bondNeeds: [], pliesNeeds: [] } as unknown as RepairHeld;
+  const heading = (question: string) => { const { found } = questionAnswered(question, "number", at280, [question]); return `${found.heading} ${found.lines.join(" ")}`; };
+  for (const words of ["if we take 40 N/mm off the load", "if we take 40 N/mm off", "with 40 N/mm off the load", "if we knock 40 N/mm off", "if 40 N/mm comes off", "at 40 N/mm below the load", "with the load down by 40 N/mm", "at the load minus 40 N/mm", "with a drop of 40 N/mm", "for a 40 N/mm reduction",
+    "with 40 N/mm of the load removed", "if we ease it by 40 N/mm", "with 40 N/mm less than now"]) assert.match(heading(`Is it still elastic ${words}?`), /^No, by hand: past its elastic limit at 240 N\/mm .*240 N\/mm is the 280 N\/mm stated and 40 N\/mm less\./, words);
+  for (const words of ["if we put 40 N/mm more on it", "if we add 40 N/mm", "with the load up by 40 N/mm", "with an increase of 40 N/mm", "at the load plus 40 N/mm", "at 40 N/mm over the load"]) assert.match(heading(`Is it still elastic ${words}?`), /^No, by hand: past its elastic limit at 320 N\/mm /, words);
+  assert.match(heading("Is it still elastic if we take 40 N/mm off the load with a factor of safety of 2?"), /^No, by hand: past its elastic limit at 480 N\/mm /);
+  // measured from another load, or a share or a number with no unit: no Yes and no No
+  for (const words of ["at 40 N/mm below the elastic limit", "at 40 N/mm less than 300 N/mm", "if we take 40 off the load", "with 40 more", "if we take 40 % off the load", "if we knock a third off the load"]) assert.doesNotMatch(heading(`Is it still elastic ${words}?`), /^(?:Yes|No)\b/, words);
+});
+
+test("a change of the load by an amount sets no load, on the page and in a sweep: the page asks for the value", () => {
+  for (const words of ["And if we add 200 N/mm?", "increase the load 40 N/mm", "plus 40 N/mm", "Apply an extra 40 N/mm", "take 40 N/mm off the load"]) {
+    const ask = readRepairAsk(words);
+    assert.ok(ask.route === "repair-change" && ask.change === null && /^To what value\?/.test(ask.problem ?? ""), words);
+  }
+  for (const words of ["Sweep the step length for the smallest repair that stays elastic with 40 N/mm more", "Find the smallest repair that holds 40 N/mm more than the load"]) {
+    const ask = readRepairAsk(words);
+    assert.ok(ask.route === "repair-sweep" && ask.sweep === null && /^At what load/.test(ask.problem ?? ""), words);
+  }
+  for (const words of ["raise the load to 200 N/mm", "pull it with 200 N/mm"]) { const ask = readRepairAsk(words); assert.ok(ask.route === "repair-change" && ask.change?.action === "set" && ask.change.value === 200, words); }
+});
+
+test("a question at a load named is still held to the repair worked, and the load names no other repair (ADR-0136 amendments 13 and 15)", () => {
+  for (const words of ["at twice the load without the cover ply", "at three hundred N/mm without the cover ply", "with 40 N/mm less and with 8 steps", "at 200 N/mm in compression with a longer step", "at 200 N/mm with a bondline of 0.3 mm", "if the load rises by 200 N/mm with a bondline of 0.3 mm"])
+    assert.equal(ask("repair-solved", `Is it still elastic ${words}?`).kind, "other-case", words);
+  for (const question of ["will the repair take 600 N/mm with 8 steps?", "will the repair take 600 N/mm without the cover ply?", "does the bond let go at 200 N/mm with a bondline of 0.3 mm?"]) assert.equal(ask("repair-plies", question).kind, "other-case", question);
+  const shear = ask("repair-solved", "What is the largest shear if we take 40 N/mm off the load?");
+  assert.ok(shear.kind === "other-case" && whole(shear).includes("a load of 60 N/mm") && !whole(shear).includes("12.65"), whole(shear));
 });

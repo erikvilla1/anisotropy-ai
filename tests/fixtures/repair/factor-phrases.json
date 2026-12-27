@@ -858,5 +858,35 @@
   "message": "Use a factor of safety of 2. Each ledge is half the difference between one layer and the next.",
   "factor": 2,
   "without": "Use. Each ledge is half the difference between one layer and the next."
+ },
+ {
+  "message": "Is it still elastic? What about the fitting factor?",
+  "factor": null,
+  "without": "Is it still elastic? What about the fitting factor?"
+ },
+ {
+  "message": "Use a factor of safety of 1.5. What about the fitting factor?",
+  "factor": "named",
+  "without": "Use. What about the fitting factor?"
+ },
+ {
+  "message": "Is it still elastic with a factor of safety of 2? How about the knock-down for heat?",
+  "factor": "named",
+  "without": "Is it still elastic? How about the knock-down for heat?"
+ },
+ {
+  "message": "Use a factor of safety of 2. What of the scatter factor?",
+  "factor": "named",
+  "without": "Use. What of the scatter factor?"
+ },
+ {
+  "message": "Use a factor of safety of 2. What is the factor of safety?",
+  "factor": 2,
+  "without": "Use. What is the factor of safety?"
+ },
+ {
+  "message": "Use a factor of safety of 2. What about the bond?",
+  "factor": 2,
+  "without": "Use. What about the bond?"
  }
 ]

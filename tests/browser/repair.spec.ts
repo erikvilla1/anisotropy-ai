@@ -625,6 +625,22 @@ test("the patch analysis is answered, its largest shear marked on the 3D repair,
   await expect(peak.getByTestId("repair-chat-heading")).not.toHaveText(title);
 });
 
+test("a question of another repair is told which repair the result is for, and an answer says which repair it was read from (ADR-0136 amendment 13)", async ({ page }) => {
+  await playRepairs(page);
+  await openExample(page);
+  for (const question of ["What is the elastic limit with a bondline of 0.3 mm?", "What is the largest shear stress at twice the load?", "What should I change if the hole is 60 mm?"]) {
+    const told = await ask(page, question);
+    await expect(told).toHaveAttribute("data-kind", "other-case");
+    await expect(told).toContainText("The repair worked: a flush repair, deepest cut 25 mm, 4 steps each 12.5 mm");
+    await expect(told).not.toContainText("12.65");
+    await expect(told).not.toContainText("237.1");
+  }
+  const answer = await ask(page, "What is the largest shear stress with 4 steps?");
+  await expect(answer.getByTestId("repair-chat-heading")).toContainText("12.65 MPa");
+  await expect(answer.getByTestId("chat-solved-for")).toContainText("Solved for: a flush repair, deepest cut 25 mm, 4 steps each 12.5 mm");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/repair-other-case.png` });
+});
+
 test("the plies' largest stress and the first ply are answered as a ply's and marked on that ply of the 3D repair (ADR-0136 amendment)", async ({ page }) => {
   await playRepairs(page);
   await openExample(page);
@@ -1494,4 +1510,55 @@ test("a factor of safety said in the talk is said once beside every load of the 
     expect((await summary.innerText()).replace(/\s+/g, " ").match(line), await summary.innerText()).toHaveLength(1);
   }
   await expect(page.locator("main")).not.toContainText("No factor of safety is applied");
+});
+
+test("where the newest steps cannot be worked, an answer is said of the repair it was worked from (ADR-0136 amendment 13)", async ({ page }) => {
+  await playRepairs(page, (body) => ((body.repair?.applied as Record<string, unknown> | undefined)?.load === 300
+    ? { status: 503, body: { detail: "busy" } } : { status: 200, body: ANSWER }));
+  await openExample(page);
+  await expect(await ask(page, "What is the largest shear stress?")).not.toContainText("The steps have changed since");
+  const load = page.getByTestId("repair-applied-load");
+  await load.fill("300");
+  await load.blur();
+  await expect(page.getByText("The results shown are for the last repair that could be worked.").first()).toBeVisible();
+  const plain = await ask(page, "What is the largest shear stress?");
+  await expect(plain).toContainText("12.65 MPa");
+  await expect(plain).toContainText("The steps have changed since");
+  await expect(plain).toContainText("load 100 N/mm.");
+  await expect(plain).not.toContainText("load 300 N/mm");
+  const asked = await ask(page, "What is the largest shear stress at 300 N/mm?");
+  await expect(asked).toContainText("Nothing here is worked for a load of 300 N/mm");
+  await expect(asked).not.toContainText("12.65");
+});
+
+test("a run asked for in the chat is said of the repair it was solved for, also when it follows a new load or the hand calculation refused that load (ADR-0136 amendment 13)", async ({ page }) => {
+  const load = (body: Sent) => (body.repair?.applied as Record<string, number>).load;
+  const solved = (at: number) => ({ status: 200, body: at === 100 ? SOLVE : atLoad(at) });
+  let refused = false;
+  await playRepairs(page, (body) => (refused && load(body) === 200 ? { status: 503, body: { detail: "busy" } } : { status: 200, body: ANSWER }), (body) => solved(load(body)));
+  await page.route("**/v1/repairs/scale", (route) => {
+    const { status, body } = solved(load(route.request().postDataJSON()));
+    return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  await openExample(page);
+  const field = page.getByTestId("repair-applied-load");
+  const set = async (to: string) => { await field.fill(to); await field.blur(); };
+  await set("200");
+  await ask(page, "solve the slice");
+  const slice = page.getByTestId("repair-chat-answer").first();
+  await expect(slice).toContainText("Largest shear 23.1 MPa");
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 200\sN\/mm\.$/);
+  await set("100"); // the slice follows the load, and its line with it
+  await expect(slice).toContainText("Largest shear 11.55 MPa");
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 100\sN\/mm\.$/);
+  // the bond, followed for the repair as it stands; after a change it shows no number, so no line
+  const bond = await ask(page, "follow the bond until it lets go");
+  await expect(bond).toContainText("lets go at");
+  await expect(bond.getByTestId("chat-solved-for")).toHaveText(/load 100\sN\/mm\.$/);
+  refused = true;
+  await set("200");
+  await expect(slice).toContainText("Largest shear 23.1 MPa");
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 200\sN\/mm\.$/);
+  await expect(bond).toContainText("The repair changed since");
+  await expect(bond.getByTestId("chat-solved-for")).toHaveCount(0);
 });

@@ -58,7 +58,7 @@ _NAMES = (rf"{SAFETY_NAME}|\bfactor(?:s|ed|ing)?\b|\bknock(?:ed|s|ing)?[\s-]*dow
     rf"\b{_HOLDS}\s+(?:(?:is|are|was|were|be|been|being|gets?|has|have|must|should|to|needs?|then|also|only)\s+){{0,4}}(?:{_WEAKENS}|falls?|fell|goes\s+down|sinks?|suffers?|los(?:es?|t))\b")
 _NAMES_NONE = (r"\b(?:no|without|zero|ignor(?:e|es|ing)|neglect(?:s|ing)?|exclud(?:e|es|ing)|(?:do\s+not|don['’]?t|never)\s+(?:use|apply|include|count|"
     r"add|take|put|need|want|have))\s+(?:(?!and\b|but\b|on\b|for\b|with\b|than\b|forget)[a-z-]+\s+){0,3}\Z")
-_NAMES_ASKED = (r"\b(?:(?:what|which|how)(?:['’]?s)?\s+(?:(?!(?:with|under|including|and|after|before|if|when|given|using|at|hold|holds|carry|load|loads|"
+_NAMES_ASKED = (r"\b(?:(?:what|which|how)(?:['’]?s)?\s+(?!of\b)(?:(?!(?:about|with|under|including|and|after|before|if|when|given|using|at|hold|holds|carry|load|loads|"
     r"for|on|has|have|needs?|allowed?)\b)[a-z]+\s+){0,5}|(?:show|give|tell|list|report|print)\s+(?:me|us)\s+(?:(?:the|its|all|each|every|"
     r"this|that|what|is)\s+)*|any\s+)\Z")
 _SAME_ONE = r"\b(?:the|that|this|same|my|our)\s+(?:same\s+)?\Z"

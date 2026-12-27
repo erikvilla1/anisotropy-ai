@@ -508,3 +508,12 @@ test("a statement beside a counted factor that nothing reads is quoted under the
     assert.equal(recordOf(statedFactors(Q, [F, plain, Q])).beside, undefined, plain);
   for (const said of ["Do it to ultimate.", "Give the glue less credit.", "Do not trust the glue fully.", "Should be lower when hot.", "Heat too.", "Keep 10 N/mm in hand.", "The glue is good for 30 MPa only.", "No trust in the glue.", "Run the bond lower."]) assert.equal(recordOf(statedFactors(Q, [F, said, Q])).beside?.length, 1, said);
 });
+
+test("a factor brought up as a question is asked about by its name, and a question of the factor itself is not", () => {
+  const found = (question: string) => { const talk = ["Use a factor of safety of 1.5.", question]; return questionAnswered(question, "number", SOLVED, talk).found; };
+  for (const words of ["What about the fitting factor?", "How about the knock-down for heat?", "And the fitting factor?", "What of the fitting factor?"]) {
+    const said = found(`Is it still elastic? ${words}`);
+    assert.ok(said.heading === WHICH_FACTOR && said.lines.some((line) => line.includes(words.replace(/^And |\?$/g, "").replace(/^.*?(?=fitting|knock)/, ""))), `${words}: ${said.heading} ${said.lines.join(" ")}`);
+  }
+  for (const words of ["What is the factor of safety?", "What about the bond?", "Which factor is that?"]) assert.match(found(`Is it still elastic? ${words}`).heading, /^Yes, by hand: .* 150 N\/mm$|^No/, words);
+});

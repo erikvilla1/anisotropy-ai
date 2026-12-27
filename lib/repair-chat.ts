@@ -13,12 +13,13 @@ import {
   NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
-import { askedLevel, askForNumber } from "./asked-level";
+import { askedLevel, askForNumber, quantitiesIn } from "./asked-level";
+import { amountOnLoad, LOAD_FIGURE } from "./load-multiple";
 import { factorPhrases, spaced } from "./factor-words";
 import { numbersLeft } from "./numbers-left";
-import { askedAgain, askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
+import { askedAgain, askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, withoutUnread, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
-import { atLevel, levelOf, PULL, PUSH, putIn, type LevelSaid } from "./repair-level";
+import { atLevel, levelOf, PULL, PUSH, putIn, withoutLoadAsked, YES_NO, type LevelSaid, type RepairAt } from "./repair-level";
 import { CHANGES_IT, ELASTIC_AT, loadIn, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, shareAfter, sharedBefore, SPEAKS_OF_FACTOR, unfinished } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -28,6 +29,8 @@ import { asksSearch } from "./design-search";
 import { repairWorking, type ShownWorking } from "./model-working";
 import type { RepairPart } from "./repair-model";
 import { asksWorking } from "./result-working";
+import { repairOtherCase, repairOtherCaseLines, repairSolvedFor } from "./repair-other-case";
+import { CHANGED, listed } from "./named-case";
 
 /** Every way the repair's chat answers a message; `repair-plan` is a change or a sweep and another step in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -70,7 +73,13 @@ export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: numbe
 export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "plystress" | "first" | "forces" | "size" | "steps" | "layup" | "stated" | "verdict" | "bond" | "carries"
   | "analysis" | "working";
 
-export type RepairAsk =
+export type RepairAsk = RepairRead & {
+  /** The message as typed, which a question of another case than the repair worked is told by (ADR-0136 amendment 13). */
+  text?: string;
+  /** The question is of the repair as its own message made it (`readPlannedAsk`): a plan stated it in values, or changed it ("doubled"). */
+  made?: "stated" | "changed";
+};
+type RepairRead =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
   | { route: "repair-change"; change: RepairChange | null; problem: string | null; asks: boolean; panel?: string }
   /** A sweep: read whole, or not; `assumed` says what the page took when the message named no quantity. */
@@ -278,7 +287,7 @@ function changeOf(text: string, kind: RepairKind): RepairAsk | null {
   if (describesRepair(text)) return change(`One value at a time: send each change as its own message, for example ${example}.`);
   // one step's own length is a list of every ledge's, which the chat does not write: never set them all to it (ADR-0136 amendment 8)
   if (quantity === "step_length" && (verb || values.length) && namesOneStep(text, values)) return change(ONE_STEP_HERE[kind], false, "repair-damage");
-  const relative = values.some((v) => v.kind === "relative") || /\bby\s+\d|\btimes\b|\b(?:double|halve|half|twice|triple)\b/.test(text) || BY_AN_AMOUNT.test(text);
+  const relative = values.some((v) => v.kind === "relative") || /\bby\s+\d|\btimes\b|\b(?:double|halve|half|twice|triple)\b/.test(text) || BY_AN_AMOUNT.test(text) || (quantity === "load" && amountOnLoad(text) !== null);
   if (relative || (!values.length && (RELATIVE.test(text) || verb))) {
     return change(`To what value? The chat sets ${QUANTITY_WORDS[quantity]} to the value you give and does not work one out: for example ${example}.`, true, QUANTITY_PANEL[quantity]);
   }
@@ -357,6 +366,8 @@ function sweepOf(text: string, kind: RepairKind): RepairAsk | null {
   const named = withUnit ?? outside.find((v) => v.kind === null
     && /\b(?:at|for|under|to|of|carry|carries|carrying|take|takes|hold|holds|reach|reaches|restore|restores|back|elastic at|up to)\s*$/.test(text.slice(0, v.at))
     && !(found.quantity === "steps" && new RegExp(String.raw`^\s*(?:,|and\b|or\b|equal\b|steps?\b)`).test(text.slice(v.end))));
+  // "that holds 40 N/mm more": a change of the load, never the load itself (amendment 15)
+  if (named && amountOnLoad(text)) return sweep("At what load must it stay elastic? The chat does not work a load out from the one stated: give it as one number, for example “at 230 N/mm”.");
   if (named) { found.load = named.value; if (named.unit) found.load_unit = named.unit; }
   if (picking && found.load === undefined) {
     if (stress) return sweep("Name the load per unit width the adhesive is to stay elastic at, not a stress: for example “the smallest step length that stays elastic at 230 N/mm”.");
@@ -416,7 +427,8 @@ const PAST = /\b(?:past|not (?:still )?elastic|no longer elastic)\b/;
 
 function topicOf(text: string): RepairTopic | null {
   // a strength or a fracture energy the adhesive states is a value of the file, not the bond's failure
-  if (BOND_FAILS.test(text) && !/\b(?:peel|shear) (?:stress|strength)\b/.test(text) && !ENERGY.test(text)) return "bond";
+  const change = amountOnLoad(text); // "if 40 N/mm comes off": the load's words, not the bond's
+  if (BOND_FAILS.test(change ? text.replace(change.phrase, " ") : text) && !/\b(?:peel|shear) (?:stress|strength)\b/.test(text) && !ENERGY.test(text)) return "bond";
   if (/\bpeel/.test(text)) return "peel";
   if (/\bfirst ply\b|\bwhich ply\b|\bply (?:fails?|failure|stress(?:es)?)\b|\bplies fail\b/.test(text)) return "ply";
   if (/\b(?:what|which)\b.*\b(?:first|governs?)\b|\bfails? first\b|\bcomes? first\b|\blimit first\b|\bweakest\b|\bcritical\b|\bgovern/.test(text)) return "first";
@@ -472,8 +484,64 @@ function following(text: string, before: RepairAsk | undefined): RepairAsk | nul
   return null;
 }
 
+/** The routes that answer from the repair on the page, or work changes of it. */
+const FROM_RESULT = new Set<RepairRoute>(["repair-result", "repair-reference", "repair-sweep", "repair-suggest", "repair-search"]);
+/** The questions whose answer is a load itself, or is compared at the load named: a load in them names no other case. */
+const AT_ANY_LOAD = new Set<RepairTopic>(["elastic", "verdict", "limit", "bond", "carries", "ply", "first"]);
+/** The questions of what gives as the load grows, or at what load. */
+const WHAT_GIVES = new Set<RepairTopic>(["limit", "bond", "carries", "ply", "first"]);
+/** The questions a stress may be set beside. */
+const OF_A_STRESS = new Set<RepairTopic>(["shear", "peel", "plystress", "verdict"]);
+/** A value alone ("300 N/mm", "8 steps"), or a change said with none. */
+const VALUE_ALONE = /^(?:another case|[-−]?[\d.,]+ (?!°|deg).*|(?:a|an|plies in each step) .*\d.*)$/;
+
+/** What the reader says of a number it cannot place. */
+const UNPLACED = /^(?:another case|[-−]?[\d.,]+ (?!°|deg).*)$/;
+
+/** What is said of a question that names another case than the repair on the page, whatever reader took it; null where it names none. `atLoad`:
+ * the page answers at the load the question names (`withoutItsLoad`), so that load is no other case. */
+export function repairElsewhere(ask: RepairAsk, repair: RepairDescription, atLoad = false): RepairSaid | null {
+  if (!ask.text || (ask.route === "repair-reference" && !ask.topic)) return null; // our pages alone, with nothing of this repair beside them
+  const load = valueAt(repair, "applied.load");
+  // asked under a push of a repair that is pulled: told that only a pull is followed, with no number of this repair
+  if (ask.route === "repair-result" && ask.pushed && !(typeof load === "number" && load < 0)) return null;
+  if (ask.route === "repair-result" && ask.unread) return null; // the page asks which load is meant
+  const topic = ask.route === "repair-result" ? ask.topic : null, gives = topic !== null && WHAT_GIVES.has(topic);
+  // "at 20 MPa": a number whose unit is no load per width, which the answer asks about (amendment 16); beside a property's name it is the property's
+  const asksUnit = ask.route === "repair-result" && ask.load?.unit !== undefined && !LOAD_UNITS.has(ask.load.unit) && !/\b(?:modulus|stiffness|strength|allowable)\b/i.test(ask.text) ? `${ask.load.value} ${ask.load.unit}`.toLowerCase() : null;
+  const read = repairOtherCase(ask.text, repair, { compared: atLoad || (ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed), strength: topic === "verdict" || (gives && topic !== "limit"), grows: gives || (topic === "verdict" && /^\s*(?:where|what|which|when|how)\b/i.test(ask.text)),
+    stress: topic !== null && OF_A_STRESS.has(topic), shares: topic === "forces", sense: ask.route === "repair-result" && ask.topic === "plystress" && !/\bshe[ae]r/i.test(ask.text) });
+  const found = read && { ...read, named: read.named.filter((name) => name.toLowerCase() !== asksUnit)
+    .map((name) => name.replace(/\d+\.\d{5,}/g, (n) => String(Number(Number(n).toPrecision(4))))) }; // a load written in another unit, "20 lb/ft", has many digits
+  // where every value the reader can place is this repair's own, one it cannot place is too, and so is a change in words that was made
+  if (ask.made && found?.named.every((name) => UNPLACED.test(name)) && (ask.made === "changed" || !CHANGED.test(ask.text))) return null;
+  // a sweep names the values it tries, and a question of why, of whether more is better or of a better repair may speak of more or less of something
+  const asksValue = ask.route === "repair-reference" && !!ask.topic && /^\s*(?:(?:and|so|but)\s+)?what(?:'s|\s+is|\s+are|\s+was|\s+would|\s+will)\b/i.test(ask.text);
+  const other = !found || ask.route === "repair-result" || asksValue ? found
+    : { ...found, held: [], named: found.named.filter((name) => (ask.route === "repair-sweep" ? !VALUE_ALONE.test(name) : name !== "another case")) };
+  if (!other?.named.length) return null;
+  // a load to hold or a value no part of the repair has ("under 10 MPa") is a goal; a size of the repair is another repair, as anywhere else
+  if ((ask.route === "repair-search" || ask.route === "repair-suggest") && other.named.every((name) => UNPLACED.test(name) || /^a load of /.test(name))) return said("other-case", "This search takes no goal of its own", [
+    `Nothing was tried for ${listed(other.named)}: it works changes of the repair at the load stated and ranks what it finds.`, "Ask for a better repair or a change to try, or set the load first, then ask this of what it gives."], { named: other.named });
+  const words = repairOtherCaseLines(other, repair);
+  return ask.route === "repair-reference" ? said("reference", "Answered from our reference pages", [words.lines[0]], { topic: ask.topic })
+    : said("other-case", words.heading, words.lines, { named: other.named });
+}
+
+/** A question a plan asks of the repair its own steps have left, or one asked again after a change: the change it speaks of is in that
+ * repair already ("the largest shear after adding a step"), and a whole statement of the repair is the repair itself. `changed`: a step
+ * before it stated or changed the repair, so a change said in words ("if the load is doubled") was read by the plan; a value the reader
+ * places, and the repair does not have, is another case all the same. */
+export function readPlannedAsk(question: string, kind: RepairKind = "flush", changed = false, talk?: readonly string[]): RepairAsk {
+  const ask = readRepairAsk(question, kind, undefined, talk);
+  if (!ask.text) return ask;
+  const made = /\b(?:after|with|by|once|when|if|now\s+that)\s+(?:(?:the|you|we|i|it)\s+)?(?:(?:add|remov|chang|mak|sett|doubl)(?:e|es|ed|ing)?|added|made|set|extra|new)\b(?![^,;?.]*\d)[^,;?.]*\b(?:steps?|ledges?|change|bond\s*-?\s*line|overlap)\b/gi;
+  const stated = (plain(question).match(VALUE_WITH_UNIT)?.length ?? 0) >= 3, how = changed ? "changed" : stated ? "stated" : null; // stated and asked in one sentence, which `describesRepair` calls a question
+  return { ...ask, text: describesRepair(question) ? undefined : ask.text.replace(made, " "), ...(how ? { made: how } : {}) };
+}
+
 /** The number a reading takes as a load, or as a size it sets; null where it takes none. */
-function numberTaken(ask: RepairAsk): { value: number; unit?: string; load: boolean } | null {
+function numberTaken(ask: RepairRead): { value: number; unit?: string; load: boolean } | null {
   if (ask.route === "repair-change") return ask.change?.action === "set" ? { value: ask.change.value, unit: ask.change.unit, load: ask.change.quantity === "load" } : null;
   if (ask.route === "repair-result") return ask.load ? { ...ask.load, load: true } : null;
   return ask.route === "repair-sweep" && ask.sweep?.load !== undefined ? { value: ask.sweep.load, unit: ask.sweep.load_unit, load: true } : null;
@@ -569,7 +637,7 @@ function unitLost(message: string, { value, unit }: { value: number; unit?: stri
   return bare ? null : unknown;
 }
 /** A number a sweep or a question is asked at whose unit is no load per width, "at 2 N/mm/mm", which the reading left out; null where none is. */
-function leftOut(message: string, ask: RepairAsk): string | null {
+function leftOut(message: string, ask: RepairRead): string | null {
   if (!(ask.route === "repair-sweep" && ask.sweep) && !(ask.route === "repair-result" && (ask.topic === "elastic" || ask.topic === "verdict") && !ask.times && !ask.unread)) return null;
   const low = message.replace(/\s+/g, " ").toLowerCase(), v = written(low).find((w) => (w.kind === "other" || w.kind === "relative" || (w.unit === "in" && OTHER_UNIT.test(low.slice(w.end)))) && /\b(?:at|under|carry|hold|take)\s*$/.test(low.slice(0, w.at)));
   return v ? unitLost(message, v) : null;
@@ -582,11 +650,17 @@ export function readRepairAsk(typed: string, kind: RepairKind = "flush", before?
   const ask = readUnsigned(said, kind, before, talk);
   // "set the load to −150 N/mm": the sign is no part of a number the patterns read
   const read = ask.route === "repair-change" && !ask.change && MINUS_LOAD.test(said) ? readUnsigned(said.replace(MINUS_LOAD, "$1"), kind, before, talk) : ask;
-  return withSense(said, read.route === "repair-change" && read.change ? read : ask, before);
+  const whole = withSense(said, read.route === "repair-change" && read.change ? read : ask, before);
+  if (!FROM_RESULT.has(whole.route)) return whole;
+  // the words held to the repair on the page (amendment 13): the factor's own name no case; a fragment that leans on the message before it
+  // ("and at 400 N/mm?") asks of the case that message named
+  const waits = "waits" in whole ? whole.waits ?? [] : []; // a change the message holds is said to wait, and is not what is asked about
+  const text = askedWithoutFactor(withoutNone(loadsSpelled(withoutUnread(waits.reduce((all, change) => all.replace(change, " "), said))))), leans = before?.text && following(plain(text).replace(/[?!.]+$/, "").trim(), before);
+  return { ...whole, text: leans ? `${before.text} ${text}` : text };
 }
 /** What a message asks with the load's unit held: a load per width is read in any unit, and one whose unit is another is asked for, never read
  * without it (ADR-0136 amendment 16). */
-function readUnsigned(said: string, kind: RepairKind, before?: RepairAsk, talk?: readonly string[]): RepairAsk {
+function readUnsigned(said: string, kind: RepairKind, before?: RepairAsk, talk?: readonly string[]): RepairRead {
   const message = loadsSpelled(said), ask = readCounted(said, message, kind, before, talk), taken = numberTaken(ask), load = taken?.load ? taken : null;
   // a question's load keeps its own unit, "2 kN", which the answer asks about; a load per width said as a share of the load is asked about here
   const own = ask.route === "repair-result" && load?.unit !== undefined && !LOAD_UNITS.has(load.unit);
@@ -594,11 +668,11 @@ function readUnsigned(said: string, kind: RepairKind, before?: RepairAsk, talk?:
   if (lost === null) return ask;
   if (ask.route === "repair-change") return change(notALoad(lost), true, "repair-loads");
   if (ask.route === "repair-sweep") return { route: "repair-sweep", sweep: null, problem: notALoad(lost), asks: true };
-  const { load: _load, times: _times, ...rest } = ask as Extract<RepairAsk, { route: "repair-result" }>;
+  const { load: _load, times: _times, ...rest } = ask as Extract<RepairRead, { route: "repair-result" }>;
   return { ...rest, unread: notALoad(lost) };
 }
 /** What a message asks, with the factor of safety in it: `message` is `said` with its loads in units the engine has. */
-function readCounted(said: string, message: string, kind: RepairKind, before?: RepairAsk, talk?: readonly string[]): RepairAsk {
+function readCounted(said: string, message: string, kind: RepairKind, before?: RepairAsk, talk?: readonly string[]): RepairRead {
   const ask = readWithFactor(message, kind, before), taken = numberTaken(ask);
   if (saidFactor(message) === "named" && ["repair-change", "repair-result", "repair-reference", "repair-sweep"].includes(ask.route)) {
     const asked = askedBesideNumbers(message, kind, ask);
@@ -625,19 +699,19 @@ function readCounted(said: string, message: string, kind: RepairKind, before?: R
   }
   if (ask.route === "repair-sweep") return { route: "repair-sweep", sweep: null, problem: SWEEP_FACTOR, asks: true };
   const asked = questionSaid(message, kind) ?? { route: "repair-result", topic: "verdict" };
-  if (asked.route !== "repair-result") return { ...asked, safety } as RepairAsk;
+  if (asked.route !== "repair-result") return { ...asked, safety } as RepairRead;
   const judged = asked.topic === "verdict" || asked.topic === "elastic", times = (asked.times ?? 1) * (judged && typeof safety === "number" ? safety : 1), { times: _, ...rest } = asked;
   return { ...rest, ...(times !== 1 && !asked.unread ? { times } : {}), safety };
 }
 const LOAD_SET = /\b(?:load|loading|pull|tension)\s*(?:to|=)\s*-?\d/;
 /** Whether a reading's bare number is the load an elastic question or sweep is judged at, in a conversation where no factor has been spoken of:
  * "is it still elastic at 200?" is answered at 200 in the repair's own unit, which the answer names. Up to 20 it may be a multiple, so it is asked about. */
-function elasticAtBare(message: string, ask: RepairAsk, talk: readonly string[] | undefined): boolean {
+function elasticAtBare(message: string, ask: RepairRead, talk: readonly string[] | undefined): boolean {
   const taken = numberTaken(ask);
   if (!talk || !taken?.load || taken.unit !== undefined || taken.value <= 20 || !(ask.route === "repair-sweep" || (ask.route === "repair-result" && ask.topic === "elastic"))) return false;
   return ![message, ...talk].some(mayStateFactor) && ELASTIC_AT.test(plain(message)) && written(plain(message)).filter((v) => v.kind === null).length === 1;
 }
-function readWithFactor(message: string, kind: RepairKind, before?: RepairAsk): RepairAsk {
+function readWithFactor(message: string, kind: RepairKind, before?: RepairAsk): RepairRead {
   const safety = saidFactor(message), read = readAsk(factorInFigures(message), kind, before);
   if (safety === undefined) return read.route === "repair-result" && read.topic === "verdict" ? readAsk(withoutNone(message), kind, before) : read;
   // a change takes its value from what is left: "at what load does it yield with a factor of safety of 2" sets no load of 2
@@ -672,7 +746,7 @@ export function sweepTold(message: string, kind: RepairKind, factor: number): Re
 }
 const SWEEP_FACTOR = `${WHICH_FACTOR} ${NOT_ONE_FACTOR} State one, as a number: for example “the smallest repair that stays elastic at 100 N/mm with a factor of safety of 2”.`;
 
-function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairAsk {
+function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairRead {
   const text = plain(message).replace(/[?!.]+$/, "").trim();
   const follows = following(text, before);
   if (follows) return follows;
@@ -843,6 +917,8 @@ export type RepairSaid = {
   steps?: string[]; mark?: RepairMark; suggest?: RepairSuggest;
   /** the working behind its limits, from the report (results plan, slice 6; ADR-0160) */
   working?: ShownWorking;
+  /** the repair the answer was read from, said under it by code (ADR-0099 amendment 19) */
+  solvedFor?: string;
 };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}, panel?: string, offer?: RepairOffer): RepairSaid =>
@@ -855,7 +931,7 @@ const numbered = (n: number, one: string, many: string): string => `${n} ${n ===
  * the repair as it stands, whether an older solve is kept, and what a solve still needs; and the same of the bond followed until it
  * lets go (ADR-0140), `bondNeeds` null where the analysis service follows no bonds; and the same of the repair carried with its plies
  * damaging (ADR-0141), with its second run on a finer mesh when there is one, and `pliesRunning` what a run under way is doing. */
-export type RepairHeld = { /** what a factor of safety stated allows of the loads held, as the engine worked it (amendment 14) */ safety?: RepairSafety; repair: RepairDescription; report: RepairReport | null; slice: SliceReport | null; sliceStale: boolean; needs: readonly SolveNeed[];
+export type RepairHeld = { /** what a factor of safety stated allows of the loads held, as the engine worked it (amendment 14) */ safety?: RepairSafety; repair: RepairDescription; /** the one the page's steps state now, where that is another than `repair`, the one the results were worked from, and is not worked */ steps?: RepairDescription | null; report: RepairReport | null; slice: SliceReport | null; sliceStale: boolean; needs: readonly SolveNeed[];
   bond?: BondReport | null; bondStale?: boolean; bondNeeds?: readonly SolveNeed[] | null;
   plies?: PliesReport | null; pliesFiner?: PliesReport | null; pliesSettle?: PliesReport | null; pliesStale?: boolean; pliesNeeds?: readonly SolveNeed[] | null; pliesRunning?: string | null };
 
@@ -1446,14 +1522,41 @@ function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): Repai
 }
 
 /** What the chat says to a message as read, from what the page holds. A change and a sweep are then worked by the API. */
+const LOAD_AT = new RegExp(String.raw`(?:\b(?:at|with|of|to|by|under)\s+)?${LOAD_FIGURE}`, "gi");
+/** Whether the page answers at the load a question names (amendments 14 and 15): judged there, or asking which load is meant with no Yes and no
+ * No. Its load, a push, a multiple of the load, a change of it and what the page quotes as not read name no other case then: the question is
+ * returned without them, with whether that load is the answer's own. Null where it is not so answered. */
+function withoutItsLoad(ask: RepairAsk, at: RepairAt | null, held: RepairHeld): { text: string; atLoad: boolean } | null {
+  if (ask.route !== "repair-result" || !ask.text || at?.stated) return null;
+  // a value of a stress is of the load solved; only whether a limit or a strength is reached is judged at another
+  const atLoad = AT_ANY_LOAD.has(ask.topic) || ((ask.topic === "peel" || ask.topic === "shear") && YES_NO.test(ask.level?.question ?? ask.text) && !/^\W*(?:what|where|how|which|when|why)\b/i.test(ask.text) && !quantitiesIn(ask.text).some((q) => q.dimension === "pressure"));
+  // "at twice the load", "with 40 N/mm less": the load it comes to is named, and no number is given for it
+  if (!atLoad && !ask.made && at?.plain != null && (at.times !== 1 || at.sum !== undefined)) return { text: `${withoutLoadAsked(ask.text, []).replace(LOAD_AT, "").replace(/[\s?.!]+$/, "")} at a load of ${shown(at.plain)} ${unitText(held.report!.units.force)}?`, atLoad };
+  if (!atLoad && !at?.problem && !ask.unread) return null;
+  const quoted = [...`${at?.problem ?? ""} ${ask.unread ?? ""}`.matchAll(/“([^”]+)”/g)].map((m) => m[1]);
+  return { text: withoutLoadAsked(ask.text, quoted, atLoad), atLoad };
+}
+
 export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
+  const ofResult = ask.route === "repair-result" || ask.route === "repair-reference";
   const at = levelOf(ask, held), put = putIn(ask, at, held); // the load or the multiple the question or the talk names (amendment 15)
   const answer = withFactor(put, atLevel(put, answerOf(put, held), held, at), held), waits = ask.route === "repair-result" || ask.route === "repair-reference" ? ask.waits ?? [] : [];
-  return waits.length ? { ...answer, lines: [...answer.lines, notMade(waits)] } : answer;
+  // a question of another repair is not answered from the one worked; a sweep, a search and a change to try start from the steps as they stand.
+  // Which factor is meant is asked first: nothing of a load is said there
+  const bare = withoutItsLoad(put, at, held), asked = bare && put.route === "repair-result" ? { ...put, text: bare.text, unread: undefined } : put;
+  const elsewhere = (held.report || ask.route !== "repair-result") && !(ofResult && answer.kind === "ask" && answer.data.factor === null) ? repairElsewhere(asked, ofResult ? held.repair : held.steps ?? held.repair, bare?.atLoad) : null;
+  if (elsewhere) return ofResult && held.steps ? { ...elsewhere, lines: [...elsewhere.lines.filter((line) => !line.startsWith("To find out")), STEPS_NOT_WORKED] } : elsewhere;
+  // a run asked for here is of the steps as they stand, and its numbers are read from the run the page keeps: the page says there what it was solved for
+  const read = ask.route === "repair-result" || (ask.route === "repair-reference" && answer.lines.length > 0), solvedFor = read && answer.kind !== "none" && answer.kind !== "ask" ? repairSolvedFor(held.repair) : null;
+  const lines = [...(solvedFor && held.steps ? [STEPS_NOT_WORKED] : []), ...answer.lines, ...(waits.length ? [notMade(waits)] : [])];
+  return { ...answer, lines, ...(solvedFor ? { solvedFor } : {}) };
 }
 /** The line on a change a message holds beside its question: it is not made, in the person's words. */
 export const NOT_MADE = "Not made yet: ";
 const notMade = (waits: readonly string[]): string => `${NOT_MADE}${waits.map((w) => `“${w}”`).join("; ")}. Send ${waits.length > 1 ? "each" : "it"} as its own message.`;
+/** Said of an answer read from a repair the steps no longer state (ADR-0136 amendment 13). */
+export const STEPS_NOT_WORKED = "The steps have changed since, and the repair they state now is not worked: this is for the repair before that change.";
+
 function answerOf(ask: RepairAsk, held: RepairHeld): RepairSaid {
   switch (ask.route) {
     case "repair-change":

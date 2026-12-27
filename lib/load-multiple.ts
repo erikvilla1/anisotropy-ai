@@ -1,6 +1,7 @@
 /** A load in figures with its multiple beside it (ADR-0136 amendment 15): what the reader of the load asked for (lib/repair-level.ts) and the
  * count of the numbers beside a factor of safety (lib/repair-safety.ts) both go by. Pure words: nothing is worked here. */
 import { NUMBER_SOURCE } from "./numbers";
+import { changesOfLoad } from "./load-change";
 import type { Span } from "./numbers-left";
 
 export const MULTIPLE = String.raw`(?:twice|thrice|double|triple|half|(?:${NUMBER_SOURCE}|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*(?:(?:times|x|×)(?![\w])|%|per\s?cent\b))`;
@@ -34,21 +35,7 @@ export function multiplesOfLoad(sentence: string): Span[] {
   return spans;
 }
 
-const UP = String.raw`(?:ris(?:es?|ing|en)|rose|go(?:es|ing|ne)?\s+up|went\s+up|increas(?:e|es|ed|ing)|gr(?:ows?|ew|own|owing)|climb(?:s|ed)?|jump(?:s|ed)?|rais(?:e|es|ed|ing)|up)`;
-const DOWN = String.raw`(?:drop(?:s|ped|ping)?|fall(?:s|en|ing)?|fell|go(?:es|ing|ne)?\s+down|went\s+down|decreas(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|lower(?:s|ed|ing)?|down)`;
-const AMOUNT = String.raw`(?:(?:a|an|about|around|another|extra|additional|further)\s+)*(${LOAD_FIGURE})`;
-/** What "more" is more than, where it is the load stated: "200 N/mm more than now". Any other load behind it is another sum. */
-const THAN_IT = String.raw`(?!\s+than\b(?!\s+(?:now|today|that|this|it|before|(?:the|its)\s+(?:(?:stated|applied|present|current)\s+)?load|(?:what\s+)?(?:it\s+)?is|stated)\b))`;
-const ADDS = [String.raw`\b${UP}\s+(?:by\s+)?${AMOUNT}`, String.raw`(?<!\bor\s+)(${LOAD_FIGURE})\s+(?:(?:more|extra|higher|greater|heavier|additional|further|on\s+top|added)\b${THAN_IT}|is\s+added\b|(?:above|over|on\s+top\s+of)\s+(?:the\s+(?:(?:stated|applied|present|current)\s+)?load|that|this|it|now)\b)`,
-  String.raw`\b(?:another|extra|additional|further|more|add(?:ing|ed)?|plus|and\s+then)\s+${AMOUNT}`];
-const TAKES = [String.raw`\b${DOWN}\s+(?:by\s+)?${AMOUNT}`, String.raw`(${LOAD_FIGURE})\s+(?:(?:less|lower|lighter)\b${THAN_IT}|is\s+(?:removed|taken\s+(?:off|away))\b|below\s+(?:the\s+(?:(?:stated|applied|present|current)\s+)?load|that|this|it|now)\b)`,
-  String.raw`\b(?:remov(?:e|ing)|subtract(?:ing)?|tak(?:e|ing)\s+(?:off|away)|minus|less)\s+${AMOUNT}`];
-/** A load said as an amount put on the load stated, "if the load rises by 200 N/mm", "200 N/mm more", or taken from it: the amount as written and
- * its sign, never the load itself. "Rises to 200 N/mm" is the load; null where no amount is said so. */
-export function amountOnLoad(text: string): { words: string; sign: 1 | -1 } | null {
-  for (const [patterns, sign] of [[ADDS, 1], [TAKES, -1]] as const) for (const pattern of patterns) {
-    const m = new RegExp(pattern, "i").exec(text);
-    if (m) return { words: m[1].trim(), sign };
-  }
-  return null;
-}
+/** A load said as an amount put on the load stated, "if the load rises by 200 N/mm", "200 N/mm more", or taken from it, "take 40 N/mm off the load":
+ * the amount as written, its sign and what it is measured from, never the load itself (`lib/load-change.ts`, one rule for every page). "Rises to
+ * 200 N/mm" is the load; null where no amount is said so. */
+export const amountOnLoad = changesOfLoad(LOAD_FIGURE);
