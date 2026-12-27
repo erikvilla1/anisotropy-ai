@@ -136,3 +136,13 @@ test("the setup says which way 0 degrees runs, which face side A is, and that th
   assert.equal(row("side", { map: map(false) }), `The side of ${id} that faces −z in the file's axes`);
   assert.equal(row("side", {}), undefined, "with no map of the part no side is guessed");
 });
+
+test("loads that read high are said above the report's first number and by their own run, with the first ply's crack in the page's words (ADR-0237 amendment 7)", () => {
+  const settled = answer("b", (r) => { r.step_rows = "The first row of elements at a step's end follows its plies."; r.states[2].starts.beside_step = true; });
+  const old = report(runsOf(run("a", FIRST)))!, now = report(runsOf(run("a", FIRST), run("b", settled)))!;
+  assert.match(old.high!, /^The loads with the patch can read far too high/);
+  assert.equal(now.high, null, "the reported run was worked since");
+  assert.deepEqual(now.runs.map((r) => r.high === null), [false, true]);
+  assert.match(now.runs[1].notes.join(" "), /^Run 1 was solved on a coarser mesh where a step ends/);
+  assert.match(now.answer.crack!, /cracks .*at about .* That load is an estimate/);
+});

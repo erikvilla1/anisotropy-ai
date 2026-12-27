@@ -29,6 +29,7 @@ function OneChange({ change: c, first }: { change: Change; first: boolean }) {
       {c.ask ? <p className="part-change-ask">“{c.ask}”</p> : null}
       {c.state === "solved" ? <><Rows rows={c.sizes} kind="sizes" /><Rows rows={c.loads} kind="loads" /></>
         : <p data-testid="part-change-says">{c.state === "unsolved" ? `Not solved, so it has no loads. ${c.says}` : `${c.says}.`}</p>}
+      {c.high ? <p className="studio-alert" role="status" data-testid="part-change-high">{keepUnits(c.high)}</p> : null}
       {c.notes.map((note) => <p key={note} className="studio-muted" data-testid="part-change-note">{keepUnits(note)}</p>)}
     </li>
   );

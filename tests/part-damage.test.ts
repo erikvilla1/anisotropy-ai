@@ -11,7 +11,7 @@ import { bucklingLoadWords } from "../lib/part-page";
 import { displays, markWords, probeLines, readField, scaleOf } from "../lib/part-field";
 import { notReadAgain, readKeptDamage,
   apartWords, changedSince,
-  circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown,
+  circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown, readsHigh,
   readDamageAsk, readDamagedPart, said, saysInches, stateOf, suggestedRows, type DamagedPart, type DamageSaid, type PartDamageAsk, type PartDamageJob,
 } from "../lib/part-damage";
 import { bannedIn } from "../lib/studio-copy";
@@ -112,6 +112,34 @@ test("the answer leads with the load the damaged part carries, gives the patch's
   assert.equal(damageAnswer({ ...HOLE, materials: [{ id: "M1", name: null, values: null, nu12: null, assumed: [], source: null, strengthBasis: {} }] }, PLATE, IN_POUNDS).material, "The strengths are the ones you stated for the plies: the loads are as good as they are.");
   assert.deepEqual(damageVerdict(HOLE, IN_POUNDS), { lead: `With the damage: ${loadShown(damaged.carries, IN_POUNDS).value}, ${shown(damaged.ofUndamaged! * 100, 3)} % of the undamaged part.`,
     text: "With the patch, up to ", value: loadShown(repaired.carries, IN_POUNDS).value, after: " if the bond holds.", tone: "none" });
+});
+
+test("a first ply that cracks earlier with the patch is said beside the load, with where and why, and as an estimate where a step ends (ADR-0237 amendment 7)", () => {
+  const [undamaged, damaged, repaired] = HOLE.states, load = (l: DamagedPart["states"][number]["starts"]) => said(loadShown(l, IN_POUNDS));
+  const crack = (starts: Partial<typeof repaired.starts>) => {
+    const result = { ...HOLE, states: [undamaged, damaged, { ...repaired, starts: { ...repaired.starts, ...starts } }] };
+    return { said: damageAnswer(result, PLATE, IN_POUNDS).crack, cell: damageRows(result, IN_POUNDS)[0].cells[2].shown.value };
+  };
+  const at = { ply: 18, plies: 21, angle: 90, in: "wall W1 under step 9" }, factor = 0.8 * damaged.starts.factor!;
+  const early = crack({ ...at, factor, besideStep: true });
+  assert.equal(early.said, `The first ply cracks earlier with the patch: at about ${load({ ...repaired.starts, factor })}, against ${load(damaged.starts)} without it. It is ply 18 of 21 (90°), wall W1 under step 9. `
+    + "Where a step ends, the plies that stop there pass their load to the few left beside them. That load is an estimate: the crack may come at about half of it, or lower still where a step is several plies thick.");
+  assert.ok(early.cell.startsWith("about "));
+  const late = crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: true });
+  assert.ok(late.said!.startsWith("With the patch the first ply cracks at about ") && late.said!.endsWith("where a step is several plies thick.") && !late.said!.includes("earlier"));
+  assert.equal(crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: undefined }).said, null, "a crack that comes no earlier, away from a step, needs no word");
+  assert.equal(damageAnswer({ ...HOLE, states: [undamaged, damaged] }, PLATE, IN_POUNDS).crack, null);
+});
+
+test("loads read where a step of the patch or shallow damage ends are said to read high, and no other", () => {
+  assert.match(readsHigh(HOLE)!, /^The loads with the patch can read far too high: the first ply's crack, the load carried and the adhesive's limit, by twice or more on some parts\./);
+  assert.match(readsHigh(HOLE)!, /ask for the damage to be worked again\.$/, "the recorded answer is one worked before the correction");
+  assert.equal(readsHigh({ ...HOLE, fineSteps: true }), null);
+  const moving = { ...HOLE, fineSteps: true, states: HOLE.states.map((s) => (s.is === "repaired" ? { ...s, moves: 0.0932 } : s)) };
+  assert.equal(readsHigh(moving), "A load where a step of the patch or the damage ends has not settled: it still moves by 9.3 % on a finer mesh, so it may read too high.");
+  const unpatched = { ...HOLE, states: HOLE.states.slice(0, 2), patch: null };
+  assert.equal(readsHigh({ ...unpatched, damage: { ...HOLE.damage, through: true } }), null, "a hole with no patch reads right");
+  assert.match(readsHigh({ ...unpatched, damage: { ...HOLE.damage, through: false } })!, /^The loads with the damage can read too high/);
 });
 
 test("damage that takes no load is said so, the first fibres still those beside the part's own hole", () => {

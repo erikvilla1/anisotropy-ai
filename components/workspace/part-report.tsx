@@ -45,11 +45,13 @@ export function PartReportPaper({ report: r, printed }: { report: PartReport; pr
         <p className="agent-report-meta">{printed}. The results are of run {r.run}{r.runs.length > 1 ? `, the last one solved of ${r.runs.length} listed` : ""}.</p>
       </header>
       {r.stands.length ? <div className="studio-alert" role="status" data-testid="part-report-stands">{r.stands.map((line) => <p key={line}>{line}</p>)}</div> : null}
+      {r.high ? <p className="studio-alert" role="status" data-testid="part-report-high">{keepUnits(r.high)}</p> : null}
       <section data-section="results">
         <h2><span className="agent-report-n">1</span>Results of run {r.run}</h2>
         <div className="agent-report-verdict">
           <p><strong>{keepUnits(answer.heading)}.</strong></p>
           {answer.patch ? <p>{keepUnits(answer.patch)}</p> : null}
+          {answer.crack ? <p data-testid="part-report-crack">{keepUnits(answer.crack)}</p> : null}
           {answer.caution ? <p>{answer.caution}</p> : null}
           {r.estimate ? <p>{r.estimate}</p> : null}
         </div>
@@ -82,7 +84,7 @@ export function PartReportPaper({ report: r, printed }: { report: PartReport; pr
         {r.dropped ? <p>{r.dropped === 1 ? "One earlier run is" : `${r.dropped} earlier runs are`} no longer kept with the part.</p> : null}
         <ol className="part-report-asked">{r.runs.map((run) => (
           <li key={run.n} data-run={run.n}><strong>Run {run.n}.</strong> {run.ask ? `Asked: “${run.ask}”` : "What was asked is not kept."}
-            {run.says ? ` Not solved: ${run.says}` : ""}{run.notes.map((note) => ` ${keepUnits(note)}`)}</li>
+            {run.says ? ` Not solved: ${run.says}` : ""}{run.high ? ` ${keepUnits(run.high)}` : ""}{run.notes.map((note) => ` ${keepUnits(note)}`)}</li>
         ))}</ol>
       </section>
       <section data-section="assumed">

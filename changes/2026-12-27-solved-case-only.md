@@ -1,0 +1,1 @@
+Fixed: on the coupon and plate pages, a hole, a size or an element size that was typed and not run is no longer taken for the result's own, and an answer says what the setup now holds that has not been run (ADR-0099 amendment 25).

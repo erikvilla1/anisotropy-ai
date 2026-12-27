@@ -4,7 +4,7 @@ import copy
 import json
 from pathlib import Path
 
-from anisotropy_api.kept_loads import with_the_warning
+from anisotropy_api.kept_loads import with_the_warning, with_todays_figure
 
 STRIP = json.loads((Path(__file__).resolve().parents[2] / "tests/fixtures/part-page/pulled-strip.json").read_text(encoding="utf-8"))
 
@@ -36,7 +36,7 @@ def test_a_kept_load_whose_break_began_in_part_of_the_part_is_never_handed_out_a
         found, words = after["progressive"], json.dumps(after)
         assert before == asked, "the kept answer itself is not written over"
         assert found["ultimate_settled"] is found["meshes_settled"] is found["mesh_settled"] is False and "had settled" not in words
-        assert "may read high, by up to 29 %" in found["says"] and "may read high, by up to 29 %" in after["standing"]["opening"]
+        assert "may read high, by up to 43 %" in found["says"] and "may read high, by up to 43 %" in after["standing"]["opening"]
         check = next(c for c in after["checks"] if c["name"] == "ultimate load")
         assert check["settled"] is False and check["left"] is None
         assert next(c for c in after["standing"]["checks"] if c["name"] == "ultimate load")["verdict"] == "warn"
@@ -50,3 +50,13 @@ def test_an_even_strip_an_answer_that_says_it_itself_and_any_other_answer_are_le
         event["elements"] = even["mesh"]["elements"]
     for result in (even, today, static):
         assert with_the_warning(result) is result
+
+
+def test_a_load_kept_with_the_first_figure_says_the_figure_measured_since():
+    today = STRIP["clamped"]["result"]
+    first = json.loads(json.dumps(today).replace("by up to 43 %", "by up to 29 %"))
+    first["progressive"]["may_read_high_measured_percent"] = 29
+    asked = copy.deepcopy(first)
+    assert with_todays_figure(first) == today and first == asked, "only the figure changes, and the kept answer is not written over"
+    for result in (today, kept("free"), {"analysis": "static"}, None):
+        assert with_todays_figure(result) is result

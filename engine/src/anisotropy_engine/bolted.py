@@ -60,6 +60,7 @@ import math
 
 import numpy as np
 
+from .another_material import left_behind
 from .bolted_across import Across, settle
 from .joint import FORCE_UNITS, MissingValues, _name, _number, _table, _tidy
 from .units import INCH, UNIT_SYSTEMS, to_si, units_of
@@ -359,6 +360,10 @@ class Bolted:
         name = self.members[side].get("name")
         if name:
             return name if name.lower().startswith(("the ", "each ")) else f"the {name}"
+        return self.place(side)
+
+    def place(self, side: str) -> str:
+        """What a member is in this joint, whatever it is called."""
         if self.kind == "patch":
             return "the skin" if side == "inner" else "the patch" if self.planes == 1 else "each patch"
         if self.planes == 2:
@@ -588,14 +593,15 @@ def _width_held(data: dict, table: dict, told: set[str]) -> None:
 
 
 def _came_from(table: dict, stated: dict[tuple, dict]) -> None:
-    """How the strengths and the width stated here were worked (`worked` of an entry), kept with the joint until they are stated again."""
+    """How the strengths and the width stated here were worked (`worked` of an entry), kept with the joint until the engineer states them again. A value that code
+    states again, or gives to another part, brings the working it had (`from`): it is not one that the engineer wrote."""
     told = dict(table.get("worked_from") or {})
     for (name, index, key), entry in sorted(stated.items(), key=lambda one: one[0][1] != "all"):
         if key in STRENGTHS or (name, key) == ("layout", "width"):
             for path in [f"members.{side}.{key}" for side in (SIDES if index == "all" else (index,))] if name == "members" else [f"{name}.{key}"]:
                 told.pop(path, None)
-                if entry.get("worked"):
-                    told[path] = str(entry["worked"]).split(" = ")[0]
+                if work := entry.get("worked") or entry.get("from"):
+                    told[path] = str(work).split(" = ")[0]
     if "width" not in (table.get("layout") or {}) or "width_from" in table["layout"]:
         told.pop("layout.width", None)
     if told:
@@ -1030,12 +1036,19 @@ def _wide(joint: Bolted) -> dict:
 
 
 def _strengths_used(joint: Bolted) -> list[dict]:
-    """Every strength the joint is worked with, and how it was worked where the message does not give it; nothing where all are as written and no change of strength is spoken of."""
+    """Every strength the joint is worked with, whoever gave it, and how it was worked where the message does not give it (ADR-0236 amendment 16). `taken`: a metal's strength in
+    tension that is its strength in bearing too, as none was stated."""
     told, stress = joint.data.get("worked_from") or {}, joint.system["stress"][0]
-    held = [("bolt", "bolt.shear_strength", "shear_strength", joint.bolt.get("shear_strength"))]
-    held += [(side, f"members.{side}.{key}", key, joint.members[side].get(key)) for key in STRENGTHS for side in joint.sides if not (key == "bearing_strength" and side in joint.bearing_taken)]
-    out = [{"of": of, "kind": key.removesuffix("_strength"), "value": value / stress} | ({"from": told[path]} if path in told else {}) for of, path, key, value in held if value is not None]
-    return out if joint.data.get("change_said") is True or any("from" in one for one in out) else []
+    held = [(side, f"members.{side}.{key}", key, joint.members[side].get(key)) for side in joint.sides for key in STRENGTHS if not (key == "bearing_strength" and side in joint.bearing_taken)]
+    held += [("bolt", "bolt.shear_strength", "shear_strength", joint.bolt.get("shear_strength"))]
+    return [{"of": of, "kind": key.removesuffix("_strength"), "value": value / stress} | ({"from": told[path]} if path in told else {})
+            | ({"taken": True} if key == "tension_strength" and of in joint.bearing_taken else {}) for of, path, key, value in held if value is not None]
+
+
+def _parts(joint: Bolted) -> dict:
+    """What each part is in the joint, with the name and the kind of material the plan holds for it, which stand beside its strengths."""
+    rows = [(side, joint.place(side), joint.members[side]) for side in joint.sides] + [("bolt", "the bolts", joint.bolt)]
+    return {of: {"is": place, **{key: row[key] for key in ("name", "material") if row.get(key)}} for of, place, row in rows}
 
 
 def _worked(joint: Bolted, level: float | None = None) -> dict:
@@ -1144,8 +1157,7 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
     if came := _width_came(joint, report.get("settled", {})):
         report["settled"] = came
     report["wide"] = _wide(joint)
-    if used := _strengths_used(joint):
-        report |= {"strengths": used, "change_said": joint.data.get("change_said") is True}
+    report |= {"strengths": _strengths_used(joint), "parts": _parts(joint), "change_said": joint.data.get("change_said") is True}
     evened = [check | {"load": check["load"] * (check["concentration"] if check["mode"] == "net_section" and joint.members[check["member"]].get("material") == "metal"
                                                 and joint.concentrations(check["member"])[1] in CONCENTRATIONS else 1.0)} for check in checks if check["load"] is not None]
     if first is not None and worst(evened)["load"] > first["load"] * (1 + _CLOSE):
@@ -1363,7 +1375,40 @@ def as_shares(data: dict) -> dict:
     return out
 
 
-def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
+OF_A_PLATE = ("name", "material", "modulus", "tension_strength", "bearing_strength", "shear_strength", "concentration")
+OF_A_BOLT = ("name", "modulus", "shear_strength", "stiffness")
+
+
+def bolted_left_behind(data: dict | None, table: dict, entries: list[dict], whole: bool = False) -> dict[tuple[str, str | None], dict[str, object]]:
+    """What each plate and the bolts held of the material they had before `entries` made `table` of `data`, by part, in the table's units
+    (`another_material.left_behind`): these values are not the new material's, and are not used."""
+    if whole or not data or data.get("units") not in UNIT_SYSTEMS:
+        return {}
+    before, paths = _in_units(data, table["units"]), [bolted_path(entry["path"]) for entry in entries]
+    lacks = " ".join(bolted_missing(data))
+    out = {}
+    for part, held, now, belongs in (*((("members", side), (before.get("members") or {}).get(side) or {}, (table.get("members") or {}).get(side) or {}, OF_A_PLATE) for side in SIDES),
+                                     (("bolt", None), before.get("bolt") or {}, table.get("bolt") or {}, OF_A_BOLT)):
+        stated = {key for name, index, key in paths if name == part[0] and index in (part[1], "all")}
+        left = left_behind(held, now, stated, belongs, kinds=("material",), lacked="modul" in lacks)
+        if left:
+            out[part] = {key: held[key] for key in left}
+    return out
+
+
+def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False, keep: bool = False) -> dict:
+    """The bolted joint a description gives (`_worked_out`). A plate or a bolt of another material leaves what was given for the one before
+    (`bolted_left_behind`): a strength is one material's, and without one its check is left out and named. `keep` holds those values, for one input
+    varied on purpose while the rest stands still."""
+    table = _worked_out(data, entries, whole)
+    for (name, side), left in ({} if keep else bolted_left_behind(data, table, entries, whole)).items():
+        row = table[name] if side is None else table[name][side]
+        for key in left:
+            row.pop(key, None)
+    return table
+
+
+def _worked_out(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The bolted joint a description gives (`_described`). The parts of the load that were stated for its rows are those of the joint they were
     stated of (ADR-0236 amendment 3): where the rows, the bolts in them or the width each has change and the parts are not stated anew, the
     load stays as it was, each row keeps its share of it, and with another number of rows, or of bolts in one row alone, the shares are no longer
@@ -1581,13 +1626,27 @@ def _hole_words(bolt: dict, unit: str) -> list[str]:
             f"in the {other:.6g} {unit} holes there are or in new ones of {hole:.6g} {unit}, whichever is weaker, as it is not clear whether the holes stay"]
 
 
+def _sides_said(table: dict) -> dict[str, str]:
+    """What each plate of a joint is called."""
+    if table.get("kind") == "patch":
+        return {"inner": "the skin", "outer": "the patch"}
+    return {"inner": "the middle plate", "outer": "each outer plate"} if table.get("shear") == "double" else {"inner": "the plate the load comes in through", "outer": "the plate the load leaves through"}
+
+
+def bolted_left_words(table: dict, left: dict[tuple[str, str | None], dict[str, object]]) -> list[tuple[str, str]]:
+    """What `bolted_left_behind` found, for each value the part and the value in words, as ("the middle plate", "tension strength of 450 MPa"): the
+    values themselves, without the name or the kind of material they were of."""
+    system, sides = UNIT_SYSTEMS[table["units"]], _sides_said(table)
+    said = {"concentration": "stress concentration factor"}
+    return [(sides[side] if side else "the bolts", f"{said.get(key, key.replace('_', ' '))} of {value:.6g} {system[kind][1] if (kind := (MEMBER_KEYS if side else BOLT_KEYS)[key]) in system else ''}".strip())
+            for (_, side), values in left.items() for key, value in values.items() if key not in ("name", "material")]
+
+
 def bolted_words(table: dict, entries: list[dict]) -> list[str]:
     """What a description stated, in words, a part for each thing it is about, each value as the table holds it in its units, with what was
     typed beside it where that was another unit: "the bolts: diameter 0.25 in, shear strength 95 ksi"."""
     system = UNIT_SYSTEMS[table["units"]]
-    patch, double = table.get("kind") == "patch", table.get("shear") == "double"
-    sides = {"inner": "the skin", "outer": "the patch"} if patch else {"inner": "the middle plate", "outer": "each outer plate"} if double else \
-        {"inner": "the plate the load comes in through", "outer": "the plate the load leaves through"}
+    patch, double, sides = table.get("kind") == "patch", table.get("shear") == "double", _sides_said(table)
     parts: dict[str, list[str]] = {}
 
     def held(path: tuple, entry: dict) -> str:
@@ -1693,11 +1752,12 @@ def width_unsaid(report: dict) -> float | None:
     return next((settled[key] for key in ("kept", "taken", "width", "worked", "each") if key in settled), None)
 
 
-def compare_bolted(data: dict, path: str, values: list, unit: str | None = None, beside: list[dict] | None = None) -> dict:
+def compare_bolted(data: dict, path: str, values: list, unit: str | None = None, beside: list[dict] | None = None, keep: bool = True) -> dict:
     """The same joint at several values of one input: the load it fails at, what fails first and how unevenly the bolts share the load at
     each, worked one by one; `not_checked` where a way of failing left out may come before it, and `in_all` the same load as a total force where the
     joint's own is told as one. A value the joint cannot take is kept with the reason. `beside`: entries that go with every value, as where a sentence says
-    that the holes stay. `holes` in a row is the hole its bolt was worked in, and `clearance` the room each bolt has in a new one."""
+    that the holes stay. A modulus is varied on its own, with the strengths there are, unless `keep` is false: then each value is another material's,
+    which has none of them. `holes` in a row is the hole its bolt was worked in, and `clearance` the room each bolt has in a new one."""
     if not isinstance(values, list) or not 2 <= len(values) <= COMPARED:
         raise ValueError(f"2 to {COMPARED} values are compared, one input at a time")
     if bolted_path(path) is None or bolted_path(path)[0] in ("units", "applied"):
@@ -1708,7 +1768,7 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None,
     for value in values:
         try:
             alone = one_alone(data, path, value)
-            table = describe_bolted(data, [{"path": path, "value": value, "unit": unit}, *(beside or []), *alone])
+            table = describe_bolted(data, [{"path": path, "value": value, "unit": unit}, *(beside or []), *alone], keep=keep and path.rpartition(".")[2] == "modulus")
             report = bolted_report(Bolted(table))
         except MissingValues as asked:
             if "strip" in (data.get("applied") or {}):  # a force of two readings, set beside itself on other widths
@@ -1718,7 +1778,7 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None,
         except ValueError as refused:
             rows.append({"value": value, "refused": str(refused)})
             continue
-        rows.append({"value": value, "failure": report["failure"], "shares": [row["share"] for row in report["rows"]],
+        rows.append({"value": value, "strengths": report["strengths"], "failure": report["failure"], "shares": [row["share"] for row in report["rows"]],
                      "highest_bolt": max(row["share"] / row["bolts"] for row in report["rows"]), "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False],
                      **({"holes": report["holes"]} if "holes" in report else {"holes": {"hole": table["bolt"]["hole_diameter"], "is": "kept", "said": True}} if path == "bolt.diameter" and "hole_diameter" in table["bolt"] else {}),
                      **({"in_all": in_all(data, report)[0]} if report["failure"] and "force" in (applied := data.get("applied") or {}) and "strip" not in applied else {}),
