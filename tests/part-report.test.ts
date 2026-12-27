@@ -89,3 +89,25 @@ test("a criterion nobody stated is said as that, and the runs are named in few w
   assert.deepEqual([[4], [1, 2], [1, 2, 3], [1, 2, 4]].map(runsWords), ["run 4", "runs 1 and 2", "runs 1 to 3", "runs 1, 2 and 4"]);
   assert.deepEqual(tablesOf(report(runsOf(run("a", FIRST), run("b", FIRST), run("c", FIRST), run("d", FIRST)))!.columns).map((t) => t.map((c) => c.n)), [[1, 2, 3], [4]]);
 });
+
+test("the report keeps every warning the details give, with the values nobody stated: near the supports, by hand, the side and Poisson's ratio", () => {
+  const near = answer("a", (r) => { r.states[0].near_supports = { ...r.states[0].carries, factor: r.states[0].carries.factor * 0.7 }; r.patch.adhesive.poisson = 0.35; r.patch.hand = { elastic_limit_N_per_mm: 500 }; });
+  const r = report(runsOf(run("a", near), run("b", answer("b", (x) => { x.patch.adhesive.poisson = 0.35; }))))!;
+  assert.equal(r.near, null, "the reported run has none");
+  const lines = (id: string) => r.assumed.find((g) => g.id === id)?.lines ?? [];
+  assert.equal(lines("near").length, 1);
+  assert.deepEqual(lines("near")[0].runs, [1]);
+  assert.ok(lines("near")[0].text.includes(said(loadShown(stateOf(near.result!, "undamaged")!.near!, { reference: LBF, inches: true }))));
+  assert.match(lines("adhesive")[0].text, /Poisson's ratio 0\.35, assumed: nobody stated it\.$/);
+  const first = report(runsOf(run("a", near)))!;
+  assert.ok(first.near?.startsWith("Read away from the supports") && first.hand?.startsWith("A slice through the middle worked by hand"));
+  assert.match(first.answer.sizes!, /cut from side [AB]/);
+  assert.ok(first.setup.some((x) => x.id === "place" && x.is.includes("centred at x")));
+  assert.equal(first.rows.find((x) => x.id === "repaired")!.name, "With the patch, if the bond holds");
+});
+
+test("the supports and the loads printed are the run's own too, not the page's present ones", () => {
+  const now = clone(SETUP) as PartSetup; now.supports = []; now.loads = [];
+  const then = setupRows(SETUP, null), printed = report(runsOf(run("a", FIRST)), { setup: now })!.setup;
+  for (const x of [...then.supports, ...then.loads]) assert.ok(printed.some((p) => p.id === x.id && p.is.includes(x.on)), x.id);
+});

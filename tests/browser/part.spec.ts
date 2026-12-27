@@ -1376,6 +1376,7 @@ test("a damaged part whose layup changed shows none of the old loads as its own:
   await expect(page.getByTestId("part-changes-waiting")).toHaveText("Changed since the last run and not solved: material. No load here includes it.");
   await page.getByTestId("part-changes").getByTestId("part-report-open").click();
   await expect(page.getByTestId("part-report-stands")).toHaveText("Changed since the last run and not solved: material. No load here includes it.");
+  expect(await page.getByTestId("part-report").evaluate((paper) => Boolean(paper.querySelector("[data-testid=part-report-stands]")!.compareDocumentPosition(paper.querySelector("section")!) & 4))).toBe(true); // before every number
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("part-report")).toHaveCount(0);
   // worked again, the answer is the part's again, and the first one still says it is old

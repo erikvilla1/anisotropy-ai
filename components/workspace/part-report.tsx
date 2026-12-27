@@ -54,9 +54,13 @@ export function PartReportPaper({ report: r, printed }: { report: PartReport; pr
           {r.estimate ? <p>{r.estimate}</p> : null}
         </div>
         <DamageTable result={result} said={words} />
+        <p>The running load and the strain at the damage are those of the undamaged part at that place, taken to each load. They are not the peak beside the damage.</p>
+        {r.near ? <p data-testid="part-report-near"><strong>Beside the supports.</strong> {r.near}</p> : null}
         <ul>{answer.first.map((f) => <li key={f.state}><strong>{f.state === "repaired" ? "With the patch" : f.state === "damaged" ? "Damaged" : "Undamaged"}:</strong> {keepUnits(f.line)}</li>)}</ul>
         {answer.notTheStrength ? <p>{answer.notTheStrength}</p> : null}
         {result.patch ? <PatchSection result={result} patch={result.patch} inches={words.inches} /> : null}
+        {answer.sizes ? <p>{keepUnits(answer.sizes)}</p> : null}
+        {r.hand ? <p>{r.hand}</p> : null}
       </section>
       <section data-section="setup">
         <h2><span className="agent-report-n">2</span>The part as run {r.run} solved it</h2>
@@ -91,9 +95,9 @@ export function PartReportPaper({ report: r, printed }: { report: PartReport; pr
       </section>
       <section data-section="record">
         <h2><span className="agent-report-n">6</span>Where the numbers come from</h2>
-        <p>Every load, size and count is read from the solved answer of the run named with it. Nothing was added, averaged or estimated for this report.</p>
+        <p>Every load, size and count is read from the solved answer of the run named with it. Nothing was worked out again for this report.</p>
         <table className="agent-report-table part-report-record">
-          <thead><tr><th scope="col">Run</th><th scope="col">Asked for</th><th scope="col">Solved in</th><th scope="col">Mesh</th><th scope="col">Run id</th></tr></thead>
+          <thead><tr><th scope="col">Run</th><th scope="col">Asked for</th><th scope="col">Solved in</th><th scope="col">Mesh</th><th scope="col">Job id</th></tr></thead>
           <tbody>{r.runs.map((run) => (
             <tr key={run.n} data-run={run.n}><th scope="row">{run.n}</th><td>{run.at ? day(run.at, true) : "Not recorded"}</td><td>{run.seconds === null ? run.says ? "Not solved" : "Not recorded" : `${shown(run.seconds, 3)} s`}</td>
               <td>{run.elements ?? "–"}</td><td>{run.job}</td></tr>

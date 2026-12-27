@@ -37,7 +37,7 @@ export type DamagedState = {
 export type PatchStep = { step: number; outer_radius_mm: number; from_mm: number; to_mm: number; plies: { ply: number; angle: number; material: string; thickness_mm: number }[] };
 export type DamagePatch = {
   cutFrom: Side; steps: number; pliesPerStep: number | number[]; stepLength: number; across: number; withCover: number; plies: number; depth: number;
-  adhesive: { name: string | null; shearModulus: number | null; shearStrength: number | null; thickness: number | null; source: string | null };
+  adhesive: { name: string | null; shearModulus: number | null; shearStrength: number | null; thickness: number | null; poisson: number | null; source: string | null };
   cover: { angles: number[]; overlap: number } | null; eachStep: PatchStep[];
   /** why each value nobody stated was chosen, by its name */ suggested: Record<string, string>;
   /** the adhesive's elastic limit by hand, a running load, for a check beside the solve's */ hand: number | null;
@@ -121,7 +121,7 @@ function readPatch(v: unknown): DamagePatch | null {
   const glue = isObject(v.adhesive) ? v.adhesive : {}, cover = isObject(v.cover) && Array.isArray(v.cover.angles_degrees) ? v.cover : null;
   return { cutFrom: from, steps, stepLength: length, across, withCover: num(v.with_cover_mm) ?? across, plies: num(v.plies) ?? 0, depth: num(v.depth_mm) ?? 0, eachStep,
     pliesPerStep: num(v.plies_per_step) ?? (Array.isArray(v.plies_per_step) ? v.plies_per_step.filter((x): x is number => num(x) !== null) : 1),
-    adhesive: { name: isText(glue.name) ? glue.name : null, shearModulus: num(glue.shear_modulus_MPa), shearStrength: num(glue.shear_strength_MPa), thickness: num(glue.thickness_mm),
+    adhesive: { name: isText(glue.name) ? glue.name : null, shearModulus: num(glue.shear_modulus_MPa), shearStrength: num(glue.shear_strength_MPa), thickness: num(glue.thickness_mm), poisson: num(glue.poisson),
       source: isText(glue.source) ? glue.source : null },
     cover: cover ? { angles: (cover.angles_degrees as unknown[]).filter((x): x is number => num(x) !== null), overlap: num(cover.overlap_mm) ?? 0 } : null,
     suggested: Object.fromEntries(Object.entries(isObject(v.suggested) ? v.suggested : {}).filter((e): e is [string, string] => isText(e[1]))),
@@ -397,6 +397,19 @@ export function materialLine(result: DamagedPart): string {
   const held = result.materials.flatMap((m) => (m.name ? [m.name] : []));
   if (result.materials.length && !held.length) return "The strengths are the ones you stated for the plies: the loads are as good as they are.";
   return `The strengths are the ones held for ${held.length ? held.join(" and ") : "the plies' material"}, not measured on your part: with your own values the loads change.`;
+}
+
+/** What the model reads near a support or a loaded edge, where the loads are not taken, a state at a time; null where nothing gives there first. */
+export function nearLine(result: DamagedPart, words: DamageSaid): string | null {
+  const near = result.states.flatMap((s) => (s.near ? [`${STATE_WORDS[s.is]}: ${limitWords(s.near).charAt(0).toLowerCase()}${limitWords(s.near).slice(1)} near one at ${said(loadShown(s.near, words))}`] : []));
+  return near.length ? `Read away from the supports and the loaded edges. ${near.join(". ")}. There the stress belongs to how the edge is held in the model, not to the part.` : null;
+}
+
+/** The adhesive's elastic limit by hand beside the solve's, or null where there is no hand calculation. */
+export function handLine(result: DamagedPart, words: DamageSaid): string | null {
+  const hand = result.patch?.hand ?? null, glue = stateOf(result, "repaired")?.adhesive;
+  const running = (perMm: number | null) => (perMm === null ? "–" : said(runningShown(perMm, result.there.bending, words.inches)));
+  return hand === null || !glue ? null : `A slice through the middle worked by hand reaches the adhesive's elastic limit at ${running(hand)}; the round patch solved in the part reaches it at ${running(glue.running)}.`;
 }
 
 export const ESTIMATE = "An estimate: the load the bond lets go at is not worked, so test the repair before you rely on it.";

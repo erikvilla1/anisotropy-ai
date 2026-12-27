@@ -6,7 +6,7 @@
  */
 import { asSolved, changesOf, list, unsolvedChange, type Change, type DamageRun, type RunRead } from "./part-changes";
 import {
-  changedSince, damageAnswer, ESTIMATE, lengthShown, materialLine, notSince, said, stateOf, suggestedRows,
+  changedSince, damageAnswer, ESTIMATE, handLine, lengthShown, materialLine, nearLine, notSince, said, stateOf, suggestedRows,
   type DamageAnswer, type DamagedPart, type DamagePatch, type DamageSaid,
 } from "./part-damage";
 import { criterionWords, setupRows } from "./part-page";
@@ -24,11 +24,13 @@ export type ReportColumn = { n: number; values: Record<string, string> | null; s
 export type ReportRun = { n: number; job: string; at: string | null; ask: string; seconds: number | null; elements: string | null; notes: string[]; says: string | null };
 export type PartReport = {
   /** the run reported, the last one solved */ run: number; title: string; result: DamagedPart; said: DamageSaid; answer: DamageAnswer; estimate: string | null;
+  /** what the model reads near a held edge, and the check by hand, as the page's details say them */ near: string | null; hand: string | null;
   /** what the reader must know before any number: a change or a run that these loads do not hold */ stands: string[];
   setup: ReportSetupRow[]; rows: { id: string; name: string }[]; columns: ReportColumn[]; runs: ReportRun[];
   assumed: ReportGroup[]; notWorked: SaidByRuns[]; /** how many earlier runs the model holds no more */ dropped: number;
 };
 
+const saidBy = (run: DamageRun): DamageSaid => ({ reference: run.reference, inches: run.inches });
 const solvedOf = (run: RunRead): DamagedPart | null => (run.now?.state === "done" ? run.now.result : null);
 
 /** "run 4", "runs 1 to 3", "runs 1, 2 and 4". */
@@ -48,12 +50,13 @@ function together(said: readonly { n: number; lines: readonly string[] }[]): Sai
 const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 const ended = (words: string): string => (/[.?!]$/.test(words) ? words : `${words}.`);
 
-/** The adhesive as the run used it: its values and where they come from. */
-function adhesiveLine(patch: DamagePatch, inches: boolean): string {
-  const g = patch.adhesive;
-  const values = [...(g.shearModulus === null ? [] : [`shear modulus ${shown(g.shearModulus, 4)} MPa`]), ...(g.shearStrength === null ? [] : [`shear strength ${shown(g.shearStrength, 4)} MPa`]),
-    ...(g.thickness === null ? [] : [`${said(lengthShown(g.thickness, inches, 3))} thick`])];
-  return ended(`${capital(g.name ?? "the adhesive you stated")}${values.length ? `: ${values.join(", ")}` : ""}${g.source ? `. Source: ${g.source}` : ""}`);
+/** The adhesive as the run used it: its values and where they come from; the bond line and Poisson's ratio stand apart, as the source does not give them. */
+function adhesiveLine(patch: DamagePatch, run: DamageRun): string {
+  const g = patch.adhesive, stated = (run.asked.patch?.adhesive ?? {}) as { poisson?: unknown };
+  const values = [...(g.shearModulus === null ? [] : [`shear modulus ${shown(g.shearModulus, 4)} MPa`]), ...(g.shearStrength === null ? [] : [`shear strength ${shown(g.shearStrength, 4)} MPa`])];
+  return [ended(`${capital(g.name ?? "the adhesive you stated")}${values.length ? `: ${values.join(", ")}` : ""}${g.source ? ` (${g.source}; measured values, not design allowables)` : ""}`),
+    ...(g.thickness === null ? [] : [`Bond line ${said(lengthShown(g.thickness, run.inches, 3))} thick.`]),
+    ...(g.poisson === null ? [] : [`Poisson's ratio ${shown(g.poisson, 3)}${typeof stated.poisson === "number" ? ", as stated" : ", assumed: nobody stated it"}.`])].join(" ");
 }
 
 const criterionLine = (setup: PartSetup, result: DamagedPart): string => (setup.criterion ? `${capital(criterionWords(setup.criterion))}, as stated in the setup.`
@@ -77,6 +80,14 @@ function setupOf(setup: PartSetup, now: PartSetup, sources: Sources): ReportSetu
   ];
 }
 
+/** The part's own size and where the damage is; the part is said only while it is drawn at the sizes the run was started on. */
+function placeOf(run: DamageRun, result: DamagedPart, map: PartMap | null, sizes: DamageRun["sizes"]): ReportSetupRow[] {
+  const same = JSON.stringify(Object.entries(run.sizes ?? {}).sort()) === JSON.stringify(Object.entries(sizes ?? {}).sort());
+  const [x, y, z] = result.damage.at_mm.map((v) => shown(v, 4));
+  return [...(map && (same || !run.sizes) ? [{ id: "part", name: "Part", is: capital(map.kind.says), from: "The file" }] : []),
+    { id: "place", name: "Damage", is: `On ${result.damage.wall}, centred at x ${x}, y ${y}, z ${z} mm in the file's axes`, from: "Your words, listed with the runs" }];
+}
+
 /** What stands between the reported run and the part as it is now. */
 function standsOf(runs: readonly RunRead[], changes: readonly Change[], at: number, setup: PartSetup, sizes: DamageRun["sizes"]): string[] {
   const later = changes.slice(at + 1).map((c) => `Run ${c.n} was asked for after it and ${c.state === "working" ? "is not solved yet" : "was not solved"}. ${ended(c.says ?? "")} No load here includes it.`);
@@ -92,7 +103,7 @@ export function partReport(given: { runs: readonly RunRead[]; setup: PartSetup; 
   const { runs, setup, sizes, sources, map } = given;
   const at = runs.findLastIndex((r) => solvedOf(r) !== null);
   if (at < 0) return null;
-  const run = runs[at], result = solvedOf(run)!, words: DamageSaid = { reference: run.reference, inches: run.inches };
+  const run = runs[at], result = solvedOf(run)!, words = saidBy(run);
   const changes = changesOf(runs);
   const solved = runs.flatMap((r) => { const found = solvedOf(r); return found ? [{ n: r.n, run: r, result: found }] : []; });
   const each = (f: (s: (typeof solved)[number]) => readonly string[]) => together(solved.map((s) => ({ n: s.n, lines: f(s) })));
@@ -105,15 +116,16 @@ export function partReport(given: { runs: readonly RunRead[]; setup: PartSetup; 
   });
   const groups: ReportGroup[] = [
     { id: "chosen", heading: "Chosen because nobody stated it", lines: patches((p) => suggestedRows(p).map((r) => ended(`${r.name}: ${r.why}`))) },
-    { id: "adhesive", heading: "Adhesive", lines: patches((p, s) => [adhesiveLine(p, s.run.inches)]) },
+    { id: "adhesive", heading: "Adhesive", lines: patches((p, s) => [adhesiveLine(p, s.run)]) },
     { id: "material", heading: "Material strengths", lines: each((s) => [materialLine(s.result)]) },
     { id: "criterion", heading: "Failure criterion", lines: each((s) => (s.result.criterion || s.run.setup.criterion ? [criterionLine(s.run.setup, s.result)] : [])) },
     { id: "basis", heading: "How the loads are found", lines: each((s) => s.result.basis) },
+    { id: "near", heading: "Beside the supports and the loaded edges", lines: each((s) => { const line = nearLine(s.result, saidBy(s.run)); return line ? [line] : []; }) },
   ];
   return {
     run: run.n, title: `Damage and repair of ${given.file?.replace(/\.(step|stp)$/i, "") || "the part"}`, result, said: words, answer: damageAnswer(result, map, words),
-    estimate: stateOf(result, "repaired") ? ESTIMATE : null, stands: standsOf(runs, changes, at, setup, sizes), setup: setupOf(run.setup, setup, sources),
-    rows: ["damage", "patch", "layup", "material", "mesh", "undamaged", "damaged", "repaired", "adhesive"].flatMap((id) => (rows.has(id) ? [{ id, name: rows.get(id)! }] : [])), columns,
+    estimate: stateOf(result, "repaired") ? ESTIMATE : null, near: nearLine(result, words), hand: handLine(result, words), stands: standsOf(runs, changes, at, setup, sizes), setup: [...placeOf(run, result, map, sizes), ...setupOf(run.setup, setup, sources)],
+    rows: ["damage", "patch", "layup", "material", "mesh", "undamaged", "damaged", "repaired", "adhesive"].flatMap((id) => (rows.has(id) ? [{ id, name: id === "repaired" ? `${rows.get(id)!}, if the bond holds` : rows.get(id)! }] : [])), columns,
     runs: runs.map((r, i) => ({ n: r.n, job: r.job, at: r.at, ask: r.ask, seconds: changes[i].seconds, elements: columns[i].values?.mesh ?? null, notes: changes[i].notes, says: changes[i].state === "solved" ? null : changes[i].says })),
     assumed: groups.filter((g) => g.lines.length), notWorked: each((s) => s.result.notWorked), dropped: runs[0].n - 1,
   };

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { keepUnits } from "@/lib/number-format";
 import {
-  damageAnswer, damageRows, ESTIMATE, lengthShown, limitWords, loadName, loadShown, patchLine, runningShown, said, stateOf, STATE_WORDS, suggestedRows,
+  damageAnswer, damageRows, ESTIMATE, handLine, lengthShown, loadName, loadShown, nearLine, patchLine, said, stateOf, STATE_WORDS, suggestedRows,
   type DamagedPart, type DamagedStateName, type DamagePatch, type DamageSaid,
 } from "@/lib/part-damage";
 import { readField, type PartField } from "@/lib/part-field";
@@ -149,8 +149,7 @@ export function PatchSection({ result, patch, inches }: { result: DamagedPart; p
 /** Everything the answer holds, under Details: the states side by side, what gives in each, the patch cut through its middle with its
  * steps, the check by hand, and what the numbers rest on and leave out. */
 export function DamageDetails({ result, map, said: words }: { result: DamagedPart; map: PartMap; said: DamageSaid }) {
-  const answer = damageAnswer(result, map, words), patch = result.patch, repaired = stateOf(result, "repaired");
-  const running = (perMm: number | null) => (perMm === null ? "–" : said(runningShown(perMm, result.there.bending, words.inches)));
+  const answer = damageAnswer(result, map, words), patch = result.patch, near = nearLine(result, words), hand = handLine(result, words);
   return (
     <div className="part-design-details part-damage-details">
       <section className="studio-panel" data-testid="part-damage-details">
@@ -159,8 +158,7 @@ export function DamageDetails({ result, map, said: words }: { result: DamagedPar
         {answer.patch ? <p className="studio-muted">{keepUnits(answer.patch)}</p> : null}
         {answer.caution ? <p className="studio-muted">{answer.caution}</p> : null}
         <DamageTable result={result} said={words} />
-        {result.states.some((s) => s.near) ? <p className="studio-muted" data-testid="part-damage-near">Read away from the supports and the loaded edges. {result.states.flatMap((s) => (s.near
-          ? [`${STATE_WORDS[s.is]}: ${limitWords(s.near).charAt(0).toLowerCase()}${limitWords(s.near).slice(1)} near one at ${said(loadShown(s.near, words))}`] : [])).join(". ")}. There the stress belongs to how the edge is held in the model, not to the part.</p> : null}
+        {near ? <p className="studio-muted" data-testid="part-damage-near">{near}</p> : null}
       </section>
       {patch ? (
         <section className="studio-panel">
@@ -177,8 +175,7 @@ export function DamageDetails({ result, map, said: words }: { result: DamagedPar
             </table>
           </div>
           <ul className="plan-reasons" data-testid="part-damage-why-details">{suggestedRows(patch).map((r) => <li key={r.id}><strong>{r.name}:</strong> {keepUnits(r.why)}.</li>)}</ul>
-          {patch.hand !== null && repaired?.adhesive ? <p className="studio-muted" data-testid="part-damage-hand">A slice through the middle worked by hand reaches the adhesive&apos;s elastic limit at {running(patch.hand)}; the
-            round patch solved in the part reaches it at {running(repaired.adhesive.running)}.</p> : null}
+          {hand ? <p className="studio-muted" data-testid="part-damage-hand">{hand}</p> : null}
         </section>
       ) : null}
       <section className="studio-panel">

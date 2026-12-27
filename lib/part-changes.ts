@@ -115,7 +115,7 @@ function notesOf(before: DamageRun, now: DamageRun, was: DamagedPart, is: Damage
   const a = was.patch, b = is.patch;
   if (a && b && stepsWords(a) !== stepsWords(b) && b.suggested.steps) {
     notes.push(`Nobody stated the patch's steps, so they were chosen again: ${stepsWords(a)} became ${stepsWords(b)} (${b.suggested.steps}).`
-      + `${mostPerStep(b) > mostPerStep(a) ? " Thicker steps put more load on each ledge, so the patched load can fall even where the panel is stronger." : ""}`);
+      + `${mostPerStep(b) > mostPerStep(a) ? " Thicker steps put more load on each ledge, which can lower the patched load." : ""}`);
   }
   if (a && b) {
     const glue = (p: DamagePatch) => JSON.stringify(p.adhesive), cover = (p: DamagePatch) => JSON.stringify(p.cover);
