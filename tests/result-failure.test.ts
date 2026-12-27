@@ -233,7 +233,7 @@ test("a margin of safety asked at a stated factor is worked, and without one is 
 test("a result solved with no strengths says why it holds no failure load and what gives one, never to run it again as it is (ADR-0144 amendment 45)", () => {
   const without = (more: object) => ({ ...fields, summary: { ...fields.summary, fpf: {}, fpf_gauge: {}, earliest: null, verdict: null, ...more } }) as unknown as Fields;
   assert.equal(failureAnswer(without({}), "What is the failure load?"), null);
-  assert.match(noFailureLine(without({}))!, /^No failure load is given: this result was solved without ply strengths .* Give F1t, F1c, F2t, F2c and F6 /);
+  assert.match(noFailureLine(without({}))!, /^This result cannot say whether a ply fails, or at what load: it was solved without ply strengths .* Give F1t, F1c, F2t, F2c and F6 /);
   assert.match(noFailureLine(without({ isotropic: true }))!, /isotropic material are not worked out/);
   assert.equal(noFailureLine(fields), null);
 });

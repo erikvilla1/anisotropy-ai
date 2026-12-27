@@ -57,8 +57,8 @@ export function missingLine(missing: string): string {
 export function noFailureLine(fields: Fields): string | null {
   const { fpf, isotropic } = fields.summary;
   if (fpf && Object.keys(fpf).length) return null;
-  return isotropic ? "No failure load is given: the yield and failure of an isotropic material are not worked out here, only its stiffness, stress and strain."
-    : "No failure load is given: this result was solved without ply strengths or without a failure criterion, so it holds stiffness, stress and strain only. "
+  return isotropic ? "This result cannot say whether it fails, or at what load: the yield and failure of an isotropic material are not worked out here."
+    : "This result cannot say whether a ply fails, or at what load: it was solved without ply strengths or without a failure criterion. "
       + "Give F1t, F1c, F2t, F2c and F6 of this ply under Material, then run it again.";
 }
 

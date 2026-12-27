@@ -290,7 +290,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   useEffect(() => { onStage.current = shown.readOnly; }, [shown.readOnly]);
   const add = useCallback((...items: NewEntry[]) => {
     const made = items.map((item) => ({ stage: onStage.current, ...item, id: nextId.current++ }) as Entry);
-    setEntries((list) => [...list, ...made]);
+    // what the page says by itself while a ply waits for its strengths, such as a check that comes back late, goes above that question:
+    // it stays the last thing said, so the next message still answers it (ADR-0144 amendment 45)
+    const waits = made.every((e) => e.role === "assistant") ? plyAsked.current?.id : undefined;
+    setEntries((list) => (waits !== undefined && list.at(-1)?.id === waits ? [...list.slice(0, -1), ...made, list[list.length - 1]] : [...list, ...made]));
     return made;
   }, []);
   const talk = useKeptTalk<Entry>("coupon", entries, setEntries, { nextId: () => nextId.current++, restore: (entry) => (goesOn(entry) ? entry : null), words: (entry) => !goesOn(entry),
@@ -804,7 +807,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const found = from.fields ? failureAnswer(from.fields, text) : null;
     if (!from.fields || !found) {
       const none = from.fields ? noFailureLine(from.fields) : null;
-      add({ role: "assistant", kind: "text", title: none ? "No failure load" : "No answer to read yet",
+      add({ role: "assistant", kind: "text", title: none ? "Failure not worked out" : "No answer to read yet",
         body: <p data-testid="chat-failure-none">{none ?? (!from.fields ? `Which ply fails first comes from a solved model. ${resultsFirst()}`
           : "This result carries no first-ply failure. Run the analysis again, then ask.")}</p> });
       return;

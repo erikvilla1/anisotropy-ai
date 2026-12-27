@@ -811,6 +811,29 @@ for (const [n, [ask, key, written, unit, quote, , value]] of (fixture("ply-wordi
   });
 }
 
+test("a check that comes back after the ply is asked about goes above the question, which the next message still answers (ADR-0144 amendment 45)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  await readsPly(page, (said) => (said.includes("60000") ? [["own_E1", "60000", "E1 to 60000 MPa"]] : []));
+  let comes = () => {};
+  const late = new Promise<void>((resolve) => { comes = resolve; });
+  await page.route(/\/v1\/coupon-jobs\/check$/, async (route) => { await late; return route.fallback(); });
+  await ownPlyCoupon(page);
+  await say(page, "Set E1 to 60000 MPa and run it");
+  const question = page.getByTestId("chat-ply-strengths");
+  await expect(question).toBeVisible();
+  await expect(page.getByText("Ready to run", { exact: true })).toHaveCount(0);
+  comes();
+  const check = page.getByRole("heading", { name: "Ready to run", exact: true }).first();
+  await expect(check).toBeVisible();
+  const above = async () => (await check.boundingBox())!.y < (await question.boundingBox())!.y;
+  expect(await above()).toBe(true);
+  await say(page, "not known");
+  await expect(page.getByTestId("chat-ply-settled")).toContainText("are left blank for the new ply");
+  await expect(ownRow(page, "own_E1")).toHaveValue("60000");
+  for (const key of PLY_STRENGTHS) await expect(ownRow(page, key)).toHaveValue("");
+});
+
 test("the new ply's own strengths, given in the reply, go in with it on one card, and those of the ply before are left blank (ADR-0144 amendment 45)", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   await mockApi(page, calls, { allTests: false });

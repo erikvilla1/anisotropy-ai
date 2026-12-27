@@ -9,6 +9,8 @@ const API = "http://127.0.0.1:8000";
 const WORDINGS = JSON.parse(readFileSync("tests/fixtures/setup-tools/ply-wordings.json", "utf8")) as (string | null)[][];
 const STRENGTHS = { own_F1t: "2501", own_F1c: "1700", own_F2t: "64", own_F2c: "286", own_F6: "92" };
 const OWN_PLY = { own_name: "PREPREG-01", own_E1: "165000", own_E2: "9000", own_G12: "5000", own_nu12: "0.3", ...STRENGTHS };
+/** The laminate's modulus along the pull in GPa, by plain laminate theory worked apart from the product, for the E1 each wording states. */
+const THEORY = { 6: "22.07", 9: "83.77", 10: "27.07" };
 
 async function say(page: Page, words: string) {
   const box = page.getByLabel("Message the coupon assistant", { exact: true });
@@ -57,6 +59,9 @@ for (const [n, answer] of [[6, "the same"], [6, "not known"], [9, "not known"], 
       await page.waitForTimeout(2500);
       if (shot) await page.screenshot({ path: `${shot}/${name}-asked-${i + 1}.png` });
     }
+    await say(page, "What is the modulus?"); // the stiffness is still answered
+    await expect(page.locator('[data-testid="chat-summary"][data-quantity="modulus"]')).toContainText(THEORY[n]);
+    if (shot) await page.screenshot({ path: `${shot}/${name}-asked-modulus.png` });
     if (shot) writeFileSync(`${shot}/${name}.json`, JSON.stringify({ sent, files, page: before, after: await page.locator("body").innerText() }, null, 1));
     const run = sent.filter((s) => /\/coupon-jobs(\/live)?$/.test(String(s.url))).map((s) => JSON.stringify(s.body)).join("\n");
     expect(run).toContain(value);
@@ -64,6 +69,6 @@ for (const [n, answer] of [[6, "the same"], [6, "not known"], [9, "not known"], 
     for (const was of Object.keys(STRENGTHS)) expect(run).not.toMatch(new RegExp(`"${was}":\\s*"?[0-9]`));
     await expect(page.getByTestId("chat-failure")).toHaveCount(0);
     await expect(page.getByTestId("chat-failure-none")).toHaveCount(asked.length);
-    await expect(page.getByTestId("chat-failure-none").last()).toContainText("No failure load is given: this result was solved without ply strengths");
+    await expect(page.getByTestId("chat-failure-none").last()).toContainText("This result cannot say whether a ply fails, or at what load: it was solved without ply strengths");
   });
 }
