@@ -64,6 +64,8 @@ const HOT = /(?:-|−)?\d+(?:\.\d+)?\s*(?:°\s*[CF]\b|degrees?\s+(?:C\b|F\b|cels
 
 // ------------------------------------------------------------------------------------- a page that answers by its own patterns alone
 
+/** A number beside a size's words that is of something else: "the hole at 100 N/mm". */
+const OTHER_UNIT = /^\s*-?\s*(?:%|°|k?n\b|lbf?\b|[kmg]?pa\b|[km]?si\b|psi\b|g\b|degrees?\b|plies\b|ply\b|steps?\b|times\b|x\b)/i;
 const COUNTS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, sixteen: 16, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, eighty: 80, hundred: 100 };
 const UNIT_WORDS = String.raw`(?:mm|cm|m|in|ft|g|gs|kn|n|lbs?|lbf|kg|kt|mph|°|millimet(?:er|re)s?|centimet(?:er|re)s?|met(?:er|re)s?|inch(?:es)?|foot|feet|newtons?|pounds?|kilograms?|kilos?|knots?|degrees?|percent|per\s+cent|times|plies|ply|layers?|steps?|ribs?|spars?|webs?|bolts?|laps?)\b`;
 const COUNTED = new RegExp(String.raw`\b(${Object.keys(COUNTS).join("|")})(?=[\s-]+${UNIT_WORDS})`, "gi");
@@ -106,10 +108,10 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     const m = new RegExp(String.raw`\b(?:${size.noun})${IS}${value}`, "i").exec(rest) ?? new RegExp(String.raw`(?<![\w.])${value}[\s-]*(?:${size.after})`, "i").exec(rest)
       ?? (size.alone ? new RegExp(String.raw`(?<![\w.])${value.replace(/\)\?(?=\(\?!)/, ")")}`, "i").exec(rest) : null);
     if (!m) continue;
-    if (!m[2] && !(size.bare ?? /^/).test(m[0])) continue; // a bare number beside a noun is no size
+    if (!m[2] && (!(size.bare ?? /^/).test(m[0]) || (/\d$/.test(m[0]) && OTHER_UNIT.test(rest.slice(m.index + m[0].length))))) continue; // a bare number beside a noun is no size
     read++;
     blank(m[0]);
-    const said = readNumber(m[1]) * (size.units[m[2]?.toLowerCase() ?? size.own] ?? size.units[size.own] ?? 1);
+    const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? 1);
     if (size.now.some((now) => same(now, said))) continue;
     const unit = m[2] ? (m[2].toLowerCase() in LENGTH_MM ? m[2].toLowerCase() : m[2]) : size.own, words = `${m[1].trim()}${unit ? ` ${unit}` : ""}`;
     put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words) ?? null);
