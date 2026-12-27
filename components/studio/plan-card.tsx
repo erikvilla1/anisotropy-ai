@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus, X } from "lucide-react";
 import { answerResult, readPlace, readResultRequest, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
 import { asksPlace, placeAsked, placeShown, placeStepAnswer } from "@/lib/place-answer";
-import { failureStepAnswer } from "@/lib/result-failure";
+import { failureStepAnswer, wayStepAnswer } from "@/lib/result-failure";
 import { asksTrust, trustAnswer, trustOf } from "@/lib/trust-answer";
 import { resultOffer } from "@/lib/result-question";
 import { solvedForFields } from "@/lib/solved-for";
@@ -122,6 +122,9 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
         given({ state: "done", heading: said.title, more: said.lines, note: null });
         continue;
       }
+      // a way of failing the run did not check gets no yes and no no, by the page and never by a model (ADR-0099 amendment 24)
+      const way = wayStepAnswer(question, results, printed);
+      if (way) { given(way); continue; }
       // the first ply to fail and nothing more: the package's own first-ply failure as the chat gives it, with no model (amendment 17)
       const first = failureStepAnswer(question, results, printed);
       if (first) { given(first); continue; }

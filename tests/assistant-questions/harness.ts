@@ -13,7 +13,7 @@ import { caseSentence, solvedForFields } from "../../lib/solved-for";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine } from "../../lib/result-failure";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine, wayAnswer } from "../../lib/result-failure";
 import { answerOf as heldAnswerOf } from "../../lib/studio-answer";
 import { summaryAnswer } from "../../lib/result-summary";
 import { readQa } from "../../lib/plan-qa";
@@ -562,7 +562,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: brought, pull, picked: picked >= 0 ? picked : null,
     ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
-      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields, {}, brought || question.page === "past"), facts: !!results?.facts, api: true, modelReads,
+      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields, {}, brought || question.page === "past"), ways: fields?.element?.modes ?? [], facts: !!results?.facts, api: true, modelReads,
       onPlate: (plateToSetUp(question.page) || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
       about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
@@ -627,7 +627,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
   return line ? { ...answer, lines: [...answer.lines, line], ...(opening ? { opening } : {}) } : answer; // as render in coupon-chat.tsx (ADR-0099 amendments 19 and 20)
 }
 /** The answers that hold the result they were read from, under which the chat says the case it was solved for. */
-const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place"]);
+const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place", "way"]);
 
 function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
   switch (routed.route) {
@@ -648,6 +648,11 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
     case "other-case": { // as answerOtherCase in coupon-chat.tsx: what the result is for, and the change to say
       const answer = otherCaseLines(routed.other, s.state.readOnly);
       return said("said", answer.title, answer.lines);
+    }
+    case "way": { // as answerWay in coupon-chat.tsx: not checked, then what was
+      const pulled = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
+      const answer = wayAnswer(text, routed.ways, s.fields && failureAnswer(s.fields, text), printed, s.state.before, routed.other ? otherCaseLines(routed.other, s.state.readOnly).lines[0] : pulled ? firstSolveNote(pulled) : null);
+      return said("way", answer.title, answer.lines, { ways: routed.ways.map((way) => way.name) });
     }
     case "pull": { // as answerPull in coupon-chat.tsx: the pull's own numbers, spoken of as a model
       const words = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;

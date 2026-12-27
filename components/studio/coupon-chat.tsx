@@ -8,7 +8,8 @@ import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { StageCard } from "@/components/workspace/stage-card";
 import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine, plyWords, type FailureAnswer } from "@/lib/result-failure";
+import { wayAsked, type Way } from "@/lib/way-asked";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine, plyWords, type FailureAnswer, wayAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
 import { readQa } from "@/lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "@/lib/trust-answer";
@@ -733,6 +734,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     let reading;
     try { reading = await readResultRequest(apiBaseUrl, resultOffer(from.fields, text, picked)); }
     catch { return false; } // no answer: the setup's reading says so once, as it does today
+    // a way of failing the page's own readers missed is looked for again where the model reads a question of failure
+    const way = reading.request?.kind === "failure" ? wayAsked(text, { of: "plies", modes: from.fields.element?.modes ?? [] }, true) : null;
+    if (way) { answerWay(text, way.ways, null, from.fields, true); return true; }
     if (reading.request?.kind === "failure") { answerFailure(text, from, "model", true); return true; }
     if (reading.request?.kind === "place") { await answerPlace(reading.request); return true; }
     const question = reading.request ? questionFrom(reading.request) : null;
@@ -807,6 +811,16 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     add({ role: "assistant", kind: "failure", found, from: from.fields, preview: from.live, reader, confirmed: confirmsFailure(text, found, printed), asked: text, before: saidBefore(live.current.entries, text) });
     showPlace(failurePlace(found.row));
+  }
+
+  /** A question that names a way of failing the result does not check (ADR-0099 amendment 24): not checked, neither a yes nor a no, then what
+   * was. Of a pull followed to failure the page says no verdict beside it: its fields are its first solve alone. */
+  function answerWay(text: string, ways: readonly Way[], other: OtherCase | null, from: Fields | null = shown.fields, echoed = false) {
+    const said = wayAnswer(text, ways, from && failureAnswer(from, text), printed, saidBefore(live.current.entries, text), other ? otherCaseLines(other, shown.readOnly).lines[0] : firstSolveOf(from));
+    if (!echoed) add({ role: "user", text });
+    add({ role: "assistant", kind: "text", from, title: said.title, body: (
+      <div data-testid="chat-way">{said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}</div>
+    ) });
   }
 
   /** A question about the results that nothing here read: what can be asked, in place of a guess at the setup. */
@@ -1030,7 +1044,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
       before: saidBefore(entries, text),
-      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, solved: solvedNow(), facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
+      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, solved: solvedNow(), ways: shown.fields?.element?.modes ?? [], facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
       modelReads: !!modelRef.current?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
       plates: allTests || plates, plate: plateRef.current, here: here().map((r) => r.name),
       step: current && current.role === "assistant" && current.kind === "ask" ? current.step : null,
@@ -1056,6 +1070,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         return;
       case "trust": answerTrust(text, shown.fields); return;
       case "other-case": answerOtherCase(text, routed.other); return;
+      case "way": answerWay(text, routed.ways, routed.other); return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;

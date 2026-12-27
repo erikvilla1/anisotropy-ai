@@ -8,6 +8,7 @@ import { criterionNamed } from "./result-working";
 import { shown } from "./wing";
 import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, plateStudyWords, type Answer, type AnswerRow } from "./studio-answer";
 import type { Fields } from "./studio-api";
+import { wayAsked, wayWords, type Way } from "./way-asked";
 
 const FAILS = "(?:fail(?:s|ed|ing|ure|ures)?|break(?:s|ing)?|broke|breakage|give(?:s)? (?:out|way)|go(?:es)? first)";
 const OPENS = "(?:what|which|where|when|who|does|do|did|will|would|is|are|can|could|at what|how (?:much|far|close|soon|early)|tell me|show me)";
@@ -212,9 +213,9 @@ export function marginNote(text: string, found: FailureAnswer, print: (value: nu
  * margin's own line where one is asked for. `basis` is always there, but where whether it holds is not known. `checked` is always there: which
  * ways of failing the result checked, and that no other was (amendment 23). */
 export type Judged = { first: string[]; margin: string | null; basis: string | null; checked: string };
-export function judged(text: string, found: FailureAnswer, print: (value: number) => string, before: readonly string[] = []): Judged {
+export function judged(text: string, found: FailureAnswer, print: (value: number) => string, before: readonly string[] = [], heads = true): Judged {
   const { answer, row } = found, level = failureLevel(text, answer), load = loadWords(answer);
-  const comparable = !answer.followed && !answer.notKnown, headed = failureVerdict(text, found) !== null, first: string[] = [];
+  const comparable = !answer.followed && !answer.notKnown, headed = heads && failureVerdict(text, found) !== null, first: string[] = [];
   const at = (times: number, words: string) => `${words} the ${answer.noun} ${row.factor < times ? "fails" : "holds"}: margin of safety ${print(row.factor)} / ${print(times)} - 1 = ${print(row.factor / times - 1)}, by ${inSentence(row.name)}.`;
   let margin = marginNote(text, found, print);
   if (level.asked.unread !== null || (margin !== null && level.other)) { first.push(margin!); margin = null; }
@@ -233,6 +234,26 @@ export function judged(text: string, found: FailureAnswer, print: (value: number
   const none = DECIDES.test(text) ? "with no factor added" : "with no factor of safety";
   const same = level.other && level.times !== null && headed ? `The verdict is at ${levelWords(level.asked)}; the other numbers are at ${load}, ${none}.` : `Judged at ${load}, ${none}.`;
   return { first, margin, basis: answer.notKnown ? null : same, checked: answer.checked };
+}
+
+/** The answer to a question that names a way of failing the result does not check (ADR-0099 amendment 24): that it is not checked, neither a
+ * yes nor a no, then what was checked and what was found there, at the load and the factor that is judged at. `elsewhere`: what is said of
+ * another case the question names too, in place of a verdict of this one. `found` is null where the page has no verdict of its own to give. */
+export function wayAnswer(text: string, ways: readonly Way[], found: FailureAnswer | null, print: (value: number) => string, before: readonly string[] = [], elsewhere: string | null = null): { title: string; lines: string[] } {
+  const words = wayWords(ways, found?.answer.noun ?? "part", "in this result");
+  if (!found) return { title: words.heading, lines: [words.line, ...(elsewhere ? [elsewhere] : [])] };
+  if (elsewhere) return { title: words.heading, lines: [words.line, elsewhere, found.answer.checked] };
+  const lines = failureLines(found, print, text), level = judged(text, found, print, before, false), decides = decidesNote(text, found);
+  return { title: words.heading, lines: [words.line, `In what was checked: ${lines.headline.replace(/^P/, "p").replace(/^N/, "n")}, ${lines.loading.charAt(0).toLowerCase()}${lines.loading.slice(1)}`, ...level.first,
+    ...(lines.notKnown ? [lines.notKnown] : []), ...(level.basis ? [level.basis] : []), level.checked, ...(decides ? [decides] : [])] };
+}
+
+/** The same of a plan's answer step, whose question no router reads; null for a question that names no such way. */
+export function wayStepAnswer(question: string, fields: Fields, print: (value: number) => string): { state: "done"; heading: string; more: string[]; note: null } | null {
+  const way = wayAsked(question, { of: "plies", modes: fields.element?.modes ?? [] }, asksFailure(question));
+  if (!way) return null;
+  const said = wayAnswer(question, way.ways, failureAnswer(fields, question), print);
+  return { state: "done", heading: said.title, more: said.lines, note: null };
 }
 
 /** A ply as the answer names it: "ply 4 (90°)", with its face on a shell. */

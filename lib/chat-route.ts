@@ -2,6 +2,7 @@ import { aboutAsked, cadValueEdit, type AboutTopic } from "./chat-about";
 import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
 import { asksOfPull } from "./part-progressive";
 import { asksFailure, namesCriterion } from "./result-failure";
+import { wayAsked, type Way } from "./way-asked";
 import { statedLevels } from "./stated-level";
 import { summaryAsked, type SummaryQuantity } from "./result-summary";
 import { asksElement, readFollowUp, readResultQuestion, type ResultQuestion } from "./result-question";
@@ -56,7 +57,7 @@ const CHECK = /^\s*(?:check|chek|chekc|cehck|chcek|chck|chk|check\s+setup|check\
 
 /** Every route a message can take, in the order `routeMessage` tries them. A new route is a new way of answering, and the question banks
  * must ask at least one question that takes it (`tests/assistant-questions.test.ts`). */
-export const ROUTES = ["start-over", "model-file", "term", "about", "pull", "followed", "plan", "trust", "other-case", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
+export const ROUTES = ["start-over", "model-file", "term", "about", "pull", "followed", "plan", "trust", "other-case", "way", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
   "ready", "plate-edit", "setup-fixed", "run", "check", "full-form", "section", "name", "general", "model", "unread", "patterns"] as const;
 export type RouteName = (typeof ROUTES)[number];
 /** What the coupon chat opens when asked for by name (ADR-0124): another section, or the wing's page under FEA (ADR-0118 amendment 1). */
@@ -76,6 +77,8 @@ export type ChatRoute =
   // how far the result can be trusted: what its run's study of the mesh settled, and what the model itself leaves out (ADR-0099 amendment 6)
   | { route: "trust" }
   | { route: "other-case"; other: OtherCase } // a question of the result asked of another size, load, layup or material (ADR-0099 amendment 18)
+  // a question that names a way of failing the result does not check: no yes and no no (ADR-0099 amendment 24); `other`, another case it names too
+  | { route: "way"; ways: Way[]; other: OtherCase | null }
   | { route: "working" } // the formula or the proof behind the answer (ADR-0103)
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
   | { route: "why-none" } // a question of why with no result (or no API) to answer from
@@ -117,6 +120,8 @@ export type ChatState = {
   results: boolean;
   /** What those results were solved with, which a question of another case is told from (ADR-0099 amendment 18). */
   solved?: SolvedCase | null;
+  /** The failure modes the result's criteria are worked in (`fields.element.modes`), which a way of failing asked about is told from. */
+  ways?: readonly string[];
   /** The results carry a fact sheet (`explanation.facts`), which a question of why is answered from. */
   facts: boolean;
   /** The page reaches an API. */
@@ -293,12 +298,30 @@ function readsIntoRows(text: string, s: ChatState): boolean {
 
 export function routeMessage(typed: string, s: ChatState): ChatRoute {
   const text = spelled(typed), routed = atLevel(readerOf(typed, s), text, s);
+  const way = s.results ? wayOf(text, routed, s) : null;
+  if (way) return way;
   // whatever reader of the result claims it, a question asked of another case than the one solved is never answered from that result. One
   // left to a model is told so where it asks of a result; opened as a change, it is read as the change (`modelAsksResults`)
   if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "ready" && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text)) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
   if (statesSetup(text, s.form, true)) return routed; // a problem stated whole is a new setup, read as one (ADR-0100 amendment 2)
   const other = otherCase(text, s.form, s.solved);
   return other ? { route: "other-case", other } : routed;
+}
+
+/** The routes a question of a way of failing may reach: the first answer it with the verdict of what was checked, or ask whether that holds. */
+const VERDICTS = new Set<RouteName>(["failure", "ready"]);
+const MAY_ASK_A_WAY = new Set<RouteName>([...VERDICTS, "other-case", "check", "model", "read-only", "unread", "patterns", "general", "place", "value", "summary", "follow-up", "element", "pull"]);
+
+/** A question of whether the part has, or bears, a way of failing its result does not check: said so, before the verdict of what was checked,
+ * another case or a model answers it (ADR-0099 amendment 24). A way no list knows is told only where the page would give its verdict, and
+ * never where the words name another case, which has its own answer. */
+function wayOf(text: string, routed: ChatRoute, s: ChatState): ChatRoute | null {
+  if (!MAY_ASK_A_WAY.has(routed.route) || statesSetup(text, s.form, true) || (routed.route === "ready" && /\bsetup\b|\brun\b/i.test(text))) return null;
+  const held = { of: "plies" as const, modes: s.ways ?? [] }, judges = VERDICTS.has(routed.route) || (routed.route === "other-case" && asksFailure(text));
+  const known = wayAsked(text, held, judges, false);
+  if (known) return { route: "way", ways: known.ways, other: otherCase(known.rest, s.form, s.solved) };
+  const told = !otherCase(text, s.form, s.solved) ? wayAsked(text, held, judges) : null;
+  return told ? { route: "way", ways: told.ways, other: null } : null;
 }
 
 /** The routes that check, run or explain and compare no load: a level or a number a message names there is never dropped (ADR-0099 amendment

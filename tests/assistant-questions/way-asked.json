@@ -1,0 +1,20 @@
+{
+  "feature": "way-asked",
+  "title": "A way of failing the result does not check: no yes and no no",
+  "records": ["ADR-0099 amendment 24"],
+  "watches": ["lib/way-asked.ts"],
+  "questions": [
+    {"ask": "does it fail in peel?", "kind": "yes-no", "style": "plain", "page": "results", "route": "way", "answer": {"heading": "Peel is not checked in this result", "says": ["this is not a yes and not a no", "In what was checked: ply 4 (90°) fails first", "Not checked: any other way of failing"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "will the plies come apart?", "kind": "yes-no", "style": "loose", "page": "results", "route": "way", "answer": {"heading": "Delamination is not checked in this result", "says": ["this is not a yes and not a no"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "is it safe against buckling and fatigue?", "kind": "yes-no", "style": "plain", "page": "results", "route": "way", "answer": {"heading": "Buckling and fatigue are not checked in this result", "says": ["this is not a yes and not a no"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "does it fail in shear or peel?", "kind": "yes-no", "style": "plain", "page": "results", "route": "way", "answer": {"heading": "Peel is not checked in this result", "says": ["this is not a yes and not a no", "In what was checked"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "does it hold at twice the load, and does it delaminate?", "kind": "yes-no", "style": "plain", "page": "results", "route": "way", "answer": {"heading": "Delamination is not checked in this result", "says": ["At 2 × the load the coupon fails"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "does it fail by brooming?", "kind": "yes-no", "style": "jargon", "page": "results", "route": "way", "answer": {"heading": "“brooming” is not checked in this result", "says": ["this is not a yes and not a no"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "does it fail by delamintion", "kind": "yes-no", "style": "typo", "page": "plate-results", "route": "way", "answer": {"heading": "Delamination is not checked in this result", "says": ["In what was checked: ply 4 (90°) fails first"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "what is the margin for peel?", "kind": "value", "style": "plain", "page": "plate-results", "route": "way", "answer": {"heading": "Peel is not checked in this result", "says": ["this is not a yes and not a no"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "does it fail in peel?", "kind": "yes-no", "style": "plain", "page": "imported", "route": "way", "answer": {"heading": "Peel is not checked in this result", "says": ["this is not a yes and not a no"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "does it fail in peel?", "kind": "yes-no", "style": "plain", "page": "wing", "route": "wing-result", "answer": {"heading": "Peel is not checked for this wing", "says": ["this is not a yes and not a no", "passes the 34 cases run, lowest margin +0.061"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "does the leading edge hold?", "kind": "yes-no", "style": "plain", "page": "wing", "route": "wing-result", "answer": {"heading": "The skin outside the spars is not checked for this wing", "says": ["this is not a yes and not a no"], "never": ["No, the", "Yes, the"]}},
+    {"ask": "do the ribs hold?", "kind": "yes-no", "style": "plain", "page": "wing", "route": "wing-result", "answer": {"heading": "A rib breaking is not checked by hand", "says": ["The finite element check works that"], "never": ["No, the", "Yes, the"]}}
+  ]
+}

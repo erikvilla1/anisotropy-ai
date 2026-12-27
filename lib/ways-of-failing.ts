@@ -74,6 +74,13 @@ export function wingChecked(report: WingReport, check: WingFeReport | null = nul
     ribs: check?.cases.some((c) => c.rib !== null) ? "worked" : wing && !hasRibs(wing) ? "none" : null, core: coreWorked(report, check) });
 }
 
+/** The cores a wing's skins and webs hold, whose shear no change worked on a copy checks. */
+function coresHeld(wing: WingDescription): WingWorked["core"] {
+  const cored = (layup: unknown) => typeof layup === "object" && layup !== null && !Array.isArray(layup) && Number((layup as Record<string, unknown>).core_thickness) > 0;
+  const left = [...(cored(wing.skin) ? ["skins"] : []), ...(cored(wing.spar) ? ["spar webs"] : [])];
+  return left.length ? { of: [], near: false, shown: false, left } : null;
+}
+
 /** The line of a wing's change worked on a copy, whose summary holds each check's lowest margin and no speed. */
 export const changeChecked = (lowest: Partial<Record<string, number>>, wing: WingDescription): string =>
-  wingLine({ checks: new Set(Object.keys(lowest)), caps: typeof wing.spar_caps === "object" && wing.spar_caps !== null && !Array.isArray(wing.spar_caps), ribs: hasRibs(wing) ? null : "none" });
+  wingLine({ core: coresHeld(wing), checks: new Set(Object.keys(lowest)), caps: typeof wing.spar_caps === "object" && wing.spar_caps !== null && !Array.isArray(wing.spar_caps), ribs: hasRibs(wing) ? null : "none" });

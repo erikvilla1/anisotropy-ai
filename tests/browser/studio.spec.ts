@@ -3012,6 +3012,12 @@ test("a question is answered and changes nothing: the units, inches, who it is, 
   for (const line of [page.getByTestId("chat-failure").last().getByTestId("chat-checked"), page.getByTestId("chat-result").getByTestId("chat-checked"), page.getByTestId("answer-short-checked")]) {
     await expect(line).toHaveText(checked);
   }
+  // a way of failing nothing here checks gets neither yes nor no (ADR-0099 amendment 24)
+  await say("does it fail in peel?");
+  await expect(page.getByTestId("chat-way").last()).toContainText("this is not a yes and not a no");
+  await expect(page.getByTestId("chat-way").last()).toContainText("In what was checked: ply 4 (90°) fails first");
+  await expect(page.getByText("Peel is not checked in this result", { exact: true }).last()).toBeVisible();
+  await say("does it fail?");
   await say("what is the margin of safety");
   await expect(page.getByTestId("chat-failure-margin").last()).toContainText("No margin of safety is worked out here");
   await say("is ply 2 above 1000 MPa in σ₁ at element 125?");

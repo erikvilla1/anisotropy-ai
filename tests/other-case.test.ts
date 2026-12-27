@@ -451,10 +451,10 @@ test("a level in words is guarded as the same level in figures (ADR-0099 amendme
 
 // Another kind of loading than the result's own, and a level said in more ways (ADR-0099 amendment 20). Written by the rule's author
 const OTHER_LOADINGS: Record<string, string[]> = {
-  tension: ["Does it hold in compression?", "Would it survive in bending?", "Is it safe in shear?", "Does it hold under torsion?", "Will it hold when twisted?", "Does it survive an impact?", "Will it survive a cyclic load?",
-    "Does it buckle?", "Is it ok under pressure?", "Does it hold sideways?", "Does it hold if pulled across its width?", "What about compression, does it hold?", "Can it take the same load in compression?", "Does it fail at 16 kN in compression?",
+  tension: ["Does it hold in compression?", "Would it survive in bending?", "Is it safe in shear?", "Does it hold under torsion?", "Will it hold when twisted?", 
+    "Is it ok under pressure?", "Does it hold sideways?", "Does it hold if pulled across its width?", "What about compression, does it hold?", "Can it take the same load in compression?", "Does it fail at 16 kN in compression?",
     "Which ply fails first in bending?", "Which ply fails first under compression?", "Does it hold if I push it?", "What is the safety factor in compression?", "How strong is it in compression?", "Does it fail when bent?"],
-  compression: ["Does it hold when pulled?", "Is it safe under tension?", "What load does it take in tension?", "Does it hold in bending?", "Does it buckle?"],
+  compression: ["Does it hold when pulled?", "Is it safe under tension?", "What load does it take in tension?", "Does it hold in bending?"],
   bending: ["Does it hold in tension?", "What force does it carry if pulled?", "Is it safe in shear?"],
   shear: ["Does it hold in tension?", "Does it hold in compression?"],
 };
@@ -469,6 +469,9 @@ for (const [loading, asked] of Object.entries(OTHER_LOADINGS)) for (const text o
   const routed = routeMessage(text, state({ solved: { ...solved, loading } }));
   assert.equal(routed.route, "other-case");
   assert.deepEqual(routed.route === "other-case" && routed.other.held, [loading]);
+});
+test("a loading that is a way of failing no result checks is said not checked first (ADR-0099 amendment 24)", () => {
+  for (const text of ["Does it survive an impact?", "Will it survive a cyclic load?", "Does it buckle?"]) assert.equal(routeMessage(text, state({ solved: { ...solved, loading: "tension" } })).route, "way", text);
 });
 for (const [loading, asked] of Object.entries(OWN_LOADINGS)) for (const text of asked) test(`beside a result in ${loading}, its own: ${text}`, () => assert.equal(otherCase(text, form, { ...solved, loading }), null));
 test("the loading compared is the result's own, not the setup's, and one no run is of is said to have none", () => {

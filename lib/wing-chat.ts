@@ -5,6 +5,7 @@
  * page already holds, every number as the engine gave it; a question of why, how or which test is answered from the reference pages the
  * API's search finds. Nothing here computes a result. Pure: no React, no browser, so `tests/wing-chat.test.ts` runs it.
  */
+import { asksOfPart, wayAsked, wayWords, type Way, type WayAsked } from "./way-asked";
 import {
   answerWords, CHECK_NAMES, CHECK_WORDS, feShort, marginText, ruleTitle, shown, STRENGTH_LABELS, strengthWords, UNIT_LABELS, unitsOf, unitText, valueAt, whereWords,
   type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingFeReport, type WingMemberName, type WingPart, type WingReport, type WingRule,
@@ -35,7 +36,7 @@ export type PlyChange = {
 };
 /** What a question of the results asks for. */
 export type ResultTopic = "verdict" | "which" | WingCheckName | "skin" | "web" | "mass" | "tip_deflection" | "tip_twist" | "frequency"
-  | "divergence" | "reversal" | "layup" | "stress" | "working" | "criterion" | "failure_load";
+  | "divergence" | "reversal" | "layup" | "stress" | "working" | "criterion" | "failure_load" | "way";
 
 /** What a yes-or-no question asks to be so (that it holds, that it fails, that the part named goes first), null where its words say
  * neither, and the load it names. "Does the skin buckle?" of a skin that does not is answered No. */
@@ -52,7 +53,8 @@ type WingRead =
   // `check`: for the working (ADR-0160), the one check a message names ("the formula for the web buckling margin")
   // `verdict`: what a yes-or-no question is Yes to, and the load it names (ADR-0128 amendment 2)
   // `named`: for a question of the criterion, the one the message names ("what is the tsai-wu there?"), when it names one
-  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; core?: boolean; check?: WingCheckName; named?: string | null; verdict?: AskedVerdict; stress?: AskedStress }
+  // `way`: the ways of failing it names that the hand calculation does not check (ADR-0099 amendment 24)
+  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; way?: WayAsked; part?: WingPart | null; decides?: boolean; core?: boolean; check?: WingCheckName; named?: string | null; verdict?: AskedVerdict; stress?: AskedStress }
   | { route: "wing-rules"; rules: WingRuleName[]; part: WingPart | null; limit: boolean }
   | { route: "wing-strengths"; part: WingPart | null }
   /** A question of why, how or which test: the reference pages answer it, beside the wing's own facts on what it names. */
@@ -237,8 +239,26 @@ function rulePart(text: string): WingPart | null {
 /** How a message is answered on the wing's page: a change of plies previewed, a question of the results, the design rules or the strengths
  * answered from the report, a question of why, how or which test answered from the reference pages, a command, or "not read". */
 export function readWingAsk(message: string): WingAsk {
-  const read = readOf(message);
+  const read = wayOf(message, readOf(message));
   return FROM_RESULT.has(read.route) ? { ...read, text: message } : read;
+}
+
+/** The answers that give the wing's verdict or a margin, and those a question of a way of failing may be left to. */
+const VERDICTS = new Set<ResultTopic>(["verdict", "which", "skin", "web", "criterion", "failure_load", ...CHECK_NAMES]);
+const YES_NO = /^\s*(?:(?:and|so|but|then)\s+)?(?:does|do|did|is|are|will|would|can|could|has|have)\b/i;
+
+/** A question of whether the wing has, or bears, a way of failing it is not checked for is read as that question, whatever words of a verdict,
+ * a stress or a reason stand with it (ADR-0099 amendment 24). */
+function wayOf(message: string, read: WingRead): WingRead {
+  const judges = read.route === "wing-result" && (VERDICTS.has(read.topic) || (read.topic === "stress" && read.yesNo));
+  const crack = read.route === "wing-result" && read.topic === "frequency" && /\bmode[\s-](?:ii?i?|[123])\b|\bopening\s+mode\b|\b(?:critical|failure|governing)\b[^.?!]*\bmode\b/i.test(message); // a way of failing, not of vibrating
+  if (!judges && !crack && read.route !== "wing-unread" && !(read.route === "wing-reference") && !(read.route === "wing-strengths" && YES_NO.test(message))) return read;
+  if (read.route === "wing-result" && read.core && !wayAsked(message.replace(/\bshear\w*/gi, " "), { of: "wing" }, true, false)) return read; // the core's shear has its own answer
+  const text = plain(message), way = wayAsked(message, { of: "wing" }, judges);
+  // "is core shear a problem?" is the question of the core that "does the core hold in shear?" is
+  if (!way && !judges && /\bcores?\b.*\bshear|\bshear\w*.*\bcores?\b/.test(text) && asksOfPart(message)) return { route: "wing-result", topic: "verdict", yesNo: YES_NO.test(message), core: true, verdict: { so: soAsked(text), level: askedLevel(text) } };
+  if (!way) return read;
+  return { route: "wing-result", topic: "way", yesNo: YES_NO.test(message), way, verdict: { so: soAsked(text), level: askedLevel(text) }, ...(DECIDES.test(text) ? { decides: true } : {}) };
 }
 
 /** The routes that answer from the wing on the page, or offer a change of it. */
@@ -247,6 +267,7 @@ const FROM_RESULT = new Set<WingRoute>(["wing-result", "wing-rules", "wing-stren
 /** What is said of a question that names another case than the wing on the page, whatever reader took it; null where it names none. */
 export function wingElsewhere(ask: WingAsk, wing: WingDescription | null): WingSaid | null {
   if (!wing || !ask.text || (ask.route === "wing-reference" && !ask.topic)) return null;
+  if (ask.route === "wing-result" && ask.topic === "way" && !ask.way?.told) return null; // said with the way that is not checked (`wayAnswer`)
   const compared = comparesLevel(ask);
   const other = wingOtherCase(ask.text, wing, ask.route !== "wing-rules" && ask.route !== "wing-strengths", compared);
   if (!other) return compared ? null : notWorkedAt(ask, wing);
@@ -601,7 +622,7 @@ function coreSaid(said: WingSaid, asked: AskedVerdict | undefined, check: WingFe
  * (ADR-0117 amendment 4): the check works what the hand calculation leaves out, a core's shear, so its finding leads and the hand's follows.
  * Any other answer, and a check that finds nothing short, leave it as it was. */
 export function withCheck(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null, report: WingReport | null): WingSaid {
-  const answer = checkSaid(said, ask, check, wing), hand = said.data.checked;
+  const answer = check && report && ask.route === "wing-result" && ask.topic === "way" && said.kind === "result" ? wayChecked(said, ask, check, report, wing) : checkSaid(said, ask, check, wing), hand = said.data.checked;
   const at = factorsOf(wing)?.ultimate ?? null, checked = report && check ? wingChecked(report, check, wing) : typeof hand === "string" ? hand : null;
   if (answer !== said) return judgedAt({ ...answer, lines: answer.lines.filter((line) => line !== JUDGED_AT(at) && line !== hand) }, ask.text ?? "", wing, [], checked, at);
   return checked && typeof hand === "string" ? { ...said, data: { ...said.data, checked }, lines: said.lines.map((line) => (line === hand ? checked : line)) } : said;
@@ -635,13 +656,50 @@ function partHeading(ask: Extract<WingAsk, { route: "wing-result" }>, report: Wi
   return { heading: v.yes === null ? alone : `${v.yes ? "Yes" : "No"}: ${words}`, line: [] };
 }
 
+/** What is said of a way of failing the wing is not checked for: that it is not, neither a yes nor a no, then what was found in what was
+ * checked. Where the question names another wing too, that is said in place of this one's verdict. */
+function wayAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, wing: WingDescription | null, ways: readonly Way[] = ask.way?.ways ?? []): WingSaid {
+  const words = wayWords(ways, "wing", ways.every((way) => way.by) ? "by hand" : "for this wing"), g = report.governing;
+  const other = wing && ask.way ? wingOtherCase(ask.way.rest, wing, true, comparesLevel(ask)) : null;
+  // a load or a factor of safety the question names is answered for what was checked, as its verdict would be without the way
+  const worked = g && report.cases.find((c) => c.number === g.case && c.altitude === g.altitude)?.checks[g.check];
+  const v = worked && comparesLevel(ask) ? wingVerdict(ask.verdict, worked, wing) : null, at = v?.at && worked && g ? atLevel({ ...v, yes: null }, worked, g.check) : null;
+  const level = !at || other ? [] : [v!.unlike ? `${at.heading}. ${at.line}` : `What was checked ${at.heading.replace(/^it /i, "")}: ${at.line.charAt(0).toLowerCase()}${at.line.slice(1)}`];
+  const found = other && wing ? [wingOtherCaseLines(other, wing).lines[0]] : g ? [`In what was checked: ${answerWords(report).verdict.replace(/^[PF]/, (l) => l.toLowerCase())}, lowest margin ${marginText(g.margin_ultimate)}, ${CHECK_WORDS[g.check].toLowerCase()}.`] : [];
+  return said("result", words.heading, [words.line, ...(ways.some((way) => way.by) ? ["The finite element check works that: start it under the results."] : []), ...found, ...level, ...(ask.decides ? [DECIDED_BY_ENGINEER] : [])],
+    { topic: "way", ways: ways.map((way) => way.name), ...(g && !other ? { margin: g.margin_ultimate } : {}) });
+}
+
+/** The same with the finite element check of this wing: a rib's strength and flutter are its to answer, and a margin it finds short leads what
+ * was checked. */
+function wayChecked(said: WingSaid, ask: Extract<WingAsk, { route: "wing-result" }>, check: WingFeReport, report: WingReport | null, wing: WingDescription | null): WingSaid {
+  if (!report || !ask.way) return said;
+  const ribs = check.cases.map((c) => c.rib).filter((m): m is number => m !== null), speeds = (check.flutter?.altitudes ?? []).filter((a) => a.speed !== null);
+  const works = (way: Way) => (way.by === "rib" && ribs.length > 0) || (way.by === "flutter" && !!check.flutter);
+  const left = ask.way.ways.filter((way) => !works(way)), worked = ask.way.ways.filter(works), found: string[] = [];
+  if (worked.some((way) => way.by === "rib")) {
+    const low = Math.min(...ribs), level = ask.verdict?.level, plain = !level || !namesLevel(level), so = plain && !left.length ? ask.verdict?.so : null;
+    const words = `rib strength ${marginText(low)} by the finite element check`;
+    found.push(so === "holds" ? `${low < 0 ? "No" : "Yes"}: ${words}` : so === "fails" ? `${low < 0 ? "Yes" : "No"}: ${words}` : `${capital(words)}, at ultimate load`);
+  }
+  if (worked.some((way) => way.by === "flutter")) {
+    const slow = speeds.length ? speeds.reduce((a, b) => (b.speed! < a.speed! ? b : a)) : null, u = check.units;
+    found.push(slow ? `Lowest flutter speed ${shown(slow.speed)} ${unitText(u.speed)} by the finite element check` : "No flutter found by the finite element check at the altitudes run");
+  }
+  const short = feShort(check), base = left.length || !found.length ? wayAnswer({ ...ask, way: { ...ask.way, ways: left } }, report, wing, left) : null;
+  const falls = short ? [`By the finite element check it falls short: ${short.what} ${marginText(short.margin)}.`] : [];
+  if (!base) return { ...said, heading: found[0], lines: [...found.slice(1).map((line) => `${line}.`), ...falls], data: { topic: "way", ways: [] } };
+  return { ...base, lines: [base.lines[0], ...found.map((line) => `${line}.`), ...falls, ...base.lines.slice(1)] };
+}
+
 function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, wing: WingDescription | null): WingSaid {
   const u = report.units, d = report.design;
-  if (!report.cases.length && ["verdict", "which", ...CHECK_NAMES, "skin", "web", "tip_deflection", "tip_twist", "stress", "working", "criterion", "failure_load"].includes(ask.topic)) {
+  if (!report.cases.length && ["way", "verdict", "which", ...CHECK_NAMES, "skin", "web", "tip_deflection", "tip_twist", "stress", "working", "criterion", "failure_load"].includes(ask.topic)) {
     return said("none", "No case could run yet", ["Every case still needs a value: the list under the results says which."], {}, "wing-loads");
   }
   const g = report.governing;
   switch (ask.topic) {
+    case "way": return wayAnswer(ask, report, wing);
     case "verdict": case "which": {
       const words = answerWords(report);
       if (!g) return said("none", words.verdict, [words.detail]);
