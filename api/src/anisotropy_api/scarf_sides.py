@@ -531,14 +531,31 @@ class _Ways:
         return bool(re.search(rf"\b{_STRENGTH}\b[^,;]*$", before, re.I)) or not _LOADED.search(before) and _ONLY_PLAIN.fullmatch(after) is not None or not re.search(r"\w", before) and not _LOADED.search(after)
 
 
+_TENSION_OR_NOT = re.compile(r"\b(?:tens|compress|pull|push)\w*", re.I)
+
+
+def _size(reader: _Reader, span: tuple[int, int]) -> float:
+    return float(re.sub(r"[^\d.]", "", reader.text[slice(*span)]).strip(".") or 0)
+
+
 def _by_custom(reader: _Reader, span: tuple[int, int]) -> str | None:
     """A ply's strength or modulus in a list that names none of them, by the order every data sheet gives them in, and only where the sizes bear it out: "strengths 2300, 1400, 62, 240 and
     88 MPa" are Xt, Xc, Yt, Yc and S, as no other order has both fibre strengths far above and the matrix stronger in compression."""
     row, (start, stop) = reader.of_one_unit(span), reader.part(span[0])
+    if len(row) == 2:  # "2050/1250 MPa along, 58/210 MPa across": the matrix is stronger in compression, so tension stands first
+        rows = list(dict.fromkeys(tuple(reader.of_one_unit(s)) for s in reader.spans if start <= s[0] < stop and reader.unit(reader.of_one_unit(s)[-1]) == reader.unit(row[-1])))
+        twos = [[_size(reader, one) for one in own] for own in rows if len(own) == 2]
+        if len(twos) != 2 or reader.unit(row[-1]) not in ("MPa", "ksi") or _TENSION_OR_NOT.search(reader.text[start:stop]) or re.search(rf"\b(?:{'|'.join(_LETTERS[key] for key in ('F1t', 'F1c', 'F2t', 'F2c'))})\b", reader.text[start:stop]):
+            return None
+        (small, large), at = sorted(twos, key=max), row.index(span)
+        if not (small[0] < small[1] < min(large) / 2):
+            return None
+        return ("F1t", "F1c")[at] if _size(reader, row[0]) == large[0] else ("F2t", "F2c")[at]
     around = reader.text[max([start, *(s[1] for s in reader.spans if s[1] <= row[0][0])]):min([stop, *(s[0] for s in reader.spans if s[0] >= row[-1][1])])]
+    around = re.sub(rf"(?:[,;]|\band\b)\s*(?:the\s+)?(?:{_LETTERS['nu12']}|Poisson\S*(?:\s+ratio)?)[\s=:]*(?:of|is)?\s*$", "", around, flags=re.I)  # what stands before the next number is that one's
     if len(row) not in (3, 5) or any(re.search(rf"\b{words}\b", around, re.I) for group in _GROUPS[:2] for words, _ in group.values()) or re.search(rf"\b(?:{_ANY_LETTERS}|S)\b", around):
         return None
-    sizes = [float(re.sub(r"[^\d.]", "", reader.text[a:b]).strip(".") or 0) for a, b in row]
+    sizes = [_size(reader, one) for one in row]
     if len(row) == 5 and sizes[2] < sizes[3] < min(sizes[:2]) / 2 and sizes[4] < min(sizes[:2]) / 2:
         return ("F1t", "F1c", "F2t", "F2c", "F6")[row.index(span)]
     return ("E1", "E2", "G12")[row.index(span)] if len(row) == 3 and reader.unit(row[-1]) in ("GPa", "Msi") and sizes[0] > 2 * sizes[1] and sizes[1] > sizes[2] else None
@@ -674,8 +691,9 @@ def _all_of(sentence: str, stated: list[dict[str, Any]], pairs: list[tuple[dict[
 def _unsettled(sentence: str, stated: list[dict[str, Any]], compared: list[dict[str, Any]], table: dict[str, Any], whole: bool, pairs: list[tuple[dict[str, Any], dict[str, Any]]],
                told: dict[int, bool | None]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """The pairs whose exchange the words do not refuse, but for those the sizes or the engineer's own answer settle, and two plates told apart by any names."""
-    out = [(one, two) for one, two in pairs if not (told[id(one)] and told[id(two)]) and not _by_size(one, two) and not _against_the_words(sentence, _exchanged(stated, one, two), compared, table, whole)]
-    if out and all(_PLATES == {one["path"].partition(".")[0], two["path"].partition(".")[0]} for one, two in out) and _two_plates(_read_with_lists(sentence, stated, {})):
+    read = _read_with_lists(sentence, stated, {})
+    out = [(one, two) for one, two in pairs if not (told[id(one)] and told[id(two)]) and not _by_size(one, two) and not _in_turn(read, one, two) and not _against_the_words(sentence, _exchanged(stated, one, two), compared, table, whole)]
+    if out and all(_PLATES == {one["path"].partition(".")[0], two["path"].partition(".")[0]} for one, two in out) and _two_plates(read):
         return []
     return out
 
@@ -696,6 +714,25 @@ def _by_size(one: dict[str, Any], two: dict[str, Any], turned: bool = False) -> 
     value = {entry["path"].partition(".")[2]: (_measured(str(entry["unit"]), float(entry["value"])) if entry.get("unit") else ("", float(entry["value"])))[1] for entry in (one, two)}
     return any(low in value and high in value and value[low if turned else high] >= times * value[high if turned else low] for high, low, times in
                (*((high, low, 4) for high in ("F1t", "F1c") for low in ("F2t", "F2c", "F6")), ("F2c", "F2t", 2), ("E1", "E2", 4), ("E1", "G12", 4)))
+
+
+def _in_turn(read: _Read, one: dict[str, Any], two: dict[str, Any]) -> bool:
+    """Whether two numbers side by side are the two sides' in the turn the message has taken them until there, one stated whole and then the other: "Ti is 3 mm and 112 GPa; the carbon is 3 mm
+    and 61 GPa. Expansions 8.8e-6 and 2.4e-6". Values that are on the wrong side themselves are asked of by their own pair."""
+    if one["path"].partition(".")[2] != two["path"].partition(".")[2]:
+        return False
+    at = {own["path"]: _places(read, own) for own in read.values if own["is"]}
+    places = [at.get(entry["path"], []) for entry in (one, two)]
+    if any(len(place) != 1 for place in places):
+        return False
+    (first, last), sides = sorted(((places[0][0], one["path"]), (places[1][0], two["path"]))), []
+    spans = sorted((p.start, p.stop) for p in read.places)
+    if any(first[0][1] <= a and b <= last[0][0] for a, b in spans):
+        return False
+    before = sorted((place, path.partition(".")[0]) for path, own in at.items() for place in own if len(own) == 1 and place[1] <= first[0][0] and path.partition(".")[0] in _PLATES and sum(place in other for other in at.values()) == 1)
+    for _, side in before:
+        sides += [side] if not sides or sides[-1] != side else []
+    return len(before) >= 4 and sides == [first[1].partition(".")[0], last[1].partition(".")[0]]
 
 
 def _two_plates(read: _Read) -> bool:

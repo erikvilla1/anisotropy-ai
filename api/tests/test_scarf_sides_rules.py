@@ -405,7 +405,8 @@ def test_two_plates_are_read_or_asked_of_however_they_are_written(message, read)
     ("In tension it takes 2160 MPa along the fibres and 57 MPa across them, in compression 1310 MPa and 222 MPa, and 91 MPa in shear.", False),
     ("Strengths 2160, 1310, 57, 222 and 91 MPa.", True),
     ("\n| | Tension | Compression |\n| Along the fibres | 2160 MPa | 1310 MPa |\n| Across the fibres | 57 MPa | 222 MPa |\nShear strength 91 MPa.", True),
-    ("Longitudinal strengths 2160 MPa / 1310 MPa, transverse strengths 57 MPa / 222 MPa, shear strength 91 MPa.", False),
+    ("Longitudinal strengths 2160 MPa / 1310 MPa, transverse strengths 57 MPa / 222 MPa, shear strength 91 MPa.", True),
+    ("Strengths 2160/1310 MPa along, 57/222 MPa across and 91 MPa shear.", True),
     ("The first way it is good for 2160 MPa and 1310 MPa, the other way for 57 MPa and 222 MPa, and 91 MPa in shear.", False)])
 def test_a_plys_strengths_are_read_or_asked_of_however_they_are_written(message, read):
     message = f"{A_PLY}{message}\n{GLUE}"
@@ -432,3 +433,13 @@ def test_a_strength_no_word_puts_in_compression_is_asked_of():
     assert answered(message, values, {}, "In tension.").asking
     for words in ("compressive strength 410 MPa", "Fcu 410 MPa", "strength 410 MPa when it is pushed"):
         assert checked(message.replace("strength 410 MPa", words, 1), values, {}, True).ok, words
+
+
+def test_two_numbers_side_by_side_are_the_sides_in_the_turn_the_message_took_them():
+    message = f"Ti is 3 mm, 112 GPa and 900 MPa; the carbon is 3.2 mm, 61 GPa and 640 MPa. Scarf 20 to 1. {GLUE} Cured at 175 °C, used at 20 °C, expansions 8.8e-6 and 2.4e-6 per °C."
+    values = [("laminate.name", "Ti", ""), ("laminate.thickness", "3", "mm"), ("laminate.modulus", "112", "GPa"), ("laminate.tension_strength", "900", "MPa"), ("laminate.thermal_expansion", "8.8e-6", "per °C"),
+              ("patch.name", "carbon", ""), ("patch.thickness", "3.2", "mm"), ("patch.modulus", "61", "GPa"), ("patch.tension_strength", "640", "MPa"), ("patch.thermal_expansion", "2.4e-6", "per °C"),
+              *SCARF, ("temperature.cure", "175", "°C"), ("temperature.service", "20", "°C")]
+    assert checked(message, values, {}, True).ok
+    wrong = [("patch.thermal_expansion" if path == "laminate.thermal_expansion" else "laminate.thermal_expansion" if path == "patch.thermal_expansion" else path, *rest) for path, *rest in values]
+    assert "thermal expansion of the" in checked(message, wrong, {}, True).asking

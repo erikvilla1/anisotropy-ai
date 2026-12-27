@@ -100,7 +100,7 @@ def test_an_ordinary_change_is_never_asked_back(message, values):
 def test_a_full_statement_is_worked_or_asked_of_once_and_keeps_its_answer(message, values, carries):
     found = checked(message, values, {}, True)
     if not found.ok:  # its words leave open which value is which, and one "yes" settles them all
-        assert any(words in message for words in ("when it measures", "Along the fibres 2050 MPa and 1250 MPa", "the skin first and the patch second"))
+        assert any(words in message for words in ("when it measures", "the skin first and the patch second"))
         found = answered(message, values, {}, confirmed(found.asking))
     assert load(found, {}) == pytest.approx(carries, rel=1e-3)
 
