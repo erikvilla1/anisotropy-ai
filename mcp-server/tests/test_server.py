@@ -12,7 +12,7 @@ from mcp import Client
 
 from anisotropy_mcp import results
 from anisotropy_mcp.api import Api
-from anisotropy_mcp.server import INSTRUCTIONS, RESULTS_KEPT, ShapeChange, WingShapeChange, build, example_values, form_definition, form_rows
+from anisotropy_mcp.server import INSTRUCTIONS, RESULTS_KEPT, ShapeChange, WingShapeChange, answer_of, build, example_values, form_definition, form_rows
 from anisotropy_mcp.server import RepairShapeChange, page_number, repair_working, wing_working
 from conftest import SECTIONS, Refused, fixture
 
@@ -623,3 +623,10 @@ def test_after_a_result_one_change_is_suggested_with_r_before_and_after_from_the
     assert forced["tried"][1]["R_after"] is None and "10 %" in forced["tried"][1]["reason"]
     assert travel["state"] == "none" and travel["suggestion"] is None and travel["reason"].startswith("under a set travel the strain is set")
     assert "Never suggest a change of your own" in INSTRUCTIONS and "only a change this tool previewed has a number" in INSTRUCTIONS
+
+
+def test_an_answer_without_a_criterion_names_no_place_for_a_failure_it_does_not_have():
+    summary = {**FIELDS["summary"], "fpf": {}, "fpf_gauge": {}, "verdict": None}
+    answer = answer_of(summary)
+    assert "first_ply_failure_basis" not in answer and answer["first_ply_failure"] == {}
+    assert answer["gauge_section_read"] == summary["gauge_reading"], "the largest stresses are still read there"
