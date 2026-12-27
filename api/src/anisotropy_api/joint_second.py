@@ -13,20 +13,19 @@ from typing import Any
 
 from . import material_words
 from .bolted_words import written_in
-from .joint_materials import _A_GLUE, _LAYUP, SIDES, _part_of, vocabulary
+from .joint_materials import _A_GLUE, _GLUE, _LAYUP, JOINT, SIDES, _part_of, as_a_material, vocabulary
 from .joint_words import answer_text, told
 from .material_words import ONE, Doubt
 
-_JOINT = r"(?:laps?|joints?|splices?|ones?|designs?|versions?|variants?|specimens?|coupons?|cases?|options?|configurations?|arrangements?|assembl(?:y|ies)|bonds?(?!\s*-?lines?\b))"
-_ANOTHER = re.compile(rf"\b(?:second|third|2nd|3rd|other|others|another|next|alternative|different|new|same|similar|identical|like)\s+(?:(?!(?:plate|sheet|strap|side|end|adherend)s?\b)[\w-]+\s+){{0,2}}?{_JOINT}\b", re.I)
+_ANOTHER = re.compile(rf"\b(?:second|third|2nd|3rd|other|others|another|next|alternative|different|new|same|similar|identical|like)\s+(?:(?!(?:plate|sheet|strap|side|end|adherend)s?\b)[\w-]+\s+){{0,2}}?{JOINT}\b", re.I)
 # where the words turn from the joint described to another; one that comes too early costs nothing, for the materials are then counted
 _TURNS = re.compile(rf"{_ANOTHER.pattern}|\b(?:the\s+)?same\s*,?\s+(?:but|except|with|in|made|of|glued|bonded|at|again|thing|joined)\b|\bcompar\w+|\bversus\b|\bvs\b|\binstead\b|\balternatively\b"
                     r"|\brepeat\w*|\bredo\b|\bwhat\s+(?:if|about)\b|\bhow\s+about\b|\bif\s+(?:it|they|the|both|i|we)\b|\b(?:and|or|then)\s+(?:(?:also|again|then|now|what)\s+)*(?:with|in|using|made|for)\b|\bidentical\b", re.I)
 
 _LESS_OR_MORE = (r"(?:half|halv\w+|twice|doubl\w+(?![\s-]+(?:lap|strap|shear|cover|butt|splice))|tripl\w+|treble\w*|quarter(?:ed)?|\d+(?:\.\d+)?\s*(?:times|x|%|percent|per\s+cent)|third|thirds|higher|lower|greater|less|lesser|more|larger|smaller|bigger|reduc\w+|increas\w+|decreas\w+"
-                 r"|rais\w+|lowered|cut|drop\w*|fall\w*|chang\w+|differs?|no|without|unknown|not|twofold|halfway|improv\w+|wors\w+|better|poor\w*)")
+                 r"|rais\w+|lowered|cut|drop\w*|fall\w*|chang\w+|differs?|no|without|unknown|not|twofold|halfway|improv\w+|wors\w+|better|poor\w*|stronger|weaker|stiffer|softer|tougher)")
 _KINDS = {  # what is said to be another, and the paths that state it
-    "overlap": (rf"\b(?:overlaps?|lap\s+length|bond\s+length|length)\b", r"\.length$|\.half_length$|^steps\.count$|design\."),
+    "overlap": (r"\b(?:overlaps?|lap\s+length|bond\s+length|length)\b", r"\.length$|\.half_length$|^steps\.count$|design\."),
     "bond line": (r"\b(?:(?:bond|glue)\s*-?lines?|(?:adhesive|glue|film|paste)(?:'s)?\s+(?:layer|thickness))\b", r"^adhesives\..*thickness$|^bondline\."),
     "thickness": (r"\b(?:thickness(?:es)?|gauge|plies)\b", r"thickness$|plies|\.layup$|^bondline\."),
     "adhesive": (r"\b(?:adhesives?|glues?|pastes?|films?)\b(?!\s+(?:layer|thickness)|'s)", r"^adhesives\.|^bondline\."),
@@ -80,18 +79,33 @@ def _stated(steps: list[tuple[str, Any]]) -> list[tuple[str, list[dict[str, Any]
 
 
 def _parts(one: material_words.Named) -> tuple[str, ...]:
+    if _GLUE.fullmatch(one.name):  # "0.2 mm of paste" beside a plate
+        return ("adhesive",)
     return one.parts or (("adhesive",) if _A_GLUE.search(one.name) and "/" not in one.name else SIDES)
 
 
-_LED = re.compile(r"(?:\b(?:in|of|from|with|using|uses?|used|is|are|be|has|have|into|to|by|than|now|but|a|an|the|another|some|both|and|or|for|versus|vs|instead)|[,:(])\s*$", re.I)
-_ENDED = re.compile(r"\s*(?:$|[.,;:?!)]|(?:and|or|but|with|at|instead|now|this|for|over|then|as|on|has|have|is|are|fail|carr|take|of)\b)", re.I)
-_BEARS = re.compile(rf"\s*(?:[\w-]+\s+)?(?:{_JOINT}|(?:plate|sheet|laminate|adherend|member|bar|panel|side|skin|strap|patch|doubler|stringer|adhesive|glue|paste|film|epoxy)s?)\b", re.I)
+_ENDS = re.compile(r"[.?!;](?=\s|$)|\n")
 
 
-def _as_a_material(message: str, start: int, stop: int) -> bool:
-    """Whether a word stands where a material's name does: before a part or a joint ("brass plates"), or led in and closed by the plain words that go with one ("in
-    brass with", "is titanium."). A long statement is full of other words that are not plain: headings, symbols, places of a drawing."""
-    return _BEARS.match(message, stop) is not None or _LED.search(message[:start]) is not None and _ENDED.match(message, stop) is not None
+def _turned(message: str, at: int) -> bool:
+    """Whether the words of its own sentence before a place turn to another joint: only there does a long statement say that a material differs."""
+    start = max((match.end() for match in _ENDS.finditer(message, 0, at)), default=0)
+    return _TURNS.search(message, start, at) is not None
+
+
+def _alike(one: str, other: str) -> bool:
+    return material_words.is_named(one, other) or material_words.is_named(other, one)
+
+
+def _is_the_firsts(one: material_words.Named, own: list[material_words.Named], message: str) -> bool:
+    """Whether a material named of another joint is the one that part has in the first (`own`), so that nothing differs."""
+    alike = [first for first in own if _alike(one.name, first.name)]
+    if not alike:
+        return False
+    if one.which or not any(first not in alike and as_a_material(message, first.name, True) for first in own):
+        return True
+    said = set(one.parts) - {ONE}
+    return bool(said) and any(said <= set(first.parts) for first in alike)
 
 
 def _materials(message: str, start: int, before: bool, described: list[dict[str, Any]], joints: list[tuple[str, list[dict[str, Any]]]], table: dict[str, Any]) -> list[str]:
@@ -106,30 +120,26 @@ def _materials(message: str, start: int, before: bool, described: list[dict[str,
         found = message.find(one.name, at)
         found = found if found >= 0 else message.find(one.name)
         at = max(at, found)
-        if not (before and found < start) and not _as_a_material(message, found, found + len(one.name)):
-            continue
-        (told_first if before and found < start else later).append(one)
+        if found < start:
+            told_first.append(one)
+        elif as_a_material(message[max(0, found - 80):found + len(one.name) + 40], one.name) and (before or _turned(message, found)):
+            later.append(one)
+    own = {glue: [one for one in told_first if ("adhesive" in _parts(one)) is glue] + [material_words.Named(str(entry["value"]), (part,) if (part := next((side for side in SIDES if side in entry["path"]), None)) else (), False)
+                  for entry in described if entry["path"].endswith(".name") and entry["path"].startswith("adhesives") is glue] for glue in (True, False)}
     if not before:  # the first of them are the joint's own: as many as its adherends have stiffnesses, and one adhesive
         plates = max(1, len({entry["value"] for entry in described if entry["path"].startswith("adherends.") and _part_of(entry["path"])}))
         for glue, many in ((False, plates), (True, max(1, len(table.get("adhesives") or [])))):
-            own: list[str] = []
             for one in [one for one in later if ("adhesive" in _parts(one)) is glue]:
-                if any(material_words.is_named(one.name, name) or material_words.is_named(name, one.name) for name in own) or len(own) < many:
-                    own.append(one.name)
-                    told_first.append(one)
+                if len({first.name.lower() for first in own[glue]}) < many:
+                    own[glue].append(one)
                     later.remove(one)
-    of_glue = {glue: [one.name for one in told_first if ("adhesive" in _parts(one)) is glue] + [str(name) for entry, name in ((entry, entry["value"]) for entry in described if entry["path"].endswith(".name")) if entry["path"].startswith("adhesives") is glue]
-               for glue in (True, False)}
     stiff = [({part for entry in entries if (part := _part_of(str(entry["path"])))}, name) for name, entries in joints]
     out: list[str] = []
     spare = {glue: sum(bool(parts & ({"adhesive"} if glue else set(SIDES))) and not material_words.names_one(name, of) for parts, name in stiff) for glue in (True, False)}  # joints with a stiffness and no material's name
     seen: set[str] = set()
     for one in later:
         parts, glue = _parts(one), "adhesive" in _parts(one)
-        own = of_glue[glue]
-        if one.name.lower() in seen or one.lost:
-            continue
-        if any(material_words.is_named(one.name, name) for name in own) and (len({name.lower() for name in own}) == 1 or one.which or set(parts) != set(SIDES)):
+        if one.name.lower() in seen or one.lost or _is_the_firsts(one, own[glue], message):
             continue
         seen.add(one.name.lower())
         needs = {"adhesive"} if glue else set(SIDES) if set(SIDES) <= set(parts) else set(parts) - {ONE}
@@ -180,7 +190,8 @@ def unheard(message: str, described: list[dict[str, Any]], table: dict[str, Any]
         return None
     words = [*_materials(message, start, before, described, joints, table)]
     if before:
-        words += [one for one in _compared(message[start:], joints) if not any(word in one for word in words)]
+        compared = _compared(message[start:], joints)
+        words = [word for word in words if not any(word in one for one in compared)] + compared  # "a different adhesive", not "different"
         words += [one for one in unused if message.find(one) >= start and not any(one in word or word in one for word in words)]
     words = [one for one in dict.fromkeys(words) if not _SAME.fullmatch(answer_text(told(re.compile(rf"“{re.escape(one)}”.*{_ASKED}", re.S))))]
     if not words:

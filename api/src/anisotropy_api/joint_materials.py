@@ -76,6 +76,28 @@ def vocabulary(joint: dict[str, Any]) -> Vocabulary:
 OF_THE_OTHER = re.compile(rf"\b(?:same|identical)\s+{STUFF}\b(?:\s+(?:as|to))?|\b{STUFF}\s+(?:of|as)\s+(?=the\s)|(?<=['’]s)\s+(?:own\s+)?{STUFF}\b", re.I)
 
 
+JOINT = r"(?:laps?|joints?|splices?|ones?|designs?|versions?|variants?|specimens?|coupons?|cases?|options?|configurations?|arrangements?|assembl(?:y|ies)|bonds?(?!\s*-?lines?\b))"
+_LED = re.compile(r"(?:\b(?:in|of|from|with|using|uses?|used|is|are|was|were|be|has|have|into|to|by|than|now|but|a|an|another|some|both|and|or|for|about|versus|vs|instead)|[,:(])\s*$", re.I)
+_AGAINST = re.compile(r"\bcompar\w*\s+(?:(?:it|this|that|them|these|those|your|the|results?|answers?|values?|loads?)\s+)*(?:with|to|against)\s*$", re.I)  # "compare it with Abaqus": no word of a joint
+_ENDED = re.compile(r"\s*(?:$|[.,;:?!](?!\w)|\)(?!\w)|(?:and|or|but|with|at|instead|now|this|for|over|then|as|on|has|have|is|are|fail|carr|take|of)\b)", re.I)
+_BEARS = re.compile(rf"\s*(?:[\w-]+\s+)?(?:{JOINT}|{_PLATE}s?|(?:adhesive|glue|paste|film|epoxy)s?)\b", re.I)
+
+
+def as_a_material(text: str, name: str, alone: bool = False) -> bool:
+    """Whether a word that is no plain one stands somewhere in the text where a material's name does: before a part or a joint ("brass plates"), or led in and closed by
+    the words that go with one ("in brass with", "is titanium."). A long statement is full of other words that are not plain, such as headings, symbols and verbs, and a
+    word is not asked about because it is unknown. `alone` is for a joint's own name, which may start with it ("brass, 80 mm")."""
+    if re.match(r"(?:made|high|low|ultra)", name, re.I):  # "made of", "higher strength": they say that a material follows
+        return True
+    for match in re.finditer(re.escape(name), text):
+        before, stop = text[:match.start()], match.end()
+        if _BEARS.match(text, stop) or alone and _ENDED.match(text, stop) and re.fullmatch(r"(?:.*[\d\s])?", before, re.S):
+            return True
+        if _LED.search(before) and _ENDED.match(text, stop) and not _AGAINST.search(before):
+            return True
+    return False
+
+
 def _names(joint: dict[str, Any]) -> dict[str, str | None]:
     """What each part is known by; None where it has no name."""
     glues = [str(row["name"]) for row in joint.get("adhesives") or [] if isinstance(row, dict) and row.get("name")]
@@ -228,7 +250,10 @@ def one_of_both(entries: list[dict[str, Any]], sentence: str, joint: dict[str, A
         if side is None or isinstance(entry["value"], bool) or not isinstance(entry["value"], (int, float)):
             continue
         other = next(one for one in SIDES if one != side)
-        if not any(set(SIDES) <= _said_of(sentence, place.start, place.stop, of) for place in places if place.bare == entry["value"]):
+        if (step := re.match(r"steps\.(\d+)\.", str(entry["path"]))) and int(step[1]) > len(joint.get("steps") or []) and any(one["path"] == str(entry["path"]).replace(side, other) for one in entries):
+            continue  # a step that the joint did not have, with a size stated of each: neither keeps one it had
+        other_kind = "stress" if re.search(r"(?:length|thickness)$", str(entry["path"])) else "length"  # an adhesive of 0.11 Msi is no plate of 0.11 in
+        if not any(set(SIDES) <= _said_of(sentence, place.start, place.stop, of) for place in places if place.bare == entry["value"] and place.quantity != other_kind):
             continue
         if described is not None:
             mine, theirs = entry["value"], next((one["value"] for one in (*entries, *described) if one["path"] in (str(entry["path"]).replace(side, other), str(entry["path"]).replace(side, "all"))), None)
@@ -246,8 +271,17 @@ def one_of_both(entries: list[dict[str, Any]], sentence: str, joint: dict[str, A
     return None
 
 
+_HEADING = re.compile(rf"(?:(?<=[.;\n])|(?<=[.;]\s))\s*{_PLATE}s\s*(?=:)", re.I)
+
+
 def one_of_both_in(cases: list[dict[str, Any]], sentence: str, joint: dict[str, Any], described: list[dict[str, Any]] | None = None) -> Doubt | None:
     """The same for the joints of a comparison or a design's options: a value that one of them states of both adherends is not asked about in another."""
+    kept: dict[str, set[Any]] = {}
+    for case in cases:
+        for entry in case.get("stated") or []:
+            kept.setdefault(str(entry["path"]), set()).add(str(entry["value"]))
+    if any(len(values) > 1 for path, values in kept.items() if path.startswith("adherends.")):  # "Laminates: all 0°: 3.5 Msi; all 45°: 2.3 Msi" is a list of what one of them may be
+        sentence = _HEADING.sub(lambda match: " " * len(match.group()), sentence)
     each = lambda case: {(re.sub("|".join(SIDES), "", str(entry["path"])), entry["value"]) for entry in case.get("stated") or [] if any(side in str(entry["path"]) for side in SIDES)}  # noqa: E731
     both = {key for case in cases for key in each(case) if len({entry["path"] for entry in case["stated"] if entry["value"] == key[1] and re.sub("|".join(SIDES), "", str(entry["path"])) == key[0]}) > 1}
     for case in cases:
@@ -429,11 +463,12 @@ def with_own_values(cases: list[dict[str, Any]], quote: str, words: str, table: 
     of, held = vocabulary(table), tuple(_names(table).values())
     unnamed = [case for case in cases if case["stated"] and not (case.get("name") and material_words.names_one(str(case["name"]), of))]
     said_of = [one for one in material_words.named(quote, held, frozenset(float(entry["value"]) for case in cases for entry in case["stated"] if isinstance(entry["value"], (int, float))), of)
-               if not any(material_words.is_named(one.name, case.get("name")) for case in cases)]
+               if as_a_material(quote, one.name) and not any(material_words.is_named(one.name, case.get("name")) for case in cases)]
     out = []
     for case in cases:
         stiff = {part for entry in case["stated"] if (part := _part_of(entry["path"]))}
-        found = material_words.named(OF_THE_OTHER.sub(" ", str(case["name"])), held, frozenset(), of) if case not in unnamed and case.get("name") else said_of if case in unnamed else []
+        own_name = OF_THE_OTHER.sub(" ", str(case.get("name") or ""))
+        found = [one for one in material_words.named(own_name, held, frozenset(), of) if as_a_material(own_name, one.name, True)] if case not in unnamed and case.get("name") else said_of if case in unnamed else []
         spoken = {part for entry in case["stated"] for part in (*SIDES, "adhesive") if part in str(entry["path"])}  # a case without a name is of the material the sentence names where it states a value of that part
         new = [(part, one.name) for one in found for part in others(one, case["stated"]) if part not in stiff and (case not in unnamed or part in spoken)]
         if new and case in unnamed and len(unnamed) > 1:

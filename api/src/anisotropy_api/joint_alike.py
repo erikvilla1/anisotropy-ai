@@ -24,6 +24,8 @@ _SIZED = re.compile(rf"\b(?:the\s+)?same\s+(?:{STUFF}\s+)?{_BIG}(?:\s+as)?\b|\b(
                     rf"|\b(?:thick|thinn?|long|short|wid|narrow)e?r\s+than\b|\b{_BIG}\b|[\d.]+\s*(?:mm|cm|in|inch(?:es)?|plies|ply)\b", re.I)
 _PLACED = re.compile(r"\b(?:(?:bonded|glued|lapped|stepped|joined|laid)\s+)?(?:on|onto|over|under|beside|between|against)\b(?:\s+(?:each|both|one|either|top)\s+(?:(?:sides?|faces?)\s+)?of\b)?"
                      r"|\b(?:bonded|glued|lapped|stepped|joined)\s+(?:on)?to\b", re.I)
+_BESIDE = re.compile(r"\b(?:adjacent|next|nearest|closest|facing|touching)\b(?:\s+(?:to|of))?(?:\s+(?:the|its)\b)?(?:\s+(?!(?:like|alike|same|match\w*|identical|similar|as|made)\b)[\w-]+)?\s*$", re.I)  # "adjacent to the cracked skin"
+_A_PLY = re.compile(r"\b(?:\d+(?:st|nd|rd|th)|first|last|top|bottom|outer\w*|inner\w*)\s+(?:ply|plies|layers?)\b", re.I)
 _HAS = frozenset("has have had do does".split())
 _AS_IT_IS = re.compile(r"\bas\s+(?:it|they)\s+(?:is|are|was|were|stands?)\b|\bas\s+well(?:\s+as)?\b", re.I)
 _ALL_ALIKE = re.compile(rf"\b(?:(?:all|both|each|the|two|three)\s+)+{_PLATE}(?:e?s)?\s+(?:are\s+|be\s+)?(?:alike|identical|matching|(?:of\s+)?the\s+same\b(?!\s+(?:{STUFF}\s+)?{_BIG}))|\botherwise\s+(?:the\s+same|alike|identical)\b", re.I)
@@ -44,7 +46,7 @@ def _between(words: str, start: int, stop: int, after: str) -> str | None:
     if _surely(said) or not _NOT.search(said) and _surely(after):
         return "sure"
     own = re.match(r"['’]s?\s+(?:own\s+)?(\w+)", after)
-    rest = _AS_IT_IS.sub(" ", _PLACED.sub(" ", _SIZED.sub(" ", said)))
+    rest = _AS_IT_IS.sub(" ", _PLACED.sub(" ", _SIZED.sub(" ", _A_PLY.sub(" ", _BESIDE.sub(" ", said)))))
     if own:
         return None if re.fullmatch(_BIG, own.group(1), re.I) else "ask"
     left = [token for token in re.findall(r"[A-Za-z][\w'’-]*", rest) if token.lower() not in _JOINING and token.lower() not in _HAS and material_words.names_one(token) is False]
@@ -67,7 +69,7 @@ def _read(words: str, touched: set[str], table: dict[str, Any], close: bool, lik
             return one[2][0], "sure"
         if how == "sure":
             how = "but"
-        elif how == "ask" and (close or one[:2] == (0, 0) and ONE in other[2]) and not _MAYBE.search(_SIZED.sub(" ", said)) and not re.search(r"\bas\b|\bmade\b", _AS_IT_IS.sub(" ", _SIZED.sub(" ", said)), re.I):
+        elif how == "ask" and (close or one[:2] == (0, 0) and ONE in other[2] or _BESIDE.search(said) or re.search(r"[,;()]", said)) and not _MAYBE.search(_SIZED.sub(" ", said)) and not re.search(r"\bas\b|\bmade\b", _AS_IT_IS.sub(" ", _SIZED.sub(" ", said)), re.I):
             how = None
         if how:
             first, second = (next((part for part in parts if part in SIDES), None) if len(parts) == 1 else None for parts in (one[2], other[2]))
