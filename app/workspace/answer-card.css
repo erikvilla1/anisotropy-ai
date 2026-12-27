@@ -122,3 +122,5 @@
 .wing-chat .ac-direct section > p { margin: 10px 0 0; }
 .ac-direct-row span { display: block; font-size: 13px; line-height: 1.45; color: #cfcfcf; }
 .ac-direct-row strong { display: block; margin-top: 2px; font-size: 20px; font-weight: 500; line-height: 1.35; color: var(--text); font-feature-settings: "tnum" 1; }
+.ac-direct-used .ac-direct-row span { color: #a0a0a0; }
+.ac-direct-used .ac-direct-row strong { font-size: 13px; font-weight: 400; line-height: 1.45; }

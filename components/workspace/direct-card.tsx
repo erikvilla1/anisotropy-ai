@@ -19,7 +19,7 @@ export function DirectCard({ answer }: { answer: DirectAnswer }) {
   return (
     <article className="ac ac-direct" data-testid="direct-card">
       {directBlocks(answer.text).map((block, k) => block.asked === null ? block.lines.map((l) => <p key={k} className="ac-rest">{keepUnits(l.name)}</p>) : (
-        <section key={k} data-testid="direct-part">
+        <section key={k} data-testid={block.used ? "direct-values" : "direct-part"} className={block.used ? "ac-direct-used" : undefined}>
           <h3>{keepUnits(block.asked)}</h3>
           {block.lines.map((l, n) => l.value === null ? <p key={n}>{keepUnits(l.name)}</p>
             : <p key={n} className="ac-direct-row"><span>{keepUnits(l.name)}: </span><strong>{keepUnits(l.value)}</strong></p>)}

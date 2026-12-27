@@ -14,10 +14,15 @@ test("each thing asked is set apart with its results, and no word of the answer 
     assert.equal(words(said), words(text), name);
   }
   const [peak] = directBlocks(kept("bonded").text);
-  assert.deepEqual(peak.lines.map((l) => l.value), ["25.44 MPa", "37.31 MPa"], "the lower and the higher result stand side by side");
+  assert.deepEqual(peak.lines.map((l) => l.value).filter((value) => value !== null), ["25.44 MPa", "37.31 MPa"], "the lower and the higher result stand side by side");
   const rivets = directBlocks(kept("rivets").text);
   assert.equal(rivets[0].lines[0].value, "12");
-  assert.ok(rivets.at(-1)!.asked === null && rivets.at(-1)!.lines[0].name.startsWith("Not checked: ") && rivets.at(-1)!.lines[0].value === null);
+  for (const name of ["bonded", "rivets"]) {
+    const used = directBlocks(kept(name).text).filter((b) => b.used);
+    assert.ok(used.length === 1 && used[0].lines.length > 1 && used[0].lines.every((l) => l.value !== null), `${name}: the values used are a list of their own, and no result`);
+  }
+  const left = rivets.find((b) => b.lines[0]?.name.startsWith("Not checked: "))!;
+  assert.ok(left.asked === null && left.lines[0].value === null);
   assert.equal(directBlocks(kept("asks").text)[0].lines[0].value, null, "what is still needed is no result");
 });
 

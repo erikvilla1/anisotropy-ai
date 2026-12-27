@@ -5,8 +5,10 @@
 export type DirectAnswer = { text: string; working: string[]; assumptions: string[]; asks: string[]; joint: Record<string, unknown> | null; bolted: Record<string, unknown> | null };
 /** A result's line: what it is and its value; a line with no value is `name` alone. */
 export type DirectLine = { name: string; value: string | null };
-export type DirectBlock = { asked: string | null; lines: DirectLine[] };
+/** `used` marks the list of the values the answer was worked with, which are no results. */
+export type DirectBlock = { asked: string | null; lines: DirectLine[]; used?: true };
 
+const VALUES = "Values used";  // the server's own line above that list, the last of the answer
 const WORDS = /^(?:Still needed: |This is not calculated here\.)/;
 
 /** The blocks of an answer in order: one for each thing asked, headed by the message's words, and the plain lines before and after them. */
@@ -15,6 +17,7 @@ export function directBlocks(text: string): DirectBlock[] {
   // the message's own words may hold a blank line, so a heading is read to its closing mark
   for (const [whole, asked] of text.matchAll(/\*\*([\s\S]+?)\*\*(?=\n)|[^\n]+/g)) {
     if (asked !== undefined) { out.push({ asked: asked.replace(/\s+/g, " "), lines: [] }); continue; }
+    if (whole === VALUES) { out.push({ asked: whole, lines: [], used: true }); continue; }
     const last = out.at(-1);
     const own = last !== undefined && last.asked !== null && !/^(?:Not checked|In your message and not used here): /.test(whole);
     const at = own && !WORDS.test(whole) ? whole.lastIndexOf(": ") : -1;
