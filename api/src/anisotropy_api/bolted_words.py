@@ -142,7 +142,8 @@ _ROWS_APART = re.compile(r"\brows\b(?:\s+(?:are|spaced|set|at|placed|lie|sit))*\
 _LISTED = re.compile(r"\b(?:tension|tensile|bearing|shear|compression)\b[\s,/]*(?:and\s+)?(?:\w+\s+)?\b(?:tension|tensile|bearing|shear|compression)\b", re.I)
 _WAY = r"(?:(?:in\s+)?(?:tension|tensile|bearing|shear|compression|compressive)\b)"
 _NEXT = r"(?:\s*(?:,\s*(?:and|or)\b|,|/|&|\band\b|\bor\b)\s*)"
-_WAYS_LISTED = re.compile(rf"^\s*\(?{_WAY}(?:{_NEXT}{_WAY})+", re.I)
+_ITS_OWN = r"(?:\s+(?:strengths?|stress(?:es)?|allowables?|values?|limits?))?(?:\s*(?:=|:|\b(?:is|are|being|of|at|to|takes?|about|only|just)\b))*\s*~?\d"  # "450 MPa in tension, shear 270 MPa": the shear is of the 270 after it
+_WAYS_LISTED = re.compile(rf"^\s*\(?{_WAY}(?!{_ITS_OWN})(?:{_NEXT}{_WAY}(?!{_ITS_OWN}))+", re.I)
 # Which of those words a path takes; a path that is not here is held to none of them.
 _TAKES = {"tension_strength": {"in tension"}, "bearing_strength": {"in bearing"}, "shear_strength": {"in shear"}, "modulus": {"in tension"},
           "thickness": {"a thickness"}, "half_thickness": {"a thickness"}, "pitch": {"the spacing across the load", "a width"}, "spacing": {"the spacing between the rows"},

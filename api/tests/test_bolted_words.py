@@ -118,6 +118,19 @@ def test_a_value_the_words_say_is_another_is_refused(sentence, stated, why):
     assert reasons and why in " ".join(reasons)
 
 
+@pytest.mark.parametrize("words", [
+    "The plates' bearing strength is 850 MPa, 450 MPa in tension, shear 270 MPa", "Plates: bearing 850 MPa, 450 MPa in tension, shear 270 MPa", "The plates' tensile strength is 450 MPa, 850 MPa in bearing, shear 270 MPa",
+    "Tension 450, 850 MPa in bearing, shear 270 MPa", "Tension 450 MPa, 850 MPa in bearing and shear 270 MPa", "Tension strength 450 and 850 MPa in bearing, shear 270 MPa", "Tensile strength is 450, 850 MPa bearing, shear strength 270 MPa",
+    "Tension 450 MPa, 850 MPa in bearing, shear strength is 270 MPa", "Shear strength is 270 MPa, 450 MPa in tension, bearing: 850 MPa", "Tension: 450, 850 MPa bearing and shear = 270 MPa"])
+def test_a_name_with_its_own_number_after_it_is_of_no_list(words):
+    """The ninth look of 2026-12-27: "850 MPa, 450 MPa in tension, shear 270 MPa": the 450 was read as the shear, so the right plan was sent back and the exchanged one passed."""
+    three = {"tension": 450, "bearing": 850, "shear": 270}
+    said_of = lambda values: misread([{"path": f"members.all.{way}_strength", "value": value, "unit": "MPa"} for way, value in values.items()], read(words))  # noqa: E731
+    assert said_of(three) == []
+    named = re.search(r"(\d+) MPa (?:in )?(tension|bearing)", words)  # the one between its number's name and the next
+    assert said_of({**three, named[2]: 270, "shear": int(named[1])}), "exchanged with the shear"
+
+
 @pytest.mark.parametrize("sentence, stated", [
     ("Strengths in tension, bearing and shear of 440, 800 and 260 MPa", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa"), ("members.all.shear_strength", 260, "MPa")]),
     ("The plates take 440, 800 and 260 MPa in tension, bearing and shear", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa"), ("members.all.shear_strength", 260, "MPa")]),
