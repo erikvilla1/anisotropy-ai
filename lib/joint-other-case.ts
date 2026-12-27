@@ -2,9 +2,11 @@
  * doubled?"): the reader every page shares (`lib/named-case.ts`, ADR-0099 amendment 18), given what this joint was worked with.
  * ADR-0184 amendment 55. Pure: it reads words and computes no result. */
 import { parseLayup } from "./studio-chat";
-import { LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
+import { IS, LENGTH_MM, listed, namedCase, NUMBER_UNIT, same, type HeldSize, type OtherCase } from "./named-case";
 import { JOINT_UNIT_LABELS, type JointTable } from "./joint";
 import type { JointQuestion, JointSaid } from "./joint-chat";
+import { unreadWords } from "./joint-words";
+import { readNumber } from "./numbers";
 import { shown } from "./repair";
 
 const LBF = 4.4482216152605, LBF_IN = LBF / 25.4, PSI = 6.894757293168361e-3;
@@ -17,6 +19,7 @@ const PER_LENGTH = String.raw`(?:k?n\/m{1,2}|n\/in|lbf?s?\/in(?:ch)?|kips?\/in|p
 /** The phrases with a number, or a word of change, that name no case of a joint: a place along the bond, a number the answer is compared with or
  * said back, a step by its number, the answer's own verdict. */
 const PLAIN = [
+  /\bdouble[\s-]*check\w*|\bwithout\s+(?:any\s+)?(?:permanent|lasting|plastic)\s+(?:deformation|set|strain|damage)\b/gi,
   /\b(?:get|got|find|found|come\s+to|came\s+to|arrive\s+at|read|reads|say|says|behind|derive|show)\s+(?:the\s+|that\s+|a\s+)?[-+−]?\d[\d.,]*\s*(?:n\/mm|lbf?\/in|mpa|[km]?si|mm)?(?![\w/])(?!\s*(?:%|overlap|lap|bond|steps?|thick|wide|long|adh|glue|plies|ply))/gi,
   /\d[\d.]*\s*(?:mm|cm|m|in|inch(?:es)?)\s+(?:(?:away|out|along|in)\s+)?(?:from|off|past|along|into)\b/gi,
   /\b[a-z]\s*=\s*[-−]?[\d.]+\s*(?:mm|cm|m|in|inch(?:es)?)?(?![\w/])(?:\s*(?:,\s*and|,|and|&)\s*[-−]?[\d.]+\s*(?:mm|cm|m|in|inch(?:es)?)?(?![\w/]))*(?!\s*(?:[kmg]?pa|[km]?si|psi|thick|wide|long|overlap)\b)/gi,
@@ -52,11 +55,26 @@ const some = (values: (number | undefined)[]): number[] => [...new Set(values.fi
 const isDoubleLap = (joint: JointTable): boolean => joint.middle !== undefined && !joint.doubler;
 const laid = (written: string): number[] | null => { const stack = parseLayup(written); return stack && (stack.symmetric ? [...stack.plies, ...[...stack.plies].reverse()] : stack.plies); };
 
+/** The text with every size said back as the joint has it taken out, each with the "with a" or the "and" before it: what is left names no more than
+ * the joint does not have. A value beside another size's name stays (amendment 56). */
+function withoutRestated(text: string, sizes: HeldSize[]): string {
+  let rest = text;
+  for (const size of sizes) {
+    const value = NUMBER_UNIT(size.units), lead = String.raw`(?:\b(?:with|and|of|for|at|over)\s+)?(?:\b(?:an?|the|its|each|both)\s+)?`;
+    const own = (said: string, number: string, unit: string | undefined) =>
+      ((unit || !size.own) && size.now.some((now) => same(now, readNumber(number) * (size.units[(unit ?? size.own).toLowerCase()] ?? 1))) ? " ".repeat(said.length) : said);
+    rest = rest.replace(new RegExp(String.raw`${lead}\b(?:${size.noun})${IS}${value}`, "gi"), own).replace(new RegExp(String.raw`${lead}(?<![\w.])${value}[\s-]*(?:${size.after})`, "gi"), own);
+  }
+  return rest;
+}
+
 /** `sweep`: the question is how the answer goes with a length or a thickness, or why, so it may speak of more or less of one. */
 export type JointReading = { asks?: JointQuestion; sweep?: boolean };
 
-/** The case a question names that is not this joint, or null where it names none. */
-export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = false }: JointReading = {}): OtherCase | null {
+/** `unread`: the words no question of this joint is made of, where the question names no case the reader can place (amendment 56). */
+export type JointOtherCase = OtherCase & { unread?: string[] };
+/** The case a question names that is not this joint, or null where it names none and every word of it was read. */
+export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = false }: JointReading = {}): JointOtherCase | null {
   const labels = JOINT_UNIT_LABELS[joint.units], { adherends, steps, adhesives, applied = {}, temperature } = joint, sides = [adherends.load_in, adherends.load_out];
   const compared = asks !== undefined && AT_ANY_LOAD.has(asks), across = sweep || (asks === "bondline" && GOES.test(text));
   /** A size in one unit, or in each of its own (`[value, unit]`), its bare number read in `unit`. */
@@ -105,9 +123,15 @@ export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = 
   const shares = some(adhesives.map((a) => a.design_share));
   const load = applied.load, pulled = load !== undefined && load > 0, pushed = load !== undefined && load < 0;
   const parts = names.join(" ");
-  return namedCase(across ? text.replace(COMPARATIVES, (word) => `·${" ".repeat(word.length - 1)}`) : text, {
+  const lap: HeldSize[] = [length("an overlap", "stepped by", String.raw`(?:(?:stepped|single|double)\s+)*lap(?:\s+joint)?\b`, whole),
+    size("a modulus", PLATE, String.raw`${PLATE}\b`, stiff, labels.stress, STRESSES, { words: null })]; // "two plates of 60 GPa"
+  const count = lengths.length === 1 ? text.replace(new RegExp(String.raw`(?<![\w.])${steps.length}\s+(?:equal\s+)?(?=steps\s+(?:of|are|each)\b)`, "gi"), "") : text; // "4 steps of 8 mm": the two are one size
+  const said = withoutRestated(own.reduce((t, name) => t.replace(name, (words) => words.replace(/\ban?\b/i, "the")), count), [...held, ...lap]);
+  let left = ""; // the question with every value and phrase the reader placed taken out
+  const other = namedCase(across ? said.replace(COMPARATIVES, (word) => `·${" ".repeat(word.length - 1)}`) : said, {
     sizes: held, layups, layupWords: null, plies: laid, material: () => null, materialWords: null, loads: null, fails: false,
     also: (rest, put) => {
+      left = rest;
       const air = AIR.exec(rest);
       if (air && !(temperature && asks === "temperature")) put(/temperature/i.test(air[0]) ? "another temperature" : "hot, cold or wet air", null, null);
       if (!(asks !== undefined && EITHER_WAY.has(asks))) {
@@ -134,6 +158,11 @@ export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = 
         ...(angles.length ? [new RegExp(String.raw`(?<![\w.])[-+−±]?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?\s*-?\s*(?:plies|ply|layers?|direction|s\b)`, "gi")] : []),
         ...(counts.length ? [new RegExp(String.raw`(?<![\w.])(?:${counts.join("|")})[\s-]*(?:plies|ply|layers?)\b`, "gi")] : [])] },
   });
+  if (other) return other;
+  const kinds = [joint.middle ? "double" : "single", ...(steps.length > 1 ? ["stepped"] : []), ...(joint.doubler ? ["doubler doublers strap straps strip patch repair panel"] : joint.middle ? ["strap straps"] : [])];
+  const kindOf = /\b(?:film|paste)\b/i.test(adhesives.map((a) => a.name ?? "").join(" ")) ? [] : ["film", "paste"]; // "the film", of an adhesive whose name says neither
+  const unread = unreadWords(left, [...names, ...kinds, ...kindOf, ...(temperature || asks === "temperature" ? ["temperature temperatures thermal heat heating cool cooling cooled cure cured curing service"] : [])]);
+  return unread.length ? { named: ["another case"], held: [], ask: null, unread } : null;
 }
 
 /** The joint a result was worked with, in a few words of its own values: its kind, overlap, bondline and load. */
@@ -158,7 +187,13 @@ function exampleChange(joint: JointTable): string {
 }
 
 /** What the joint's chat says of a question of another case: which joint the result is for, and how to have the other one worked. */
-export function jointOtherCaseLines(other: OtherCase, joint: JointTable): { heading: string; lines: string[] } {
+export function jointOtherCaseLines(other: JointOtherCase, joint: JointTable): { heading: string; lines: string[] } {
+  if (other.unread?.length) {
+    const said = listed(other.unread.slice(0, 3).map((word) => `“${word}”`));
+    return { heading: "Is this about the joint as it was worked?",
+      lines: [`${said} could not be read as part of a question about the joint worked, so no number is given: it may describe another joint.`, `The joint worked: ${jointWorkedWords(joint)}.`,
+        `If you mean this joint, ask again without ${other.unread.length === 1 && !/\s/.test(other.unread[0]) ? "that word" : "those words"}. For another one, ask for the change with its value (“${exampleChange(joint)}”), then ask again.`] };
+  }
   const named = [...new Set(other.named.filter((name) => name !== "another case"))], heading = other.held.length === 1 ? `This result is for ${other.held[0]}` : "";
   return { heading: heading && heading.length <= 60 ? heading : "This result is for the joint as it was worked",
     lines: [named.length ? `Nothing here is worked for ${listed(named)}, so no number on the page answers that.` : "The question names another case, and no number on the page answers that.",
