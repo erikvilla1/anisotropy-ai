@@ -274,7 +274,7 @@ def test_a_plys_strengths_in_a_list_are_read_in_its_order(words):
         assert not planned(order).ok
 
 
-SAID_BESIDE = ["{} (carbon)", "{}, carbon", "{} of carbon", "{} (24 plies)", "{}, AS4/3501-6", "{} with paint", "the {}", "{} (existing):"]
+SAID_BESIDE = ["{} (carbon)", "{}, carbon", "{} of carbon", "{} (24 plies)", "{}, AS4/3501-6", "{} with paint", "the {}", "{} (existing):", "{} at station 120", "{}, cured at 120 C"]
 
 
 def headed(one, two, bullet, between="\n"):

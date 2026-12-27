@@ -57,6 +57,7 @@ _GOES_ON = re.compile(rf"[ \t]*(?:[()/,;&]|(?:{_FUNCTION}|thick|long|deep|wide)\
 _UNENDED = re.compile(rf"(?:,|\b(?:{_FUNCTION}))[ \t]*\n[ \t]*$", re.I)
 _TO_A_COMMA = re.compile(r"\s*[a-z][^\n,\d]{0,30}?(?:[,.;)(]|\s(?=(?:with|of|on|over|in)\b))")
 _BETWEEN = re.compile(r"^\s*[,;]")  # a mark right after a way ends what it is said of
+_A_PLACE = re.compile(r"\b(?:at|on|from|since|station|frame|bay|zone|rib|item|serial|number|cured)\s+(?:[a-z]+\s+)?\d+$|\b(?:at|station|frame|bay|zone|rib|cured)\s+(?:[a-z]+\s+)?\d+(?:\s*°?[CF])?\W*$", re.I)
 _OPENS = re.compile(r"\s*[^\W\d][^\n,\d]{0,30}?(?:[,.;)(]|\s(?=(?:with|of|on|over|in)\b))")
 _A_VALUE = re.compile(r"(?<![\w./-])\d[\d.]*(?![\w-]*[A-Za-z\d]|\s*(?:plies|layers)\b)[^\n]*(?<!:)\s*$")  # a number on a line that is no heading: "slope 30 to 1", but not "Plate 1:", "7075-T6 skin" or "Skin (24 plies)"
 _DASHED = re.compile(r"[ \t]+[-–—][ \t]+(?=[^\W\d])")  # the bullets of a list that was put on one line
@@ -157,6 +158,7 @@ class _Reader:
     def __init__(self, read: _Read, named: Callable[[int, int], list[tuple[int, int, frozenset[str], bool]]], layups: Iterable[tuple[int, int]] = (), sides: Any = None) -> None:
         self.text, self.named, self.sides = read.sentence, named, sides or named
         self.spans = sorted({*((p.start, p.stop) for p in read.places), *layups})
+        self.values = [one for one in self.spans if self.unit(one) or not _A_PLACE.search(self.text[self.text.rfind("\n", 0, one[0]) + 1:one[1]])]
         self.parts = [line for m in _PARTS.finditer(self.text) for line in self.lines(m.start(), m.end())]
 
     def lines(self, start: int, stop: int) -> list[tuple[int, int]]:
@@ -170,7 +172,11 @@ class _Reader:
         return [cut for one in [*out, (begun, stop)] for cut in self.dashed(*one)]
 
     def a_value(self, a: int, b: int) -> bool:
-        return any(a <= s[0] < b for s in self.spans) or _A_VALUE.search(re.sub(r"\([^()]*\)", "", _BULLET.sub("", self.text[a:b], count=1))) is not None
+        """Whether a line has a number of its own. A place, a year or how it was cured beside a side's name is none: "Skin at station 120", "Patch, cured at 120 C"."""
+        if any(a <= s[0] < b for s in self.values):
+            return True
+        text = re.sub(r"\([^()]*\)", "", _BULLET.sub("", self.text[a:b], count=1))
+        return _A_VALUE.search(text) is not None and not (_A_PLACE.search(text) and self.named(a, b))
 
     def goes_on(self, begun: int, a: int, b: int) -> bool:
         """Whether a line without a bullet is the rest of the sentence above it, broken for width: "54 GPa and" before it, or it opens with "thick" or, where the sentence did not open so, with
@@ -203,7 +209,7 @@ class _Reader:
                 return None
             n -= 1
             a, b = self.parts[n]
-            top = self.text.rfind("\n", a, min([b, *(s[0] for s in self.spans if a <= s[0])])) + 1
+            top = self.text.rfind("\n", a, min([b, *(s[0] for s in self.values if a <= s[0])])) + 1
             on_it, over_it = self.named(max(a, top), b), self.named(a, top) if top > a else []
             if on_it:
                 return [(c, d, sides, False) for c, d, sides, _ in on_it]
