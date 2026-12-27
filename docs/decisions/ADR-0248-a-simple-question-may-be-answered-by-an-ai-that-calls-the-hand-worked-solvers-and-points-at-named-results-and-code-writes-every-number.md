@@ -1,0 +1,41 @@
+# ADR-0248: A simple question may be answered by an AI that calls the hand-worked solvers and points at named results, and code writes every number
+
+- Status: Proposed
+- Date: 2026-12-27
+- Decided by: Founder, 2026-12-27 ("Go" on the brief "Answer simple questions directly") | Drafted by: Claude Code
+- Related: [ADR-0001](ADR-0001-deterministic-engine.md) (the engine computes), [ADR-0247](ADR-0247-a-laminate-stated-in-values-is-worked-by-hand-and-only-a-value-its-answer-moves-with-is-asked-for.md) (the laminate by hand), `api/src/anisotropy_api/direct_rows.py`, `api/tests/test_direct_rows.py`
+- Area: assistant | api
+- Index: Behind a switch that is off, a simple question is answered by an AI that calls the bolted, bonded and laminate solvers itself, sees why a call is refused and tries again within a limit; its reply points at named results and code writes their names, values and units (`direct_rows.py`) (proposed)
+
+## Context
+
+The chat reads a message into one plan, all at once. One word it cannot read stops the whole answer, though the solvers can work the problem. The AI also sees no result, so it cannot answer a part that takes one more simple step.
+
+## Options considered
+
+1. Keep adding wordings to the one plan. Each is a fix for the last message; the next message has another.
+2. Let the AI write the reply with the numbers it was given, and check afterwards that each number is one of them. A right number may still stand under a wrong name: the whole joint's load called one bolt's.
+3. Let the AI call the solvers, and point at their results by id. Code writes name, value and unit.
+
+## Decision
+
+Option 3. Built in steps, behind a setting that is off by default:
+
+- Each solver takes a list of path, value and unit, held to the message by code as a plan's values are. A refusal or a missing value goes back to the AI, which may try again, up to a limit of tries and cost held in code.
+- A report comes back as rows (`rows_of`): each an id, a name, a value, a unit and what a load is on (the whole joint, one bolt, each unit of width). A value with no row is not on offer.
+- Where a factor of safety is stated, only the margin with the factor counted is on offer; else the name says that none is counted. Where a strength was not stated and could govern, the name of the failure load says that only what was stated is counted.
+- The AI's own words hold no number that the message does not.
+
+As built so far: the rows. The calls, the reply's check and the chat follow in pull requests of their own.
+
+## Why (evidence)
+
+`api/tests/test_direct_rows.py`: made-up joints and laminates, each row held to a formula worked in the test. No evidence yet of how the whole route answers unseen problems.
+
+## Consequences
+
+A new kind of result is on offer only once it has a row with a name of its own. Some questions a general AI would answer from memory are answered here with "not calculated".
+
+## How we will know it was wrong
+
+A reply that gives a wrong number, or a right one under another's name, on any problem.

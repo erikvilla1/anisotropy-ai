@@ -1,0 +1,1 @@
+Added: the results of the bolted, bonded and laminate calculations as rows with a name, a unit and what each load is on, for answering a simple question directly; nothing on the site uses them yet (ADR-0248).
