@@ -279,3 +279,42 @@ def test_values_compared_beside_one_said_again_leave_nothing_out():
     ("Raise the strength from 35 MPa to 45 MPa.", (STRENGTH, "45", "MPa"), "35 MPa")])  # said to be old, and of another value than the plan states
 def test_an_old_value_is_one_only_where_its_words_say_so_and_the_plan_states_that_very_thing(words, stated, quote):
     assert any(quote in one for one in left(words, stated))
+
+
+PLATE_700, F2T_90, PLATE_4 = (STRENGTH, "700", "MPa"), ("both.F2t", "90", "MPa"), ("both.thickness", "4", "mm")
+
+
+@pytest.mark.parametrize("words, stated, held", [
+    # the solver reviewer's five, and the same said another way
+    ("The laminate's strength ranges from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("The plate's strength is 500 MPa to 700 MPa.", PLATE_700, HOLDS),
+    ("The plate's strength is 700 MPa on average, the weakest was 500 MPa.", PLATE_700, HOLDS), ("F2t ranges from 62 MPa to 90 MPa.", F2T_90, PLIED), ("The adhesive goes from 35 MPa hot to 45 MPa cold.", FILM, HOLDS),
+    ("The strength of the plate varies from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("The adhesive scatters from 35 MPa to 45 MPa.", FILM, HOLDS), ("The plate's strength is anywhere from 500 MPa to 700 MPa.", PLATE_700, HOLDS),
+    ("The plate is 700 MPa, though one batch was 500 MPa.", PLATE_700, HOLDS), ("The adhesive strength is 45 MPa, and the lowest was 35 MPa.", FILM, HOLDS), ("The B-basis was 500 MPa and the mean is 700 MPa for the plate.", PLATE_700, HOLDS),
+    ("The adhesive is 45 MPa, but not 35 MPa when it is hot.", FILM, HOLDS), ("The adhesive goes from 35 MPa to 45 MPa.", FILM, HOLDS),
+    # ranges, limits and tolerances
+    ("The plate's strength is between 500 and 700 MPa.", PLATE_700, HOLDS), ("The plate's strength is 500 to 700 MPa.", PLATE_700, HOLDS), ("The plate's strength is 700 MPa, at least 500 MPa.", PLATE_700, HOLDS),
+    ("The plate's strength is 700 MPa, down to 500 MPa at the edge.", PLATE_700, HOLDS), ("Take 500 MPa to 700 MPa for the plate's strength.", PLATE_700, HOLDS), ("Take the strength 500 MPa to 700 MPa.", PLATE_700, HOLDS),
+    ("Set the plate's strength to 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Change the plate's strength to 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Change the plate's strength to anything from 500 MPa to 700 MPa.", PLATE_700, HOLDS),
+    # a value that is another one at another place, in another state or of another part
+    ("The strengths change from 500 MPa to 700 MPa along the plate.", PLATE_700, HOLDS), ("The plate's strength increases from 500 MPa to 700 MPa away from the edge.", PLATE_700, HOLDS), ("Increase in strength of the plate from 500 MPa to 700 MPa.", PLATE_700, HOLDS),
+    ("The plate's strength is increased from 500 MPa to 700 MPa at the edges.", PLATE_700, HOLDS), ("The 500 MPa of the plate becomes 700 MPa in the thick region.", PLATE_700, HOLDS), ("We go from 500 MPa at one end to 700 MPa at the other.", PLATE_700, HOLDS),
+    ("The plate's strength is 700 MPa, not 500 MPa near the hole.", PLATE_700, HOLDS), ("The patch is 700 MPa, not the 500 MPa of the laminate.", PLATE_700, HOLDS), ("Change the adhesive from 35 MPa hot to 45 MPa cold.", FILM, HOLDS),
+    ("The left half was 500 MPa, use 700 MPa.", PLATE_700, HOLDS), ("The plate was 500 MPa near the hole, now 700 MPa.", PLATE_700, HOLDS), ("The plate tapers from 3 mm to 4 mm.", PLATE_4, HOLDS),
+    ("The plate's strength is 700 MPa instead of 500 MPa with the grain.", PLATE_700, HOLDS), ("The strength is 700 MPa, not 500 MPa, except at the edge.", PLATE_700, HOLDS), ("You go from 500 MPa to 700 MPa across the plate.", PLATE_700, HOLDS),
+    ("The plate's strength is 700 MPa instead of 500 MPa where it is thick.", PLATE_700, HOLDS), ("The plate's strength is 700 MPa rather than 500 MPa as delivered.", PLATE_700, HOLDS), ("We take from 500 MPa to 700 MPa.", PLATE_700, HOLDS),
+    ("The plate's strength is 700 MPa, not 500 MPa, unless it is worn.", PLATE_700, HOLDS), ("The rim was 500 MPa, the rest is now 700 MPa.", PLATE_700, HOLDS), ("The patch was 500 MPa and the plate is now 700 MPa.", PLATE_700, HOLDS),
+    ("Reduce the load where the plate changes from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Raise the strength, which runs from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Update the plate: 500 MPa to 700 MPa.", PLATE_700, HOLDS),
+    ("Do not raise the plate's strength from 500 MPa to 700 MPa.", PLATE_700, HOLDS)])
+def test_the_lower_end_of_a_range_and_a_result_of_one_place_or_state_are_no_old_value(words, stated, held):
+    """The held value came back as one end of a range, or as the weakest result, was taken for the value being replaced and passed over in silence, and the load read up to 45 % high (VR-784)."""
+    lower = next(number for number in ("500", "35 MPa", "62", "3 mm") if number in words)
+    assert any(lower in quote for quote in left(words, stated, held=held))
+
+
+@pytest.mark.parametrize("words, stated, held", [
+    ("What happens when I raise the strength from 500 MPa to 700 MPa?", PLATE_700, HOLDS), ("I want to increase the strength from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Would raising the strength from 500 MPa to 700 MPa help?", PLATE_700, HOLDS),
+    ("Go from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Go up to 45 MPa adhesive from 35 MPa.", FILM, HOLDS), ("The strength was raised from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("I mean 700 MPa, not 500 MPa.", PLATE_700, HOLDS),
+    ("Use 700 MPa instead of 500 MPa for the plate.", PLATE_700, HOLDS), ("The plate was 500 MPa. Make it 700 MPa.", PLATE_700, HOLDS), ("The plate was 500 MPa, now it is 700 MPa.", PLATE_700, HOLDS),
+    ("The adhesive is now 45 MPa, it was 35 MPa.", FILM, HOLDS), ("Replace the 3 mm plate with a 4 mm one.", PLATE_4, HOLDS), ("Lower the load from 1200 N/mm to 1100 N/mm.", ("applied.load", "1100", "N/mm"), LOADED)])
+def test_an_old_value_that_the_words_change_into_the_new_one_is_not_named(words, stated, held):
+    assert left(words, stated, held=held) == []

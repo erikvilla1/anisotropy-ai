@@ -203,22 +203,63 @@ _MEASURED = re.compile(r"\b(?:only|hot|warm|cold|wet|dry|moist\w*|humid\w*|soake
 _TO_CARRY = re.compile(r"\b(?:to\s+)?(?:carry|take|withstand|bear)\s+(?:(?:a|the|my|our|its|about|stress|load|of)\s+)*$", re.I)
 _ASKED = re.compile(r"[^.;!?]*\?")
 _A_NAME = r"(?:(?:the|a|an|its|our|my|old|present|current|earlier|previous|about)\s+)*"
-_WAS_BEFORE = re.compile(rf"\b(?:from|instead\s+of|in\s+place\s+of|rather\s+than|not|no\s+longer|replac(?:e|es|ing)|used\s+to\s+be|previously)\s+{_A_NAME}$", re.I)
-_WAS = re.compile(rf"\b(?:was|were)\s+{_A_NAME}$", re.I)
-_BECOMES = re.compile(r"^\s*(?:[a-z-]+\s+){0,3}?(?:to|becomes?|->|→)\s+(?:(?:a|an|the)\s+)?$", re.I)
+_REPLACED = re.compile(rf"\b(?:instead\s+of|in\s+place\s+of|rather\s+than|not|no\s+longer|replac(?:e|es|ing)|used\s+to\s+be|previously)\s+{_A_NAME}$", re.I)
+_FROM = re.compile(rf"\bfrom\s+{_A_NAME}$", re.I)
+# A range, a statistic or a condition: a number beside one is a result of something, and not a value that was replaced (VR-784).
+_SPREAD = re.compile(r"\b(?:rang\w*|var(?:y|ies|ied|ying|iation)|scatter\w*|spread\w*|between|any(?:where|thing)|some(?:where|times)|either|lowest|highest|weak\w*|worst|low|min(?:imum)?|max(?:imum)?|averag\w*|(?<!\bi )mean|"
+                     r"typical\w*|batch\w*|lots?|specimens?|basis|bounds?|band|tolerance|depend\w*|tends?|seems?|except\w*|apart|mostly|mainly|elsewhere|edges?|middle|corners?|holes?|grain|direction|temperature|room|heat\w*|cool\w*)\b|±|\+/-", re.I)
+_I_CHANGE = re.compile(r"\bwhen\s+(?=(?:i|we|you)\b)", re.I)  # "what happens when I raise it" is no condition the number was measured in
+# What tells somebody to change a value, and what comes right after it: "The strengths change from 500 MPa" and "Increase in strength" tell nobody to.
+_THING = r"(?:the|a|an|its|it|my|our|your|this|that|both|from|[A-Z]\d\w*|\d|adhesive|film|laminate|plate|patch|strength|modulus|thickness|load|stress|ply|shear|tension|compression)\b"
+_ORDER = re.compile(rf"(?:(?:^|\b(?:please|let['’]?s|i|we|you|(?:want|like|need|going)\s+to))\W*(?:(?:now|also|just|then)\s+)?(?:change|raise|increase|reduce|decrease|update|upgrade|correct|switch)(?:\s+(?:up|down))?\s+(?={_THING})"
+                    r"|(?:(?:^|[,:]|\b(?:please|and|then|now|let['’]?s|i|we|you|to))\W*(?:change|raise|increase|reduce|decrease|lower|drop|cut|double|halve|update|upgrade|correct|switch)|\b(?:chang|rais|increas|reduc|decreas|lower)ing)\s+(?=(?:the|its|it|my|our|your|this|both)\b))", re.I)
+_GO = re.compile(r"(?:(?:^|\b(?:please|let['’]?s|i|we|you|(?:want|like|need|going)\s+to))\W*(?:(?:now|also|just|then)\s+)?|[,:]\s*)(?:(?:go|move)\b|(?:take|bring)\s+(?=(?:the|it|its|our|my)\b))", re.I)  # with "from" beside the number alone: "take 500 MPa to 700 MPa" is a range
+# The thing and its value, which is all that may stand between that and the number: "raise the strength, which runs from", "change it to 500 MPa to 700 MPa" and "update the plate: 500 MPa to 700 MPa" say more.
+_NAMES = (r"(?:(?:the|a|an|its|it|my|our|your|this|that|both|old|present|current|existing|original|of|value|strengths?|allowables?|modulus|stiffness|thickness|loads?|stress|tension|tensile|compression|compressive|"
+          r"shear|ply|plies|fib(?:re|er)s?|matrix|transverse|adhesive|film|glue|laminate|plate|patch|skin|panel|parent|repair|scarf|bond(?:line)?|[FEG]\d\w*|~+)(?:['’]s)?(?:\s+|$))*")
+_ITS_VALUE = re.compile(rf"\s*{_NAMES}(?:(?:up|down)\s+)?(?:from\s+{_NAMES})?", re.I)
+_TOLD = re.compile(r"\b(?:is|was|are|were|been|gets?)\s+(?:changed|raised|increased|reduced|decreased|lowered|updated|upgraded|corrected)\b", re.I)
+_LOAD_GOES = re.compile(r"\bloads?\s+(?:now\s+)?(?:goes|went|changes|rises|drops|falls|increases|decreases)\b", re.I)
+_TO_NEXT = re.compile(rf"^\s*{_NAMES}(?:(?:up|down)\s+)?(to|becomes?|->|→)\s+(?:(?:a|an|the)\s+)?$", re.I)
+# How the words go on after a number that is changed. Whatever else follows, "near the hole", "of the laminate", ", unless it is worn", may make it one of a place, a part or a case.
+_ENDS = re.compile(rf"^\s*(?:(?:thick|one|now|instead|any\s?more)\s*)*(?!of\b){_NAMES}(?:thick\s*)?(?:for\s+(?:the|both|my|our|this)\s+{_NAMES})?"
+                   r"(?:$|,?\s*(?:(?:and|so|but|then|now)\s+)*(?:(?:it\s+is|it['’]s|now|but)?\s*$|(?:what|how|which|tell|give|show|is|does|can|will|keep|make|use|set|change|raise|please|help|matter)\b))", re.I)
+_WITH = re.compile(rf"^\s*{_NAMES}(?:with|by|to)\s+(?:(?:a|an|the|one|of)\s+)*$", re.I)  # "replace the 3 mm plate with a 4 mm one"
+_WAS = re.compile(rf"(?:^|[,:]|\b(?:and|but)\b)\s*(?:it|that|(?:the|my|our|its)\s+{_NAMES})\s*was\s+{_A_NAME}$", re.I)
+_NOW = re.compile(rf"\b(?:now\s+(?:it\s+)?(?:(?:is|at|has|holds)\s+)?|(?:make|set|change|raise|increase|lower|reduce)\s+(?:it|them|that|this)\s+(?:to\s+)?){_A_NAME}$", re.I)
+_NOW_AFTER = re.compile(r"^\s*(?:[a-z-]+\s+)?now\b", re.I)
 
 
 def _is_old(read: _Read, place: Written, held: dict[str, Any]) -> bool:
-    """Whether a number is the old value of the very thing this message states anew, and its words give it as old: "from 35 MPa to 45 MPa", "instead of 3 mm". Both are
-    needed: in "Use 45 MPa; hot, it holds 35 MPa" the 35 is no old value, and a "from 35 MPa" of a value the plan does not state is left out."""
+    """Whether a number is the old value of the very thing this message states anew, and its words change it into that: "raise it from 35 MPa to 45 MPa", "4 mm instead of 3 mm".
+    Both are needed. Where the words only tell of two numbers, "ranges from 500 MPa to 700 MPa", "the weakest was 500 MPa", "goes from 35 MPa hot to 45 MPa cold", the lower one
+    may be the one that counts, so it is left out and named (VR-784): a change named for nothing costs a press, a lower strength passed over reads high."""
     anew = [entry for entry in read.values if entry["is"] and entry["is"][0] == place.quantity]
     was = {path for entry in anew for path in ([entry["path"].replace("both.", side) for side in ("laminate.", "patch.")] if entry["path"].startswith("both.") else [entry["path"]])}
     if not any(q == place.quantity and _near(abs(n), place.value) for path in was for side, _, key in [path.partition(".")] for q, n in _held_numbers((held.get(side) or {}).get(key))):
         return False
     before, after, part = read.words(place)
+    if _SPREAD.search(part) or _MEASURED.search(_I_CHANGE.sub("", part)):
+        return False
+    new = [p for p in read.places if p.quantity == place.quantity and any(_near(abs(entry["is"][1]), p.value) for entry in anew)]
+    if _REPLACED.search(before):
+        return bool(_ENDS.search(after) or re.search(r"\breplac\w+\s+[^,:]*$", before, re.I) and _WITH.search(after))
+    if _WAS.search(before):
+        of = lambda text: {side for side, words in _SIDES.items() if words.search(text)}  # "the patch was 500 MPa and the plate is now 700 MPa" is two things
+        return bool(_ENDS.search(after)) and any((_NOW.search(ahead) or _NOW_AFTER.search(behind)) and (not of(before) or not of(ahead) or bool(of(before) & of(ahead))) for ahead, behind, _ in map(read.words, new))
+    last = next((p for p in reversed(read.places) if p.stop <= place.start), None)
+    if last in new and _FROM.search(before):  # "go up to 45 MPa from 35 MPa"
+        ahead = read.words(last)[0]
+        return bool(_ENDS.search(after) and _TO.search(ahead) and (_GO.search(ahead) or _ORDER.search(ahead)))
     following = next((p for p in read.places if p.start >= place.stop), None)
-    return bool(_WAS_BEFORE.search(before) or _WAS.search(before) and not _MEASURED.search(part)
-                or following and _BECOMES.search(after) and any(entry["is"][0] == following.quantity and _near(abs(entry["is"][1]), following.value) for entry in anew))
+    to_new = _TO_NEXT.search(after) if following in new else None
+    if not to_new:
+        return False
+    if not _ENDS.search(read.words(following)[1]):
+        return False
+    orders = [*_ORDER.finditer(before + "0"), *(_GO.finditer(before) if _FROM.search(before) else ())]
+    return bool(any(_ITS_VALUE.fullmatch(before[order.end():]) for order in orders)
+                or to_new[1].lower().startswith("become") or _TOLD.search(before) or place.quantity in ("line", "force") and _LOAD_GOES.search(before))
 
 
 def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any], counted: Iterable[int] = ()) -> list[tuple[Written, str]]:
