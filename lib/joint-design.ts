@@ -40,7 +40,7 @@ export function improvedUnder(found: Improved): string[] {
   const number = found.goal === "peak" ? "stress" : "load", bends = (w: string) => (WHY_NOT_BENT[w] ? `the bending can't be worked there: ${WHY_NOT_BENT[w]}` : (NOT_GIVEN[w] ?? "the bending can't be worked there"));
   return [...Array.from(why, ([w, at]) => `No ${number} is given for ${listed(at)}, as ${bends(w)}.`),
     ...(found.steps_not_tried ? ["An overlap cut into steps is not tried: the bending of a stepped one can't be worked here."] : []),
-    ...(found.bending ? comparedLeavesOut(found.bending, unitText(found.length_unit ?? "mm"), (side) => partSaid(found, side), () => "the adhesive") : found.goal === "peak" ? [] : [NOT_COMPARED]), ...(found.goal === "peak" ? [] : [FACTOR_NOT_COUNTED])];
+    ...(found.bending ? comparedLeavesOut(found.bending, unitText(found.length_unit ?? "mm"), (side) => partSaid(found, side), () => "the adhesive") : found.goal === "peak" ? [] : [NOT_COMPARED]), FACTOR_NOT_COUNTED];
 }
 
 /** What the bending of a lap's overlap makes of the one chosen, right under its headline. */
