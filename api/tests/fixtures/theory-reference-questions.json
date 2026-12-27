@@ -131,6 +131,7 @@
   {"question": "where do I get the fracture energies", "subject": "repair-references", "section": "repairs:fracture-energy"},
   {"question": "why do the 90 degree plies crack first", "subject": "repair-references", "section": "repairs:how-the-plies-damage-and-what-the-load-a-repair-carries-means"},
   {"question": "why does the largest load move with the mesh", "subject": "repair-references", "section": "repairs:how-the-plies-damage-and-what-the-load-a-repair-carries-means"},
+  {"question": "why is a low and a high load given for a value that was not measured", "subject": "repair-references", "section": "fea:13-a-repair-s-plies-damaged-beside-its-bond-13-9-the-load-from-its-low-to-its-high-where-a-value-was-not-measured"},
   {"question": "what is a matrix crack", "subject": "repair-references", "section": "repairs:how-the-plies-damage-and-what-the-load-a-repair-carries-means"},
   {"question": "why does it carry more than the first ply failure load", "subject": "repair-references", "section": "repairs:how-the-plies-damage-and-what-the-load-a-repair-carries-means"},
   {"question": "what is the Tsai-Hill failure index, and why does ply 4 fail first by it?", "subject": "", "section": "engine:5-failure"},

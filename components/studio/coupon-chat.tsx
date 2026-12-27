@@ -20,6 +20,7 @@ import dynamic from "next/dynamic";
 import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { rowsOf, statedUnset, stillUnset, unsetName } from "@/lib/stated-unset";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
+import { strengthsKeptWarning } from "@/lib/ply-strengths";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
@@ -39,6 +40,8 @@ import {
 } from "@/lib/studio-chat";
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
+import { otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
+import { solvedForFields } from "@/lib/solved-for";
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
@@ -77,10 +80,10 @@ const WorkingSteps = dynamic(() => import("./working-steps").then((module) => mo
 
 /** `stage` marks an entry said while an imported model or a past run had the stage: the conversation about what is shown, which is all
  * the chat shows while it is (ADR-0109 amendment 1). */
-type Entry = { stage?: boolean } & (
+type Entry = { stage?: boolean } & ( // an answer read from a result holds that result as `from`, and the chat says under it which case was solved (ADR-0099 amendment 19)
   | KeptWordsEntry // said before the project was opened again (ADR-0235), in the words it had
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem" }
+  | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem"; from?: Fields | null }
   | { id: number; role: "assistant"; kind: "ask"; step: ChatStep | "reopen" }
   | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
   | { id: number; role: "assistant"; kind: "job"; job: string }
@@ -98,7 +101,7 @@ type Entry = { stage?: boolean } & (
   // what an element is and where it sits, said from the fields (ADR-0099 amendment 3)
   | { id: number; role: "assistant"; kind: "element"; answer: ElementFacts; from: Fields }
   // a question of why, answered in words from the results' fact sheet and our theory pages (ADR-0102)
-  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; preview: boolean | string; place: string | null }
+  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; from: Fields; preview: boolean | string; place: string | null }
   // another section asked for while the coupon holds work: one tap to go, the coupon kept (ADR-0124)
   | { id: number; role: "assistant"; kind: "switch"; target: Switchable; carried: string }
   // a plan made by the API from the engineer's sentence (ADR-0144), where it stands, and the words it was made from
@@ -676,7 +679,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   function answerSummary(text: string, quantity: SummaryQuantity, from: Fields) {
     const said = summaryAnswer(from, quantity, printed);
     const first = firstSolveOf(from);
-    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
+    add({ role: "user", text }, { role: "assistant", kind: "text", from: from, title: said.title, body: (
       <div data-testid="chat-summary" data-quantity={quantity}>
         {said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}
         {first ? <p className="chat-note" data-testid="chat-first-solve">{first}</p> : null}
@@ -694,7 +697,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const result = shown.past ? past.job?.result ?? null : shown.imported || shown.live ? null : job?.result ?? null;
     const meshLine = readQa({ result }, from).checks.find((c) => c.id === "mesh") ?? null;
     const said = trustAnswer(trustOf(from, result, shown.live, meshLine, printed), printed, text);
-    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
+    add({ role: "user", text }, { role: "assistant", kind: "text", from: from, title: said.title, body: (
       <div data-testid="chat-trust">
         {said.lines.map((line, i) => <p key={`${i}-${line}`} className="chat-note">{line}</p>)}
       </div>
@@ -723,7 +726,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * reading goes on. The model is shown the offer alone, never a result. */
   async function readQuestionWithModel(text: string): Promise<boolean> {
     const from = shown;
-    if (!from.fields || !modelAsksResults(text, formRef.current, true)) return false;
+    if (!from.fields || !modelAsksResults(text, formRef.current, true, solvedNow())) return false;
     let reading;
     try { reading = await readResultRequest(apiBaseUrl, resultOffer(from.fields, text, picked)); }
     catch { return false; } // no answer: the setup's reading says so once, as it does today
@@ -742,6 +745,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * its run. */
   async function answerPlace(request: ResultRequest) {
     const run = shown.past ? past.job?.job_id ?? null : shown.imported || shown.live ? null : job?.job_id ?? null;
+    const solved = shown.fields; // the result the question was asked of, whatever the page shows when the answer comes
     if (!run || !request.place || !request.quantity) {
       add({ role: "assistant", kind: "text", title: "No run to read at that place", body: <p data-testid="chat-place-none">{shown.imported
         ? "A value at a place is read from a run's stored result, and an imported model has none here. Ask for an element's values instead."
@@ -759,7 +763,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       add({ role: "assistant", kind: "text", tone: "problem", title: said.heading, body: <p data-testid="chat-place-refused">{said.text}</p> });
       return;
     }
-    add({ role: "assistant", kind: "text", title: said.heading, body: (
+    add({ role: "assistant", kind: "text", from: solved, title: said.heading, body: (
       <div data-testid="chat-place" data-quantity={request.quantity}>
         <p className="chat-note" data-testid="chat-place-basis">{said.basis}</p>
         {said.rows.length ? (
@@ -828,7 +832,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const words = pull ? progressiveWords(pull, pull.shown_in) : null;
     if (!pull || !words) return;
     const said = importedPullAnswer(words, text);
-    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
+    add({ role: "user", text }, { role: "assistant", kind: "text", from: shown.fields, title: said.title, body: (
       <div data-testid="chat-pull" data-settled={words.settled}>
         {said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}
         <p className="chat-note">{said.note}</p>
@@ -847,6 +851,16 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {named && named !== unitsOf(formRef.current) ? <Chips><button type="button" onClick={() => switchTo(named)}>Switch to {unitWords(named)}</button></Chips> : null}
       </div>
     ) });
+  }
+
+  /** What the result shown was solved with; a past run's and an imported model's sizes are not the setup's. */
+  const solvedNow = () => solvedCase(shown.fields, shown.readOnly ? {} : valuesInUse(checked?.checklist ?? null), shown.readOnly);
+
+  /** A question asked of another case than the one solved (ADR-0099 amendment 18): what the result is for, and the change to say; nothing changes. */
+  function answerOtherCase(text: string, other: OtherCase) {
+    const said = otherCaseLines(other, shown.readOnly);
+    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title,
+      body: <div data-testid="chat-other-case">{said.lines.map((line) => <p key={line}>{line}</p>)}</div> });
   }
 
   /** The Analysis step's switch by talking (ADR-0142): "turn on nonlinear geometry" sets it at once, as ticking it does, the step's tab
@@ -881,11 +895,12 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** A question of why, answered in words (ADR-0102): the API puts the shown result's fact sheet beside the sections of our theory pages
    * the question finds, and keeps a model's answer only when every number in it is the results' or the question's. No row changes. */
   async function answerWhy(text: string, facts: Record<string, unknown>, preview: boolean | string) {
+    const solved = shown.fields!;
     add({ role: "user", text });
     setReading(true);
     let answer: ResultAnswer | null = null;
     try { answer = await answerResult(apiBaseUrl, text, facts); } catch { /* said below */ } finally { setReading(false); }
-    if (answer) add({ role: "assistant", kind: "why", answer, preview, place: readAt(facts) });
+    if (answer) add({ role: "assistant", kind: "why", answer, from: solved, preview, place: readAt(facts) });
     else add({ role: "assistant", kind: "text", title: "No answer right now", body: <p data-testid="chat-why-failed">That question could not be answered right now. Try again in a moment.</p> });
   }
 
@@ -1011,7 +1026,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     proposalAsked.current = null;
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
-      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
+      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, solved: solvedNow(), facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
       modelReads: !!modelRef.current?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
       plates: allTests || plates, plate: plateRef.current, here: here().map((r) => r.name),
       step: current && current.role === "assistant" && current.kind === "ask" ? current.step : null,
@@ -1036,6 +1051,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           body: <p data-testid="chat-stated-test">Set from your message, so the plan below can take its rows.</p> });
         return;
       case "trust": answerTrust(text, shown.fields); return;
+      case "other-case": answerOtherCase(text, routed.other); return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
@@ -2077,10 +2093,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         }} />;
     }
     else content = resultMessage(entry.job);
+    // whoever chose or worded the answer, the page's patterns or a model, the case it was solved for is said under it by code
+    const from = "from" in entry ? entry.from : entry.kind === "result" && job?.job_id === entry.job ? fields : null;
+    const solvedFor = from ? solvedForFields(from) : null;
     return (
       <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-        <div>{content}</div>
+        <div>{content}{solvedFor ? <p className="chat-note" data-testid="chat-solved-for">{solvedFor}</p> : null}</div>
       </div>
     );
   }
@@ -2094,6 +2113,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const latestCheck = [...entries].reverse().find((e) => e.role === "assistant" && e.kind === "check")?.id;
   const plateNow = (allTests || plates) && form.test === PLATE_TEST; // the page reads a plain sentence itself (ADR-0101 amendment 4)
   const onPlateNow = plateNow && !!model?.proposes; // looser words are read by a model only
+  // strengths of an earlier ply that an own ply still holds, on the setup and on the one a waiting plan would leave (lib/ply-strengths.ts)
+  const waitingRows = Object.fromEntries(entries.flatMap((e) => (e.role !== "assistant" ? [] : e.kind === "plan" ? [e.flow] : e.kind === "request" ? Object.values(e.flows) : []))
+    .filter((f) => f.stage === "proposed" || f.stage === "approving")
+    .flatMap((f) => f.plan.steps.flatMap(({ change: c }) => (c?.action === "row" && typeof c.key === "string" && (typeof c.value === "string" || typeof c.value === "number") ? [[c.key, String(c.value)]] : []))));
+  const plyWarning = strengthsKeptWarning(versions.list, form, waitingRows);
   const hereNow = plateNow ? here() : [];
   return (
     <section className="chat-pane" aria-label="FEA assistant" data-testid="coupon-chat" ref={talk}>
@@ -2113,6 +2137,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {/* on the tension screen the rail says an outage, once (audit fea-run-48); every other problem is said here */}
         {problem && (allTests || problem !== ANALYSIS_UNAVAILABLE) ? <p className="studio-alert" role="alert">{problem}</p> : null}
       </div>
+      {plyWarning ? <div className="studio-alert" role="alert" data-testid="ply-strengths-warning"><p>{plyWarning}</p></div> : null}
       {plateNow && picked !== null && hereNow.length ? (
         <p className="chat-note chat-here" data-testid="chat-here">“Here” is the element you clicked: {hereNow.map((r) => r.name).join(", ")}.</p>
       ) : null}

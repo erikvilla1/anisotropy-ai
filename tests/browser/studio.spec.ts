@@ -694,6 +694,117 @@ test("editing a library material copies its record into the engineer's own field
   expect(edited.own_E2).toEqual(8963.18448111887); // the rest still the record's
 });
 
+test("a question of another size, load, layup or material is told which case the result is for, and one that states the case solved is answered (ADR-0099 amendment 18)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  const at = "2026-12-01T00:00:00.000Z";
+  const form = { units: "mm-MPa", input: "tension", library: "im7-8552", ply_1: "45", ply_2: "0", ply_3: "-45", ply_4: "90", symmetric: "yes" };
+  await page.addInitScript((project) => window.localStorage.setItem("anisotropy.projects.v1", project),
+    JSON.stringify([{ id: "local-other-case", kind: "fea", name: "Coupon", form, plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon", created: at, updated: at }]));
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("build-button").click();
+  await solvedBesideTree(page);
+  const box = page.getByLabel("Message the coupon assistant", { exact: true });
+  const ask = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  let told = 0;
+  for (const [text, held, change] of [["What is the failure load if the width is 15 mm?", "a width of 25 mm", "make it 15 mm wide and run it"], ["What is the modulus if the layup is [90]8?", "the layup [45/0/-45/90", "change the layup to [90]8 and run it"],
+    ["What is the largest stress at 20 kN?", "the setup as it was solved", "pull it with 20 kN and run it"], ["Which ply fails first with T300/5208?", "IM7 / 8552", "change the material to T300 / 5208 and run it"]]) {
+    await ask(text);
+    await expect(page.getByTestId("chat-other-case")).toHaveCount(++told);
+    await expect(page.getByTestId("chat-other-case").last()).toContainText(change);
+    await expect(page.getByText(`This result is for ${held}`).last()).toBeVisible();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/other-case-${told}.png` });
+  }
+  await expect(page.getByTestId("chat-failure")).toHaveCount(0);
+  await expect(page.getByTestId("chat-extremes")).toHaveCount(0);
+  await ask("What is the largest stress with the width of 25 mm it has?");
+  await expect(page.getByTestId("chat-extremes")).toHaveCount(1);
+  await ask("Does it fail at 20 kN?");
+  await expect(page.getByTestId("chat-failure")).toHaveCount(1);
+  await expect(page.getByTestId("chat-other-case")).toHaveCount(told);
+});
+
+test("every answer read from the result says under it which case was solved, whoever read the question or worded the answer (ADR-0099 amendment 19)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls);
+  const by = { writer: "anthropic", model: "claude-stand-in", reason: null };
+  await page.route(API, async (route) => { // a model that takes every question for one of the result shown, and words an answer that names no case
+    const request = route.request(), path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (request.method() !== "POST") return route.fallback();
+    if (path === "/v1/workspace/proposals") return json({ ...by, run_id: "run-p", proposals: [], conditions: [], question: null, dropped: [] });
+    if (path === "/v1/workspace/result-questions") return json({ ...by, run_id: "run-q", question: null, dropped: [],
+      request: { kind: "extreme", quantities: ["S11"], plies: [], element: null, here: false, sense: "magnitude", region: "default" } });
+    if (path === "/v1/workspace/result-answers") return json({ ...by, run_id: "run-w", covered: false, withheld: false, sources: [], prose: ["Ply 4 (90 degrees) fails first, across its fibres."] });
+    return route.fallback();
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  const box = page.getByLabel("Message the coupon assistant", { exact: true });
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  await page.getByRole("button", { name: "Start from the IM7/8552 example" }).click();
+  await say("A. Engineer");
+  await expect(page.getByTestId("chat-check").last()).toHaveAttribute("data-state", "ready");
+  await page.getByTestId("chat-run").click();
+  await expect(page.getByTestId("chat-result")).toBeVisible({ timeout: 30_000 });
+  const line = page.getByTestId("chat-solved-for"), solved = "Solved for: IM7 / 8552 [45/0/-45/90]s, coupled grips on 56 mm tabs, 1 mm pull, 25 mm wide, 250 mm long.";
+  let said = 1;
+  await expect(line).toHaveCount(said); // the run's own card
+  for (const [text, card] of [["what is the largest stress in ply 2?", "chat-extremes"], ["which ply carries the most load?", "chat-extremes"], ["which ply fails first?", "chat-failure"],
+    ["what is the reaction force?", "chat-summary"], ["can I trust this result?", "chat-trust"], ["show me the working", "chat-working"], ["why does ply 4 fail first?", "chat-why"]]) {
+    await say(text);
+    const answer = page.locator(".chat-assistant").last();
+    await expect(answer.getByTestId(card)).toBeVisible();
+    await expect(answer.getByTestId("chat-solved-for")).toHaveText(solved);
+    await expect(line).toHaveCount(++said);
+    if (text.startsWith("which ply carries")) await expect(answer.getByTestId(card)).toHaveAttribute("data-reader", "model");
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/solved-for-${said}.png` });
+  }
+  await say("what is encastre?"); // the glossary's answer holds nothing of the result, so no case is said under it
+  await expect(page.locator(".chat-assistant").last().getByTestId("chat-term")).toBeVisible();
+  await expect(line).toHaveCount(said);
+});
+
+test("an own ply's E1 changed in words keeps its strengths, and the page says so until they are stated, after a reload too", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  const take = (key: string, value: string, quote: string) => ({ key, label: `Own material: ${key.slice(4)} (MPa)`, value, unit: "MPa", written_value: value, written_unit: "MPa", quote });
+  await page.route(API, async (route) => { // a model behind the API that reads the one row each message speaks of
+    const request = route.request(), path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+    const said = String((request.postDataJSON() as Record<string, unknown>).message);
+    return json({ run_id: "run-1", writer: "anthropic", model: "claude-stand-in", conditions: [], reason: null, dropped: [], question: null, supports: [], loads: [], unread: [],
+      proposals: said.includes("60000") ? [take("own_E1", "60000", "E1 of 60000 MPa")] : [take("own_F1t", "1200", "F1t of 1200 MPa")] });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+  await page.getByTestId("edit-library-values").click();
+  const warning = page.getByTestId("ply-strengths-warning"), message = page.getByLabel("Message the coupon assistant", { exact: true });
+  await expect(warning).toHaveCount(0);
+  await page.waitForTimeout(1500); // the ply as edited is a version of its own
+  await message.fill("My ply is softer than I thought, with an E1 of 60000 MPa");
+  await message.press("Enter");
+  await page.getByTestId("proposal-card").first().getByTestId("proposal-apply").click();
+  await expect(page.getByLabel("Own material: E1 (MPa)", { exact: true })).toHaveValue("60000");
+  await expect(warning).toContainText("Your own ply changed, but the F1t (2501 MPa)");
+  await expect(warning).toContainText("may be wrong and too high");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.reload();
+  await expect(warning).toContainText("F1t (2501 MPa)");
+  // a strength stated for it is no longer among them, and the ply put back leaves none
+  await message.fill("My ply has an F1t of 1200 MPa");
+  await message.press("Enter");
+  await page.getByTestId("proposal-card").first().getByTestId("proposal-apply").click();
+  await expect(warning).not.toContainText("F1t");
+  await expect(warning).toContainText("F1c");
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await expect(warning).toHaveCount(0);
+});
+
 test("the tension screen takes the material and the layup, builds the model, says how it chose the rest, and lists the files (ADR-0089, ADR-0090)", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   await mockApi(page, calls, { allTests: false }); // the switch off, as on the hosted tier: the product's view

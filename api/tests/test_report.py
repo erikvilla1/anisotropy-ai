@@ -520,6 +520,16 @@ def coupon_of(folder: str = "studio", kind: str = "coupon", result: str | None =
     return report.coupon_record(kind, setup_tools.read_setup(content), sheet(folder), result=result, materials=planner.library(), title="Bracket")
 
 
+def test_a_largest_stress_with_no_criterion_is_labelled_with_the_place_its_sheet_names():
+    """Without a criterion a sheet names the place apart (`ext_basis`); one written before that may name the wrong one, so none is said."""
+    def label(**changed) -> str:
+        facts = {**sheet("studio"), "criteria": [], "earliest": None, **changed}
+        return report.coupon_record("coupon", setup_tools.read_setup(COUPON), facts, result=None, materials=planner.library(),
+                                    title="Bracket").fact("ext_S22_tension").label
+    assert label(basis="the gauge section", ext_basis="the gauge section").startswith("Largest tension across the fibres in the gauge section, ply ")
+    assert label(basis="the whole model").startswith("Largest tension across the fibres, ply ")
+
+
 def test_a_coupons_record_is_its_setup_and_its_runs_fact_sheet_as_the_page_prints_them():
     coupon = coupon_of()
     facts = sheet("studio")
@@ -529,6 +539,7 @@ def test_a_coupons_record_is_its_setup_and_its_runs_fact_sheet_as_the_page_print
     assert coupon.fact("material").shown == "IM7 / 8552" and coupon.fact("layup").shown == "[45/0/-45/90]s"
     assert coupon.fact("loading").shown == "displacement of 1 mm along the coupon"
     assert coupon.fact("ext_S11_compression").shown == "-364.8"
+    assert coupon.fact("ext_S11_compression").label == "Largest compression along the fibres in the gauge section, ply 4 at 90°"
     # the verdict in the coupon page's words (`answerStat`): the verdict and R, the criterion, ply and basis, the earlier failure apart
     assert coupon.verdict == ("Holds, R = 1.032.", "Tsai-Hill, ply 4 · 90°, the gauge section.",
                               "At a grip edge R = 1.013, reported apart: stress there grows with a finer mesh.")
