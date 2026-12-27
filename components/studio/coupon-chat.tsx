@@ -8,7 +8,7 @@ import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { StageCard } from "@/components/workspace/stage-card";
 import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine, plyWords, type FailureAnswer } from "@/lib/result-failure";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine, noFailureLine, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
 import { readQa } from "@/lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "@/lib/trust-answer";
@@ -803,9 +803,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     if (!echoed) add({ role: "user", text });
     const found = from.fields ? failureAnswer(from.fields, text) : null;
     if (!from.fields || !found) {
-      add({ role: "assistant", kind: "text", title: "No answer to read yet",
-        body: <p data-testid="chat-failure-none">{!from.fields ? `Which ply fails first comes from a solved model. ${resultsFirst()}`
-          : "This result carries no first-ply failure. Run the analysis again, then ask."}</p> });
+      const none = from.fields ? noFailureLine(from.fields) : null;
+      add({ role: "assistant", kind: "text", title: none ? "No failure load" : "No answer to read yet",
+        body: <p data-testid="chat-failure-none">{none ?? (!from.fields ? `Which ply fails first comes from a solved model. ${resultsFirst()}`
+          : "This result carries no first-ply failure. Run the analysis again, then ask.")}</p> });
       return;
     }
     add({ role: "assistant", kind: "failure", found, from: from.fields, preview: from.live, reader, confirmed: confirmsFailure(text, found, printed), asked: text });
@@ -1801,7 +1802,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           ) : earliest ? (
             <div className={earliest.factor < 1 ? "chat-stat-bad" : undefined}><span>First-ply failure</span><strong>R = {printed(earliest.factor)}</strong>
               <small>{CRITERION_NAMES[s.earliest ?? ""] ?? s.earliest}, ply {earliest.ply} · {earliest.angle}°</small></div>
-          ) : <div><span>First-ply failure</span><strong>–</strong><small>no criterion selected</small></div>}
+          ) : <div><span>First-ply failure</span><strong>–</strong><small>not worked out: no strengths, or no criterion</small></div>}
           {hole ? <div className={hole.notKnown ? "chat-stat-bad" : undefined} data-testid="chat-result-hole-edge" data-not-known={hole.notKnown}>
             <span>Peak stress at the hole</span><strong>{hole.value} {hole.unit}</strong><small>{hole.notKnown ? "not known from this mesh" : "along its edge"}</small></div> : null}
         </div>

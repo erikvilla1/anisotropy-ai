@@ -52,6 +52,16 @@ export function missingLine(missing: string): string {
     : `${missing} is not in this result, so the governing criterion is shown.`;
 }
 
+/** Why a solved result holds no failure of a ply, and what gives one: solved with no strengths or no criterion, running it again as it is
+ * changes nothing (ADR-0144 amendment 45); null for a result that worked one but keeps no answer of it, solved before the package wrote one. */
+export function noFailureLine(fields: Fields): string | null {
+  const { fpf, isotropic } = fields.summary;
+  if (fpf && Object.keys(fpf).length) return null;
+  return isotropic ? "No failure load is given: the yield and failure of an isotropic material are not worked out here, only its stiffness, stress and strain."
+    : "No failure load is given: this result was solved without ply strengths or without a failure criterion, so it holds stiffness, stress and strain only. "
+      + "Give F1t, F1c, F2t, F2c and F6 of this ply under Material, then run it again.";
+}
+
 /** The package's answer for a question of failure; null for a result solved before the package wrote one. */
 export function failureAnswer(fields: Fields, text: string): FailureAnswer | null {
   const answer = answerOf(fields);
