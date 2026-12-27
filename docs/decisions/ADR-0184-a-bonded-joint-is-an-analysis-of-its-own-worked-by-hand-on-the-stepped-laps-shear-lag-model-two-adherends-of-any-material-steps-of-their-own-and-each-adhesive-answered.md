@@ -773,7 +773,7 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 
 **Rejected.** A list of materials, dropping the strengths and answering at once, and keeping them with a warning, for the reasons ADR-0236 amendment 8 gives.
 
-**Evidence.** `engine/tests/test_joint_new_material.py`, `api/tests/test_joint_new_material.py` and `api/tests/test_joint_alike.py`, with plans written by hand. Two questions of the joint bank ask it of another adhesive; no check with a live model yet.
+**Evidence.** `engine/tests/test_joint_left_behind.py`, `api/tests/test_joint_new_material.py` and `api/tests/test_joint_alike.py`, with plans written by hand. Two questions of the joint bank ask it of another adhesive; no check with a live model yet.
 
 **Limits.** A code told in words ("seventeen four") or by a plain word and one small number ("type 2") is not heard. A change that ties one adherend to the other in words that are no likeness ("to the middle plate's spec", "from the middle plate's sheet", "7075 too") is not heard: the old strength stays, and the line of the change names it with its value. Plain wordings outside the forms cost a question. A strength stated alone is one value changed. A word that is not on the plain list and is no material costs a question. A joint and a design stated in one message, whose first option names its material with no values, may be asked for moduli the message gave. "Make the strap of the same material as the middle plate" planned with no change goes back to the model. A repair keeps the old strengths still: it is not covered here.
 
