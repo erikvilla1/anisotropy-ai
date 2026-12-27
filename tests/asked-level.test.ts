@@ -155,6 +155,14 @@ test("half is half the load only where it stands alone as the share, and a numbe
       assert.ok(Math.abs(level.times - times) < 1e-3, `${text}: ${level.times}, not ${times}`);
     }
   }
+  // a number with no unit beside the load is a multiple of a limit, proof or ultimate load, and is asked for beside any other
+  for (const text of ["does it hold at 1.5 load?", "at 1.5 the load", "under 2 of the load", "will it take 3 load?", "at 1 1/2 load", "at 1.5 applied load"]) assert.ok(askedLevel(text).unread !== null, text);
+  for (const [text, times] of [["does it hold at 1.5 limit load?", 1.5], ["at 1.5 ultimate", 1.5], ["at 1.2 proof load", 1.2], ["does it hold at 0.9 of the load?", 0.9], ["The load is repeated a million times.", 1], ["at 1.5 kN load", 1], ["at a 1.5 kN load", 1], ["with 2 loads", 1], ["under the 2 point loads", 1], ["for 3 load cases", 1], ["at load case 2", 1],
+    ["case 2 load", 1], ["with 40 N/mm tension", 1], ["at step 2 load", 1], ["at 50 % load", 1], ["for 2 applied loads", 1]] as const) {
+    assert.equal(askedLevel(text).unread, null, text);
+    assert.equal(askedLevel(text).times, times, text);
+  }
+  assert.deepEqual(askedLevel("at a 1.5 kN load").quantities.map((q) => q.words), ["1.5 kN"]);
   assert.deepEqual(askedLevel("does it hold at two and a half kN?").quantities.map((q) => q.words), ["2.5 kN"]);
   assert.deepEqual(askedLevel("does it hold at a hundred and fifty kN?").quantities.map((q) => q.words), ["150 kN"]);
 });

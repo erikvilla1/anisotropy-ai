@@ -281,10 +281,11 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 - "Half" is half the load only where it stands alone as the share: "half the load", "at half load", "cut by half". After a number word, a figure or "and" it belongs to that number.
 - That number is read whole: "two and a half", "2 and 3/4", "one point five", "fifty kN" and "a hundred and fifty percent" are figures before the level is read (`readWorded` in `lib/numbers.ts`, which any page's reader can use). "Half again as much", "half as much again", "a load and a half" and "increased by half" are 1.5 times the load.
 - Where the number can't be read ("a couple and a half times the load", "two and a half the load"), `AskedLevel.unread` holds its words. No page then says Yes or No: it says it is not compared at those words and asks for the load in figures.
+- A figure right before the load with no unit ("at 1.5 load") was answered at the full load. It is now a multiple where the words make it one ("1.5 limit load", "0.9 of the load"), and is asked for otherwise, since it may be a load whose unit was left out.
 - "The top half" and "break in half" name no level.
 
 **Considered.** Refusing every "half" beside a number was simpler, but an engineer writes "a factor of safety of two and a half" often, and the number is plain. A reader for the factor alone would have left "one and a half times the load" wrong.
 
-**Limits.** Of a range ("one and a half to two times the load") one multiple is judged, and the answer says which. A figure right before the load with no "times" ("at 1.5 load") is still not read as a level, as before.
+**Limits.** Of a range ("one and a half to two times the load") one multiple is judged, and the answer says which.
 
-**Evidence.** `tests/asked-level.test.ts`: 172 phrases with the value each must be read as, or that the page must ask, and the answer of each page for a number with a half, for half the load and for one that can't be read. Every sentence of the question banks is read as before.
+**Evidence.** `tests/asked-level.test.ts`: 172 phrases with the value each must be read as, or that the page must ask, the same for a figure beside the load, and the answer of each page for a number with a half, for half the load and for one that can't be read. Every question of the banks is answered as before, and of 34,715 sentences in the tests, the recorded plans and the practice problems no question that was answered rightly is now asked about or refused.

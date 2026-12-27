@@ -92,7 +92,7 @@ const MIXED_WORDS = new RegExp(MIXED_WORDS_SOURCE, "gi");
 const WORDED_LEVELS = [
   new RegExp(String.raw`(?<=\b${SAFETY_NAME}\s*(?:(?:of|=|is|:|at)\s*(?:at\s+least\s+|about\s+)?|at\s+least\s+))${WORDED_SOURCE}`, "gi"),
   new RegExp(String.raw`${WORDED_SOURCE}(?=\s+(?:as\s+)?(?:the\s+|a\s+)?${SAFETY_NAME}(?!\w))`, "gi"),
-  new RegExp(String.raw`${WORDED_SOURCE}(?=\s*-?(?:times|per\s?cent|%|k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|pli|[kmg]?pa|psi|ksi)(?![\w/]))`, "gi"),
+  new RegExp(String.raw`${WORDED_SOURCE}(?=\s*-?(?:times(?=\s+\w)|per\s?cent|%|k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|pli|[kmg]?pa|psi|ksi)(?![\w/]))`, "gi"),
 ];
 /** Half as much more: "half again as much", "half as much again", "half as much load again", "a load and a half". */
 const HALF_MORE = [
@@ -143,6 +143,10 @@ const OF_A_SIZE = String.raw`\s+(?:(?:as|the|its|a|their|of|hole|bolt|ply|bond|t
 const LEFT_OF_LOAD = (value: number): RegExp => new RegExp(String.raw`(?<![\w./,^-])${print(value).replace(".", "\\.")}(?![\w.])(?:${OF_IT}|\s*times\b(?!${OF_A_SIZE}))`, "i");
 const OF_A_RATIO = /\b(?:ratio|ind(?:ex|ices)|(?:margins?|reserve)\b[^.?!;]*\b(?:above|over|below|under|than|exceed\w*|reach\w*))\b[^.?!;]*$/i;
 
+// a number with no unit right before the load: "at 1.5 limit load" and "at 0.9 of the load" are that multiple; "at 1.5 load" may be one or a load whose unit is left out,
+// so the page asks. "2 loads", "2 load cases" and "1.5 kN load" are none of these
+const BESIDE_LOAD = new RegExp(String.raw`(?<=\b(?:at|to|under|with|for|by|hold|carry|take|bear|survive|withstand|of)\s+(?:an?\s+|the\s+|about\s+|only\s+)?)(${NUMBER_SOURCE})\s+(of\s+)?(?:(?:the|this|that|its|my|our)\s+)?(?=${LOAD})(?!(?:\w+\s+){0,2}(?:loads|forces|moments|pressures)\b|(?:\w+\s+){0,2}loads?\s+(?:cases?|steps?|factors?|paths?|combinations?|cells?)\b)(?:(?:applied|stated|total|design)\s+)*(limit|ultimate|proof)?`, "i");
+
 function timesOf(text: string): number | null | { unread: string } {
   const times = TIMES.exec(text);
   if (times) {
@@ -155,7 +159,10 @@ function timesOf(text: string): number | null | { unread: string } {
   const once = ((share === "none" ? null : said?.[1]) ?? TURNED.exec(text)?.[1])?.toLowerCase();
   if (once) return /^(?:twice|doubl)/.test(once) ? 2 : /^(?:thrice|tripl)/.test(once) ? 3 : /^quadr/.test(once) ? 4 : /quarter/.test(once) ? 0.25 : 0.5;
   const percent = SHARE.exec(text);
-  if (!percent) return null;
+  if (!percent) {
+    const beside = BESIDE_LOAD.exec(text);
+    return !beside ? null : beside[3] || (beside[2] && readNumber(beside[1]) <= 1) ? readNumber(beside[1]) : { unread: `${beside[1].trim()} ${/^\w+/.exec(text.slice(beside.index + beside[0].length))?.[0] ?? "load"}` };
+  }
   const part = readNumber(percent[1]) / 100, side = percent[2]?.toLowerCase();
   return !side ? part : /^(?:less|lower|below|under)$/.test(side) ? 1 - part : 1 + part;
 }
