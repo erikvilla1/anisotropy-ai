@@ -107,8 +107,7 @@
      "at": [
       "safety.factor"
      ],
-     "compared": false,
-     "already": false
+     "compared": false
     }
    }
   ],
@@ -234,8 +233,7 @@
       "at": [
        "safety.factor"
       ],
-      "compared": false,
-      "already": false
+      "compared": false
      }
     }
    ],

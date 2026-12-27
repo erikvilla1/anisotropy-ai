@@ -31,8 +31,7 @@
     "factor": {
      "value": 1.5,
      "at": [],
-     "compared": false,
-     "already": false
+     "compared": false
     }
    }
   ],
@@ -82,8 +81,7 @@
      "factor": {
       "value": 1.5,
       "at": [],
-      "compared": false,
-      "already": false
+      "compared": false
      }
     }
    ],
