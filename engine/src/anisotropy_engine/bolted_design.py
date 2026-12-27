@@ -244,7 +244,9 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         out["until"] = until
     if report.get("one_line"):
         out["one_line"] = True
-    if wide := width_unsaid(report) or (report.get("settled", {}).get("width") if path in ("layout.pitch", "rows.all.bolts") else None) or (one[0]["value"] if (one := one_alone(base, path, pick)) else None):
+    if report.get("settled"):
+        out["settled"] = report["settled"]
+    if wide := width_unsaid(report) or (one[0]["value"] if (one := one_alone(base, path, pick)) else None):
         out["width_taken"] = wide
     if path == "layout.pitch":
         over = (table.get("layout") or {}).get("width") or loads.get("width")

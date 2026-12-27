@@ -8,7 +8,7 @@ import pytest
 
 from anisotropy_api import account
 from anisotropy_api import bolted_planner as bp
-from anisotropy_api.bolted_words import HELD_ALREADY, NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, factor_written, left_over, misread, not_worked, said_left, written_in
+from anisotropy_api.bolted_words import HELD_ALREADY, NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, change_of_strength, factor_written, left_over, misread, not_worked, said_left, written_in
 from anisotropy_api.numbers_read import fastener_sizes, inch_marks, metric_threads
 from anisotropy_api.planner import decimal_points
 
@@ -605,14 +605,14 @@ def test_an_edge_that_may_be_either_is_asked_about_and_the_answer_settles_it(wor
     asked = checked(TWO.format(words, ""), two(side="30"))
     assert asked.reasons and asked.asking == "Is the 30 mm from the holes to the sides of the plates, across the load, or to their end, along the load?"
     told = checked(TWO.format(words, " To the sides."), two(side="30"))
-    assert not told.reasons and worked(told)["report"]["settled"] == {"width": 100}
+    assert not told.reasons and worked(told)["report"]["settled"] == {"width": 100, "side": 30}
     assert "to the plates' end" in checked(TWO.format(words, " To their end, along the load."), two(side="30")).reasons[0]
 
 
 @pytest.mark.parametrize("words", ["20 mm from the sides and 30 mm from the ends", "with an end distance of 30 mm and a side distance of 20 mm", "30 mm from the end and 20 mm from the side", "20 mm to the edges across the load and 30 mm to the plates' end"])
 def test_the_two_distances_are_not_exchanged(words):
     right = checked(TWO.format(words, ""), two(side="20", end="30"))
-    assert not right.reasons and worked(right)["report"]["settled"] == {"width": 80}
+    assert not right.reasons and worked(right)["report"]["settled"] == {"width": 80, "side": 20}
     assert checked(TWO.format(words, ""), two(side="30", end="20")).reasons
 
 
@@ -659,3 +659,31 @@ def test_what_weakens_a_joint_is_named_in_other_words_too(words):
 @pytest.mark.parametrize("words", ["The holes are drilled to fit the bolt", "How many times stronger is the bolt than the plate", "The bolt fails in shear", "Neither plate is stepped"])
 def test_plain_words_beside_them_name_nothing_new(words):
     assert not [p for p in checked(ALL_OF.format(words + "."), three()).unread if p["reason"] == NOT_USED]
+
+
+def test_every_width_that_nobody_stated_is_in_the_report_whatever_words_the_distance_had():
+    """The four wordings the recheck of pull request 1051 found: each still widens the joint, and each now says on which width it stands."""
+    for words, side in (("the lap is 60 mm long, 30 mm on each side of the bolt line", "30"), ("in the middle of a 60 mm lap", "= 60 mm / 2"), ("with an edge distance of 3 diameters", "= 3 * 10 mm")):
+        entries = [entry for entry in two(side="30") if entry["path"] != "layout.side_distance"] + [said("layout.side_distance", side, None if side.startswith("=") else "mm")]
+        out = checked(TWO.format(words, ""), entries)
+        if not out.reasons:
+            assert worked(out)["report"]["settled"] == {"width": 100, "side": 30}, words
+
+
+@pytest.mark.parametrize("words", ["Each part keeps half its strength when wet.", "Heat halves the bolt's strength and the plates' tension strength.", "Take half the tension, bearing and shear strengths.", "Divide the strengths by 2.", "Divide the strengths by two.", "Cut in two.",
+                                   "Multiply the strengths by 0.5.", "Each part loses 50 % of its strength.", "Reduce what each part takes to 50 percent.", "The strengths given are twice the real ones.", "Everything is only half as strong when hot."])
+def test_a_change_left_out_of_one_strength_is_never_silent(words):
+    """"Each part keeps half its strength when wet", with the tension's alone halved, gave +0.257 with nothing named, where -0.372 is right."""
+    out = checked(ALL_OF.format(words), three(tension=HALF["tension"]))
+    assert not out.reasons, out.reasons
+    found = worked(out)
+    assert found["report"]["change_said"] and [(s["of"], s["kind"], s.get("from")) for s in found["report"]["strengths"]] == [
+        ("bolt", "shear", None), ("inner", "tension", "500 MPa / 2"), ("outer", "tension", "500 MPa / 2"), ("inner", "bearing", None), ("outer", "bearing", None)]
+    # and in the next answer, which stands on the same strengths; the model is shown none of it
+    assert "worked_from" not in bp.bolted_view("x", found["table"])["joint"] and "change_said" not in bp.bolted_view("x", found["table"])["joint"]
+    assert found["table"]["change_said"] and "strengths" in bp.bolted_report(bp.Bolted(bp.describe_bolted(found["table"], [{"path": "applied.force", "value": 20, "unit": "kN"}])))
+
+
+@pytest.mark.parametrize("words", ["", "It is a double shear joint in a double strap.", "Keep a factor of safety of 2.", "The laminate is at 45 degrees.", "Does it carry the load?"])
+def test_words_that_change_no_strength_list_none(words):
+    assert not change_of_strength(words)

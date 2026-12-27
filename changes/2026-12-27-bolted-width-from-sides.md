@@ -4,3 +4,4 @@ Changed: What a bolted answer takes for granted also names whole bolts that all 
 Fixed: A distance to the end of the plates is never taken as the one to their sides, which made a bolted joint wider than it is, and an "edge" that may be either is asked about (ADR-0236 amendment 14).
 Fixed: A bolted joint keeps its width when its number of bolts or their spacing changes, and the answer says so where nobody stated that width (ADR-0236 amendment 14).
 Fixed: A bolted joint no longer says that the whole stress concentration stays in a metal plate that has none counted.
+Changed: A bolted joint's yes and every positive margin name the width where it was worked and not stated, with the distance to the sides it came from (ADR-0236 amendment 14).

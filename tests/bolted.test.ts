@@ -246,7 +246,7 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   const short = says(0.2, "Does it hold?");
   assert.equal(short.lead, "No, it does not keep the factor of safety of 1.5 at your 200 N/mm");
   assert.equal(short.second, "The margin of safety is −0.2 with the factor of safety of 1.5.");
-  assert.equal(short.rest[0], "Without the factor of safety it is 0.2.");
+  assert.equal(short.rest[0], `Without the factor of safety it is 0.2${ONLY_IF}.`); // a positive margin never stands bare
   assert.equal(says(0.2, "Does it keep a safety factor of 1.5?").lead, short.lead);
   assert.equal(says(0.2, "Will it fail?").lead, "It does not keep the factor of safety of 1.5 at your 200 N/mm");
   assert.equal(says(2, "Does it hold?").lead, "With the factor of safety of 1.5, it carries your 200 N/mm" + ONLY_IF);
@@ -467,13 +467,42 @@ test("a width nobody stated is never a sure yes, and every yes says what it stan
   const open = asked("Does it hold?", { at_most: true, unchecked: [{ mode: "bolt_shear", member: null, wants: [], kept: false, needed: 100 }], not_checked: ["shear of the bolts"], asks: ["the bolts' shear strength"] });
   assert.match(open.lead, /^What is checked carries .* if the joint is 120 mm wide, .*, but not everything is checked$/);
   assert.match(all(open), /It carries your load with no factor of safety applied only if the joint is 120 mm wide and the bolts' shear strength is at least 100 MPa\./);
-  assert.doesNotMatch(asked("Does it hold?", { settled: { width: 120 } }).lead, /mm wide/);
+  assert.doesNotMatch(asked("Does it hold?", { settled: undefined }).lead, /mm wide/); // stated
+  // worked from the sides, by the plan, or a lone bolt's spacing: whatever the words were, the yes and the margin say it
+  const from: [BoltedReport["settled"], string][] = [[{ width: 100, side: 30 }, "the joint is 100 mm wide (30 mm to each side)"], [{ worked: 100, from: "40 mm + 60 mm" }, "the joint is 100 mm wide (worked from 40 mm + 60 mm)"],
+    [{ bolts: 3, side: 15 }, "each row has 3 bolts (15 mm to each side)"], [{ each: 40 }, "each bolt has 40 mm of the width"]];
+  for (const [settled, words] of from) for (const [question, uncounted] of [["Does it hold?", false], ["What is the margin of safety?", false], ["Will it fail?", false], ["", false], ["Does it hold?", "value"], ["", "value"]] as const) {
+    const found = asked(question, { settled }, uncounted);
+    assert.ok((question ? found.lead : all(found)).includes(` if ${words}`), `${question} ${words}`);
+    assert.deepEqual(bannedIn(all(found)), []);
+  }
   assert.doesNotMatch(asked("Does it hold?", { failure: { ...r.failure, margin: -0.2 } }).lead, / if /);
   const size: BoltedSize = { kind: "size", path: "bolt.diameter", unit: "mm", load: 18000, load_unit: "N", value: 9, sense: "least", stated: 10, first: "shear of the bolts", assumed_row: false, rows: [{ value: 9, failure: { load: 18000, words: "shear of the bolts" } }], rules_missed: [], width_taken: 120 };
   assert.match(boltedSizeView(size, r)!.lead, /at least 9 mm to carry the 18,000 N with no factor of safety applied if the joint is 120 mm wide, the row is straight, /);
+  assert.match(boltedSizeView({ ...size, width_taken: 100, settled: { width: 100, side: 30 } }, r)!.lead, / if the joint is 100 mm wide \(30 mm to each side\), /);
   // several rows are straight one by one; a joint of one bolt has none to be out of line
   assert.match(asked("Does it hold?", { rows: [r.rows[0], r.rows[0]] }).lead, /the rows are straight/);
   assert.doesNotMatch(asked("Does it hold?", { rows: [{ ...r.rows[0], bolts: 1 }], strip: { ...r.strip, whole: true } }).lead, /straight/);
+});
+
+test("a strength no number of the message gives is named in every yes and margin, and one left as written beside a change is listed (ADR-0236 amendment 14)", () => {
+  const { bolted, report } = approved("width"), r = { ...report!, failure: { ...report!.failure!, margin: 0.111 } }, all = (s: { lead: string; second: string | null; rest: string[] }) => [s.lead, s.second ?? "", ...s.rest].join("\n");
+  const half: NonNullable<BoltedReport["strengths"]> = [{ of: "bolt", kind: "shear", value: 400 }, { of: "inner", kind: "bearing", value: 400, from: "800 MPa / 2" }, { of: "outer", kind: "bearing", value: 400, from: "800 MPa / 2" }, { of: "inner", kind: "tension", value: 500 }];
+  const asked = (question: string, over: Partial<BoltedReport> = {}, uncounted: Parameters<typeof boltedSaid>[4] = false) => boltedSaid("failure", { ...r, strengths: half, change_said: true, ...over }, bolted, question, uncounted);
+  const named = ", with 400 MPa for both plates in bearing (worked from 800 MPa / 2)", list = `Strengths used: 400 MPa for the bolts in shear (as you wrote it), 400 MPa for both plates in bearing (worked from 800 MPa / 2) and 500 MPa for ${r.names.inner} in tension (as you wrote it).`;
+  for (const [question, uncounted] of [["Does it hold?", false], ["What is the margin of safety?", false], ["", false], ["Does it hold?", "value"], ["", "value"]] as const) {
+    const said = asked(question, {}, uncounted);
+    assert.ok((question ? said.lead : all(said)).includes(named), question);
+    assert.equal(all(said).split(list).length, 2, `once: ${question}`);
+    assert.deepEqual(bannedIn(all(said)), []);
+  }
+  // nothing was changed though a change was spoken of: listed all the same; all worked and all named: no list; no change spoken of: neither
+  const told = half.map(({ of, kind, value }) => ({ of, kind, value }));
+  assert.match(all(asked("Does it hold?", { strengths: told })), /Strengths used: .*as you wrote it/);
+  assert.doesNotMatch(asked("Does it hold?", { strengths: told }).lead, /worked from/);
+  assert.doesNotMatch(all(asked("Does it hold?", { strengths: half.filter((s) => s.from) })), /Strengths used/);
+  assert.doesNotMatch(all(asked("Does it hold?", { strengths: undefined, change_said: undefined })), /Strengths used|worked from/);
+  assert.match(all(asked("Does it hold?", { failure: { ...r.failure!, margin: -0.2 } })), /Strengths used/); // a no names what it stands on too, beside its margin
 });
 
 test("a size found from the load is said first, with what decides it and the size beside it (ADR-0236 amendment 4)", () => {

@@ -851,6 +851,22 @@ def _strengths_whole(sentence: str, places: list[Written], placed: dict[int, _Us
     return sorted(out, key=lambda mark: mark.start)
 
 
+# Words that may speak of a change of strength, whatever they belong to: an answer beside them lists the strengths it used (ADR-0236 amendment 14). It is wide on
+# purpose, as a word too many costs one line and a word missed is a strength taken in silence. "Double shear" and a factor of safety to keep are no change.
+_CHANGES = re.compile(
+    r"%|‰|\bper\s?-?cent|\bpercent|\b(?:one\s+|a\s+)?hal(?:f|ves?|ved|ving)\b|[½⅓⅔¼¾]|\btwice\b|\bthrice\b|\bdoubl(?:es?|ed|ing)\b(?!\s*-?\s*(?:shear|lap|strap|row|cover|sided|butt|line))"
+    r"|\btripl(?:es?|ed|ing)\b(?!\s*-?\s*row)|\bquadrupl|\b(?:third|quarter|fifth|sixth|seventh|eighth|ninth|tenth)s?\b|\bfractions?\b|\bdivid|\bmultipl|\btimes\b|\bfold\b"
+    r"|(?<![\d.])0?\.\d+\s*(?:times|[x×*]|of\b)|[x×*/]\s*\(?(?:2|3|4|0?\.\d+)(?![\d.]*\d)|\bfactor(?!\s+of\s+safety|\s+on\s+the\s+load)|\bknock|\bde-?rat|\bre-?rat|\breduc|\blower|\bles(?:s|sen|sens|sened)\b|\bdecreas|\bdiminish"
+    r"|\blos(?:e|es|t|ing|s|ses)\b|\bkeep(?:s|ing)?\b(?!\s+(?:(?:a|the|its|my|our)\s+)?(?:factor|safety|margin))|\bkept\b|\bretain|\bretention|\bremain|\b(?:is|are|be|have|has)\s+left\b|\bleft\s+of\b|\bdrops?\b|\bdropped\b|\bfall(?:s|en|ing)?\b|\bfell\b"
+    r"|\bcuts?\b|\bcutting\b|\bsap|\bcosts?\b|\btakes?\s+(?:off|away)\b|\b(?:off|from)\s+(?:every|each|all|the|its|their)\s+(?:\w+\s+)?strength|\bweak|\bstrong(?:er)\b|\bstrengthen|\bdegrad|\bdeteriorat|\bsoft(?:er|en)|\bincreas|\brais(?:e|es|ed|ing)\b|\brises?\b|\bgain|\bimprov|\bmore\b"
+    r"|\bas\s+(?:strong|weak|much)\b|\bonly\b|\badjust|\bcorrect|\bscal(?:e|ed|es|ing)\b|\ballow(?:able|ance)|\bwet\b|\bhot\b|\bheat|\bwarm|\bcold\b|\bmoist|\bhumid|\btemperature|\bdegrees?\s*(?:[CF]\b|celsius|fahrenheit)|°\s*[CF]\b|\bag(?:ed|ing|eing)\b|\bcorro|\bfatigue|\bcycl|\bdamag|\bworn\b|\bwear", re.I)
+
+
+def change_of_strength(sentence: str) -> bool:
+    """Whether the message may speak of a change of strength, by any word for one."""
+    return bool(_CHANGES.search(sentence))
+
+
 def _halvings(work: str) -> int:
     """How many times a working halves: "/ 2", "x 0.5", "50 %" and "half" once, "/ 4" and "x 0.25" twice."""
     return len(_BY_TWO.findall(work)) + 2 * len(re.findall(r"/\s*4(?![\d.])|(?<![\d.])0?\.25(?!\d)|\b25\s*%", work))
