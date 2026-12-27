@@ -51,6 +51,7 @@ from .repair_grips import GAUGE_CHORD, LIMIT_SOLVES
 from .repair_model import MOST_ELEMENTS, across, strip_width
 from .repair_panel import PanelSlip, panel_slip
 from .repair_shape import MM, REFUSED, ShapeError, read_repair_file
+from .whole_slice import whole_slice
 
 REPORT = "repair-plies.json"
 # Of the longest element a crack can soften in at all, what the run takes. An element at the bound softens over no strain
@@ -363,7 +364,7 @@ class PliesAnswer:
     flips: int = 0  # holds ended with a crack flipping open and closed, its two states at rest and alike (`Holder.hold`)
     # a round repair's panel comes apart across its width at no more than this load, which the slice cannot see (`panel_slip`, amendment 13)
     slip: PanelSlip | None = None
-    middle_break: bool = False  # a break had begun on the cut at the repair's middle, at the load held or the one not held (`breaks_middle`, amendment 15)
+    whole: bool = False  # a break began on the cut at the repair's middle, and from there on the whole slice was carried (`whole_slice`, amendment 16)
 
     @property
     def load(self) -> float:
@@ -388,19 +389,19 @@ def _state(built: RepairPliesModel, held: Held) -> PliesState:
                       held.damage.plies[6].copy() if bent else None, held.damage.plies[7].copy() if bent else None)
 
 
-def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
+def _forces_along(built: RepairPliesModel, held: Held, plies: PlyDamage | None = None) -> np.ndarray:
     """The force along the load the plies carry across every station (N/m), at a state with its damage: each element's mean
     stress along the load times its height, summed through the thickness. A gripped strip's stiffening by its pull carries none
-    (`bond_solver.turning_stiffness`), so where a station has broken through nothing is left to carry its load."""
-    plies, mesh = built.plies, built.built.mesh
+    (`bond_solver.turning_stiffness`), so where a station has broken through nothing is left to carry its load. With `plies`, those of the whole slice
+    (`whole_slice`), the state is the whole's and so are the stations."""
+    plies = built.plies if plies is None else plies
     whole = (np.ones(len(plies.angle_deg), dtype=bool),) * 2
     ways = held.pulled if held.pulled is not None else whole
     own = plies.own_strain(held.displacement, held.load, held.damage.plies, ways)
     pulled = held.pulled if held.pulled is not None else plies.pulled(own, held.damage.plies, whole)
     stress = plies.stress(own, held.damage.plies, pulled)
     slice_stress = plies.in_slice_axes(stress)[:, 0]
-    height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
-    return np.bincount(mesh.cell[:, 0], weights=slice_stress * height, minlength=len(mesh.r_lines_m) - 1)
+    return np.bincount(plies.stations, weights=slice_stress * plies.heights)
 
 
 def gauge_chord(built: RepairPliesModel, holder: Holder, solves: int, until: float | None = None) -> dict | None:
@@ -456,7 +457,9 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     stage("build")
     built = build_plies_model(repair, element_size_m=element_size_m, fine_m=fine_m, units=units, most_elements=most_elements, unrepaired=unrepaired)
     try:
-        holder = Holder(built.model, tied=built.end)
+        # a break across the fibres on the cut at the repair's middle is carried in the whole slice (amendment 16); the panel
+        # without its repair is let go there at once, with no energy to count twice
+        holder = Holder(built.model, tied=built.end, on_cut=None if unrepaired else np.flatnonzero((built.built.mesh.cell[:, 0] == 0) & ~built.plies.snaps))
     except BondError as error:
         raise BondRunError(str(error)) from error
     check_far_field(built.built, holder.unit, 1.0)
@@ -492,7 +495,8 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             event, crack = "delamination_softens", "delamination"
             onset_words = "the patch's plies parting, " + next(one.name for one in built.built.interfaces if pair in one.pairs).lower()
     held, not_held, why, ended = [first], None, "held", "levels"
-    broke = None  # the slice as it stood when it gave under the smallest load it does not hold
+    begun, whole, top, top_plies = [holder], None, first, holder.plies  # the whole slice, from the load at which a break begins on the cut (`whole_slice`)
+    state = first.damage  # the last load held's damage, of the slice the holder holds: the half, then the whole
     stage("raise")
     for _ in range(most):
         last = held[-1]
@@ -504,27 +508,35 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             stage("close")
             not_held, why = most_load, PANEL_SLIPS
             continue
-        now = holder.hold(aim, last.damage, solves, until)
+        now = holder.hold(aim, state, solves, until)
+        if now.why == "cut":
+            whole = whole_slice(built.model, built.end, built.built.mesh.cell[:, 0] != 0)
+            ways, state = whole.ways(*holder.ways), whole.damage(state)
+            holder = Holder(whole.model, tied=whole.end)
+            holder.ways = ways
+            begun.append(holder)
+            solves = max(solves, len(whole.model.weight))  # one turn a pair, as in the half
+            now = holder.hold(aim, state, solves, until)
         if now.why == "time":  # nothing is known of this load: the answer is what was found before it
             ended = "time"
             break
         if now.held:
-            held.append(now)
+            held.append(now if whole is None else whole.as_half(now))
+            state, top, top_plies = now.damage, now, holder.plies
         else:
             if not_held is None:
                 stage("close")
-            not_held, why, broke = now.load, now.why, now
+            not_held, why = now.load, now.why
     if not_held is None and ended != "time":
         raise BondRunError(f"The slice held every load tried, up to {held[-1].load / force:.4g} {label} of width")
-    top = held[-1]
-    error = float(np.max(np.abs(_forces_along(built, top) - top.load))) / abs(top.load)
+    error = float(np.max(np.abs(_forces_along(built, top, top_plies) - top.load))) / abs(top.load)
     if not error < EQUILIBRIUM_TOLERANCE:
         raise BondRunError(f"At the largest load it holds the plies' forces along the load do not add up to the load at every station "
                            f"(off by {error:.2e} of it)")
-    return PliesAnswer(built, time.perf_counter() - started, holder.onset_load, onset_words, _state(built, top),
-                       None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), holder.solves, error,
-                       ended, place, crack, event, pair, chord, unrepaired, holder.flips, slip,
-                       breaks_middle(built, top) or breaks_middle(built, broke))
+    return PliesAnswer(built, time.perf_counter() - started, begun[0].onset_load, onset_words, _state(built, held[-1]),
+                       None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), sum(one.solves for one in begun), error,
+                       ended, place, crack, event, pair, chord, unrepaired, sum(one.flips for one in begun), slip,
+                       whole is not None)
 
 
 # the firsts the order follows: a woven ply's weft breaks and its crack in shear too (ADR-0197), and the patch's plies softening
