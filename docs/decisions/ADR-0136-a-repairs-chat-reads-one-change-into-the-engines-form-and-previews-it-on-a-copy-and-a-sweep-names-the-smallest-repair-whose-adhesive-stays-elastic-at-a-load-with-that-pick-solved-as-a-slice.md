@@ -304,11 +304,13 @@ Built as decided, with these additions and differences.
 
 **Decision.**
 - *A load per width in any unit* (kN/cm, kN per metre, lb/ft, "2 (kN/cm)", "the load in kN/cm to 2") is taken as written, in the engine's unit where the engine has no name for the one written: `loadsSpelled` in `lib/repair-load.ts`. This holds for a change, a question and a sweep's load.
-- *Any other unit* (kN, lb, kg, kN/m2, MPa, "kN per ply") is no load of a repair. No load is taken, nothing is judged at it, and the page asks for the load with its unit.
+- *Any other unit* (kN, lb, kg, kN/m2, MPa) is no load of a repair. No load is taken, nothing is judged at it, and the page asks for the load with its unit.
+- *A word nobody listed is asked about.* A load's number is bare only where the end, a stop or a joining word follows it. Anything else ("15 t", "800 #/in", "2 thousand lb/in") is asked about. A list of the units that are not loads was tried first and always lacked one. The cost is a question now and then for a load that was clear, such as "150 total".
+- *A share of the load is not the load.* "50 N/mm per ply" and "for each ply" are asked about, in a question too; What a study runs over ("each step length", "every time") and a source ("per the drawing") are not shares; a word on neither list is asked about. A round bracket is read by the same rule, and a line break or a tab ends the number.
 - *A question's load is compared in the repair's own unit.* "Is it still elastic at 230 kN/m?" gets a Yes or a No, and the heading names the load in N/mm. This replaces the sentence of amendment 5 that the page converts no number.
-- *A plan's load is held to the sentence* by `load_read` in `api/src/anisotropy_api/repair_load.py`, for a load set, described or swept at. The same unit in other words stands ("kN/m" for "kN per metre"). A unit dropped, changed or cut short is refused, and asked about if the second try has it too. A whole force or weight is asked about at once, unless the sentence also writes a load per width.
+- *A plan's load is held to the sentence* by `load_read` in `api/src/anisotropy_api/repair_load.py`, for a load set, described or swept at. The same unit in other words stands ("kN/m" for "kN per metre"). A unit dropped, changed or cut short is refused, and asked about if the second try has it too. A whole force or weight is asked about at once, unless the sentence also writes a load per width. A number written with a unit that is no load is not excused by the same number standing bare as a factor, a ratio or an exponent.
 - A bare number and a factor of safety are read as before.
 
-**Not in it.** "Load = 2 kN over 25 mm" takes no load, but is answered as a message the page cannot read, not with the question about its unit. Factors of safety said as a load are a change of their own.
+**Not in it.** "Load = 2 kN over 25 mm" takes no load, but is answered as a message the page cannot read, not with the question about its unit. Factors of safety said as a load are a change of their own, and so are a load in compression, a load below zero in a question, a number in words and "from 100 N/mm to ..." in a change.
 
 **Evidence.** `tests/repair-load.test.ts`; `api/tests/test_repair_load.py`; `tests/browser/repair.spec.ts` (3 kN/cm is No at 300 N/mm, 2 kN/cm is previewed as 200 N/mm, 2 kN is asked about and nothing is sent).
