@@ -154,6 +154,34 @@ def test_an_in_that_is_no_inch():
     assert why("5", "in", "5 in-lb") and why("5", None, "5 in-plane") is None
 
 
+@pytest.mark.parametrize("after", ["opposite directions", "tension", "the first row", "2 rows", "pure shear", "x", "turn", "directions along the plate", "both load cases", "line with the holes",
+                                   "a fixture", "steps", "equal and opposite directions", "whatever way you like"])
+def test_each_in_goes_on_to_what_the_load_is_in_and_is_no_inch(after):
+    for each in ("each", "on each", "for each"):
+        sentence = f"pull the two straps with 2 kN {each} in {after}, then run it"
+        assert why("2", "kN", sentence, takes="force") is None, sentence
+        assert "2 kN" in why("2", None, sentence, takes="force"), sentence
+        assert why("2", "kN/in", sentence, takes="force"), sentence
+
+
+@pytest.mark.parametrize("written", ["2 kN each in", "2 kN each in.", "2 kN each in of width", "2 kN each in, in tension", "2 kN each in along the edge", "2 kN for each in of overlap", "2 kN every in",
+                                     "2 kN an in", "2 kN per each in", "2 kN each inch in tension", "2 kN/in tension", "2 kN per in in tension", "2 kN/in in opposite directions", "2 kN per in total",
+                                     "2 kN each in width"])
+def test_an_inch_a_load_is_given_for_stays(written):
+    assert why("2", "kN/in", f"pull it with {written}", takes="N") is None
+    assert "2 kN" in why("2", "kN", f"pull it with {written}", takes="N")
+
+
+@pytest.mark.parametrize("after", ["opposite directions", "both in-plane directions", "the warp direction", "fibre direction", "pure tension", "axial compression", "equal parts", "x-y plane", "+x"])
+def test_a_bare_number_in_a_direction_is_no_length(after):
+    assert why("450", None, f"set the load to 450 in {after}", takes="force") is None
+
+
+@pytest.mark.parametrize("after", ["overlap", "lap shear specimen", "wide", "wide in the x direction", "bolts", "long axis", "from the edge in the x direction", "single lap", "thick plate", ""])
+def test_an_inch_before_what_it_measures_stays(after):
+    assert "2 in" in why("2", None, f"take 2 in {after}", takes="length")
+
+
 def test_an_unknown_unit_a_nought_and_a_number_not_written_say_nothing():
     assert why("5", "furlongs", "5 furlongs") is None
     assert why("0", None, "0 kN") is None

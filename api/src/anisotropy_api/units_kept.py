@@ -1,4 +1,4 @@
-"""The one check that a number a plan takes from the message keeps the unit the message writes with it (ADR-0144 amendment 48).
+"""The one check that a number a plan takes from the message keeps the unit the message writes with it (ADR-0144 amendment 46).
 
 `unit_reason` says why the unit a step gives cannot be the message's: left off ("2 kN/cm" given as 2), cut short ("2 kN/cm" as 2 kN) or
 another one ("0.3 MN/m" as 0.3 N/m). It holds no list of whole units: a unit is read as a product of a few names, each with what it measures
@@ -124,12 +124,22 @@ _FILLER = r"(?:(?:one|each|every|linear|lineal|running|unit(?:\s+of)?|an?)\s+)*"
 _OVER = re.compile(rf"(?P<slash>\s*/\s*)\(?\s*{_FILLER}|[\s-]+(?:per|for\s+(?:each|every))[\s-]+{_FILLER}", re.I)
 _EACH = re.compile(r"[\s-]+(?:an?|each|every|for\s+an?|(?:to|on|over)\s+(?:the|each|every))[\s-]+(?:(?:linear|running)\s+)?", re.I)
 _TIMES = re.compile(r"\s*[·⋅∙*×.]\s*|\s*-\s*|\s+")
-_PLACED = re.compile(r"\s+(?:from|away|off|along|above|below|beyond|past|in\s+from)\b", re.I)  # "2 kN a metre from the end" is no kN/m
+_PLACED = re.compile(r"\s+(?:from|away|off|along(?!\s+(?:the|its|each|every|both)\s+(?:\w+\s+)?(?:edges?|sides?|widths?|overlaps?|lengths?|joints?|bonds?)\b)|above|below|beyond|past|in\s+from)\b", re.I)  # "2 kN a metre from the end" is no kN/m, and "a metre along the edge" is
 _PARTS = re.compile(  # what a load is shared over and no length: "kN/bolt"
     r"\s*(?:bolts?|fasteners?|rivets?|pins?|holes?|rows?|plies|ply|layers?|laps?|sides?|ends?|faces?|steps?|ledges?|members?|plates?|straps?|joints?|specimens?|coupons?|parts?|ribs?|spars?|or|and)\b", re.I)
-_NO_INCH = re.compile(  # "2 in the middle", "450 in tension", "3 in-plane"
+# After a number, "in" is an inch before the thing it measures ("2 in overlap", "0.5 in lap shear") and no inch before what a load or a part is in:
+# "2 in the middle", "450 in tension", "3 in-plane", "2 in opposite directions", "450 in the warp direction".
+_MANNER = r"(?:pure|direct|simple|plain|static|axial|uniaxial|biaxial|equibiaxial|uniform|positive|negative|plus|minus|straight|total|equal|both|each)"
+_SENSE = r"(?:directions?|senses?|ways|axis|axes)"
+_NO_INCH = re.compile(
     r"-(?:plane|line|service|situ|phase|house)\b|\s+(?:the|an?|each|every|both|all|this|that|these|those|any|one|its|our|my|total|turn|series|parallel|place|line|plane|front|addition|between|"
-    r"tension|tensile|compression|compressive|shear|bearing|bending|torsion|peel|direction|use|service|SI|US|metric|imperial|[xyz]|step|steps|ply|plies|layers?|rows?)\b|\s+(?=\d+\s+(?:rows?|plies|steps?|layers?)\b)", re.I)
+    r"tension|tensile|compression|compressive|shear|bearing|bending|torsion|peel|direction|use|service|SI|US|metric|imperial|[xyz]|step|steps|ply|plies|layers?|rows?)\b|\s+(?=\d+\s+(?:rows?|plies|steps?|layers?)\b)"
+    rf"|\s+(?:{_MANNER}\s+)+(?:tension|compression|shear|bearing|bending|torsion|peel|loading|pull|push|parts|shares|halves|amounts|[xyz])\b|\s+[xyz1-3]{1,2}[\s-]?plane\b|\s+[-+]\s?[xyz]\b"
+    rf"|\s+(?:(?!(?:from|of|to|at|along|on|by|with|and|or|in|over|for|per|long|wide|deep|thick|high|tall|away|apart)\b)[\w°-]+\s+){{1,3}}?{_SENSE}\b", re.I)
+# After "each" the word is an inch only where the phrase ends or goes on to what is measured by the inch ("2 kN each in of width"); with more after it, it is the
+# "in" of "2 kN each in opposite directions" or "each in the first row", whatever the words are. After "/", "per", "an" and "every" nothing but an inch can stand.
+_EACH_INCH = re.compile(
+    r"\.?\s*(?:$|[,;:)\]!?]|\.(?!\d)|[-\s]*\b(?:of|along|across|around|(?:(?:edge|overlap|bond|bondline|joint|seam|weld|plate|specimen|coupon|panel|strip|laminate)\s+)?(?:width|length)|wide|long)\b)", re.I)
 
 
 def _atom(word: str) -> tuple[Dims, float] | None:
@@ -206,7 +216,7 @@ def _unit_at(text: str, at: int) -> tuple[Unit, int] | None:
         return Unit(((text[at:of[1]].lower(), 1),), 1.0, first, text[at:of[1]]), of[1]
     while True:
         if over := _OVER.match(text, end):
-            if (below_line := _name_at(text, over.end(), over=True)) and not _no_inch(text, over.end()):
+            if (below_line := _name_at(text, over.end(), over=True)) and not _each_in(text, over.end()):
                 total, end = _product(total, _powered(*below_line[0], -1)), below_line[1]
                 continue
             rest = text[over.end():]
@@ -216,7 +226,7 @@ def _unit_at(text: str, at: int) -> tuple[Unit, int] | None:
             if over["slash"] and re.match(r"[A-Za-z]", rest) and not _PARTS.match(rest):  # "kN/foo": no unit known here, and not a kN
                 stop = re.compile(r"[^\s,;)]*").match(text, over.end()).end()  # type: ignore[union-attr]
                 return Unit(((text[at:stop].lower(), 1),), 1.0, first, text[at:stop]), stop
-        if total[0] == _FORCE and (each := _EACH.match(text, end)) and (width := _name_at(text, each.end())) and width[0][0] == _LENGTH and not _no_inch(text, each.end()) and not _PLACED.match(text, width[1]):
+        if total[0] == _FORCE and (each := _EACH.match(text, end)) and (width := _name_at(text, each.end())) and width[0][0] == _LENGTH and not _each_in(text, each.end()) and not _PLACED.match(text, width[1]):
             total, end = _product(total, _powered(*width[0], -1)), width[1]
             continue
         if (joined := _TIMES.match(text, end)) and (more := _name_at(text, joined.end())):
@@ -232,11 +242,16 @@ def _unit_at(text: str, at: int) -> tuple[Unit, int] | None:
 
 
 def _no_inch(text: str, at: int) -> bool:
-    """Whether the word at a place is the "in" of "in the middle" and no inch; "in-lb" and "in^2" are inches by what is joined to them."""
+    """Whether the word after a number is the "in" of "in the middle" and no inch; "in-lb" and "in^2" are inches by what is joined to them."""
     if not re.compile(r"in\b", re.I).match(text, at):
         return False
     joined = re.compile(r"\s*[-·*.]\s*").match(text, at + 2)
     return bool(_NO_INCH.match(text, at + 2)) and not (joined and _name_at(text, joined.end()))
+
+
+def _each_in(text: str, at: int) -> bool:
+    """Whether the word at a place is the "in" of "each in opposite directions" and no inch."""
+    return bool(re.compile(r"\beach[\s-]+$", re.I).search(text, max(0, at - 12), at) and re.compile(r"in\b", re.I).match(text, at) and not _EACH_INCH.match(text, at + 2))
 
 
 def _measured_next(text: str, at: int) -> Unit | None:
