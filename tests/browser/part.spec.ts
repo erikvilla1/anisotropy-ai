@@ -394,7 +394,7 @@ test("a strip pulled to failure shows its force against its move with the stages
   await expect(solveStep).toContainText("Followed to failure: largest force on S2 36,510 N at a move of 3.131 mm; first ply failure at 17,370 N at a move of 1.411 mm; the largest force has not settled");
 
   // the answer leads with the largest force and the first ply failure, and says that the largest force has not settled
-  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes. It may read high, as the break starts at one place.");
   await expect(page.getByTestId("part-answer-largest")).toHaveText("Largest force on S236,510 N at a move of 3.131 mm");
   await expect(page.getByTestId("part-answer-stiffness")).toHaveText("Stiffness at the start12,310 N/mm");
   await expect(page.getByTestId("part-progressive-unsettled")).toContainText("the largest force has not settled");
