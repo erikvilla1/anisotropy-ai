@@ -3414,6 +3414,10 @@ def _check_and_run(request: Request, actor: str, jobs: CouponJobs, response: Res
     exist; the changes stand as the version they were kept as, and the engineer asks for the run again."""
     check_n = planner.step_of(steps, "check")["n"]
     run_n = planner.step_of(steps, "run")["n"]
+    another = None if _every_test(request) or planner.is_plate(content) else planner.not_run_here(content)
+    if another:  # a plan kept before plans asked about it: its run would answer for a plain pulled strip (ADR-0144 amendment 45)
+        planner.stop_at(steps, check_n, another)
+        return None, None
     values = planner.run_values(content, _every_test(request))
     try:
         asked = CouponCheckRequest(values=values, project_id=str(project_id))

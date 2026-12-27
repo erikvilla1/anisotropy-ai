@@ -1417,6 +1417,19 @@ def _never_run(after: dict[str, Any], changes: list[tuple[int, dict[str, Any]]],
                      "be used. To use your own ply, what are its E1, E2, G12 and nu12, and its five strengths (F1t, F1c, F2t, F2c and F6) if you want failure loads?")
 
 
+def not_run_here(content: dict[str, Any]) -> str | None:
+    """What a run of a coupon the workspace does not offer yet comes back with, in place of the answer for a plain pulled strip
+    (`run_rows.another_case`), and what to do instead; None for a coupon it runs."""
+    form = setup_tools.form_of(content)
+    another = run_rows.another_case(form)
+    if another is None:
+        return None
+    *first, last = tests = setup_tools.coupon_tests()
+    now = (f"Which test should it run: {', '.join(first)} or {last}?" if (form.get("test") or "").strip() not in ("", *tests)
+           else "Start a new coupon with its plies to run one here.")
+    return f"This setup is {another}, which this workspace does not run yet: a run would pull a plain strip of plies instead and answer for that. {now}"
+
+
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None, every: bool = False,
                strengths: str | None = None) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
@@ -1694,6 +1707,9 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if never_run:
             out.reasons += [*never_run, *([left] if left else [])]
             return out
+    if ran_at is not None and not every and not plate and (another := not_run_here(after)):
+        out.question = another  # its run would pull a plain strip and answer for that (amendment 45)
+        return out
     named = next((u["quote"] for u in out.unread if ply_strengths.names_another(u["quote"]) and not _says_the_ply_is_own_only(u["quote"])), None)
     if named and ply_strengths.answered(strengths or "") is None and not any(change.get("key") in (*ply_strengths.PLY, "library") for _, change in changes):
         # another ply in words no step can take, such as its name alone: the run would answer for the ply before (amendment 45)
