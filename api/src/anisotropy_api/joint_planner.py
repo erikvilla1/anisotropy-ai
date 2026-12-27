@@ -1394,6 +1394,10 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
                         out.asking, out.ask_now = doubt.question, doubt.at_once
                         continue
                     entries = [*(entry for entry in entries if entry["path"] not in {one["path"] for one in others}), *others]
+                    if doubt := joint_materials.one_of_both(entries, sentence, joint):
+                        refuse(doubt.reason)
+                        out.asking, out.ask_now = doubt.question, doubt.at_once
+                        continue
                 settled, note, doubt = joint_materials.settled(entries, sentence if whole or not joint else joint_alike.without(sentence, steps, bool(others)), joint, whole, steps, carried)
             except REFUSALS:
                 settled = entries  # the engine says why where the joint is described
@@ -1466,6 +1470,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
                     return out
             if whole or joint:
                 options, doubt = joint_alike.with_the_others(options, joint_materials.sketched(stated) if whole else joint, sentence, stated if whole else None)
+                doubt = doubt or joint_materials.one_of_both_in(options, sentence, joint_materials.sketched(stated) if whole else joint, stated if whole else None)
                 if doubt:
                     out.reasons.append(doubt.reason)
                     out.asking, out.ask_now = doubt.question, doubt.at_once
@@ -1524,6 +1529,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
                     typed = (typed[0], typed[1] | {"cases": own})
                 if stands and "of" not in typed[1]:
                     own, doubt = joint_alike.with_the_others(typed[1]["cases"], stands, sentence)
+                    doubt = doubt or joint_materials.one_of_both_in(own, sentence, stands)
                     if doubt:
                         out.reasons.append(doubt.reason)
                         out.asking, out.ask_now = doubt.question, doubt.at_once
@@ -1536,7 +1542,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
                     continue
                 out.reasons.append(f"step {index}: {exc}")
                 return out
-            line += joint_materials.strengths_of_a_comparison(typed[1], stands) if tool == "compare" else ""
+            line += joint_materials.strengths_of_a_comparison(typed[1], stands, any(one[1] == "describe" and one[2]["whole"] for one in planned)) if stands else ""
             line += workings_said(typed[1]["values"] if tool == "compare" else [entry for case in typed[1]["cases"] for entry in case["stated"]])
             kept.append(_step(0, "Solver", tool, line, quote=quote, question=typed[0], change=typed[1]))
             continue

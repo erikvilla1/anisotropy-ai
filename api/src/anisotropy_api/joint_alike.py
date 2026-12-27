@@ -11,7 +11,8 @@ from typing import Any
 from anisotropy_engine.joint import joint_left_words
 
 from . import material_words
-from .joint_materials import _PLATE, OF_THE_OTHER, SIDES, STUFF, told_apart, vocabulary
+from .joint_forms import STUFF, same_as_the_other
+from .joint_materials import _PLATE, OF_THE_OTHER, SIDES, in_forms, spoken, told_apart
 from .material_words import ONE, Doubt
 
 _SURELY = re.compile(rf"\b(?:same|identical)\s+{STUFF}\b|\b{STUFF}\s+(?:of|as)\s+(?:the\s+)?$|^['’]s?\s+(?:own\s+)?{STUFF}\b", re.I)
@@ -23,14 +24,6 @@ _SIZED = re.compile(rf"\b(?:the\s+)?same\s+(?:{STUFF}\s+)?{_BIG}(?:\s+as)?\b|\b(
                     rf"|\b(?:thick|thinn?|long|short|wid|narrow)e?r\s+than\b|\b{_BIG}\b|[\d.]+\s*(?:mm|cm|in|inch(?:es)?|plies|ply)\b", re.I)
 _PLACED = re.compile(r"\b(?:(?:bonded|glued|lapped|stepped|joined|laid)\s+)?(?:on|onto|over|under|beside|between|against)\b(?:\s+(?:each|both|one|either|top)\s+(?:(?:sides?|faces?)\s+)?of\b)?"
                      r"|\b(?:bonded|glued|lapped|stepped|joined)\s+(?:on)?to\b", re.I)
-# the likeness itself, and the words that may stand beside it and leave it sure: that a change is made, and of which other part of the joint. Any other word ("annealed",
-# "almost", "of the last joint") may weaken it, turn it or say it of something else, and is asked about
-_LIKENESS = re.compile(rf"\b(?:(?:the|exactly\s+the)\s+)?(?:same|identical)\s+{STUFF}\b(?:\s+(?:as|to|of|that\s+of)\b)?|\b{STUFF}\s+(?:of|as)\b|['’]s?\s+(?:own\s+)?{STUFF}\b", re.I)
-_OTHER_ONE = re.compile(rf"\bthe\s+other\s+(?:one|adherend(?:['’]s)?|{_PLATE})\b|\bthe\s+other(?=['’]s\b|\s*(?:[.,;]|$))", re.I)
-_BESIDE_IT = frozenset("""make made makes making use using set change changed switch try take put give let have has want need please now too also instead but then so here there
-    what if when we you i us our my would will should do does they them their leave as from cut laid plies ply joint joints design option lap laps overlap overlaps load loads pull pulled adhesive adhesives glue film paste bond bondline
-    one two three side sides pair everything else rest keep add with through apply applied out one's mm cm m in inch inches ft n kn lbf kips mpa gpa psi ksi msi""".split())
-_WEAKENED = re.compile(r"\b(?:(?:low|high|less)(?:er)?\s+strength|strengths?\s+(?:of|is|was)|strong\w*|weak\w*|soft\w*|hard\w*|temper\w*|anneal\w*|condition\w*|treat\w*|weld\w*|cast|forged|half|almost|nearly|roughly|about\s+the\s+same)\b", re.I)
 _HAS = frozenset("has have had do does".split())
 _AS_IT_IS = re.compile(r"\bas\s+(?:it|they)\s+(?:is|are|was|were|stands?)\b|\bas\s+well(?:\s+as)?\b", re.I)
 _ALL_ALIKE = re.compile(rf"\b(?:(?:all|both|each|the|two|three)\s+)+{_PLATE}(?:e?s)?\s+(?:are\s+|be\s+)?(?:alike|identical|matching|(?:of\s+)?the\s+same\b(?!\s+(?:{STUFF}\s+)?{_BIG}))|\botherwise\s+(?:the\s+same|alike|identical)\b", re.I)
@@ -40,40 +33,9 @@ _NEXT = re.compile(r"[.?!;](?=\s|$)|(?:,|\band\b|\bor\b|\bversus\b|\bvs\b)\s*(?:
 _JOINING = frozenset("a an the and or of is are were that which with to at in its it be being this these those each both all".split())
 
 
-def _spoken(words: str, table: dict[str, Any]) -> list[tuple[int, int, tuple[str, ...]]]:
-    """Where words speak of an adherend, in their order."""
-    out, left = [], words
-    for pattern, parts in vocabulary(table).parts:
-        for match in list(pattern.finditer(left)):
-            if "adhesive" not in parts:
-                out.append((match.start(), match.end(), parts))
-            left = left[:match.start()] + " " * len(match.group()) + left[match.end():]
-    return sorted(out)
-
-
 def _surely(words: str) -> bool:
     words = _SIZED.sub(" ", words)
     return _SURELY.search(words) is not None and not _NOT.search(re.sub(r"\bthe\s+other\b", " ", words, flags=re.I))
-
-
-def _only(clause: str, table: dict[str, Any]) -> bool:
-    """Whether a clause says the likeness and nothing beside it that is not known to leave it as it is."""
-    rest = _OTHER_ONE.sub(" ", clause)
-    rest = _LIKENESS.sub(" ", _SIZED.sub(" ", rest), count=1)
-    spoken = [(start, stop) for start, stop, _ in _spoken(rest, table)]
-    for start, stop in spoken:
-        rest = rest[:start] + " " * (stop - start) + rest[stop:]
-    return all(token.lower() in _JOINING or token.lower() in _BESIDE_IT for token in re.findall(r"[^\W\d_][\w'’-]*", _PLACED.sub(" ", rest)))
-
-
-def _alone(words: str, start: int, stop: int, table: dict[str, Any]) -> bool:
-    """Whether what is said around `start` to `stop` leaves a sure likeness sure: its own sentence says nothing more of it, and no other speaks of another
-    material of an adherend, or of a strength."""
-    ends = [match.end() for match in re.finditer(r"[.?!;](?=\s|$)", words)]
-    begin, end = max((at for at in ends if at <= start), default=0), min((at for at in ends if at >= stop), default=len(words))
-    rest = f"{words[:begin]} {words[end:]}"
-    return _only(words[begin:end], table) and not _WEAKENED.search(rest) and all(
-        set(one.parts) == {"adhesive"} for one in material_words.named(rest, (), frozenset(), vocabulary(table)))
 
 
 def _between(words: str, start: int, stop: int, after: str) -> str | None:
@@ -89,18 +51,21 @@ def _between(words: str, start: int, stop: int, after: str) -> str | None:
     return "ask" if left or re.search(r"\bas\b", rest, re.I) else None
 
 
-def _read(words: str, touched: set[str], table: dict[str, Any], close: bool) -> tuple[str, str] | None:
+def _read(words: str, touched: set[str], table: dict[str, Any], close: bool, likened: frozenset[str]) -> tuple[str, str] | None:
     """Which adherend the words give the other's material to, and how surely. `touched` are the ones whose own values are stated beside the words. In a whole
-    sentence (`close`) only words that liken one to the other count; in a name given to one joint, whatever is no size and no place does."""
-    spoken = _spoken(words, table)
+    sentence (`close`) only words that liken one to the other count; in a name given to one joint, whatever is no size and no place does.
+    `likened` are the ones that a message made of the written forms alone says are of the other's material: no other is sure."""
+    found = spoken(words, table)
     own = next(iter(touched)) if len(touched) == 1 else None
-    pairs = list(zip(spoken, spoken[1:], strict=False)) or ([((0, 0, (own,)), spoken[0])] if spoken and own and spoken[0][2] != (own,) else [])
+    pairs = list(zip(found, found[1:], strict=False)) or ([((0, 0, (own,)), found[0])] if found and own and found[0][2] != (own,) else [])
     for one, other in pairs:
         said = words[one[1]:other[0]]
         if re.search(r"[.?!;]\s", said) or one[2] == other[2] and one[2] != (ONE,):
             continue
         how = _between(words, one[1], other[0], words[other[1]:])
-        if how == "sure" and not _alone(words, one[0], other[1], table):
+        if how == "sure" and one[2][0] in likened and len(one[2]) == 1:
+            return one[2][0], "sure"
+        if how == "sure":
             how = "but"
         elif how == "ask" and (close or one[:2] == (0, 0) and ONE in other[2]) and not _MAYBE.search(_SIZED.sub(" ", said)) and not re.search(r"\bas\b|\bmade\b", _AS_IT_IS.sub(" ", _SIZED.sub(" ", said)), re.I):
             how = None
@@ -119,11 +84,16 @@ def _held(table: dict[str, Any], side: str) -> dict[str, Any]:
 
 
 def of_the_other(words: str, stated: list[dict[str, Any]], table: dict[str, Any], sentence: str, close: bool = False,
-                 described: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], Doubt | None]:
+                 described: list[dict[str, Any]] | None = None, region: str = "") -> tuple[list[dict[str, Any]], Doubt | None]:
     """The entries that give an adherend the other one's material, where `words` say it is of it and `stated` gives it no stiffness, or the question.
-    `described` are a description's entries, each with its unit, where the joint is only sketched by them and is no table yet."""
+    `described` are a description's entries, each with its unit, where the joint is only sketched by them and is no table yet, and `region` is all that its sentence
+    says after one joint's name."""
     touched = {side for entry in stated for side in SIDES if side in str(entry["path"])}
-    if not (found := _read(words, touched, table, close)):
+    form = in_forms(sentence, table) if described is None else None  # a joint stated in the same message is told in more words than the forms have
+    found = _read(words, touched, table, close, form[0] if form else frozenset())
+    if not found and region and OF_THE_OTHER.search(region) and len(touched) == 1:  # "2 mm straps of the same alloy as the ribs"
+        found = next(iter(touched)), "but"
+    if not found:
         return [], None
     side, how = found
     other = next(one for one in SIDES if one != side)
@@ -137,7 +107,7 @@ def of_the_other(words: str, stated: list[dict[str, Any]], table: dict[str, Any]
     reply = material_words.answered_parts()
     plain = all(isinstance(value, (int, float, str)) for value in theirs.values()) and all("[" not in key for key in given)
     stiff = theirs.get("modulus") is not None or "modulus" in given
-    if (how == "sure" or _surely(reply) and _only(reply, table)) and plain and stiff:
+    if (how == "sure" or same_as_the_other(reply, spoken(reply, table), side)) and plain and stiff:
         name = str(given["name"]["value"]) if "name" in given else theirs.get("name") or "the other adherend's material"
         if described is not None:
             base = {entry["path"].rpartition(".")[2]: entry for entry in described if f"adherends.{other}." in entry["path"]} if theirs else {}
@@ -158,7 +128,9 @@ def of_the_other(words: str, stated: list[dict[str, Any]], table: dict[str, Any]
     doubt = material_words.in_doubt(left, sentence, stated, words[:80])
     if doubt is None:
         return [], None
-    question = doubt.question.replace("which may mean another material", "which may mean the other adherend's material", 1) + " If it is the other adherend's, write \"the same material as the other adherend\"."
+    its = {f"adherends.{other}.{key}": value for key, value in alike(theirs).items() if key == "modulus" or key.endswith("strength")} if described is None else {}
+    has = f", which has {', '.join(words for _, words, _, _ in joint_left_words(table, its))}" if its else ""
+    question = doubt.question.replace("which may mean another material", "which may mean the other adherend's material", 1) + f" If it is the other adherend's{has}, write \"the same material as the other adherend\"."
     return [], Doubt(doubt.reason, question, True)
 
 
@@ -187,11 +159,18 @@ def _whole(name: str, names: list[str], sentence: str) -> str:
     return f"{before.strip()} {sentence[at:min(ends, default=len(sentence))]}".strip()
 
 
+def _after(name: str, names: list[str], sentence: str) -> str:
+    """A case's name with all that its sentence says after it, up to the next case's."""
+    at = sentence.lower().find(name.lower())
+    rest = re.split(r"(?<=[.?!;])\s", sentence[at + len(name):], maxsplit=1)[0] if at >= 0 else ""
+    return name + rest[:min((found for other in names if other != name and (found := rest.lower().find(other.lower())) >= 0), default=len(rest))]
+
+
 def with_the_others(cases: list[dict[str, Any]], table: dict[str, Any], sentence: str, described: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], Doubt | None]:
     """The cases, or a design's options, with the other adherend's values where a name says so, or the first question."""
     out, names = [], [str(case.get("name") or "") for case in cases if case.get("name")]
     for case in cases:
-        more, doubt = of_the_other(_whole(str(case["name"]), names, sentence), case["stated"], table, sentence, described=described) if case.get("name") and case["stated"] is not None else ([], None)
+        more, doubt = of_the_other(_whole(str(case["name"]), names, sentence), case["stated"], table, sentence, described=described, region=_after(str(case["name"]), names, sentence)) if case.get("name") and case["stated"] is not None else ([], None)
         if doubt:
             return cases, doubt
         paths = {entry["path"] for entry in more}
