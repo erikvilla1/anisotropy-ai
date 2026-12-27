@@ -1403,3 +1403,43 @@ test("on a phone the repair's drawings fill the screen and its answer is in the 
   await expect(page.getByTestId("repair-report-summary")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("a factor of safety said in the talk is said once beside every load of the results, the details and the report, before and after a reload (ADR-0136 amendment 14)", async ({ page }) => {
+  test.slow();
+  await playRepairs(page);
+  await openExample(page);
+  await page.getByTestId("repair-bond-here").click();
+  await expect(page.getByTestId("repair-bond-status")).toContainText("lets go at 1,321 N/mm");
+  await page.getByTestId("repair-plies-here").click();
+  await expect(page.getByTestId("repair-plies-here")).toHaveCount(0, { timeout: 20_000 });
+  const line = /The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows\./g;
+  const once = async (id: string) => {
+    await expect(page.getByTestId(id), id).toContainText("The factor of safety of 2");
+    const text = (await page.getByTestId(id).innerText()).replace(/\s+/g, " ");
+    expect(text.match(line), `${id}: ${text}`).toHaveLength(1);
+    expect(text, id).not.toContain("No factor of safety is applied");
+  };
+  await expect(page.getByTestId("repair-not-strength")).toContainText("No factor of safety is applied.");
+  // two factors in one sentence, now that the page holds a load it carries: which one is asked, and no load is given
+  const which = await ask(page, "Use 1.5 each for heat and for the fitting as a factor of safety. What is the largest load it can carry?");
+  await expect(which.getByTestId("repair-chat-heading")).toHaveText("Which factor of safety?");
+  await expect(which).not.toContainText("N/mm");
+  expect(changes, "no load is set").toEqual([]);
+  await ask(page, "2");
+  for (const when of ["as said", "after a reload"]) {
+    if (when !== "as said") await page.reload();
+    await once("repair-not-strength");
+    await page.getByTestId("details-toggle").click();
+    for (const id of ["repair-detail", "repair-bond-not", "repair-plies-not"]) await once(id);
+    await page.getByTestId("details-close").click();
+  }
+  await page.goto("/workspace/repair/report");
+  for (const when of ["as opened", "after a reload"]) {
+    if (when !== "as opened") await page.reload();
+    await expect(page.getByTestId("repair-report")).toHaveAttribute("data-state", "ready");
+    for (const id of ["repair-report-bond-line", "repair-report-plies-line", "repair-bond-not", "repair-plies-not"]) await once(id);
+    const summary = page.getByTestId("repair-report-summary").locator("p").first();
+    expect((await summary.innerText()).replace(/\s+/g, " ").match(line), await summary.innerText()).toHaveLength(1);
+  }
+  await expect(page.locator("main")).not.toContainText("No factor of safety is applied");
+});

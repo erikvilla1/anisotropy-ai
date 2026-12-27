@@ -378,3 +378,71 @@ test("a factor of safety stated in the talk is in the load asked for, the slice'
   expect(bannedIn(space(await chat.innerText()))).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("two factors in one sentence, or a factor said as an order, set no load and are asked about (ADR-0136 amendment 14)", async ({ page }) => {
+  const sent = await play(page, [], false, true), limit = EXAMPLE.report.lap.answer.elastic_limit_load as number;
+  await open(page);
+  const chat = page.getByTestId("repair-chat"), cards = chat.getByTestId("repair-card"), headings = chat.getByTestId("repair-chat-heading");
+  await page.getByTestId("repair-example-chat").click();
+  await expect(cards).toHaveCount(1);
+  await say(page, "Use 1.5 each for heat and for the fitting as a factor of safety. At what load does the adhesive yield?");
+  await expect(headings.last()).toHaveText("Which factor of safety?");
+  await expect(cards, "no load is given").toHaveCount(1);
+  await say(page, "2");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.last()).toContainText("factor of safety of 2");
+  await expect(cards.last()).toContainText(`${shown(limit / 2)}`);
+
+  expect(sent.changes, "no load is set").toEqual([]);
+});
+
+test("“use a load factor of 1.5” asks which factor, and the reply counts from there (ADR-0136 amendment 14)", async ({ page }) => {
+  const sent = await play(page, [], false, true);
+  await open(page);
+  const chat = page.getByTestId("repair-chat"), headings = chat.getByTestId("repair-chat-heading");
+  await page.getByTestId("repair-example-chat").click();
+  await expect(chat.getByTestId("repair-card")).toHaveCount(1);
+  await say(page, "Use a load factor of 1.5");
+  await expect(headings.last()).toHaveText("Which factor of safety?");
+  await say(page, "1.5");
+  await expect(chat).toContainText("A factor of safety of 1.5 counts from here");
+  await expect(headings.filter({ hasText: "Which factor of safety?" }), "it is not asked again").toHaveCount(1);
+  expect(sent.changes).toEqual([]);
+});
+
+test("“is it still elastic at 200?” is judged at 200 while no factor is spoken of, and asked about after one (ADR-0136 amendment 14)", async ({ page }) => {
+  await play(page, [], false, true);
+  await open(page);
+  const chat = page.getByTestId("repair-chat"), cards = chat.getByTestId("repair-card");
+  await page.getByTestId("repair-example-chat").click();
+  await expect(cards).toHaveCount(1);
+  await say(page, "is it still elastic at 200?");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.last().getByTestId("repair-card-lead")).toContainText("200");
+  await say(page, "The factor of safety is 2.");
+  await expect(chat).toContainText("The factor of safety of 2 is in the 200 N/mm (2 times 100 N/mm) judged here.");
+  await say(page, "is it still elastic at 200?");
+  await expect(chat.getByText(/“200” is not read as a load/).last()).toBeVisible();
+  await expect(cards.last().getByTestId("repair-card-lead")).toHaveText(new RegExp(`^The adhesive reaches its elastic limit at ${shown(EXAMPLE.report.lap.answer.elastic_limit_load as number)}\\s`));
+});
+
+test("a load keeps its unit: the page changes the load to what was written, or asks (ADR-0136 amendment 14)", async ({ page }) => {
+  const sent = await play(page, [], false, true);
+  await open(page);
+  const chat = page.getByTestId("repair-chat");
+  await page.getByTestId("repair-example-chat").click();
+  await expect(chat.getByTestId("repair-card")).toHaveCount(1);
+  for (const asked of ["2 kN", "2k", "2 kN/m2"]) {
+    await say(page, `set the load to ${asked}`);
+    await expect(chat).toContainText(`“${asked}” is`);
+  }
+  expect(sent.changes, "nothing is proposed for a unit that is no load per width").toEqual([]);
+  await say(page, "set the load to 2 kN/cm");
+  await expect.poll(() => sent.changes.length).toBe(1);
+  expect(sent.changes[0]).toMatchObject({ action: "set", quantity: "load", value: 200, unit: "N/mm" });
+  await say(page, "set the load to 2 lb/ft");
+  await expect.poll(() => sent.changes.length).toBe(2);
+  const small = sent.changes[1] as { value: number; unit: string };
+  expect(small.unit).toBe("lb/in");
+  expect(small.value).toBeCloseTo(2 / 12, 4);
+});
