@@ -760,7 +760,8 @@ test("every answer read from the result says under it which case was solved, who
     if (text.startsWith("which ply carries")) await expect(answer.getByTestId(card)).toHaveAttribute("data-reader", "model");
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/solved-for-${said}.png` });
   }
-  await say("what is a tab?"); // nothing of the result in it, so no case under it
+  await say("what is encastre?"); // the glossary's answer holds nothing of the result, so no case is said under it
+  await expect(page.locator(".chat-assistant").last().getByTestId("chat-term")).toBeVisible();
   await expect(line).toHaveCount(said);
 });
 
