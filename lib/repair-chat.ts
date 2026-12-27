@@ -17,7 +17,7 @@ import { askedLevel, askForNumber } from "./asked-level";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
-import { loadIn, loadsSpelled, MORE_BEHIND, notALoad, OTHER_UNIT, shareAfter, sharedBefore, unfinished } from "./repair-load";
+import { askApart, loadIn, loadsSpelled, MORE_BEHIND, notALoad, OTHER_UNIT, shareAfter, sharedBefore, unfinished, unitApart } from "./repair-load";
 import { asksChangeToTry } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { repairWorking, type ShownWorking } from "./model-working";
@@ -543,7 +543,7 @@ function unitLost(message: string, { value, unit }: { value: number; unit?: stri
   // a line's end or a tab ends a number, as a table's bar does; a unit may still stand in the next cell
   const text = message.trim().replace(/[ ]*[\n\r\t]\s*(?!\s|per\b(?!\s+\w+\s*[:=\d])|\/)/g, " | ").replace(/\s+/g, " "), low = text.toLowerCase();
   if (low.length !== text.length) return null;
-  let unknown: string | null = null, bare = false; // a number with a word nobody listed behind it, and the same number finished elsewhere
+  let unknown: string | null = null, bare: number | null = null; // a number with a word nobody listed behind it, and the same number finished elsewhere
   for (const v of written(low)) {
     if (v.value !== Math.abs(value) || v.unit !== unit) continue;
     if (/\d['’]$/.test(low.slice(0, v.at))) return text.slice(low.slice(0, v.at).search(/[\d'’]+$/), v.end).trim(); // the tail of "150'000 N/m"
@@ -551,10 +551,12 @@ function unitLost(message: string, { value, unit }: { value: number; unit?: stri
     const other = v.kind === null ? OTHER_UNIT.exec(low.slice(v.end))?.[0] : ""; // a unit the reader has no name for, right after the number
     if (other !== undefined) return `${text.slice(v.at, v.end)}${/^\s*[^\s,;:?!]*/.exec(text.slice(v.end))![0].replace(/\.$/, "")}`.trim();
     const end = v.at + low.slice(v.at, v.end).replace(/\.?\s*$/, "").length, more = unfinished(low.slice(0, v.at), low.slice(end)); // a sentence's stop and the space are none of the number's
-    if (more === null) bare = true;
+    if (more === null) bare ??= end;
     else if (more !== undefined) unknown ??= whole(text.slice(v.at, end + more.length).replace(/\.$/, ""));
   }
-  return bare ? null : unknown;
+  if (bare === null) return unknown;
+  const apart = unit === undefined ? unitApart(text, bare) : null; // "set the load to 150, units: kN"
+  return apart !== null ? askApart(value, apart) : null;
 }
 /** A number a sweep or a question is asked at whose unit is no load per width, "at 2 N/mm/mm", which the reading left out; null where none is. */
 function leftOut(message: string, ask: RepairRead): string | null {
