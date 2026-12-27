@@ -229,14 +229,19 @@ function failureSaid(report: BoltedReport, table: BoltedTable, uncounted: Uncoun
   return {
     lead: `${what} fails at ${report.at_most ? "no more than " : ""}${shown(failure.load)} ${unit.load}${onHalf(report)}, by ${twin ? failure.words.replace(report.names[failure.member!], "either plate") : `${failure.words}${atRow(failure, report)}`}`,
     second: open ?? beside[0] ?? null,
-    rest: [...(open ? [...strengthsLeft(report, uncounted), ...beside] : beside.slice(1)), ...(next ? [`Next is ${next.words}, at ${shown(next.load)} ${unit.load}.`] : []), ...(open ? [] : strengthsLeft(report, uncounted)), ...cautions(report, table)],
+    rest: [...(open ? [...strengthsLeft(report, uncounted), ...beside] : beside.slice(1)), ...(next ? [`Next is ${next.words}${without(report, next)}, at ${without(report, next) && "no more than "}${shown(next.load)} ${unit.load}.`] : []), ...(open ? [] : strengthsLeft(report, uncounted)), ...cautions(report, table)],
   };
 }
 
+/** What a way of failing leaves out where only some of its rows could be worked: its load is then the most it can be, and a hole left out may fail at less. */
+const without = (report: BoltedReport, check: { mode: string; member?: BoltedSide | null }): string => {
+  const left = (report.unchecked ?? []).find((u) => u.mode === check.mode && u.member === (check.member ?? null));
+  return !left ? "" : left.wants.includes("end") ? ", without the last holes" : ", not in every row";
+};
 function modesSaid(report: BoltedReport, table: BoltedTable, uncounted: Uncounted = false): BoltedSaid {
   if (!report.checks.length) return failureSaid(report, table, uncounted);
   const unit = unitOf(report), said = failureSaid(report, table, uncounted);
-  return { lead: said.lead, second: said.second, rest: [...(report.at_most ? strengthsLeft(report, uncounted) : []), ...said.rest.filter((line) => /^On (?:half of|the whole) /.test(line) || (report.safety || uncounted) && /^(?:At your |With(?:out)? the factor )/.test(line)), ...[...report.checks].sort((a, b) => a.load - b.load).slice(1).map((c) => `${cap(c.words)}: ${shown(c.load)} ${unit.load}`), ...(report.at_most ? [] : strengthsLeft(report, uncounted)), ...cautions(report, table)] };
+  return { lead: said.lead, second: said.second, rest: [...(report.at_most ? strengthsLeft(report, uncounted) : []), ...said.rest.filter((line) => /^On (?:half of|the whole) /.test(line) || (report.safety || uncounted) && /^(?:At your |With(?:out)? the factor )/.test(line)), ...[...report.checks].sort((a, b) => a.load - b.load).slice(1).map((c) => `${cap(c.words)}${without(report, c)}: ${without(report, c) && "at most "}${shown(c.load)} ${unit.load}`), ...(report.at_most ? [] : strengthsLeft(report, uncounted)), ...cautions(report, table)] };
 }
 
 const EACH_ROW = /\b(?:each|every|all(?:\s+the)?)\s+(?:\w+\s+)?(?:rows?|bolts?|rivets?|fasteners?|holes?|pins?)\b|\brow\s+by\s+row\b|\bhow\s+(?:do|does|is|are|much)\b.*\bshare/i;
@@ -405,8 +410,8 @@ export function boltBars(report: BoltedReport): { bars: BoltBar[]; unit: string;
   });
   return { bars, unit, other: bars.some((b) => b.other !== null) ? cap(report.other!.words) : null };
 }
-/** The load for each way of failing, the lowest first. */
-export const modeBars = (report: BoltedReport) => [...report.checks].sort((a, b) => a.load - b.load).slice(0, 8).map((c, k) => ({ words: `${cap(c.words)}${several(report) ? `, row ${c.row}` : ""}`, load: c.load, strong: k === 0 }));
+/** The load for each way of failing, the lowest first; `left`: what its load leaves out, so that it is the most it can be. */
+export const modeBars = (report: BoltedReport) => [...report.checks].sort((a, b) => a.load - b.load).slice(0, 8).map((c, k) => ({ words: `${cap(c.words)}${several(report) ? `, row ${c.row}` : ""}`, left: without(report, c).slice(2), load: c.load, strong: k === 0 }));
 
 /** What each question asks for, answered in turn, each led by what its own words name: two that lead with the same words are one answer, with the fuller of their lines. */
 export function boltedAnswers(asked: readonly BoltedAsks[], report: BoltedReport, table: BoltedTable, questions: readonly string[] = [], uncounted: Uncounted = false): BoltedSaid[] {
