@@ -1,11 +1,14 @@
 /** The factors of safety and the multiples of the load a talk states and an answer was not judged at (ADR-0099 amendment 22): a requirement of
  * an earlier message, and words of a requirement that are not read as a level at all ("a factor of 3 on everything", "three against
  * failure"), which are told back as they were written. The wing's, the coupon's and the plate's answers all say them. */
-import { askedLevel, askForNumber, levelWords, namesLevel, type AskedLevel } from "./asked-level";
+import { askedLevel, askForNumber, levelWords, namesLevel, quantitiesIn, unitOf, type AskedLevel, type Quantity } from "./asked-level";
 import { RUN } from "./factor-words";
 
-/** What was stated: its level, where it is read as one number, or the engineer's own words of it. `earlier` says it is an earlier message's. */
-export type Stated = { level: AskedLevel | null; words: string; earlier: boolean };
+/** What was stated: its level, where it is read as one number, and the engineer's own words of it, which are what an answer tells back: never
+ * our reading of them. `earlier` says it is an earlier message's, and `load` that it states a load as a figure, which may be the one solved. */
+export type Stated = { level: AskedLevel | null; words: string; earlier: boolean; load: boolean };
+/** Whether loads stated are those a result was solved with; null where the page can't tell. */
+export type OwnLoads = (loads: readonly Quantity[]) => boolean | null;
 
 const NOT_ONE = String.raw`(?!(?:one|an?)\b(?![\s-]+(?:and|point|hundred|half|third|quarter)))`;
 const NUMBER = String.raw`(?<![\w./,^#-])${NOT_ONE}(?:${RUN}|twice|double|triple|thrice)(?![\w])`;
@@ -49,34 +52,101 @@ export function unreadLevel(text: string): string | null {
   return null;
 }
 
+/** A figure in a unit of force is a load whatever stands beside it. In a unit of other things too it needs its words: a pressure is a load, a
+ * stress or a strength is none, and MPa and ksi are a load only where one is named; a length is one only as a movement, a mass is one but where
+ * it is what the part weighs, and "g" is grams beside "weighs". */
+const OF_MATERIAL = /\b(?:strengths?|stress(?:es)?|modul\w*|stiffness|allowables?|yield|toughness|E\d*|G\d*)\b/i;
+const MOVEMENT = /\b(?:pull\w*|stretch\w*|displac\w*|extension|extend\w*|travel|movement)\b/i;
+const AIRCRAFT = /\b(?:aircraft|air\s?planes?|aeroplanes?|gliders?|drones?|gross|take-?\s?off|all-?up)\b/i;
+const PRESSED = /\b(?:pressures?|loads?|loaded|loading|applied|suction)\b/i;
+const ACCELERATION = new RegExp(String.raw`(${NUMBER})\s*-?g['’]?s?\b(?![·.*/]?\w)`, "gi");
+const GRAMS = /\bweighs?\b|\bmass(?:es)?\b|\bgrams?\b|\bdensit\w*/i;
+const HAS_LOAD = /\b(?:hang\w*|hung|loads?|loading|forces?|weight|weighs|tension|compression|moment|torque|pressure|lift|thrust|sees?|carr(?:y|ies)|withstand|bears?|supports?|holds?|takes?|survives?|resists?|pull(?:s|ed)?|push(?:es|ed)?)\b/i;
+/** A load written with its unit in words, or with none beside the word load: told back as written, since no reader reads it. */
+const UNREAD_LOAD = [
+  new RegExp(String.raw`(${NUMBER})(?:\s+of)?(?:\s+an?)?\s*-?\s*(?:(?:kilo|mega|deca)?-?newtons?|kips?|k?n|lbf|(?:pounds?|kilos?|tons?|tonnes?)\s*-?\s*force|gees?)\b(?!\s*(?:thick|wide|long))`, "i"),
+  new RegExp(String.raw`(${NUMBER})(?:\s+of)?(?:\s+an?)?\s*-?\s*(?:(?:metric\s+)?tonnes?|tons?|t|kilo(?:gram(?:me)?)?s?|kgs?|pounds?|lbs?|(?:kilo)?pascals?|bars?|atmospheres?)\b(?!\s*(?:thick|wide|long|per\b|\/))`, "i"),
+  new RegExp(String.raw`\b(?:loads?|forces?|pull|push|tension|compression|moment|torque|thrust|pressure)\s+(?:(?:is|are|was|be|of|at|to|about|around|nearly|roughly|up|reach(?:es)?|will|can|would|might|get|gets|go|goes|as|high|=|:)\s+)*(${NUMBER})${COUNTS}(?!\s*(?:°|degrees?|cycles?|times|and\b|ends?|sides?|edges?|corners?|points?|places?|directions?))`, "i"),
+];
+const NOT_A_LOAD = /\b(?:factors?|cases?|steps?|cycles?|cells?)\b/i;
+
+/** The loads a sentence states as figures, an acceleration in g among them. */
+function loadsIn(sentence: string): Quantity[] {
+  const loads = quantitiesIn(sentence).filter(({ dimension, unit }) => (dimension === "pressure" ? !OF_MATERIAL.test(sentence) && (!/^(?:[MG]Pa|ksi|k?N\/mm²)$/.test(unit) || PRESSED.test(sentence)) : dimension === "length" ? MOVEMENT.test(sentence)
+    : dimension === "mass" ? !GRAMS.test(sentence) || AIRCRAFT.test(sentence) : unit !== "g" && !OF_MATERIAL.test(sentence)));
+  if (GRAMS.test(sentence)) return loads;
+  for (const m of sentence.matchAll(ACCELERATION)) {
+    const value = Number(m[1].replace(",", ".")), [unit, dimension, size] = unitOf("g")!;
+    if (Number.isFinite(value)) loads.push({ value, unit, dimension, base: value * size, words: `${m[1]} ${unit}`, at: m.index });
+  }
+  return loads;
+}
+
+/** Whether a sentence states a load no reader reads: a unit of force in words, a mass that is not the part's own, or a bare number beside the word load. */
+const unreadLoad = (sentence: string): boolean => !NOT_A_LOAD.test(sentence) && !OF_MATERIAL.test(sentence)
+  && (UNREAD_LOAD[0].test(sentence) || (UNREAD_LOAD[1].test(sentence) && (!GRAMS.test(sentence) || AIRCRAFT.test(sentence))) || (HAS_LOAD.test(sentence) && UNREAD_LOAD[2].test(sentence)));
+
+/** A sentence of the engineer's as it is told back, cut around its first number where it is long. */
+function quoted(sentence: string): string {
+  const plain = sentence.replace(/\s+/g, " ").replace(/[.!?;,\s]+$/, "");
+  if (plain.length <= 110) return plain;
+  const at = Math.max(0, plain.search(new RegExp(NUMBER, "i"))), from = Math.max(0, Math.min(at - 50, plain.length - 105)), to = Math.min(plain.length, from + 105);
+  const cut = plain.slice(from, to).replace(from > 0 ? /^\S*\s+/ : /^/, "").replace(to < plain.length ? /\s+\S*$/ : /$/, "");
+  return `${from > 0 ? "…" : ""}${cut}${to < plain.length ? "…" : ""}`;
+}
+
+/** The words of a message that name the level read from it: its first sentence that names one by itself, else all of it. */
+const wordsOf = (text: string): string => quoted(sentences(text).find((s) => { const l = askedLevel(s); return l.words !== null || l.unread !== null; }) ?? text);
+
+/** The last load a message states as a figure, in its own words. `sets` says that it is told to the model, which a result is then solved with. */
+function loadStated(text: string): { stated: Stated; loads: Quantity[]; sets: boolean } | null {
+  for (const sentence of sentences(text).reverse()) {
+    if (DEFINES.test(sentence)) continue;
+    const loads = loadsIn(sentence), sets = SETS.test(sentence), level = askedLevel(sentence);
+    if (loads.length) return { stated: { level: { ...level, quantities: loads }, words: quoted(sentence), earlier: true, load: true }, loads, sets };
+    if (!sets && unreadLoad(sentence)) return { stated: { level: null, words: quoted(sentence), earlier: true, load: true }, loads, sets };
+  }
+  return null;
+}
+
 /** Everything a talk states of a level that an answer to `asked` has not taken from `asked` itself: the words of this message no reader
- * reads, the newest factor of safety of the messages `before` it (oldest first) where this one names none, and their newest multiple or
- * required load where this one names no level. The caller says which of them the answer was judged at after all. */
-export function statedLevels(asked: string, before: readonly string[]): Stated[] {
-  const own = askedLevel(asked), found: Stated[] = [];
-  const here = own.words === null || (own.safety === null && own.unread === null && UNREAD_LEVEL[0].test(asked)) ? unreadLevel(asked) : null;
-  if (here !== null) found.push({ level: null, words: here, earlier: false });
-  const factorNamed = own.safety !== null || own.unread !== null || here !== null, levelNamed = namesLevel(own) || here !== null;
-  let factor: Stated | null = null, load: Stated | null = null;
+ * reads, the newest factor of safety of the messages `before` it (oldest first) where this one names none, and their newest multiple and
+ * newest load as a figure where this one names no level. A load is left out only where it is the result's `own`, or where it was told to the
+ * model and another one told later is: what was said and not carried on is always named. The caller says which of them the answer was judged
+ * at after all. */
+export function statedLevels(asked: string, before: readonly string[], own: OwnLoads = () => null): Stated[] {
+  const now = askedLevel(asked), found: Stated[] = [];
+  const here = now.words === null || (now.safety === null && now.unread === null && UNREAD_LEVEL[0].test(asked)) ? unreadLevel(asked) : null;
+  if (here !== null) found.push({ level: null, words: here, earlier: false, load: false });
+  const factorNamed = now.safety !== null || now.unread !== null || here !== null, levelNamed = namesLevel(now) || here !== null;
+  let factor: Stated | null = null, multiple: Stated | null = null, load: Stated | null = null, dropped = false, solved = false;
   for (const text of [...before].reverse()) {
-    if (TAKES_BACK.test(text) && !askedLevel(text).quantities.length) break;
-    const level = askedLevel(text), required = REQUIRES.test(text) && !SETS.test(text);
-    const read = level.safety !== null || level.unread !== null || (level.words !== null && !SETS.test(text)) || (level.quantities.length > 0 && required);
-    const stated: Stated | null = read ? { level: { ...level, quantities: required ? level.quantities : [] }, words: levelWords(level), earlier: true } : null;
+    const level = askedLevel(text), said = loadStated(text), takesBack = TAKES_BACK.test(text) || DROPS.test(text);
+    if (takesBack && !said) { if (TAKES_BACK.test(text)) break; continue; }
+    if (takesBack) { dropped = true; continue; }
     const words = level.safety === null && level.unread === null ? unreadLevel(text) : null;
-    if (level.safety !== null || level.unread !== null) factor ??= stated;
-    else if (words !== null && level.times === 1) factor ??= { level: null, words, earlier: true };
-    else if (stated) load ??= stated;
-    if (factor && load) break;
+    if (level.safety !== null || level.unread !== null) factor ??= { level: { ...level, quantities: said?.loads ?? [] }, words: wordsOf(text), earlier: true, load: false };
+    else if (words !== null && level.times === 1 && !said) factor ??= { level: null, words, earlier: true, load: false };
+    else if (level.words !== null && !SETS.test(text)) multiple ??= { level: { ...level, quantities: said?.loads ?? [] }, words: wordsOf(text), earlier: true, load: false };
+    if (!said || load || dropped) continue;
+    const same = said.loads.length ? own(said.loads) : null;
+    if (same) solved ||= said.sets;
+    else if (!said.sets || (same === false && !solved)) load = said.stated;
   }
   if (factor && !factorNamed) found.push(factor);
-  if (load && !levelNamed) found.push(load);
+  if (multiple && !levelNamed) found.push(multiple);
+  if (load && !levelNamed && !found.some((s) => s.words === load!.words)) found.push(load);
   return found;
 }
+const DROPS = /\b(?:forget|ignore|never\s+mind|disregard|scrap)\b/i;
+
+/** How an answer opens on something an earlier message states: with the engineer's own words of it. */
+export const saidBefore = (stated: Stated): string => `You said before: “${stated.words}”.`;
 
 /** What is said of a level stated and not judged at, where the answer cannot give its verdict at it. */
 export function notJudgedAt(stated: Stated): string {
-  if (stated.level === null) return `Not judged at what you ${stated.earlier ? "said before" : "say"}: “${stated.words}”. Give it as one number, such as “does it hold at a factor of safety of 2?”`;
+  if (stated.earlier) return `${saidBefore(stated)} This answer is not judged at that. ${stated.level === null || stated.level.unread !== null ? "To have it judged there, ask again with it as one number in figures." : "To have it judged there, say it in the question itself."}`;
+  if (stated.level === null) return `Not judged at what you say: “${stated.words}”. Give it as one number, such as “does it hold at a factor of safety of 2?”`;
   const words = levelWords(stated.level);
-  return `Not judged at ${words}${stated.earlier ? ", which you named before" : ""}. ${askForNumber(stated.level) ?? `Ask “does it hold at ${words}?”`}`;
+  return `Not judged at ${words}. ${askForNumber(stated.level) ?? `Ask “does it hold at ${words}?”`}`;
 }

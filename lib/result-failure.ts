@@ -3,7 +3,7 @@
  * `failure` (ADR-0100 amendment 1); either way the answer is the package's own first-ply failure (ADR-0085), picked and put in words. No
  * model writes a word of it and the page computes nothing (ADR-0051). */
 import { askedLevel, askForNumber, levelWords, multipleOf, namesLevel, unitOf, type AskedLevel, type Dimension } from "./asked-level";
-import { notJudgedAt, statedLevels, unreadLevel } from "./stated-level";
+import { notJudgedAt, saidBefore, statedLevels, unreadLevel, type OwnLoads } from "./stated-level";
 import { criterionNamed } from "./result-working";
 import { shown } from "./wing";
 import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, plateStudyWords, type Answer, type AnswerRow } from "./studio-answer";
@@ -99,14 +99,23 @@ export type FailureLevel = { asked: AskedLevel; times: number | null; other: boo
 /** The level a message names beside a result: "at 50 kN" on a coupon pulled to 1 mm is that force over the reaction. With nonlinear
  * geometry no multiple of the load is worked out, so another level cannot be compared (ADR-0142). */
 export const failureLevel = (text: string, answer: Answer): FailureLevel => failureLevelOf(askedLevel(text), answer);
-function failureLevelOf(asked: AskedLevel, answer: Answer): FailureLevel {
-  const now = answer.appliedNow;
-  const applied: { dimension: Dimension; base: number }[] = [];
+/** The load a result is solved at and its reaction, in base units; empty where several loads are scaled together. */
+function appliedOf(answer: Answer): { dimension: Dimension; base: number }[] {
+  const now = answer.appliedNow, applied: { dimension: Dimension; base: number }[] = [];
   const add = (value: number, unit: string) => { const read = unitOf(unit); if (read) applied.push({ dimension: read[1], base: Math.abs(value) * read[2] }); };
   if (now) {
     add(now.applied, answer.appliedUnit);
     if (answer.control !== "force") add(now.reaction, answer.forceUnit);
   }
+  return applied;
+}
+/** Whether loads stated are the one the result is solved at; null where that is not one load of their kind. */
+const ownLoads = (answer: Answer): OwnLoads => (loads) => {
+  const applied = appliedOf(answer).filter((a) => loads.some((q) => q.dimension === a.dimension));
+  return applied.length ? loads.every((q) => applied.some((a) => a.dimension === q.dimension && Math.abs(a.base - q.base) <= 0.005 * Math.max(a.base, q.base))) : null;
+};
+function failureLevelOf(asked: AskedLevel, answer: Answer): FailureLevel {
+  const applied = appliedOf(answer);
   const times = asked.of && !asked.quantities.length ? null : multipleOf(asked, applied);
   const other = namesLevel(asked) && (times === null || Math.abs(times - 1) > 0.005);
   return { asked, times: other && answer.followed ? null : times, other };
@@ -173,16 +182,19 @@ export type Judged = { first: string[]; margin: string | null; basis: string | n
 export function judged(text: string, found: FailureAnswer, print: (value: number) => string, before: readonly string[] = []): Judged {
   const { answer, row } = found, level = failureLevel(text, answer), load = loadWords(answer);
   const comparable = !answer.followed && !answer.notKnown, headed = failureVerdict(text, found) !== null, first: string[] = [];
-  const at = (asked: AskedLevel, times: number, named: string) => `At ${levelWords(asked)}${named} the ${answer.noun} ${row.factor < times ? "fails" : "holds"}: margin of safety ${print(row.factor)} / ${print(times)} - 1 = ${print(row.factor / times - 1)}, by ${inSentence(row.name)}.`;
+  const at = (times: number, words: string) => `${words} the ${answer.noun} ${row.factor < times ? "fails" : "holds"}: margin of safety ${print(row.factor)} / ${print(times)} - 1 = ${print(row.factor / times - 1)}, by ${inSentence(row.name)}.`;
   let margin = marginNote(text, found, print);
   if (level.asked.unread !== null || (margin !== null && level.other)) { first.push(margin!); margin = null; }
-  else if (level.other && !headed && !CONFIRMS.test(text)) first.push(level.times !== null && comparable ? at(level.asked, level.times, "") : `Not compared at ${levelWords(level.asked)}: the answer here is at ${load}.`);
-  for (const stated of statedLevels(text, before)) {
-    if (stated.level === null || stated.level.unread !== null) { first.push(notJudgedAt(stated)); continue; }
-    const { asked, times, other } = failureLevelOf(stated.level, answer);
-    if (!other && asked.safety === null) continue; // the load the result is solved at
-    first.push(times !== null && comparable ? at(asked, times, ", which you named before,") : `Not judged at ${levelWords(asked)}, which you named before: the answer here is at ${load}.`);
-    if (margin?.startsWith("No margin") && comparable && times !== null) margin = null; // it is worked out in that line
+  else if (level.other && !headed && !CONFIRMS.test(text)) first.push(level.times !== null && comparable ? at(level.times, `At ${levelWords(level.asked)}`) : `Not compared at ${levelWords(level.asked)}: the answer here is at ${load}.`);
+  const solvedAt = appliedLoading(answer, print), kept = `${load}${solvedAt ? `, ${solvedAt}` : ""}`;
+  for (const stated of statedLevels(text, before, ownLoads(answer))) {
+    const read = stated.level === null || stated.level.unread !== null ? null : failureLevelOf(stated.level, answer);
+    if (read && !read.other && read.asked.safety === null) continue; // the load the result is solved at
+    const times = read && comparable ? read.times : null;
+    // the engineer's own words, and the number of times the load they are compared at; a load no reader reads may be the one solved
+    if (times !== null) first.push(at(times, `${saidBefore(stated)} At that, ${print(times)} × ${load},`));
+    else first.push(stated.load ? `${saidBefore(stated)} The answer here is at ${kept}.` : notJudgedAt(stated));
+    if (margin?.startsWith("No margin") && times !== null) margin = null; // it is worked out in that line
   }
   // an answer to "is it safe?" does not use the word itself (ADR-0139)
   const none = DECIDES.test(text) ? "with no factor added" : "with no factor of safety";
