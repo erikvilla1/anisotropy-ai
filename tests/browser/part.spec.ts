@@ -1062,7 +1062,7 @@ const REPAIR_PAST = part("part-repair-wing-past");
 const REPAIR_ANALYZE = part("part-repair-wing-analyze");
 const REPAIR_ASK = "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa";
 const REPAIR_KEY = "anisotropy.repair.v1"; // where the repair page kept its one repair before there were conversations (ADR-0235)
-const REPAIR_LINE = "The adhesive stays elastic at the lower skin's load at the repair. The load there is 26.25 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.";
+const REPAIR_LINE = "The adhesive stays elastic at the lower skin's load at the repair. The load there is 26.25 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand. No factor of safety is applied.";
 /** The repairs this browser's conversations hold. */
 const kept = (page: Page): Promise<Record<string, unknown>[]> => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("anisotropy.conversation.v1."))
   .map((key) => JSON.parse(localStorage.getItem(key)!)).filter((copy) => copy.kind === "repair").map((copy) => copy.values.repair));
@@ -1185,7 +1185,7 @@ test("a repair past its elastic limit at the wall's load says so plainly, with t
   await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "past");
   const job = String(REPAIR_PAST.job_id);
   await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`]);
-  expect(asked.steps[1].body.note).toBe("The adhesive is past its elastic limit at the lower skin's load at the repair. The load there is 420 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.");
+  expect(asked.steps[1].body.note).toBe("The adhesive is past its elastic limit at the lower skin's load at the repair. The load there is 420 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand. No factor of safety is applied.");
   expect(asked.repairs[0].setup).toEqual(REPAIR_PAST.result.setup);
   for (const word of ["1.834", "1.83", "0.5451", "0.545", "fails under", "margin"]) await expect(page.getByTestId("part-repair-answer")).not.toContainText(word);
 });
