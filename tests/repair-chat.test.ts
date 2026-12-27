@@ -872,3 +872,13 @@ test("a load in a unit the engine has no name for is read in one it has before t
   assert.ok(refused("Is it still elastic at 3 kN/cm with 8 steps?"));
   assert.ok(!refused("Is it still elastic at 2 kN?"), "the page asks for the load with its unit");
 });
+
+test("a part said to change with no value, one left out and one joined to a load by \"or\" are another case (ADR-0136 amendment 13)", () => {
+  for (const question of [
+    "Does it stay elastic with the overlap reduced at 200 N/mm?", "Does it stay elastic at 200 N/mm when the overlap drops?", "Does it stay elastic at 200 N/mm with the modulus lowered?", "What is the largest shear with the bondline thickened?",
+    "Is it safe if it takes 200 N/mm, no cover ply?", "Does it stay elastic with the cover ply left off?", "Does it stay elastic minus the cover ply?", "Does it stay elastic with the hole enlarged?", "Is it safe if the load is 200 N/mm or the glue is brittle?",
+    "Is it safe if the load is 200 N/mm and stays there for a year?", "Is it safe if the load is 200 N/mm and I leave everything else alone but the hole?", "Is the shear still under 30 MPa now that the strength of the glue has sunk to 10 MPa?",
+  ]) assert.ok(refused(question), question);
+  // the repair shown, asked about from place to place, or with a word more behind "no"
+  for (const question of ["Show the shear as the thickness changes along the patch", "What is the shear at the edge, as the thickness drops off?", "What is the largest shear, no patch bending?", "What is the largest shear, no adhesive data given?", "Does it stay elastic at 200 N/mm or so?"]) assert.ok(!refused(question), question);
+});
