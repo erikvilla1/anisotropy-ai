@@ -146,6 +146,30 @@ _PARTS = ((re.compile(r"\b(?:bolts?|fasteners?|screws?|pins?|rivets?)\b", re.I),
           (re.compile(r"\b(?:plates?|sheets?|members?|bars?)\b", re.I), ("inner", "outer")))
 
 
+ONE = "one"  # said of one of several parts, which the words do not tell apart: "the upper plate" of a joint whose plates have no names
+
+
+@dataclass(frozen=True)
+class Vocabulary:
+    """How the parts of one kind of joint are called, in the order a word is read; the words that are plain there and not elsewhere; the phrases that are;
+    the kinds of a part, which are plain where they say which part is meant ("the film") and another material where they do not ("a film"); and
+    what a part is called that is swapped for one the sentence does not name."""
+
+    parts: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...]
+    plain: frozenset[str] = frozenset()
+    phrases: tuple[re.Pattern[str], ...] = ()
+    kinds: re.Pattern[str] | None = None
+    swapped: tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...] = ()
+
+    @property
+    def sure(self) -> tuple[tuple[re.Pattern[str], tuple[str, ...]], ...]:
+        """The words that say one part alone."""
+        return tuple(row for row in self.parts if len(row[1]) == 1 and ONE not in row[1])
+
+
+BOLTED = Vocabulary(_PARTS, swapped=tuple((pattern, parts, "new plate") for pattern, parts in _PARTS[1:]))
+
+
 _ASKED = re.compile(r"\bgiven for the material (?:it|they) had\b")
 _IT = r"(?:(?:it|they|that|those)(?:'s| is| are|'re) )?"
 _KEPT = re.compile(rf"yes(?:\W+(?:it is|they are))?|(?:yes\W+)?(?:{_IT}(?:all )?(?:still )?(?:right|correct|the same|same|unchanged|hold)|(?:they|it) (?:still )?holds?|(?:leave|keep) (?:it|them|the strengths?)(?: as (?:it|they) (?:was|is|were|are))?|no change)")
@@ -213,14 +237,14 @@ def answered_parts() -> str:
     return told(_ASKED)
 
 
-def kept(left: Left) -> list[dict[str, Any]]:
-    """The old values stated again, where the engineer, asked, has said that they still hold."""
-    return [{"path": path, "value": value, "unit": None} for _, _, path, value in left] if answered([]) == "kept" else []
+def kept(left: Left, told: bool = False) -> list[dict[str, Any]]:
+    """The old values stated again, where the engineer, asked, has said that they still hold, or has `told` it unasked."""
+    return [{"path": path, "value": value, "unit": None} for _, _, path, value in left] if told or answered([]) == "kept" else []
 
 
-def said(left: Left) -> str:
+def said(left: Left, told: bool = False) -> str:
     """What the step's line says of the values of the material before."""
-    return "" if not left else f". You said that {_by_part(left)} still {'hold' if _many(left) else 'holds'}" if answered([]) == "kept" else f". Not used, as given for the material before: {_by_part(left)}"
+    return "" if not left else f". You said that {_by_part(left)} still {'hold' if _many(left) else 'holds'}" if told or answered([]) == "kept" else f". Not used, as given for the material before: {_by_part(left)}"
 
 
 @dataclass(frozen=True)
@@ -234,44 +258,45 @@ class Named:
     lost: bool = False  # what the parts are no longer
 
 
-def _parts_near(sentence: str, start: int, stop: int) -> tuple[tuple[str, ...], bool]:
+def _parts_near(sentence: str, start: int, stop: int, of: Vocabulary) -> tuple[tuple[str, ...], bool]:
     """The parts a name at `start` to `stop` is said of, and whether the part's own word comes right after it ("steel bolts")."""
     after = re.split(r"[.?!](?=\s|$)|[;,]|\b(?:and|with|for)\b", sentence[stop:], maxsplit=1)[0]
-    found = [(match.start(), -match.end(), parts) for pattern, parts in _PARTS if (match := pattern.search(after))]
+    found = [(match.start(), -match.end(), parts) for pattern, parts in of.parts if (match := pattern.search(after))]
     before = _SENTENCE.split(sentence[:start])[-1]
-    if (its := _FOR_IT.match(sentence, stop)) and (found_there := [(match.end() - match.start(), one) for pattern, one in _PARTS if (match := pattern.match(sentence, its.end()))]):
+    if (its := _FOR_IT.match(sentence, stop)) and (found_there := [(match.end() - match.start(), one) for pattern, one in of.parts if (match := pattern.match(sentence, its.end()))]):
         return max(found_there)[1], False  # "use Delrin for the outer plates"
     if found and min(found)[0] <= 12:
         parts = min(found)[2]
-        own = [match for pattern, one in _PARTS[:3] if set(one) < set(parts) for match in pattern.finditer(re.split(r",|\band\b", before)[-1])] if len(parts) > 1 else []
-        return (next(one for pattern, one in _PARTS[:3] if pattern.search(own[-1].group())), False) if own else (parts, True)  # "the middle plate is a brass sheet now"
-    found = [(-match.end(), -(match.end() - match.start()), parts) for pattern, parts in _PARTS for match in pattern.finditer(before)]
+        own = [match for pattern, one in of.sure if set(one) < set(parts) for match in pattern.finditer(re.split(r",|\band\b", before)[-1])] if len(parts) > 1 or ONE in parts else []
+        return (next(one for pattern, one in of.sure if pattern.search(own[-1].group())), False) if own else (parts, True)  # "the middle plate is a brass sheet now"
+    found = [(-match.end(), -(match.end() - match.start()), parts) for pattern, parts in of.parts for match in pattern.finditer(before)]
     if found:
         return min(found)[2], False
     clause = _SENTENCE.split(sentence[stop:], maxsplit=1)[0]
-    found = [(match.start(), -match.end(), parts) for pattern, parts in _PARTS if (match := pattern.search(clause))]
+    found = [(match.start(), -match.end(), parts) for pattern, parts in of.parts if (match := pattern.search(clause))]
     return (min(found)[2], False) if found else ((), False)
 
 
-def _plain(token: str) -> bool:
+def _plain(token: str, extra: frozenset[str] = frozenset()) -> bool:
     """Whether a word is one of the plain ones, whole or in each of its parts ("half-joint"), or a slip of the keys in a longer one."""
     word = token.lower().replace("’", "'")
-    if word in _PLAIN or word.removesuffix("'s") in _PLAIN or word.removesuffix("'") in _PLAIN:
+    plain = _PLAIN | extra if extra else _PLAIN
+    if word in plain or word.removesuffix("'s") in plain or word.removesuffix("'") in plain:
         return True
     if len(word) > 5 and word.endswith("ly") and not word.startswith("poly") and not word.endswith("oly"):
         return True
     if word in _TREATED:
         return False
-    if any(len(stem) > 2 and stem in _PLAIN for end in ("s", "es", "ed", "ing") if word.endswith(end) for cut in (word[:-len(end)],)
+    if any(len(stem) > 2 and stem in plain for end in ("s", "es", "ed", "ing") if word.endswith(end) for cut in (word[:-len(end)],)
            for stem in (cut, cut + "e", cut[:-1] if cut[-2:-1] == cut[-1:] else "")):
         return True
     parts = [part for part in re.split(r"[-/]", word) if part]
     if len(parts) > 1:
-        return all(part in _PLAIN or _PLAIN_NUMBER.fullmatch(part) for part in parts) and not any(character.isdigit() for character in word) or "/" in word and all(part in _PLAIN for part in parts)
+        return all(part in plain or _PLAIN_NUMBER.fullmatch(part) for part in parts) and not any(character.isdigit() for character in word) or "/" in word and all(part in plain for part in parts)
     if len(word) < 3 or not word.isalpha():
         return False
     turned = {word[:n] + word[n + 1] + word[n] + word[n + 2:] for n in range(len(word) - 1)}  # "teh", "thikcness"
-    return any(each in _PLAIN for each in turned) or len(word) >= 5 and any(_one_letter_off(word, each) for each in _PLAIN if len(each) >= 6)
+    return any(each in plain for each in turned) or len(word) >= 5 and any(_one_letter_off(word, each) for each in plain if len(each) >= 6)
 
 
 def _one_letter_off(word: str, right: str) -> bool:
@@ -280,10 +305,11 @@ def _one_letter_off(word: str, right: str) -> bool:
     return len(long) == len(short) + 1 and any(long[:n] + long[n + 1:] == short for n in range(len(long)))
 
 
-def _unplaced(sentence: str, used: frozenset[float]) -> list[tuple[int, int]]:
+def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary) -> list[tuple[int, int]]:
     """Where the words stand that are no plain word of a load, a size, a count or a question: each run of them together, with the numbers between.
     `used` are the numbers the plan reads as values."""
-    hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED) for match in pattern.finditer(sentence)]
+    hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED, *of.phrases) for match in pattern.finditer(sentence)]
+    kinds = {match.start(1) for match in of.kinds.finditer(sentence)} if of.kinds else set()
     runs: list[tuple[int, int]] = []
     for match in _TOKEN.finditer(sentence):
         start, stop, token = *match.span(), match.group()
@@ -298,7 +324,7 @@ def _unplaced(sentence: str, used: frozenset[float]) -> list[tuple[int, int]]:
             elif not alone and number not in used and not _OF_AN_AMOUNT.search(_SENTENCE.split(sentence[:start])[-1]):
                 runs.append((start, stop))
             continue
-        if _plain(token):
+        if start not in kinds and _plain(token, of.plain):
             continue
         if joined:
             runs[-1] = (runs[-1][0], stop)
@@ -307,25 +333,25 @@ def _unplaced(sentence: str, used: frozenset[float]) -> list[tuple[int, int]]:
     return sorted([*runs, *(match.span() for match in _MADE.finditer(sentence) if not any(start >= match.end() for start, _ in runs))])
 
 
-def names_one(words: str) -> bool:
+def names_one(words: str, of: Vocabulary = BOLTED) -> bool:
     """Whether words hold one that may be a material's: any that is not plain."""
-    return bool(_unplaced(words, frozenset()))
+    return bool(_unplaced(words, frozenset(), of))
 
 
-def named(sentence: str, held: tuple[object, ...] = (), used: frozenset[float] = frozenset()) -> list[Named]:
+def named(sentence: str, held: tuple[object, ...] = (), used: frozenset[float] = frozenset(), of: Vocabulary = BOLTED) -> list[Named]:
     """Every material a sentence may name: each word of it that is not a plain one, but for the one it says something was before. A sentence that says only what
     something is no longer has that one. `held` are the names of the parts there are, whose own words only say which part is meant."""
     out, before = [], []
-    for start, stop in _unplaced(sentence, used):
+    for start, stop in _unplaced(sentence, used, of):
         ahead, words = sentence[:start], sentence[start:stop].strip()
-        parts, attached = _parts_near(sentence, start, stop)
+        parts, attached = _parts_near(sentence, start, stop, of)
         which = attached and _WHICH.search(ahead) is not None and not _TAKES.search(ahead) and not re.search(r"\binstead\b(?!\s+of)", sentence)
         was = _WAS.search(ahead) or _FROM.search(ahead) and re.match(r"[^.;!?]*?\b(?:in)?to\b", sentence[stop:])
         (before if was else out).append(Named(words, parts, which))
     if before and all(any(is_named(one.name, name) for name in held) for one in out):
         out += [Named(one.name, one.parts, False, True) for one in before]
     for match in _SWAPPED.finditer(sentence) if not out else ():  # "swap the middle plate for one with a bearing strength of 400 MPa"
-        out += [Named("new plate", parts, False) for pattern, parts in _PARTS[1:] if pattern.match(sentence, match.end())][:1]
+        out += [Named(new, parts, False) for pattern, parts, new in of.swapped if pattern.match(sentence, match.end())][:1]
     return out
 
 
@@ -334,10 +360,10 @@ def stay(left: Left) -> str:
     return "" if not left else f". {(text := _by_part(left))[0].upper()}{text[1:]} {'stay' if _many(left) else 'stays'} as given before"
 
 
-def parts_of(words: str) -> set[str]:
+def parts_of(words: str, of: Vocabulary = BOLTED) -> set[str]:
     """The parts words speak of: "the middle plate" is that one, and "the plates" are all."""
     out: set[str] = set()
-    for pattern, parts in _PARTS:
+    for pattern, parts in of.parts:
         words, found = pattern.subn(" ", words)
         out |= set(parts) if found else set()
     return out
