@@ -329,3 +329,15 @@ def test_a_materials_code_after_a_thickness_is_no_part_of_its_unit(sentence):
 
 def test_a_length_over_a_diameter_is_still_no_length():
     assert why("5", "mm", "a pitch of 5 mm / D", takes="length") and why("5", "mm", "5 mm / m 2", takes="length")
+
+
+@pytest.mark.parametrize("said, number, unit, other, takes", [("The middle plate is 8 mm / steel.", "8", "mm", "in", "length"), ("8 mm/steel", "8", "mm", "in", "length"),
+    ("t = 8 mm / titanium", "8", "mm", "in", "length"), ("8 mm / Al", "8", "mm", "in", "length"), ("E = 70 GPa / aluminium", "70", "GPa", "MPa", "modulus")])
+def test_a_material_in_words_after_a_slash_is_no_part_of_a_lengths_or_a_moduluss_unit(said, number, unit, other, takes):
+    assert why(number, unit, said, takes=takes) is None
+    assert why(number, other, said, takes=takes) and why(number, None, said, takes=takes)
+
+
+@pytest.mark.parametrize("said, number, unit, takes", [("5 kN/foo", "5", "kN", "N"), ("900 MPa/mm", "900", "MPa", "stress")])
+def test_a_load_over_an_unknown_word_and_a_stress_over_a_length_are_still_asked_about(said, number, unit, takes):
+    assert why(number, unit, said, takes=takes)

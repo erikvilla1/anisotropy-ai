@@ -225,7 +225,7 @@ def _unit_at(text: str, at: int) -> tuple[Unit, int] | None:
             if re.match(r"[\d.]", rest) and (not over["slash"] or first[0] == _FORCE and (later := _measured_next(text, over.end())) and later.dims == _LENGTH):
                 stop = re.compile(r"[\d.]+\s*[^\s,;]*").match(text, over.end()).end()  # type: ignore[union-attr]  # "2 kN per 100 mm"
                 return Unit(((text[at:stop].lower(), 1),), 1.0, first, text[at:stop], strip=first[0] == _FORCE), stop
-            if over["slash"] and re.match(r"[A-Za-z]", rest) and not _PARTS.match(rest):  # "kN/foo": no unit known here, and not a kN
+            if over["slash"] and total[0] not in (_LENGTH, _STRESS) and re.match(r"[A-Za-z]", rest) and not _PARTS.match(rest):  # "kN/foo": no unit known here, and not a kN; "8 mm / steel" is 8 mm
                 stop = re.compile(r"[^\s,;)]*").match(text, over.end()).end()  # type: ignore[union-attr]
                 return Unit(((text[at:stop].lower(), 1),), 1.0, first, text[at:stop]), stop
         if total[0] == _FORCE and (each := _EACH.match(text, end)) and (width := _name_at(text, each.end())) and width[0][0] == _LENGTH and not _each_in(text, each.end()) and not _PLACED.match(text, width[1]):
