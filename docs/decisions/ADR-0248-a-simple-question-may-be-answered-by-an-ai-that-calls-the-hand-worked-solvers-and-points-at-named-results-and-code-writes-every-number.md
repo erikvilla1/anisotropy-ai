@@ -36,13 +36,15 @@ Option 3. Built in steps, behind a setting that is off by default:
 - Where nothing here works a part, the answer says "This is not calculated here." and no words of the AI's: no list of forbidden words can tell a verdict on the part from a remark.
 - Each thing asked has a part of the reply that quotes it. What a quote asks for (a margin, a number, a load on one bolt, an average, a unit) has to be what one of its results is. Values of the message that nothing used, and ways of failing that were not checked, are said under the answer.
 
-As built so far: the rows, the calls of the bonded and the bolted solver, the steps and the reply's check (`direct.py`), with no model in them. The laminate waits for PR 1011's fix. The AI's loop with its limits, the setting and the chat follow in pull requests of their own.
+As built so far: the rows, the calls of the bonded and the bolted solver, the steps and the reply's check (`direct.py`), with no model in them, and the AI's turns (`direct_loop.py`), which nothing calls yet. The laminate waits for PR 1011's fix. The setting and the chat follow in pull requests of their own.
+
+The turns: Claude Opus 5.6 at medium effort and standard speed, for this route alone, with three tools, solve, step and reply; its words are in `api/specialists/direct/specialist.md`. The limits are in code: 8 turns, 16 tool calls, 90 seconds and $0.11 a question. Before each turn the room to write is what the dollars left can pay for, by our price list; under 1,200 tokens no turn is asked. A turn that was cut short, declined or out of its schema runs none of its calls. The model's own text is never shown. Each turn is kept as a `direct_answer` row (migration 0046).
 
 What a solver takes by itself where the message states nothing (holes at the bolts' own diameter, which constants, an adhesive's tensile modulus) is one list in the code, `direct_taken.py`, and the answer's text says each one that can move a number it gives. A test holds the list to every setting of the two solvers and to every sentence their reports can write, and leaves each setting out in turn: a result that moves has to say so.
 
 ## Why (evidence)
 
-`api/tests/test_direct_rows.py`: made-up joints and laminates, each row held to a formula worked in the test. `api/tests/test_direct.py`: hand-written calls and replies on made-up joints, right ones and wrong ones: a factor dropped, taken twice or made up, a value the message does not write, a part left out, a number from the wrong way of failing. No evidence yet of how the whole route answers unseen problems.
+`api/tests/test_direct_rows.py`: made-up joints and laminates, each row held to a formula worked in the test. `api/tests/test_direct.py`: hand-written calls and replies on made-up joints, right ones and wrong ones: a factor dropped, taken twice or made up, a value the message does not write, a part left out, a number from the wrong way of failing. `api/tests/test_direct_loop.py`: the turns with a stand-in client, each limit reached, and the cost held under its limit where every turn writes all the room it has. No evidence yet of how the whole route answers unseen problems.
 
 ## Consequences
 
