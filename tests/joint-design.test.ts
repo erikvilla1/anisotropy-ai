@@ -17,7 +17,7 @@ test("a patch designed from its rules says the plies, the steps, the size, the l
   assert.ok(found.need?.met && found.chosen.load >= found.need.load);
   assert.ok(view.lead.startsWith(`Use ${found.chosen.plies} plies, ${found.chosen.name}, in ${found.steps.length} steps on each side of the damage`), view.lead);
   assert.ok(view.lead.includes(shown(found.chosen.load)) && view.second!.includes(shown(found.chosen.long, 4)));
-  assert.match(view.rest.join(" "), /That is above the 150 N\/mm asked for\. It fails first by the adhesive reaching its shear strength\./);
+  assert.match(view.rest.join(" "), /That is above the 150 N\/mm asked for, in what is checked\. It fails first by the adhesive reaching its shear strength\./);
   assert.match(view.rest.join(" "), /It leaves out peel/);
   assert.equal(view.table.rows.filter((r) => r.own).length, 1);
   assert.equal(view.graph!.series.length, 2, "a line for each material offered");

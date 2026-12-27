@@ -1,0 +1,1 @@
+Fixed: A bonded joint is no longer said to hold while bending, peel, a part's own strength or buckling is not checked: what is checked leads, what is not is named right under it, and a part that breaks before the adhesive is said first whatever the question's words (ADR-0184 amendment 45).

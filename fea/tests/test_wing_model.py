@@ -7,22 +7,24 @@ Tests that build the shape skip with a reason when Gmsh is missing, and those th
 import dataclasses
 import math
 import tomllib
+import types
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from anisotropy_engine.buckling import orthotropic_mode_stiffness
 from anisotropy_engine.laminate import abd_matrices
 from anisotropy_engine.wing import analyze_wing, wing_from_dict
 from anisotropy_engine.wing.flutter import TypicalSection, flutter_speed
-from anisotropy_engine.wing.section import box_section, member_laminate
+from anisotropy_engine.wing.section import box_section, member_laminate, skin_buckling_load
 from anisotropy_fea import wing_model
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.wing_model import (
     MAX_LAYERS, PATTERNS, SKINS, WEBS, WingModelError, bays, build_wing_model, buckling_cases, case_factors, check_describable, element_loads,
-    elset_name, fe_cases, fe_section, layers, panel_buckling, read_modes, run_modes, run_wing_model, schrenk_lift, serendipity,
-    strip_pressure, typical_section, web_elements,
+    elset_name, fe_cases, fe_section, layers, panel_buckling, panel_factor, panel_readings, read_modes, run_modes, run_wing_model, schrenk_lift, serendipity,
+    stretches, strip_pressure, typical_section, web_elements,
 )
 from anisotropy_fea.wing_shape import mid_surface_section, reference_depth
 
@@ -277,10 +279,118 @@ def test_panel_buckling_takes_each_bays_own_loads(box_model, solved):
     assert all(b.loads[0] < 0 for b in found)  # the bay that buckles is the one in compression
     hand = analyze_wing(model.wing, model.envelope).cases[5]
     skin = next(check for check in hand.checks if check.name == "skin buckling")
-    assert up.factor == pytest.approx(skin.strength_ratio, rel=0.35)
+    assert up.factor == pytest.approx(skin.strength_ratio, rel=0.05)  # 1.30 times it when the bay's mean load was read
     loads = element_loads(model, results.stress["lift"], results)
     upper = model.part_of == "Upper skin"
     assert loads[upper, 0].mean() < 0 < loads[model.part_of == "Lower skin", 0].mean()
+
+
+@pytest.mark.parametrize("cored", [True, False])
+@pytest.mark.parametrize("half_stack", [[0, 45, -45, 0], [0, 0, 0, 0, 45, -45], [90, 90, 90, 0], [45, -45, -45, 45]])
+def test_a_pressed_panel_of_any_length_buckles_as_the_hand_calculation_says(half_stack, cored):
+    """From 1 to 60 widths long: the model's plate keeps the bending-twisting coupling the hand's drops, so it reads at or below it
+    (12 % at most here), and never high: a series of 12 sines read 3.3 times too high at 40 widths."""
+    wing, _ = example(**{"skin.half_stack": half_stack} | ({} if cored else {"skin.core_thickness": None, "skin.core_density": None,
+                      "skin.core_modulus": None, "skin.core_shear_modulus": None, "skin.core_shear_strength": None}))
+    skin, width = member_laminate(wing.skin), 0.18
+    for widths in (1, 1.7, 2.78, 4, 4.99, 5.01, 7, 10, 12, 22, 40, 60):
+        hand = skin_buckling_load(skin.D, width, widths * width, skin.core_shear)
+        assert 0.88 < panel_factor(skin, widths * width, width, [-1, 0, 0]) / hand < 1.01, widths
+
+
+@pytest.mark.parametrize("core", [None, 2.0, 1.0, 0.5, 0.2])  # the core's shear stiffness over the load the panel buckles at without one
+@pytest.mark.parametrize("D", [(1, 1, 0.3, 0.35), (10, 1, 0.4, 0.5), (1, 10, 0.4, 0.5), (1, 1, 0.75, 0.8)])  # D11, D22, D12, D66
+def test_the_load_of_a_bay_is_read_where_the_buckle_stands(D, core):
+    """A pressed plate whose load falls along it as a lift's bending moment does, by its exact series, on spans of 3 to 22 widths with
+    and without ribs, stiff in shear or on a soft core, whose buckle is short and stands at the root. On elements of 0.03 widths the
+    reading is never 4 % above the exact load; the mean over a panel's width read up to 1.39 times it on a soft core."""
+    D11, D22, D12, D66 = D
+    D = np.array([[D11, D12, 0], [D12, D22, 0], [0, 0, D66]], dtype=float)
+    shear = None if core is None else core * 2 * math.pi**2 * (math.sqrt(D11 * D22) + D12 + 2 * D66)
+    laminate = types.SimpleNamespace(D=D, core_shear=shear)
+    for span in (3.0, 6.0, 11.0, 22.0):
+        load = lambda x: (1 - x / span) ** 2  # noqa: E731, B023
+        for bay in (1.5, 2.78, span):
+            count = min(int(24 * bay) + 20, 400)
+            m = np.arange(1, count + 1) * math.pi / bay
+            x = (np.arange(6 * count) + 0.5) * bay / (6 * count)
+            slope = np.cos(np.outer(m, x)) * m[:, None]
+            root = 1 / np.sqrt(bay / 2 * orthotropic_mode_stiffness(D, m, math.pi, shear))
+            exact = 1 / np.linalg.eigvalsh((slope * load(x)) @ slope.T * bay / x.size * root[:, None] * root)[-1]
+            rows = (np.arange(round(bay / 0.03)) + 0.5) * bay / round(bay / 0.03)
+            read, tried = math.inf, set()
+            for inside, _, half_wave in panel_readings(rows, bay, 1.0, bay / 2, 0.03):
+                if half_wave not in tried:  # the first stretch of each size, at the root, has the largest load
+                    tried.add(half_wave)
+                    read = min(read, panel_factor(laminate, bay, 1.0, [-load(rows[inside]).mean(), 0, 0], half_wave, read))
+            assert 0.75 < read / exact < 1.04, (span, bay, read / exact)
+
+
+def test_a_load_alike_all_along_a_bay_buckles_it_as_its_own_series_says():
+    """The ribs at a short bay's ends hold it, a sheared square one 1.75 times over an endless plate: the shorter stretches, which look for
+    a load that falls along the bay, find nothing where it does not."""
+    wing, _ = example()
+    for layup in (wing.skin, wing.spar, wing.spar.model_copy(update={"half_stack_deg": (45, -45)})):
+        laminate = member_laminate(layup)
+        for bay in (0.6, 1.0, 1.5, 3.0, 7.0):
+            rows = (np.arange(40) + 0.5) * bay * 0.1 / 40
+            for loads in ([0, 0, 1], [0, 0, -1], [-1, 0, 0.3], [-1, 0, 1], [-1, 0, 0]):
+                own = panel_factor(laminate, bay * 0.1, 0.1, loads)
+                sizes = {half_wave for _, _, half_wave in panel_readings(rows, bay * 0.1, 0.1, bay * 0.05, 0.01)}
+                assert min(panel_factor(laminate, bay * 0.1, 0.1, loads, half_wave) for half_wave in sizes) == pytest.approx(own, rel=1e-9), (bay, loads)
+
+
+def test_a_bay_is_cut_into_stretches_and_no_place_is_lost():
+    places = [(len(inside), middle) for inside, middle in stretches(np.array([0.1, 0.9, 1.1, 2.4]), 2.5, 1.0, 1.25)]
+    assert places == [(1, pytest.approx(2.5 / 6)), (2, pytest.approx(1.25)), (1, pytest.approx(12.5 / 6))]
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_wing_without_ribs_buckles_near_its_root_where_the_hand_calculation_says(tmp_path):
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    del data["geometry"]["rib_spacing"], data["rib"]
+    wing, envelope = wing_from_dict(data)
+    model = build_wing_model(wing, envelope, COARSE, skins="box")
+    results = run_wing_model(model, tmp_path)
+    hand = {c.case.number: c for c in analyze_wing(wing, envelope).cases}
+    found = panel_buckling(model, results, buckling_cases(model))
+    assert [b.part for b in found] == ["Upper skin", "Upper skin", "Lower skin", "Lower skin"]
+    for b in found:
+        skin = next(check for check in hand[b.case.number].checks if check.name == "skin buckling")
+        assert b.factor == pytest.approx(skin.strength_ratio, rel=0.06) and b.station_m < 0.1  # 3.3 % above at the root's first stretch
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_short_wing_on_a_soft_core_buckles_no_higher_than_its_core_crimps_at_the_root(tmp_path):
+    """Its buckle is a few centimetres long and stands at the root: under the mean load of a panel's width the check read it 1.1 times
+    higher than the panel solved on its own, and that it would reach ultimate load."""
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    del data["geometry"]["rib_spacing"], data["rib"]
+    data["geometry"]["half_span"] = 1.1
+    data["envelope"]["aileron"] |= {"span_start": 0.6, "span_end": 1.0}
+    data["skin"] |= {"core_shear_modulus": 56.0, "core_modulus": 160.0}
+    wing, envelope = wing_from_dict(data)
+    model = build_wing_model(wing, envelope, 0.04, skins="box")
+    results = run_wing_model(model, tmp_path)
+    found = panel_buckling(model, results, buckling_cases(model))[0]
+    assert found.part == "Upper skin" and found.station_m < 0.04 and found.margin_ultimate < 0 and found.short
+    assert found.factor * -found.loads[0] <= member_laminate(wing.skin).core_shear and found.factor == pytest.approx(1.42, rel=0.03)
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_short_buckle_is_known_where_longer_ones_in_the_same_row_read_as_low(tmp_path):
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    data["geometry"] |= {"chord": 0.25, "half_span": 0.3, "rib_spacing": 0.15}
+    data["envelope"]["aileron"] |= {"span_start": 0.16, "span_end": 0.28}
+    data["skin"] |= {"core_thickness": 3.0, "core_shear_modulus": 80.0, "core_modulus": 240.0}
+    wing, envelope = wing_from_dict(data)
+    model = build_wing_model(wing, envelope, 0.04, skins="box")
+    found = panel_buckling(model, run_wing_model(model, tmp_path), buckling_cases(model))[0]
+    assert found.part == "Upper skin" and found.short
+    assert found.factor * -found.loads[0] == pytest.approx(member_laminate(wing.skin).core_shear, rel=0.02)  # its core's crimping
 
 
 @needs_gmsh
