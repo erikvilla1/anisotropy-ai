@@ -32,11 +32,13 @@ Option 3. Built in steps, behind a setting that is off by default:
 - A factor of safety the message states is counted in every margin, load carried and number needed that is shown, or the reply is refused. Each call is held to this by itself: a factor counted for the bolts does not stand for the bond.
 - Each thing asked has a part of the reply that quotes it. What a quote asks for (a margin, a number, a load on one bolt, an average, a unit) has to be what one of its results is. Values of the message that nothing used, and ways of failing that were not checked, are said under the answer.
 
-As built so far: the rows, the calls of the bonded and the bolted solver, the steps and the reply's check (`direct.py`), with no model in them. The laminate waits for PR 1011's fix. The AI's loop with its limits, the setting and the chat follow in pull requests of their own.
+As built so far: the rows, the calls of the bonded and the bolted solver, the steps and the reply's check (`direct.py`), with no model in them, and the AI's turns (`direct_loop.py`), which nothing calls yet. The laminate waits for PR 1011's fix. The setting and the chat follow in pull requests of their own.
+
+The turns: Claude Opus 5.6 at medium effort and standard speed, for this route alone, with three tools, solve, step and reply; its words are in `api/specialists/direct/specialist.md`. The limits are in code: 8 turns, 16 tool calls, 90 seconds and $0.11 a question. Before each turn the room to write is what the dollars left can pay for, by our price list; under 1,200 tokens no turn is asked. A turn that was cut short, declined or out of its schema runs none of its calls. The model's own text is never shown. Each turn is kept as a `direct_answer` row (migration 0046).
 
 ## Why (evidence)
 
-`api/tests/test_direct_rows.py`: made-up joints and laminates, each row held to a formula worked in the test. `api/tests/test_direct.py`: hand-written calls and replies on made-up joints, right ones and wrong ones: a factor dropped, taken twice or made up, a value the message does not write, a part left out, a number from the wrong way of failing. No evidence yet of how the whole route answers unseen problems.
+`api/tests/test_direct_rows.py`: made-up joints and laminates, each row held to a formula worked in the test. `api/tests/test_direct.py`: hand-written calls and replies on made-up joints, right ones and wrong ones: a factor dropped, taken twice or made up, a value the message does not write, a part left out, a number from the wrong way of failing. `api/tests/test_direct_loop.py`: the turns with a stand-in client, each limit reached, and the cost held under its limit where every turn writes all the room it has. No evidence yet of how the whole route answers unseen problems.
 
 ## Consequences
 

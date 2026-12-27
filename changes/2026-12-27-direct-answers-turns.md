@@ -1,0 +1,1 @@
+Added: behind the scenes and called by no page yet, the AI's turns behind a simple question on a joint: it calls the solvers and the steps, code writes the reply, and turns, tool calls, time and cost are held to limits in code (ADR-0248, proposed).
