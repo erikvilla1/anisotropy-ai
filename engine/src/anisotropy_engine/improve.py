@@ -26,8 +26,8 @@ def tried(value: float) -> list[float]:
 
 def ranked(present: float, inputs: list[dict], work: Callable[[dict, object], dict], higher: bool) -> list[dict]:
     """Each input with its `values` tried: `options`, a value with `work`'s answer (`result`, or `refused` with the reason) and its `ratio` to
-    the joint's own answer; `best`, the option that helps the most and misses no design rule (`rules_missed`), or None where none does; `moves`, the largest change either way as a
-    share; and `matters`, "strong", "some" or "little". The inputs that help the most come first. `higher`: a larger answer is the better one."""
+    the joint's own answer, or `no_load` with why its answer can't be set beside the joint's; `best`, the option that helps the most and misses no design rule (`rules_missed`), or None where none does; `moves`, the largest change either way as a
+    share; and `matters`, "strong", "some" or "little", or None where no value tried has an answer. The inputs that help the most come first. `higher`: a larger answer is the better one."""
     rows = []
     for entry in inputs:
         options = []
@@ -37,9 +37,11 @@ def ranked(present: float, inputs: list[dict], work: Callable[[dict, object], di
             except (ValueError, ArithmeticError) as refused:
                 options.append({"value": value, "refused": str(refused) or "it gives no joint that can be worked"})
                 continue
-            options.append({"value": value, **found, "ratio": found["result"] / present})
-        worked = [option for option in options if "refused" not in option]
+            options.append({"value": value, **found} if "no_load" in found else {"value": value, **found, "ratio": found["result"] / present})
+        worked = [option for option in options if "ratio" in option]
         if not worked:
+            if any("no_load" in option for option in options):
+                rows.append({**{key: value for key, value in entry.items() if key != "values"}, "options": options, "best": None, "moves": 0.0, "gain": 0.0, "matters": None})
             continue
         gain = lambda option: option["ratio"] - 1 if higher else 1 - option["ratio"]  # noqa: E731
         best = max((option for option in worked if not option.get("rules_missed")), key=gain, default=None)

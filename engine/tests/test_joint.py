@@ -357,7 +357,7 @@ def test_a_total_force_on_a_width_is_divided_out_by_the_engine_and_the_answer_gi
     # an engineer who writes "pulled with 6 kN, 40 mm wide" has stated the load: the engine divides, nobody who reads the sentence does
     entries = [said("applied.force", 6, "kN"), said("applied.width", 40, "mm")]
     table = describe_joint(joint(), entries)
-    assert table["applied"] == {"load": 150.0, "width": 40.0}
+    assert table["applied"] == {"load": 150.0, "width": 40.0, "force_on": "unclear"}
     assert described_words(table, entries) == ["the load 6 kN on a width of 40 mm (150 N/mm)"]
     report = joint_report(joint_from_dict(table))
     per_width = joint_report(joint_from_dict(joint(applied={"load": 150})))
@@ -370,7 +370,7 @@ def test_a_total_force_on_a_width_is_divided_out_by_the_engine_and_the_answer_gi
     assert described_words(describe_joint(joint(), inch), inch) == ["the load 900 lb on a width of 3 in (52.5381 N/mm on 76.2 mm)"]
     # in inch units the total is in pounds, whatever units the force and the width were typed in
     us = describe_joint(joint(), [said("units", "psi"), said("applied.force", 450, "lb"), said("applied.width", 50.8, "mm")])
-    assert us["applied"] == {"load": pytest.approx(225.0), "width": pytest.approx(2.0)}
+    assert us["applied"] == {"load": pytest.approx(225.0), "width": pytest.approx(2.0), "force_on": "unclear"}
     in_pounds = joint_report(joint_from_dict(us))
     assert in_pounds["total"] == {"unit": "lb", "load": pytest.approx(450.0)}
     assert in_pounds["adhesives"][0]["elastic_limit_total"] == pytest.approx(2 * in_pounds["adhesives"][0]["elastic_limit_load"], rel=1e-9)

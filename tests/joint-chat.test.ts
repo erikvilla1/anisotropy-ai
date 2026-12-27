@@ -812,7 +812,7 @@ test("a joint is never said to hold where bending, peel, a part or buckling is n
   assert.doesNotMatch(jointAnswer("failure", DUCTILE, "Does it hold?").lines.join(" "), /buckl/i);
 });
 
-test("a stress limit the question sets is not answered with the joint's own strength, however it is written (amendment 47)", () => {
+test("a stress limit the question sets is not answered with the joint's own strength, however it is written (amendment 51)", () => {
   const { report } = EXAMPLE, broken: JointReport = JSON.parse(readFileSync("tests/fixtures/joint/example-broken.json", "utf8")).report;
   const given = shown(Math.abs(report.adhesives[0].elastic_limit_load!));
   for (const [asks, question] of [["limit", "At what load does the stress reach 20 MPa in the adhesive?"], ["limit", "What load keeps the adhesive within 2900 psi?"], ["limit", "Does the adhesive stay below 20 MPa?"],
