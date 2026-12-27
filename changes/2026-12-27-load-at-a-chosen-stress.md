@@ -1,0 +1,1 @@
+Fixed: Asked at what load the adhesive in a bonded joint reaches a stress of your choice, the page says it can't give that load yet, and no longer gives the load at the adhesive's full strength in its place. When the joint fails is answered as before (ADR-0184 amendment 47).

@@ -811,3 +811,26 @@ test("a joint is never said to hold where bending, peel, a part or buckling is n
   assert.match(jointAnswer("failure", DUCTILE, "Does it hold when it is pushed?").lines[0], /buckling\./);
   assert.doesNotMatch(jointAnswer("failure", DUCTILE, "Does it hold?").lines.join(" "), /buckl/i);
 });
+
+test("a load asked for at a chosen stress is not answered with the load at the joint's own strength (amendment 47)", () => {
+  const { report } = EXAMPLE, broken: JointReport = JSON.parse(readFileSync("tests/fixtures/joint/example-broken.json", "utf8")).report;
+  const given = shown(Math.abs(report.adhesives[0].elastic_limit_load!));
+  for (const [asks, question] of [["limit", "At what load does the stress reach 20 MPa in the adhesive?"], ["limit", "What load keeps the adhesive within 2900 psi?"], ["limit", "Does the adhesive stay below 20 MPa?"],
+    ["limit", "At what load does it reach half its strength?"], ["limit", "What load takes the glue line to two thirds of 35 MPa?"], ["limit", "At what load is the adhesive at 70 % of its shear strength?"], ["limit", "At what load does the sheet reach 100 MPa?"],
+    ["failure", "What load can it carry with the adhesive held under 20 MPa?"], ["breaks", "What load takes the adhesive to 50 MPa?"], ["whole", "At what load is the glue at 20 MPa?"], ["failure", "At what load does the adhesive fail if it takes 20 MPa?"]] as const) {
+    for (const joint of [report, broken]) {
+      const said = jointAnswer(asks, joint, question);
+      assert.equal(said.heading, "The load at a chosen adhesive stress can't be given yet", question);
+      assert.doesNotMatch(said.lines.join(" "), /N\/mm/, question);
+    }
+  }
+  // the joint's own strength, a value of the joint and a question with no stress are answered as before
+  for (const question of ["What is the elastic limit load?", "At what load does the adhesive reach 35 MPa?", "At what load does the adhesive reach its strength?", "The adhesive has G = 800 MPa and 35 MPa strength. What load does it take?",
+    "The sheet has 276 MPa yield strength. What load can it take?", "What load can it take at half the overlap?", "What load makes it yield, and what percentage of the skin's strength is that?"]) assert.ok(jointAnswer("limit", report, question).heading.startsWith(`${given} N/mm, the elastic limit load`), question);
+  // when the joint fails is still answered
+  const fails = jointAnswer("breaks", broken, "What load does the joint fail at?");
+  assert.match(fails.heading, /N\/mm, where the right laminate breaks first$/);
+  const beside = jointAnswer("breaks", broken, "What load does the joint fail at with the skin at 400 MPa?");
+  assert.equal(beside.heading, fails.heading);
+  assert.equal(beside.lines[0], "This is not the load at 400 MPa: a load at a chosen stress can't be given yet.");
+});
