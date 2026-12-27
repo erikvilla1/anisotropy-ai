@@ -244,7 +244,8 @@ def _of_the_joint(answer: str) -> bool:
     """Whether an answer for a material's values says something of the joint's width or its load too: a length, a force, or a word of them."""
     left, at = "", 0
     for number in written_in(answer):
-        if number.quantity in ("length", "force", "line", "diameters") and not re.match(r"\s+(?:tension|tensile|bearing|shear)\b", answer[number.stop:], re.I):  # "400 in tension" is no length
+        in_tension = number.quantity == "length" and re.match(r"\s+(?:tension|tensile|bearing|shear)\b", answer[number.stop:], re.I)  # "400 in tension" is no length, and "4 kN shear" is a load
+        if number.quantity in ("length", "force", "line", "diameters") and not in_tension:
             return True
         left, at = f"{left}{answer[at:number.start]}#", number.stop
     return _OF_THE_JOINT.search(re.sub(r"\bper\s+sq\w*\.?\s+\w+", "/#", left + answer[at:])) is not None  # "pounds per square inch" is no length

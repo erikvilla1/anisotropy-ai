@@ -399,7 +399,8 @@ def test_a_load_on_one_part_and_on_a_strip_is_asked_for_with_the_width(load, wid
     assert not out.reasons and found["table"]["layout"]["width"] == 110.0 and found["table"]["applied"] == {"force": 12000.0}
 
 
-@pytest.mark.parametrize("answer", ["The same, but the joint is narrower.", "The same. That is on each strip.", "They hold on 90 mm only.", "The same, at twice the load.", "Still 100 MPa, and 90 wide.", "The same, on each bolt.", "They hold, over ninety millimetres."])
+@pytest.mark.parametrize("answer", ["The same, but the joint is narrower.", "The same. That is on each strip.", "They hold on 90 mm only.", "The same, at twice the load.", "Still 100 MPa, and 90 wide.", "The same, on each bolt.", "They hold, over ninety millimetres.",
+                                    "90 MPa in tension, 700 MPa in bearing, each bolt carries 4 kN shear.", "90 MPa in tension, 700 MPa in bearing and 9 kN tension on it.", "90 in tension, 700 in bearing, 2 kip bearing load."])
 def test_an_answer_about_the_strengths_that_says_more_leaves_the_width_asked_about(answer):
     full = "The joint is 80 mm wide and carries 8 kN in all."
     sentence = f"The load is 8 kN on 80 mm in titanium.{ASK} {full}"
