@@ -59,7 +59,7 @@ new-line per-bolt half-way halfway midway mid quarter-point outermost innermost 
 big-end huge tiny little bit lot lots plenty couple several various certain particular specific individual respective respectively corresponding relevant related important necessary required needed available ready fine clear unclear obvious interesting strange odd weird funny surprising curious happy sorry worried afraid glad
 able unable due according based regarding concerning except besides plus minus times equals sum total altogether per versus against twice thrice first-row
 wich wher whch wat wot whta whne u ur pls plz thx tho thru cuz gonna wanna gotta dont doesnt cant wont isnt whats thats lets im ive hows wheres theres ad
-oops insist rib ribs spar spars stringer stringers frame frames bracket lug lugs clevis flange flanges corrosion corroded scratch scratches dent dents blend blended blending manufacturer manufacturers eats eat accept acceptable accident accomplish accurate accuracy achieve active activity actual address adequate adjust adjustment admit adopt advance advantage advice advise afford agree agreement ahead aim airport alert allocate
+oops insist corrosion corroded scratch scratches dent dents blend blended blending manufacturer manufacturers eats eat accept acceptable accident accomplish accurate accuracy achieve active activity actual address adequate adjust adjustment admit adopt advance advantage advice advise afford agree agreement ahead aim airport alert allocate
 allowance alternative ambitious analyst announce annoying another's anybody anyone anything appear appendix applicable application appreciate approach appropriate approve approval architect argue article articles asap aside aspect
 assemble assembly assess assessment assign assist assistant associate attempt attention audit author authority available avoid aware away awesome awful bad badly bank base basic basically basis batch beat beautiful beef begin
 beginning behave behaviour behavior belief believe belong benefit beside bet block blow board body bold book bother bound box brief briefly broad broken browser brother build building builds built bump bunch business
@@ -131,6 +131,11 @@ _PLAIN_NUMBER = re.compile(r"[+-]?(?:\d{1,2}(?:\.\d+)?|\d{1,3}\.\d+|\.\d+|\d{1,3
 _CLASS = re.compile(r"(?:4\.6|4\.8|5\.6|5\.8|6\.8|8\.8|9\.8|10\.9|12\.9)")  # a bolt's class: a strength of its own
 _OF_AN_AMOUNT = re.compile(r"\b(?:loads?|forces?|modul\w+|stiffness|strengths?|strains?|carr\w+|takes?|pull\w*|cycles?|stress\w*|tension|bearing|shear|pitch|spacing|width|length|thick\w*|diameter|distance|factor)"
                            r"(?:\s+(?:is|are|was|were|be|to|of|at|by|from|up|down|now|on|it|the|joint|about|only|or|and|between|allowable|allowed|n|x|y)|\s*[,=:]|\s+[\d.,]+(?:\s*[A-Za-z]+/?[A-Za-z]*)?(?=\s*(?:,|or\b|and\b|to\b)))*\s*$", re.I)  # "the load to", "loads of 200, 400 or"
+# A message that is a load, where it comes in and a plain question, and nothing else: "And 25 kN from the lug too. Does it hold?" The part is no plain word, since anywhere else it may stand for
+# another material: "a low strength lug", "the outer plates the same as the lug".
+_A_LOAD_AT = re.compile(r"\s*(?:(?:and|now|also|plus|then|with|another|it\s+(?:now\s+)?(?:sees|carries|takes)|(?:the|our)\s+load\s+is(?:\s+now)?)\s+)*\d[\d,]*(?:\.\d+)?\s*(?:k?N|MN|lbf?|lbs|kips?)(?:\s*/\s*(?:mm|m|in))?"
+                        r"\s+(?:from|at|on|with)\s+(?:an?|the)\s+(?:lugs?|clevis|flanges?|brackets?|ribs?|spars?|stringers?|frames?)(?:\s+(?:too|now|also|as\s+well))?\s*[.!]?"
+                        r"(?:\s*(?:(?:does|do|will|would|is|it|the|joint|still|now|hold|ok|okay|safe|what|which|load|at|fails?|first|how|much|carry|take|survive|break|margin)\b[\s,]*)+\?)?\s*", re.I)
 _SENTENCE = re.compile(r"[.?!](?=\s|$)|;")
 _FOR_IT = re.compile(r"\s*,?\s*(?:for|on|in)\s+(?:the\s+|our\s+|both\s+|all\s+)*", re.I)
 _TOKEN = re.compile(r"\w(?:[\w.'’/-]*\w)?")
@@ -316,6 +321,8 @@ def names_one(words: str) -> bool:
 def named(sentence: str, held: tuple[object, ...] = (), used: frozenset[float] = frozenset()) -> list[Named]:
     """Every material a sentence may name: each word of it that is not a plain one, but for the one it says something was before. A sentence that says only what
     something is no longer has that one. `held` are the names of the parts there are, whose own words only say which part is meant."""
+    if _A_LOAD_AT.fullmatch(sentence):
+        return []
     out, before, moved = [], [], []
     for start, stop in _unplaced(sentence, used):
         ahead, words = sentence[:start], sentence[start:stop].strip()
