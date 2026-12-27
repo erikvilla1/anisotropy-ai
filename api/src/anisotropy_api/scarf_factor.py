@@ -199,8 +199,8 @@ def _with_no_number(sentence: str, called: list[tuple[Written, bool]], factored:
     for part in _PARTS.finditer(sentence):
         text, spans = part[0], []
         for m in _MENTION.finditer(text):
-            if spans and not text[spans[-1][1]:m.start()].strip():
-                spans[-1] = (spans[-1][0], m.end())  # "safety margin", "knock-down factor"
+            if spans and text[spans[-1][1]:m.start()].strip() in ("", "of"):
+                spans[-1] = (spans[-1][0], m.end())  # "safety margin", "margin of safety of 0.5"
             else:
                 spans.append((m.start(), m.end()))
         own = set()  # each number called a factor by its name has the words nearest it

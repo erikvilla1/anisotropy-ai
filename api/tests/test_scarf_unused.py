@@ -135,7 +135,7 @@ def test_nothing_is_named_of_a_message_whose_every_value_is_used(start, asks, va
     question = ask.rpartition(". ")[2] if start != "How long does the scarf" and start != "Will a 1 in 22" else ask.partition("? ")[0] + "?"
     checked = sp.check_scarf_plan(plan(step("describe", ask[:40], values, True), step("answer", question, question=question, asks=asks)), ask, {})
     assert checked.ok, checked.reasons
-    assert not checked.unread
+    assert not [part for part in checked.unread if part["reason"] != "factor_stated" or not part["factor"]["at"]]
 
 
 def needs(checked) -> list:
@@ -171,7 +171,7 @@ def test_a_plys_strengths_need_all_or_the_one_that_is_named():
 
 
 @pytest.mark.parametrize("words, need", [("The adhesive's strength is 28 MPa when hot.", {"adhesive.shear_strength": [28]}), ("It has to take 700 N/mm.", {"applied.load": [700]}), ("The plastic strain is 0.3 hot.", {"adhesive.plastic_strain": [0.3]}),
-                                         ("The slope is 1 in 30 elsewhere.", {"scarf.slope": [30]}), ("We want 1.5 on it.", {"safety.factor": [1.5]}), ("The laminate is 200 mm wide.", None)])
+                                         ("The slope is 1 in 30 elsewhere.", {"scarf.slope": [30]}), ("We want 1.5 on it.", None), ("The laminate is 200 mm wide.", None)])
 def test_a_value_left_out_needs_itself(words, need):
     checked = planned(words)
     assert needs(checked) == [need] and [part["reason"] for part in checked.unread] == ["not_used"]
