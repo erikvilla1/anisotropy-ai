@@ -10,7 +10,7 @@ import type { StandsOn } from "@/lib/joint-stands";
 import { unitText } from "@/lib/repair";
 import { answersGiven, type KindFlow } from "@/lib/plan-kinds";
 import type { JointQuestion } from "@/lib/joint-chat";
-import type { JointReport } from "@/lib/joint";
+import { HELD_SAID, type JointReport } from "@/lib/joint";
 
 /** What a reply says, the factor it counts and the joints its numbers stand on. */
 export type Reply = { words: string; counted: number | null; on: StandsOn };
@@ -22,22 +22,30 @@ export function flowWords(flow: KindFlow): Reply | null {
   const own = given.filter((a) => a.state === "done" && a.heading && !a.compared && !a.cased && !a.beside);
   views.push(...cardAnswers(own.map((a) => ({ kind: "answer", heading: a.heading!, lines: a.more, asks: a.asks as JointQuestion | undefined })), report, flow.uncounted));
   for (const a of given) { if (a.compared) views.push(jointCompareView(a.compared, flow.uncounted)); if (a.cased) views.push(jointCasesView(a.cased, flow.uncounted)); }
-  const lines: string[] = [], on: StandsOn = { joints: [flow.own?.joint ?? flow.worked?.joint] };
+  const joint = flow.own?.joint ?? flow.worked?.joint, lines: string[] = [], varied: NonNullable<StandsOn["varied"]> = [], need: NonNullable<StandsOn["need"]> = [], on: StandsOn = { joints: [joint], varied, need };
   for (const a of given) {
-    if (a.compared) on.varied = { name: a.compared.comparison.name, path: a.compared.comparison.path };
-    if (a.cased) on.joints.push(...a.cased.found.cases.map((c) => c.joint));
+    if (a.compared) varied.push(a.compared.comparison);
+    if (a.cased) { on.joints.push(...a.cased.found.cases.map((c) => c.joint)); if (a.cased.found.against) varied.push(a.cased.found.against); }
   }
   for (const s of flow.plan.steps) {
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
     if (design) {
       views.push(bondDesignView(design, report, flow.uncounted));
-      if (design.need && !design.need.stated) on.need = { load: design.need.load, unit: unitText(design.units.force) };
-      on.tried ||= new Set(design.options.map((o) => o.name).filter(Boolean)).size > 1;
+      if (design.need && !design.need.stated) need.push({ load: design.need.load, unit: unitText(design.units.force), push: (joint?.applied?.load ?? 0) < 0 });
+      on.tried ||= design.options.some((o) => o.name); // one material by name has values of its own too
     }
     if (improved) lines.push(...improvedUnder(improved, flow.uncounted));
   }
   if (!given.length && !views.length && !lines.length) return null;
-  return { words: [...views.flatMap((v) => [v.lead, v.second ?? "", ...v.rest]), ...lines, ...given.flatMap((a) => [a.heading ?? "", ...a.more])].join(" "), counted: report.safety?.factor ?? null, on };
+  const words = [...views.flatMap((v) => [v.lead, v.second ?? "", ...v.rest]), ...lines, ...given.flatMap((a) => [a.heading ?? "", ...a.more])].join(" ");
+  return { words, counted: report.safety?.factor ?? null, on: { ...on, together: HELD_SAID.test(words) } };
+}
+/** The reply to a message worked in several plans, one record under all of them: what each says and each joint it was worked on, with the factor of the last. */
+export function flowsWords(flows: readonly KindFlow[]): Reply | null {
+  const all = flows.map(flowWords).filter((reply) => reply !== null), last = all.at(-1);
+  if (!last || all.length === 1) return last ?? null;
+  return { words: all.map((r) => r.words).join(" "), counted: last.counted, on: { joints: all.flatMap((r) => r.on.joints), varied: all.flatMap((r) => r.on.varied ?? []), need: all.flatMap((r) => r.on.need ?? []),
+    tried: all.some((r) => r.on.tried), together: all.some((r) => r.on.together) } };
 }
 
 /** The record under a reply: which factor of safety it counts and what was stated and is not in it, each with the way to leave it out. */

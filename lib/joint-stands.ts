@@ -7,8 +7,9 @@ import { JOINT_UNIT_LABELS, type JointTable } from "./joint";
 import { shown, unitText } from "./repair";
 
 /** The joints an answer was worked on, the one it is of first; and what else was tried in it. */
-export type StandsOn = { joints: (JointTable | null | undefined)[]; /** the value compared, in the engine's words and by its path */ varied?: { name: string; path: string } | null;
-  /** a load asked of a bond laid out, where it is not the joint's own */ need?: { load: number; unit: string } | null; /** materials tried beside the joint's own */ tried?: boolean };
+export type StandsOn = { joints: (JointTable | null | undefined)[]; /** each value compared, in the engine's words and by its path, with what it was compared at */ varied?: { name: string; path: string; rows?: readonly { value: number }[] }[];
+  /** the loads asked of a bond laid out, where they are not the joint's own */ need?: { load: number; unit: string; push?: boolean }[]; /** materials tried beside the joint's own */ tried?: boolean;
+  /** whether the reply works two loads together, one held while the other is raised: no other answer uses a load held */ together?: boolean };
 
 const SIDES = ["load_in", "load_out"] as const;
 const PLY = ["F1t", "F1c", "F2t", "F2c", "F6"] as const;
@@ -29,22 +30,38 @@ function strengths(joints: JointTable[]): string[] {
   }
   return [...found].map(([of, values]) => `${or(values)} for ${of}`);
 }
+const pullOr = (push: boolean): string => (push ? "a push" : "a pull");
+/** A load along the joint as a pull or a push, which are not checked alike: a pushed lap does not bend as a pulled one does. */
+const along = (load: number, unit: string): string => (load === 0 ? `a load of 0 ${unit}` : `${pullOr(load < 0)} of ${shown(Math.abs(load))} ${unit}`);
+const forceOf = (joint: JointTable): string => unitText(JOINT_UNIT_LABELS[joint.units].load);
 /** The load of joints side by side, or null where none is stated. */
 function loads(joints: JointTable[]): string | null {
-  const one = (joint: JointTable): string[] => { const unit = unitText(JOINT_UNIT_LABELS[joint.units].load), { load, shear } = joint.applied ?? {}; return [...(load === undefined ? [] : [`${shown(Math.abs(load))} ${unit}`]), ...(shear === undefined ? [] : [`${shown(Math.abs(shear))} ${unit} of in-plane shear`])]; };
-  const all = [...new Set(joints.map((joint) => one(joint).join(" with ")).filter(Boolean))];
-  return all.length ? or(all) : null;
+  const one = (joint: JointTable): string[] => { const unit = forceOf(joint), { load, shear } = joint.applied ?? {}; return [...(load === undefined ? [] : [along(load, unit)]), ...(shear === undefined ? [] : [`${shown(Math.abs(shear))} ${unit} of in-plane shear`])]; };
+  const all = [...new Set(joints.map((joint) => one(joint).join(" with ") || "no stated load"))];
+  return all.some((said) => said !== "no stated load") ? or(all) : null;
 }
+/** The loads held while the other is raised, each as it is stated: a load, or a share of its own limit. */
+const heldLoads = (joints: JointTable[]): string[] => [...new Set(joints.flatMap((joint) => (joint.held ?? []).flatMap((each) => [
+  ...(each.load === undefined ? [] : [`${along(each.load, forceOf(joint))} along the joint`]), ...(each.shear === undefined ? [] : [`${shown(Math.abs(each.shear))} ${forceOf(joint)} of in-plane shear`]),
+  ...(each.load_share === undefined ? [] : [`${shown(Math.abs(each.load_share))} of the limit along the joint alone`]), ...(each.shear_share === undefined ? [] : [`${shown(Math.abs(each.shear_share))} of the limit in in-plane shear alone`])])))];
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The line itself. `named`: whether the words above it work a number with the factor of safety, or give all of them without it. */
-export function standsOn({ joints, varied, need, tried }: StandsOn, factor: number | null, named: boolean): string {
+export function standsOn({ joints, varied = [], need = [], tried, together }: StandsOn, factor: number | null, named: boolean): string {
   const worked = joints.filter((joint): joint is JointTable => !!joint?.adhesives && !!joint.adherends && JOINT_UNIT_LABELS[joint.units] !== undefined);
-  const held = strengths(worked), load = [...(loads(worked) ? [loads(worked)!] : []), ...(need ? [`${shown(need.load)} ${need.unit} asked of the bond`] : [])];
-  const strength = held.length ? `${held.length > 1 ? "strengths" : "a strength"} of ${listed(held)}` : worked.length ? "no stated strength" : "the strengths in the model when they were worked";
-  const own = [...new Set(worked.map((joint) => (joint.safety?.factor && joint.safety.factor > 1 ? joint.safety.factor : null)))], ofEach = varied?.path === "safety.factor" || own.length > 1;
+  const strong = strengths(worked), asked = need.map((n) => `${pullOr(!!n.push)} of ${shown(Math.abs(n.load))} ${n.unit} asked of the bond`), load = [...(loads(worked) ? [loads(worked)!] : []), ...new Set(asked)], beside = heldLoads(worked);
+  const strength = strong.length ? `${strong.length > 1 ? "strengths" : "a strength"} of ${listed(strong)}` : worked.length ? "no stated strength" : "the strengths in the model when they were worked";
+  const own = [...new Set(worked.map((joint) => (joint.safety?.factor && joint.safety.factor > 1 ? joint.safety.factor : null)))], ofEach = varied.some((v) => v.path === "safety.factor") || own.length > 1;
+  // with no load stated the engine works a load along the joint as a pull; with a temperature change it gives both ways, and says which is which
+  const none = worked.some((joint) => joint.temperature) ? "no stated load" : "no stated load, so that a limit along the joint is for a pull";
+  const compared = [...new Set(varied.filter((v) => v.path !== "safety.factor").map((v) => {
+    const ways = v.path === "applied.load" ? [...new Set((v.rows ?? []).filter((row) => row.value !== 0).map((row) => pullOr(row.value < 0)))] : [];
+    return ways.length ? `${v.name}, ${ways.length > 1 ? "a pull or a push as its sign says" : `each ${ways[0]}`}` : v.name;
+  }))];
   const counted = ofEach ? "The factor of safety of each joint is counted once, on its load, and no other"
     : factor === null ? "No factor of safety is counted" : named ? `The factor of safety of ${shown(factor)} is counted once, on the load, and only where a line names it` : `The factor of safety of ${shown(factor)} is not in them`;
-  return [`These numbers stand on ${strength}, and ${load.length ? `a load of ${listed(load)}` : worked.length ? "no stated load" : "the load there"}, as the model has them${varied && varied.path !== "safety.factor" ? `, with each value compared (${varied.name}) in its place` : ""}${tried ? ", and on the values stated for each material tried" : ""}.`,
+  return [`These numbers stand on ${strength}, and ${load.length ? listed(load) : worked.length ? none : "the load there"}, as the model has them${compared.length ? `, with each value compared (${compared.join("; ")}) in its place` : ""}${tried ? ", and on the values stated for each material tried" : ""}.`,
+    ...(beside.length ? [together ? `Held beside the load that is raised, where a line says so: ${listed(beside)}.` : `${capital(listed(beside))} ${beside.length > 1 ? "are" : "is"} held in the model and ${beside.length > 1 ? "are" : "is"} not used in these numbers.`] : []),
     `${counted}.`, "No other lowering of a strength or raising of a load is counted.",
     `If you wrote of one, it is not in them: put it into the strength or the load and ask again${factor === null && !ofEach ? ", or state a factor of safety" : ""}.`].join(" ");
 }

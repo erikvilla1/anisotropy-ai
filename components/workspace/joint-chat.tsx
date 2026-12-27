@@ -13,7 +13,7 @@ import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, joint
 import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import type { JointCased, JointCasesAsk } from "@/lib/joint-cases";
-import { JOINT_UNIT_LABELS, jointSent, type JointTable, type StatedKept } from "@/lib/joint";
+import { HELD_SAID, JOINT_UNIT_LABELS, jointSent, type JointTable, type StatedKept } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
 import { answersGiven, newKindFlow, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
@@ -26,7 +26,7 @@ import { withUsed } from "@/lib/load-taken";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { factorOpen, type Uncounted } from "@/lib/safety-factor";
 import { recordOf, recordOpen, recordSaid, turnsOf, type FactorRecord } from "@/lib/joint-record";
-import { FactorRecordShown, flowWords, type Reply } from "./joint-record";
+import { FactorRecordShown, flowsWords, flowWords, type Reply } from "./joint-record";
 import { cardAnswers } from "@/lib/joint-card";
 import { jointCasesView } from "@/lib/joint-cases";
 import { jointCompareView } from "@/lib/joint-compare";
@@ -87,12 +87,12 @@ const recordAt = (entries: Entry[], counted: number | null, at = entries.length 
 /** The words of a reply and the factor it was worked with; null for an entry that gives no load and no stress. */
 function replyOf(e: Entry, record: (counted: number | null) => Uncounted): Reply | null {
   const view = (v: { lead: string; second: string | null; rest: string[] }) => [v.lead, v.second ?? "", ...v.rest].join(" ");
-  if (e.role === "card") { const counted = e.worked.report.safety?.factor ?? null; return { words: cardAnswers(e.answers.map((a) => a.said), e.worked.report, record(counted)).map(view).join(" "), counted, on: { joints: [e.worked.joint] } }; }
-  if (e.role === "compared") { const counted = e.compared.joint.safety?.factor ?? null; return { words: view(jointCompareView(e.compared, record(counted))), counted, on: { joints: [e.compared.joint], varied: e.compared.comparison } }; }
-  if (e.role === "cased") { const counted = e.cased.joint.safety?.factor ?? null; return { words: view(jointCasesView(e.cased, record(counted))), counted, on: { joints: [e.cased.joint, ...e.cased.found.cases.map((c) => c.joint)], varied: e.cased.found.against } }; }
-  if (e.role === "assistant") return e.said.kind === "answer" && e.counted !== undefined ? { words: [e.said.heading, ...e.said.lines].join(" "), counted: e.counted, on: { joints: [e.on] } } : null;
+  if (e.role === "card") { const counted = e.worked.report.safety?.factor ?? null, words = cardAnswers(e.answers.map((a) => a.said), e.worked.report, record(counted)).map(view).join(" "); return { words, counted, on: { joints: [e.worked.joint], together: HELD_SAID.test(words) } }; }
+  if (e.role === "compared") { const counted = e.compared.joint.safety?.factor ?? null; return { words: view(jointCompareView(e.compared, record(counted))), counted, on: { joints: [e.compared.joint], varied: [e.compared.comparison] } }; }
+  if (e.role === "cased") { const counted = e.cased.joint.safety?.factor ?? null; return { words: view(jointCasesView(e.cased, record(counted))), counted, on: { joints: [e.cased.joint, ...e.cased.found.cases.map((c) => c.joint)], varied: e.cased.found.against ? [e.cased.found.against] : [] } }; }
+  if (e.role === "assistant") return e.said.kind === "answer" && e.counted !== undefined ? { words: [e.said.heading, ...e.said.lines].join(" "), counted: e.counted, on: { joints: [e.on], together: HELD_SAID.test(e.said.lines.join(" ")) } } : null;
   if (e.role === "plan") return flowWords(e.flow);
-  return e.role === "request" ? Object.values(e.flows).map(flowWords).findLast(Boolean) ?? null : null;
+  return e.role === "request" ? flowsWords(Object.values(e.flows)) : null;
 }
 
 /** Whether the page shows its conversation now, as its address says. */

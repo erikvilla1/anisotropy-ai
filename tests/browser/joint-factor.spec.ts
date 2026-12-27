@@ -65,7 +65,7 @@ async function start(page: Page, turns: Turn[]) {
       expect(cards).toBeGreaterThan(0);
       expect(records.length).toBeGreaterThan(0);
       for (const each of records) {
-        expect(space(each)).toMatch(/These numbers stand on (?:a strength|strengths) of .*\d (?:MPa|ksi|psi) for .* in shear.*, and (?:a load of [\d.,]+ (?:N\/mm|lb\/in)|no stated load)/);
+        expect(space(each)).toMatch(/These numbers stand on (?:a strength|strengths) of .*\d (?:MPa|ksi|psi) for .* in shear.*, and (?:a (?:pull|push) of [\d.,]+ (?:N\/mm|lb\/in)|no stated load)/);
         expect(space(each)).toMatch(/(?:The factor of safety of [\d.]+ is (?:counted once, on the load|not in them)|The factor of safety of each joint is counted once|No factor of safety is counted)/);
         expect(space(each)).toContain("No other lowering of a strength or raising of a load is counted.");
       }

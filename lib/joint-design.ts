@@ -37,9 +37,11 @@ const NOT_GIVEN: Record<string, string> = { soft: "the adhesive is too soft ther
 const partSaid = (found: Improved, side: "load_in" | "load_out"): string => { const name = found.adherends?.[side]?.trim(); return !name ? (side === "load_in" ? "the part the load comes in through" : "the part the load leaves through") : /^(?:the|an?|each)\s/i.test(name) ? name : `the ${name}`; };
 /** Whether the factor of safety is in the numbers of the inputs tried: it is in a stress, worked at the load stated times it, and in no load (amendment 50). A
  * stress past the load stated need not keep the order of the changes, so that is said of a load alone. */
+/** That the factor held is in none of the loads beside it. */
+export const factorNotIn = (factor: number): string => `The factor of safety of ${shown(factor)} is not in these loads.`;
 export const improvedFactor = ({ goal, factor }: Improved): string => goal === "peak"
   ? (factor ? `The factor of safety of ${shown(factor)} is in these stresses: they are at the load stated times it.` : "No factor of safety is in these stresses: they are at the load stated.")
-  : factor ? `The factor of safety of ${shown(factor)} is not in these loads. The order of the changes is the same with it.` : "The numbers here have no factor of safety in them. The order of the changes is the same with any.";
+  : factor ? `${factorNotIn(factor)} The order of the changes is the same with it.` : "The numbers here have no factor of safety in them. The order of the changes is the same with any.";
 /** What stands under the inputs tried on a bonded joint (ADR-0184 amendment 47): the values with no number and why, the steps not tried, and what the numbers do not check. */
 export function improvedUnder(found: Improved, uncounted: Uncounted = false): string[] {
   const why = new Map<string, string[]>();

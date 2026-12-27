@@ -1025,6 +1025,8 @@ export const thicknessesSaid = (rows: JointThickness[]): JointThickness[] => (ro
 /** What the two loads' elastic limits are not (amendment 22). */
 export const COMBINED_IS = "The adhesive yields where its two shear stresses together reach its shear strength, by von Mises' rule. Past that, the two loads at once are not worked, and none of these is the joint's strength.";
 
+/** What only `combinedLines` says: a load held while the other is raised, which no other answer works. */
+export const HELD_SAID = /\bheld \(\S+ of its own limit\)/;
 /** How the load along the joint and the shear load in its plane limit each other for one adhesive, a sentence each (amendment 22): each
  * alone, one with the other held, and both raised together, each with the end that yields first. */
 export function combinedLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {

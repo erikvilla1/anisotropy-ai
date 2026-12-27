@@ -191,7 +191,7 @@ function Answer({ answer, uncounted, stated, stale, problem, checked, basis: wor
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last joint that could be worked.</p> : null}
           <AnswerBasis lines={workedWith} />
           <h2 data-testid="joint-headline">{uncounted ? "Not judged, as part of what you wrote is not counted" : jointLead(report)}{stale ? " (updating for your last change)" : ""}</h2>
-          <p className="band-note" data-testid="joint-factor">{[...(uncounted ? [settles(uncounted)] : jointLead(report) === jointHeadline(report) ? [] : [`${jointHeadline(report)}.`]), ...safetyLines(report), ...stated, standsOn({ joints: [joint] }, report.safety?.factor ?? null, true)].join(" ")}</p>
+          <p className="band-note" data-testid="joint-factor">{[...(uncounted ? [settles(uncounted)] : jointLead(report) === jointHeadline(report) ? [] : [`${jointHeadline(report)}.`]), ...safetyLines(report), ...stated, standsOn({ joints: [joint], together: true }, report.safety?.factor ?? null, true)].join(" ")}</p>
           {report.adhesives.map((a, i) => (
             <dl key={i} className="band-rows" data-testid="joint-rows">
               {report.adhesives.length > 1 ? <div className="band-rows-of"><dt>{adhesiveName(a, i)}</dt></div> : null}

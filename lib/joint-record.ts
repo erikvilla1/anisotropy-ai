@@ -4,6 +4,7 @@
  * already. Pure: it reads what was said and computes no load. */
 import { factorPhrases, readable, runsOf, SAFETY_NAME } from "./factor-words";
 import { NO_FACTOR } from "./joint";
+import { factorNotIn } from "./joint-design";
 import { standsOn, type StandsOn } from "./joint-stands";
 import { shown } from "./repair";
 import type { Uncounted } from "./safety-factor";
@@ -127,8 +128,10 @@ const said = (item: Item): string => {
 export const recordSaid = (record: FactorRecord): string[] => record.map(said);
 /** The lines under a reply, and the one way its numbers leave the page: what they stand on is said last, always. `words` is all that the reply says: the factor counted is named here only where no word of it does. */
 export function recordLines(record: FactorRecord, counted: number | null, words: string, on: StandsOn): RecordLine[] {
-  const named = counted === null ? /\bno factor of safety\b/i.test(words) : words.includes(`factor of safety of ${shown(counted)}`) || words.includes(`own factor of safety`);
-  return [...(named ? [] : [{ text: counted === null ? NO_FACTOR : `The factor of safety of ${shown(counted)} is not in these numbers: they are at the load as stated.`, message: null }]),
+  // "The factor of safety of 1.5 is not in these loads" names the factor and counts it nowhere: it is no word that a line counts it, and it need not be said again
+  const rest = counted === null ? words : words.replaceAll(factorNotIn(counted), ""), denied = rest !== words;
+  const named = counted === null ? /\bno factor of safety\b/i.test(words) : rest.includes(`factor of safety of ${shown(counted)}`) || rest.includes(`own factor of safety`);
+  return [...(named || denied ? [] : [{ text: counted === null ? NO_FACTOR : `The factor of safety of ${shown(counted)} is not in these numbers: they are at the load as stated.`, message: null }]),
     ...record.map((item) => ({ text: said(item), message: item.why === "again" || item.why === "settled" || item.why === "replaced" || item.why === "within" ? null : item.message })),
     ...(record.some((item) => item.open) ? [{ text: "If one factor covers them, state it as “a factor of safety of 3” with your own number.", message: null }] : []),
     { text: standsOn(on, counted, counted !== null && named), message: null }];
