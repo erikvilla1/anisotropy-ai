@@ -10,7 +10,6 @@ import dataclasses
 import json
 import tomllib
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
