@@ -42,6 +42,7 @@ from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
 from .repair_load import LoadReason, load_read
+from .units_kept import asked_as, unit_reason as kept_reason
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
 REFUSALS = (ValueError, TypeError, KeyError, ArithmeticError)
@@ -259,6 +260,9 @@ def _span(text: Any, sentence: str, end: str, quote: str = "", wing: dict[str, A
         ways = {w for w in ways if w[0] is not None} or ways
         if ways:
             break
+    if not {kind for kind, _ in ways} - {None, "share"} and (reason := asked_as(
+            kept_reason(number, None, sentence, quote=quote, takes="length"), "Where is that along the half span, as a percentage or in the wing's own unit?")):
+        return None, f"its {what} {text!r}: {reason}"  # 20" and 2' are lengths, and no 20 % or 2 %
     if not ways:
         return number, None
     if len(ways) > 1:
@@ -310,6 +314,7 @@ def _ply_change(tool: str, args: dict[str, Any], sentence: str, parts: list[str]
     if reason:
         reasons.append(reason)
     count, reason = _count(args.get("count"), sentence, "count of plies")
+    reason = reason or asked_as(kept_reason(Decimal(count or 0), None, sentence, quote=quote, takes="count", words=COUNT_WORDS), "How many plies is that?")  # "2 mm of plies" is no 2 plies
     if reason:
         reasons.append(reason)
     start, reason = _span(args.get("from"), sentence, "from", quote, wing)

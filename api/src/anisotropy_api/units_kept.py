@@ -54,7 +54,8 @@ _LINE: Dims = (("N", 1), ("mm", -1))
 _STRESS: Dims = (("N", 1), ("mm", -2))
 # what a value of each kind is measured in: a load may be a whole force or a force for each unit of width
 _KINDS: dict[str, tuple[Dims, ...]] = {"N": (_LINE, _FORCE), "load": (_LINE, _FORCE), "force": (_FORCE, _LINE), "length": (_LENGTH,), "stress": (_STRESS,),
-                                       "modulus": (_STRESS,), "strength": (_STRESS,)}
+                                       "modulus": (_STRESS,), "strength": (_STRESS,), "amount": (_FORCE, _LINE, _LENGTH)}
+_READ_IN = ("mm", "N", "N/mm", "MPa")  # what a number with no unit is read in, unless the caller says otherwise
 
 _PREFIX_WORDS = {"": 1.0, "nano": 1e-9, "micro": 1e-6, "milli": 1e-3, "centi": 1e-2, "deci": 0.1, "deca": 10.0, "deka": 10.0, "hecto": 100.0, "kilo": 1e3,
                  "mega": 1e6, "giga": 1e9}
@@ -262,6 +263,7 @@ def read_unit(text: str) -> Unit | None:
     return found[0] if not rest or re.match(r"of\b|(?:per|/|each|an?)\s", rest, re.I) or _PARTS.match(rest.lstrip("/ ")) else None
 
 
+_OF_PLIES = re.compile(r"\s+of\s+(?:(?:the|more|extra|new|-?\d+)(?:[\s-]*(?:°|deg(?:rees?)?))?[\s-]+){0,3}(?:pl(?:y|ies)|layers?|laminate|material|carbon|glass)\b", re.I)
 _GAP = re.compile(r"\s*-?\s*[(\[]?\s*")
 _NUM = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?![\w.]*\d)"
 _LISTED = re.compile(rf"(?:\s*(?:,|/|;)\s*{_NUM})*\s*(?:,?\s*\b(?:and|or|to|through|by|then)\b|x|×|-|&|±|\+/-|,|/|;)\s*{_NUM}", re.I)
@@ -317,6 +319,7 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
     """Each place the message writes the number as a value of this kind, with its unit there. Where the step's own words hold the number, only
     those places count, and a unit is read on past their end. A number in a list takes the unit written after the last of it."""
     text, count = _tidy(sentence), takes == "count"
+    plies: list[Place] = []
     found: list[tuple[int, Place]] = []
     for match in _NUMBER.finditer(text):
         number, start = number_of(match.group()), match.end()
@@ -331,6 +334,8 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
                 continue
         beside = _unit_beside(text, start)
         said = match.group() + text[start:beside[1]] if beside else digits
+        if count and beside and _OF_PLIES.match(text, beside[1]):  # "2 mm of 0-degree plies": how thick, and never how many
+            plies.append(Place(beside[0], said))
         unit, own = beside[0] if beside else None, bool(beside)
         if unit is None and not count and not _A_COUNT.match(text, start) and (listed := _TRIPLE.match(text, start) or _LISTED.match(text, start)):
             borrowed = _unit_beside(text, listed.end())
@@ -344,7 +349,11 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
     for word in (name for name, number in (words or {}).items() if number == value):
         for match in re.finditer(rf"(?<![\w-]){re.escape(word)}(?!\w)", text, re.I):
             beside = _unit_beside(text, match.end())
+            if beside and _OF_PLIES.match(text, beside[1]):
+                plies.append(Place(beside[0], text[match.start():beside[1]]))
             found.append((match.start(), Place(beside[0] if beside else None, text[match.start():beside[1] if beside else match.end()])))
+    if plies:
+        return plies
     within = [m.span() for m in re.finditer(re.escape(_tidy(quote)), text, re.I)] if quote.strip() else []
     inside = [place for at, place in found if any(a <= at < b for a, b in within)]
     return inside or [place for _, place in found]
@@ -357,12 +366,13 @@ def _heads(text: str, given: Unit) -> bool:
 
 
 def unit_reason(value: Decimal | float, unit: str | None, sentence: str, *, quote: str = "", takes: str | None = None, words: Mapping[str, int] | None = None,
-                strips: bool = False) -> str | None:
+                strips: bool = False, read_in: Iterable[str] = _READ_IN) -> str | None:
     """Why a number's unit is not the one the message writes with it; None where it is, or where the message writes none.
 
     `unit`: the unit the engine will take, None for none. `quote`: the step's own words of the message. `takes`: the kind of value, where it is
     known ("N" a load per width, "force", "length", "stress", "modulus", or "count", which takes no unit); `words`: the counts written as words;
-    `strips`: a force over a stated width ("30 kN per 100 mm") may be given as its force, for the planner keeps the width beside it."""
+    `strips`: a force over a stated width ("30 kN per 100 mm") may be given as its force, for the planner keeps the width beside it;
+    `read_in`: the units the planner reads a bare number in."""
     number = abs(value if isinstance(value, Decimal) else Decimal(repr(value)))
     given = None if unit is None or not str(unit).strip() else read_unit(str(unit))
     if unit is not None and str(unit).strip() and given is None or not number:
@@ -372,9 +382,10 @@ def unit_reason(value: Decimal | float, unit: str | None, sentence: str, *, quot
         return None
     hard = [place for place in at if place.unit is not None and (given is not None or takes == "count" or not place.unit.soft)]
     told: list[Unit] = []
-    if given is None and takes in _KINDS:  # a bare number whose list or heading says mm, N or MPa is read in it by the planner that knows its kind
-        told = [place.unit for place in at if place.unit and not place.beside and place.unit.size == 1.0]
-        at = [Place(None, place.said) if place.unit and not place.beside and place.unit.size == 1.0 else place for place in at]
+    if given is None and takes in _KINDS:  # a bare number is read in the unit its list or heading says, where that is the unit bare numbers are read in
+        bare = [one for name in read_in if (one := read_unit(name))]
+        told = [place.unit for place in at if place.unit and not place.beside and any(place.unit.same(one) for one in bare)]
+        at = [Place(None, place.said) if not place.beside and place.unit in told else place for place in at]
         hard = [place for place in at if place.unit is not None and not place.unit.soft]
     every, wanted = all(place.unit is not None for place in at), _KINDS.get(takes or "", ())
     hard.sort(key=lambda place: place.unit is None or place.unit.dims not in wanted)  # the reason names the place that writes such a value, where one does
@@ -400,18 +411,26 @@ def _why(place: Place, unit: str | None) -> str:
     return f"the sentence writes {said}, and the step gives it {'with no unit' if unit is None else f'in {unit}'}"
 
 
-_WHY = re.compile(r"(?:^|: )the sentence writes (?P<said>.+?), and the step gives it (?:with no unit|in .+)$")
+_WHY = re.compile(r"(?:^|: )the sentence writes (?P<said>.+?), and the step gives it (?:with no unit|in [^“”]+?)(?:: ask “(?P<ask>[^”]+)”)?$")
+_ASKING = ": ask “{}”"  # what a planner adds to a reason to ask in its own words
 _IN_WHICH = {_LENGTH: "in mm or in inches", _FORCE: "in N or in lbf", _LINE: "in N/mm or in lb/in", _STRESS: "in MPa or in ksi"}
+
+
+def asked_as(reason: str | None, question: str) -> str | None:
+    """A reason with the question its planner wants put to the engineer in place of the general one."""
+    return None if reason is None else reason + _ASKING.format(question)
 
 
 def unit_question(reasons: Iterable[str]) -> str | None:
     """What the engineer is asked where a value's unit is all that stands in the way of the plan; None where anything else does."""
     said: list[str] = []
+    own: list[str] = []
     for reason in reasons:
         found = _WHY.search(reason)
         if not found:
             return None
         said.append(found["said"])
+        own += [found["ask"]] if found["ask"] else []
     said = list(dict.fromkeys(said))
     if not said:
         return None
@@ -420,5 +439,7 @@ def unit_question(reasons: Iterable[str]) -> str | None:
     beside = _unit_beside(text, number.end()) if number else None
     which = _IN_WHICH.get(beside[0].dims) if beside and len(said) == 1 else None
     named = " and ".join([", ".join(f"“{one}”" for one in said[:-1]), f"“{said[-1]}”"]) if len(said) > 1 else f"“{said[0]}”"
+    if own:
+        return f"Your message writes {named}. {' '.join(dict.fromkeys(own))}"
     return f"Your message writes {named}, and {'these units were' if len(said) > 1 else 'its unit was'} not kept in the plan. " + (
         f"What is the value {which}?" if which else "What are the values, each with its unit?" if len(said) > 1 else "What is the value, with its unit?")

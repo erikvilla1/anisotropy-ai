@@ -45,7 +45,7 @@ from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN
                         _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, LENGTH_IN_MM, line_load_unit, listed_angles, listed_thicknesses, lost_sign, numbers_written, turned_from_x, unit_named,
                         x_along_length)
 from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
-from .units_kept import unit_question
+from .units_kept import unit_question, unit_reason
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
@@ -627,6 +627,20 @@ def _value_reasons(change: dict[str, Any], sentence: str, quote: str = "") -> li
         if beside and all(beside):
             reasons.append(f"the sentence writes {setup_tools._written(abs(number))} {beside[0]}, and the step gives it with no unit")
     return reasons
+
+
+def _unit_kept(change: dict[str, Any], sentence: str, quote: str, content: dict[str, Any]) -> list[str]:
+    """Why a coupon's row that takes a length, a stress or a load is not given in the unit the sentence writes with its number (units_kept.py): one
+    that `_value_reasons` does not know, such as ft, tonnes or MN/m, was read as no unit."""
+    field = next((f for f in setup_tools._fields() if f["key"] == change.get("key")), {})
+    kind = field.get("unit")
+    if kind not in ("length", "stress", "force", "amount") or change.get("value") is None:
+        return []
+    labels = setup_tools.form_definition()["unit_systems"][setup_tools.units_of(setup_tools.form_of(content))]["labels"]
+    unit = str(change.get("unit") or "").strip()
+    found = (unit_reason(number, unit_named(unit) or unit or None, sentence, quote=quote, takes=kind, read_in=(labels["length"], labels["force"], labels["stress"]))
+             for number in numbers_written(str(change["value"])))
+    return [reason for reason in found if reason]
 
 
 def _letters(text: str) -> str:
@@ -1504,7 +1518,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             refuse(f"{named} is not a region of this model; it has {', '.join(sorted(regions)) or 'none'}")
             continue
         material = tool in ROW_TOOLS and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
-        value_reasons = [] if material or worked else _value_reasons(change, own, quote)
+        value_reasons = [] if material or worked else _value_reasons(change, own, quote) or ([] if plate else _unit_kept(change, own, quote, content))
         if value_reasons == [TOO_LONG]:  # never the whole plan for one field it could not read: the step is left out and its words listed
             # in the engineer's own words (ADR-0144 amendment 12); the model's value is never shown
             if _plain(quote) not in {_plain(u["quote"]) for u in out.unread}:

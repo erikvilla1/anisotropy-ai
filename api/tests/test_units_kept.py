@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from anisotropy_api.units_kept import places, read_unit, unit_question, unit_reason
+from anisotropy_api.units_kept import asked_as, places, read_unit, unit_question, unit_reason
 
 
 def why(value, unit, sentence, **more):
@@ -125,9 +125,10 @@ def test_the_steps_own_words_say_which_place_and_the_unit_is_read_past_them():
 def test_a_count_takes_no_unit():
     words = {"two": 2, "an": 1}
     assert "2 mm" in why("2", None, "add 2 mm of 0-degree plies", takes="count", words=words)
+    assert "2 mm" in why("2", None, "add 2 mm of 0-degree plies to 2 spars", takes="count", words=words)
     assert "two mm" in why("2", None, "add two mm of plies", takes="count", words=words)
     assert "an inch" in why("1", None, "add an inch of plies", takes="count", words=words)
-    for sentence in ("add 2 0-degree plies out to 2 m", "add two plies out to 2 m", "add 2 plies", "add 2 x 0.13 mm plies", "add 2 more"):
+    for sentence in ("add 2 0-degree plies out to 2 m", "add two plies out to 2 m", "add 2 plies", "add 2 x 0.13 mm plies", "add 2 more", "add 2 plies to the first 2 m of the span"):
         assert why("2", None, sentence, takes="count", words=words) is None, sentence
 
 
@@ -163,4 +164,6 @@ def test_an_unknown_unit_a_nought_and_a_number_not_written_say_nothing():
 def test_the_question_names_the_value_and_is_asked_only_where_the_unit_is_all_that_is_wrong():
     reason = why("2", "kN", "a load of 2 kN/cm")
     assert unit_question([reason]) == "Your message writes “2 kN/cm”, and its unit was not kept in the plan. What is the value in N/mm or in lb/in?"
+    assert unit_question([asked_as(why("2", None, "2 mm of plies", takes="count"), "How many plies is that?")]) == "Your message writes “2 mm”. How many plies is that?"
+    assert unit_question([f"step 1: {reason}", "step 2: " + why("10", None, "10 mil")]).startswith("Your message writes “2 kN/cm” and “10 mil”, and these units")
     assert unit_question([reason, "it names no part"]) is None and unit_question([]) is None
