@@ -4,7 +4,7 @@
  * failing, and the values, every row, the design rules and the assumptions folded under them. Drawn from what was kept with the answer. */
 
 import type { ReactNode } from "react";
-import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
+import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedImproveCheck, boltedMethod, boltedValues, keptStrengths, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
 import { workedOut } from "@/lib/joint-card";
 import { boltedSolvedLine } from "@/lib/bolted-other-case";
 import { inUnitsAsked } from "@/lib/bolted-units";
@@ -59,19 +59,19 @@ export function BoltedAnswerCard({ worked, asked, units = [], questions, uncount
 
 /** What a plan's step worked beside the answer: what would help, a layout chosen, or several values of one input. */
 export function BoltedExtraCard({ out, worked, old, uncounted = false, read = [], alone = false }: { /** no other card of this reply lists the values */ alone?: boolean; out: BoltedWorkedOut; worked: BoltedWorked; old?: ReactNode; uncounted?: Uncounted; read?: string[] }) {
-  if (out.kind === "improve") return <ImproveCard found={out} method={boltedMethod(worked.report)} old={old} used={usedOf(worked, alone, ["rows"])} folds={[valuesFold(worked, [], alone)]} />;
+  if (out.kind === "improve") return <ImproveCard found={out} check={boltedImproveCheck(out, worked.report, worked.table)} method={boltedMethod(worked.report)} old={old} used={usedOf(worked, alone, ["rows"])} folds={[valuesFold(worked, [], alone)]} />;
   if (out.kind === "size") {
-    const view = boltedSizeView(out, worked.report, uncounted);
+    const view = boltedSizeView(out, keptStrengths(worked), uncounted);
     return view ? <CompareCard testId="bolted-size" view={{ ...view, rest: [...view.rest, ...workedOut(read)] }} old={old}
       used={usedOf(worked, alone, [out.path])} folds={[valuesFold(worked, [], alone), ...(out.assumptions?.length ? [assumedFold(out.assumptions)] : [])]} />
       : <div className="ac-gap" data-testid="bolted-gap"><p><strong>That size could not be worked out</strong></p>{out.refused ? <p>{out.refused}</p> : null}</div>;
   }
-  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report, uncounted)} old={old} used={usedOf(worked, alone, ["rows"], false)} />;
+  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, keptStrengths(worked), uncounted)} old={old} used={usedOf(worked, alone, ["rows"], false)} />;
   return <BoltedCompareCard compared={out} worked={worked} old={old} alone={alone} />;
 }
 
 export function BoltedCompareCard({ compared, worked, old, alone = false }: { alone?: boolean; compared: BoltedCompared; worked: BoltedWorked; old?: ReactNode }) {
-  const view = boltedCompareView(compared, worked.report);
+  const view = boltedCompareView(compared, keptStrengths(worked));
   if (!view) return <div className="ac-gap" data-testid="bolted-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}</div>;
   return <><StandingWarning lines={comparedWarning(worked.table, [[compared.path]])} /><CompareCard testId="bolted-compare" view={view} old={old} used={usedOf(worked, alone, [compared.path])} folds={[valuesFold(worked, [], alone)]} /></>;
 }

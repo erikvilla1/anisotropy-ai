@@ -456,6 +456,14 @@
      "value": 460.0
     }
    ],
+   "parts": {
+    "inner": {
+     "is": "the plate"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
    "change_said": true,
    "width": 32.0,
    "spread": 1.2545454545454544,

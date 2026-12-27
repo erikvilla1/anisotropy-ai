@@ -766,6 +766,40 @@ test("every answer read from the result says under it which case was solved, who
   await expect(line).toHaveCount(said);
 });
 
+test("a hole said and not run is never answered from the coupon without it, and the answer says what was not run", async ({ page }) => {
+  await mockApi(page, { checks: [], solves: [] }, { allTests: false });
+  await page.route(API, async (route) => { // the service works no preview of the change, so the result stays the one before it
+    if (new URL(route.request().url()).pathname !== "/v1/coupon-jobs/live") return route.fallback();
+    return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: "This setup could not be worked." }) });
+  });
+  const form = { units: "mm-MPa", input: "tension", library: "im7-8552", ply_1: "45", ply_2: "0", ply_3: "-45", ply_4: "90", symmetric: "yes" }, at = "2026-12-01T00:00:00.000Z";
+  await page.addInitScript((project) => { if (!window.localStorage.getItem("anisotropy.projects.v1")) window.localStorage.setItem("anisotropy.projects.v1", project); },
+    JSON.stringify([{ id: "local-hole", kind: "fea", name: "Coupon", form, plate: { supports: [], loads: [] }, created: at, updated: at }]));
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("build-button").click();
+  await solvedBesideTree(page);
+  const box = page.getByLabel("Message the coupon assistant", { exact: true }), last = page.locator(".chat-assistant").last();
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  await say("Does it hold now?");
+  await expect(last.getByTestId("chat-failure")).toBeVisible();
+  await expect(last.getByTestId("chat-not-run")).toHaveCount(0);
+  await say("use a 6 mm hole");
+  await expect(page.locator(".chat-user").last()).toHaveText(/use a 6 mm hole/);
+  for (const text of ["Does it hold with the 6 mm hole?", "What load does it fail at with a 6 mm hole?", "Does it hold with the hole?", "Does it hold now?"]) {
+    await say(text);
+    await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
+    await expect(last).not.toContainText(/\d N\b|holds/);
+  }
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-not-run.png` });
+  await say("What load does it fail at?"); // names no case: the coupon solved, said, and what was not run
+  await expect(last.getByTestId("chat-failure")).toBeVisible();
+  await expect(last.getByTestId("chat-solved-for")).toContainText("25 mm wide, 250 mm long.");
+  await expect(last.getByTestId("chat-not-run")).toHaveText("The setup on the page now says a hole of 6 mm. That has not been run.");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-not-run-plain.png` });
+  await say("Does it hold with no hole?");
+  await expect(last.getByTestId("chat-failure")).toBeVisible();
+});
+
 test("an own ply's E1 changed in words keeps its strengths, and the page says so until they are stated, after a reload too", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   await mockApi(page, calls, { allTests: false });
@@ -1557,6 +1591,35 @@ test.describe("the model tree", () => {
     expect([sent.input, sent.test, sent.span, sent.control, sent.value, sent.tab_length, sent.standard, sent.overhang])
       .toEqual(["tension", "three-point bending", 64, "force", 100, undefined, undefined, undefined]);
     expect(browserErrors).toEqual([]);
+  });
+
+  test("a tensile load keeps the hole of an open-hole coupon in the run", async ({ page }) => {
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false });
+    await page.addInitScript(() => {
+      if (window.sessionStorage.getItem("seeded")) return;
+      window.sessionStorage.setItem("seeded", "yes");
+      const now = new Date().toISOString(), plies = Object.fromEntries(["45", "0", "-45", "90"].map((angle, i) => [`ply_${i + 1}`, angle]));
+      window.localStorage.setItem("anisotropy.projects.v1", JSON.stringify([{ id: "local-open-hole", kind: "fea", name: "Open hole",
+        form: { units: "mm-MPa", test: "open-hole tension", standard: "none", library: "im7-8552", ...plies, symmetric: "yes", length: "300", width: "36", tab_length: "50", hole_diameter: "6" },
+        plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon", created: now, updated: now }]));
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true }), note = page.getByTestId("panel-test").locator(".ws-panel-note");
+    const sent = () => (calls.checks.at(-1) as { values: Record<string, unknown> } | undefined)?.values ?? {};
+    await message.fill("tensile load 12 kN");
+    await message.press("Enter");
+    await expect.poll(() => [sent().test, sent().hole_diameter, sent().value]).toEqual(["open-hole tension", 6, 12000]);
+    await expect(note).toHaveText("Open-hole tension, no standard");
+    const chat = page.locator(".chat-assistant");
+    await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(1);
+    // a message that names the plain test changes it, and says that the hole is left out
+    await message.fill("use ASTM D3039");
+    await message.press("Enter");
+    await expect(note).toContainText("Unnotched tension");
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
+    await expect.poll(() => sent().hole_diameter).toBeUndefined();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-kept.png` });
   });
 
   test("an open-hole coupon sent from CAD shows its hole among the sizes, and the run is sent its test, no standard and the hole (ADR-0089 amendment 9)", async ({ page }) => {
