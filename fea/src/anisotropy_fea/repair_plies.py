@@ -457,9 +457,9 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     stage("build")
     built = build_plies_model(repair, element_size_m=element_size_m, fine_m=fine_m, units=units, most_elements=most_elements, unrepaired=unrepaired)
     try:
-        # a break across the fibres on the cut at the repair's middle is carried in the whole slice (amendment 16); the panel
-        # without its repair is let go there at once, with no energy to count twice
-        holder = Holder(built.model, tied=built.end, on_cut=None if unrepaired else np.flatnonzero((built.built.mesh.cell[:, 0] == 0) & ~built.plies.snaps))
+        # from the first break across the fibres on, wherever it begins, the whole slice is carried (amendment 16): the half breaks
+        # alike on both sides, and on the cut twice over. The panel without its repair is let go at once, with no energy to spend
+        holder = Holder(built.model, tied=built.end, on_cut=None if unrepaired else np.flatnonzero(~built.plies.snaps))
     except BondError as error:
         raise BondRunError(str(error)) from error
     check_far_field(built.built, holder.unit, 1.0)
