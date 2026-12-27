@@ -435,3 +435,14 @@ test("a past run or an imported model is compared with its own width, length, ta
     for (const words of other) assert.notEqual(otherCase(`largest stress with ${words}`, elsewhere, held), null, `${name}: ${words}`);
   }
 });
+
+test("a level in words is guarded as the same level in figures (ADR-0099 amendments 20 and 21)", () => {
+  const read = (text: string) => otherCase(text, form, solved)?.named ?? null;
+  for (const [words, figures] of [["does it hold with a factor of safety of two and a half?", "does it hold with a factor of safety of 2.5?"], ["does it hold if the load goes up by half?", "does it hold if the load goes up by 50%?"],
+    ["does it hold at five and a half times the tension?", "does it hold at 5.5 times the tension?"], ["does it hold at three quarters of the load?", "does it hold at 75% of the load?"],
+    ["does it hold at eleven times the load?", "does it hold at 11 times the load?"]]) { assert.equal(read(words), null, words); assert.equal(read(figures), null, figures); }
+  for (const [words, figures] of [["what is the largest stress at two and a half times the load?", "what is the largest stress at 2.5 times the load?"], ["what is the largest stress at three quarters of the load?", "what is the largest stress at 75% of the load?"],
+    ["does it hold with a width of two and a half inches?", "does it hold with a width of 2.5 inches?"]]) { assert.ok(read(words), words); assert.deepEqual(read(words), read(figures)); }
+  // a multiple that is not read as one number is never answered from the load solved
+  for (const text of ["what is the largest stress at a couple and a half times the load?", "what is the largest stress at 1.5 load?", "what is the largest stress if the width is cut in half?"]) assert.ok(read(text), text);
+});
