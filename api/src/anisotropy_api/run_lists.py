@@ -446,6 +446,9 @@ def _received(number: _Number, said: str, holders: list[list[Value]], every: lis
 _KINDS = frozenset({"mm", "N", "Pa", "N/mm", "N*mm", "N*mm/mm", "degC", "degF", "degK", "kg", "g", "deg", "%"})
 
 
+_AFTER_A_NUMBER = re.compile(r"\d\s*-?\s*$")
+
+
 def _beside(said: str, number: _Number, known: set[str]) -> list[tuple[int, int]]:
     """The words that say what a number is, but for the ones known: those just before it, back to a word that joins another thought ("a
     safety factor of 1.5"), and the noun after it ("0.5 mm elements")."""
@@ -454,6 +457,8 @@ def _beside(said: str, number: _Number, known: set[str]) -> list[tuple[int, int]
     edge = number.start
     for word in reversed(before[-5:]):
         if _BREAK.search(said, word.end(), edge) or re.search(r"\d", said[word.end():edge]):
+            break
+        if _AFTER_A_NUMBER.search(said, 0, word.start()) and _one_unit(word.group()):  # "5 kN at 82 °C": the unit of the number before
             break
         if word.group() in ("of", "is", "to", "at", "by", "than", "about"):
             edge = word.start()

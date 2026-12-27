@@ -164,6 +164,13 @@ def test_a_word_beside_a_size_the_run_takes_is_shown_where_it_says_something_of_
     assert lists(said, step("size", quote, key="width", value="30", unit="mm"), RUN).not_used == listed
 
 
+@pytest.mark.parametrize("load,value,unit", [("5 kN", "5", "kN"), ("5000 N", "5000", "N")])
+def test_the_unit_of_a_load_the_run_takes_is_no_name_of_the_number_after_it(load, value, unit):
+    said = f"Pull it with {load} at 82 °C and run it"
+    steps = (step("setting", f"Pull it with {load}", key="control", value="force"), step("setting", f"with {load}", key="value", value=value, unit=unit), RUN)
+    assert lists(said, *steps).not_used == ["82 °C"]
+
+
 @pytest.mark.parametrize("how,listed", [("by a cyclic 2 mm stroke", ["cyclic"]), ("2 mm cyclically", ["cyclically"]), ("2 mm", [])])
 def test_how_a_load_is_put_on_is_shown_where_the_run_does_not_take_it(how, listed):
     said = f"Move the top grip {how}. run it"

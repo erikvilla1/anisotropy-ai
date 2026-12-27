@@ -82,11 +82,12 @@ Known limits:
 - A blank row the software fills and that can change the answer stands open and not folded: no load given, or an own ply without all five strengths, for which no failure is judged.
 - A setup whose test is not on offer (four-point bending) is sent as an unnotched tension coupon. The card says so as a stand-in, with the sizes the run leaves out.
 - A layup, a material or a total thickness the message repeats and the run has is not listed, however it is written.
+- The message's words stand first on the card, as on the wing's and the repair's: what the run keeps is a whole description of the coupon and would push them down.
 - Known limits: words that only say how the work is asked for ("skip", "50 times") may be listed, and so may a name given to a load the run takes ("the 8 kN service load").
 
 ## Why (evidence)
 
-- `api/tests/test_run_lists_coupon.py` holds both lists on coupons' and plates' plans.
+- `api/tests/test_run_lists_coupon.py` holds both lists on coupons' and plates' plans, and `tests/browser/workspace.spec.ts` the coupon's card.
 
 - `api/tests/test_run_lists_draft.py` holds both lists on drafts, and `tests/browser/draft.spec.ts` the card.
 
