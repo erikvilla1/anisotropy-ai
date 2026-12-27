@@ -207,17 +207,21 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
     return "\n".join(out) + "\n"
 
 
+UPRIGHT = 1e-8  # a local y leaning off global z by less is along it: its lean is roundoff, which says nothing of the first turn
+
+
 def system_angles(x: np.ndarray, z: np.ndarray) -> tuple[float, float, float]:
     """The three angles of Mechanical APDL's `LOCAL` command, degrees, for the system whose x and z are these unit vectors: THXY about
     the local Z (x toward y), then THYZ about the local X (y toward z), then THZX about the local Y (z toward x), so its axes are the
     columns of Rz(THXY) Rx(THYZ) Ry(THZX)."""
     y = np.cross(z, x)
     r = np.column_stack([x, y, z])
-    b = math.asin(max(-1.0, min(1.0, float(r[2, 1]))))
-    if abs(math.cos(b)) < 1e-9:  # the local y along global z: the first and third turns are about one axis, so the third is none
-        a, c = math.atan2(float(r[1, 0]), float(r[0, 0])), 0.0
+    level = math.hypot(float(r[0, 1]), float(r[1, 1]))  # how far the local y leans off global z
+    if level < UPRIGHT:  # the local y along global z: the first and third turns are about one axis, so the third is none
+        a, b, c = math.atan2(float(r[1, 0]), float(r[0, 0])), math.copysign(math.pi / 2, float(r[2, 1])), 0.0
     else:
-        a, c = math.atan2(-float(r[0, 1]), float(r[1, 1])), math.atan2(-float(r[2, 0]), float(r[2, 2]))
+        a, b, c = (math.atan2(-float(r[0, 1]), float(r[1, 1])), math.atan2(float(r[2, 1]), level),
+                   math.atan2(-float(r[2, 0]), float(r[2, 2])))
     return math.degrees(a), math.degrees(b), math.degrees(c)
 
 

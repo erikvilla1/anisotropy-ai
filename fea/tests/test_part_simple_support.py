@@ -20,7 +20,7 @@ from test_plate_step import Drawn
 from anisotropy_engine.laminate import abd_matrices
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
-from anisotropy_fea.part_files import FIRST_SYSTEM, abaqus_file, ansys_file, system_axes
+from anisotropy_fea.part_files import FIRST_SYSTEM, abaqus_file, ansys_file, system_angles, system_axes
 from anisotropy_fea.part_solve import (
     AXES_CHECK,
     MESH_CHECK,
@@ -39,6 +39,7 @@ from anisotropy_fea.part_solve import (
     solve,
     write_deck,
 )
+from anisotropy_fea.write_abaqus import number
 
 X, Y, Z = np.eye(3)
 TURNED_BY = (0.4, 0.7, 0.3)  # the turned plate: about z, then x, then z again (radians)
@@ -347,7 +348,7 @@ def about_z(degrees: float) -> np.ndarray:
     return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
 
 
-TURNS = {"along the axes": np.eye(3), "at 30 degrees": about_z(30), "at 85 degrees": about_z(85), "in space": turn()}
+TURNS = {"along the axes": np.eye(3), "at 25 degrees": about_z(25), "at 30 degrees": about_z(30), "at 85 degrees": about_z(85), "in space": turn()}
 
 
 @pytest.fixture(scope="module")
@@ -468,7 +469,7 @@ def read_back(solved, text: str) -> np.ndarray:
 @needs_ccx
 @pytest.mark.parametrize("load", ["pull", "moment", "pull beside", "pressure"])
 def test_each_file_puts_the_stated_load_on_every_node_along_the_axes_the_file_gives_it(ends, load):
-    for name in ("along the axes", "at 30 degrees", "in space"):
+    for name in ("along the axes", "at 25 degrees", "at 30 degrees", "in space"):
         solved, _ = solved_at(ends, name, load)
         applied = solved.applied
         couples = np.zeros_like(applied.nodal) if applied.couples is None else applied.couples
@@ -504,3 +505,20 @@ def test_loads_as_read_leaves_the_loads_given_and_every_node_held_in_the_parts_a
     # a load along one of the node's axes is written along it alone, with no line of roundoff beside it
     along, _ = loads_as_read(Applied(np.array([R[1] * 10.0]), {}), held_groups({0: Hold((2, 3, 4), R)}))
     assert np.count_nonzero(along) == 1 and along[0, 1] == pytest.approx(10.0)
+
+
+def test_the_ansys_files_angles_give_each_edges_own_axes_back_at_every_angle_of_the_drawing():
+    """An edge of a plate in the xy plane has its second or third axis along z, where two of `LOCAL`'s three turns are about one axis: a
+    rounding step off z wrote the first turn as none, and the nodes turned onto the part's x axis whatever the edge's angle."""
+    for half in range(1, 360):
+        t = np.array([math.cos(math.radians(half / 2)), math.sin(math.radians(half / 2)), 0.0])
+        for hold in (node_hold([Z, t], [np.cross(t, Z)]), node_hold([Z], [np.cross(t, Z)])):
+            if hold.axes is None:
+                continue
+            for lean in (0.0, 1e-16, 1e-12, 1e-9, 1e-8, 1e-7, 1e-5):  # turned off z by a rounding step, and by more than one
+                tilt = np.array([[1, 0, 0], [0, math.cos(lean), -math.sin(lean)], [0, math.sin(lean), math.cos(lean)]])
+                x, _, z = hold.axes @ tilt.T
+                for short in (1.0, 1 - 2 ** -53, 1 - 2 ** -52):  # and a unit vector a rounding step short of one
+                    written = [float(number(v)) for v in system_angles(x * short, z)]
+                    stated = np.column_stack([x, np.cross(z, x), z])
+                    assert np.abs(system_axes(*written) - stated).max() < 1e-7, (half / 2, lean, short)
