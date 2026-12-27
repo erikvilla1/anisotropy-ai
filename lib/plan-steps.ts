@@ -4,7 +4,7 @@
  * holds: the approval, the job as it is polled, the QA reading and the answer. Pure, so `tests/plan-steps.test.ts` holds it.
  */
 import { EDGE_NORMAL } from "./plate-edits";
-import type { JobStatus, Plan, PlanRole, PlanStep, StepState } from "./studio-api";
+import { VALUE_HOWS, type JobStatus, type Plan, type PlanRole, type PlanRunCard, type PlanStep, type StepState } from "./studio-api";
 import { runHeadline, runProblem } from "./studio-copy";
 import type { QaReading } from "./plan-qa";
 
@@ -153,6 +153,32 @@ export function runLists(plan: Pick<Plan, "also_uses" | "not_used" | "steps"> & 
   return { usesHeading: draft ? "The draft also has" : "The run also uses", uses, folded: folded.length ? { summary: `${uses.length ? "And" : "The run also uses"} ${named.join(" and ")} (${folded.length})`, lines: folded.map((u) => u.says) } : null,
     unusedFirst: draft || ["wing", "repair", "coupon", "plate"].includes(plan.kind ?? ""), unusedHeading: `You said, and the ${draft ? "draft" : runs ? "run" : "plan"} does not use`,
     unused: unused.map((words) => words.replace(/^[a-z]+\b/, (first) => first[0].toUpperCase() + first.slice(1))) };
+}
+
+/** What a plan's card says of its run where the page has the run card (ADR-0251 amendment 2): the message in pieces under the lines that say
+ * what the marks mean, and the run's values in groups by where they came from. */
+export type RunCardShown = { pieces: PlanRunCard["message"]; says: string; usesHeading: string; groups: { how: string; heading: string; rows: { what: string; value: string }[] }[];
+  folded: { summary: string; groups: RunCardShown["groups"] } | null };
+export function runCard(plan: Pick<Plan, "run_card" | "steps" | "kind">): RunCardShown | null {
+  const card = plan.run_card;
+  if (!card) return null;
+  const of = plan.kind, it = plan.steps.some((s) => s.role === "Solver") ? "run" : "plan";
+  const headings: Record<PlanRunCard["uses"][number]["how"], string> = {
+    plan: "Set by the plan, not found in your message: check these", message: "From your message", change: `On this ${of} after the plan's changes`,
+    before: `Already on this ${of}`, example: `Already on this ${of}, the same as on the example ${of}`, library: "From the library", software: "Set by the software" };
+  const groups = VALUE_HOWS.map((how) => ({ how: how as string, heading: headings[how], rows: card.uses.filter((u) => u.how === how).map(({ what, value }) => ({ what, value })) })).filter((g) => g.rows.length);
+  const folded = groups.filter((g) => FOLDED_HOWS.includes(g.how)), open = groups.filter((g) => !FOLDED_HOWS.includes(g.how));
+  return { pieces: card.message, usesHeading: `This ${it} uses`, groups: open,
+    says: `The ${it} took only the marked words and nothing from the rest. Some numbers and conditions it did not take are underlined. The ${of} may already have the same value: see the list below.`
+      + (plan.steps.some((s) => s.tool === "answer") ? " Your question is answered from the result and changes nothing in the run." : ""),
+    folded: folded.length ? { summary: `The library's values and the software's settings (${folded.reduce((n, g) => n + g.rows.length, 0)})`, groups: folded } : null };
+}
+const FOLDED_HOWS: readonly string[] = ["library", "software"];
+
+/** The words the plan says no step took, each with its reason, without any the run did take a value from: the marked message says those. */
+export function unreadBeside(plan: Pick<Plan, "run_card" | "unread">): Plan["unread"] {
+  const used = (plan.run_card?.message ?? []).filter((p) => p.kind === "used").map((p) => p.text.toLowerCase());
+  return plan.unread.filter((u) => !used.some((words) => u.quote.toLowerCase().includes(words)));
 }
 
 /** Said under every plan before its approval, whatever its lists hold: they are made by matching numbers and a few named choices, so a list

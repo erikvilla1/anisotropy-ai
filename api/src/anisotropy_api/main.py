@@ -3263,6 +3263,8 @@ def _make_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     now = dt.datetime.now(dt.timezone.utc)
     words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
     lists = {"also_uses": made.also_uses, "not_used": made.not_used} if made.also_uses or made.not_used else {}  # ADR-0251
+    if made.run_card is not None:
+        lists = {"card": made.run_card}
     beside = [{"job": job["job"], "name": job.get("name"), "closed": job.get("closed")} for job in past_jobs or []] if calls else []
     trace = _trace(request)
     if trace is not None:  # a stage's plan names the request it is part of and its stage (ADR-0191)

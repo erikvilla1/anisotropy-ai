@@ -1,39 +1,19 @@
-"""The two lists of what a wing's run really uses (`run_lists`, ADR-0251), made for a wing's plan from the plan and the wing it changes.
-
-A wing's step takes six things and no other: a part, a ply angle, a count, two places along the half span and a placement. A place with no
-number ("near the root") beside a change along the whole half span is said as a stand-in: the plan took no stretch from it."""
+"""What a wing holds, in words, as a first draft's card says it (`draft_run_lists`, ADR-0251). A wing's own plan has its card in `wing_run_card`."""
 
 from __future__ import annotations
 
-import re
 from typing import Any, Iterable
 
 from anisotropy_engine.layup_rules import RuleLimits
 from anisotropy_engine.library import library_core, library_material, strength_dataset
-from anisotropy_engine.wing.changes import EDGE, PARTS, PlyChange, _stretches, stack_words
-from anisotropy_engine.wing.wing_file import INCH, WING_UNITS
+from anisotropy_engine.wing.changes import PARTS, _stretches, stack_words
+from anisotropy_engine.wing.wing_file import WING_UNITS
 
-from . import library_lines, planner_kinds, run_lists, tool_list
-from .example_wing import EXAMPLE
+from . import library_lines
 
-# What each step does in the words engineers use for it, as `part_run_lists.MEANS`: only words the step really takes, or its purpose
-MEANS: dict[str, str] = {
-    "add_plies": "add adding added put insert more extra additional plies ply layer layers thicken thicker reinforce strengthen stiffen build up each "
-                 "both along whole entire full span over all laminate layup stack wing half",
-    "remove_plies": "remove removing removed take taking delete drop fewer less plies ply layer layers thin thinner lighten lighter each both along whole "
-                    "entire full span over all laminate layup stack wing half",
-    "analyze": "layup layups airfoil speed shape analyze analyse analysis run solve work calculate calculation compute hand quick wing case cases margin margins safety mass weight tip "
-               "deflection twist frequency frequencies divergence reversal flutter lowest governs strength buckling pass passes result results",
-    "check": "layup layups airfoil speed shape check run solve finite element fe fea model analysis verify verification compare hand calculation wing margin margins safety deflection "
-             "strength buckling core shear lowest governs result results case cases",
-}
-KEPT = ", kept from before"
 SPEEDS = {"stall_flaps": "stall with flaps", "stall_clean": "stall clean", "cruise": "cruise", "dive": "dive", "flutter": "flutter",
           "positive_maneuver": "positive maneuver", "negative_maneuver": "negative maneuver"}
 CRITERIA = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu", "max_strain": "maximum strain", "hashin": "Hashin"}
-# A place along the span with no number, which no step can take unless it is the root or the tip itself. "The outer ply" is none.
-_PLACE = re.compile(r"\b(?:(?:near|close to|around|towards?|at|by|in|over|on)\s+(?:the\s+)?)?(?:root|tip|inboard|outboard|mid-?span|midway|(?:inner|outer|innermost|outermost|"
-                    r"middle)\s+(?:half|third|quarter|part|section|portion|span|panel|bay|end))\b", re.IGNORECASE)
 
 
 def _n(value: Any) -> str:
@@ -43,55 +23,6 @@ def _n(value: Any) -> str:
 def _listed(values: Iterable[Any]) -> str:
     words = [_n(v) for v in values]
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
-
-
-def _changes(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [s for s in steps if s.get("tool") in planner_kinds.WING_CHANGES and isinstance(s.get("change"), dict)]
-
-
-def _whole(change: dict[str, Any]) -> bool:
-    return change["start"] < EDGE and change["end"] > 1 - EDGE
-
-
-def _as_written(step: dict[str, Any], wing: dict[str, Any]) -> dict[str, Any]:
-    """A change's step with its two places in every way a sentence may write them: counted from the root or from the tip, as a percentage, a
-    share or a length of the half span (`planner_kinds._span` reads them all), and both signs of an angle written once with ±."""
-    change = step["change"]
-    half = wing["geometry"]["half_span"] * WING_UNITS[wing["units"]]["length"][0]
-    ways: list[str] = []
-    for place in (change["start"], change["end"]):
-        if EDGE < place < 1 - EDGE:
-            for share in (place, 1 - place):
-                ways += [f"{100 * share:.6g} %", f"{share:.6g}", f"{half * share:.6g} m", f"{half * share / INCH:.6g} in"]
-    stretch = change["end"] - change["start"]
-    if ways:
-        ways += [f"{100 * stretch:.6g} %", f"{stretch:.6g}", f"{half * stretch:.6g} m", f"{half * stretch / INCH:.6g} in", "from the root from the tip"]
-    ways += [f"{abs(change['angle']):g} degrees", f"{abs(change['angle']):g} plies"]
-    return {**step, "line": f"{step['line']} {'; '.join(ways)}"}
-
-
-def not_used(sentence: str, steps: list[dict[str, Any]], unread: Iterable[str], wing: dict[str, Any], held: Iterable[str]) -> list[str]:
-    """What the sentence says that the wing's run does not hold. `held` is what the run takes of the wing itself, as the card says it."""
-    changing = [id(s) for s in _changes(steps)]
-    # places a change took by the root's or the tip's own word are on its line; a whole span has neither
-    read = [_as_written(s, wing) if id(s) in changing else s for s in steps]
-    tools = list(dict.fromkeys(str(s.get("tool")) for s in steps))
-    words = tool_list.step_words("wing_planner", planner_kinds.WING_RUNS, "wing")
-    holds = [*held, *_said_otherwise(wing), *(entry["says"] for entry in _folded(wing, set(tools)) if entry["how"] == "library")]
-    return run_lists.not_used(sentence, read, runs=(*planner_kinds.WING_RUNS, *planner_kinds.WING_CHANGES), unread=unread, holds=holds,
-                              run_words=[words[t][0] for t in tools if t in words],
-                              names=[*(MEANS[t] for t in tools if t in MEANS), *(PARTS[p] for p in planner_kinds.wing_parts(wing)), "plus minus"])
-
-
-def _said_otherwise(wing: dict[str, Any]) -> list[str]:
-    """The wing's plain factors and speeds in the other words a sentence has for them."""
-    env, speed = wing["envelope"], wing["envelope"]["speed_unit"]
-    ultimate = _n(env["ultimate_factor"])
-    out = [f"factor of safety {ultimate}", f"safety factor {ultimate}", f"{ultimate} ultimate factor", f"{ultimate} factor of safety", f"{ultimate} safety factor"]
-    if env.get("proof_factor") is not None:
-        out.append(f"{_n(env['proof_factor'])} proof factor")
-    out += [f"{_n(abs(env[key]))} {word}" for key in ("positive_load_factor", "negative_load_factor") for word in ("g", "load factor")]
-    return out + [f"{_n(v)} {speed} {SPEEDS.get(name, name)} speed" for name, v in (env.get("speeds") or {}).items()]
 
 
 def _density(units: dict[str, Any]) -> str:
@@ -196,14 +127,6 @@ def _wing_lines(wing: dict[str, Any], lines: Iterable[str], tools: Iterable[str]
     return out
 
 
-def held_by(wing: dict[str, Any], steps: list[dict[str, Any]]) -> list[tuple[str, bool]]:
-    """What the plan's run takes of the wing as its changes leave it, each with whether it is still the example wing's own."""
-    after = planner_kinds.changed_wing(wing, steps) or wing
-    tools = {str(s.get("tool")) for s in steps}
-    return [(says, all(wing.get(t) == EXAMPLE.get(t) for t in tables) and wing["units"] == EXAMPLE["units"])
-            for says, tables in _wing_lines(after, [str(s.get("line")) for s in _changes(steps)], tools)]
-
-
 ELEMENT_SIZE_MM = 40.0  # as `wing_check.ELEMENT_SIZE_MM`, held to it by a test
 _LIMITS = RuleLimits()
 _RULES = {"min_percent": 100 * _LIMITS.min_share, "max_in_a_row": _LIMITS.max_in_a_row, "drop_ratio": _LIMITS.drop_ratio, "max_dropped": _LIMITS.max_dropped}
@@ -256,25 +179,3 @@ def _folded(wing: dict[str, Any], tools: set[str]) -> list[dict[str, str]]:
     if not wing.get("design_rules"):
         out.append({"how": "standard", "says": f"Layup design rules the software sets, as the wing sets none: {_rules_words(_RULES)}"})
     return out
-
-
-def _places(quote: Any) -> list[str]:
-    """The places along the span a quote names, none where it names both ends of the span."""
-    found = [m.group() for m in _PLACE.finditer(str(quote or ""))]
-    ends = " ".join(found).lower()
-    return [] if "root" in ends and "tip" in ends else list(dict.fromkeys(found))
-
-
-def also_uses(wing: dict[str, Any], steps: list[dict[str, Any]], held: Iterable[tuple[str, bool]]) -> list[dict[str, str]]:
-    """What the wing's run takes that the sentence did not say. A plan that runs nothing sends nothing, so it has no such list."""
-    tools = {str(s.get("tool")) for s in steps}
-    if not tools & set(planner_kinds.WING_RUNS):
-        return []
-    out = [{"how": "example", "says": f"{says}, the example's"} if example else {"how": "kept", "says": f"{says}{KEPT}"} for says, example in held]
-    for step in _changes(steps):
-        said = _places(step.get("quote"))
-        if said and _whole(step["change"]):
-            out.append({"how": "stand-in", "says": f"{PlyChange(**step['change']).count} plies over the whole half span of {PARTS[step['change']['part']]}: "
-                                                   f"the plan took no stretch from “{'”, “'.join(said)}”"})
-    out.sort(key=lambda entry: entry["how"] != "stand-in")  # a place not taken stands above the wing's own long description
-    return out + _folded(wing, tools)

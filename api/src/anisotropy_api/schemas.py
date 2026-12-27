@@ -2519,6 +2519,29 @@ class PlanAlsoUses(Contract):
     says: str
 
 
+class PlanMessagePiece(Contract):
+    """A piece of the engineer's message as a plan's card shows it (ADR-0251 amendment 2): `used`, words the run took a value from; `noted`, a
+    number or a named condition it took nothing from; `plain`, any other words. The pieces put together are the message."""
+
+    kind: Literal["used", "noted", "plain"]
+    text: str
+
+
+class PlanRunValue(Contract):
+    """Values a plan's run is sent, under what they are, and where they came from (`run_card.HOW`)."""
+
+    how: Literal["plan", "message", "change", "before", "example", "library", "software"]
+    what: str
+    value: str
+
+
+class PlanRunCard(Contract):
+    """What a plan's card says of its run before the approval: the message in pieces, and every value the run is sent."""
+
+    message: list[PlanMessagePiece]
+    uses: list[PlanRunValue]
+
+
 class ReadingRequest(Contract):
     """A stated problem to read into fields before anything is set up (ADR-0233), with the words the engineer added after seeing a
     reading of it, oldest first."""
@@ -2606,11 +2629,12 @@ class PlanOutput(Contract):
     # (ADR-0251), both worked out by code before the approval. Each key is left out when its list is empty.
     also_uses: list[PlanAlsoUses] = []
     not_used: list[str] = []
+    run_card: PlanRunCard | None = None  # in place of the two lists where the page has it (ADR-0251 amendment 2); left out where there is none
 
     @model_serializer(mode="wrap")
     def _says_only_what_there_is(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         answered = handler(self)
-        for key in ("past_jobs", "also_uses", "not_used"):
+        for key in ("past_jobs", "also_uses", "not_used", "run_card"):
             if not answered.get(key):
                 answered.pop(key, None)
         return answered
@@ -2627,7 +2651,8 @@ class PlanOutput(Contract):
                    created_at=row.created_at.isoformat(), approved_at=None if row.approved_at is None else row.approved_at.isoformat(),
                    withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None),
                    past_jobs=PlanPastJob.read(getattr(row, "past_jobs", None)),
-                   also_uses=[PlanAlsoUses(**entry) for entry in lists.get("also_uses") or []], not_used=list(lists.get("not_used") or []))
+                   also_uses=[PlanAlsoUses(**entry) for entry in lists.get("also_uses") or []], not_used=list(lists.get("not_used") or []),
+                   run_card=None if not lists.get("card") else PlanRunCard(**lists["card"]))
 
 
 class ApproveRequest(Contract):

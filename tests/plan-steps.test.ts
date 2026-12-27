@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planCase, planCount, planDrawing, planPastJobs, runLists, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
+import { planCase, planCount, planDrawing, planPastJobs, runCard, runLists, stepsToReport, stepViews, unreadBeside, type PlanProgress } from "../lib/plan-steps";
 import { readPlanApproval, readPlanOutput, type JobStatus } from "../lib/studio-api";
 import type { QaReading } from "../lib/plan-qa";
 
@@ -122,4 +122,18 @@ test("a part's plan says what the run also uses and what the message says that i
   // a plan with no run says so of itself, and a way the page does not know stands open
   assert.equal(runLists({ ...plan, steps: plan.steps.filter((s) => s.role !== "Solver") })?.unusedHeading, "You said, and the plan does not use");
   assert.deepEqual(runLists(readPlanOutput({ ...planner("part-plan-run-lists"), also_uses: [{ how: "a new way", says: "A value" }] }))?.uses, ["A value"]);
+});
+
+test("a wing's card holds the message whole, its values by where they came from, and none where the pieces are not the message (ADR-0251 amendment 2)", () => {
+  const kept = planner("wing-plan-run-card"), plan = readPlanOutput(kept), said = runCard(plan)!;
+  assert.equal(said.pieces.map((p) => p.text).join(""), plan.ask);
+  assert.deepEqual(said.groups.map((g) => g.how), ["plan", "message", "change", "before", "example"]);
+  assert.deepEqual(said.folded?.groups.map((g) => g.how), ["library", "software"]);
+  assert.equal(said.groups.concat(said.folded!.groups).reduce((n, g) => n + g.rows.length, 0), kept.run_card.uses.length);
+  assert.equal(readPlanOutput({ ...kept, ask: `${kept.ask} now` }).run_card, null);
+  assert.equal(readPlanOutput({ ...kept, run_card: { ...kept.run_card, uses: [{ how: "a new way", what: "A", value: "B" }] } }).run_card?.uses[0].how, "plan");
+  // words the run took a value from are not also said to be left out; words it took nothing from keep their reason
+  const unread = [{ quote: "Add 2 0-degree plies", reason: "not_offered" as const }, { quote: "a gross weight of 3000 N", reason: "not_offered" as const }];
+  assert.deepEqual(unreadBeside({ ...plan, unread }).map((u) => u.quote), ["a gross weight of 3000 N"]);
+  assert.equal(runCard(readPlanOutput(planner("part-plan-run-lists"))), null);
 });

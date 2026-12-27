@@ -1634,7 +1634,14 @@ export type Plan = {
   /** what the run takes that the sentence did not say, and what the sentence says that the run does not take, in its own words
    * (ADR-0251), both worked out by the service; [] for none */
   also_uses: PlanAlsoUses[]; not_used: string[];
+  /** in place of the two lists where the page has it (ADR-0251 amendment 2): the message in pieces, which put together are the message, and
+   * every value the run is sent; null for a plan without one */
+  run_card: PlanRunCard | null;
 };
+export const PIECE_KINDS = ["used", "noted", "plain"] as const;
+/** Where a value of the run came from, in the order its card shows them. */
+export const VALUE_HOWS = ["plan", "message", "change", "before", "example", "library", "software"] as const;
+export type PlanRunCard = { message: { kind: (typeof PIECE_KINDS)[number]; text: string }[]; uses: { how: (typeof VALUE_HOWS)[number]; what: string; value: string }[] };
 /** A value or a setting a run takes that the sentence did not say: the whole line, and how it got there. */
 export const PLAN_HOWS = ["kept", "example", "stand-in", "place", "library", "standard"] as const;
 export type PlanAlsoUses = { how: (typeof PLAN_HOWS)[number]; says: string };
@@ -1698,6 +1705,20 @@ export function readPlanOutput(payload: unknown): Plan {
     also_uses: (Array.isArray(payload.also_uses) ? payload.also_uses : []).filter((u): u is Record<string, unknown> => isObject(u) && isText(u.says) && !!u.says)
       .map((u) => ({ how: (PLAN_HOWS as readonly unknown[]).includes(u.how) ? u.how as PlanAlsoUses["how"] : "kept", says: u.says as string })),
     not_used: Array.isArray(payload.not_used) ? payload.not_used.filter(isText) : [],
+    run_card: readRunCard(payload.run_card, payload.ask),
+  };
+}
+
+/** A plan's run card, checked: none unless its pieces put together are the message letter for letter, since the card says nothing of the
+ * message is left off. A source the page does not know still shows, among the values set by the plan, which the engineer is asked to look at. */
+function readRunCard(payload: unknown, ask: unknown): PlanRunCard | null {
+  if (!isObject(payload) || !Array.isArray(payload.message) || !Array.isArray(payload.uses)) return null;
+  const pieces = payload.message.filter((p): p is Record<string, unknown> => isObject(p) && isText(p.text));
+  if (pieces.map((p) => p.text).join("") !== ask) return null;
+  return {
+    message: pieces.map((p) => ({ kind: (PIECE_KINDS as readonly unknown[]).includes(p.kind) ? p.kind as PlanRunCard["message"][number]["kind"] : "plain", text: p.text as string })),
+    uses: payload.uses.filter((u): u is Record<string, unknown> => isObject(u) && isText(u.what) && isText(u.value))
+      .map((u) => ({ how: (VALUE_HOWS as readonly unknown[]).includes(u.how) ? u.how as PlanRunCard["uses"][number]["how"] : "plan", what: u.what as string, value: u.value as string })),
   };
 }
 

@@ -172,9 +172,9 @@ test.describe("pictured", () => {
     expect(errors).toEqual([]);
   });
 
-  test("a wing's card says which flight loads its check uses and which words of the message it does not (ADR-0251)", async ({ page }) => {
-    const proposed = planner("wing-plan-run-lists");
-    await page.setViewportSize({ width: 1440, height: 1500 }); // the whole card in its picture
+  test("a wing's card shows the message with the words its run took marked, and every value the run is sent (ADR-0251)", async ({ page }) => {
+    const proposed = planner("wing-plan-run-card");
+    await page.setViewportSize({ width: 1440, height: 2000 }); // the whole card in its picture
     await playWingPlans(page, proposed);
     await page.goto("/workspace/wing");
     await expect(page.getByTestId("card-verdict")).toBeVisible();
@@ -184,14 +184,20 @@ test.describe("pictured", () => {
     await box.press("Enter");
     const card = chat.getByTestId("plan-card").last();
     await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
-    await expect(card.locator(".plan-list h5")).toHaveText(["You said, and the run does not use", "The run also uses"]);
-    await expect(card.getByTestId("plan-also-uses").locator(":scope > ul > li").filter({ hasText: "gross weight 2700 N" })).toHaveCount(1);
-    await expect(card.getByTestId("plan-also-folded").locator("li").first()).toBeHidden();
-    await expect(card.getByTestId("plan-not-used").locator("h5")).toHaveText("You said, and the run does not use"); // a wing's check is a run
-    await expect(card.getByTestId("plan-not-used").locator("li")).toHaveText(["Gross weight of 3000 N"]);
+    const message = card.getByTestId("run-message").locator("p").first();
+    await expect(message).toHaveText(proposed.ask);
+    await expect(message.locator("mark")).toHaveText(["Add", "2", "0-degree", "spar caps", "check"]);
+    await expect(message.locator("u")).toHaveText(["3000"]);
+    await expect(card.getByTestId("run-values-plan")).toContainText("From the root to the tip");
+    await expect(card.getByTestId("run-values-example")).toContainText("ross weight 2700 N");
+    await expect(card.getByTestId("run-values-library")).toBeHidden();
+    await expect(card.getByTestId("plan-also-uses")).toHaveCount(0);
+    await expect(card.getByTestId("plan-check-message")).toHaveCount(0);
     expect(bannedIn(await card.innerText())).toEqual([]);
     await card.scrollIntoViewIfNeeded();
-    await shoot(card, "wing-plan-run-lists");
+    await shoot(card, "wing-plan-run-card");
+    await card.getByTestId("run-uses-folded").locator("summary").click();
+    await expect(card.getByTestId("run-values-library")).toContainText("E1 158.51 GPa");
   });
 
   test("a wing's change the engine cannot make is refused with its reason, and nothing changes (ADR-0144, step 5)", async ({ page }) => {

@@ -220,10 +220,14 @@ LENGTH_WORDS = {"metre": "m", "metres": "m", "meter": "m", "meters": "m", "milli
 
 
 def _places(words: str) -> list[tuple[Decimal, str | None, bool]]:
+    """`places_at` of the words, without where each stands."""
+    return [(value, kind, far) for value, kind, far, _ in places_at(_plain(words))]
+
+
+def places_at(plain: str) -> list[tuple[Decimal, str | None, bool, tuple[int, int]]]:
     """Each number of the words as a place along the span: its value, how it is written ("%", "share", a length unit, or None where the
-    words give no unit) and whether it counts from the tip. The two ends of a range share a unit written once ("from 1 to 3 m", "20 and
-    60%"), and a bare number between 0 and 1 is a share."""
-    plain = _plain(words)
+    words give no unit), whether it counts from the tip, and where it stands. The two ends of a range share a unit written once ("from 1 to
+    3 m", "20 and 60%"), and a bare number between 0 and 1 is a share."""
     found = list(_PLACE.finditer(plain))
     kinds: list[str | None] = []
     for m in found:
@@ -237,7 +241,7 @@ def _places(words: str) -> list[tuple[Decimal, str | None, bool]]:
                 kinds[i] = kinds[i + 1]
             elif not written[i + 1] and kinds[i] is not None:
                 kinds[i + 1] = kinds[i]
-    return [(Decimal(m.group("number")), kind, bool(m.group("far") or m.group("tip"))) for m, kind in zip(found, kinds)]
+    return [(Decimal(m.group("number")), kind, bool(m.group("far") or m.group("tip")), m.span()) for m, kind in zip(found, kinds)]
 
 
 def _span(text: Any, sentence: str, end: str, quote: str = "", wing: dict[str, Any] | None = None) -> tuple[Decimal | None, str | None]:
@@ -429,20 +433,16 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
 
 
 def make_wing_plan(assistant: Any, sentence: str, wing: dict[str, Any], calls: list) -> Planned:
-    sentence = decimal_points(sentence)
-    return with_wing_lists(plan_with(assistant, calls, view=lambda refused: wing_view(sentence, wing, refused), schema=wing_schema(wing),
-                                     check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING.instructions), sentence, wing)
+    asked, sentence = sentence, decimal_points(sentence)
+    return with_wing_card(plan_with(assistant, calls, view=lambda refused: wing_view(sentence, wing, refused), schema=wing_schema(wing),
+                                    check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING.instructions), asked, wing)
 
 
-def with_wing_lists(made: Planned, sentence: str, wing: dict[str, Any]) -> Planned:
-    """A proposed wing plan with what its card says of the run (ADR-0251), read from the plan's steps and the wing they leave; nothing of
-    the plan changes."""
-    from . import wing_run_lists  # it reads this module's words
-    if made.state != "proposed":
-        return made
-    held = wing_run_lists.held_by(wing, made.steps)
-    unused = wing_run_lists.not_used(sentence, made.steps, [part["quote"] for part in made.unread], wing, [says for says, _ in held])
-    return dataclasses.replace(made, not_used=unused, also_uses=wing_run_lists.also_uses(wing, made.steps, held))
+def with_wing_card(made: Planned, sentence: str, wing: dict[str, Any]) -> Planned:
+    """A proposed wing plan with what its card says of the run (ADR-0251 amendment 2): the message as the engineer wrote it and every value the
+    run is sent; nothing of the plan changes."""
+    from . import wing_run_card  # it reads this module's words
+    return made if made.state != "proposed" else dataclasses.replace(made, run_card=wing_run_card.of(sentence, wing, made.steps))
 
 
 def changed_wing(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any] | None:
