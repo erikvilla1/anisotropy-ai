@@ -127,6 +127,8 @@ class FacetShell:
     drilling: float | None = None  # the drilling penalty's share of `shear_mean(A)` for this shell; `DRILLING` when None (the displacement study's
     # check of a part's corners solves its finest mesh with the penalty its first mesh had, `part_settle.corner_check`); beside a
     # fold the tie is FOLD_GRIP's whatever this is
+    tied: np.ndarray | None = None  # (ne,) what each element keeps of its drilling tie, 1 where None: a cracked one's falls with its shear
+    # stiffness (`least_shear`), or the tie would carry a load across the crack as it slides
 
     @property
     def node_count(self) -> int:
@@ -481,6 +483,13 @@ def shear_mean(M: np.ndarray) -> np.ndarray:
     return (M[..., 0, 0] + M[..., 1, 1] - 2.0 * M[..., 0, 1] + 4.0 * M[..., 2, 2]) / 8.0
 
 
+def least_shear(M: np.ndarray) -> np.ndarray:
+    """A laminate stiffness's 66 term along the direction in its plane where it is least, of each (..., 3, 3) matrix: what is left against
+    a slide once its plies have cracked along one."""
+    across, turned = M[..., 0, 0] + M[..., 1, 1] - 2.0 * M[..., 0, 1] - 4.0 * M[..., 2, 2], 4.0 * (M[..., 0, 2] - M[..., 1, 2])
+    return shear_mean(M) - np.hypot(across, turned) / 8.0
+
+
 def fold_elements(shell: FacetShell) -> np.ndarray:
     """(ne,) True for each element with a node where two elements' planes lie more than FOLD_DEGREES apart, whichever way their
     normals point: the elements beside a fold. At a fold one wall's rotation about its normal is the other wall's bending rotation,
@@ -534,13 +543,13 @@ def drilling_tie(shell: FacetShell, elements: np.ndarray, A: np.ndarray, D: np.n
     FOLD_GRIP `rotational_mean(D)` over the element's area, so the fold holds the same at every mesh; elsewhere c `shear_mean(A)`, c the
     base DRILLING (the shell's own `drilling` when given) where the wall is flat, raised where it curves to rotational_mean(D) k^2 /
     (CURVED_TIE_SHARE shear_mean(A)) but never past CURVED_TIE_TURN / turn^2 nor CURVED_TIE_MOST, nor below the base (Section 19.3;
-    k and turn from `element_bends`, `bends` the whole shell's when given, else found)."""
+    k and turn from `element_bends`, `bends` the whole shell's when given, else found). Away from a fold an element keeps `shell.tied` of it."""
     base = DRILLING if shell.drilling is None else shell.drilling
     k, turn = (element_bends(shell) if bends is None else bends)
     k, turn = k[elements], turn[elements]
     need = rotational_mean(D) * k**2 / (CURVED_TIE_SHARE * shear_mean(A))
     share = np.maximum(base, np.minimum(need, np.minimum(CURVED_TIE_MOST, CURVED_TIE_TURN / np.maximum(turn, 1e-12) ** 2)))
-    gamma = share * shear_mean(A)
+    gamma = share * shear_mean(A) if shell.tied is None else share * shear_mean(A) * shell.tied[elements]
     at_fold = fold_elements(shell)[elements] if at_fold is None else np.asarray(at_fold, dtype=bool)
     return np.where(at_fold, FOLD_GRIP * rotational_mean(D) / area, gamma) if at_fold.any() else gamma
 

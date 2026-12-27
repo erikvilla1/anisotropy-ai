@@ -86,7 +86,7 @@ from anisotropy_engine.laminate import Ply, abd_matrices, ply_interfaces
 from anisotropy_engine.rotation import transformed_reduced_stiffness
 
 from .facet_damage import DISCOUNT, _reach, hashin_ratios
-from .facet_shell import FacetShell, FacetSolution, Glued, Laminate, Tie, element_frames
+from .facet_shell import FacetShell, FacetSolution, Glued, Laminate, Tie, element_frames, least_shear
 from .facet_steps import SteppedShell
 from .mesh import KernelError
 
@@ -473,12 +473,15 @@ def equivalent(strain: np.ndarray, stress: np.ndarray, length: np.ndarray, along
 def _sections(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray, damage: np.ndarray,
               known: dict[tuple[int, bytes], Laminate] | None = None) -> FacetShell:
     """The shell with each damaged element's laminate as its plies' damage leaves it, an undamaged one its base section. Elements of
-    one section at one damage share a laminate, kept in `known` from solve to solve."""
+    one section at one damage share a laminate, kept in `known` from solve to solve. A damaged element keeps of its drilling tie what its
+    laminate keeps of its least shear stiffness: a tie as stiff as the fibres left whole would carry a load from one side of a split to
+    the other, more the further they slide."""
     damaged = np.flatnonzero(damage.reshape(len(base), -1).max(axis=1) > 0)
     known = {} if known is None else known
     sections = list(shell.sections)
-    section_of = base.copy()
+    section_of, tied = base.copy(), np.ones(len(base))
     placed: dict[tuple[int, bytes], int] = {}
+    keeps: dict[tuple[int, bytes], float] = {}
     for e in damaged:
         s = int(base[e])
         key = (s, damage[e].tobytes())
@@ -492,8 +495,10 @@ def _sections(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray, d
                 known[key] = Laminate(A=A, B=B, D=D, H=shell.sections[s].H * left)
             placed[key] = len(sections)
             sections.append(known[key])
+            keeps[key] = min(float(least_shear(known[key].A) / least_shear(shell.sections[s].A)), 1.0)
         section_of[e] = placed[key]
-    return FacetShell(shell.nodes, shell.elements, section_of, tuple(sections), shell.reference)
+        tied[e] = keeps[key]
+    return FacetShell(shell.nodes, shell.elements, section_of, tuple(sections), shell.reference, tied=tied)
 
 
 def teeth(tooth: float) -> np.ndarray:
