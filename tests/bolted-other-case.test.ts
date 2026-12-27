@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { boltedOtherCase, boltedOtherCaseLines, saidBack, stillOpen } from "../lib/bolted-other-case";
+import { boltedOtherCase, boltedOtherCaseLines, boltedSolvedLine, saidBack, stillOpen } from "../lib/bolted-other-case";
+import { inUnitsAsked, unitsAsked } from "../lib/bolted-units";
 import type { BoltedAsks, BoltedReport, BoltedTable } from "../lib/bolted";
 
 type Joint = { table: BoltedTable; report: BoltedReport; told: string[] };
@@ -202,4 +203,72 @@ test("the note on a number not used goes only where the number is the joint's ow
   assert.ok(quote("How do the four rows share the load"));
   for (const kept of ["with a margin", "strength reduced by 20 %", "with a safety factor of 1.5", "the strengths are lowered by 10 MPa"]) assert.ok(!quote(kept), kept);
   assert.ok(!quote("carries 1.5 times that", { settled_by: "factor" }));
+});
+
+/** Another number of bolts or rows with no digit, in every form tried: each is no joint of the four, whatever its own count. */
+const COUNTS = `one more #|one extra #|another #|an additional #|a further #|one # more|one # fewer|a # less|one fewer #|one less #|two more #s|two #s fewer|a couple more #s|a few extra #s|some more #s|several more #s
+  double the #s|double the number of #s|twice as many #s|twice the # count|triple the #s|three times as many #s|half the #s|half as many #s|half of the #s|half again as many #s|a third of the #s|a third more #s|fifty percent more #s|1.5 times as many #s
+  more #s|fewer #s|seven #s|eleven #s|twenty #s|a score of #s|a different number of #s|a larger number of #s|a smaller number of #s|a higher # count|the number of #s doubled|the # count halved|the #s cut to seven
+  no #s|one # taken out|one of the #s left out|all but one #|all but one of the #s|one # short|a # too few|a # removed|an added #|without one of the #s|as many #s again|the same #s again|a second set of #s|only some of the #s|only a few of the #s|every other # left out`.split(/\||\n\s*/);
+const COUNT_ASKED = ["What load does it fail at with @?", "Failure load for @?", "And @?", "We have @. What does each bolt carry?", "Say I put in @, how much does it hold?"];
+test("another number of bolts or rows said in words: no number", () => {
+  const answered = ["row", "rows", "force", "patch"].flatMap((on) => COUNTS.flatMap((said) => ["bolt", "row", "rivet"].flatMap((noun) => COUNT_ASKED.map((ask): Case => [on, "failure", ask.replace("@", said.replace(/#/g, noun))])))).filter((c) => read(c) === null);
+  assert.deepEqual(answered.map(([on, , q]) => `${on}: ${q}`), []);
+});
+const COUNTS_IN_A_SENTENCE = `If we drop a bolt, what does it fail at?|What does it carry if you leave out one bolt?|What does it hold if a bolt goes missing?|What does it hold if a row weren't there?|What if it lost a rivet?|What does it fail at with seven?|Same thing with six off, what load?|What does it fail at as a six-bolt joint?|What does it fail at with half-a-dozen fasteners?|What does it hold with thrice the bolts?|What does it carry treble riveted?
+  What does it hold with a bolt in every other hole?|Failure load once a bolt has dropped out?|What does it hold with only half the holes filled?|And with one extra?|And one fewer?|And with half as many?|What if there were fewer of them?|How much would it hold if I took one out?|What about double?|What does it hold if we go up one bolt?|What does it hold with bolts in threes?|Would one more do it?|What do seven bolts hold?|seven bolts?|What load does it fail at if the fastener count is seven?`.split(/\||\n\s*/);
+test("a sentence that changes how many there are: no number", () => {
+  assert.deepEqual(["row", "rows", "force", "patch"].flatMap((on) => COUNTS_IN_A_SENTENCE.filter((q) => read([on, "failure", q]) === null).map((q) => `${on}: ${q}`)), []);
+});
+test("fewer rows than the joint has, told as one, and a pair where there is no pair: no number", () => {
+  for (const said of ["a single row", "one row", "a single bolt", "just the one row", "a lone bolt", "one bolt only", "a pair of rows", "a double row of bolts", "bolts two deep", "both rows", "double-row bolting", "three rows"]) assert.ok(read(["rows", "failure", `What load does it fail at with ${said}?`]), said);
+  for (const said of ["a second row", "a pair of rows", "a triple row", "both rows", "one row behind the other"]) assert.ok(read(["row", "failure", `What load does it fail at with ${said}?`]), said);
+});
+
+/** The joint's own values and counts, loosely said back. */
+const OWN: Record<string, string> = {
+  row: "at a pitch of 36 mm|with bolts every 36 mm|with the bolts at 36 mm|with the M8 bolts at 36 mm|at 36 mm centres|on a 36 mm strip|per 36 mm of width|with 20 mm behind the bolts|with 20 mm left at the end|with the holes 20 mm in|with the bolt 20 mm in from the end|with the holes set back 20 mm|with 20 mm of overhang|with two 4 mm straps and a 7 mm plate|with a pair of 4 mm straps|with 7 mm and 4 mm plates|with 4/7/4 mm plates|with 4 + 7 + 4 mm|with a 15 mm stack|with a grip of 15 mm|with 8.2 mm clearance holes|with holes drilled 8.2 mm|with the hole 8.2|with the pitch at 36|with a bearing allowable of 850 MPa|with the plates good for 450 MPa|with just the one row",
+  rows: "at 1.25 in pitch along the load|with 1.25 in from row to row|with the bolts 1.5625 in side to side|with five-sixteenths bolts|with 0.3 in titanium|with 16 Msi titanium|with 29 Msi steel|with four bolts one behind the other|with the four of them|with all four rows|with a four-row pattern|with a 1.5625 in strip",
+  patch: "over the 25 mm cutout|with 12 mm past the last bolt|with 25 mm both ways|with both rows|with two rows a side|with 25 mm centres", force: "with the five of them|with five bolts in one row|over 140 mm|with 28 mm between bolts", ends: "with 6 on 9 mm|with 13 mm behind the hole in the 6 mm plate", design: "with a dozen bolts|with 2 rows of 6 bolts|with six bolts in each row",
+};
+test("this joint's own values and counts, loosely said back: answered", () => {
+  const held = Object.entries(OWN).flatMap(([on, all]) => all.split("|").flatMap((said) => [`What load does it fail at ${said}?`, `${said[0].toUpperCase()}${said.slice(1)}, how much does it hold?`].map((q): Case => [on, "failure", q]).concat([[on, "bolts", `How is the load shared between the bolts ${said}?`]]))).filter((c) => read(c) !== null);
+  assert.deepEqual(held.map(([on, , q]) => `${on}: ${q}`), []);
+});
+test("the bolts a question asks about are not what a value after them is said of", () => {
+  for (const said of ["with a 20 mm edge", "with a 7 mm middle", "with 4 mm on each side", "with 450 MPa aluminium", "with 850 MPa bearing"]) assert.equal(read(["row", "bolts", `How is the load shared between the bolts ${said}?`]), null, said);
+  for (const said of ["with 25 mm to the end", "with 8 mm plates", "with straps of 7 mm", "if the plate is 4 mm", "with 850 MPa tension strength", "with 10 mm"]) assert.ok(read(["row", "bolts", `How is the load shared between the bolts ${said}?`]), said);
+  assert.ok(read(["row", "failure", "What load does it fail at for plates with 8 mm thickness?"]));
+});
+test("the same words with another value are another joint", () => {
+  for (const said of ["with bolts every 40 mm", "with the bolts at 30 mm", "at 40 mm centres", "on a 50 mm strip", "with 25 mm behind the bolts", "with the holes 25 mm in", "with the holes set back 15 mm", "with a pair of 5 mm straps", "with 7 mm and 5 mm plates", "with 4/8/4 mm plates", "with 7/4/7 mm plates", "with a 20 mm stack", "with the hole 9", "with the pitch at 40", "with 7 mm steel", "with a bearing allowable of 700 MPa"])
+    assert.ok(read(["row", "failure", `What load does it fail at ${said}?`]), said);
+  for (const said of ["with 0.3 in steel", "with five of them", "with three bolts one behind the other", "with seven-sixteenths bolts"]) assert.ok(read(["rows", "failure", `What load does it fail at ${said}?`]), said);
+});
+const LISTED = `List every way it can fail.|List all the ways it can fail, with the load for each.|Go through each failure mode in turn|All the ways of failing please, ranked|Rank the failure modes|Give a table of the failure modes|Walk me through every mode of failure|Itemise every way of failing|Break down the failure modes one by one|Order the failure modes from the weakest up|Tell me all of the different ways it could fail|List out the various failure mechanisms|Which ways of failing were checked, one after another?|Name each possible failure and the load that causes it
+  Spell out every way it lets go|Set out all modes in order of load|Can I have a rundown of every failure mode?|What are the failure modes, all four of them?|Write down every single way it could fail|A list of everything that can fail and when`.split(/\||\n\s*/);
+test("a list of the ways of failing is this joint's, and with another value in it is not", () => {
+  for (const on of ["row", "force", "holes", "ends"]) for (const q of LISTED) assert.equal(read([on, "modes", q]), null, `${on}: ${q}`);
+  for (const q of ["List every way it can fail with one more bolt.", "Rank the failure modes for 10 mm bolts", "Go through each failure mode in turn with steel straps"]) assert.ok(read(["row", "modes", q]), q);
+});
+
+test("an answer asked for in other units is given in them, or says which it is in", () => {
+  const row = { lead: "The joint fails at 504.2 N/mm, by tension across the holes in the plate", second: null }, force = { lead: "The joint fails at 316.2 N/mm", second: "That is 44,260 N over its whole width." };
+  const said = (q: string, of: typeof row | typeof force = row) => inUnitsAsked(of, unitsAsked(q));
+  assert.deepEqual(said("What load does it fail at in lb/in?"), ["504.2 N/mm is 2,879 lb/in."]);
+  assert.deepEqual(said("Convert the failure load to kips per inch"), ["504.2 N/mm is 2.879 kips/in."]);
+  assert.deepEqual(said("What load does it fail at in kN?"), ["This answer is in N/mm, not in kN: a total load needs the joint's width."]);
+  assert.deepEqual(said("What load does it fail at in kN?", force), ["44,260 N is 44.26 kN."]);
+  assert.deepEqual(said("How many pounds does it take?", force), ["44,260 N is 9,950 lb."]);
+  assert.deepEqual(said("Failure load in imperial units?", force), ["316.2 N/mm is 1,806 lb/in; 44,260 N is 9,950 lb."]);
+  assert.deepEqual(said("What load does it fail at in metric tonnes?"), ["This answer is in N/mm, not in metric tonnes."]);
+  for (const q of ["What load does it fail at?", "What load does it fail at in N/mm?", "What does it hold in the plate?", "What load does it fail at with 8 mm bolts in 8.2 mm holes?"]) assert.deepEqual(said(q), [], q);
+  for (const q of ["What load does it fail at in kN?", "Convert the failure load to pounds per inch", "What is the failure load in imperial units?", "What load does it fail at in metric tonnes?"]) assert.equal(read(["row", "failure", q]), null, q);
+  assert.ok(read(["row", "failure", "What load in kN does it fail at with 10 mm bolts?"]));
+});
+
+test("every answer names the joint it was solved for", () => {
+  assert.equal(boltedSolvedLine(J.row.table, J.row.report), "Solved for: double shear, plate 7 mm, straps 4 mm, 1 row of 8 mm bolts, 36 mm apart.");
+  assert.equal(boltedSolvedLine(J.rows.table, J.rows.report), "Solved for: double shear, titanium plate 0.3 in, titanium straps 0.15 in, 4 rows of 0.3125 in bolts, 1.563 in apart, load 3,000 lb/in.");
+  assert.match(boltedSolvedLine(J.force.table, J.force.report), /1 row of 5 bolts of 6 mm, 28 mm apart/);
 });

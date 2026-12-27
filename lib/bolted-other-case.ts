@@ -8,26 +8,11 @@ import { listed, namedCase, same, type OtherCase } from "./named-case";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { REPAIR_UNIT_LABELS, shown, type RepairUnits } from "./repair";
 import type { UnreadPart } from "./studio-api";
+import { LBF, UNIT_SOURCE, unitRead, withoutUnitsAsked, type Dimension } from "./bolted-units";
 
 export type BoltedOtherCase = OtherCase & { unread?: string[] };
 /** `told`: the messages the joint was stated and changed with, in order: the table holds "metal", and which one is in them. */
 export type BoltedReading = { report?: BoltedReport; asks?: readonly BoltedAsks[]; told?: readonly string[] };
-
-const LBF = 4.4482216152605, LBF_IN = LBF / 25.4, PSI = 6.894757293168361e-3;
-type Dimension = "length" | "stress" | "running" | "force" | "diameters" | "times" | "percent";
-const UNITS: [string, Dimension, number][] = [
-  ...(["mm", "millimet(?:er|re)s?"].map((u) => [u, "length", 1]) as [string, Dimension, number][]), ["cm", "length", 10], ["centimet(?:er|re)s?", "length", 10], ["(?:µm|um|microns?)", "length", 1e-3], ["(?:mils?|thou)", "length", 0.0254],
-  ["in(?:ch(?:es)?)?", "length", 25.4], ["(?:ft|feet|foot)", "length", 304.8], ["(?:m|met(?:er|re)s?)", "length", 1000],
-  ["(?:mpa|megapascals?|n\\/mm(?:2|²|\\^2))", "stress", 1], ["(?:gpa|gigapascals?)", "stress", 1e3], ["kpa", "stress", 1e-3], ["pa", "stress", 1e-6], ["psi", "stress", PSI], ["ksi", "stress", PSI * 1e3], ["msi", "stress", PSI * 1e6],
-  ["(?:n|newtons?)\\s*(?:\\/|per\\s+)\\s*(?:mm|millimet(?:er|re))", "running", 1], ["(?:kn|kilonewtons?)\\s*(?:\\/|per\\s+)\\s*(?:mm|millimet(?:er|re))", "running", 1e3], ["(?:n|newtons?)\\s*(?:\\/|per\\s+)\\s*(?:m|met(?:er|re))", "running", 1e-3],
-  ["(?:kn|kilonewtons?)\\s*(?:\\/|per\\s+)\\s*(?:m|met(?:er|re))", "running", 1], ["(?:lbs?|lbf|pounds?)\\s*(?:\\/|per\\s+)\\s*in(?:ch)?", "running", LBF_IN], ["(?:pli|ppi)", "running", LBF_IN], ["(?:kips?|klb)\\s*(?:\\/|per\\s+)\\s*in(?:ch)?", "running", LBF_IN * 1e3],
-  ["(?:n|newtons?)", "force", 1], ["(?:kn|kilonewtons?)", "force", 1e3], ["mn", "force", 1e6], ["(?:lbs?|lbf|pounds?)", "force", LBF], ["(?:kips?|klb)", "force", LBF * 1e3],
-  ["(?:(?:bolt|hole|fastener)\\s+)?(?:diameters?|d)", "diameters", 1], ["(?:times|x|×)", "times", 1], ["(?:%|per\\s?cent)", "percent", 1],
-];
-// "bolt 2 in shear" is bolt 2; "0.3 in thick" is a length
-const NOT_INCHES = String.raw`(?!in\s+(?:the|shear|tension|bearing|each|every|a|an|line|all|total|one|double|single|compression|this|that|place)\b)`;
-const UNIT_SOURCE = `${NOT_INCHES}(?:${UNITS.map(([source]) => source).sort((a, b) => b.length - a.length).join("|")})`;
-const unitRead = (said: string): [Dimension, number] | null => { const found = UNITS.find(([source]) => new RegExp(`^(?:${source})$`, "i").test(said)); return found ? [found[1], found[2]] : null; };
 
 // ----------------------------------------------------------------------------------------------- the parts, and what is said of them
 
@@ -39,7 +24,7 @@ type Part = BoltedSide | "every" | "either" | "bolt";
 const JOINT_PARTS = "bolts?|fasteners?|rivets?|pins?|screws?|holes?|rows?|straps?|patch(?:es)?|splices?|covers?|doublers?|bars?|cheeks?|spacing|pitch|clearance|(?:edge|end|side)\\s+distances?";
 const OWN_WORDS = `bolt bolts bolted fastener fasteners fastened rivet rivets riveted pin pins pinned screw screws hole holes row rows strap straps splice splices spliced patch patches doubler doublers cover covers bar bars cheek cheeks
   bearing net gross section tear tears tearing tearout out pull through shearout bypass diameter diameters pitch spacing spaced apart distance distances line lines pattern layout rule rules check checks kt kte group
-  held clamp clamps clamped sandwiched lapped sits sit joined joins join connect connects connecting butt over single-row carries evenly equally unevenly heaviest hardest loaded busiest worst load-carrying mode modes governs strongest covered`;
+  held clamp clamps clamped sandwiched lapped sits sit joined joins join connect connects connecting butt over single-row carries evenly equally unevenly heaviest hardest loaded busiest worst load-carrying mode modes governs strongest covered way ways mechanism mechanisms ranked ranking rank table list listed listing lists breakdown rundown overview bullet bullets everything name tabulate enumerate various spell shank shanks sitting drilled overhang strip strips centres centers stack grip`;
 
 /** A stated value of the joint, or none. */
 const at = (table: BoltedTable, path: string): unknown => path.split(".").reduce<unknown>((held, key) => (held && typeof held === "object" ? (held as Record<string, unknown>)[key] : undefined), table);
@@ -108,7 +93,8 @@ function materialsIn(text: string, held: Held): Material[] {
     const back = new RegExp(`((?:\\w+\\s+){0,2}?(?:${BOLT}|${PLATE}))(?:\\s+(?:is|are|was|were|be|being|become|became|made|now|all|both|also|out|of|in|from|a|an|the|to|just|either|kept|and))*\\s*$`, "i").exec(before);
     const all = /\b(?:all|everything|entirely|throughout|(?:it|they|parts|joint)(?:'s|'re|\s+is|\s+are|\s+were|\s+was)?(?:\s+(?:all|made|of|out|in))*)\s*$/i.test(before) || /^\s+(?:throughout|all\s+(?:through|round|over))\b/i.test(after);
     const part = next ? partOf(`${adjective} ${next[1]}`, held) : back ? partOf(back[1], held) : null;
-    return { said: m[0].trim(), kind: kindOf(m[0]), part: part ?? (all ? "all" : null), from, to, the: !next && (/\bthe\s*$/i.test(before) || /^\s+(?:is|are|has|takes?|holds?|at|:|=)\s+(?:E\s+)?(?:of\s+)?\d/i.test(after)) };
+    const sized = part || all ? null : new RegExp(String.raw`\d\s*-?\s*(${UNIT_SOURCE})(?:\s+(?:thick|of))?\s+$`, "i").exec(before), by = sized ? unitRead(sized[1])?.[0] : null;
+    return { said: m[0].trim(), kind: kindOf(m[0]), part: part ?? (all ? "all" : by === "length" ? "either" : null), from, to, the: by === "stress" || !next && (/\bthe\s*$/i.test(before) || /^\s+(?:is|are|has|takes?|holds?|at|:|=)\s+(?:E\s+)?(?:of\s+)?\d/i.test(after)) };
   });
 }
 /** What each part is made of, as far as the messages the joint was stated with, its names and its table say. A later message wins for its part. */
@@ -143,6 +129,9 @@ function plain(text: string): string {
     .replace(/(\d)\s*(?:"|″|''|”)/g, "$1 in").replace(/(\d)\s*(?:ths?)\s+(?=in)/gi, "$1 ")
     .replace(new RegExp(String.raw`(?<![\w/])M-?(\d{1,2}(?:\.\d)?)(s)?(?![\w./])(?!\s*(?:Pa|N)\b)(\s+(?:[a-z]+\s+)?${BOLT})?`, "g"), (_, size: string, __, noun?: string) => `${size} mm${noun ?? " bolts"}`)
     .replace(new RegExp(String.raw`\b(?:(an?|one|${ONES})[\s-]+)?(half|quarters?|eighths?|sixteenths?|thirty[\s-]?seconds?)(?:[\s-]+(?:of\s+)?(?:an?\s+)?)(inch(?:es)?)\b`, "gi"), (_, n: string | undefined, d: string) => `${Math.max(1, COUNT_WORDS.indexOf((n ?? "").toLowerCase()))}/${PARTS_OF[d.toLowerCase().replace(/[\s-]/g, "")] ?? 2} in`)
+    .replace(new RegExp(String.raw`\b(${ONES})[\s-]+(quarters?|eighths?|sixteenths?|thirty[\s-]?seconds?)(?=\s+${BOLT}\b)`, "gi"), (_, n: string, d: string) => `${COUNT_WORDS.indexOf(n.toLowerCase())}/${PARTS_OF[d.toLowerCase().replace(/[\s-]/g, "")]} in`)
+    .replace(/\bhalf(?:\s+a|-a)?[\s-]+dozen\b(?:\s+of(?=\s+[a-z]))?/gi, "6").replace(/\b(?:an?|one)\s+dozen\b(?:\s+of(?=\s+[a-z]))?/gi, "12").replace(/\b(the|these|those|our|its|all)\s+dozen\b/gi, "$1 12")
+    .replace(new RegExp(String.raw`\b(rows?|lines?|${BOLT})\s+one\b(?!\s+(?:row|line|by|behind|after|at))`, "gi"), "$1 1")
     .replace(new RegExp(String.raw`\b(${Object.keys(TENS).join("|")})(?:[\s-]+(${COUNT_WORDS.slice(1, 10).join("|")}))?(?![a-z])`, "gi"), (_, ten: string, one?: string) => String(TENS[ten.toLowerCase()] + (one ? COUNT_WORDS.indexOf(one.toLowerCase()) : 0)))
     .replace(new RegExp(String.raw`\b(?:an?|one)\s+hundred\b`, "gi"), "100").replace(new RegExp(String.raw`\b(${COUNT_WORDS.slice(2).join("|")})(?:\s+(hundred|thousand))?\b(?=[\s-]+[a-z(]|\s*[?.,;]|\s*$)`, "gi"), (_, word: string, by?: string) => String(COUNT_WORDS.indexOf(word.toLowerCase()) * (by ? (/h/i.test(by) && !/thousand/i.test(by) ? 100 : 1000) : 1)))
     .replace(/\bone\s+(?=(?:mm|millimet|inch|kn\b|kilonewton|newton|mpa|ksi)\w*)/gi, "1 ")
@@ -155,6 +144,40 @@ const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seven
 /** A joint with fewer of something: "with only one row", "with a single bolt", "as a single row". */
 const JUST_ONE = new RegExp(String.raw`\b(?:with|only|just|has|had|have|by|using|as|if\s+there\s+(?:is|was|were)|down\s+to|leaves?|use)\s+(?:(?:only|just|a|the)\s+)*(?:one|single)[\s-]+(row|line|${BOLT})\b`, "gi");
 const GONE = new RegExp(String.raw`\b(?:${BOLT}|rows?|straps?|plates?|patch)\b[^,;?.]{0,24}?\b(?:gone|missing|lost|removed|left\s+out|taken\s+(?:out|away)|falls?\s+out|fell\s+out|comes?\s+(?:out|loose)|loose|omitted)\b|\b(?:missing|broken|failed|loose|sheared|lost)\s+(?:end\s+|first\s+|last\s+|middle\s+)?${BOLT}\b|\b(?:with|after|once|without)\b[^,;?.]{0,24}\b(?:${BOLT}|rows?)\b[^,;?.]{0,12}\b(?:broken|failed|fails|sheared|broke|breaks|let\s+go)\b|\blos(?:e|es|ing)\s+(?:a|one|the|an)\b`, "i");
+/** How many bolts or rows, said against the ones there are: "one bolt fewer", "half as many", "all but one", "without a row". No joint is named by its own count so. */
+const SET = String.raw`(?:(?:(?:rows?|lines?|columns?|sets?|pairs?)\s+of\s+)?(?:(?!(?:the|a|an|of|and|in|to|is|are|does|do|with|load|carry|between)\b)[\w¤.-]+\s+){0,2}?(?:${BOLT}|bolt\s+holes?|rows?|lines?|columns?)(?!['’]))`;
+const HOW_MANY = String.raw`(?:number|count|quantity|amount)`, SOME = String.raw`(?:an?|one|\d+|some|several|half|(?:a\s+)?(?:couple|few)(?:\s+of)?)`;
+const RELATIVE = [
+  String.raw`${SOME}\s+${SET}\s+(?:more|fewer|less|extra|short|shy|down|light|missing|added|too\s+(?:many|few))\b(?!\s+(?:loaded|heavily|highly|stressed|critical|likely|load|stress|of\b|the\b|than\s+(?:the\s+)?(?:others?|first|second|third|last|next|end|rest|average|another|middle)\b))`,
+  String.raw`(?:more|fewer|extra|additional|further|added|spare)\s+${SET}(?!\s+(?:load|shear|stress))|\bless\s+(?:rows|bolts|fasteners|rivets|pins|screws|lines)`,
+  String.raw`(?:half|(?:an?|one|\d)\s+(?:third|quarter|fifth)s?|\d+\s*(?:%|per\s?cent|times)|double|twice|thrice|triple|treble|quadruple)\s+(?:again\s+)?(?:(?:as\s+many|the|of|that|those|these|our|its|more|fewer|less)\s+){1,2}(?:${HOW_MANY}\s+of\s+)?(?:the\s+)?(?:(?:rows|lines|columns)\s+of\s+)?(?:rows|lines|columns|bolts|fasteners|rivets|pins|screws|studs|bolt\s+holes|(?:bolt|fastener|rivet|row)\s+${HOW_MANY})\b(?!['’])`,
+  String.raw`(?:an?|one|\d+|some|(?:a\s+)?(?:few|couple))\s+(?:more|fewer|less|extra|too\s+(?:many|few))(?=\s*(?:[,.?;:]|$|(?:in|on|at|than|would|do|does|will)\b))`,
+  String.raw`(?:${BOLT}|rows?|them|holes?)\s+in\s+(?:twos|threes|fours|fives|sixes|pairs)`,
+  String.raw`(?:with|has|have|had|having|using|there\s+(?:is|are|was|were))\s+no\s+${SET}|\bno\s+${SET}(?=\s*(?:[,.?;:]|$|at\s+all))`,
+  String.raw`(?:bigger|larger|smaller|different|other|another|higher|lower|greater|reduced|increased|odd|even|new|changed)\s+(?:${HOW_MANY}\s+of\s+${SET}|(?:bolt|fastener|rivet|row)\s+${HOW_MANY})`,
+  String.raw`(?:${HOW_MANY}\s+of\s+(?:the\s+)?${SET}|(?:bolt|fastener|rivet|row)\s+${HOW_MANY})\s+(?:(?:is|was|were|are|being|gets?|got|goes|went|has\s+been)\s+)?(?:doubled|halved|tripled|trebled|raised|increased|reduced|cut|lowered|changed|up|down)`,
+  String.raw`all\s+(?:but|except|bar|save)(?:\s+for)?\s+(?:the\s+)?(?:an?|one|\d+|first|last|end|middle)\b[^,;?.]{0,16}?${SET}`,
+  String.raw`(?:second|another|extra|further|additional|2)\s+(?:sets?|lots?|batch(?:es)?|groups?|banks?)\s+of\s+(?:the\s+|these\s+)?${SET}`,
+  String.raw`(?:only|just|with|using|have|had|has)\s+(?:(?:only|just)\s+)?(?:some|most|part|a\s+few|a\s+couple|a\s+handful|1|one|half)\s+of\s+(?:the|these|those|its|our)\s+(?:\d+\s+)?${SET}`,
+  String.raw`as\s+many\s+(?:${SET}\s+)?(?:over\s+)?again|\bsame\s+${SET}\s+(?:over\s+)?again|\btwice\s+over\b`,
+  String.raw`(?<!\b(?:how|that|this|so|as|the|too)\s)(?:many|numerous|lots\s+of|plenty\s+of|loads\s+of|a\s+handful\s+of|a\s+bunch\s+of)\s+${SET}`,
+  String.raw`(?:add(?:s|ing|ed)?|drop(?:ping|ped)?|remov(?:e|ing|ed)|tak(?:e|ing|en)\s+(?:out|away|off)|leav(?:e|ing)\s+(?:out|off)|left\s+(?:out|off)|skip(?:ping|ped)?|omit(?:ting|ted)?|delet(?:e|ing|ed)|los(?:e|es|ing|t)|get(?:ting)?\s+rid\s+of|do(?:ing)?\s+(?:away\s+with|without)|give\s+up|minus|without|less)\s+(?:(?:an?|one|the|another|\d+|some|half|every|all|more|few|extra|first|last|end|middle|outer|other|second|third|of|those|these|its)\s+){1,4}${SET}(?!\s+(?:fail|break|yield|shear|carry|tak|see|go|let))`,
+  String.raw`(?:tak(?:e|ing)|leav(?:e|ing)|knock(?:ing)?|strip(?:ping)?|pull(?:ing)?)\s+(?:(?:an?|one|the|\d+|some|half|every|all|first|last|end|middle|outer|other|second|third|of)\s+){1,4}${SET}\s+(?:out|away|off)\b`,
+  String.raw`${SET}\s+(?:weren't|wasn't|isn't|aren't|(?:were|was|is|are)\s+(?:not|never))\s+(?:there|fitted|in|present|working|used|installed)`,
+  String.raw`every\s+(?:other|second|third)\s+${SET}`,
+].map((source) => new RegExp(String.raw`\b(?:${source})`, "i"));
+const FOLD: Record<string, number> = { single: 1, singly: 1, double: 2, doubly: 2, twin: 2, triple: 3, treble: 3, quadruple: 4, quad: 4 };
+/** Another number of bolts or rows than the joint has, said without a count that stands alone, or null. */
+function otherCount(text: string, held: Held, failing: boolean): string | null {
+  for (const source of RELATIVE) { const said = source.exec(text); if (said) return said[0].trim().replace(/^(?:with|using|has|have|had|having|is|are|was|were)\s+/i, ""); }
+  const n = held.count, has = (k: number) => k === n || k === held.total || held.each.includes(k), each = (source: string) => [...text.matchAll(new RegExp(source, "gi"))];
+  for (const m of each(String.raw`\bboth\s+(?:of\s+)?(?:the\s+)?(?:(rows|lines)|${BOLT})\b`)) if (m[1] ? n !== 2 : !has(2)) return m[0];
+  for (const m of each(String.raw`\b(${Object.keys(FOLD).join("|")})[\s-]+(?:rows?|lines?|(?:bolt|rivet|fasten)(?:ed|s|ing)|bolts?)\b`)) if (FOLD[m[1].toLowerCase()] !== 1 && FOLD[m[1].toLowerCase()] !== n) return m[0];
+  for (const m of each(String.raw`\b(?:${BOLT}|rows?|lines?)\s+(?:(?:is|are|was|were|being|gets?|got|goes|go|went)\s+)?(?:cut|down|up|reduced|dropped|increased|raised|lowered|brought|taken|changed)\s+(?:(?:down|up|back)\s+)?to\s+(?:only\s+|just\s+)?(\d+|one)${NO_UNIT}`)) if (!has(/one/i.test(m[1]) ? 1 : Number(m[1]))) return m[0];
+  for (const m of each(String.raw`\b(\d+|one)[\s-]+(deep|abreast|in\s+(?:a\s+)?line|behind\s+(?:one\s+another|each\s+other))\b`)) { const k = /one/i.test(m[1]) ? 1 : Number(m[1]); if (/abreast/i.test(m[2]) ? !held.each.includes(k) : k !== n) return m[0]; }
+  if (n > 1 || held.total > 1) for (const m of each(String.raw`(?:^|[.;:]\s*|\b(?:and|have|has|had|got|there\s+(?:is|was|were|are)|it\s+(?:is|was|were)|put\s+in|with|use${failing ? "|for|in|on" : ""})\s+)((?:(?:just|only|a|the)\s+)*(?:one|single|lone|solitary)[\s-]+(row|line|${BOLT})(?:\s+of\s+${BOLT}|\s+joint|\s+version)?)(?=\s*(?:[?.,;:]|$|(?:only|alone|across|on\s+its\s+own|by\s+itself|what|how|which)\b))`)) if (/^(?:row|line)$/i.test(m[2]) ? n !== 1 : held.total !== 1) return m[1];
+  return null;
+}
 const PUSH = /\b(?:in|under|with|for)\s+(?:a\s+)?(?:pure\s+)?compression\b|\bcompress(?:ed|ing|es)?\b|\bcompressive\s+(?:load|force)|\bpush(?:ed|es|ing)?\b|\bbuckl\w*/i;
 const OTHER_LOAD = /\b(?:fatigue|cycles?|cyclic|bending|bent|torsion|twist\w*|impact|vibrat\w*|sideways|pressure|out[\s-]of[\s-]plane|prying)\b/i;
 const AIR = /\b(?:hot|cold|wet|dry|humid(?:ity)?|moist(?:ure)?|soaked|cryogenic|frozen|freezing|aged|corro\w+)\b(?!\s*(?:spot|zone))|\b(?:elevated|service|sub-?zero|different|high|low|higher|lower|room)\s+temperatures?\b/i;
@@ -163,8 +186,8 @@ const TWO_FACES = /\b(?:on|to)\s+(?:both|each|either)\s+(?:sides?|faces?)\b(?!\s
 const ONE_FACE = /\bsingle[\s-]+(?:lap|strap|shear|sided)\b|\bone[\s-]sided\b|\b(?:with|only|just|has|had|using)\s+(?:(?:only|just|a|the)\s+)*(?:one|single)\s+(?:(?:cover|splice|outer|side)\s+)?(?:straps?|plate|cover|cheek)\b|\bon\s+(?:only\s+|just\s+)?one\s+(?:side|face)\b/i;
 
 /** The quantity a number is said of. */
-type Quantity = "thickness" | "bolt" | "hole" | "covered" | "diameter" | "pitch" | "spacing" | "apart" | "edge" | "side" | "width" | "long" | "modulus" | "tension" | "bearing" | "shear" | "strength" | "concentration" | "relief" | "factor" | "load" | "unknown";
-const NAMES: Record<Quantity, string> = { thickness: "a thickness", bolt: "a bolt diameter", hole: "a hole", covered: "a hole", diameter: "a diameter", pitch: "a bolt spacing", spacing: "a row spacing", apart: "a spacing", edge: "an end distance", side: "a side distance", width: "a width",
+type Quantity = "strip" | "stack" | "bolts at" | "holes at" | "thickness" | "bolt" | "hole" | "covered" | "diameter" | "pitch" | "spacing" | "apart" | "edge" | "side" | "width" | "long" | "modulus" | "tension" | "bearing" | "shear" | "strength" | "concentration" | "relief" | "factor" | "load" | "unknown";
+const NAMES: Record<Quantity, string> = { strip: "a strip", stack: "a stack", "bolts at": "bolts at", "holes at": "holes at", thickness: "a thickness", bolt: "a bolt diameter", hole: "a hole", covered: "a hole", diameter: "a diameter", pitch: "a bolt spacing", spacing: "a row spacing", apart: "a spacing", edge: "an end distance", side: "a side distance", width: "a width",
   long: "a length", modulus: "a modulus", tension: "a tension strength", bearing: "a bearing strength", shear: "a shear strength", strength: "a strength", concentration: "a stress concentration", relief: "a relief", factor: "a factor of safety", load: "a load", unknown: "" };
 const ADJ = String.raw`(?:[\s-]*(?:¤|thick|diameter|dia\.?|wide|long|cover|splice|middle|cent(?:er|re)|inner|outer|main|side|end|clearance|bolt|new|thin|solid|countersunk|protruding|hex))*[\s-]*`;
 const has = (source: string, text: string): RegExpExecArray | null => new RegExp(source, "i").exec(text);
@@ -173,7 +196,13 @@ const has = (source: string, text: string): RegExpExecArray | null => new RegExp
 function lengthOf(left: string, right: string): Quantity | null {
   const rowsNear = /\b(?:rows?|lines?)\b/i;
   if (has(String.raw`^[\s-]*(?:in\s+)?(?:thick(?:ness)?|gauge|think)\b`, right)) return "thickness";
-  if (has(String.raw`^[\s-]*(?:in\s+)?(?:wide|width)\b`, right)) return "width";
+  if (has(String.raw`^[\s-]*(?:in\s+)?(?:wide|width)\b|^\s*of\s+width\b`, right)) return "width";
+  if (has(String.raw`^[\s-]*strips?\b`, right)) return "strip";
+  if (has(String.raw`^[\s-]*(?:stack|grip|sandwich|pack)\b`, right) || /\b(?:grip|stack|sandwich)\b(?:\s+(?:length|height|thickness|of|is|=|at))*\s*$/i.test(left)) return "stack";
+  if (has(String.raw`^${ADJ}(?:spacing|pitch)\s+(?:along|lengthwise|in\s+(?:the\s+)?line|between\s+rows|from\s+row)`, right) || has(String.raw`^\s*(?:from\s+)?row\s+to\s+row\b`, right)) return "spacing";
+  if (has(String.raw`^\s*cent(?:er|re)s?(?:\s+to\s+cent(?:er|re)s?)?\b(?!\s+(?:${PLATE}|one)\b)`, right)) return "apart";
+  if (has(String.raw`^\s*(?:(?:of\s+(?:\w+\s+)?)?(?:left\s+)?(?:behind|beyond|past)|left\s+(?:at|to)|of\s+(?:overhang|margin|end)|overhang)\b`, right)) return "edge";
+  if (new RegExp(String.raw`\b(?:${BOLT}|holes?)\s+(?:[a-z]+\s+){0,2}?(?:at|every|back|by|sitting|placed|put)\s*$`, "i").test(left) && !/\bdrilled\b/i.test(left) || new RegExp(String.raw`\b(?:${BOLT}|holes?)\s+(?:(?:is|are|sit|sits|set|sitting)\s+)?$`, "i").test(left) && has(String.raw`^\s*(?:in(?:board|wards?)?(?:\s+from\b|\s*$)|side\s+to\s+side|back\b)`, right)) return /\bholes?\b/i.test(left) ? "holes at" : "bolts at";
   if (has(String.raw`^${ADJ}(?:(?:row)\s+(?:spacing|pitch)|between\s+(?:the\s+|its\s+)?rows)`, right) || has(String.raw`^\s*(?:apart\s+)?(?:along|in\s+(?:the\s+)?line|lengthwise)\b`, right)) return "spacing";
   if (has(String.raw`^${ADJ}(?:(?:bolt|fastener|rivet|hole)\s+)?(?:spacing|pitch|cent(?:er|re)s)\b`, right)) return rowsNear.test(left) && !/\bpitch\b/i.test(right) ? "apart" : /\bpitch\b/i.test(right) ? "pitch" : "apart";
   if (has(String.raw`^\s*(?:apart\s+)?(?:across|between\s+(?:the\s+)?(?:${BOLT}|holes?))`, right)) return "pitch";
@@ -210,13 +239,15 @@ function stressOf(left: string, right: string, unit: string): Quantity | null {
 }
 
 type Token = { from: number; to: number; words: string; value: number; dimension: Dimension | "count" | null; scale: number; unit: string; list: boolean; left: string; right: string; follows: string };
+/** The question itself before the phrase a number stands in: "How do the bolts share it" of "... with 20 mm to the end". Its parts are not what the number is said of. */
+const QUESTION_BEFORE = /^(?:(?!\b(?:with|if|for|using|given|having|when|where|assuming)\b).)*\b(?:how|what|which|does|do|is|are|will|would|can)\b(?:(?!\b(?:with|if|for|using|given|having|when|where|assuming)\b).)*(\b(?:with|if|using|given|having|when|where|assuming|over)\b(?!.*\b(?:with|if|using|given|having|when|where|assuming)\b).*)$/i;
 const TOKEN = new RegExp(String.raw`(?<![\w.])(?<!\d[,/])[-+±−]?\s*(${NUMBER_SOURCE})(?!\d)(?:\s*-?\s*(${UNIT_SOURCE}))?(?![\w/²])`, "gi");
 function tokensOf(text: string): Token[] {
   const found = [...text.matchAll(TOKEN)].filter((m) => !/^\s*(?:°|degrees?\b|deg\b|℃|℉|[CF]\b)/i.test(text.slice(m.index + m[0].length)));
   const made = found.map((m): Token => { const [dimension, scale] = (m[2] && unitRead(m[2])) || [null, 1]; return { from: m.index, to: m.index + m[0].length, words: m[0].trim().replace(/\s+/g, " "), value: readNumber(m[1]), dimension, scale, unit: m[2] ?? "", list: false, left: "", right: "", follows: "" }; });
   const cut = (s: string) => s.split(/[;?!:]|\.(?=\s|$)/);
   made.forEach((t, k) => {
-    t.left = cut(text.slice(k ? made[k - 1].to : 0, t.from)).at(-1)!;
+    t.left = cut(text.slice(k ? made[k - 1].to : 0, t.from)).at(-1)!.replace(QUESTION_BEFORE, "$1");
     t.follows = cut(text.slice(t.to, made[k + 1]?.from ?? text.length))[0];
     t.right = t.follows.split(/[,(]/)[0];
   });
@@ -224,12 +255,14 @@ function tokensOf(text: string): Token[] {
     const t = made[k], next = made[k + 1];
     if (!t.unit && /^\s*(?:,|and|or|&|to|,\s*(?:and|or))\s*$/i.test(text.slice(t.to, next.from))) { Object.assign(t, { dimension: next.dimension, scale: next.scale, unit: next.unit, right: next.right, follows: next.follows, list: true }); next.list = true; }
   }
+  for (let k = made.length - 2; k >= 0; k -= 1) if (made[k].dimension === "length" && made[k].unit && made[k + 1].dimension === "length" && /^\s*(?:and|or|&|,|\/|on)\s*$/i.test(text.slice(made[k].to, made[k + 1].from)))
+    { Object.assign(made[k], { right: made[k + 1].right, follows: made[k + 1].follows, list: true }); made[k + 1].list = true; if (!made[k + 1].left.replace(/and|or|on|[^a-z]/gi, "")) made[k + 1].left = made[k].left; } // "7 mm and 4 mm plates"
   for (let k = 1; k < made.length; k += 1) if (made[k].list && made[k - 1].list && made[k].unit === made[k - 1].unit && /^[\s,]*(?:and|or|&|to)?\s*$/i.test(made[k].left)) made[k].left = made[k - 1].left;
   return made;
 }
 
 const MEASURE = new Set(`the a an is are was were be being and of its it it's we our my this that these those they their each both all every at in on by with across along total applied stated given same still as have has had whole joint load loads loaded pull pulled force tension bearing shear strength strengths modulus stiffness
-  thick thickness wide width diameter diameters dia apart pitch spacing spaced edge end ends edges distance distances from to between row rows hole holes size sized factor safety current present existing here made either stress concentration for lines line you if when with given assuming since as under using where`.split(/\s+/));
+  thick thickness wide width diameter diameters dia apart pitch spacing spaced edge end ends edges distance distances from to between row rows hole holes size sized factor safety current present existing here made either stress concentration allowable allowables ultimate rated good centres centers strip strips stack grip left behind past beyond back set sitting placed drilled clearance overhang margin side sides per pair which for lines line you if when with given assuming since as under using where`.split(/\s+/));
 const PHRASE = /\b(?:if|when|with|for|given|assuming|since|as|at|under|on|of|in|by|having|using|where|and|between)\b((?:(?!\b(?:if|when|with|given|assuming|having|using)\b)[^,;?.¤])*¤[^,;?.]*?)(?=[,;?.]|\s*$|\s+(?:what|which|where|how|does|do|will|would|can|could|who|is|should|carry|carries|take|takes|hold|holds|fail|fails|see|sees|get|gets)\b)/gi;
 
 /** The case a question names that is not this joint, or null where it names none and every word of it was read. */
@@ -237,7 +270,7 @@ export function boltedOtherCase(text: string, table: BoltedTable, { report, asks
   if (told.length === 1 && told[0].trim() === text.trim()) return null; // the very message the joint was stated with
   const held = heldBy(table, report), made = madeOf(held, table, told), named: string[] = [], put = (name: string) => { named.push(name); };
   const failing = !asks.length || asks.some((a) => a === "failure" || a === "modes" || a === "whole"), sharing = asks.some((a) => a === "bolts" || a === "stress" || a === "movement");
-  let rest = plain(text).replace(/\bdouble[\s-]*check\w*/gi, "check");
+  let rest = plain(withoutUnitsAsked(text)).replace(/\bdouble[\s-]*check\w*/gi, "check");
 
   // the layup, which no bolted joint here holds
   const layup = /\[[^\]]*\d[^\]]*\]\s*\d*\s*s?/i.exec(rest);
@@ -262,9 +295,34 @@ export function boltedOtherCase(text: string, table: BoltedTable, { report, asks
   if (GLUED.test(rest) && !asks.includes("outside")) put("a glued or welded joint");
   if (/\b(?:goes?|going|went|gone|turned|taken)\s+(?:up|down)\b|\b(?:up|down|more|less|higher|lower)\s+by\s+(?:a\s+|an\s+)?(?:half|third|quarter|fifth|tenth)\b/i.test(rest)) put("a change by a share");
   if (GONE.test(rest)) put("a joint with a part missing");
+  const count = otherCount(rest, held, failing && !sharing);
+  if (count) put(count);
   if (sharing && !failing && report?.at?.what === "applied" && /\b(?:at|just\s+before|right\s+before|up\s+to)\s+(?:the\s+)?(?:failure|failing|breaking|ultimate)\b|\b(?:when|as|before|by\s+the\s+time)\s+(?:it|the\s+(?:joint|bolts?|plates?|straps?))\s+(?:finally\s+|first\s+)?(?:fails?|breaks?|lets?\s+go)\b/i.test(rest)) put("the load it fails at");
   if (named.length) return { named: [...new Set(named)], held: [], ask: null };
   rest = rest.replace(held.shear === "double" ? /\bdouble[\s-]+(?:lap|strap|shear|sided)\b/gi : /\bsingle[\s-]+(?:lap|strap|shear|sided)\b|\bon\s+(?:only\s+|just\s+)?one\s+(?:side|face)\b(?!\s+of)|\bone[\s-]sided\b/gi, "¤").replace(new RegExp(String.raw`\b(?:between|under|by)\s+(?:a\s+pair\s+of|two)\b`, "gi"), "between");
+
+  // the ways of failing, listed, ranked or set out: words of the answer and not of a joint
+  rest = rest.replace(/\b(?:one\s+(?:by|after)\s+(?:one|another|the\s+other)|in\s+(?:turn|order)(?:\s+of\s+(?:load|strength|size))?|in\s+(?:ascending|descending|increasing|decreasing)\s+order)\b/gi, " ")
+    .replace(/\b(?:break|write|set|lay|list|go|run|walk|talk|take|spell|put|note)(?:ing|s)?\s+(?:me\s+|us\s+|it\s+|them\s+)?(?:down|out|through|over)\b(?=\s+(?:\w+\s+){0,6}?(?:ways?|modes?|mechanisms?|failures?|loads?|checks?|list|how)\b)/gi, "list")
+    .replace(/^\s*(?:order|rank|sort|name|tabulate|enumerate|itemi[sz]e)\b/i, "list").replace(/(\b(?:ways?|modes?|mechanisms?|checks?)\b[^?.;]{0,24}?)\b(?:all\s+)?\d+\s+of\s+them\b/gi, "$1")
+    .replace(/\b(?:other|different|various|possible|every\s+single|each\s+single)\s+(?=(?:\w+\s+)?(?:ways?|modes?|mechanisms?|failures?)\b)/gi, "");
+  if (held.count > 1) rest = rest.replace(/\bone\s+(?:behind|after|in\s+front\s+of)\s+(?:the\s+other|another)\b|\bbehind\s+(?:one\s+another|each\s+other)\b/gi, " ");
+
+  const folds = Object.keys(FOLD).filter((word) => FOLD[word] === held.count).join("|");
+  if (folds) rest = rest.replace(new RegExp(String.raw`\b(?:${folds})[\s-]+(?=(?:rows?|lines?|(?:bolt|rivet|fasten)(?:ed|ing))\b)`, "gi"), "");
+  rest = rest.replace(new RegExp(String.raw`(?<!\b(?:with|only|just|if|using|had|has|leaves?)\s+(?:(?:only|just|the)\s+)*)\b(first|last|end|middle|inner|outer)\s+(\d+)\s+(rows|${BOLT}|lines)\b`, "gi"), (said, _, n: string, noun: string) => { if (Number(n) > Math.max(held.count, held.total)) put(said.trim()); return noun; });
+
+  // the stack of plates written as one: "4/7/4 mm", "4 mm + 7 mm + 4 mm", "6 on 9 mm"
+  const inches = String.raw`\s*(mm|in(?:ch(?:es)?)?)?`, plates = { inner: held.thickness.inner[0], outer: held.thickness.outer[0] };
+  rest = rest.replace(new RegExp(String.raw`(?<![\w./-])(\d+(?:\.\d+)?)${inches}(?:\s*([/+-])\s*(\d+(?:\.\d+)?)${inches}\s*\3\s*(\d+(?:\.\d+)?)|\s+on\s+(\d+(?:\.\d+)?))${inches}(?![\w./])(?:\s+(?:stack|sandwich|lay-?up))?`, "gi"), (said, a: string, u1: string | undefined, _join, b: string | undefined, u2: string | undefined, c: string | undefined, d: string | undefined, u3: string | undefined) => {
+    const by = u3 ?? u2 ?? u1, scale = by ? (/^mm$/i.test(by) ? 1 : 25.4) : held.mm, [x, y, z] = [a, b ?? d!, c].map((v) => (v === undefined ? NaN : Number(v) * scale)), { inner, outer } = plates;
+    if (inner === undefined || outer === undefined) return said;
+    if (!(c === undefined ? held.shear === "single" && ((same(x, inner) && same(y, outer)) || (same(x, outer) && same(y, inner))) : held.shear === "double" && same(x, outer) && same(y, inner) && same(z, outer))) put(`plates of ${said.trim()}`);
+    return " ¤ ";
+  });
+  // "a pair of 4 mm straps", where there are two
+  if (held.shear === "double") rest = rest.replace(new RegExp(String.raw`\b(?:2|two|both|(?:a|the)\s+pair\s+of|twin)\s+(?=(?:${NUMBER_SOURCE}\s*-?\s*(?:${UNIT_SOURCE})\s+|¤\s+)+(?:straps?|covers?|splices?|doublers?|cheeks?|outer|side)\b)`, "gi"), "");
+  rest = rest.replace(new RegExp(String.raw`\b(?:past|beyond|behind|after)\s+the\s+(?:last|end|outer|outermost)\s+(?=(?:${BOLT}|holes?|rows?)\b)`, "gi"), "past the ");
 
   // a row, a bolt or a line by its number, and parts of all of them
   const past = (n: number, noun: string): boolean => n > (/^(?:rows?|lines?)$/i.test(noun) ? held.count : Math.max(held.count, held.total)) || n < 1;
@@ -317,8 +375,8 @@ export function boltedOtherCase(text: string, table: BoltedTable, { report, asks
 
     /** True where the joint has it, else how it is named. */
     function ownNumber(tok: Token): true | string {
-      const one = (all: number[], by = base): boolean => all.some((v) => same(v, by)), name = (q: Quantity) => (NAMES[q] ? `${NAMES[q]} of ${words}` : words);
-      const kind = tok.dimension, noun = has(String.raw`^(?:[\s-]+(?:equal|equally|¤|identical|separate|complete|more|or\s+so|spaced|staggered|parallel|cover|splice|steel|strap|outer|side|full))*[\s-]+(rows?|lines?|${BOLT}|holes?|${PLATE}|ply|plies|layers?)\b`, tok.right)?.[1];
+      const one = (all: number[], by = base): boolean => all.some((v) => same(v, by)), name = (q: Quantity) => (NAMES[q] ? `${NAMES[q]}${/ at$/.test(q) ? "" : " of"} ${words}` : words);
+      const kind = tok.dimension, noun = has(String.raw`^(?:[\s-]+(?:equal|equally|¤|identical|separate|complete|more|or\s+so|spaced|staggered|parallel|cover|splice|steel|strap|outer|side|full|(?:bolt|rivet|fastener)(?=\s+(?:rows?|lines?))))*[\s-]+(rows?|lines?|${BOLT}|holes?|${PLATE}|ply|plies|layers?)\b`, tok.right)?.[1];
       if (kind === null && noun && Number.isInteger(value)) return countIs(value, noun, tok) || `${words} ${noun}`;
       if (kind === "percent") return (report?.rows.some((r) => Math.abs(r.share * 100 - value) < 0.6) && sharing) || words;
       if (kind === "times") return words;
@@ -340,7 +398,9 @@ export function boltedOtherCase(text: string, table: BoltedTable, { report, asks
       if (before("c|relief")) return one(held.relief, value) || name("relief");
       if (before("safety\\s+factors?|factors?\\s+of\\s+safety|f\\.?o\\.?s\\.?|sf|factor") || has(String.raw`^\s*(?:safety\s+factor|factor\s+of\s+safety)`, tok.right)) return one(held.factor, value) || name("factor");
       if (value < 1 && D && held.units.length === "in" && has(String.raw`^${ADJ}${BOLT}\b`, tok.right) || /[/]/.test(words) && has(String.raw`^${ADJ}${BOLT}\b`, tok.right)) return one([D], value * 25.4) || name("bolt");
-      if (before("loads?|force|pull|tension")) return one([...reported.running.map((v) => v / held.running), ...reported.force.map((v) => v / held.force)], value) || name("load");
+      if (has(String.raw`^\s*of\s+(?:them|these|those)\b`, tok.right) && Number.isInteger(value)) return value === held.count || value === held.total || held.each.includes(value) || `${words} of them`;
+      const since = left.slice(Math.max(...["load", "force", "pull", "tension"].map((w) => left.toLowerCase().lastIndexOf(w)), 0));
+      if (before("loads?|force|pull|tension") && !new RegExp(String.raw`\b(?:${BOLT}|${PLATE}|holes?|rows?|pitch|spacing|width|wide|thick\w*|ends?|edges?|distance|diameter)\b`, "i").test(since)) return one([...reported.running.map((v) => v / held.running), ...reported.force.map((v) => v / held.force)], value) || name("load");
       const q = lengthOf(left, tok.right);
       if (q) return one(lengths(q, thePart(tok)), value * held.mm) || name(q);
       return one([...reported.running.map((v) => v / held.running), ...reported.force.map((v) => v / held.force)], value) || "";
@@ -370,13 +430,15 @@ export function boltedOtherCase(text: string, table: BoltedTable, { report, asks
   function lengths(q: Quantity, part: Part | null): number[] {
     const thick = part === "inner" || part === "outer" ? held.thickness[part] : [...held.thickness.inner, ...held.thickness.outer], bolt = D ? [D] : [];
     switch (q) {
+      case "strip": return [...held.width, ...thick]; case "stack": { const { inner, outer } = held.thickness; return inner.length && outer.length ? [inner[0] + outer[0] * (held.shear === "double" ? 2 : 1)] : []; }
+      case "bolts at": return [...bolt, ...held.pitch, ...held.spacing, ...held.edge, ...held.side]; case "holes at": return [...held.hole, ...held.pitch, ...held.spacing, ...held.edge, ...held.side];
       case "thickness": return thick; case "bolt": return bolt; case "hole": case "covered": return [...held.hole, ...held.covered]; case "diameter": return [...bolt, ...held.hole, ...held.covered];
       case "pitch": return held.pitch; case "spacing": return held.spacing; case "apart": return [...held.pitch, ...held.spacing]; case "edge": return held.edge; case "side": return held.side; case "width": return held.width; case "long": return held.long;
       default: return [...thick, ...bolt, ...held.hole, ...held.covered, ...held.pitch, ...held.spacing, ...held.edge, ...held.side, ...held.width];
     }
   }
   function countIs(n: number, noun: string, { left, right, list }: Token): boolean {
-    const inAll = /\b(?:in\s+all|total|altogether|overall|all\s+told)\b/i.test(`${left} ${right}`), aRow = /\b(?:per|each|every|a|one)\s+(?:row|line)\b|\bin\s+(?:each|a|every|the)\s+row\b|\bacross\b|\brows?\s+of\s*$|\brow\s+(?:has|have|with)\b/i.test(`${left} ${right}`.replace(/\ba\s+line\s+of\b/i, ""));
+    const inAll = /\b(?:in\s+all|total|altogether|overall|all\s+told)\b/i.test(`${left} ${right}`), aRow = /\b(?:per|each|every|a|one)\s+(?:row|line)\b|\bin\s+(?:each|a|every|the)\s+row\b|\bacross\b|\brow\s+(?:has|have|with)\b/i.test(`${left} ${right}`.replace(/\ba\s+line\s+of\b/i, "")) || /\brows?\s+of\s*$/i.test(left);
     if (/^(?:rows?|lines?)$/i.test(noun)) return counts.includes(n) || (inAll && n === 2 * held.count);
     if (new RegExp(`^(?:${BOLT}|holes?)$`, "i").test(noun)) return aRow ? held.each.includes(n) : inAll ? n === held.total || (held.patch && n === 2 * held.total) : /\bin\s+(?:a\s+)?line\b/i.test(right) ? n === held.count : n === held.total || held.each.includes(n) && held.count === 1 || (list && held.each.includes(n));
     if (/^(?:ply|plies|layers?)$/i.test(noun)) return false;
@@ -392,7 +454,7 @@ export function boltedOtherCase(text: string, table: BoltedTable, { report, asks
   let words = "";
   const other = namedCase(rest, { sizes: [], layups: [], layupWords: null, plies: () => null, material: () => null, materialWords: null, loads: null, fails: false, also: (left) => { words = left; }, strict: { plain: PLAIN, materials: [] } });
   if (other) return other;
-  const ownNames = [held.names.inner, held.names.outer, OWN_WORDS, held.shear === "double" ? "double" : "single"];
+  const ownNames = [held.names.inner, held.names.outer, OWN_WORDS, held.shear === "double" ? "double outers outsides" : "single", held.covered.length ? "cutout opening damage damaged" : "", held.bolt && held.hole.some((h) => !same(h, held.bolt)) ? "clearance" : ""];
   const unread = unreadWords(words.replace(/¤/g, " ¤ "), ownNames, JOINT_PARTS);
   return unread.length ? { named: ["another case"], held: [], ask: null, unread } : null;
 }
@@ -420,9 +482,13 @@ function loadsOf(held: Held, table: BoltedTable, report: BoltedReport | undefine
 /** The joint an answer is for, in a few of its own values. */
 export function boltedWorkedWords(table: BoltedTable, report?: BoltedReport): string {
   const held = heldBy(table, report), { length } = held.units, of = (v: number) => `${shown(v / held.mm, 4)} ${length}`, load = numbers(at(table, "applied.load"))[0], force = numbers(at(table, "applied.force"))[0], plates = SIDES.flatMap((s) => (held.thickness[s].length ? [`${held.names[s] || (s === "inner" ? "one plate" : "the other")} ${of(held.thickness[s][0])}`] : []));
-  return [held.patch ? "a bolted patch" : held.shear === "double" ? "double shear" : held.shear === "single" ? "single shear" : null, ...plates, held.count ? `${held.count} row${held.count === 1 ? "" : "s"}${held.patch ? " each side" : ""}${held.bolt ? ` of ${of(held.bolt)} bolts` : ""}` : held.bolt ? `${of(held.bolt)} bolts` : null,
+  const across = Array.isArray(table.rows) ? (table.rows as { bolts?: unknown }[]).map((r) => r.bolts) : [], each = typeof across[0] === "number" && across.every((n) => n === across[0]) ? across[0] : null;
+  return [held.patch ? "a bolted patch" : held.shear === "double" ? "double shear" : held.shear === "single" ? "single shear" : null, ...plates, held.count ? `${held.count} row${held.count === 1 ? "" : "s"}${held.patch ? " each side" : ""}${held.bolt ? ` of ${each ? `${each} bolt${each === 1 ? "" : "s"} of ${of(held.bolt)}` : `${of(held.bolt)} bolts`}` : ""}` : held.bolt ? `${of(held.bolt)} bolts` : null,
     held.pitch.length ? `${of(held.pitch[0])} apart` : null, load !== undefined ? `load ${shown(load)} ${held.units.load}` : force !== undefined ? `load ${shown(force)} ${length === "in" ? "lb" : "N"}` : null].filter(Boolean).join(", ");
 }
+/** The line beside an answer's number that says which joint it was worked for: written from the joint worked and never from the message, so a question of
+ * another joint that the reader above misses is still told from the one the number is for. */
+export const boltedSolvedLine = (table: BoltedTable, report: BoltedReport): string => `Solved for: ${boltedWorkedWords(table, report)}.`;
 /** A change as it can be typed, at a value the joint does not have. */
 function exampleChange(table: BoltedTable): string {
   const held = heldBy(table, undefined), { length } = held.units;

@@ -38,6 +38,7 @@ test("a joint stated in the opening chat goes to its page and is worked at once:
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/workspace\/bolted/);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^The joint fails at [\d,.]+\sN\/mm, by /);
+  await expect(page.getByTestId("bolted-card-solved")).toHaveText(/^Solved for: double shear, plate 7\smm, straps 4\smm, 1 row of 8\smm bolts, 36\smm apart\.$/);
   expect(sent.plans).toEqual([{ ask, bolted: {} }]);
   expect(sent.approvals).toHaveLength(1);
   await expect(page.getByTestId("bolted-drawing")).toBeVisible();
