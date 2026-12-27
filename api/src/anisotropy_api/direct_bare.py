@@ -16,10 +16,18 @@ from .direct_rows import WIDTH, Row
 ENDS = "the shear stress at its ends is higher and is not worked"
 AVERAGE = re.compile(r"\baverage[sd]?\b|\bmean\b|\bnominal\b|\buniform\b", re.I)
 AVERAGE_STRENGTH = re.compile(r"\b(?:average|mean)\s+(?:lap[\s-]*)?(?:shear\s+)?(?:strength|allowable)|\b(?:allowable|allowed|permitted|permissible)\s+(?:average|mean)\b|\b(?:strength|allowable)\s+(?:on|for|as|of)\s+(?:the\s+|an?\s+)?(?:average|mean)\b|\blap[\s-]*shear\s+strength\b", re.I)
-_TWO = re.compile(r"\bdouble[\s-]*(?:sided\s+)?(?:lap|overlap|strap|cover|butt|shear)|\b(?:two|2|both)\s+(?:adhesive\s+|glue\s+|separate\s+)?(?:bonds?|bond\s*-?\s*lines?|glue\s*-?\s*lines?|adhesive\s+layers?|glue\s+layers?|bonded\s+areas?)\b"
-                  r"|\b(?:both|each|either|two)\s+(?:of\s+its\s+)?(?:faces?|sides?)\b|\b(?:two|both|each|either|every)\s+(?:of\s+the\s+)?(?:[\w-]+\s+){0,2}?(?:outer|outside|cover|splice|side|cheek)\s+(?:plates?|parts?|sheets?|straps?|adherends?|members?)\b|\bsandwich\w*\b|\bsymmetric\w*\b", re.I)
+_OUTER = r"(?:outer|outside|cover|splice|side|cheek)"
+_TWO = re.compile(  # two bonds, in words of the joint itself, of its bonds or of its outer parts
+    r"\bdouble[\s-]*(?:sided\s+)?(?:lap|overlap|strap|cover|butt|shear)|\b(?:two|2|both)\s+(?:adhesive\s+|glue\s+|separate\s+)?(?:bonds|bond\s*-?\s*lines|glue\s*-?\s*lines|bonded\s+areas)\b|\bboth\s+(?:adhesive|glue)\s+layers\b"
+    rf"|\b(?:two|both|each|either|every)\s+(?:of\s+the\s+)?(?:[\w-]+\s+){{0,2}}?{_OUTER}\s+(?:plates?|parts?|sheets?|straps?|adherends?|members?)\b"
+    r"|\b(?:bonded|glued)\s+(?:on|to|at|over)\s+(?:both|each|either|(?:the\s+|its\s+)?two)\s+(?:of\s+(?:its|the)\s+)?(?:faces?|sides?)\b(?!\s+of\s+(?:the\s+|an?\s+)?(?:gap|butt|joint|cut|seam|break|crack|splice)\b)|\b(?:an?|one)\s+(?:[\w-]+\s+)?(?:straps?|plates?|sheets?|covers?)\s+(?:bonded\s+|glued\s+)?(?:on|to)\s+(?:each|either)\s+(?:side|face)\b(?!\s+of\s+(?:the\s+|an?\s+)?(?:gap|butt|joint|cut|seam|break|crack|splice)\b)"
+    r"|\b(?:plate|sheet|strap|part|adherend|laminate|member|tongue|bar)\s+(?:is\s+)?(?:bonded\s+)?sandwiched\s+between\b", re.I)
 _ONE = re.compile(r"\bsingle[\s-]*(?:sided\s+)?(?:lap|overlap|strap|shear|bond)|\b(?:one|a\s+single)\s+(?:bond|bond\s*-?\s*line|glue\s*-?\s*line)\b", re.I)
-_NO_LAP = re.compile(r"\b(?:doublers?|patch(?:es)?|scarf\w*|scarved|step(?:s|ped)|taper\w*|bevel\w*|tubes?|tubular|pipes?|shafts?|torque|torsion|sleeves?|collars?|cylind\w+|butt[\s-]+(?:joint|bond)\w*|peel\w*|cleavage)\b", re.I)
+_EITHER = re.compile(r"\b(?:single|double)[\s-]*(?:or|and|/|,)\s*(?:an?\s+)?(?:single|double)[\s-]*(?:sided\s+)?(?:lap|overlap|strap|shear|bond)", re.I)
+_NOT_IT = re.compile(r"(?:\b(?:not|no|never|neither|nor|rather\s+than|instead\s+of|unlike|than|would|(?:if|is|was|were)\s+(?:it|this|they|the\s+joint)(?:\s+(?:were|was|is|had\s+been))?|(?:measured|tested|found|tests?)\s+(?:on|in|with|from|of)|from)|n['’]t)\s+(?:(?:an?|the|be|as|in|of|single|or)\s+){0,3}$", re.I)  # a joint that is denied, supposed or only tested on
+_A_TEST = re.compile(r"^(?:[\s-]*(?:joint|bonded|bond|shear))*[\s-]*(?:tests?|testing|specimens|coupons|samples|strengths?|data|allowables?)\b", re.I)
+_HINT = re.compile(r"\b(?:both|each|either|two)\s+(?:of\s+its\s+)?(?:faces?|sides?)\b|\bsandwich\w*\b|\bsymmetric\w*\b|\b(?:two|2|both)\s+(?:adhesive|glue)\s+layers?\b|\b(?:two|2|both)\s+bond\b", re.I)  # words that may go with two bonds and do not say so
+_NO_LAP = re.compile(r"\b(?:doublers?|patch(?:es)?|scarf\w*|scarved|step(?:s|ped)|taper\w*|bevel\w*|tubes?|tubular|pipes?|shafts?|torque|torsion|sleeves?|collars?|cylind\w+|butt[\s-]+(?:joint|bond)\w*|peel\w*(?![\s-]+pl(?:y|ies)\b)|cleavage)\b", re.I)
 _TAKES = re.compile(r"(?:units|middle|applied\.(?:load|force|width)|(?:steps|adhesives)\.count|steps\.(?:1|all)\.(?:length|half_length|load_(?:in|out)_(?:half_)?thickness)"
                     r"|adhesives\.(?:1|all)\.(?:shear_modulus|shear_strength|modulus|poisson|thickness|name)|adherends\.load_(?:in|out)\.(?:modulus|shear_modulus|poisson|name|tension_strength|compression_strength|(?:half_)?thickness))")
 _USED = re.compile(r"(?:units|middle|applied\..*|.*\.count|.*length|.*thickness)")
@@ -29,19 +37,29 @@ _SPLIT = re.compile(rf"^(?:\s+(?:of|for\s+each\s+\w+\s+of|per\s+\w+\s+of)\s+(?:i
 _PLATES = {"load_in": "the part the load comes in through", "load_out": "the part the load leaves through"}
 
 
+def _said_of_it(words: re.Pattern[str], text: str) -> bool:
+    """Whether the message calls this joint so: not where it says that it is none, supposes one, or names the test a strength comes from."""
+    return any(not _NOT_IT.search(text[:one.start()]) and not _A_TEST.match(text[one.end():]) for one in words.finditer(text))
+
+
 def bonds_said(text: str) -> int | None:
-    """How many bonds pass the load by the message's own words, 1 or 2; 0 where they say both, or a joint that is no plain lap; None where they do not say."""
-    one, two = bool(_ONE.search(text)), bool(_TWO.search(text))
-    return 0 if _NO_LAP.search(text) or one and two else 2 if two else 1 if one else None
+    """How many bonds pass the load by the message's own words, 1 or 2; 0 where they say both, or a joint that is no plain lap; None where they do not say. Only words of the joint, its
+    bonds or its outer parts say it: "both faces are grit blasted", "a symmetric layup" and "not a double lap" do not."""
+    one, two = _said_of_it(_ONE, text), _said_of_it(_TWO, text)
+    return 0 if _NO_LAP.search(text) or one and two or _said_of_it(_EITHER, text) else 2 if two else 1 if one else None
 
 
 def bare_entries(entries: list[dict[str, Any]], text: str) -> bool:
-    """Whether what is stated is a plain lap of one step under one steady pull, with as many bonds as the message says."""
+    """Whether what is stated is a plain lap of one step under one steady pull, with as many bonds as the message says. One bond is taken only where nothing in the message may mean two."""
     given = {entry["path"]: entry["value"] for entry in entries}
     if any(not _TAKES.fullmatch(path) for path in given) or any(given.get(one, 1) != 1 for one in ("steps.count", "adhesives.count")):
         return False
     said = bonds_said(text)
-    return said != 0 and (2 if "middle" in given else 1) == (said or 1)
+    if "middle" in given:
+        return said == 2 and not _ONE.search(text)
+    if said not in (None, 1) or _TWO.search(text) or _HINT.search(text):  # "200 N/mm on each side" of a single lap may be twice the load
+        return False
+    return said == 1 or all(_A_TEST.match(text[one.end():]) for one in _ONE.finditer(text))
 
 
 def middle_passes(place: Written, text: str) -> bool:

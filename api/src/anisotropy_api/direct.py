@@ -28,7 +28,7 @@ from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Result
 from .direct_fractions import in_decimals, inch_fractions
 from .direct_loads import one_bolts, whole
 from .direct_overlap import NEEDED, answers
-from .direct_names import counted_only, factor_said, misnamed, owed, stated_twice, worked_with
+from .direct_names import counted_only, factor_by_place, factor_said, misnamed, owed, stated_twice, worked_with
 from .direct_sides import half_of_it
 from .direct_taken import GRANTED, GRANTED_BARE, taken
 from .direct_unread import unread
@@ -199,8 +199,8 @@ class Direct:
         own = [{"path": "safety.factor" if key == "factor" else f"step.{key}", "value": value, "unit": None} for key, value in given.items() if value.strip() not in self.rows and key != "bonds"]
         call.kept = [{"path": "safety.factor", "value": call.factor, "unit": None}] if call.factor else []
         call.left = left_over(self.text, own, call.kept, None, call.factor)
-        if call.factor and len(its := [place for place, _ in call.left if factor_said(self.text, place) and math.isclose(place.bare, call.factor)]) == 1 and not any(place.bare == call.factor for place, _ in call.left if place not in its):
-            call.left = [one for one in call.left if one[0] not in its]  # "double lap" had used up the factor of 2
+        if call.factor and not str(given["factor"]).strip().startswith("="):
+            call.left = factor_by_place(self.text, call.factor, call.left, left_over(self.text, [one for one in own if one["path"] != "safety.factor"], [], None, call.factor))
         call.given = stated + ([{"path": "step.factor", "value": call.factor, "unit": None}] if call.factor else [])
         call.taken = [f"{one.said} taken as {_ON[one.of]}" for one in what.values() if isinstance(one, Amount) and one.row is None and one.dims in (FORCE, LINE) and one.of in _ON]
         self.calls[call.id] = call

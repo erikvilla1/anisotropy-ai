@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from .bolted_words import _BOLT, Written, _alike, _clause, _numbers_said, _places
+from .bolted_words import _BOLT, Written, _alike, _as_factors, _clause, _numbers_said, _places
 from .worked_values import _UNIT
 
 # ------------------------------------------------------------------------------------------------------------------------ the kind of a value
@@ -252,6 +252,16 @@ def factor_said(text: str, place: Written) -> bool:
     return place.quantity in ("", "share") and bool(_FACTOR_BEFORE.search(text[:place.start]) or _FACTOR_AFTER.match(text[place.stop:]))
 
 
+def factor_by_place(text: str, factor: float, left: list[tuple[Written, str]], uncounted: list[tuple[Written, str]]) -> list[tuple[Written, str]]:
+    """What is left of a message once its factor of safety is counted where the message says it, and not at the first number of its size: "double" of a double lap and "twice" of a gust
+    are no factor stated. One place is counted, the first; a second factor of the same size stays left. `left`: as found by size; `uncounted`: the same with no factor counted."""
+    its = [place for place, _ in uncounted if factor_said(text, place) and any(_alike(one, factor) for one in _as_factors(place, text))]
+    if not its or all(place.start != its[0].start for place, _ in left):
+        return left
+    known = {its[0].start, *(place.start for place, _ in left)}
+    return sorted([*(one for one in left if one[0].start != its[0].start), *(one for one in uncounted if one[0].bare and one[0].start not in known)], key=lambda one: one[0].start)
+
+
 def counted_only(value: float, text: str) -> bool:
     """Whether a number only counts parts or bolts wherever the message writes it: the "two" of two side plates is no factor of safety."""
     places = [place for place in _numbers_said(text) if _alike(place.bare, value)]
@@ -353,4 +363,4 @@ def worked_with(kept: list[dict[str, Any]]) -> list[str]:
     return [f"{part[0].upper()}{part[1:]}: {', '.join(values)}" for part, values in lines.items()]
 
 
-__all__ = ["counted_only", "misnamed", "name_of", "named", "owed", "stated_twice", "worked_with"]
+__all__ = ["counted_only", "factor_by_place", "misnamed", "name_of", "named", "owed", "stated_twice", "worked_with"]

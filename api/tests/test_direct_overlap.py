@@ -78,3 +78,10 @@ def test_how_many_bonds_is_asked_where_the_message_does_not_say():
     found = direct.step("overlap", ONE)
     assert "one bond" in found["needs"] and "rows" not in found
     assert "Still needed: whether one bond carries the load" in direct.reply([{"quote": ASKS, "needs": found["id"]}]).text
+
+
+@pytest.mark.parametrize("words", ["Two symmetric laminates are bonded in a lap joint.", "Two sheets are glued in a lap joint. Both faces are grit blasted.", "A lap joint, with a fillet at both sides.", "A lap joint, not a double lap."])
+def test_words_of_a_surface_or_a_layup_do_not_say_how_many_bonds(words):
+    message = f"{words} The joint has to carry 200 N/mm of width. The adhesive's shear strength is 10 MPa. "
+    for given in (ONE, TWO):
+        assert "whether one bond carries the load" in Direct(message + ASKS).step("overlap", given)["needs"]
