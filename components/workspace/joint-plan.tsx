@@ -9,9 +9,9 @@ import { analyzeJoint, casesJoint, checkJoint, compareJoint, readJointCheckAsk, 
 import { planCount, type StepView } from "@/lib/plan-steps";
 import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, plannedElsewhere, withMiddle, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { besideOf, cardMethod, formOf, jointWorked, stillWorked, type JointWorked } from "@/lib/joint-card";
-import { jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
+import { comparedMethod, jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCasesView, readCasesAsk, sameCases, togetherView, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
-import { FACTOR_NOT_COUNTED, jointCheckSaid, jointEmpty, NOT_COMPARED, type JointTable } from "@/lib/joint";
+import { FACTOR_NOT_COUNTED, jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
 import { answersGiven, JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, saidOnce, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
@@ -25,7 +25,7 @@ import { CompareCard, CompareTable } from "./compare-card";
 import { CasesCard, CasesTableShown } from "./cases-card";
 import { JointFormulaCard } from "./joint-formula-card";
 import { readFormula } from "@/lib/joint-formula";
-import { bondDesignView, bondStepsTable, readBondDesign, readImproved } from "@/lib/joint-design";
+import { bondDesignView, bondStepsTable, improvedUnder, readBondDesign, readImproved } from "@/lib/joint-design";
 import { ImproveCard } from "./improve-card";
 import { useJoint } from "./joint-context";
 import { Doing, explained, NotAnswered, OldAnswer, StandingWarning } from "./talk-parts";
@@ -203,7 +203,7 @@ function MadeWithPlan({ plan, only, worked, open = false }: { /** what the plan'
     if (only && s.tool !== only) return null;
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
     return design ? <CompareCard key={s.n} testId="joint-design" view={bondDesignView(design, report)} used={worked && jointUsed(worked.joint, worked.report, open)} folds={design.steps.length > 1 ? [{ title: "The patch step by step", testId: "joint-design-steps", body: <CompareTable table={bondStepsTable(design)} /> }] : []} />
-      : improved ? <ImproveCard key={s.n} found={improved} used={worked && jointUsed(worked.joint, worked.report, open, undefined, true)} leavesOut={`${NOT_COMPARED} ${FACTOR_NOT_COUNTED}`} method={report ? cardMethod(report) : "Hand calculation · shear lag"} /> : null;
+      : improved ? <ImproveCard key={s.n} found={improved} used={worked && jointUsed(worked.joint, worked.report, open, undefined, true)} under={improvedUnder(improved)} method={improved.bending === null && report ? cardMethod(report) : comparedMethod(improved.bending, "each input tried by itself")} /> : null;
   })}</>;
 }
 const madeWithPlan = (plan: KindFlow["plan"]) => plan.steps.some((s) => s.tool === "design" || s.tool === "improve");

@@ -444,7 +444,9 @@ export function rowsTable(report: BoltedReport): { caption: string; head: string
 }
 
 /** What the calculation is, in the small line under the answer. */
-export const boltedMethod = (report: BoltedReport): string => ["Hand calculation", ...(report.shared === "equal" ? ["bolts sharing the load alike"] : []), ...(report.stiffness ? [`each bolt a spring, ${report.stiffness.words}`] : []), "static load in tension"].join(" · ");
+/** What every bolted answer takes for granted, said under each of them: a message that says otherwise in words the reading misses still finds it here. */
+export const TAKEN_FOR_GRANTED = "Taken for granted: straight rows, not staggered; the bolts' plain shank, not their thread, where they are sheared; round holes that fit the bolts closely; plates that touch; one steady load in the plane of the plates. Where your joint is not like that, it can be weaker than this.";
+export const boltedMethod = (report: BoltedReport): string => ["Hand calculation", ...(report.shared === "equal" ? ["bolts sharing the load alike"] : []), ...(report.stiffness ? [`each bolt a spring, ${report.stiffness.words}`] : []), "static load in tension"].join(" · ") + `. ${TAKEN_FOR_GRANTED}`;
 
 const PLATE_VALUES: [string, string, keyof ReturnType<typeof unitsOf>][] = [["thickness", "thickness", "length"], ["edge_distance", "last holes to its own end", "length"], ["modulus", "modulus", "modulus"], ["tension_strength", "strength in tension", "stress"],
   ["bearing_strength", "strength in bearing", "stress"], ["shear_strength", "strength in shear", "stress"], ["concentration", "stress concentration, as stated", "none"], ["material", "material", "none"]];
