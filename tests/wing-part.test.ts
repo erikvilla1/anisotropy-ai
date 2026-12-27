@@ -182,7 +182,9 @@ test("the web of the spar is the web alone, and the web and the spar are both", 
   for (const text of ["Do the webs of the spars hold?", "Does the spar hold in its web?"]) assert.equal(yes(ask(text, cap).heading), true, text);
   for (const text of ["Do the web and the spar hold?", "Does the spar hold and its web?"]) assert.equal(yes(ask(text, cap).heading), false, text);
   assert.notEqual(yes(ask("Do the caps and the web of the spar hold?", cap).heading), true);
-  assert.equal(yes(ask("Does the web of the spar fail before the skin?", cap).heading), false);
+  // with a cap the lower in every case the skin's own strength is not in the report, so the order is not plain; it was once a Yes from the cap
+  assert.equal(yes(ask("Does the web of the spar fail before the skin?", cap).heading), null);
+  assert.equal(yes(ask("Does the web of the spar fail before the skin?", web).heading), true);
 });
 
 test("a question of the other parts, of every case or of one case's order gets the margins, and no yes and no no", () => {
