@@ -368,14 +368,16 @@ def design_width(options: list[dict[str, Any]], sentence: str, table: dict[str, 
         return None
     entry, mm = other[0]
     places = _places(sentence, entry, mm)
-    said = places and all(_FOR_A_JOINT.search(sentence[:w.start]) and _JOINT_AFTER.match(sentence[w.stop:]) or _FOR_JOINT_OF.search(sentence[:w.start]) and _SAID_OR_END.match(sentence[w.stop:]) for w in places)
-    return None if said or _changed(sentence, places, held) or _said_whole(sentence, mm, table) else _question(_shown(entry), table)
+    marked = _marked(sentence, written_in(sentence), lambda w: "@n" if w.quantity == "length" and _alike(w.value, mm) else _MARKS.get(w.quantity, "@x")).strip()
+    return None if _LAYOUT_FOR.fullmatch(marked) or _changed(sentence, places, held) or _said_whole(sentence, mm, table) else _question(_shown(entry), table)
 
 
-_FOR_A_JOINT = re.compile(r"\b(?:for|on|in)\s+(?:an?|the|our)\s+(?:(?:new|whole)\s+)?$", re.I)
-_JOINT_AFTER = re.compile(r"^\s*-?\s*wide\s+(?:joint|lap|splice)\b", re.I)
-_FOR_JOINT_OF = re.compile(r"\bfor\s+(?:an?|the|our)\s+(?:(?:new|whole)\s+)?(?:joint|lap|splice)\s+(?:that\s+is\s+)?$", re.I)
-_SAID_OR_END = re.compile(r"^\s*-?\s*wide\b", re.I)
+# a layout asked for at a width, the whole message read from end to end: a place, another joint or a "not" beside the width is a word that is not here. After the width stand the load, the bolts to choose from, and what may follow the full sentence
+_LAYOUT_LOAD = rf"(?:(?:that|which|to)\s+{_CARRIES}|(?:carrying|taking|holding)|under|with|for)\s+(?:(?:a|the)\s+(?:(?:total|whole)\s+)?(?:load|force|pull)\s+of\s+)?@f(?:\s+{_IN_ALL})?"
+_LAYOUT_BOLTS = r"(?:with|using|from)\s+(?:@[wx]\s*(?:,|or|and|,\s*or)\s*)*@w\s+(?:(?:steel|titanium|aluminium|aluminum)\s+)?bolts"
+_LAYOUT_FOR = re.compile(rf"(?:(?:please|now|ok(?:ay)?|so|then|and|can\s+you|could\s+you)\s*,?\s+)*(?:lay\s+out|design|find|choose|arrange|give\s+me|propose)\s+(?:the\s+|a\s+|an\s+)?(?:new\s+)?(?:bolts?(?:\s+(?:layout|pattern))?|layout|pattern|rows?|joint|lap)(?:\s+of\s+bolts)?(?:\s+for\s+(?:me|us))?"
+                         rf"\s+for\s+(?:an?|the)\s+(?:new\s+)?(?:@n\s*-?\s*wide\s+(?:joint|lap|splice)|(?:joint|lap|splice)\s+(?:that\s+is\s+)?@n\s*-?\s*wide)"
+                         rf"(?:\s*,?\s+(?:and\s+)?(?:{_LAYOUT_LOAD}|{_LAYOUT_BOLTS})){{0,2}}(?:\s*,?\s+(?:please|thanks))?\s*(?:[.!?]+|$|(?=\n))" + _REST, re.I)
 
 
 def _length(entry: dict[str, Any]) -> float | None:

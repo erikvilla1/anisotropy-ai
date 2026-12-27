@@ -346,3 +346,22 @@ def test_a_design_at_several_widths_or_at_one_in_doubt_is_asked_about(ask, cases
     assert out.asking and "How wide is the joint, and what is the whole load on it?" in out.asking
     _, found = planned(ask + BOTH, laid)
     assert found["table"]["layout"]["width"] == 110.0 and found["table"]["applied"] == {"force": 12000.0}
+
+
+@pytest.mark.parametrize("ask", ["Lay out the bolts for a joint 200 mm wide at the ends.", "Lay out the bolts for a joint 200 mm wide at the ends that carries 40 kN.", "Lay out the bolts for a 200 mm wide joint at the ends.", "Lay out the bolts for a joint 200 mm wide between the grips.",
+                                 "Lay out the bolts for a joint 200 mm wide outside the lap.", "We had a layout for a 200 mm wide joint; lay out the bolts for ours.", "Lay out the bolts for our joint, not for a 200 mm wide joint.", "Do not lay out the bolts for a 200 mm wide joint.",
+                                 "Lay out the bolts for a 200 mm wide joint like the old one.", "Lay out the bolts for a 200 mm wide joint or this one.", "Lay out the bolts as in a 200 mm wide joint.", "On a 200 mm wide joint we used three bolts. Lay out the bolts for this one.",
+                                 "Lay out the bolts for a 200 mm wide joint, cut to 80 mm at the row.", "Lay out the bolts for a 200 mm wide joint with a 90 mm slot.", "Lay out the bolts for a 200 mm wide joint. That is at the ends.", "Lay out the bolts for a 200 mm wide joint. It narrows at the bolts.",
+                                 "Lay out the bolts for a 200 mm wide joint that carries 40 kN at the ends.", "Lay out the bolts for a 200 mm wide joint that carries 40 kN on each strip."])
+def test_a_design_width_of_another_place_or_another_joint_is_asked_about(ask):
+    held = [said("design.force", "40", "kN")] if "40 kN" in ask else []
+    out = bp.check_bolted_plan(plan(step("design", ask, held, question=ask, cases=[{"name": "", "stated": [said("layout.width", "200", "mm")]}])), ask, joint()[0])
+    assert out.asking and "How wide is the joint" in out.asking
+
+
+@pytest.mark.parametrize("ask", ["Lay out the bolts for an 80 mm wide joint.", "Design the bolt layout for a joint 80 mm wide.", "Please lay out the bolts for the 80 mm wide joint with 8 or 10 mm bolts.", "Can you lay out the bolts for me for an 80 mm wide lap to carry 9 kN?",
+                                 "Make the joint 80 mm wide and lay out the bolts."])
+def test_a_layout_plainly_asked_for_at_a_width_is_laid_out_there(ask):
+    sizes = [said("bolt.diameter", size, "mm") for size in ("8", "10")] if "8 or 10" in ask else []
+    _, found = planned(ask, step("design", ask.rstrip("."), [NINE | {"path": "design.force"}] if "9 kN" in ask else [], question=ask, cases=[{"name": "", "stated": [OWN, *sizes]}]))
+    assert found["table"]["layout"]["width"] == 80.0
