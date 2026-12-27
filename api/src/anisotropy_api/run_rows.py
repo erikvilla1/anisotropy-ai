@@ -51,7 +51,7 @@ def _unsaid(key: str, form: dict[str, str]) -> str | None:
     return UNSAID.get(key)
 
 
-def _same(held: str, taken: Any) -> bool:
+def same(held: str, taken: Any) -> bool:
     """Whether a row's text and a value are one: as numbers where both are, else as words."""
     if taken is None:
         return False
@@ -73,7 +73,7 @@ def not_used(form: dict[str, str], values: dict[str, Any], keys: Iterable[str] |
         if not held or f is None or key in SAYS_ONLY or key.startswith("name_"):
             continue
         sent = values.get(key)
-        if _same(held, sent if key in values else _unsaid(key, form)):
+        if same(held, sent if key in values else _unsaid(key, form)):
             continue
         label = (f.get("labels") or {}).get(setup_tools.units_of(form), f["label"])
         out.append(NotUsed(key, label, held, sent))

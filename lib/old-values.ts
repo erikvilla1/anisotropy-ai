@@ -2,10 +2,11 @@
  * Two warnings that stand on a page until the faults behind them are gone (ADR-0144 amendment 42):
  * - a material changed in words while a strength given for the one before stays (`keptAfter`, `stillKept`, `keptWarning`): the bolted joint's,
  *   the bonded joint's and the repair's pages;
- * - a coupon's row set in the conversation that the page's run does not send (`notSent`, `notSentWarning`).
+ * - a coupon's row set in the conversation that the page's run does not send (`notSent`, `notSentWarning`): none is set so any more
+ *   (amendments 43 and 44), so it stands only for a conversation from before them.
  * Each reads what the page holds, so it shows only where it can be true. Pure, so `tests/old-values.test.ts` holds it.
  */
-import { ENABLED } from "./enabled-tests";
+import { notUsed } from "./run-rows";
 import { fieldByKey, libraryOptions, type StudioForm, type StudioValues } from "./studio-form";
 
 type Row = Record<string, unknown>;
@@ -88,16 +89,9 @@ export function keptWarning(kept: KeptValue[], table: unknown): string[] {
 export const rowsSet = (steps: Described): StudioForm => Object.fromEntries(steps.flatMap(({ change: c }) =>
   (c?.action === "row" && typeof c.key === "string" && (typeof c.value === "string" || typeof c.value === "number") ? [[c.key, String(c.value)]] : [])));
 
-/** Rows the package fills or the page writes, whose absence from a run changes no answer. */
-const NOT_THE_MODELS = new Set(["units", "standard", "own_name", "own_source", "element_size", "overhang", "filled_by"]);
-/** The rows set in words that the page holds and its run does not send, as the page's own values for the run are made (`workspaceValues`). */
-export function notSent(set: StudioForm, form: StudioForm, values: StudioValues): string[] {
-  return Object.keys(set).filter((key) => {
-    const text = (set[key] ?? "").trim();
-    if (!text || NOT_THE_MODELS.has(key) || (form[key] ?? "").trim() !== text || key in values) return false;
-    return key === "test" ? !ENABLED.tests.includes(text) : key === "material_kind" ? !ENABLED.material_kinds.includes(text) : true;
-  });
-}
+/** The rows set in words that the page still holds as set and its run does not take (`notUsed`, the API's own comparison). */
+export const notSent = (set: StudioForm, form: StudioForm, values: StudioValues): string[] =>
+  notUsed(form, values, Object.keys(set).filter((key) => (form[key] ?? "").trim() === (set[key] ?? "").trim()));
 
 /** The warning of those rows; null where every one is sent. */
 export function notSentWarning(keys: string[], form: StudioForm): string | null {

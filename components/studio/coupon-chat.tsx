@@ -25,6 +25,7 @@ import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
   readResultQuestion, resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
 import { notSent, notSentWarning, rowsSet } from "@/lib/old-values";
+import { rowsThatRun, type Stopped } from "@/lib/run-rows";
 import { StandingWarning } from "@/components/workspace/talk-parts";
 import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
@@ -84,7 +85,7 @@ type Entry = { stage?: boolean } & (
   | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
   | { id: number; role: "assistant"; kind: "job"; job: string }
   | { id: number; role: "assistant"; kind: "result"; job: string }
-  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null; said?: string } // suggest: the message also asked for a change to try; asked: its ask of the result; said: the message read
+  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null; said?: string; stopped?: Stopped[] } // stopped: rows its run would not take, with why; suggest: the message also asked for a change to try; asked: its ask of the result; said: the message read
   // a value read from the results on the page (ADR-0099): the answer as read, the fields it was read from, and whether they were a preview
   | { id: number; role: "assistant"; kind: "values"; answer: ResultValues; from: Fields; preview: boolean; verdict?: string | null }
   // where a quantity is largest in those results (ADR-0100): stored values picked out, by the page's patterns or a model's reading
@@ -150,6 +151,7 @@ function carriedSize(form: StudioForm, rows: Record<string, string>): string {
 }
 
 function today(): string { return new Date().toISOString().slice(0, 10); }
+const sentence = (words?: string) => (words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}.` : undefined);
 function remembered(key: string): string { try { return window.localStorage.getItem(key) ?? ""; } catch { return ""; } }
 function remember(key: string, value: string) { try { window.localStorage.setItem(key, value); } catch { /* storage blocked: the name is simply not kept */ } }
 const materialName = (id: string) => libraryOptions.find((m) => m.id === id)?.name ?? id;
@@ -1099,7 +1101,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     catch (error) { failed = error instanceof StudioError ? error.message : "the model did not answer"; }
     finally { setReading(false); }
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
-      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text), asked: askedOfResult(text), said: text });
+      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text), asked: askedOfResult(text), said: text, stopped: runnable(couponRowsFrom(answer.proposals).rows).stopped });
       proposalAsked.current = answer.question;
       // a plate's proposed boundary conditions and loads are drawn dashed on the model until they are applied (ADR-0110)
       setProposed(answer.supports.length || answer.loads.length ? { supports: answer.supports, loads: answer.loads } : null);
@@ -1139,7 +1141,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     if (!answer) return;
     const fresh: ProposalAnswer = { ...answer, proposals: answer.proposals.filter((p) => !alreadySet(formRef.current, p)) };
     if (fresh.proposals.length || fresh.question || fresh.supports.length || fresh.loads.length) {
-      add({ role: "assistant", kind: "proposal", answer: fresh, said: text });
+      add({ role: "assistant", kind: "proposal", answer: fresh, said: text, stopped: runnable(couponRowsFrom(fresh.proposals).rows).stopped });
       proposalAsked.current = fresh.question;
       setProposed(fresh.supports.length || fresh.loads.length ? { supports: fresh.supports, loads: fresh.loads } : null);
       return;
@@ -1147,6 +1149,16 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     if (fresh.dropped.length) notApplied(fresh.dropped);
     if (fresh.unread.length) notUsed(fresh.unread);
   }
+
+  /** The setup the rows of a message make: a new test clears a standard it is not under (ADR-0072); a plate is made as the tree's Plate
+   * makes it (ADR-0088 amendment 9). */
+  function madeWith(rows: StudioForm): StudioForm {
+    const { test: made, ...rest } = rows;
+    return !Object.keys(rows).length ? formRef.current
+      : made === PLATE_TEST && formRef.current.test !== PLATE_TEST ? mergeRows(asPlate(formRef.current), rest) : mergeRows(formRef.current, rows);
+  }
+  /** The rows of a message that a run would take, and the rest with why (ADR-0144 amendment 44). */
+  const runnable = (rows: StudioForm) => rowsThatRun(formRef.current, rows, plateRef.current, !simpleRef.current, madeWith);
 
   /** What the model read and the guard refused, each with why (ADR-0101 amendment 6): never dropped in silence. */
   function notApplied(dropped: ProposalAnswer["dropped"]) {
@@ -1166,18 +1178,18 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * as applied, or null when nothing was. */
   function applyProposals(answer: ProposalAnswer, ticked: Set<string>): { form: StudioForm; plate: PlateLists } | null {
     setProposed(null); // applied: what was ticked is drawn solid from the next check
-    const { rows, notes } = couponRowsFrom(answer.proposals.filter((p) => ticked.has(p.key)));
+    const { rows: read, notes } = couponRowsFrom(answer.proposals.filter((p) => ticked.has(p.key)));
+    // held to the run again: the ticks may leave a part of what the card showed, such as an own ply without its E2
+    const { rows, stopped } = runnable(read), dropped = [...answer.dropped, ...stopped];
+    if (stopped.length) notApplied(stopped);
     if (notes.length) add({ role: "assistant", kind: "text", tone: "problem", title: "Not applied", body: <ul className="chat-understood">{notes.map((n) => <li key={n}>{n}</li>)}</ul> });
     const lists = plateWith(plateRef.current, answer, ticked);
     const onPlate = lists.supports.length > plateRef.current.supports.length || lists.loads.length > plateRef.current.loads.length;
     const layupNote = notes.find((n) => n.startsWith("Layup ")) ?? null;
-    if (!Object.keys(rows).length && !onPlate) { runner.setUnset(statedUnset(answer.dropped, rows, formRef.current, layupNote)); return null; }
-    // a new test clears a standard it is not under (ADR-0072); a plate is made as the tree's Plate makes it (ADR-0088 amendment 9)
-    const { test: made, ...rest } = rows;
-    const next: StudioForm = !Object.keys(rows).length ? formRef.current
-      : made === PLATE_TEST && formRef.current.test !== PLATE_TEST ? mergeRows(asPlate(formRef.current), rest) : mergeRows(formRef.current, rows);
+    if (!Object.keys(rows).length && !onPlate) { runner.setUnset(statedUnset(dropped, rows, formRef.current, layupNote)); return null; }
+    const next = madeWith(rows);
     // what the message stated and this card did not apply stands beside the setup until its rows change (ADR-0088 amendment 12)
-    runner.setUnset(statedUnset(answer.dropped, rows, next, layupNote));
+    runner.setUnset(statedUnset(dropped, rows, next, layupNote));
     versions.attribute("assistant", lastSaid.current); // applied from the message, ticked by the engineer
     if (next !== formRef.current) setForm(next);
     if (onPlate) setPlate(lists);
@@ -1450,11 +1462,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** The card's lines: each value with the unit it goes in with, and how it was written when the API converted it within the system. */
-  function proposalLines(answer: ProposalAnswer): ProposalLine[] {
+  function proposalLines(answer: ProposalAnswer, stopped: Stopped[] = []): ProposalLine[] {
     return [...answer.proposals.map((p) => ({
       id: p.key, label: proposalLabel(p), value: p.key === "library" ? materialName(p.value) : p.value, unit: p.unit ?? "", quote: p.quote,
       // how it was written where the API changed it: a converted unit, a total force, a total thickness, angles from x (ADR-0088 amendments 8 and 9)
-      note: proposalNote(p),
+      note: proposalNote(p), blocked: sentence(stopped.find((s) => rowsOf(p.key).includes(s.key))?.reason),
     })), ...plateLines(answer)];
   }
 
@@ -1463,7 +1475,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   function readWithPatterns(text: string, echoed = false, nothing?: () => void) {
     const you: NewEntry[] = echoed ? [] : [{ role: "user", text }];
     const read = applyMessage(formRef.current, text);
-    const { rows, notes: hiddenNotes, dropped } = withoutHidden(read.rows, offersAll()); // what the studio does not offer yet stays out (ADR-0089)
+    const { rows: offeredRows, notes: hiddenNotes, dropped: hiddenRows } = withoutHidden(read.rows, offersAll()); // what the studio does not offer yet stays out (ADR-0089)
+    const { rows, stopped } = runnable(offeredRows), dropped = [...hiddenRows, ...stopped.map((s) => s.key)]; // nor what a run would not take (ADR-0144 amendment 44)
     // rows named as the setup already holds them change nothing, and with results shown they leave the results as they are: "the
     // sag in the middle of the panel" on a plate is no new setup
     const unchanged = !!shown.fields && Object.entries(rows).every(([key, value]) => formRef.current[key] === value);
@@ -1474,6 +1487,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         body: <ul className="chat-understood" data-testid="chat-not-available">{hiddenNotes.map((n) => <li key={n}>{n}</li>)}</ul> });
       if (!understood.length) return;
       you.length = 0;
+    }
+    if (stopped.length) {
+      if (you.length) add(...you);
+      you.length = 0;
+      notApplied(stopped);
+      runner.setUnset(statedUnset(stopped, rows, mergeRows(formRef.current, rows)));
+      if (!understood.length) return;
     }
     if (!understood.length) {
       if (note) add(...you, { role: "assistant", kind: "text", title: unitsNamed(text) ? "Another unit system" : "Nothing to change yet", tone: "problem", body: <p>{note}</p> });
@@ -2044,7 +2064,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         onApply={() => applySuggestion(id)} onIgnore={() => setSuggestion(id, "ignored")} />;
     }
     else if (entry.kind === "proposal") {
-      content = <ProposalCard lines={proposalLines(entry.answer)} conditions={entry.answer.conditions} question={entry.answer.question}
+      content = <ProposalCard lines={proposalLines(entry.answer, entry.stopped)} conditions={entry.answer.conditions} question={entry.answer.question}
         dropped={entry.answer.dropped.map((d) => ({ ...d, key: labelOf(d.key, unitsOf(form)).replace(/ \([^)]*\)$/, "") }))}
         unread={resultOnceSolved(entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : plateLater(unreadLines(entry.answer.unread), entry.answer, form),
           entry.asked ?? null)}

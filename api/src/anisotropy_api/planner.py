@@ -1355,14 +1355,19 @@ OWN_STIFFNESS = ("own_E1", "own_E2", "own_G12", "own_nu12")
 OWN_STRENGTHS = ("own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6")
 
 
-def _own_ply_rows(keys: list[str], content: dict[str, Any]) -> list[str]:
-    """The rows left blank when a plan gives a coupon on a library material a whole ply of the engineer's own (its four stiffness
-    constants) and names no library material: the library row, and any own strength the setup kept from before that the plan does not
-    give, since it was another ply's. None of a plate, whose check refuses the two together, nor of a part of a ply (`_never_run`)."""
+def _own_ply_rows(planned: dict[str, dict[str, Any]], content: dict[str, Any]) -> list[str]:
+    """The rows left blank when a plan gives a coupon a whole ply of the engineer's own (its four stiffness constants among the changes `planned`, by row)
+    and names no library material: the library row, whose place it takes, and any own strength the setup kept from before that the plan does
+    not give, since it was another ply's (`ownPlyClears`, lib/run-rows.ts, does the same on the page). None of a plate, whose check refuses
+    the two together, of a part of a ply (`_never_run`), nor of the ply the setup already holds."""
     form = setup_tools.form_of(content)
-    if is_plate(content) or "library" in keys or not (form.get("library") or "").strip() or not set(OWN_STIFFNESS) <= set(keys):
+    if is_plate(content) or "library" in planned or not set(OWN_STIFFNESS) <= set(planned):
         return []
-    return ["library", *(key for key in OWN_STRENGTHS if (form.get(key) or "").strip() and key not in keys)]
+    library_held = bool((form.get("library") or "").strip())
+    given = setup_tools.form_of(setup_tools.change_setup(content, [planned[key] for key in OWN_STIFFNESS]).content)  # in the setup's units
+    if not library_held and all(run_rows.same(str(form.get(key) or "").strip(), given.get(key)) for key in OWN_STIFFNESS):
+        return []
+    return [*(["library"] if library_held else []), *(key for key in OWN_STRENGTHS if (form.get(key) or "").strip() and key not in planned)]
 
 
 def _never_run(after: dict[str, Any], changes: list[tuple[int, dict[str, Any]]], every: bool) -> tuple[list[str], str | None]:
@@ -1611,7 +1616,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         planned.insert(0, (index, row_tool("test"), {"action": "row", "key": "test", "value": implied[0], "unit": None}, implied[1], None))
         assumed[index] = "it is pulled, and no other test is named"
 
-    own_ply = _own_ply_rows([str(p[2].get("key")) for p in planned if p[1] in ROW_TOOLS and p[2] is not None], content)
+    own_ply = _own_ply_rows({str(p[2].get("key")): p[2] for p in planned if p[1] in ROW_TOOLS and p[2] is not None}, content)
     for key in own_ply:  # a whole ply of the engineer's own takes the library material's place, and an older own strength goes with it
         at = next(n for n, p in enumerate(planned) if p[2] is not None and str(p[2].get("key")).startswith("own_"))
         index = max(p[0] for p in planned) + 1

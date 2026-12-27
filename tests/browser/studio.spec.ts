@@ -1071,6 +1071,40 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
+  test("one strength of your own beside a library material is stopped on the card with why, and the run is checked without it (ADR-0144 amendment 44)", async ({ page }) => {
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true });
+    const asked: Record<string, unknown>[] = [];
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string) => ({ key, label, value, unit, written_value: value, written_unit: unit, quote });
+    await page.route(API, async (route) => { // a model behind the API that reads the strength into the row it is offered
+      const request = route.request(), path = new URL(request.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+      asked.push(request.postDataJSON() as Record<string, unknown>);
+      return json({ run_id: "run-1", writer: "anthropic", model: "claude-stand-in", conditions: [], reason: null, dropped: [], question: null, supports: [], loads: [], unread: [],
+        proposals: [take("library", "Library material", "im7-8552", null, "IM7/8552"), take("layup", "Layup", "[45/0/-45/90]s", null, "[45/0/-45/90]s"),
+          take("own_F1t", "Own material: F1t (MPa)", "1800", "MPa", "F1t of 1800 MPa")] });
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await hydrated(message);
+    await message.fill("An IM7/8552 coupon, [45/0/-45/90]s, with an F1t of 1800 MPa");
+    await message.press("Enter");
+    const card = page.getByTestId("proposal-card").first(), strength = card.locator("li[data-key='own_F1t']");
+    await expect(strength).toContainText("a run uses the library's own values for it");
+    await expect(strength.getByRole("checkbox")).toBeDisabled();
+    await expect(strength.getByRole("checkbox")).not.toBeChecked();
+    const keys = (asked[0].rows as { key: string }[]).map((r) => r.key);
+    expect(keys).not.toContain("strain_device");
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await card.getByTestId("proposal-apply").click();
+    await expect.poll(() => calls.checks.length).toBeGreaterThan(0);
+    const values = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect([values.library, "own_F1t" in values]).toEqual(["im7-8552", false]);
+    await expect(page.getByTestId("old-values-warning")).toHaveCount(0);
+  });
+
   test("a plate is solved with nonlinear geometry: the switch by the chat and on the tree, the run's own wording, and the load against deflection curve (ADR-0142)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));

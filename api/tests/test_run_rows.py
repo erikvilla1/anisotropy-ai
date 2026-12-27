@@ -1,5 +1,9 @@
 """What a setup holds that its run does not take (ADR-0144 amendment 43): `run_rows.not_used` against the values the page sends."""
 
+import json
+import os
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -89,6 +93,17 @@ def test_a_whole_ply_of_your_own_takes_the_library_materials_place_and_every_val
     assert (values["own_E1"], values["own_E2"], values["own_G12"], values["own_nu12"]) == (140000, 8000, 4000, 0.31)
 
 
+def test_another_whole_ply_of_your_own_keeps_no_strength_of_the_ply_before():
+    ask = "Use my own ply, E1 40 GPa, E2 9 GPa, G12 5 GPa, nu12 0.3, and run it"
+    steps = [step("material", q, key=k, value=v, unit=u) for k, q, v, u in
+             [("own_E1", "E1 40 GPa", "40", "GPa"), ("own_E2", "E2 9 GPa", "9", "GPa"), ("own_G12", "G12 5 GPa", "5", "GPa"), ("own_nu12", "nu12 0.3", "0.3", None)]]
+    for held, left in ((OWN, ""), ({**OWN, "own_E1": "40000"}, "2400")):  # another ply; the ply it holds, said again
+        content = {"form": {**held, "own_F1t": "2400"}, "plate": None}
+        found = checked(ask, *steps, step("run", "run it"), form=content["form"])
+        assert found.ok, found.reasons
+        made = setup_tools.change_setup(content, [s["change"] for s in found.steps if s.get("change")])
+        assert made.content["form"].get("own_F1t", "") == left
+
 def test_a_row_the_run_leaves_to_the_software_is_not_offered_and_is_stopped():
     offered = {r["key"] for r in planner.offered_rows({"form": FORM, "plate": None})}
     assert not offered & {"narrow_width", "strain_length", "tab_thickness", "criteria", "grips", "mesh_nx", "hole_radial", "material_kind"}
@@ -163,3 +178,30 @@ def test_a_plates_rows_reach_its_run():
         made = setup_tools.change_setup(content, [row(offer["key"], value)])
         if made.ok:
             assert refusals(made.content["form"], planner.run_values(made.content, False), [row(offer["key"], value)]) == [], offer["key"]
+
+
+# ----------------------------------------------------------------------------------------- the page's own reading is held to the same
+
+PAGE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "setup-tools" / "run-rows.json"
+
+
+def test_the_page_compares_a_setup_with_its_run_as_this_does():
+    """`tests/run-rows.test.ts` holds the page's `notUsed` to these: every row of the form, on each coupon the workspace offers and a plate."""
+    base = {k: v for k, v in FORM.items() if k not in ("filled_by", "notes")}
+    forms = {"library": base, "own": {k: v for k, v in OWN.items() if k not in ("filled_by", "notes")}, "blank test": {k: v for k, v in base.items() if k != "test"},
+             "open hole": {**base, "test": "open-hole tension", "hole_diameter": "6"}, "bending": {**base, "test": "three-point bending", "span": "100", "standard": "none"},
+             "inches": {**base, "units": "in-ksi", "length": "10", "width": "1"}, "plate": {**base, "test": "plate"}}
+    cases = []
+    for name, form in forms.items():
+        for f in setup_tools._fields():
+            for value in (f.get("words") or ["7", str(f.get("default") or "3.5")]):
+                held = {**form, f["key"]: value}
+                if f["key"] in ("test", "units") and name == "plate":
+                    continue
+                every = [n.key for n in not_used(held, planner.run_values({"form": held, "plate": None}, False))]
+                cases.append([name, f["key"], value, every])
+    ours = {"forms": forms, "cases": cases}
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        rows = ",\n".join("  " + json.dumps(c, ensure_ascii=False) for c in cases)
+        PAGE.write_text(f'{{\n "forms": {json.dumps(forms, ensure_ascii=False)},\n "cases": [\n{rows}\n ]\n}}\n', encoding="utf-8")
+    assert json.loads(PAGE.read_text(encoding="utf-8")) == ours, "run this test with ANISOTROPY_WRITE_FIXTURES=1 if the change is meant"
