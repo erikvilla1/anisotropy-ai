@@ -257,3 +257,16 @@ test("what a repair's answer leaves out of the message is named under it", async
   await expect(page.getByTestId("repair-card")).toHaveCount(1);
   await expect(page.getByTestId("not-answered")).toContainText("What will the repair cost?");
 });
+
+test("a factor of safety stated in the question is said right under the load it is not counted in, and sets no load (ADR-0136 amendment 14)", async ({ page }) => {
+  const sent = await play(page, [], false);
+  await open(page);
+  const cards = page.getByTestId("repair-chat").getByTestId("repair-card");
+  await page.getByTestId("repair-example-chat").click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("No factor of safety is applied.");
+  await say(page, "At what load does the adhesive yield with a factor of safety of 2?");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.last()).toContainText("The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows.");
+  expect(sent.changes).toEqual([]);
+});

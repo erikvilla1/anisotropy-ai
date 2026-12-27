@@ -115,3 +115,19 @@ test("a factor of safety is never read as the value of a change: the question is
     assert.deepEqual(readRepairAsk(text), plain, text);
   }
 });
+
+test("the card shows the line on the factor whatever it sets anew: the load the adhesive yields at, and every other question", () => {
+  const asked = ["At what load does the adhesive yield", "Is the adhesive still elastic", "When does the bond let go", "What load does the repair carry", "What is the largest peel stress", "Where does it fail first", "What is the largest shear stress"];
+  const line = factorLine(2);
+  for (const held of [HAND, SOLVED, FOLLOWED, CARRIED]) for (const text of asked) {
+    const { found } = questionAnswered(`${text} with a factor of safety of 2?`, "number", held);
+    if (!isCard(found)) continue;
+    const words = repairCardWords(found, held.report!, true), all = [words.lead, words.second ?? "", ...words.rest];
+    if (all.some((l) => /N\/mm/.test(l))) assert.equal(all.filter((l) => /factor of safety/i.test(l)).length, 1, `${text}: ${all.join(" | ")}`);
+  }
+  const { found } = questionAnswered("At what load does the adhesive yield with a factor of safety of 2?", "number", HAND);
+  assert.ok(isCard(found));
+  assert.equal(repairCardWords(found, report, true).second, line);
+  const plain = questionAnswered("At what load does the adhesive yield?", "number", HAND).found;
+  assert.ok(isCard(plain) && repairCardWords(plain, report, true).rest.join(" ").includes(NO_FACTOR));
+});

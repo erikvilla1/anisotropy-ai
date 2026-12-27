@@ -51,6 +51,9 @@ export function factorLine(factor: SaidFactor, judged?: string | null): string {
     : `The factor of safety of ${print(factor)} is not counted: these are the loads the repair reaches, not the loads it allows.`;
 }
 
+/** Whether a line is the one on a factor the message states: a card keeps it whatever else it sets anew. */
+export const saysStated = (line: string): boolean => line === NOT_READ || /^The factor of safety of \d/.test(line);
+
 /** A sentence that ends with `NO_FACTOR`, for a message that states a factor: what became of that one in its place. */
 export const withFactorSaid = (sentence: string, factor: SaidFactor): string => sentence.split(NO_FACTOR).join(factorLine(factor));
 
