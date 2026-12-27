@@ -26,7 +26,7 @@ from anisotropy_engine.scarf_description import scarf_kind, scarf_path
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bolted_words import _LIST_ON, _NAMED, _PARTS, HELD_ALREADY, NO_FACTOR, NOT_USED, Written, _held_numbers, _measured, _numbers_said
-from .scarf_factor import _CALLS_IT, _OTHER, _scarf_blind
+from .scarf_factor import _CALLS_IT, _ON_A_STRENGTH, _OTHER, _scarf_blind
 from .worked_values import layup_angles
 
 _SIDES = {"adhesive": re.compile(r"\b(?:adhesives?|glues?|films?|bond(?:line|s)?|epoxy|cement)\b", re.I), "laminate": re.compile(r"\b(?:laminates?|skins?|plates?|panels?|parent|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I),
@@ -98,7 +98,9 @@ class _Read:
         sides: set[str] = set()
         kinds: set[str] = set()
         said = ""
-        for text in self.words(place):
+        before, after, part = self.words(place)
+        of_a_load = {kind for kind, words in _KINDS.items() if words.search(before)} <= {"load"}  # "1.5 on the load and 1.25 on the strengths": the second is on what follows it
+        for text in (after, before, part) if of_a_load and _ON_A_STRENGTH.match(after) else (before, after, part):
             here = {side for side, words in _SIDES.items() if words.search(text) or any(re.search(rf"\b{re.escape(name)}\b", text, re.I) for name in self.names[side])}
             of = {kind for kind, words in _KINDS.items() if words.search(text)}
             if not said and (here or of):
@@ -112,11 +114,18 @@ class _Read:
         return not sides or bool(own & sides)
 
 
+def _by_name(before: str, after: str) -> bool:
+    """Whether the words right beside a number name it a factor of safety."""
+    return bool(re.search(rf"(?:{_NAMED.pattern})[^,;]*$", before) or re.match(rf"\W*(?:{_NAMED.pattern})", after))
+
+
 def _scales(place: Written, before: str, after: str) -> set[float]:
     """What a value is multiplied by where a number is put on it: "by 0.8", "to 80 %", "reduced by 20 %", "20 % more"."""
     share = place.quantity == "share"
     n = place.bare / 100 if share else place.bare
     down, up = _DOWN.search(before) or re.match(r"\W*(?:\w+\W+){0,2}?" + _DOWN.pattern, after, re.I), _UP.search(before) or re.match(r"\W*(?:\w+\W+){0,2}?" + _UP.pattern, after, re.I)
+    if n > 1 and _by_name(before, after):
+        return {1 / n}  # "a safety factor of 1.25 on the strengths" never raises one
     if n > 1:
         return {1 / n} if down and not up else {n, 1 / n}
     if share:
@@ -160,6 +169,14 @@ def _whole(read: _Read, place: Written, paths: set[str]) -> bool:
     if not kinds or _ONE_WAY.search(said) or not sides and not _ALL.search(said):
         return not sides or all(any(read.of_side(path, {side}) for path in paths) for side in sides if any(read.of_side(e["path"], {side}) and _kind(e["path"]) in kinds for e in read.values))
     return all(entry["path"] in paths for entry in read.values if entry["is"] and _kind(entry["path"]) in kinds and read.of_side(entry["path"], sides))
+
+
+def worked_in(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any]) -> set[int]:
+    """Where the numbers stand that are worked into every value they are put on, whatever the message calls them."""
+    read = _Read(sentence, values, held)
+    bare = [p for p in read.places if p.quantity in ("", "share")]
+    into = _worked_into(read, bare, {p.start: _scales(p, *read.words(p)[:2]) for p in bare})
+    return {p.start for p in bare if read.subject(p)[1] - {"load"} and _whole(read, p, into[p.start])}
 
 
 def _named_factor(read: _Read, place: Written) -> bool:
@@ -311,4 +328,4 @@ def _written(name: str, row: Any, system: dict[str, Any]) -> Any:
     return {key: f"{value:.10g} {system[kinds[key]][1]}" if kinds[key] in system and isinstance(value, (int, float)) else value for key, value in row.items() if key != "name"}
 
 
-__all__ = ["numbers_unused", "unused_needs"]
+__all__ = ["numbers_unused", "unused_needs", "worked_in"]

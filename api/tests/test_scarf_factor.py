@@ -56,7 +56,7 @@ def test_a_factor_is_read_by_whatever_name_and_never_left_out(words, value):
     _, raw, without = asked(f"The load is 600 N/mm. {words} Will it hold?", load)
     assert not without.ok and any("safety.factor" in reason for reason in without.reasons)
     kept = settled(raw, sentence)  # left out twice: the answer stands with the factor named as not counted
-    assert kept.ok and [part["reason"] for part in kept.unread] == ["no_factor"] and kept.unread[0]["quote"] in sentence
+    assert kept.ok and [part["reason"] for part in kept.unread] == ["not_used"] and kept.unread[0]["quote"] in sentence
 
 
 @pytest.mark.parametrize("value", ["10", "3", "0.4", "35", "16", "1.5"])
@@ -95,7 +95,7 @@ def test_a_load_that_may_have_the_factor_is_planned_either_way_and_a_factor_left
     assert counted.ok, counted.reasons
     _, _, without = asked(f"{words} Will it hold?", load)
     assert without.ok, without.reasons
-    assert [part["reason"] for part in without.unread] == ["no_factor"]
+    assert [part["reason"] for part in without.unread] == ["not_used"]
 
 
 @pytest.mark.parametrize("words, factor", [("It must carry 1.5 x 600 N/mm.", 1.5), ("It must carry 600 N/mm times 1.5.", 1.5), ("It must carry 600 N/mm, factored by 1.5.", 1.5), ("It must carry double the 600 N/mm.", 2.0),
@@ -147,7 +147,7 @@ def test_a_number_that_may_be_put_on_the_load_or_on_something_else_is_named_wher
     load = said("applied.load", "600", "N/mm")
     _, _, without = asked(f"{words} Will it hold?", load)
     assert without.ok, without.reasons
-    assert [part["reason"] for part in without.unread if "200 MPa" not in part["quote"] or part["reason"] != "not_used"] == ["no_factor"]
+    assert [part["reason"] for part in without.unread if "200 MPa" not in part["quote"] or "1.2" in part["quote"]] == ["not_used"]
     _, _, counted = asked(f"{words} Will it hold?", load, said("safety.factor", "1.2"))
     assert counted.ok, counted.reasons
 
@@ -166,13 +166,13 @@ def test_a_multiple_of_the_load_worked_out_as_a_load_is_counted_once():
 def test_a_factor_with_no_number_is_named_as_not_counted():
     _, _, checked = asked("The load is 600 N/mm with the usual safety factor. Will it hold?", said("applied.load", "600", "N/mm"))
     assert checked.ok, checked.reasons
-    assert [part["reason"] for part in checked.unread] == ["no_factor"] and "usual safety factor" in checked.unread[0]["quote"]
+    assert [part["reason"] for part in checked.unread] == ["not_used"] and "usual safety factor" in checked.unread[0]["quote"]
 
 
 def test_a_share_in_hand_can_be_read_two_ways_and_is_named_as_not_counted():
     _, _, checked = asked("The load is 600 N/mm. Will it hold with 50 % in hand?", said("applied.load", "600", "N/mm"))
     assert checked.ok, checked.reasons
-    assert [part["reason"] for part in checked.unread] == ["no_factor"] and "50 % in hand" in checked.unread[0]["quote"]
+    assert [part["reason"] for part in checked.unread] == ["not_used"] and "50 % in hand" in checked.unread[0]["quote"]
 
 
 @pytest.mark.parametrize("words", ["What is the margin?", "What factor of safety does it have?", "Give the margin of safety."])
@@ -225,3 +225,44 @@ def test_with_no_factor_the_answer_still_says_that_none_is_applied():
 @pytest.mark.parametrize("written, unit", [("0.5", None), ("1.5", "mm"), ("abc", None), ("-2", None)])
 def test_what_is_no_factor_of_safety_is_refused(written, unit):
     assert factor_stated(written, unit, "with a factor of safety of 1.5 and 0.5 mm of film")[0] is None
+
+
+def later(words: str, factor: str | None = None, instead: dict[str, str] | None = None) -> tuple[list[dict], bool]:
+    """What a plan that counts `factor` leaves unread of `words`, and whether it stands at the first try. `instead`: the values it works another way."""
+    values = [said(e["path"], *instead[e["path"]].split()) if e["path"] in (instead or {}) else e for e in VALUES]
+    sentence, question = f"{SCARF} {words} What does it carry?", "What does it carry?"
+    raw = plan(step("describe", SCARF.partition(",")[0], [*values, *([said("safety.factor", factor)] if factor else [])], True), step("answer", question, question=question, asks="strength"))
+    once = sp.check_scarf_plan(raw, sentence, {})
+    checked = once if once.ok else settled(raw, sentence)
+    assert checked.ok, checked.reasons
+    return checked.unread, once.ok
+
+
+STRENGTHS = {"laminate.tension_strength": [400], "adhesive.shear_strength": [28]}
+
+
+@pytest.mark.parametrize("words, factor, quote, needs", [
+    ("Use a factor of safety of 1.5 on the load and a safety factor of 1.25 on the strengths.", "1.5", "1.25 on the strengths", STRENGTHS), ("Use a material safety factor of 1.25 on the strengths.", None, "1.25 on the strengths", STRENGTHS),
+    ("Divide the strengths by a safety factor of 1.25 for heat.", None, "1.25 for heat", STRENGTHS), ("Take a design factor of 1.25 off the laminate's strength.", None, "1.25 off", {"laminate.tension_strength": [400]}),
+    ("Use a factor of safety of 1.5, and an FS of 1.25 for the fitting.", "1.5", "1.25 for the fitting", None), ("Use an FS of 1.5 and 1.25 for the fitting.", "1.5", "1.25 for the fitting", None),
+    ("Use a safety factor of 1.25. It is for the strengths.", None, "1.25", {"safety.factor": [1.25]}), ("Use the usual safety factor.", None, "usual", None),
+    ("Use a factor of safety of 1.5 on the load and the usual safety factor on the strengths.", "1.5", "usual", None), ("Use a factor of safety of 1.5. The usual safety factor applies to the strengths too.", "1.5", "usual", None),
+    ("Use a safety factor of 1.25 on the strengths.", "1.25", "1.25 on the strengths", STRENGTHS), ("Use a factor of safety of 1.25 on the load and a safety factor of 1.25 on the strengths.", "1.25", "on the strengths", STRENGTHS)])
+def test_a_factor_left_out_is_settled_by_nothing_but_its_own_value(words, factor, quote, needs):
+    # as a factor that any later one replaces, the strengths read 1.25 times too high once "a factor of safety of 2 on the load" is said, with nothing named
+    (part,), _ = later(words, factor)
+    assert part["reason"] == "not_used" and quote in part["quote"]
+    assert part.get("needs") == (needs and {path: [pytest.approx(n) for n in do] for path, do in needs.items()})
+
+
+@pytest.mark.parametrize("words, factor", [("Use a factor of safety of 1.5 on the load. Keep that factor of safety.", "1.5"), ("Use a safety factor of 1.25 on strength.", "1.25"), ("Use a safety factor of 1.25 for the strength of the repair.", "1.25")])
+def test_a_factor_that_is_counted_is_not_named_again(words, factor):
+    assert later(words, factor) == ([], True)
+
+
+def test_a_strength_written_out_with_its_safety_factor_in_it_is_used():
+    words = "The laminate's strength is 500 MPa, with a safety factor of 1.25 on the laminate's strength 400 MPa."
+    unread, stands = later(words, None, {"both.tension_strength": "400 MPa"})
+    assert stands and not any("1.25" in part["quote"] for part in unread)
+    unread, stands = later(words)
+    assert not stands and any("1.25" in part["quote"] for part in unread)
