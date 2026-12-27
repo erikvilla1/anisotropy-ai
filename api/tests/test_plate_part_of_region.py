@@ -57,3 +57,9 @@ def test_the_page_reads_the_same_patterns():
     if os.environ.get("ANISOTROPY_WRITE_PLANNER_FIXTURES"):
         page.write_text(ours, encoding="utf-8")
     assert page.read_text(encoding="utf-8") == ours
+
+
+def test_the_other_pair_s_length_beside_two_edges_is_a_part_of_them():  # the page reads this one as a move, which is open on main too
+    text = "clamp the left and right edges 120 mm up"
+    assert part_reason(text, text, "Edge-Left", "hold", {"width": 120.0, "length": 350.0})
+    assert not part_reason("clamp the left and right edges, 350 mm each", "", "Edge-Left", "hold", {"width": 120.0, "length": 350.0})

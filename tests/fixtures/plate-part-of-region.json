@@ -325,5 +325,20 @@
  ["the pressure on the face runs from 3 to 5 kPa", "Face", "pressure", "5", "kPa", 0, "part"],
  ["a sine pressure on the face, 5 kPa at midspan", "Face", "sine", "5", "kPa", 0, "whole"],
  ["clamp the left edge where it meets the wall", "Edge-Left", "hold", null, null, 0, "whole"],
- ["clamp the left edge where it meets the top edge", "Edge-Left", "hold", null, null, 0, "part"]
+ ["clamp the left edge where it meets the top edge", "Edge-Left", "hold", null, null, 0, "part"],
+ ["a 40 mm block pressed on the face with 5 kPa", "Face", "pressure", "5", "kPa", 0, "part"],
+ ["a 40 mm pad is pressed onto the face with 5 kPa", "Face", "pressure", "5", "kPa", 0, "part"],
+ ["a 50 mm cylinder is pushed against the face with 5 kPa", "Face", "pressure", "5", "kPa", 0, "part"],
+ ["the pressure on the face changes from 2 to 5 kPa from left to right", "Face", "pressure", "5", "kPa", 0, "part"],
+ ["the displacement of the right edge changes from 0 to 0.5 mm along x from bottom to top", "Edge-Right", "move", "0.5", "mm", 1, "part"],
+ ["turn the right edge 2 degrees about y from 0 to 100 mm", "Edge-Right", "move", "2", "degrees", 5, "part"],
+ ["twist the right edge 2 degrees about y from 50 to 150 mm", "Edge-Right", "move", "2", "degrees", 5, "part"],
+ ["clamp the left edge where it meets the rib", "Edge-Left", "hold", null, null, 0, "part"],
+ ["clamp the left edge where it joins the bracket", "Edge-Left", "hold", null, null, 0, "part"],
+ ["clamp the left edge where it meets the spar flange", "Edge-Left", "hold", null, null, 0, "part"],
+ ["clamp the left edge from the bottom to where it meets the stiffener", "Edge-Left", "hold", null, null, 0, "part"],
+ ["clamp the left and right edges, 120 mm each", "Edge-Left", "hold", null, null, 0, "part"],
+ ["Ramp the right edge from 0 to 0.5 mm along x.", "Edge-Right", "move", "0.5", "mm", 1, "whole"],
+ ["Change the rotation of the right edge from 1 to 2 degrees about y.", "Edge-Right", "move", "2", "degrees", 5, "whole"],
+ ["Clamp the left edge where it joins the bulkhead.", "Edge-Left", "hold", null, null, 0, "whole"]
 ]

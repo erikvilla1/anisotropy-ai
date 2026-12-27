@@ -479,7 +479,7 @@ _THE_LOADS = re.compile(r"\b(?:with|under|carr\w+|bears?|bearing)\s+(?:(?:an?|th
 _SAYS_MORE = re.compile(r"^\s*(?:(?:but|and)\s+)?(?:only|just|it|this|that|these|those|not|on|over|near|except|excluding|from|for|at|with|rising|falling|leaving|the\s+(?:rest|other|remaining))\b", re.I)
 
 
-_ALONG_FROM = re.compile(r"\b(?:up\s+to|at\s+most|at\s+least|no\s+more\s+than)\s+(?:[xyz]\s*=\s*)?\d|\bover\s+an?\s+(?:length|width|height|stretch)\s+of\b|\bover\s+(?:an?\s+)?\d[\d.]*\s*(?:mm|cm|m|in)?\s*(?:x|×|by)\s*\d|\b(?:ring|circle|disc|disk|square|stripe|band)s?\s+of\s+(?:pressure|load|suction)\b|\bwhere\s+(?:the|its)\s+\w+\s+(?:is|are)\b|\b(?:one|two|three|four|five|six|a\s+few|several)\s+(?:pins|rollers|supports|clamps|hinges)\b|\bnot\s+(?:all|the\s+whole)\b|\b(?:going|goes|running|runs|ranging|ranges)\s+from\b|\b(?:to|on|at)\s+(?:the\s+)?(?:left|right|top|bottom)\s+of\s+the\s+hole\b|\b(?:from|to|as\s+far\s+as|until|till|past|by|at|where)\s+(?:the|its|it)\s+(?:hole|clamp\w*|support)\b|\bit\s+(?:ends|starts|stops|touches)\b|\b(?:until|till|to|as\s+far\s+as|past)\s+(?:where\s+)?it\s+(?:meets|joins|touches)\b|\bit\s+(?:meets|joins|touches)\s+(?:the|its|an?)\s+(?:(?:left|right|top|bottom|upper|lower|other|next)\s+)*(?:edges?|sides?|corners?|holes?|tabs?|ends?|left|right|top|bottom)\b|\bother\s+than\b|\bside\s+(?:nearest|next|near|of|by)\b(?!\s+the\s+(?:plate|panel))", re.I)
+_ALONG_FROM = re.compile(r"\b(?:up\s+to|at\s+most|at\s+least|no\s+more\s+than)\s+(?:[xyz]\s*=\s*)?\d|\bover\s+an?\s+(?:length|width|height|stretch)\s+of\b|\bover\s+(?:an?\s+)?\d[\d.]*\s*(?:mm|cm|m|in)?\s*(?:x|×|by)\s*\d|\b(?:ring|circle|disc|disk|square|stripe|band)s?\s+of\s+(?:pressure|load|suction)\b|\bwhere\s+(?:the|its)\s+\w+\s+(?:is|are)\b|\b(?:one|two|three|four|five|six|a\s+few|several)\s+(?:pins|rollers|supports|clamps|hinges)\b|\bnot\s+(?:all|the\s+whole)\b|\b(?:going|goes|running|runs|ranging|ranges)\s+from\b|\b(?:to|on|at)\s+(?:the\s+)?(?:left|right|top|bottom)\s+of\s+the\s+hole\b|\b(?:from|to|as\s+far\s+as|until|till|past|by|at|where)\s+(?:the|its|it)\s+(?:hole|clamp\w*|support)\b|\bit\s+(?:ends|starts|stops|touches)\b|\b(?:until|till|to|as\s+far\s+as|past)\s+(?:where\s+)?it\s+(?:meets|joins|touches)\b|\bit\s+(?:meets|joins)\b(?!\s+(?:the|an?)\s+(?:(?!(?:left|right|top|bottom|upper|lower|other)\b)\w+\s+)?(?:wall|frame|bulkhead|hull|fuselage)\b(?=\s*(?:[,;.)]|and\b|with\b|$)))|\bother\s+than\b|\bside\s+(?:nearest|next|near|of|by)\b(?!\s+the\s+(?:plate|panel))", re.I)
 
 
 _A_SIZE_OF = re.compile(rf"\s*-?\s*(?:(?:long|wide|square|round)\s+(?!(?:and|by|with|in|is|{_BODY}|strip|tabs?|holes?|edges?|sides?|(?:left|right|top|bottom|carbon|glass|composite|flat|simply|clamped)\b)\b)[a-z]+(?P<thing>)|long|wide|thick|deep|tall|high|square|diameter|dia|(?:left|right|top|bottom|long|short|loaded)?\s*(?:edges?|sides?|ends?|tabs?|hole|{_BODY}|plies|ply|layers?|elements?|mesh)\b|(?:x|×|by)\s*\d)", re.I)
@@ -497,9 +497,25 @@ _FEWER = re.compile(  # less than all of the region, whatever it is
     r"|\bat\s+(?:one|two|three|four|five|six|eight|ten|several|some|a\s+(?:few|single))\s+(?!times?\b|ends?\b|sides?\b|edges?\b|heights?\b)[a-z]+\b|\bin\s+(?:two|three|four|five|several|short|separate)\s+(?:\w+\s+)?(?:lengths|pieces|places|spots|runs|stretches)\b"
     r"|\bintermittent\w*|\bhere\s+and\s+there\b|\bin\s+(?:places|spots|patches)\b|\bevery\s+so\s+often\b|\bwherever\b|\bonly\s+where\b|\b(?:along|on|in)\s+a\s+(?:line|curve|row|grid|pattern)\b|\bapart\s+from\b|\bnone\s+of\s+it\b|\bas\s+(?:low|high|far)\s+as\b|\b(?:its|the)\s+tips?\b|\b(?:in|out)board\s+of\b", re.I)
 # what presses, by its size, never what is pressed: "a 40 mm block presses the face", not "a plate with a 25 mm hole is pressed"
-_A_PRESSER = re.compile(rf"\b(?:an?|one|the)\s+(?:(?!{_BODY}\b)[^,;])*?\d[\d.]*\s*(?:mm|cm|m|in)\b(?:(?!{_BODY}\b|\bthick)[^,;])*?(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bwas )(?<!\bbeing )\b(?:press|push|pull|load)(?:e?s)?\b", re.I)
+_A_PRESSER = re.compile(rf"\b(?:an?|one|the)\s+(?:(?!{_BODY}\b)[^,;])*?\d[\d.]*\s*(?:mm|cm|m|in)\b(?:(?!{_BODY}\b|\bthick)[^,;])*?(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bwas )(?<!\bbeing )\b(?:press|push|pull|load)(?:e?s)?\b"
+                       rf"|\b(?:an?|one|the)\s+(?:(?!{_BODY}\b)[^,;])*?\d[\d.]*\s*(?:mm|cm|m|in)\b(?!\s+(?:long|wide|tall|high|thick|hole|opening|cut))(?:(?!{_BODY}\b|\b(?:thick|hole)\b)[^,;])*?"
+                       r"\b(?:press|push|pull|load)ed\s+(?:up\s+|down\s+)?(?:on|onto|against|into|upon)\s+(?:the|its)\s+\w+(?!\s+by\b)", re.I)
 # a change from one value to another is no stretch of the region: "raise the pressure from 3 to 5 kPa", "rotate it from 0 to 2 degrees"
-_CHANGED = re.compile(r"(\b(?:increas|rais|reduc|lower|decreas|chang|ramp|bring|cut|tak|adjust|switch|rotat|turn|twist|tilt)(?:e|es|ed|ing|s)?\b[^;.]*?|\b(?:displacement|move|movement|rotation)\s+)\bfrom\s+[-+]?\d[\d.,]*\s*(?:[a-z°/^²\d]+\s+)?to\s+(?=[-+]?\d)", re.I)
+_CHANGED = re.compile(r"(\b(?:increas|rais|reduc|lower|decreas|chang|ramp|bring|cut|tak|adjust|switch|rotat|turn|twist|tilt)(?:e|es|ed|ing|s)?\b[^;.]*?|\b(?:displacement|move|movement|rotation)\s+)"
+                      r"\bfrom\s+[-+]?\d[\d.,]*\s*(?P<a>[a-z°/^²\d]+\s+)?to\s+(?=[-+]?\d[\d.,]*\s*(?P<b>[a-z°]*)(?P<after>[^;.]*))", re.I)
+# the two values lie along the region: "from 2 to 5 kPa from left to right", "toward the top"
+_ALONG_THE_WAY = re.compile(r"\bfrom\s+(?:the\s+|its\s+|one\s+)?[a-z]|\b(?:toward|towards|across|upwards?|downwards?)\b|\balong\s+(?:the|its)\b|\bwith\s+(?:the\s+)?(?:height|width|length|distance|[xyz])\b", re.I)
+
+
+def _without_change(words: str, kind: str) -> str:
+    """The words without "from 3 to 5 kPa" where both are the load's own values, the one before and the one now."""
+    def value(m: re.Match[str]) -> str:
+        lengths = any(re.fullmatch(r"mm|cm|m|in|inch|inches|ft", (m[unit] or "").strip(), re.I) for unit in ("a", "b"))
+        along = _ALONG_THE_WAY.search(m["after"]) or kind != "move" and re.search(r"\balong\s+[xyz]\b", m["after"], re.I)
+        return m[0] if along or lengths != (kind == "move") else m[1]
+    return _CHANGED.sub(value, words)
+
+
 _GRIPPED = re.compile(r"\b(?:grips?|clamps?|jaws?|pads?|blocks?|vi[cs]e|fixture)\s+(?:(?:that\s+)?is\s+|of\s+)?$", re.I)
 
 
@@ -626,7 +642,7 @@ def _without_own_length(text: str, region: str, sizes: dict[str, float] | None) 
     if not sizes or not region.startswith("Edge-"):
         return text
     for m in reversed(list(_A_LENGTH.finditer(text))):
-        own = _own_sizes(sizes, region, not (re.match(r"\s*(?:edges|sides|ends)\b", text[m.end():], re.I) or re.search(r"\b(?:edges|sides|ends)\s*,?\s*$", text[:m.start()], re.I)))
+        own = _own_sizes(sizes, region, not (re.match(r"\s*(?:edges|sides|ends)\b", text[m.end():], re.I) or re.search(r"\b(?:short|shorter|long|longer|other)\s+(?:edges|sides|ends)\s*,?\s*$", text[:m.start()], re.I)))
         unit, number = read_unit(m["u"]), number_of(m["n"])
         if unit and number is not None and not re.search(r"(?:=|\b(?:at|to|from|between|and))\s*$", text[:m.start()], re.I) and any(abs(float(number) * unit.size / size - 1) < 1e-6 for size in own if size):
             text = text[:m.start()] + " " + text[m.end():]
@@ -665,7 +681,7 @@ def part_reason(sentence: str, quote: str, region: str, kind: str, sizes: dict[s
         for j in run:
             words = text[pieces[j].start:pieces[j].end]
             words = _SINE_SHAPE.sub(" ", _SINE_FALLS.sub(" ", _SINE_FORMULA.sub(" ", words))) if spread else words
-            words = _CHANGED.sub(r"\1", words)
+            words = _without_change(words, kind)
             words = _ASKED.split(_CUTOUT.sub(" ", _RESULT.sub(" ", _HALF_A_UNIT.sub(" ", words))))[0]
             if load := _THE_LOADS.search(words):  # "clamped on all edges under 5 kPa in the middle": each its own half
                 if kind == "hold" and re.search(r"\w", words[:load.start()]):
