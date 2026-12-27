@@ -4,6 +4,7 @@ two sides; and every question can be answered by one of the two things it offers
 
 import itertools
 import re
+import textwrap
 
 import pytest
 
@@ -150,3 +151,120 @@ def test_a_plys_value_is_settled_by_its_letters_or_by_its_ways(answer, path):
     wrong = "The F2c of the ply is 1500 MPa." if path != "F2c" else "The F1c of the ply is 1500 MPa."
     assert checked(wrong, [(f"both.{path}", "1500", "MPa")], PLIED).asking
     assert answered(wrong, [(f"both.{path}", "1500", "MPa")], PLIED, answer).ok
+
+
+PLATE = {"thickness": "thickness", "modulus": "modulus", "tension_strength": "strength in tension", "compression_strength": "strength in compression"}
+BY_LETTER = {"ply_thickness": "ply thickness", "F1t": "Xt", "F1c": "Xc", "F2t": "Yt", "F2c": "Yc", "F6": "S"}
+BOND = {"thickness": "adhesive thickness", "shear_modulus": "adhesive shear modulus", "shear_strength": "adhesive shear strength", "plastic_strain": "adhesive plastic strain"}
+
+
+def line_by_line(values, bullet, layout):
+    """A full statement, one value to a line: each with its own side ("own"), under its side's heading ("heading"), or a side's values on one line ("row")."""
+    of = {}
+    for path, value, unit in values:
+        side, _, key = path.partition(".")
+        who = {"laminate": "skin", "patch": "patch", "both": "" if layout == "own" else "both sides"}.get(side, "")
+        name = "slope" if side == "scarf" else BOND[key] if side == "adhesive" else PLATE.get(key) or BY_LETTER.get(key, key)
+        of.setdefault(who, []).append((name, f"{value} to 1" if side == "scarf" else f"{value} {unit}".strip()))
+    rows, n = [], 0
+    for who, own in of.items():
+        if layout == "heading":
+            rows.append(f"{who.capitalize() or 'Scarf'}:")
+        for name, value in [("", ", ".join(v for _, v in own))] if layout == "row" and who else own:
+            n += 1
+            rows.append((f"{n}. " if bullet == "1. " else bullet) + " ".join(x for x in ("" if layout == "heading" else who, name, value) if x))
+    return "Flush scarf repair.\n" + "\n".join(rows)
+
+
+def full_statements():
+    """The values of every full statement the tests hold that names a slope and nothing but sizes and strengths, plates and plies, each once."""
+    seen = {}
+    for _, values, *_ in CASES["full"]:
+        paths = [path.partition(".") for path, *_ in values]
+        if ("scarf", ".", "slope") in paths and all(side in ("laminate", "patch", "both", "scarf", "adhesive") and key not in ("library", "thermal_expansion", "length") for side, _, key in paths):
+            seen.setdefault(tuple(map(tuple, values)), list(map(tuple, values)))
+    return list(seen.values())
+
+
+FULL = full_statements()
+
+
+def test_plates_and_plies_are_both_among_the_full_statements():
+    assert len(FULL) >= 12 and any("both.F1t" == v[0] for one in FULL for v in one) and any("patch.modulus" == v[0] for one in FULL for v in one)
+
+
+@pytest.mark.parametrize("layout", ["own", "heading", "row"])
+@pytest.mark.parametrize("bullet", ["", "- ", "* ", "1. "])
+@pytest.mark.parametrize("n", range(len(FULL)))
+def test_a_full_statement_put_one_value_to_a_line_is_never_asked_back(n, bullet, layout):
+    found = checked(line_by_line(FULL[n], bullet, layout), FULL[n], {}, True)
+    assert found.ok, found.asking or found.reasons
+
+
+def turned(values):
+    """The same with two values of one unit on each other's place: a side's with the other's, or a ply's two ways."""
+    at = {path: n for n, (path, *_) in enumerate(values)}
+    for one, two in (("laminate.tension_strength", "patch.tension_strength"), ("laminate.thickness", "patch.thickness"), ("both.F2t", "both.F2c"), ("both.F1c", "both.F1t")):
+        if one in at and two in at and values[at[one]][1] != values[at[two]][1]:
+            return [(two if p == one else one if p == two else p, v, u) for p, v, u in values]
+    return None
+
+
+@pytest.mark.parametrize("layout, bullet", [("own", ""), ("heading", "- ")])
+@pytest.mark.parametrize("n", [n for n, one in enumerate(FULL) if turned(one)])
+def test_two_values_the_wrong_way_round_are_asked_back_line_by_line_too(n, layout, bullet):
+    found = checked(line_by_line(FULL[n], bullet, layout), turned(FULL[n]), {}, True)
+    assert not found.ok and found.asking
+
+
+@pytest.mark.parametrize("kind", ["full", "full_wrong"])
+@pytest.mark.parametrize("width", [28, 60])
+def test_a_message_broken_for_width_reads_as_it_did_on_one_line(kind, width):
+    for message, values, *_ in CASES[kind][width == 60::4]:
+        if "\n" in message:
+            continue
+        values = list(map(tuple, values))
+        broken = "\n".join(textwrap.wrap(message, width, break_long_words=False, break_on_hyphens=False))
+        assert checked(broken, values, {}, True).ok == checked(message, values, {}, True).ok, broken
+
+
+@pytest.mark.parametrize("message", ["The skin holds 700\nMPa.", "The skin takes\n700 MPa.", "We are fitting a skin with 700 MPa\nof strength."])
+def test_a_line_may_end_inside_a_value(message):
+    assert checked(message, [("laminate.tension_strength", "700", "MPa")], HELD).ok
+    assert not checked(message, [("patch.tension_strength", "700", "MPa")], HELD).ok
+
+
+BONDED = "\nThe adhesive is 0.2 mm, with a shear modulus of 0.5 GPa and a shear strength of 30 MPa."
+
+
+@pytest.mark.parametrize("message", [
+    "Skin\n2.2 mm\n54 GPa\n590 MPa\nPatch\n2.7 mm\n68 GPa\n640 MPa\nSlope 30 to 1",
+    "7075-T6 skin\n- 2.2 mm\n- 54 GPa\n- 590 MPa\n2024-T3 patch\n- 2.7 mm\n- 68 GPa\n- 640 MPa\n- slope 30 to 1",
+    "**Skin**\n- Thickness: 2.2 mm\n- Modulus: 54 GPa\n- Strength: 590 MPa\n\n**Patch**\n- Thickness: 2.7 mm\n- Modulus: 68 GPa\n- Strength: 640 MPa\n\n**Scarf**\n- Slope: 30:1",
+    "Slope 30 to 1.\nThickness\n- skin 2.2 mm\n- patch 2.7 mm\nModulus\n- skin 54 GPa\n- patch 68 GPa\nStrength\n- skin 590 MPa\n- patch 640 MPa",
+    "- skin thickness 2.2 mm - skin modulus 54 GPa - skin strength 590 MPa - patch thickness 2.7 mm - patch modulus 68 GPa - patch strength 640 MPa - slope 30 to 1.",
+    "A slope of 30 to 1 joins a skin of 2.2 mm, 54 GPa and\n590 MPa to a patch of 2.7 mm, 68 GPa and\n640 MPa."])
+def test_a_heading_names_what_is_under_it_and_a_line_with_a_number_stands_alone(message):
+    def planned(skin, patch):
+        return checked("Flush scarf.\n" + message + BONDED, [("laminate.thickness", "2.2", "mm"), ("patch.thickness", "2.7", "mm"), ("laminate.modulus", "54", "GPa"), ("patch.modulus", "68", "GPa"),
+                                                          ("laminate.tension_strength", skin, "MPa"), ("patch.tension_strength", patch, "MPa"), ("scarf.slope", "30", "")], {}, True)
+    assert planned("590", "640").ok
+    assert not planned("640", "590").ok
+
+
+@pytest.mark.parametrize("words", [
+    "{a} (fibre tension), {b} (fibre compression), {c} (matrix tension), {d} (matrix compression), {e} (shear)",
+    "along the fibres {a} and {b}, across them {c} and {d}, in shear {e}",
+    "{a}, {b}, {c}, {d} and {e} for Xt, Xc, Yt, Yc and S",
+    "{a} and {b} along the fibres (tension, compression), {c} and {d} across them (tension, compression), and {e} in shear"])
+def test_a_plys_strengths_in_a_list_are_read_in_its_order(words):
+    values = dict(zip("abcde", ("2150 MPa", "1300 MPa", "58 MPa", "190 MPa", "92 MPa")))
+    paths = ("F1t", "F1c", "F2t", "F2c", "F6")
+
+    def planned(order):
+        return checked("The strengths are now " + words.format(**values) + ".", [(f"both.{path}", value.split()[0], "MPa") for path, value in zip(order, values.values())], PLIED)
+    assert planned(paths).ok, planned(paths).asking
+    for one, two in ((0, 2), (3, 4)):
+        order = list(paths)
+        order[one], order[two] = order[two], order[one]
+        assert not planned(order).ok
