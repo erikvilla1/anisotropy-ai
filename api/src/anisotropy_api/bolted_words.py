@@ -64,7 +64,7 @@ def _measured(unit: str, number: float) -> tuple[str, float]:
         return "stress", number * _FORCE[area[1]] / (1.0 if area[2] == "mm" else 1e6)
     if "/" in named:
         force, _, length = named.partition("/")
-        return ("line", number * _FORCE[force] / _LENGTH[length]) if length in _LENGTH else ("", number)
+        return ("line", number * _FORCE[force] / _LENGTH[length]) if length in _LENGTH and force in _FORCE else ("other" if length in _LENGTH else "", number)  # a moment for each unit of width
     for quantity, table in (("length", _LENGTH), ("force", _FORCE), ("stress", _STRESS)):
         if named in table:
             return quantity, number * table[named]

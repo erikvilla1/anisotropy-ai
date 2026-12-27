@@ -25,6 +25,7 @@ from anisotropy_engine.plies_description import compare_plies, describe_plies, p
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
+from .bolted_words import NO_FACTOR, NOT_USED, factor_left, speaks_of_factor, unused
 from .joint_parts import asked_in
 from .joint_planner import _NO_LOAD, _degree_unit, _name_only, _percent_left, _spelled
 from .laminate_checks import unlikely
@@ -442,7 +443,17 @@ def check_plies_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         out.reasons.append("no step of the plan stands")
     if not out.reasons:
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
+        _say_unused(out, sentence, table, stands)
     return out
+
+
+def _say_unused(out: Checked, sentence: str, table: dict[str, Any], stands: dict[str, Any]) -> None:
+    """What the message gives and no step uses, said by the server whatever the plan said of it, a factor of safety left out first of all (ADR-0236 amendment 7)."""
+    told = next((step["change"] for step in out.steps if step["tool"] == "describe"), {"stated": [], "whole": False})
+    stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "check.factor"), None)
+    if unkept := factor_left(sentence, stated, None if told["whole"] else (table.get("check") or {}).get("factor"), told["stated"]):
+        out.unread = [part for part in out.unread if not speaks_of_factor(part["quote"])] + [{"quote": quote, "reason": NO_FACTOR} for quote in unkept]
+    out.unread += [{"quote": quote, "reason": NOT_USED} for quote in unused(sentence, out.steps, [_held(table), _held(stands)], [part["quote"] for part in out.unread])]
 
 
 def plies_digest(table: dict[str, Any]) -> str:

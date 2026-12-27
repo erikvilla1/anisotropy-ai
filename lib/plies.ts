@@ -113,9 +113,14 @@ export function cautions(report: Pick<PliesReport, "not_checked">): string[] {
   return [...(report.not_checked.includes("buckling") ? ["Buckling is not checked, and a thin laminate that is pushed can buckle first."] : []), `Not checked: ${left.join("; ")}.`];
 }
 const FIRST = "This is where the first ply fails by hand calculation, not a proven strength of the laminate.";
+const NOT_COUNTED = "No factor of safety is counted in this load.";
 const SOONER = "The load at which it breaks beside a hole or in grips can be lower.";
 
-function strengthSaid(report: PliesReport): PliesSaid {
+/** Whether an answer leaves out a factor of safety: its own message names one the plan did not state, or the answer before did and nothing since has stated one. */
+export const factorLeft = (unread: readonly { reason: string }[], table: PliesTable, anew: boolean, before: boolean): boolean =>
+  unread.some((p) => p.reason === "no_factor") || before && !anew && !(table.check as { factor?: number } | undefined)?.factor;
+
+function strengthSaid(report: PliesReport, uncounted = false): PliesSaid {
   const s = report.strength;
   if (!s) return { lead: "That needs the ply's strengths", second: "State them along and across the fibres in tension and in compression, and in shear.", rest: cautions(report) };
   const single = report.angles.length === 1, fails = failWords([s.angle, ...s.also], s.mode, single), criterion = CRITERION[s.criterion] ?? s.criterion;
@@ -128,23 +133,23 @@ function strengthSaid(report: PliesReport): PliesSaid {
   const several = ways(s.load) > 1, average = stressAt(report, s.stress, s.gross_stress);
   const strained = `${micro(s.strain[0] ?? 0)}`;
   const lead = load === null ? `The first ply fails at a strain of ${strained}: ${fails}` : several && s.ratio !== null ? `The first ply fails at ${shown(s.ratio)} times your load: ${fails}` : `The first ply fails at ${load}${way ? ` ${way}` : ""}: ${fails}`;
-  const factor = s.factor === null ? "" : ` with the factor of ${shown(s.factor)} asked for`;
+  const factor = s.factor === null ? "" : ` with the factor of ${shown(s.factor)} asked for`, open = !uncounted ? "" : s.factor === null ? ", with no factor of safety counted" : ", but your message names another factor too";
   const second = s.ratio === null ? `It fails in ${manner(s.mode)}, by ${criterion}.`
-    : `${own ? `Your ${several ? "load" : own}` : "Your strain"} ${s.holds ? `is below that${factor}` : s.ratio >= 1 ? `is below that, but not${factor}` : "is more than that, so a ply fails"}: the strength ratio is ${shown(s.ratio)} by ${criterion}.`;
+    : `${own ? `Your ${several ? "load" : own}` : "Your strain"} ${s.holds ? `is below that${factor}` : s.ratio >= 1 ? `is below that, but not${factor}` : "is more than that, so a ply fails"}${s.ratio >= 1 ? open : ""}: the strength ratio is ${shown(s.ratio)} by ${criterion}.`;
   const [s1, s2, t12] = s.stress_12, u = unit(report, "stress");
   return {
     lead, second,
     rest: [...(several && s.ratio !== null && load ? [`That load is ${load}.`] : []),
       ...(average && !several ? [`The average stress in the laminate there is ${average}.`] : []),
       ...(s.ratio === null ? [] : [`The way it fails is ${manner(s.mode)}.`]),
-      ...(isNumber(s.margin) && s.ratio !== null ? [`The margin of safety is ${shown(s.margin).replace(/^-/, "−")}${factor}.`] : []),
+      ...(isNumber(s.margin) && s.ratio !== null ? [`The margin of safety is ${shown(s.margin).replace(/^-/, "−")}${factor}${open}.`] : uncounted ? [s.factor === null ? NOT_COUNTED : "Your message names another factor too."] : []),
       ...([s1, s2, t12].every(isNumber) ? [`In that ply as it fails: σ1 ${shown(s1!)}, σ2 ${shown(s2!)} and τ12 ${shown(t12!)} ${u}.`] : []), ...f12,
       ...(s.others.length ? [`Other criteria give ${s.ratio !== null ? "ratios of " : ""}${listed(s.others.map((o) => `${isNumber(o.ratio) && s.ratio !== null ? shown(o.ratio) : loadWords(report, { force: o.force, load: [], stress: o.stress })} by ${CRITERION[o.criterion]}`))}.`] : []),
       report.last?.after_first ? `${FIRST} It may carry more after that: ask what it carries once its first ply has failed.` : FIRST, ...(net(report) ? [SOONER] : []), ...cautions(report)],
   };
 }
 
-function lastSaid(report: PliesReport): PliesSaid {
+function lastSaid(report: PliesReport, uncounted = false): PliesSaid {
   const l = report.last;
   if (!l) return { lead: "That needs the ply's strengths", second: "State them along and across the fibres in tension and in compression, and in shear.", rest: cautions(report) };
   const load = loadWords(report, l), way = direction(l.load), average = net(report) ? null : stressAt(report, l.stress, l.stress), single = report.angles.length === 1;
@@ -152,7 +157,7 @@ function lastSaid(report: PliesReport): PliesSaid {
   return {
     lead: l.after_first ? `By estimate it carries ${load}${way ? ` ${way}` : ""} after its first ply has failed` : `It carries no more once its first ply fails, at ${load}${way ? ` ${way}` : ""}`,
     second: average && isNumber(l.force) ? `That is an average stress of ${average}.` : l.ratio === null ? null : `That is ${shown(l.ratio)} times your load.`,
-    rest: [...steps.slice(0, 6).map((line, k) => (k ? line : `${net(report) ? "Over the width left beside the hole, at " : "At "}${line}`)).map((line, k) => (k ? `At ${line}` : line)), "It is an estimate by maximum stress: a ply that cracks keeps its stiffness along the fibres only, where a real one still carries some load between its cracks.", ...(net(report) ? [SOONER] : []), ...cautions(report)],
+    rest: [...(uncounted ? [NOT_COUNTED] : []), ...steps.slice(0, 6).map((line, k) => (k ? line : `${net(report) ? "Over the width left beside the hole, at " : "At "}${line}`)).map((line, k) => (k ? `At ${line}` : line)), "It is an estimate by maximum stress: a ply that cracks keeps its stiffness along the fibres only, where a real one still carries some load between its cracks.", ...(net(report) ? [SOONER] : []), ...cautions(report)],
   };
 }
 
@@ -224,11 +229,11 @@ function holeSaid(report: PliesReport): PliesSaid {
   return { lead: `The stress peaks at the hole's edge at ${shown(peak)} times the average far from it`, second: null, rest };
 }
 
-/** The words of an answer: what was asked, first and large. */
-export function pliesSaid({ asks, angles }: PliesAsked, report: PliesReport): PliesSaid[] {
+/** The words of an answer: what was asked, first and large. `uncounted`: a factor of safety was named and is not counted. */
+export function pliesSaid({ asks, angles }: PliesAsked, report: PliesReport, uncounted = false): PliesSaid[] {
   switch (asks) {
-    case "strength": return [strengthSaid(report)];
-    case "last": return [lastSaid(report)];
+    case "strength": return [strengthSaid(report, uncounted)];
+    case "last": return [lastSaid(report, uncounted)];
     case "stress": return [stressSaid(report, angles)];
     case "strain": return [strainSaid(report)];
     case "stiffness": return [stiffnessSaid(report)];
@@ -236,13 +241,13 @@ export function pliesSaid({ asks, angles }: PliesAsked, report: PliesReport): Pl
     case "section": return [sectionSaid(report)];
     case "hole": return [holeSaid(report)];
     case "outside": return [{ lead: "What this assumes and leaves out", second: null, rest: [...report.assumptions, ...report.not_checked.map((line) => `Not checked: ${line}.`)] }];
-    case "whole": return report.strength ? [strengthSaid(report)] : report.strain ? [strainSaid(report), stressSaid(report, angles)] : [stiffnessSaid(report)];
+    case "whole": return report.strength ? [strengthSaid(report, uncounted)] : report.strain ? [strainSaid(report), stressSaid(report, angles)] : [stiffnessSaid(report)];
   }
 }
 /** What each question asks for, answered in turn: two that lead with the same words are one, and a line is said once. */
-export function pliesAnswers(asked: readonly PliesAsked[], report: PliesReport): PliesSaid[] {
+export function pliesAnswers(asked: readonly PliesAsked[], report: PliesReport, uncounted = false): PliesSaid[] {
   const out: PliesSaid[] = [], told = new Set<string>();
-  for (const said of asked.flatMap((a) => pliesSaid(a, report))) if (!out.some((s) => s.lead === said.lead)) out.push(said);
+  for (const said of asked.flatMap((a) => pliesSaid(a, report, uncounted))) if (!out.some((s) => s.lead === said.lead)) out.push(said);
   return out.map((s, k) => ({ ...s, rest: [...(k ? [] : report.warnings ?? []), ...s.rest].filter((line) => !told.has(line) && !!told.add(line)) }));
 }
 export function pliesMethod(report: PliesReport | null, asked: readonly PliesAsked[] = []): string {

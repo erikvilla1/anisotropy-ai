@@ -7,7 +7,7 @@ import { takeHandoff } from "@/lib/handoff";
 import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
-import { askedOf, asksWhy, keptPlies, samePlies, pliesEmpty, pliesNext, pliesTitle, PLIES_EXAMPLES, PLIES_START, type PliesAsked, type PliesAsks, type PliesCompared, type PliesTable, type PliesWorked } from "@/lib/plies";
+import { factorLeft, askedOf, asksWhy, keptPlies, samePlies, pliesEmpty, pliesNext, pliesTitle, PLIES_EXAMPLES, PLIES_START, type PliesAsked, type PliesAsks, type PliesCompared, type PliesTable, type PliesWorked } from "@/lib/plies";
 import { approvePliesPlan, askPliesPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
@@ -22,7 +22,7 @@ type Entry =
   /** values or words asked for, with the sentence the next message completes and what it is asked for */
   | { id: number; role: "ask"; ask: string; text: string; read: string[]; missing: string[] }
   /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo */
-  | { id: number; role: "answer"; worked: PliesWorked; asked: PliesAsked[]; compared: PliesCompared[]; read: string[]; before: PliesTable | null; left: UnreadLine[] }
+  | { id: number; role: "answer"; worked: PliesWorked; asked: PliesAsked[]; /** a factor of safety was named and is not counted */ uncounted?: boolean; compared: PliesCompared[]; read: string[]; before: PliesTable | null; left: UnreadLine[] }
   | KeptWordsEntry;
 type NewEntry = Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never;
 
@@ -44,11 +44,12 @@ export function PliesChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   const add = useCallback((...made: NewEntry[]) => setEntries((list) => [...list, ...made.map((e) => ({ ...e, id: nextId() }) as Entry)]), []);
   const talk = useKeptTalk<Entry>("plies", entries, setEntries, { nextId, restore: (e) => (["user", "said", "ask", "answer"].includes(e.role) ? e : null) });
 
-  const read = useRef(false);
+  const read = useRef(false), wasOpen = useRef(false); // whether the conversation read back left a factor of safety out
   useEffect(() => {
     if (!opened || read.current) return;
     read.current = true;
     setTable(keptPlies(opened.values));
+    wasOpen.current = (opened.values as { uncounted?: unknown } | null)?.uncounted === true;
   }, [opened]);
 
   useEffect(() => {
@@ -60,11 +61,12 @@ export function PliesChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
 
   const answers = entries.filter((e): e is Extract<Entry, { role: "answer" }> => e.role === "answer");
   const stands = answers.findLast((e) => samePlies(e.worked.table, table)); // the last answer for the laminate as it is
+  const open = stands ? stands.uncounted === true : wasOpen.current;
   const title = stands ? pliesTitle(stands.worked.table) : "";
   useEffect(() => { onTitle(title || "Laminate by hand"); }, [title, onTitle]);
   // kept from the first message on, an empty laminate too: until one is worked the conversation is named by its first words
   const begun = entries.some((e) => e.role === "user");
-  useEffect(() => { if (opened && read.current && begun) keepValues({ laminate: table }, title); }, [opened, begun, table, title, keepValues]);
+  useEffect(() => { if (opened && read.current && begun) keepValues(open ? { laminate: table, uncounted: true } : { laminate: table }, title); }, [opened, begun, table, open, title, keepValues]);
 
   // a sentence carried from the start is sent once, as typed here; words that only asked for a laminate head the talk
   const carried = useRef(false);
@@ -116,8 +118,9 @@ export function PliesChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
       if (!said.report && !compared.length) { add({ role: "ask", ask, text: said.question ?? "Which values does the laminate have?", read: lines, missing: said.missing }); return; }
       const answer = plan.steps.filter((s) => s.tool === "answer"), asked = answer.map((s) => askedOf(s.change));
       const changed = !samePlies(table, said.laminate);
+      const anew = plan.steps.some((s) => s.tool === "describe" && (s.change as { whole?: unknown } | null)?.whole === true), uncounted = factorLeft(plan.unread, said.laminate, anew, open);
       setTable(said.laminate);
-      add({ role: "answer", worked: { table: said.laminate, report: said.report, engine_version: said.engine_version }, asked: !said.report ? [] : asked.length ? asked : compared.length ? [] : [{ asks: "whole", angles: [] }], compared, read: lines,
+      add({ role: "answer", worked: { table: said.laminate, report: said.report, engine_version: said.engine_version }, asked: !said.report ? [] : asked.length ? asked : compared.length ? [] : [{ asks: "whole", angles: [] }], uncounted, compared, read: lines,
         before: changed && !pliesEmpty(table) ? table : null, left: notAnswered(plan.unread) });
     } catch (error) {
       if (noPlanner(error)) add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true });
@@ -126,7 +129,7 @@ export function PliesChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   }
 
   /** Asked again of the answer that stands: read from it, with nothing planned or worked. */
-  const askStanding = (say: string, asks: PliesAsks) => { if (stands && !doing) add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [{ asks, angles: [] }], compared: [], read: [], before: null, left: [] }); };
+  const askStanding = (say: string, asks: PliesAsks) => { if (stands && !doing) add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [{ asks, angles: [] }], uncounted: stands.uncounted, compared: [], read: [], before: null, left: [] }); };
   function undo(e: Extract<Entry, { role: "answer" }>) {
     if (!e.before) return;
     setTable(e.before);
@@ -153,7 +156,7 @@ export function PliesChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
                     <>{e.title ? <h4>{e.title}</h4> : null}{e.lines.map((line) => <p key={line} className={e.wrong ? "chat-problem" : undefined}>{keepUnits(line)}</p>)}<Unread lines={e.unread ?? []} /></>
                   ) : (
                     <>
-                      {e.asked.length && e.worked.report ? <PliesAnswerCard worked={e.worked} report={e.worked.report} asked={e.asked} read={e.read} old={samePlies(e.worked.table, table) ? undefined : "The laminate has changed since, so this answer is for the values it had."}
+                      {e.asked.length && e.worked.report ? <PliesAnswerCard worked={e.worked} report={e.worked.report} asked={e.asked} uncounted={e.uncounted} read={e.read} old={samePlies(e.worked.table, table) ? undefined : "The laminate has changed since, so this answer is for the values it had."}
                         actions={e.before && samePlies(e.worked.table, table) && e === answers.at(-1) ? <button type="button" onClick={() => undo(e)} data-testid="plies-undo">Undo this change</button> : null} /> : null}
                       {e.compared.map((c, n) => <PliesCompareCard key={n} compared={c} worked={e.worked} read={e.asked.length ? [] : e.read} old={samePlies(e.worked.table, table) ? undefined : "The laminate has changed since, so this comparison is for the values it had."} />)}
                       <NotInAnswer lines={e.left} />

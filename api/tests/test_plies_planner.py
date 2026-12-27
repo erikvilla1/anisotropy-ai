@@ -255,3 +255,12 @@ def test_a_laminate_changed_since_its_plan_is_409(joints_api, monkeypatch):  # n
     stale = client.post(f"{PLIES_PLANS}/{body['id']}/approve", json={"laminate": {"units": "US"}, "base": body["base"]})
     assert stale.status_code == 409 and stale.json()["detail"] == STALE_PLIES
     assert client.post(f"{PLIES_PLANS}/{uuid.uuid4()}/approve", json={"laminate": {}, "base": body["base"]}).status_code == 404
+
+
+def test_a_factor_of_safety_and_a_value_no_step_uses_are_said_by_the_server():
+    left = lambda more: [(part["reason"], part["quote"]) for part in pp.check_plies_plan(STRENGTH_PLAN, STRENGTH_ASK.replace("At what load", f"{more} At what load"), {}).unread]  # noqa: E731
+    [(reason, quote)] = left("It must carry 3 kN with a factor of safety of 1.5.")
+    assert reason == "no_factor" and "1.5" in quote
+    [(reason, quote)] = left("It must carry 3 kN.")
+    assert reason == "not_used" and "3 kN" in quote
+    assert pp.check_plies_plan(STRENGTH_PLAN, STRENGTH_ASK, {}).unread == []

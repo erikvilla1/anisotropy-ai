@@ -35,7 +35,7 @@ import numpy as np
 
 from .engineering import engineering_constants
 from .failure import CRITERIA, face_strength_ratio, first_ply_failure_combined, first_ply_failure_thermal, margin_of_safety, tsai_hill_index
-from .joint import MAX_EXPANSION, PLY_ELASTIC, PLY_STRENGTHS, MissingValues, _degrees, _layup, _name, _number, _table
+from .joint import MAX_EXPANSION, PLY_ELASTIC, PLY_STRENGTHS, MissingValues, _layup, _name, _number, _table
 from .lamina import Lamina, StrainLimits, Strengths, ThermalExpansion, strain_limits_from_strengths
 from .laminate import Ply
 from .library import library_material
@@ -302,7 +302,7 @@ def _matrices(lam: Laminate) -> dict:
     whole = abd_matrix(lam.plies)
     a, b, d = abd_compliance(lam.plies)
     blocks = {"A": whole[:3, :3], "B": whole[:3, 3:], "D": whole[3:, 3:], "a": a, "b": b, "d": d}
-    A, B, D = blocks["A"], blocks["B"], blocks["D"]
+    A, B = blocks["A"], blocks["B"]
     if float(np.max(np.abs(B))) <= 1e-9 * float(np.max(np.abs(A))) * lam.thickness_m:
         blocks["B"], blocks["b"] = np.zeros((3, 3)), np.zeros((3, 3))
     for key in ("A", "D", "a", "d"):

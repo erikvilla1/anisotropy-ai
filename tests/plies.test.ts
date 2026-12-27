@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { angleWords, askedOf, asksOf, asksWhy, keptPlies, matricesTable, pliesAnswers, pliesBars, pliesCompareView, pliesNext, pliesSaid, pliesTitle, pliesValues, PLIES_EXAMPLES, PLIES_START, stressTable, type PliesAsks, type PliesReport } from "../lib/plies";
+import { angleWords, askedOf, asksOf, asksWhy, factorLeft, keptPlies, matricesTable, pliesAnswers, pliesBars, pliesCompareView, pliesNext, pliesSaid, pliesTitle, pliesValues, PLIES_EXAMPLES, PLIES_START, stressTable, type PliesAsks, type PliesReport } from "../lib/plies";
 import { readPlies, routeStart } from "../lib/work-intent";
 import { draftPart, routeWorkspace } from "../lib/draft";
 import { readsAsPlate } from "../lib/reading";
@@ -146,4 +146,17 @@ test("what laminate theory does not answer keeps the page that does", () => {
     assert.equal(readPlies(text), null, text);
     assert.notDeepEqual(routeStart(text), { route: "set-up", kind: "plies" }, text);
   }
+});
+
+test("a factor of safety the message names and the plan leaves out is said beside the verdict, until one is stated (ADR-0236 amendment 7)", () => {
+  const held = change(HOLE.report!, (r) => { Object.assign(r.strength!, { ratio: 1.2, holds: true, margin: 0.2, factor: null }); });
+  const [open] = pliesSaid({ asks: "strength", angles: [] }, held, true);
+  assert.match(open.second!, /is below that, with no factor of safety counted: /);
+  assert.match(said(open), /margin of safety is 0\.2, with no factor of safety counted\./);
+  assert.ok(pliesSaid({ asks: "strength", angles: [] }, STRENGTH.report!, true)[0].rest.includes("No factor of safety is counted in this load."));
+  assert.doesNotMatch(said(one("strength", held)), /counted/);
+  assert.equal(factorLeft([{ reason: "no_factor" }], {}, true, false), true);
+  assert.equal(factorLeft([], {}, false, true), true);
+  assert.equal(factorLeft([], { check: { factor: 1.5 } } as never, false, true), false);
+  assert.equal(factorLeft([], {}, true, true), false);
 });
