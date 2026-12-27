@@ -2,6 +2,7 @@
  * load?". A result is solved at one load, and its Yes or No is that load's; a question that names another level is answered at that
  * level or gets no Yes and no No. The page compares what the result already holds and computes no result. */
 import { factorPhrases, readable, RUN, SAFETY_NAME, type FactorPhrase } from "./factor-words";
+import { changeOfLoad } from "./load-change";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, SHARE_WORDS_SOURCE, WORDED_SOURCE } from "./numbers";
 
 /** What a unit measures, as far as a load or a movement is stated in one. */
@@ -25,6 +26,8 @@ export type AskedLevel = {
    * between 1.5 and 2"), or null: the page then answers at
    * no level and asks for the number (`askForNumber`); `words` holds them too. */
   unread: string | null;
+  /** That `unread` is an amount put on a load or taken off it, "5 kN more", and no load itself. */
+  change?: true;
 };
 
 const LBF = 4.4482216152605;
@@ -332,13 +335,16 @@ export function withoutLevel(question: string): string {
 /** The level a question names; `times` 1, no quantity and no words where it names none. */
 export function askedLevel(question: string): AskedLevel {
   const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
-  const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, quantities = quantitiesIn(rest);
-  const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !quantities.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
-  const unread = factor.unread ?? figures.unread ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : null);
+  const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, stated = quantitiesIn(rest);
+  // "raise the load by 5 kN" states no load: 5 kN is what is added to one (`lib/load-change.ts`)
+  const changes = stated.map((q) => changeOfLoad(unitsInFigures(rest), q.at, q.end)), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
+  const changed = i < 0 ? null : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
+  const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !stated.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
+  const unread = changed ?? factor.unread ?? figures.unread ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : null);
   const of = /\bultimate\b(?!\s+(?:strength|stress|tensile))/i.test(rest) ? "ultimate" : /\bproof\b/i.test(rest) ? "proof" : /\blimit\s+loads?\b|\bthe\s+limit\b/i.test(rest) ? "limit" : null;
   const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
-  if (unread !== null) return { times: held ?? 1, of, quantities, safety: held, words: `“${unread}”`, unread };
+  if (unread !== null) return { times: held ?? 1, of, quantities, safety: held, words: `“${unread}”`, unread, ...(changed ? { change: true as const } : {}) };
   const also = found && "value" in found && found.also !== undefined ? { also: found.also * (held ?? 1) } : {};
   return { times: (times ?? 1) * (held ?? 1), ...also, of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
 }
@@ -349,6 +355,7 @@ export const namesLevel = (level: AskedLevel): boolean => level.words !== null |
 const NAMES_A_FACTOR = new RegExp(SAFETY_NAME, "i");
 /** What a page asks where the multiple of a question is not read as one number, or null where it is. */
 export const askForNumber = (level: AskedLevel): string | null => (level.unread === null ? null
+  : level.change ? `“${level.unread}” is a change of the load. Give the load it comes to, such as 12 kN, or the multiple of it, such as 1.2 times the load.`
   : NAMES_A_FACTOR.test(level.unread) ? `Which factor of safety do you mean by “${level.unread}”? Give one number, such as a factor of safety of 2.`
   : `Which load do you mean by “${level.unread}”? Give it in figures, such as 2.5 times the load or a factor of safety of 2.5.`);
 

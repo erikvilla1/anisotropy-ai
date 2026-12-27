@@ -43,10 +43,12 @@ const NEVER = [
   // the part after something in it has gone, or loaded before; not loaded; the part as something else, or beside another
   String.raw`(?:holds?|survives?|safe|ok|okay|fine|enough)\s+(?:if|when|once|after|while|with)\b(?:(?!\bor\b)[^,.?;])*?\b(?:fail\w*|br(?:ea|o)k\w*|crack\w*)`,
   String.raw`(?:load|force|pull|point)\s+(?:it|(?:that|where|which|when|at\s+which)(?:\s+(?!or\b|and\b|${AUX}\b)\S+){0,3}?)\s+(?:fail\w*|br(?:ea|o)k\w*|crack\w*)`, String.raw`(?:i|we|you)\s+hold\b`,
+  // a load that stays on is one held over time
+  String.raw`(?:stays?|staying|remains?|remaining|kept|keeps?|left|leave)\s+(?:(?:it|(?:the|this)\s+${LOADS})\s+)?(?:on|there|applied|loaded|pulled|put|in\s+place)\b`, String.raw`(?:while|whilst|as\s+long\s+as)\s+(?:(?:the|this|that|my)\s+)?${LOADS}\s+(?:is|stays?|remains?)\s*(?:on|there|applied)?(?=\s*(?:[?.!,;]|$))`,
   String.raw`before(?=\s*(?:[?.!,;]|$))`, String.raw`(?:i|we|you|it|load|pull|force)\s+[a-z]+n['’]t\b`,
   String.raw`an?\s+pressure\b(?!\s+of\s+(?:${READ}|\d))`,
   // a break that is there already, told before the question
-  String.raw`(?<=(?:^|[.!;,:]|\b(?:and|but|as|since|because|though|although|that|say|suppose))\s*)(?:(?:the|a|an|one|two|three|some|my|our|this|that|its|first|all|top|bottom|outer|inner|middle|coupon['’]s)\s+)*(?:[-+±]?\d+\s*${TURN}\s*-?\s*)?(?:${PART}|${LAYERS}(?:\s+\d+)?|it|matrix|fib(?:re|er)s?)\s+(?:(?:has|have|had|is|are|was|were|already|just|been|now|then|got)\s+)*(?:failed|broken|broke|cracked|split)\b(?!\s*\?)`,
+  String.raw`(?<=(?:^|[.!;,:]|\b(?:and|but|as|since|because|though|although|that|say|suppose))\s*)(?:(?:the|a|an|one|two|three|some|my|our|this|that|its|first|all|top|bottom|outer|inner|middle|coupon['’]s)\s+)*(?:[-+±]?\d+\s*${TURN}\s*-?\s*)?(?:${PART}|${LAYERS}(?:\s+\d+)?|it|matrix|fib(?:re|er)s?)(?:['’]s)?\s+(?:(?:has|have|had|is|are|was|were|already|just|been|now|then|got)\s+)*(?:failed|broken|broke|cracked|split)\b(?!\s*\?)`,
   // plies as something the part has or does not, or a load on them; what is put on it, or beside it
   String.raw`(?:with|on|by|under|to|from|without|using)\s+(?:(?:only|just|all|both|each|any|every|the|an?|one|its|of|no|more|fewer)\s+)*(?:(?:${NUM}\s*${TURN}|top|bottom|outer|inner|middle|first|last)\s*-?\s*)*${LAYERS}\b(?!\s+(?:fail|break|crack))`, String.raw`${LAYERS}\s+(?:first|last|only)\b(?=\s*(?:[?.!,;]|$|and\b))(?<=\bwith\b[^,.?;]*)`,
   String.raw`(?:with|on|by|under|to|for)\s+(?:some|any|every)thing\b`, String.raw`and\s+(?:(?:will|would|does|can)\s+it\s+)?last\b`, String.raw`(?:${LOADS}|${READ})\s+and\s+(?:(?:the|that|this|an?|another|one)\s+)*(?:${LOADS}|${READ})(?!\s*(?:apart|times))\b`,
@@ -63,7 +65,7 @@ export const ASKING = [
   String.raw`(?:what|which|where|when|why|how|who|that)\b(?:['’]s\b)?`, String.raw`(?:worst|weakest|first|last)\b`,
   String.raw`(?:does|do|did|is|are|was|were|be|being|been|am|will|would|can|could|should|shall|may|might|has|have|had|going\s+to|able\s+to)(?:n['’]t)?\b`,
   String.raw`(?:i|we|you|it|its|this|these|the|an?|my|our|your|of|and|or|but|as)\b(?:['’](?:s|m|ll|re|d|ve)\b)?`,
-  String.raw`to\s+(?:sign\s+(?:it\s+)?off|go(?=\s*(?:[?.!,]|$))|proceed|say|use|fly|assume)\b`, String.raw`about\s+to(?=\s+(?:fail|break|crack)\b)`, String.raw`to(?=\s+(?:apply|hold|fail|break|crack|carry|take|survive|pass|be|have|bear|withstand|support|load|pull|stretch|push)\b)`,
+  String.raw`to\s+(?:sign\s+(?:it\s+)?off|go(?=\s*(?:[?.!,]|$))|proceed|say|use|fly|assume)\b`, String.raw`about\s+to(?=\s+(?:fail|break|crack)\b)`, String.raw`to(?=\s+(?:apply|put|hold|fail|break|crack|carry|take|survive|pass|be|have|bear|withstand|support|load|pull|stretch|push)\b)`,
 ];
 
 /** `verdict` says the question asks yes or no; one of which ply fails first, or of the margin, may speak of the load it fails at. */
@@ -99,7 +101,7 @@ function known(way: Way, level: boolean, multiple: boolean, held: boolean, verdi
       String.raw`(?:so|not|possible|needed|any)\b`,
       String.raw`${who}\s+(?:${acts}|(?:appl(?:y|ied|ying)|have\s+applied))\b(?:\s+(?:(?:on\s+)?${it}|${some}(?:${load})${set}|${ends}(?:\s+apart\b)?))?${how}`, String.raw`${ends}\s+(?:${be}\s+)?${acts}(?:\s+(?:${it}|apart))?${how}`, String.raw`${who}\s+(?:put|use|set|reach|go(?:\s+up)?|choose|give\s+it)\s+(?:to\s+)?(?:${levels}|${load})${how}`,
       String.raw`(?:${it}\s*)?(?:${be}\s*)*(?:fully\s+)?${acts}\b${how}`, String.raw`(?:${it}\s*)?(?:${be}\s*)*(?:(?:under|at)\s+${load}${set}|(?:in|under)\s+${kind}\b|(?:tested|solved|run|shown|drawn)\b|in\s+the\s+test\b)${how}`, String.raw`${who}\s+(?:test|run|solve)\w*(?:\s+${it})?${how}`,
-String.raw`${some}(?:${load})${set}(?:\s+${direction})?(?:\s+(?:${be}|stays)(?:\s+(?:applied|on|put\s+on|there))?|\s+(?:applied|on))(?:\s+(?:on|to)\s+${it})?${how}`,
+String.raw`${some}(?:${load})${set}(?:\s+${direction})?(?:\s+${be}(?:\s+(?:applied|on|put\s+on|there))?|\s+(?:applied|on))(?:\s+(?:on|to)\s+${it})?${how}`,
       String.raw`${some}(?:${load})${set}(?:\s+${direction})?(?:\s*(?:${be}|${raise}|up|down)\b)+(?:\s*(?:(?:to|by|at)\s+)?(?:${levels})|\s+(?:${multiple ? "doubled|tripled|halved" : "(?!)"})\b)${how}`, ...(multiple ? [String.raw`${some}(?:${load})(?:\s+${direction})?\s+(?:doubles|triples|halves)\b`] : []),
       String.raw`${who}\s+${raise}\s+(?:it|${some}(?:${load}))(?:\s+(?:up|down))?\s+(?:(?:to|by)\s+)?(?:${levels})${how}`, ...(multiple ? [String.raw`${who}\s+(?:double|triple|halve)d?\s+${some}(?:${load})`] : []),
       String.raw`(?:${levels})(?:\s*(?:${be}|are)\b)?(?:\s+(?:applied|put|on|used|reached|needed|required))*${how}`,
@@ -158,7 +160,7 @@ String.raw`${some}(?:${load})${set}(?:\s+${direction})?(?:\s+(?:${be}|stays)(?:\
     // the margin, and how near it is
     String.raw`(?:(?:any|the|what|which|a|its|positive|negative|enough|some)\s+)*margins?(?:\s+(?:of\s+safety|to\s+failure|(?:is\s+)?left|of))?(?:\s+(?:is|be|stays?)\s+(?:still\s+)?(?:positive|negative|above\s+zero))?\b`, String.raw`(?:left|positive|negative|big|small|low|(?:above|below|over|under)\s+(?:zero|one|0|1)(?![.,]?\d))(?<=\b(?:margins?|reserve|index|factor|ratio)\b[^.?!;]*)`, String.raw`(?:the\s+)?(?:lowest|smallest)\s+margin\b`, String.raw`on(?=\s+(?:ply|layer)\b)(?<=\bmargins?\s+on)`, String.raw`(?:reserve|safety|load)\s+(?:factor|ratio|margin)\b`, String.raw`factors?\s+of\s+safety\b`, String.raw`(?:margin|reserve|ratio|index|factor|criteri(?:on|a)|mode|governs?|governing|critical|decid(?:es|ing))\b`,
     String.raw`(?:how\s+)?(?:close|near|far)\s+(?:(?:is|are|was)\s+(?:it|this|(?:the|this)\s+(?:${PART}|${LOADS}))\s+)?(?:to|from)\s+(?:failure|failing|breaking)\b`, String.raw`(?:by\s+)?how\s+(?:much|far|close|near|soon|many)(?:\s+(?:more|harder|further|higher|extra|over|under))?\b`, String.raw`how\s+hard\b`, String.raw`(?:at|by|with|to|under)\s+what\b`,
-    ...(verdict ? [] : [String.raw`there\b`, String.raw`${NUM}\s*(?:mm|cm|in(?:ch(?:es)?)?)\b`, String.raw`(?:reach(?:es|ed)?|got|gets?|gives?|means?|for)\b`, String.raw`(?:the\s+)?[-+−±]?\d{1,2}(?:°|['’]?s\b)?(?!\s*[.,]?\d|\s*(?:%|mm\b|cm\b|in(?:ch(?:es)?)?\b|[kmg]?pa\b|k?n\b|lbf?\b|times\b|x\b))`, String.raw`(?:to|at|until|till|of|the|its|from|towards?|for|after)?\s*(?:failure|breakage)(?:\s+(?:load|force|point|stress|strain))?\b`, String.raw`(?:until|till)\b`, String.raw`(?:strength|stress(?:es)?|strains?|elements?|value|number|point|more|much|far|soon|early|earliest|order|location|place|largest|highest|lowest)\b`]),
+    ...(verdict ? [] : [String.raw`(?:at|under|with)(?=\s*(?:[?.!]|$))(?<=^[^.?!]*\b(?:what|which)\b[^.?!]*)`, String.raw`there\b`, String.raw`${NUM}\s*(?:mm|cm|in(?:ch(?:es)?)?)\b`, String.raw`(?:reach(?:es|ed)?|got|gets?|gives?|means?|for)\b`, String.raw`(?:the\s+)?[-+−±]?\d{1,2}(?:°|['’]?s\b)?(?!\s*[.,]?\d|\s*(?:%|mm\b|cm\b|in(?:ch(?:es)?)?\b|[kmg]?pa\b|k?n\b|lbf?\b|times\b|x\b))`, String.raw`(?:to|at|until|till|of|the|its|from|towards?|for|after)?\s*(?:failure|breakage)(?:\s+(?:load|force|point|stress|strain))?\b`, String.raw`(?:until|till)\b`, String.raw`(?:strength|stress(?:es)?|strains?|elements?|value|number|point|more|much|far|soon|early|earliest|order|location|place|largest|highest|lowest)\b`]),
     ...ASKING,
   ] };
 }
@@ -185,17 +187,19 @@ const STOPS = new RegExp(String.raw`(?<![a-z0-9])(?:${NEVER.join("|")})`, "gi");
 export function leftUnread(message: string, way: Way, verdict = true): string[] {
   const typed = spelled(message), level = askedLevel(typed);
   // a multiple that cannot be read is asked for, with no verdict; "does it hold without the bending?" is the case solved where it bends nothing
+  if (level.change) return [level.unread!];
   if (level.unread !== null || leavesOut(typed, way.kinds, true)) return [];
   const figures = unitsInFigures(levelInFigures(typed));
   let text = figures;
   for (const q of quantitiesIn(figures)) text = text.slice(0, q.at) + READ.repeat(q.end - q.at) + text.slice(q.end);
   const read = reader(way, namesLevel(level), level.words !== null && (level.safety === null || level.times !== level.safety), level.safety !== null, verdict);
-  return wordsLeft(text, read, verdict ? STOPS : null);
+  return wordsLeft(text, read, verdict ? STOPS : null, figures);
 }
 
 /** The words of a text that a page's phrases do not take, joined where they stand together. A place `stopping` finds names another case though
- * its words are plain ones, and is never read over; a condition its grammar does not take is left over whole. */
-export function wordsLeft(text: string, { phrase, clause }: Reader, stopping: RegExp | null): string[] {
+ * its words are plain ones, and is never read over; a condition its grammar does not take is left over whole. `shown` is the text as it is told
+ * back, as long as the one read. */
+export function wordsLeft(text: string, { phrase, clause }: Reader, stopping: RegExp | null, shown = text): string[] {
   const left: { at: number; end: number }[] = [], leave = (at: number, end: number): void => {
     const last = left.at(-1);
     if (last && !/[a-z0-9.?!;:,]/i.test(text.slice(last.end, at))) last.end = end; else left.push({ at, end });
@@ -218,5 +222,5 @@ export function wordsLeft(text: string, { phrase, clause }: Reader, stopping: Re
     if (word) leave(at, at + word[0].length);
     at += word?.[0].length ?? 1;
   }
-  return left.map(({ at, end }) => text.slice(at, end).trim());
+  return left.map(({ at, end }) => shown.slice(at, end).replace(/\s+/g, " ").trim());
 }
