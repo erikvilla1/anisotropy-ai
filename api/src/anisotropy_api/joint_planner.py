@@ -1641,10 +1641,17 @@ def _factor_left(out: Checked, raw: dict[str, Any], sentence: str, joint: dict[s
     quoted = {step["quote"] for step in out.steps}
     written = _entries_of([step for step in raw["steps"] if isinstance(step, dict) and str(step.get("quote") or "").strip() in quoted])
     kept = [entry for typed in planned if isinstance(typed, dict) and typed.get("action") == "describe" for entry in typed["stated"]]
-    left = joint_words.factors_left(sentence, written, kept, [step["question"] for step in out.steps if step.get("question")], _held(joint), factor := (stands.get("safety") or {}).get("factor"), tried)
+    left = joint_words.factors_left(sentence, written, kept, [step["question"] for step in out.steps if step.get("question")], _held(joint), factor := (stands.get("safety") or {}).get("factor"), tried, _numbers_of([step.get("change") for step in out.steps]))
     left = joint_factor.settled_by_answer(sentence, left, factor, (joint.get("safety") or {}).get("factor"))
     out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= place.start < at + len(part["quote"]) for place, _ in left)]
     out.unread += said_left(sentence, left, [])
+
+
+def _numbers_of(value: Any) -> list[float]:
+    """Every number that steps hold, however deep."""
+    if isinstance(value, dict | list | tuple):
+        return [number for each in (value.values() if isinstance(value, dict) else value) for number in _numbers_of(each)]
+    return [float(value)] if isinstance(value, int | float) and not isinstance(value, bool) else []
 
 
 def _entries_of(steps: list[Any]) -> list[dict[str, Any]]:

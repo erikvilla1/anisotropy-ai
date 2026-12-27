@@ -77,6 +77,28 @@ def _ranged(sentence: str, held: float | None) -> bool:
                                          or any(run.value is None or run.value < 1 for run in runs_of(said))) for phrase in _phrases(text))
 
 
+_CAUSE_AFTER = re.compile(r"^\W*(?:and\s+)?(?:for|on|against|due|because|when|if|in\s+case|per|over)\b(?!\s+(?:the\s+|its\s+|that\s+|this\s+|our\s+)?(?:whole\s+|total\s+|applied\s+|given\s+)?(?:load|joint|safety)\b)", re.I)
+_OPENS_ON = re.compile(r"^\W*(?:and|also|plus|then|on\s+top)\b", re.I)
+_CHANGES_IT = frozenset("make made change changed set raise raised lower lowered increase increased decrease decreased reduce reduced instead new to only just was from not but no time again up down let put rather than say ok okay sorry actually rework redo repeat try same".split())
+
+
+def _takes_its_place(factor: float, sentence: str, held: float) -> bool:
+    """Whether a message says that a number is the joint's factor of safety, so that it takes the place of the one held: it is named as that and as nothing else. One for a
+    cause ("1.2 for heat") or one more ("also", "another") is not, whatever the plan makes of it; any word not known here asks."""
+    sentence = _named(sentence, held, False)
+    for place in words.named_factors(sentence):
+        if not any(_alike(factor, f) for f in words._as_factors(place, sentence)):
+            continue
+        part = next((p for p in words._PARTS.finditer(sentence) if p.start() <= place.start < p.end()), None)
+        clause = words._clause(sentence, place)
+        at = sentence.find(clause.text, part.start() if part else 0) if clause.text else -1
+        rest = sentence[at + len(clause.text):part.end()] if part and at >= 0 else ""
+        said = re.findall(r"[a-z]+", words._NAMED.sub(" ", clause.text).lower())
+        if all(word in words._OF_THE_JOINT or word in _CHANGES_IT for word in said) and not (_OPENS_ON.match(part[0]) if part else False) and not _CAUSE_AFTER.match(rest) and not _CAUSE_AFTER.search(sentence[place.stop:part.end()] if part else ""):
+            return True
+    return False
+
+
 def _one_of_two(value: float, sentence: str) -> bool:
     """Whether a number of the sentence that comes to this factor stands beside another one: "1.5 to 2 times that load"."""
     said = sorted(words._numbers_said(sentence), key=lambda w: w.start)
@@ -141,6 +163,8 @@ def stated_factor(written: str, unit: str | None, sentence: str, held: float | N
         return (factor if factor is not None and not isinstance(told_one, str) and _alike(factor, told_one) else None), told_one == "unsettled"
     if factor is None or factor == 1 and words._taken_off(sentence):
         return factor, False
+    if held and held > 1 and not apart and not _alike(factor, held) and not _takes_its_place(factor, sentence, held):
+        return None, True  # one held already is never replaced without a word: it may be on top of it (amendment 50)
     if apart:
         return (None, True) if _ranged(sentence, held) else (factor, False)
     named = named_factor(sentence, held, bare=True)
@@ -149,12 +173,23 @@ def stated_factor(written: str, unit: str | None, sentence: str, held: float | N
     return (None, True) if named == "unsettled" or _one_of_two(factor, sentence) else (factor, False)
 
 
+_GOES_ON = re.compile(r"[\s,(–-]*(?:(?:up|to|at|the|most|or|and|even|as|high|low|maybe|perhaps|if|needed|possible|preferably|possibly|max|maximum|min|minimum|around|about|through|until|till|better|rather|ideally|down|than|more|less|no|say|not|over|above|beyond|under|below|between|from|of)\b[\s,(–-]*)*", re.I)
+
+
+def _range_end(text: str, end: int, before: int) -> int:
+    """Where the phrase the engineer was asked about ends: "from 1.6 up to 2.2" goes on to its second number, whatever small words stand between."""
+    for place in words._numbers_said(text):
+        if end <= place.start and place.stop <= before and place.quantity in ("", "share") and place.bare >= 1 and _GOES_ON.fullmatch(text[end:place.start]) and not _CAUSE_AFTER.match(text[place.stop:]):
+            end = place.stop
+    return end
+
+
 def settled_by_answer(sentence: str, left: list[tuple[Written, str]], factor: float | None, held: float | None) -> list[tuple[Written, str]]:
     """What is left over without what the engineer settled: the numbers beside a factor's name before the answer to which one holds, and the answer's own, where the
     joint is held to that answer; and the factor a joint had in "from 1.5 to 2". What lowers a strength is settled by neither."""
     told_one, text = answered(), _named(sentence, None, True)
     before = sentence.rfind(told(FACTOR_ASKED)) if isinstance(told_one, float) and (_alike(told_one, factor) if factor else told_one == 1) else 0
-    spans = [(phrase.start, phrase.end) for phrase in factor_phrases(text) if phrase.end <= before]
+    spans = [(phrase.start, _range_end(text, phrase.end, before)) for phrase in factor_phrases(text) if phrase.end <= before]
     spans += [(place.start, place.stop) for place, _ in left if before and place.start >= before and any(_alike(told_one, f) for f in words._as_factors(place, sentence))]  # the answer itself
     was = [m.span(1) for m in compiled(_FROM).finditer(text) if held and factor and (value := read_run(m[1])) is not None and _alike(value, held)]
     return [(place, reason) for place, reason in left if reason != words.NO_FACTOR or not any(a <= place.start < b for a, b in (*spans, *was))]
