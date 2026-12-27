@@ -2,6 +2,7 @@
 worked here, and the values a message gives that nothing used. The fault each case holds is one a plan written by hand passed with on 2026-12-26. Every joint
 and number here is our own."""
 
+import math
 import re
 
 import pytest
@@ -228,7 +229,7 @@ def test_a_factor_left_out_in_part_is_said_too(words, stated, left):
     (" and must take 1.5 times that load", True), (" and must take twice that", True), (" and has to stand double the load", True), (" with 50 % in hand", True), (" with a 50% margin", True), (", factor = 1.5", True),
     ("; a margin of safety of at least 0.5 is required", True), (" with a service factor of 2", True), (" with a safety factor of 1 1/2", True), (" with a safety factor of six", True), (" with a safety coefficient of 1.5", True), (" and the coefficient of safety is 1.5", True), (" and the safety margin should be at least 0.5", True),
     (" with a load factor of 1.15", True), (" with a fitting factor of 1.15", True),
-    (", with a hole 4 times the thickness from the end", True), (" and an edge margin of 20 mm", False), (", 20 % more than last year", True)])
+    (", with a hole 4 times the thickness from the end", False), (" and an edge margin of 20 mm", False), (", 20 % more than last year", True)])
 def test_what_may_be_a_factor_of_safety_is_said_to_be_left_out(words, listed):
     """No list of names is complete, so words that raise what the joint must carry are doubted too."""
     assert any(p["reason"] == NO_FACTOR for p in checked(ONE.format(words), ONE_IS).unread) is listed
@@ -360,6 +361,33 @@ def test_the_plan_says_which_values_are_to_try():
     for words, sizes, count in (("Would 6, 8 or 10 mm bolts hold it?", ("6", "8", "10"), 0), ("With a factor of 6, would 8 or 10 mm bolts hold it?", ("8", "10"), 1)):
         out = bp.check_bolted_plan(plan(step("describe", ask.split(". ")[0], joint, True), step("compare", words, [said("bolt.diameter", size, "mm") for size in sizes], question=words)), read(ask + words), {})
         assert not out.reasons and len(out.unread) == count, words
+
+
+@pytest.mark.parametrize("words", [
+    "Heat takes the bolt's strength down by 20 %", "The strengths are reduced by 20 %", "Hot and wet the plates keep 80 % of their strength", "The bolt loses a fifth of its strength", "The bolt keeps 0.8 of its strength", "The bolt loses 20 % when hot",
+    "Use a knock-down factor of 0.8", "The knockdown is 1.2", "We use a wet knockdown", "Halve the bolt's strength", "Heat halves what the bolt takes", "Only half of it is left when hot", "The bolt is derated by 40 %", "Take two thirds of the strengths",
+    "A scatter factor of 3 is usual here", "The hole is 4 times the thickness from the end", "Corrosion has taken 10 % of the plates' thickness"])
+def test_what_lowers_a_value_is_no_factor_that_a_later_one_settles(words):
+    """The plan uses the strength whole. "State the factor of safety" ended the line with it as high as it was: 400 MPa where 320 is right, a margin of 0.05 with the factor of 1.5 where -0.16 is right."""
+    assert [p["reason"] for p in checked(ONE.format(f". {words}"), ONE_IS).unread] == [NOT_USED]
+
+
+@pytest.mark.parametrize("words, value", [
+    ("43500 lbf/in^2", 299.9), ("43.5 kips/in^2", 299.9), ("43500 lb/in²", 299.9), ("43500 lbf per square inch", 299.9), ("300 MN/m^2", 300), ("30 kN/cm^2", 300), ("300 N/ mm ^ 2", 300), ("300 N per square millimetre", 300), ("12 kips/in^2", 82.74)])
+def test_a_force_on_an_area_is_a_stress_in_any_unit(words, value):
+    """12 kips/in^2 was a bare 12, so a factor of safety stated later settled it; and one stated in psi was said to be not counted."""
+    one = written_in(read(f"The plates take {words} in shear"))
+    assert [w.quantity for w in one] == ["stress"] and one[0].value == pytest.approx(value, rel=1e-3)
+    assert [p["reason"] for p in checked(ONE.format(f". The plates fail at {words} in shear"), ONE_IS).unread] == [NOT_USED]
+
+
+def test_a_strength_the_plan_lowers_is_counted_and_a_factor_beside_one_it_does_not_is_still_open():
+    lowered = [said("bolt.shear_strength", "= 400 MPa * 0.8") if e["path"] == "bolt.shear_strength" else e for e in ONE_IS]
+    out = checked(ONE.format(". Use a knock-down factor of 0.8 on the bolt").replace("25 kN", "20 kN"), [said("applied.force", "20", "kN") if e["path"] == "applied.force" else e for e in lowered] + [])
+    assert not out.reasons and out.unread == [] and worked(out)["report"]["failure"]["margin"] == pytest.approx(320 * math.pi * 25 / 20000 - 1)
+    both = checked(ONE.format(". The strengths are reduced by 20 %. We want 1.5 on it"), ONE_IS)
+    assert sorted(p["reason"] for p in both.unread) == [NO_FACTOR, NOT_USED]
+    assert checked(ONE.format(". The two halves of the joint are alike"), ONE_IS).unread == []
 
 
 def test_a_factor_and_a_value_left_out_together_are_both_said():

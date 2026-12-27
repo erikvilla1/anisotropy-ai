@@ -26,8 +26,8 @@ from .planner_kinds import rows_listed
 _LENGTH = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "inch": 25.4, "inches": 25.4, "mil": .0254, "mils": .0254}
 _FORCE = {"n": 1.0, "kn": 1e3, "mn": 1e6, "lb": 4.4482216152605, "lbs": 4.4482216152605, "lbf": 4.4482216152605, "kip": 4448.2216152605, "kips": 4448.2216152605}
 _STRESS = {"kpa": 1e-3, "mpa": 1.0, "gpa": 1e3, "psi": .006894757293168, "ksi": 6.894757293168, "msi": 6894.757293168}
-_AREA = re.compile(r"(k?n)/(mm|m)(?:\^?2|²)$")
-_UNIT = re.compile(r"\s?-?\s?((?:k?N|lbf?s?|kips?)\.?\s?(?:/|\s?per\s)\s?(?:mm|m|in(?:ch)?)(?:\^?2|²)?|[kMG]Pa|[kM]si|psi|k?N|MN|lbf?s?|kips?|mm|cm|m|in(?:ch(?:es)?)?|mils?"
+_AREA = re.compile(r"([a-z]+)/(?:(mm|cm|m|in|inch)(?:\^?2|²)|sq(?:uare)?(mm|cm|m|in|inch|millimet|centimet|met)(?:re|er)?)$")
+_UNIT = re.compile(r"\s?-?\s?((?:[kM]?N|lbf?s?|kips?)\.?\s?(?:/|\s?per\s)\s?(?:sq(?:uare)?\.?\s?(?:mm|cm|m|in(?:ch)?|(?:milli|centi)?met(?:re|er))|(?:mm|cm|m|in(?:ch)?)(?:\s?\^\s?2|2|\s?²)?)|[kMG]Pa|[kM]si|psi|k?N|MN|lbf?s?|kips?|mm|cm|m|in(?:ch(?:es)?)?|mils?"
                    r"|[x×]\s?d|d|(?:bolt\s|fastener\s|hole\s)?diameters?|%|°\s?[CF]|deg(?:rees)?\s[CF]|kg|tonnes?)(?![A-Za-z0-9²^*·]|/\s?[A-Za-z])", re.I)
 _NUMBER = re.compile(r"(?<![\w.,/^#])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?:e([-+]?\d+)|\s?[x×]\s?10\^([-+]?\d+))?(?![\d]|[.,/]\d)")
 _CLAUSE = re.compile(r"[;:()\n]|,(?!\d{3})|\.(?!\d)|\?|!|\s(?:and|but|while|whereas)\s", re.I)
@@ -60,8 +60,8 @@ class Clause:
 
 def _measured(unit: str, number: float) -> tuple[str, float]:
     named = re.sub(r"\s*per\s*", "/", unit.strip().lower()).replace(" ", "").replace(".", "")
-    if area := _AREA.fullmatch(named):
-        return "stress", number * _FORCE[area[1]] / (1.0 if area[2] == "mm" else 1e6)
+    if (area := _AREA.fullmatch(named)) and area[1] in _FORCE:
+        return "stress", number * _FORCE[area[1]] / _LENGTH[area[2] or {"millimet": "mm", "centimet": "cm", "met": "m"}.get(area[3], area[3])] ** 2
     if "/" in named:
         force, _, length = named.partition("/")
         return ("line", number * _FORCE[force] / _LENGTH[length]) if length in _LENGTH else ("", number)
@@ -77,6 +77,8 @@ def written_in(text: str) -> list[Written]:
     """Every number a text writes, in order. Milli and mega are told by their capital: "5 mm" and "5 MN"."""
     found = []
     for m in _NUMBER.finditer(text):
+        if found and m.start() < found[-1].stop:
+            continue  # the 2 of "N/mm ^ 2"
         number = float(m[1].replace(",", "")) * 10.0 ** int(m[2] or m[3] or 0)
         unit = _UNIT.match(text, m.end())
         quantity, value = _measured(unit[1], number) if unit else ("", number)
@@ -754,21 +756,40 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     for p in places:
         if p.start in placed or accounted(p):
             continue
-        near = "" if p.quantity not in ("", "share") else NO_FACTOR if p.quantity == "share" or p.bare <= 20 else ""
+        near = "" if p.quantity not in ("", "share") or _lowers_a_value(sentence, p) else NO_FACTOR if p.quantity == "share" or p.bare <= 20 else ""
         out.append((p, near or (HELD_ALREADY if any(q == p.quantity and _alike(n, p.value) for q, n in before_held) else NOT_USED)))
     for part in _PARTS.finditer(sentence):
         inside = [p for p in places if part.start() <= p.start < part.end()]
         m = _MENTION.search(part[0])
-        if not m or any(o[0] in inside and o[1] == NO_FACTOR for o in out) or any(p.start in placed and p.quantity in ("", "share") for p in inside) or _ASKED.search(part[0]):
+        if not m or any(o[0] in inside and (o[1] == NO_FACTOR or o[0].quantity in ("", "share")) for o in out) or any(p.start in placed and p.quantity in ("", "share") for p in inside) or _ASKED.search(part[0]):
             continue
         if re.match(r"margin|reserve", m[0], re.I) and (_POSITIVE.search(part[0]) or factor is not None):
             continue
         if factor is not None and (_NAMED.search(part[0]) or re.search(r"\bsafety\b", part[0], re.I) or factor == 1):
             continue
-        out.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), NO_FACTOR))
+        named = _NAMED.search(part[0]) or re.match(r"margin|reserve", m[0], re.I)
+        out.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), NOT_USED if not named and _OF_STRENGTH.search(part[0]) else NO_FACTOR))
+    if not any(entry.get("worked") for entry in kept):  # "halve the strength" writes no number
+        out += [(Written(m.start(), m.end(), "", 0.5, 0.5), NOT_USED) for m in _HALVED.finditer(sentence)]
     if tried and not any(u.path == "safety.factor" for u in uses) and not any(reason == NO_FACTOR for _, reason in out):
         out.append((_tried_at(sentence, tried), NO_FACTOR))
     return out
+
+
+_HALVED = re.compile(r"(?<!two )(?<!the )(?<!both )\bhalv(?:e|es|ed|ing)\b", re.I)
+_OF_THE_LOAD_SAID = re.compile(r"\b(?:margins?|reserves?|overload|utili[sz]ations?|headroom)\b", re.I)
+
+
+def _lowers_a_value(sentence: str, p: Written) -> bool:
+    """Whether a number no step uses may be put on a strength or another value of the joint and not on the load: "the strength is reduced by 20 %", "it keeps 80 % when wet". A factor of
+    safety stated later settles none of that, since the value stays as high as it was. In doubt it is put on the value, which asks for more."""
+    part = next((m[0] for m in _PARTS.finditer(sentence) if m.start() <= p.start < m.end()), "")
+    below = 0 < p.bare < (100 if p.quantity == "share" else 1)
+    if any(p.start == w.start for w in _of_safety(sentence)) and not below:
+        return False
+    if _OF_STRENGTH.search(part) and not (p.bare > 1 and p.quantity != "share" and re.search(r"\b(?:on|to|times)\s+(?:the|that|this|its)\s+(?:\w+\s+)?(?:load|force|pull)\b", part, re.I)):  # "a 1.5 knockdown on the load"
+        return p.bare > 0
+    return below and not (_ADDED.match(sentence[p.stop:]) or _ADDED_BEFORE.search(sentence[:p.start]) or _SPARE.match(sentence[p.stop:]) or _OF_THE_LOAD_SAID.search(part))
 
 
 _SHARED_OUT = re.compile(r"^\s+(?:of\s+(?:the\s+|that\s+|its\s+)?(?:(?:load|force|pull|that)\b(?!\s+(?:it|at|that|which|to|of)\b)|\d)|(?!times\b)[a-z]+s\s+(?:share|carry|take|split)\b)", re.I)  # "half of the load", "two brackets share"
