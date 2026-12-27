@@ -119,3 +119,8 @@ def test_a_modulus_stated_step_by_step_leaves_the_strength_behind():
     for stated in ([entry(1, 45000), entry(2, 45000)], [entry(1, 45000)], [entry("all", 45000)]):
         assert joint_left_behind(held, stated) == {"adherends.load_out.tension_strength": 300.0}
     assert joint_left_behind(held, [entry(1, 70000)]) == {}
+
+
+def test_a_name_like_a_bolts_size_is_a_material_where_there_is_no_bolt():
+    from anisotropy_engine.another_material import renamed
+    assert not renamed("steel", "M50") and renamed("steel", "M50", sized=False) and not renamed("steel", "steel plate", sized=False)
