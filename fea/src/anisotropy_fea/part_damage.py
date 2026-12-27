@@ -70,6 +70,8 @@ def one_place_reads_high(percent: float = round(100 * ONE_PLACE_HIGH), not_along
 def across_the_fibres(why: str) -> str:
     return (f"The elements there do not lie along the plies' fibres, since {why}, so a split along the fibres is held back and the part may "
             "carry less than this")
+
+
 STOPPED_WORDS = {
     "collapse": f"the work of the loads grew {COLLAPSE:g} times: a load path is broken and the part carries no more",
     "free to move": "the part came free to move: its failed plies left nothing holding it",
