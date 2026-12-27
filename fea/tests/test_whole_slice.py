@@ -20,7 +20,7 @@ GRIPPED = {**SMALL, "patch": {"shape": "strip"}, "panel": {"length": 80.0, "widt
 def pair(request):
     """A half slice as the run builds it, and its whole."""
     built = build_plies_model(repair_from_dict(copy.deepcopy(request.param))[0])
-    return built, whole_slice(built.model, built.end)
+    return built, whole_slice(built.model, built.end, weaker=0)  # two sides exactly alike, so that it can be held to the half
 
 
 def test_the_whole_slice_has_the_halfs_nodes_once_on_the_cut_and_twice_elsewhere(pair) -> None:

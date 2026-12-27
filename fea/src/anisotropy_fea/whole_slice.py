@@ -5,6 +5,10 @@ long as nothing breaks across the fibres on the cut: a break there is one crack 
 so its image too, a crack's whole fracture energy each. So from the load at which such a break begins the run goes on in the
 whole slice: the half's nodes, elements and pairs, and after them their images, sharing the nodes on the cut. Its damage
 begins as the half's on both sides, and a break beside the cut then runs on one side of it only.
+
+Two sides exactly alike would break alike, at both edges of the hole at once, and two breaks side by side can hold more than the
+one a real repair breaks along, whose sides are never exactly alike. So the image's plies are `WEAKER` than the half's: which of
+two equal breaks runs is then settled, and the load is lower than the side's own by no more than that share.
 """
 
 from __future__ import annotations
@@ -17,9 +21,12 @@ import scipy.sparse as sp
 from .bond_solver import BondModel, PairLaws
 from .ply_damage import Damage, Held, PlyDamage
 
+# how much lower the image's strengths are, a share of the half's own: enough to settle which side breaks, too little to matter as a strength
+WEAKER = 1e-3
+STRENGTHS = ("fibre_tension", "fibre_compression", "matrix_tension", "matrix_shear", "weft_tension", "weft_compression")
 # an element's image is counted the other way round, so that its corners still turn the same way
 IMAGE_CORNERS = [1, 0, 3, 2, 4, 7, 6, 5]
-# what a ply's elements have one value of: its laws, taken by the image as they are
+# what a ply's elements have one value of: its laws, taken by the image as they are but for `STRENGTHS`
 LAWS = ("angle_deg", "fibre_tension", "fibre_compression", "matrix_tension", "matrix_shear", "fibre_tension_energy", "fibre_compression_energy",
         "matrix_tension_energy", "matrix_shear_energy", "damages", "width_strain", "woven", "weft_tension", "weft_compression",
         "weft_tension_energy", "weft_compression_energy", "shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate",
@@ -67,9 +74,10 @@ class WholeSlice:
                     float(self.half.unit_load @ displacement), held.solves, held.why, None, held.flipped)
 
 
-def whole_slice(model: BondModel, end: np.ndarray) -> WholeSlice:
+def whole_slice(model: BondModel, end: np.ndarray, *, weaker: float = WEAKER) -> WholeSlice:
     """The whole slice of `model`, a half cut at the first coordinate 0 with every node there held along the load. `end` are
     the movements of its loaded end; the image's end is held along the load, and pulls back what the load pulls.
+    The image's plies have strengths lower by `weaker`, a share of the half's (0: two sides exactly alike).
     Beside the cut a break is one side's: `PlyDamage.one_band` keeps the two columns either side of it from breaking both."""
     nodes, elements, plies = model.nodes, model.elements, model.plies
     count, scale = len(nodes), float(nodes[:, 0].max())
@@ -99,7 +107,8 @@ def whole_slice(model: BondModel, end: np.ndarray) -> WholeSlice:
         turn = sp.vstack([first, -(model.turn @ theirs).tocsr()[pairs]]).tocsr()
     stiffening = None if model.stiffening is None else (own.T @ model.stiffening @ own + theirs.T @ model.stiffening @ theirs).tocsr()
 
-    laws = {name: np.concatenate([(values := np.broadcast_to(getattr(plies, name), (len(elements),))), values]) for name in LAWS}
+    laws = {name: np.concatenate([(values := np.broadcast_to(getattr(plies, name), (len(elements),))), values * (1 - weaker) if name in STRENGTHS else values])
+            for name in LAWS}
     station = {}
     if plies.stations is not None:
         stations = np.asarray(plies.stations)
