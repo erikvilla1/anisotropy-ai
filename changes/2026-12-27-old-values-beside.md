@@ -1,0 +1,1 @@
+Added: the warning on old strengths also stands beside a comparison of several materials, a design that names its plates, a plate beside one given a new material, and a second joint told with no stiffness of its own (ADR-0144 amendment 42).

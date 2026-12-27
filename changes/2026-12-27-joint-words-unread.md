@@ -1,0 +1,1 @@
+Fixed: on the bonded joint's page, another joint described in words alone ("a tubular joint", "once the glue is squeezed out") is no longer answered from the joint shown: the chat says which words it could not read and which joint was worked. A question that states the joint's own values back is answered (ADR-0184 amendment 56).

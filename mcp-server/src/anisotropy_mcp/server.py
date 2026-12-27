@@ -342,8 +342,8 @@ def answer_of(summary: dict) -> dict:
     return {key: value for key, value in {
         "verdict": verdict,
         "first_ply_failure": {c: by_number(entry) for c, entry in table.items()} if isinstance(table, dict) else table,
-        "first_ply_failure_basis": "the gauge section" if gauge else "the whole model",
-        "gauge_section_read": summary.get("gauge_reading") if gauge else None,
+        "first_ply_failure_basis": "the gauge section" if gauge else "the whole model" if table else None,  # no criterion, no place
+        "gauge_section_read": summary.get("gauge_reading") if gauge or not table else None,
         "applied": summary.get("applied"), "reaction": summary.get("reaction"), "max_displacement": summary.get("max_displacement"),
     }.items() if value is not None}
 

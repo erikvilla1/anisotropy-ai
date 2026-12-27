@@ -1,0 +1,1 @@
+Fixed: every answer about a bonded joint's result says that a safety factor in the message is counted only where the answer names it, and that the margin and the loads have to be checked against it (ADR-0184).
