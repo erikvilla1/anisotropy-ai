@@ -1,7 +1,7 @@
 /** What a bonded joint's answer in the conversation shows beside its words (ADR-0184 amendment 31): the values it was worked with, the
  * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
-import { JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
+import { FACTOR_NOT_COUNTED, JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
 import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
 import { shown, unitText } from "./repair";
 
@@ -61,6 +61,9 @@ export function cardAnswers(said: JointSaid[], report: JointReport | null): { le
   });
 }
 
+/** A card's answers with the line on a factor of safety under the first, before the rest: no load that holds stands without it. */
+export const withFactorSaid = <A extends { rest: string[] }>(answers: A[]): A[] => answers.map((a, k) => (k ? a : { ...a, rest: [FACTOR_NOT_COUNTED, ...a.rest.filter((line) => line !== FACTOR_NOT_COUNTED)] }));
+
 /** The sizes the message gave indirectly, each with the working it was found by ("150 mm + 150 mm − 275 mm = 25 mm"), out of what was read (ADR-0207
  * amendment 3): said beside the answer, as nobody typed them. */
 export function workedOut(read: readonly string[]): string[] {
@@ -105,6 +108,8 @@ export function valueRows(joint: JointTable): ValueRow[] {
     add(`${who}: shear strain its load is asked at`, a.design_strain); if (typeof a.design_share === "number") rows.push({ is: `${who}: share of its plastic strain its load is asked at`, value: `${shown(100 * a.design_share, 6)} %` });
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);
+  joint.held?.forEach((h) => { add("Load along the joint, held", h.load, unit.load); add("Shear load, held", h.shear, unit.load); add("Load along the joint, held at a share of its elastic limit", h.load_share); add("Shear load, held at a share of its elastic limit", h.shear_share); });
+  add("Share of each thickness that shears with the bond", joint.transverse?.share);
   add("Temperature change", joint.temperature?.change, degrees); add("Cure temperature", joint.temperature?.cure, degrees); add("Service temperature", joint.temperature?.service, degrees);
   if (joint.check?.criterion) rows.push({ is: "Plies checked by", value: JOINT_CRITERIA[joint.check.criterion] });
   add("Interaction term f12*", joint.check?.f12_star);

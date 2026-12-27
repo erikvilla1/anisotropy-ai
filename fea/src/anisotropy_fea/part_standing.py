@@ -492,6 +492,8 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
             first += f"; ultimate load at {_num(float(ultimate), 4)} times them."
         else:
             first += f"; ultimate load {_num(float(ultimate), 4)} times them on this mesh, not settled."
+    if isinstance(found, dict) and found.get("break_starts_at_one_place") and found.get("ultimate_factor") is not None:  # ADR-0205 amendment 10
+        first += f" That load may read high, by up to {_num(float(found['may_read_high_measured_percent']), 3)} % on the plates checked, since the break starts at one place."
     held = [{WHOLE_SAYS: WHOLE_SHORT, MOVED_SAYS: MOVED_SHORT}.get(c["says"], SHORT[c["name"]])
             for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
     out = [first]

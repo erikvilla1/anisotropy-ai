@@ -54,6 +54,8 @@ test("several rows show the load on each bolt, the half-joint method beside it; 
   await open(page);
   await say(page, fixture("rows").proposed.ask);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^Rows 1 and 4 carry the most/);
+  await expect(page.getByTestId("bolted-card-taken")).toHaveText(/^3,000\slb\/in taken as the load on the whole joint, all its bolts and both outer plates together\.$/);
+  await expect(page.getByTestId("bolted-card-values")).toBeVisible(); // the values by name, with nothing pressed
   const graph = page.getByTestId("bolt-loads");
   await expect(graph.locator("g[data-row]")).toHaveCount(4);
   await expect(graph.locator("g[data-strong=true]")).toHaveCount(2);
@@ -187,4 +189,27 @@ test("holes near a plate's end with no shear strength stated: the load is the mo
   await say(page, fixture("ends").proposed.ask);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^The joint fails at no more than [\d,.]+\sN\/mm, by /);
   await expect(cards(page).last().getByText(/shear-out behind the holes of both plates is not checked/).first()).toBeVisible();
+});
+
+test("a plate given another stiffness says that its old strengths are still used, over the message box, until the change is undone", async ({ page }) => {
+  const row = fixture("row"), changed = JSON.parse(JSON.stringify(row)) as Fixture & { proposed: { steps: { tool: string; change: Record<string, unknown> }[] } };
+  const inner = (changed.approved.bolted.members as Record<string, Record<string, unknown>>).inner, strength = inner.tension_strength as number;
+  inner.modulus = 68;
+  Object.assign(changed.proposed.steps.find((s) => s.tool === "describe")!.change, { whole: false, stated: [{ path: "members.inner.modulus", value: 68, unit: "GPa" }] });
+  await play(page, ["row"]);
+  await open(page);
+  await say(page, row.proposed.ask);
+  await expect(cards(page)).toHaveCount(1);
+  await expect(page.getByTestId("old-values-warning")).toHaveCount(0);
+  await page.route(/\/v1\/workspace\/bolted-plans(\/[^/]+\/approve)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify(route.request().url().endsWith("/approve") ? changed.approved : changed.proposed) }));
+  await say(page, "Make the plate another aluminium, modulus 68 GPa. What does it fail at?");
+  await expect(cards(page)).toHaveCount(2);
+  const warning = page.getByTestId("old-values-warning");
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText(`tension strength (${strength}`);
+  expect(bannedIn(await warning.innerText())).toEqual([]);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.getByTestId("bolted-undo").click();
+  await expect(warning).toHaveCount(0);
 });

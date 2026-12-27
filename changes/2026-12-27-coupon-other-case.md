@@ -1,0 +1,1 @@
+Fixed: on the coupon page, a question that names another size, load, layup or material than the one solved is no longer answered from the result shown; the chat says which case the result is for and how to solve the other (ADR-0099 amendment 18).
