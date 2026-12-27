@@ -573,6 +573,61 @@
    "takes_for": {}
   },
   {
+   "id": "part.add_plies",
+   "name": "add_plies",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Add plies to the layup walls have now, where the sentence says what is added and writes no whole new layup: the server writes the new layup.",
+   "takes": {
+    "walls": "the walls, by id, or [\"all\"] for every wall",
+    "layup": "the angle or angles of the plies added at one place, copied as the sentence writes them, such as \"45 degree\" or [45/-45], from the face inward",
+    "quantities": "how many, each copied as written: plies_added, all of them together (such as \"two more\"), and plies_each_face, those of one face (such as \"one on each face\"); leave out what it does not write",
+    "place": "where they go: each_face, side_a, side_b or middle; an empty string when the sentence does not say",
+    "material": "the material of the plies added, by id, only when the sentence names one for them; else null",
+    "value": "the thickness of the plies added as the sentence writes it, else null",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "add_plies",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.change_material",
+   "name": "change_material",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Change the material of the plies walls have now, their angles kept, where the sentence names the new material and writes no whole new layup. Plan it even when no ply thickness is written: the server asks for what is missing.",
+   "takes": {
+    "walls": "the walls, by id, or [\"all\"] for every wall",
+    "material": "the new material, by id from those listed, or \"stated\" for the ply material the sentence states by its constants (a material step before it)",
+    "value": "the new material's ply thickness as the sentence writes it, else null",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "change_material",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "part.hold",
    "name": "hold",
    "group": "part",

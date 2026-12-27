@@ -44,11 +44,14 @@ _ANGLE = re.compile(r"(?P<both>±|\+\s*/\s*-|\+-)?\s*(?P<sign>[-+])?\s*(?P<n>\d+
 # "same ply thickness", "keep the thickness", "the plies stay as thick as they are": never of another thing's thickness, nor negated
 _KEEP = re.compile(r"(?<!not )(?<!n't )(?<!not the )\b(?:keep(?:ing)?|same|unchanged|retain(?:ing)?)\b(?P<a>[^.;,]{0,30})\bthick\w*|"
                    r"\bthick\w*\b(?P<b>[^.;,]{0,20})\b(?:kept|unchanged|the\s+same|as\s+(?:it\s+is|they\s+are|now|before))\b")
+_KEEP_ANSWER = re.compile(r"(?:yes,?\s+)?(?:keep|same|the\s+same)(?:\s+(?:it|them|that|one|as\s+(?:it\s+is|they\s+are|now|before)|the\s+same))*")
 _OTHER_THICKNESS = re.compile(r"\b(?:adhesive|bond\w*|glue\w*|patch\w*|step\w*|film|total|overall|laminate|panel|wall|skin|part|not)\b")
 
 
 def keeps_thickness(sentence: str) -> bool:
-    """Whether the sentence says the plies keep the thickness they have."""
+    """Whether the sentence, or a short answer to the question that asks it ("keep it", "same"), says the plies keep the thickness they have."""
+    if _KEEP_ANSWER.fullmatch(_plain(pp.planner._CHANGE.get() or "").strip(" .!")):
+        return True
     return any(not _OTHER_THICKNESS.search(m.group("a") or m.group("b") or "") for m in _KEEP.finditer(_plain(sentence)))
 
 
@@ -61,7 +64,8 @@ def _count(text: str, angles: list[float]) -> int | None:
     the angle the step gives, and no count is written."""
     plain = re.sub(r"\[[^\]]*\]\s*_?\d*s?|(?:±|\+\s*/\s*-|[-+])?\s*\d+(?:\.\d+)?\s*(?:°|deg(?:rees?)?\b)", " ", _plain(text))
     found = {int(w) if w.isdigit() else COUNT_WORDS[w] for w in _COUNT.findall(plain) if not _is_angle(w, angles)}
-    return found.pop() if len(found) == 1 else 1 if not found and _ONE.search(plain) else None
+    count = found.pop() if len(found) == 1 else 1 if not found and _ONE.search(plain) else None
+    return count * 2 if count is not None and re.search(r"\bpairs?\b", plain) else count
 
 
 def read_angles(text: str) -> list[float] | None:
@@ -207,9 +211,9 @@ def swapped(args: dict[str, Any], walls: list[str], sentence: str, offer: pp.Off
     elif not keep:
         ply = None if material == pp.STATED else offer.materials[material]["ply_mm"]
         if ply is None:
-            holds = "has no ply thickness of its own in the sentence" if material == pp.STATED else "has no ply thickness in the library"
-            same = f" Say \"same ply thickness\" to keep the {held} the plies have now." if held else ""
-            out.ask = f"How thick is one ply of {name}, with its unit? It {holds}.{same}"
+            lacks = f"The sentence gives no ply thickness for {name}" if material == pp.STATED else f"The library gives no ply thickness for {name}"
+            same = f", or should the plies keep the \"same ply thickness\", {held}" if held else ""
+            out.ask = f"{lacks}. How thick is one ply of it, with its unit{same}?"
             return out
         thickness, words = Decimal(repr(ply)), f"{_written(Decimal(repr(ply)))} mm (the library's ply)"
     if out.reasons:

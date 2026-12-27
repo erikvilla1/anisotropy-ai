@@ -80,6 +80,7 @@ def test_the_order_of_the_two_changes_does_not_change_the_layup_they_leave():
     ("Add two 45 degree plies in total, on both faces", {"total": "two", "each": ""}, [45, 0, 90, 45]),
     ("Put [45/-45] on each face as extra plies", {"layup": "[45/-45]", "total": "", "each": ""}, [45, -45, 0, 90, -45, 45]),
     ("Add a ±45 pair to each side", {"layup": "±45", "total": "", "each": ""}, [45, -45, 0, 90, -45, 45]),
+    ("Add another pair of 45 degree plies, one on each face", {"total": "another pair"}, [45, 0, 90, 45]),
     ("Add three -45 degree plies on side B", {"layup": "-45 degree", "total": "three", "each": "", "place": "side_b"}, [0, 90, -45, -45, -45]),
     ("Add one 90° ply on the top face", {"layup": "90°", "total": "one", "each": "", "place": "side_a"}, [90, 0, 90]),
     ("Add 2 30 degree plies on the bottom", {"layup": "30 degree", "total": "2", "each": "", "place": "side_b"}, [0, 90, 30, 30]),
@@ -129,8 +130,8 @@ def test_added_plies_of_a_material_or_a_thickness_of_their_own():
 
 def test_a_material_with_no_ply_thickness_is_asked_for_it_and_the_old_one_is_kept_only_when_said():
     out = planned(f"{ADD}, and {SWAP}", add(), swap())
-    assert out.question == ("How thick is one ply of AS4 / 8552, with its unit? It has no ply thickness in the library. Say \"same ply thickness\" to keep "
-                            "the 0.1936 mm the plies have now.")
+    assert out.question == ("The library gives no ply thickness for AS4 / 8552. How thick is one ply of it, with its unit, or should the plies keep "
+                            "the \"same ply thickness\", 0.1936 mm?")
     sentence = f"{ADD}, and {SWAP}. Same ply thickness."
     assert {p["thickness_mm"] for p in left(planned(sentence, add(), swap()))["regions"][0]["plies"]} == {PLY}
 
@@ -138,6 +139,15 @@ def test_a_material_with_no_ply_thickness_is_asked_for_it_and_the_old_one_is_kep
 @pytest.mark.parametrize("words", ["keep the adhesive thickness the same", "not the same ply thickness", "keep the total thickness", "the same patch, 2 mm thick"])
 def test_words_about_another_thickness_keep_no_ply_thickness(words):
     assert not part_stack.keeps_thickness(f"{SWAP}, {words}")
+
+
+@pytest.mark.parametrize("answer, kept", [("keep it", True), ("Same.", True), ("yes, keep them as they are", True), ("0.19 mm", False), ("not the same", False)])
+def test_a_short_answer_to_the_question_is_read_as_one(answer, kept):
+    token = pp.planner._CHANGE.set(answer)
+    try:
+        assert part_stack.keeps_thickness(f"{SWAP}. {answer}") is kept
+    finally:
+        pp.planner._CHANGE.reset(token)
 
 
 def test_a_material_with_a_ply_of_its_own_says_the_thickness_changed():
