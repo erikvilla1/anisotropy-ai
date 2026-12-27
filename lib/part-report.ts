@@ -6,7 +6,7 @@
  */
 import { asSolved, changesOf, list, unsolvedChange, type Change, type DamageRun, type RunRead } from "./part-changes";
 import {
-  changedSince, damageAnswer, ESTIMATE, handLine, lengthShown, materialLine, materialValueLines, nearLine, notSince, said, stateOf, suggestedRows,
+  changedSince, damageAnswer, ESTIMATE, handLine, lengthShown, materialLine, materialValueLines, nearLine, notSince, outOf, said, stateOf, suggestedRows,
   type DamageAnswer, type DamagedPart, type DamagePatch, type DamageSaid,
 } from "./part-damage";
 import { criterionWords, setupRows } from "./part-page";
@@ -70,22 +70,33 @@ function fromWords(id: string, sources: Sources, same: boolean): string | null {
 
 function setupOf(setup: PartSetup, now: PartSetup, sources: Sources): ReportSetupRow[] {
   const then = setupRows(setup, null), today = setupRows(now, null);
+  const zero = new Map(setup.regions.flatMap((r) => { const way = r.zero_degrees ? alongWords(r.zero_degrees) : null; return way ? [[r.id, `. 0° runs along ${way} in the file's axes, and an angle turns right-handed about the way out of side A`] as const] : []; }));
   const row = <R extends { id: string }>(rows: readonly R[], current: readonly R[], name: (r: R) => string, is: (r: R) => string): ReportSetupRow[] => rows.map((r) => ({
     id: r.id, name: name(r), is: is(r), from: fromWords(r.id, sources, JSON.stringify(current.find((c) => c.id === r.id)) === JSON.stringify(r)) }));
   return [
-    ...row(then.regions, today.regions, (r) => `Layup of ${r.walls}`, (r) => `${r.layup}, ${r.detail}`),
+    ...row(then.regions, today.regions, (r) => `Layup of ${r.walls}`, (r) => `${r.layup}, ${r.detail}, listed from side A${zero.get(r.id) ?? ""}`),
     ...row(then.materials, today.materials, (r) => `Material ${r.name}`, (r) => r.constants),
     ...row(then.supports, today.supports, (r) => `Support ${r.id}`, (r) => `${capital(r.holds)}, on ${r.on}`),
     ...row(then.loads, today.loads, (r) => `Load ${r.id}`, (r) => `${r.is}, on ${r.on}`),
   ];
 }
 
+/** A direction in the file's axes: "+y", or its three parts where it lies along none. */
+function alongWords(v: readonly number[]): string | null {
+  const size = Math.hypot(...v);
+  if (v.length !== 3 || !(size > 0)) return null;
+  const k = v.findIndex((x) => Math.abs(x) / size > 0.9999);
+  return k < 0 ? `(${v.map((x) => shown(x / size, 3)).join(", ")})` : `${v[k] < 0 ? "−" : "+"}${"xyz"[k]}`;
+}
+
 /** The part's own size and where the damage is; the part is said only while it is drawn at the sizes the run was started on. */
 function placeOf(run: DamageRun, result: DamagedPart, map: PartMap | null, sizes: DamageRun["sizes"]): ReportSetupRow[] {
   const same = JSON.stringify(Object.entries(run.sizes ?? {}).sort()) === JSON.stringify(Object.entries(sizes ?? {}).sort());
   const [x, y, z] = result.damage.at_mm.map((v) => shown(v, 4));
+  const way = same || !run.sizes ? outOf(map, result.damage.wall, "side_a") : null, out = way && alongWords(way);
   return [...(map && (same || !run.sizes) ? [{ id: "part", name: "Part", is: capital(map.kind.says), from: "The file" }] : []),
-    { id: "place", name: "Damage", is: `On ${result.damage.wall}, centred at x ${x}, y ${y}, z ${z} mm in the file's axes`, from: "Your words, listed with the runs" }];
+    { id: "place", name: "Damage", is: `On ${result.damage.wall}, centred at x ${x}, y ${y}, z ${z} mm in the file's axes`, from: "Your words, listed with the runs" },
+    ...(out ? [{ id: "side", name: "Side A", is: `The side of ${result.damage.wall} that faces ${out} in the file's axes`, from: "The file" }] : [])];
 }
 
 /** What stands between the reported run and the part as it is now. */
@@ -116,7 +127,7 @@ export function partReport(given: { runs: readonly RunRead[]; setup: PartSetup; 
   });
   const groups: ReportGroup[] = [
     { id: "chosen", heading: "Chosen because nobody stated it", lines: patches((p) => [
-      ...suggestedRows(p).map((r) => ended(r.id === "cut_from" ? `${r.name}: ${p.cutFrom === "side_a" ? "side A" : "side B"}. ${r.why}` : `${r.name}: ${r.why}`)),
+      ...suggestedRows(p).map((r) => ended(`${r.name}: ${r.why}`)),
       `The patch's plies: the same material and angles as the plies cut out${p.cover ? "" : ", with no cover ply over them"}.`]) },
     { id: "adhesive", heading: "Adhesive", lines: patches((p, s) => [adhesiveLine(p, s.run)]) },
     { id: "material", heading: "Ply materials", lines: each((s) => [...materialValueLines(s.result), materialLine(s.result)]) },
