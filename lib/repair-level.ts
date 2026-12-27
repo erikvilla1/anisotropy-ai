@@ -150,9 +150,9 @@ function ofTheFactor(question: string): string[] {
 }
 
 /** The bare number a question ends on, "does the bond let go at 200?": a load in the repair's unit, as `ELASTIC_AT` reads one, and asked about
- * where it may as well be a multiple. */
-function bareAt(question: string, held: RepairHeld): Read | null {
-  const m = ELASTIC_AT.test(question) ? null : BARE_AT.exec(question), below = !!m && /^[-−]/.test(m[1]), value = m ? readNumber(m[1].replace(/^[-−]/, "")) : NaN;
+ * where it may as well be a multiple. What `ELASTIC_AT` matches is a load here only where the page `taken` it as one: a factor in the talk asks. */
+function bareAt(question: string, held: RepairHeld, taken: boolean): Read | null {
+  const m = ELASTIC_AT.test(question) && !taken ? null : BARE_AT.exec(question), below = !!m && /^[-−]/.test(m[1]), value = m ? readNumber(m[1].replace(/^[-−]/, "")) : NaN;
   if (!m || !Number.isFinite(value) || (below && value <= 90 && /\b(?:ply|plies|layers?)\b/i.test(question)) || /\b(?:ply|plies|angle|degrees?|step|°)\W+(?:\w+\W+){0,2}$/i.test(question.slice(0, m.index))) return null;
   const own = held.report!.lap.load, unit = unitText(held.report!.units.force);
   if (value <= 20) return { plain: null, times: 1, named: null, problem: `Is “${m[1]}” a load or a multiple of the load? Write “${m[1]} ${unit}” or “${m[1]} times the load”.` };
@@ -214,7 +214,7 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   };
   const asked = withUnits(withoutFactor(question), report.units.force);
   const topic = ask.route === "repair-command" ? null : ask.topic;
-  const own = against(askedLevel(asked), asked, held, ofTheFactor(question)) ?? (topic === "plystress" ? null : bareAt(asked, held));
+  const own = against(askedLevel(asked), asked, held, ofTheFactor(question)) ?? (topic === "plystress" ? null : bareAt(asked, held, "load" in ask && ask.load !== undefined));
   if (own) return worded(own, null, []);
   const unread = topic === null && ask.route === "repair-reference" ? null : UNREAD_MULTIPLE.exec(asked);
   if (unread && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `Which load do you mean by “${unread[0]}”? Give it in figures, such as 2.5 times the load.` }, null, []);
