@@ -698,7 +698,8 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     a factor, `NOT_USED` a value with a unit, `HELD_ALREADY` one the joint holds, which accounts for nothing: the message may give it anew. A factor of safety
     named with no number is left too, unless one is counted (`factor`). `raw`: the entries of the plan's steps as the model wrote them; `kept`: as they stand;
     `tried`: a factor of safety the model stated on its first try and not on this one."""
-    places, uses = _numbers_said(sentence), _uses(raw, kept)
+    # "halve", "halves" and "halving" are numbers for a scarf's own check; here `_strengths_whole` reads them, with the strengths they are of
+    places, uses = [w for w in _numbers_said(sentence) if not re.fullmatch(r"halv(?:es?|ing)", sentence[w.start:w.stop], re.I)], _uses(raw, kept)
     shear = next((str(entry.get("value")).lower() for entry in kept if entry.get("path") == "shear"), str((held or {}).get("shear")).lower())
     plates = {"single": (1, 2), "double": (1, 2, 3)}.get(shear, (2, 3))  # how many plates there are is no value of a joint, but the number has to be the joint's own
     places = [p for p in places if p.quantity or p.bare not in plates or not _PLATES_COUNTED.match(sentence[p.stop:])]
