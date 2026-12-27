@@ -7,7 +7,7 @@ import { pageErrors } from "./page-errors";
 /** A bonded joint answered in its conversation (ADR-0184 amendment 31). The planner's and the solver's answers are the API's own
  * (tests/fixtures/planner/joint-talk.json, written by api/tests/test_joint_planner.py): a joint stated with a value left out, the value
  * given, a change, and a why. */
-type Report = { adhesives: { elastic_limit_load: number; at_load: { peak_shear: { value: number } } }[] };
+type Report = { adhesives: { elastic_limit_load: number; bent: { elastic_limit_load: number }; at_load: { peak_shear: { value: number } } }[] };
 type Compared = { joint: unknown; comparison: { rows: { value: number; current: boolean; adhesives: { peak_shear: number; least_shear: number; elastic_limit_load: number }[] }[] } };
 type Turn = { plan: { id: string; ask: string; question: string | null }; approved: { joint: Record<string, unknown>; report: Report; plan: unknown } };
 const TALK = JSON.parse(readFileSync("tests/fixtures/planner/joint-talk.json", "utf-8")) as Record<"question" | "stated" | "changed" | "why" | "compared", Turn> & Record<"about" | "compared", { comparison: Compared }>;
@@ -96,7 +96,7 @@ test("a joint stated in the conversation: a value left out is asked for, then th
   await expect(chat.getByTestId("plan-approve")).toHaveCount(0);
   expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(TALK.stated)}, at both ends of the overlap`);
   await expect(card).toContainText("A safety factor in your message is counted only where the answer names it");
-  await expect(card).toContainText(`its elastic limit is ${shown(TALK.stated.approved.report.adhesives[0].elastic_limit_load)}`);
+  await expect(card).toContainText(`past its elastic limit at 300 N/mm: the limit is ${shown(TALK.stated.approved.report.adhesives[0].bent.elastic_limit_load)}`);
   await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
   await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);
   await expect(card.getByTestId("joint-card-shear-limit")).toContainText("adhesive yields, 35 MPa");
@@ -221,7 +221,7 @@ test("how long the overlap should be is worked at values about the engineer's ow
   await expect(about).toBeVisible();
   expect(sent.asked).toHaveLength(1);
   expect(sent.compared[0]).toMatchObject({ path: "steps.all.length", values: [], joint: TALK.stated.approved.joint });
-  expect(space(await about.getByTestId("joint-compare-lead").innerText())).toBe("Past 30 mm, a longer overlap hardly lowers the largest shear stress");
+  expect(space(await about.getByTestId("joint-compare-lead").innerText())).toBe("The largest shear stress falls from 49.9 MPa at 20 mm to 36.25 MPa at 60 mm");
   await expect(about).toContainText("You named no values, so these are round ones about yours, 40 mm.");
   expect(await tableOf(about)).toEqual(rowsOf(TALK.about.comparison)); // every number is the solver's
   await expect(about.locator("tr[data-own]")).toContainText("40, yours");
@@ -399,7 +399,8 @@ test("two joints told in one message are answered side by side: their loads, the
   const chat = page.getByTestId("joint-chat"), cards = chat.getByTestId("joint-cases");
   await expect(cards).toHaveCount(2);
   const [each, over] = SIDE.cases.found.map((f) => f.found), limit = (k: number) => shown(each.cases[k].adhesives[0].elastic_limit_load);
-  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`The adhesive yields at ${limit(0)} N/mm in Joint P, ${shown(each.beside[0].elastic_limit_load[0])} times the ${limit(1)} N/mm in Joint Q`);
+  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`The adhesive yields at ${limit(1)} N/mm in Joint Q, ${shown(each.beside[0].elastic_limit_load[1])} times the ${limit(0)} N/mm in Joint P`);
+  await expect(cards.first()).toContainText("The bending of the overlap is in these loads"); // the thicker strap is worse of a bond held flat, and better as the lap bends (ADR-0184 amendment 47)
   await expect(cards.first().getByTestId("cases-shear").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("cases-forces").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("compare-table").first()).toContainText("Joint Q");
@@ -492,6 +493,7 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   await page.setViewportSize({ width: 1280, height: 900 });
   await say(page, made.improve.plan.ask);
   await expect(chat.getByTestId("improve-card")).toContainText("helps most");
+  await expect(chat.getByTestId("improve-card")).toContainText("shear lag with the overlap's bending"); // not the bond held flat's loads
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
