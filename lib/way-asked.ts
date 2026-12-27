@@ -18,7 +18,7 @@ const KNOWN: Known[] = [
     String.raw`\b(?:will|does|do|did|could|can|might|may|going\s+to|it|has|have)\s+(?:\w+\s+){0,2}?(?:separate[sd]?\b(?!\s+from\s+(?:the\s+|its\s+)?(?:\w+\s+)?(?:spars?|ribs?|skins?|webs?|cores?|caps?|stringers?)\b)|com(?:e|es|ing)\s+apart)\b`, String.raw`\bfree[\s-]edge\s+(?:stress(?:es)?|effects?|fail\w*|crack\w*)`].join("|"), "i") },
   { name: "peel", said: /\bpeel\w*|\bcleav\w+/i },
   { name: "interlaminar shear", said: /\binter[\s-]?laminar\s+shear\b|\bilss\b|\bshort[\s-]beam\b|\bthrough[\s-](?:the[\s-])?thickness\s+shear\b/i },
-  { name: "failure through the thickness", said: /\binter[\s-]?laminar\b(?!\s+shear)|\bthrough[\s-](?:the[\s-])?thickness\b(?!\s+shear)|\bflat[\s-]?wise\b|\b(?:z|thickness)[\s-]direction\b|\bout[\s-]of[\s-]plane\s+(?:stress(?:es)?|strength|tension|fail\w*|shear)/i },
+  { name: "failure through the thickness", said: /\binter[\s-]?laminar\b(?!\s+shear)|(?<!\b(?:all|every|each|any)\s+(?:of\s+)?(?:the\s+)?(?:pl(?:y|ies)|layers?)\s+)\bthrough[\s-](?:the[\s-])?thickness\b(?!\s+shear)|\bflat[\s-]?wise\b|\b(?:z|thickness)[\s-]direction\b|\bout[\s-]of[\s-]plane\s+(?:stress(?:es)?|strength|tension|fail\w*|shear)/i },
   // a wing's skins are checked in compression and its spar webs in shear; no other part and no other way of buckling is
   { name: "buckling", onWing: "that way of buckling", said: /\b(?:micro[\s-]?)?buckl\w*|\binstabilit\w*|\bsnap[\s-]through\b|\b(?:it|part|coupon|plate|laminate|panel)(?:\s+(?:stay|remain)s?)?\s+(?:un)?stable\b|\b(?:los\w+|elastic)\s+stability\b|\bcrumpl\w*/i, but: /\bmicro[\s-]?buckl|\bfib(?:er|re)s?\s+buckl|\bbuckl\w*\s+of\s+(?:the\s+)?fib/i,
     // the skins' and the webs' own buckling is worked, in compression and in shear, wherever on them it is asked of; so is "does it buckle?"
@@ -30,7 +30,7 @@ const KNOWN: Known[] = [
   { name: "dimpling", said: /\bdimpl\w*/i },
   { name: "fibre pull-out", said: /\bfib(?:er|re)s?[\s-]+(?:pull\w*|com\w+|slip\w*)[\s-]+out\b/i },
   { name: "crippling", said: /\bcripp?l\w*/i },
-  { name: "bearing", said: /(?<!\b(?:load|it|part|coupon|plate|laminate|wing|pl(?:y|ies)|skins?|webs?)[\s-])\bbearing\b(?!\s+(?:capacity|load\s+capacity|in\s+mind|up|the\s+(?:load|weight|force|pull)|this|that|\d))|\b(?:tear|shear|pull)\w*[\s-]?(?:out|through)\b/i, but: /\bfib(?:er|re)s?[\s-]+pull/i },
+  { name: "bearing", said: /(?<!\b(?:load|it|part|coupon|plate|laminate|wing|pl(?:y|ies)|skins?|webs?)[\s-])\bbearing\b(?!\s+(?:capacity|load\s+capacity|in\s+mind|up|the\s+(?:load|weight|force|pull)|this|that|\d))|\b(?:tear|shear|pull)\w*[\s-]?(?:out|through)\b(?!\s+(?:the\s+|a\s+|any\s+)?(?:[-+±]?\d+\S*\s+)?(?:pl(?:y|ies)|layers?|laminate)\b)/i, but: /\bfib(?:er|re)s?[\s-]+pull/i },
   { name: "a bond letting go", said: /\b(?:de|dis|un)[\s-]?bond\w*|\bunglu\w*|\bbonds?\b|\bbond[\s-]?lines?\b|\badhesives?\b|\bglued?\b|\bepoxy\s+joints?\b|\bcom(?:e|es|ing)\s+(?:unstuck|undone|unglued)\b|\b(?:com|peel|pull|pop|fall|lift|separat)\w*\s+(?:off|away\s+from|from|free\s+of)\s+(?:of\s+)?(?:the\s+|its\s+|their\s+)?(?:upper\s+|lower\s+|front\s+|rear\s+)?(?:spars?|ribs?|skins?|webs?|cores?|caps?|stringers?)\b/i },
   { name: "the bolts", many: true, said: /(?<!\bthrough\s+(?:an?|the)\s+)\bbolt\w*|\bfasteners?\b|\brivet\w*|\bscrews?\b/i },
   { name: "the core crushing", said: /\bcrush\w*[^,.;?]*\bcores?\b|\bcores?\b[^,.;?]*\bcrush\w*/i },
@@ -45,7 +45,7 @@ const KNOWN: Known[] = [
   { name: "a lightning strike", said: /\b(?:struck|hit)\s+by\s+lightning\b|\blightning(?:[\s-]+strikes?)?\b/i, but: /\blightning\s+holes?\b/i },
   { name: "wear", said: /\babras\w*|\b(?:by|from|against|to)\s+wear\b|\bfrett\w*|\bscuff\w*|\bchaf(?:e|ing)\b/i },
   { name: "corrosion", said: /\bcorro\w*|\brust\w*|\bgalvanic\w*|\berosion\b|\berod\w*/i },
-  { name: "yielding", said: /\bplastic(?:ally|ity)\b|\bplastic\s+(?:deform|strain|collapse)\w*|\bnecking\b|\byield(?:s|ing|ed)?\b(?!\s+(?:strength|stress|point|criteri\w*|an?\s+(?:value|result|number|answer|load|margin|factor)|the\s+(?:same|value|result|answer)|\d))/i },
+  { name: "yielding", said: /\bplastic(?:ally|ity)\b|\bplastic\s+(?:deform|strain|collapse)\w*|\bnecking\b|\byield(?:s|ing|ed)?\b(?!\s+(?:strength|stress|point|criteri\w*|an?\s+(?:value|result|number|answer|load|margin|factor|failure)|the\s+(?:same|value|result|answer)|\d))/i },
   { name: "crack growth", said: /\bcracks?\s+(?:to\s+)?(?:grow\w*|propagat\w*|spread\w*|extend\w*|extension|run(?:s|ning)?|open\w*)|\b(?:growth|propagation)\s+of\s+(?:a\s+|the\s+)?cracks?|\bfracture\s+(?:toughness|mechanics|energy)|\bopening\s+mode\b|\benergy\s+release\b|\bstress\s+intensity\b|\bg[\s_]?i{1,2}c\b|\bk[\s_]?1?i?c\b|\bmode[\s-](?:ii?i?|[123])\b(?!\s+(?:should|want|need|have|am|see|read))/i },
   { name: "splitting", said: /\bsplit(?:s|ting)?\b(?!\s+(?:between|into|evenly|equally|the))/i, but: /\bmatrix\b|\b(?:along|parallel\s+to)\s+(?:the\s+)?fib|\blongitudinal/i },
   { name: "heat, cold or moisture", said: /\bmoist\w*|\bhumid\w*|\b(?:hot|warm)[\s/-]*wet\b|\b(?:water|sea\s?water|salt|sun(?:light)?|uv|rain|fire|flames?|chemicals?)\b(?!\s?jet)|\b(?:in|to|by|against)\s+(?:jet\s+)?fuel\b|\bmelt\w*|\bburn(?:s|t|ing)?\b|\bthermal(?:ly)?\b|\b(?:heat|heated|freez\w*|cryogenic\w*)\b|\bthe\s+cold\b|\bdesert\b|\barctic\b|\bweather\w*|(?<!\broom[\s-])\btemperatures?\b|\bresidual\s+stress(?:es)?|\bcur(?:e|ing)\s+stress(?:es)?/i },
@@ -122,7 +122,10 @@ export function wayAsked(message: string, held: WaysHeld, judges: boolean): WayA
   }
   return ways.length ? { ways: ways.filter((way, i) => ways.findIndex((w) => w.name === way.name) === i), rest } : null;
 }
-const RIB_FAILS = /\bribs?\b(?:\s+(?!(?:do|does|is|are|will|would|can|could)\b)[\w'’-]+){0,3}?\s+(?:fail\w*|break\w*|broke\w*|crack\w*|crush\w*|hold\w*|surviv\w*|pass\w*|safe\w*|strong|strength|ok|okay|fine|margins?)\b|\b(?:margins?|strength)\s+(?:of|in|for)\s+(?:the\s+|a\s+)?ribs?\b|\b(?:fail|break|crack)\w*\s+(?:in|of)\s+(?:the\s+|a\s+|any\s+)?ribs?\b/i;
+/** A rib is asked about only where the rib is what is to hold: "does the root rib hold?". One that says where on the skin, the web or the wing
+ * ("the skin at the first rib", "in the rib bay") is a place, and its strength never answers for another part. */
+const RIB_FAILS = new RegExp([String.raw`(?:^|[,;:]\s*|\b(?:do|does|did|don['’]?t|doesn['’]?t|is|are|isn['’]?t|aren['’]?t|will|would|can|could|if|whether|that|so)\s+)(?:(?:(?:any|all|each|both|either|one|some)\s+of|the|a|an|any|all|each|every|both|its|my|our|this|wing(?:['’]?s)?|first|second|third|last|root|tip|end|inner|outer|middle|inboard|outboard|also)\s+)*ribs?(?:\s+(?:\d+|and|or|to))*(?:\s+(?:is|are))?(?:\s+(?!(?:do|does|is|are|will|would|can|could|at|near|in|on|of|by|spacing|bays?|stations?|panels?|pitch)\b)[\w'’-]+){0,3}?\s+(?:fail\w*|break\w*|broke\w*|crack\w*|crush\w*|hold\w*|surviv\w*|pass\w*|safe\w*|strong|strength|ok|okay|fine|margins?)\b`,
+  String.raw`\b(?:margins?|strength)\s+(?:of|in|for)\s+(?:the\s+|a\s+)?ribs?\b(?!\s+(?:bays?|spacing|stations?|panels?))`, String.raw`\b(?:fail|break|crack)\w*\s+(?:in|of)\s+(?:the\s+|a\s+|any\s+)?ribs?\b(?!\s+(?:bays?|spacing|stations?|panels?))`].join("|"), "i");
 /** What is left of a question once the ways are out of it: "does it fail in or shear?" asks "does it fail in shear?". */
 const tidied = (text: string): string => text.replace(/\b(in|by|from|against)\s+(?:(?:and|or|nor)\s+)+/gi, "$1 ").replace(/\s+(?:and|or|nor)\s+(?=[?.!,;]|$)/gi, " ").replace(/(?:\s+(?:in|by|from|against|to|for|of|due|because|under|with))+\s*(?=[?.!,;]|$|\s(?:at|under|when|if|with|for|on|near)\b)/gi, "").replace(/\s{2,}/g, " ");
 
