@@ -166,6 +166,8 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 - The last table gives each run's id, time, solving time and mesh.
 - Code writes all of it. The report has no words from a model, so it costs nothing and cannot say a number no run gave (ADR-0001).
 - A run's answer keeps each ply material's values as it took them, and the report prints them, with the side the patch was cut from in each run and that its plies are the wall's own.
+- G13 and G23 that nobody stated and no record holds are said to be assumed, with the rule each was taken by; a library ply names its source and what the source says its strengths are, a mean or an allowable.
+- The setup says that the plies are listed from side A, which way side A faces and which way 0 degrees runs, so the layup can be checked from the report alone.
 
 **Rejected.** The report agent of ADR-0192: its record is made from a project's saved runs, and a part's damage has none there yet. A PDF typeset by the API: the same words twice, to be kept alike.
 

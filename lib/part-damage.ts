@@ -150,7 +150,8 @@ export function readDamagedPart(d: unknown): DamagedPart | null {
       plies: num(d.damage.plies) ?? 0, depth: num(d.damage.depth_mm) ?? 0, thickness: num(d.damage.wall_thickness_mm) ?? 0 },
     there: { running, bending: d.at_damage.sense === "bending", sense: String(d.at_damage.sense ?? ""), direction: num(d.at_damage.direction_degrees) ?? 0, strain: num(d.at_damage.strain) },
     loads: readLoads(d.loads), states, criterion: isText(d.criterion) ? d.criterion : null, heldByMatrix: d.held_by_matrix === true, pointDistance: num(d.point_distance_mm),
-    materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null, values: isObject(m.values_MPa) ? m.values_MPa as Record<string, unknown> : null, nu12: num(m.nu12) }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null, noFiles: isText(d.no_files) ? d.no_files : null,
+    materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null, values: isObject(m.values_MPa) ? m.values_MPa as Record<string, unknown> : null, nu12: num(m.nu12),
+      assumed: Array.isArray(m.assumed) ? m.assumed.filter(isText) : [], source: isText(m.source) ? m.source : null, strengthBasis: Array.isArray(m.strength_basis) ? m.strength_basis.filter(isText) : [] }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null, noFiles: isText(d.no_files) ? d.no_files : null,
     basis: texts(d.basis), notWorked: texts(d.not_worked), seconds: num(d.seconds),
   };
 }
@@ -388,13 +389,15 @@ export function patchLine(patch: DamagePatch, inches: boolean): string {
 
 const SUGGESTED_NAMES: Record<string, string> = { steps: "Steps", plies_per_step: "Plies a step", step_length: "Step length", across: "Width", adhesive: "Adhesive", bondline: "Bond line",
   cut_from: "Side", cover: "Cover plies" };
-/** The values nobody stated and why each was chosen, in the answer's own words. */
+/** The values nobody stated and why each was chosen, in the answer's own words; the side cut from with the side itself, as its reason names none. */
 export const suggestedRows = (patch: DamagePatch): { id: string; name: string; why: string }[] => Object.entries(patch.suggested)
-  .map(([id, why]) => ({ id, name: SUGGESTED_NAMES[id] ?? id.replace(/_/g, " "), why: why.charAt(0).toUpperCase() + why.slice(1) }));
+  .map(([id, why]) => ({ id, name: SUGGESTED_NAMES[id] ?? id.replace(/_/g, " "), why: `${id === "cut_from" ? `${patch.cutFrom === "side_a" ? "side A" : "side B"}. ` : ""}${why.charAt(0).toUpperCase()}${why.slice(1)}` }));
 
 /** A ply's material as a run took it: its values in MPa by the engine's names, null in an answer of before they were kept. */
-export type PlyMaterial = { id: string; name: string | null; values: Record<string, unknown> | null; nu12: number | null };
+export type PlyMaterial = { id: string; name: string | null; values: Record<string, unknown> | null; nu12: number | null;
+  /** of G13 and G23, the ones no one stated and no record gives */ assumed: string[]; source: string | null; /** what the source says its strengths are */ strengthBasis: string[] };
 const ELASTIC: [string, string][] = [["E1", "E1"], ["E2", "E2"], ["G12", "G12"], ["G13", "G13"], ["G23", "G23"]];
+const RULES: Record<string, string> = { G13: "as G12", G23: "as a third of E2" };
 const STRONG: [string, string][] = [["F1t", "along the fibers in tension"], ["F1c", "in compression"], ["F2t", "across them in tension"], ["F2c", "in compression"], ["F6", "in shear"]];
 
 /** Each ply material's values as the run took them, a line a material: nothing for a run that kept none. */
@@ -402,8 +405,14 @@ export function materialValueLines(result: DamagedPart): string[] {
   return result.materials.flatMap((m) => {
     if (!m.values) return [];
     const of = (pairs: [string, string][]) => pairs.flatMap(([key, name]) => { const v = num(m.values![key]); return v === null ? [] : [`${name} ${v.toLocaleString("en-US", { maximumSignificantDigits: 5 })}`]; });
-    const elastic = of(ELASTIC), strong = of(STRONG);
-    return [`${m.name ? `${m.name}, the values held in the library` : `${m.id}, your own material`}, in MPa: ${elastic.join(", ")}${m.nu12 === null ? "" : `, with Poisson's ratio ${m.nu12}`}.${strong.length ? ` Strengths, in MPa: ${strong.join(", ")}.` : ""}`];
+    const elastic = of(ELASTIC.filter(([key]) => !m.assumed.includes(key))), strong = of(STRONG);
+    const assumed = ELASTIC.flatMap(([key, name]) => (m.assumed.includes(key) ? of([[key, name]]).map((v) => `${v}, taken ${RULES[key]}`) : []));
+    const basis = m.strengthBasis.map((b) => b.charAt(0).toLowerCase() + b.slice(1));
+    return [[`${m.name ? `${m.name}, the values held in the library` : `${m.id}, your own material`}, in MPa: ${elastic.join(", ")}${m.nu12 === null ? "" : `, with Poisson's ratio ${m.nu12}`}.`,
+      ...(assumed.length ? [`Assumed, as nobody stated ${assumed.length > 1 ? "them" : "it"}${m.name ? ` and the library holds ${assumed.length > 1 ? "none" : "no value"}` : ""}: ${assumed.join("; ")}.`] : []),
+      ...(strong.length ? [`Strengths, in MPa: ${strong.join(", ")}.`] : []),
+      ...(strong.length && basis.length ? [`The source gives them as: ${basis.join("; ")}.${basis.some((b) => /\bmean\b/.test(b)) ? " A mean is not a design allowable." : ""}`] : []),
+      ...(m.source ? [`Source: ${m.source}.`] : [])].join(" ")];
   });
 }
 
