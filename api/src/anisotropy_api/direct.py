@@ -49,6 +49,7 @@ class Call:
     assumed: list[str] = field(default_factory=list)
     of: tuple[str, ...] = ()  # the calls a step's inputs came from
     factor: float | None = None
+    table: dict[str, Any] | None = None  # the joint a solver worked, as its page holds one
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ class Answer:
     assumptions: list[str]
     not_used: list[str]
     asks: list[str]
+    kind: str | None = None  # the joint the next question may go on from, and its table: only where one solver's call used everything the message states
+    table: dict[str, Any] | None = None
 
 
 _ASKS = (  # what a quote asks for, and what one of its results then has to be
@@ -193,7 +196,15 @@ class Direct:
             out[at] = "\n".join([head, *(f"{'and '.join(letters[one] for one in self._behind([row.id]) if one in letters)}. {line}" for row, line in zip(rows, lines))])
         notes = list(dict.fromkeys(note for one in behind if any(row_id.split(".")[0] == one and (is_capacity(self.rows[row_id]) or self.rows[row_id].kind in ("count", "failure")) for row_id in used) for note in self.calls[one].notes))
         tail = [*([f"Not checked: {'; '.join(notes)}."] if notes else []), *([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}."] if unused else [])]
-        return Answer("\n\n".join([*several, *out, *tail]), [self.calls[one].line for one in behind if self.calls[one].line], list(dict.fromkeys(said for one in behind for said in self.calls[one].assumed)), unused, asks)
+        return Answer("\n\n".join([*several, *out, *tail]), [self.calls[one].line for one in behind if self.calls[one].line], list(dict.fromkeys(said for one in behind for said in self.calls[one].assumed)), unused, asks, *self._goes_on(behind, asks))
+
+    def _goes_on(self, behind: list[str], asks: list[str]) -> tuple[str | None, dict[str, Any] | None]:
+        """The joint the page may hold for the next question. Never one that leaves out a value of the message, a factor of safety above all: an answer worked on it
+        would leave that out with nothing said."""
+        solved = [self.calls[one] for one in behind if self.calls[one].kind in SOLVERS]
+        if asks or len(solved) != 1 or solved[0].left or solved[0].table is None:
+            return None, None
+        return solved[0].kind, solved[0].table
 
     # ---------------------------------------------------------------------------------------------------------------- the solvers
 
@@ -212,13 +223,16 @@ class Direct:
             found = one_bolt(table)
             call.asks, call.factor = asks_for(missing), None  # one bolt's loads have no factor in them, so it is still to be counted
             call.kept = [entry for entry in call.kept if entry["path"] != "safety.factor"]
+            call.table = table
             return self._read(call, results_of("one_bolt", found, call.id))
+        call.table = table
         return self._read(call, results_of("bolted_joint", bolted_report(Bolted(table)), call.id))
 
     def _bonded(self, call: Call, steps: list[dict[str, Any]]) -> list[Row]:
         for step in steps:
             step.setdefault("state", "planned")
-        return self._read(call, results_of("bonded_joint", joint_report(Joint(described({}, steps))), call.id))
+        call.table = described({}, steps)
+        return self._read(call, results_of("bonded_joint", joint_report(Joint(call.table)), call.id))
 
     @staticmethod
     def _read(call: Call, found: Results) -> list[Row]:

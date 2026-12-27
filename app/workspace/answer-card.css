@@ -115,3 +115,10 @@
 .ac-freebody text { font: 13px var(--font); fill: #a0a0a0; }
 .ac-freebody .ac-freebody-part { fill: rgba(255, 255, 255, 0.05); stroke: #6b6b6b; }
 .ac-freebody .ac-freebody-size { stroke: #6b6b6b; }
+
+/* a question answered directly (ADR-0248): what was asked small, every result alike, its value under what it is */
+.wing-chat .ac.ac-direct > * + * { margin-top: 16px; }
+.wing-chat .ac-direct h3 { margin: 0; font-size: 13px; font-weight: 500; line-height: 1.45; letter-spacing: normal; color: #a0a0a0; }
+.wing-chat .ac-direct section > p { margin: 10px 0 0; }
+.ac-direct-row span { display: block; font-size: 13px; line-height: 1.45; color: #cfcfcf; }
+.ac-direct-row strong { display: block; margin-top: 2px; font-size: 20px; font-weight: 500; line-height: 1.35; color: var(--text); font-feature-settings: "tnum" 1; }
