@@ -76,7 +76,7 @@ def test_a_unit_kept_is_taken(written, number, unit):
     assert why(number, unit, f"Take {written}, please.") is None
 
 
-@pytest.mark.parametrize("sentence", ["Set the load to 450 and run it", "2 in the middle", "450 in tension", "a load of 450 in the fibre direction", "2 each side", "450 a bolt",
+@pytest.mark.parametrize("sentence", ["Set the load to 450 and run it", "2 in the middle", "450 in tension", "a load of 450 in the fibre direction", "2 each side", "450 a bolt", "450 static", "450 max", "450 and 2 specimens", "2 more",
                                       "He said 'set it to 2' and '450'", 'type "2" or "450"', "450/2", "at 450 in-plane", "2 at 450"])
 def test_a_message_with_no_unit_is_as_before(sentence):
     for number in ("2", "450"):
@@ -84,7 +84,7 @@ def test_a_message_with_no_unit_is_as_before(sentence):
             assert why(number, None, sentence, takes=kind) is None
 
 
-@pytest.mark.parametrize("sentence, number", [("450 and 2 specimens", "2"), ("add 2 more", "2"), ("a load of 6 foo", "6")])
+@pytest.mark.parametrize("sentence, number", [("a load of 6 foo", "6"), ("a load of 6 te", "6"), ("a load of 6 kpF", "6")])
 def test_a_word_not_known_here_right_after_a_load_is_asked_about_and_after_a_length_is_as_before(sentence, number):
     assert "with no unit" in (why(number, None, sentence, takes="N") or "") and why(number, None, sentence, takes="length") is None
 
@@ -106,6 +106,13 @@ def test_a_table_gives_the_unit_in_its_cell_its_row_or_its_columns_head():
         assert why("0.15", "in", table) and why("1100", "psi", table), table
 
 
+@pytest.mark.parametrize("said", ["t / mm: 0.15\nG / MPa: 1100", "t/mm = 0.15\nG/MPa = 1100", "t / mm\t0.15\nG / MPa\t1100", "1. t (mm): 0.15; 2. G (MPa): 1100", "t (mm): 0.15 G (MPa): 1100",
+                                  "Glue / mm: 0.15\nN/mm: 250\nG / MPa: 1100"])
+def test_the_head_of_the_next_value_is_no_unit_of_the_number_before(said):
+    assert why("0.15", "mm", said, takes="length") is None and why("1100", "MPa", said, takes="modulus") is None
+    assert why("0.15", "in", said, takes="length") and why("1100", "psi", said, takes="modulus")
+
+
 @pytest.mark.parametrize("sentence, number", [("glue 0.15 (G = 1100, strength 40)", "0.15"), ("plate (t = 9), strap (t = 5)", "9"), ("9 - d = 11", "9"), ("width = 21\nt = 2.2", "21"), ("0.15\nt2 3", "0.15"),
                                               ("Plate 2 (mm) = 3", "2"), ("0.15 G = 1100", "0.15")])
 def test_a_letter_with_a_value_of_its_own_is_a_name(sentence, number):
@@ -118,11 +125,11 @@ def test_a_load_said_twice_and_a_unit_on_the_next_line_stay():
     assert why("6", None, "a glue line of 6, cm", takes="length") and why("30", None, "a width of 30, in the middle", takes="length") is None
 
 
-@pytest.mark.parametrize("written, number, cut", [("6 hundredths of an inch", "6", "inch"), ("6 tenths of a mm", "6", "mm"), ("1 1/2 in", "1", "in"), ("1½ in", "1", "in"), ("6½ kN/cm", "6", "kN/cm"),
+@pytest.mark.parametrize("written, number, cut", [("6 hundredths of an inch", "6", "inch"), ("6 tenths of a mm", "6", "mm"), ("1 1/2 in", "1", "in"), ("1½ in", "1", "in"), ("6½ kN/cm", "6", "kN/cm"), ("6×10³ psi", "6", "psi"), ("1-1/4 in", "1", "in"), ("1 1/4 in. The plate", "1", "in"),
                                                   ("6 and a half kN/cm", "6", "kN/cm"), ("6 metric tonnes per cm", "6", None), ("6 te/m", "6", None), ("6 #/in", "6", None), ("6 giga pascals", "6", "pascals"),
                                                   ("6 TPa", "6", None), ("6 Mpsi", "6", None), ("6 kilobar", "6", None), ("6 centi-metres", "6", None), ("6 ins", "6", None)])
 def test_a_multiplier_a_fraction_or_a_unit_by_its_form_belongs_to_the_number(written, number, cut):
-    takes = "N" if "/" in written and "1/2" not in written or "per" in written else "stress" if written.endswith(("Pa", "psi", "bar", "pascals")) else "length"
+    takes = "N" if "/" in written and "/2 in" not in written and "/4 in" not in written or "per" in written else "stress" if written.endswith(("Pa", "psi", "bar", "pascals")) else "length"
     assert why(number, cut, f"Take {written}, please.", takes=takes) and why(number, None, f"Take {written}, please.", takes=takes)
 
 
@@ -252,3 +259,41 @@ def test_the_question_names_the_value_and_is_asked_only_where_the_unit_is_all_th
     assert unit_question([asked_as(why("2", None, "2 mm of plies", takes="count"), "How many plies is that?")]) == "Your message writes “2 mm”. How many plies is that?"
     assert unit_question([f"step 1: {reason}", "step 2: " + why("10", None, "10 mil")]).startswith("Your message writes “2 kN/cm” and “10 mil”, and these units")
     assert unit_question([reason, "it names no part"]) is None and unit_question([]) is None
+
+
+_VALUES = [("Glue thickness", "0.15", "mm", "in", "length"), ("Glue modulus", "1100", "MPa", "ksi", "modulus"), ("Line load", "340", "N/mm", "lb/in", "N"), ("t2", "3.2", "mm", "cm", "length"),
+           ("E1", "70000", "MPa", "GPa", "modulus"), ("Shear strength", "57", "MPa", "psi", "strength")]
+_LINES = ["{n} ({u}): {v}", "{n} ({u}) = {v}", "{n} [{u}] {v}", "{n}({u})={v}", "{n} (in {u}): {v}", "{n}, {u}: {v}", "{n}, in {u}: {v}", "{n} / {u}: {v}", "{n}/{u} = {v}", "{n} / {u} {v}", "{n} / ({u}): {v}",
+          "{n} / {u} - {v}", "{n} / {u}\t{v}", "{n} ({u})\t{v}", "{n} in {u}: {v}", "{n} in {u} is {v}", "{n} {u}: {v}", "{n} {u} = {v}", "{n} ({u}) -> {v}", "{n} ({u}) ... {v}", "{n}: {v} {u}", "{n} = {v}{u}", "{n}: {v} ({u})",
+          "{n}: {v}, {u}", "{n}: {v} in {u}", "{v} {u} {n}", "{n}\t{v}\t{u}", "{n}\t{u}\t{v}", "| {n} | {u} | {v} |", "| {n} | {v} | {u} |", "| {n} / {u} | {v} |", "| {n}, {u} | {v} |", "{n},{u},{v}", "{n};{v};{u}", "{n} ({u})\n{v}",
+          "{n} / {u}\n{v}", "{n}\n{v} {u}", "{n}\n{v}\n{u}", "**{n} ({u}):** {v}", "**{n} / {u}:** {v}", "({u}) {n}: {v}", "{n}: {v}  # {u}", "{n} {{{u}}}: {v}"]
+_TABLES = ["{n} ({u})", "{n} [{u}]", "{n} / {u}", "{n} in {u}", "{n} {u}"]
+
+
+def _kept(said, values):
+    for name, value, unit, other, takes in values:
+        assert why(value, unit, said, takes=takes) is None, (name, said)
+        assert why(value, other, said, takes=takes), (name, said)
+
+
+@pytest.mark.parametrize("lead", ["", "- ", "{i}. ", "{i}) "])
+@pytest.mark.parametrize("line", _LINES)
+def test_a_list_of_values_gives_each_its_own_unit_however_it_is_written(line, lead):
+    for values in (_VALUES, _VALUES[::-1], [(name, value, other, unit, takes) for name, value, unit, other, takes in _VALUES]):
+        for between in ("\n", "\r\n\n", ";\n", "; ") if "," not in line and ";" not in line and "\n" not in line else ("\n", "\n\n"):
+            _kept("Two plates are bonded.\n" + between.join(lead.format(i=i) + line.format(n=n, u=u, v=v) for i, (n, v, u, _, _) in enumerate(values, 1)) + "\nWhat is the peak shear stress?", values)
+
+
+@pytest.mark.parametrize("mark", [" | ", "\t", ",", ";"])
+@pytest.mark.parametrize("head", _TABLES)
+def test_a_table_gives_each_value_the_unit_of_its_own_column(head, mark):
+    for first in ([], ["Case"]):
+        for values in (_VALUES, [(name, value, other, unit, takes) for name, value, unit, other, takes in _VALUES]):
+            numbers, label = [v for _, v, *_ in values], ["A"] * len(first)
+            _kept("\n".join(mark.join(row) for row in (first + [head.format(n=n, u=u) for n, _, u, _, _ in values], label + numbers)), values)
+            _kept("\n".join(mark.join(row) for row in (first + [n for n, *_ in values], [""] * len(first) + [u for _, _, u, _, _ in values], label + numbers)), values)
+
+
+@pytest.mark.parametrize("said", ["2 te/m: 3 bolts", "2 kN/cm on the joint: 5 bolts", "2 kN/cm = 11.4 kip/in", "25 m glue (mm): 5", "2 kN/cm - 3 kN/cm", "6 times 100 N/mm"])
+def test_what_follows_a_number_with_a_unit_of_its_own_is_no_head(said):
+    assert why(said.split()[0], None, said, takes="N" if "/" in said else "length"), said
