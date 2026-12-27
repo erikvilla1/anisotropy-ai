@@ -330,6 +330,12 @@ def test_a_low_load_that_is_only_what_its_mesh_gives_is_said_to_be() -> None:
     assert "its mesh gives" not in words(ranged(), run(100.0, of_mesh=True), [beside("low", 70.0), beside("high", 130.0)])
 
 
+def test_the_warning_over_the_middle_of_the_hole_gives_one_figure() -> None:
+    """A run's own words and the range's are read in one answer: two worst cases in it would leave the lower one standing."""
+    for said in (repair_plies.MIDDLE_BREAK_WORDS, repair_range.RANGE_MIDDLE_WORDS):
+        assert "may be too high, by about 10 % in the worst case found so far and possibly by more: " in said
+
+
 @pytest.mark.parametrize(("stated", "low", "high"), [(True, False, False), (False, True, False), (False, False, True)])
 def test_a_range_warns_beside_its_loads_whichever_run_breaks_over_the_middle_of_the_hole(stated, low, high) -> None:
     """Any of the runs read high may hold less than the lowest one, so the warning is of both loads (ADR-0141 amendment 15)."""

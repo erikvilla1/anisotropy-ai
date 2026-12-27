@@ -1,0 +1,1 @@
+Fixed: the warning on a repair that breaks over the middle of the hole says that its load read about 10 % too high in the worst case found so far, where it said about 6 %, and that it may be more (ADR-0141 amendment 15).

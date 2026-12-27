@@ -188,6 +188,8 @@ test("a range warns wherever its loads are given, whichever of its runs breaks o
       assert.doesNotMatch(words.range, /not decide it/);
       assert.match(words.headline, /with its values as stated/);
       for (const text of [words.short, words.card]) assert.deepEqual([count(text, alone), count(text, elsewhere)], own ? [1, 0] : [0, 1]);
+      const figures = [words.range, words.short, words.card, words.headline].join(" ").match(/may be too high, by [^:,]+/g) ?? [];
+      assert.deepEqual([...new Set(figures)], ["may be too high, by about 10 % in the worst case found so far and possibly by more"]); // one worst case, whoever says it
     }
   }
   for (const report of [WIDE, CLOSE, UNWORKED]) {

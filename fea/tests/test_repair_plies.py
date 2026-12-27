@@ -654,7 +654,7 @@ def test_a_repair_carried_twice_warns_where_either_run_breaks_over_the_middle_of
         for load in (0.5 * answer.load, 1.5 * answer.load):  # the run with its plies free to part sets the load, then the one with them whole
             report = plies_report(lower_of(one, dataclasses.replace(other, whole=one, held=dataclasses.replace(other.held, load=load))), "mm-MPa")
             assert report["load"]["middle_break"] is bool(breaks)
-            assert headline(report).count("This load may be too high, by up to about 6 %") == (1 if breaks else 0)
+            assert headline(report).count("This load may be too high, by about 10 %") == (1 if breaks else 0)
 
 
 
@@ -990,7 +990,8 @@ def test_a_load_the_repair_breaks_at_over_the_middle_of_the_hole_says_it_may_be_
     quiet, loud = (plies_report(dataclasses.replace(answer, middle_break=one), "mm-MPa") for one in (False, True))
     assert MIDDLE_BREAK_WORDS not in headline(quiet) and loud["load"]["middle_break"] is True
     assert headline(loud).count(MIDDLE_BREAK_WORDS) == 1
-    assert "by up to about 6 %" in MIDDLE_BREAK_WORDS and "over the middle of the hole" in MIDDLE_BREAK_WORDS
+    assert "by about 10 % in the worst case found so far and possibly by more" in MIDDLE_BREAK_WORDS
+    assert "over the middle of the hole" in MIDDLE_BREAK_WORDS
     panel = {"held": 2 * loud["load"]["held"], "not_held": None, "why": "parted", "share": 0.5}
     assert headline({**loud, "unrepaired": panel}).endswith("carries 50.0% of it, a share as high as that load may be.")
     assert headline({**quiet, "unrepaired": panel}).endswith("carries 50.0% of it.")
