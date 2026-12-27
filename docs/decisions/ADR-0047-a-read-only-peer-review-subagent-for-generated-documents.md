@@ -1,11 +1,11 @@
 # ADR-0047: A read-only subagent peer-reviews each generated document before it is sent, defined in the docs vault beside the skills
 
-- Status: Proposed; the development roles are subagent files too, with the loops between them beside them, since amendment 2; the developer roles carry the rule that an engineer asks and is told, since amendment 3; three roles look for what is wrong, and a change that can move a number is reviewed before it merges, since amendment 4
+- Status: Proposed; the development roles are subagent files too, with the loops between them beside them, since amendment 2; the developer roles carry the rule that an engineer asks and is told, since amendment 3; three roles look for what is wrong, and a change that can move a number is reviewed before it merges, since amendment 4; a thread is told to hand over at 400,000 tokens, since amendment 6
 - Date: 2026-10-25
-- Decided by: Founder, 2026-10-25 ("ok let's do it", on the plan "a read-only peer-review subagent for the coupon package PDF") and 2026-12-08 ("we should definilty have a good docuemntation structure for the agents, loops, skills, instructions", on amendment 2) and 2026-12-08 ("it needs to solve the question ... in our software it is fast, easy and accurate it just tells you what you want", on amendment 3) and 2026-12-26 ("i like everything", then his go on the brief "Strengthen our development agents", on amendment 4) | Drafted by: Claude Code
+- Decided by: Founder, 2026-10-25 ("ok let's do it", on the plan "a read-only peer-review subagent for the coupon package PDF") and 2026-12-08 ("we should definilty have a good docuemntation structure for the agents, loops, skills, instructions", on amendment 2) and 2026-12-08 ("it needs to solve the question ... in our software it is fast, easy and accurate it just tells you what you want", on amendment 3) and 2026-12-26 ("i like everything", then his go on the brief "Strengthen our development agents", on amendment 4) and 2026-12-27 ("yes", to raising the thread size alert to 400,000, on amendment 6) | Drafted by: Claude Code
 - Related: `docs/agents/subagents/document-reviewer.md`, `docs/agents/skills/solver-review/SKILL.md`, `docs/agents/skills/unseen-problems/SKILL.md`, `scripts/solver-review-check.mjs`, `scripts/link-agent-dirs.ps1`, [ADR-0023](ADR-0023-agent-skills-in-the-docs-vault.md), [ADR-0041](ADR-0041-one-document-per-coupon-in-chapters.md), [ADR-0043](ADR-0043-coupon-audit-scored-by-a-fixed-rubric-delivered-as-one-package-folder.md), [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0039](ADR-0039-case-pages-attempt-history-and-one-index.md)
 - Area: process
-- Index: A read-only subagent, `document-reviewer`, peer-reviews each generated document before it is sent, today the coupon package PDF; defined in `docs/agents/subagents/` and linked into `.claude/agents/` like the skills (proposed; the first trial, four rounds on three packages, and the whole PDF read in one call, amendment 1; the development roles as subagent files with their model and effort, the loops between them in `docs/agents/loops/`, and the rule that nothing is hard-coded for one benchmark, amendment 2; the developer roles' rule that an engineer asks and is told, and when to add a tool, an agent, a skill, a role, a loop or a plugin, amendment 3; the roles that review a solver change, break the product and collect its mistakes, and the review line a solver change carries, amendment 4; small fixes merged up to four together, amendment 5)
+- Index: A read-only subagent, `document-reviewer`, peer-reviews each generated document before it is sent, today the coupon package PDF; defined in `docs/agents/subagents/` and linked into `.claude/agents/` like the skills (proposed; the first trial, four rounds on three packages, and the whole PDF read in one call, amendment 1; the development roles as subagent files with their model and effort, the loops between them in `docs/agents/loops/`, and the rule that nothing is hard-coded for one benchmark, amendment 2; the developer roles' rule that an engineer asks and is told, and when to add a tool, an agent, a skill, a role, a loop or a plugin, amendment 3; the roles that review a solver change, break the product and collect its mistakes, and the review line a solver change carries, amendment 4; small fixes merged up to four together, amendment 5; the thread size alert at 400,000 tokens, amendment 6)
 
 ## Context
 
@@ -156,3 +156,17 @@ Option 1.
 **Evidence.** The counts above, from the pull requests of that week. `tests/small-fixes.test.ts` tries what goes alone and what goes together. How much time it saves is not known; the four numbers kept for a month will show it, or not.
 
 **How we will know it was wrong.** Two red runs on `main` in a month from fixes that were green alone, or no shorter time from finished to live.
+
+## Amendment 6, 2026-12-27 (a thread is told to hand over at 400,000 tokens, not 200,000; confirmed by the founder)
+
+**Context.** `scripts/thread-size.py` (amendment 4) told a session to hand over at 200,000 tokens. A new thread holds about 95,000 before its first step, so about 105,000 were left for the work, and building and reviewing threads handed over too often.
+
+**Options.** (1) Keep 200,000: rejected, for the reason above. (2) A limit for each role: rejected, because the hook cannot tell which role a session holds. (3) 400,000 for every session: chosen. It leaves about 305,000 for the work, about three times as much.
+
+**Decision.** The limit is 400,000, and the reminder still comes again for every 50,000 after it. The founder's word: "yes", 2026-12-27, to "Shall I switch those to 400,000?" for building and reviewing. Threads that only merge or close out work are kept short by their briefs.
+
+**What this gives up.** Every step reads the whole thread again, so the steps of a long thread use more of the plan. Threads over 200,000 tokens made up 89% of the usage measured on 2026-12-19.
+
+**Evidence.** The 95,000 was measured on 2026-12-26. That there will be about a third of the handovers is worked out from the room left, not measured.
+
+**How we will know it was wrong.** The plan's usage runs out sooner with no fewer handovers, or long threads act on old states that a fresh one would not have held.
