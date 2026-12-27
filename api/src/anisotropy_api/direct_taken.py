@@ -11,6 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from .direct_across import taken_across
+
 ALL = r""
 _GOVERN = re.compile(r"(?:first|allowed|least)(?:_|$)")  # a result that is the least of several
 _CARRIES = re.compile(r"_(?:load|total|per_bolt)(?:_half)?$")
@@ -24,8 +26,8 @@ class Taken:
 
     kind: str
     paths: tuple[str, ...]
-    words: str  # with the groups of `sentence`, and `diameter`, the bolts' own
-    moves: str  # the results' ids, without the call's and the row's part
+    words: str  # with the groups of `sentence`, `diameter`, the bolts' own, and the widths of `taken_across`; not said where one of these is none
+    moves: str | Callable[[dict[str, Any]], str]  # the results' ids, without the call's and the row's part, or by the settings that went in
     sentence: str | None = None  # in the report's own assumptions
     when: Callable[[dict[str, Any], str], bool] | None = None  # by the settings that went in and the message, where the report's sentence does not settle it or it has none
     always: bool = False  # the report has the sentence where the setting is stated too, and then it is no choice made here
@@ -43,6 +45,10 @@ def _plied(given: dict[str, Any], _text: str) -> bool:
     return any(path.endswith("layup") for path in given)
 
 
+def _counted(given: dict[str, Any]) -> bool:
+    return any(path.startswith("rows.") and path.endswith(".bolts") for path in given)
+
+
 def _single_unsaid(_given: dict[str, Any], text: str) -> bool:
     return not re.search(r"\bsingle\b|\bone\s+bond\b", text, re.I)
 
@@ -52,14 +58,28 @@ def _both_said(key: str, given: dict[str, Any]) -> bool:
     return both or inner and outer
 
 
-_NET = r"net_section|shear_out|(?:inner|outer)_(?:net|peak)$"
-_SHARED = r"(?!.*per_bolt|least)"
+def _gapped(given: dict[str, Any], _text: str) -> bool:
+    """Rows with a spacing between them that is not stated, in a joint whose distance to the end is."""
+    rows = int(given.get("rows.count", 1))
+    return "rows.all.spacing" not in given and any(f"rows.{row}.spacing" not in given for row in range(1, rows)) and any(path.endswith("edge_distance") for path in given)
+
+
+def _by_width(given: dict[str, Any]) -> str:
+    """What the width of the joint or of each bolt moves: tension across the holes and every load for each unit of width, and the rows' shares where the stiffness decides them."""
+    known = given.get("rows.count", 1) == 1 or given.get("stiffness.method") == "equal" or any(path.endswith((".share", ".bolt_load")) for path in given)
+    return rf"{_NET}|(?!.*per_bolt|bolt_load).*_load(?:_half)?$|load" if known else _SHARED
+
+
+_NET = r"net_section|(?:inner|outer)_(?:net|peak)$"
+_HOLE = rf"{_NET}|shear_out"
+_SHARED = r"shear_out|(?!.*per_bolt|least)"  # what one bolt carries turns on no share, but for shear-out, where which row comes first does
 _BENT = r"bent_"
 BOLTED, BONDED = "bolted_joint", "bonded_joint"
 
 TAKEN: tuple[Taken, ...] = (
+    Taken(BOLTED, (), "the plates held flat, though {why} bends them and lowers the real strength", r"(?!share|bolt_load)", r"^The plates are held flat: the bending from (?P<why>.+?) is left out"),
     Taken(BOLTED, ("shear",), "the bolts in single shear", ALL, r"^The bolts are taken as in single shear"),
-    Taken(BOLTED, ("bolt.hole_diameter",), "holes of {diameter}, the bolts' own diameter", _NET, r"^The holes are taken at the bolts' own diameter"),
+    Taken(BOLTED, ("bolt.hole_diameter",), "holes of {diameter}, the bolts' own diameter", _HOLE, r"^The holes are taken at the bolts' own diameter"),
     Taken(BOLTED, _sides("bearing_strength"), "the bearing strength of {who} at its strength in tension, as a metal's", r"bearing_", r"^No bearing strength is stated for (?P<who>.+?), so it is taken as the metal's"),
     Taken(BOLTED, ("rows.*.share", "rows.*.bolt_load"), "the rows with no share stated sharing the rest of the load alike", _SHARED, r"and the rows with none stated share what is left equally"),
     Taken(BOLTED, (), "the bolts together carrying {part} % of the load, and the rest staying in {who} past the last row", _SHARED, r"^The bolts take (?P<part>\S+) % of the load, and the rest stays in (?P<who>.+) past"),
@@ -71,8 +91,11 @@ TAKEN: tuple[Taken, ...] = (
     Taken(BOLTED, _sides("material"), "the whole stress concentration kept in {who}, as in a metal", _NET, r"^That relief is a composite's: the whole concentration stays in (?P<who>.+)\.$"),
     Taken(BOLTED, (), "{share} of the stress concentration's excess over 1 kept in {who}, as in a composite", _NET, r"^Of the elastic stress concentration's excess over 1, (?P<share>\S+) is kept in (?P<who>.+), as you state", when=lambda given, _text: not _both_said("material", given)),
     Taken(BOLTED, ("layout.width", "layout.pitch"), "the whole force on one line of bolts along the load", ALL, r"^Neither a width nor how many bolts are across it is stated"),
+    Taken(BOLTED, ("layout.width",), "a width of {width}, {each} for each bolt", _by_width, when=lambda given, _text: "layout.pitch" in given and "applied.width" not in given and _counted(given)),
+    Taken(BOLTED, ("layout.width", "rows.*.bolts"), "{each} of the width for each bolt, as far as from one to the next", _by_width, when=lambda given, _text: "layout.pitch" in given),
+    Taken(BOLTED, (), "an equal part of the width, {even}, for each bolt in that concentration", _NET, r"^The stress concentration is by "),
+    Taken(BOLTED, (), "the rows whose spacing is not stated right behind one another in the distance to the plate's end, on the safe side", _NET, r"^The stress concentration is by NASA", when=_gapped),
     Taken(BOLTED, ("rows.*.bolts",), "one bolt in each row", ALL, r"^Each row is taken to have one bolt"),
-    Taken(BOLTED, (), "the plates held flat, though {why} bends them and lowers the real strength", r"(?!share|bolt_load)", r"^The plates are held flat: the bending from (?P<why>.+?) is left out"),
     Taken(BONDED, ("middle", "doubler"), "one bond between the two parts, as in a single lap", ALL, when=_single_unsaid),
     Taken(BONDED, (), "the two outer parts alike, so that each bond passes half of the load", ALL, r"^The two outer parts are taken as alike"),
     Taken(BONDED, (*_parts("transverse_shear_modulus"), "steps.*.load_in_transverse_shear_modulus", "steps.*.load_out_transverse_shear_modulus"),
@@ -89,13 +112,15 @@ NOTHING = "nothing stands in for it: a load, a factor or a place the message doe
 SAME = "it moves no result a direct answer gives"
 SAID = "what is worked without it is said on the results' own names or beside the load"
 OTHER = "another setting states the same thing"
+SETTLES = "with it the width or the number of bolts is worked from the message's own numbers (direct_across.py); without it what the solver takes for them is said, or asked for"
+PARTLY = "without it there is no result where the stiffness shares the load; elsewhere how near the rows are taken is said"
 
 # every setting that `TAKEN` does not name, and what leaving it out does
 UNTAKEN: dict[str, dict[str, str]] = {
     BOLTED: {
         "units": OTHER, "kind": SAME, **{path: ASKED for path in _sides("thickness")}, **{path: OTHER for path in _sides("half_thickness")}, **{path: FEWER for key in ("modulus", "tension_strength", "shear_strength") for path in _sides(key)},
         **{path: OTHER for path in _sides("concentration")}, **{path: SAID for path in _sides("edge_distance")}, **{path: SAME for path in _sides("name")}, "bolt.diameter": ASKED, "bolt.modulus": FEWER, "bolt.shear_strength": FEWER,
-        "bolt.stiffness": OTHER, "bolt.name": SAME, "bolt.holes": SAME, "bolt.hole_other": SAME, "layout.edge_distance": SAID, "layout.side_distance": SAME, "patch.hole_diameter": SAME, "rows.count": ASKED, "rows.*.spacing": FEWER,
+        "bolt.stiffness": OTHER, "bolt.name": SAME, "bolt.holes": SAME, "bolt.hole_other": SAME, "layout.edge_distance": SAID, "layout.side_distance": SETTLES, "patch.hole_diameter": SAME, "rows.count": ASKED, "rows.*.spacing": PARTLY,
         "applied.load": NOTHING, "applied.force": NOTHING, "applied.width": SAID, "applied.width_is": SAID, "applied.on": SAID, "safety.factor": SAID, "stiffness.held": SAME,
     },
     BONDED: {
@@ -131,8 +156,12 @@ def _stated(path: str, given: dict[str, Any]) -> bool:
     return any(one.startswith(head) and one.endswith(tail) for one in given)
 
 
-def _moved(moves: str, rows: list[str], every: list[str]) -> bool:
+def _moved(moves: str | Callable[[dict[str, Any]], str], given: dict[str, Any], rows: list[str], every: list[str]) -> bool:
     """Whether a choice can move one of the results: its own, or the least of several where one of them is its own."""
+    if not isinstance(moves, str):
+        if all("per_bolt" in one for one in every):  # one bolt's loads alone, of a joint that cannot be worked: they have no width in them
+            return False
+        moves = moves(given)
     bare = [_ROW.sub("", one) for one in rows]
     if any(re.match(moves, one) for one in bare):
         return True
@@ -143,22 +172,30 @@ def taken(kind: str, kept: list[dict[str, Any]], assumed: list[str], rows: list[
     """What the solver took by itself that can move one of `rows`, the answer's results of this call (`every` is all of the call's), a few words each."""
     given = {str(entry["path"]): entry["value"] for entry in kept}
     size = next((f"{entry['value']:g} {entry['unit']}" if entry.get("unit") else f"{entry['value']:g}" for entry in kept if entry["path"] == "bolt.diameter"), "one size")
+    fills = {"diameter": size, **(taken_across(kept) if kind == BOLTED else {})}
     out: list[str] = []
     for one in TAKEN:
-        if one.kind != kind or (one.always or one.when) and any(_stated(path, given) for path in one.paths) or not _moved(one.moves, rows, every):
+        if one.kind != kind or (one.always or one.when) and any(_stated(path, given) for path in one.paths) or not _moved(one.moves, given, rows, every):
             continue
         if one.when is not None and not one.when(given, text):
             continue
-        if one.sentence is None:
-            out.append(one.words)
+        if any(key not in fills for key in re.findall(r"\{(width|each|even)\}", one.words)):
             continue
-        out += [one.words.format(diameter=size, **{name: _BOTH.sub("both plates", words) for name, words in found.groupdict().items()}) for said in assumed if (found := re.search(one.sentence, said))]
+        if one.sentence is None:
+            out.append(one.words.format(**fills))
+            continue
+        out += [one.words.format(**fills | {name: _BOTH.sub("both plates", words) for name, words in found.groupdict().items()}) for said in assumed if (found := re.search(one.sentence, said))]
     out += [said.rstrip(".") for said in assumed if not sorted_out(kind, said)]
     return _joined(list(dict.fromkeys(out)))
 
 
 def _joined(out: list[str]) -> list[str]:
-    """The two parts of a bond that run on the same length are said once."""
+    """What is said of one stress concentration in one part, and the two parts of a bond that run on the same length once."""
+    at = next((one for one in out if one.startswith("the stress concentration at the holes by ")), None)
+    if at is not None:  # what is said of one concentration is said in one part
+        more = [one for one in out if "that concentration" in one]
+        whole = ", ".join([at, *(one.replace("that concentration counted", "counted").replace(" for each bolt in that concentration", " for each bolt") for one in more)])
+        out = [whole if one == at else one for one in out if one not in more]
     runs = [one for one in out if " running on at least" in one]
     if len(runs) == 2 and len({one.partition(" running on ")[2] for one in runs}) == 1:
         return [f"each part running on {one.partition(' running on ')[2]}" if one == runs[0] else one for one in out if one != runs[1]]
