@@ -47,3 +47,23 @@ test("one load per width is written in the unit of another, and nothing else is"
   assert.equal(loadIn(2, "kN", "N/mm"), null);
   assert.equal(loadIn(2, "kN/m/m", "N/mm"), null);
 });
+test("a word or a sign right after the load's number that is neither a unit known here nor a joining word is asked about", () => {
+  for (const load of ["15 t", "15t", "15 metric tons", "15 MT", "3 kgs", "3 cwt", "800 #/in", "2 thousand lb/in", "2 hundred N/mm", "2 full kN", "2 measured in kN", "2, in kN", "2 or so kN", "2 - kN", "150'000 N/m", "150 N/mil"]) {
+    const ask = readRepairAsk(`Set the load to ${load}`), sweep = readRepairAsk(`sweep the step length from 5 to 20 mm at ${load}`), said = asked(load);
+    assert.ok(ask.route === "repair-change" && !ask.change && ask.asks, load);
+    assert.ok(sweep.route === "repair-sweep" && !sweep.sweep && sweep.asks, load);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, load);
+  }
+  assert.doesNotMatch(asked("2 in kN").heading, /^(?:Yes|No)\b/);
+  assert.doesNotMatch(asked("150 %").heading, /^(?:Yes|No)\b/);
+});
+test("a share of the load, or a load times something, is not the load", () => {
+  for (const load of ["50 N/mm per ply", "50 N/mm for each ply", "50 N/mm each ply", "50 N/mm on every ply", "50 N/mm per bolt", "2 kN per m of width per ply", "50 per ply", "3 kN/cm x 25 mm", "2 kN/m**2", "2 N/mm times 10"]) {
+    assert.doesNotMatch(asked(load).heading, /^(?:Yes|No)\b/, load);
+    assert.equal(set(load), null, load);
+  }
+});
+test("a load before an ordinary word is read as before", () => {
+  for (const [load, value, unit] of [["150N/mm", 150, "N/mm"], ["1.5kN/cm", 150, "N/mm"], ["150 N/mm of width", 150, "N/mm"], ["150 N/mm per unit width", 150, "N/mm"], ["150 N/mm per the drawing", 150, "N/mm"], ["150, in N/mm", 150, "N/mm"], ["2, in kN/cm", 200, "N/mm"], ["150 N/mm and solve it", 150, "N/mm"], ["150 N/mm on each side", 150, "N/mm"]] as const) assert.deepEqual(set(load), [value, unit], load);
+  for (const load of ["150", "150.", "150. Thanks", "150 and solve it", "150 please", "150 instead", "150 or more", "150 for the same patch", "150 across the width", "150 uniaxial tension", "150 applied to the panel", "150 holding the steps", "150 per spec", "150 (limit load)", "150 — solve it"]) assert.deepEqual(set(load), [150, undefined], load);
+});

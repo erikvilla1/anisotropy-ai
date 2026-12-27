@@ -4,8 +4,31 @@ import { NUMBER_SOURCE, readNumber } from "./numbers";
 
 /** A unit that is no load per unit width, right after a number: "2 kN", "50 kg", "120 newtons", "2 kN/ply", "3 poundals per foot". */
 export const OTHER_UNIT = /^\s*-?(?:(?:(?:da|[kmµμ])?n(?:[·.*]?m{1,2})?|(?:kilo|mega|deca)?newtons?|k?lbf?s?|(?:kilo)?pounds?|poundals?|kips?|k|kgf?|kilos?|kilograms?|tons?|tonnes?|tf|g|grams?|dyn|dynes?|ozf?|ounces?|stones?|pa|kpa|bar)(?![\wµμ])|[a-zµμ·.*]+[²³\d]*\s*(?:\/|⁻|\^)|[a-z]+(?:[ -]force)?\s+per\b|(?:°|deg|degrees|[cf]\b))/;
-/** A unit of a load per width with more behind it: a pressure or a stiffness, "kN/m2", "N/mm/mm". */
-export const MORE_BEHIND = /^(?:\d|\s*[²³^/⁻]|\s+per\b)/;
+/** A unit of a load per width with more behind it: a pressure or a stiffness, "kN/m2", "N/mm/mm"; "per ply" is a share (`shareAfter`). */
+export const MORE_BEHIND = /^(?:\d|\s*[²³^/⁻])/;
+
+const JOINING = "and|or(?!\\s+(?:so|more|less)\\s+(?:k?n|k?lbf?s?|kips?|kgf?|k|t|tons?|tonnes?)\\b)|but|with|without|then|than|at|for|please|pls|plz|thanks|thx|now|instead|to|from|under|as|is|are|was|were|be|has|where|when|while|which|that|if|so|because|before|after|until|vs|versus|only|again|still|also|too|ok|okay|yet|today|along|through|on|by hand|the|an|it|its|this|these|there|we|you|i|my|our|applied|acts?|acting|pulls?|pulling|goes|comes|stated|given|loads?|loading|tension|tensile|elastic|axial|axially|spanwise|remote|static|max|maximum|and/or|do|does|would|will|can|could|should|how|what|give|tell|show|solve|check|keep|make|set|add|use|change|compare|follow|carry|run|design|ultimate|limit|nominal|peak|uniaxial|biaxial|far|away|near|between|due|next|first|just|like|since|unless|except|into|onto|throughout|overall|everywhere|constant|uniform|rather|not|per|taken|given|[a-z]{2,}(?:ing|ly)|(?!hundred)[a-z]{3,}ed";
+/** What may stand after a finished number: the end, a stop, or a joining word. Whatever else stands right after a load's number is a unit or a
+ * multiplier nobody listed, "15 t", "800 #/in", "2 thousand lb/in", and is asked about. The same words are in the API's repair_load.py. */
+const ENDS = new RegExp(String.raw`^(?:\s*$|\s*[.,;:?!)\]”’|](?!\d)|\s+(?:[-–—&+→•=<>]\s(?!\s*(?:(?:da|[km])?n|k?lbf?s?|kips?|kgf?|k|t)\b)|\((?!\s*(?:per|in)\b)|(?:${JOINING})(?![\w/·*^-])|(?:over|across|by)\b(?!\s+(?:an?\s+)?[\d.])|(?:in|of)\s+(?:tension|compression|pull|shear|bending|the|this|that|its|my|our|both|one|order|which|case|line|place|steps?|total)\b))`);
+/** A share of the load, "per ply", "for each bolt", "of width per ply": the number before it is not the whole load. */
+const SHARE = /^(?:\s+(?:of\s+(?:(?:the|its|patch|panel|joint|laminate|repair)\s+)*(?:width|edge)|wide|of\s+run|run)\b)?(?:\s*[,(]?\s*per(?!\s+(?:the\s+|our\s+|my\s+)?(?:[a-z]+\s+)?(?:drawings?|spec(?:s|ification)?|reports?|standard|plan|sheet|figure|table|notes?|manual|request|procedure|test)\b)|\s+(?:(?:for|in|on)\s+)?(?:each|every)(?!\s+(?:side|end|edge)\b))\b(?!\s+(?:unit\s+)?(?:of\s+)?width\b)(?:\s+[^\s,;:?!.)]+)?/;
+/** "2, in kN", "2 measured in kN": a unit after "in" that is no load per width. */
+const APART = /^\s*[,(]?\s*(?:(?:measured|given|stated|expressed|written|all|both)\s+)?in\s+/;
+const A_COUNT = /^\s*-?\s*(?:steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)\b/, A_NAME = /\b(?:steps?|ledges?|ply|plies|layers?|cases?|factors?(?: of safety)?|ratio)\s*(?:of|is|=)?\s*#?\s*$/;
+/** More than the load stands there: "3 kN/cm x 25 mm", "2 kN/m**2", "150 N/mil". */
+const MORE = /^(?:\s*(?:\*|×|·)\s*[^\s,;:?!]*|\s*(?:x|times|multiplied by)\s*[\d.]+|[a-zµμ]+)/;
+/** What stands after a load per width and makes it another value than the load, " per ply", " x 25"; null where nothing does. Lower case. */
+export const shareAfter = (rest: string): string | null => (SHARE.exec(rest) ?? MORE.exec(rest))?.[0] ?? null;
+/** What stands right after a load's bare number, lower case, and is no end of it: a unit, a multiplier, a share. Null where the number is
+ * finished there; undefined where it is no value at all, "2 steps", "step 2". */
+export function unfinished(before: string, rest: string): string | null | undefined {
+  if (A_COUNT.test(rest) || A_NAME.test(before)) return undefined;
+  const share = SHARE.exec(rest)?.[0] ?? null, apart = APART.exec(rest)?.[0];
+  if (share !== null) return share;
+  if (apart !== undefined) { const unit = `0 ${rest.slice(apart.length)}`; if (OTHER_UNIT.test(unit.slice(1)) && !PER_WIDTH_AT.test(unit)) return apart + /^[^\s,;:?!]*/.exec(rest.slice(apart.length))![0]; if (PER_WIDTH_AT.test(unit)) return null; }
+  return ENDS.test(rest) ? null : /^\s*[^\s,;:?!]*(?:\s+(?:tons?|tonnes?)\b)?/.exec(rest)![0];
+}
 
 type Side = "N" | "lb";
 /** The forces and the widths a load per width is written in, each in N or lb and in mm or in: exact, by definition. */
@@ -17,12 +40,16 @@ const NAMED_LOADS: Record<string, string> = { ppi: "lb/in", plf: "lb/ft", klf: "
 const FORCE = String.raw`(?:da|[kM])?n(?:ewtons?)?|kilonewtons?|meganewtons?|decanewtons?|k?lbf?s?|(?:kilo)?pounds?|kips?|kgf`, WIDTH = String.raw`mm|millimet(?:re|er)s?|cm|centimet(?:re|er)s?|met(?:re|er)s?|m|in(?:ch(?:es)?)?|ft|foot|feet`;
 const PER_WIDTH = new RegExp(String.raw`(?<![\w./])(${NUMBER_SOURCE})\s*-?\s*(?:(${FORCE})(?:[ -]force)?(?:\s*\/\s*|\s+(?:per|a|an|each|every|for\s+(?:each|every))\s+(?:(?:one|each|every|linear|running)\s+)?)(${WIDTH})|(${FORCE})[\s·.*]*(${WIDTH})\s*(?:\^?\s*[-−–]1|⁻¹)|(ppi|plf|klf))(?![\w²³^/⁻µμ])(?!\s*[·*]\s*[a-z])`, "gi");
 
+const PER_WIDTH_AT = new RegExp(`^(?:${PER_WIDTH.source})`, "i");
+/** "2, in kN/cm", "200 measured in N/mm": the unit after "in" is the number's. */
+const AFTER_IN = new RegExp(String.raw`(?<![\w./])(${NUMBER_SOURCE})\s*,?\s+(?:(?:measured|given|stated|expressed|written)\s+)?in\s+(?=(?:(?:${FORCE})(?:[ -]force)?(?:\s*\/\s*|\s+per\s+)(?:${WIDTH})|ppi|plf|klf)(?![\w²³^/⁻]))`, "gi");
+
 const forceOf = (word: string) => FORCES.find(([name]) => name.test(word)), widthOf = (word: string) => WIDTHS.find(([name]) => name.test(word));
 
 /** A unit written in brackets after its number, "2 (kN/cm)", or before it, "the load in kN/cm to 2", "load (kN) = 2". */
 const IN_BRACKETS = new RegExp(String.raw`(?<![\w./])(${NUMBER_SOURCE})\s*[([]\s*((?:${FORCE}|k|kg|ppi|pli|plf|klf)(?![a-z])[^)\]\d]*[²³\d]?)\s*[)\]]`, "gi");
 const BEFORE = new RegExp(String.raw`\b(load(?:s|ing)?)\s*,?\s*(?:in\s+|[([]\s*)((?:${FORCE}|k|kg|ppi|pli|plf|klf)(?![a-z])(?:\s*\/\s*[a-z]+[²³\d]?|\s+(?:per|for\s+each|for\s+every)\s+[a-z]+)?)\s*[)\]]?\s*,?(\s*(?:to|=|:|of|is|at|as)?\s*)(${NUMBER_SOURCE})(?![\w.]|\s*(?:${FORCE}|k|kg|mm|cm|m|in)(?![a-z]))`, "gi");
-const besideNumber = (message: string): string => message.replace(IN_BRACKETS, "$1 $2").replace(BEFORE, "$1 $3$4 $2");
+const besideNumber = (message: string): string => message.replace(AFTER_IN, "$1 ").replace(IN_BRACKETS, "$1 $2").replace(BEFORE, "$1 $3$4 $2");
 
 /** The message with each load per width in a unit the engine has: "2 kN per metre" as "2 kN/m", "20 N/cm" as "2 N/mm". The number is the
  * person's wherever the unit only needs its engine's name. */
