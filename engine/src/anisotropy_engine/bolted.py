@@ -76,6 +76,7 @@ WIDTH_IS = ("joint", "strip", "unclear")  # what the width a force is given with
 MATRIX_ROWS = 8  # the matrix is written out up to so many rows of bolts
 CONCENTRATIONS = ("end_distance", "width_only")
 AVERAGE = "none"  # the net section at its average stress, with no concentration, where the engineer asks for that
+EVEN = ("average", "yielded", "averaged")  # where the net section is taken at its average stress: as asked, in a metal, or with nothing said that settles it
 CONCENTRATION_WORDS = {"end_distance": "NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end",
                        "width_only": "W/d + d/W"}
 
@@ -472,6 +473,8 @@ class Bolted:
             return [None] * len(self.rows), self.concentration_method
         if self.members[side].get("material") == "metal" and self.edge(side) is None and self.concentration_method != "width_only":
             return [1.0] * len(self.rows), "yielded"  # its formula needs the distance to the plate's end, and a metal evens the stress out by yielding
+        if "material" not in self.members[side] and self.edge(side) is None and self.concentration_method != "width_only":
+            return [1.0] * len(self.rows), "averaged"  # the same, with the answer saying that it is no composite's: shear-out is unchecked too, so its load is the most it can be
         out = []
         for count, end in zip(self.across, self.ends(side)):
             if end is None and self.concentration_method != "width_only":
@@ -590,7 +593,7 @@ def bolted_missing(table: dict) -> list[str]:
         if "modulus" not in bolt and "stiffness" not in bolt:
             out.append("the bolts' modulus")
     formula = row(table.get("concentration")).get("method", CONCENTRATIONS[0]) == "end_distance"
-    endless = [side for side in SIDES if "edge_distance" not in sides[side] and "tension_strength" in sides[side] and "concentration" not in sides[side] and sides[side].get("material") != "metal"]
+    endless = [side for side in SIDES if "edge_distance" not in sides[side] and "tension_strength" in sides[side] and "concentration" not in sides[side] and sides[side].get("material") == "composite"]
     if formula and "edge_distance" not in layout and not by_bolt and endless:
         of = f"the end of {names[endless[0]]}" if "edge_distance" in sides["outer" if endless[0] == "inner" else "inner"] else "the plate's end"
         out.append(f"the distance from the last holes to {of}, or the stress concentration Kte to use")
@@ -704,6 +707,9 @@ def _assumptions(joint: Bolted) -> list[str]:
     evened = [side for side in joint.sides if joint.concentrations(side)[1] == "yielded" and "tension_strength" in joint.members[side]]
     if evened:
         out.append(f"No distance to the plate's end is stated, so the net section of {' and '.join(joint.called(side) for side in evened)} is worked at its average stress: a metal evens the stress out by yielding at the hole.")
+    if averaged := _averaged(joint):
+        out.append(f"No distance to the plate's end is stated, and not what {' and '.join(joint.called(side) for side in averaged)} {'is' if len(averaged) == 1 else 'are'} made of, so the net section is worked at its average stress, "
+                   "as in a metal that yields at the hole. A composite does not, and fails at less.")
     if joint.concentration_method == AVERAGE:
         out.append("The net section is worked at its average stress, with no stress concentration, as you ask.")
     formula = [side for side in joint.sides if joint.concentrations(side)[1] in CONCENTRATIONS and joint.concentrations(side)[0][0] is not None]
@@ -719,6 +725,11 @@ def _assumptions(joint: Bolted) -> list[str]:
         if left:
             out.append(f"That relief is a composite's: the whole concentration stays in {_both([joint.called(side) for side in left])}.")
     return out
+
+
+def _averaged(joint: Bolted) -> list[str]:
+    """The members worked at their net section's average stress with nothing said that settles it: neither a material, nor a stress concentration, nor the distance its formula needs."""
+    return [side for side in joint.sides if joint.concentrations(side)[1] == "averaged" and "tension_strength" in joint.members[side]]
 
 
 def _both(names: list[str]) -> str:
@@ -918,11 +929,13 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
         out = {"mode": check["mode"], "member": check["member"], "row": check["row"], "words": words(check), "load": check["load"] / unit, "strength": check["strength"] / stress}
         if joint.width is not None:
             out["force"] = check["load"] * joint.width / force
+        if check["mode"] != "net_section":  # what one bolt of that row carries when it is reached: an allowable for each bolt
+            out["bolt"] = check["load"] * joint.strip * shares[check["row"] - 1] / joint.across[check["row"] - 1] / force
         if joint.half:
             out["on_whole"] = 2 * check["load"] / unit
         elif halves:
             out["on_half"] = check["load"] / 2 / unit  # what an engineer who works half of a symmetric joint calls its load
-        if check.get("concentration") is not None and joint.concentrations(check["member"])[1] not in ("average", "yielded"):
+        if check.get("concentration") is not None and joint.concentrations(check["member"])[1] not in EVEN:
             out["concentration"] = check["concentration"]
         if joint.load is not None:
             out |= {"stress": check["stress"] * joint.load / stress, "margin": check["load"] / joint.load - 1}
@@ -949,7 +962,7 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
             out[side] = {"load": at * joint.carried(side, shares)[number - 1] / unit, "bearing": mine["bearing"]["stress"] * at / stress}
             if net["average"] is not None:
                 out[side]["average"] = net["average"] * at / stress
-            if net["concentration"] is not None and net["stress"] is not None and joint.concentrations(side)[1] not in ("average", "yielded"):
+            if net["concentration"] is not None and net["stress"] is not None and joint.concentrations(side)[1] not in EVEN:
                 out[side] |= {"concentration": net["concentration"], "peak": net["stress"] * at / stress}
         return out
 
@@ -969,6 +982,8 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
     if unchecked:
         report["unchecked"] = [{key: value / (stress if key in ("below", "needed") else length) if isinstance(value, float) else value for key, value in entry.items()} for entry in unchecked]
         report["at_most"] = any(not entry["kept"] for entry in unchecked)  # the failure load is then the most it can carry: one of these may come first
+    if _averaged(joint):
+        report["averaged"] = [joint.called(side) for side in _averaged(joint)]
     if joint.factor > 1:
         report["safety"] = {"factor": joint.factor}
         if first is not None:

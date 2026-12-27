@@ -69,6 +69,11 @@
    "load_in": "left laminate",
    "load_out": "right laminate"
   },
+  "stiffness": {
+   "load_in": 120000.0,
+   "load_out": 120000.0,
+   "ratio": 1.0
+  },
   "length": 32.0,
   "divisions": 1,
   "axis": {
@@ -773,6 +778,22 @@
        "load_out_force": 250.0
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 144.3582963078496,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 125.0
+      },
+      "load_out": {
+       "value": 144.35829630784963,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 125.0
+      }
+     },
      "peak_strain": {
       "value": 0.0323729276108296,
       "step": 1,
@@ -1583,6 +1604,22 @@
        "load_out_force": 386.1251027484589
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 222.9614479778436,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 193.06255137422946
+      },
+      "load_out": {
+       "value": 222.96144797784365,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 193.06255137422946
+      }
+     },
      "peak_strain": {
       "value": 0.05,
       "step": 1,
@@ -2405,6 +2442,22 @@
        "load_out_force": 909.3455661746816
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 515.0605556066399,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 454.6727830873408
+      },
+      "load_out": {
+       "value": 515.0605556066396,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 454.6727830873408
+      }
+     },
      "peak_strain": {
       "value": 0.17,
       "step": 1,
@@ -3408,6 +3461,22 @@
        "load_out_force": 250.0
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 144.25071410364194,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 125.0
+      },
+      "load_out": {
+       "value": 144.25071410364194,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 125.0
+      }
+     },
      "peak_strain": {
       "value": 0.020064743503623906,
       "step": 1,
@@ -4218,6 +4287,22 @@
        "load_out_force": 339.809069423209
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 196.07080369276773,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 169.9045347116045
+      },
+      "load_out": {
+       "value": 196.0708036927677,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 169.9045347116045
+      }
+     },
      "peak_strain": {
       "value": 0.027272727272727268,
       "step": 1,
@@ -5040,6 +5125,22 @@
        "load_out_force": 531.5839765161699
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 305.68170246984124,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 265.7919882580849
+      },
+      "load_out": {
+       "value": 305.6817024698413,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 265.7919882580849
+      }
+     },
      "peak_strain": {
       "value": 0.04727272727272728,
       "step": 1,

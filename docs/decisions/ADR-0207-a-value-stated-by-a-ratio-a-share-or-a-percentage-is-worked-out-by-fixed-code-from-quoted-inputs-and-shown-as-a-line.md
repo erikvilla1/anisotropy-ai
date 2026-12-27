@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-09 ("Yes, computed and shown": "The software does the arithmetic and the plan shows it, like h = 100 mm / 4 = 25 mm, for the engineer to approve.", on the benchmark researcher's card) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md), `api/src/anisotropy_api/derived.py`, `api/src/anisotropy_api/planner.py`, `api/specialists/planners/coupon-plate/specialist.md`, `api/tests/test_derived.py`, `api/tests/test_planner_derived.py`
 - Area: api, assistant
-- Index: A value the statement fixes by a ratio, a share or a percentage of values it writes is worked out by fixed code from the model's quotes of its inputs, and the plan shows the working ("h = 250 mm / 25 = 10 mm") for approval; the model never does arithmetic, and a ratio whose direction the words leave open is asked (accepted 2026-12-09; the coupon and plate planner first; the start of a part from words, a ratio written as a multiple, a count's whole and plies counted in a layup, amendment 1, proposed; a plan holding a worked-out value is answered with its working, amendment 2, proposed; a joint's value written as its working, any sum of the sentence's own numbers, amendment 3, proposed; a coupon's or a plate's too, amendment 4, proposed; a list's own count, and a sum with its name before it, amendment 5, proposed; each number of a working keeps the unit and the meaning the sentence gives it, amendment 6, proposed)
+- Index: A value the statement fixes by a ratio, a share or a percentage of values it writes is worked out by fixed code from the model's quotes of its inputs, and the plan shows the working ("h = 250 mm / 25 = 10 mm") for approval; the model never does arithmetic, and a ratio whose direction the words leave open is asked (accepted 2026-12-09; the coupon and plate planner first; the start of a part from words, a ratio written as a multiple, a count's whole and plies counted in a layup, amendment 1, proposed; a plan holding a worked-out value is answered with its working, amendment 2, proposed; a joint's value written as its working, any sum of the sentence's own numbers, amendment 3, proposed; a coupon's or a plate's too, amendment 4, proposed; a list's own count, and a sum with its name before it, amendment 5, proposed; each number of a working keeps the unit and the meaning the sentence gives it, amendment 6, proposed; a least whole number rounded up, amendment 7, proposed)
 
 ## Context
 
@@ -155,3 +155,13 @@ questions (78), each plainest answer passing the guards to the description wante
 - **Two temperatures are stated as two**, the cure and the service, and the engine takes the change. No difference of them is worked, in one scale or in two.
 
 **Evidence.** `api/tests/test_worked_values.py`, `api/tests/test_joint_planner.py`, `api/tests/test_bolted_planner.py`. The plans that the real model wrote before are read as they were, with the same numbers.
+
+## Amendment 7, 2026-12-27 (a least whole number is rounded up; not yet confirmed by the founder)
+
+**Context.** "Use enough plies that the patch's $`E t`$ is at least that of the panel" fixes the number of plies, 6.991 worked out, and a plan had no way to write 7. A ratio written after a list of stresses ("0.33, 70 GPa") was also given the unit of the value after it.
+
+**Decision.** `ceil( )` may stand once, around a whole working, and only for a count the sentence asks for as a least one ("the fewest", "at least", "how many", "enough"). The line shows both: "= 6.991, rounded up to 7 plies". A Poisson's ratio, a ratio and a factor take no unit from the values beside them.
+
+**Rejected.** Rounding to the nearest: it could give one ply too few. Rounding any count that is not whole: a count that should be whole and is not is a wrong reading, and is refused as before.
+
+**Evidence.** `api/tests/test_worked_values.py`, `api/tests/test_joint_planner.py`.

@@ -436,3 +436,37 @@ test("a size found from the load is said first, with what decides it and the siz
   assert.deepEqual(boltedSizeView(size({ assumptions: ["No width is stated, so every load is a total force and the net section is not worked.", "The bolts in one row share its load equally."] }), report)!.rest,
     ["No width is stated, so every load is a total force and the net section is not worked."]);
 });
+
+test("margins and what one bolt carries are answered in the form asked for, with the factor of safety counted (ADR-0236 amendment 8)", () => {
+  const report = LOADS.report!, first = [...report.checks].filter((c) => typeof c.margin === "number").sort((a, b) => a.margin! - b.margin!)[0];
+  assert.ok(first && report.at!.what === "applied", "the fixture states a load");
+  const shownAs = (value: number) => value.toLocaleString("en-US", { maximumSignificantDigits: 4 }), all = (s: { lead: string; second: string | null; rest: string[] }) => [s.lead, s.second ?? "", ...s.rest];
+  const plain = boltedSaid("margins", report, LOADS.bolted, "What are the reserve factors?");
+  assert.ok(plain.lead.startsWith("The lowest reserve factor is ") && plain.lead.includes(first.words) && plain.lead.includes(`${shownAs(first.margin! + 1)} with no factor of safety applied`));
+  assert.equal(plain.rest.filter((l) => /: reserve factor /.test(l)).length, report.checks.filter((c) => typeof c.margin === "number").length, "a line for every way of failing");
+  const kept = { ...report, safety: { factor: 1.5, margin: (first.margin! + 1) / 1.5 - 1, kept: true } }, factored = boltedSaid("margins", kept, LOADS.bolted, "What are the margins?");
+  assert.ok(factored.lead.includes(`${shownAs((first.margin! + 1) / 1.5)} with the factor of safety of 1.5`) && factored.second!.includes("with the factor of safety of 1.5"));
+  assert.ok(factored.rest.some((l) => l.startsWith("Without the factor of safety it is ")));
+  // a factor the message names and the plan left out is said, here as with every other answer
+  const missed = boltedSaid("margins", report, LOADS.bolted, "What are the margins?", "factor").lead;
+  assert.ok(missed.includes(` with no factor of safety applied, by ${first.words}`) && missed.endsWith(", but part of what you wrote is not counted"), missed);
+  const each = boltedSaid("per_bolt", report, LOADS.bolted, "What does one bolt carry?"), least = Math.min(...report.checks.flatMap((c) => (typeof c.bolt === "number" ? [c.bolt] : [])));
+  assert.ok(each.lead.startsWith(`One bolt carries ${shownAs(least)} `), each.lead);
+  assert.ok(each.rest.includes("These are the loads it fails at, with no factor of safety applied."));
+  assert.ok(boltedSaid("per_bolt", kept, LOADS.bolted).rest.some((l) => l.includes(`the first is ${shownAs(least / 1.5)} `)));
+  for (const line of [...all(plain), ...all(factored), ...all(each)]) assert.deepEqual(bannedIn(line), [], line);
+  assert.equal(asksOf("margins"), "margins");
+  assert.equal(asksOf("per_bolt"), "per_bolt");
+});
+
+test("a plate said to be of nothing, counted as a metal across its holes, says so beside every load and margin it decides (ADR-0236 amendment 8)", () => {
+  const { bolted, report } = JSON.parse(JSON.stringify(ROW)) as { bolted: typeof ROW.bolted; report: BoltedReport };
+  const shear = report.checks.find((c) => c.mode === "shear_out")!;
+  report.checks = report.checks.filter((c) => c.mode !== "shear_out").map((c) => ({ ...c, margin: c.load / 500 - 1 }));
+  Object.assign(report, { averaged: [report.names.inner, report.names.outer], at_most: true, at: { ...report.at!, load: 500, what: "applied" }, not_checked: ["shear-out behind the holes"], asks: ["the distance from the last row to the plate's end"],
+    unchecked: [{ mode: "shear_out", member: shear.member, kept: false }], failure: { ...report.failure!, margin: report.failure!.load / 500 - 1 } });
+  const said = (asks: BoltedAsks) => { const s = boltedSaid(asks, report, bolted); return [s.lead, s.second ?? "", ...s.rest]; };
+  assert.match(said("failure")[1], /^It may fail at less: shear-out behind the holes is not checked, and tension across the holes is counted as in a metal\.$/);
+  const margins = said("margins").filter((line) => /^Tension across the holes/i.test(line) && /reserve factor/.test(line));
+  assert.ok(margins.length && margins.every((line) => /reserve factor at most [^,]+, margin at most /.test(line)), margins.join("\n"));
+});

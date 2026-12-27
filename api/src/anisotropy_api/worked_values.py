@@ -10,11 +10,11 @@ path takes one. The step's line shows the working with its result, so the engine
     sum     = product (("+" | "-") product)*
     product = power (("*" | "/") power)*
     power   = ["-"] atom ["^" whole number]
-    atom    = number [unit] | "pi" | "(" sum ")" | "sqrt" "(" sum ")" | ("sin" | "cos" | "tan") "(" sum ")" | "plies" "(" layup ")"
+    atom    = number [unit] | "pi" | "(" sum ")" | "sqrt" "(" sum ")" | ("sin" | "cos" | "tan") "(" sum ")" | "plies" "(" layup ")" | "ceil" "(" sum ")"
 
 1, 2 and 4 need not be written (a half, both sides, a circle's area); any other number must be, in digits or in words, and a working of nothing
 else is none. A unit is the one the sentence gives that number: beside it, at the end of its list ("9, 6 and 5 kN"), or over its column. An angle has
-its degrees. One number alone is no working: it is a value to copy, held to the sentence as every copied value is (`plain_value`).
+its degrees. "ceil" is the least whole number that is enough, where the sentence asks for one: the fewest plies that make a stiffness. One number alone is no working: it is a value to copy, held to the sentence as every copied value is (`plain_value`).
 """
 
 from __future__ import annotations
@@ -57,7 +57,11 @@ _ENGINE = {**{name: (factor, _DIMENSION[dimension]) for name, (dimension, factor
            "N": (1.0, _of(1, 0, 0)), "kN": (1e3, _of(1, 0, 0)), "lb": (LBF, _of(1, 0, 0)), "kip": (1e3 * LBF, _of(1, 0, 0)), "%": (0.01, NONE)}
 _WORD = r"(?:°\s*[cfCF]\b|[%\"'°]|[a-zA-Zµμ][a-zA-Zµμεϵ]*)"
 _UNIT = re.compile(rf"\s*-?\s*({_WORD}(?:\s*\^\s*[234])?(?:\s*/\s*{_WORD}(?:\s*\^\s*[234])?)?)")
-_NAMES = frozenset({"pi", "sqrt", "sin", "cos", "tan", "plies"})
+_NAMES = frozenset({"pi", "sqrt", "sin", "cos", "tan", "plies", "ceil"})
+# a sentence that wants the least whole number that is enough: "the fewest whole plies", "at least as stiff", "how many plies does it need"
+_ENOUGH = re.compile(r"\b(?:how\s+many|(?:what|which)\s+number|number\s+of|few(?:est)?|least|minimum|min|smallest|lowest|whole|round\w*|enough|no\s+less|not\s+less|or\s+more|match\w*|equals?)\b", re.I)
+# what names a number with no unit right before it, whatever list goes on after it: "nu = 0.30, 0.15 mm thick"
+_PURE = re.compile(r"(?:\b(?:nu(?:_?\w{1,3})?|poisson(?:['’]?s)?(?:\s+ratio)?|ratio|factor|fraction)|[νυ](?:_?\w{1,3})?)\s*(?:=|:|\bof\b|\bis\b|\s)\s*$", re.I)
 _ANGLES = frozenset({"deg", "degree", "degrees", "°", "rad", "radian", "radians"})
 _NEXT = re.compile(rf"\s*(?:,|;|&|\*|/|-|\bx\b|\b(?:and|or|to|by|then)\b)(?:\s*\b(?:and|or|then)\b)?\s*(?:{_NUMBER.pattern})")  # from one number of a list to the next
 # what a number with no unit counts, with the size it may have between ("sixteen 6 mm bolts"): never a size
@@ -136,7 +140,7 @@ def _beside(sentence: str, value: float) -> list[tuple[float, Dims] | None]:
     out = []
     for found in _places(sentence, value):
         at, after = found.end(), _unit_at(sentence, found.end())
-        for _ in range(12):
+        for _ in range(0 if _PURE.search(sentence[max(0, found.start() - 40):found.start()]) else 12):
             if after or not (more := _NEXT.match(sentence, at)):
                 break
             at = more.end()
@@ -254,7 +258,7 @@ class _Reader:
         rest = self.text[self.at:]
         if re.match(r"\s*\(", rest):
             return self._bracket()
-        name = re.match(r"\s*(pi|sqrt|sin|cos|tan|plies)\b", rest)
+        name = re.match(r"\s*(pi|sqrt|sin|cos|tan|plies|ceil)\b", rest)
         if name:
             self.at += name.end()
             if name[1] == "pi":
@@ -262,6 +266,8 @@ class _Reader:
                 return math.pi, NONE
             if name[1] == "plies":
                 return self._plies()
+            if name[1] == "ceil":
+                return self._enough()
             self.said.append(name[1])
             self.steps += 1
             outside, self.angle = self.angle, False if name[1] != "sqrt" else self.angle
@@ -287,6 +293,17 @@ class _Reader:
         self.steps, self.sourced = self.steps + 1, True
         self.said.append(f"{count} plies")
         return float(count), NONE
+
+    def _enough(self) -> tuple[float, Dims]:
+        if not _ENOUGH.search(self.sentence):
+            raise NotWorked("ceil( ) is the least whole number that is enough, and the sentence asks for none")
+        value, dims = self._bracket()
+        if dims != NONE:
+            raise NotWorked(f"ceil( ) is of a plain number, and this comes to {SAID.get(dims, 'another kind of value')}")
+        self.steps += 1
+        whole = float(math.ceil(value - 1e-9 * abs(value)))
+        self.said[-1] = f" = {value:.4g}, rounded up to {whole:g})"
+        return whole, NONE
 
     def _number(self) -> tuple[float, Dims]:
         start = re.match(r"\s*", self.text[self.at:]).end() + self.at
@@ -414,6 +431,8 @@ def work(written: str, unit: str | None, kind: str, sentence: str, count_plies: 
     said = re.sub(r"\^2\b", "²", "".join(reader.said)).replace("^3", "³").replace("^4", "⁴")
     if wanted == NONE:
         tidy = float(f"{value:.12g}")
+        if text.startswith("ceil") and said.endswith(f"rounded up to {tidy:g})"):  # the whole of it: its brackets say nothing
+            return Worked(tidy, None, said[1:-1])
         return Worked(tidy, None, f"{said} = {tidy:.6g}")
     named = [name for text_ in ([unit] if unit else []) + reader.units if (name := _engine_unit(text_, wanted, kind))]
     inches = sum(bool(re.search(r"\b(?:in|inch|inches|lbs?|lbf|psi|ksi|msi|kips?|mils?|ft)\b|\"", u, re.I)) for u in reader.units)
@@ -451,6 +470,8 @@ def worked_entry(path: str, written: str, unit: str | None, kind: str | None, se
             return {"path": path, "value": found.value, "unit": found.unit} | said, None
         if found.value < 1 or abs(found.value - round(found.value)) > 1e-6:
             raise NotWorked(f"it comes to {found.value:g}, and a count is a whole number")
+        if said and path.endswith("_plies") and "rounded up to" in said["worked"]:  # what it counts, as the sentence asked how many
+            said["worked"] += " plies" if round(found.value) != 1 else " ply"
         return {"path": path, "value": round(found.value), "unit": None} | said, None
     except NotWorked as why:
         return None, f"{path}: the working {written!r} gives no value: {why}"

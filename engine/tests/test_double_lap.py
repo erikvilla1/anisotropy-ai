@@ -39,6 +39,8 @@ def is_load(path: tuple) -> bool:
         return key in ("load", "long_load", "value") or above[-1] == "loads"
     if "long_bond" in above:
         return True
+    if above[:1] == ["stiffness"]:  # E t of the whole middle and of both outer adherends together; their ratio is the half's own
+        return key != "ratio"
     if key == "shear" and "interaction" in above:  # the shear load a step boundary takes
         return True
     if key in ("shear", "average_shear", "peak", "ratio", "factor", "percent", "thickness") or "strains" in above or "bond_holds" in above:  # the last is a load over a load

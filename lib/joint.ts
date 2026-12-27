@@ -161,7 +161,6 @@ export function withValue(joint: JointTable, path: string, value: JointValue | u
     next.adherends = { ...next.adherends, [side]: row };
     next.steps = next.steps.map((step) => Object.fromEntries(Object.entries(step).filter(([key]) => key !== `${side}_modulus`)) as JointStep);
   }
-  if (next.applied && next.applied.load === undefined && next.applied.shear === undefined) delete next.applied; // a width is the load's: with no load there is none
   if (next.transverse && !next.adherends.load_in.transverse_shear_modulus && !next.adherends.load_out.transverse_shear_modulus) delete next.transverse; // a share of nothing
   return next;
 }
@@ -226,6 +225,8 @@ export type JointState = { load: number; shear_load?: number; /** the load over 
   /** of a doubler (amendment 40), in place of the steps' loads: the most it carries, all of it passed by the bond, and where; and each step's transfer length */
   doubler_load?: { load: number; step: number; x: number; at?: number }; doubler_shear?: { load: number; step: number; x: number; at?: number }; transfer_lengths?: number[];
   step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[];
+  /** each adherend's largest average stress along the load, its force over its thickness, and where; and `full`, where it carries the whole load past the bond (amendment 47); absent from an older answer and under two loads at once */
+  adherend_stress?: Record<"load_in" | "load_out", { value: number; step: number; x: number; at?: number; full?: number }>;
   /** Of an adhesive with its plastic strain stated (amendment 21): its largest shear strain and where, the lengths that have yielded, the
    * length still elastic, and the shear strain at the curve's points. */
   peak_strain?: JointPeak; yielded?: JointYielded[]; elastic_length?: number; strain_curve?: number[] };
@@ -311,13 +312,15 @@ export type JointReport = {
   loading?: "load" | "shear" | "both";
   /** The temperature change it is worked with (amendment 24), in its own degrees, with the two temperatures where they are stated. */
   temperature?: { change: number; unit: string; cure?: number; service?: number };
+  /** each adherend's modulus times its thickness where it carries the whole load, of a double lap both outer ones together, and the load-out one's over the other's (amendment 47) */
+  stiffness?: { load_in: number; load_out: number; ratio: number };
   length: number;
   divisions: number;
   /** The end the positions are measured from and the position written there (amendment 12); absent from an older answer. */
   axis?: { from: "load_in" | "load_out"; offset: number };
   /** With the width the load acts on stated (amendment 9): the width, and the load stated as a total force on it with its unit. */
   width?: number | null;
-  total?: { unit: string; load: number } | null;
+  total?: { unit: string; load: number | null } | null;
   adhesives: JointAdhesiveAnswer[];
 };
 export type JointAnswer = { run_id: string | null; engine_version: string; joint: JointTable; report: JointReport };
@@ -886,7 +889,8 @@ export function jointTotals(report: JointReport): string | null {
   const breaking = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => typeof a.breaks?.total === "number");
   const expected = !breaking.length ? "" : report.adhesives.length === 1 ? `; the joint is expected to ${failSaid(breaking[0].a.breaks)} at ${said(breaking[0].a.breaks!.total as number)}`
     : `; the joint is expected to fail at: ${breaking.map(({ a, i }) => `${adhesiveName(a, i)} ${said(a.breaks!.total as number)}`).join(", ")}`;
-  return `On the ${shown(report.width)} ${unitText(report.units.length)} width: ${said(report.total.load)} applied${limits}${failures}${expected}`;
+  const applied = typeof report.total.load === "number" ? `${said(report.total.load)} applied` : "", found = `${limits}${failures}${expected}`;
+  return applied || found ? `On the ${shown(report.width)} ${unitText(report.units.length)} width: ${applied}${applied ? found : found.replace(/^[;,]\s*(?:and\s+)?/, "")}` : null;
 }
 
 /** Which load the result is shown at: the load stated, each adhesive's own elastic limit load, the load each fails at (amendment 21), or the one that

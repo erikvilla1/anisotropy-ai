@@ -19,6 +19,7 @@ from anisotropy_engine.joint import describe_joint, described_words, joint_from_
 from anisotropy_api import access
 from anisotropy_api import joint_planner as jp
 from anisotropy_api.main import JOINT_PLANS, RUN_ID_HEADER, app
+from anisotropy_api.new_plies import one_angle_written
 from anisotropy_api.records import STALE_JOINT
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
@@ -2023,3 +2024,68 @@ def test_how_an_answer_is_set_out_is_no_result_left_out():
     ask = INDIRECT_ASK + " Put both in a small table with units, to three significant figures."
     assert checked(indirect(OVERLAP, STRESSED), ask, {}).reasons == []
     assert checked(indirect(OVERLAP, STRESSED), INDIRECT_ASK + " Report the elastic limit load too.", {}).reasons != []
+
+
+# ------------------------------------------------- plies along the load, a width with no load, a count by a rule (ADR-0184 amendment 47)
+
+STIFF_ASK = ("A 2 mm steel strip of 200 GPa is cut right through and gets a one-sided patch of 0.2 mm plies, all along the load, with E1 = 140 GPa and F1t = 1900 MPa. The bond is 30 mm long "
+            "on each side with a paste 7 mils thick of 850 MPa shear modulus and 28 MPa shear strength, and the strip is 45 mm wide. How many plies make the patch at least as stiff as the strip? "
+            "What load does the paste take? What is the stress in the patch at that load?")
+STIFF_RULE = [said("units", "mm-MPa"), said("adherends.load_in.modulus", "200", "GPa"), said("steps.all.load_in_thickness", "2", "mm"), said("adherends.load_out.layup", "0"),
+         said("adherends.load_out.ply_thickness", "0.2", "mm"), said("adherends.load_out.E1", "140", "GPa"), said("adherends.load_out.F1t", "1900", "MPa"), said("steps.1.length", "30", "mm"),
+         said("steps.all.load_out_plies", "=ceil(200 GPa*2 mm/(140 GPa*0.2 mm))"), said("adhesives.1.thickness", "7", "mils"), said("adhesives.1.shear_modulus", "850", "MPa"),
+         said("adhesives.1.shear_strength", "28", "MPa"), said("applied.width", "45", "mm")]
+
+
+def test_plies_along_the_load_need_no_more_than_their_own_modulus_and_a_rule_gives_their_number():
+    raw = plan(step("describe", STIFF_ASK.split(". ")[0], stated=STIFF_RULE, whole=True),
+               step("answer", "How many plies make the patch at least as stiff as the strip?", question="How many plies make the patch at least as stiff as the strip?", asks="stiffness"),
+               step("answer", "What load does the paste take?", question="What load does the paste take?", asks="limit"),
+               step("answer", "What is the stress in the patch at that load?", question="What is the stress in the patch at that load?", asks="stress"))
+    result = checked(raw, STIFF_ASK, {})
+    assert result.ok, result.reasons
+    entries = {entry["path"]: entry for entry in result.steps[0]["change"]["stated"]}
+    assert (entries["adherends.load_out.modulus"]["value"], entries["adherends.load_out.tension_strength"]["value"]) == (140, 1900)
+    assert not {"adherends.load_out.layup", "adherends.load_out.E1"} & set(entries)
+    assert entries["steps.all.load_out_plies"]["value"] == 15 and "rounded up to 15 plies" in result.steps[0]["line"]
+    assert entries["applied.width"]["value"] == 45 and result.question is None
+    table = jp.described({}, result.steps)
+    assert table["steps"][0]["load_out_thickness"] == pytest.approx(3.0) and table["adhesives"][0]["thickness"] == pytest.approx(0.007 * 25.4) and table["applied"] == {"width": 45.0}
+
+
+@pytest.mark.parametrize("said_so, every", [
+    ("The patch has 8 plies, all along the load.", True), ("0.2 mm plies along the load", True), ("All of the plies lie along the load.", True), ("Its 12 plies run in the load direction", True),
+    ("Every fibre in the load direction", True), ("carbon plies with their fibres along the load", True),
+    ("A quarter of the plies lie along the load.", False), ("Two of the eight plies lie along the load.", False), ("Only the outer plies are parallel to the load.", False),
+    ("The surface ply is along the load.", False), ("The plies drop off along the load.", False), ("The plies step down 5 mm at a time in the load direction.", False),
+    ("The 45 degree plies carry little and the fibres along the load carry most.", False),
+    ("Four plies lie along the load and four across it.", False), ("Five plies along the load and three at right angles.", False), ("The plies lie along the load, except two.", False),
+    ("Every second ply lies along the load.", False), ("Alternate plies lie along the load.", False), ("Woven plies along the load", False), ("The plies lie along the load and the rest are perpendicular to it.", False),
+    ("The 8 plies along the load run across the whole joint.", True),
+])
+def test_plies_are_all_along_the_load_only_where_every_one_is_said_to_be(said_so, every):
+    assert one_angle_written(0, said_so) is every
+
+
+def test_a_layup_and_another_count_of_plies_are_left_for_the_engine_to_refuse():
+    ask = "The patch is [0/0] and 8 plies of 0.2 mm with E1 = 140 GPa."
+    stated = [said("adherends.load_out.layup", "[0/0]"), said("adherends.load_out.ply_thickness", "0.2", "mm"), said("adherends.load_out.E1", "140", "GPa"), said("steps.all.load_out_plies", "8")]
+    out, reasons = jp._stated(stated, ask)
+    assert not reasons and {entry["path"] for entry in out} >= {"adherends.load_out.layup", "adherends.load_out.E1"}
+    alike, _ = jp._stated([*stated[1:3], said("adherends.load_out.layup", "[0]8"), stated[3]], "The patch is [0]8, 8 plies of 0.2 mm with E1 = 140 GPa.")
+    assert "adherends.load_out.modulus" in {entry["path"] for entry in alike}
+
+
+@pytest.mark.parametrize("layup, more, kept", [
+    ("[0]8", [], False), ("0", [], False), ("[0/90]s", [], True),
+    ("0", [said("adherends.load_out.E2", "9", "GPa"), said("adherends.load_out.G12", "5", "GPa"), said("adherends.load_out.nu12", "0.3")], True),  # its whole ply is there: worked by its plies, as before
+])
+def test_an_adherend_is_left_in_its_plies_where_its_modulus_is_not_e1_alone(layup, more, kept):
+    ask = f"The patch is {'an all-zero laminate' if layup == '0' else layup} of 0.125 mm plies with E1 = 140 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3."
+    out, reasons = jp._stated([said("adherends.load_out.layup", layup), said("adherends.load_out.ply_thickness", "0.125", "mm"), said("adherends.load_out.E1", "140", "GPa"), *more], ask)
+    assert not reasons, reasons
+    paths = {entry["path"]: entry["value"] for entry in out}
+    assert ("adherends.load_out.layup" in paths) is kept and ("adherends.load_out.modulus" in paths) is not kept
+    assert paths.get("steps.all.load_out_plies") == (8 if layup == "[0]8" else None)
+    sheared, _ = jp._stated([said("adherends.load_out.layup", "0"), said("adherends.load_out.E1", "140", "GPa"), said("applied.shear", "100", "N/mm")], "Plies along the load with E1 = 140 GPa under a shear flow of 100 N/mm.")
+    assert "adherends.load_out.layup" in {entry["path"] for entry in sheared}, "a load in its plane shears it, so its shear modulus is needed"

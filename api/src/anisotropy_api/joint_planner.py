@@ -30,6 +30,7 @@ from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compare
 from anisotropy_engine.joint_design import AIMS, DESIGN_PATHS, GOALS, design_joint, improve_joint
 from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES as MIDDLE_SIDES, ORIGINS, SYMBOLS, adherend_shear_effect, joint_formula, symbol, symbol_in
 from anisotropy_engine.joint_formula_steps import stepped_formula
+from anisotropy_engine.layup_text import layup_angles
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
 from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
@@ -52,7 +53,7 @@ DESIGN_WORDS = {"design.damage": "how long the damage, the hole or the cut is al
                                            "is worked out and added to it, never by you", "design.load": "the load per unit width it has to carry at least", "design.aim": "strongest where the sentence wants the most load it can hold, lightest where it wants the least weight; left out where it says neither"}
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
-JOINT_ASKS = ("limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "equations", "design", "place", "outside", "whole")
+JOINT_ASKS = ("limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "equations", "design", "place", "outside", "whole", "stress", "average", "stiffness")
 # How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
 ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "breaks": "the load the joint is expected to fail at, and what breaks first",
               "yielded": "the plastic zone's length and the adhesive's shear strain",
@@ -62,14 +63,16 @@ ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesi
               "peak": "the largest shear stress", "stations": "the adhesive's shear stress along each step, its start and end included",
               "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "equations": "each step's constants and the equations of the loads between the steps",
               "design": "the load at the shear strain stated", "place": "at the place asked",
-              "outside": "what the calculation leaves out", "whole": "the result as a whole"}
+              "outside": "what the calculation leaves out", "whole": "the result as a whole", "stress": "each adherend's own largest average stress along the load",
+              "average": "the adhesive's average shear stress, with the largest over it", "stiffness": "each adherend's stiffness, its modulus times its thickness, and the ratio of the two"}
 # The form of an answer (amendment 31), as the model that read the question says it: a number, a curve, an explanation or a comparison. A form
 # the thing asked cannot take is no reason to refuse the plan: the answer then takes that thing's own, the first of its row here.
 JOINT_FORMS = ("number", "curve", "explanation", "comparison")
 FORMS_OF = {"limit": ("number", "comparison", "explanation"), "failure": ("number", "comparison", "explanation"), "breaks": ("number", "comparison", "explanation"), "yielded": ("number", "curve", "explanation"),
             "combined": ("comparison", "number", "explanation"), "transverse": ("comparison", "number", "explanation"), "bondline": ("curve", "number", "comparison", "explanation"),
             "temperature": ("number", "comparison", "curve", "explanation"), "peak": ("number", "curve", "comparison", "explanation"), "stations": ("curve", "number"),
-            "forces": ("curve", "number"), "steps": ("comparison", "number"), "equations": ("number", "explanation"), "design": ("number", "curve", "comparison", "explanation"), "place": ("number",), "outside": ("explanation",), "whole": ("number", "curve", "comparison", "explanation")}
+            "forces": ("curve", "number"), "steps": ("comparison", "number"), "equations": ("number", "explanation"), "design": ("number", "curve", "comparison", "explanation"), "place": ("number",), "outside": ("explanation",), "whole": ("number", "curve", "comparison", "explanation"),
+            "stress": ("number", "comparison", "explanation"), "average": ("number", "comparison", "explanation"), "stiffness": ("number", "comparison", "explanation")}
 
 
 def form_of(asks: str, form: Any) -> str:
@@ -191,7 +194,7 @@ PATH_WORDS = {
                      "own length; never a load along the joint, which pulls the bond in shear too. 0 takes off the one the joint holds",
     "applied.force": "the load as a total force, tension positive, where the sentence writes a force and not a load per unit width; "
                      "with applied.width, and the joint's load per unit width is worked out from the two",
-    "applied.width": "the width the load acts on (the joint's width across the load), where the sentence writes it",
+    "applied.width": "the width the load acts on (the joint's width across the load), where the sentence writes it, also with no load stated",
     "held.<n>.load": "a load along the joint (Nx) held while the shear load is raised to the elastic limit, where the sentence asks the limit of one "
                      "with the other held at a value; one held load for each case it asks, numbered from 1, each a single value",
     "held.<n>.load_share": "the same held load where the sentence gives it as a share of its own elastic limit (Nx = 0.25 of (Nx) at its elastic "
@@ -492,7 +495,7 @@ CRITERION_WRITTEN = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b", 
 
 
 _MEASURED = {name for kind in ("modulus", "length", "N") for name in units_of(kind)}  # what says which units a joint is stated in
-_INCH_POUND = {"in", "psi", "ksi", "Msi", "lb/in", "kip/in"}
+_INCH_POUND = {"in", "mil", "psi", "ksi", "Msi", "lb/in", "kip/in"}
 _PER_METRE = re.compile(r"\bSI\b|\b[kM]?N\s*/\s*m\b|\b[kM]?N\s+per\s+met(?:re|er)\b")
 
 
@@ -649,7 +652,37 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             reasons.append(unit_reason or missing)
             continue
         out.append({"path": path, "value": float(value), "unit": converted})
-    return out, reasons
+    return _along_fibres(out), reasons
+
+
+def _along_fibres(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """An adherend whose every ply lies along the load, stated by E1 and not by all four of its ply's constants: under a load along its fibres its modulus is E1 and
+    its strength F1t or F1c, so it is stated by those, and nothing is asked for that the answer does not hold (ADR-0184 amendment 47). One whose layup and stated
+    count of plies differ is left as written, for the engine to refuse. A load in the joint's plane shears
+    it, and it is then left as written. A layup of several plies written with its ply's thickness gives the adherend's too, where nothing else does."""
+    for side in ("load_in", "load_out"):
+        at = {entry["path"].rpartition(".")[2]: entry for entry in entries if entry["path"].startswith(f"adherends.{side}.")}
+        angles = layup_angles(str(at["layup"]["value"])) if "layup" in at else None
+        if not angles or any(angles) or "E1" not in at or {"E2", "G12", "nu12"} <= set(at) or "modulus" in at or any(entry["path"].startswith("applied.shear") for entry in entries):
+            continue
+        counts = [entry["value"] for entry in entries if entry["path"].rpartition(".")[2] == f"{side}_plies" and isinstance(entry["value"], (int, float))]
+        if len(angles) > 1 and counts and max(counts) != len(angles):
+            continue
+        thick = [f"{side}_thickness", f"{side}_plies"]
+        counted = len(angles) > 1 and "ply_thickness" in at and not any(entry["path"].rpartition(".")[2] in thick for entry in entries) and "plies_per_step" not in at
+        out = []
+        for entry in entries:
+            key = entry["path"].rpartition(".")[2] if entry["path"].startswith(f"adherends.{side}.") else None
+            if key == "E1":
+                out.append({**entry, "path": f"adherends.{side}.modulus", "worked": f"every ply along the load, so its modulus is E1 = {entry['value']:g} {entry['unit'] or ''}".strip()})
+            elif key in ("F1t", "F1c"):
+                out.append({**entry, "path": f"adherends.{side}.{'tension' if key == 'F1t' else 'compression'}_strength"})
+            elif key == "layup" and counted:
+                out.append({"path": f"steps.all.{side}_plies", "value": len(angles), "unit": None})
+            elif key not in ("layup", "plies_dropped_at", "E2", "G12", "nu12", "F2t", "F2c", "F6"):
+                out.append(entry)
+        entries = out
+    return entries
 
 
 # a temperature's scale where a sentence writes one: "°F", "deg C", "degrees Fahrenheit", "300 F", "per K", "177C"
@@ -1294,8 +1327,6 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if written or not typical:
             entries, wrong = _stated(written, sentence)
             reasons = [*reasons, *wrong]
-        if whole and not any(entry["path"] in ("applied.load", "applied.shear", "applied.force", "applied.shear_force") for entry in entries):
-            entries = [entry for entry in entries if entry["path"] != "applied.width"]  # a width with no load on it turns nothing here
         if len(built := _from_its_tip(entries, sentence)) < len(entries):
             entries, over = built, True
         if not reasons:

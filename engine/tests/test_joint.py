@@ -429,8 +429,6 @@ def test_a_width_is_kept_beside_the_load_and_converted_with_it():
 def test_a_total_force_that_cannot_be_read_is_refused_in_words(entries, words):
     with pytest.raises(ValueError, match=words):
         describe_joint(joint(), [said(*entry) for entry in entries])
-    with pytest.raises(ValueError, match="The width the load acts on is stated with the load"):
-        describe_joint({"units": "mm-MPa"}, [said("applied.width", 40, "mm")], whole=True)
 
 
 # ----------------------------------------------------------------------------------------------- positions (ADR-0184 amendment 12)
@@ -625,3 +623,64 @@ def test_a_long_bond_is_one_that_a_longer_one_does_not_change():
     with pytest.raises(MissingValues) as lacks:  # nothing is worked for a bond whose other values are not there
         describe_joint({}, [entry for entry in entries if entry["path"] != "adhesives.1.thickness"], True)
     assert lacks.value.missing == ["the adhesive's thickness"] or len(lacks.value.missing) == 1
+
+
+# ---------------------------------------------------- each adherend's own stress and stiffness, and a width with no load (ADR-0184 amendment 47)
+
+def test_each_adherends_average_stress_is_its_load_over_its_thickness():
+    stepped = joint_report(joint_from_dict(joint()))["adhesives"][0]["at_load"]
+    boundaries, steps = stepped["boundaries"], joint()["steps"]
+    for side in ("load_in", "load_out"):  # between a lap's step ends each adherend's load only falls or only grows, so the largest is at a step's end, in the step
+        most = max(boundaries[k + end][f"{side}_force"] / step[f"{side}_thickness"] for k, step in enumerate(steps) for end in (0, 1))
+        assert stepped["adherend_stress"][side]["value"] == pytest.approx(most)
+    # past the bond each carries the whole load on its full thickness
+    assert (stepped["adherend_stress"]["load_in"]["full"], stepped["adherend_stress"]["load_out"]["full"]) == (pytest.approx(300 / 3), pytest.approx(300 / 2.5))
+    # a double lap: the middle plate at the whole load over its thickness, each outer strap at half the load over its own
+    double = joint_report(joint_from_dict(joint(middle="load_in", steps=[{"length": 40, "load_in_thickness": 5.0, "load_out_thickness": 2.0}])))
+    own = double["adhesives"][0]["at_load"]["adherend_stress"]
+    assert (own["load_in"]["value"], own["load_out"]["value"]) == (pytest.approx(300 / 5), pytest.approx(300 / 2 / 2))
+    assert (own["load_in"]["x"], own["load_out"]["x"]) == (0.0, 40.0)
+
+
+def test_a_long_doublers_stress_is_its_share_by_stiffness():
+    report = joint_report(joint_from_dict(joint(doubler="load_out", steps=[{"length": 400, "load_in_thickness": 3.0, "load_out_thickness": 1.0}])))
+    own, share = report["adhesives"][0]["at_load"]["adherend_stress"], 70000 * 1 / (70000 * 1 + 55000 * 3)
+    assert own["load_out"]["value"] == pytest.approx(300 * share / 1.0, rel=1e-6) and own["load_in"]["value"] == pytest.approx(300 / 3)
+    assert type(own["load_out"]["value"]) is float and "full" not in own["load_out"] and own["load_in"]["full"] == pytest.approx(300 / 3)
+
+
+def test_the_adherends_stiffness_and_its_ratio():
+    assert joint_report(joint_from_dict(joint()))["stiffness"] == {"load_in": pytest.approx(55000 * 3), "load_out": pytest.approx(70000 * 2.5), "ratio": pytest.approx(70000 * 2.5 / (55000 * 3))}
+    both = joint_report(joint_from_dict(joint(middle="load_in", steps=[{"length": 40, "load_in_thickness": 5.0, "load_out_thickness": 2.0}])))["stiffness"]
+    assert (both["load_in"], both["load_out"]) == (pytest.approx(55000 * 5), pytest.approx(70000 * 2 * 2))
+    assert both["ratio"] == pytest.approx(2 * 2.0 * 70000 / (55000 * 5))  # both straps together over the plate
+
+
+def test_a_width_with_no_load_gives_each_load_found_as_a_total_on_it():
+    table = joint()
+    del table["applied"]
+    free = joint_report(joint_from_dict(table))["adhesives"][0]
+    entries = [said("applied.width", 80, "mm")]
+    wide = describe_joint(table, entries)
+    assert wide["applied"] == {"width": 80.0} and "a width of 80 mm, for each load as a total on it" in described_words(wide, entries)
+    report = joint_report(joint_from_dict(wide))
+    assert report["adhesives"][0]["at_load"] is None and report["total"] == {"unit": "N", "load": None}
+    assert report["adhesives"][0]["elastic_limit_load"] == pytest.approx(free["elastic_limit_load"])
+    assert report["adhesives"][0]["elastic_limit_total"] == pytest.approx(80 * free["elastic_limit_load"])
+
+
+def test_a_thickness_in_mils_is_thousandths_of_an_inch():
+    table = describe_joint(joint(units="US"), [said("adhesives.1.thickness", 6, "mil")])
+    assert table["adhesives"][0]["thickness"] == pytest.approx(0.006)
+
+
+def test_the_largest_stress_inside_a_step_where_the_load_turns_back_is_found_as_the_lap_itself_finds_it():
+    # a strap thick in its middle step draws more load there than its thin end can keep, and hands some back
+    steps = [{"length": 60, "load_in_thickness": 3.0, "load_out_thickness": 1.0}, {"length": 80, "load_in_thickness": 1.0, "load_out_thickness": 6.0},
+             {"length": 60, "load_in_thickness": 3.0, "load_out_thickness": 1.5}]
+    data = joint(steps=steps)
+    lap = lap_from_dict({"units": "mm-MPa", "adhesive": {"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35},
+                         "steps": [{"length": s["length"], "outer_thickness": s["load_out_thickness"], "outer_modulus": 70000,
+                                    "inner_thickness": s["load_in_thickness"], "inner_modulus": 55000} for s in steps], "applied": {"load": 300}})
+    rows, own = abs(lap.adherend_stresses()) / 1e6, joint_report(joint_from_dict(data))["adhesives"][0]["at_load"]["adherend_stress"]
+    assert (own["load_out"]["value"], own["load_in"]["value"]) == (pytest.approx(rows[:, 0].max(), rel=1e-3), pytest.approx(rows[:, 1].max(), rel=1e-3))

@@ -64,6 +64,11 @@
    "load_in": "left laminate",
    "load_out": "right laminate"
   },
+  "stiffness": {
+   "load_in": 120000.0,
+   "load_out": 120000.0,
+   "ratio": 1.0
+  },
   "length": 32.0,
   "divisions": 1,
   "axis": {
@@ -767,7 +772,23 @@
        "load_in_force": 0.0,
        "load_out_force": 250.0
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 144.3582963078496,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 125.0
+      },
+      "load_out": {
+       "value": 144.35829630784963,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 125.0
+      }
+     }
     },
     "elastic_limit_load": 386.1251027484589,
     "elastic_limit_total": null,
@@ -1469,7 +1490,23 @@
        "load_in_force": 0.0,
        "load_out_force": 386.1251027484589
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 222.9614479778436,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 193.06255137422946
+      },
+      "load_out": {
+       "value": 222.96144797784365,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 193.06255137422946
+      }
+     }
     },
     "equations": {
      "load": 250.0,
@@ -2261,7 +2298,23 @@
        "load_in_force": 0.0,
        "load_out_force": 250.0
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 144.25071410364194,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 125.0
+      },
+      "load_out": {
+       "value": 144.25071410364194,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 125.0
+      }
+     }
     },
     "elastic_limit_load": 339.809069423209,
     "elastic_limit_total": null,
@@ -2963,7 +3016,23 @@
        "load_in_force": 0.0,
        "load_out_force": 339.809069423209
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 196.07080369276773,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 169.9045347116045
+      },
+      "load_out": {
+       "value": 196.0708036927677,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 169.9045347116045
+      }
+     }
     },
     "equations": {
      "load": 250.0,

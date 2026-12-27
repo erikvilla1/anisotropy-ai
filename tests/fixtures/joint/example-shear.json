@@ -764,7 +764,23 @@
        "load_in_force": 0.0,
        "load_out_force": 120.0
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 60.0,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 60.0
+      },
+      "load_out": {
+       "value": 106.68486694666711,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 60.0
+      }
+     }
     },
     "elastic_limit_load": 137.27258436745026,
     "elastic_limit_total": null,
@@ -1466,7 +1482,23 @@
        "load_in_force": 0.0,
        "load_out_force": 137.27258436745026
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 68.63629218372513,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 68.63629218372513
+      },
+      "load_out": {
+       "value": 122.04089498888807,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 68.63629218372513
+      }
+     }
     },
     "interaction": {
      "alone": {

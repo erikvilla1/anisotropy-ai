@@ -368,6 +368,7 @@
      "words": "bearing in the plate",
      "load": 1322.2222222222222,
      "strength": 850.0,
+     "bolt": 47600.00000000001,
      "on_half": 661.1111111111111
     },
     {
@@ -377,6 +378,7 @@
      "words": "bearing in the straps",
      "load": 1511.1111111111109,
      "strength": 850.0,
+     "bolt": 54399.99999999999,
      "on_half": 755.5555555555554
     },
     {
@@ -386,6 +388,7 @@
      "words": "shear-out behind the holes in the plate",
      "load": 1669.4999999999998,
      "strength": 270.0,
+     "bolt": 60102.0,
      "on_half": 834.7499999999999
     },
     {
@@ -395,6 +398,7 @@
      "words": "shear of the bolts",
      "load": 1787.217154042193,
      "strength": 640.0,
+     "bolt": 64339.817545518956,
      "on_half": 893.6085770210965
     },
     {
@@ -404,6 +408,7 @@
      "words": "shear-out behind the holes in the straps",
      "load": 1908.0,
      "strength": 270.0,
+     "bolt": 68688.00000000001,
      "on_half": 954.0
     }
    ],

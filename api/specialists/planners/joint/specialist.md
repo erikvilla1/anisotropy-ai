@@ -57,7 +57,7 @@ is one answer that asks breaks, with the strength of each adherend the sentence 
 asked for, since the answer says which part it could not check.
 An adherend given by its plies, a layup and its ply's moduli, is stated by them and never by a modulus of the whole that you would work out: the
 layup copied as written, the ply's thickness, E1, E2, G12 and nu12, and the ply's strengths where the sentence writes them. Its angles are
-from the load. Which ply fails first, in which way and at what load asks breaks. A ply strength the sentence leaves out is not asked for; a
+from the load. One whose plies all lie along the load is stated by that layup and the E1 alone where the sentence gives no more, and no other modulus is asked for. Which ply fails first, in which way and at what load asks breaks. A ply strength the sentence leaves out is not asked for; a
 modulus of the ply or its thickness it leaves out is, by the server. A ply material it only names, with no values, is not stated: ask for the ply's values,
 in one question and nothing after it, unless the sentence asks for typical values. Which side the plies end at from step to step is stated only where the sentence says it.
 A joint may be pulled or pushed along its length, sheared in its plane, or both at once: a load called in-plane shear, Nxy or a shear flow
@@ -83,6 +83,10 @@ described: the number of plies, the steps, their lengths, the overlap, the patch
 strength, and never the description's; the limits it is held to are the design step's stated. The shortest overlap, or the smallest width of a doubler, that develops or
 carries a load is a design step too where the sentence states no length: no length is asked for, no trial length is wanted, and it is never a compare. A rule the sentence gives for that length, such
 as 3/lambda for the elastic zone beside the plastic zone, is stated as design.transfer_lengths. The strength used for a tension load is the one in tension.
+Where the sentence gives a rule that fixes the number of plies by itself (the fewest whose modulus times thickness is at least the sheet's), nothing is designed: the count is a
+working in the description, steps.all.load_out_plies as =ceil(the sheet's modulus*its thickness/(the ply's modulus*its thickness)), and the question of how many is an answer that asks stiffness.
+An adherend's own stress along the load, such as a patch's over the cut or a sheet's away from the bond, asks stress, never forces; the adhesive's average shear stress, or how many times it the largest is,
+asks average; each adherend's modulus times its thickness, or how stiff the patch is beside the sheet, asks stiffness.
 A sentence that states two joints or more, or one joint in several versions, describes the first of them whole and works them all in one cases step: the
 joint described is the case with nothing stated, and each other one states only what differs from it. Whatever the sentence leaves out of another one is as
 in the first and is never asked about: one given a single thickness keeps the other adherend, the overlap and the adhesive of the first. What the sentence asks of each of them, their ratio
@@ -113,7 +117,8 @@ answers: plan them all, and the check step with only the values it writes; only 
 the same number of plies in every step (a patch of so many steps of so many plies each) is stated by its plies in each step, all its plies
 where the sentence writes them, and its ply thickness: its thickness in each step follows from its tip and is never asked for. A load
 the sentence gives as a total force on a stated width is stated as that force and that width, each as written, and never
-divided out by you; a load it gives per unit width is stated as that load, and the width too where the sentence writes one. A step the sentence gives by positions along the joint (where it starts and ends, or where it finishes) is stated by those
+divided out by you; a load it gives per unit width is stated as that load, and the width too where the sentence writes one. A width it writes with no load is stated as
+applied.width as well: the loads that are found are then given as totals on it. A step the sentence gives by positions along the joint (where it starts and ends, or where it finishes) is stated by those
 positions, each as written, with the end they are measured from, and never by a working; its length is never asked for. An overlap the sentence calls very
 long, long enough or infinite, with no length, has the value long. A step or an overlap the sentence gives by half its length ("half length c = 9 mm", an overlap 2c with c
 written) is stated by that half as written, never doubled by you and never asked for. An adhesive's strain past its elastic limit is stated as the sentence gives it, as the plastic strain, as so many

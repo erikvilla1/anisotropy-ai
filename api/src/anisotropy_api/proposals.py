@@ -122,7 +122,7 @@ _SPELLINGS: dict[str, str] = {
     "n*m/m": "N*m/m", "nm/m": "N*m/m", "kn*m/m": "kN*m/m", "knm/m": "kN*m/m", "lb*in/in": "lb*in/in", "lbf*in/in": "lb*in/in",
     "lbin/in": "lb*in/in", "kip*in/in": "kip*in/in", "kipin/in": "kip*in/in",
 }
-_CANONICAL = {name.lower(): name for name in [*UNITS, *COUPON_UNITS] if name not in ("K",) and "deg" not in name}
+_CANONICAL = {name.lower(): name for name in [*UNITS, *COUPON_UNITS] if name not in ("K", "mil") and "deg" not in name}  # a mil is no unit of a coupon's form
 # a pressure's units only (a part's pressure, `part_planner.PRESSURE_UNITS`), never a modulus, and forces only a part's load takes
 # (`part_planner.FORCE_UNITS`)
 PART_UNITS = ("bar", "mbar", "atm", "kgf", "MN")

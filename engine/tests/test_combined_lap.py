@@ -113,6 +113,7 @@ def test_a_shear_load_alone_is_a_joint_of_the_shear_moduli_and_needs_no_other():
     glue = [{**FILM, "plastic_strain": 0.3}]
     sheared = joint_report(joint_from_dict(joint(adherends=only, applied={"shear": 120}, adhesives=glue)), bending=False)  # a shear load bends nothing
     turned = joint_report(joint_from_dict(joint(adherends={"load_in": {"modulus": 30000}, "load_out": {"modulus": 9000}}, applied={"load": 120}, adhesives=glue)), bending=False)
+    assert turned.pop("stiffness") == {"load_in": 90000, "load_out": 27000, "ratio": pytest.approx(0.3)}  # along a load; under shear alone no modulus along it is stated
     assert sheared.pop("loading") == "shear" and sheared == turned  # the same equations, the failure load and all
     with_both = answer(applied={"shear": 120}, adhesives=glue)
     assert with_both["failure_load"] == sheared["adhesives"][0]["failure_load"] == with_both["interaction"]["alone"]["shear"]["failure"]
@@ -147,7 +148,7 @@ def test_a_joint_with_no_shear_moduli_is_answered_as_before_and_every_answer_is_
     ({"adherends": {"load_in": {"modulus": 1}, "load_out": {"modulus": 1}}, "held": [{"load": 5}]}, "are both stated"),
     ({"held": [{"load": 5, "shear": 5}]}, "is one value"), ({"held": [{"load_share": 25}]}, "from 0 to 1"),
     ({"held": [{"load": 5}], "adhesives": [{"shear_modulus": 1, "thickness": 1}], "applied": {"load": 1}}, "shear strength is stated"),
-    ({"applied": {"load": 0, "shear": 0}}, "must not be zero"), ({"applied": {"width": 5}}, "missing: load")])
+    ({"applied": {"load": 0, "shear": 0}}, "must not be zero"), ({"applied": {}}, "missing: load")])
 def test_what_the_two_loads_need_is_asked_for(changed, words):
     with pytest.raises(ValueError, match=words):
         joint_from_dict(joint(**changed))

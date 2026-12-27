@@ -335,7 +335,8 @@
      "words": "shear of the bolts",
      "load": 585.6826304192399,
      "strength": 580.0,
-     "force": 81995.56825869359
+     "force": 81995.56825869359,
+     "bolt": 16399.113651738717
     },
     {
      "mode": "bearing",
@@ -344,7 +345,8 @@
      "words": "bearing in the plate the load comes in through",
      "load": 814.2857142857142,
      "strength": 760.0,
-     "force": 114000.0
+     "force": 114000.0,
+     "bolt": 22800.0
     },
     {
      "mode": "bearing",
@@ -353,7 +355,8 @@
      "words": "bearing in the plate the load leaves through",
      "load": 814.2857142857142,
      "strength": 760.0,
-     "force": 114000.0
+     "force": 114000.0,
+     "bolt": 22800.0
     }
    ],
    "not_checked": [

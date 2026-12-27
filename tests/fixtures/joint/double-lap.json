@@ -46,6 +46,11 @@
   "middle": "load_in",
   "bonds": 2,
   "load_each": 300.0,
+  "stiffness": {
+   "load_in": 420000.0,
+   "load_out": 420000.0,
+   "ratio": 1.0
+  },
   "length": 40.0,
   "divisions": 1,
   "axis": {
@@ -548,7 +553,23 @@
        "load_in_force": 0.0,
        "load_out_force": 600.0
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 100.0,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 100.0
+      },
+      "load_out": {
+       "value": 100.0,
+       "step": 1,
+       "x": 40.0,
+       "at": 40.0,
+       "full": 100.0
+      }
+     }
     },
     "elastic_limit_load": 716.7032133991189,
     "elastic_limit_total": null,
@@ -1049,7 +1070,23 @@
        "load_in_force": 0.0,
        "load_out_force": 716.7032133991189
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 119.45053556651982,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 119.45053556651982
+      },
+      "load_out": {
+       "value": 119.45053556651982,
+       "step": 1,
+       "x": 40.0,
+       "at": 40.0,
+       "full": 119.45053556651982
+      }
+     }
     },
     "equations": {
      "load": 600.0,

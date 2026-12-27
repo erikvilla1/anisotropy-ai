@@ -375,6 +375,8 @@ def test_a_description_states_one_plates_end_or_both():
     assert both["layout"]["edge_distance"] == 20 and not any("edge_distance" in member for member in both["members"].values())
     bare = one_row(layout={"pitch": 40.0})
     bare["members"]["outer"]["edge_distance"] = 20.0
+    assert bolted_missing(bare) == []  # of a plate not said to be a composite nothing is asked for (amendment 8)
+    bare["members"]["inner"]["material"] = "composite"
     assert bolted_missing(bare) == ["the distance from the last holes to the end of the plate the load comes in through, or the stress concentration Kte to use"]
     skin = patch()
     skin["members"]["outer"]["edge_distance"] = 40.0
@@ -505,6 +507,9 @@ def test_everything_missing_is_named_at_once():
                 "layout": {"pitch": 1}, "rows": [{}, {}]})
     assert lacking.value.missing == ["the spacing between the rows", "the modulus of the plate the load comes in through", "the bolts' modulus"]
     no_end = one_row(layout={"pitch": 40.0})
+    assert bolted_missing(no_end) == []
+    for side in no_end["members"].values():
+        side["material"] = "composite"
     assert bolted_missing(no_end) == ["the distance from the last holes to the plate's end, or the stress concentration Kte to use"]
     for side in no_end["members"].values():
         side["concentration"] = 3.0
@@ -1092,3 +1097,26 @@ def test_the_strength_a_load_needs_is_for_the_load_with_its_factor():
     needed = lambda **more: {one["mode"]: one["needed"] for one in answer(one_row(members=members, layout=open_end, applied={"load": 100.0}, **more))["unchecked"] if "needed" in one}  # noqa: E731
     bare, kept = needed(), needed(safety={"factor": 1.5})
     assert bare and kept == {mode: pytest.approx(1.5 * value) for mode, value in bare.items()}
+
+
+# --------------------------------------------------------- what one bolt carries, a plate nothing settles (amendment 8)
+
+def test_what_one_bolt_carries_is_its_strength_over_its_own_area():
+    checks = {(check["mode"], check.get("member")): check for check in answer(one_row())["checks"]}
+    assert checks[("bolt_shear", None)]["bolt"] == pytest.approx(600 * math.pi * 8**2 / 4)
+    assert checks[("bearing", "inner")]["bolt"] == pytest.approx(600 * 8 * 4) and checks[("bearing", "outer")]["bolt"] == pytest.approx(700 * 8 * 3)
+    assert not any("bolt" in check for (mode, _), check in checks.items() if mode == "net_section")
+    # in double shear a bolt has two cuts
+    assert {check["mode"]: check for check in answer(one_row(shear="double"))["checks"]}["bolt_shear"]["bolt"] == pytest.approx(2 * 600 * math.pi * 8**2 / 4)
+
+
+def test_a_plate_said_to_be_nothing_with_no_end_is_worked_at_its_average_stress_and_says_so():
+    bare = answer(one_row(layout={"pitch": 40.0}))
+    net = {check["member"]: check for check in bare["checks"] if check["mode"] == "net_section"}
+    assert net["inner"]["load"] == pytest.approx(400 * 4 * (40 - 8) / 40) and net["outer"]["load"] == pytest.approx(500 * 3 * (40 - 8) / 40)
+    assert len(bare["averaged"]) == 2 and bare["at_most"], "shear-out behind the holes is not checked, so the load is the most it can be"
+    assert any("A composite does not, and fails at less" in line for line in bare["assumptions"])
+    metal = one_row(layout={"pitch": 40.0})
+    for side in metal["members"].values():
+        side["material"] = "metal"
+    assert "averaged" not in answer(metal)

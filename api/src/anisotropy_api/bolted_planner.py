@@ -35,9 +35,9 @@ from .worked_values import is_working, plain_value, worked_entry, workings_said
 SPECIALIST = specialists.load("bolted")
 BOLTED_TOOLS = SPECIALIST.tools_offered("bolted")
 BOLTED_ARGS = ("stated", "whole", "question", "asks", "cases")
-BOLTED_ASKS = ("failure", "modes", "bolts", "stress", "rules", "movement", "outside", "whole")
+BOLTED_ASKS = ("failure", "modes", "margins", "per_bolt", "bolts", "stress", "rules", "movement", "outside", "whole")
 # How the question was read, said after it in the answer step's line.
-ASKS_WORDS = {"failure": "the load it fails at, and what fails first", "modes": "the load for each way of failing", "bolts": "the load on each bolt",
+ASKS_WORDS = {"failure": "the load it fails at, and what fails first", "modes": "the load for each way of failing", "margins": "the reserve factor and the margin for each way of failing", "per_bolt": "what one bolt carries in shear and in bearing", "bolts": "the load on each bolt",
               "stress": "the stresses at the holes", "rules": "the layout beside the design rules", "movement": "the stiffness matrix and the plates' movement",
               "outside": "what is assumed and left out", "whole": "the result as a whole"}
 
@@ -249,6 +249,8 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
 # What the sentence says of one part of the joint by another: "205 GPa all", "the patch is aluminium like the skin". The values are the sentence's own,
 # so they are stated, and stand in the step's line before the approval.
 _STUFF = r"(?:alumini?um|stainless|steel|titanium|brass|bronze|copper|nickel|magnesium|carbon|glass|composite|laminate|metal)"
+# what only a composite plate is called: its fibres, its plies, its layup or a prepreg's name
+_COMPOSITE = re.compile(r"\b(?:carbon(?![\s-]+steel)|composites?|laminate[sd]?|[CG]?FRP|GRP|CFC|fib(?:re|er)[\s-]?glass|[ES]-?glass|glass[\s/-]+(?:epoxy|fib\w+|cloth|fabric|laminate)|CF/\w+|hexply|8552|woven|graphite|kevlar|aramid|pl(?:y|ies)|prepreg|quasi[\s-]?isotropic|G-?10|FR-?4|IM[678]|AS4|T[3678]00S?)\b|\[\s*[±+-]?\d+\s*[/,]", re.I)
 _MATERIAL = rf"(?:{_STUFF}|material|alloy|stock)"
 _BOLTS = r"(?:bolts?|fasteners?|rivets?|pins?|screws?)"
 _SKIN = r"(?:(?:middle|inner|main|base|parent|repaired)\s+)?(?:skin|panel|sheet|plate|part|web|laminate)"
@@ -424,7 +426,7 @@ def _with_units(entries: list[dict[str, Any]], table: dict[str, Any], whole: boo
     """The entries with a unit system where none is stated: the one the sentence's own units belong to. Every value keeps the unit it was written in."""
     if any(entry["path"] == "units" for entry in entries) or table.get("units") and not whole:
         return entries
-    american = {"in", "psi", "ksi", "Msi", "lb", "kip", "lb/in", "kip/in"}
+    american = {"in", "mil", "psi", "ksi", "Msi", "lb", "kip", "lb/in", "kip/in"}
     units = [entry["unit"] for entry in entries if entry["unit"] not in (None, DIAMETERS)]
     if not units:
         return entries if not table.get("units") else [{"path": "units", "value": table["units"], "unit": None}, *entries]
@@ -577,15 +579,18 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
             out.asking = "Which units are these values in?"
             continue
         try:
-            stands = describe_bolted(table or None, entries, whole)
+            stands, evened = describe_bolted(table or None, entries, whole), []
             if not bolted_missing(stands):
-                bolted_report(Bolted(stands))
+                evened = bolted_report(Bolted(stands)).get("averaged", [])
         except MissingValues as exc:
             out.reasons.append(f"step {index}: {exc}")
             out.asking = typical_values.none_held(asks_for(exc.missing), exc.missing, sentence)
             continue
         except REFUSALS as exc:
             refuse(str(exc))
+            continue
+        if evened and (named := _COMPOSITE.search(sentence)):  # it would be worked as a metal, and a composite fails at less
+            refuse(f"the sentence says what the plates are made of, {named.group().strip()!r}, and no plate states it: give members.*.material, composite or metal, for {' and '.join(evened)}")
             continue
         kept.append(_step(0, "Setup", tool, f"{'State the joint' if not table else 'State the joint anew' if whole else 'Change the joint'}: {'; '.join(bolted_words(stands, entries))}{workings_said(entries)}", quote=quote,
                           change={"action": "describe", "stated": entries, "whole": whole}))

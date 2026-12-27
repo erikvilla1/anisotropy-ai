@@ -67,6 +67,11 @@
    "change": -600.0,
    "unit": "degC"
   },
+  "stiffness": {
+   "load_in": 180000.0,
+   "load_out": 90000.0,
+   "ratio": 0.5
+  },
   "length": 32.0,
   "divisions": 1,
   "axis": {
@@ -770,7 +775,23 @@
        "load_in_force": 0.0,
        "load_out_force": 250.0
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 125.0,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 125.0
+      },
+      "load_out": {
+       "value": 301.49427300047154,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 125.0
+      }
+     }
     },
     "elastic_limit_load": null,
     "elastic_limit_total": null,

@@ -70,6 +70,11 @@
    "cure": 120.0,
    "service": -20.0
   },
+  "stiffness": {
+   "load_in": 180000.0,
+   "load_out": 90000.0,
+   "ratio": 0.5
+  },
   "length": 32.0,
   "divisions": 1,
   "axis": {
@@ -773,7 +778,23 @@
        "load_in_force": 0.0,
        "load_out_force": 250.0
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 153.93816446054237,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 125.0
+      },
+      "load_out": {
+       "value": 136.68913732204567,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 125.0
+      }
+     }
     },
     "elastic_limit_load": 345.10324365958263,
     "elastic_limit_total": null,
@@ -1475,7 +1496,23 @@
        "load_in_force": 0.0,
        "load_out_force": 345.10324365958263
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 236.7166883063538,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 172.55162182979132
+      },
+      "load_out": {
+       "value": 172.55162182979132,
+       "step": 4,
+       "x": 32.0,
+       "at": 32.0,
+       "full": 172.55162182979132
+      }
+     }
     },
     "temperature": {
      "peak": {

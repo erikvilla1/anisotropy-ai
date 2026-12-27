@@ -44,7 +44,7 @@ _FACTOR = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*(?=[τλγησα]|[clℓ]\b)", 
 # What each answer's card gives beside what it is asked for (`lib/joint-card.ts`): the shear stress along the bond, or the loads in the parts
 _ANSWER_GIVES = {"limit": {"fails", "shear"}, "failure": {"fails", "shear"}, "breaks": {"fails", "shear"}, "yielded": {"shear"}, "design": {"fails", "shear"}, "peak": {"shear"},
                  "stations": {"shear"}, "transverse": {"fails", "shear"}, "forces": {"loads"}, "steps": {"loads"}, "equations": {"loads"}, "whole": {"fails", "shear", "loads"},
-                 "combined": {"fails", "shear"}}
+                 "combined": {"fails", "shear"}, "stress": {"loads"}, "average": {"shear"}}
 # What a comparison at several values of one input does not show: how each of them runs along its bond, and how much of it has yielded
 _ALONG = re.compile(r"\b(?:profiles?|distributions?)\b|\balong\s+(?:the\s+|its\s+|their\s+)?(?:bond\w*|overlaps?|joints?|laps?)\b|\b(?:vs\.?|versus|against)\s+x\b|\(\s*x\s*\)"
                     r"|\b(?:plastic|yielded|elastic)\s+(?:zones?|regions?|lengths?|parts?)\b", re.I)
@@ -67,9 +67,11 @@ _THERMAL = re.compile(r"\b(?:temperature|thermal\w*)\b", re.I)
 _ABOUT = {"transverse": re.compile(r"\b(?:transverse|inter-?laminar|(?:through|across)\s+(?:the|their|its)\s+(?:own\s+)?thickness|(?:adherends?|laminates?|plates?|sheets?|parts?|members?)['’]?s?\s+(?:own\s+)?(?:shear\w*|deform\w*))\b", re.I),
           "temperature": re.compile(r"\b(?:temperature|thermal\w*|cool\w*|heat\w*|cur(?:e|ed|ing)|locked[\s-]+in|residual)\b", re.I),
           "combined": re.compile(r"\b(?:interaction|envelope|combined|together|both\s+loads|at\s+the\s+same\s+time|resultant)\b", re.I),
-          "yielded": re.compile(r"\b(?:plastic|yield\w*|elastic)\b", re.I), "breaks": re.compile(r"\b(?:first|weakest|governs?|critical|mode)\b", re.I)}
+          "yielded": re.compile(r"\b(?:plastic|yield\w*|elastic)\b", re.I), "breaks": re.compile(r"\b(?:first|weakest|governs?|critical|mode)\b", re.I),
+          "stress": re.compile(r"\b(?:average|normal|tensile|membrane|direct)\s+stress(?:es)?\b|\bstress(?:es)?\s+(?:in|of|at)\b", re.I),
+          "average": re.compile(r"\b(?:average|mean|nominal|concentration)\b", re.I), "stiffness": re.compile(r"\b(?:stiff\w*|E\s*[·*x×]?\s*t|number\s+of\s+plies|how\s+many\s+plies)\b", re.I)}
 # What sets results beside each other: their ratio and their difference in percent are on its card
-_COMPARES = {"transverse", "cases", "compare", "ranged", "combined", "breaks"}
+_COMPARES = {"stiffness", "average", "transverse", "cases", "compare", "ranged", "combined", "breaks"}
 _SETS_CASE = re.compile(r"(?:analy[sz]e|consider|take|treat|model|examine)\b", re.I)
 
 

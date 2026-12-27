@@ -1183,6 +1183,11 @@
      "load_in": "carbon panel",
      "load_out": "patch"
     },
+    "stiffness": {
+     "load_in": 144000.0,
+     "load_out": 54000.00000000001,
+     "ratio": 0.37500000000000006
+    },
     "length": 106.4,
     "divisions": 1,
     "axis": {
@@ -2705,7 +2710,23 @@
          "load_in_force": 0.0,
          "load_out_force": 150.79471714487943
         }
-       ]
+       ],
+       "adherend_stress": {
+        "load_in": {
+         "value": 62.83113214369977,
+         "step": 1,
+         "x": 0.0,
+         "at": 0.0,
+         "full": 62.83113214369977
+        },
+        "load_out": {
+         "value": 67.01987428661307,
+         "step": 9,
+         "x": 106.4,
+         "at": 106.4,
+         "full": 67.01987428661307
+        }
+       }
       },
       "equations": {
        "load": 150.79471714487943,
@@ -3744,6 +3765,11 @@
      "load_in": null,
      "load_out": null
     },
+    "stiffness": {
+     "load_in": 210000.0,
+     "load_out": 210000.0,
+     "ratio": 1.0
+    },
     "length": 25.0,
     "divisions": 1,
     "axis": {
@@ -4250,7 +4276,23 @@
          "load_in_force": 0.0,
          "load_out_force": 286.5689142206955
         }
-       ]
+       ],
+       "adherend_stress": {
+        "load_in": {
+         "value": 95.52297140689849,
+         "step": 1,
+         "x": 0.0,
+         "at": 0.0,
+         "full": 95.52297140689849
+        },
+        "load_out": {
+         "value": 95.52297140689849,
+         "step": 1,
+         "x": 25.0,
+         "at": 25.0,
+         "full": 95.52297140689849
+        }
+       }
       },
       "equations": {
        "load": 286.5689142206955,

@@ -288,9 +288,9 @@ export function JointRail() {
         <OptionalSet title="In-plane shear load" unit={units.load} values={[shear]} testId="joint-shear-load">
           <Grid fields={[{ path: "applied.shear", label: "In-plane shear load per unit width", unit: "load", optional: true,
             hint: "Along the bond's own length. It needs both adherends' in-plane shear moduli." }]} /></OptionalSet>
-        {load !== undefined ? <OptionalSet title="Width" unit={units.length} values={[valueAt(joint, "applied.width")]} testId="joint-width">
+        <OptionalSet title="Width" unit={units.length} values={[valueAt(joint, "applied.width")]} testId="joint-width">
           <Grid fields={[{ path: "applied.width", label: "Width the load acts on", unit: "length", optional: true,
-            hint: "Left empty, loads are per unit width only. With a width, each load is also given as a total on it." }]} /></OptionalSet> : null}
+            hint: "Left empty, loads are per unit width only. With a width, each load is also given as a total on it." }]} /></OptionalSet>
         <OptionalSet title="Temperature" unit={degreesOf(joint.units)} testId="joint-temperature-set"
           values={[change ?? (cured ? `${textOf(valueAt(joint, "temperature.cure"))} to ${textOf(valueAt(joint, "temperature.service"))}` : undefined)]}>
           <Grid fields={[...(change === undefined ? [{ path: "temperature.cure", label: "Cure temperature", unit: "degrees" as const, optional: true, hint: "Where the adhesive sets, with no stress in it." },
