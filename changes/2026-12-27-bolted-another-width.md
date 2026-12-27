@@ -1,0 +1,2 @@
+Fixed: A later message that gives a bolted joint another width than it has ("8 kN over the joint's whole 80 mm of width" on a joint 110 mm wide) is asked which one holds, and no longer worked on the old width (ADR-0236 amendment 15).
+Fixed: A load on "the joint's whole 80 mm of width" is the joint's total load, and no longer one on each 80 mm.

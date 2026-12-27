@@ -24,7 +24,8 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, change_of_strength, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor
+from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, another_width, whole_width
+from .bolted_words import NO_FACTOR, change_of_strength, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor, written_in
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
@@ -332,8 +333,6 @@ def _holes_too(entries: list[dict[str, Any]], sentence: str, table: dict[str, An
     return [*rest, {"path": "bolt.holes", "value": "open", "unit": None}] if sized or said is not None or "bolt.diameter" in at else rest
 
 
-_WIDE_PARTS = r"(?:joint|lap|plate|sheet|strap|skin|panel|splice|laminate|bar|patch|doubler|web|flange)s?"
-_PIECES = r"(?:sections?|pieces?|portions?|stretch(?:es)?|parts?|lengths?|regions?|segments?|slices?|modules?|zones?|samples?|specimens?)"
 # A sentence that is an answer to whose width a force is on, and nothing else: a word in any other sentence is said of something of its own.
 _IT_IS = r"(?:(?:it|that|this|the\s+(?:whole\s+|total\s+)?(?:load|force))(?:\s+is|\s+acts|['’]s)?\s+)?(?:(?:the\s+|all\s+)?[\d.,]+\s*(?:k?N|MN|lbf?s?|kips?)(?:\s+is|\s+acts)?\s+)?(?:all\s+)?"
 _ANSWERS = (("strip", re.compile(rf"{_IT_IS}(?:(?:on|per|for|over|in)\s+)?(?:(?:each|every|per|a)\s+(?:strip|bay|(?P<strip>[\d.]+)\s*(?:mm|cm|m|in(?:ch(?:es)?)?))|each)(?:\s+(?:of\s+)?(?:its|the|it)(?:\s+(?:joint['’]s\s+)?width)?|\s+of\s+width)?", re.I)),
@@ -392,6 +391,8 @@ def _width_is(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any
     doubt = re.search(rf"\b(?:strips?|bays?|unit|representative|typical|segments?|slices?|modules?|(?:(?:on|in|to|by|for|over|across|through)\s+(?:each|every)|per|any)(?!\s+(?:row|line|column|hole|end|side)s?))\b"
                       rf"|\b(?:each|every)\s+{number}\s*-?\s*wide\s+{_WIDE_PARTS}\b|/\s*{number}|{number}\s*(?:of|along)\b|\b{_PIECES}\s+of\b|{number}\s*-?\s*(?:wide\s+|long\s+)?(?:\w+\s+)?{_PIECES}\b", clause, re.I)
     whole = re.search(rf"{number}\s*-?\s*(?:wide\s+(?:(?!of\b|{_PIECES}\b)\w+\s+){{0,2}}?)?{_WIDE_PARTS}\b(?!\s+width)|\b{_WIDE_PARTS}\s+(?:\w+\s+){{0,3}}?{number}\s*-?\s*wide\b|\b(?:its|whole|full|total|{_WIDE_PARTS}(?:'s)?)\s+(?:whole\s+|full\s+)?width\s*(?:of|is|=|:)?\s*{number}", sentence, re.I)
+    if (strip or doubt) and any(whole_width(sentence, place) for place in written_in(sentence) if place.quantity and abs(place.bare - width["value"]) <= 1e-6 * width["value"]):  # "the joint's whole 80 mm of width"
+        strip, doubt, whole = None, None, True
     # the number itself is said to be the force's, not only a word of its clause
     few, of_part = r"(?:(?!and\b)\w+\s+){0,2}?", rf"(?:strips?|bays?|unit|{_PIECES})"
     laid = re.search(rf"\b(?:on|over|across|for)\s+(?:an?\s+|the\s+)?{number}", sentence, re.I)
@@ -571,7 +572,12 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
         if not entries:
             refuse("a description states at least one value")
             continue
-        entries = _width_is(entries, sentence, {} if whole else table)
+        entries, which, settled = another_width(entries, sentence, {} if whole else table)  # another width than the joint has is asked about, whatever it is given with (amendment 15)
+        if which:
+            out.reasons.append(f"step {index}: the message gives the joint another width than the one it has, and does not say that the joint is changed: ask which of them holds")
+            out.asking = which
+            continue
+        entries = entries if settled else _width_is(entries, sentence, {} if whole else table)
         entries = _with_units(_constants_said(entries, sentence, {} if whole else table), table, whole)
         bare = _bare(entries) if whole else []
         if bare and not any(entry["path"] == "units" for entry in entries):
@@ -603,6 +609,12 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
         out.reasons.append(left)
     if len(kept) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(kept)} steps; a plan has at most {MAX_STEPS}")
+    if table and not out.reasons:  # a width of the joint that no step takes (amendment 15)
+        first = next((step for step in kept if step["tool"] == "describe"), None)
+        taken = any("width" in str(step["change"]) for step in kept if step["tool"] in ("compare", "design"))
+        if not (first and first["change"]["whole"]) and (which := another_width(first["change"]["stated"] if first else [], sentence, table, taken)[1]):
+            out.reasons.append("the message gives the joint another width than the one it has, which no step takes: ask which of them holds")
+            out.asking = which
     if not table and kept and "describe" not in seen:
         out.reasons.append("no bolted joint is stated yet, so there is no result to answer from: describe the one the sentence states")
         out.asking = asks_for(bolted_missing({}))
