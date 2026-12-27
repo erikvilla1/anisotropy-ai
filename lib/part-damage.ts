@@ -409,7 +409,7 @@ export function materialValueLines(result: DamagedPart): string[] {
     const assumed = ELASTIC.flatMap(([key, name]) => (m.assumed.includes(key) ? of([[key, name]]).map((v) => `${v}, taken ${RULES[key]}`) : []));
     const basis = m.strengthBasis.map((b) => b.charAt(0).toLowerCase() + b.slice(1));
     return [[`${m.name ? `${m.name}, the values held in the library` : `${m.id}, your own material`}, in MPa: ${elastic.join(", ")}${m.nu12 === null ? "" : `, with Poisson's ratio ${m.nu12}`}.`,
-      ...(assumed.length ? [`Assumed, as nobody stated ${assumed.length > 1 ? "them" : "it"}${m.name ? ` and the library holds ${assumed.length > 1 ? "none" : "no value"}` : ""}: ${assumed.join("; ")}.`] : []),
+      ...(assumed.length ? [`Assumed, as nobody stated ${assumed.length > 1 ? "them" : "it"}${m.name ? ` and this record gives ${assumed.length > 1 ? "none" : "no value"}` : ""}: ${assumed.join("; ")}.`] : []),
       ...(strong.length ? [`Strengths, in MPa: ${strong.join(", ")}.`] : []),
       ...(strong.length && basis.length ? [`The source gives them as: ${basis.join("; ")}.${basis.some((b) => /\bmean\b/.test(b)) ? " A mean is not a design allowable." : ""}`] : []),
       ...(m.source ? [`Source: ${m.source}.`] : [])].join(" ")];
