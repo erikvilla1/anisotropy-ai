@@ -11,7 +11,7 @@ import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, withMiddl
 import { besideOf, cardMethod, formOf, jointWorked, stillWorked } from "@/lib/joint-card";
 import { jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCasesView, readCasesAsk, sameCases, togetherView, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
-import { jointCheckSaid, jointEmpty, NOT_COMPARED, type JointTable } from "@/lib/joint";
+import { FACTOR_NOT_COUNTED, jointCheckSaid, jointEmpty, NOT_COMPARED, type JointTable } from "@/lib/joint";
 import { answersGiven, JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, saidOnce, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
@@ -90,7 +90,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       const question = step.question ?? plan.ask;
       const asks = askedOf(question, step.change?.asks); // what the plan's reader said it asks, however it is worded (amendment 15)
       const form = formOf(step.change?.form), kept = talk ? { worked: jointWorked(answer) } : {};
-      const ended = (said: JointSaid, prose: PlanAnswer["prose"] = null) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: said.lines, note: null,
+      const ended = (said: JointSaid, prose: PlanAnswer["prose"] = null) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: talk || said.kind !== "answer" || said.asks === "outside" ? said.lines : [FACTOR_NOT_COUNTED, ...said.lines], note: null,
         ...(talk ? { question, asks, form, prose } : {}) }, kept);
       if (asks === "place") { // asked of the engine at that place, on the joint the plan left
         answered(onFlow, step.n, RUNNING);
@@ -199,7 +199,7 @@ function MadeWithPlan({ plan, only }: { plan: KindFlow["plan"]; only?: "design" 
     if (only && s.tool !== only) return null;
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
     return design ? <CompareCard key={s.n} testId="joint-design" view={bondDesignView(design, report)} folds={design.steps.length > 1 ? [{ title: "The patch step by step", testId: "joint-design-steps", body: <CompareTable table={bondStepsTable(design)} /> }] : []} />
-      : improved ? <ImproveCard key={s.n} found={improved} leavesOut={NOT_COMPARED} method={report ? cardMethod(report) : "Hand calculation · shear lag"} /> : null;
+      : improved ? <ImproveCard key={s.n} found={improved} leavesOut={`${NOT_COMPARED} ${FACTOR_NOT_COUNTED}`} method={report ? cardMethod(report) : "Hand calculation · shear lag"} /> : null;
   })}</>;
 }
 const madeWithPlan = (plan: KindFlow["plan"]) => plan.steps.some((s) => s.tool === "design" || s.tool === "improve");

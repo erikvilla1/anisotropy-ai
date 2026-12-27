@@ -4,7 +4,7 @@ import { FileBox } from "lucide-react";
 import { solveWords } from "@/lib/part-page";
 import { designWords } from "@/lib/part-design";
 import { repairWords } from "@/lib/part-repair";
-import { damageStands, damageWords } from "@/lib/part-damage";
+import { ASK_DAMAGED, damageStands, damageWords, notSince, WORK_AGAIN } from "@/lib/part-damage";
 import { workspace } from "@/lib/workspaces";
 import { ProjectTalk } from "./conversation";
 import { CanvasShell, type Stage } from "./canvas-shell";
@@ -27,12 +27,12 @@ export function PartWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function PartColumns() {
-  const { apiBaseUrl, kept_as, map, file, setup, solve, design, repair, damage, reading, applied, kept } = usePart();
+  const { apiBaseUrl, kept_as, map, file, setup, solve, design, repair, damage, damageApart, reading, applied, kept } = usePart();
   const study = useSizeStudy();
   const set = setup.regions.length > 0 && setup.supports.length > 0 && setup.loads.length > 0;
   // a layup's design, or a repair on a wall, is the part's run as a solve is (ADR-0172 amendments 2 and 3): solved once it is done, its
   // answer in the results
-  const solved = solve?.state === "done" || design?.state === "done" || repair?.state === "done" || damage?.job.state === "done";
+  const solved = solve?.state === "done" || design?.state === "done" || repair?.state === "done" || (damage?.job.state === "done" && damageApart?.is !== "changed");
   const running = [solve?.state, design?.state, repair?.state, damage?.job.state].some((s) => s === "queued" || s === "running");
   const stages: Stage[] = map ? [
     { label: "Read", state: "done" },
@@ -65,11 +65,12 @@ function PartColumns() {
 
 /** What the part is at, under its name in the card. */
 function PartStatus() {
-  const { map, reading, solve, design, applied, kept, repair, damage } = usePart();
+  const { map, reading, solve, design, applied, kept, repair, damage, damageApart } = usePart();
   const designed = design?.state === "done" ? design.result : null;
   const [state, words] = reading ? ["working", "Reading the part…"]
     : !map ? ["waiting", "Drop a STEP file of the part on the model's area."]
     : damage && (damage.job.state === "queued" || damage.job.state === "running") ? ["working", `${damageWords(damage.job)}…`]
+    : damage?.job.state === "done" && damageApart?.is === "changed" ? ["stale", `${notSince(damageApart.what)} ${WORK_AGAIN}`]
     : damage?.job.state === "done" && damage.job.result ? ["current", `Solved undamaged, damaged${damage.job.result.patch ? " and with a step patch. Say what to change of the patch, such as “use 8 steps”." : ". Ask for a step patch, or tell the assistant what to change."}`]
     : damage ? ["stale", `${damageStands(damage.job)}.`]
     : repair && (repair.state === "queued" || repair.state === "running") ? ["working", `${repairWords(repair)}…`]
@@ -82,6 +83,7 @@ function PartStatus() {
       : "The design fell short of its target. Apply its layup or keep the current one, in the chat."]
     : design ? ["stale", designWords(design)]
     : solve && (solve.state === "queued" || solve.state === "running") ? ["working", `${solveWords(solve)}…`]
+    : solve?.state === "done" && damageApart?.is === "left_out" ? ["current", `Solved without the damage. ${ASK_DAMAGED}`]
     : solve?.state === "done" ? ["current", "Solved. Tell the assistant what to change, and approve to solve again."]
     : solve ? ["stale", solveWords(solve)]
     : ["waiting", "Tell the assistant what to do with it."];
