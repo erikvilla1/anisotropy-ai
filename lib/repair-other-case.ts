@@ -2,7 +2,7 @@
  * reader every page shares (`lib/named-case.ts`, ADR-0099 amendment 18), given what this repair was worked with, and the line that says
  * under every answer which repair that was (`lib/solved-for.ts`, amendment 19). ADR-0136 amendment 13. Pure. */
 import { parseLayup } from "./studio-chat";
-import { askedLevel, withoutFactors, withoutLevel } from "./asked-level";
+import { levelNamed, withoutFactors, withoutLevel } from "./asked-level";
 import { LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { solvedForLine } from "./solved-for";
 import { kindOf, layupText, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, shown, stepLengths, unitsOf, valueAt, type RepairDescription } from "./repair";
@@ -161,7 +161,7 @@ export function repairOtherCase(text: string, repair: RepairDescription, { compa
   const parts = [kind === "flush" ? String.raw`(?:flush\s+|stepped\s+)*patch` : String.raw`(?:external\s+|bonded\s+)*(?:patch(?:\s+on\s+top)?|doubler)`, "bondline", "bond", "adhesive", "glue", ...(anglesOf(repair, "cover").length === 1 ? [String.raw`cover(?:\s+(?:ply|layer))?`] : [])];
   const PARTS = new RegExp(String.raw`\bwith\s+an?\s+(?:${parts.join("|")})\b(?=\s*(?:[,?.!;]|$))`, "gi");
   const left = laminate.length - cut, plies = (n: number, words: string) => (n > 0 ? [new RegExp(String.raw`(?<![\w.])${n}[\s-]*pl(?:y|ies)\s+(?:(?:are|is|that\s+are)\s+)?(?:${words})\b`, "gi")] : []);
-  const level = askedLevel(text), own = !compared && load !== null && level.words === null && level.quantities.length === 1
+  const level = levelNamed(text), own = !compared && load !== null && level.words === null && level.quantities.length === 1
     && level.quantities.every((q) => same(q.value * (LOADS[q.unit.toLowerCase()] ?? NaN), Math.abs(load) * LOADS[labels.load.toLowerCase()])); // its own load said back
   const asked = (stress ? withoutLimits(text) : shares ? text.replace(SHARE_OF_LOAD, (words) => "¤".repeat(words.length)) : text).replace(LIES, "$1"), read = (compared || own ? withoutLoad(asked) : asked).replace(BARE_LAYUP, "[$1]$2");
   return namedCase(read.replace(STEPS_OF, (_, steps: string, plies: string | undefined, each: string) => `${steps}, ${plies ? `${plies} a step, ` : ""}${each} a step`), {
