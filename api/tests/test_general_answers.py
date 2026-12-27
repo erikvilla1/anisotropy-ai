@@ -300,6 +300,14 @@ def shown(*ids):
     (("airfoils:naca-2412",), "Its camber is 2 % at 40 percent of the chord, and it is 12% thick.", True),
     (("airfoils:naca-2412",), "It is 15 % thick.", False),
     (("airfoils:naca-2412",), "Its lift coefficient is 12.", False),
+    # the year and the document number that name a source shown, and no number of the source
+    (("materials:im7-8552",), "Use the NCAMP 2019 measured means of the hot and wet set.", True),
+    (("materials:im7-8552",), "They are in NCP-RP-2009-028.", True),
+    (("materials:im7-8552",), "Use the NCAMP 2018 measured means.", False),
+    (("materials:im7-8552",), "Its strength is 2019 MPa.", False),
+    (("materials:im7-8552",), "Its modulus is 28.", False),
+    (("airfoils:naca-2412",), "It is drawn from NACA Report 460 of 1933.", True),
+    (("airfoils:naca-2412",), "Its lift is 460.", False),
 ])
 def test_a_name_and_a_condition_are_read_past_and_a_value_is_not(sections, answer, stands):
     found = shown(*sections)
