@@ -80,7 +80,7 @@ def _tools() -> str:
         {"name": "step", "description": f"One simple step on results and on numbers of the message. The steps, each with its inputs:\n{steps}", "strict": True,
          "input_schema": _object({"name": {"type": "string", "enum": list(STEPS)}, "given": _list({"input": text, "value": text})})},
         {"name": "reply", "description": "Ends the work: which results answer each thing the message asks. It is refused, with why, until every part is answered.", "strict": True,
-         "input_schema": _object({"parts": _list({"quote": text, "rows": {"type": "array", "items": text}, "needs": text, "cannot": text})})},
+         "input_schema": _object({"parts": _list({"quote": text, "rows": {"type": "array", "items": text}, "needs": text, "cannot": {"type": "boolean"}})})},
     ])
 
 

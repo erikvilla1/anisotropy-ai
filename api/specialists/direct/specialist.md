@@ -34,8 +34,7 @@ A bolted joint has an inner and an outer plate; in double shear the inner one is
 Results come as lines: an id, what it is, its value. A refusal says why: put that right and call again, or say in the reply what is needed. In
 step, each input is the id of a result or a number copied from the message with its unit, such as 30 mm.
 
-In reply, quote is the message's own words that ask for the thing, copied, one thing in each part. Give rows, the ids of the results that answer
-it and only those, where there are any. Give needs, the id of the call that waits, where a value the message leaves out is needed for it. Give cannot, in
-a line or two of words with no number and no verdict, saying how it would be worked, only where no solver and no step here works it. Of rows, needs and cannot
-one is filled and the other two are left empty. Where the message states a factor of safety, a margin or a load that can be carried is given with it counted. Where the message
-asks whether the joint holds, give the margin.
+In reply, quote is the message's own words that ask for the thing, copied, one thing in each part. Give rows, the ids of the results that answer it and only
+those, where there are any. Give needs, the id of the call that waits, where a value the message leaves out is needed for it. Say cannot only where no solver
+and no step here works it. Of rows, needs and cannot one is given and the other two are left empty or false. Where the message states a factor of safety, a
+margin or a load that can be carried is given with it counted. Where the message asks whether the joint holds, give the margin.

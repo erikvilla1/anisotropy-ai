@@ -22,7 +22,7 @@ def solve(text: str = BONDED):
 
 
 def reply(*parts):
-    return call("reply", parts=[{"quote": "", "rows": [], "needs": "", "cannot": "", **part} for part in parts])
+    return call("reply", parts=[{"quote": "", "rows": [], "needs": "", "cannot": False, **part} for part in parts])
 
 
 class Client:
