@@ -128,9 +128,9 @@ _BEFORE: dict[str, re.Pattern[str]] = {
     "a width": re.compile(rf"\bwidth{_IS}", re.I),
 }
 _AFTER: dict[str, re.Pattern[str]] = {
-    "in tension": re.compile(r"^\s*(?:in\s+|of\s+)?(?:ultimate\s+|net\s+|plain\s+)?(?:tension|tensile)\b", re.I),
-    "in bearing": re.compile(r"^\s*(?:in\s+|of\s+)?(?:ultimate\s+)?bearing\b", re.I),
-    "in shear": re.compile(r"^\s*(?:in\s+|of\s+)?(?:ultimate\s+|in-plane\s+|single\s+|double\s+)?shear\b", re.I),
+    "in tension": re.compile(r"^\s*(?:(?:is|are)\s+(?:for\s+)?(?:the\s+)?)?(?:in\s+|of\s+)?(?:ultimate\s+|net\s+|plain\s+)?(?:tension|tensile)\b", re.I),
+    "in bearing": re.compile(r"^\s*(?:(?:is|are)\s+(?:for\s+)?(?:the\s+)?)?(?:in\s+|of\s+)?(?:ultimate\s+)?bearing\b", re.I),
+    "in shear": re.compile(r"^\s*(?:(?:is|are)\s+(?:for\s+)?(?:the\s+)?)?(?:in\s+|of\s+)?(?:ultimate\s+|in-plane\s+|single\s+|double\s+)?shear\b", re.I),
     "in compression": re.compile(r"^\s*(?:in\s+|of\s+)?compressi(?:on|ve)\b", re.I),
     "a thickness": re.compile(r"^[\s-]*thick\b", re.I),
     "the distance to an end or a side": re.compile(r"^\s*(?:(?:in\s+)?from|to|behind|past)\s[^,;.]{0,40}?\b(?:ends?|edges?)\b", re.I),
@@ -144,7 +144,7 @@ _WAY = r"(?:(?:in\s+)?(?:tension|tensile|bearing|shear|compression|compressive)\
 _NEXT = r"(?:\s*(?:,\s*(?:and|or)\b|,|/|&|\band\b|\bor\b)\s*)"
 _ITS_OWN = r"(?:\s+(?:strengths?|stress(?:es)?|allowables?|values?|limits?))?(?:\s*(?:=|:|\b(?:is|are|being|of|at|to|takes?|about|only|just)\b))*\s*~?\d"  # "450 MPa in tension, shear 270 MPa": the shear is of the 270 after it
 _WAYS_LISTED = re.compile(rf"^\s*\(?{_WAY}(?!{_ITS_OWN})(?:{_NEXT}{_WAY}(?!{_ITS_OWN}))+", re.I)
-_WAY_BEFORE = re.compile(rf"(?<!single )(?<!double )(?<!\d )(?<!Pa )(?<!si )(?<!\d in )(?<!Pa in )(?<!si in ){_WAY}[^.;\d]*$", re.I)  # "the bearing strength of the plates is 850 MPa": the first of a list with a name of its own before it
+_WAY_BEFORE = re.compile(rf"(?<!single )(?<!double )(?<!\d )(?<!Pa )(?<!si )(?<!\d in )(?<!Pa in )(?<!si in )(?:{_WAY}|\bbears?\b)[^.;\d]*$", re.I)  # "the bearing strength of the plates is 850 MPa", "the plates bear 850 MPa": a name that may be the first number's own
 # Which of those words a path takes; a path that is not here is held to none of them.
 _TAKES = {"tension_strength": {"in tension"}, "bearing_strength": {"in bearing"}, "shear_strength": {"in shear"}, "modulus": {"in tension"},
           "thickness": {"a thickness"}, "half_thickness": {"a thickness"}, "pitch": {"the spacing across the load", "a width"}, "spacing": {"the spacing between the rows"},
@@ -165,19 +165,54 @@ def _said_to_be(sentence: str, place: Written) -> set[str]:
         after = after | {"the spacing between the rows"}
     if _LISTED.search(sentence[max(0, place.start - 60):place.start]) and before & {"in tension", "in bearing", "in shear", "in compression"}:
         before = set()  # "strengths in tension, bearing and shear of 440, 800 and 260 MPa"
-    if ways := _WAYS_LISTED.match(sentence[place.stop:]):  # "400, 800 and 260 MPa in tension, bearing and shear": the last number is the last of them
-        listed, start = 1, place.start
-        own = lambda at: not _LISTED.search(sentence[max(0, at - 60):at]) and any(_BEFORE[way].search(sentence[:at]) for way in ("in tension", "in bearing", "in shear", "in compression"))  # noqa: E731
-        for other in reversed([w for w in written_in(sentence[:place.start]) if w.quantity in ("", place.quantity)]):
-            if not re.fullmatch(_NEXT, sentence[other.stop:start], re.I) or own(other.start):  # "bearing strength 850 MPa, 450 MPa in tension, shear about 270": the 850 is no part of the list
-                break
-            listed, start = listed + 1, other.start
-        names = re.findall(r"tensi|bearing|shear|compressi", ways[0], re.I)
-        if listed > 1:
-            said = [{"tensi": "in tension", "compressi": "in compression"}.get(name.lower(), f"in {name.lower()}") for name in names]
-            either = _WAY_BEFORE.search(sentence[:start]) and not _LISTED.search(sentence[max(0, start - 60):start])  # the first may have its name before it: either reading holds
-            return ({said[0], said[-1]} if either else {said[-1]}) if listed == len(names) else set()
-    return after or before if len(after or before) < 2 else set()
+    alone = after or before if len(after or before) < 2 else set()
+    listed, names, sure = _strengths_listed(sentence, place)
+    if len(listed) < 2 or not sure and not alone:
+        return alone
+    return {names[listed.index(place)]} if sure else {*alone, *names} if place == listed[-1] else alone
+
+
+_NAMED_WAY = {"tensi": "in tension", "bearing": "in bearing", "shear": "in shear", "compressi": "in compression"}
+
+
+def _strengths_listed(sentence: str, place: Written) -> tuple[list[Written], list[str], bool]:
+    """The list of numbers this one is of, with the names of strengths after it, and whether that is the one way to read it: "400, 800 and 260 MPa in tension, bearing and shear", as many
+    names as numbers, one unit for all, an "and" before the last, and no name before the first. "Bearing strength is 850 MPa, 450 MPa in tension, shear about 270 MPa" is no list, or an unsure one."""
+    numbers = [w for w in written_in(sentence) if w.quantity in ("", "stress")]
+    if place not in numbers:
+        return [], [], False
+    first = last = numbers.index(place)
+    joined = lambda k: re.fullmatch(_NEXT, sentence[numbers[k].stop:numbers[k + 1].start], re.I)  # noqa: E731
+    own = lambda at: not _LISTED.search(sentence[max(0, at - 60):at]) and any(_BEFORE[way].search(sentence[:at]) for way in _NAMED_WAY.values())  # noqa: E731
+    while last + 1 < len(numbers) and joined(last):
+        last += 1
+    if not (ways := _WAYS_LISTED.match(sentence[numbers[last].stop:])):
+        return [], [], False
+    while first and joined(first - 1):
+        first -= 1
+    first = next((k + 1 for k in range(last - 1, first - 1, -1) if own(numbers[k].start)), first)  # a number with its own name before it is of no list after it
+    listed, names = numbers[first:last + 1], [_NAMED_WAY[name.lower()] for name in re.findall(r"tensi|bearing|shear|compressi", ways[0], re.I)]
+    if place not in listed or len(listed) < 2:
+        return [], [], False
+    return listed, names, len(listed) == len(names) and not any(w.quantity for w in listed[:-1]) and bool(re.search(r"and|or|&|/", sentence[listed[-2].stop:listed[-1].start], re.I)) \
+        and not _WAY_BEFORE.search(sentence[:listed[0].start])
+
+
+def which_strength(entries: list[dict[str, Any]], sentence: str) -> str | None:
+    """What is asked back where a list of strengths can be read in two ways and the plan uses it: "the bearing strength of the plates is 850 MPa, 450 MPa in tension, shear about 270 MPa".
+    A number written once more with one name ("450 MPa in tension") is settled."""
+    written = written_in(sentence)
+    for entry in entries:
+        if str(entry["path"]).rpartition(".")[2] not in ("tension_strength", "bearing_strength", "shear_strength"):
+            continue
+        said = [(place, _said_to_be(sentence, place)) for place in _places(entry, written)]
+        if any(len(words) == 1 for _, words in said):
+            continue
+        for place, words in said:
+            if len(words) > 1:
+                numbers = [sentence[w.start:w.stop].strip() for w in _strengths_listed(sentence, place)[0]]
+                return f"Which strength is which: {', '.join(numbers[:-1])} and {numbers[-1]}? Please write each with its name, as in “{numbers[-1]} in …”, with tension, bearing or shear."
+    return None
 
 
 def _exchanged(entries: list[dict[str, Any]], sentence: str, written: list[Written]) -> list[str]:
@@ -187,8 +222,8 @@ def _exchanged(entries: list[dict[str, Any]], sentence: str, written: list[Writt
     for entry, key, places in placed:
         if key not in _TAKES or not places:
             continue
-        said = [_said_to_be(sentence, place) for place in places]
-        if any(not words or words & _TAKES[key] for words in said):
+        said = [words for place in places if len(words := _said_to_be(sentence, place)) < 2]  # a place that can be read in two ways is asked about (`which_strength`)
+        if not said or any(not words or words & _TAKES[key] for words in said):
             continue
         named = sorted(set().union(*said))
         if any(other is not entry and _TAKES.get(at, set()) & set(named) and (_of(other) or ("", 0))[0] == _of(entry)[0] and _alike(_of(other)[1], _of(entry)[1])
@@ -750,7 +785,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
             said = sentence[part.start():p.start] if part else ""
             return bool(part) and not _FROM_ELSEWHERE.search(part[0]) and bool(_THE_LOAD.match(said) and _IS_KNOWN_AS.match(sentence[p.stop:part.end()]) or sentence[part.end():part.end() + 1] == "?" and _HELD_UP.match(said) and _ASKED_OF.match(sentence[p.stop:part.end()]))
         for q in again:  # said again of the same thing
-            if re.search(r"\bthe\s+$", head, re.I) and re.match(r"\s+one\b", tail, re.I) or _said_to_be(sentence, p) & _TAKES.get(placed[q.start].path.rpartition(".")[2], set()) \
+            if re.search(r"\bthe\s+$", head, re.I) and re.match(r"\s+one\b", tail, re.I) or len(named := _said_to_be(sentence, p)) == 1 and named & _TAKES.get(placed[q.start].path.rpartition(".")[2], set()) \
                     or _things(sentence, q) & _things(sentence, p) or placed[q.start].path.startswith("members.all.") and _PLATE_NAMED.search(_clause(sentence, p).text):
                 return True
         return False
@@ -870,4 +905,4 @@ def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[s
     return out
 
 
-__all__ = ["HELD_ALREADY", "NOT_USED", "NO_FACTOR", "PUSH_ASKED", "SIDE_ASKED", "factor_written", "left_over", "misread", "not_worked", "said_left", "sets_a_factor", "written_in"]
+__all__ = ["HELD_ALREADY", "NOT_USED", "NO_FACTOR", "PUSH_ASKED", "SIDE_ASKED", "factor_written", "left_over", "misread", "not_worked", "said_left", "sets_a_factor", "which_strength", "written_in"]
