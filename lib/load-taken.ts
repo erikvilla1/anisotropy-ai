@@ -34,8 +34,10 @@ export function boltedLoadTaken(table: BoltedTable, report: BoltedReport, varies
   if (varies.load) return { every: `${onStrip ? `each ${withUnit(shown(strip!, 6), unitText(units.length))} of the ${patch ? "patch" : "joint"}'s width` : the}, ${all}${together}${half}` };
   const said = load !== null ? withUnit(shown(load, 6), unitText(units.load)) : withUnit(shown(force!, 6), unitText(units.force));
   const on = onStrip ? `each ${withUnit(shown(strip!, 6), unitText(units.length))} of the ${patch ? "patch" : "joint"}'s width` : the;
-  // what that makes on each bolt, however the load was worded: a load given for each bolt, row or plane and taken for another shows here
-  const whole = onStrip ? null : load === null ? force : report.at?.what === "applied" && report.strip.whole ? report.at.force ?? null : null;
+  // what that makes on each bolt, however the load was worded: a load given for each bolt, row or plane and taken for another shows here. It is the engine's own bolt loads
+  // added up, brought to the whole joint where the engine counts on half of it, and never worked from the load again
+  const loads = report.at?.what === "applied" && !onStrip && (load === null || report.strip.whole) ? report.rows.map((r) => num(r.bolt_load)) : [];
+  const whole = loads.length && loads.every((v) => v !== null) ? loads.reduce<number>((sum, v, k) => sum + v! * report.rows[k].bolts, 0) * (report.half ? 2 : 1) : null;
   const each = count !== null && count > 1 && whole !== null ? ` (${withUnit(shown(whole / count, 6), unitText(units.force))} on each bolt on average${double ? ", through both its shear planes" : ""})` : "";
   return { load: `${said} on ${on}, ${all}${together}${each}${half}` };
 }

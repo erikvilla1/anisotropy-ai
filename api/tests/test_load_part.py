@@ -1,6 +1,7 @@
 """What a load of a message is on, in the plans of a bolted and of a bonded joint (ADR-0236 amendment 12, ADR-0184 amendment 53): made-up messages. One bolt's, one row's or one strap's load is never taken as the
 whole joint's: clear words send the plan back, open ones are asked of the engineer, and a load on the whole joint is answered with no question."""
 
+import itertools
 import json
 import os
 from pathlib import Path
@@ -384,6 +385,41 @@ def test_the_plan_says_what_a_load_stands_on_whatever_is_asked_after_it():
         CARDS.write_text(json.dumps(made, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     kept = json.loads(CARDS.read_text(encoding="utf-8"))
     assert {name: (each["lines"], each["table"]) for name, each in kept.items()} == {name: (each["lines"], json.loads(json.dumps(each["table"]))) for name, each in made.items()}
+
+
+# ------------------------------------------------------------------------------------------- the load on each bolt, for the page's test
+HELD = Path(__file__).resolve().parents[2] / "tests/fixtures/planner/bolted-load-held.json"
+#: 3 rows of 2 bolts, 60 mm wide, under 180 kN on the whole joint: 30 kN on each bolt, however the load is stated
+WAYS = {"a force": [said("applied.force", "180", "kN")], "a load on the width": [said("applied.load", "3000", "N/mm")],
+        "a force on half": [said("applied.force", "90", "kN"), said("applied.on", "half")], "a load on the width of half": [said("applied.load", "1500", "N/mm"), said("applied.on", "half")],
+        "each bolt": [said("rows.all.bolt_load", "30", "kN")], "each bolt of half": [said("rows.all.bolt_load", "15", "kN"), said("applied.on", "half")]}
+
+
+def test_one_load_stated_every_way_gives_each_bolt_the_same_load():
+    """The line that names the load is held to the engine's own bolt loads in tests/load-taken.test.ts, from the fixture this writes with ANISOTROPY_WRITE_PLANNER_FIXTURES=1."""
+    made = {}
+    for units in ("mm-MPa", "US"):
+        for kind, shear in itertools.product(("joint", "patch"), ("single", "double")):
+            for way, load in WAYS.items():
+                if "half" in way and shear == "single":
+                    continue
+                stated = [said("units", units), said("kind", kind), said("shear", shear), said("rows.count", 3), said("rows.all.bolts", 2), said("bolt.diameter", 10, "mm"), said("members.all.thickness", 5, "mm"),
+                          said("layout.width", 60, "mm"), said("rows.all.spacing", 40, "mm"), said("layout.edge_distance", 30, "mm"), said("members.all.modulus", 70, "GPa"), said("bolt.modulus", 200, "GPa"),
+                          said("bolt.shear_strength", 400, "MPa"), said("members.all.bearing_strength", 800, "MPa"), said("members.all.tension_strength", 500, "MPa")]
+                stated += [{**each, "value": float(each["value"]) if each["value"] != "half" else "half"} for each in load]
+                done = bp.worked({}, [{"tool": "describe", "n": 1, "change": {"stated": [{**each, "unit": each["unit"] or None} for each in stated], "whole": True}}])
+                table, report = done["table"], done["report"]
+                whole = sum(row["bolt_load"] * row["bolts"] for row in report["rows"]) * (2 if report.get("half") else 1)
+                assert whole == pytest.approx(180_000 / (1 if units == "mm-MPa" else 4.4482216152605), rel=1e-6), (units, kind, shear, way)
+                made[f"{units}, {kind}, {shear} shear, {way}"] = json.loads(json.dumps({
+                    "table": {"applied": table.get("applied"), "rows": [{key: row[key] for key in ("bolts", "bolt_load") if key in row} for row in table["rows"]]},
+                    "report": {key: report[key] for key in ("kind", "shear", "units", "strip", "at", "half") if key in report} | {"rows": [{key: row[key] for key in ("row", "bolts", "share", "bolt_load")} for row in report["rows"]]}}))
+    if os.environ.get("ANISOTROPY_WRITE_PLANNER_FIXTURES") == "1":
+        HELD.write_text(json.dumps(made, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(HELD.read_text(encoding="utf-8"))
+    assert list(kept) == list(made)
+    for name, each in made.items():
+        assert kept[name]["table"] == each["table"] and [row["bolt_load"] for row in kept[name]["report"]["rows"]] == pytest.approx([row["bolt_load"] for row in each["report"]["rows"]]), name
 
 
 # ------------------------------------------------------------------------------------------- later messages, for the page's test

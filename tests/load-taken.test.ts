@@ -13,16 +13,35 @@ const read = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/$
 const boltedLoadTaken = (...of: Parameters<typeof boltedTaken>) => checkYours(boltedTaken(...of)), jointLoadTaken = (...of: Parameters<typeof jointTaken>) => checkYours(jointTaken(...of));
 const bolted = (name: string) => { const a = readBoltedApproval(read(`bolted-${name}`).approved); return { table: a.bolted as BoltedTable, report: a.report as BoltedReport }; };
 
+/** The report as the engine gives it under `force` on the whole joint: each row keeps its share of it. */
+const under = (report: BoltedReport, force: number): BoltedReport => ({ ...report, at: { load: force, what: "applied", force }, rows: report.rows.map((r) => ({ ...r, bolt_load: (force * r.share) / r.bolts })) });
+
 test("a bolted joint's load is said with every bolt it is on, as the engineer stated it", () => {
   const rows = bolted("rows");
   assert.equal(boltedLoadTaken(rows.table, rows.report), "Check that this load is yours: 3,000 lb/in on the whole joint, all its bolts and both outer plates together.");
   const half = bolted("half"); // stated whole, answered on half: 1,400 N and not the 700 N of the half
   assert.equal(boltedLoadTaken(half.table, half.report), "Check that this load is yours: 1,400 N on the whole joint, one line of 3 bolts and both outer plates together (466.667 N on each bolt on average, through both its shear planes), and the loads in this answer are on half of it.");
-  const force = bolted("force"), of = (applied: object, more: Partial<BoltedReport> = {}) => boltedLoadTaken({ ...force.table, applied }, { ...force.report, ...more });
+  const force = bolted("force"), of = (applied: { force?: number; load?: number; strip?: number }, more: Partial<BoltedReport> = {}) => boltedLoadTaken({ ...force.table, applied }, { ...(applied.force === undefined ? force.report : under(force.report, applied.force)), ...more });
   assert.equal(of({ force: 12000 }), "Check that this load is yours: 12,000 N on the whole joint, all 5 bolts together (2,400 N on each bolt on average).");
   assert.equal(of({ force: 60000 }, { shear: "double" }), "Check that this load is yours: 60,000 N on the whole joint, all 5 bolts and both outer plates together (12,000 N on each bolt on average, through both its shear planes).");
   assert.equal(of({ load: 120 }), "Check that this load is yours: 120 N/mm on the whole joint, all 5 bolts together.");
   assert.equal(of({ force: 3000, strip: 28 }, { strip: { width: 28, across: [1], whole: false } }), "Check that this load is yours: 3,000 N on each 28 mm of the joint's width, all the bolts in it together.");
+});
+
+test("the load on each bolt is the engine's own, on the whole joint, whichever way the load is stated and whatever half it is counted on", () => {
+  const all = Object.entries(read("bolted-load-held") as Record<string, { table: BoltedTable; report: BoltedReport }>), number = (text?: string) => Number(text?.replaceAll(",", ""));
+  assert.equal(all.length, 36);
+  for (const [name, { table, report }] of all) {
+    const line = boltedLoadTaken(table, report)!.replace(/[\u00a0\u202f]/g, " "), us = name.startsWith("US"), each = us ? 6744.27 : 30000;
+    const added = report.rows.reduce((sum, r) => sum + r.bolt_load! * r.bolts, 0) * (report.half ? 2 : 1);
+    const said = number((/\(([\d,.]+) \S+ on each bolt on average/.exec(line) ?? /yours: ([\d,.]+) \S+ on each bolt/.exec(line))?.[1]);
+    assert.ok(Math.abs(said * 6 - added) < 1e-5 * added && Math.abs(said - each) < 0.01, `${name}: ${line}`);
+    assert.equal(/through both its shear planes/.test(line), report.shear === "double", name);
+  }
+  const half = all.find(([name]) => name === "mm-MPa, joint, double shear, a load on the width of half")![1];
+  assert.equal(boltedLoadTaken(half.table, half.report), "Check that this load is yours: 3,000 N/mm on the whole joint, all 6 bolts and both outer plates together (30,000 N on each bolt on average, through both its shear planes), and the loads in this answer are on half of it.");
+  // at the load it fails at, and not at one that is stated, the bolts' loads are nobody's to check
+  assert.doesNotMatch(boltedLoadTaken(half.table, { ...half.report, at: { ...half.report.at!, what: "failure" } })!, /on each bolt/);
 });
 
 test("one bolt: said there too, with both its shear planes, and as counted where nobody said that it is one", () => {
