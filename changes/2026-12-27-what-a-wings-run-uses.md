@@ -1,0 +1,1 @@
+Added: before you approve a wing's plan, its card says what the run takes of the wing beside your message, such as the flight loads, the layups and the example's values, and what your message says that the run does not use, such as "near the root" or another gross weight (ADR-0251).

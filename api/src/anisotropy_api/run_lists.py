@@ -360,6 +360,24 @@ def pointed_at(sentence: str, quote: Any, nouns: Iterable[str], taken_as: str) -
     return [f"“{_as_typed(m.group(), sentence)}” is taken as {taken_as}: what is picked on the model is not read" for m in found]
 
 
+_NAMED = r"((?:[a-z][a-z0-9*'-]*\s+){1,3}(?:of|to|is|=)\s+)"
+
+
+def with_its_name(phrase: str, sentence: str) -> str:
+    """A number listed alone with the words that name it in the sentence: "gross weight of 3000 N" and never only "3000 N"."""
+    if not phrase[:1].isdigit():
+        return phrase
+    found = re.findall(_NAMED + re.escape(phrase) + r"(?![\w.])", sentence, re.IGNORECASE)
+    if len(found) != 1:
+        return phrase
+    words = found[0].split()
+    joint = words.pop()
+    named: list[str] = []
+    while words and words[-1].lower() not in _JOINS:
+        named.insert(0, words.pop())
+    return f"{' '.join(named)} {joint} {phrase}" if named else phrase
+
+
 def _as_typed(phrase: str, sentence: str) -> str:
     """A phrase of the plain text as the engineer typed it, with its capitals, its marks and its thousands separators."""
     pattern = "".join(r"\s+" if c == " " else "['’]" if c == "'" else "[\"“”]" if c == '"' else "[-−–]" if c == "-" else c + "(?:,(?=[0-9]))?" if c.isdigit()

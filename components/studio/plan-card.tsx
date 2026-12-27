@@ -253,19 +253,21 @@ function RunLists({ plan }: { plan: Plan }) {
       <ul>{said.folded.lines.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul>
     </details>
   ) : null;
+  const unused = said.unused.length ? (
+    <section className="plan-list" data-testid="plan-not-used"><h5>{said.unusedHeading}</h5>
+      <ul>{said.unused.map((line, i) => <li key={`${line}-${i}`}>{keepUnits(line)}</li>)}</ul>
+    </section>
+  ) : null;
   return (
     <>
+      {said.unusedFirst ? unused : null}
       {said.uses.length ? (
         <section className="plan-list" data-testid="plan-also-uses"><h5>The run also uses</h5>
           <ul>{said.uses.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul>
           {folded}
         </section>
       ) : folded}
-      {said.unused.length ? (
-        <section className="plan-list" data-testid="plan-not-used"><h5>{said.unusedHeading}</h5>
-          <ul>{said.unused.map((line, i) => <li key={`${line}-${i}`}>{keepUnits(line)}</li>)}</ul>
-        </section>
-      ) : null}
+      {said.unusedFirst ? null : unused}
     </>
   );
 }

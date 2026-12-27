@@ -617,6 +617,25 @@ def a_repair_plan(client, stated: dict | None = None, ask: str = REPAIR_ASK, **h
 
 
 @needs_test_database
+def test_a_wings_plan_is_kept_with_what_its_run_uses_and_leaves_out(kinds_api, monkeypatch):
+    """ADR-0251: the two lists are on the plan the API answers and keeps, and the approval sends the check the changed wing alone."""
+    ask = "Add 2 0-degree plies to the spar caps near the root and run the check at a gross weight of 3000 N"
+    scripted(monkeypatch, plan(wing_step("add_plies", "Add 2 0-degree plies to the spar caps near the root", part="spar_caps", angle="0", count="2"),
+                               wing_step("check", "run the check at a gross weight of 3000 N")))
+    client = kinds_api.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    body = a_wing_plan(client, pid, ask).json()
+    contract("wing-plan-run-lists.json", body)
+    assert body["not_used"] == ["near the root", "gross weight of 3000 N"]
+    assert any(u["how"] == "example" and "gross weight 2700 N" in u["says"] for u in body["also_uses"])
+    assert [u["says"] for u in body["also_uses"] if u["how"] == "stand-in"] == [
+        "2 plies over the whole half span of the spar caps: the plan took no stretch from “near the root”"]
+    approved = client.post(f"/v1/projects/{pid}/plans/{body['id']}/approve", json={"base": body["base"]})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["project"]["content"]["wing"] == kinds.changed_wing(capped(), body["steps"])
+
+
+@needs_test_database
 def test_the_founders_wing_example_end_to_end(kinds_api, monkeypatch):
     model = scripted(monkeypatch, WING_GOOD)
     client = kinds_api.client
