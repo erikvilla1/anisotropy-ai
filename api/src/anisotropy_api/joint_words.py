@@ -84,6 +84,11 @@ def told(about: re.Pattern[str] | str) -> str:
     return next((answer for question, answer in reversed(_ASKED.get()) if (question == about if isinstance(about, str) else about.search(question))), "")
 
 
+def asked_so_far() -> tuple[tuple[str, str], ...]:
+    """The questions the page has asked of the sentence, each with the text the engineer sent after it, the first one first."""
+    return _ASKED.get()
+
+
 def answer_text(answer: str) -> str:
     """An answer as its forms are written: small letters, one apostrophe and one minus, single spaces, no stop at its end."""
     return re.sub(r"\s+", " ", answer.lower().replace("’", "'").replace("−", "-").replace("–", "-")).strip(" .!,;")

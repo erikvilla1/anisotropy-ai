@@ -84,6 +84,7 @@ _TOLD = re.compile(rf"{_LEAD}(?:(?:{_JOINT}|{_ITS_WIDTH})\s+(?:is|are)|i\s+meant
 _NOT_THE_OLD = re.compile(r"^(?:\s*-?\s*wide(?:\s+(?:joint|lap|plates?|sheets?|splice))?|\s+(?:joint|lap|plates?))?\s*[,(]?\s*(?:and\s+)?(?:not|instead\s+of|rather\s+than|no\s+longer)\s+(?:the\s+)?@h\b", re.I)
 _THEN = re.compile(r"^(?:\s*-?\s*wide\b|\s+(?:in|of)\s+width\b|\s+across\b)?(?:\s+(?:plates?|joint|lap|sheets?))?(?:\s+(?:now|instead|overall|please|for\s+(?:the|its)\s+(?:joint['’]s\s+)?width|for\s+(?:both|the)\s+plates))*"
                    r"\s*(?:$|[.,;:?!)]|\b(?:and|with|while|but|not|instead|rather|under|when|does|do|will|can|would|is|are)\b)", re.I)
+_KEPT_AT = re.compile(rf"\b(?:keep|leav|hold)\w*\s+(?:(?!width)[\w-]+\s+){{0,4}}?{WIDE_PARTS}\s+at\s+$|\b{WIDE_PARTS}\s+(?:stays?|remains?|(?:is|are)(?:\s+(?:kept|left|held|still))?)\s+at\s+$", re.I)  # "keep the middle plate at 4 mm"
 _SAID_WIDE = re.compile(r"^\s*-?\s*wide\b|^\s+(?:in|of)\s+width\b|^\s+across\b|^\s+for\s+(?:the|its)\s+(?:joint['’]s\s+)?width\b", re.I)
 _BY_WORKING = re.compile(rf"(?:^|[.,;:?!]\s+|\b(?:and|but|then)\s+){_LEAD}(?:(?:halve|double|widen|narrow|reduce|increase)\s+(?:{_JOINT}|{_ITS_WIDTH})|(?:make|cut)\s+(?:{_JOINT}|{_ITS_WIDTH})\s+(?:half|twice|double)\b)", re.I)
 _SHARED = re.compile(r"\b(?:each|every|per|any|strips?|bays?|half)\b", re.I)
@@ -292,9 +293,10 @@ def _beside_a_load(sentence: str, place: Written, table: dict[str, Any]) -> bool
 
 
 def _of_a_thickness(sentence: str, place: Written, entries: Iterable[dict[str, Any]], table: dict[str, Any]) -> bool:
-    """Whether a length that would be the joint's whole width is how thick its plates are: "on the 5 mm plates", "over the full 5 mm of plate thickness". A joint less than two bolts wide
+    """Whether a length that would be the joint's whole width is how thick its plates are: "on the 5 mm plates", "over the full 5 mm of plate thickness",
+    "keep the middle plate at 5 mm". A joint less than two bolts wide
     is none, so that only such a length is let go, and never one with a word of width beside it."""
-    if place.value >= 2 * (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0) or not whole_width(sentence, place) or _SAID_WIDE.match(sentence[place.stop:]) or re.search(r"\bwidth\s+(?:\w+\s+){0,3}$", sentence[:place.start], re.I):
+    if place.value >= 2 * (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0) or not (whole_width(sentence, place) or _KEPT_AT.search(sentence[:place.start])) or _SAID_WIDE.match(sentence[place.stop:]) or re.search(r"\bwidth\s+(?:\w+\s+){0,3}$", sentence[:place.start], re.I):
         return False
     held = [_held((member or {}).get("thickness"), table) for member in (table.get("members") or {}).values()]
     said = [_length(entry) for entry in entries if str(entry.get("path")).endswith(".thickness")]

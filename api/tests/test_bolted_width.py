@@ -11,6 +11,15 @@ from anisotropy_api import bolted_planner as bp
 from test_bolted_planner import plan, said, step
 
 ASK = " Does it carry the load?"
+OF_ANOTHER = "which may mean another material"  # the question of amendment 16
+
+
+def checked_with_the_same(raw: dict, sentence: str, table: dict):
+    """What the checks make of a message whose words may name another material, once the engineer has answered that the strengths still hold: "clip", "new joint" (amendment 16)."""
+    first = bp.check_bolted_plan(raw, sentence, table)
+    assert OF_ANOTHER in (first.asking or ""), first
+    return bp.check_bolted_plan(raw, f"{sentence} The same.", table, [(first.asking, "The same.")])
+
 JOINT = ("One row of 2 bolts 50 mm apart laps two plates{wide}. Each plate is 3 mm thick, 100 MPa in tension and 900 MPa in bearing, in single shear, with 12 mm bolts of "
          "500 MPa in shear and no stress concentration. The load is 8 kN{load}.")
 
@@ -221,7 +230,8 @@ def test_the_width_asked_about_said_again_is_not_listed_as_not_used(short):
     assert left(f"{first} {short} The joint is 110 mm wide and carries 9 kN in all.") == []
     # another number, and a strength, stay listed
     assert left(f"{first} 90 mm. The joint is 110 mm wide and carries 9 kN in all.")[0]["quote"] == "90 mm"
-    assert "12 kN" in left(f"{first} The rated strength of a clip is 12 kN. The joint is 110 mm wide and carries 9 kN in all.")[0]["quote"]
+    asks = plan(step("answer", ASK.strip(), question=ASK.strip(), asks="failure"))
+    assert "12 kN" in checked_with_the_same(asks, f"{first} The rated strength of a clip is 12 kN. The joint is 110 mm wide and carries 9 kN in all.", joint()[0]).unread[0]["quote"]
 
 
 BOTH = " The joint is 110 mm wide and carries 12 kN in all."
@@ -298,16 +308,62 @@ def test_the_full_sentence_hides_no_other_fact_of_the_message(fact):
     for first, stated in (("Now the load is 8 kN on 80 mm.", [KN, ON]), ("Now the load is 8 kN on 80 mm.", []), ("Now the load is 8 kN on 80 mm.", [said("applied.force", number, "kN")] if "kN" in fact else [said("layout.width", number, "mm")])):
         sentence = f"{first} {fact}{ASK} The joint is 80 mm wide and carries 8 kN in all."
         steps = [step("describe", first.rstrip("."), stated, False)] if stated else []
-        out = bp.check_bolted_plan(plan(*steps, step("answer", ASK.strip(), question=ASK.strip(), asks="failure")), sentence, joint()[0])
+        out = (checked_with_the_same if "clip" in fact else bp.check_bolted_plan)(plan(*steps, step("answer", ASK.strip(), question=ASK.strip(), asks="failure")), sentence, joint()[0])
         assert not out.reasons and any(number in part["quote"] for part in out.unread), out.unread
 
 
 @pytest.mark.parametrize("sentence", ["The joint is 80 mm wide and the load is 9 kN.", "The joint is 80 mm wide with a load of 9 kN.", "The width is 80 mm, the load 9 kN.", "Now the load is 9 kN on the 80 mm wide joint.", "The load is now 9 kN, and the joint is 80 mm wide.",
-                                      "The load is 9 kN; make the joint 80 mm wide.", "The new joint is 80 mm wide and carries 9 kN in all.", "The load is 9 kN. The width is 80 mm."])
+                                      "The load is 9 kN; make the joint 80 mm wide.", "The load is 9 kN. The width is 80 mm."])
 def test_a_message_that_states_the_joints_width_and_its_load_is_worked_however_the_plan_puts_it(sentence):
     for stated in ([NINE, OWN], [NINE, ON], [NINE, ON, WHOLE], [NINE, ON, STRIP], [NINE, OWN, STRIP]):
         asked, table, margin = told(sentence + ASK, stated, joint()[0])
         assert asked is None and table["layout"]["width"] == 80.0 and margin == pytest.approx(net(80, 9000))
+
+
+def test_a_new_joint_with_both_facts_is_asked_about_its_strengths_and_then_worked():
+    sentence = "The new joint is 80 mm wide and carries 9 kN in all."
+    for stated in ([NINE, OWN], [NINE, ON], [NINE, ON, STRIP]):
+        out = checked_with_the_same(plan(step("describe", sentence.rstrip("."), stated, False), step("answer", ASK.strip(), question=ASK.strip(), asks="failure")), sentence + ASK, joint()[0])
+        found = bp.worked(joint()[0], out.steps)
+        assert found["table"]["layout"]["width"] == 80.0 and found["report"]["failure"]["margin"] == pytest.approx(net(80, 9000))
+
+
+SAME, GONE = ("The same.", "They still hold.", "Yes."), ("Not known.",)
+
+
+@pytest.mark.parametrize("answer", [*SAME, *GONE])
+@pytest.mark.parametrize("width_first", [True, False])
+def test_the_width_is_not_asked_about_again_after_the_answer_about_the_strengths(answer, width_first):
+    # the two questions of one message, in either order: the second answer took the first one back, and the width was asked about without end
+    full = "The joint is 80 mm wide and carries 8 kN in all."
+    sentence = f"The load is 8 kN on 80 mm in titanium.{ASK}"
+    raw = plan(step("describe", "The load is 8 kN on 80 mm in titanium", [KN, ON], False), step("answer", ASK.strip(), question=ASK.strip(), asks="failure"))
+    of_material = bp.check_bolted_plan(raw, f"{sentence} {full}", joint()[0], [(WHICH, full)]).asking
+    assert OF_ANOTHER in of_material
+    told = [(WHICH, full), (of_material, answer)] if width_first else [(of_material, answer), (WHICH, full)]
+    out = bp.check_bolted_plan(raw, " ".join([sentence, *(text for _, text in told)]), joint()[0], told)
+    assert not out.reasons, out.asking
+    found = bp.worked(joint()[0], out.steps)
+    assert found["table"]["layout"]["width"] == 80.0 and found["table"]["applied"] == {"force": 8000.0}
+    assert found["report"]["failure"]["margin"] == pytest.approx(net(80)) if answer in SAME else "tension_strength" not in found["table"]["members"]["inner"]
+
+
+@pytest.mark.parametrize("answer", ["The same, but the joint is narrower.", "The same. That is on each strip.", "They hold on 90 mm only."])
+def test_an_answer_about_the_strengths_that_says_more_leaves_the_width_asked_about(answer):
+    full = "The joint is 80 mm wide and carries 8 kN in all."
+    sentence = f"The load is 8 kN on 80 mm in titanium.{ASK} {full}"
+    raw = plan(step("describe", "The load is 8 kN on 80 mm in titanium", [KN, ON], False), step("answer", ASK.strip(), question=ASK.strip(), asks="failure"))
+    asked = bp.check_bolted_plan(raw, sentence, joint()[0], [(WHICH, full)]).asking
+    assert "how wide is the joint" in bp.check_bolted_plan(raw, f"{sentence} {answer}", joint()[0], [(WHICH, full), (asked, answer)]).asking.lower()
+
+
+@pytest.mark.parametrize("more", [", the outer plates cut from the middle plate.", ". The outer plates are brass.", " in titanium.", " with stronger bolts.", ". All plates are alike.", " with outer plates as the middle plate."])
+def test_a_layout_at_a_width_that_speaks_of_a_material_is_asked_about(more):
+    named = any(word in more for word in ("brass", "titanium", "stronger"))  # after the sentence with both facts the option is gone, and only a named material is asked about, as in "Lay out the bolts, the outer plates cut from the middle plate."
+    for wide, after in (("110", ""), *([("150", " The joint is 110 mm wide and carries 12 kN in all.")] if named else [])):
+        ask = f"Lay out the bolts for a {wide} mm wide joint{more}"
+        out = bp.check_bolted_plan(plan(step("design", ask, [], question=ask, cases=[{"name": "", "stated": [said("layout.width", wide, "mm")]}])), ask + after, joint()[0])
+        assert OF_ANOTHER in (out.asking or ""), out
 
 
 @pytest.mark.parametrize("sentence", ["The joint is 80 mm wide and the load is 9 kN on each strip.", "The joint is 80 mm wide at the bolts and the load is 9 kN.", "The load is 9 kN and the joint is 80 mm wide. The old one.", "The joint is 80 mm wide and the load is 9 kN. The load is 20 kN.",

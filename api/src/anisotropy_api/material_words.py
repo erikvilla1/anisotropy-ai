@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from .joint_words import answer_text, told
+from .joint_words import answer_text, asked_so_far, told
 
 Left = list[tuple[str, str, str, Any]]  # for each value left behind: the part, the value in words, its path and the value in the table's units
 
@@ -55,6 +55,7 @@ week weeks day days month months year years hour hours minute minutes yesterday 
 peak maximum minimum max min average mean nominal typical uniform constant variable level levels range ranges set-up setup option options choice choices version versions list summary detail details result effect effects influence reserve remaining rest balance account accounts share error errors mistake mistakes wrongly
 analysis analyse analyze analyses finite element elements fe fea cad 3d 2d view views plot graph chart sweep optimise optimize optimised optimized optimisation optimization summarise summarize summarized formula formulas equation equations theory theories assumption assumptions shortcoming shortcomings boundary boundaries undo redo
 elastic elastically linear nonlinear static tau sigma alpha beta
+lay lays laying laid overlap overlaps gust gusts dynamic dynamically meant gripped
 new-line per-bolt half-way halfway midway mid quarter-point outermost innermost inward outward inwards outwards upward downward onwards forward forwards backward backwards sideways lengthwise crosswise around everywhere anywhere somewhere nowhere elsewhere nearby
 big-end huge tiny little bit lot lots plenty couple several various certain particular specific individual respective respectively corresponding relevant related important necessary required needed available ready fine clear unclear obvious interesting strange odd weird funny surprising curious happy sorry worried afraid glad
 able unable due according based regarding concerning except besides plus minus times equals sum total altogether per versus against twice thrice first-row
@@ -133,6 +134,9 @@ _PLAIN_PHRASES = re.compile(r"\b(?:data\s*sheets?|(?:the|its|their|our)?\s*(?:sa
                             r"|(?:another|different|new|other)\s+(?=(?:\d\S*|one|two|three|four|five|six)\b(?!\s+(?:plates?|straps?|sheets?)))|another\s+(?=(?:bolts?|fasteners?|rows?|holes?|columns?|case|loads?|time|look)\b)|different\s+(?=(?:holes?|loads?|rows?|pitch\w*|spacings?|widths?|lengths?|thickness\w*|sizes?|diameters?|layouts?|values?|numbers?|forces?|distances?|cases?)\b)"
                             r"|other\s+(?=(?:plates?|straps?|sheets?|members?|sides?|ones?|ends?|rows?|bolts?|fasteners?|holes?|way|face|half|values?|words|sizes?|dimensions?|things?|inputs?|loads?|parts?)\b)|the\s+other\b|anything\s+else|everything\s+else|(?:in|from)\s+turn"
                             r"|(?:joint|splice|it|this|that|which|what)(?:\s+(?:is|be|get|gets|becomes?))?\s+(?:any\s+)?(?:stronger|weaker)(?=[^.;!]*\?)|(?:how|what)\b[^.;!?]*\bstronger(?=[^.;!]*\?)|(?:the|any)\s+(?:stronger|weaker)\s+(?:one|joint|of)\b)", re.I)  # "what would make it stronger?"
+# A cut in a plate, a taper, an offset, or a spacer beside it with a size of its own. "The slotted plate", "replace it with a spacer" and "the notched one" may be another plate, and are none of these.
+_A_SHAPE = re.compile(r"\b(?:slots?|notch(?:es)?|grooves?)\b(?!\s+(?:plates?|straps?|sheets?|members?|ones?|materials?|metals?|alloys?|stock)\b)|\btapers?\s+(?=(?:to|from|down)\b)|\boffset\s+(?=by\b)"
+                      r"|(?<=,\swith\sa\s)spacer(?:\s+plate)?(?=\s+\d[\d.]*\s*(?:mm|cm|in)\s+(?:wide|long|thick)\b)", re.I)
 _UNIT = r"(?:mm|cm|m|in(?!\s+(?:the|both|all|place|our|each|every|a|\d)\b)|inch(?:es)?|ft|feet|mils?|k?N|MN|newtons?|lbf?s?|pounds?|kips?|kg|[kKMG]?Pa|psi|[kM]si|%|percent|°\s?[CF]?|degrees?|deg|times|cycles|\"|″)(?:\s*(?:/|per)\s*\w+)*"
 _SIZED = re.compile(rf"(?<![\w.-])(?!300M\b)(?!\d{{4}}\s+in\b)[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*/\s*\d+)?(?:\s*-\s*(?=mm|in))?\s*{_UNIT}(?![\w])|(?<![\w.-])\d{{1,2}}(?:\.\d+)?\s?D\b(?!-)|\bM\s?\d{{1,2}}(?:\s*x\s*[\d.]+)?\b(?!\d)", re.I)  # "4 mm", "200 N/mm", "3/8 in", "M10"
 _PLAIN_NUMBER = re.compile(r"[+-]?(?:\d{1,2}(?:\.\d+)?|\d{1,3}\.\d+|\.\d+|\d{1,3}(?:,\d{3})+)(?:/\d{1,3})*(?:x|d|st|nd|rd|th)?", re.I)
@@ -224,6 +228,21 @@ def in_doubt(left: Left, sentence: str, entries: list[dict[str, Any]], words: st
     return Doubt(f"{said} {'were' if many else 'was'} given for the material before: state the new {'ones' if many else 'one'} where the sentence writes {'them' if many else 'it'}",
                  f"{f'You wrote “{words}”, which may mean another material. ' if words else ''}{said[0].upper()}{said[1:]} {'were' if many else 'was'} given for the material it had. What {'are they' if many else 'is it'} now? Answer \"the same\" if {'they still hold' if many else 'it still holds'}, "
                  f"or \"not known\" to leave {'them' if many else 'it'} out.", not re.search(r"\bstrength|\bstrong|\bmodul", sentence, re.I))
+
+
+def without_answer(sentence: str) -> str:
+    """The sentence without the engineer's answers that a material's values still hold or are not known ("The same."), each place in it as it was: they say
+    nothing of the joint's sizes and its load, and a sentence of these is read as if they were not there."""
+    out, stop = sentence, len(sentence)
+    for question, answer in reversed(asked_so_far()):
+        said = answer.strip()
+        if not said or not sentence[:stop].rstrip().endswith(said):
+            break
+        start = len(sentence[:stop].rstrip()) - len(said)
+        if _ASKED.search(question) and (_KEPT.fullmatch(text := answer_text(said)) or _GONE.fullmatch(text)):
+            out = out[:start] + " " * (stop - start) + out[stop:]
+        stop = start
+    return out.rstrip()
 
 
 def answered_parts() -> str:
@@ -323,7 +342,7 @@ def _one_letter_off(word: str, right: str) -> bool:
 def _unplaced(sentence: str, used: frozenset[float]) -> list[tuple[int, int]]:
     """Where the words stand that are no plain word of a load, a size, a count or a question: each run of them together, with the numbers between.
     `used` are the numbers the plan reads as values."""
-    hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED) for match in pattern.finditer(sentence)]
+    hidden = [match.span() for pattern in (_PLAIN_PHRASES, _A_SHAPE, _SIZED) for match in pattern.finditer(sentence)]
     runs: list[tuple[int, int]] = []
     for match in _TOKEN.finditer(sentence):
         start, stop, token = *match.span(), match.group()
