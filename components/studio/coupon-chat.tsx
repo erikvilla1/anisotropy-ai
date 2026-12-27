@@ -19,7 +19,7 @@ import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
 import { changesBetween } from "@/lib/model-versions";
 import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
-import { rowsOf, statedUnset, stillUnset, unsetName } from "@/lib/stated-unset";
+import { rowsOf, statedUnset, stillUnset, unsetName, type StatedUnset } from "@/lib/stated-unset";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { isStrength, strengthNames, strengthsAnswer, strengthsKeptWarning, strengthsLeft } from "@/lib/ply-strengths";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
@@ -41,7 +41,7 @@ import {
 } from "@/lib/studio-chat";
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
-import { notRunLine, otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
+import { notRunLine, otherCaseLines, refusedLine, solvedCase, type OtherCase } from "@/lib/other-case";
 import { caseSentence, solvedForFields } from "@/lib/solved-for";
 import { notRun } from "@/lib/not-run";
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, unusedLine, type AboutTopic } from "@/lib/chat-about";
@@ -245,6 +245,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** What the setup says that the result shown was not solved with, one line for under its answers; null for a result kept as it was solved. */
   const solvedWith = shown.live ? runner.liveFor : runner.ranFor, kept = shown.readOnly ? null : shown.fields;
   const unrun = useMemo(() => (kept ? notRun(form, workspaceValues(form, plate, allTests), kept, solvedWith) : []), [form, plate, allTests, kept, solvedWith]);
+  /** What a message stated and the setup did not take, by name: a question of "now" asks of it, and no answer holds for it (ADR-0144 amendment 44). */
+  const [plyWaits, setPlyWaits] = useState<StatedUnset[]>([]); // the rows of a ply held until its strengths are said (amendment 45)
+  const refused = useMemo(() => (kept ? stillUnset([...runner.unset, ...plyWaits.filter((w) => !runner.unset.some((u) => u.key === w.key))], form).map((u) => unsetName(u.key, (key) => labelOf(key, unitsOf(form))).replace(/^Own material: /, "").replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase())) : []), [kept, runner.unset, plyWaits, form]);
   /** Whether a plate's regions are offered to a message: every test is, or a plate is, and the coupon is one. */
   const platesRef = useRef(plates);
   platesRef.current = plates;
@@ -875,7 +878,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** What the result shown was solved with, from the result alone: the setup may have been changed since (ADR-0099 amendment 25). */
-  const solvedNow = () => { const held = solvedCase(shown.fields); return held && { ...held, notRun: unrun }; };
+  const solvedNow = () => { const held = solvedCase(shown.fields); return held && { ...held, notRun: unrun, refused }; };
 
   /** A question asked of another case than the one solved (ADR-0099 amendment 18): what the result is for, and the change to say; nothing changes. */
   function answerOtherCase(text: string, other: OtherCase) {
@@ -1221,6 +1224,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     setActive(null);
     const [entry] = add({ role: "assistant", kind: "text", title: "The new ply's strengths", body: <p data-testid="chat-ply-strengths">{held.question}</p> });
     proposalAsked.current = held.question.slice(0, 400); // the API takes no longer one
+    // held, not set: until it is settled an answer read from the result is not for it (ADR-0144 amendment 44)
+    setPlyWaits(statedUnset(Object.keys(held.rows).map((key) => ({ key, reason: "it waits for the new ply's strengths" })), {}, formRef.current));
     plyAsked.current = { ...of, id: entry.id, question: held.question, proposals: of.proposals.filter((p) => rowsOf(p.key).some((key) => key in held.rows)) };
     return true;
   }
@@ -2179,7 +2184,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
         <div>{opening ? <p data-testid="chat-case">{opening}</p> : null}{content}{solvedFor ? <p className="chat-note" data-testid="chat-solved-for">{solvedFor}</p> : null}
-          {solvedFor && unrun.length && sameResults(shown.fields, from ?? null) ? <p className="chat-note" data-testid="chat-not-run">{notRunLine(unrun)}</p> : null}</div>
+          {solvedFor && unrun.length && sameResults(shown.fields, from ?? null) ? <p className="chat-note" data-testid="chat-not-run">{notRunLine(unrun)}</p> : null}
+          {solvedFor && refused.length && sameResults(shown.fields, from ?? null) ? <p className="chat-note" data-testid="chat-refused">{refusedLine(refused)}</p> : null}</div>
       </div>
     );
   }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { otherCase, otherCaseLines, solvedCase } from "../lib/other-case";
 import { couponOffer } from "../lib/proposals";
 import { notUsed, rowsThatRun, whyNotUsed } from "../lib/run-rows";
 import { bannedIn } from "../lib/studio-copy";
@@ -82,4 +83,18 @@ test("a ply of your own made another waits for its strengths, and the rest of th
   assert.deepEqual(ask({ own_E1: "60000", own_F1t: "1200" }, "gone").rows, { own_E1: "60000", own_F1t: "1200", own_F1c: "" });
   // nothing is asked where nothing is left, or the ply stays
   for (const rows of [{ own_E1: "60000", own_F1t: "1200", own_F1c: "800" }, { own_E1: "140000.0" }, { own_F1t: "1200" }, { width: "30" }] as StudioForm[]) assert.deepEqual([ask(rows).held, ask(rows).rows], [null, rows]);
+});
+
+test("a change the setup did not take is not answered from the result before it, and every answer says so (ADR-0144 amendment 44)", () => {
+  const held = JSON.parse(readFileSync("tests/fixtures/studio/fields.json", "utf8")), solved = { ...solvedCase(held.fields ?? held)!, refused: ["hole diameter"] };
+  for (const words of ["Does it hold now?", "Does it still hold?", "What load does it fail at now?"]) {
+    const other = otherCase(words, {}, solved)!;
+    assert.equal(other.named, other.refused, words);
+    assert.match(otherCaseLines(other, false).lines[0], /^Your message stated the hole diameter, which the setup did not take, so no number/, words);
+  }
+  assert.equal(otherCase("Does it hold?", {}, solved), null); // the case solved, under which the page says what was not applied
+  assert.equal(otherCase("Does it hold now?", {}, { ...solved, refused: [] }), null);
+  assert.match(otherCaseLines(otherCase("Does it hold at a width of 40 mm?", {}, solved)!, false).lines.at(-1)!, /^Your message also stated the hole diameter/);
+  const both = otherCase("Does it hold now?", {}, { ...solved, notRun: ["a width of 30 mm"] })!;
+  assert.deepEqual([both.named, otherCaseLines(both, false).lines.length], [["a width of 30 mm"], 3]);
 });

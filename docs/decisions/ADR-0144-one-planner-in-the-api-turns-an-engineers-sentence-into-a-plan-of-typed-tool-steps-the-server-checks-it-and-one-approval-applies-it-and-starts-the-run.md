@@ -718,6 +718,7 @@ The warnings leave with the faults. Several materials compared by their stiffnes
 - On the card, a row the run would not take cannot be ticked, and says why. The ticks are compared again when they are applied, since they may leave a part of an own ply. The page's patterns set no such row either. The setup check goes on naming what was left out, as it names any stated value not set (ADR-0088 amendment 12).
 - A whole own ply takes the library material's place here too. On the page and in the planner alike, another whole own ply now also clears each strength of the ply before that is not given with it; the same ply said again keeps them.
 - A standard said before any test is picked brings the tension test with it, as the screen's two choices do. "No standard" was held and D3039 was run.
+- What a message stated and the setup did not take counts as a change not run (ADR-0099 amendment 25): "does it hold now?" gets no verdict, and an answer read from the result says in one line that it is not for it, until the row changes.
 
 **Kept.** The coupon's warning of amendment 42 stays, on the same comparison: a conversation from before these amendments may still hold such a row.
 

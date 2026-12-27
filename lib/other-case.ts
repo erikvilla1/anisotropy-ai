@@ -24,6 +24,7 @@ export type SolvedCase = { sizes: Record<string, number>; angles: number[]; load
   /** How its title says the grips hold it ("coupled"). */ grips?: string;
   /** The result says it has no hole, so a question of one is of another case. */ noHole?: boolean;
   /** What the setup on the page now says that this result was not solved with (`notRun`), so "does it hold now?" asks of that. */ notRun?: string[];
+  /** What a message stated since and the setup did not take (`stillUnset`), by its rows' names: "now" asks of that too. */ refused?: string[];
   /** The kind of loading the result was solved in, by its own test; null for a plate or an imported model, whose loads are its own. */ loading?: string | null;
   /** What a plate or an imported model was loaded with; null for a coupon, or where its result does not say. */ own?: OwnLoading | null;
   /** The load and the reaction at the first ply failure, which a question of why says back; none where the result holds no answer of it. */ failsAt?: { dimension: "force" | "length"; base: number }[] };
@@ -282,7 +283,8 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
   // "does it hold now?" after a change that was not run asks of the change, whatever else it leaves unsaid
   const vague = !found || found.named.every((name) => name === "another case" || name === "another size" || name === "another layup" || name === "another load");
   const waiting = solved?.notRun?.length ? solved.notRun : undefined;
-  const other = waiting && vague && asksOfNow(text) ? { named: waiting, held: [], ask: null, waiting } : found && waiting ? { ...found, waiting } : found;
+  const refused = solved?.refused?.length ? solved.refused : undefined, asks = vague && asksOfNow(text) ? waiting ?? refused : undefined;
+  const other = asks ? { named: asks, held: [], ask: null, waiting, refused } : found && (waiting || refused) ? { ...found, waiting, refused } : found;
   return other && plate ? { ...other, plate: true } : other;
 }
 const CUT = /\b(?:hole[sd]?|notch(?:es|ed)?|cut-?\s?outs?|slots?|slotted|openings?)\b/i;
@@ -308,16 +310,19 @@ const plainName = (name: string): string => name.toLowerCase().replace(/[^a-z0-9
 
 /** One line for under an answer read from the result shown, of what the setup says that it was not solved with; null where there is none. */
 export const notRunLine = (words: string[]): string | null => (words.length ? `The setup on the page now says ${listed(words)}. That has not been run.` : null);
+/** One line of what a message stated and the setup did not take, so an answer is not read as holding for it. */
+export const refusedLine = (names: string[]): string | null => (names.length ? `Your message also stated ${listed(names.map((name) => `the ${name}`))}, which was not applied. No answer here is for it.` : null);
 
 /** What the chat says of a question asked of another case: what the result is for, and the change to say, where the setup can be changed. */
 export function otherCaseLines(c: OtherCase, readOnly: boolean): { title: string; lines: string[] } {
-  if (c.waiting && c.named === c.waiting) return { title: "The change has not been run", lines: [`The result on the page was solved before the setup said ${listed(c.waiting)}, so no number on the page answers that.`, "Run the setup, then ask again."] };
+  if (c.waiting && c.named === c.waiting) return { title: "The change has not been run", lines: [`The result on the page was solved before the setup said ${listed(c.waiting)}, so no number on the page answers that.`, "Run the setup, then ask again.", ...(c.refused ? [refusedLine(c.refused)!] : [])] };
+  if (c.refused && c.named === c.refused) return { title: "The change was not applied", lines: [`Your message stated ${listed(c.refused.map((name) => `the ${name}`))}, which the setup did not take, so no number on the page answers that.`, "The chat above says why. To ask of the case solved, leave the change out of the question."] };
   if (c.unread) return { title: "Is this about the case solved?", lines: [`${listed(c.unread.slice(0, 3).map((words) => `“${words}”`))} could not be read as part of a question about the case solved, so no number is given: it may describe another one.`,
-    `If you mean the case solved, ask again without those words. For another one, ${readOnly ? "set it up as a new run" : "change the setup and run it"}, then ask again.`, ...(c.waiting ? [notRunLine(c.waiting)!] : [])] };
+    `If you mean the case solved, ask again without those words. For another one, ${readOnly ? "set it up as a new run" : "change the setup and run it"}, then ask again.`, ...(c.waiting ? [notRunLine(c.waiting)!] : []), ...(c.refused ? [refusedLine(c.refused)!] : [])] };
   const none = noRunLine(c.named, c.plate);
   return { title: c.held.length ? `This result is for ${listed(c.held)}` : "This result is for the setup as it was solved",
     lines: [`Nothing here is solved for ${listed(c.named)}, so no number on the page answers that.`,
       none ?? (readOnly ? "What is open is kept as it was solved. Set the case up as a new run, then ask again."
         : c.ask ? `To find out, say “${c.ask}”, then ask again.` : "To find out, change the setup and run it, then ask again."),
-      ...(c.waiting ? [notRunLine(c.waiting)!] : [])] };
+      ...(c.waiting ? [notRunLine(c.waiting)!] : []), ...(c.refused ? [refusedLine(c.refused)!] : [])] };
 }

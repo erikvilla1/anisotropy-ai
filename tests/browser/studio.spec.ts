@@ -784,7 +784,7 @@ test("a hole said and not run is never answered from the coupon without it, and 
   await expect(last.getByTestId("chat-failure")).toBeVisible();
   await expect(last.getByTestId("chat-not-run")).toHaveCount(0);
   await say("use a 6 mm hole");
-  await expect(page.locator(".chat-user").last()).toHaveText(/use a 6 mm hole/);
+  await expect(last.getByTestId("chat-dropped")).toContainText("Hole diameter: a run of this coupon does not use it"); // never set (ADR-0144 amendment 44)
   for (const text of ["Does it hold with the 6 mm hole?", "What load does it fail at with a 6 mm hole?", "Does it hold with the hole?", "Does it hold now?"]) {
     await say(text);
     await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
@@ -794,10 +794,16 @@ test("a hole said and not run is never answered from the coupon without it, and 
   await say("What load does it fail at?"); // names no case: the coupon solved, said, and what was not run
   await expect(last.getByTestId("chat-failure")).toBeVisible();
   await expect(last.getByTestId("chat-solved-for")).toContainText("25 mm wide, 250 mm long.");
-  await expect(last.getByTestId("chat-not-run")).toHaveText("The setup on the page now says a hole of 6 mm. That has not been run.");
+  await expect(last.getByTestId("chat-refused")).toHaveText("Your message also stated the hole diameter, which was not applied. No answer here is for it.");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-not-run-plain.png` });
   await say("Does it hold with no hole?");
   await expect(last.getByTestId("chat-failure")).toBeVisible();
+  await say("make it 30 mm wide"); // a change the setup takes, whose preview does not come
+  await expect(page.locator(".chat-user").last()).toHaveText(/30 mm wide/);
+  await say("What load does it fail at?");
+  await expect(last.getByTestId("chat-not-run")).toHaveText("The setup on the page now says a width of 30 mm. That has not been run.");
+  await say("Does it hold now?");
+  await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
 });
 
 /** A model behind the API that reads of each message the rows given for it; anything else it reads nothing in. */
@@ -886,6 +892,20 @@ for (const [n, [ask, key, written, unit, quote, , value]] of (fixture("ply-wordi
     }
   });
 }
+
+test("a question of now while a new ply waits for its strengths is not answered from the ply before (ADR-0144 amendment 45)", async ({ page }) => {
+  await mockApi(page, { checks: [], solves: [] }, { allTests: false });
+  await readsPly(page, (said) => (said.includes("60000") ? [["own_E1", "60000", "E1 to 60000 MPa"]] : []));
+  await ownPlyCoupon(page);
+  await page.getByTestId("build-button").click();
+  await solvedBesideTree(page);
+  await say(page, "Set E1 to 60000 MPa");
+  await expect(page.getByTestId("chat-ply-strengths")).toBeVisible();
+  await say(page, "Does it hold now?");
+  const last = page.locator(".chat-assistant").last();
+  await expect(page.locator(".chat-assistant").getByTestId("chat-other-case").last()).toContainText("Your message stated the E1, which the setup did not take, so no number on the page answers that.");
+  await expect(last).not.toContainText(/\d N\b/);
+});
 
 test("a check that comes back after the ply is asked about goes above the question, which the next message still answers (ADR-0144 amendment 45)", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
