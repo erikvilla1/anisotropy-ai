@@ -591,7 +591,9 @@ export type PliesReport = {
     chord?: { from: number; to: number; modulus: number; modulus_unit: string };
     /** A round repair's whole panel comes apart across its width at no more than `load`, along a line at `line` degrees to the load
      * through the hole (ADR-0141 amendment 13); it sets the load where `why` is "panel". Absent for a strip and for an older run. */
-    panel?: { load: number; line: number; width: number } };
+    panel?: { load: number; line: number; width: number };
+    /** The repair breaks over the middle of the hole, where the model reads the load high (ADR-0141 amendment 15); absent for an older run. */
+    middle_break?: boolean };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
     plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[];
@@ -619,7 +621,7 @@ export type PliesReport = {
   /** A run made as the last of a study (ADR-0141 amendment 7): the same repair on each mesh, coarsest first, in the report's units; the
    * spread of the load held across them; and how far it may still move with the mesh (`left`, a fraction of the load; null where the
    * meshes do not close one way), from the last three. */
-  study?: { meshes: { element_size: number; elements: number; held: number; not_held: number | null; ended: string }[]; spread: number;
+  study?: { meshes: { element_size: number; elements: number; held: number; not_held: number | null; ended: string; middle_break?: boolean }[]; spread: number;
     estimate: { left: number | null; order: number | null; monotone: boolean; oscillating: boolean; settled: boolean } | null };
 };
 /** A ply run as the analysis service has it (ADR-0141 amendment 1): a job, queued or running with its stage, then done with its
@@ -846,7 +848,8 @@ export function settleWords(report: PliesReport): string {
     + `${list(meshes.map((mesh) => shown(mesh.held)))} ${force}`
     + (left === null ? ": the meshes do not close one way, so how far the load may still move is not known from them."
       : `: about ${shown(100 * left, 2)} % of the load on the finest may still move with the mesh.`)
-    + (meshes.some((mesh) => mesh.not_held === null) ? " On a mesh whose run's time came before a load it cannot hold was found, that load is the least it carries." : "");
+    + (meshes.some((mesh) => mesh.not_held === null) ? " On a mesh whose run's time came before a load it cannot hold was found, that load is the least it carries." : "")
+    + after(meshes.some((mesh) => mesh.middle_break) ? MIDDLE_BREAK : middleBreakWords(report));
 }
 
 /** The second run of a repair, on a finer mesh, in one line: under way, ended without an answer, or how far the load moved. */
@@ -854,7 +857,7 @@ export function pliesFinerLine(job: RepairPliesJob, finer: RepairPliesJob): { al
   if (finer.state === "queued") return { alert: false, text: "On the finer mesh: waiting to start…" };
   if (finer.state === "running") return { alert: false, text: `On the finer mesh: ${PLIES_STAGE_WORDS[finer.stage ?? ""] ?? "carrying the repair"}…` };
   if (finer.state !== "done" || !finer.report || !job.report) return { alert: true, text: `The run on the finer mesh ended without an answer. ${finer.message ?? "Start it again."}` };
-  return { alert: false, text: pliesWords(job.report, finer.report).mesh };
+  return { alert: false, text: `${pliesWords(job.report, finer.report).mesh}${after(middleBreakWords(job.report))}` };
 }
 
 export const CRACK_WORDS: Record<PliesCrack, string> = {
@@ -944,6 +947,27 @@ export function meshGives(report: PliesReport | null | undefined): boolean {
   return !!report && (report.unsettled?.break_set === true || longForCrack(report));
 }
 
+/** A sentence set after another, or nothing. */
+const after = (words: string): string => (words ? ` ${words}` : "");
+/** Said beside every load of a repair that breaks over the middle of the hole, where the model charges a break too much energy (ADR-0141
+ * amendment 15, the fea report's `MIDDLE_BREAK_WORDS`), until that is corrected. */
+export const MIDDLE_BREAK = "This load may be too high, by up to about 6 % in our checks so far: the repair breaks over the middle of the hole, "
+  + "where this model gives a break more energy than it has.";
+/** The breaks the model charges so: across the fibres, or across a woven ply's weft. */
+const BREAKS: readonly PliesCrack[] = ["fibre_tension", "fibre_compression", "weft_tension", "weft_compression"];
+
+/** The same beside a run made before that was looked for, whose plies break: it keeps only the worst break's place, so it cannot say. */
+export const MIDDLE_BREAK_UNKNOWN = "This load may be too high, by up to about 6 % in our checks so far, if the repair breaks over the middle of the hole. This run was made "
+  + "before that was looked for: carry the repair again to see.";
+
+/** The warning beside a ply run's load where the repair breaks over the middle of the hole, or may; empty where it does not. A run made
+ * before it was looked for is read from its breaks: one whose worst is within half an element of the middle does, any other may. */
+export function middleBreakWords(report: PliesReport): string {
+  if (report.load.middle_break !== undefined) return report.load.middle_break ? MIDDLE_BREAK : "";
+  const breaks = report.at_held.plies.filter((row) => BREAKS.includes(row.crack));
+  return breaks.some((row) => row.worst.r <= report.model.element_size / 2) ? MIDDLE_BREAK : breaks.length ? MIDDLE_BREAK_UNKNOWN : "";
+}
+
 /** What keeps a ply run's loads from being settled values, in words (the fea report's `unsettled_words`, ADR-0141 amendment 6): matrix
  * cracks softening side by side, each spending the crack's energy, and a break run into elements large enough to hold it back. Empty
  * when neither holds, or for a run that predates the check. */
@@ -1015,11 +1039,13 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   const headline = `${ofMesh ? "This mesh gives" : "The slice carries"} ${open || cutOff ? "at least " : ""}${shown(load.held)} ${force} in this model`;
   const cut = report.ended === "time" ? " The run reached the time it is given before the two were brought nearer."
     : report.ended === "levels" ? " The run reached its limit of loads tried before the two were brought nearer." : "";
-  const bracket = open
+  const high = after(middleBreakWords(report));
+  const loads = open
     ? "The run reached the time it is given before it found a load the slice cannot hold: it holds this load, and how much more this run does not say. A shorter panel makes a model it finishes."
     : cutOff ? `It holds ${shown(load.held)} ${force}${overStrip(load.held, report.model.strip_width, report.units)}. At ${shown(load.not_held as number)} ${force}, ${CUT_OFF_WORDS}.`
     : `It holds ${shown(load.held)} ${force}${overStrip(load.held, report.model.strip_width, report.units)} and does not hold ${shown(load.not_held as number)} ${force}`
       + `${overStrip(load.not_held as number, report.model.strip_width, report.units)}${slips ? `: ${slips}` : ""}.${cut}`;
+  const bracket = `${loads}${high}`;
   const g = report.model.gauge;
   const gauge = g && load.gauge_strain !== undefined && load.nominal_stress !== undefined
     ? `At the largest load held its ${shown(g.length)} ${length} gauge on the ${g.face} face reads ${shown(100 * load.gauge_strain, 4)} % strain, and the load over the `
@@ -1064,15 +1090,16 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     mesh = `On a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) ${verb} `
       + `${finer.load.not_held === null ? "at least " : ""}${shown(finer.load.held)} ${force}: the load moves ${shown(100 * moved, 2)} % between the two meshes.`
       + (moved > 0.02 ? " That is more than 2 %: read the load with it in mind." : "");
-    const settledWords = settled ? settleWords(settled) : "";
-    if (settledWords) mesh += ` ${settledWords}`;
+    if (!high) mesh += after(middleBreakWords(finer));
+    const settledWords = settled ? settleWords(settled) : "", said = high || middleBreakWords(finer); // once beside the load is enough
+    if (settledWords) mesh += ` ${said ? settledWords.replace(` ${MIDDLE_BREAK}`, "").replace(` ${MIDDLE_BREAK_UNKNOWN}`, "") : settledWords}`;
   }
   return {
     headline, bracket, softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report),
-    short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}${slips ? `: ${slips}` : ""}.${cut}`}${breakSet ? ` ${BREAK_SET_SHORT}` : ofMesh ? ` ${LONG_FOR_CRACK_SHORT}` : ""} ${CARRIES_IS_NOT_THE_STRENGTH}`,
-    card: ofMesh ? meshCard(open, cutOff, load, force, breakSet) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
+    short: `${open || cutOff ? loads : `It does not carry ${shown(load.not_held as number)} ${force}${slips ? `: ${slips}` : ""}.${cut}`}${high}${breakSet ? ` ${BREAK_SET_SHORT}` : ofMesh ? ` ${LONG_FOR_CRACK_SHORT}` : ""} ${CARRIES_IS_NOT_THE_STRENGTH}`,
+    card: (ofMesh ? meshCard(open, cutOff, load, force, breakSet) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
       : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`
-      : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}${slips ? ", where the panel beside the hole gives" : ""}. Not the repair's strength.`,
+      : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}${slips ? ", where the panel beside the hole gives" : ""}. Not the repair's strength.`).replace(/ Not the repair's strength\.$/, (last) => `${high}${last}`),
   };
 }
 
@@ -1099,9 +1126,10 @@ export function unrepairedWords(report: PliesReport): string {
     ? ` Its gauge reads a modulus of ${shown(p.modulus, 4)} ${unitText(chord.modulus_unit)} from ${shown(100 * chord.from, 2)} to ${shown(100 * chord.to, 2)} % strain; `
       + `the repaired strip's reads ${shown(chord.modulus, 4)} ${unitText(chord.modulus_unit)}, ${shown(100 * p.modulus_share, 3)} % of it.`
     : "";
+  const high = middleBreakWords(report) ? " If the repair's load is too high, this share is too high by as much." : "";
   const flat = report.model.hold === "ends" ? ", held flat (a symmetric strip with nothing bonded on stays flat under its pull)," : ",";
   return `The same panel without its repair, with the same plies${flat} carries ${carries} in this model: the repair carries `
-    + `${least ? "at most " : ""}${shown(100 * p.share, 3)} % of it.${moduli}`;
+    + `${least ? "at most " : ""}${shown(100 * p.share, 3)} % of it.${high}${moduli}`;
 }
 
 /** How a run that found no load at which the bond lets go ended, in the page's words (the run's own `ended`). */
