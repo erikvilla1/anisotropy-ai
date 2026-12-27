@@ -62,6 +62,7 @@ test("several rows show the load on each bolt, the half-joint method beside it; 
   await expect(graph.locator("g[data-row]")).toHaveCount(4);
   await expect(graph.locator("g[data-strong=true]")).toHaveCount(2);
   await expect(page.getByTestId("bolt-loads-key")).toContainText("The half-joint method");
+  await graph.evaluate((el) => el.scrollIntoView({ block: "center" })); // the words above it may leave it under the message box
   const box = (await graph.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.35, box.y + 80);
   await expect(page.getByTestId("bolt-loads-key")).toContainText(/Row 2: [\d,.]+ lb on/);
