@@ -72,6 +72,9 @@ REACHED_BY = {
     # a bolted joint's or patch's plan (ADR-0236): worked by the server at its approval, so its card reports no step
     "/v1/workspace/bolted-plans": lambda q: q["route"] == "bolted-plan",
     "/v1/workspace/bolted-plans/{plan_id}/approve": lambda q: q["route"] == "bolted-plan",
+    # a flush scarf's plan (ADR-0243 amendment 2), the same
+    "/v1/workspace/scarf-plans": lambda q: q["route"] == "scarf-plan",
+    "/v1/workspace/scarf-plans/{plan_id}/approve": lambda q: q["route"] == "scarf-plan",
     # a first draft of a part from one sentence (ADR-0163): the start box, with a model reading, sends a part a template makes and more
     "/v1/workspace/drafts": lambda q: q["route"] == "draft",
     "/v1/workspace/part-starts": lambda q: STARTED,  # a whole problem with no file, read for the shape of its part

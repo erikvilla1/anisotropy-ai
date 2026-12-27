@@ -20,6 +20,7 @@ import { askUnsure, factorReply, factorUnsure, recordOf, saidFactor, saysNotFact
 import { readable } from "@/lib/factor-words";
 import { factorAsked, messagesOf, planAsksFactor, repliedTo } from "@/lib/repair-factor";
 import { RunNote, withFactorWorked } from "./repair-run-factor";
+import { notAtAsked } from "@/lib/repair-level";
 import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, withStated, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
 import { formOf, formSaid } from "@/lib/joint-card";
 import { showModel, showsChat } from "@/lib/work-view";
@@ -64,6 +65,8 @@ type Entry =
     suggestion?: RepairSuggestion;
     /** a search of many repairs (ADR-0209): the API's answer and the rank of the repair shown as `preview` */
     search?: RepairSearch; picked?: number;
+    /** that a card's numbers are of the load stated, where the question or the talk before it names another (ADR-0136 amendment 15) */
+    notAt?: string | null;
     /** the sections of our pages the question's words find, once the API answers */
     references?: ReferenceSection[];
     /** a solve, or a run of the bond, started from the chat has ended */
@@ -184,7 +187,7 @@ export function RepairChat() {
     next.current += 2;
     const id = next.current;
     setEntries((list) => [...list, { id: id - 1, role: "user", text: `Tell me about ${inSentence(asked.subject.title)}` },
-      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject, statedFactors("", messagesOf(list))) }]);
+      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject, statedFactors("", messagesOf(list)), live.current.held, { question: "", before: messagesOf(list) }) }]);
   }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
   // the engineer's newest message at the top of the talk, with its answer under it as it comes
   const newest = useNewest(entries.filter((e) => e.role === "user").length, `${entries.length} ${planning} ${finding} ${entries.map((e) => (e.role === "plan" ? `${e.flow.stage}${Object.values(e.flow.answers).map((a) => a.state)}`
@@ -288,7 +291,7 @@ export function RepairChat() {
     if (subject && (pointsAtPick(message) || !(planner && talking()) && readRepairAsk(message, kindOf(repair), last.current, messagesOf(live.current.entries)).route === "repair-unread")) { // "the shear here": the part picked
       next.current += 2;
       const id = next.current;
-      setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said: subjectAnswer(subject, statedFactors(message, messagesOf([...list, { id: id - 1, role: "user", text: message }]))) }]);
+      setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said: subjectAnswer(subject, statedFactors(message, messagesOf([...list, { id: id - 1, role: "user", text: message }])), live.current.held, { question: message, before: messagesOf(list) }) }]);
       return;
     }
     // a plan's question back is answered by this message; another question instead of the values a check needs is answered as itself
@@ -391,8 +394,8 @@ export function RepairChat() {
     last.current = ask;
     if (empty && ask.route !== "repair-reference") { say({ id: nextId(), role: "user", text: typed }, { id: nextId(), role: "assistant", message, said: NO_REPAIR }); return; }
     if (talking() && answerInTalk(message, ask, typed)) return;
-    if (ask.route === "repair-search") { searchFor(message, repair); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
-    if (ask.route === "repair-suggest") { suggestFor(message, repair, true); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
+    if (ask.route === "repair-search") { searchFor(message, repair, notAtOf(message, typed)); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
+    if (ask.route === "repair-suggest") { suggestFor(message, repair, true, notAtOf(message, typed)); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
     const held = heldOf(repairContext), messages = messagesOf([...live.current.entries, { id: -1, role: "user", text: typed }]), stated = withStated(ask, message, messages);
     let said = repairAnswer(stated, held);
     if (said.kind === "result") { // answered from what the page holds, once the engine has worked the factor of safety where one counts
@@ -411,6 +414,7 @@ export function RepairChat() {
     const works = said.kind === "preview" || said.kind === "sweep";
     const entry: Said = { id, role: "assistant", message, said, waiting: works || (said.kind === "reference" && !!apiBaseUrl) };
     if (works) entry.from = repair;
+    if (said.kind === "solve" || (ask.route === "repair-sweep" && !ask.sweep?.load)) entry.notAt = notAtOf(message, typed);
     setEntries((list) => [...list, { id: id - 1, role: "user", text: typed }, entry]);
     const failed = (fallback: string) => (error: unknown) => update(id, { waiting: false, problem: error instanceof StudioError ? error.message : fallback });
     if (ask.route === "repair-change" && ask.change) {
@@ -431,16 +435,19 @@ export function RepairChat() {
     }
   }
 
+  /** What a card worked at the load stated says where the message, or the talk before it, names another load. */
+  const notAtOf = (message: string, typed: string): string | null => notAtAsked(message, messagesOf([...live.current.entries, { id: -1, role: "user", text: typed }]).slice(0, -1), heldOf(repairContext));
+
   /** One change to try (ADR-0165 amendment 1): the engine works the repair by hand, its rules offer longer steps, one more step, a longer
    * overlap and a thicker bondline (never past 0.25 mm), each on a copy, and the pick comes back as a preview the engineer applies or not.
    * Asked in words, or unasked once a plan's run is shown. */
-  function suggestFor(message: string, on: RepairDescription, echo: boolean) {
+  function suggestFor(message: string, on: RepairDescription, echo: boolean, notAt: string | null = null) {
     next.current += 2;
     const id = next.current;
     const worked = !!answer || !echo;
     const said: RepairSaid = worked ? { kind: "suggestion", heading: "Finding one change to try…", lines: [], data: {} }
       : { kind: "suggestion", heading: "No result to suggest from yet", lines: ["A change is suggested from the repair's result: fill in the steps until the repair is worked, then ask again."], data: {} };
-    const entry: Said = { id, role: "assistant", message, said, from: on, waiting: worked };
+    const entry: Said = { id, role: "assistant", message, said, from: on, waiting: worked, notAt };
     setEntries((list) => [...list, ...(echo ? [{ id: id - 1, role: "user" as const, text: message }] : []), entry]);
     if (!worked) return;
     if (!apiBaseUrl) { update(id, { waiting: false, problem: offline }); return; }
@@ -451,13 +458,13 @@ export function RepairChat() {
 
   /** A search of many repairs (ADR-0209): the engine combines its rules' changes round after round on copies of the repair, and the best 3
    * come back; the first is shown as a preview, the engineer may show another, and Apply applies the one shown. */
-  function searchFor(message: string, on: RepairDescription) {
+  function searchFor(message: string, on: RepairDescription, notAt: string | null = null) {
     next.current += 2;
     const id = next.current;
     const worked = !!answer;
     const said: RepairSaid = worked ? { kind: "search", heading: "Searching for better repairs…", lines: [], data: {} }
       : { kind: "search", heading: "No result to search from yet", lines: ["A search starts from the repair's result: fill in the steps until the repair is worked, then ask again."], data: {} };
-    setEntries((list) => [...list, { id: id - 1, role: "user" as const, text: message }, { id, role: "assistant", message, said, from: on, waiting: worked }]);
+    setEntries((list) => [...list, { id: id - 1, role: "user" as const, text: message }, { id, role: "assistant", message, said, from: on, waiting: worked, notAt }]);
     if (!worked) return;
     if (!apiBaseUrl) { update(id, { waiting: false, problem: offline }); return; }
     searchRepairDesigns(apiBaseUrl, on)
@@ -803,7 +810,13 @@ type Handlers = { onAgain(): void; onApply(next: RepairDescription | null | unde
 /** A repair a public report worked or tested (ADR-0242): told whole under the answer, with its report and page. */
 const published = (section: ReferenceSection) => section.id.startsWith("worked-repairs:");
 
-function Answer({ entry, factor, talk, stale, current, onAgain, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest, onExample }: { entry: Said; /** the factor of safety the person stated up to it */ factor: FactorSaid; talk: boolean; stale: boolean; current: boolean; onExample?(): void } & Handlers) {
+/** An answer, and under a card's numbers that they are not at the load asked for, where they are not. */
+function Answer(props: Parameters<typeof AnswerSaid>[0]) {
+  const { entry } = props, worked = !entry.problem && !!(entry.suggestion || entry.search || entry.sweep || entry.solved);
+  return <><AnswerSaid {...props} />{entry.notAt && worked ? <p className="chat-note" data-testid="repair-chat-not-at">{keepUnits(entry.notAt)}</p> : null}</>;
+}
+
+function AnswerSaid({ entry, factor, talk, stale, current, onAgain, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest, onExample }: { entry: Said; /** the factor of safety the person stated up to it */ factor: FactorSaid; talk: boolean; stale: boolean; current: boolean; onExample?(): void } & Handlers) {
   const { said } = entry;
   const { href } = useConversation();
   if (said.kind === "suggestion") return <Suggested entry={entry} factor={factor} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;

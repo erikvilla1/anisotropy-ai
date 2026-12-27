@@ -40,9 +40,9 @@ export type HeldCase = {
 export type OtherCase = { named: string[]; held: string[]; ask: string | null };
 
 export const LENGTH_MM: Record<string, number> = { mm: 1, millimeters: 1, millimetres: 1, cm: 10, m: 1000, in: 25.4, inch: 25.4, inches: 25.4 };
-const NUMBER_UNIT = (units: Record<string, number>): string =>
+export const NUMBER_UNIT = (units: Record<string, number>): string =>
   String.raw`(${NUMBER_SOURCE})\s*-?\s*(${Object.keys(units).sort((a, b) => b.length - a.length).map((u) => u.replace(/[/^.]/g, "\\$&")).join("|")})?(?![\w/])`;
-const IS = String.raw`(?:\s+(?:of|is|was|were|are|be|being|becomes?|equals?|to|about|only|just|exactly|at)|\s*[=:])*\s*`;
+export const IS = String.raw`(?:\s+(?:of|is|was|were|are|be|being|becomes?|equals?|to|about|only|just|exactly|at)|\s*[=:])*\s*`;
 export const same = (a: number, b: number): boolean => Math.abs(a - b) <= 0.005 * Math.max(Math.abs(a), Math.abs(b));
 export const alike = (a: number[], b: number[]): boolean => a.length === b.length && a.every((v, i) => ((v - b[i]) % 180 + 180) % 180 === 0);
 export const listed = (parts: string[]): string => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
@@ -64,6 +64,8 @@ const HOT = /(?:-|−)?\d+(?:\.\d+)?\s*(?:°\s*[CF]\b|degrees?\s+(?:C\b|F\b|cels
 
 // ------------------------------------------------------------------------------------- a page that answers by its own patterns alone
 
+/** A number beside a size's words that is of something else: "the hole at 100 N/mm". */
+const OTHER_UNIT = /^\s*-?\s*(?:%|°|k?n\b|lbf?\b|[kmg]?pa\b|[km]?si\b|psi\b|g\b|degrees?\b|plies\b|ply\b|steps?\b|times\b|x\b)/i;
 const COUNTS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, sixteen: 16, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, eighty: 80, hundred: 100 };
 const UNIT_WORDS = String.raw`(?:mm|cm|m|in|ft|g|gs|kn|n|lbs?|lbf|kg|kt|mph|°|millimet(?:er|re)s?|centimet(?:er|re)s?|met(?:er|re)s?|inch(?:es)?|foot|feet|newtons?|pounds?|kilograms?|kilos?|knots?|degrees?|percent|per\s+cent|times|plies|ply|layers?|steps?|ribs?|spars?|webs?|bolts?|laps?)\b`;
 const COUNTED = new RegExp(String.raw`\b(${Object.keys(COUNTS).join("|")})(?=[\s-]+${UNIT_WORDS})`, "gi");
@@ -106,10 +108,10 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     const m = new RegExp(String.raw`\b(?:${size.noun})${IS}${value}`, "i").exec(rest) ?? new RegExp(String.raw`(?<![\w.])${value}[\s-]*(?:${size.after})`, "i").exec(rest)
       ?? (size.alone ? new RegExp(String.raw`(?<![\w.])${value.replace(/\)\?(?=\(\?!)/, ")")}`, "i").exec(rest) : null);
     if (!m) continue;
-    if (!m[2] && !(size.bare ?? /^/).test(m[0])) continue; // a bare number beside a noun is no size
+    if (!m[2] && (!(size.bare ?? /^/).test(m[0]) || (/\d$/.test(m[0]) && OTHER_UNIT.test(rest.slice(m.index + m[0].length))))) continue; // a bare number beside a noun is no size
     read++;
     blank(m[0]);
-    const said = readNumber(m[1]) * (size.units[m[2]?.toLowerCase() ?? size.own] ?? size.units[size.own] ?? 1);
+    const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? size.units[size.own] ?? 1);
     if (size.now.some((now) => same(now, said))) continue;
     const unit = m[2] ? (m[2].toLowerCase() in LENGTH_MM ? m[2].toLowerCase() : m[2]) : size.own, words = `${m[1].trim()}${unit ? ` ${unit}` : ""}`;
     put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words) ?? null);
@@ -143,7 +145,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
   if (hot) { put(hot[0].trim(), null, null); blank(hot[0]); }
 
   // the load: a question of failure, of why or of the working speaks of the result's own numbers, or compares the level itself
-  const level = askedLevel(rest), times = level.times / (level.safety || 1);
+  const level = askedLevel(rest), times = level.times; // a value at a factor of safety is another load's too (ADR-0099 amendment 22)
   if (page.loads) {
     const loads = level.quantities.filter((q) => q.dimension === "force" || q.dimension === "length" || q.dimension === "running load"), own = page.loads;
     if (loads.length) read++;
@@ -159,7 +161,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
         put(q.words, null, q.dimension === "force" ? `pull it with ${q.words}` : null);
       }
       if (level.unread !== null) put(level.words!, null, null);
-      else if (!same(times, 1)) put(`${Number(times.toPrecision(4))} × the load`, null, null);
+      else if (!same(times, 1)) put(level.safety !== null ? level.words! : `${Number(times.toPrecision(4))} × the load`, null, null);
     }
   }
 
