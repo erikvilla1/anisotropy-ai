@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .bolted_words import _BOLT, _METALS, Written, _clause, _places, _shown, written_in
-from .direct_loads import _A_BOLT as _SINGLE_BOLT, _ASKS, _ON_IT, _PLATE, _SIDE_NOUN, _TIED, _TIED_MIDDLE, _TIMES, _sentences, shared_by_all, whole
+from .direct_loads import _A_BOLT as _SINGLE_BOLT, _ASKS, _PLATE, _SIDE_NOUN, _TIMES, _sentences, shared_by_all, whole
 from .worked_values import worked_entry
 
 LOADS = ("applied.force", "applied.load", "applied.shear", "applied.shear_force", "design.force", "design.load")
@@ -279,93 +279,54 @@ def _names_one(sentence: str, place: Written, rows: int, count: int | None, stra
     return None
 
 
-# ------------------------------------------------------------------------------------------------------------- the joint's own load, whatever stands beside it
-_A_FORCE = r"[\d.,]*\d\s*(?:k?N|MN|lbf?s?|kips?)\b"
-_ANY_PART = rf"(?:{_BOLT}|holes?|rows?|{_STRAP}|sides?|halves|half)"
-_SHARE_OF = r"(?:half|some|less|a\s+(?:half|third|quarter|fourth|fifth|sixth|eighth|part|share)|one[\s-]+(?:half|third|quarter|fourth|fifth|sixth|eighth)|part|its\s+(?:own\s+)?share)"
-_HARMLESS = re.compile(  # words for a part beside a whole load that share nothing of it out: a count, a size, what stays, a part's fraction of it, and what the load is said not to be
-    rf"\b(?:and\s+)?(?:not|never|rather\s+than|instead\s+of)\s+(?:the\s+(?:load|force)\s+)?(?:(?:on|per|at|in|for|of|by|through|to)\s+)?(?:(?:each|every|one|a|any|just|only|single)\s+){{0,3}}(?:of\s+(?:the|its)\s+)?{_ANY_PART}\b"
-    rf"|\b{_SHARE_OF}\b(?:\s+of\s+(?:it|that|this|the\s+(?:load|force|total)))?\s+(?:(?:is|are|goes|going|passes|passing|carried|taken|acts?|acting|runs?)\s+){{0,2}}(?:in|on|through|by|to|into|at|per|for)\s+(?:each|every|either|one|the\s+other)\b(?:\s+of\s+(?:the|its))?(?:\s+\w+)?(?:\s+{_ANY_PART})?"
-    rf"|\b(?:each|every)\s+(?:one\s+)?(?:of\s+(?:them\s+|the\s+))?(?:(?:[\w-]+\s+){{0,2}}?{_ANY_PART}\s+)?(?:(?:then|now|only|just)\s+)?(?:tak(?:es?|ing)|carr(?:y|ies|ying)|gets?|getting|sees?|seeing|has|having|bears?|bearing|with)\s+(?:only\s+|just\s+|about\s+)?(?:{_SHARE_OF}|the\s+same\s+share|an?\s+equal\s+(?:share|part))\b(?:\s+of\s+(?:it|that|this|the\s+(?:load|force|total)))?"
-    rf"|\b(?:\d+|one|two|three|four|five|six|eight|both|several)\s+(?:(?:shear\s+)?planes?|{_BOLT}|holes?|rows?)?\s*(?:(?:per|an?|each|every|(?:in|at|on|to|for|across)\s+(?:each|every|a|one))(?:\s+|(?=\W*$|[,;.)])))(?:shear\s+)?(?:{_ANY_PART}\b)?"
-    rf"|\b(?:\d+|one|two|three|four|five|six|eight)\s+(?:\w+\s+)?(?:(?:shear\s+)?planes?|{_BOLT}|holes?|rows?)\s+(?:each|apiece)\b"
-    rf"|\b(?:each|every)\s+(?:(?:such|one\s+of\s+(?:these|the|those))\s+)?{_JOINT}s?\b|(?<=total )(?:shear\s+)?{_BOLT}(?=\s+(?:load|force)\b)|\b(?:an?|one|any|no|each|every)\s+(?:[\w-]+\s+)?{_ANY_PART}\s+(?:may|might|must|can|could|should|shall|will)\s+(?:not\s+)?(?!carry|take|see|transfer|transmit|bear|pass|hold|get|feel|react|have|support|resist|be\s+(?:loaded|under|at|pulled|subjected))"
-    rf"|\b(?:shared|split|divided|spread|distributed|counted|counting|summed|added(?:\s+up)?)\s+(?:\w+ly\s+)?(?:by|among|amongst|between|across|over|through|to|on|onto)\s+(?:each|every)\s+(?:[\w-]+\s+)?{_ANY_PART}\b|\bbetween\s+(?:each|every)\s+{_ANY_PART}\b|\d\s*mm\s+(?:for|at|in|on)\s+(?:each|every)\s+{_ANY_PART}\b|\b(?:each|every)\s+(?:[\w-]+\s+)?{_BOLT}\s+(?:goes|passes|runs|joins|clamps|holds)\s+(?:through\s+|together\s+)?(?:the\s+)?(?:\d|two|three|both|all)\s+(?:\w+\s+)?{_PLATE}|\b(?:each|every|an?|one)\s+(?:[\w-]+\s+)?{_ANY_PART}\s+(?:not\s+)?(?!(?:loaded|pulled|subjected|stressed|used|transferred|needed)\b)\w{{3,}}ed\b|\b(?:an?|one|two)\s+(?!{_ANY_PART}\b)(?:[\w-]+\s+){{1,2}}?(?:under|at|in|on|for|behind)\s+(?:each|every)\s+(?:\w+\s+)?{_ANY_PART}\b"
-    rf"|\b(?:an?|one|any|each|every)\s+(?:[\w-]+\s+)?{_ANY_PART}\s+(?:(?:is|being|stays?|kept|left)\s+)?(?:(?:the\s+same\s+)?as\s+(?:before|it\s+(?:is|was))|unchanged|in\s+(?:the\s+same|a|an|its(?:\s+own)?)\s|(?:has|have|having|with|gets?|needs?)\s+(?!(?:now\s+)?{_ABOUT_IT}[\d.,]*\d\s*k?N\b)(?!(?:now\s+)?(?:that|this|it|the\s+same|all|the\s+(?:load|force|full))\b)|(?:is|was|being)\s+(?!(?:now\s+)?{_ABOUT_IT}[\d.,]*\d\s*k?N\b)(?!now\s*$)(?!(?:now\s+)?(?:loaded|under|carrying|taking|seeing|subjected|pulled|at|that|this|it|on|in|the\s+same|all|equally)\b))"
-    rf"|(?<=rows of \d {'bolts'}, )each\s+row\s+(?:alike|the\s+same)\b|\b(?:each|every)\s+\d[\d.]*\s*-?\s*(?:mm|cm|m|in|inch(?:es)?)\b"
-    rf"|\b(?:an?|one|\d+)\s+(?:[\w.-]+\s+){{0,4}}?{_BOLT}\s+(?:in|through|at)\s+(?:each|every)\s+hole\b|\b(?:each|every|either)\s+(?:[\w-]+\s+)?{_ANY_PART}\s+(?:together|combined|taken\s+together)\b", re.I)
-_SHARED_OUT = re.compile(  # any word left that shares a load out, or puts it on one part
-    rf"\b{_EACH}(?!\w)|\b(?:all|both|the)\s+(?:the\s+)?(?:\w+\s+)?{_ANY_PART}\s+(?:the\s+same|alike|equally)(?!\s+(?:size|as)\b)|\b(?:one|a|an|any|another|single)\s+(?:(?:single|one|such)\s+)?{_ANY_PART}\b(?!\s+(?:of\s+(?:\w+\s+)?{_BOLT}|groups?|patterns?|joints?|laps?|splices?|connections?|lines?|circles?|repairs?|pitch|spacing)\b)|\b(?P<by>{_BOLT}|holes?|rows?|straps?|planes?)\s+(?:by|for|after)\s+(?P=by)\b"
-    rf"|\b(?:one|a|an|any|another|that|the|this)\s+(?:\w+\s+){{0,2}}?(?:bolt|fastener|rivet|pin|screw|row|strap|hole)['’]s\b|/\s*(?:{_BOLT}|holes?|rows?|{_STRAP}|sides?)\b|\b(?:times|multiplied\s+by)\b", re.I)
-_OF_THE_JOINT = re.compile(rf"\b(?:of|in)\s+(?:the|this|our)\s+(?:\w+\s+)?{_JOINT}\b", re.I)
-_TOTAL_SAID = re.compile(rf"\b(?:in\s+(?:all|total)|altogether|all\s+(?:bolts\s+|rows\s+|of\s+(?:it|them)\s+)?together|overall|total(?!\s+(?:width|length|thickness|height|number|area|overlap|of\s+(?:\w+\s+)?{_BOLT})\b)|whole\s+(?:joint|splice|lap|connection|load|force|assembly))\b", re.I)
-_AN_END = re.compile(r"[;:()\n]|,(?!\d{3})|\s(?:and|but|while|whereas)\s", re.I)
+# ------------------------------------------------------------------------------------------------------------- a load tied to one part right where it stands, though the joint or a total is named
+_TOTAL_SAID = re.compile(rf"\b(?:in\s+(?:all|total)|altogether|overall|(?:a\s+)?total(?:\s+(?:load|force)|\s+of(?=\s*(?:\d|$))|(?=\s+(?:on|for|per|at)\b))|whole\s+(?:load|force))\b", re.I)
+_NOT_THIS = re.compile(r"\b(?:not|never)\s+(?:the\s+)?$", re.I)  # "12 kN, not 12 kN per bolt"
 
 
-def _all_or_part(sentence: str, place: Written, rows: int, count: int | None, straps: bool) -> str | None:
-    """What the sentence of a load says of whose it is: "all" where it is the joint's, the total or in all and no word left beside it shares it out; "part" where such a word is left, or the load's own words are one part's; None where it says
-    neither. Words that share the same load out always win: "The joint carries 12 kN per bolt" and "each bolt takes 12 kN in total" are never the whole."""
-    a, b = next(((a, b) for a, b in _sentences(sentence) if a <= place.start < b), (0, len(sentence)))
-    blot = lambda words, what: what.sub(lambda m: "~" * len(m[0]), words)  # noqa: E731
-    says = re.sub(r"\bso\s+(?:do|does|is|are|has|have|will|must)\b", lambda m: "same".ljust(len(m[0])), sentence[a:b], flags=re.I)  # "and so does each bolt"
-    says = re.sub(r"(?<=,)(\s*)which\b", r"\1that ", says, flags=re.I)  # "12 kN, which every bolt sees" asks nothing
-    says = re.sub(r"\b(is|being|as|that's)(\s+)what\b", r"\1\2~~~~", says, flags=re.I)  # "which is what each bolt carries"
-    says = blot(says, _OF_THE_JOINT)  # "the first row of the joint" is a row
-    for what in (_HARMLESS, _NO_PART, _RESULT_ASKED, _NOT_ITS_LOAD):
-        says = blot(says, what)
-    if not straps and (one := _APIECE.match(says[place.stop - a:])) and (last := [*_LAST_NAMED.finditer(says, 0, place.start - a)][-1:]) and last[0].lastgroup == "other":  # "The plates carry 10 kN each"
-        says = says[:place.stop - a] + "~" * one.end() + says[place.stop - a + one.end():]
-    at, end = place.start - a, place.stop - a
-    start = max((m.end() for m in _AN_END.finditer(says, 0, at)), default=0)
-    stop = cut.start() if (cut := _AN_END.search(says, end)) else len(says)
-    before, after = says[start:at], says[end:stop]
-    label = ""
-    if not re.search(r"\w", before.replace("~", "")) and start and says[start - 1] == ":":
-        label = says[max((m.end() for m in _AN_END.finditer(says, 0, start - 1)), default=0):start - 1]  # "Top strap: 12 kN"
-    cuts = [stop, *(m.end() for m in _AN_END.finditer(says, stop)), len(says)]
-    beside = [piece for c, d in zip(cuts, cuts[1:]) if re.search(r"\w", piece := says[c:d])]
-    opening = [piece for piece in _AN_END.split(says[:start]) if piece and re.match(r"\W*(?:on|at|in|for|per|through|to|over)\b", piece, re.I)]
-    lead = re.sub(r"\b(?:now|then|still|also|again)\s+", "", says[:at], flags=re.I)
-    joints = bool(_TIED.search(lead) or _ON_IT.search(after) or (straps or count == 1) and _TIED_MIDDLE.search(lead))
-    near = [piece for piece in beside[:1] if not re.search(_A_FORCE, piece)]
-    beside, opening = ([piece for piece in pieces if not re.search(_A_FORCE, piece, re.I)] for pieces in (beside, opening))  # "72 kN, 12 kN on each bolt": the words beside another load are that one's
-    of_all = joints or any(_TOTAL_SAID.search(one) for one in (label, before, after, *opening, *near))
-    other = "" if straps else rf"\b(?:each|every|either|one|a|an|any|per|both)\s+(?:of\s+the\s+)?(?:[\w-]+\s+)?(?:{_PLATE}|sides?|ends?)\b|"  # each plate of a single lap carries the whole load
-    if count == 1:  # what one bolt carries is what the joint does
-        other += rf"(?:\b(?:each|every|one|a|the|any|per|single)\s+(?:single\s+)?|/\s*){_BOLT}(?:\s+each)?\b(?!['’])|"
-    skip = re.compile(rf"{other}{'(?!)' if rows > 1 else ''}\b(?:each|every|one|a|per|single|the|this)\s+(?:\w+\s+)?row\b", re.I)
-    shares = lambda words: _SHARED_OUT.search(skip.sub("~", words))  # noqa: E731
-    behind = any(shares(one) for one in beside)
-    led_in = of_all and not joints and not re.search(rf"\b(?:{_JOINT}|load|force|pull)\b", before, re.I) and any(shares(one) for one in _AN_END.split(says[:start]) if one and not re.search(_A_FORCE, one))  # "Every bolt, in total, carries 12 kN"
-    right_after = re.match(rf"\s*(?:(?:load|force|shear)\s+)?(?:/|(?:an?|per|each|every)\b)\s*(?:{'' if count == 1 else _A_BOLT + '|'}{'rows?|' if rows > 1 else ''}{_STRAP if straps else '(?!)'})(?!\s+of\b)", sentence[place.stop:b], re.I)  # "12 kN a bolt"
-    if right_after or label and shares(label) or behind or led_in or shares(after) or (of_all or re.search(rf"\b{_JOINT}\b", before, re.I)) and shares(before) or any(shares(one) for one in opening):
-        return "part"
-    if of_all and (_TIMES.search(says[:at]) or re.match(r"\s*(?:[x×*]|times)\s*(?:\d|two|three|four|five|six|eight)", after, re.I)):
-        return "part"
-    own = [label, *([before, after] if of_all else [])]
-    if of_all:
-        own += [one for one in beside if re.match(r"\W*(?:and\s+)?(?:that\s+is\s+|this\s+is\s+)?(?:on|at|in|through|for)\b", one, re.I)]
-    if count != 1 and any((m := _ONE_PICKED.search(one)) and (rows > 1 or not re.search(r"\brows?\b", m[0], re.I)) or rows > 1 and re.search(r"\b(?:the|this|that)\s+(?:\w+\s+)?row\b(?!\s+(?:pattern|count|spacing|layout))", one, re.I)
-                          or _SINGLE_BOLT.search(one) for one in own):
-        return "part"
-    if straps and (any(re.search(rf"(?:\b(?:the|its|now)\s+|^\W*)(?:top|bottom|upper|lower|left|right|first|second|other)\s+{_AN_ADJECTIVE}{{0,2}}{_STRAP}", one, re.I) for one in own)
-                   or re.search(r"\b(?:top|bottom|upper|lower|front|back)\s+(?:plate|sheet|skin|member|part)\b", label or before, re.I) or re.search(r"\b(?:top|bottom|upper|lower|front|back|left|right)\W*$", label, re.I)):
-        return "part"
-    return "all" if of_all else None
+def _parts(rows: int, count: int | None, straps: bool) -> str:
+    """The words for one of the parts that this joint has more than one of."""
+    return "|".join([*([rf"{_BOLT}|holes?"] if count != 1 else []), *([r"rows?"] if rows > 1 else []), *([_STRAP, r"sides?"] if straps else [])]) or r"(?!)"
+
+
+def _tied_right_beside(sentence: str, place: Written, parts: str) -> bool:
+    """Whether the words right behind a load put it on one part and say no more: "12 kN per bolt", "12 kN a bolt", "12 kN, that is on each strap", "12 kN (each row)", "12 kN in total for one bolt"; or those right before it: "the total for a bolt is 12 kN"."""
+    after = _TOTAL_SAID.sub(lambda m: " " * len(m[0]), sentence[place.stop:])
+    one = rf"(?:/\s*|(?:per|each|every|an?|one|any(?:\s+one)?|a\s+single)\s+){_OF_THEM}{_AN_ADJECTIVE}{{0,1}}(?:{parts})\b(?!['’-])"
+    says = rf"\s*[,;:(]?\s*(?:(?:(?:and\s+)?(?:that|this|which|it)(?:\s+is|['’]s)|i\.e\.,?|meaning)\s+)?(?:(?:on|onto|in|at|for|through|to)\s+)?{one}(?:\s+(?:in|of)\s+(?:the|this)\s+{_JOINT})?\s*(?:$|[.,;:?)])"
+    ahead = rf"\b(?:loads?|force|shear|pull|total|share)\s+(?:on|in|at|for|through|to|of|per)\s+(?:(?<=per\s)|(?:each|every|an?|one|any(?:\s+one)?|a\s+single)\s+){_OF_THEM}{_AN_ADJECTIVE}{{0,1}}(?:{parts})(?:\s+(?:in|of)\s+(?:the|this)\s+{_JOINT})?\s*(?:is|=|:)\s*(?:now\s+)?$"
+    return bool(re.match(says, after, re.I) or re.search(ahead, sentence[:place.start], re.I))
+
+
+def _tied_to_part(sentence: str, place: Written, rows: int, count: int | None, straps: bool) -> bool:
+    """Whether a load is tied to one part by the words next to it, where the same words also say the joint or a total: "the joint carries 12 kN per bolt", "each bolt takes 12 kN in total". Only words that touch the load count.
+    A part named further off is not asked about: the line under every answer says what the load was taken on (`checkYours`, lib/load-stands.ts)."""
+    if _tied_right_beside(sentence, place, _parts(rows, count, straps)):
+        return True
+    bare = _TOTAL_SAID.sub(lambda m: " " * len(m[0]), sentence[:place.start]) + sentence[place.start:place.stop] + _TOTAL_SAID.sub(lambda m: " " * len(m[0]), sentence[place.stop:])
+    if bare == sentence:
+        return False  # the older checks read these words as they stand
+    on = _on_one(bare, place) if count != 1 else None
+    return on == "bolt" or on == "row" and rows > 1 or straps and _on_strap(bare, place)
+
+
+def _said_in_all(sentence: str, place: Written) -> bool:
+    """Whether the words of a load call it the total, whatever is said of the parts after it: "12 kN in all, two per row", "the whole load is 12 kN, so each bolt sees a sixth"."""
+    clause = _clause(sentence, place)
+    return bool(_TOTAL_SAID.search(clause.text)) and not re.search(rf"\b{_EACH}(?!\w)", clause.before, re.I)  # "the six bolts each carry 12 kN in all"
 
 
 _LETTER = r"(?<![\w/'’-])[PFQVRNTWSL]['’*]?"
-_THE_JOINTS = r"(?:tot(?:al)?|t|joint|jt|app(?:lied)?|a|max|min|u|ult(?:imate)?|lim(?:it)?|des(?:ign)?|d|ed|sd|x|y|z|ax(?:ial)?|load|all|whole|0|o|ext|new|req(?:uired)?|work(?:ing)?|serv(?:ice)?|end)"
-_OF_A_PART = rf"(?:b|{_BOLT}|fast\w*|holes?|h|rows?|i|j|n|\d|s|{_STRAP}|sides?)"
+_OF_A_PART = rf"(?:b|{_BOLT}|fast\w*|holes?|rows?|i|j|\d|{_STRAP}|sides?)"
 _IS_IT = r"(?:(?:is|=|:|of|now|becomes|comes\s+to|goes\s+to)\s*)"
-_A_SYMBOL = (rf"(?:(?:(?<![\w/])[A-Z]['’*]?\s*_\s*\{{?|{_LETTER}\s*(?:,(?=\S)|\{{|\(|\[))\s*(?!(?:{_THE_JOINTS})\s*[\}}\)\]]?\s*(?:=|:|is\b|of\b|now\b|\W*$))[\w,. ]{{1,20}}?[\}}\)\]]?"
-             rf"|(?!vs\b){_LETTER}(?:-|\s(?=[a-z]{{3}}))?{_OF_A_PART}|(?<![\w/])[A-Z]\w{{0,6}}\s*/\s*(?:\(?\s*\w+\s*\)?))")
-_SYMBOL = re.compile(rf"{_A_SYMBOL}\s*{_IS_IT}{{0,3}}$", re.I)
+_A_SYMBOL = (rf"(?:{_LETTER}\s*(?:_\s*\{{?|,|\{{|\(|\[)\s*(?:\w+\s*,\s*|per\s+)?{_OF_A_PART}\s*[\}}\)\]]?"
+             rf"|{_LETTER}{_OF_A_PART}|{_LETTER}\s*/\s*(?:n|\d+|{_OF_A_PART})\b)")
+_SYMBOL = re.compile(rf"{_A_SYMBOL}\s*{_IS_IT}{{1,3}}$", re.I)
 _SYMBOL_AFTER = re.compile(rf"\s*=\s*{_A_SYMBOL}(?=\W*(?:$|[.,;?]))", re.I)
 
 
 def _symbol_of_a_part(sentence: str, place: Written) -> bool:
-    """Whether a load is written as a letter that is one part's, or that nothing here says is the joint's: "P_b = 12 kN", "P/n = 12 kN", "Fbolt: 12 kN". "P = 12 kN", "P_total" and "P_max" are the joint's."""
+    """Whether a load is written as a letter that is one part's: "P_b = 12 kN", "P/n = 12 kN", "Fbolt: 12 kN"."""
     before = re.sub(r"\s*[(\[](?:in\s+)?(?:k?N|lbf?|kips?)[)\]]", "", sentence[:place.start])  # "P_b (kN) = 12"
     before = re.sub(rf"(?:=\s*{_LETTER}[\w{{}}]*\s*)+(?==)", "", before)  # "P1 = P2 = 12 kN"
     return bool(_SYMBOL.search(before) or _SYMBOL_AFTER.match(sentence, place.stop))
@@ -383,6 +344,8 @@ def _said_twice(sentence: str, place: Written, straps: bool) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------------------- the answer to our own question
+_A_FORCE = r"[\d.,]*\d\s*(?:k?N|MN|lbf?s?|kips?)\b"
+_ANY_PART = rf"(?:{_BOLT}|holes?|rows?|{_STRAP}|sides?|halves|half)"
 _ONES = rf"(?:{_BOLT}|holes?|rows?|{_STRAP}|sides?|one|joint|splice|connection)"
 _LEAD = r"^\W*(?:[^:]{0,40}:\s*)?(?:(?:(?:it|that|this|the\s+(?:load|force)|[\d.,]+\s*(?:k?N|lbf?|kips?)(?:/\w+)?)\s*(?:['’]s|is|acts?|was)?|yes|no|sorry|i\s+mean[t]?)\s*,?\s+)?(?:the\s+(?:load|force)\s+)?(?:(?:on|for|in|to|at|of)\s+)?"
 _ASIDE = r"(?:\s*\([^()]*\))?"  # the total our question sets beside a reading: "On each bolt at each shear plane (144 kN in all)"
@@ -575,6 +538,7 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
         entry, by = _one_parts_load(stated)  # a working of the model is held to the words as the load it multiplies is
         places = _places(entry, written)
         places = [place for place in places if place.quantity in ("force", "line")] or places  # "10 bolts carry 10 kN"
+        places = [place for place in places if not _NOT_THIS.search(sentence[:place.start])] or places
         if not places:
             continue
         given = [place for place in written if reply and told <= place.start < end and place.quantity in ("force", "line")]
@@ -627,8 +591,10 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
                 one = "strap"
             elif not half and (_symbol_of_a_part(sentence, place) or _said_twice(sentence, place, straps)):
                 one = "open" if count != 1 and not _of_a_side(sentence, place, told, straps) else "open strap"
-            elif not half and (whose := _all_or_part(sentence, place, rows, count, straps)) and not (whose == "all" and _said_beside(_HARMLESS.sub(lambda m: "~" * len(m[0]), sentence), place)):
-                one = None if whose == "all" else "open" if count != 1 and not _of_a_side(sentence, place, told, straps) else "open strap"
+            elif _tied_to_part(sentence, place, rows, count, straps):
+                one = "open" if count != 1 and not _of_a_side(sentence, place, told, straps) else "open strap"
+            elif _said_in_all(sentence, place) and not _said_beside(sentence, place):
+                one = None
             elif straps and _on_strap(sentence, place) or sided and _SIDED.search(clause) and not re.search(rf"\b(?:{_BOLT}|holes?|rows?)\b|\bplanes?\b", clause, re.I) or straps and count == 1 and _left_open(sentence, place, False, True):
                 one = "open strap"
             elif count != 1 and (_on_one(sentence, place) or not shared_by_all(place, sentence) and _left_open(sentence, place, True, False)):

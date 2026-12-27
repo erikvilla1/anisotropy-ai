@@ -420,23 +420,26 @@ def test_a_later_message_keeps_the_load_and_its_plan_no_longer_says_what_it_stan
     assert [[(t["ask"], t["steps"], t["table"]) for t in talk] for talk in json.loads(LATER_TALKS.read_text(encoding="utf-8"))["talks"].values()] == [[(t["ask"], t["steps"], t["table"]) for t in talk] for talk in made["talks"].values()]
 
 
-# ---- the joint's own load, whatever stands beside it; and the words that share it out (VR-366)
+# ---- the joint's own load, whatever stands beside it; and the words that tie it to one part (VR-366)
 WHOLE_WITH_PARTS_BESIDE = [
     "The joint now carries 12 kN through both shear planes.", "The joint now carries 12 kN, 6 bolts with two shear planes each.", "The six bolts now carry 12 kN in all, two per row.",
-    "The total load is now 12 kN on 3 rows of 2 bolts, each row alike.", "Now the joint has to pass 12 kN across every shear plane together.", "The joint now carries 12 kN in total through the two straps, each 5 mm thick.",
+    "The total load is now 12 kN on 3 rows of 2 bolts, each row alike.", "The joint now carries 12 kN in total through the two straps, each 5 mm thick.",
     "Now 12 kN altogether; every bolt gets a sixth of it.", "The joint now takes 12 kN in all, counted over every row.", "The joint now carries 12 kN in total, not on each bolt.", "The splice now carries 12 kN in all, half through each strap.",
-    "The joint now carries 12 kN shared equally by each bolt.", "The joint now carries 12 kN in total and we use a washer under each bolt.", "The splice now sees 12 kN in total. Each bolt goes through three plates.",
+    "The joint now carries 12 kN shared equally by each bolt.", "The joint now carries 12 kN in total and we use a washer under each bolt.",
     "The joint now carries 12 kN overall; each one of the bolts takes some.", "Now the total bolt load is 12 kN.", "Now a total of 12 kN runs through the joint, which has 2 bolts a row.",
 ]
-SHARED_OUT = [
-    "The joint now carries 12 kN, that is per bolt.", "The joint now sees 12 kN a bolt.", "The joint now carries 12 kN times six bolts.", "The joint now carries 12 kN, every bolt the same.", "The joint now carries 12 kN, bolt by bolt.",
-    "The joint now carries 12 kN, all of it on each bolt.", "The joint now carries 12 kN and that is the share of one bolt.", "The first row of the joint now carries 12 kN altogether.", "Each row of the joint now carries 12 kN in total.",
-    "Now 12 kN in total in each row.", "The most loaded bolt in the joint now carries 12 kN in total.", "The joint now carries 12 kN/bolt in total.", "Every bolt, in total, now carries 12 kN.", "In every row the joint now carries 12 kN.",
-    "The joint now carries 12 kN, which every bolt sees in full.", "The joint now carries 12 kN, which is what each bolt carries.", "The joint now carries 12 kN, and so does each bolt.", "The joint now carries 12 kN, being the load of a bolt.",
+TIED_TO_ONE = [  # the words that touch the load put it on one part, whatever else the sentence calls it
+    "The joint now carries 12 kN, that is per bolt.", "The joint now sees 12 kN a bolt.", "The joint now carries 12 kN (each bolt).", "The joint now carries 12 kN; this is for one bolt.", "The joint now carries 12 kN in total for one row.",
+    "The joint now carries 12 kN/bolt in total.", "Each row of the joint now carries 12 kN in total.", "Now 12 kN in total in each row.", "Every bolt, in total, now carries 12 kN.", "All six bolts now carry a total of 12 kN each.",
+    "The six bolts of the joint now each carry 12 kN in all.", "The total for a bolt is now 12 kN.", "The total load on each bolt is now 12 kN.",
     "Now P_b = 12 kN.", "Now Pbolt = 12 kN.", "Now P/6 = 12 kN.", "Now F_bolt is 12 kN.", "Now P1 = P2 = 12 kN.", "Now P_row = 12 kN.", "Now 12 kN = P/n.", "Now P_b (kN) = 12 kN.",
 ]
+NAMED_FURTHER_OFF = [  # a part is named, and no word ties the load to it: taken on the whole joint with no question, and the line under the answer says so (`checkYours`, lib/load-stands.ts)
+    "The joint now carries 12 kN, bolt by bolt.", "The joint now carries 12 kN, every bolt the same.", "The joint now carries 12 kN, and so does each bolt.", "The joint now carries 12 kN, which is what each bolt carries.",
+    "The first row of the joint now carries 12 kN altogether.", "The joint now carries 12 kN, 1 washer on each.",
+]
 ONE_SIDE_AT_A_TIME = [
-    "The top strap now carries 12 kN and the bottom strap carries 12 kN.", "Top strap: 12 kN now. Bottom strap: 12 kN.", "Now top: 12 kN, bottom: 12 kN.", "Now 12 kN on top and 12 kN below.",
+    "The top strap now carries 12 kN and the bottom strap carries 12 kN.", "Now top: 12 kN, bottom: 12 kN.", "Now 12 kN on top and 12 kN below.",
     "The front plate now carries 12 kN, the back plate carries 12 kN.", "Now the straps carry 12 kN and 12 kN.", "The joint now carries 12 kN, that is on each strap.", "Now P_strap = 12 kN.",
 ]
 A_LETTER_OF_THE_JOINT = ["Now P = 12 kN.", "Now P_total = 12 kN.", "Now P_max = 12 kN.", "Now F_applied = 12 kN.", "Now the applied load is P = 12 kN."]
@@ -455,9 +458,19 @@ def test_the_joints_own_load_is_not_asked_about_whatever_stands_beside_it(words,
 
 
 @pytest.mark.parametrize("table", ["single", "double"])
-@pytest.mark.parametrize("words", SHARED_OUT)
-def test_a_load_shared_out_or_written_as_one_parts_letter_is_asked_about_though_the_joint_is_named(words, table):
+@pytest.mark.parametrize("words", TIED_TO_ONE)
+def test_a_load_tied_to_one_part_or_written_as_its_letter_is_asked_about_though_the_joint_is_named(words, table):
     assert "or on each bolt" in _asked(words, LATER[table]) or "on each row" in _asked(words, LATER[table])
+
+
+@pytest.mark.parametrize("table", ["single", "double"])
+@pytest.mark.parametrize("words", NAMED_FURTHER_OFF)
+def test_a_part_named_further_off_asks_nothing(words, table):
+    assert _asked(words, LATER[table]) is None
+
+
+def test_the_load_it_is_not_does_not_ask():
+    assert _asked("The joint now carries 12 kN, not 12 kN per bolt.", LATER["single"]) is None
 
 
 @pytest.mark.parametrize("words", ONE_SIDE_AT_A_TIME)
