@@ -17,7 +17,7 @@ import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@
 import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
-import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
+import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, isPlateLoad, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { rowsOf, statedUnset, stillUnset, unsetName } from "@/lib/stated-unset";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { strengthsKeptWarning } from "@/lib/ply-strengths";
@@ -1145,6 +1145,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // what the model read and the guard refused is said, each with why, before the page's own patterns read the message (ADR-0101
     // amendment 6): a support the words placed where the guard could not follow is not dropped in silence
     if (answer?.dropped.length) notApplied(answer.dropped);
+    // a load of the plate it refused is asked about there: the patterns would read it again as a plain force (ADR-0101 amendment 20)
+    if (plateHere() && answer?.dropped.some((d) => isPlateLoad(d.key))) { if (parts.length) notUsed(parts); return; }
     if (asksUnread(text, !!shown.fields)) unread(text, true); // a question nothing read is not a row of the setup (ADR-0121 amendment 2)
     else readWithPatterns(text, true, parts.length ? () => notUsed(parts) : undefined);
   }

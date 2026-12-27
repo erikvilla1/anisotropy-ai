@@ -1,0 +1,1 @@
+Fixed: settling a repair's load on three meshes no longer takes the load a stopped run had reached as its mesh's load. The answer says that mesh's run did not finish and that the load is not settled (ADR-0141 amendment 16).

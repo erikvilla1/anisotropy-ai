@@ -8,7 +8,7 @@
    "n": 1,
    "role": "Setup",
    "tool": "hold",
-   "line": "Edge-Bottom: fixed (encastre)",
+   "line": "Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)",
    "quote": "clamp the bottom edge",
    "regions": [
     "Edge-Bottom"
@@ -33,7 +33,7 @@
    "n": 2,
    "role": "Setup",
    "tool": "force",
-   "line": "Edge-Top: force of 2000 N along y (tension)",
+   "line": "Edge-Top: force of 2000 N along y (tension), on the whole top edge (25 mm)",
    "quote": "pull the top edge with 2 kN",
    "regions": [
     "Edge-Top"
@@ -99,8 +99,8 @@
   }
  ],
  "done": [
-  "Edge-Bottom: fixed (encastre)",
-  "Edge-Top: force of 2000 N along y (tension)"
+  "Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)",
+  "Edge-Top: force of 2000 N along y (tension), on the whole top edge (25 mm)"
  ],
  "base": "9f1c000000000000000000000000000000000000000000000000000000000000",
  "question": null,

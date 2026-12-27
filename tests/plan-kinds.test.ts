@@ -171,7 +171,10 @@ test("a repair's plies' run is the page's: planned at the approval, then followe
   assert.deepEqual(kindReports("repair", running, {}), [{ n: 4, state: "running", note: null }], "the job is the page's own: no note while it runs");
   const ended = at(done);
   assert.equal(ended[3].state, "done");
-  assert.equal(ended[3].note, "This mesh gives 1,164 N/mm in this model. Not the repair's strength.");
+  assert.equal(ended[3].note, "This mesh gives 1,159 N/mm in this model. Not the repair's strength. No factor of safety is applied.");
+  const ranged = JSON.parse(readFileSync("tests/fixtures/repair/external-range-plies.json", "utf8")) as RepairPliesJob, { whole_slice: _, ...load } = ranged.report!.load;
+  const stored = at({ ...ranged, report: { ...ranged.report!, load, range: { ...ranged.report!.range!, middle_break: true } } }); // a range's loads are warned of too, once
+  assert.equal(stored[3].note!.match(/The low and the high load may be too high, by about 16 %/g)?.length, 1, stored[3].note!);
   assert.ok(readyToAnswer(ended, 5));
   assert.deepEqual(kindReports("repair", ended, { 4: "running" }), [{ n: 4, state: "done", note: ended[3].note }]);
   const refused = at({ ...done, state: "refused", report: null, headline: null, message: "To carry the repair it needs: the laminate ply's fracture energies." });
