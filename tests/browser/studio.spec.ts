@@ -1559,7 +1559,7 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
-  test("a tensile load keeps the hole of an open-hole coupon in the run, and a hole the run leaves out is said before it (ADR-0144 amendment 47)", async ({ page }) => {
+  test("a tensile load keeps the hole of an open-hole coupon in the run", async ({ page }) => {
     const calls = { checks: [] as unknown[], solves: [] as unknown[] };
     await mockApi(page, calls, { allTests: false });
     await page.addInitScript(() => {
@@ -1571,22 +1571,24 @@ test.describe("the model tree", () => {
         plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon", created: now, updated: now }]));
     });
     await page.goto("/workspace/fea?for=coupon");
-    const message = page.getByLabel("Message the coupon assistant", { exact: true }), left = page.getByTestId("chat-left-out"), note = page.getByTestId("panel-test").locator(".ws-panel-note");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true }), note = page.getByTestId("panel-test").locator(".ws-panel-note");
     const sent = () => (calls.checks.at(-1) as { values: Record<string, unknown> } | undefined)?.values ?? {};
     await message.fill("tensile load 12 kN");
     await message.press("Enter");
     await expect.poll(() => [sent().test, sent().hole_diameter, sent().value]).toEqual(["open-hole tension", 6, 12000]);
     await expect(note).toHaveText("Open-hole tension, no standard");
-    await expect(page.getByTestId("chat-check").last()).toHaveAttribute("data-state", "ready");
-    await expect(left).toHaveCount(0);
-    // D3039 names the test with no hole: the run takes none, and the page says so beside Run
+    const chat = page.locator(".chat-assistant");
+    await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(1);
+    // a message that names the plain test changes it, and says that the hole is left out
     await message.fill("use ASTM D3039");
     await message.press("Enter");
     await expect(note).toContainText("Unnotched tension");
-    await expect(left.last()).toContainText("Hole diameter, 6 mm: the unnotched tension test takes none. The open-hole tension test does.");
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
     await expect.poll(() => sent().hole_diameter).toBeUndefined();
+    // and the setup check and the page's status say it before every run (ADR-0144 amendment 47)
+    await expect(page.getByTestId("chat-left-out").last()).toContainText("Hole diameter, 6 mm: the unnotched tension test takes none. The open-hole tension test does.");
     await expect(page.getByTestId("project-status")).toContainText("Left out of the run: Hole diameter, 6 mm.");
-    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-left-out.png` });
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-kept.png` });
   });
 
   test("an open-hole coupon sent from CAD shows its hole among the sizes, and the run is sent its test, no standard and the hole (ADR-0089 amendment 9)", async ({ page }) => {
