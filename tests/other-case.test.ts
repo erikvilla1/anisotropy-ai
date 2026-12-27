@@ -103,7 +103,19 @@ test("the change offered is one the setup's own reader reads, and a past run is 
 
 // Every number and every change in words counts (ADR-0099 amendment 20). Written by the rule's author, so they show what it does, not
 // that it is right on wordings unseen
-const STRICT_OTHER = `stress in ply 2 at a pull of 0.4 mm
+const STRICT_OTHER = `What is the largest stress at two thirds of the load?
+What is the largest stress if the load goes up by 20%?
+What is the reaction when the end moves half a millimetre?
+How much force for 2 mm of pull?
+What force gives 2 mm?
+Does it fail with 2 mm applied?
+Does it fail at seven twelfths of the load?
+Does it fail if a third of the plies are 0?
+Does it fail if the width is cut by a third?
+What is the largest stress with a 1 mm crack?
+What is the largest stress if the hole is moved 1 mm?
+Does it fail with a one millimetre notch?
+stress in ply 2 at a pull of 0.4 mm
 max stress with a 3 mm pull
 what's the largest stress for a 25 mm pull
 reaction at 0.5 mm displacement
@@ -219,7 +231,58 @@ explain why ply 4 fails first at 30 mm wide
 what would you get with 0.13 mm thick plies
 largest stress if the tabs are 30
 is it stronger at 35 mm wide`.split("\n");
-const STRICT_SAME = `is it 1200 MPa?
+const STRICT_SAME = `What is the largest stress at the 1 mm pull?
+What is the largest stress at 1 mm?
+What is the largest stress at 1 mm of pull?
+What is the largest stress with the 1 mm pull?
+What is the largest stress at a pull of 1 mm?
+What is the largest stress at a displacement of 1 mm?
+What is the largest stress at 1 mm displacement?
+What is the largest stress when it is pulled 1 mm?
+What is the largest stress when it is pulled by 1 mm?
+What is the largest stress when stretched 1 mm?
+What is the largest stress for a one millimetre pull?
+What is the largest stress under a one millimetre pull?
+What is the largest stress at one millimeter?
+What is the largest stress at one mm of stretch?
+Does it fail at 1 mm?
+Does it fail at the 1 mm pull?
+Does it fail with the 1 mm pull?
+Does it fail when pulled 1 mm?
+Does it fail when it is pulled one millimetre?
+Does it fail at a one millimetre pull?
+Does it fail at one millimeter?
+Does it fail under 1 mm of displacement?
+Does it fail with 1 mm applied?
+Does the coupon survive the 1 mm pull?
+Which ply fails first at 1 mm?
+Which ply fails first under the 1 mm pull?
+Which ply fails first with a pull of one millimetre?
+What load does the 1 mm pull need?
+What force gives 1 mm?
+What force does it take to stretch it 1 mm?
+How much force for 1 mm of pull?
+What is the reaction at 1 mm?
+What is the reaction force at the 1 mm pull?
+What is the reaction for one millimetre of stretch?
+How big is the reaction when the end moves 1 mm?
+How big is the reaction when the end moves one millimetre?
+What is the stress in ply 2 after 1 mm of pull?
+What is the strain at 1 mm?
+Is it safe at 1 mm of extension?
+What is the margin at the 1 mm pull?
+How strong is it when I pull it one millimetre?
+With one millimetre of pull, does anything break?
+Is it strong enough for a 1 mm pull?
+What is the failure index at 1.0 mm?
+Why does ply 4 fail at 1 mm?
+What is the largest stress at the applied displacement?
+What is the largest stress at the applied 1 mm?
+What is the largest stress at 16.2 kN?
+What is the largest stress in the 25 mm wide coupon?
+Does the 25 mm wide coupon pulled 1 mm fail?
+What is the reaction of the 25 by 250 mm coupon at 1 mm?
+is it 1200 MPa?
 is the largest stress 1200 MPa?
 why is the reaction 16.2 kN?
 how did you get 16220 N?
