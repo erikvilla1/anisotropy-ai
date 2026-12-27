@@ -445,6 +445,53 @@
     }
    ],
    "at_most": true,
+   "wide": {
+    "each": 50.0,
+    "bolts": [
+     1
+    ]
+   },
+   "strengths": [
+    {
+     "of": "inner",
+     "kind": "tension",
+     "value": 480.0
+    },
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 900.0
+    },
+    {
+     "of": "outer",
+     "kind": "tension",
+     "value": 480.0
+    },
+    {
+     "of": "outer",
+     "kind": "bearing",
+     "value": 900.0
+    },
+    {
+     "of": "bolt",
+     "kind": "shear",
+     "value": 800.0
+    }
+   ],
+   "parts": {
+    "inner": {
+     "is": "the plate the load comes in through",
+     "material": "metal"
+    },
+    "outer": {
+     "is": "the plate the load leaves through",
+     "material": "metal"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
+   "change_said": false,
    "drawing": {
     "inner_thickness": 6.0,
     "outer_thickness": 9.0,

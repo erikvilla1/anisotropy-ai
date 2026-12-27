@@ -127,7 +127,7 @@
     "n": 2,
     "role": "Solver",
     "tool": "compare",
-    "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker",
+    "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker. The bolts' shear strength of 690 MPa stays as given before",
     "quote": "Which is best, 6, 8 or 10 mm bolts?",
     "regions": [],
     "change": {
@@ -308,7 +308,7 @@
      "n": 2,
      "role": "Solver",
      "tool": "compare",
-     "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker",
+     "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker. The bolts' shear strength of 690 MPa stays as given before",
      "quote": "Which is best, 6, 8 or 10 mm bolts?",
      "regions": [],
      "change": {
@@ -568,6 +568,55 @@
      "used": 1.8399999999999999
     }
    ],
+   "wide": {
+    "each": 42.0,
+    "bolts": [
+     1
+    ]
+   },
+   "strengths": [
+    {
+     "of": "inner",
+     "kind": "tension",
+     "value": 410.0
+    },
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 820.0
+    },
+    {
+     "of": "outer",
+     "kind": "tension",
+     "value": 520.0
+    },
+    {
+     "of": "outer",
+     "kind": "bearing",
+     "value": 900.0
+    },
+    {
+     "of": "bolt",
+     "kind": "shear",
+     "value": 690.0
+    }
+   ],
+   "parts": {
+    "inner": {
+     "is": "the middle plate",
+     "name": "carbon/epoxy bar",
+     "material": "composite"
+    },
+    "outer": {
+     "is": "each outer plate",
+     "name": "steel cover plates",
+     "material": "metal"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
+   "change_said": false,
    "drawing": {
     "inner_thickness": 7.0,
     "outer_thickness": 5.0,
@@ -594,6 +643,33 @@
     "rows": [
      {
       "value": 6.0,
+      "strengths": [
+       {
+        "of": "inner",
+        "kind": "tension",
+        "value": 410.0
+       },
+       {
+        "of": "inner",
+        "kind": "bearing",
+        "value": 820.0
+       },
+       {
+        "of": "outer",
+        "kind": "tension",
+        "value": 520.0
+       },
+       {
+        "of": "outer",
+        "kind": "bearing",
+        "value": 900.0
+       },
+       {
+        "of": "bolt",
+        "kind": "shear",
+        "value": 690.0
+       }
+      ],
       "failure": {
        "mode": "bearing",
        "member": "inner",
@@ -627,6 +703,33 @@
      },
      {
       "value": 8.0,
+      "strengths": [
+       {
+        "of": "inner",
+        "kind": "tension",
+        "value": 410.0
+       },
+       {
+        "of": "inner",
+        "kind": "bearing",
+        "value": 820.0
+       },
+       {
+        "of": "outer",
+        "kind": "tension",
+        "value": 520.0
+       },
+       {
+        "of": "outer",
+        "kind": "bearing",
+        "value": 900.0
+       },
+       {
+        "of": "bolt",
+        "kind": "shear",
+        "value": 690.0
+       }
+      ],
       "failure": {
        "mode": "bearing",
        "member": "inner",
@@ -655,6 +758,33 @@
      },
      {
       "value": 10.0,
+      "strengths": [
+       {
+        "of": "inner",
+        "kind": "tension",
+        "value": 410.0
+       },
+       {
+        "of": "inner",
+        "kind": "bearing",
+        "value": 820.0
+       },
+       {
+        "of": "outer",
+        "kind": "tension",
+        "value": 520.0
+       },
+       {
+        "of": "outer",
+        "kind": "bearing",
+        "value": 900.0
+       },
+       {
+        "of": "bolt",
+        "kind": "shear",
+        "value": 690.0
+       }
+      ],
       "failure": {
        "mode": "net_section",
        "member": "outer",

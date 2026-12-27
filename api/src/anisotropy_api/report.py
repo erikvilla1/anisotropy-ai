@@ -673,7 +673,7 @@ def coupon_record(kind: str, setup: dict[str, Any], facts: dict[str, Any], *, re
                     value(f"index_{criterion}", "results", f"Failure index at the applied loading, {other}", f"{criterion}_index")
                 else:
                     value(f"factor_{criterion}", "results", f"Load factor R at first-ply failure, {other}", f"{criterion}_factor")
-    # where these are read: a sheet without a criterion names it apart (`ext_basis`), and an older one without it does not say
+    # where these are read: a sheet without a criterion names it apart (`ext_basis`); an older one is put right first (`older_runs`)
     place = facts.get("ext_basis") or (facts.get("basis") if criteria else None)
     for component, pick, words in EXTREMES:
         key_name = f"ext_{component}_{pick}"
@@ -745,6 +745,13 @@ def coupon_record(kind: str, setup: dict[str, Any], facts: dict[str, Any], *, re
             limits.append("The shell carries the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's "
                           f"plies change their shear flexibility with direction by up to {number(facts['shear_spread_percent'])} % more than one "
                           "stiffness can follow, so the shear's part of the answer is uncertain by about that much.")
+    if facts.get("ext_note"):  # an older run without a criterion: where else a stress is higher was not kept
+        limits.append(str(facts["ext_note"]))
+    higher = [f"{words[0].lower()}{words[1:]} is {number(facts[f'whole_{c}_{pick}'])} {stress}, at element {facts.get(f'whole_{c}_{pick}_element')}"
+              for c, pick, words in EXTREMES if abs(facts.get(f"whole_{c}_{pick}") or 0.0) > abs(facts.get(f"ext_{c}_{pick}") or 0.0)]
+    if higher and not criteria:  # with a criterion the report says where a ply fails earlier outside the gauge section
+        limits.append(f"Outside {place or 'the gauge section'} a stress is higher: {'; '.join(higher)}. At the clamped edge of a grip a stress grows as "
+                      "the mesh is refined.")
     if line and not line.startswith("Checked by a second solver"):
         limits.append(line)
     limits.append("The material's strengths and stiffnesses are the material library's values as the run read them." if material != "own material"

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { asksOf, asksWhy, keptScarf, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, type ScarfAsks, type ScarfReport } from "../lib/scarf";
+import { asksOf, asksWhy, keptScarf, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, SIDES, LEAST, UPPER, FACTOR, type ScarfAsks, type ScarfReport } from "../lib/scarf";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -33,7 +33,7 @@ test("the load leads as a calculation with what gives out first, and says what w
   assert.ok(s.rest.includes("Checked: the bond in shear, every ply of the skin and every ply of the patch."));
   const not = s.rest.find((l) => l.startsWith("Not checked: "))!;
   for (const words of ["plies coming apart", "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent", "moisture and heat", "cover plies"]) assert.ok(not.includes(words), words);
-  assert.deepEqual(s.rest.slice(0, 5), [FACTOR, UPPER, FIRST, HOT_WET, STANDING]); // right under the load, before anything else
+  assert.deepEqual(s.rest.slice(0, 6), [FACTOR, UPPER, FIRST, HOT_WET, STANDING, SIDES]); // right under the load, before anything else
   // the four limits this page is released with: an upper estimate, how it read against the tests, the first failure not matched, two repairs only
   for (const words of ["upper estimate", "do not use it as the load the repair may carry", "only two published scarf repairs", "from one report", "hot and wet", "above the tested load every time, by enough to matter"]) assert.ok(UPPER.includes(words), words);
   for (const words of ["do not build to it", "only two published scarf repairs", "above the tested load every time", "can be too short"]) assert.ok(LEAST.includes(words), words);
@@ -42,15 +42,15 @@ test("the load leads as a calculation with what gives out first, and says what w
   // one modulus a side: nothing is said of plies
   const plates = scarfSaid("strength", PLATES.report!, PLATES.scarf);
   assert.match(plates.lead, /^By hand calculation it carries up to 7,?920 lb\/in in tension, an upper estimate, before the aluminium reaches its strength$/);
-  assert.doesNotMatch(plates.rest.filter((l) => ![FACTOR, UPPER, FIRST, HOT_WET, STANDING].includes(l)).join(" "), /plies coming apart|every ply/);
+  assert.doesNotMatch(plates.rest.filter((l) => ![FACTOR, UPPER, FIRST, HOT_WET, STANDING, SIDES].includes(l)).join(" "), /plies coming apart|every ply/);
 });
 
 test("every load and length carries the caution, whatever was asked", () => {
   for (const a of [SLOPE, LENGTH, PLATES]) for (const asks of ALL) {
     const length = a === LENGTH && ["length", "strength", "whole"].includes(asks); // a load read too high is a length read too short
-    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 5), [FACTOR, length ? LEAST : UPPER, FIRST, HOT_WET, STANDING], asks);
+    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 6), [FACTOR, length ? LEAST : UPPER, FIRST, HOT_WET, STANDING, SIDES], asks);
   }
-  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 5), [FACTOR, UPPER, FIRST, HOT_WET, STANDING]);
+  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 6), [FACTOR, UPPER, FIRST, HOT_WET, STANDING, SIDES]);
 });
 
 test("every answer says once, first under the words, that no factor of safety is applied and that one in the message may be missed", () => {
@@ -228,8 +228,9 @@ test("a question of why or of a word goes to our pages; one about this scarf is 
   for (const text of ["What does this calculation leave out for a real repair?", "Which ply goes first, and is it in the skin or the patch?", "why not 30 to 1?"]) assert.ok(!asksWhy(text), text);
 });
 
-test("under every answer and every comparison, whatever the message says: what it lowers or a factor counts only where the answer names it", () => {
+test("under every answer and every comparison, whatever the message says: what it lowers or a factor counts only where the answer names it, and which part and direction each value was read for is to be checked", () => {
   assert.match(STANDING, /^A strength your message lowers, or a factor of safety in it, counts only where this answer names it/);
-  for (const a of [SLOPE, PLATES, LENGTH]) for (const asks of ["whole", "strength", "bond", "plies", "length", "outside"] as const) assert.equal(scarfSaid(asks, a.report!, a.scarf).rest.filter((l) => l === STANDING).length, 1, asks);
-  assert.equal(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.filter((l) => l === STANDING).length, 1);
+  assert.match(SIDES, /^Check each value under Values: .*wrong part.*wrong direction.*load read too high, or the length too short\.$/);
+  for (const line of [STANDING, SIDES]) for (const a of [SLOPE, PLATES, LENGTH]) for (const asks of ["whole", "strength", "bond", "plies", "length", "outside"] as const) assert.equal(scarfSaid(asks, a.report!, a.scarf).rest.filter((l) => l === line).length, 1, asks);
+  assert.equal(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.filter((l) => l === STANDING || l === SIDES).length, 2);
 });

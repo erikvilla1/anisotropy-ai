@@ -2,7 +2,7 @@
  * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
 import { FACTOR_NOT_COUNTED, JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
-import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
+import { basisOf, withPeel, type JointQuestion, type JointSaid } from "./joint-chat";
 import { shown, unitText } from "./repair";
 
 /** What an answer was worked with, kept with it: the joint, the engine's report on it and the engine's version. */
@@ -26,7 +26,7 @@ export function jointWorked(answer: Pick<JointAnswer, "joint" | "report" | "engi
 }
 
 /** Whether the joint is still the one an answer was worked with. */
-export const stillWorked = (worked: JointWorked, joint: JointTable): boolean => JSON.stringify(worked.joint) === JSON.stringify(joint);
+export const stillWorked = (worked: Pick<JointWorked, "joint">, joint: JointTable): boolean => JSON.stringify(worked.joint) === JSON.stringify(joint);
 
 /** Whether the bond's largest shear stress is at its two ends alike, at the load the answer is given at. */
 function sameAtBothEnds(report: JointReport): boolean {
@@ -39,14 +39,16 @@ function sameAtBothEnds(report: JointReport): boolean {
 /** The words of an answer as its card sets them: `lead` first and large, `second` under it, then the rest. A largest stress is said with
  * whether the adhesive stays elastic, which the engine's answer holds and the question is nearly always after. */
 export function cardWords(said: JointSaid, report: JointReport | null, alone: boolean): { lead: string; second: string | null; rest: string[] } {
-  const [first, ...rest] = said.lines;
   if (said.kind !== "answer" || !report) return { lead: said.heading, second: null, rest: said.lines };
+  const [first, ...rest] = said.lines;
   if (said.asks === "peak" && report.adhesives.length === 1) {
     const found = /^([\d.,]+ \S+), (.+)$/.exec(said.heading), at = /^The largest shear stress in the adhesive, (.+), by hand\.$/.exec(first ?? "");
     const second = alone && report.adhesives[0].elastic_limit_load !== null ? `${jointHeadline(report)}.` : null;
+    // the load this line adds to the answer brings what is not checked with it (amendment 57)
+    const under = (lines: string[]) => (second === null ? lines : withPeel({ ...said, heading: second, lines }, report, "").lines);
     if (found && at) return { lead: `The largest shear stress is ${found[1]}, ${sameAtBothEnds(report) ? `at both ends of the ${report.adhesives[0].at_load?.boundaries.length === 2 && !report.doubler ? "overlap" : "bond"}` : found[2]}`,
-      second, rest: second?.includes(at[1]) ? rest : said.lines };
-    return { lead: said.heading, second, rest: said.lines };
+      second, rest: under(second?.includes(at[1]) ? rest : said.lines) };
+    return { lead: said.heading, second, rest: under(said.lines) };
   }
   return { lead: said.heading, second: first ?? null, rest };
 }

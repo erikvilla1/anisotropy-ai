@@ -43,7 +43,7 @@ test("where the value decides the load, the heading, the card and the line give 
   const words = pliesWords(WIDE);
   assert.equal(words.headline, "The slice carries 700 to 1,100 N/mm in this model");
   assert.equal(words.range, `With ${NAME} at its low value, 3 N/mm, it carries 700 N/mm, and at its high value, 9 N/mm, it carries 1,100 N/mm. The load rests on ${NAME}: until it is measured, go by the low load, 700 N/mm, the lowest of the runs made. Only the low and the high were carried: a value between them was not, and may hold less.`);
-  assert.equal(words.card, `it carries 700 to 1,100 N/mm in this model. It rests on ${NAME}: until it is measured, go by the low load, 700 N/mm, the lowest of the runs made, with ${NAME} at its low, 3 N/mm. Not the repair's strength.`);
+  assert.equal(words.card, `it carries 700 to 1,100 N/mm in this model. It rests on ${NAME}: until it is measured, go by the low load, 700 N/mm, the lowest of the runs made, with ${NAME} at its low, 3 N/mm. Not the repair's strength. No factor of safety is applied.`);
   assert.match(pliesLine({ ...JOB, report: WIDE }, false).text, /^The slice carries 700 to 1,100 N\/mm in this model\. It rests on .* go by the low load, 700 N\/mm, the lowest of the runs made, with .* at its low, 3 N\/mm\./);
   assert.match(words.bracket, /^With its values as stated, it holds 1,000 N\/mm and does not hold 1,010 N\/mm\.$/);
   assert.match(words.softens, /^With its values as stated, the first softening is at 208 N\/mm.* The earliest of the runs at the low and the high stated is at 80 N\/mm\.$/);
@@ -56,7 +56,7 @@ test("where the value decides the load, the heading, the card and the line give 
   // either end only what its mesh gives, or cut by its time: said
   const coarse = pliesWords({ ...WIDE, range: { ...RANGE, low: { ...RANGE.low!, of_mesh: true }, high: { ...RANGE.high!, open: true } } });
   assert.equal(coarse.headline, "This mesh gives 700 to at least 1,100 N/mm in this model");
-  assert.match(coarse.card, /One of these loads is what this mesh gives, not a settled value\. Not the repair's strength\.$/);
+  assert.match(coarse.card, /One of these loads is what this mesh gives, not a settled value\. Not the repair's strength\. No factor of safety is applied\.$/);
 });
 
 const PEEL = "adhesive.peel_energy", PEEL_NAME = "the adhesive's fracture energy in peel";
@@ -111,7 +111,7 @@ test("where the value does not decide the load, or its low was not worked, the s
   for (const report of [UNWORKED, FINER]) {
     const words = pliesWords(report);
     assert.equal(words.headline, "The slice carries 1,000 N/mm in this model, with its values as stated");
-    assert.match(words.card, /^with its values as stated, it carries 1,000 N\/mm .* Not every run of its low and high values was made, and it may carry less with them\. Not the repair's strength\.$/);
+    assert.match(words.card, /^with its values as stated, it carries 1,000 N\/mm .* Not every run of its low and high values was made, and it may carry less with them\. Not the repair's strength\. No factor of safety is applied\.$/);
     assert.match(words.short, /Not every run of its low and high values was made, and it may carry less with them\./);
   }
   assert.match(pliesWords(UNWORKED).range, /it was not carried \(no time was left for it\).* no low load is given, and the repair may carry less\.$/);
@@ -176,8 +176,8 @@ test("the chat gives the low load to the high one wherever it gives the load", (
 });
 
 test("a range warns wherever its loads are given, whichever of its runs breaks over the middle of the hole", () => {
-  const warned = "The low and the high load may be too high, by about 11 % in the worst case found so far and possibly by more", alone = "This load may be too high", elsewhere = "With one of its low or high values the repair breaks over the middle of the hole";
-  const breaks = (report: PliesReport, own: boolean): PliesReport => ({ ...report, load: { ...report.load, middle_break: own }, range: { ...report.range!, middle_break: true } });
+  const warned = "The low and the high load may be too high, by about 16 % in the worst case found so far and possibly by more", alone = "This load may be too high", elsewhere = "With one of its low or high values the repair breaks over the middle of the hole";
+  const breaks = (report: PliesReport, own: boolean): PliesReport => ({ ...report, load: { ...report.load, middle_break: own, whole_slice: undefined }, at_held: { ...report.at_held, plies: [] }, unsettled: undefined, range: { ...report.range!, middle_break: true } });
   const count = (text: string, part: string) => text.split(part).length - 1;
   for (const own of [true, false]) {
     const wide = pliesWords(breaks(WIDE, own)); // the value decides: both loads are given, and the warning is of both
@@ -189,9 +189,18 @@ test("a range warns wherever its loads are given, whichever of its runs breaks o
       assert.match(words.headline, /with its values as stated/);
       for (const text of [words.short, words.card]) assert.deepEqual([count(text, alone), count(text, elsewhere)], own ? [1, 0] : [0, 1]);
       const figures = [words.range, words.short, words.card, words.headline].join(" ").match(/may be too high, by [^:,]+/g) ?? [];
-      assert.deepEqual([...new Set(figures)], ["may be too high, by about 11 % in the worst case found so far and possibly by more"]); // one worst case, whoever says it
+      assert.deepEqual([...new Set(figures)], ["may be too high, by about 16 % in the worst case found so far and possibly by more"]); // one worst case, whoever says it
     }
   }
+  // a range stored before the whole slice was carried (amendment 16), one of whose runs breaks across its fibres away from the middle: it said nothing, and may read high
+  const old = (report: PliesReport, more: object): PliesReport => { const { whole_slice: _, ...load } = report.load;
+    return { ...report, load: { ...load, middle_break: false }, unsettled: { ...report.unsettled!, break_set: false }, at_held: { ...report.at_held, plies: report.at_held.plies.filter((row) => row.crack === "matrix") },
+      range: { ...report.range!, runs: [{ ...(report.range!.runs[1] as object), ...more } as RangeRun, ...report.range!.runs.slice(0, 1)] } }; };
+  const across = "at least one of these runs breaks across its fibres", less = "With one of its low or high values the repair breaks across its fibres";
+  const broke = pliesWords(old(WIDE, { gives: "plies", of_mesh: true }));
+  for (const text of [broke.range, broke.short, broke.card]) assert.deepEqual([count(text, warned), count(text, across)], [1, 1], text);
+  for (const report of [CLOSE, UNWORKED]) for (const text of [pliesWords(old(report, { gives: "plies", of_mesh: true })).short, pliesWords(old(report, { gives: "plies", of_mesh: true })).card]) assert.equal(count(text, less), 1, text);
+  for (const quiet of [{ gives: "bond", of_mesh: true }, { gives: "plies", of_mesh: false }]) assert.doesNotMatch(JSON.stringify(pliesWords(old(WIDE, quiet))), /too high/);
   for (const report of [WIDE, CLOSE, UNWORKED]) {
     const words = pliesWords({ ...report, load: { ...report.load, middle_break: false } });
     assert.doesNotMatch(Object.values(words).flat().join(" "), /middle of the hole/);

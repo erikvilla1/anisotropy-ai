@@ -6,7 +6,7 @@ import { IS, LENGTH_MM, listed, namedCase, NUMBER_UNIT, same, type HeldSize, typ
 import { JOINT_UNIT_LABELS, type JointTable } from "./joint";
 import type { JointQuestion, JointSaid } from "./joint-chat";
 import { unreadWords } from "./joint-words";
-import { readNumber } from "./numbers";
+import { MIXED_WORDS_SOURCE, readNumber } from "./numbers";
 import { shown } from "./repair";
 
 const LBF = 4.4482216152605, LBF_IN = LBF / 25.4, PSI = 6.894757293168361e-3;
@@ -36,6 +36,9 @@ const LEVELS = [
   /\b(?:if\s+)?(?:the\s+)?(?:applied\s+|stated\s+)?loads?\s+(?:(?:is|was|were|are)\s+)?(?:doubled|tripled|halved)\b/gi,
   /(?:\b\d[\d.]*\s*(?:times|x|×)|\b(?:one|two|three|four|five)\s+times|\b(?:twice|half|double|triple|one\s+and\s+a\s+half\s+times))\s+(?:(?:the|that|its|my|this|our)\s+)?(?:(?:applied|stated|limit|proof|ultimate|design|present|current)\s+)?loads?\b/gi,
   /\b(?:with\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety|f\.?o\.?s\.?)\s*(?:of|=|is)?\s*\d[\d.]*|\b\d[\d.]*\s+(?:safety\s+factor|factor\s+of\s+safety)\b/gi,
+  // the same with a half said in words, which the reader of levels reads whole (ADR-0099 amendment 21)
+  new RegExp(String.raw`(?:${MIXED_WORDS_SOURCE}\s+times|\bhalf\s+again(?:\s+as\s+much)?)\s+(?:(?:the|that|its|my|this|our)\s+)?(?:(?:applied|stated|limit|proof|ultimate|design|present|current)\s+)?loads?\b`, "gi"),
+  new RegExp(String.raw`\b(?:with\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety|f\.?o\.?s\.?)\s*(?:of|=|is)?\s*${MIXED_WORDS_SOURCE}|${MIXED_WORDS_SOURCE}\s+(?:safety\s+factor|factor\s+of\s+safety)\b`, "gi"),
   new RegExp(String.raw`(?<![\w.])[-+−]?\d[\d.,]*\s*(?:${PER_LENGTH}|k?n|lbf?s?|kips?)(?![\w/])`, "gi"),
   /\b(?:at|carry|take|hold|under|for)\s+\d[\d.,]*(?=\s*[?.!]*\s*$)/gi,
   /(?<!\b(?:modulus|strength|stiffness|[EG]\d{0,2})\b[^.?;,]{0,24})(?<![\w.])\d[\d.,]*\s*(?:[kmg]?pa|[km]si|psi|n\/mm(?:2|²|\^2))(?![\w/])(?!\s+(?:\w+\s+)?(?:modulus|strength|stiffness|adhesive|glue|paste|film))/gi,
@@ -51,6 +54,10 @@ const GOES = /\b(?:how|does|do|will|would|which|as)\b[^?]*\b(?:chang|var|affect|
 const AIR = /\b(?:hot|cold|wet|humid(?:ity)?|moist(?:ure)?|soaked|cryogenic|frozen|freezing|aged)\b(?!\s*(?:spot|zone))|\b(?:elevated|service|sub-?zero|different)\s+temperatures?\b/i;
 const PUSH = new RegExp(String.raw`\b(?:in|under|with)\s+(?:a\s+)?(?:pure\s+)?compression\b|\bcompress(?:ed|ing|es)?\b|\bcompressive\s+load|\bpush\w*\b|(?<![\w\d.])[-−]\s*\d[\d.,]*\s*(?:${PER_LENGTH}|k?n)(?![\w/])`, "i");
 
+/** A load that bends the joint by itself, where the bending the page works is the one its own pull makes. */
+const BENT_BY = /\b(?:under|in|with|by)\s+(?:an?\s+)?(?:(?:pure|\w+-point|applied|added|external|extra)\s+)*(?:bending|peel(?:ing)?|cleavage)\s*(?:loads?|loading|forces?|tests?)?\s*(?=[?.!,;]|$)|\b(?:bending|peel(?:ing)?|cleavage)\s+(?:loads?|loading|forces?|tests?)\b|\b(?:applied|added|external|extra|additional)\s+(?:bending\s+)?moments?\b|\bmoments?\s+(?:is|was|were|are)\s+(?:also\s+)?(?:applied|added)\b|\bpeeled\b/i;
+/** The words a question of the bending or the peel of this joint is made of. */
+const OF_THE_BENDING = "peel peels peeling bending bend bends moment moments cleavage surface surfaces counted include includes included considered account taken upper lower";
 const some = (values: (number | undefined)[]): number[] => [...new Set(values.filter((v): v is number => typeof v === "number"))];
 const isDoubleLap = (joint: JointTable): boolean => joint.middle !== undefined && !joint.doubler;
 const laid = (written: string): number[] | null => { const stack = parseLayup(written); return stack && (stack.symmetric ? [...stack.plies, ...[...stack.plies].reverse()] : stack.plies); };
@@ -69,12 +76,12 @@ function withoutRestated(text: string, sizes: HeldSize[]): string {
 }
 
 /** `sweep`: the question is how the answer goes with a length or a thickness, or why, so it may speak of more or less of one. */
-export type JointReading = { asks?: JointQuestion; sweep?: boolean };
+export type JointReading = { asks?: JointQuestion; sweep?: boolean; /** the answer gives the peel, the moments and the parts' surface */ bending?: boolean };
 
 /** `unread`: the words no question of this joint is made of, where the question names no case the reader can place (amendment 56). */
 export type JointOtherCase = OtherCase & { unread?: string[] };
 /** The case a question names that is not this joint, or null where it names none and every word of it was read. */
-export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = false }: JointReading = {}): JointOtherCase | null {
+export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = false, bending = false }: JointReading = {}): JointOtherCase | null {
   const labels = JOINT_UNIT_LABELS[joint.units], { adherends, steps, adhesives, applied = {}, temperature } = joint, sides = [adherends.load_in, adherends.load_out];
   const compared = asks !== undefined && AT_ANY_LOAD.has(asks), across = sweep || (asks === "bondline" && GOES.test(text));
   /** A size in one unit, or in each of its own (`[value, unit]`), its bare number read in `unit`. */
@@ -145,6 +152,7 @@ export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = 
       if (steps.length === 1 && /\bstepped\b/i.test(rest)) kind("a stepped lap");
       if (/\b(?:scarf(?:ed)?|butt\s+joint|tapered?|chamfer\w*)\b/i.test(rest) && !/scarf|taper/i.test(parts)) kind("another shape of joint");
       if (/\b(?:bolts?|bolted|rivets?|riveted|fasteners?|screws?|weld(?:ed|s)?)\b/i.test(rest) && !/bolt|rivet/i.test(parts)) kind("a fastened joint");
+      if (bending && BENT_BY.test(rest)) put("a load that bends it", "a pull along it", null);
     },
     strict: { materials: [...names, ...(/alumini?um|\b[27]\d{3}\b/i.test(parts) ? ["aluminium", "aluminum"] : []), ...(/carbon|graphite|\b(?:as4|im7|t300|t700|t800)\b/i.test(parts) ? ["carbon"] : [])],
       plain: [...PLAIN, ...own, ...(compared ? LEVELS : []),
@@ -161,7 +169,7 @@ export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = 
   if (other) return other;
   const kinds = [joint.middle ? "double" : "single", ...(steps.length > 1 ? ["stepped"] : []), ...(joint.doubler ? ["doubler doublers strap straps strip patch repair panel"] : joint.middle ? ["strap straps"] : [])];
   const kindOf = /\b(?:film|paste)\b/i.test(adhesives.map((a) => a.name ?? "").join(" ")) ? [] : ["film", "paste"]; // "the film", of an adhesive whose name says neither
-  const unread = unreadWords(left, [...names, ...kinds, ...kindOf, ...(temperature || asks === "temperature" ? ["temperature temperatures thermal heat heating cool cooling cooled cure cured curing service"] : [])]);
+  const unread = unreadWords(left, [...names, ...kinds, ...kindOf, ...(bending ? [OF_THE_BENDING] : []), ...(temperature || asks === "temperature" ? ["temperature temperatures thermal heat heating cool cooling cooled cure cured curing service"] : [])]);
   return unread.length ? { named: ["another case"], held: [], ask: null, unread } : null;
 }
 
@@ -177,7 +185,13 @@ export function jointWorkedWords(joint: JointTable): string {
  * answer, so a case the reader above misses is still told from the one the numbers are for (amendment 55). */
 export const jointSolvedLine = (joint: JointTable): string => `Solved for: ${jointWorkedWords(joint)}.`;
 /** An answer with that line under it; what is no answer of the result, and what the calculation leaves out, stays as it is. */
-export const withSolved = (said: JointSaid, joint: JointTable | undefined): JointSaid => (said.kind === "answer" && said.asks !== "outside" && joint ? { ...said, lines: [...said.lines, jointSolvedLine(joint)] } : said);
+export const withSolved = (said: JointSaid, joint: JointTable | undefined, onPage = true): JointSaid =>
+  (said.kind === "answer" && said.asks !== "outside" && joint ? { ...said, lines: [...said.lines, jointSolvedLine(joint), ...(onPage ? [] : [JOINT_CHANGED])] } : said);
+/** Under an answer of a joint that is no longer the one on the page (amendment 61): the newest change was not worked, or came while the answer was. */
+const JOINT_CHANGED = "The joint on the page has been changed since, and this is not an answer for it.";
+/** What is said of a question of the joint "now", while its newest change is not worked. */
+export const jointNotWorked = (worked: JointTable): JointSaid => ({ kind: "help", heading: "The change has not been worked",
+  lines: [`The numbers on the page are for the joint before it: ${jointWorkedWords(worked)}.`, "Ask again once the page has worked the joint as it is now."] });
 
 /** A change as it can be typed, at a value the joint does not have. */
 function exampleChange(joint: JointTable): string {

@@ -5,6 +5,7 @@ import { analyzeRepair, followRepairBond, getRepairPlies, scaleRepairSolve, solv
 import { EMPTY_REPAIR, EXAMPLE_REPAIR, EXTERNAL_REPAIR, goesWithLoad, kindOf, pliesProgress, readKeptRepair, repairEmpty, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withRange, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
   type SolveNeed } from "@/lib/repair";
 import type { RepairHeld } from "@/lib/repair-chat";
+import type { FactorSaid } from "@/lib/repair-safety";
 import { exampleRepairSaid, unchangedSaid } from "@/lib/worked-with";
 import { browserStorage } from "@/components/studio/project-context";
 import { useConversation } from "./conversation";
@@ -35,7 +36,8 @@ export const pliesUnderWay = (job: RepairPliesJob | null): boolean => job !== nu
 /** A repair's values as its conversation keeps them (ADR-0235): the repair file's table, and the last solve, followed bond and ply run,
  * each with the repair it was made of; and whether an example was put in, so that what is still its is said (`exampleRepairSaid`): a value
  * the engineer stated is theirs, also where the example has the same. */
-export type RepairValues = { repair: RepairDescription; solve: KeptSolve | null; bond: KeptBond | null; plies: KeptPlies | null; example: boolean };
+export type RepairValues = { repair: RepairDescription; solve: KeptSolve | null; bond: KeptBond | null; plies: KeptPlies | null; example: boolean;
+  /** the factors of safety stated in the conversation (ADR-0136 amendment 14), for the words beside no question: the results and the report */ stated?: FactorSaid };
 
 const isTable = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isPliesJob = (value: unknown): value is RepairPliesJob => isTable(value) && typeof value.job_id === "string" && typeof value.state === "string";
@@ -62,7 +64,7 @@ function keptPliesOf(value: unknown): KeptPlies | null {
 export function keptRepairValues(value: unknown): RepairValues | null {
   if (!isTable(value) || !isTable(value.repair)) return null;
   const repair = value.repair as RepairDescription; // one kept before a repair could start empty started from the example
-  return { repair, solve: keptSolve(value.solve), bond: keptBondOf(value.bond), plies: keptPliesOf(value.plies), example: typeof value.example === "boolean" ? value.example : !repairEmpty(repair) };
+  return { repair, solve: keptSolve(value.solve), bond: keptBondOf(value.bond), plies: keptPliesOf(value.plies), ...(isTable(value.stated) && Array.isArray(value.stated.others) ? { stated: value.stated as FactorSaid } : {}), example: typeof value.example === "boolean" ? value.example : !repairEmpty(repair) };
 }
 
 /** The one repair this browser held, with its runs, before each conversation had its own (ADR-0235), made the first conversation. */
@@ -97,6 +99,8 @@ export type RepairContextValue = {
   answer: RepairAnswer | null;
   /** The answer is for an earlier description: the newest one is being worked, or was refused. */
   stale: boolean;
+  /** The repair `answer` was worked from, which the steps may no longer state. */
+  answered: RepairDescription | null;
   working: boolean;
   /** The engine's refusal of the newest description, in its words, or empty. */
   problem: string;
@@ -111,6 +115,8 @@ export type RepairContextValue = {
   cutFaces: CutFaces;
   setCutFaces(choice: CutFaces): void;
   solveSlice(): Promise<void>;
+  /** The repair each kept run was worked for: the slice (which follows the load), the followed bond and the run with the plies damaging. */
+  solveOf: RepairDescription | null; bondOf: RepairDescription | null; pliesOf: RepairDescription | null;
   /** The last followed bond (ADR-0140), and whether the repair has changed since it was followed. */
   bond: RepairBond | null;
   bondStale: boolean;
@@ -149,6 +155,9 @@ export type RepairContextValue = {
    * last request ended with nothing applied and the repair is still the one it was asked on, and what is still the example's. */
   basis: (string | null)[];
   setUnchanged(on: RepairDescription | null): void;
+  /** The factors of safety stated in the conversation, which every load beside it is said with (ADR-0136 amendment 14). */
+  stated: FactorSaid;
+  setStated(factor: FactorSaid): void;
 };
 
 const RepairContext = createContext<RepairContextValue | null>(null);
@@ -188,6 +197,8 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
   const [carrying, setCarrying] = useState(false);
   const [pliesProblem, setPliesProblem] = useState("");
   const [unchangedOn, setUnchanged] = useState<RepairDescription | null>(null);
+  const [stated, setStatedTo] = useState<FactorSaid>(undefined);
+  const setStated = useCallback((next: FactorSaid) => setStatedTo((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next)), []);
   const loaded = useRef(false);
   const worked = useRef<RepairDescription | null>(null); // the description the shown answer belongs to, so an opened file is not worked twice
 
@@ -202,15 +213,15 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
     if (found) {
       setRepairState(found.repair); setExample(found.example); setKeep(true);
       if (found.solve) { setKept(found.solve); setSolvedAs(found.solve); setCutFacesState(found.solve.cutFaces); }
-      setKeptBond(found.bond); setKeptPlies(found.plies);
+      setKeptBond(found.bond); setKeptPlies(found.plies); setStatedTo(found.stated);
     }
     setRevision((r) => r + 1);
     setOpened(true);
     loaded.current = true;
   }, [conversation]);
   useEffect(() => { // a talk before any value is stated is one about a repair too: it is kept with the empty one
-    if (opened && (keep || begun)) keepValues({ repair, solve: kept, bond: keptBond, plies: keptPlies, example } satisfies RepairValues, titleOf(repair));
-  }, [repair, kept, keptBond, keptPlies, example, opened, keep, begun, keepValues]);
+    if (opened && (keep || begun)) keepValues({ repair, solve: kept, bond: keptBond, plies: keptPlies, example, ...(stated !== undefined ? { stated } : {}) } satisfies RepairValues, titleOf(repair));
+  }, [repair, kept, keptBond, keptPlies, example, stated, opened, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -404,22 +415,25 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
   }, [replace]);
 
   const value = useMemo<RepairContextValue>(() => ({
-    apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, stale: !repairEmpty(repair) && answered !== repair, working, problem,
-    solve: kept?.solve ?? null, solveStale, solveFollows: solveFrom !== null, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
+    apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, answered, stale: !repairEmpty(repair) && answered !== repair, working, problem,
+    solve: kept?.solve ?? null, solveOf: kept?.repair ?? null, bondOf: keptBond?.repair ?? null, pliesOf: keptPlies?.repair ?? null, solveStale, solveFollows: solveFrom !== null, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
     bond: keptBond?.bond ?? null, bondStale, following, bondProblem, bondNeeds, followBond,
     plies: keptPlies?.run ?? null, pliesFiner: keptPlies?.finer ?? null, pliesSettle: keptPlies?.settle ?? null, pliesSettleAsked: keptPlies?.settleAsked === true,
-    pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, example ? exampleRepairSaid(repair) : null], setUnchanged,
+    pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, example ? exampleRepairSaid(repair) : null], setUnchanged, stated, setStated,
   }), [apiBaseUrl, repair, restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solveFrom, solving, solveProblem, cutFaces,
     setCutFaces, solveSlice, keptBond, bondStale, following, bondProblem, bondNeeds, followBond, keptPlies, pliesStale, carrying, pliesProblem, pliesNeeds,
-    carryPlies, settlePlies, adoptPlan, unchangedOn, example]);
+    carryPlies, settlePlies, adoptPlan, unchangedOn, example, stated, setStated]);
   return <RepairContext.Provider value={value}>{children}</RepairContext.Provider>;
 }
 
 /** What the page holds when a message is answered (`RepairHeld`): the repair, its hand calculation, and each run of it that belongs to the
- * repair as it stands, with whether an older one is kept. */
+ * repair as it stands, with whether an older one is kept. Where the steps state a repair that is not worked, refused or still being worked,
+ * the result is said of the repair it was worked from, and no run is read beside it. */
 export function heldOf(ctx: RepairContextValue): RepairHeld {
-  const { repair, answer, solve, solveStale, bond, bondStale, bondNeeds, plies, pliesFiner, pliesSettle, pliesStale, pliesNeeds } = ctx;
-  return { repair, report: answer?.report ?? null, slice: solve && !solveStale ? solve.report : null, sliceStale: !!solve && solveStale, needs: answer?.needs ?? [],
+  const { answer, answered, stale, solve, bond, bondNeeds, plies, pliesFiner, pliesSettle, pliesNeeds } = ctx;
+  const behind = stale && answer !== null && answered !== null && !sameRepair(answered, ctx.repair), repair = behind ? answered : ctx.repair;
+  const solveStale = ctx.solveStale || behind, bondStale = ctx.bondStale || behind, pliesStale = ctx.pliesStale || behind;
+  return { repair, ...(behind ? { steps: ctx.repair } : {}), report: answer?.report ?? null, slice: solve && !solveStale ? solve.report : null, sliceStale: !!solve && solveStale, needs: answer?.needs ?? [],
     bond: bond && !bondStale ? bond.report : null, bondStale: !!bond && bondStale, bondNeeds,
     plies: plies?.state === "done" && !pliesStale ? plies.report : null, pliesFiner: pliesFiner?.state === "done" && !pliesStale ? pliesFiner.report : null,
     pliesSettle: pliesSettle?.state === "done" && !pliesStale ? pliesSettle.report : null,

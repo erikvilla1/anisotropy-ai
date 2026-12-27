@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { askedLevel, askForNumber, levelWords, multipleOf, quantitiesIn } from "../lib/asked-level";
+import { askedLevel, askForNumber, levelWords, multipleOf, quantitiesIn, withoutLevel } from "../lib/asked-level";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, WORDED_SOURCE } from "../lib/numbers";
 import { partPlanAnswer } from "../lib/part-page";
 import { talk, type Question } from "./assistant-questions/harness";
@@ -51,6 +51,16 @@ test("a load named is compared with the result's own of its kind, or not at all"
   assert.equal(of("at 4 kN", two, false), null, "one load of two at another size");
   assert.equal(of("under the 2 kN and the 1 kPa", two, false), 1, "the result's own loads said back");
   assert.equal(of("at twice the loads", two, false), 2);
+});
+
+test("a share of the load, a change of it and a movement are read in words as in figures, and no other thing's change is a load's", () => {
+  for (const [text, times] of [["at three quarters of the load", 0.75], ["at two thirds of this load", 0.6667], ["at a tenth of the pull", 0.1], ["at one and a half times the load", 1.5], ["at 0.75 of the load", 0.75],
+    ["at half the load", 0.5], ["if the load goes up by a third", 1.3333], ["if the load goes up by half", 1.5], ["with the load cut by a third", 0.6667], ["if we raise the load by 20%", 1.2], ["with half as much load again", 1.5],
+    ["with a third more load", 1.3333], ["with the load reduced to two thirds", 0.6667], ["if the load is three quarters of this", 0.75], ["if it is cut by half", 0.5], ["at three sevenths of the load", 0.4286], ["at twice the load", 2]] as const) assert.ok(Math.abs(askedLevel(`does it fail ${text}?`).times - times) < 1e-4, `${text}: ${askedLevel(text).times}`);
+  for (const text of ["if the width is cut by a third", "if the width is cut by half", "if the width is cut in half", "with the width reduced to two thirds", "if the modulus goes up by 20%", "with a third more plies", "in a third ply", "with a third of the plies turned"]) assert.equal(askedLevel(`does it fail ${text}?`).words, null, text);
+  assert.deepEqual(quantitiesIn("does it fail at half a millimetre, or when pulled two millimetres?").map((q) => [q.value, q.unit]), [[0.5, "mm"], [2, "mm"]]);
+  const typed = "is it safe at one millimetre and at 50 kN?";
+  assert.equal(quantitiesIn(typed)[1].at, typed.indexOf("50"), "a place is the place in the text as typed");
 });
 
 // "Half" is half the load only standing alone as the share; after a number, "and" or a digit it is that number's, read whole or asked for
@@ -158,7 +168,7 @@ test("half is half the load only where it stands alone as the share, and a numbe
   // a number with no unit beside the load is a multiple of a limit, proof or ultimate load, and is asked for beside any other
   for (const text of ["does it hold at 1.5 load?", "at 1.5 the load", "under 2 of the load", "will it take 3 load?", "at 1 1/2 load", "at 1.5 applied load"]) assert.ok(askedLevel(text).unread !== null, text);
   for (const [text, times] of [["does it hold at 1.5 limit load?", 1.5], ["at 1.5 ultimate", 1.5], ["at 1.2 proof load", 1.2], ["does it hold at 0.9 of the load?", 0.9], ["The load is repeated a million times.", 1], ["at 1.5 kN load", 1], ["at a 1.5 kN load", 1], ["with 2 loads", 1], ["under the 2 point loads", 1], ["for 3 load cases", 1], ["at load case 2", 1],
-    ["case 2 load", 1], ["with 40 N/mm tension", 1], ["at step 2 load", 1], ["at 50 % load", 1], ["for 2 applied loads", 1]] as const) {
+    ["case 2 load", 1], ["with 40 N/mm tension", 1], ["at step 2 load", 1], ["at 50 % load", 0.5], ["for 2 applied loads", 1]] as const) {
     assert.equal(askedLevel(text).unread, null, text);
     assert.equal(askedLevel(text).times, times, text);
   }
@@ -182,8 +192,8 @@ test("every page answers a number said with a half at that number, asks where it
   const part = (ask: string) => { const answer = partPlanAnswer(ask, panel.polls.at(-1).result, panel.read.map)!; return { heading: answer.heading!, lines: answer.more }; };
   const odd = "a couple and a half times the load";
   for (const [said, wanted] of [
-    [heading("results", "does it hold with a factor of safety of two and a half?"), "No, it fails at a factor of safety of 2.5"], [heading("results", "does it hold at one and a half times the load?"), "No, it fails at 1.5 × the load"],
-    [heading("results", "does it hold at half again as much load?"), "No, it fails at 1.5 × the load"], [heading("results", "does it hold at half the load?"), "Yes, the coupon holds at 0.5 × the load"],
+    [heading("results", "does it hold with a factor of safety of two and a half?"), "No, it fails in tension at a factor of safety of 2.5"], [heading("results", "does it hold at one and a half times the load?"), "No, it fails in tension at 1.5 × the load"],
+    [heading("results", "does it hold at half again as much load?"), "No, it fails in tension at 1.5 × the load"], [heading("results", "does it hold at half the load?"), "Yes, the coupon holds in tension at 0.5 × the load"],
     [heading("plate-results", "does it hold with a factor of safety of two and a half?"), "No, it fails at a factor of safety of 2.5"], [heading("plate-results", "does it hold at half load?"), "Yes, the plate holds at 0.5 × the load"],
     [heading("wing", "does it hold with a factor of safety of two and a half?"), "No: it fails at a factor of safety of 2.5"], [heading("wing", "does the web hold at half the load?"), "Yes: it holds at 0.5 × the load"],
     [heading("joint", "is it still elastic with a factor of safety of two and a half?"), "No, it is not elastic at 625 N/mm, a factor of safety of 2.5"], [heading("joint", "is it still elastic at half the load?"), "Yes, it stays elastic at 125 N/mm, 0.5 × the load"],
@@ -196,5 +206,24 @@ test("every page answers a number said with a half at that number, asks where it
     assert.ok(said.lines.some((line) => /^Which load do you mean by “.+”\? Give it in figures/.test(line)), said.lines.join("\n"));
   }
   const joint = heading("joint", `is it still elastic at ${odd}?`);
-  assert.ok(!/^(?:Yes|No)\b/.test(joint.heading) && joint.lines.some((line) => line.startsWith("Not compared at “couple and a half times”: give the load in N/mm")), joint.lines.join("\n"));
+  // the joint's own guard asks first of the words it can't place (ADR-0184 amendment 56)
+  assert.ok(!/^(?:Yes|No)\b/.test(joint.heading) && joint.lines.some((line) => line.startsWith("“couple” and “half” could not be read")), joint.lines.join("\n"));
+});
+
+test("a fraction is a share of the load, and a number before halves is that many halves (ADR-0099 amendment 20)", () => {
+  for (const [text, times] of [["does it hold at three halves of the load?", 1.5], ["does it hold at 3/4 load?", 0.75], ["does it hold at 3/4 of the load?", 0.75], ["check it at three quarters of the load", 0.75], ["does it hold at half the load?", 0.5]] as const)
+    assert.equal(askedLevel(text).times, times, text);
+  assert.equal(askedLevel("does it hold with a [3/4] layup?").words, null); // two plies, no share
+  assert.equal(askedLevel("does it hold in load case 3/4?").words, null);
+});
+
+test("a factor of safety is read before the word in and beside a word of holding, and a length in inches is still one", () => {
+  for (const text of ["does it hold at a safety factor of 2 in tension?", "is it ok with a factor of 2?", "will it hold if I use a safety factor of 2 on the load?"]) assert.equal(askedLevel(text).safety, 2, text);
+  assert.equal(askedLevel("does it hold if it is pulled 2 in?").safety, null);
+  assert.equal(askedLevel("does it hold if it is pulled 2 in?").quantities[0]?.unit, "in");
+});
+
+test("a share of something named after an if is never taken out as the load's (ADR-0099 amendment 20)", () => {
+  for (const [text, left] of [["What is the failure load if width grows by 10 %?", /if width/], ["What is the elastic limit if G drops by a third?", /if G/]] as const) assert.match(withoutLevel(text), left, text);
+  assert.doesNotMatch(withoutLevel("Does it fail if the load grows by 10 %?"), /load|10/);
 });

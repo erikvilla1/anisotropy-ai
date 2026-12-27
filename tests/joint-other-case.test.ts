@@ -406,3 +406,349 @@ test("the joint's own kind is no other: a doubler is a patch, a double lap has s
   assert.equal(said("What is the peak shear stress under each strap?", held("double-lap")), null);
   assert.ok(said("What is the elastic limit load for a strap joint?"));
 });
+
+const BENT = held("lap-bends");
+/** The peel, the bending or the moment of another joint than the pulled single lap worked, 25 mm at 320 N/mm (amendment 56). */
+const BENT_ELSEWHERE = [
+  "What is the peel stress if the overlap is 50 mm?",
+  "How large is the peel with a 40 mm overlap?",
+  "What is the bending moment with a 0.5 mm bondline?",
+  "What is the peel stress if the bondline is thicker?",
+  "What is the peel if the overlap is twice as long?",
+  "What is the largest moment if the plates are 5 mm thick?",
+  "How much peel is there with steel plates?",
+  "What is the peel stress with aluminium adherends?",
+  "What is the bending moment at 500 N/mm?",
+  "What is the peel stress if the load is doubled?",
+  "What is the peel stress in a double lap?",
+  "What peel does a stepped lap see?",
+  "What is the peel stress if it is a scarf joint?",
+  "What is the peel with a softer adhesive?",
+  "What is the peel stress with an epoxy film?",
+  "What is the peel when it is hot and wet?",
+  "What is the bending moment at -50 °C?",
+  "What is the peel stress at a lower load?",
+  "How big is the peel if the plates are thinner?",
+  "What is the peel stress if the adhesive modulus is 1000 MPa?",
+  "What is the largest peel for [0/90]s laminates?",
+  "What is the bending stress in a joint of titanium?",
+  "What is the peel stress if it is bolted too?",
+  "What does the bending do to a 60 mm lap?",
+  "What is the peel stress when it is pushed?",
+  "What peel load can it take?",
+  "Does it hold a bending moment of 50 N·m/m?",
+  "What load does it fail at under bending?",
+  "What is the peel stress if a moment is applied?",
+  "What is the peel of a tapered lap?",
+  "What is the peel stress with rounded corners?",
+  "What is the peel stress in a pipe coupling?",
+  "What is the peel stress at 1 kN/mm?",
+  "What is the bending moment if the overlap is 2 in?",
+  "What is the peel stress with no fillet?",
+  "How does peel look for a joint with a joggle?",
+  "What moment does the upper plate see if it is 6 mm thick?",
+  "What is the peel after ten years outdoors?",
+  "What is the surface stress from bending if the overlap is halved?",
+  "What assumptions does it make on the peel if the overlap is 50 mm?",
+  "Would the peel stress be lower with a 35 mm overlap?",
+  "If I use a 0.1 mm glue line, how much peel do I get?",
+  "Peel stress for 3000 N/mm?",
+  "What is the peel stress in the same joint made of carbon?",
+  "And the moment for a 5 in overlap?",
+  "How much does a 10 mm thick plate bend at the overlap?",
+  "Tell me the peel if both plates were 1 mm.",
+  "What is the bending moment in a butt strap joint?",
+  "What peel stress would a paste adhesive of 5 GPa see?",
+  "What is the peel at half the load?",
+  "What is the moment under three times the load?",
+  "What is the peel stress at 100 °C?",
+  "What is the surface stress with bending for a 4 mm plate?",
+  "Is the peel worse with a brittle adhesive?",
+  "What is the peel stress in the repair patch of a wing?",
+  "Does the peel drop if I taper the ends?",
+  "How much peel does a T-joint see?",
+  "What is the largest bending moment if the plates are made stiffer?",
+  "What is the peel stress if the load is off centre?",
+  "What is the peel stress with only half the bond stuck?",
+];
+/** The same of the lap worked. */
+const BENT_HERE = [
+  "What is the peel stress?",
+  "How large is the peel?",
+  "What is the largest peel stress and where is it?",
+  "What is the bending moment?",
+  "What moment does the upper plate see?",
+  "What moment does the lower plate carry?",
+  "How much does the overlap bend?",
+  "Is the bending included?",
+  "Does it count the bending of the overlap?",
+  "Is peel checked?",
+  "Is peel included in this result?",
+  "What is the peel stress at the end of the overlap?",
+  "What is the peel stress with a 25 mm overlap?",
+  "What is the peel at 320 N/mm?",
+  "How big is the bending moment at the edge of the overlap?",
+  "What is the stress at the surface of the plates with the bending?",
+  "Does the joint peel?",
+  "Will it peel?",
+  "Is the peel a problem here?",
+  "Can the peel make it fail?",
+  "What about peel?",
+  "And the peel?",
+  "What about the bending?",
+  "Show me the peel stress.",
+  "Give me the bending moment in the plates.",
+  "What is the maximum peel in MPa?",
+  "How was the peel worked out?",
+  "How is the bending worked out?",
+  "Why does it bend?",
+  "Why is there peel?",
+  "What is the peel stress in the adhesive?",
+  "What is the cleavage stress at the ends?",
+  "What is the peel stress under the applied load?",
+  "What is the largest moment in the adherends?",
+  "What does the bending do to the stress in the plates?",
+  "Is the peel higher than the shear?",
+  "Which is larger, the peel or the shear stress?",
+  "What is the bending stress in the upper plate?",
+  "Is the bending of the plates taken into account?",
+  "Does the model consider peel and bending?",
+  "Tell me the peel at the overlap's end.",
+  "What peel stress does the glue see?",
+  "Any peel in this joint?",
+  "What is the biggest bending moment beside the overlap?",
+  "How high does the peel stress get?",
+  "Is there a peel stress, and how large is it?",
+  "What is the bending moment per width?",
+  "Where is the peel largest?",
+  "What stress does the bending put at the plate's surface?",
+  "Did you include peel?",
+  "Have you counted the bending?",
+  "What is the peel stress of this lap joint?",
+  "What is the peel stress with the 0.2 mm bondline?",
+  "Is the peel stress above the shear stress?",
+  "How do you work out the peel?",
+  "What is the peel stress under 320 N/mm?",
+  "Explain the bending.",
+  "Does this answer cover peel?",
+  "What is the peel stress for the single lap?",
+];
+test("the peel and the bending of another joint are not answered from the one worked, and those of the one worked are", () => {
+  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, BENT.joint);
+  for (const question of BENT_ELSEWHERE) { const found = ask(question); assert.equal(found.kind, "help", question); assert.doesNotMatch(`${found.heading} ${found.lines.join(" ")}`, /66\.63|317\.3|318\.2|298\.7|54\.1/, question); }
+  for (const question of BENT_HERE) assert.equal(ask(question).kind, "answer", question);
+});
+
+test("what a bent lap leaves out, and a part's own stress, give no length or stress of it for another size", () => {
+  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, BENT.joint).kind;
+  for (const question of ["What assumptions does it make if the overlap is 50 mm?", "What is the peak tensile stress in the upper adherend if the overlap is 50 mm?"]) assert.equal(ask(question), "help", question);
+  for (const question of ["What does it leave out?", "Is fatigue included?", "What are its limitations?", "What is the largest tensile stress in the lower plate?"]) assert.equal(ask(question), "answer", question);
+});
+
+test("a plan's step of the peel is held to its joint, and the peel asked beside another answer does not hold that one back", () => {
+  const one = [{ tool: "answer" }], ask = "What is the peel stress if the overlap is 50 mm?", both = "What is the elastic limit load, and what is the peel stress?";
+  assert.ok(plannedElsewhere(one, "outside", BENT.joint, ask, ask, BENT.report));
+  assert.ok(plannedElsewhere(one, "outside", BENT.joint, "What is the peel stress?", ask, BENT.report));
+  assert.equal(plannedElsewhere([...one, ...one], "limit", BENT.joint, "What is the elastic limit load?", both, BENT.report), null);
+});
+
+test("a stress, a peel, a strain or a force asked for at a multiple of the load is not given at the load stated (VR-342)", () => {
+  // the lap's values at 200 N/mm, 19.82 MPa of shear and 44.75 MPa of peel, were given for twice the load, where 35 and 80.17 are right
+  const { joint, report } = JSON.parse(readFileSync("tests/fixtures/joint/lap-bends-holds.json", "utf8"));
+  const asked = [["peak", "what is the peak shear at twice the load?"], ["outside", "what is the largest peel at twice the load?"], ["yielded", "how much has yielded at 3 times the load?"], ["yielded", "what is the largest shear strain at 3 times the load?"],
+    ["stations", "what is the shear stress at every station at twice the load?"], ["forces", "what force does each plate carry at twice the load?"]] as const;
+  for (const [asks, question] of asked) for (const kind of new Set([asks, jointQuestion(question)])) {
+    const said = jointAnswer(kind, report, question, joint);
+    const lines = [said.heading, ...said.lines].join(" ");
+    assert.equal(said.kind, "help", `${question}: ${said.heading}`);
+    assert.doesNotMatch(lines, /19\.82|44\.75|0\.0248|Nothing has yielded/, question);
+  }
+  assert.match(jointAnswer("peak", report, "what is the peak shear?", joint).heading, /^19\.82 MPa/);
+});
+
+/** The bending or the peel asked to be counted: whether it holds, then a load beside the question it is without that, then what stays as it was, then other joints. */
+const COUNTED_HOLDS = [
+  "Does it hold with the bending counted?",
+  "Is it safe with the bending counted?",
+  "Is it strong enough when the bending is included?",
+  "Does the joint hold if you count the bending?",
+  "With the bending counted, does it hold?",
+  "Is the joint safe once the bending is taken into account?",
+  "Does it still hold with bending included?",
+  "Will it hold when bending is considered?",
+  "Counting the bending, is it strong enough?",
+  "Can the joint take the load with the bending counted?",
+  "Does it hold the load, bending included?",
+  "Is it OK with the bending of the overlap counted?",
+  "Does the lap hold with its bending accounted for?",
+  "So does it hold with the bending in it?",
+  "Would the joint survive the pull if bending is included?",
+  "Is my joint strong enough after counting the bending?",
+  "If you take bending into account, is it safe?",
+  "Is it safe, considering that the overlap bends?",
+  "Taking bending into account, will it take the load?",
+  "Is it safe to use with the bending counted?",
+  "Does the joint hold up with the bending taken into account?",
+  "Is this joint okay when bending is counted?",
+  "Can it carry the load once we include the bending?",
+  "Will the lap survive, counting its own bending?",
+  "Is the overlap strong enough with bending considered?",
+  "Now with bending included, is it safe?",
+];
+const COUNTED_LOADS: [string, string][] = [
+  ["What load does it fail at with the bending counted?", "What load does it fail at?"],
+  ["What is the failure load with the bending included?", "What is the failure load?"],
+  ["At what load does the joint fail when bending is counted?", "At what load does the joint fail?"],
+  ["Including the bending, what load does it fail at?", "What load does it fail at?"],
+  ["What load breaks the joint if the bending is taken into account?", "What load breaks the joint?"],
+  ["How much load can it carry before it fails, counting the bending?", "How much load can it carry before it fails?"],
+  ["Will the joint fail with the bending counted?", "Will the joint fail?"],
+  ["Does it fail when you include bending?", "Does it fail?"],
+  ["What is the failure load, considering the bending?", "What is the failure load?"],
+  ["What is the failure load allowing for bending?", "What is the failure load?"],
+  ["What breaks first with the bending counted?", "What breaks first?"],
+  ["Which part fails first when the bending is included?", "Which part fails first?"],
+  ["What is the elastic limit with the bending counted?", "What is the elastic limit?"],
+  ["What is the elastic limit load including the bending?", "What is the elastic limit load?"],
+  ["What is the elastic limit load if you account for bending?", "What is the elastic limit load?"],
+  ["With bending taken into account, what is the elastic limit load?", "What is the elastic limit load?"],
+  ["What is the margin of safety with the bending counted?", "What is the margin of safety?"],
+  ["What is the margin of safety, including bending?", "What is the margin of safety?"],
+  ["What load does the adhesive yield at with the bending included?", "What load does the adhesive yield at?"],
+  ["What is the strength of the joint with the bending of the overlap included?", "What is the strength of the joint?"],
+  ["What is the ultimate load when you take the bending into account?", "What is the ultimate load?"],
+  ["What does it fail at once bending is accounted for?", "What does it fail at?"],
+  ["Does the joint break under 320 N/mm with the bending counted?", "Does the joint break under 320 N/mm?"],
+  ["At what pull does it fail with the joint's bending counted?", "At what pull does it fail?"],
+  ["What load can the joint take with the bending effects included?", "What load can the joint take?"],
+  ["What's the failure load with bending factored in?", "What's the failure load?"],
+  ["When does it fail, bending counted?", "When does it fail?"],
+  ["How much can it carry before failure when you allow for the bending?", "How much can it carry before failure?"],
+  ["Give me the failure load with the bending counted.", "Give me the failure load."],
+  ["Show the elastic limit load with bending included.", "Show the elastic limit load."],
+  ["What's the elastic limit once you count the bending in?", "What's the elastic limit?"],
+  ["With the overlap's bending included, where does it break first?", "Where does it break first?"],
+  ["What's the breaking load of the joint, bending considered?", "What's the breaking load of the joint?"],
+  ["How far is it from failing with the bending counted?", "How far is it from failing?"],
+  ["Which plate breaks first when you include the bending?", "Which plate breaks first?"],
+  ["What reserve does it have to the elastic limit with bending counted?", "What reserve does it have to the elastic limit?"],
+  ["Is it past its elastic limit with the bending counted?", "Is it past its elastic limit?"],
+  ["What is the load at failure when the bending is taken into consideration?", "What is the load at failure?"],
+  ["Allowing for bending, at what load does it break?", "At what load does it break?"],
+  ["What force makes it fail with the bending accounted for?", "What force makes it fail?"],
+  ["Tell me the load it breaks at with bending included.", "Tell me the load it breaks at."],
+  ["How much pull can it take before it breaks with the bending counted?", "How much pull can it take before it breaks?"],
+  ["Does the upper plate break with the bending counted?", "Does the upper plate break?"],
+  ["What load reaches the elastic limit with the bending counted?", "What load reaches the elastic limit?"],
+  ["Up to what load is it elastic with the bending included?", "Up to what load is it elastic?"],
+  ["What is my margin to failure, bending included?", "What is my margin to failure?"],
+  ["If bending is considered, what is the failing load?", "What is the failing load?"],
+  ["How close is it to its elastic limit when you consider the bending?", "How close is it to its elastic limit?"],
+  ["Does the glue fail when the bending is counted?", "Does the glue fail?"],
+];
+const NOT_TAKEN = [
+  "Does it hold if the bond is held flat?",
+  "Does it hold without the bending?",
+  "What load does it fail at ignoring the bending?",
+  "What is the elastic limit with the bending neglected?",
+  "What load does it fail at with no bending counted?",
+  "What is the failure load if you don't count the bending?",
+  "Is it safe with bending?",
+  "Does it hold in bending?",
+  "What load does it fail at under bending?",
+  "What is the failure load with a bending moment of 200 N·mm/mm?",
+  "Does it hold with the peel counted?",
+  "What load does it fail at including the peel?",
+  "Does it fail in peel or shear?",
+  "What is the failure load with the bending and the peel counted?",
+  "How much lower is the failure load with the bending counted?",
+  "Does the failure load include the bending?",
+  "Does the elastic limit account for bending?",
+  "What is the largest peel stress with the bending counted?",
+  "What is the failure load with the bending counted but not the peel?",
+  "How does the elastic limit change with the bending counted?",
+  "What load does it fail at with bending left out?",
+  "Does it hold if you leave the bending out?",
+  "Is it safe if I bend it?",
+  "Does it hold when it is bent by hand?",
+  "What is the failure load of the flat joint, not counting bending?",
+  "What is the elastic limit if bending is not included?",
+  "Is the bending counted in the failure load?",
+  "What does counting the bending change?",
+  "Does it survive with the peel taken into account?",
+  "Does it hold a bending load of 50 N?",
+  "What load does it fail at if bending is ignored?",
+  "Does it hold with bending excluded?",
+  "Is it safe to leave the bending out?",
+  "Does the margin include the bending?",
+  "Was the bending counted when you gave the failure load?",
+  "Is it safe if the plates are bent before bonding?",
+  "How far off is the elastic limit if bending isn't counted?",
+  "What load does it fail at with the peel included?",
+  "Does it fail by bending or by shear?",
+  "Can it hold a bending load too?",
+];
+const COUNTED_ELSEWHERE = [
+  "Does it hold with the bending counted if the overlap is 50 mm?",
+  "What load does it fail at with the bending counted and a 0.5 mm bondline?",
+  "With the bending counted, what is the elastic limit if the overlap is 40 mm?",
+  "What is the failure load with steel plates, bending included?",
+  "What is the elastic limit counting the bending for a double lap?",
+  "With the bending counted and the plates twice as thick, does it hold?",
+  "Would it hold with bending considered if the glue were stiffer?",
+  "What load does it fail at with the bending counted at 80 °C?",
+  "Does it hold with the bending counted if the overlap is halved?",
+  "What is the margin of safety including bending with an epoxy film?",
+  "With 5 mm plates and bending included, what load does it fail at?",
+  "What is the failure load counting the bending with a stepped lap?",
+  "Does it hold with the bending counted once the bondline is thicker?",
+  "What is the elastic limit load with the bending counted for 30 mm?",
+  "Is a 60 mm overlap safe with the bending counted?",
+  "What load does a scarf joint fail at with the bending counted?",
+  "Is it strong enough with the bending counted when the joint is wet?",
+  "What is the failure load with the bending counted if it is pushed instead?",
+  "Does it hold with the bending counted if I make the overlap 35 mm?",
+  "What load does it fail at, bending included, with titanium plates?",
+  "With bending counted, is a double lap strong enough?",
+  "What is the elastic limit with the bending counted and a softer adhesive?",
+  "If the glue line were half as thick, does it hold with the bending counted?",
+  "What is the failure load with the bending counted after a year in water?",
+  "Does it hold with the bending counted if one plate is thinner?",
+  "What load does it fail at with the bending counted and two bolts added?",
+  "Is it strong enough with the bending counted for a 10 mm overlap?",
+  "What's the breaking load with bending considered if the lap is tapered?",
+  "Will it hold with the bending counted if the glue is only 0.1 mm thick?",
+  "What is the failing load with bending included for carbon plates?",
+  "Does it hold with the bending counted when the lap is doubled in length?",
+  "If the plates were 6 mm, is it safe with bending included?",
+  "What load breaks a double strap joint with bending counted?",
+  "Is it okay with bending counted in a cold climate?",
+  "What is the elastic limit with bending counted if the glue has a modulus of 1 GPa?",
+  "Does it survive with the bending counted under fatigue?",
+  "With the bending counted and rounded ends, what load does it fail at?",
+  "What load does it fail at with the bending counted if the two plates are unlike?",
+];
+test("the bending asked to be counted is answered with the loads that have it in them, and with no load where the result has none", () => {
+  const lap = held;
+  const ask = (at: { joint: JointTable; report: JointReport }, question: string, asks = jointQuestion(question)) => jointAnswer(asks, at.report, question, at.joint);
+  for (const at of [BENT, lap("lap-bends-peel")]) {
+    for (const question of COUNTED_HOLDS) assert.deepEqual(ask(at, question), ask(at, "Will the joint fail?"), question);
+    for (const [question, plain] of COUNTED_LOADS) { assert.equal(ask(at, plain).kind, "answer", plain); assert.deepEqual(ask(at, question), ask(at, plain), question); }
+    for (const question of COUNTED_ELSEWHERE) assert.equal(ask(at, question).kind, "help", question);
+  }
+  // how strong it is leads with the load it fails at, and a peel nobody checked stands first under it
+  const strong = ask(BENT, "How strong is the joint with the bending counted?");
+  assert.match(strong.heading, /^298\.7 N\/mm/); assert.match(strong.lines.join(" "), /peel, as no peel strength is stated/);
+  assert.match(ask(lap("lap-bends-holds"), "Does it hold with the bending counted?").lines[0], /^Not checked: peel/);
+  // the peel is counted only where its strength is stated
+  assert.match(ask(lap("lap-bends-peel"), "What load does it fail at with the peel counted?").heading, /^175\.6 N\/mm/);
+  for (const question of NOT_TAKEN) { const said = ask(lap("lap-bends-holds"), question); assert.ok(said.kind === "help" || !["limit", "failure", "breaks"].includes(said.asks ?? ""), question); }
+  for (const name of ["double-lap", "double-lap-breaks", "example-breaks", "lap-unlike", "double-strap", "example-two-breaks"]) for (const question of [...COUNTED_HOLDS, ...COUNTED_LOADS.map(([q]) => q)])
+    for (const asks of [jointQuestion(question), "limit", "failure", "breaks", "whole"] as const) { const said = ask(lap(name), question, asks); assert.ok(said.kind === "help" || said.asks === "outside", `${name}, ${asks}: ${question}`); }
+});
+
+// ADR-0184 amendment 62: a part of another joint, said without "the"
+test("a value asked for weaker, thicker or stronger parts gets no number of the joint worked, and the joint's own weaker part does", () => {
+  for (const question of [ "What is the peak shear stress for weaker adherends?", "What is the peak shear stress for stronger adherends?", "What is the peak shear stress for stiffer adherends?", "What is the peak shear stress for softer glue?", "What is the peak shear stress for thicker plates?", "What is the peak shear stress for thinner plates?", "What is the peak shear stress in weaker glue?", "What is the peak shear stress in thicker glue?", "What is the peak shear stress in thinner bondlines?", "What is the peak shear stress in longer overlaps?", "What is the peak shear stress of weaker joints?", "What is the peak shear stress of a weaker joint?", "What is the peak shear stress for shorter overlaps?", "What is the peak shear stress for wider joints?", "What is the peak shear stress between weaker adherends?", "What is the peak shear stress between thicker plates?", "What is the peak shear stress on weaker adherends?", "What is the peak shear stress at longer laps?", "What is the peak shear stress for weak adherends?", "What is the peak shear stress for thick plates?", "What is the peak shear stress for thin skins?", "What is the peak shear stress for strong glue?", "What is the peak shear stress for slightly weaker adherends?", "What is the peak shear stress for much thicker plates?", "What is the peak shear stress for some weaker adherends?", "What is the elastic limit load for weaker adherends?", "What is the elastic limit load for stronger glue?", "What is the elastic limit load for longer overlaps?", "What is the elastic limit load for thicker adherends?", "What is the elastic limit load of weaker joints?", "What is the elastic limit load with weaker adherends?", "How much load is carried for weaker plates?", "Where is the peak shear stress for weaker adherends?", "Which step is worked hardest for thicker plates?", "Which step carries the most load for weaker adherends?", "What is the average shear stress for longer laps?", "What is the average shear stress for weaker laminates?", "What margin is left for weaker adherends?", "What is the shear at the end for thinner laminates?", "Peak shear for weaker adherends", "What is the peak shear stress with thin adherends?", "What is the peak shear stress with weak adherends?", "What is the peak shear stress for short overlaps?", "Weaker adherends: what is the peak shear?" ]) assert.ok(said(question), question);
+  for (const question of [ "What is the peak shear stress in the weaker adherend?", "What is the peak shear stress for the weaker side?", "Which adherend is weaker?", "Is the bond weaker than the plates?", "Is the glue stronger than the adherends?", "Is the adhesive weaker than the laminates?", "What is the elastic limit load for this joint?", "What is the elastic limit load for the weaker adherend?", "What is the peak shear stress in the glue?", "What is the peak shear stress for the whole joint?", "What is the peak shear stress for each step?", "What is the peak shear stress for every step?", "Where is the peak shear stress for this joint?", "Which end of the bond is worked hardest?", "Which step is worked hardest?", "What is the average shear stress for the bond?", "What is the average shear stress in the overlap?", "How much load does each step carry?", "What is the peak shear stress for my adherends?", "What is the peak shear stress for these adherends?", "What is the peak shear stress for both adherends?", "What is the peak shear stress between the adherends?", "What is the shear at the thin end?", "What is the shear at the thick end?", "Does the joint fail in the weaker adherend first?", "Does it fail in the glue or in the plates?", "Is it the glue or the adherend that is weaker?", "What is the elastic limit load of the joint?", "How does the peak shear stress in this joint compare to other joints?", "Is this shear typical of good joints?", "What is the force in thin adherend?", "Why is the shear higher at the ends of the overlap?", "What is the peak shear stress in both plates?" ]) assert.equal(said(question), null, question);
+});

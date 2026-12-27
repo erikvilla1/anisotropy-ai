@@ -89,6 +89,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the comparison": "The values could not be compared",
   "the joints side by side": "The joints could not be worked side by side",
   "the sweep": "The sweep could not be run",
+  "the factor of safety": "The factor of safety could not be counted",
   "the preview of the change": "The change could not be previewed",
   "finding a change to try": "No change to try could be worked out",
   "searching for better designs": "No search for better designs could be run",
