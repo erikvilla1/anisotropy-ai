@@ -436,7 +436,12 @@ export function boltedOtherCaseLines(other: BoltedOtherCase, table: BoltedTable,
     `To find out, ask for that change with its value (“${example}”), then ask again.`] };
 }
 
+/** Words of a factor of safety, a margin, or a strength made lower. */
+const LEFT_OFF = /\b(?:factors?|margins?|safety|reserve|reduc\w*|lower\w*|knock\w*|derat\w*|less|half|halv\w*|percent|weak\w*|fos|sf)\b|%/i;
+const ofANumber = (part: UnreadPart): boolean => part.reason === "not_used" || part.reason === "held_already" || part.reason === "no_factor";
 /** The numbers a question only says back, which are no part of it left unused: the notes on them are dropped once the question is found to name this joint.
  * A factor, a margin or a strength made lower is never among them. */
-export const saidBack = (part: UnreadPart & { settled_by?: unknown }): boolean => (part.reason === "not_used" || part.reason === "held_already" || part.reason === "no_factor") && /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve)\b/i.test(part.quote) && part.settled_by !== "factor"
-  && !/\b(?:factors?|margins?|safety|reserve|reduc\w*|lower\w*|knock\w*|derat\w*|less|half|halv\w*|percent|weak\w*|fos|sf)\b|%/i.test(part.quote);
+export const saidBack = (part: UnreadPart): boolean => ofANumber(part) && /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve)\b/i.test(part.quote) && part.settled_by !== "factor"
+  && !LEFT_OFF.test(part.quote);
+/** What of a message held back stays not counted in the answers after it: a factor of safety, a margin or a lowered strength, never another size or material. */
+export const stillOpen = (part: UnreadPart): boolean => ofANumber(part) && LEFT_OFF.test(part.quote);
