@@ -180,3 +180,11 @@ test("a patch left open is designed: the layout chosen leads, the best of each c
   await expect(page.getByTestId("bolted-drawing")).toBeVisible();
   await expect(page.getByTestId("not-in-answer")).toHaveCount(0);
 });
+
+test("holes near a plate's end with no shear strength stated: the load is the most it can be, and what is not checked is in plain sight", async ({ page }) => {
+  await play(page, ["ends"]);
+  await open(page);
+  await say(page, fixture("ends").proposed.ask);
+  await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^The joint fails at no more than [\d,.]+\sN\/mm, by /);
+  await expect(cards(page).last().getByText(/shear-out behind the holes of both plates is not checked/).first()).toBeVisible();
+});

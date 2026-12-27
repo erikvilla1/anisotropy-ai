@@ -10,7 +10,7 @@
     "n": 1,
     "role": "Setup",
     "tool": "describe",
-    "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N on half of it (31.1111 N/mm on the whole joint); the bolts' stiffness: held first inner",
+    "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N in all, on half of it; the bolts' stiffness: held first inner",
     "quote": "A steel middle plate, 2t = 9 mm thick, sits between two steel cover plates of 3.2 mm",
     "regions": [],
     "change": {
@@ -148,7 +148,7 @@
    }
   ],
   "done": [
-   "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N on half of it (31.1111 N/mm on the whole joint); the bolts' stiffness: held first inner"
+   "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N in all, on half of it; the bolts' stiffness: held first inner"
   ],
   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
   "question": null,
@@ -178,7 +178,7 @@
      "n": 1,
      "role": "Setup",
      "tool": "describe",
-     "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N on half of it (31.1111 N/mm on the whole joint); the bolts' stiffness: held first inner",
+     "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N in all, on half of it; the bolts' stiffness: held first inner",
      "quote": "A steel middle plate, 2t = 9 mm thick, sits between two steel cover plates of 3.2 mm",
      "regions": [],
      "change": {
@@ -316,7 +316,7 @@
     }
    ],
    "done": [
-    "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N on half of it (31.1111 N/mm on the whole joint); the bolts' stiffness: held first inner"
+    "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N in all, on half of it; the bolts' stiffness: held first inner"
    ],
    "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
    "question": null,
@@ -371,7 +371,7 @@
     "held": "first_inner"
    },
    "applied": {
-    "load": 31.1111111112,
+    "force": 1400.0,
     "on": "half"
    }
   },
@@ -408,63 +408,66 @@
    "asks": [
     "the bolts' shear strength",
     "the bearing strength of the middle plate and the cover plates",
-    "the tension strength of the middle plate and the cover plates"
+    "the tension strength of the middle plate and the cover plates",
+    "the shear strength of the middle plate and the cover plates",
+    "the distance from the last holes to the plate's end"
    ],
    "at": {
-    "load": 15.5555555556,
+    "load": 15.555555555555557,
     "what": "applied",
-    "strip_force": 700.000000002
+    "strip_force": 700.0,
+    "stated": "force"
    },
    "rows": [
     {
      "row": 1,
      "bolts": 1,
      "share": 0.3315707751621768,
-     "bolt_load": 232.0995426141869,
-     "bolt_shear": 2.9551831597132683,
+     "bolt_load": 232.09954261352377,
+     "bolt_shear": 2.955183159704825,
      "inner": {
-      "load": 15.5555555556,
-      "bearing": 5.1577676136485975,
-      "average": 4.444444444457142
+      "load": 15.555555555555557,
+      "bearing": 5.157767613633861,
+      "average": 4.444444444444444
      },
      "outer": {
-      "load": 5.157767613648598,
-      "bearing": 7.253110706693338,
-      "average": 2.072317344769526
+      "load": 5.157767613633862,
+      "bearing": 7.253110706672616,
+      "average": 2.072317344763605
      }
     },
     {
      "row": 2,
      "bolts": 1,
      "share": 0.2580862303353266,
-     "bolt_load": 180.6603612352448,
-     "bolt_shear": 2.3002391609085313,
+     "bolt_load": 180.66036123472864,
+     "bolt_shear": 2.3002391609019597,
      "inner": {
-      "load": 10.397787941951401,
-      "bearing": 4.014674694116551,
-      "average": 2.970796554843257
+      "load": 10.397787941921695,
+      "bearing": 4.01467469410508,
+      "average": 2.9707965548347697
      },
      "outer": {
-      "load": 9.17244230776515,
-      "bearing": 5.645636288601398,
-      "average": 3.685356284369926
+      "load": 9.172442307738944,
+      "bearing": 5.645636288585269,
+      "average": 3.685356284359397
      }
     },
     {
      "row": 3,
      "bolts": 1,
      "share": 0.4103429945024965,
-     "bolt_load": 287.24009615256824,
-     "bolt_shear": 3.6572544925498036,
+     "bolt_load": 287.24009615174754,
+     "bolt_shear": 3.657254492539354,
      "inner": {
-      "load": 6.383113247834851,
-      "bearing": 6.383113247834849,
-      "average": 1.8237466422385284
+      "load": 6.383113247816613,
+      "bearing": 6.383113247816612,
+      "average": 1.823746642233318
      },
      "outer": {
-      "load": 15.5555555556,
-      "bearing": 8.976253004767758,
-      "average": 6.250000000017857
+      "load": 15.555555555555557,
+      "bearing": 8.976253004742112,
+      "average": 6.25
      }
     }
    ],
@@ -487,12 +490,80 @@
     }
    ],
    "assumptions": [
+    "Neither a width nor how many bolts are across it is stated, so the whole force is put on one line of bolts along the load.",
     "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
     "Each bolt's stiffness is by the half-joint method, with its constants for bolted metal plates, chosen here from the plates.",
     "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
     "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
    ],
+   "unchecked": [
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 3.6572544925393546
+    },
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 6.383113247816612
+    },
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 4.444444444444444
+    },
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength",
+      "end"
+     ],
+     "kept": false
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 8.976253004742112
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 6.25
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength",
+      "end"
+     ],
+     "kept": false
+    }
+   ],
+   "at_most": true,
    "half": true,
+   "one_line": true,
    "spread": 1.2310289835074895,
    "shared": "stiffness",
    "stiffness": {
@@ -510,13 +581,13 @@
    },
    "movement": {
     "inner": [
-     0.0015634929340220152,
-     0.001090097710648618,
-     0.0007994844245683321
+     0.001563492934017548,
+     0.0010900977106455033,
+     0.0007994844245660479
     ],
     "outer": [
-     0.0009174829522856363,
-     0.0005872600258020371,
+     0.0009174829522830149,
+     0.0005872600258003592,
      0.0
     ]
    },
@@ -595,13 +666,13 @@
      702857.1428571428,
      702857.1428571428
     ],
-    "force": 700.000000002,
+    "force": 700.0,
     "movement": [
-     0.0006460099817363787,
-     0.0004733952233733971,
-     0.0009762329082199778,
-     0.0007640085094536828,
-     0.0015634929340220152
+     0.000646009981734533,
+     0.00047339522337204454,
+     0.0009762329082171888,
+     0.0007640085094515,
+     0.0015634929340175479
     ]
    },
    "other": {
@@ -614,9 +685,9 @@
      0.38172257357744716
     ],
     "bolt_loads": [
-     230.21967227697533,
-     202.57452622004817,
-     267.2058015049764
+     230.21967227631757,
+     202.5745262194694,
+     267.205801504213
     ]
    },
    "drawing": {
@@ -646,10 +717,10 @@
    "4": {
     "kind": "improve",
     "goal": "bolts",
-    "present": 287.24009615256824,
+    "present": 287.24009615174754,
     "unit": "N",
     "half": true,
-    "at": 15.5555555556,
+    "at": 15.555555555555557,
     "first": null,
     "rows": [
      {
@@ -660,14 +731,14 @@
       "options": [
        {
         "value": 2,
-        "result": 367.97952769448864,
+        "result": 367.97952769343726,
         "rules_missed": [],
         "row": 2,
         "ratio": 1.2810869116929813
        },
        {
         "value": 4,
-        "result": 260.21890007820843,
+        "result": 260.2189000774649,
         "rules_missed": [],
         "row": 4,
         "ratio": 0.9059281888695392
@@ -675,7 +746,7 @@
       ],
       "best": {
        "value": 4,
-       "result": 260.21890007820843,
+       "result": 260.2189000774649,
        "rules_missed": [],
        "row": 4,
        "ratio": 0.9059281888695392
@@ -692,14 +763,14 @@
       "options": [
        {
         "value": 2.13,
-        "result": 326.9123055080019,
+        "result": 326.91230550706786,
         "rules_missed": [],
         "row": 3,
         "ratio": 1.1381151513553376
        },
        {
         "value": 4.8,
-        "result": 260.64266154037745,
+        "result": 260.64266153963274,
         "rules_missed": [],
         "row": 1,
         "ratio": 0.9074034754602522
@@ -707,7 +778,7 @@
       ],
       "best": {
        "value": 4.8,
-       "result": 260.64266154037745,
+       "result": 260.64266153963274,
        "rules_missed": [],
        "row": 1,
        "ratio": 0.9074034754602522
@@ -724,14 +795,14 @@
       "options": [
        {
         "value": 137000.0,
-        "result": 325.7243973741995,
+        "result": 325.72439737326886,
         "rules_missed": [],
         "row": 3,
         "ratio": 1.1339795583454695
        },
        {
         "value": 308000.0,
-        "result": 261.8815469676096,
+        "result": 261.8815469668614,
         "rules_missed": [],
         "row": 1,
         "ratio": 0.911716541232846
@@ -739,7 +810,7 @@
       ],
       "best": {
        "value": 308000.0,
-       "result": 261.8815469676096,
+       "result": 261.8815469668614,
        "rules_missed": [],
        "row": 1,
        "ratio": 0.911716541232846
@@ -756,14 +827,14 @@
       "options": [
        {
         "value": 137000.0,
-        "result": 265.7842892768864,
+        "result": 265.784289276127,
         "rules_missed": [],
         "row": 1,
-        "ratio": 0.9253035799560325
+        "ratio": 0.9253035799560326
        },
        {
         "value": 308000.0,
-        "result": 315.9727640014906,
+        "result": 315.9727640005878,
         "rules_missed": [],
         "row": 3,
         "ratio": 1.1000301428448935
@@ -771,13 +842,13 @@
       ],
       "best": {
        "value": 137000.0,
-       "result": 265.7842892768864,
+       "result": 265.784289276127,
        "rules_missed": [],
        "row": 1,
-       "ratio": 0.9253035799560325
+       "ratio": 0.9253035799560326
       },
       "moves": 0.10003014284489353,
-      "gain": 0.07469642004396748,
+      "gain": 0.07469642004396737,
       "matters": "strong"
      },
      {
@@ -788,28 +859,62 @@
       "options": [
        {
         "value": 6.0,
-        "result": 266.72943130564397,
+        "result": 266.72943130488187,
         "rules_missed": [],
         "row": 1,
         "ratio": 0.9285940050791865
        },
        {
         "value": 13.5,
-        "result": 312.74435632571493,
+        "result": 312.7443563248214,
         "rules_missed": [],
         "row": 3,
-        "ratio": 1.0887907381830149
+        "ratio": 1.088790738183015
        }
       ],
       "best": {
        "value": 6.0,
-       "result": 266.72943130564397,
+       "result": 266.72943130488187,
        "rules_missed": [],
        "row": 1,
        "ratio": 0.9285940050791865
       },
-      "moves": 0.08879073818301486,
+      "moves": 0.08879073818301508,
       "gain": 0.07140599492081345,
+      "matters": "some"
+     },
+     {
+      "path": "layout.pitch",
+      "name": "spacing across the load",
+      "unit": "mm",
+      "from": 45.0,
+      "options": [
+       {
+        "value": 30.0,
+        "result": 302.36405378451724,
+        "rules_missed": [
+         "bolt to bolt, across the load"
+        ],
+        "row": 3,
+        "ratio": 1.0526526687443378
+       },
+       {
+        "value": 67.5,
+        "result": 274.0848676085764,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 0.9542012806728024
+       }
+      ],
+      "best": {
+       "value": 67.5,
+       "result": 274.0848676085764,
+       "rules_missed": [],
+       "row": 3,
+       "ratio": 0.9542012806728024
+      },
+      "moves": 0.05265266874433783,
+      "gain": 0.04579871932719759,
       "matters": "some"
      },
      {
@@ -820,14 +925,14 @@
       "options": [
        {
         "value": 6.67,
-        "result": 278.2317975739201,
+        "result": 278.2317975731252,
         "rules_missed": [],
         "row": 3,
-        "ratio": 0.9686384362792326
+        "ratio": 0.9686384362792329
        },
        {
         "value": 15.0,
-        "result": 297.1417038163711,
+        "result": 297.14170381552213,
         "rules_missed": [
          "bolt to bolt, across the load",
          "row to row, along the load"
@@ -838,13 +943,13 @@
       ],
       "best": {
        "value": 6.67,
-       "result": 278.2317975739201,
+       "result": 278.2317975731252,
        "rules_missed": [],
        "row": 3,
-       "ratio": 0.9686384362792326
+       "ratio": 0.9686384362792329
       },
       "moves": 0.03447153721374474,
-      "gain": 0.03136156372076737,
+      "gain": 0.03136156372076715,
       "matters": "some"
      },
      {
@@ -855,57 +960,29 @@
       "options": [
        {
         "value": 76000.0,
-        "result": 280.06968130938736,
+        "result": 280.0696813085872,
         "rules_missed": [],
         "row": 3,
-        "ratio": 0.9750368596194443
+        "ratio": 0.9750368596194444
        },
        {
         "value": 171000.0,
-        "result": 293.4403119979289,
+        "result": 293.44031199709053,
         "rules_missed": [],
         "row": 3,
-        "ratio": 1.021585481722118
+        "ratio": 1.0215854817221182
        }
       ],
       "best": {
        "value": 76000.0,
-       "result": 280.06968130938736,
+       "result": 280.0696813085872,
        "rules_missed": [],
        "row": 3,
-       "ratio": 0.9750368596194443
+       "ratio": 0.9750368596194444
       },
-      "moves": 0.024963140380555693,
-      "gain": 0.024963140380555693,
+      "moves": 0.024963140380555582,
+      "gain": 0.024963140380555582,
       "matters": "little"
-     },
-     {
-      "path": "layout.pitch",
-      "name": "spacing across the load",
-      "unit": "mm",
-      "from": 45.0,
-      "options": [
-       {
-        "value": 30.0,
-        "result": 201.57603585692075,
-        "rules_missed": [
-         "bolt to bolt, across the load"
-        ],
-        "row": 3,
-        "ratio": 0.7017684458295584
-       },
-       {
-        "value": 67.5,
-        "result": 411.12730141403927,
-        "rules_missed": [],
-        "row": 3,
-        "ratio": 1.4313019210092035
-       }
-      ],
-      "best": null,
-      "moves": 0.4313019210092035,
-      "gain": 0.0,
-      "matters": "strong"
      },
      {
       "path": "rows.all.spacing",
@@ -915,16 +992,16 @@
       "options": [
        {
         "value": 28.0,
-        "result": 274.0848676093595,
+        "result": 274.0848676085764,
         "rules_missed": [
          "row to row, along the load"
         ],
         "row": 3,
-        "ratio": 0.9542012806728023
+        "ratio": 0.9542012806728024
        },
        {
         "value": 63.0,
-        "result": 302.3640537853811,
+        "result": 302.3640537845172,
         "rules_missed": [],
         "row": 3,
         "ratio": 1.0526526687443376

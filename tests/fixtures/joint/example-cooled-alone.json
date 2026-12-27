@@ -2788,6 +2788,10 @@
       345.10324365958263
      ]
     },
+    "bending": {
+     "worked": false,
+     "why": "temperature"
+    },
     "above_lowest": null
    }
   ]

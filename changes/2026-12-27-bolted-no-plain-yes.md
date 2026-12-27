@@ -1,0 +1,1 @@
+Fixed: every bolted joint answer says that a safety factor in the message may be missed and the margin has to be checked against it, and a joint that carries its load gets no plain yes, until the factor is a value of the joint (ADR-0236).
