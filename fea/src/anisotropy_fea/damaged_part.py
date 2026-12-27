@@ -1376,6 +1376,7 @@ PATCH_KEY = "patch_step"  # the patch as a STEP file
 def files_of(answer: dict, states: dict[str, State], part_map: dict, folder: Path) -> dict[str, str]:
     """Each state's model files and the patch's STEP file (`damaged_files`), by output key. One that cannot be written is left out with
     its cause on the console: the answer stands without it, and where the part is one these files cannot state, says so (`no_files`)."""
+    folder.mkdir(parents=True, exist_ok=True)  # the job's first writer: nothing has made its folder yet
     out: dict[str, str] = {}
     for name, state in states.items():
         try:
