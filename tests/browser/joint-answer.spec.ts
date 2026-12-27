@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
 import { shown } from "../../lib/repair";
+import { hydrated } from "./hydrated";
 import { pageErrors } from "./page-errors";
 
 /** A bonded joint answered in its conversation (ADR-0184 amendment 31). The planner's and the solver's answers are the API's own
@@ -67,7 +68,7 @@ async function play(page: Page, turns: { plan: unknown; approved?: unknown }[]):
   return sent;
 }
 const open = async (page: Page) => { await page.goto("/workspace/joint?view=chat"); await expect(page.getByTestId("joint-chat-start")).toBeVisible(); };
-const say = async (page: Page, words: string) => { const box = page.getByLabel("Message the joint assistant"); await box.fill(words); await box.press("Enter"); };
+const say = async (page: Page, words: string) => { const box = page.getByLabel("Message the joint assistant"); await hydrated(box); await box.fill(words); await box.press("Enter"); };
 const peakOf = (turn: Turn) => `${shown(Math.abs(turn.approved.report.adhesives[0].at_load.peak_shear.value))} MPa`;
 const space = (text: string) => text.replace(/\s+/g, " ");
 
