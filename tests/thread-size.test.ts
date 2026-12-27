@@ -13,7 +13,7 @@ const run = (args: string[], input = "") => execFileSync("python3", ["scripts/th
 test("a thread's size is its own last request's, whatever a helper used after it", () => {
   const at = join(mkdtempSync(join(tmpdir(), "thread-size-")), "t.jsonl");
   writeFileSync(at, [row(400_000), row(119_900), row(300_000, { isSidechain: true }), "not json with \"usage\""].join("\n"));
-  assert.match(run(["--transcript", at]), /about 120,000 tokens; a fresh start is due at 200,000/);
+  assert.match(run(["--transcript", at]), /about 120,000 tokens; a fresh start is due at 400,000/);
 });
 
 test("the hook is silent under the limit, speaks once at it and again after a step, and never fails", () => {
@@ -22,14 +22,14 @@ test("the hook is silent under the limit, speaks once at it and again after a st
     writeFileSync(at, row(read));
     return run(["--hook"], JSON.stringify({ transcript_path: at, hook_event_name: "PostToolUse" }));
   };
-  assert.equal(hook(150_000), "");
-  const first = JSON.parse(hook(210_000));
+  assert.equal(hook(350_000), "");
+  const first = JSON.parse(hook(410_000));
   assert.equal(first.hookSpecificOutput.hookEventName, "PostToolUse");
   assert.match(first.hookSpecificOutput.additionalContext, /handoff note/);
-  assert.equal(hook(230_000), "");
-  assert.notEqual(hook(260_000), "");
+  assert.equal(hook(430_000), "");
+  assert.notEqual(hook(460_000), "");
   assert.equal(hook(90_000), "", "the thread was summarised");
-  assert.notEqual(hook(205_000), "", "and has grown again");
+  assert.notEqual(hook(405_000), "", "and has grown again");
   assert.equal(run(["--hook"], "{}"), "");
   assert.equal(run(["--hook"], ""), "");
 });
