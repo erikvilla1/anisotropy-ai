@@ -21,7 +21,7 @@ from anisotropy_engine.joint import Joint, MissingValues, describe_joint, joint_
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
 from .direct_always import IN_THE_SOLVER, WHERE, bonds_line, factor_line, second_factor, which_factor, which_lap
-from .direct_bare import AVERAGE, AVERAGE_STRENGTH, averages, bare_entries, bonds_said, middle_passes, used_of
+from .direct_bare import AVERAGE, AVERAGE_STRENGTH, averages, bare_entries, bonds_said, middle_passes, one_bond_open, used_of
 from .direct_across import Across, taken_across
 from .direct_count import TENSION, Holes, Put, worked_back
 from .direct_choices import NO_CONCENTRATION, told, unsaid
@@ -133,8 +133,11 @@ class Direct:
             if kind == "bonded_joint" and call.asks and (rows := self._bare(call, raw)):
                 self.calls[call.id] = call
                 return self._told(call, rows)
-            if kind == "bonded_joint" and call.asks and bonds_said(self.text) is None:  # an average waits for that alone
-                call.asks = which_lap(self.text) if bare_entries(_stated(raw, self.text)[0], self.text, asking=True) else f"{which_lap(self.text)}; {call.asks}"
+            if kind == "bonded_joint" and call.asks:
+                if self._bare(call, raw, asking=True):  # an average waits for that alone
+                    call.asks = which_lap(self.text)
+                elif self._bonds_open(raw):
+                    call.asks = f"{which_lap(self.text)}; {call.asks}"
             call.left = left_over(self.text, raw, [])
             self.calls[call.id] = call
             return {"id": call.id, "refused": checked.reasons, **({"needs": call.asks} if call.asks else {})}
@@ -320,9 +323,15 @@ class Direct:
         """What a solver's result would turn on in silence: how many bonds pass the load, or a second factor told in the clause of the one counted."""
         if call.kind == "bonded_joint":
             call.bonds = 2 if any(entry["path"] == "middle" and entry["value"] for entry in call.kept) else 1
-            if bonds_said(self.text) is None and not any(entry["path"] == "doubler" for entry in call.kept):
+            if self._bonds_open(call.kept):
                 return which_lap(self.text)
         return which_factor(twice, call.factor) if call.factor and (twice := second_factor(self.text, call.factor)) else ""
+
+    def _bonds_open(self, entries: list[dict[str, Any]]) -> bool:
+        """Whether the solver has to wait for how many bonds pass the load: two are counted that the message does not say, each with half of the load, or one is in doubt by its words.
+        A lap named neither single nor double is worked as one bond, said as assumed in the answer."""
+        paths = {entry["path"] for entry in entries if entry["value"]}
+        return "doubler" not in paths and (one_bond_open(self.text) or "middle" in paths and bonds_said(self.text) is None)
 
     def _goes_on(self, behind: list[str], asks: list[str]) -> tuple[str | None, dict[str, Any] | None]:
         """The joint the page may hold for the next question. Never one that leaves out a value of the message, a factor of safety above all: an answer worked on it
@@ -463,10 +472,11 @@ class Direct:
         call.table = described({}, steps)
         return self._read(call, results_of("bonded_joint", joint_report(Joint(call.table)), call.id))
 
-    def _bare(self, call: Call, raw: list[dict[str, Any]]) -> list[Row]:
-        """The averages of a lap whose moduli the message does not give: its values under the same checks as any that go into the solver, and none where one of them fails."""
+    def _bare(self, call: Call, raw: list[dict[str, Any]], asking: bool = False) -> list[Row]:
+        """The averages of a lap whose moduli the message does not give: its values under the same checks as any that go into the solver, and none where one of them fails.
+        `asking`: those there would be, once the message says how many bonds there are; nothing is kept of them."""
         entries, wrong = _stated(raw, self.text)
-        if wrong or not bare_entries(entries, self.text) or _factored(entries, self.text) or misnamed(entries, self.text) or unsaid(call.kind, entries, self.text) or self._load_unsaid(call.kind, entries)[0]:
+        if wrong or not bare_entries(entries, self.text, asking) or _factored(entries, self.text) or misnamed(entries, self.text) or unsaid(call.kind, entries, self.text) or self._load_unsaid(call.kind, entries)[0]:
             return []
         try:
             describe_joint({}, entries, True)
@@ -476,7 +486,7 @@ class Direct:
             return []
         else:
             return []  # nothing is missing, so the refusal was for something else
-        if rows:
+        if rows and not asking:
             call.kept = call.given = used_of(entries)
             call.left = left_over(self.text, raw, entries)
             call.taken = [*self._taken(call.kind, call.kept), *told(call.kind, call.kept)]

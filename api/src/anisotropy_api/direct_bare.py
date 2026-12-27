@@ -74,6 +74,12 @@ def bonds_said(text: str) -> int | None:
     return 0 if _NO_LAP.search(text) else next(iter(kinds)) if len(kinds) == 1 else None
 
 
+def one_bond_open(text: str) -> bool:
+    """Whether a message that does not say how many bonds pass the load leaves one bond in doubt: it speaks of both kinds, or of a single lap that this joint is not said to be. A lap that is
+    named neither is worked as one bond, which carries the whole load, and the answer says so."""
+    return bonds_said(text) is None and (len(kinds_said(text)) > 1 or any(not _A_TEST.match(text[one.end():]) for one in _ONE.finditer(text)))
+
+
 def bare_entries(entries: list[dict[str, Any]], text: str, asking: bool = False) -> bool:
     """Whether what is stated is a plain lap of one step under one steady pull, with as many bonds as the message says. `asking`: whether it would be, once the message says how many."""
     given = {entry["path"]: entry["value"] for entry in entries}
@@ -118,4 +124,4 @@ def averages(table: dict[str, Any], sid: str, inches: bool = False) -> list[Row]
     return rows
 
 
-__all__ = ["AVERAGE", "AVERAGE_STRENGTH", "ENDS", "averages", "bare_entries", "bonds_said", "kinds_said", "middle_passes", "used_of"]
+__all__ = ["AVERAGE", "AVERAGE_STRENGTH", "ENDS", "averages", "bare_entries", "bonds_said", "kinds_said", "middle_passes", "one_bond_open", "used_of"]

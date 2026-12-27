@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .direct_across import taken_across
+from .direct_bare import bonds_said
 
 ALL = r""
 _GOVERN = re.compile(r"(?:first|allowed|least)(?:_|$)")  # a result that is the least of several
@@ -50,7 +51,7 @@ def _counted(given: dict[str, Any]) -> bool:
 
 
 def _single_unsaid(_given: dict[str, Any], text: str) -> bool:
-    return not re.search(r"\bsingle\b|\bone\s+bond\b", text, re.I)
+    return bonds_said(text) != 1
 
 
 def _both_said(key: str, given: dict[str, Any]) -> bool:

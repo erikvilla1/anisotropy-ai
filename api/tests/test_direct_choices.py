@@ -103,6 +103,32 @@ def test_a_double_lap_is_worked_only_where_the_message_names_it():
     assert "Worked as a double lap" in text and "both bonds together" in text
 
 
+STRAPS = ("Two aluminium straps, each 30 mm wide and 2 mm thick, overlap by 25 mm and are bonded with a 0.2 mm film whose shear modulus is 900 MPa and strength 40 MPa; aluminium E = 70 GPa. The joint carries 6 kN. {}"
+          "What is the peak shear stress in the adhesive?")
+ONE_BOND = "one bond between the two parts, as in a single lap"
+
+
+@pytest.mark.parametrize("more", ["", "It is a lap joint. ", "The strength is from single-lap shear tests. ", "It is not a double lap. ", "Each strap is a single piece. ", "Both faces are grit blasted. "])
+def test_a_lap_named_neither_is_worked_as_one_bond_and_the_answer_says_so(more):
+    named, said = answered(STRAPS.format("The joint is a single lap. "), LAP, "What is the peak shear stress in the adhesive", "s1.peak_shear", "bonded_joint")
+    direct, text = answered(STRAPS.format(more), LAP, "What is the peak shear stress in the adhesive", "s1.peak_shear", "bonded_joint")
+    assert direct.rows["s1.peak_shear"].value == named.rows["s1.peak_shear"].value
+    assert ONE_BOND in text and "Counted as one bond, a single lap. If two bonds share the load" in text and ONE_BOND not in said
+
+
+@pytest.mark.parametrize("more", ["It is a lap joint. A double lap is for the next bay. ", "It is a single lap, and the next one a double lap. ", "It is a single or double lap. ", "It is not a single lap. "])
+def test_a_lap_spoken_of_as_both_or_denied_to_be_a_single_one_is_asked_about_in_the_solver(more):
+    asked = Direct(STRAPS.format(more)).solve("bonded_joint", stated(LAP))
+    assert "rows" not in asked and "whether one bond" in asked["needs"]
+
+
+def test_a_value_the_solver_lacks_is_asked_for_without_the_number_of_bonds():
+    without = "; ".join(one for one in LAP.split("; ") if not one.startswith("steps.1.length"))
+    message = STRAPS.replace("overlap by 25 mm and are", "are")
+    assert "whether one bond" not in Direct(message.format("")).solve("bonded_joint", stated(without))["needs"]
+    assert "whether one bond" in Direct(message.format("It is a single or double lap. ")).solve("bonded_joint", stated(without))["needs"]
+
+
 def test_a_strength_left_out_stands_on_the_line_of_the_load_it_could_lower():
     message = "Two plates 10 mm thick are joined by 4 rivets in one row in single shear. {}The rivets are 6 mm in diameter. The plates have a bearing strength of 600 MPa. What load can the joint carry?"
     entries = "units mm-MPa; shear single; rows.count 1; rows.all.bolts 4; members.all.thickness 10 mm; members.all.bearing_strength 600 MPa; bolt.diameter 6 mm"
