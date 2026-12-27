@@ -780,3 +780,23 @@ def test_a_plain_sentence_that_gives_one_plate_its_material_leaves_the_bolts(cha
 @pytest.mark.parametrize("question", ["Do the bolts hold?", "How do the straps share it now?"])
 def test_a_sentence_that_may_give_more_than_the_one_plate_its_material_is_asked_about(change, question):
     assert planned(change.format(m=GIVES), SWAP[1], question=question, asks="bolts", table=ROWS).asking
+
+
+@pytest.mark.parametrize("change", ["Swap the middle plate and the hardware for {m}.", "Swap the middle plate and its neighbours for {m}.", "The middle plate is {m}, and so are the lockbolts.", "The middle plate is {m}, hardware included.",
+                                    "The middle plate is {m}, use it for the joint.", "The joint is {m} now, the middle plate first.", "The middle plate is {m}, a single alloy joint.", "The middle plate is {m}, no titanium left.",
+                                    "The middle plate is {m}. So is the assembly.", "Swap the middle plate, and what it sits between, for {m}.",
+                                    "The middle plate is {m} overall.", "The middle plate is {m}, hardware likewise.", "The middle plate is {m}. Keep the change for the bolts.", "The middle plate is {m}. It holds for the straps.", "Swap the middle plate + studs for {m}.", "The middle plate is 29 Msi now, and so is the hardware.",
+                                    "Keep the joint and the middle plate in {m}.", "Same joint, the middle plate and the hardware are {m}.", "Keep the hardware and the middle plate in {m}.", "The middle plate is {m}, the hardware stays in it.",
+                                    "The middle plate is {m}, not only with the same hardware."])
+def test_a_part_by_a_name_the_joint_has_not_is_asked_about_whatever_the_question(change):
+    assert planned(change.format(m=GIVES), SWAP[1], asks="bolts", table=ROWS).asking
+
+
+@pytest.mark.parametrize("change", ["The supplier sent {m} for the middle plate.", "The middle plate is {m} because of the cost.", "The middle plate is {m} and the holes stay where they are.", "The middle plate is {m} for the wing.",
+                                    "The middle plate is {m}, nothing else changes.", "The middle plate is {m} and the joint carries 3000 lbf/in.", "The middle plate of the joint is {m}.", "Swap the middle plate for {m} and keep the rest.",
+                                    "The middle plate is {m} and the design factor is 1.5.", "The joint is the same but the middle plate is {m}.", "The middle plate is {m} for the fuselage skin splice.", "The middle plate is {m}. Keep the bolts.",
+                                    "Same joint, the middle plate is {m}.", "The same joint, but the middle plate is {m}.", "Take the same joint with the middle plate in {m}.", "Keep the joint as it is but make the middle plate of {m}.",
+                                    "For this joint, swap the middle plate for {m}.", "The middle plate is {m}, the hardware stays.", "The middle plate is {m}, same hardware.", "The middle plate is {m}, but the hardware is not.",
+                                    "Swap the middle plate for {m}, keep the hardware.", "The middle plate is {m}, washers as before."])
+def test_a_sentence_that_says_nothing_of_another_part_beside_the_new_material_asks_nothing(change):
+    assert planned(change.format(m=GIVES), SWAP[1], asks="bolts", table=ROWS).ok
