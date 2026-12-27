@@ -392,8 +392,11 @@ const VALUES: [string, string, string, keyof ReturnType<typeof unitsOf>][] = [
   ["bolt", "diameter", "Bolts: diameter", "length"], ["bolt", "hole_diameter", "Bolts: hole diameter", "length"], ["bolt", "modulus", "Bolts: modulus", "modulus"], ["bolt", "shear_strength", "Bolts: shear strength", "stress"],
   ["layout", "pitch", "Spacing across the load", "length"], ["layout", "width", "Whole width", "length"], ["layout", "edge_distance", "Last holes to the plate's end", "length"], ["layout", "side_distance", "Holes to the plate's side", "length"],
   ["patch", "hole_diameter", "Hole the patch covers: diameter", "length"]];
-/** With the unit a modulus is stated in, which the report does not name: Msi beside ksi, GPa beside MPa. */
-const unitsOf = (report: BoltedReport, table: BoltedTable) => ({ ...unitOf(report), modulus: (REPAIR_UNIT_LABELS[table.units as RepairUnits] as { modulus: string } | undefined)?.modulus ?? "", none: "" });
+/** With the units a modulus and a bolt's stiffness are stated in, which the report does not name: Msi beside ksi, GPa beside MPa. */
+const unitsOf = (report: BoltedReport, table: BoltedTable) => {
+  const own = REPAIR_UNIT_LABELS[table.units as RepairUnits] as (typeof REPAIR_UNIT_LABELS)[RepairUnits] | undefined;
+  return { ...unitOf(report), modulus: own?.modulus ?? "", stiffness: own?.load ?? "", none: "" };
+};
 /** Every value stated, in words, in the order an engineer states them. */
 export function boltedValues(table: BoltedTable, report: BoltedReport): { is: string; value: string }[] {
   const units = unitsOf(report, table), out = [{ is: "Bolts work in", value: `${report.shear} shear` }];
@@ -409,6 +412,10 @@ export function boltedValues(table: BoltedTable, report: BoltedReport): { is: st
   const rows = Array.isArray(table.rows) ? table.rows as { spacing?: number; bolts?: number }[] : [], gaps = [...new Set(rows.map((r) => r.spacing).filter((s): s is number => typeof s === "number"))];
   add(report.kind === "patch" ? "Rows of bolts each side of the hole" : "Rows of bolts", rows.length, "");
   if (gaps.length) out.push({ is: "Row to row", value: withUnit(gaps.map((g) => shown(g, 6)).join(", "), units.length) });
+  const each = rows as { bolts?: number; bolt_load?: number; share?: number }[], alike = each.every((r) => r.bolts === each[0]?.bolts);
+  if (alike) add(each.length > 1 ? "Bolts in each row" : "Bolts in the row", each[0]?.bolts, "");
+  each.forEach((r, k) => { const row = `Row ${k + 1}`; if (!alike) add(`${row}: bolts`, r.bolts, ""); add(`${row}: load on each bolt`, r.bolt_load, units.force); if (typeof r.share === "number") out.push({ is: `${row}: part of the load`, value: percent(r.share) }); });
+  add("Bolts: stiffness of each", group("bolt").stiffness, units.stiffness);
   add(report.half ? "Load on the whole joint" : "Load", group("applied").load, units.load);
   const strip = group("applied").strip;
   add(typeof strip === "number" ? `Load on ${withUnit(shown(strip, 6), units.length)} of width` : "Load on the whole width", group("applied").force, units.force);

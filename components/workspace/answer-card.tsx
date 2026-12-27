@@ -5,18 +5,21 @@
 
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import type { ValuesUsed } from "@/lib/load-taken";
 import { keepUnits } from "@/lib/number-format";
 import { Figured } from "./answer-steps";
 
 export type CardAnswer = { lead: string; second: string | null; rest: string[] };
 export type CardFold = { title: string; body: ReactNode; testId?: string };
 
-export function AnswerCard({ answers, method, figures, folds, old, actions, testId = "answer-card" }: {
+export function AnswerCard({ answers, method, figures, folds, old, actions, used, testId = "answer-card" }: {
   /** one for each thing asked, in the order asked; the first leads */
   answers: CardAnswer[];
   method: string;
   figures: ReactNode;
   folds: CardFold[];
+  /** how the load was taken and every value used, by name: in the answer's own text, never folded */
+  used?: ValuesUsed;
   /** what to say, and what to offer, where the values have changed since */
   old?: ReactNode;
   actions?: ReactNode;
@@ -29,9 +32,11 @@ export function AnswerCard({ answers, method, figures, folds, old, actions, test
         <div key={k} className={k ? "ac-more" : "ac-first"} data-testid={`${testId}-answer`}>
           <h3 data-testid={`${testId}-lead`}><Figured heading={a.lead} large={!k} /></h3>
           {a.second ? <p className="ac-second">{keepUnits(a.second)}</p> : null}
+          {!k && used?.taken ? <p className="ac-rest" data-testid={`${testId}-taken`}>{keepUnits(used.taken)}</p> : null}
           {a.rest.length > 4 ? <ul>{a.rest.map((line, n) => <li key={n}>{keepUnits(line)}</li>)}</ul> : a.rest.map((line, n) => <p key={n} className="ac-rest">{keepUnits(line)}</p>)}
         </div>
       ))}
+      {used?.values.length ? <section className="ac-used" aria-label="Values used"><p>Values used</p><dl className="ac-values" data-testid={`${testId}-values`}>{used.values.map((r, n) => <div key={n}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl></section> : null}
       <p className="ac-method">{method}</p>
       {figures ? <div className="ac-figs">{figures}</div> : null}
       {folds.map((f) => (
