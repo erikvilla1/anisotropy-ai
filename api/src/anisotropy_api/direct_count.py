@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, describe_bolted
+from anisotropy_engine.bolted import CONCENTRATION_WORDS, EVEN, Bolted, bolted_missing, bolted_report, describe_bolted
 
 from .direct_across import Across
 from .direct_choices import NO_CONCENTRATION
@@ -19,6 +19,50 @@ _LOADS = ("applied.", "safety.")
 
 
 @dataclass(frozen=True)
+class Holes:
+    """Where the stress concentration at the holes comes from in each plate whose tension across the holes is worked: the plate in words, the source, and what the plate is."""
+
+    plates: tuple[tuple[str, str, str], ...] = ()
+
+    @classmethod
+    def of(cls, joint: Bolted) -> Holes:
+        out = []
+        for side in joint.sides:
+            values, source = joint.concentrations(side)
+            if "tension_strength" in joint.members[side] and any(value is not None for value in values):
+                out.append((joint.called(side), source, "relieved" if joint.relieved(side) else str(joint.members[side].get("material"))))
+        return cls(tuple(out))
+
+    @property
+    def apart(self) -> bool:
+        """Whether one plate has the concentration counted and the other has not: then neither is said of the whole joint."""
+        return len({source in EVEN for _, source, _ in self.plates}) == 2
+
+    def words(self) -> str:
+        """Which plate has it counted, by what, and which has not, in a result's name."""
+        how = lambda source: "the value stated" if source == "stated" else CONCENTRATION_WORDS[source].partition(",")[0]  # noqa: E731
+        counted = [f"counted in {name} by {how(source)}" for name, source, _ in self.plates if source not in EVEN]
+        none = [name for name, source, _ in self.plates if source in EVEN]
+        return f"with the stress concentration at the holes {' and '.join(counted)}, and none counted in {' and '.join(none)}"
+
+    def why(self) -> list[str]:
+        """The reason for each plate by itself, where one has it counted and the other has not. A value that is stated is its own reason, and the result's name says that."""
+        if not self.apart:
+            return []
+        out = []
+        for name, source, plate in sorted(self.plates, key=lambda one: one[1] in EVEN):
+            if source == "average":
+                out.append(f"no stress concentration at the holes of {name}, as the stress there is taken at its average where no value is stated")
+            elif source in EVEN:
+                out.append(f"no stress concentration at the holes of {name}, as a ductile metal evens it out by yielding under one steady load; it is counted in full where the distance from the holes to "
+                           "that plate's end is stated, and the joint can then carry less")
+            elif source != "stated":
+                metal = "" if plate in ("composite", "relieved") else ", where a ductile metal evens it out by yielding under one steady load and the joint can carry more"
+                out.append(f"the stress concentration is counted in {name} because the distance from its holes to its end is stated{metal}")
+        return out
+
+
+@dataclass(frozen=True)
 class Put:
     """A joint with a number of bolts put into it: the load the whole joint, or the half that is asked of, first fails at, in SI, and what fails; with the entries and the solver's
     report it was worked with, for what the answer says of it."""
@@ -27,20 +71,23 @@ class Put:
     fails: str
     kept: list[dict[str, Any]]
     report: dict[str, Any]
-    holes: frozenset[str]  # where each plate's stress concentration at the holes comes from
+    holes: Holes
 
     @property
     def even(self) -> bool:
-        """Whether tension across the holes was worked with no stress concentration in a plate."""
-        return bool(self.holes & {"average", "yielded", "averaged"})
+        """Whether tension across the holes was worked with no stress concentration in any plate."""
+        return any(source in EVEN for _, source, _ in self.holes.plates) and not self.holes.apart
 
     def why(self) -> list[str]:
         """Why the stress concentration at the holes is counted or not, where the distance to the plate's end decides it: that alone can turn 4 bolts into 16."""
-        if self.holes & {"yielded", "averaged"}:
+        if self.holes.apart:
+            return self.holes.why()
+        sources = {source for _, source, _ in self.holes.plates}
+        if sources & {"yielded", "averaged"}:
             return ["no stress concentration at the holes, as a ductile metal evens it out by yielding under one steady load; it is counted in full where the distance from the holes to the plate's end "
                     "is stated, and more bolts can then be needed"]
         metal = "composite" not in {str(entry["value"]) for entry in self.kept if str(entry["path"]).endswith(".material")}
-        if "end_distance" in self.holes and metal and not any(str(entry["path"]) == "concentration.relief" for entry in self.kept):
+        if "end_distance" in sources and metal and not any(str(entry["path"]) == "concentration.relief" for entry in self.kept):
             return ["it is counted because the distance from the holes to the plate's end is stated, where a ductile metal evens it out by yielding under one steady load and fewer bolts can be enough"]
         return []
 
@@ -78,7 +125,7 @@ class Back:
             return None
         whole = force * unit_of(report["units"]["force"])[0] * (1 if self.half or not report.get("half") else 2)
         kept = entries if self.width is not None or self.side is not None else entries[:-1]  # a width the spacing alone makes is one the solver takes, and is said as that
-        return Put(whole, report["failure"]["words"], kept, report, frozenset(joint.concentrations(side)[1] for side in joint.sides))
+        return Put(whole, report["failure"]["words"], kept, report, Holes.of(joint))
 
 
 def worked_back(kept: list[dict[str, Any]], half: bool, count: int, load: float) -> tuple[int | None, str, Put | None]:
@@ -113,7 +160,7 @@ def worked_back(kept: list[dict[str, Any]], half: bool, count: int, load: float)
 
 
 def _holes(found: Put) -> str:
-    return f", {NO_CONCENTRATION}" if found.even else ""
+    return f", {found.holes.words()}" if found.holes.apart else f", {NO_CONCENTRATION}" if found.even else ""
 
 
 def _kilo(force: float, kept: list[dict[str, Any]]) -> str:
@@ -121,4 +168,4 @@ def _kilo(force: float, kept: list[dict[str, Any]]) -> str:
     return f"{force / 4.4482216152605:.0f} lb" if american else f"{force / 1000:.4g} kN"
 
 
-__all__ = ["TENSION", "Put", "worked_back"]
+__all__ = ["TENSION", "Holes", "Put", "worked_back"]
