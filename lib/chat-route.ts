@@ -51,6 +51,12 @@ const READY = [
   /^\s*(?:does|do)\s+(?:it|this|my\s+setup|the\s+setup|everything)\s+look\s+(?:ok|okay|good|right|fine)\b/i,
 ];
 export const asksReady = (text: string): boolean => READY.some((p) => p.test(text));
+/** Whether "is it ok?" beside a result asks if it holds: with a load or a factor of safety named, now or before; "ok to" only of a thing done to the
+ * part ("ok to pull it harder"), never of the page's own ("ok to use this mesh", "ok to share it"). */
+const FINE = String.raw`\b(?:ok|okay|good|fine)\s+`, ITS_SETUP = /\b(?:mesh|elements?|criteri(?:on|a)|setup|settings?|model|results?|numbers?|solver|units?|steps?)\b/i;
+const DONE_TO_IT = new RegExp(String.raw`${FINE}to\s+(?:just\s+|also\s+)?(?:(?:pull|push|stretch|(?:over)?load|compress|squeeze|bend|twist|shear|press|test|rais|increas|reduc|lower|doubl|tripl|halv|hang|drill|cut|trim|heat|cool|freez|hit|drop|step|stand|walk|bolt|clamp|carr|hold|tak|support|leav|keep)\w*|use\s+(?:it|(?:the|this)\s+part)\b|\d|(?:apply|put|add|go|use|have)\b(?=.*(?:\b(?:load|force|pull|tension|weight|factor|times|twice|double)\b|\d\s*(?:k?n|lbf?|mm|%|x)\b)))`, "i");
+const asksStrength = (text: string, before: readonly string[]): boolean => /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text)
+  && (statedLevels(text, before).length > 0 || DONE_TO_IT.test(text) || (new RegExp(`${FINE}(?:in|at|for|under|with|when|if|after|on|near|against|during)\\b`, "i").test(text) && !ITS_SETUP.test(text)));
 /** "run it" alone: run when the setup is checked and ready, else check it and say what is still to fix. */
 const BARE_RUN = /^\s*(?:run|solve|go|run\s+it|solve\s+it|run\s+(?:the\s+)?analysis|run\s+the\s+model)\s*[.!]*\s*$/i;
 /** "check", and the ways it is mistyped. */
@@ -445,7 +451,7 @@ function readerOf(typed: string, s: ChatState): ChatRoute {
   if (s.readOnly) return { route: "read-only" };
   // whether the setup is ready is the setup check's answer, said as Yes or No (ADR-0121 amendment 2)
   // but beside a result, with a factor of safety or a load stated before, "is it ok?" is whether it holds (ADR-0099 amendment 22)
-  if (asksReady(text)) return { route: s.results && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text) && (statedLevels(text, s.before ?? []).length || /\b(?:ok|okay|good|fine)\s+to\s+(?!run|start|solve|submit|mesh|go\b(?!\s+to\b)|proceed)\w|\b(?:ok|okay|good|fine)\s+(?:in|at|for|under|with|when|if|after|on|near|against|during)\b/i.test(text)) ? "failure" : "ready" };
+  if (asksReady(text)) return { route: s.results && asksStrength(text, s.before ?? []) ? "failure" : "ready" };
   // a boundary condition or a load on an edge or a face, said so the page itself reads all of it, is applied at once, with no model to
   // wait for (ADR-0101 amendment 4): on a plate into its lists; on a tension coupon the coupon is first carried over to boundary conditions
   // of the engineer's own, the test's grips kept (ADR-0089 amendment 8). The coupon's own pull ("pull it with 2 kN") stays the coupon's,

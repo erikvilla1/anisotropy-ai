@@ -2,6 +2,7 @@
  * an earlier message, and words of a requirement that are not read as a level at all ("a factor of 3 on everything", "three against
  * failure"), which are told back as they were written. The wing's, the coupon's and the plate's answers all say them. */
 import { askedLevel, askForNumber, levelWords, namesLevel, quantitiesIn, unitOf, type AskedLevel, type Quantity } from "./asked-level";
+import { changeOfLoad } from "./load-change";
 import { RUN } from "./factor-words";
 
 /** What was stated: its level, where it is read as one number, and the engineer's own words of it, which are what an answer tells back: never
@@ -72,7 +73,7 @@ const NOT_A_LOAD = /\b(?:factors?|cases?|steps?|cycles?|cells?)\b/i;
 
 /** The loads a sentence states as figures, an acceleration in g among them. */
 function loadsIn(sentence: string): Quantity[] {
-  const loads = quantitiesIn(sentence).filter(({ dimension, unit }) => (dimension === "pressure" ? !OF_MATERIAL.test(sentence) && (!/^(?:[MG]Pa|ksi|k?N\/mm²)$/.test(unit) || PRESSED.test(sentence)) : dimension === "length" ? MOVEMENT.test(sentence)
+  const loads = quantitiesIn(sentence).filter(({ dimension, unit, at, end }) => changeOfLoad(sentence, at, end) === null && (dimension === "pressure" ? !OF_MATERIAL.test(sentence) && (!/^(?:[MG]Pa|ksi|k?N\/mm²)$/.test(unit) || PRESSED.test(sentence)) : dimension === "length" ? MOVEMENT.test(sentence)
     : dimension === "mass" ? !GRAMS.test(sentence) || AIRCRAFT.test(sentence) : unit !== "g" && !OF_MATERIAL.test(sentence)));
   if (GRAMS.test(sentence)) return loads;
   for (const m of sentence.matchAll(ACCELERATION)) {

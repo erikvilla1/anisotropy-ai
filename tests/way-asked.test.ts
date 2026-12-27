@@ -110,7 +110,7 @@ for (const page of ["results", "plate-results", "imported", "past", "hole-settle
     let gated = 0;
     for (const text of UNCHECKED) {
       const said = ask(page, text);
-      if (said.route === "other-case" || said.route === "read-only" || said.heading.startsWith("This result is for")) continue; // it names another case, or the page reads no such words: no verdict either
+      if (said.route === "other-case" || said.route === "read-only" || said.route === "wing-reference" || said.heading.startsWith("This result is for")) continue; // it names another case, or the page reads no such words: no verdict either
       for (const line of [said.heading, ...said.lines.slice(0, 3)]) assert.doesNotMatch(line.replace(/“[^”]*”|whether the \w+ fails that way|fails first/g, ""), JUDGES, `${text}: ${line}`);
       if (said.heading === GATED) { gated++; continue; } // a word on no list: the gate gives no yes and no no, and nothing is named as unchecked
       assert.match(said.heading, NOT_CHECKED, text);

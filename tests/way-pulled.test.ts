@@ -62,3 +62,29 @@ test("a long message is read in a moment", () => {
   for (const text of ["if i pull it to the load ".repeat(500), "does it hold with the load ".repeat(500), "if the load is the load of the load ".repeat(400), "the the the ".repeat(1200), "in the ".repeat(1800)]) leftUnread(text, { kinds: ["tension"] });
   assert.ok(Date.now() - started < 4000, `${Date.now() - started} ms`);
 });
+
+test("a load raised by an amount is judged at no load", () => {
+  for (const words of ["Does it hold if I raise the load by 5 kN?", "Does it hold if the load goes up by 5 kN?", "Will it break if the load is increased by 12 kN?", "Does it hold with 12 kN more?", "Does it hold if I take 5 kN off the load?", "If I raise the load by 5 kN, does it hold?", "What is the margin if I raise the load by 5 kN?"]) {
+    const said = ask(words);
+    for (const line of [said.heading, ...said.lines]) assert.doesNotMatch(line.replace(/“[^”]*”/g, ""), VERDICT, `${words} ${line}`);
+  }
+  assert.match(ask("Does it hold if the load goes up by 5 kN?").lines[0], /^“5 kN more” is a change of the load\. Give the load it comes to, .* It is solved in tension at /);
+  assert.match(ask("Does it hold if I raise the load to 12 kN?").heading, /^Yes, .* at 12 kN$/);
+  assert.match(ask("Does it hold if I raise the load by 10%?").heading, /^No, .* at 1\.1 × the load$/);
+});
+
+test("a load that stays on is one held over time", () => {
+  for (const words of ["Does it hold if the load stays on?", "Does it hold if the load stays there?", "Does it hold while the load stays on?", "Does it hold as long as the load is on?", "It's already broken, is it safe?"])
+    for (const line of [ask(words).heading, ...ask(words).lines]) assert.doesNotMatch(line.replace(/“[^”]*”/g, ""), VERDICT, words);
+  assert.match(ask("Does it hold when the load is on?").heading, /^Yes, the coupon holds/);
+});
+
+test("ok to use the page's own things does not ask whether it holds", () => {
+  for (const words of ["Is it ok to use this mesh?", "Is it ok with this mesh?", "Is it ok to use this criterion?", "Is it ok to use these plies?", "Is it ok to save?", "Is it ok to share it?"]) assert.equal(asked(words).route, "ready", words);
+  for (const words of ["Is it ok to pull it harder?", "Is it ok to leave it loaded?", "Is it ok to use it as a beam?"]) assert.equal(ask(words).heading, UNSURE, words);
+});
+
+test("the load a question asks for is answered, and what is told back is what was typed", () => {
+  for (const words of ["What load does it fail at?", "Which load does it break at?", "What does it fail at?"]) assert.equal(ask(words).heading, "Ply 4 (90°) fails first", words);
+  assert.match(ask("Does it hold after 12 kN?").lines[0], /“after 12 kN”/);
+});

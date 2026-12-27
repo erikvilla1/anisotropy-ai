@@ -20,7 +20,9 @@ import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { wingWorking, type ShownWorking, type WingFactors } from "./model-working";
 import { asksWorking } from "./result-working";
-import { wingOtherCase, wingOtherCaseLines } from "./wing-other-case";
+import { listed } from "./named-case";
+import { leftOfWing } from "./way-wing";
+import { wingOtherCase, wingOtherCaseLines, wingSolvedFor } from "./wing-other-case";
 
 /** Every way the wing's chat answers a message; `wing-plan` is a change of plies and a run or an answer in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -436,7 +438,8 @@ function topicOf(text: string): ResultTopic | null {
   }
   // "what is the highest stress in the spar?", "how stressed is the skin": a ply's stresses, not a buckling load or a margin alone
   if (/\bstress(?:es|ed)?\b|\bstess\b|\bstrees\b/.test(text) && !/\bbuckl|\bstress concentration/.test(text)) return "stress";
-  const web =/\b(?:spar[\s-]*webs?|webs?|spars?)\b/.test(text), skin = /\bskins?\b/.test(text);
+  const parts = text.replace(/\bbetween (?:the )?(?:spars?|webs?|ribs?)\b/g, ""); // "the skin between the spars" is the skin
+  const web =/\b(?:spar[\s-]*webs?|webs?|spars?)\b/.test(parts), skin = /\bskins?\b/.test(parts);
   const buckling = /\bbuckl/.test(text), strength = /\bstrength\b|\bplies\b|\bply\b|\bfail(?:ure|s)?\b|\bbreak/.test(text);
   if (/\bwhich (?:part|check|member)\b|\bwhat (?:part|check) (?:fails|governs)\b|\bfails? first\b|\bgovern|\bcritical\b|\bweakest\b|\blowest margin\b|\bsmallest margin\b|\bworst\b/.test(text) && !web && !skin) {
     return "which";
@@ -465,6 +468,8 @@ export type WingSuggest = { label: string; message?: string; panel?: string };
 export type WingSaid = {
   kind: string; heading: string; lines: string[]; data: Record<string, unknown>; panel?: string;
   steps?: string[]; mark?: WingMark; suggest?: WingSuggest; working?: ShownWorking;
+  /** the wing the answer was read from, said under it by code (ADR-0099 amendment 19) */
+  solvedFor?: string;
 };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}, panel?: string): WingSaid =>
@@ -637,6 +642,9 @@ function checkSaid(said: WingSaid, ask: WingAsk, check: WingFeReport | null, win
   const found = `${short.what} ${marginText(short.margin)} by the finite element check`;
   const so = ask.topic === "which" || ask.verdict?.so === "first" || ask.decides ? null : ask.verdict ? ask.verdict.so : ask.topic === "verdict" ? "holds" : null;
   const level = ask.verdict?.level, other = level && namesLevel(level) && !(level.of === "ultimate" && level.times === 1); // the check's margins are at ultimate load
+  // a wing that holds does so in every case and place, one the check finds short does not: what names one of them ("at cruise") is then not read
+  const unread = said.data.left || !so && !other || !ask.text ? said : unreadSaid(said, leftOfWing(ask.text, { of: partAsked(ask.topic), holds: false, member: null, caps: wing !== null && hasSparCaps(wing) }), ask.text);
+  if (unread.data.left) return { ...unread, lines: [unread.lines[0], `${capital(found)}, at ultimate load.`, ...unread.lines.slice(1)] }; // no yes and no no there either
   const heading = other ? `${capital(found)}, at ultimate load` : so === "holds" ? `No: ${found}` : so === "fails" ? `Yes: ${found}` : capital(found);
   return { ...said, heading, lines: [`By hand, which does not work all the check does: ${said.heading.replace(/^(Yes|No): /, "")}.`, ...said.lines] };
 }
@@ -678,7 +686,9 @@ function wayChecked(said: WingSaid, ask: Extract<WingAsk, { route: "wing-result"
   const works = (way: Way) => (way.by === "rib" && ribs.length > 0) || (way.by === "flutter" && !!check.flutter);
   const left = ask.way.ways.filter((way) => !works(way)), worked = ask.way.ways.filter(works), found: string[] = [];
   if (worked.some((way) => way.by === "rib")) {
-    const low = Math.min(...ribs), level = ask.verdict?.level, plain = !level || !namesLevel(level), so = plain && !left.length ? ask.verdict?.so : null;
+    const low = Math.min(...ribs), level = ask.verdict?.level, plain = !level || !namesLevel(level);
+    const unread = leftOfWing((ask.text ?? "").replace(/\b(?:(?:the|any|all|a|of|its)\s+)*ribs?\b/gi, "the wing"), { of: "wing", holds: low >= 0, member: null, caps: false }).length > 0; // a word not understood gets no yes and no no
+    const so = plain && !unread && !left.length ? ask.verdict?.so : null;
     const words = `rib strength ${marginText(low)} by the finite element check`;
     found.push(so === "holds" ? `${low < 0 ? "No" : "Yes"}: ${words}` : so === "fails" ? `${low < 0 ? "Yes" : "No"}: ${words}` : `${capital(words)}, at ultimate load`);
   }
@@ -1017,7 +1027,7 @@ function strengthsAnswer(ask: Extract<WingAsk, { route: "wing-strengths" }>, rep
 /** The page's own answer to a message, from the engine's report: nothing here asks the API. A change is shown as read, before the API
  * previews it; a question of why answers with the reference pages the component fetches (`kind` "reference"). */
 export function wingAnswer(ask: WingAsk, report: WingReport | null, wing: WingDescription | null = null, before: readonly string[] = []): WingSaid {
-  const answer = answerOf(ask, report, wing);
+  const answer = answerOrOther(ask, report, wing);
   return ask.route === "wing-rules" || ask.route === "wing-strengths" ? answer : judgedAt(answer, ask.text ?? "", wing, before, report && wingChecked(report, null, wing));
 }
 
@@ -1062,9 +1072,44 @@ function ownLoads(wing: WingDescription | null): { same: OwnLoads; words: string
 const JUDGED_AT = (ultimate: number | null): string => (ultimate === null ? "Every margin here is at ultimate load."
   : `Every margin here is at the factor of safety of ${shown(ultimate)} this wing was worked at: ${shown(ultimate)} × limit load.`);
 
-function answerOf(ask: WingAsk, report: WingReport | null, wing: WingDescription | null): WingSaid {
+/** Said of an answer read from a wing the steps no longer state, refused or still being worked (ADR-0128 amendment 5): the wing it was worked
+ * from is the one it is said of, and the line says so. */
+export function beforeTheChange(answer: WingSaid): WingSaid {
+  if (!answer.solvedFor && !["other-case", "part"].includes(answer.kind)) return answer;
+  return { ...answer, lines: [WING_STEPS_NOT_WORKED, ...answer.lines.filter((line) => !line.startsWith("To find out"))] };
+}
+export const WING_STEPS_NOT_WORKED = "The steps have changed since, and the wing they state now is not worked: this is for the wing before that change.";
+
+/** A heading that says whether the wing or a part of it holds. */
+const SAYS_SO = /^(?:Yes|No|Passes|Fails)\b|\bit (?:holds|fails) at\b/i;
+/** A question of whether the wing holds with a word in it the page did not understand ("in a storm", "when it is loaded at 45 degrees") gets no
+ * yes and no no (ADR-0099 amendment 20): the margins as they were worked, and that the question may mean another case. */
+function whollyRead(answer: WingSaid, ask: WingAsk, wing: WingDescription | null): WingSaid {
+  const judged = ask.route === "wing-result" && ask.verdict !== undefined, text = ask.text ?? "", ofLoads = ask.route === "wing-rules" && !/\brules?\b/i.test(text) && /\b(?:load|gust|fl(?:y|ight)|pull|push|h(?:e|o)ld|fail|br(?:ea|o)k|buckl|surviv|carr|lift|peel|crack|safe)\w*/i.test(text);
+  if (answer.data.topic === "way") return answer; // it says no yes and no no already
+  if (!ask.text || answer.kind !== "result" && !ofLoads || !(SAYS_SO.test(answer.heading) || (judged && typeof answer.data.margin === "number" && !/^Not /.test(answer.heading)))) return answer;
+  const margin = typeof answer.data.margin === "number" ? answer.data.margin : null, topic = ask.route === "wing-result" ? ask.topic : "";
+  const level = ask.route === "wing-result" && ask.verdict && namesLevel(ask.verdict.level), fails = /\bit fails at\b/i.test(answer.heading) || (!level && margin !== null && margin < 0);
+  return unreadSaid(answer, leftOfWing(ask.text, { of: partAsked(topic), holds: !fails, member: answer.mark?.member ?? null, caps: wing !== null && hasSparCaps(wing) }), ask.text);
+}
+const partAsked = (topic: string) => /^skin/.test(topic) ? "skin" as const : /^(?:web|spar)/.test(topic) ? "web" as const : "wing" as const;
+/** The answer without its yes or no where words of the question were `left` unread. */
+function unreadSaid(answer: WingSaid, left: string[], text: string): WingSaid {
+  const level = askedLevel(text);
+  return !left.length ? answer : { ...answer, heading: "The question may mean another case", data: { ...answer.data, left },
+    lines: [level.change ? askForNumber(level)! : `This page does not know what ${listed(left.map((words) => `“${words}”`))} would mean for this wing, so it gives no yes and no no.`, ...answer.lines] };
+}
+
+/** The answer with the wing it was read from, or what is said of a question of another wing. */
+function answerOrOther(ask: WingAsk, report: WingReport | null, wing: WingDescription | null): WingSaid {
   const elsewhere = report ? wingElsewhere(ask, wing) : null; // a question of another wing is not answered from this one
   if (elsewhere) return elsewhere;
+  const answer = whollyRead(answerOf(ask, report, wing), ask, wing), read = ["wing-result", "wing-rules", "wing-strengths"].includes(ask.route) || (ask.route === "wing-reference" && answer.lines.length > 0);
+  const solvedFor = wing && report && read && answer.kind !== "none" ? wingSolvedFor(wing) : null;
+  return solvedFor ? { ...answer, solvedFor } : answer;
+}
+
+function answerOf(ask: WingAsk, report: WingReport | null, wing: WingDescription | null): WingSaid {
   switch (ask.route) {
     case "wing-change":
       if (!ask.change) return said(ask.asks ? "ask" : "refused", ask.asks ? "One question" : "Not a change the chat makes", [ask.problem ?? ""]);
