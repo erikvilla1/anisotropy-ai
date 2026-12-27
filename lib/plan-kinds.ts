@@ -326,8 +326,8 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
   return { ...answer, more: [...answer.more, ...left], kind: said.kind, ...(said.solvedFor ? { solvedFor: said.solvedFor } : {}) };
 }
 
-/** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run. */
-export function repairPlanAnswer(question: string, held: RepairHeld): PlanAnswer & { kind: string } {
-  const said = repairAnswer(readPlannedRepairAsk(question, kindOf(held.repair)), held);
+/** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run; `changed` where a step before it changed the repair. */
+export function repairPlanAnswer(question: string, held: RepairHeld, changed = false): PlanAnswer & { kind: string } {
+  const said = repairAnswer(readPlannedRepairAsk(question, kindOf(held.repair), changed), held);
   return { ...given(said), kind: said.kind, ...(said.solvedFor ? { solvedFor: said.solvedFor } : {}) };
 }

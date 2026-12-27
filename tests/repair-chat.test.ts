@@ -739,3 +739,32 @@ test("a plan's question of the repair its own steps left is answered, and one th
   assert.ok(isCard(questionAnswered("What is the largest shear stress after adding a step?", "number", HAND, true).found));
   assert.ok(!isCard(questionAnswered("What is the largest shear stress if each step is 6 mm?", "number", HAND, true).found));
 });
+
+test("a repair stated and asked about in one sentence is answered once it is the one worked, and not where one value differs (ADR-0136 amendment 13)", () => {
+  const stated = (question: string, planned: boolean | "changed" = true) => questionAnswered(question, "number", CARRIED, planned).found, skin = "IM7/8552 skin [45/0/-45/90]s";
+  for (const planned of [true, false]) for (const question of [
+    `What is the largest shear stress in a flush repair with ${skin}, 25 mm damage, 4 steps of 12.5 mm, a 0.1 mm bondline, G = 1 GPa, at 100 N/mm?`,
+    `What is the peak adhesive shear for a flush patch on a [45/0/-45/90]s skin, 25 mm hole, 4 steps, 12.5 mm a step, film 0.1 mm thick, G 1000 MPa, pulled at 100 N/mm?`,
+    "What is the largest shear stress with 4 steps of 1 ply and 12.5 mm?", "What is the largest shear stress if the glue is 0.1 mm?"]) assert.ok(isCard(stated(question, planned)), `${planned}: ${question}`);
+  assert.ok(isCard(stated("What is the largest shear stress with a 25 mm hole, 12.5 mm steps and a 0.1 mm bondline of 1 GPa?")), "a value the reader cannot place among this repair's own");
+  for (const question of [
+    `What is the largest shear stress in a flush repair with ${skin}, 25 mm damage, 4 steps of 12.5 mm, a 0.3 mm bondline, G = 1 GPa, at 100 N/mm?`,
+    `What is the largest shear stress in a flush repair with ${skin}, 25 mm damage, 4 steps of 12.5 mm, a 0.1 mm bondline, G = 1 GPa, at twice the load?`,
+    `What is the largest shear stress in a flush repair with ${skin}, 25 mm damage, 4 steps of 12.5 mm, a 0.1 mm bondline and a fracture energy of 3 kJ/m2?`,
+    `What is the largest shear stress in a flush repair with ${skin}, 25 mm damage, 4 steps of 12.5 mm, a 0.1 mm bondline, at 82 °C?`,
+    "What is the largest shear stress with 4 steps of 2 plies and 12.5 mm?", "What is the largest shear stress with 4 steps of 15 mm?", "What is the largest shear stress with a film of 0.3 mm?"]) {
+    assert.ok(!isCard(stated(question)), question);
+    assert.ok(!isCard(stated(question, false)), question);
+  }
+});
+
+test("a change in words that a plan's own step made is no other case, and a question answered before is answered anew after a change (ADR-0136 amendment 13)", () => {
+  const found = (question: string, planned: boolean | "changed" | "again") => isCard(questionAnswered(question, "number", CARRIED, planned).found);
+  for (const question of ["What is the largest shear if the load is doubled?", "What is the largest shear stress with the bondline halved?", "What is the largest shear with one more step?", "What is the largest shear stress with 1.5 times the load?"]) {
+    assert.ok(found(question, "changed"), question);
+    assert.ok(!found(question, true), `a plan that only answers: ${question}`);
+    assert.ok(!found(question, false), question);
+  }
+  for (const question of ["What is the largest shear stress if each step is 6 mm?", "What is the largest shear stress at 82 °C?", "What is the largest shear stress with a titanium patch?"]) assert.ok(!found(question, "changed"), `left out by the plan: ${question}`);
+  assert.ok(found("What is the largest shear stress at 80 N/mm?", "again"), "the load just changed to 100 N/mm");
+});

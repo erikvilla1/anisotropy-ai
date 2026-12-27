@@ -34,12 +34,15 @@ export const wholeAnswer = (held: RepairHeld): RepairCardAnswer | RepairSaid =>
   cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit" }, held, "number", "");
 export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCardAnswer => "asks" in found;
 
-/** `planned`: the question is a plan's, or one asked again after a change, of the repair as that change left it (`readPlannedAsk`).
+/** `planned`: the question is a plan's, of the repair as its steps left it (`readPlannedAsk`); "changed" where a step before it changed the
+ * repair; "again" where it was answered before and is answered anew after a change, so a value in it that is no longer the repair's is the
+ * one just changed.
  * A question as a card answers it: of the result, or why a value of it is so (`explains`, whose words our pages give); with no question, the
  * whole. A question of something else comes back as the page's own words for it. */
-export function questionAnswered(question: string, form: RepairForm, held: RepairHeld, planned = false): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
+export function questionAnswered(question: string, form: RepairForm, held: RepairHeld, planned: boolean | "changed" | "again" = false): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
   if (!question) return { found: wholeAnswer(held), explains: false };
-  const ask = (planned ? readPlannedAsk : readRepairAsk)(question, kindOf(held.repair));
+  const kind = kindOf(held.repair), read = planned && planned !== "again" ? readPlannedAsk(question, kind, planned === "changed") : readRepairAsk(question, kind);
+  const ask = planned === "again" ? { ...read, text: undefined } : read;
   if (ask.route === "repair-result") return { found: cardAnswer(ask, held, form, question), explains: form === "explanation" };
   if (ask.route === "repair-reference" && ask.topic && !repairElsewhere(ask, held.repair)) {
     const found = cardAnswer({ route: "repair-result", topic: ask.topic }, held, "explanation", question);

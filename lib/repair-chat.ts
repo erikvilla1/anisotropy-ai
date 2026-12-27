@@ -23,6 +23,7 @@ import { repairWorking, type ShownWorking } from "./model-working";
 import type { RepairPart } from "./repair-model";
 import { asksWorking } from "./result-working";
 import { repairOtherCase, repairOtherCaseLines, repairSolvedFor } from "./repair-other-case";
+import { CHANGED } from "./named-case";
 
 /** Every way the repair's chat answers a message; `repair-plan` is a change or a sweep and another step in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -68,6 +69,8 @@ export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "plys
 export type RepairAsk = RepairRead & {
   /** The message as typed, which a question of another case than the repair worked is told by (ADR-0136 amendment 13). */
   text?: string;
+  /** The question is of the repair as its own message made it (`readPlannedAsk`): a plan stated it in values, or changed it ("doubled"). */
+  made?: "stated" | "changed";
 };
 type RepairRead =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
@@ -477,6 +480,9 @@ const AT_ANY_LOAD = new Set<RepairTopic>(["elastic", "verdict", "limit", "bond",
 /** A value alone ("300 N/mm", "8 steps"), or a change said with none. */
 const VALUE_ALONE = /^(?:another case|[-−]?[\d.,]+ (?!°|deg).*|(?:a|an|plies in each step) .*\d.*)$/;
 
+/** What the reader says of a number it cannot place. */
+const UNPLACED = /^(?:another case|[-−]?[\d.,]+ (?!°|deg).*)$/;
+
 /** What is said of a question that names another case than the repair on the page, whatever reader took it; null where it names none. */
 export function repairElsewhere(ask: RepairAsk, repair: RepairDescription): RepairSaid | null {
   if (!ask.text) return null;
@@ -484,6 +490,8 @@ export function repairElsewhere(ask: RepairAsk, repair: RepairDescription): Repa
   // asked under a push of a repair that is pulled: told that only a pull is followed, with no number of this repair
   if (ask.route === "repair-result" && ask.pushed && !(typeof load === "number" && load < 0)) return null;
   const found = repairOtherCase(ask.text, repair, { compared: ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed, strength: ask.route === "repair-result" && ask.topic === "verdict", sense: ask.route === "repair-result" && ask.topic === "plystress" && !/\bshe[ae]r/i.test(ask.text) });
+  // where every value the reader can place is this repair's own, one it cannot place is too, and so is a change in words that was made
+  if (ask.made && found?.named.every((name) => UNPLACED.test(name)) && (ask.made === "changed" || !CHANGED.test(ask.text))) return null;
   // a sweep names the values it tries, and a question of why or of a better repair may speak of more or less of something
   const other = !found || ask.route === "repair-result" ? found
     : { ...found, held: [], named: found.named.filter((name) => (ask.route === "repair-sweep" ? !VALUE_ALONE.test(name) : name !== "another case")) };
@@ -494,12 +502,15 @@ export function repairElsewhere(ask: RepairAsk, repair: RepairDescription): Repa
 }
 
 /** A question a plan asks of the repair its own steps have left, or one asked again after a change: the change it speaks of is in that
- * repair already ("the largest shear after adding a step"), and a whole statement of the repair is the repair itself. */
-export function readPlannedAsk(question: string, kind: RepairKind = "flush"): RepairAsk {
+ * repair already ("the largest shear after adding a step"), and a whole statement of the repair is the repair itself. `changed`: a step
+ * before it stated or changed the repair, so a change said in words ("if the load is doubled") was read by the plan; a value the reader
+ * places, and the repair does not have, is another case all the same. */
+export function readPlannedAsk(question: string, kind: RepairKind = "flush", changed = false): RepairAsk {
   const ask = readRepairAsk(question, kind);
   if (!ask.text) return ask;
   const made = /\b(?:after|with|by|once|when|if|now\s+that)\s+(?:(?:the|you|we|i|it)\s+)?(?:(?:add|remov|chang|mak|sett|doubl)(?:e|es|ed|ing)?|added|made|set|extra|new)\b(?![^,;?.]*\d)[^,;?.]*\b(?:steps?|ledges?|change|bond\s*-?\s*line|overlap)\b/gi;
-  return { ...ask, text: describesRepair(question) ? undefined : question.replace(made, " ") };
+  const stated = (plain(question).match(VALUE_WITH_UNIT)?.length ?? 0) >= 3, how = changed ? "changed" : stated ? "stated" : null; // stated and asked in one sentence, which `describesRepair` calls a question
+  return { ...ask, text: describesRepair(question) ? undefined : question.replace(made, " "), ...(how ? { made: how } : {}) };
 }
 
 function readOf(message: string, kind: RepairKind = "flush", before?: RepairAsk): RepairRead {

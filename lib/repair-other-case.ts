@@ -30,6 +30,8 @@ const LEVELS = [
 ];
 /** A way the repair gives, which a question of its strength may name: no other repair, and the answer says what is not followed. */
 const GIVES = /\b(?:if|when|once|after)\s+(?:(?:the|its|a|any|some|of)\s+)*(?:patch(?:'s)?\s+|laminate(?:'s)?\s+)?(?:pl(?:y|ies)|layers?|bond(?:line)?|adhesive|glue|patch)\s+(?:(?:starts?|begins?)\s+to\s+)?(?:splits?|parts?|separates?|delaminates?|cracks?|fails?|lets?\s+go|comes?\s+(?:off|apart|loose))\b(?:\s+from\s+each\s+other)?/gi;
+/** A count of steps with the size of each ("3 steps of 20 mm", "3 steps of 1 ply and 20 mm"): two or three sizes of the repair, read one by one. */
+const STEPS_OF = /(\b[\w]+\s+(?:steps|ledges))\s+of\s+(?:([\w]+\s+pl(?:y|ies))\s*(?:and|,|by|x|×)\s*)?(\d[\d.]*\s*(?:mm|cm|in(?:ch(?:es)?)?))(?![\w/])/gi;
 const AIR = /\b(?:hot|cold|wet|humid(?:ity)?|moist(?:ure)?|soaked|cryogenic|frozen|freezing|aged)\b(?!\s*(?:spot|zone))|\b(?:elevated|service|sub-?zero|different)\s+temperatures?\b/i;
 const ALIKE = /\ball\s+(?:the\s+)?(?:pl(?:ies|y)\s+)?(?:(?:at|are)\s+)?(?:zeros?|0s|nineties|90s|45s|forty-?fives)\b/i;
 
@@ -56,11 +58,12 @@ export function repairOtherCase(text: string, repair: RepairDescription, { compa
   const length = (name: string, noun: string, after: string, ...values: (number | null)[]) => size(name, noun, after, values, labels.length, LENGTHS);
   const lengths = stepLengths(repair), GLUE = String.raw`(?:bond|glue)\s*-?\s*(?:lines?|layer)`, HOLE = String.raw`(?:damaged?(?:\s+area)?|hole|(?:deepest\s+)?cut)`;
   const sizes: HeldSize[] = [
-    size("plies in each step of", String.raw`pl(?:y|ies)\s+(?:per|in\s+each|in\s+every|a)\s+(?:step|ledge)`, String.raw`pl(?:y|ies)\s+(?:per|in\s+each|in\s+every|a|to\s+a)\s+(?:step|ledge)`, [at(repair, "steps.plies") ?? 1], "", {}, { words: null }),
+    size("plies in each step", String.raw`pl(?:y|ies)\s+(?:per|in\s+each|in\s+every|a)\s+(?:step|ledge)`, String.raw`pl(?:y|ies)\s+(?:per|in\s+each|in\s+every|a|to\s+a)\s+(?:step|ledge)`, [at(repair, "steps.plies") ?? 1], "", {}, { words: null }),
+    // the count before the length, so "3 steps, 20 mm a step" gives its 3 to the count
+    size("a step count", String.raw`number\s+of\s+(?:steps|ledges)|step\s+count`, String.raw`(?:steps?|ledges?)\b`, [at(repair, "steps.count")], "", {}),
     length("a step length", String.raw`(?:step|ledge)(?:'s)?\s+(?:lengths?|size|width)|length\s+of\s+(?:each\s+|the\s+|a\s+|every\s+)?(?:steps?|ledges?)|(?:each|every)\s+(?:step|ledge)|all\s+(?:the\s+)?(?:steps|ledges)|(?:steps|ledges)(?=\s+(?:of|are|is|were)\s+\d[\d.]*\s*(?:mm|cm|in))|overlap\s+(?:per|of\s+each|in\s+each)\s+step`,
       String.raw`(?:long\s+|wide\s+)?(?:steps?|ledges?|(?:a|per|each|every)\s+(?:step|ledge)|overlap\s+(?:per|of\s+each|in\s+each)\s+step)\b`, ...(Array.isArray(lengths) ? lengths : [lengths])),
-    size("a step count", String.raw`number\s+of\s+(?:steps|ledges)|step\s+count`, String.raw`(?:steps?|ledges?)\b`, [at(repair, "steps.count")], "", {}),
-    length("a bondline thickness", String.raw`(?:${GLUE}|adhesive(?:\s+(?:layer|film))?)(?:'s)?(?:\s+thickness)?|thickness\s+of\s+the\s+(?:adhesive|bond\w*|glue)`, String.raw`(?:thick(?:ness)?\s+)?(?:of\s+)?(?:the\s+)?(?:${GLUE}|adhesive(?!'s|\s+(?:shear|peel|modulus|strength))|glue)`, at(repair, "adhesive.thickness")),
+    length("a bondline thickness", String.raw`(?:${GLUE}|adhesive(?:\s+(?:layer|film))?|film(?:\s+adhesive)?|glue)(?:'s)?(?:\s+thickness)?|thickness\s+of\s+the\s+(?:adhesive|bond\w*|glue)`, String.raw`(?:thick(?:ness)?\s+)?(?:of\s+)?(?:the\s+)?(?:${GLUE}|adhesive(?!'s|\s+(?:shear|peel|modulus|strength))|glue|film)\b`, at(repair, "adhesive.thickness")),
     length("a cut or hole diameter", String.raw`${HOLE}(?:'s)?(?:\s+(?:diameter|size|width))?|diameter(?:\s+of\s+the\s+${HOLE})?`, String.raw`(?:diameter\s+|round\s+|wide\s+|across\s+)?${HOLE}\b|(?:in\s+)?diameter`, at(repair, "damage.diameter")),
     length("an overlap", String.raw`(?:cover\s+|patch\s+)?overlap`, String.raw`(?:cover\s+|patch\s+)?overlap`, at(repair, "cover.overlap"), at(repair, "patch.overlap")),
     length("a panel width", String.raw`(?:panel|strip|specimen)(?:'s)?\s+width|width\s+of\s+the\s+(?:panel|strip|specimen)`, "wide", at(repair, "panel.width")),
@@ -79,7 +82,7 @@ export function repairOtherCase(text: string, repair: RepairDescription, { compa
   const angles = [...new Set(stacks.flat().map(Math.abs))], counts = [...new Set(stacks.map((s) => s.length))];
   const names = tables.map((t) => materialOf(repair, t)).filter((n): n is string => !!n), glue = valueAt(repair, "adhesive.name");
   const kind = kindOf(repair);
-  return namedCase(text, {
+  return namedCase(text.replace(STEPS_OF, (_, steps: string, plies: string | undefined, each: string) => `${steps}, ${plies ? `${plies} a step, ` : ""}${each} a step`), {
     sizes, layups, layupWords: part && layups.length ? `the layup ${layupText(layups[0])}` : null,
     plies: (written) => { const stack = parseLayup(written); return stack && (stack.symmetric ? [...stack.plies, ...[...stack.plies].reverse()] : stack.plies); },
     material: () => null, materialWords: names.length && names.every((n) => n === names[0]) ? names[0] : null, loads: null, fails: false,

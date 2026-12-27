@@ -554,7 +554,7 @@ export function RepairChat() {
     if (problem) { setDue(null); say({ id: nextId(), role: "problem", title: "The repair is not worked", text: problem }); return; }
     if (!answer || stale) return;
     setDue(null);
-    const { held } = live.current, found = due.questions.map((d) => questionAnswered(d.question, d.form, held, true)), answers = saidOnce(found.flatMap((f) => (isCard(f.found) ? [f.found] : [])), (a) => a.heading);
+    const { held } = live.current, found = due.questions.map((d) => questionAnswered(d.question, d.form, held, "again")), answers = saidOnce(found.flatMap((f) => (isCard(f.found) ? [f.found] : [])), (a) => a.heading);
     const said = found.map((f) => f.found).find((f) => !isCard(f)), was = due.was && answers.length ? beforeSaid(due.was.report, answer.report, answers[0].asks) : null;
     if (was) answers[0] = { ...answers[0], lines: [...answers[0].lines, was] };
     const card = (prose?: PlanAnswer["prose"]) => say(answers.length ? { id: nextId(), role: "card", answers, worked: repairWorked(answer, held.slice), prose, read: due.read, was: due.was?.repair }
