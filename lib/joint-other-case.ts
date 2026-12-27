@@ -145,10 +145,17 @@ export function jointWorkedWords(joint: JointTable): string {
     load !== undefined ? `load ${shown(load)} ${per}` : null, shear !== undefined ? `shear load ${shown(shear)} ${per}` : null].filter(Boolean).join(", ");
 }
 
+/** A change as it can be typed, at a value the joint does not have. */
+function exampleChange(joint: JointTable): string {
+  const { length } = JOINT_UNIT_LABELS[joint.units], [step] = joint.steps, glue = joint.adhesives[0]?.thickness;
+  if (step?.length && joint.steps.length === 1) return `make the overlap ${shown(2 * step.length)} ${length}`;
+  return glue ? `make the bondline ${shown(2 * glue)} ${length} thick` : "make the overlap longer, with its length";
+}
+
 /** What the joint's chat says of a question of another case: which joint the result is for, and how to have the other one worked. */
 export function jointOtherCaseLines(other: OtherCase, joint: JointTable): { heading: string; lines: string[] } {
   const named = [...new Set(other.named.filter((name) => name !== "another case"))], heading = other.held.length === 1 ? `This result is for ${other.held[0]}` : "";
   return { heading: heading && heading.length <= 60 ? heading : "This result is for the joint as it was worked",
     lines: [named.length ? `Nothing here is worked for ${listed(named)}, so no number on the page answers that.` : "The question names another case, and no number on the page answers that.",
-      `The joint worked: ${jointWorkedWords(joint)}.`, `To find out, ask for that change with its value (“make the overlap ${JOINT_UNIT_LABELS[joint.units].length === "in" ? "2 in" : "40 mm"}”), then ask again.`] };
+      `The joint worked: ${jointWorkedWords(joint)}.`, `To find out, ask for that change with its value (“${exampleChange(joint)}”), then ask again.`] };
 }
