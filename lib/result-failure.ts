@@ -177,7 +177,9 @@ function mayMeanAnother(asked: string, left: string[], found: FailureAnswer, pri
   const margin = answer.notKnown ? "" : answer.followed ? ` There the failure index is ${print(row.index)}, by ${inSentence(row.name)}.`
     : ` There the margin of safety is ${print(row.factor)} / 1 - 1 = ${print(row.factor - 1)}, by ${inSentence(row.name)}.`;
   const words = listed(left.map((said) => `“${said}”`)), verdict = plainVerdict(asked, found) !== null;
-  return `${verdict ? `This page cannot tell what ${words} would change, so it gives no yes and no no.` : `The question may mean another case: this page cannot tell what ${words} would change.`} It is solved${found.loading ? ` in ${found.loading}` : ""} at ${at}.${margin}`;
+  const change = askedLevel(asked), it = `It is solved${found.loading ? ` in ${found.loading}` : ""} at ${at}.${margin}`;
+  if (change.change) return `${askForNumber(change)} ${it}`;
+  return `${verdict ? `This page cannot tell what ${words} would change, so it gives no yes and no no.` : `The question may mean another case: this page cannot tell what ${words} would change.`} ${it}`;
 }
 function plainVerdict(message: string, found: FailureAnswer, print: (value: number) => string = (value) => shown(value, 4)): string | null {
   const text = verdictClause(message) ?? message.replace(CONDITION, "");
