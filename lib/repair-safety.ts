@@ -1,7 +1,7 @@
 /** The factor of safety under a repair's loads (ADR-0136 amendment 14): which one an answer counts, or that it counts none. Every load the
  * repair's page gives is the load itself, so each stands beside `NO_FACTOR` until a factor is counted, and a wording not read here is still
  * seen. Pure: it reads words and says them, and computes nothing. */
-import { factorPhrases, readable, readRun, RUN, SAFETY_NAME } from "./factor-words";
+import { factorPhrases, readable, runsOf, SAFETY_NAME } from "./factor-words";
 
 export const NO_FACTOR = "No factor of safety is applied.";
 /** The factor a message states, as a number; "named" where it names one, or more than one, that is not read; undefined where it names none. */
@@ -44,7 +44,7 @@ const tidy = (text: string): string => text.replace(/\s+([?.!,;])/g, "$1").repla
 /** The words beside a factor in a sentence that states it and nothing else, as `_ONLY` in the API's `safety_words.py` lists them. */
 const ONLY = new Set(("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "
   + "there throughout to us use used using want we with").split(" "));
-const SENTENCES = /(?<=[.?!;])(?<!\bo\.?s\.)\s+|\n+/i;
+const SENTENCES = /(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)\s+|\n+/i;
 /** The message as it asks for something: a sentence that only states the factor is no request ("Use a factor of safety of 2."), so it is left
  * out whole, and the factor's words are taken out of the others. */
 export function askedWithoutFactor(text: string): string {
@@ -59,10 +59,13 @@ export function askedWithoutFactor(text: string): string {
 /** A message, or a sentence, that is a number with no unit and nothing that says what it numbers: "make it 3", "and with 3?", "no, two and a
  * half", "the factor should be 3". After a factor of safety it may be another factor, or a load: the page asks. A number above 20 is no factor. */
 const BARE = new RegExp(String.raw`^\W*(?:(?:and|or|but|no|not|now|then|so|ok|okay|yes|sorry|actually|oh|wait|hm+|maybe|perhaps|better|rather|please|also|i\s+(?:mean|meant|want|need)|let['’]?s|(?:what|how)\s+about|what\s+if|try|use|using|take|make|keep|set|change|put|go|raise|lower|increase|decrease|reduce|bump|`
-  + String.raw`it|that|this|them|the|a|an|our|my|factors?|value|number|one|with|for|to|at|of|by|up|down|from|is|was|are|be|should|must|shall|would|could|can|say|only|just|about|least|same|again|instead|=|:|,|;|-|–|\.+)(?:\s+|(?=\W)|$)\s*)*(${RUN})\s*(?:(?:instead|then|now|please|rather|not\s+${RUN}|is|for|it|this|time|again|though|or\s+(?:more|so)|ok|okay|thanks)\b\s*|[.,;:!?)"”]\s*)*$`, "i");
+  + String.raw`it|that|this|them|the|a|an|our|my|factors?|value|number|one|with|for|to|at|of|by|up|down|from|is|was|are|be|should|must|shall|would|could|can|say|only|just|about|least|same|again|instead|=|:|,|;|-|–|\.)(?!\w)\s*)*§\s*(?:(?:instead|then|now|please|rather|is|for|it|this|time|again|though|or\s+(?:more|so)|ok|okay|thanks)\b\s*|not\s+§\s*|[.,;:!?)"”]\s*)*$`, "i");
 export function bareNumber(message: string): { text: string; value: number | null } | null {
-  const run = BARE.exec(readable(message).trim())?.[1]?.trim(), value = run === undefined ? null : readRun(run);
-  return run === undefined || (value !== null && (value > 20 || value < 1)) || /^one$/i.test(run) ? null : { text: run, value };
+  let text = readable(message).trim().replace(/§/g, "~");
+  const runs = runsOf(text).filter((run) => !/^one$/i.test(run.text));
+  for (const { start, end } of [...runs].reverse()) text = `${text.slice(0, start)}§${text.slice(end)}`; // each number as one sign, so that a long one is never tried in parts
+  const [run] = runs;
+  return !run || !BARE.test(text) || (run.value !== null && (run.value > 20 || run.value < 1)) ? null : { text: run.text.trim(), value: run.value };
 }
 /** Whether `message`, after the messages of `talk`, may change the factor they state: the number, and the factor that counts until it is told. */
 export function factorUnsure(message: string, talk: readonly string[]): { text: string; value: number | null; counts: number } | null {

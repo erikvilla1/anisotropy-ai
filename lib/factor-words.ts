@@ -16,7 +16,7 @@ const ANY = String.raw`(?:${SAFETY_NAME}|\b(?:safety[\s-]+)?margins?(?:\s+of\s+s
 
 // ---- the numbers. A run is every figure, word and sign of a number that stand together: it is read whole or not at all
 const GLYPH = "[½¼¾⅓⅔⅛⅜⅝⅞]";
-const FIGURE = String.raw`(?:[0-9]+(?:\s+|-)[0-9]+\s*/\s*[0-9]+(?![0-9/])|[0-9]+\s?${GLYPH}|${GLYPH}|[0-9]{1,3}(?:,[0-9]{3})+(?![0-9,])(?:\.[0-9]+)?|[0-9]+\s*/\s*[0-9]+(?![0-9/])|[0-9]+,[0-9]+(?![0-9,])|(?:[0-9]*\.[0-9]+|[0-9]+)(?:e[+-]?[0-9]+\b)?)`;
+const FIGURE = String.raw`(?:[0-9]+(?:\s+|-)[0-9]+\s*/\s*[0-9]+(?![0-9/])|[0-9]+\s?${GLYPH}|${GLYPH}|[0-9]{1,3}(?:,[0-9]{3})+(?!,?[0-9])(?:\.[0-9]+)?|[0-9]+\s*/\s*[0-9]+(?![0-9/])|[0-9]+,[0-9]+(?!,?[0-9])|(?:[0-9]*\.[0-9]+|[0-9]+)(?:e[+-]?[0-9]+\b)?)`;
 const WORD = String.raw`\b(?:(?:${TENS.join("|")})(?:[\s-]+(?:${SMALL.slice(0, 9).join("|")}))?|${[...SMALL].reverse().join("|")})\b`;
 const PART = String.raw`\b(?:an?[\s-]+)?(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b`;
 const UNREAD = String.raw`\b(?:zero|nought|hundreds?|thousands?|dozens?|couple|twice|thrice|double|triple|quadruple|[a-z]+fold|squared|cubed|a\s+(?:bit|fraction|little))\b|[√²³]`;
@@ -30,9 +30,10 @@ function plain(text: string): number | null {
   const glyph = /^([0-9]*)\s?([½¼¾⅓⅔⅛⅜⅝⅞])$/.exec(text);
   if (glyph) return Number(glyph[1] || 0) + VULGAR[glyph[2]];
   const part = /^(?:([0-9]+)(?:\s+|-))?([0-9]+)\s*\/\s*([0-9]+)$/.exec(text);
-  if (part) return Number(part[3]) === 0 ? null : Number(part[1] ?? 0) + Number(part[2]) / Number(part[3]);
+  // "3/2" is one and a half; "6/2" may be two factors, and is not read
+  if (part) return Number(part[3]) === 0 || Number(part[2]) % Number(part[3]) === 0 ? null : Number(part[1] ?? 0) + Number(part[2]) / Number(part[3]);
   if (/^[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(text)) return Number(text.replace(/,/g, ""));
-  if (/^(?:[0-9]+(?:[.,][0-9]+)?|\.[0-9]+)(?:e[+-]?[0-9]+)?$/.test(text)) return Number(text.replace(",", "."));
+  if (/^(?:[0-9]+(?:[.,][0-9]+)?|\.[0-9]+)(?:e[+-]?[0-9]+)?$/.test(text)) { const value = Number(text.replace(",", ".")); return Number.isFinite(value) ? value : null; }
   if (SMALL.includes(text)) return SMALL.indexOf(text) + 1;
   const [ten, one, more] = text.split(" "), tens = TENS.indexOf(ten);
   return tens < 0 || more !== undefined || (one !== undefined && !digits(one)) ? null : (tens + 2) * 10 + Number(one === undefined ? 0 : digits(one));
@@ -68,6 +69,9 @@ const AFTER = String.raw`(?:\s*(?:${LEADS}))*\s*`;
 const TILL = String.raw`[\s(=-]*(?:(?:as|for)\s+)?(?:(?:the|an?|our|my)\s+)?(?:(?:minimum|min\.?|required|overall|target|usual|standard)\s+)?`;
 /** What may stand before a number that belongs to the name after it; after any other word it may number something else ("load case 1"). */
 const BEFORE = String.raw`(?:^|[.,;:!?(=≥>~≈]|\b(?:an?|the|with|at|use|uses|using|apply|applying|take|assume|assuming|for|of|and|or|by|keep|want|need|needs|have|is|be|under|on|to|about|least|minimum|min|roughly|say|approximately|required|our|my|including|hold|give|given|then|but|now|than|above|over|include|usual|standard))\s*$`;
+/** Words in the factor's own sentence, the factor written as "§", that repeat it or share it out: how often it counts is then not known
+ * ("1.5 each for heat and for the fitting"). */
+const REPEATED = String.raw`\b(?:both\s+[^.;?!]*?\band|ditto|likewise|apiece|another|one\s+(?:more|like\s+it|the\s+same)|compound(?:s|ed)?|(?:one\s+)?on\s+top\s+of\s+(?:it|that|this|each|the\s+other|another|one)|(?:the\s+)?same\s+(?:again|size|one\s+again|for|on)|(?:once|twice|two\s+times)\s+over|each\s+(?:for|on|of|needs?|has|have|gets?|takes?|wants?))\b|§\s*,?\s*(?:(?:each|doubled|trebled|tripled)\b|(?:for|on|against)\s+[^.;?!]*?(?:\band\s+(?:for|on|against|another|one)\b|,\s*[a-z]+(?:\s+[a-z]+)?\s+(?:too|as\s+well)\b))`;
 const NO_NOUN = new Set(("on for in against at and or but to if when with is are as instead please then now not no by of the over under rather each because since so that which while per from too also again better maybe i we it he "
   + "they you would should could can will does do must may did was were a an my our its this these those than until after before where what how here there total overall max min both all only again sorry").split(" "));
 
@@ -82,11 +86,13 @@ export function runsOf(text: string): Run[] {
   }
   return found;
 }
+/** How many characters beside a number, or a name, are looked at for what it belongs to: a long message is then read in no time. */
+const NEAR = 200;
 /** Whether a number that is not the factor's own plainly belongs to something else: a load, a size, a count, a label, a multiple of the load. */
-function elsewhere(run: Run, text: string, factor: number): boolean {
-  const before = text.slice(0, run.start), after = text.slice(run.end), word = /^\s+([a-z]+)/i.exec(after)?.[1].toLowerCase();
+function elsewhere(run: Run, text: string): boolean {
+  const before = text.slice(Math.max(0, run.start - NEAR), run.start), after = text.slice(run.end, run.end + NEAR), word = /^\s+([a-z]+)/i.exec(after)?.[1].toLowerCase();
   if (!new RegExp(`${FIGURE}|${WORD}`, "i").test(run.text) || /^one$/i.test(run.text)) return true; // "half the load", "twice the load", "this one"
-  if (run.value === factor || (run.value !== null && run.value > 20 && !/%|per\s?cent/i.test(run.text))) return true;
+  if (run.value !== null && run.value > 20 && !/%|per\s?cent/i.test(run.text)) return true;
   if (at(String.raw`\s*-?\s*${UNIT}`, after) || /^-?[a-z]/i.test(after)) return true;
   if (/(?:%|per\s?cent)$/i.test(run.text)) return !!at(String.raw`\s*${AS_LOAD}`, after);
   if (at(String.raw`\s*(?:times|x|×)?\s*${AS_LOAD}`, after) && (/[x×]$/i.test(run.text) || /^\s*(?:times|x|×)/i.test(after))) return true;
@@ -103,29 +109,30 @@ export type FactorPhrase = {
   name: string; before: boolean;
 };
 const SENTENCE_END = /[.?!]\s|\n/g;
-/** The text as every reader here takes it: "SF2" as "SF 2", every gap a space. */
-export const readable = (text: string): string => text.replace(/[\u00a0\u2009\u202f]/g, " ").replace(/\b(fos|fs|sf)(?=[0-9])/gi, "$1 ");
+/** The text as every reader here takes it: "SF2" as "SF 2", every gap a single one that the API's twin knows as a gap. */
+export const readable = (text: string): string => text.replace(/[\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\t]/g, " ").replace(/ {2,}/g, " ").replace(/\b(fos|fs|sf)(?=[0-9])/gi, "$1 ");
 
 /** Every place a readable text names a factor or a margin with a number beside it. Only a factor of safety is given a value. */
 export function factorPhrases(text: string): FactorPhrase[] {
-  const runs = runsOf(text), found: FactorPhrase[] = [];
+  const runs = runsOf(text), found: FactorPhrase[] = [], stops = [...text.matchAll(SENTENCE_END)].map((s) => s.index + 1);
   for (const m of text.matchAll(new RegExp(ANY, "gi"))) {
-    const from = m.index, to = from + m[0].length, rest = text.slice(to);
+    const from = m.index, to = from + m[0].length, rest = text.slice(to, to + NEAR);
     const lead = at(AFTER, rest)![0].length, loose = at(String.raw`${AFTER}(?:(?:between|from|less\s+than|below|under|up\s+to|not)\s+)?${AFTER}`, rest)![0].length;
     const next = runs.find((r) => r.start === to + lead || r.start === to + loose);
-    const last = runs.findLast((r) => r.end <= from && at(`${TILL}$`, text.slice(r.end, from)));
+    const last = runs.findLast((r) => r.end <= from && r.end >= from - NEAR && at(`${TILL}$`, text.slice(r.end, from)));
     if (!next && !last) continue;
     let end = next?.end ?? to, value: number | null = null;
     const own = next && !last ? next : last && !next ? last : null, safety = new RegExp(`^${SAFETY_NAME}$`, "i").test(m[0]);
     if (safety && own && own.value !== null && own.value >= 1) {
-      const after = text.slice(own.end), sure = own === last ? new RegExp(BEFORE, "i").test(text.slice(0, own.start)) && !new RegExp(LABEL, "i").test(text.slice(0, own.start))
-        : own.start === to + lead && !at(String.raw`\s*-?\s*(?:${UNIT}|${COUNTED})|-?[a-z0-9_]|\s*[-–−:/^+*]\s*[0-9a-z]`, after)
+      const after = text.slice(own.end, own.end + NEAR), ahead = text.slice(Math.max(0, own.start - NEAR), own.start), sure = own === last ? new RegExp(BEFORE, "i").test(ahead) && !new RegExp(LABEL, "i").test(ahead)
+        : own.start === to + lead && !at(String.raw`\s*-?\s*(?:${UNIT}|${COUNTED})|-?[a-z0-9_]|\s*[-–−:/^+*]\s*[0-9a-z]|[.,][0-9]|\s*plus\b`, after)
           && !(/\band\b/i.test(own.text) && at(String.raw`\s*(?:times|of|the|this|that|its|our|loads?)\b`, after)) && !(/%|per\s?cent/i.test(own.text) && at(String.raw`\s*[a-z]*\s*(?:more|extra|higher|greater|less|lower|margin|over|above)\b`, after));
-      const stop = [...text.matchAll(SENTENCE_END)].map((s) => s.index + 1), low = Math.max(0, ...stop.filter((s) => s <= Math.min(from, own.start))), high = Math.min(text.length, ...stop.filter((s) => s > Math.max(to, own.end)));
-      if (sure && runs.every((r) => r === own || r.end <= low || r.start >= high || elsewhere(r, text, own.value!))) value = own.value;
+      const low = Math.max(0, ...stops.filter((s) => s <= Math.min(from, own.start))), high = Math.min(text.length, ...stops.filter((s) => s > Math.max(to, own.end)));
+      const sentence = `${text.slice(low, Math.min(from, own.start))}§${text.slice(Math.max(to, own.end), high)}`;
+      if (sure && !new RegExp(REPEATED, "i").test(sentence) && runs.every((r) => r === own || r.end <= low || r.start >= high || elsewhere(r, text))) value = own.value;
     }
     // a range, or a second number put beside the first, goes with it where the factor's words are taken out
-    if (next && value === null) for (let more; (more = runs.find((r) => r.start > end && /^\s*(?:,|or|and|to|-|–)\s*$/i.test(text.slice(end, r.start)) && !at(String.raw`\s*-?\s*(?:${UNIT}|${COUNTED})|\s+(?:on|for|against|in)\b`, text.slice(r.end))));) end = more.end;
+    if (next && value === null) for (let more; (more = runs.find((r) => r.start > end && r.start < end + NEAR && /^\s*(?:,|or|and|to|-|–)\s*$/i.test(text.slice(end, r.start)) && !at(String.raw`\s*-?\s*(?:${UNIT}|${COUNTED})|\s+(?:on|for|against|in)\b`, text.slice(r.end, r.end + NEAR))));) end = more.end;
     found.push({ start: last ? last.start : from, end, value, name: m[0], before: !!last });
   }
   return found;

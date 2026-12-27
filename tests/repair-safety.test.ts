@@ -6,7 +6,9 @@ import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, t
 import { readRepairAsk, repairAnswer, sweepTable, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
-import { factorLine, NO_FACTOR, saidFactor, statedFactors, withoutFactor } from "../lib/repair-safety";
+import { bareNumber, factorLine, NO_FACTOR, saidFactor, statedFactors, withoutFactor } from "../lib/repair-safety";
+import { readRun } from "../lib/factor-words";
+import { readWorded } from "../lib/numbers";
 import { messagesOf, reachedLoads, runFactorLine, safetyAsked } from "../lib/repair-factor";
 import { repairCompareView } from "../lib/repair-compare";
 import { readRepairSuggestion, repairSuggestionLines } from "../lib/repair-suggestion";
@@ -30,6 +32,14 @@ test("a factor of safety is read as an engineer writes it, and one that is not s
     assert.equal(saidFactor(message) ?? null, factor, message);
     assert.equal(withoutFactor(message), without, message);
   }
+  for (const { message, number } of read<{ message: string; number: string | null }[]>("bare-numbers")) assert.equal(bareNumber(message)?.text ?? null, number, message);
+});
+
+test("a number in words is the same number to the factor's reader and to the load's", () => {
+  const ones = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "fifteen", "nineteen", "twenty", "twenty-one", "thirty five"];
+  const parts = ["", " and a half", " and one half", " and a quarter", " and three quarters", " and two thirds", " point five", " point two five", " and 1/2"];
+  for (const one of ones) for (const part of parts) assert.equal(readRun(one + part), readWorded(one + part), one + part);
+  for (const said of ["2 and a half", "1 and 3/4", "two-and-a-half"]) assert.equal(readRun(said), readWorded(said), said);
 });
 
 const ASKS = ["What is the largest load it can carry", "What is the elastic limit load", "Is the adhesive still elastic at 200 N/mm", "Is it strong enough", "When does the bond let go",

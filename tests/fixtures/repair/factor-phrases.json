@@ -353,5 +353,110 @@
   "message": "a factor of safety of 2. No, 3.",
   "factor": "named",
   "without": "No, 3."
+ },
+ {
+  "message": "The load is 900 N/mm. Use a factor of safety of 1.5 each for heat and for the fitting.",
+  "factor": "named",
+  "without": "The load is 900 N/mm. Use each for heat and for the fitting."
+ },
+ {
+  "message": "Heat and the fitting each need a factor of safety of 1.5",
+  "factor": "named",
+  "without": "Heat and the fitting each need"
+ },
+ {
+  "message": "a factor of safety of 1.5 for heat and for the fitting, one on top of the other",
+  "factor": "named",
+  "without": "for heat and for the fitting, one on top of the other"
+ },
+ {
+  "message": "a factor of safety of 1.5 on heat, ditto on the fitting",
+  "factor": "named",
+  "without": "on heat, ditto on the fitting"
+ },
+ {
+  "message": "a factor of safety of 1.5 on heat, and likewise for the fitting",
+  "factor": "named",
+  "without": "on heat, and likewise for the fitting"
+ },
+ {
+  "message": "a factor of safety of 1.5 for heat, moisture too",
+  "factor": "named",
+  "without": "for heat, moisture too"
+ },
+ {
+  "message": "a factor of safety of 1.5 and another for heat, the same size",
+  "factor": "named",
+  "without": "and another for heat, the same size"
+ },
+ {
+  "message": "a factor of safety of 1.5 and one like it for heat",
+  "factor": "named",
+  "without": "like it for heat"
+ },
+ {
+  "message": "a factor of safety of 1.5 doubled for the fitting",
+  "factor": "named",
+  "without": "doubled for the fitting"
+ },
+ {
+  "message": "a safety factor of 1.5 for heat and 1.5 for the fitting",
+  "factor": "named",
+  "without": "for heat and 1.5 for the fitting"
+ },
+ {
+  "message": "factor of safety of 1.5 on top of the 1.5 in the load",
+  "factor": "named",
+  "without": "on top of the 1.5 in the load"
+ },
+ {
+  "message": "The plate is already cut, so use a factor of safety of 1.5",
+  "factor": 1.5,
+  "without": "The plate is already cut, so use"
+ },
+ {
+  "message": "For load case 1 safety factor 3.",
+  "factor": "named",
+  "without": "For load case."
+ },
+ {
+  "message": "What load does each side carry with a factor of safety of 2?",
+  "factor": 2,
+  "without": "What load does each side carry?"
+ },
+ {
+  "message": "a factor of safety of 2 on both loads",
+  "factor": 2,
+  "without": "on both loads"
+ },
+ {
+  "message": "factor of safety of two (2)",
+  "factor": "named",
+  "without": "(2)"
+ },
+ {
+  "message": "factor of safety of 5,75, 25 mm steps",
+  "factor": 5.75,
+  "without": "25 mm steps"
+ },
+ {
+  "message": "safety factor 3/2",
+  "factor": 1.5,
+  "without": ""
+ },
+ {
+  "message": "SF = 6/3",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "factor of safety of 2 plus one",
+  "factor": "named",
+  "without": "plus one"
+ },
+ {
+  "message": "a  factor of  safety of\t2",
+  "factor": 2,
+  "without": ""
  }
 ]
