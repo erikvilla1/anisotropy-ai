@@ -140,7 +140,7 @@ test("a load added to, a range up to its own multiple and a multiple said after 
     const said = ask("repair-solved", `Is it still elastic at ${at}?`);
     assert.ok(!/^(?:Yes|No)\b/.test(said.heading) && said.lines.some((l) => /^You name .* Ask at one load at a time\./.test(l)), `${at}: ${said.heading} ${said.lines[0]}`);
   }
-  assert.ok(!/^(?:Yes|No)\b/.test(ask("repair-solved", "The load must be 200 N/mm. Times 2, I mean.", "is it still elastic?").heading));
+  assert.match(ask("repair-solved", "The load must be 200 N/mm. Times 2, I mean.", "is it still elastic?").heading, /^No, by hand: .* 400 N\/mm$/);
   assert.match(ask("repair-solved", "the load must be 3 * 100 N/mm", "is it still elastic?").heading, /^No, by hand: .* 300 N\/mm$/);
-  assert.match(ask("repair-solved", "the load is 200 N/mm and it must take twice that", "is it still elastic?").heading, /400 N\/mm|300|^No/);
+  assert.match(ask("repair-solved", "the load is 200 N/mm and it must take twice that", "is it still elastic?").heading, /^No, by hand: .* 400 N\/mm$/);
 });
