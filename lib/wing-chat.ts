@@ -253,7 +253,7 @@ function wayOf(message: string, read: WingRead): WingRead {
   const judges = read.route === "wing-result" && (VERDICTS.has(read.topic) || (read.topic === "stress" && read.yesNo));
   const crack = read.route === "wing-result" && read.topic === "frequency" && /\bmode[\s-](?:ii?i?|[123])\b|\bopening\s+mode\b|\b(?:critical|failure|governing)\b[^.?!]*\bmode\b/i.test(message); // a way of failing, not of vibrating
   if (!judges && !crack && read.route !== "wing-unread" && !(read.route === "wing-reference") && !(read.route === "wing-strengths" && YES_NO.test(message))) return read;
-  if (read.route === "wing-result" && read.core && !wayAsked(message.replace(/\bshear\w*/gi, " "), { of: "wing" }, true, false)) return read; // the core's shear has its own answer
+  if (read.route === "wing-result" && read.core && !wayAsked(message.replace(/\bshear\w*/gi, " "), { of: "wing" }, true)) return read; // the core's shear has its own answer
   const text = plain(message), way = wayAsked(message, { of: "wing" }, judges);
   // "is core shear a problem?" is the question of the core that "does the core hold in shear?" is
   if (!way && !judges && /\bcores?\b.*\bshear|\bshear\w*.*\bcores?\b/.test(text) && asksOfPart(message)) return { route: "wing-result", topic: "verdict", yesNo: YES_NO.test(message), core: true, verdict: { so: soAsked(text), level: askedLevel(text) } };
@@ -267,7 +267,7 @@ const FROM_RESULT = new Set<WingRoute>(["wing-result", "wing-rules", "wing-stren
 /** What is said of a question that names another case than the wing on the page, whatever reader took it; null where it names none. */
 export function wingElsewhere(ask: WingAsk, wing: WingDescription | null): WingSaid | null {
   if (!wing || !ask.text || (ask.route === "wing-reference" && !ask.topic)) return null;
-  if (ask.route === "wing-result" && ask.topic === "way" && !ask.way?.told) return null; // said with the way that is not checked (`wayAnswer`)
+  if (ask.route === "wing-result" && ask.topic === "way") return null; // said with the way that is not checked (`wayAnswer`)
   const compared = comparesLevel(ask);
   const other = wingOtherCase(ask.text, wing, ask.route !== "wing-rules" && ask.route !== "wing-strengths", compared);
   if (!other) return compared ? null : notWorkedAt(ask, wing);

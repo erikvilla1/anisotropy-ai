@@ -313,15 +313,12 @@ const VERDICTS = new Set<RouteName>(["failure", "ready"]);
 const MAY_ASK_A_WAY = new Set<RouteName>([...VERDICTS, "other-case", "check", "model", "read-only", "unread", "patterns", "general", "place", "value", "summary", "follow-up", "element", "pull"]);
 
 /** A question of whether the part has, or bears, a way of failing its result does not check: said so, before the verdict of what was checked,
- * another case or a model answers it (ADR-0099 amendment 24). A way no list knows is told only where the page would give its verdict, and
- * never where the words name another case, which has its own answer. */
+ * another case or a model answers it (ADR-0099 amendment 24). */
 function wayOf(text: string, routed: ChatRoute, s: ChatState): ChatRoute | null {
   if (!MAY_ASK_A_WAY.has(routed.route) || statesSetup(text, s.form, true) || (routed.route === "ready" && /\bsetup\b|\brun\b/i.test(text))) return null;
   const held = { of: "plies" as const, modes: s.ways ?? [] }, judges = VERDICTS.has(routed.route) || (routed.route === "other-case" && asksFailure(text));
-  const known = wayAsked(text, held, judges, false);
-  if (known) return { route: "way", ways: known.ways, other: otherCase(known.rest, s.form, s.solved) };
-  const told = !otherCase(text, s.form, s.solved) ? wayAsked(text, held, judges) : null;
-  return told ? { route: "way", ways: told.ways, other: null } : null;
+  const known = wayAsked(text, held, judges);
+  return known && { route: "way", ways: known.ways, other: otherCase(known.rest, s.form, s.solved) };
 }
 
 /** The routes that check, run or explain and compare no load: a level or a number a message names there is never dropped (ADR-0099 amendment

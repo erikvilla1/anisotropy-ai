@@ -147,7 +147,6 @@ test("a way left aside is not the one asked about, and a run that checks a way a
   assert.equal(wayAsked("Ignoring delamination, does it hold?", plies, true), null);
   assert.equal(wayAsked("Does it delaminate?", { of: "plies", modes: ["delamination"] }, true), null);
   assert.deepEqual(wayAsked("Does it delaminate or buckle?", { of: "plies", modes: ["delamination"] }, true)!.ways, [{ name: "buckling" }]);
-  assert.equal(wayAsked("Does it fail in brooming?", plies, true)!.told, true, "a word no list holds is told by the rule");
 });
 
 test("of a wing: what is checked keeps its verdict, and another part, load or way of buckling is not checked", () => {
