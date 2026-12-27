@@ -50,7 +50,7 @@ def each_along(words: str) -> str:
     return _EACH_IN.sub(lambda m: f"{m[1] or m[3]}{m[2] or m[4]}along", words)
 
 
-def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kind: str, region: str, sizes: list[float] | None = None) -> str | None:
+def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kind: str, region: str, sizes: dict[str, float] | None = None) -> str | None:
     """Why a force's, a pressure's or a move's number cannot be taken as the step gives it; None where it can. `kind` is force, pressure or move,
     `region` the one the step loads and `sizes` the plate's width and length in metres: the number is held to the words said of it, never to the whole message."""
     written, own = sentence, quote
@@ -71,13 +71,13 @@ def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kin
     return None
 
 
-def sizes_of(sizes: Iterable[object], unit: str | None) -> list[float]:
-    """The plate's width and length in metres, those that are set, for `load_reason`."""
-    length, out = read_unit(unit or ""), []
-    for size in sizes:
+def sizes_of(sizes: dict[str, object], unit: str | None) -> dict[str, float]:
+    """The plate's `width` and `length` in metres, those that are set, for `load_reason`."""
+    length, out = read_unit(unit or ""), {}
+    for key, size in sizes.items():
         with contextlib.suppress(TypeError, ValueError):
             if length is not None and float(str(size)) > 0:
-                out.append(float(str(size)) * length.size)
+                out[key] = float(str(size)) * length.size
     return out
 
 

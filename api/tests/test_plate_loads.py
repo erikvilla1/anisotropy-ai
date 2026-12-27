@@ -196,3 +196,24 @@ def test_a_length_named_away_from_the_number_is_asked_about(text):
 def test_a_load_per_length_on_another_edge_leaves_a_total_alone():
     text = "pull the top edge with 3 N per mm and the right edge with 40 N; do a linear static analysis"
     assert planned(text, "40", "N").ok and guarded(text, "40", "N").loads
+
+
+@pytest.mark.parametrize("more", [". The loaded length is 70 mm.", ". Apply it on 20% of the edge.", "; 70 mm long", ". Only the top end is loaded.", ". Double it.", " over the 200 mm width", ". The rest is free of load.", ". Spread this over the lower part."])
+def test_another_sentence_that_may_say_more_of_a_load_per_length_is_asked_about(more):
+    text = f"pull the right edge with 2 kN/cm{more}"
+    assert not planned(text, "2", "kN/cm").ok and guarded(text, "2", "kN/cm").loads == []
+
+
+@pytest.mark.parametrize("more", [". Clamp the left edge.", ". The left edge is clamped. What is the largest stress near the hole?", ", and pull the top edge with 3 kN, both in tension", ". The plate is 2 mm thick with a 20 mm hole.", ". Solve it and report the deflection at the middle."])
+def test_a_load_per_length_stands_beside_other_matters(more):
+    text = f"pull the right edge with 2 kN/cm{more}"
+    assert planned(text, "2", "kN/cm").ok and guarded(text, "2", "kN/cm").loads, text
+
+
+def test_a_load_per_length_goes_with_its_own_edge_after_the_plans_size_step():
+    text = "make the plate 500 mm long and pull the right edge with 2 kN/cm over the 300 mm edge"
+    size = {"tool": "size", "args": {"key": "length", "value": "500", "unit": "mm"}, "quote": "make the plate 500 mm long", "derived": None}
+    force = {"tool": "force", "args": {"region": "Edge-Right", "value": "2", "unit": "kN/cm", "dof": 1}, "quote": text, "derived": None}
+    form = {"test": "plate", "units": "mm-MPa", "width": "200", "length": "300", "hole_diameter": "20", "tab_length": "40"}
+    content = {"form": form, "plate": {"supports": [], "loads": [], "regions": []}}
+    assert not planner.check_plan({"steps": [size, force], "question": None, "unread": []}, text, content).ok

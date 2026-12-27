@@ -1386,11 +1386,11 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     offered = tool_names(content)
     plate = is_plate(content)
     stated = setup_tools.form_of(content)
-    plate_sizes = sizes_of((stated.get("width"), stated.get("length")), "in" if str(stated.get("units") or "").startswith("in") else "mm") or None
+    plate_sizes = sizes_of({"width": stated.get("width"), "length": stated.get("length")}, "in" if str(stated.get("units") or "").startswith("in") else "mm") or None
     for step in steps:  # and as the plan's own size steps set them
         args = step.get("args") if isinstance(step, dict) else None
         if isinstance(args, dict) and args.get("key") in ("width", "length"):
-            plate_sizes = [*(plate_sizes or []), *sizes_of((args.get("value"),), str(args.get("unit") or ("in" if str(stated.get("units") or "").startswith("in") else "mm")))] or None
+            plate_sizes = {**(plate_sizes or {}), **sizes_of({str(args["key"]): args.get("value")}, str(args.get("unit") or ("in" if str(stated.get("units") or "").startswith("in") else "mm")))} or None
     regions = {r["name"] for r in setup_tools.regions(content)} if plate else set()
     rows = {r["key"] for r in offered_rows(content)}
     planned: list[tuple[int, str, dict[str, Any] | None, str, str | None]] = []  # (step, tool, change, quote, question)

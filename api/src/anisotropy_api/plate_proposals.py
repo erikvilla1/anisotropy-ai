@@ -308,7 +308,7 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
         return not any(_names(other, sentence) for other, kind in kinds.items() if kind == "area" and other != region)
 
     size = offer.get("size") or {}
-    plate_sizes = sizes_of((size.get("x"), size.get("y")), size.get("unit")) or None
+    plate_sizes = sizes_of({"width": size.get("x"), "length": size.get("y")}, size.get("unit")) or None
     held: set[str] = set()
     for item in list(raw.get("supports") or [])[:MAX_ENTRIES]:
         if not isinstance(item, dict):
