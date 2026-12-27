@@ -101,3 +101,15 @@ def test_the_answer_settles_the_whole_range_however_it_is_written(words):
     assert planned(ask, [*STATED, said(SF, "1.6")], asks="limit").asking == FACTOR_ASKED
     out = planned(ask, [*STATED, said(SF, "1.6")], asks="limit", asked_back=(FACTOR_ASKED, "1.6"))
     assert out.ok and table_of(out)["safety"]["factor"] == 1.6 and reasons(out) == [], out.unread
+
+
+OPENS = ["The overlap is clean.", "Overlap and glue are as drawn.", "Bond thickness is even.", "Steps are none.", "The lap is clean.", "Way too hot.", "of the length all is bonded."]
+
+
+@pytest.mark.parametrize("factor", [None, "1.5"])
+@pytest.mark.parametrize("words", ["Hot, it keeps 60 percent", "Hot, it only has 60 pct", "Hot, take 60 per cent", "Hot, it keeps 60 %", "Hot, it keeps 0.6", "Hot, it keeps half"])
+@pytest.mark.parametrize("end", [". ", ".\n", "\n", "! ", "; "])
+def test_a_share_at_the_end_of_a_sentence_is_named_whatever_the_next_one_opens_on(words, end, factor):
+    for opens in OPENS:
+        out = on_lap(words + end + opens, factor)
+        assert not out.ok or set(reasons(out)) & {NOT_USED, NO_FACTOR}, (words, end, opens)

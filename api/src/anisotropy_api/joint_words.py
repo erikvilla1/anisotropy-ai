@@ -620,8 +620,9 @@ _A_SIDE = re.compile(r"\b(?:left|right|upper|lower|top|bottom|first|second|middl
 
 def _is_a_size(sentence: str, p: Written) -> bool:
     """Whether the words beside a number nothing used say it is a Poisson's ratio, a strain or a part of a length, which raises no load. Asked last: such a number may be
-    a value the plan states, and one put aside first would leave that value free to stand for another number."""
-    head, tail = sentence[:p.start], sentence[p.stop:]
+    a value the plan states, and one put aside first would leave that value free to stand for another number. The size stands on the number's own line: a new line may open
+    a new sentence."""
+    head, tail = sentence[:p.start].rpartition("\n")[2], sentence[p.stop:].partition("\n")[0]
     if p.quantity == "" and p.bare < 1 and (near := _RATIO.search(head)) and not _MARGIN_SAID.search(near[0] + " | " + tail[:30]):
         return True
     if p.quantity == "" and _SIZE_CHANGED.search(head):
@@ -652,7 +653,7 @@ def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, 
     """What of the message may be a factor of safety and is not counted, by the bolted joint's own rule (`left_over`), or lowers a strength the plan uses whole. A value
     with its unit is `unused`'s; every other number is named here, whatever its size. `listed`: the numbers the plan's steps hold, its options' and its comparison's too."""
     said, sentence, questions = sentence, _as_read(sentence), [_as_read(text) for text in questions if text]
-    raw = [{**entry, **{key: _as_read(entry[key]) for key in ("value", "unit") if isinstance(entry.get(key), str)}} for entry in raw]
+    raw = [{**entry, **{key: _as_read(entry[key]).rstrip(" .") if key == "unit" else _as_read(entry[key]) for key in ("value", "unit") if isinstance(entry.get(key), str)}} for entry in raw]
     named = {w.start for w in words.named_factors(sentence)}
     left = []
     for place, reason in words.left_over(sentence, raw, kept, held, factor, tried, _of_bonds(sentence, questions, factor)):
@@ -667,12 +668,13 @@ def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, 
     return left
 
 
-_SAME_LENGTH = ((re.compile(r"\b(?:per\s?cent|pct)\b\.?", re.I), lambda m: "%".ljust(len(m[0]))), (re.compile(r"\b(tripl|trebl|quadrupl)es\b", re.I), lambda m: f"{m[1]}ed"),
+_SAME_LENGTH = ((re.compile(r"\b(?:per\s?cent|pct)\b", re.I), lambda m: "%".ljust(len(m[0]))), (re.compile(r"\b(tripl|trebl|quadrupl)es\b", re.I), lambda m: f"{m[1]}ed"),
                 (re.compile(r"\bquintupl(?:es|ed)\b", re.I), lambda m: "quintuple "))
 
 
 def _as_read(text: str) -> str:
-    """A text with "percent" as its sign and a verb that multiplies as the word the numbers are read by, each place where it was: "60 percent", "triples"."""
+    """A text with "percent" as its sign and a verb that multiplies as the word the numbers are read by, each place where it was: "60 percent", "triples". A full stop
+    after it stays, so that a sentence ends where it did: "it keeps 60 percent. The overlap is clean" is no share of the overlap."""
     for pattern, by in _SAME_LENGTH:
         text = pattern.sub(by, text)
     return text
