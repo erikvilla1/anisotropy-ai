@@ -6,7 +6,7 @@
  */
 import { asSolved, changesOf, list, unsolvedChange, type Change, type DamageRun, type RunRead } from "./part-changes";
 import {
-  changedSince, damageAnswer, ESTIMATE, handLine, lengthShown, materialLine, nearLine, notSince, said, stateOf, suggestedRows,
+  changedSince, damageAnswer, ESTIMATE, handLine, lengthShown, materialLine, materialValueLines, nearLine, notSince, said, stateOf, suggestedRows,
   type DamageAnswer, type DamagedPart, type DamagePatch, type DamageSaid,
 } from "./part-damage";
 import { criterionWords, setupRows } from "./part-page";
@@ -115,9 +115,11 @@ export function partReport(given: { runs: readonly RunRead[]; setup: PartSetup; 
     return { n: r.n, values: own ? Object.fromEntries([...own.sizes, ...own.loads].map((x) => [x.id, x.is])) : null, says: own ? null : changes[i].says };
   });
   const groups: ReportGroup[] = [
-    { id: "chosen", heading: "Chosen because nobody stated it", lines: patches((p) => suggestedRows(p).map((r) => ended(`${r.name}: ${r.why}`))) },
+    { id: "chosen", heading: "Chosen because nobody stated it", lines: patches((p) => [
+      ...suggestedRows(p).map((r) => ended(r.id === "cut_from" ? `${r.name}: ${p.cutFrom === "side_a" ? "side A" : "side B"}; ${r.why}` : `${r.name}: ${r.why}`)),
+      `The patch's plies: the same material and angles as the plies cut out${p.cover ? "" : ", with no cover ply over them"}.`]) },
     { id: "adhesive", heading: "Adhesive", lines: patches((p, s) => [adhesiveLine(p, s.run)]) },
-    { id: "material", heading: "Material strengths", lines: each((s) => [materialLine(s.result)]) },
+    { id: "material", heading: "Ply materials", lines: each((s) => [...materialValueLines(s.result), materialLine(s.result)]) },
     { id: "criterion", heading: "Failure criterion", lines: each((s) => (s.result.criterion || s.run.setup.criterion ? [criterionLine(s.run.setup, s.result)] : [])) },
     { id: "basis", heading: "How the loads are found", lines: each((s) => s.result.basis) },
     { id: "near", heading: "Beside the supports and the loaded edges", lines: each((s) => { const line = nearLine(s.result, saidBy(s.run)); return line ? [line] : []; }) },

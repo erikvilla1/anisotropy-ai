@@ -46,7 +46,7 @@ export type DamagedPart = {
   damage: { wall: string; at_mm: number[]; diameter: number; through: boolean; from: Side | null; pliesLost: number; plies: number; depth: number; thickness: number };
   /** the load where the damage is, in the undamaged part at the loads as stated: a running load in N/mm, or a bending moment per width */
   there: { running: number; bending: boolean; sense: string; direction: number; strain: number | null };
-  loads: DamagedLoad[]; states: DamagedState[]; criterion: string | null; heldByMatrix: boolean; pointDistance: number | null; /** the plies' materials: the library's by name, the setup's own with none */ materials: { id: string; name: string | null }[];
+  loads: DamagedLoad[]; states: DamagedState[]; criterion: string | null; heldByMatrix: boolean; pointDistance: number | null; /** the plies' materials: the library's by name, the setup's own with none */ materials: PlyMaterial[];
   patch: DamagePatch | null; noPatch: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
 };
 /** The damage a kept part has (ADR-0237 amendment 2): what was asked, and the run that works it, with the setup it was started on and how
@@ -150,7 +150,7 @@ export function readDamagedPart(d: unknown): DamagedPart | null {
       plies: num(d.damage.plies) ?? 0, depth: num(d.damage.depth_mm) ?? 0, thickness: num(d.damage.wall_thickness_mm) ?? 0 },
     there: { running, bending: d.at_damage.sense === "bending", sense: String(d.at_damage.sense ?? ""), direction: num(d.at_damage.direction_degrees) ?? 0, strain: num(d.at_damage.strain) },
     loads: readLoads(d.loads), states, criterion: isText(d.criterion) ? d.criterion : null, heldByMatrix: d.held_by_matrix === true, pointDistance: num(d.point_distance_mm),
-    materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null,
+    materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null, values: isObject(m.values_MPa) ? m.values_MPa as Record<string, unknown> : null, nu12: num(m.nu12) }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null,
     basis: texts(d.basis), notWorked: texts(d.not_worked), seconds: num(d.seconds),
   };
 }
@@ -391,6 +391,21 @@ const SUGGESTED_NAMES: Record<string, string> = { steps: "Steps", plies_per_step
 /** The values nobody stated and why each was chosen, in the answer's own words. */
 export const suggestedRows = (patch: DamagePatch): { id: string; name: string; why: string }[] => Object.entries(patch.suggested)
   .map(([id, why]) => ({ id, name: SUGGESTED_NAMES[id] ?? id.replace(/_/g, " "), why: why.charAt(0).toUpperCase() + why.slice(1) }));
+
+/** A ply's material as a run took it: its values in MPa by the engine's names, null in an answer of before they were kept. */
+export type PlyMaterial = { id: string; name: string | null; values: Record<string, unknown> | null; nu12: number | null };
+const ELASTIC: [string, string][] = [["E1", "E1"], ["E2", "E2"], ["G12", "G12"], ["G13", "G13"], ["G23", "G23"]];
+const STRONG: [string, string][] = [["F1t", "along the fibers in tension"], ["F1c", "in compression"], ["F2t", "across them in tension"], ["F2c", "in compression"], ["F6", "in shear"]];
+
+/** Each ply material's values as the run took them, a line a material: nothing for a run that kept none. */
+export function materialValueLines(result: DamagedPart): string[] {
+  return result.materials.flatMap((m) => {
+    if (!m.values) return [];
+    const of = (pairs: [string, string][]) => pairs.flatMap(([key, name]) => { const v = num(m.values![key]); return v === null ? [] : [`${name} ${v.toLocaleString("en-US", { maximumSignificantDigits: 5 })}`]; });
+    const elastic = of(ELASTIC), strong = of(STRONG);
+    return [`${m.name ? `${m.name}, the values held in the library` : `${m.id}, your own material`}, in MPa: ${elastic.join(", ")}${m.nu12 === null ? "" : `, with Poisson's ratio ${m.nu12}`}.${strong.length ? ` Strengths, in MPa: ${strong.join(", ")}.` : ""}`];
+  });
+}
 
 /** The materials whose strengths the answer rests on, said as what they are: the library's own values or the engineer's, not the part's. */
 export function materialLine(result: DamagedPart): string {

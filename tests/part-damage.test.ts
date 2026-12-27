@@ -109,7 +109,7 @@ test("the answer leads with the load the damaged part carries, gives the patch's
   assert.match(hole.first[1].line, /^Ply 13 of 16 \(90°\) cracks, wall W1, 0\.125 mm from the damage's edge, at .* lbf .*\. Then the fibres of ply \d+ of 16 \(0°\) break, wall W1, 0\.75 mm from the damage's edge\.$/);
   assert.equal(hole.sizes, "16 steps of 1 ply, each 0.2362 in (6 mm) long, 9.087 in (230.8 mm) across, cut from side A, bonded with FM 300, 0.00787 in (0.2 mm) thick.");
   assert.equal(hole.material, "The strengths are the ones held for IM7 / 8552, not measured on your part: with your own values the loads change.");
-  assert.equal(damageAnswer({ ...HOLE, materials: [{ id: "M1", name: null }] }, PLATE, IN_POUNDS).material, "The strengths are the ones you stated for the plies: the loads are as good as they are.");
+  assert.equal(damageAnswer({ ...HOLE, materials: [{ id: "M1", name: null, values: null, nu12: null }] }, PLATE, IN_POUNDS).material, "The strengths are the ones you stated for the plies: the loads are as good as they are.");
   assert.deepEqual(damageVerdict(HOLE, IN_POUNDS), { lead: `With the damage: ${loadShown(damaged.carries, IN_POUNDS).value}, ${shown(damaged.ofUndamaged! * 100, 3)} % of the undamaged part.`,
     text: "With the patch, up to ", value: loadShown(repaired.carries, IN_POUNDS).value, after: " if the bond holds.", tone: "none" });
 });

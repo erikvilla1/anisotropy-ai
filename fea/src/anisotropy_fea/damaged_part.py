@@ -1198,13 +1198,24 @@ def loads_at(stated: Setup, factor: float) -> list[dict]:
             for load in stated.loads]
 
 
-def materials_said(ids: set[str]) -> list[dict]:
-    """The materials whose strengths the answer rests on: each id and, for one of the library's, its name; the setup's own has none."""
+def materials_said(plies: tuple[Ply, ...]) -> list[dict]:
+    """The plies' materials the answer rests on: each id, for one of the library's its name (the setup's own has none), and the values
+    every state was solved and judged with, MPa and Poisson's ratio: the elastic constants, G13 and G23 as the solve took them, and the
+    strengths, compressive ones as positive sizes."""
     from anisotropy_engine.library import library_material
 
     from .part_setup import MATERIAL_ID
+    from .part_solve import out_of_plane as shear_across
 
-    return [{"id": ident, "name": None if MATERIAL_ID.fullmatch(ident) else library_material(ident.split("/")[0]).name} for ident in sorted(ids)]
+    out = []
+    for ident, ply in sorted({p.material: p for p in plies}.items()):
+        mine, strong = ply.lamina, ply.lamina.strengths
+        G13, G23 = shear_across(ply)
+        values = {"E1": mine.E1, "E2": mine.E2, "G12": mine.G12, "G13": G13, "G23": G23,
+                  **({} if strong is None else {key: getattr(strong, key) for key in ("F1t", "F1c", "F2t", "F2c", "F6")})}
+        out.append({"id": ident, "name": None if MATERIAL_ID.fullmatch(ident) else library_material(ident.split("/")[0]).name,
+                    "nu12": _round(mine.nu12), "values_MPa": {key: _round(value / 1e6) for key, value in values.items()}})
+    return out
 
 
 def answer_of(states: dict[str, State], damage: Damage, patch: Patch | None, stated: Setup, spot: np.ndarray, there: LoadThere, matrix: bool,
@@ -1242,7 +1253,7 @@ def answer_of(states: dict[str, State], damage: Damage, patch: Patch | None, sta
            "loads": loads, "at_damage": {unit: _round(size), "sense": "bending" if there.bending else "tension" if there.size > 0 else "compression",
                                          "direction_degrees": _round(there.direction), "strain": _round(abs(there.strain))},
            "states": rows, "criterion": stated.criterion, "held_by_matrix": matrix, "point_distance_mm": d0_mm,
-           "materials": materials_said({p.material for r in stated.regions if r.id == damage.region for p in r.plies})}
+           "materials": materials_said(damage.plies)}
     if patch is not None:
         out["patch"] = patch_answer(patch, damage)
         if patch.steps > 1 or not damage.through:
