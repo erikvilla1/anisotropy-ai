@@ -38,9 +38,15 @@ const AFTER_HOW = /\bhow\s+(?:(?:much|far)\s+)?(?:long|wide|thick|thin|short|tal
 /** More or less of a part, which is another joint: "more glue", "fewer steps". */
 const MORE_OF = /\b(?:more|less|fewer|bigger|larger|smaller|higher|lower|greater|different)\s+(?:(?:shear|elastic|plate|adhesive|bond)\s+)?(?:adhesives?|glue|bond|bondline|overlap|laps?|steps|adherends?|plates?|sheets?|skins?|laminates?|parts?|materials?|layers?|plies|ply|lengths?|widths?|thickness(?:es)?|sizes?|area|modulus|stiffness|strength)\b(?!\s+(?:carr|tak|see|hold|has|have|is|are|fail|break|yield))/gi;
 
-/** A part of another joint, said without "the": "for weaker adherends", "in strong glue", "of weaker joints" (ADR-0184 amendment 62). The joint's
- * own is "the weaker adherend", which is asked of this one. */
-const OF_ANOTHER = /\b(?:for|in|of|on|at|from|by|between)\s+(?:(?:an?|some|much|very|slightly|even|rather|quite|far)\s+)*(?:weak|strong|thick|thin|poor|good|bad|old|new)(?:er)?\s+(?:(?:shear|plate|adhesive|bond)\s+)?(?:adhesives?|glues?|bonds?|bondlines?|overlaps?|laps?|joints?|adherends?|plates?|sheets?|skins?|laminates?|parts?|materials?|layers?|plies|ply)\b/gi;
+/** A part of another joint, said without "the": "for weaker adherends", "in strong glue", "of weaker joints", "with thin plates", or on its own
+ * before the question, "weaker adherends: what is ..." (ADR-0184 amendment 62). The joint's own is "the weaker adherend", or "thin plate" in a
+ * hurry, which are asked of this one; "typical of good joints" asks how this one compares. `parts`: those of another kind of joint. */
+function ofAnother(parts?: string): RegExp {
+  const many = parts ? `${parts.replace(/s\?/g, "s").replace(/\(\?:es\)\?/g, "es")}|` : "";
+  const part = String.raw`(?:weak|strong|thick|thin|short|long|wide|narrow|poor|good|bad|old|new)(?:er)?\s+(?:(?:shear|plate|cover|splice|adhesive|bond)\s+)?(?:${many}adhesives?|glues?|bonds?|bondlines?|overlaps?|laps|joints|adherends|plates|sheets|skins|laminates|parts|materials?|layers|plies)\b(?!')`;
+  return new RegExp(String.raw`(?<!\b(?:typical|signs?|normal|usual)\s+)\b(?:for|in|of|on|at|from|by|between|with)\s+(?:(?:an?|some|much|very|slightly|even|rather|quite|far)\s+)*${part}|(?:^|[.;?!]\s*)(?:(?:much|very|slightly)\s+)?${part}(?=\s*[:,;.?!])`, "gi");
+}
+const OF_ANOTHER = ofAnother();
 
 /** Words of any question that describe a joint where they stand beside a part of one, in a phrase that sets a scene or after "a": "with only the
  * first step bonded", "of a small joint", "when there is no glue at one end". */
@@ -80,17 +86,17 @@ function mistyped(word: string): boolean {
 }
 
 /** The three patterns that hold the parts of a joint, with those of another kind of joint added ("bolts?|rows?"). */
-function patternsWith(parts: string): { more: RegExp; part: RegExp; small: RegExp; only: RegExp } {
+function patternsWith(parts: string): { more: RegExp; another: RegExp; part: RegExp; small: RegExp; only: RegExp } {
   const part = new RegExp(A_PART.source.replace("(?:", `(?:${parts}|`), "i"), small = new RegExp(String.raw`\ban?\s+(?:(?:very|quite|much|really)\s+)*${DESCRIBES.source}\s+(?:\w+\s+)?${part.source}`, "gi");
-  return { more: new RegExp(MORE_OF.source.replace("(?:adhesives?|", `(?:${parts}|adhesives?|`), "gi"), part, small, only: new RegExp(`^(?:${part.source})$`, "i") };
+  return { more: new RegExp(MORE_OF.source.replace("(?:adhesives?|", `(?:${parts}|adhesives?|`), "gi"), another: ofAnother(parts), part, small, only: new RegExp(`^(?:${part.source})$`, "i") };
 }
 
 /** The words of a question that belong to no question of the joint worked, in the order they stand. `own`: the words the joint itself brings, its
  * materials' names and its kind. `parts`: the parts a joint of another kind has, as the alternatives of a pattern (ADR-0236 amendment 13). */
 export function unreadWords(text: string, own: readonly string[], parts?: string): string[] {
-  const { more, part, small, only } = parts ? patternsWith(parts) : { more: MORE_OF, part: A_PART, small: A_SMALL, only: PART };
+  const { more, another, part, small, only } = parts ? patternsWith(parts) : { more: MORE_OF, another: OF_ANOTHER, part: A_PART, small: A_SMALL, only: PART };
   const mine = new Set(own.flatMap((name) => name.toLowerCase().match(/[a-z]+/g) ?? [])), found = [...text.matchAll(LETTERED)].map(([said]) => said.toLowerCase());
-  const rest = text.replace(/[’‘]/g, "'").replace(more, (said) => { found.push(said.toLowerCase()); return " "; }).replace(OF_ANOTHER, (said) => { found.push(said.toLowerCase()); return " "; }).replace(AFTER_HOW, "how").replace(/\bfree\s+(?=(?:end|edge)s?\b)/gi, "");
+  const rest = text.replace(/[’‘]/g, "'").replace(more, (said) => { found.push(said.toLowerCase()); return " "; }).replace(another, (said) => { found.push(said.toLowerCase().replace(/^[.;?!\s]+/, "")); return " "; }).replace(AFTER_HOW, "how").replace(/\bfree\s+(?=(?:end|edge)s?\b)/gi, "");
   for (const clause of rest.toLowerCase().split(/(?<=[.?!;])\s+|[\n;]/)) {
     const asked = ASKING.exec(clause), opened = asked ? asked.index : clause.length; // a sentence that asks nothing, and what stands before the question, sets the scene
     let scene: "" | "sentence" | "part" = "", before = "";
