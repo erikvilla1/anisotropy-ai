@@ -1,0 +1,1 @@
+Fixed: the finite element check of a wing no longer reads a long skin panel's buckling load too high, many times so on a wing without ribs: each panel is read under its load where it stands, and one longer than five widths as an endless plate; a check stored before this shows the hand calculation's buckling only (ADR-0117 amendment 5).

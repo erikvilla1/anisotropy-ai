@@ -519,6 +519,8 @@ export type WingFeReport = {
   not_checked?: string[];
   /** The report holds the core's shear and its softness (ADR-0117 amendment 4); one made before has its panels' buckling left out by the API. */
   core_shear_worked?: boolean;
+  /** Each panel was read under its load where it stands, a long one as an endless plate (ADR-0117 amendment 5); an earlier report's go in the API. */
+  panels_by_stretch?: boolean;
   modes: { number: number; frequency: number; kind: string; part: string }[];
   beam: { shear_center: HandAndModel; torsion_stiffness: HandAndModel; first_bending_frequency: HandAndModel; mass_per_length: number; center_of_mass: number };
   divergence_speed: HandAndModel | null;
