@@ -2,6 +2,7 @@
  * Two warnings that stand on a page until the faults behind them are gone (ADR-0144 amendment 42):
  * - a material changed in words while a strength given for the one before stays (`keptAfter`, `stillKept`, `keptWarning`): the bolted joint's,
  *   the bonded joint's and the repair's pages;
+ * - the same in a comparison of several materials, each worked with a strength the joint already had (`comparedWarning`);
  * - a coupon's row set in the conversation that the page's run does not send (`notSent`, `notSentWarning`).
  * Each reads what the page holds, so it shows only where it can be true. Pure, so `tests/old-values.test.ts` holds it.
  */
@@ -74,12 +75,29 @@ export const lastKept = (flows: { stage: string; kept?: KeptValue[] }[]): KeptVa
 const listed = (parts: string[]): string => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 const STRESS: Record<string, string> = { SI: "MPa", "mm-MPa": "MPa", US: "ksi", psi: "psi" };
 
+const nameOf = (place: string): string => PLACES[place] ?? `adhesive ${place.split(".")[1]}`;
+const valuesOf = (kept: { key: string; value: number }[], table: unknown): string => {
+  const units = isRow(table) ? STRESS[String(table.units)] ?? "" : "";
+  return listed(kept.map((k) => `${STRENGTHS[k.key]}${k.key.endsWith("strain") ? ` (${k.value})` : ` (${k.value}${units ? ` ${units}` : ""})`}`));
+};
+
+/** The warning of a comparison, a line for each material that varies in it: `cases` holds the paths each row states, and every strength the
+ * joint already had that a row does not state is the same in that row, whatever its material. */
+export function comparedWarning(table: unknown, cases: string[][]): string[] {
+  return [...places(table)].flatMap(([place, row]) => {
+    const varied = cases.map((paths) => (key: string) => paths.includes(`${place}.${key}`) || (place.includes(".") && paths.includes(`${place.split(".")[0]}.all.${key}`)))
+      .filter((said) => namesOf(place).some(said));
+    const own = Object.keys(STRENGTHS).flatMap((key) => { const value = row[key]; return typeof value === "number" && varied.some((said) => !said(key)) ? [{ key, value }] : []; });
+    if (!own.length) return [];
+    return [`This comparison varies ${nameOf(place)}, but uses the ${valuesOf(own, table)} already in the joint. If the rows are different materials, their loads may be wrong and too high. State each one's ${listed(own.map((k) => STRENGTHS[k.key]))}.`];
+  });
+}
+
 /** The warning, a line for each material; empty where nothing stays. */
 export function keptWarning(kept: KeptValue[], table: unknown): string[] {
-  const still = stillKept(kept, table), units = isRow(table) ? STRESS[String(table.units)] ?? "" : "";
+  const still = stillKept(kept, table);
   return [...new Set(still.map((k) => k.place))].map((place) => {
-    const own = still.filter((k) => k.place === place), name = PLACES[place] ?? `adhesive ${place.split(".")[1]}`;
-    const values = listed(own.map((k) => `${STRENGTHS[k.key]}${k.key.endsWith("strain") ? ` (${k.value})` : ` (${k.value}${units ? ` ${units}` : ""})`}`));
+    const own = still.filter((k) => k.place === place), name = nameOf(place), values = valuesOf(own, table);
     return `${name.charAt(0).toUpperCase()}${name.slice(1)} changed, but the ${values} from before ${own.length > 1 ? "are" : "is"} still used. If the material is a new one, the loads given here may be wrong and too high. State the new material's ${listed(own.map((k) => STRENGTHS[k.key]))}.`;
   });
 }

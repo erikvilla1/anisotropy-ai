@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keptAfter, keptWarning, lastKept, notSent, notSentWarning, rowsSet } from "../lib/old-values";
+import { comparedWarning, keptAfter, keptWarning, lastKept, notSent, notSentWarning, rowsSet } from "../lib/old-values";
 import { blankForm } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
 import { tensionValues, workspaceValues } from "../lib/tension-screen";
@@ -46,6 +46,19 @@ test("bolts, a bonded joint's adhesive and a repair's typed ply are held to the 
   const repair = { units: "SI", parent: { name: "ply", E1: 150, F1t: 2600, F6: 90 } }, glass = { units: "SI", parent: { ...repair.parent, name: "glass ply", E1: 41 } };
   assert.match(keptWarning(keptAfter(repair, glass, says([["parent.E1", 41]])), glass)[0], /^The laminate changed, but the F1t \(2600 MPa\) and F6 \(90 MPa\)/);
   assert.equal(lastKept([{ stage: "approved", kept: keptAfter(repair, glass, says([["parent.E1", 41]])) }, { stage: "proposed" }]).length, 2);
+});
+
+test("several materials compared by stiffness are said to share the strength the joint already had, unless each states its own", () => {
+  const joint = { units: "mm-MPa", adhesives: [{ name: "film", shear_modulus: 800, thickness: 0.2, shear_strength: 33 }] };
+  const [line, ...more] = comparedWarning(joint, [["adhesives.1.shear_modulus"], ["adhesives.1.shear_modulus"], ["adhesives.1.shear_modulus", "adhesives.1.name"]]);
+  assert.equal(more.length, 0);
+  assert.match(line, /varies adhesive 1, but uses the shear strength \(33 MPa\) already in the joint/);
+  assert.deepEqual(bannedIn(line), []);
+  assert.equal(comparedWarning(joint, [["adhesives.1.shear_modulus", "adhesives.1.shear_strength"], ["adhesives.all.shear_modulus"]]).length, 1); // one row does not state it
+  assert.deepEqual(comparedWarning(joint, [["adhesives.1.shear_modulus", "adhesives.1.shear_strength"], ["adhesives.all.shear_modulus", "adhesives.all.shear_strength"]]), []);
+  assert.deepEqual(comparedWarning(joint, [["adhesives.1.thickness"], ["steps.1.length"]]), []);
+  assert.equal(comparedWarning(bolted, [["members.all.modulus"]]).length, 2);
+  assert.deepEqual(comparedWarning(bolted, [["bolt.diameter"]]), []);
 });
 
 test("a coupon's row set in words that the run leaves out is named, and one it takes is not", () => {

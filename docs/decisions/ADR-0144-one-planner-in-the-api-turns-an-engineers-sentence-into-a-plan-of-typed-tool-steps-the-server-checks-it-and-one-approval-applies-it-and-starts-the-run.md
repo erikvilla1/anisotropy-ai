@@ -685,6 +685,6 @@ A length that an answer hangs on is still asked for, and so is the length of tab
 - After a plan's description, a strength (or a strain to failure) that was held before, whose material's name, kind or stiffness was stated anew and differs, and that the message did not state, is named above the message box with its value. It stays there through later messages until it is stated, the change is undone or the joint is stated anew.
 - A coupon's row set in words is compared with the values the page would send. One that is not among them is named, before the approval and after it.
 
-The warnings leave with the faults. They do not cover joints compared side by side, or a value changed in a form, where the strength is in view beside it.
+The warnings leave with the faults. Several materials compared by their stiffness are worked with the strength the joint already had, and the comparison says so above it unless each row states its own. A value changed in a form is not covered: there the strength is in view beside it.
 
 **Evidence.** `tests/old-values.test.ts`.

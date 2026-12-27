@@ -27,7 +27,8 @@ import { readFormula } from "@/lib/joint-formula";
 import { bondDesignView, bondStepsTable, readBondDesign, readImproved } from "@/lib/joint-design";
 import { ImproveCard } from "./improve-card";
 import { useJoint } from "./joint-context";
-import { Doing, explained, NotAnswered, OldAnswer } from "./talk-parts";
+import { Doing, explained, NotAnswered, OldAnswer, StandingWarning } from "./talk-parts";
+import { comparedWarning } from "@/lib/old-values";
 
 /** A question at a place the stations do not hold (ADR-0184 amendment 4): the engine is asked for the joint the page holds with that
  * place reported, and the answer is worded from its reply. Nothing the page holds changes. */
@@ -225,6 +226,7 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
       {plan.steps.filter((s) => s.tool === "answer" || s.tool === "compare" || s.tool === "cases" || s.tool === "check").map((s) => {
         const given = flow.answers[s.n];
         return given && given.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={{ ...given, heading: given.heading && keepUnits(given.heading) }}>
+          <StandingWarning lines={comparedLines(given)} />
           {given.compared ? <CompareTable table={jointCompareView(given.compared).table} /> : null}
           {given.cased ? <CasesTableShown table={jointCasesView(given.cased).tables[0]} /> : null}</PlanAnswerBlock> : null;
       })}
@@ -234,18 +236,23 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
   );
 }
 
+/** What a comparison's rows keep of the material the joint already had (ADR-0144 amendment 42). */
+const comparedLines = ({ compared, cased }: { compared?: JointCompared | null; cased?: JointCased | null }): string[] => [
+  ...(compared ? comparedWarning(compared.joint, [[compared.ask.path]]) : []),
+  ...(cased ? comparedWarning(cased.joint, cased.ask.cases.map((c) => c.stated.map((v) => v.path))) : [])];
+
 /** A joint worked at several values of one of its inputs, drawn from what was kept with the answer: old once the joint has changed. */
 export function JointCompareCard({ compared, onAgain }: { compared: JointCompared; onAgain: (ask: JointCompareAsk) => void }) {
   const { joint } = useJoint();
-  return <CompareCard testId="joint-compare" view={jointCompareView(compared)} folds={[jointValuesFold(compared.joint, compared.engine_version)]}
-    old={JSON.stringify(compared.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(compared.ask)} />} />;
+  return <><StandingWarning lines={comparedLines({ compared })} /><CompareCard testId="joint-compare" view={jointCompareView(compared)} folds={[jointValuesFold(compared.joint, compared.engine_version)]}
+    old={JSON.stringify(compared.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(compared.ask)} />} /></>;
 }
 
 /** Several joints side by side, drawn from what was kept with the answer: old once the joint they are cases of has changed. */
 export function JointCasesCard({ cased, also = [], onAgain }: { cased: JointCased; /** the same joints, asked for more */ also?: JointCased[]; onAgain: (ask: JointCasesAsk) => void }) {
   const { joint } = useJoint();
-  return <CasesCard view={togetherView([cased, ...also].map(jointCasesView))} folds={[jointValuesFold(cased.joint, cased.engine_version)]}
-    old={JSON.stringify(cased.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(cased.ask)} />} />;
+  return <><StandingWarning lines={[...new Set([cased, ...also].flatMap((each) => comparedLines({ cased: each })))]} /><CasesCard view={togetherView([cased, ...also].map(jointCasesView))} folds={[jointValuesFold(cased.joint, cased.engine_version)]}
+    old={JSON.stringify(cased.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(cased.ask)} />} /></>;
 }
 
 /** A 3D check's answer: how near the hand answer it came, the two drawn together, and the way to the model itself. */
