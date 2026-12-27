@@ -10,7 +10,7 @@
  * Also here: a tension coupon's own grips and pull written as a plate's lists (`plateFromCoupon`), so an engineer who asks for a boundary
  * condition of their own starts from the test's, not from nothing.
  */
-import { notPlainlyTotal, notWholeEdge, perLengthSaid, unitAfter, wholeUnits, type UnitRead } from "./load-units";
+import { eachIn, notPlainlyTotal, notWholeEdge, partOfRegion, perLengthSaid, unitAfter, wholeUnits, type UnitRead } from "./load-units";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import type { Preview } from "./studio-api";
 import { heldWords } from "./studio-copy";
@@ -311,7 +311,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
     }
     const quantity = withUnit[0] ?? null;
     const alone = bare[0] ?? null;
-    const kind = quantity ? (quantity.unit.is === "per length" ? "force" : quantity.unit.is) : alone ? bareKind(clause, alone) : null;
+    const kind = quantity ? (quantity.unit.is === "per length" ? "force" : quantity.unit.is === "force" && /\b(?:moment|torque)\s*(?:of|is|=|:|to)?\s*$/.test(quantity.before) ? "moment" : quantity.unit.is) : alone ? bareKind(clause, alone) : null;
     if (alone && regions.length && (kind === "asked" || (kind === "length" && alone.inWord && labels.length !== "in"))) {
       const n = written(alone.number);
       notes.push(kind === "asked" ? `Is ${n} a distance or a force? Write it with its unit, such as "${n} ${labels.length === "in" ? "inches" : `${labels.length}", "${n} inches`}" or "a force of ${n} ${labels.force}".`
@@ -374,9 +374,20 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
           const direction = directionIn(clause, region, false);
           if (direction === null) return null;
           if ("problem" in direction) { notes.push(direction.problem); continue; }
-          const given = quantity ?? alone!, unclear = line ? null : notPlainlyTotal(given.before, given.after);
+          const given = quantity ?? alone!, said = `${written(given.number)}${quantity ? ` ${quantity.unit.label}` : ""}`;
+          // "2 kN each in" is a push inward on each of two edges; with one edge, or a pull, the "in" may be inches
+          const inward = eachIn(given.after);
+          if (inward && (regions.length < 2 || direction.sense === "tension")) {
+            notes.push(`Is ${said} each in the total on each edge, or a load for each inch? Say "${said} on each edge" or "${said} per inch".`);
+            break;
+          }
+          const part = line ? null : partOfRegion(rest);
+          if (part) {
+            notes.push(`Is ${said} the total on the whole of ${region}? "${part}" may mean a part of it, or a load that changes along it, and a force here is spread evenly over the whole ${kindOf(region) === "edge" ? "edge" : "area"}. If it is, say "a total force of ${said}${quantity ? "" : ` ${labels.force}`} on the whole ${kindOf(region) === "edge" ? "edge" : "area"}".`);
+            continue;
+          }
+          const unclear = line ? null : notPlainlyTotal(rest, given.before, given.after);
           if (unclear) {
-            const said = `${written(given.number)}${quantity ? ` ${quantity.unit.label}` : ""}`;
             notes.push(`Is ${said} the total force on ${region}? "${unclear}" is not clear here. Say "a total force of ${said}${quantity ? "" : ` ${labels.force}`}", or give a load per length with both its units, such as ${labels.force === "lbf" ? "20 lbf/in" : "2 kN/cm"}.`);
             continue;
           }
@@ -393,6 +404,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
             loads: [...lists.loads.filter((l) => !(l.region === region && l.kind === "force" && l.dof === direction.dof)), load] };
           done.push(`${region}: force of ${total} ${labels.force} along ${along}${direction.sense ? ` (${direction.sense})` : ""}`
             + (line ? `, ${lineWorking(line, along_!, value, labels)}` : "")
+            + (inward ? `, "each in" read as ${direction.sense ? "inward" : "a direction"} on each edge and not per inch` : "")
             + (moves.length ? `, in place of its move of ${moves[moves.length - 1].value.trim()} ${labels.length} along ${along}` : ""));
         }
         tab = tab ?? "loads";

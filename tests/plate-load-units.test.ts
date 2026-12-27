@@ -22,11 +22,12 @@ const LENGTHS: Record<string, number> = { mm: 1e-3, cm: 1e-2, m: 1, in: IN, inch
 test("a load per length on a straight edge is the load times that edge's length, however it is written", () => {
   for (const [f, newton] of Object.entries(FORCES)) for (const [l, metre] of Object.entries(LENGTHS)) for (const joined of ["/", " / ", " per ", " for each ", " for every ", " every ", " on each ", " per linear "]) {
     const said = `2.5 ${f}${joined}${l}`, text = `pull the right edge with ${said}`; // the right edge runs along the 300 mm, or 12 in, length
+    if (l === "in" && /each|every/.test(joined)) { asked(text, /each in|every in/); continue; } // "each in" at the end of the words may be a way, not a length
     near(force(text), 2.5 * newton / metre * 0.3, text);
     near(force(text, inches), Number((2.5 * newton / metre * 12 * IN / LBF).toPrecision(12)), text);
     near(force(`push the top edge with ${said}`), -2.5 * newton / metre * 0.2, said); // the top edge along the 200 mm width
   }
-  for (const said of ["2 kN·cm^-1", "2 kN cm-1", "2 kN/(cm)", "2kN/cm", "2-kN/cm", "2 kN a cm", "2 (kN/cm)", "2 kilo-newtons per centimetre"]) near(force(`pull the right edge with ${said}`), 60000, said);
+  for (const said of ["2 kN·cm^-1", "2 kN cm-1", "2 kN/(cm)", "2kN/cm", "2-kN/cm", "2 kN a cm", "2 (kN/cm)", "2 kilo-newtons per centimetre", "2 kN_per_cm", "2 kN per_cm", "2_kN/cm"]) near(force(`pull the right edge with ${said}`), 60000, said);
   near(force("pull the right edge with 20 pli"), 20 * LBF / IN * 0.3, "pli");
 });
 
@@ -89,7 +90,19 @@ test("one share on each edge is no load per inch: after each, an in before a dir
   assert.deepEqual(read("move the left and right edges 1 mm each in x")?.lists.supports.map((s) => s.value), ["1", "1"]);
   // after per or a slash, and where an edge follows, an in is inches; anything else is asked
   for (const said of ["300 lb/in tension", "300 lbf per in tension", "300 lbf for each in of the edge"]) near(force(`apply ${said} in tension on the right edge`), 300 * LBF / IN * 0.3, said);
-  asked("pull the right edge with 2 kN every in there", /not a load this page reads/);
+  for (const said of ["every in there", "every in", "for each in", "each in length", "every in along the edge"]) asked(`push the right edge with 2 kN ${said}`, /not a load this page reads/);
+  // an "in" after each with nothing of the edge's length is the way a push acts, on two edges or more, and the line says so
+  for (const said of ["each in", "each in.", "each in, please", "each in for now", "each in along x", "each in to the plate", "on each in to the plate", "each in on both edges"]) {
+    const edit = read(`push the left and right edges with 2 kN ${said}`);
+    assert.deepEqual(edit?.lists.loads.map((l) => (l.kind === "force" ? Math.abs(Number(l.total)) : "")), [2000, 2000], said);
+    for (const line of edit!.done) assert.match(line, /"each in" read as (?:inward|a direction) on each edge and not per inch/, said);
+  }
+  assert.doesNotMatch(read("pull the left and right edges with 2 kN each in tension")!.done[0], /read as/);
+  // on one edge, or with a pull, it is no push inward: asked
+  for (const text of ["push the right edge with 300 lb each in", "pull the right edge with 300 lb each in", "pull the left and right edges with 300 lb each in"]) asked(text, /each in the total on each edge, or a load for each inch\?/);
+  for (const said of ["300 lb each in of the edge", "300 lb each in of its length", "300 lb each inch"]) near(force(`pull the right edge with ${said}`), 300 * LBF / IN * 0.3, said);
+  assert.equal(force("push the right edge 2 kN in"), -2000); // no moment
+  asked("apply a moment of 2 kN in on the right edge", /moment is not offered/);
 });
 
 test("a move is never made a force, and a number that can be either is asked about (solver review, 2026-12-27)", () => {
@@ -102,7 +115,7 @@ test("a move is never made a force, and a number that can be either is asked abo
   assert.equal(force("displace the right edge with a force of 2000 in x"), 2000);
 });
 
-test("words that may mean another load are asked about, whether this page has met them or not (solver review, 2026-12-27)", () => {
+test("a plain total is asked about only where a word near it hints at a length, a part or a share of many (solver review of 354ba99)", () => {
   for (const text of ["put a lineload of 40 N in tension on the right edge", "pull the right edge with 40 N linear", "pull the right edge with 40 N lineic"]) asked(text, /without both its units/);
   asked("put a force intensity of 2 kN in tension on the right edge", /"intensity" is not clear/);
   asked("put a load flux of 2 kN in tension on the right edge", /"flux" is not clear/);
@@ -111,13 +124,30 @@ test("words that may mean another load are asked about, whether this page has me
   asked("pull with a load density on the right edge of 40 N", /"density" is not clear/);
   // the direction or the edge said between the force and its number is no other name for it
   for (const text of ["apply a force in x of 500 N to the right edge", "put a force in the x direction of 500 N on the right edge", "apply a load on the right edge of 500 N in tension"]) assert.equal(force(text), 500, text);
-  asked("pull the right edge with 2 kN zigzag", /"zigzag" is not clear/);
+  for (const said of ["a running tension of 40 N", "a line tension of 40 N", "a smeared load of 40 N", "a specific load of 40 N", "a unit load of 40 N", "a stress resultant of 40 N", "a traction of 40 N", "a shear flow of 40 N", "40 N along the line", "40 N at every node",
+    "40 N in total at every node", "40 N times the length", "a nodal force of 40 N"]) asked(`pull the right edge with ${said}`, /is not clear here|without both its units/);
+  asked("pull the right edge with 2 kN per edge length", /not a load this page reads|without both its units/);
+  // and every other word is read, listed or not
+  assert.equal(force("a tensile force of 2 kN acts on the right edge"), 2000);
+  for (const said of ["2 kN net", "2 kN exactly", "2 kN gradually", "2 kN until failure", "2 kN preload", "a load P of 2 kN", "a resultant of 2 kN", "2 kN apiece", "2 kN per the drawing", "2 kN per ASTM D3039", "2 kN per test plan", "2 kN in a linear elastic analysis",
+    "2 kN along the line of action", "2 kN zigzag", "2 kN in traction", "2 kN over its whole length", "2 kN max", "2 kN as the first load"]) assert.equal(force(`pull the right edge with ${said}`), 2000, said);
   for (const where of ["near the corner", "at a point", "except at the corners", "by the notch"]) asked(`pull the right edge with 2 kN/cm ${where}`, /may mean another load/);
   for (const text of ["pull the right edge with 2 kN thanks", "pull the right edge with 2 kN static load", "pull the right edge with a total zigzag force of 2 kN"]) assert.equal(force(text), 2000, text);
   assert.equal(force("pull the right edge with 2 kN/cm evenly over its whole length please"), 60000);
 });
 
+test("a total said over a part of an edge, or to change along it, is asked about (VR-499)", () => {
+  for (const said of ["over half of it", "on the top half", "near the corner", "in the middle", "at one end", "except the corners", "at mid-height", "on a strip", "in total over a third of it", "tapering to zero", "above the hole's centre", "on the upper part"]) {
+    const edit = read(`pull the right edge with 2 kN ${said}`);
+    assert.ok(edit === null || (edit.done.length === 0 && /the total on the whole of Edge-Right\?/.test(edit.notes[0])), `${said}: ${JSON.stringify(edit)}`); // null: another region is named, so the AI is asked and the API's check holds
+  }
+  asked("pull the middle of the right edge with 2 kN", /Is 2 kN the total on the whole of Edge-Right\? "middle"/);
+  asked("pull the right edge with a load of 2000 over half of it", /Is 2000 the total .*"a total force of 2000 N on the whole edge"/);
+  assert.equal(force("pull the right edge with a total force of 2 kN on the whole edge"), 2000); // what the question says to write
+  for (const said of ["near failure", "above the design load now", "through the centre line", "at the end of the test"]) assert.equal(force(`pull the right edge with 2 kN ${said}`), 2000, said);
+});
+
 test("what follows a number is read whole", () => {
   for (const [after, is] of [[" kn/cm", "per length"], [" kn", "force"], [" kn/m2", "stress"], [" n·m", "moment"], [" in along x", "length"], [" in tension", "none"], [" in x", "none"], [" on the edge", "none"], ["", "none"],
-    [" kn/cm/s", "unknown"], [" n per mm per mm", "unknown"], [" kg", "unknown"], [" per mm", "unknown"], [" per edge", "none"], [" each way", "none"], [" each in tension", "none"], [" each in", "unknown"], [" deg", "angle"]] as const) assert.equal(unitAfter(after).read.is, is, after);
+    [" kn/cm/s", "unknown"], [" n per mm per mm", "unknown"], [" kg", "unknown"], [" per mm", "unknown"], [" per edge", "none"], [" each way", "none"], [" each in tension", "none"], [" each in", "none"], [" kn each in", "force"], [" kn every in", "unknown"], [" kn each in of the edge", "per length"], [" deg", "angle"]] as const) assert.equal(unitAfter(after).read.is, is, after);
 });

@@ -44,13 +44,29 @@ const PLAIN_WORDS = ("a about altogether an acting across against all along and 
 const PLAIN_WORD = new RegExp(`^(?:${PLAIN_WORDS.join("|")})$`);
 const IN_THE_WAY = /^\s*in\b(?=\s+(?:(?:the|a|an|its|this|that|each|every|both|all|total|positive|negative|plus|minus|pure|direct|axial|uniaxial|uniform|tension|tensile|compression|compressive|shear|bending|plane|place|addition|opposite|turn)\b|[-+−]?\s?[xyz]\b))/;
 /** the same after "each" or "every", where "in" may be the length: a direction or a sense is the word ("2 kN each in tension", "each in the y
- * direction"), the end of the words or what an edge is said with is inches ("2 kN for each in of the edge"), and anything else is not clear */
-const EACH_IN_WORD = /^in\s+(?:(?:both|total|positive|negative|plus|minus|pure|direct|axial|uniaxial|uniform|tension|tensile|compression|compressive|shear|bending|plane|place|addition|opposite|turn)\b|[-+−]?\s?[xyz]\b|(?:the|a|an|its|this|that)\s+(?:[a-z+−-]+\s+){0,2}?(?:directions?|sense|axis|plane|way|total)\b)/;
-const EACH_INCHES = /^in\b(?=\s*(?:$|[.,;:)\]]|(?:along|of|on|at|over|across|to|from|for|and|in)\b|(?:length|width)\b(?!\s*direction)))/;
+ * direction", "each in simple tension"); only the edge's own length after it makes it inches ("2 kN for each in of the edge") */
+const EACH_IN_WORD = /^in\s+(?:(?:both|total|positive|negative|plus|minus|pure|direct|axial|uniaxial|uniform|shear|bending|plane|place|addition|opposite|turn|equal\s+and\s+opposite)\b|[-+−]?\s?[xyz]\b|(?:(?!(?:of|in|and|on|over|along|at|to|from|for|with|then)\b)[a-z+−-]+\s+){0,3}?(?:tension|tensile|compression|compressive|shear|directions?|sense|axis|plane|way|total)\b)/;
+const EACH_INCHES = /^in\s+of\s+(?:(?:the|its|their|this|that|each|both|an?)\s+)?(?:(?:left|right|top|bottom|loaded|free|straight|whole|full|own|edge|edge's)\s+){0,3}(?:edges?|sides?|ends?|width|length|height|perimeter|boundary)\b/;
+/** an "in" after "each" that may be either: the edge's length follows it with no "of", or a second "in" does ("each in in tension") */
+const EACH_IN_EITHER = /^in\s+(?:in\b|of\b|(?:length|width|height|run)\b(?!\s*direction)|(?:along|over|down)\s+(?:(?:the|its|their|each|this|that)\s+)?(?:\w+\s+){0,2}(?:edges?|sides?|length|width|height|perimeter)\b)/;
 /** what the total acts on whole, one share for each: "2 kN per edge", "2 kN on each side" */
-const EACH_WHOLE = /^(?:(?:of\s+)?(?:the\s+)?(?:(?:two|three|four|both|straight|opposite|left|right|top|bottom|loaded|free|vertical|horizontal|long|short)\s+)*(?:edges?|sides?|ends?|faces?|tabs?|holes?|ways?|directions?|times?|plates?|panels?|specimens?|coupons?|parts?|(?:load\s+)?cases?|one|of)\b)/;
+const WHOLE = /^(?:(?:of\s+)?(?:the\s+)?(?:(?:two|three|four|both|straight|opposite|left|right|top|bottom|loaded|free|vertical|horizontal|long|short)\s+)*(?:edges?|sides?|ends?|faces?|tabs?|holes?|ways?|directions?|times?|plates?|panels?|specimens?|coupons?|parts?|(?:load\s+)?cases?|one|of)\b(?!\s+(?:length|width|unit|mm|cm|inch(?:es)?|(?:milli|centi)?met(?:re|er)s?)\b))/;
+/** a paper or a rule the number is taken from: "2 kN per the drawing", "per ASTM D3039" */
+const PAPER = /^(?:(?:(?:the|our|my|your|this|that|their)\s+)?(?:(?!(?:unit|mm|cm|m|in|inch|ft|foot|met(?:re|er)|(?:milli|centi)met(?:re|er))\b)[a-z]+\s+)?(?:drawings?|spec(?:ification)?s?|plan|standard|report|sheet|table|figure|fig|notes?|instructions?|request|procedure|client|customer|email|test|method)\b(?!\s+(?:unit|mm|cm|m|in|inch|length|width)\b)|(?:astm|iso|en|din|sacma|mil)\b|usual\b|se\b)/;
+const EACH_WHOLE = { test: (next: string) => WHOLE.test(next) || PAPER.test(next) };
 const DIVIDES = /^\s*(?:\/|(?:per|for|on|in|at|of|over)?\s*\b(?:each|every)\b|\bper\b|\bfor\s+an?\b|\ban?\b(?=\s+(?:single\s+|running\s+|linear\s+)?[a-zµμ]))\s*/;
 const QUALIFIES = /^(?:\(\s*|\[\s*)?(?:(?:linear|lineal|running|single|one|1)\s+(?=[a-z]))?/;
+
+/** "each" by itself, not "for each" or "every": its "in" is the way the load acts ("push the left and right edges with 2 kN each in") */
+const BARE_EACH = /^\s*each\s*$/;
+/** an "in" that goes on into the plate is the way the load acts after any of them ("2 kN on each in to the plate") */
+const INTO = /^in\s+(?:to|towards?)\s+(?:the|its|this)\s+(?:plate|panel|laminate|coupon|specimen|part|hole|middle|cent(?:re|er)|inside)\b/;
+/** Whether the words after a load are an "each in" read as the way it acts, with no direction or sense named after it: the page says so in its
+ * line, and asks where the rest of the sentence does not go with it. */
+export const eachIn = (after: string): boolean => {
+  const next = /^\s*(?:(?:for|on|at|per)\s+)?(?:each|every)\s+(in\b.*)/.exec(after)?.[1];
+  return next !== undefined && !EACH_IN_WORD.test(next);
+};
 
 const word = (text: string): string | null => /^(?:[a-zµμ]+|°|%|"|#)/.exec(text)?.[0] ?? null;
 const named = (table: Named, key: string | null): [number, string] | null => (key && Object.hasOwn(table, key) ? table[key] : null);
@@ -60,7 +76,7 @@ function dividedBy(divider: string, next: string): "one" | "unit" | "not clear" 
   if (EACH_WHOLE.test(next)) return "one";
   if (!/\b(?:each|every)\s*$/.test(divider)) return "unit";
   const by = word(next);
-  if (by === "in") return EACH_IN_WORD.test(next) ? "one" : EACH_INCHES.test(next) ? "unit" : "not clear";
+  if (by === "in") return EACH_IN_WORD.test(next) ? "one" : EACH_INCHES.test(next) ? "unit" : INTO.test(next) || (BARE_EACH.test(divider) && !EACH_IN_EITHER.test(next)) ? "one" : "not clear";
   return by === null || PLAIN_WORD.test(by) ? "one" : "unit";
 }
 /** a power written on a unit: "2", "^2", "²", "**2", " squared"; its length in the text, and its figure */
@@ -72,28 +88,49 @@ function powerOf(text: string): { power: number; length: number } {
 }
 /** The words of a load given per length, whatever its unit says: "a line load of 40 N" is not a total of 40 N. */
 const PER_LENGTH_SAID = /\b(?:line|running)[- ]?(?:loads?|loading|forces?)\b|\bline(?:ar|al|i)[a-z]*\b|\b(?:force|load)s?[- ]per[- ](?:unit[- ](?:of[- ])?)?(?:length|width)\b|\bper[- ](?:unit[- ](?:of[- ])?)?(?:length|width)\b|\bn_?(?:x|y|xy)\b/;
+/** "linear" and "line" where they are of the analysis or of the way a load acts, not of its length */
+const NO_LINE = /\blinear(?:ly)?[- ](?:elastic\w*|static\w*|analys[a-z]+|material|solve[a-z]*|solution|run|step|problem|model|buckling|perturbation)\b|\bin[- ]line\b|\blines?\s+of\s+(?:action|force)\b|\bcent(?:re|er)[- ]?line\b|\bin\s+(?:a\s+)?(?:straight\s+)?line\s+with\b/g;
 /** Whether the words around a force give it per length without saying so in its unit: by a name ("a line load"), by a length left in them, or
  * by a "per" that is not of a whole edge ("2 kN, per cm", "for each cm, 2 kN", "2 kN to the cm"). However it is joined, the force is not
  * plainly a total, so it is asked about. `rest` is the clause without its numbers and their units. */
-export const perLengthSaid = (rest: string): boolean => PER_LENGTH_SAID.test(rest)
+export const perLengthSaid = (rest: string): boolean => PER_LENGTH_SAID.test(rest.replace(NO_LINE, " "))
   || /\b(?:mm|cm|m|(?:milli|centi)?met(?:re|er)s?|inch(?:es)?|ft|foot|feet|yards?)\b/.test(rest)
   || [...rest.matchAll(/\bper\b|\//g)].some((m) => !EACH_WHOLE.test(rest.slice(m.index! + m[0].length).trimStart()));
 
 const PART_WORDS = "edge edges side sides end ends tab tabs hole holes face surface plate panel perimeter boundary whole entire full straight".split(" ");
-const FORCE_NOUN = /^(?:forces?|loads?|loading|pull|push|thrust|tension|compression|total|sum|resultant|magnitude|value|amount)$/;
 /** What names a number before its "of", past the direction or the edge said between: the "force" of "a force in the x direction of 500 N". */
 const NAMED_BEFORE = /([a-z]+)\s+(?:(?:in|on|along|at|to|over|across)\s+(?:(?:the|its|this|that|x|y|z|left|right|top|bottom|upper|lower|loaded|free|whole|horizontal|vertical|tension|compression|shear|directions?|axis|sense|edges?|sides?|ends?|tabs?|hole|face)\s+)+)?of\s*(?:about\s+)?$/;
-/** The word that leaves a force not plainly the total on its region, or null: what stands right after its unit ("40 N lineic") or names it
- * before ("a force density of 40 N", "a load density of 40"), where it is no word this knows. "Total" anywhere settles it. A word that is not known is asked
- * about, so nothing has to be on a list to be caught. */
-export function notPlainlyTotal(before: string, after: string): string | null {
-  if (/\b(?:total|altogether|overall|resultant)\b/.test(`${before} ${after}`)) return null;
+const LOAD = "(?:loads?|loading|forces?|tension|compression|pull|push|shear|thrust)", EACH_OF = "(?:nodes?|elements?|ply|plies|layers?|lamina[e]?|fib(?:re|er)s?|tows?|bolts?|fasteners?|rivets?)";
+/** The words that hint a number is given for each part of a length or for each of many things, not once for the whole region. "Total" settles
+ * the first kind ("a total running load of 2 kN"), and not the second ("2 kN in total at every node"). */
+const BY_LENGTH = new RegExp(String.raw`\blines?\b|\b(?:running|unit|specific)\s+${LOAD}\b|\brunning\s*$|\bsmeared\b|\bintensit(?:y|ies)\b|(?<!\b(?:mesh|material|element|grid)\s)\bdensit(?:y|ies)\b|\bflux(?:es)?\b`
+  + String.raw`|\b${LOAD}\s+flow\b|\bflow\s+of\b|(?<!\bin\s)\btractions?\b|\b(?:stress|force|load|membrane)\s+resultants?\b|\blength-?wise[- ]distributed\b|\bp\.?\s?u\.?\s?l\b`);
+const TIMES_LENGTH = /(?:\b(?:times|multiplied\s+by|for|by|x)|×|\*)\s*(?:(?:the|its)\s+(?:(?:own|edge|edge's|whole|full|total)\s+)*)?(?:length|width|height)\b(?!\s+of\s+(?:the\s+)?(?:test|run|step|analysis))/;
+const FOR_EACH = new RegExp(String.raw`\b(?:each|every|per|all|any)\s+(?:of\s+)?(?:(?!and\b|on\b|with\b)[a-z]+\s+){0,2}?${EACH_OF}\b|\b${EACH_OF}\s+by\s+${EACH_OF}\b|\bnodal\b`);
+/** The words beside a force that leave it not plainly the total on its region, or null: a hint of a length or of a share of many. `rest` is the
+ * clause without its numbers and their units, `before` and `after` what stands on each side of the number. A word with no such hint is read:
+ * "net", "until failure", "a load P of 2 kN" (solver review of 354ba99: what reads right as a plain total stays that). */
+export function notPlainlyTotal(rest: string, before: string, after: string): string | null {
+  const plainly = rest.replace(NO_LINE, " ");
+  const many = FOR_EACH.exec(plainly) ?? TIMES_LENGTH.exec(plainly);
+  if (many) return many[0].trim();
+  if (/\b(?:total|altogether|overall)\b/.test(rest)) return null;
   const noun = NAMED_BEFORE.exec(before)?.[1];
-  if (noun && !FORCE_NOUN.test(noun)) return noun;
-  if (DIVIDES.test(after)) return null; // read already: a share on each whole edge
-  const next = /^\s*-?\s*([a-z]+)/.exec(after)?.[1];
-  return !next || PLAIN_WORD.test(next) || PART_WORDS.includes(next) || /^(?:cf|u)$/.test(next) ? null : next;
+  if (noun && /^(?:distributions?|gradient|rate|profile|unit)$/.test(noun)) return noun;
+  if (/^\s*-?\s*(?:running|specific)\b(?!\s+(?:the|a|this|test|tests)\b)/.test(after)) return /[a-z]+/.exec(after)![0];
+  return BY_LENGTH.exec(plainly)?.[0].trim() ?? null;
 }
+/** What says a part of a region, or a change along it, whatever the unit (VR-499): the same words as the API's `_PLACE` (`plate_words.py`). A
+ * total leaves out those that say its size, its time or its line as well: first, last, maximum, peak, between, centrally, "near failure". */
+const PART = new RegExp(String.raw`\b(?:half|halves|halfway|thirds?|quarters?|partly|partial|partially|partway|portions?|segments?|strips?|stretch\s+of|bits?\s+of|patch|corners?|except|excluding|locally|localised|localized`
+  + String.raw`|(?:near|close\s+to|next\s+to|adjacent|beside)\b(?!\s+(?:to\s+)?(?:the\s+|its\s+)?(?:failure|failing|limit|ultimate|yield|breaking|buckling|zero|maximum|max|end\s+of\s+(?:the\s+)?(?:test|step|analysis|run)))`
+  + String.raw`|mid(?!-?plane\b)-?\w*|varying|varies|vary|taper\w*|triangular\w*|trapezoid\w*|linearly(?!\s+elastic)|parabolic\w*|sin(?:e|usoid\w*)|rising|rises|falling|falls|decreas\w+|drop(?:s|ping)|fad(?:es|ing)|grow(?:s|ing)|dying|dies|increasing|increases|peaking|peaks|alternate|intervals?|widest|narrowest`
+  + String.raw`|(?:below|above|beyond)\s+(?:the|its)\s+(?!(?:failure|limit|ultimate|yield|buckling|design|allowable|load)\b)|up\s+to\s+the\s+(?!(?:failure|limit|ultimate|yield|buckling|design|allowable|load|end|point|moment)\b))`
+  + String.raw`|\b(?:the|a|its|one|this)\s+(?:(?:upper|lower|top|bottom|left|right|middle|first|last|small|short|centre|center)\s+)+(?:part|region|zone|area|section|length|inch|mm|cm|corner)\b|\bparts?\s+of\s+(?:it|its|the\s+(?:\w+\s+)?(?:edge|side|end|hole|tab|face))\b`
+  + String.raw`|\b(?:middle|cent(?:re|er))\b(?!\s+(?:plane|line|hole|tab))|\bat\s+(?:one|its|the|either|an?)\s+(?:(?:upper|lower|top|bottom|far|near)\s+)?end\b(?!\s+of\s+(?:the\s+)?(?:test|step|analysis|run))`);
+const NAMES_A_PLACE = /\b(?:middle|cent(?:re|er|ral)|first|last|near|upper|lower)\s+(?:(?:round|circular|open|small|large)\s+)*(?:holes?|tabs?)\b|\bholes?\s+(?:is\s+)?(?:at|in|through)\s+(?:its|the)\s+(?:exact\s+)?(?:cent(?:re|er)|middle)\b(?:\s+of\s+(?:it|(?:the\s+)?\w+))?|\b(?:away\s+)?from\s+the\s+(?:middle|cent(?:re|er))\b/g;
+/** The words that put a total on part of its region or make it change along it, or null. */
+export const partOfRegion = (rest: string): string | null => PART.exec(rest.replace(NAMES_A_PLACE, " ").replace(NO_LINE, " "))?.[0].trim() ?? null;
 const NOT_WHOLE = new Set("only off from maximum max minimum min where while if left right top bottom".split(" "));
 const LINE_WORDS = new Set([...PLAIN_WORDS.filter((w) => !NOT_WHOLE.has(w)), ...PART_WORDS, ..."left right top bottom apply applied add put set make give change increase reduce act acts carry carries carrying takes take pulled pushed press pressed loaded stretch compress compressed running line linear lineal lineic unit per length width distributed evenly along direction directions sense plane axis way ways opposite same new cf cf1 cf2 cf3 its their them they has have are be been by constant even n nx ny nxy these those equal equally straight plate's edge's s total altogether overall axially longitudinal longitudinally instead now".split(" ")]);
 /** The words of a load per length that may mean anything but a load spread evenly over the whole edge ("near the corner", "except at the
@@ -103,6 +140,7 @@ export const notWholeEdge = (rest: string): string[] => (rest.match(/[a-z]+[0-9]
 /** the same words with the units that are two words, and those that lower case would read as another, written as one */
 export const wholeUnits = (typed: string): string => typed
   .replace(/(\d\s*-?\s*)mN(?![A-Za-z])/g, "$1millinewton").replace(/(\d\s*-?\s*)MN(?![A-Za-z])/g, "$1meganewton").replace(/(\d\s*-?\s*)mPa(?![A-Za-z])/g, "$1millipascal")
+  .replace(/(\d)_+(?=[A-Za-z])/g, "$1 ").replace(/_+(?=(?:per|each|every)(?:_|\b))/gi, " ").replace(/(?<![A-Za-z])(per|each|every)_+/gi, "$1 ")
   .replace(/\b(?:pounds?|lbs?)[- ]force\b/gi, "lbf").replace(/\b(?:kilograms?|kilogrammes?|kg)[- ]force\b/gi, "kgf").replace(/\bkilo[- ]newtons?\b/gi, "kilonewtons");
 
 /** What stands after a number, `after` being the words from right behind it, in lower case; and how many letters of them were its unit. */
@@ -142,7 +180,7 @@ export function unitAfter(after: string): { read: UnitRead; length: number } {
     const joined = /^(\s*[·.*×-]\s*|\s+)(?=[a-z])/.exec(rest());
     const other = joined && !(joined[0].trim() === "" && IN_THE_WAY.test(rest())) ? word(rest().slice(joined[0].length)) : null;
     const with_ = other ? named(force ? LENGTHS : FORCES, other) : null;
-    if (joined && other && with_ && !(other === "in" && joined[0].trim() === "" && !/^\s*(?:$|[,;.)])/.test(rest().slice(joined[0].length + 2)))) {
+    if (joined && other && with_ && !(other === "in" && joined[0].trim() === "" && (!["lbf", "kip"].includes(force?.[1] ?? "") || !/^\s*(?:$|[,;.)])/.test(rest().slice(joined[0].length + 2))))) {
       const { power, length: used } = powerOf(rest().slice(joined[0].length + other.length));
       at += joined[0].length + other.length + used;
       if (power === 1) read = { is: "moment", si: (force ?? length)![0] * with_[0], label: `${(force ?? length)![1]}·${with_[1]}` };
@@ -185,7 +223,7 @@ export function unitAfter(after: string): { read: UnitRead; length: number } {
   }
   // nothing may be left on it: "mm/m", "mm²", "MPa per mm", "N2" are other quantities
   const left = DIVIDES.exec(rest());
-  if (/^(?:\s*[/^]|[²³\da-z%])/.test(rest()) || (left && /per|\/|every|each/.test(left[0]) && dividedBy(left[0], rest().slice(left[0].length)) !== "one"
+  if (/^(?:\s*[/^]|[²³\da-z%_])/.test(rest()) || (left && /per|\/|every|each/.test(left[0]) && dividedBy(left[0], rest().slice(left[0].length)) !== "one"
     && word(rest().slice(left[0].length)) !== null && !(read.is !== "force" && /^\s*(?:on|in|at|of|over)\b/.test(left[0])))) return unknown();
   return end(read);
 }
