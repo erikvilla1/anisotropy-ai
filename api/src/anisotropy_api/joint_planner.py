@@ -35,8 +35,8 @@ from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
-from . import joint_alike, joint_materials, joint_second, joint_words, specialists, tool_list, typical_values
-from .bolted_words import factor_tried, factor_written, factored_values, said_left, sets_a_factor
+from . import joint_alike, joint_factor, joint_materials, joint_second, joint_words, specialists, tool_list, typical_values
+from .bolted_words import factor_tried, factored_values, said_left, sets_a_factor
 from .joint_parts import Parts
 from .numbers_read import worded_inches
 from .worked_values import is_working, plain_value, worked_entry, workings_said
@@ -549,9 +549,10 @@ _LONG_BOND = re.compile(r"\b(?:very|infinite(?:ly)?|sufficiently|semi-?infinite(
                         r"|(?<!mm\s)(?<!in\s)(?<!cm\s)(?<!\dm\s)(?<!inch\s)(?<!inches\s)(?<!mm-)(?<!in-)(?<!inch-)(?<!\")(?<!as\s)(?<!how\s)\blong[\s-]+(?:overlap|lap|bond|bondline|joint)\b|\b(?:overlap|lap|bond\w*|joint)\s+is\s+long\b|\bhowever\s+long\b|\bregardless\s+of\s+(?:the\s+)?(?:overlap|length)", re.I)
 
 
-def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
+def _stated(entries: Any, sentence: str, held: float | None = None, apart: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     """A description's entries in the engine's form (`describe_joint`'s): every path on offer, every number and count the sentence's
-    with its unit as written, every name words of the sentence, a unit system one on offer; or why not."""
+    with its unit as written, every name words of the sentence, a unit system one on offer; or why not. `held` is the joint's
+    factor of safety, and `apart` says that joints side by side each state their own."""
     if not isinstance(entries, list) or not entries:
         return [], ["a description states at least one value"]
     out, reasons = [], []
@@ -566,8 +567,10 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             continue
         kind = _kind(found)
         if path == "safety.factor":  # stated once, as the sentence writes it; a value with the factor worked into it is refused (`factored_values`)
-            factor = factor_written(written, unit, sentence)
-            if factor is None:
+            factor, unsettled = joint_factor.stated_factor(written, unit, sentence, held, apart)
+            if unsettled:
+                reasons.append(f"{path}: {joint_factor.UNSETTLED}")
+            elif factor is None:
                 reasons.append(f"{path}: {written} is not a number the sentence writes")
             else:
                 out.append({"path": path, "value": factor, "unit": None})
@@ -989,7 +992,7 @@ def _range_of(stated: Any) -> Any:
     return [first if str(first.get("unit") or "").strip() else {**first, "unit": last.get("unit")}, last]
 
 
-def _cased(args: dict[str, Any], sentence: str) -> tuple[dict[str, Any], list[str]]:
+def _cased(args: dict[str, Any], sentence: str, held: float | None = None, apart: bool = False) -> tuple[dict[str, Any], list[str]]:
     """Several joints' request as `joint_cases` takes it (ADR-0238): each case's name words of the sentence, or none, with every value that differs in it
     one the sentence writes; and the range of one input they are worked over, its two ends the step's own `stated`; or why not."""
     given, reasons, cases = args.get("cases"), [], []
@@ -999,7 +1002,7 @@ def _cased(args: dict[str, Any], sentence: str) -> tuple[dict[str, Any], list[st
         reasons.append(f"at most {MAX_CASES} joints are set side by side at once")
     for number, case in enumerate(given, start=1):
         case = case if isinstance(case, dict) else {}
-        entries, wrong = _stated(case["stated"], sentence) if case.get("stated") else ([], [])
+        entries, wrong = _stated(case["stated"], sentence, held, apart) if case.get("stated") else ([], [])
         reasons += [f"its case {number}: {reason}" for reason in wrong]
         name = str(case.get("name") or "").strip()
         cases.append({"name": _name_only(name) if name and name_written(name, sentence) else None, "stated": entries})
@@ -1240,6 +1243,12 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
     stand: list[Any] = []  # what the description states of the values given before: the sentence does not write them
     carried = joint_materials.carried(steps, sentence, joint) if joint else ""  # the materials of a comparison, of joints side by side and of a design's options (amendment 49)
     seen: set[str] = set()  # the tools of the steps before, kept or refused: a description comes first
+    factor_held, apart = (joint.get("safety") or {}).get("factor"), joint_factor.several(steps)
+    if doubted := joint_factor.unsettled(steps, sentence, factor_held):  # a factor named as a range, or as two: none is counted, whatever the plan states (amendment 50)
+        out.reasons.append(doubted[0])
+        if doubted[1]:
+            out.asking, out.ask_now = joint_factor.FACTOR_ASKED, True
+        return out
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -1288,7 +1297,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
             continue
         if tool == "cases":
             reason = _question_reason(args.get("question"), sentence)
-            found, reasons = _cased(args, sentence)
+            found, reasons = _cased(args, sentence, factor_held, apart)
             reasons = [*([reason] if reason else []), *reasons]
             if reasons and left_out(quote):
                 continue
@@ -1312,7 +1321,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
             options = []
             for n, case in enumerate(args.get("cases") or [], start=1):
                 name = str((case if isinstance(case, dict) else {}).get("name") or "").strip()
-                entries, wrong = _stated(case.get("stated"), sentence) if isinstance(case, dict) and case.get("stated") else ([], [])
+                entries, wrong = _stated(case.get("stated"), sentence, factor_held, apart) if isinstance(case, dict) and case.get("stated") else ([], [])
                 reasons += [f"option {n}: {reason}" for reason in wrong]
                 options.append({"name": _name_only(name)[:80] if name and name_written(name, sentence) else f"choice {n}", "stated": entries})
             if reasons:
@@ -1374,7 +1383,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
         written, typical, notes, reasons = _typical(args.get("stated"), sentence)
         entries = []
         if written or not typical:
-            entries, wrong = _stated(written, sentence)
+            entries, wrong = _stated(written, sentence, factor_held, apart)
             reasons = [*reasons, *wrong]
         if whole and not any(entry["path"] in ("applied.load", "applied.shear", "applied.force", "applied.shear_force") for entry in entries):
             given += [entry for entry in entries if entry["path"] == "applied.width"]
@@ -1394,6 +1403,8 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
         if not reasons and (bare := joint_words.bare_values(entries, sentence, whole, joint)):
             reasons = [f"the sentence writes no unit for {', '.join(entry['path'] for entry in bare)}: ask which it is"]
             out.asking = joint_words.units_asked(bare)
+        if any(joint_factor.UNSETTLED in reason for reason in reasons):
+            out.asking, out.ask_now = joint_factor.FACTOR_ASKED, True
         for reason in reasons:
             refuse(reason)
         if not reasons:
@@ -1630,7 +1641,8 @@ def _factor_left(out: Checked, raw: dict[str, Any], sentence: str, joint: dict[s
     quoted = {step["quote"] for step in out.steps}
     written = _entries_of([step for step in raw["steps"] if isinstance(step, dict) and str(step.get("quote") or "").strip() in quoted])
     kept = [entry for typed in planned if isinstance(typed, dict) and typed.get("action") == "describe" for entry in typed["stated"]]
-    left = joint_words.factors_left(sentence, written, kept, [step["question"] for step in out.steps if step.get("question")], _held(joint), (stands.get("safety") or {}).get("factor"), tried)
+    left = joint_words.factors_left(sentence, written, kept, [step["question"] for step in out.steps if step.get("question")], _held(joint), factor := (stands.get("safety") or {}).get("factor"), tried)
+    left = joint_factor.settled_by_answer(sentence, left, factor, (joint.get("safety") or {}).get("factor"))
     out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= place.start < at + len(part["quote"]) for place, _ in left)]
     out.unread += said_left(sentence, left, [])
 

@@ -42,15 +42,13 @@ def test_a_factor_in_the_question_is_the_joints_too(question):
 
 
 @pytest.mark.parametrize("words", [
-    " with a safety factor of 1.5 and an impact factor of 1.3", " with a safety factor of 1.5 and 1.2 for vibration", " with a safety factor of 1.5 and a 20 % overload", " with a safety factor of 1.5 on yield and 2 on ultimate",
     ". Keep the utilisation under 0.7", ". We want 2 on it", ". It must hold double", ". It must hold twice the joint's load", ". It must hold double the bond load", " with 60 % in hand", ". It has to survive x1.5", ". Keep our standard safety factor",
     ". It sees 5 g",
     ". It must hold 1.5 design loads", ". It must hold 2 ultimate loads", ". It must hold 1.5 limit loads", ". It must hold 1.5 joint loads", ". It must hold 2 joint loads", ". It must hold 1.5 its design values",
     ". It must hold 2 its design values", " (design case 1.5)", ". It is made in 1 step and 1.5 on the load", ". It is made in 1 step and 2 on the load", ". It must hold 2 loads",
     ". It must hold 2 design loads without joint failure", ". It must hold one and a half design loads", ". It must hold 1.5 design-loads", ". Size it for 2 limit loads"])
 def test_what_may_be_a_factor_and_is_not_counted_is_said(words):
-    stated = [said(SF, "1.5")] if "safety factor of 1.5" in words else []
-    assert reasons(planned(LOADED.format(words), lap(LOAD, *stated), asks="limit")) == [NO_FACTOR]
+    assert reasons(planned(LOADED.format(words), lap(LOAD), asks="limit")) == [NO_FACTOR]
 
 
 @pytest.mark.parametrize("words", [
