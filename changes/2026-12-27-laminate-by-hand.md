@@ -1,0 +1,1 @@
+Added: the engine works a laminate, or a strip of it, stated in values from one table: its stiffness, its strain, the stress in each ply, the load its first ply fails at and an estimate of the last, a hole in the strip counted; a value left out holds back only the numbers that move with it (ADR-0247).
