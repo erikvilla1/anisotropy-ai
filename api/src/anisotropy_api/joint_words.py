@@ -654,6 +654,28 @@ def _lowers_a_strength(sentence: str, p: Written) -> bool:
     return below and not (words._ADDED.match(tail) or words._ADDED_BEFORE.search(head) or words._SPARE.match(tail) or _OF_THE_LOAD_SAID.search(part))
 
 
+_PUTS_ON = re.compile(r"\b(?:factor\w*|safety|loads?|loaded|strengths?|strong\w*|weak\w*|margins?|reserves?|times|twice|double\w*|triple\w*|halv\w*|half|rais\w*|lower\w*|increas\w*|decreas\w*|reduc\w*|multipl\w*|"
+                      r"keeps?|kept|los(?:es|t|ing)|drops?|falls?|knock\w*|gust\w*|impact\w*|shock\w*|wet|hot|percent)\b|[%×*]", re.I)
+_LISTED_BY = re.compile(r"\b(?:lab|labs|table|figure|fig\.|eq\.|equation|section|problem|question|chapter|ref\.|homework|appendix)\s*\Z", re.I)
+
+
+def _part_of_a_name(sentence: str, p: Written) -> bool:
+    """Whether a whole number nothing used is only a digit of a name: a symbol's that the sentence gives a value ("to1 = 0.12 in"; the value is a number of its own), a
+    lab's or a table's, or an item's own of a list. In doubt it is none: a part that speaks of a load, a strength or a factor, or that raises or lowers anything, names it."""
+    if p.quantity != "" or not re.fullmatch(r"\d{1,2}", digits := sentence[p.start:p.stop].strip()):
+        return False
+    at = sentence.find(digits, p.start)
+    after = sentence[at + len(digits):]
+    if (head := re.search(r"(?<![\w.])[A-Za-zνητσαγλ]{1,3}_?\Z", sentence[:at])) and (rest := re.match(r"[A-Za-z]{0,3}(?!\w)", after)):
+        name = head[0] + digits + rest[0]
+        return not re.fullmatch(r"(?:x|sf|fs|fos|lf|kf|kt|kdf)", head[0].strip("_"), re.I) and bool(re.search(rf"(?<!\w){re.escape(name)}\s*=", sentence))
+    line = sentence[:at].rpartition("\n")[2]
+    if not line.strip() and re.match(r"[.)]\s+[A-Z]", after):  # an item's number stands with the one before it or after it, each at the start of a line
+        return any(re.search(rf"(?:^|\n)\s*{int(digits) + step}[.)]\s", sentence) for step in (-1, 1))
+    part = next((m[0] for m in words._PARTS.finditer(sentence) if m.start() <= p.start < m.end()), "")
+    return bool(_LISTED_BY.search(sentence[:at])) and re.match(r"(?!\.\d|\s*[x×*%])", after) is not None and not _PUTS_ON.search(part)
+
+
 def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, Any]], questions: Iterable[str], held: Any, factor: float | None, tried: str | None, listed: Iterable[float] = ()) -> list[tuple[Written, str]]:
     """What of the message may be a factor of safety and is not counted, by the bolted joint's own rule (`left_over`), or lowers a strength the plan uses whole. A value
     with its unit is `unused`'s; every other number is named here, whatever its size. `listed`: the numbers the plan's steps hold, its options' and its comparison's too."""
@@ -665,6 +687,8 @@ def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, 
         if place.quantity not in ("", "share"):
             continue
         if place.bare and place.start not in named and (_is_a_size(sentence, place) or reason != words.NO_FACTOR and (_in_a_list(sentence, place, listed) or _OTHER_UNIT.match(sentence[place.stop:]) or _A_LETTER.search(sentence[:place.start]))):
+            continue
+        if place.start not in named and _part_of_a_name(sentence, place):
             continue
         # a bare number above 20 is no factor on a load: a strength that "falls to 22", or a load that "reaches 190", in no unit
         left.append((place, NOT_USED if reason != words.NO_FACTOR or place.start not in named and _lowers_a_strength(sentence, place) else reason))
