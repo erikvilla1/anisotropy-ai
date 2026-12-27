@@ -245,13 +245,35 @@ const FROM_RESULT = new Set<WingRoute>(["wing-result", "wing-rules", "wing-stren
 /** What is said of a question that names another case than the wing on the page, whatever reader took it; null where it names none. */
 export function wingElsewhere(ask: WingAsk, wing: WingDescription | null): WingSaid | null {
   if (!wing || !ask.text || (ask.route === "wing-reference" && !ask.topic)) return null;
-  const other = wingOtherCase(ask.text, wing, ask.route !== "wing-rules" && ask.route !== "wing-strengths",
-    ask.route === "wing-result" && !!ask.verdict && namesLevel(ask.verdict.level));
-  if (!other) return null;
+  const compared = comparesLevel(ask);
+  const other = wingOtherCase(ask.text, wing, ask.route !== "wing-rules" && ask.route !== "wing-strengths", compared);
+  if (!other) return compared ? null : notWorkedAt(ask, wing);
   const words = wingOtherCaseLines(other, wing);
   // a question of why keeps our pages' answer, without this wing's numbers beside it
   return ask.route === "wing-reference" ? said("reference", "Answered from our reference pages", [words.lines[0]], { topic: ask.topic })
     : said("other-case", words.heading, words.lines, { named: other.named });
+}
+
+/** Whether an answer is compared at the load or the factor of safety its question names: a verdict, but not of which part goes first. */
+const comparesLevel = (ask: WingAsk): boolean => ask.route === "wing-result" && !!ask.verdict && ask.verdict.so !== "first" && namesLevel(ask.verdict.level);
+/** The answers whose numbers are a load's: the first three are at limit load, the others say the ratio on limit load and the margin at ultimate. */
+const AT_LIMIT = new Set<string>(["tip_deflection", "tip_twist", "stress"]), OF_A_LOAD = new Set<string>([...AT_LIMIT, "which", "criterion", "failure_load", "working", "verdict", "skin", "web", ...CHECK_NAMES]);
+
+/** What is said where a question names a load or a factor of safety that its answer is neither worked at nor compared with, whatever words
+ * name it; null where the answer is at that load. A level dropped would give the present load's number as if it were the one asked for
+ * (ADR-0099 amendment 22). */
+function notWorkedAt(ask: WingAsk, wing: WingDescription | null): WingSaid | null {
+  if (!ask.text || (ask.route === "wing-result" ? !OF_A_LOAD.has(ask.topic) : ask.route !== "wing-suggest" && ask.route !== "wing-search")) return null;
+  const level = askedLevel(ask.text), factors = factorsOf(wing), ultimate = factors?.ultimate ?? null;
+  if (level.words === null) return null; // a load with its unit is told from the wing's own in `wingOtherCase`
+  const same = (a: number | null, b: number | null) => a !== null && b !== null && Math.abs(a - b) <= 0.005 * b;
+  const onLimit = level.of === "ultimate" ? (ultimate === null ? null : level.times * ultimate) : level.of === "proof" ? (factors?.proof ? level.times * factors.proof : null) : level.times;
+  const factor = level.of === null && level.safety !== null && level.times === level.safety && same(level.safety, ultimate);
+  if (level.unread === null && (factor || same(onLimit, 1) || (!AT_LIMIT.has(ask.route === "wing-result" ? ask.topic : "") && level.of === "ultimate" && level.times === 1))) return null;
+  const at = levelWords(level);
+  return said("other-case", `Not worked at ${at}`.length <= 60 ? `Not worked at ${at}` : "Not worked at the load named",
+    [askForNumber(level) ?? `The wing's loads and stresses are at limit load${ultimate === null ? "" : ` and its margins at ultimate load, ${shown(ultimate)} times it`}. No number on the page is at ${at}.`,
+      "Ask whether it holds there, or change the ultimate factor or the load factors on the Loads step and work the wing again."], { named: [at] });
 }
 
 /** A question a plan asks of the wing its own steps have changed: the change of plies it speaks of is in that wing already ("the lowest
@@ -293,17 +315,21 @@ function readOf(message: string): WingRead {
     return { route: "wing-rules", rules: rules.length ? rules : [...RULE_NAMES_CHECKED], part: rulePart(text), limit };
   }
   const yesNo = /^(?:does|do|is|are|will|would|can|did|has|have)\b/.test(text);
+  // "we want a safety factor of 3, does it pass?": the question comes after what is wanted, and what it asks to be so is in its own words
+  const asked = yesNo ? text : /[.,;:!?]\s+(?:(?:and|so|but|then)\s+)?((?:does|do|is|are|will|would|can|did|has|have)\b[^?]*)/.exec(text)?.[1] ?? null;
   const topic = topicOf(text);
   if (topic === "layup" && !/\bwhy\b/.test(text)) return { route: "wing-result", topic, yesNo, part: rulePart(text) };
   if (/\bwhy\b|\bhow (?:does|do|is|are|can|should)\b|\bexplain\b/.test(text)) return { route: "wing-reference", topic };
   if (topic === "stress") {
-    const asked = askedStress(text);
-    return { route: "wing-result", topic, yesNo, part: rulePart(text), ...(asked ? { stress: asked } : {}) };
+    const stress = askedStress(text);
+    return { route: "wing-result", topic, yesNo, part: rulePart(text), ...(stress ? { stress } : {}) };
   }
   if (topic === "criterion") return { route: "wing-result", topic, yesNo, named: criterionNamed(text) };
   if (topic) {
     const decides = topic === "verdict" && DECIDES.test(text), judged = topic === "verdict" || topic === "skin" || topic === "web" || (CHECK_NAMES as readonly string[]).includes(topic);
-    return { route: "wing-result", topic, yesNo, ...(decides ? { decides: true } : {}), ...(topic === "verdict" && CORE.test(text) ? { core: true } : {}), ...(judged && (yesNo || decides) ? { verdict: { so: soAsked(text), level: askedLevel(text) } } : {}) };
+    const level = askedLevel(text);
+    return { route: "wing-result", topic, yesNo, ...(decides ? { decides: true } : {}), ...(topic === "verdict" && CORE.test(text) ? { core: true } : {}),
+      ...(judged && (asked !== null || decides || namesLevel(level)) ? { verdict: { so: asked === null && !decides ? null : soAsked(asked ?? text), level } } : {}) };
   }
   if (/\?$/.test(text) || /^(?:what|how|when|where|which|should)\b/.test(text)) return { route: "wing-reference", topic: null };
   return { route: "wing-unread" };
@@ -557,10 +583,11 @@ function atLevel(v: ReturnType<typeof wingVerdict>, check: WingCheck, name: Wing
 
 /** Whether a wing's core holds, by its check: the core's lowest margin in shear, said to hold only where the check's own words do not say
  * that a finer mesh could take it (`core_words` in the check). */
-function coreSaid(said: WingSaid, so: AskedVerdict["so"], check: WingFeReport): WingSaid {
+function coreSaid(said: WingSaid, asked: AskedVerdict | undefined, check: WingFeReport): WingSaid {
+  const level = asked?.level, so = level && namesLevel(level) && !(level.of === "ultimate" && level.times === 1) ? null : asked?.so ?? null; // the margins are at ultimate load
   const margins = check.cases.map((c) => c.core).filter((m): m is number => m !== null), left = check.not_checked ?? [];
   if (!margins.length) return { ...said, heading: "The core's shear is not judged", lines: left };
-  const low = Math.min(...margins), found = `core shear ${marginText(low)} by the finite element check`;
+  const low = Math.min(...margins), found = `core shear ${marginText(low)}${level && namesLevel(level) ? " at ultimate load" : ""} by the finite element check`;
   const holds = low < 0 ? false : left.some((line) => line.startsWith("The core's shear margin")) ? null : true;
   const yes = so === "fails" ? holds === null ? null : !holds : so === "holds" ? holds : null;
   const heading = holds === null ? `Not shown to hold: ${found}` : yes === null ? capital(found) : `${yes ? "Yes" : "No"}: ${found}`;
@@ -572,14 +599,14 @@ function coreSaid(said: WingSaid, so: AskedVerdict["so"], check: WingFeReport): 
  * Any other answer, and a check that finds nothing short, leave it as it was. */
 export function withCheck(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null): WingSaid {
   if (!check || said.kind !== "result" || ask.route !== "wing-result" || !["verdict", "which", "skin", "web"].includes(ask.topic)) return said;
-  if (ask.core && check.core_shear_worked && check.not_checked?.length) return coreSaid(said, ask.verdict?.so ?? null, check);
+  if (ask.core && check.core_shear_worked && check.not_checked?.length) return coreSaid(said, ask.verdict, check);
   const of = ask.topic === "skin" || ask.topic === "web" ? ask.topic : null, layup = of ? wing?.[of === "skin" ? "skin" : "spar"] : null;
   const cored = of === null || (typeof layup === "object" && layup !== null && !Array.isArray(layup) && Number((layup as Record<string, unknown>).core_thickness) > 0);
   const short = feShort(check, of, cored), hand = typeof said.data.margin === "number" ? said.data.margin : null;
   if (!short || (hand !== null && hand < short.margin)) return said; // the hand calculation's own lowest is lower still: it leads already
   const found = `${short.what} ${marginText(short.margin)} by the finite element check`;
   const so = ask.topic === "which" || ask.verdict?.so === "first" || ask.decides ? null : ask.verdict ? ask.verdict.so : ask.topic === "verdict" ? "holds" : null;
-  const level = ask.verdict?.level, other = level && namesLevel(level) && level.of !== "ultimate"; // the check's margins are at ultimate load
+  const level = ask.verdict?.level, other = level && namesLevel(level) && !(level.of === "ultimate" && level.times === 1); // the check's margins are at ultimate load
   const heading = other ? `${capital(found)}, at ultimate load` : so === "holds" ? `No: ${found}` : so === "fails" ? `Yes: ${found}` : capital(found);
   return { ...said, heading, lines: [`By hand, which does not work all the check does: ${said.heading.replace(/^(Yes|No): /, "")}.`, ...said.lines] };
 }
@@ -658,7 +685,7 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
       // the case's shape at true scale on the model, the root fixed: how far the tip goes is seen where it goes (ADR-0159)
       return {
         ...said("result", `${what} ${shown(top[key])} ${unit}, ${`case ${top.number}`}`,
-          [`The largest of the ${report.cases.length} cases run: ${caseWords(top)}, by the hand calculation.`], { topic: key, value: top[key], case: top.number }),
+          [`The largest of the ${report.cases.length} cases run: ${caseWords(top)}, at limit load, by the hand calculation.`], { topic: key, value: top[key], case: top.number }),
         steps: readSteps(report, `Found the case with the largest tip ${key === "tip_deflection" ? "deflection" : "twist"}`, false).concat("Showed its shape on the wing, at true scale"),
         mark: { member: null, station: null, point: null, case: report.cases.indexOf(top), shape: true },
         suggest: { label: "Which part fails first?", message: "which part fails first?" },
