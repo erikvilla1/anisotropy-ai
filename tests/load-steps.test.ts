@@ -60,7 +60,7 @@ test("what is said right behind a load and not read is asked about, or named as 
   for (const words of ["go to 300", "up it to 260", "add 60", "230 perhaps?", "with a gust on top", "another sixty", "two of them act at once", "that is per bolt row", "I forgot the flap load", "crank it up", "it is higher in a climb"])
     assert.equal(judged("the load is 200 N/mm", words), "asks", words);
   for (const words of ["allow for the wind", "it is not constant", "the crew may overshoot"]) assert.match(ask("the load is 200 N/mm", words, ELASTIC).lines[0], new RegExp(`^You said before: “the load is 200 N/mm”\\. Not counted in the load: “${words}”\\.`), words);
-  for (const words of ["ok, thank you", "the patch has 8 plies", "make the overlap 40 mm", "what is the peel stress?", "one more question", "that is clear"]) {
+  for (const words of ["ok, thank you", "the patch has 8 plies", "make the overlap 40 mm", "what is the peel stress?", "one more question", "that is clear", "what should I change?", "what part should I look at?"]) {
     const said = ask("the load is 200 N/mm", words, ELASTIC);
     assert.equal(said.heading, "Yes, by hand: still elastic at 200 N/mm", words);
     assert.doesNotMatch(whole(said), /Not counted/, words);
@@ -92,4 +92,10 @@ test("the steps themselves: what goes on from the load the talk has come to", ()
   assert.equal(goesOn(step("times", "the load is doubled", 2), [step("change", "add 50 N/mm", 50)], null), false);
   assert.equal(goesOn(step("times", "then double it", 2), [step("change", "add 50 N/mm", 50)], null), true);
   assert.deepEqual([unreadStep("raise the load", true, false), unreadStep("add 50", true, false), unreadStep("allow for the wind", true, false), unreadStep("the patch has 8 plies", true, false), unreadStep("great, thank you", true, false)], ["bare", "some", "aside", "no", "no"]);
+});
+
+test("a stress asked at a multiple of one of two loads gets no number, and is asked which load", () => {
+  const said = ask("is it still elastic at 200 N/mm?", "what is the largest shear at twice the load?");
+  assert.match(said.lines[0], /^2 times which load: the 100 N\/mm stated, which makes 200 N\/mm, or 200 N\/mm, which makes 400 N\/mm\?/);
+  assert.doesNotMatch(whole(said), /12\.65/);
 });

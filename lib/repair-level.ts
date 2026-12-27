@@ -337,7 +337,7 @@ function talked(before: readonly string[], held: RepairHeld, counts: number | un
       }
       if (asks && (kind === "set" ? !asked : ABOUT_REPAIR.test(written))) continue;
       if (!loads.length && level.times === 1 && level.unread === null && !UNREAD_MULTIPLE.test(read)) { // no step that is read
-        const unread = said.length && !(asks && ABOUT_REPAIR.test(written)) ? unreadStep(withoutFactor(written), loadLast, asks) : "no";
+        const unread = said.length && !(asks && ABOUT_REPAIR.test(written)) ? unreadStep(withoutFactor(written), loadLast, /\?$/.test(written) || ASKS.test(written)) : "no";
         loadLast = speaksOfLoad(written) ?? loadLast;
         if (unread === "bare") waits = written;
         else if (unread === "some") { problem ??= `“${quote(written)}” is not read as a load. ${one}`; said.push(written); }
