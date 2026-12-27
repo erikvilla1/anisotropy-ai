@@ -1,7 +1,7 @@
 """What a run really uses, said on every plan's card before the engineer approves it (ADR-0251). Two lists, both made by code:
 
 - `also_uses`: what the run takes that the sentence did not say, each with how it got there (`HOW`): kept from before, an example's,
-  a default standing in for words the plan did not follow, a place other than the one picked, the library's, or a standard setting.
+  a default standing in for words the plan did not follow, a place the sentence points at and does not name (`pointed_at`), the library's, or a standard setting.
   Each page's own module lists these from the setup it sends; the last two kinds are folded under one line on the card.
 - `not_used`: what the sentence says that the run does not take, in the engineer's own words. `not_used` here makes it for every page.
 
@@ -348,6 +348,18 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
     return [_as_typed(phrase, sentence) for phrase in _phrases(said, loose, [at for at in weak if at not in tight or any(re.fullmatch(r"[\s-]", said[min(at[1], b):max(at[0], a)]) for a, b in loose)])]
 
 
+def pointed_at(sentence: str, quote: Any, nouns: Iterable[str], taken_as: str) -> list[str]:
+    """What the sentence points at in a step's quote and does not name ("pull this edge"), each with the place the plan took it as. Only the
+    sentence reaches the planner, never what is picked on the model, so the place is the plan's own reading. `nouns` are the page's words
+    for its places; "this panel" is the part itself and is none of them."""
+    if not taken_as or not isinstance(quote, str):
+        return []
+    noun = "|".join(sorted({re.escape(n) for n in nouns}, key=len, reverse=True))
+    found = [*re.finditer(rf"\b(?:this|these)\s+(?:[a-z0-9.-]+\s+)?(?:{noun})\b(?!-)", _plain(quote)),
+             *re.finditer(r"\b(?:right |just )?here\b(?=\s*(?:$|[.,;:!?]|and\b|then\b|with\b))", _plain(quote))]
+    return [f"“{_as_typed(m.group(), sentence)}” is taken as {taken_as}: what is picked on the model is not read" for m in found]
+
+
 def _as_typed(phrase: str, sentence: str) -> str:
     """A phrase of the plain text as the engineer typed it, with its capitals, its marks and its thousands separators."""
     pattern = "".join(r"\s+" if c == " " else "['’]" if c == "'" else "[\"“”]" if c == '"' else "[-−–]" if c == "-" else c + "(?:,(?=[0-9]))?" if c.isdigit()
@@ -423,6 +435,9 @@ def _beside(said: str, number: _Number, known: set[str]) -> list[tuple[int, int]
     return out
 
 
+_BARE = re.compile(rf"(?:[\s-]+(?!(?:{'|'.join(sorted(map(re.escape, _JOINS), key=len, reverse=True))})(?![\w'’]))[^\s-]+)*")
+
+
 def _phrases(said: str, loose: list[tuple[int, int]], weak: list[tuple[int, int]]) -> list[str]:
     """The unused words and numbers as phrases of the sentence: neighbours joined over the words that join them, never over a comma, a
     stop or a word the run uses. A `weak` word is taken only with a neighbour that is not."""
@@ -442,6 +457,9 @@ def _phrases(said: str, loose: list[tuple[int, int]], weak: list[tuple[int, int]
     for start, end in joined:
         if not any(start <= a and b <= end for a, b in strong):
             continue
+        # "0.0075 in plies on all walls": what follows the last unused word over a joining word is used, and is no part of the phrase
+        last = max(b for a, b in strong if start <= a and b <= end)
+        end = last + (_BARE.match(said[last:end]).end() if last < end else 0)
         text = said[start:end].strip(" ,.;:-")
         if text and text not in out:
             out.append(text)

@@ -85,3 +85,12 @@ def test_two_quantities_are_never_one_value(a, b):
 
 def test_a_heading_gives_its_unit_to_the_list_after_it():
     assert {(v.of, int(v.size)) for v in run_lists.values_of("Strengths in MPa: 1080 fibre tension, 71 in-plane shear")} == {("Pa", 1080 * 10**6), ("Pa", 71 * 10**6)}
+
+
+def test_a_phrase_ends_at_its_last_unused_word():
+    """The first card said "0.0075 in plies on all walls", though all the walls are laid up."""
+    ask = "Lay up IM7/8552 [0/90]2s with 0.0075 in plies on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve"
+    raw = plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"), *PANEL_PLAN["steps"][1:3], step("solve", "solve"))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    assert part_run_lists.not_used(ask, out.steps, [], offer("skin-panel-surface")) == ["0.0075 in plies"]

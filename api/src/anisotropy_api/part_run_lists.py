@@ -254,6 +254,27 @@ def _damage_words(step: dict[str, Any], sentence: str, offer: Offer) -> list[str
     return lines + ([f"The patch: {', '.join(kept)}{KEPT}"] if kept else [])
 
 
+PLACES = ("wall", "walls", "edge", "edges", "end", "ends", "side", "sides", "face", "faces", "hole", "holes", "corner", "rim", "point", "spot", "place", "area", "surface")
+
+
+def _pointed(sentence: str, steps: list[dict[str, Any]], after: dict[str, Any], offer: Offer) -> list[str]:
+    """Where each step took "this edge" or "this wall" to be: the page does not send what is picked."""
+    # a wall's own name and role ("this skin"); a name of every wall is the part itself
+    called = [name for name, walls in offer.names if walls and len(set(walls)) < len(offer.walls)] + [w.role for w in offer.walls.values() if w.role]
+    named = {words[-1] for name in called if (words := re.findall(r"[a-z]+", name.lower()))} - {"part", "panel"}
+    out: list[str] = []
+    for step in steps:
+        on = (step.get("change") or {}).get("on") or []
+        if on and all(isinstance(p, dict) for p in on):
+            place = _place(on, after, offer)[0]
+        elif (at := (step.get("change") or {}).get("at_mm")) is not None:
+            place = _at(at)
+        else:
+            place = part_planner._id_words(list(step.get("regions") or [])) if step.get("regions") else ""
+        out += run_lists.pointed_at(sentence, step.get("quote"), {*PLACES, *named}, place)
+    return out
+
+
 def also_uses(sentence: str, steps: list[dict[str, Any]], unused: Iterable[str], offer: Offer) -> list[dict[str, str]]:
     """What the part's run takes that the sentence did not say, each with how it got there (`run_lists.HOW`). It is read from the setup
     the plan's changes leave, which is the setup its approval makes and the run is sent: whatever is in it that no step made was there
@@ -302,6 +323,7 @@ def also_uses(sentence: str, steps: list[dict[str, Any]], unused: Iterable[str],
     kept += [f"{said[0].upper()}{said[1:]}{KEPT}" for said in (words or f"the setting {key.replace('_', ' ')}" for key, words in others)]
     kept += _damage_words(run, sentence, offer)
     out = [{"how": "kept", "says": says} for says in dict.fromkeys(kept)]
+    out += [{"how": "place", "says": says} for says in dict.fromkeys(_pointed(sentence, steps, after, offer))]
 
     # the library's own values, and a standard setting where none was named
     plies = [p for region in after.get("regions") or [] if isinstance(region, dict) for p in region.get("plies") or [] if isinstance(p, dict)]

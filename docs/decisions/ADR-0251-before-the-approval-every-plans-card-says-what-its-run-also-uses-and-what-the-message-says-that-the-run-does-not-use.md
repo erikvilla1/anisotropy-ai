@@ -23,7 +23,7 @@
 ## Decision
 
 - Every proposed plan's card carries up to two lists, before the approval. An empty list is not shown.
-- **The run also uses**: each value the run takes that the message did not say, in one line with how it got there: kept from before, an example's, a stand-in for something stated that the plan did not take, or a place other than the one picked. The library's values and the standard settings are folded under one line that opens, with their count.
+- **The run also uses**: each value the run takes that the message did not say, in one line with how it got there: kept from before, an example's, a stand-in for something stated that the plan did not take, or a place the message only points at ("this edge"), with what the plan took it as. The library's values and the standard settings are folded under one line that opens, with their count.
 - **You said, and the run does not use**: what the message says that the run does not receive, in the engineer's own words.
 - Code makes both, from what the run is really sent. No model is asked. Nothing in a plan is changed, asked or refused because of them, so no result moves.
 - A number counts as used only where the run receives it, in its own quantity and beside the run's own words. A quote is never proof that a value was used. There is no list of engineering words.
@@ -36,6 +36,7 @@
 The part page, end to end.
 
 - `run_lists.not_used` makes the second list for every page; `part_run_lists.also_uses` makes the first for a part, from the setup the approval would make. `part_planner.with_run_lists` puts both on a proposed plan.
+- What is picked on the model is not sent to the planner, so "this wall" is the plan's own reading; the card says which wall it was taken as (`run_lists.pointed_at`).
 - They are kept in the column `agent_plans.run_lists` (migration 0045) and answered as `also_uses` and `not_used`, each left out when empty.
 - The card is the one every page uses (`PlanFrame`), so another page has only to fill the lists. A kind of value the page does not know is shown among the kept ones and never dropped.
 - A plan with no run in it is headed "You said, and the plan does not use". The folded line reads "And the library's values and standard settings", or "The run also uses the library's values" where nothing stands above it.

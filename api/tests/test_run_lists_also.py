@@ -6,7 +6,7 @@ import copy
 
 import pytest
 
-from anisotropy_api import part_planner, part_run_lists
+from anisotropy_api import part_planner, part_run_lists, run_lists
 
 from test_part_damage_plan import HELD, planned
 from test_part_planner import PANEL_ASK, PANEL_PLAN, checked, offer, plan, step
@@ -122,3 +122,22 @@ def test_a_design_keeps_its_ply_material_only_from_a_layup_that_was_there_before
     _, uses = both(plan(*([] if before else PANEL_PLAN["steps"][:3]), *steps), ask, as_set_up() if before else None)
     assert ("The ply material IM7 / 8552, of the layup there before" in of(uses, "kept")) is before
     assert bool(of(uses, "kept")) is before
+
+
+def test_a_place_pointed_at_and_not_named_is_said_with_the_place_the_plan_took():
+    """The page sends the sentence and never what is picked on the model, so "this edge" is the plan's own reading."""
+    ask = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull this edge with 2 kN, put 10 kPa on this wall and solve"
+    steps = [*PANEL_PLAN["steps"][:2], step("force", "pull this edge with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("pressure", "put 10 kPa on this wall", walls=["W1"], value="10", unit="kPa", side="side_a"), step("solve", "solve")]
+    unused, uses = both(plan(*steps), ask, None)
+    assert unused == []
+    assert of(uses, "place") == ["“this edge” is taken as the end at x = 200 mm: what is picked on the model is not read",
+                                 "“this wall” is taken as W1: what is picked on the model is not read"]
+
+
+@pytest.mark.parametrize("quote, said", [
+    ("Pull this top edge with 2 kN", ["this top edge"]), ("clamp it here, then", ["here"]), ("hold these two edges", ["these two edges"]),
+    ("solve this panel", []), ("this time pull the edge", []), ("the edge at x = 0", []), ("pull this edge-bonded strip", [])])
+def test_only_words_that_point_at_a_place_are_listed(quote, said):
+    lines = run_lists.pointed_at(quote, quote, part_run_lists.PLACES, "W1")
+    assert lines == [f"“{words}” is taken as W1: what is picked on the model is not read" for words in said]
