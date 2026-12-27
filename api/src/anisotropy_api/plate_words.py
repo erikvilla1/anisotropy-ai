@@ -127,7 +127,7 @@ _OF_THE_LOAD = re.compile(r"\b(?:it|load|loads|loading|force|forces|tension|pull
 # numbers beside a load that say nothing of where it lies: a temperature, a time, a rate, a count of steps
 _PASSED = re.compile(r"[-+]?\d[\d.,]*\s*(?:°\s*[CF]?|deg(?:rees?|s)?\b(?:\s*[CF]\b)?|[CFK]\b|s\b|sec(?:onds?)?\b|min(?:utes?)?\b|h(?:ours?|rs?)?\b|mm/min\b|(?:\w+\s+)?(?:steps?|increments?|cycles?|times\s+faster|plies|ply|layers?)\b)", re.I)
 _SHARE = re.compile(  # a percent, a fraction, a side of a coordinate or a factor: the load is not the one written, or not on the whole edge
-    r"\d\s*(?:%|pct\b|percent\b|per\s+cent\b)|[½¼¾⅓⅔⅛]|\d\s+of\s+(?:the|its|it)\b|(?<![\w./])\d+\s*/\s*\d+(?![\w/])|\b[xyz]\s*(?:[<>≤≥]=?|=)\s*[-+]?\d|(?:[x×*]|\btimes|\bmultiplied\s+by|\bdivided\s+by|\bfactor(?:ed)?(?:\s+(?:of|by|is|=))?|\bscaled(?:\s+(?:by|to))?)\s*\d[\d.,]*(?!\s*(?:mm|cm|m|in|inch(?:es)?|ft)\b)"
+    r"\d\s*(?:%|pct\b|percent\b|per\s+cent\b)|[½¼¾⅓⅔⅛]|\d\s+of\s+(?:the|its|it)\b|(?<![\w./])\d+\s*/\s*\d+(?![\w/])|\b[xyz]\s*(?:[<>≤≥]=?|=)\s*[-+]?\d|(?:[x×*]|\btimes|\bmultiplied\s+by|\bdivided\s+by|\bfactor(?:ed)?(?:\s+(?:of|by|is|=))?|\bscaled(?:\s+(?:by|to))?)\s*\d[\d.,]*(?![\d.,])(?!\s*(?:mm|cm|m|in|inch(?:es)?|ft)\b)"
     r"|\b(?:twice|doubled?|halved|tripled?|factored|multiplied|scaled)\b|\b(?:plus|minus|less|\+/-|±)\s*\d", re.I)
 _AT_AN_END = re.compile(r"\b(?:at|near|by|on|next|from|below|above|round|around)\s+(?:to\s+)?(?:its|the|one|either)\s+(?P<side>upper|lower|top|bottom|left|right)(?:most)?(?:\s+(?P<what>end|side|edge|tab))?\b(?!\s*(?:-\s*)?hand|\s+(?:and|or|&)\b)", re.I)
 _ACTS = re.compile(  # a piece that does or asks something of its own
@@ -149,32 +149,90 @@ def _own_sizes(sizes: dict[str, float] | None, region: str, line: bool) -> list[
 
 # With a load per length every other part of the message is another step's words or another matter, or says nothing of the load, the edge or a factor
 _HOLDS = re.compile(r"\b(?:held|hold|fix(?:ed)?|clamp(?:ed|s)?|pin(?:ned)?|support(?:ed|s)?|encastre|built[- ]in|restrain(?:ed)?|free)\b", re.I)
-_QUESTION = re.compile(r"^\s*(?:(?:and|then|please|also)\s+)*(?:what|which|how|where|find|report|tell|give\s+me|show|plot|calculate|compute|check|solve|run|mesh|analy[sz]e|do|does|is|will)\b"
+_QUESTION = re.compile(r"^\s*(?:(?:and|then|please|also)\s+)*(?:(?:at\s+)?what|which|how|where|find|report|tell|give\s+me|show|plot|calculate|compute|check|solve|run|mesh|analy[sz]e|do|does|is|will)\b"
                        r"|\b(?:stress(?:es)?|strains?|deflections?|displacements?|fails?|failure|margin|criterion|modulus|material)\b", re.I)
-_THE_PLATE = re.compile(r"\b(?:plate|laminate|panel|coupon|specimen|hole|layup|lay-up|ply|plies|thick|thickness|diameter)\b", re.I)
+_THE_PLATE = re.compile(r"\b(?:plate|laminate|panel|coupon|specimen|strip|holes?|layup|lay-up|ply|plies|thick|thickness|diameter|mesh|elements?|temperature|material)\b", re.I)
 _KIND_WORDS = re.compile(r"^\W*(?:please|thanks?(?:\s+you)?|ok(?:ay)?|cheers|hi|hello|now|first|next|then)?\W*$|^\W*(?:(?:both|all|each)\s+)?(?:(?:in|carrying|under)\s+)?(?:pure\s+)?(?:tension|compression|shear)\W*$"
                          r"|^\W*(?:with\s+)?0\s*(?:deg(?:rees?)?|°)\s+(?:is\s+)?(?:along|in)\b|^\W*(?:make|set)\s+(?:it|the\s+plate)\s+\d[\d.]*\s*(?:mm|cm|m|in|inch(?:es)?)\s+(?:long|wide|thick)\W*$", re.I)
-_POINTS_BACK = re.compile(r"\b(?:it|that|this|(?:the|this)\s+(?:line\s+)?(?:load|force|tension|pull)|loaded)\b", re.I)
+_MATTER = re.compile(  # a clause of the material, the layup alone: "E1 = 135 GPa", "AS4/8552", "[0/90]3s"
+    r"^\W*(?:(?:E|G|v|nu|ν|X|Y|S|F)[_ ]?(?:[1-3xyzLT]{1,2}|[1-3xyLT]?[tcTC]|LT|TT)?\s*=?\s*\.?\d[\d.,]*\s*(?:GPa|MPa|Pa|[Mk]si|psi)?\s*)+\W*$|^\W*(?:(?:[Tt]he\s+)?[Mm]aterial\s+(?:is\s+)?)?[A-Z]{1,4}\d{1,4}\w*/\d{3,4}(?:-\d+)?\W*$|^\s*\[[-+±/\d\s,()]+\]\s*\d*\s*[sS]?\s*$")
+_AXES = re.compile(r"^\W*[xy]\s+(?:is\s+)?along\s+(?:the\s+)?\d[\d.]*\s*(?:mm|cm|m|in)?(?:\s+(?:side|edge))?\W*$", re.I)
+_HOLE = re.compile(r"\bholes?\b", re.I)
+_HOLE_PLACE = re.compile(r"^\W*(?:(?:its|their|the)\s+cent(?:re|er)s?\s+(?:is\s+|are\s+)?)?\d[\d.]*\s*(?:mm|cm|m|in|inch(?:es)?)?(?:\s+from\s+the\s+(?:left|right|top|bottom)(?:\s+(?:end|edge|side))?)?\W*$", re.I)
+_POINTS_BACK = re.compile(r"\b(?:it|that|this|these|those|(?:the|this)\s+(?:line\s+)?(?:load|force|tension|pull)|loaded)\b", re.I)
 
 
-def _says_more(text: str, pieces: list[_Piece], spot: _Spot) -> bool:
-    """Whether another part of the message may say more of a load per length ("The loaded length is 70 mm.", "Double it.")."""
+def _of_a_hole(text: str, pieces: list[_Piece], at: int) -> bool:
+    """Whether the clause runs on from a hole of its own sentence, with only the hole's places between ("two holes on its center line, 60 mm and 180 mm from the left end")."""
+    if not _HOLE_PLACE.match(text[pieces[at].start:pieces[at].end]):
+        return False
+    for piece in reversed(pieces[:at]):
+        if piece.sentence != pieces[at].sentence:
+            return False
+        part = text[piece.start:piece.end]
+        if _HOLE.search(part):
+            return True
+        if not _HOLE_PLACE.match(part):
+            return False
+    return False
+
+
+_L = r"\d[\d.,]*\s*(?:mm|cm|m|in|inch(?:es)?|ft)\b"
+_BODY = r"(?:plate|laminate|panel|coupon|specimen)"
+_SIZE_SAID = re.compile(  # a number bound to the size of something that is no load: "2 mm thick", "a 20 mm hole", "200 x 100 mm", "3 mm elements", "5 mm from the hole"
+    rf"{_L}\s*(?:[-\s]*(?:thick(?:ness)?|plies|ply|layers?|holes?|dia(?:meter)?|radius|elements?|mesh|(?:central|circular|round|open)\s+hole)\b)(?:\s+(?:diameter\s+)?holes?\b)?|\b(?:thickness|diameter|dia|radius|mesh|(?:element|mesh)\s+size)(?:\s+(?:of|is|to|at|=))?\s*[=:]?\s*{_L}"
+    rf"|\bhole\s+(?:of|is|=)\s*{_L}|\b(?:ply|plies)\s*\.?{_L}|\bin\s+(?:ply|layer)\s+\d+\b|{_L}\s+(?:away\s+)?from\s+the\s+hole(?:\s+edge)?\b|\bat\s+the\s+hole(?:\s+edge)?\b|\b(?:at|to)\s+(?:0|zero)(?:\s*mm)?\s*$|\b(?:is|are)\s+the\s+(?:factor\s+of\s+safety|safety\s+factor|margin(?:\s+of\s+safety)?)\s+(?:above|below|over|under|at\s+least|(?:more|less|greater|higher|lower)\s+than)\s+\d[\d.]*|\d[\d.]*\s*(?:mm)?\s*(?:x|×|by)\s*{_L}", re.I)
+_LONG_OR_WIDE = re.compile(rf"{_L}\s*(?:long|wide|tall|high|in\s+[xy]|(?:in\s+)?(?:width|length))\b|\b(?:width|length)(?:\s+(?:of|is|to|=))?\s*{_L}", re.I)
+_MIDDLE = re.compile(rf"\b(?:at|in|on|near|around|by|next\s+to|along)\s+(?:(?:its|the|each|every)\s+)?(?:(?:cent(?:re|er)|middle|mid-?span)(?:\s*-?line)?|holes?(?:'s)?(?:\s+edge)?|edge\s+of\s+the\s+hole|fib(?:re|er)s?|ply|plies|layers?|[xyz])\b(?:\s+of\s+the\s+{_BODY}\b)?", re.I)
+_WHOLE_EDGES = re.compile(r"\b(?:the\s+)?(?:left|right|top|bottom)(?:\s+(?:and|or)\s+(?:left|right|top|bottom))*(?:[-\s]*hand)?\s+(?:edges?|sides?|ends?)\b|\bEdge-(?:Left|Right|Top|Bottom)\b|\b(?:along|on|at)\s+(?:all|both)\s+(?:the\s+)?(?:two\s+|four\s+)?(?:edges|sides|ends)\b|\b(?:at|on)\s+(?:the\s+)?(?:left|right|top|bottom)\b(?=\W*$|\s+(?:and|or)\b)|\b(?:left|right|top|bottom)\s+(?=(?:is\s+)?(?:held|clamped|fixed|pinned|free|supported)\b)", re.I)
+_EXTENT = re.compile(  # a word that may say where a load lies or how far it runs
+    r"\b(?:half|halves|quarter|third|part|parts|partly|partial(?:ly)?|portion|section|segment|zone|region|area|patch|strip|band|stretch|bit|corner|lower|upper|top|bottom|left|right|outer|inner|middle|cent(?:re|er)|rest|remainder|remaining|bare|only|just|through|across|over|along|within|inside|outside|covers?|covered|covering|near|next|beside|between|until|except|but|otherwise|where|when|if|instead|same|again|repeat(?:ed)?|also\s+on|hole\s+to\s+hole|(?:is|are)\s+(?:pulled|pushed|stretched)|edge|end|side)\b", re.I)
+_OPENS = re.compile(  # a clause that opens as the load's place would, on no whole edge and no plate
+    rf"\W*(?:and\s+)?(?:on|for|at|in|by|from|to|up|down|next|near)\b(?!\s+(?:a|an|the|this|my|our)\s+(?:(?!strip)[\w/-]+\s+){{0,3}}{_BODY}\b|\s+(?:what|which)\b|\s+(?:(?:the|its)\s+)?(?:left|right|top|bottom)\s+(?:edge|side)\b|\s+(?:all|both)\b)", re.I)
+_RUN_IT = re.compile(r"\b(?:solve|run|mesh|check|analy[sz]e|calculate|compute)\s+(?:it|this|that)\b|\b(?:does|will|would|can)\s+it\b", re.I)
+_A_STRIP = re.compile(r"^\W*(?:an?\s+)?(?:\S+\s+){0,2}strip\b(?!\s+of\b)", re.I)
+
+
+_THE_PLATE_IS = re.compile(rf"\W*(?:(?:the|a|this|my|our)\s+)?{_BODY}\b", re.I)
+
+
+def _blank(pattern: re.Pattern[str], text: str) -> str:
+    return pattern.sub(lambda m: " " * len(m.group()), text)
+
+
+def _on_extent(part: str, before: bool, whole_edges: bool, plate: bool, sizes: dict[str, float] | None) -> bool:
+    """Whether a clause may say where a load lies, how far it runs or by what it is multiplied, once the sizes, plies, times and temperatures it gives of other things are taken out. `plate`: it speaks of the plate itself, whose length and width may be said (after the load only as they are)."""
+    if _OPENS.match(part):
+        return True
+    for pattern in (*((_A_STRIP,) if before else ()), _LAYUP, _PASSED, _SIZE_SAID, _MIDDLE, _RUN_IT, *((_WHOLE_EDGES,) if whole_edges else ())):
+        part = _blank(pattern, part)
+    if plate or before and not _EXTENT.search(part):
+        known = list((sizes or {}).values())
+        for m in list(_LONG_OR_WIDE.finditer(part)):
+            number = _NUMBER.search(part, m.start())
+            unit = _unit_beside(part, number.end()) if number else None
+            said = number_of(number.group()) if number else None
+            if before or not known or unit and said is not None and any(abs(float(said) * unit[0].size - size) <= 1e-6 * size for size in known):
+                part = part[:m.start()] + " " * (m.end() - m.start()) + part[m.end():]
+    if _POINTS_BACK.search(part) or _SHARE.search(part) or _EXTENT.search(part):
+        return True
+    return any(not (unit := _unit_beside(part, m.end())) or not (_related(unit[0], "force") or _related(unit[0], "pressure")) for m in _NUMBER.finditer(part))
+
+
+def _says_more(text: str, pieces: list[_Piece], spot: _Spot, sizes: dict[str, float] | None) -> bool:
+    """Whether another part of the message may say more of a load per length ("The loaded length is 70 mm.", "Double it."). Only a part that is known to be of another matter, and has no word
+    or number left over on where a load lies, is passed; everything else asks."""
     for i, piece in enumerate(pieces):
         part = text[piece.start:piece.end]
-        if i == spot.piece or _KIND_WORDS.match(part) or _QUESTION.search(part) and not _SHARE.search(_PASSED.sub(" ", part)):
+        if i == spot.piece or _KIND_WORDS.match(part) or _MATTER.match(part) or i < spot.piece and _AXES.match(part) or piece.sentence != pieces[spot.piece].sentence and _of_a_hole(text, pieces, i):
             continue
-        units = [unit[0] for m in _NUMBER.finditer(text, piece.start, piece.end) if (unit := _unit_beside(text, m.end()))]
-        back = bool(_POINTS_BACK.search(part)) or bool(_SHARE.search(_LAYUP.sub(" ", _PASSED.sub(" ", part))))
-        if any(_related(unit, "force") or _related(unit, "pressure") for unit in units) and (_names(part) or _THE_PLATE.search(part)) and not back:
-            continue  # another load, on its own region
-        if _HOLDS.search(part) and _names(part) and not back:
+        before = i < spot.piece
+        load = any((unit := _unit_beside(text, m.end())) and (_related(unit[0], "force") or _related(unit[0], "pressure")) for m in _NUMBER.finditer(text, piece.start, piece.end))
+        named = load and bool(_names(part)) or bool(_HOLDS.search(part))  # another load on its own region, or a hold
+        asks = bool(_QUESTION.search(part))
+        plate = any(_THE_PLATE_IS.match(text[p.start:p.end]) for p in pieces[:i + 1] if p.sentence == piece.sentence)  # "The plate is 350 mm long and 120 mm wide."
+        if (named or asks or plate or _THE_PLATE.search(part) or before) and not _on_extent(part, before, named or asks, plate, sizes) and (load or not re.search(r"\b(?:carr(?:y|ies)|takes?|sees)\b", part, re.I)):
             continue
-        if _THE_PLATE.search(part) and not back and not re.search(r"\bonly\b", part, re.I):
-            continue
-        if any(unit.dims == _LENGTH for unit in units) and i < spot.piece and any(_THE_PLATE.search(text[p.start:p.end]) for p in pieces if p.sentence == piece.sentence) and not back:
-            continue  # "a plate 120 mm wide, 350 mm long, ..."
-        if i < spot.piece and not units and not back and not re.search(r"\d|\b(?:only|half|twice|double|per)\b", part, re.I):
-            continue  # what is said before the load, with no number
         return True
     return False
 
@@ -338,7 +396,7 @@ def _not_plain(text: str, pieces: list[_Piece], spot: _Spot, region: str, line: 
                "part": f"the sentence gives {said} on part of the edge or changing along it, and a force here is spread evenly over the whole edge"}
     piece = pieces[spot.piece]
     home = text[piece.start:piece.end]
-    if line and _says_more(text, pieces, spot):
+    if line and _says_more(text, pieces, spot, sizes):
         return reasons["part"]
     if _by_number(text, piece, region, line, spot.at, sizes):
         return reasons["part"]
@@ -378,7 +436,7 @@ def _not_plain(text: str, pieces: list[_Piece], spot: _Spot, region: str, line: 
             if line and (loads or (words := _unread(rest, line))):
                 return reasons["part"]
         elif i == spot.piece - 1:
-            if not _OTHER_MATTER.search(part) and (hint := _hinted(rest, others, line)):
+            if not _OTHER_MATTER.search(part) and (same or not _of_a_hole(text, pieces, i)) and (hint := _hinted(rest, others, line)):
                 return reasons[hint]
         elif not loads and _IT_IS.match(part) and _by_number(text, other, region, line, -1, sizes, home):
             return reasons["part"]

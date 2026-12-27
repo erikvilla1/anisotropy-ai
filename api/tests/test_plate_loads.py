@@ -210,6 +210,86 @@ def test_a_load_per_length_stands_beside_other_matters(more):
     assert planned(text, "2", "kN/cm").ok and guarded(text, "2", "kN/cm").loads, text
 
 
+@pytest.mark.parametrize("text", [
+    "Panel 300 by 200 mm, simply supported on all four edges, with a running load of 2 kN/cm along the right edge. AS4/8552, 0.19 mm plies, [0/90]3s, 0 deg along the 300 mm side. At what load does it buckle?",
+    "A strip has two 8 mm holes on its center line, 60 mm and 180 mm from the left end. The right edge is pulled by 2 kN/cm. Find the largest ply stress. E1 = 135 GPa, E2 = 9 GPa, v12 = .31",
+    "panel 320x200 mm, x along 320. 25 mm dia hole, its centre 80 mm from the left edge and 100 mm from the bottom. Right edge 2 kN/cm tension. first ply failure?"])
+def test_a_whole_statement_with_a_load_per_length_stands(text):
+    form = {"test": "plate", "units": "mm-MPa", "width": "200", "length": "300", "hole_diameter": "25"}
+    force = {"tool": "force", "args": {"region": "Edge-Right", "value": "2", "unit": "kN/cm", "dof": 1}, "quote": text, "derived": None}
+    checked = planner.check_plan({"steps": [force], "question": None, "unread": []}, text, {"form": form, "plate": {"supports": [], "loads": [], "regions": []}})
+    assert not any("per length" in reason or "part of the edge" in reason for reason in checked.reasons), checked.reasons
+
+
+@pytest.mark.parametrize("more", [", 60 mm from the left end", ". The plate has a hole. It is loaded 60 mm from the left end", ". y along 70 mm"])
+def test_a_place_with_no_hole_beside_it_is_asked_about(more):
+    text = f"pull the right edge with 2 kN/cm{more}"
+    assert not planned(text, "2", "kN/cm").ok and guarded(text, "2", "kN/cm").loads == []
+
+
+def asked_about_the_load(text):
+    form = {"test": "plate", "units": "mm-MPa", "width": "120", "length": "350", "hole_diameter": "25"}
+    force = {"tool": "force", "args": {"region": "Edge-Right", "value": "2", "unit": "kN/cm", "dof": 1}, "quote": text, "derived": None}
+    checked = planner.check_plan({"steps": [force], "question": None, "unread": []}, text, {"form": form, "plate": {"supports": [], "loads": [], "regions": []}})
+    return any("part of the edge" in reason or "per length" in reason or "does not know" in reason for reason in checked.reasons)
+
+
+@pytest.mark.parametrize("text", [
+    "pull the right edge with 2 kN/cm. On a 70 mm strip.",
+    "pull the right edge with 2 kN/cm. The coupon is gripped on 60 mm of it.", "pull the right edge with 2 kN/cm. The specimen carries two of these.", "pull the right edge with 2 kN/cm. The plies stop 60 mm short.",
+    "pull the right edge with 2 kN/cm. Mesh it finer on the loaded 60 mm.", "pull the right edge with 2 kN/cm. The plate is 120 mm wide at the pulled 60 mm.", "pull the right edge with 2 kN/cm, on a strip 70 mm wide", "pull the right edge with 2 kN/cm. On 70 mm of the plate.",
+    "pull the right edge with 2 kN/cm. Over 70 mm of the panel.", "pull the right edge with 2 kN/cm. Along the plate for 70 mm.", "pull the right edge with 2 kN/cm. Just the 70 mm by the hole.",
+    "pull the right edge with 2 kN/cm. Next to the hole, 30 mm.", "pull the right edge with 2 kN/cm. The coupon carries 5 plies of that.",
+    "pull the right edge with 2 kN/cm. On the left half of the laminate.", "pull the right edge with 2 kN/cm. Through the thickness.", "pull the right edge with 2 kN/cm. A strip of 70 mm.",
+    "pull the right edge with 2 kN/cm. Plate is held, 70 mm of it.", "pull the right edge with 2 kN/cm. What is the stress with 70 mm of the edge?",
+    "pull the right edge with 2 kN/cm. Find the stress for a 70 mm strip.", "pull the right edge with 2 kN/cm. Show the stress when 40 mm is pulled.",
+    "pull the right edge with 2 kN/cm. Run it on 70 mm.", "pull the right edge with 2 kN/cm. Solve for the top 70 mm.", "pull the right edge with 2 kN/cm. Clamp the left edge over 70 mm.",
+    "pull the right edge with 2 kN/cm. There is a hole at the left end, 70 mm.", "pull the right edge with 2 kN/cm. Bottom half of the plate is bare.",
+    "pull the right edge with 2 kN/cm. Stress is over the lower 70 mm.", "pull the right edge with 2 kN/cm. Do the lower half.", "pull the right edge with 2 kN/cm. Do 70 mm.",
+    "pull the right edge with 2 kN/cm. Is on 70 mm.", "pull the right edge with 2 kN/cm. Material covers 70 mm.", "pull the right edge with 2 kN/cm. Report the stress, 70 mm in.",
+    "Over 70 mm, pull the right edge with 2 kN/cm", "On the top 70 mm, pull the right edge with 2 kN/cm", "On a 70 mm strip, pull the right edge with 2 kN/cm",
+    "On a strip of the plate 70 mm wide, pull the right edge with 2 kN/cm", "The strip is 70 mm. pull the right edge with 2 kN/cm", "70 mm of the plate. pull the right edge with 2 kN/cm",
+    "Near the hole, pull the right edge with 2 kN/cm", "For the upper half of the plate pull the right edge with 2 kN/cm", "pull the right edge with 2 kN/cm. Hold the lower 70 mm of the edge.",
+    "pull the right edge with 2 kN/cm. The clamp leaves 70 mm loaded.", "pull the right edge with 2 kN/cm. It is fixed at 70 mm.", "pull the right edge with 2 kN/cm. Clamped below 70 mm.",
+    "pull the right edge with 2 kN/cm. The plate is loaded over its lower part.", "pull the right edge with 2 kN/cm. Plate edge 70 mm.",
+    "pull the right edge with 2 kN/cm. Thickness of 70 mm is pulled.", "pull the right edge with 2 kN/cm. The mesh is loaded in 3 mm elements.",
+    "pull the right edge with 2 kN/cm. Mesh for the lower third.", "pull the right edge with 2 kN/cm. What about 1.5 of that?", "pull the right edge with 2 kN/cm. Report stress at 1.5 times.",
+    "pull the right edge with 2 kN/cm. Ply 3 takes it.", "pull the right edge with 2 kN/cm. Only 4 plies take it.", "pull the right edge with 2 kN/cm. The hole is at the edge, load clear of it.",
+    "pull the right edge with 2 kN/cm. The plate is 70 mm there.", "pull the right edge with 2 kN/cm. The panel sees 80% of that.", "pull the right edge with 2 kN/cm. Two such loads.",
+    "pull the right edge with 2 kN/cm. Repeat on the plate.", "pull the right edge with 2 kN/cm. The load stops at the hole.",
+    "pull the right edge with 2 kN/cm. The plate is loaded from 20 to 90 mm.", "pull the right edge with 2 kN/cm. Pull 3 kN on the top 70 mm.", "pull the right edge with 2 kN/cm. And 1 kN/cm more.",
+    "pull the right edge with 2 kN/cm. Laminate factor 1.5.", "pull the right edge with 2 kN/cm. Safety factor 1.5.", "pull the right edge with 2 kN/cm. Hole to hole.",
+    "pull the right edge with 2 kN/cm. From the hole up.", "pull the right edge with 2 kN/cm. Between the holes.", "pull the right edge with 2 kN/cm. The grips are 70 mm.",
+    "pull the right edge with 2 kN/cm. Tab width 70 mm.", "pull the right edge with 2 kN/cm. Loaded width 70 mm.", "pull the right edge with 2 kN/cm. Width 70 mm.",
+    "pull the right edge with 2 kN/cm. 70 mm wide.", "pull the right edge with 2 kN/cm. The panel is 70 mm wide.", "pull the right edge with 2 kN/cm. The panel is 7 cm wide.",
+    "pull the right edge with 2 kN/cm. Material is loaded over 70 mm.", "pull the right edge with 2 kN/cm. The plate is 350 mm long and pulled on 70 mm.",
+    "pull the right edge with 2 kN/cm. The plate is 120 mm wide, 70 mm of it loaded.", "pull the right edge with 2 kN/cm. Does it cover 70 mm?",
+    "pull the right edge with 2 kN/cm. Can it stop at 70 mm?", "pull the right edge with 2 kN/cm. Material thickness 2 mm on the lower half.",
+    "pull the right edge with 2 kN/cm. Compute this for a 70 mm length."])
+def test_a_part_that_speaks_of_the_plate_or_a_result_may_still_say_where_the_load_lies(text):
+    assert asked_about_the_load(text)
+
+
+@pytest.mark.parametrize("text", [
+    "pull the right edge with 2 kN/cm. The plate is 2 mm thick.", "pull the right edge with 2 kN/cm. Find the peak stress at the hole.", "pull the right edge with 2 kN/cm. The hole is 25 mm.",
+    "pull the right edge with 2 kN/cm. Report the stress 5 mm from the hole.", "pull the right edge with 2 kN/cm. Report the displacement at the middle of the plate.",
+    "pull the right edge with 2 kN/cm. Mesh it with 3 mm elements.", "pull the right edge with 2 kN/cm. Use a 2 mm mesh.", "pull the right edge with 2 kN/cm. The left edge is held in x.",
+    "pull the right edge with 2 kN/cm. Clamp the left edge and leave the top and bottom edges free.",
+    "pull the right edge with 2 kN/cm. The left edge is fixed. The plate is 2 mm thick with a 25 mm hole.", "pull the right edge with 2 kN/cm. Then solve it.",
+    "pull the right edge with 2 kN/cm. What is the largest stress at the hole?", "pull the right edge with 2 kN/cm. How much does the right edge move?",
+    "pull the right edge with 2 kN/cm. Temperature is 80 C.", "pull the right edge with 2 kN/cm. Which ply fails first?", "pull the right edge with 2 kN/cm. The layup is [0/90]2s.",
+    "pull the right edge with 2 kN/cm. Pull the top edge with 1 kN/cm.", "pull the right edge with 2 kN/cm. Thanks.", "pull the right edge with 2 kN/cm. The plate is 350 mm long and 120 mm wide.",
+    "pull the right edge with 2 kN/cm. Use the Tsai-Wu criterion.", "pull the right edge with 2 kN/cm. Material is AS4/3501-6.", "pull the right edge with 2 kN/cm. Find the margin of safety.",
+    "pull the right edge with 2 kN/cm. At what load does it fail?", "pull the right edge with 2 kN/cm. Will it buckle?", "pull the right edge with 2 kN/cm. The panel is 12 cm wide.",
+    "pull the right edge with 2 kN/cm. The plate is 120 mm wide, 350 mm long and 2 mm thick.", "pull the right edge with 2 kN/cm. The material is T300/5208.",
+    "The plate is 120 x 350 mm with a 25 mm hole. pull the right edge with 2 kN/cm", "Clamp the left edge and pull the right edge with 2 kN/cm",
+    "I have a plate 120 mm wide and 350 mm long. The left edge is clamped. pull the right edge with 2 kN/cm. What is the peak stress?", "Please pull the right edge with 2 kN/cm",
+    "For a plate 2 mm thick with a 25 mm hole, pull the right edge with 2 kN/cm", "pull the right edge with 2 kN/cm and hold the left edge at 0 mm",
+    "pull the right edge with 2 kN/cm. What is the stress at the hole edge?", "pull the right edge with 2 kN/cm. Is the factor of safety above 1.5?"])
+def test_a_known_other_matter_is_not_asked_about(text):
+    assert not asked_about_the_load(text)
+
+
 def test_a_load_per_length_goes_with_its_own_edge_after_the_plans_size_step():
     text = "make the plate 500 mm long and pull the right edge with 2 kN/cm over the 300 mm edge"
     size = {"tool": "size", "args": {"key": "length", "value": "500", "unit": "mm"}, "quote": "make the plate 500 mm long", "derived": None}
