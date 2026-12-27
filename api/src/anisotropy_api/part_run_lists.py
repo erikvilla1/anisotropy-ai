@@ -67,7 +67,7 @@ def not_used(sentence: str, steps: list[dict[str, Any]], unread: Iterable[str], 
         return []
     runs = [kind for s in steps if (kind := kind_of(s)) in part_planner.RUNS]
     words = tool_list.step_words("part_planner", part_planner.RUNS, "part")
-    held = [entry["says"] for entry in also_uses(sentence, steps, [], offer)]
+    held = [entry["says"] for entry in also_uses(sentence, steps, [], offer) if entry["how"] != "standard"]  # a setting nobody chose holds no number
     return run_lists.not_used(sentence, steps, runs=part_planner.RUNS, unread=unread, lengths_mm=account.part_lengths(offer.part_map),
                               run_words=[words[t][0] for t in dict.fromkeys(runs)], names=words_for(sentence, steps, offer), holds=held)
 

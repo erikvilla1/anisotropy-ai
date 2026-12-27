@@ -82,7 +82,65 @@
   "withheld": false,
   "run_id": null,
   "cases": [],
-  "case": null
+  "case": null,
+  "also_uses": [
+   {
+    "how": "example",
+    "says": "Shape: half span 2 m, chord 0.45 m, NACA 2412, spars at 25 % and 65 % of the chord, ribs every 0.5 m, the example's"
+   },
+   {
+    "how": "example",
+    "says": "Skin: [0/45/-45/0]s on a core 6 mm thick (48 kg/m³, modulus 500 MPa, shear modulus 300 MPa, shear strength 1.5 MPa), the example's"
+   },
+   {
+    "how": "example",
+    "says": "Spar webs: [45/-45/0/0]s, the example's"
+   },
+   {
+    "how": "kept",
+    "says": "Spar caps: 0.045 m wide in front, 0.045 m at the rear, kept from before"
+   },
+   {
+    "how": "example",
+    "says": "Ribs: [45/-45]s, the example's"
+   },
+   {
+    "how": "example",
+    "says": "Flight loads: gross weight 2700 N, load factors 3.8 and −1.52, altitudes 0 and 3000 m, equivalent airspeeds in m/s: stall with flaps 20, stall clean 23, cruise 50, dive 70, flutter 84, positive maneuver 44.8, negative maneuver 28.4, the example's"
+   },
+   {
+    "how": "example",
+    "says": "Gusts: 15.24 m/s at cruise and 7.62 m/s at dive, lift slope 5 per radian on a wing area of 1.8 m², the example's"
+   },
+   {
+    "how": "example",
+    "says": "Aileron from 1.2 to 1.9 m from the root: lift change 0.3 down and −0.3 up, moment change −0.06 and 0.06, 0.6667 of the load factor in a rolling pull-up, the example's"
+   },
+   {
+    "how": "example",
+    "says": "Airfoil: aerodynamic center at 25 % of the chord, pitching moment coefficient −0.05, lift slope 6 per radian, the example's"
+   },
+   {
+    "how": "example",
+    "says": "Ultimate factor 1.5, proof factor 1.25, judged by the maximum stress criterion, the example's"
+   },
+   {
+    "how": "example",
+    "says": "Ply material IM7 / 8552 on its B-basis strengths, the example's"
+   },
+   {
+    "how": "library",
+    "says": "IM7 / 8552, the library's (NCAMP 2019 · normalized means): E1 158.5 GPa, E2 8.963 GPa, G12 4.688 GPa, nu12 0.316; strengths F1t 2228 MPa, F1c 1504 MPa, F2t 52.33 MPa, F2c 251.3 MPa, F6 79.08 MPa (NCAMP 2019 · B-basis); 0.18288 mm a ply; density 1580 kg/m³"
+   },
+   {
+    "how": "standard",
+    "says": "An element size of 40 mm in the finite element model, which the software sets"
+   },
+   {
+    "how": "standard",
+    "says": "Layup design rules the software sets, as the wing sets none: at least 10 % of each angle, at most 4 plies of one angle in a row, a run-out of 20 to 1 at a ply drop, at most 2 plies ending at one place"
+   }
+  ]
  },
  "project": {
   "id": "5d1f2c3a-7777-4888-9999-000000000002",
@@ -390,7 +448,7 @@
       ]
      },
      "passes": true,
-     "seconds": 0.3311411529975885,
+     "seconds": 0.11751663500001541,
      "design": {
       "mass": 3.0566765118321637,
       "mass_skins": 1.2501480981597624,
@@ -509,9 +567,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 12.027032550300069,
-         "margin_ultimate": 7.0180217002000465,
-         "margin_proof": 8.621626040240056,
+         "strength_ratio": 12.027032550300074,
+         "margin_ultimate": 7.01802170020005,
+         "margin_proof": 8.62162604024006,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -584,9 +642,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 12.0830182515893,
-         "margin_ultimate": 7.0553455010595325,
-         "margin_proof": 8.66641460127144,
+         "strength_ratio": 12.083018251589305,
+         "margin_ultimate": 7.055345501059536,
+         "margin_proof": 8.666414601271445,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -659,9 +717,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 13.008213070795472,
-         "margin_ultimate": 7.6721420471969815,
-         "margin_proof": 9.406570456636377,
+         "strength_ratio": 13.00821307079548,
+         "margin_ultimate": 7.672142047196987,
+         "margin_proof": 9.406570456636384,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -734,9 +792,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 14.345749506440526,
-         "margin_ultimate": 8.563833004293684,
-         "margin_proof": 10.47659960515242,
+         "strength_ratio": 14.345749506440532,
+         "margin_ultimate": 8.563833004293688,
+         "margin_proof": 10.476599605152426,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -809,9 +867,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 15.805704072646579,
-         "margin_ultimate": 9.537136048431053,
-         "margin_proof": 11.644563258117262,
+         "strength_ratio": 15.805704072646586,
+         "margin_ultimate": 9.537136048431057,
+         "margin_proof": 11.64456325811727,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -884,9 +942,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 3.179646231350188,
-         "margin_ultimate": 1.1197641542334584,
-         "margin_proof": 1.5437169850801502,
+         "strength_ratio": 3.1796462313501896,
+         "margin_ultimate": 1.1197641542334598,
+         "margin_proof": 1.5437169850801515,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -959,9 +1017,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 3.269461665995662,
-         "margin_ultimate": 1.1796411106637748,
-         "margin_proof": 1.6155693327965297,
+         "strength_ratio": 3.2694616659956632,
+         "margin_ultimate": 1.1796411106637756,
+         "margin_proof": 1.6155693327965306,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1034,9 +1092,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 7.656589110015588,
-         "margin_ultimate": 4.104392740010392,
-         "margin_proof": 5.1252712880124704,
+         "strength_ratio": 7.656589110015592,
+         "margin_ultimate": 4.104392740010394,
+         "margin_proof": 5.125271288012473,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1109,9 +1167,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 7.001268263637466,
-         "margin_ultimate": 3.6675121757583105,
-         "margin_proof": 4.6010146109099725,
+         "strength_ratio": 7.00126826363747,
+         "margin_ultimate": 3.667512175758313,
+         "margin_proof": 4.601014610909976,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1184,9 +1242,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 5.345325958112724,
-         "margin_ultimate": 2.563550638741816,
-         "margin_proof": 3.2762607664901795,
+         "strength_ratio": 5.345325958112727,
+         "margin_ultimate": 2.563550638741818,
+         "margin_proof": 3.2762607664901813,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1259,9 +1317,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 30.002720255675307,
-         "margin_ultimate": 19.001813503783538,
-         "margin_proof": 23.002176204540245,
+         "strength_ratio": 30.00272025567532,
+         "margin_ultimate": 19.00181350378355,
+         "margin_proof": 23.002176204540255,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1334,9 +1392,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 6.809649654306273,
-         "margin_ultimate": 3.5397664362041814,
-         "margin_proof": 4.447719723445018,
+         "strength_ratio": 6.809649654306276,
+         "margin_ultimate": 3.539766436204184,
+         "margin_proof": 4.4477197234450205,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1409,9 +1467,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 125.39129464186273,
-         "margin_ultimate": 82.59419642790849,
-         "margin_proof": 99.31303571349018,
+         "strength_ratio": 125.39129464186279,
+         "margin_ultimate": 82.59419642790853,
+         "margin_proof": 99.31303571349022,
          "station": 0.0,
          "member": "rear spar",
          "ply_angle": null,
@@ -1484,9 +1542,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 12.0803573213983,
-         "margin_ultimate": 7.053571547598866,
-         "margin_proof": 8.664285857118639,
+         "strength_ratio": 12.080357321398305,
+         "margin_ultimate": 7.053571547598869,
+         "margin_proof": 8.664285857118644,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1559,9 +1617,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 14.09045862881653,
-         "margin_ultimate": 8.393639085877686,
-         "margin_proof": 10.272366903053223,
+         "strength_ratio": 14.090458628816537,
+         "margin_ultimate": 8.393639085877691,
+         "margin_proof": 10.272366903053229,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1634,9 +1692,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 4.707657452801007,
-         "margin_ultimate": 2.1384383018673376,
-         "margin_proof": 2.7661259622408054,
+         "strength_ratio": 4.707657452801009,
+         "margin_ultimate": 2.1384383018673394,
+         "margin_proof": 2.7661259622408076,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1709,9 +1767,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 4.927578853588469,
-         "margin_ultimate": 2.2850525690589794,
-         "margin_proof": 2.9420630828707752,
+         "strength_ratio": 4.9275788535884715,
+         "margin_ultimate": 2.285052569058981,
+         "margin_proof": 2.942063082870777,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1784,9 +1842,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 12.027032550300069,
-         "margin_ultimate": 7.0180217002000465,
-         "margin_proof": 8.621626040240056,
+         "strength_ratio": 12.027032550300074,
+         "margin_ultimate": 7.01802170020005,
+         "margin_proof": 8.62162604024006,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1859,9 +1917,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 12.0830182515893,
-         "margin_ultimate": 7.0553455010595325,
-         "margin_proof": 8.66641460127144,
+         "strength_ratio": 12.083018251589305,
+         "margin_ultimate": 7.055345501059536,
+         "margin_proof": 8.666414601271445,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -1934,9 +1992,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 13.008213070795472,
-         "margin_ultimate": 7.6721420471969815,
-         "margin_proof": 9.406570456636377,
+         "strength_ratio": 13.00821307079548,
+         "margin_ultimate": 7.672142047196987,
+         "margin_proof": 9.406570456636384,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2009,9 +2067,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 14.345749506440526,
-         "margin_ultimate": 8.563833004293684,
-         "margin_proof": 10.47659960515242,
+         "strength_ratio": 14.345749506440532,
+         "margin_ultimate": 8.563833004293688,
+         "margin_proof": 10.476599605152426,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2084,9 +2142,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 15.805704072646579,
-         "margin_ultimate": 9.537136048431053,
-         "margin_proof": 11.644563258117262,
+         "strength_ratio": 15.805704072646586,
+         "margin_ultimate": 9.537136048431057,
+         "margin_proof": 11.64456325811727,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2159,9 +2217,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 3.179646231350188,
-         "margin_ultimate": 1.1197641542334584,
-         "margin_proof": 1.5437169850801502,
+         "strength_ratio": 3.1796462313501896,
+         "margin_ultimate": 1.1197641542334598,
+         "margin_proof": 1.5437169850801515,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2234,9 +2292,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 3.269461665995662,
-         "margin_ultimate": 1.1796411106637748,
-         "margin_proof": 1.6155693327965297,
+         "strength_ratio": 3.2694616659956632,
+         "margin_ultimate": 1.1796411106637756,
+         "margin_proof": 1.6155693327965306,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2309,9 +2367,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 7.656589110015588,
-         "margin_ultimate": 4.104392740010392,
-         "margin_proof": 5.1252712880124704,
+         "strength_ratio": 7.656589110015592,
+         "margin_ultimate": 4.104392740010394,
+         "margin_proof": 5.125271288012473,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2384,9 +2442,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 7.001268263637466,
-         "margin_ultimate": 3.6675121757583105,
-         "margin_proof": 4.6010146109099725,
+         "strength_ratio": 7.00126826363747,
+         "margin_ultimate": 3.667512175758313,
+         "margin_proof": 4.601014610909976,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2459,9 +2517,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 5.308140755308401,
-         "margin_ultimate": 2.5387605035389336,
-         "margin_proof": 3.2465126042467203,
+         "strength_ratio": 5.308140755308402,
+         "margin_ultimate": 2.538760503538935,
+         "margin_proof": 3.246512604246722,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2534,9 +2592,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 28.867642830745144,
-         "margin_ultimate": 18.24509522049676,
-         "margin_proof": 22.094114264596115,
+         "strength_ratio": 28.867642830745158,
+         "margin_ultimate": 18.245095220496772,
+         "margin_proof": 22.094114264596126,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2609,9 +2667,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 6.767373402188751,
-         "margin_ultimate": 3.511582268125834,
-         "margin_proof": 4.413898721751001,
+         "strength_ratio": 6.767373402188754,
+         "margin_ultimate": 3.511582268125836,
+         "margin_proof": 4.4138987217510035,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2684,9 +2742,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 119.70742316565486,
-         "margin_ultimate": 78.80494877710323,
-         "margin_proof": 94.76593853252389,
+         "strength_ratio": 119.70742316565492,
+         "margin_ultimate": 78.80494877710328,
+         "margin_proof": 94.76593853252393,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2759,9 +2817,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 12.0803573213983,
-         "margin_ultimate": 7.053571547598866,
-         "margin_proof": 8.664285857118639,
+         "strength_ratio": 12.080357321398305,
+         "margin_ultimate": 7.053571547598869,
+         "margin_proof": 8.664285857118644,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2834,9 +2892,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 14.09045862881653,
-         "margin_ultimate": 8.393639085877686,
-         "margin_proof": 10.272366903053223,
+         "strength_ratio": 14.090458628816537,
+         "margin_ultimate": 8.393639085877691,
+         "margin_proof": 10.272366903053229,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2909,9 +2967,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 4.707657452801007,
-         "margin_ultimate": 2.1384383018673376,
-         "margin_proof": 2.7661259622408054,
+         "strength_ratio": 4.707657452801009,
+         "margin_ultimate": 2.1384383018673394,
+         "margin_proof": 2.7661259622408076,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,
@@ -2984,9 +3042,9 @@
          "ply_stress": null
         },
         "web buckling": {
-         "strength_ratio": 4.927578853588469,
-         "margin_ultimate": 2.2850525690589794,
-         "margin_proof": 2.9420630828707752,
+         "strength_ratio": 4.9275788535884715,
+         "margin_ultimate": 2.285052569058981,
+         "margin_proof": 2.942063082870777,
          "station": 0.0,
          "member": "front spar",
          "ply_angle": null,

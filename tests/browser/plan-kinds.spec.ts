@@ -172,6 +172,28 @@ test.describe("pictured", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a wing's card says which flight loads its check uses and which words of the message it does not (ADR-0251)", async ({ page }) => {
+    const proposed = planner("wing-plan-run-lists");
+    await page.setViewportSize({ width: 1440, height: 1500 }); // the whole card in its picture
+    await playWingPlans(page, proposed);
+    await page.goto("/workspace/wing");
+    await expect(page.getByTestId("card-verdict")).toBeVisible();
+    const chat = page.getByTestId("wing-chat");
+    const box = chat.getByLabel("Message the wing assistant");
+    await box.fill(proposed.ask);
+    await box.press("Enter");
+    const card = chat.getByTestId("plan-card").last();
+    await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+    await expect(card.locator(".plan-list h5")).toHaveText(["You said, and the run does not use", "The run also uses"]);
+    await expect(card.getByTestId("plan-also-uses").locator(":scope > ul > li").filter({ hasText: "gross weight 2700 N" })).toHaveCount(1);
+    await expect(card.getByTestId("plan-also-folded").locator("li").first()).toBeHidden();
+    await expect(card.getByTestId("plan-not-used").locator("h5")).toHaveText("You said, and the run does not use"); // a wing's check is a run
+    await expect(card.getByTestId("plan-not-used").locator("li")).toHaveText(["Gross weight of 3000 N"]);
+    expect(bannedIn(await card.innerText())).toEqual([]);
+    await card.scrollIntoViewIfNeeded();
+    await shoot(card, "wing-plan-run-lists");
+  });
+
   test("a wing's change the engine cannot make is refused with its reason, and nothing changes (ADR-0144, step 5)", async ({ page }) => {
     const refused = planner("wing-plan-refused");
     const { sent } = await playWingPlans(page, refused);

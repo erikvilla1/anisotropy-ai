@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-27 ("Go", on the brief that puts both lists on every plan's card, the part page first). The rules by which a value is listed, the two wordings named under "As built" and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) (a part's plan), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the sentence states and the checks of it), [ADR-0237](ADR-0237-a-damaged-part-is-solved-undamaged-damaged-and-with-a-round-stepped-patch-in-the-part-itself-and-each-state-says-where-damage-starts-and-the-load-its-fibres-or-its-walls-stop-carrying.md) (a damaged part), `api/src/anisotropy_api/run_lists.py`, `api/src/anisotropy_api/part_run_lists.py`, `components/studio/plan-card.tsx`
 - Area: api, assistant, website
-- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part page first (proposed; numbers and named choices only, and the line on what a list can miss, amendment 1)
+- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part page and the wing page first (proposed; numbers and named choices only, and the line on what a list can miss, amendment 1)
 
 ## Context
 
@@ -48,8 +48,18 @@ Known limits:
 - A support or a load kept on more than four separate edges is given by their count and their walls, not one by one.
 - In a request worked as stages, each card speaks of its own stage's words, so a load an earlier stage set reads "kept from before".
 
+### The wing page (2026-12-27)
+
+- `wing_run_lists` makes both lists for a wing's plan (`planner_kinds.with_wing_lists`). The run is sent the whole wing, so the card gives it in one line for each part of its description: shape, layups, flight loads, gusts, aileron, aerodynamics, factors and criterion, ply material.
+- A line whose values are all still the example wing's says so, and any other says "kept from before". `example_wing.EXAMPLE` is the engine's example file, and a test holds it to that file.
+- A change of plies takes six things only: a part, an angle, a count, two places and a placement. So the words of its quote are not taken as read, which removes the first known limit above for this page. "Near the root" beside a change along the whole span is said by its stand-in line, the whole span (since amendment 1 it is not listed as well, having no number).
+- A value the wing already has is not listed when the message repeats it ("a safety factor of 1.5").
+- A wing's description is long, so on this page what the message says that the run does not use stands first, above it (the drafter's choice; the part's card keeps its order).
+- Known limit: a wing where only some values of one line differ from the example's says "kept from before" for the whole line.
+
 ## Why (evidence)
 
+- `api/tests/test_run_lists_wing.py` holds both lists on wings' plans, and `tests/browser/plan-kinds.spec.ts` the wing's card.
 - `api/tests/test_run_lists.py` and `api/tests/test_run_lists_also.py` hold both lists on parts' plans. `api/tests/test_part_plans_api.py` approves the same plan with and without the lists and compares what is sent: it is the same. `tests/browser/part.spec.ts` holds the card.
 - The rule was made while looking at these cases. A test on requests no builder has seen is not done yet: no evidence yet that the lists are right on a new wording.
 

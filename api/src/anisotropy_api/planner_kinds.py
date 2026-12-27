@@ -20,6 +20,7 @@ the engine's form by a fixed table, never by the model.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -429,8 +430,19 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
 
 def make_wing_plan(assistant: Any, sentence: str, wing: dict[str, Any], calls: list) -> Planned:
     sentence = decimal_points(sentence)
-    return plan_with(assistant, calls, view=lambda refused: wing_view(sentence, wing, refused), schema=wing_schema(wing),
-                     check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING.instructions)
+    return with_wing_lists(plan_with(assistant, calls, view=lambda refused: wing_view(sentence, wing, refused), schema=wing_schema(wing),
+                                     check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING.instructions), sentence, wing)
+
+
+def with_wing_lists(made: Planned, sentence: str, wing: dict[str, Any]) -> Planned:
+    """A proposed wing plan with what its card says of the run (ADR-0251), read from the plan's steps and the wing they leave; nothing of
+    the plan changes."""
+    from . import wing_run_lists  # it reads this module's words
+    if made.state != "proposed":
+        return made
+    held = wing_run_lists.held_by(wing, made.steps)
+    unused = wing_run_lists.not_used(sentence, made.steps, [part["quote"] for part in made.unread], wing, [says for says, _ in held])
+    return dataclasses.replace(made, not_used=unused, also_uses=wing_run_lists.also_uses(wing, made.steps, held))
 
 
 def changed_wing(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any] | None:
