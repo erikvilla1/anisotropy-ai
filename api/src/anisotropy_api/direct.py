@@ -27,11 +27,12 @@ from .direct_choices import NO_CONCENTRATION, told, unsaid
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Results, Row, results_of
 from .direct_fractions import in_decimals, inch_fractions
 from .direct_loads import one_bolts, whole
+from .direct_overlap import NEEDED, answers
 from .direct_names import counted_only, factor_said, misnamed, owed, stated_twice, worked_with
 from .direct_sides import half_of_it
 from .direct_taken import GRANTED, GRANTED_BARE, taken
 from .direct_unread import unread
-from .direct_steps import FORCE, LINE, STEPS, Amount, Refused, counts_factor, is_capacity, moves, shown, take
+from .direct_steps import FORCE, LINE, STEPS, Amount, Asked, Refused, counts_factor, is_capacity, moves, shown, take
 from .joint_planner import _stated, check_joint_plan, described
 from .planner import asked_unplanned, asks_for, decimal_points, only_set_out, quotes
 from .proposals import MAX_QUOTE
@@ -86,7 +87,7 @@ _ASKS = (  # what a quote asks for, and what one of its results then has to be
     (re.compile(r"\bmargins?\b", re.I), "a margin of safety", lambda row: row.kind == "margin"),
     (re.compile(r"\breserve\s+factors?\b", re.I), "a reserve factor", lambda row: row.id.endswith("reserve_factor")),
     (re.compile(r"\bhow\s+many\b|\b(?:what|which)\s+number\s+of\b", re.I), "a number of them", lambda row: row.kind == "count"),
-    (re.compile(r"\b(?:what|which|how)\s+(?:\w+\s+){0,2}?(?:size|diameter|thickness|width|length|spacing|pitch|thick|wide|long|large|big)\b(?:(?!\bwhen\b|\bif\b)[^.;?])*\b(?:needed|need|needs|required|requires?|necessary|must|has\s+to|have\s+to|should|enough)\b", re.I), "a size that is needed", lambda row: False),  # no result here is one
+    (re.compile(r"\b(?:what|which|how)\s+(?:\w+\s+){0,2}?(?:size|diameter|thickness|width|length|over\s*-?\s*lap|spacing|pitch|thick|wide|long|large|big)\b(?:(?!\bwhen\b|\bif\b)[^.;?])*\b(?:needed|need|needs|required|requires?|necessary|must|has\s+to|have\s+to|should|enough)\b", re.I), "a size that is needed", lambda row: row.kind == NEEDED),  # of the overlap alone: `_answers` holds that result to such a question
     (re.compile(r"\b(?:per|on\s+(?:each|one|a)|for\s+(?:each|one|a)|(?:each|one|a\s+single)\s)\s*(?:bolt|fastener|rivet|pin|screw)\b(?!\s+rows?\b)", re.I), "for one bolt", lambda row: row.of == BOLT or "bolt" in row.name),
     (re.compile(r"\baverage\b|\bmean\b", re.I), "an average", lambda row: "verage" in row.name),
     (re.compile(r"\bstrains?\b", re.I), "a strain", lambda row: row.kind == "strain"),
@@ -183,6 +184,9 @@ class Direct:
             made, sources = self._step_beside(name, given, made, sid)
             made = [self._still_open(row, sources[row.id]) for row in made]
             made, unworked, none, put = self._worked_back(name, what, made)
+        except Asked as why:
+            self.calls[sid] = Call(sid, name, asks=str(why))
+            return {"id": sid, "refused": [f"the message does not say {why}"], "needs": str(why)}
         except Refused as why:
             return {"refused": [str(why)]}
         call = Call(f"s{len(self.calls) + 1}", name, line=made[0].name + f" = {shown(made[0].value, made[0].unit)}", factor=what.get("factor"))
@@ -192,9 +196,11 @@ class Direct:
         if put:  # what is said of the number is what that joint's own first failing load would say
             call.put, found = put, results_of("bolted_joint", put.report, call.id)
             call.notes, call.assumed = found.not_checked, found.assumptions
-        own = [{"path": "safety.factor" if key == "factor" else f"step.{key}", "value": value, "unit": None} for key, value in given.items() if value.strip() not in self.rows]
+        own = [{"path": "safety.factor" if key == "factor" else f"step.{key}", "value": value, "unit": None} for key, value in given.items() if value.strip() not in self.rows and key != "bonds"]
         call.kept = [{"path": "safety.factor", "value": call.factor, "unit": None}] if call.factor else []
         call.left = left_over(self.text, own, call.kept, None, call.factor)
+        if call.factor and len(its := [place for place, _ in call.left if factor_said(self.text, place) and math.isclose(place.bare, call.factor)]) == 1 and not any(place.bare == call.factor for place, _ in call.left if place not in its):
+            call.left = [one for one in call.left if one[0] not in its]  # "double lap" had used up the factor of 2
         call.given = stated + ([{"path": "step.factor", "value": call.factor, "unit": None}] if call.factor else [])
         call.taken = [f"{one.said} taken as {_ON[one.of]}" for one in what.values() if isinstance(one, Amount) and one.row is None and one.dims in (FORCE, LINE) and one.of in _ON]
         self.calls[call.id] = call
@@ -651,6 +657,8 @@ class Direct:
         bare = [row for row in rows if row.id.endswith(".average_shear")]
         if bare and not AVERAGE.search(quote) and re.search(r"\bstress(?:es)?\b", quote, re.I) and not any("in the adhesive" in row.name and row not in bare for row in rows):
             out.append(f"{bare[0].id} is an average, and “{quote}” does not ask for one: the shear stress along the bond is higher at its ends")
+        if any(row.kind == NEEDED for row in rows) and not answers(quote):
+            out.append(f"“{quote}” does not ask for the overlap's length alone, on the average shear stress, which is all that the step overlap gives")
         if (unit := self._unit_asked(quote)) and not any(row.unit and (own := unit_of(row.unit)) and own[1] == unit[1][1] for row in rows):
             out.append(f"“{quote}” asks for a value in {unit[0]}, and none of its rows is that kind of value")
         return out

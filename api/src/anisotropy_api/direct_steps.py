@@ -15,6 +15,7 @@ from fractions import Fraction
 from typing import Any
 
 from .bolted_words import _BOLT, _BOLTS_COUNTED, _IN_ALL, Written, _alike, _clause, _numbers_said, factor_written
+from .direct_overlap import NEEDED, bonds_of, name_of, on_the_width, unfit
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Row
 from .worked_values import NONE, SAID, NotWorked, _read, unit_of
 from .direct_loads import shared_by_all, whole
@@ -27,6 +28,10 @@ KIND_OF = {FORCE: "force", LINE: "load per width", STRESS: "stress", LENGTH: "le
 
 class Refused(ValueError):
     """Why a step is not worked, in words for the AI's next try."""
+
+
+class Asked(Refused):
+    """A step that waits for something the message does not say, in the words the engineer is asked for it with."""
 
 
 @dataclass(frozen=True)
@@ -60,7 +65,7 @@ def is_capacity(row: Row) -> bool:
 
 def moves(row: Row) -> bool:
     """Whether a result has to be shown with the factor of safety: what can be carried, or a number that is needed."""
-    return row.carries or row.kind == "count"
+    return row.carries or row.kind in ("count", NEEDED)
 
 
 def shown(value: float, unit: str | None) -> str:
@@ -316,6 +321,31 @@ def _shear_modulus(what: dict[str, Any], sid: str) -> list[Row]:
     return [Row(f"{sid}.shear_modulus", f"Shear modulus of a material alike in every direction: {modulus.said}, over twice one plus Poisson's ratio, {ratio.said}", _out(modulus.value / (2 * (1 + ratio.value)), modulus.unit), modulus.unit, "modulus")]
 
 
+def _overlap(what: dict[str, Any], sid: str) -> list[Row]:
+    load, strength, bonds, factor = what["load"], what["strength"], what["bonds"], what.get("factor")
+    value, unit = _made(load.value * (factor or 1.0) / strength.value / bonds, LENGTH, load, strength)
+    return [Row(f"{sid}.overlap", name_of(load.said, strength.said, bonds, factor, _with(factor), what["text"]), value, unit, NEEDED)]
+
+
+def _fit_overlap(what: dict[str, Any], sentence: str) -> dict[str, Any]:
+    """What goes into an overlap, held to the message's own words."""
+    _is(what, "load", LINE)
+    _is(what, "strength", STRESS)
+    if what["load"].value <= 0 or what["strength"].value <= 0:
+        raise Refused("both have to be more than nothing")
+    if why := unfit(what["load"], what["strength"], what.get("factor"), sentence):
+        raise Refused(why)
+    load = replace(what["load"], of=on_the_width(what["load"], sentence))
+    if load.of != WIDTH:
+        raise Refused(f"load is a load on each unit of the whole joint's width, and {_stands(load)}. {ASK_THE_SOLVER}")
+    bonds, why = bonds_of(what["bonds"], sentence)
+    if why:
+        raise Refused(why)
+    if not bonds:
+        raise Asked("whether one bond carries the load, as in a single lap, or two share it, as in a double lap")
+    return what | {"load": load, "bonds": bonds, "text": sentence}
+
+
 def _ratio(what: dict[str, Any], sid: str) -> list[Row]:
     of, over = what["of"], what["over"]
     _hold(what, "of", "over")
@@ -357,6 +387,8 @@ STEPS: dict[str, Step] = {
                       _product("stiffness", "modulus", "thickness", STRESS, LENGTH, LINE, False, "stiffness", WIDTH, "Modulus times thickness")),
     "share": Step("the load on each of several, where they share it alike", {"total": "the load on the whole joint", "count": "how many"}, _share),
     "shear_modulus": Step("the shear modulus of a material alike in every direction", {"modulus": "its modulus", "poisson": "its Poisson's ratio"}, _shear_modulus),
+    "overlap": Step("the least overlap length a bonded lap needs for its load, on the average shear stress alone; only where the message asks for the length", {
+        "load": "the load for each unit of the whole joint's width, with no factor in it", "strength": "what the message says the adhesive may carry in shear", "bonds": "1 or 2: the bonds that share the load, as the message says", "factor": f"optional: {FACTOR}"}, _overlap),
     "ratio": Step("one value over another of the same kind, and the change between them in percent; never what can be carried over what is there, which is a margin", {"of": "the value", "over": "the value it is set against"}, _ratio),
 }
 
@@ -374,10 +406,16 @@ def take(name: str, given: dict[str, str], rows: dict[str, Row], sentence: str, 
     for key, text in given.items():
         if key == "factor":
             what[key] = factor_of(text, sentence)
+        elif key == "bonds":
+            what[key] = text
         elif str(text).strip() in rows:
             what[key] = of_row(rows[str(text).strip()])
         else:
             what[key] = of_message(text, sentence, known)
+    if row := next((one.row for one in what.values() if isinstance(one, Amount) and one.row and one.row.kind == NEEDED), None):
+        raise Refused(f"{row.id} is the least length there may be, and goes into no other step")
+    if name == "overlap":
+        what = _fit_overlap(what, sentence)
     made = step.work(what, sid)
     if any(isinstance(row.value, float) and not math.isfinite(row.value) for row in made):
         raise Refused("it gives no number")
@@ -386,4 +424,4 @@ def take(name: str, given: dict[str, str], rows: dict[str, Row], sentence: str, 
     return made, what
 
 
-__all__ = ["Amount", "Refused", "STEPS", "Step", "counts_factor", "is_capacity", "moves", "shown", "take"]
+__all__ = ["Amount", "Asked", "Refused", "STEPS", "Step", "counts_factor", "is_capacity", "moves", "shown", "take"]
