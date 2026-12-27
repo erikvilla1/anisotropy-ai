@@ -20,6 +20,7 @@ from anisotropy_engine.joint import Joint, MissingValues, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
+from .direct_across import Across, taken_across
 from .direct_choices import NO_CONCENTRATION, told, unsaid
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Results, Row, results_of
 from .direct_loads import one_bolts, whole
@@ -82,6 +83,7 @@ _ASKS = (  # what a quote asks for, and what one of its results then has to be
 )
 _AT_FAILURE = re.compile(r"\b(?:fail\w*|break\w*|strength|limit|max\w*|most|carried|allow\w*|when|hold)\b", re.I)
 NOT_THE_LAST = "not counting the holes nearest the plate's end, whose distance to it is not stated and which may tear out first"
+AT_FIRST = "at the load the first check fails at"
 ASSUMED = "Assumed here, as your message does not say:"
 _ON = {WHOLE: "the load on the whole joint", WIDTH: "the load for each unit of the whole joint's width", BOLT: "the load on each bolt", HALF: "the load on one half of the joint",
        HALF_BOLT: "the load on each bolt of one half of the joint", HALF_WIDTH: "the load for each unit of width of one half of the joint"}
@@ -230,7 +232,7 @@ class Direct:
         for at, rows in shown_rows if letters else []:  # each result says which joint it is of
             head, *lines = out[at].split("\n")
             out[at] = "\n".join([head, *(f"{'and '.join(letters[one] for one in self._behind([row.id]) if one in letters)}. {line}" for row, line in zip(rows, lines))])
-        notes = list(dict.fromkeys(note for one in behind if any(row_id.split(".")[0] == one and (is_capacity(self.rows[row_id]) or self.rows[row_id].kind in ("count", "failure")) for row_id in used) for note in self.calls[one].notes))
+        notes = list(dict.fromkeys(note for one in behind if any(row_id.split(".")[0] == one and self._turns_on_what_fails(row_id) for row_id in used) for note in self.calls[one].notes))
         answers = {row.id for _, rows in shown_rows for row in rows}
         took = [f"{f'{letters[one]}. ' if one in letters else ''}{ASSUMED} {'; '.join(own)}." for one in behind if (own := self._took(one, answers))]
         tail = [*(["\n".join(took)] if took else []), *([f"Not checked: {'; '.join(notes)}."] if notes else []), *([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}."] if unused else [])]
@@ -246,13 +248,17 @@ class Direct:
             return None, None
         return solved[0].kind, solved[0].table
 
+    def _turns_on_what_fails(self, row_id: str) -> bool:
+        """Whether a way of failing that is not checked could change a result: a load carried, a number needed, what fails first, and whatever is there at the load the first check fails at."""
+        return any(is_capacity(row) or row.kind in ("count", "failure") or AT_FIRST in row.name for row in (self.rows[one] for one in self._from(row_id)))
+
     def _took(self, one: str, answers: set[str]) -> list[str]:
         """What a call's solver took by itself that can move one of the answer's results, or one that a step made them from."""
         call, bare = self.calls[one], lambda ids: [row.partition(".")[2] for row in ids if row.split(".")[0] == one]
         if call.kind not in SOLVERS:
             return []
         rows = bare(sorted({row for own in answers for row in self._from(own)}))
-        rows += ["first"] if any("at the load the first check fails at" in self.rows[f"{one}.{row}"].name for row in rows) else []  # a stress at that load moves with all that moves it
+        rows += ["first"] if any(AT_FIRST in self.rows[f"{one}.{row}"].name for row in rows) else []  # a stress at that load moves with all that moves it
         return taken(call.kind, call.kept, call.assumed, rows, bare(self.rows), self.text)
 
     # ---------------------------------------------------------------------------------------------------------------- the solvers
@@ -317,13 +323,20 @@ class Direct:
         return text if len(text) <= MAX_QUOTE else text[:MAX_QUOTE].rsplit(None, 1)[0]
 
     def _bolted(self, call: Call, raw: list[dict[str, Any]]) -> list[Row]:
+        settled, unclear = Across(call.kept).settle()
+        call.kept = [*call.kept, *settled]
         table = describe_bolted(None, call.kept, True)
-        if missing := bolted_missing(table):
+        if missing := bolted_missing(table) or unclear:
             if not any(entry["path"].startswith("rows.") for entry in raw) and not _ROWS_SAID.search(self.text):  # one row, which nobody has said
                 call.kept = [entry for entry in call.kept if entry["path"] != "rows.count"]
                 table = describe_bolted(None, call.kept, True)
                 call.line = call.line.replace("; 1 row of bolts", "")
-            found = one_bolt(table)
+            try:
+                found = one_bolt(table)
+            except MissingValues:
+                if unclear:
+                    raise MissingValues(f"The joint is not settled: {'; '.join(unclear)}", unclear) from None
+                raise
             call.asks, call.factor = asks_for(missing), None  # one bolt's loads have no factor in them, so it is still to be counted
             call.kept = [entry for entry in call.kept if entry["path"] != "safety.factor" and not entry["path"].startswith(("stiffness.", "concentration."))]  # nor any sharing or tension across the holes
             call.table = {key: value for key, value in table.items() if key not in ("stiffness", "concentration")}  # what this answer does not say is not handed on
@@ -362,6 +375,8 @@ class Direct:
     def _load_named(self, row: Row, call: Call) -> Row:
         """A result under a load that was worked out from the message, and not stated in it, says from what."""
         worked = next((entry["worked"] for entry in call.kept if entry["path"].startswith("applied.") and entry.get("worked")), None)
+        if not worked and not any(entry["path"] in ("applied.force", "applied.load") for entry in call.kept) and any(entry["path"].endswith(".bolt_load") for entry in call.kept):
+            return replace(row, name=row.name.replace(", as stated", ", worked out from the load on each bolt"))
         if not worked:
             return row
         name = row.name.replace(", as stated", f", worked out as {worked}").replace("the load stated", f"the load worked out as {worked}")
@@ -513,7 +528,7 @@ class Direct:
         if not any(self.calls[one].kind in SOLVERS for one in behind):
             return []
         used_at = [place for one in behind for entry in self.calls[one].given for place in _places(entry, _numbers_said(self.text))]
-        if over := self._said([(place, "") for place in owed(left, used_at, self.text)]):
+        if over := self._said([(place, "") for place in owed(left, used_at, self.text, any(self.calls[one].kind == "bolted_joint" and "each" in taken_across(self.calls[one].kept) for one in behind))]):
             return [f"{', '.join(over)} is in the message and in no call behind the answer: state it as what the message says it is"]
         return []
 
@@ -534,7 +549,7 @@ class Direct:
     def _answers(self, quote: str, rows: list[Row]) -> list[str]:
         """What a part's words ask for that none of its results is."""
         out = [f"“{quote}” asks for {what}, and none of its rows is one" for asks, what, is_it in _ASKS if asks.search(quote) and not any(is_it(row) for row in rows)]
-        if (at := [row.id for row in rows if "at the load the first check fails at" in row.name]) and not _AT_FAILURE.search(quote):
+        if (at := [row.id for row in rows if AT_FIRST in row.name]) and not _AT_FAILURE.search(quote):
             out.append(f"{', '.join(at)} is at the load the first check fails at, which “{quote}” does not ask for: call the solver with the load that is there, or give needs where the message states none")
         if (unit := self._unit_asked(quote)) and not any(row.unit and (own := unit_of(row.unit)) and own[1] == unit[1][1] for row in rows):
             out.append(f"“{quote}” asks for a value in {unit[0]}, and none of its rows is that kind of value")

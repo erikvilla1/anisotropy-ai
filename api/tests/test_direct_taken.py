@@ -110,8 +110,8 @@ def solved(kind: str, parts, *without: int):
 
 
 def of(direct: Direct, row: str) -> tuple[str, set[str]]:
-    """A result's own name, and what the answer that gives it alone says was assumed."""
-    return direct.rows[row].name, set(direct._took("s1", {row}))
+    """A result's own name, and what the answer that gives it alone says was assumed, or is not checked."""
+    return direct.rows[row].name, {*direct._took("s1", {row}), *(direct.calls["s1"].notes if direct._turns_on_what_fails(row) else [])}
 
 
 @pytest.mark.parametrize(("kind", "parts"), [("bolted_joint", bolts(shear, material)) for shear in ("single", "double") for material in ("metal", "composite")] + [("bolted_joint", ONE_ROW), ("bonded_joint", BOND), ("bonded_joint", DOUBLE)],
@@ -129,9 +129,71 @@ def test_a_setting_left_out_that_moves_a_result_is_said_with_it(kind, parts):
                 continue
             moved += 1
             (name, said), (was, before) = of(less, row), of(full, row)
-            if name == was and not said - before and not set(less.calls["s1"].notes) - set(full.calls["s1"].notes):  # a strength left out is named among what is not checked
+            if name == was and not said - before:
                 silent.append((entries, row))
     assert moved > 20 and not silent, silent[:12]
+
+
+# what a message may say beside a joint, each in two ways where it is a number: said or not, no result may move with nothing said
+LEAN = "shear {shear}; members.all.thickness 5 mm; members.all.tension_strength 450 MPa; members.all.bearing_strength 700 MPa; bolt.diameter 12 mm; bolt.shear_strength 1100 MPa"
+SPRUNG = "; members.all.modulus 70 GPa; bolt.modulus 200 GPa"
+ACROSS = ("layout.pitch 60 mm", "layout.width 180 mm", "rows.all.bolts 3", "layout.side_distance 30 mm")
+MORE = {
+    "layout.pitch": ("50 mm", "60 mm", "70 mm"), "layout.width": ("150 mm", "180 mm", "240 mm"), "layout.side_distance": ("20 mm", "25 mm", "30 mm", "45 mm"), "rows.all.bolts": ("1", "2", "3", "4"), "layout.edge_distance": ("25 mm", "40 mm"),
+    "members.inner.edge_distance": ("30 mm",), "rows.all.spacing": ("40 mm", "80 mm"), "bolt.hole_diameter": ("12.5 mm", "14 mm"), "rows.1.share": ("0.2", "0.6"), "rows.1.bolt_load": ("3 kN",), "concentration.relief": ("0.3",),
+    "members.all.shear_strength": ("120 MPa",), "members.outer.concentration": ("2.6",), "layout.width 200 mm; rows.all.bolts": ("2", "4"), "members.all.material": ("metal", "composite"), "stiffness.constants": ("riveted_metal", "bolted_composite"), "stiffness.method": ("half_joint",),
+}
+SENTENCE = {
+    "layout.pitch": "The bolts are {} apart across the load.", "layout.width": "The joint is {} wide.", "layout.side_distance": "The side distance is {}.", "rows.all.bolts": "Each row has {} bolts.", "layout.edge_distance": "The edge distance is {}.",
+    "members.inner.edge_distance": "The edge distance of one is {}.", "rows.all.spacing": "The rows are spaced {}.", "bolt.hole_diameter": "The hole diameter is {}.", "rows.1.share": "The first row carries {} of the load.", "rows.1.bolt_load": "Each bolt of row 1 carries {}.",
+    "concentration.relief": "Of the concentration's excess {} stays.", "members.all.shear_strength": "The plates have a shear strength of {}.", "members.outer.concentration": "The stress concentration factor is {}.", "members.all.material": "The plates are {}.",
+}
+COVERED = {"members.outer.concentration": "the stress concentration at the holes", "members.all.shear_strength": "shear-out behind the holes"}  # said already of the other plate or the other holes too
+BASE = ("The joint has {rows} of bolts in {shear} shear. The plates are 5 mm thick, with a tensile strength of 450 MPa and a bearing strength of 700 MPa. The plates have E = 70 GPa and the bolts have E = 200 GPa. The bolt diameter is 12 mm. "
+        "The bolts have a shear strength of 1100 MPa. ")
+
+
+def lean(entries: list[str]) -> Direct | None:
+    """The joint of some entries, with a sentence for each that a number or a word of the message has to hold."""
+    given = dict(one.split(" ", 1) for one in "; ".join(entries).split("; "))
+    rows = {"1": "1 row", "3": "3 rows"}[given["rows.count"]]
+    said = " ".join(SENTENCE[path].format(value) for path, value in given.items() if path in SENTENCE) + (" The joint carries 80 kN." if "applied.force" in given else "") + (" The bolts share the load equally." if given.get("stiffness.method") == "equal" else "")
+    direct = Direct(BASE.format(rows=rows, shear=given["shear"]) + said + " What are the results?")
+    return direct if "rows" in direct.solve("bolted_joint", stated("; ".join(["units mm-MPa", *entries]))) else None
+
+
+def lean_joints() -> list[list[str]]:
+    out = []
+    for rows, shear in (("rows.count 1", "single"), ("rows.count 3" + SPRUNG + "; rows.all.spacing 60 mm", "double"), ("rows.count 3; stiffness.method equal", "single")):
+        for size in (1, 2, 3):
+            for across in itertools.combinations(ACROSS, size):
+                for more in ((), ("applied.force 80 kN",), ("layout.edge_distance 30 mm", "members.all.material composite")):
+                    out.append([rows, LEAN.format(shear=shear), *across, *more])
+    return out
+
+
+def test_a_setting_added_that_moves_a_result_was_said_to_be_taken():
+    """The other way round, and for every value the solver works out: whatever a message could say more of a joint, a result that moves with it had said what was taken in its place."""
+    silent, moved, worked = [], 0, 0
+    for entries in lean_joints():
+        if (less := lean(entries)) is None:
+            continue
+        worked += 1
+        given = {one.split(" ")[0] for one in "; ".join(entries).split("; ")}
+        for path, values in MORE.items():
+            if any(one.split(" ")[0] in given for one in path.split("; ")) or path.startswith("rows.1.") and ("rows.count 1" in entries[0] or "stiffness.method" in given):
+                continue
+            for value in values:
+                if path.startswith("stiffness") and "rows.count 1" in entries[0] or (full := lean([*entries, f"{path} {value}"])) is None:
+                    continue
+                for row in less.rows:
+                    if row not in full.rows or isinstance(less.rows[row].value, str) or math.isclose(less.rows[row].value, full.rows[row].value, rel_tol=1e-5, abs_tol=1e-9):
+                        continue
+                    moved += 1
+                    (name, said), (was, after) = of(less, row), of(full, row)
+                    if name == was and not said - after and not any(COVERED.get(path, "\0") in one for one in said):
+                        silent.append((entries[0][:12], *entries[2:], f"{path} {value}", row))
+    assert worked > 60 and moved > 1000 and not silent, (worked, moved, len(silent), silent[:12])
 
 
 ROW = "Two aluminium plates 4 mm thick are joined by one row of bolts in single shear. The bolt diameter is 12 mm. The bolts are 24 mm apart across the load. The plates have a tensile strength of 450 MPa. The bolts have a shear strength of 400 MPa. {}?"
@@ -158,6 +220,53 @@ def test_the_hole_taken_is_said_with_a_load_it_can_move_and_not_with_one_it_cann
 
 SHARES = ("Two aluminium plates 5 mm thick are joined by 3 rows of 2 bolts in single shear, with holes of 10 mm. The bolt diameter is 10 mm. The bolts have a shear strength of 380 MPa. The joint carries 40 kN. The width is 60 mm. {} What is the margin of safety of the bolts in shear?")
 SHARES_IN = "units mm-MPa; shear single; rows.count 3; rows.all.bolts 2; layout.width 60 mm; members.all.thickness 5 mm; members.all.material metal; bolt.diameter 10 mm; bolt.hole_diameter 10 mm; bolt.shear_strength 380 MPa; applied.force 40 kN; "
+
+
+ACROSS_ASK = "What load can the joint carry"
+ACROSS_SAID = ("Two aluminium plates 5 mm thick{wide} are joined by one row of {bolts} in single shear, with holes of 12.5 mm. The bolt diameter is 12 mm. The bolts are 60 mm apart across the load{side}. The plates have a tensile strength of 450 MPa and a bearing strength of 1900 MPa. "
+               "The bolts have a shear strength of 1100 MPa. What load can the joint carry?")
+ACROSS_IN = ("units mm-MPa; shear single; rows.count 1; layout.pitch 60 mm; members.all.thickness 5 mm; members.all.material metal; members.all.tension_strength 450 MPa; members.all.bearing_strength 1900 MPa; bolt.diameter 12 mm; bolt.hole_diameter 12.5 mm; "
+             "bolt.shear_strength 1100 MPa")
+
+
+@pytest.mark.parametrize(("wide", "bolts", "side", "more", "load", "said"), [
+    ("", "2 bolts", "", "; rows.all.bolts 2", 213750, "a width of 120 mm, 60 mm for each bolt"),  # (120 - 25) x 5 x 450
+    ("", "2 bolts", ", 20 mm from each side of the plates", "; rows.all.bolts 2; layout.side_distance 20 mm", 168750, "width 100 mm (worked out as 60 mm and twice 20 mm)"),  # (100 - 25) x 5 x 450
+    (" and 160 mm wide", "bolts", ", 20 mm from each side of the plates", "; layout.width 160 mm; layout.side_distance 20 mm", 275625, "3 (worked out as 160 mm less twice 20 mm, over 60 mm, and one more)"),  # (160 - 37.5) x 5 x 450
+])
+def test_the_width_and_the_number_of_bolts_are_the_messages_own_or_said(wide, bolts, side, more, load, said):
+    text = answered(ACROSS_SAID.format(wide=wide, bolts=bolts, side=side), ACROSS_IN + more, ACROSS_ASK, ["s1.first_total"])
+    assert f": {load} N" in text and said in text
+
+
+@pytest.mark.parametrize(("wide", "bolts", "side", "more", "asks"), [
+    (" and 120 mm wide", "bolts", "", "; layout.width 120 mm", "How many bolts does each row have?"),  # 2 as well as 1
+    (" and 150 mm wide", "bolts", ", 20 mm from each side of the plates", "; layout.width 150 mm; layout.side_distance 20 mm", "How many bolts does each row have?"),
+    (" and 120 mm wide", "2 bolts", ", 20 mm from each side of the plates", "; layout.width 120 mm; rows.all.bolts 2; layout.side_distance 20 mm", "Can you tell me whether the width is 120 mm or the 100 mm that 2 bolts 60 mm apart with 20 mm to each side take?"),
+])
+def test_what_the_message_leaves_open_or_says_two_ways_across_the_width_is_asked(wide, bolts, side, more, asks):
+    direct = Direct(ACROSS_SAID.format(wide=wide, bolts=bolts, side=side))
+    found = direct.solve("bolted_joint", stated(ACROSS_IN + more))
+    assert "s1.first_total" not in direct.rows and "s1.bolt_shear_per_bolt" in direct.rows and found["needs_for_the_rest"] == asks
+
+
+def test_a_distance_to_the_side_left_out_is_not_passed_over_where_a_width_is_taken():
+    direct = Direct(ACROSS_SAID.format(wide="", bolts="2 bolts", side=", 20 mm from each side of the plates"))
+    direct.solve("bolted_joint", stated(ACROSS_IN + "; rows.all.bolts 2"))
+    assert "20 mm" in direct.reply([{"quote": ACROSS_ASK, "rows": ["s1.first_total"]}])["refused"][0]
+
+
+def test_what_is_there_at_the_first_failure_names_the_strengths_not_stated():
+    ask, message = "What is the load on one bolt when the joint fails", ACROSS_SAID.replace(" a tensile strength of 450 MPa and", "").replace(ACROSS_ASK, "What is the load on one bolt when the joint fails")
+    entries = ACROSS_IN.replace("members.all.tension_strength 450 MPa; ", "") + "; rows.all.bolts 2"
+    text = answered(message.format(wide="", bolts="2 bolts", side=""), entries, ask, ["s1.bolt_load"])
+    assert ": 114000 N" in text and "Not checked: tension across the holes in both plates" in text
+
+
+def test_the_bolts_part_of_the_load_is_said_where_no_width_is_stated():
+    ask = "What is the margin of safety of the bolts in shear"
+    text = answered(SHARES.format("Each row carries 0.2 of the load.").replace("The width is 60 mm.", "The plates are flat."), SHARES_IN.replace("layout.width 60 mm; ", "") + "rows.all.share 0.2", ask, ["s1.bolt_shear_margin"])
+    assert "the bolts together carrying 60 % of the load" in text
 
 
 def test_rows_with_no_share_stated_are_said_to_share_the_rest():
