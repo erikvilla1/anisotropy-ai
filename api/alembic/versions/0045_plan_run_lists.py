@@ -8,7 +8,7 @@ run does not take. Both are worked out by code when the plan is made, on the set
   migration. It holds the plan's own values and the sentence's own words, which the row already holds in `steps` and `ask`.
 
 Revision ID: 0045
-Revises: 0042
+Revises: 0043
 Create Date: 2026-12-27
 """
 
@@ -17,7 +17,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "0045"
-down_revision = "0042"
+down_revision = "0043"
 branch_labels = None
 depends_on = None
 

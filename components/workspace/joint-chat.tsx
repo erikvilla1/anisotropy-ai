@@ -8,7 +8,8 @@ import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, casesJoint,
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
-import { JOINT_OPENED, jointAnswer, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { JOINT_OPENED, jointAnswer, jointElsewhere, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { withSolved } from "@/lib/joint-other-case";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
@@ -16,14 +17,16 @@ import type { JointCased, JointCasesAsk } from "@/lib/joint-cases";
 import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
 import { answersGiven, newKindFlow, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
+import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
 import { showsChat, viewAsked } from "@/lib/work-view";
 import { keepUnits } from "@/lib/number-format";
 import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
+import { withUsed } from "@/lib/load-taken";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { answerWithMiddle, askAtPlace, JointCasesCard, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
-import { Doing, explained, OldAnswer } from "./talk-parts";
+import { Doing, explained, OldAnswer, StandingWarning } from "./talk-parts";
 import { useJoint } from "./joint-context";
 import { useJointViews } from "./joint-views";
 import { useNewest } from "./use-newest";
@@ -51,6 +54,8 @@ type Entry =
   /** sizes set on the joint's drawing in CAD, with the joint before and after them (amendment 35) */
   | { id: number; role: "set"; text: string; before: JointTable; after: JointTable }
   | KeptWordsEntry;
+/** Every plan of the conversation with where it stands, in the order made, a request's stage by stage. */
+const flowsOf = (entries: Entry[]): KindFlow[] => entries.flatMap((e) => (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.values(e.flows) : []));
 
 /** An entry said before, as the talk goes on from it (ADR-0235). */
 function entryBack(e: Entry): Entry | null {
@@ -171,7 +176,9 @@ export function JointChat() {
     const ask = asksFormula(message) ? null : compareAsked(message, empty ? null : live.current.joint);
     if (!ask) return false;
     setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, ...(empty ? [{ id: nextId(), role: "assistant" as const, said: NO_JOINT }] : [])]);
-    if (!empty) compare(ask);
+    const held = live.current.answer, elsewhere = held && !empty ? jointElsewhere(undefined, held.joint, message, true) : null; // compared for another joint than this one (amendment 55)
+    if (elsewhere) setEntries((list) => [...list, { id: nextId(), role: "assistant", said: elsewhere }]);
+    else if (!empty) compare(ask);
     return true;
   }
   function compare(ask: JointCompareAsk | JointCasesAsk) {
@@ -186,19 +193,21 @@ export function JointChat() {
   /** A message answered by the page's own patterns; a question at a place, by the engine at that place. */
   function answerHere(message: string) {
     const ask = routeJointAsk(message, false);
+    const elsewhere = ask.route === "joint-place" && !empty ? jointElsewhere(ask.asks, live.current.joint, message) : null; // a place on another joint (amendment 55)
+    if (elsewhere) { setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: elsewhere }]); return; }
     if (ask.route === "joint-place" && !empty) {
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
       setPlacing("Working the joint out at that place");
       void askAtPlace(apiBaseUrl, live.current.joint, message).then((said) => {
         setPlacing(null);
         const held = live.current.answer;
-        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held) } : { id: nextId(), role: "assistant", said }]);
+        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held) } : { id: nextId(), role: "assistant", said: withSolved(said, live.current.joint) }]);
       });
       return;
     }
     const held = live.current.answer;
     const said: JointSaid = ask.route !== "joint-help" && !held && empty ? NO_JOINT
-      : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message) : jointHelp(plannerOff.current && !!apiBaseUrl && !!model?.proposes);
+      : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message, held?.joint) : jointHelp(plannerOff.current && !!apiBaseUrl && !!model?.proposes);
     if (talking() && said.kind === "answer" && held && !stale) {
       const form = formSaid(message), answers = [{ said, form, question: message }], worked = jointWorked(held);
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
@@ -216,7 +225,7 @@ export function JointChat() {
       void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
       return;
     }
-    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said }]);
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: held && !stale ? withUsed(said, held.joint, held.report) : withSolved(said, held?.joint) }]);
   }
 
   /** A sentence planned by the API on the joint the page holds. With no planner here the sentence is read by the page's patterns, and the
@@ -279,7 +288,7 @@ export function JointChat() {
       const approval = await approveJointPlan(apiBaseUrl, plan.id, before, plan.base);
       const left = approval.report ? approval.joint : before; // none in values: the plan only wrote a formula, and the page's table stays as empty as it is
       replace(left);
-      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(left) }));
+      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(left), kept: keptAfter(before, left, plan.steps, lastKept(flowsOf(live.current.entries))) }));
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -514,6 +523,7 @@ export function JointChat() {
           <div className="ac-next">{[JOINT_ASKS, ...(offersOverlap(joint) ? [OVERLAP_ASK] : [])].map((ask) => <button key={ask} type="button" onClick={() => send(ask)}>{ask}</button>)}</div></div>
       ) : null}
       <div className="chat-foot">
+        <StandingWarning lines={keptWarning(lastKept(flowsOf(entries)), joint)} />
         {next3d || nextWhy || nextLong ? (
           <div className="ac-next" data-testid="joint-next">
             {next3d ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="joint-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a 3D model</button> : null}

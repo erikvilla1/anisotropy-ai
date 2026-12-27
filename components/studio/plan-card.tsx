@@ -9,7 +9,7 @@ import { asksTrust, trustAnswer, trustOf } from "@/lib/trust-answer";
 import { resultOffer } from "@/lib/result-question";
 import { answersDue, planCase, planCount, planDrawing, planPastJobs, runLists, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
-import { factsOf, readAt, whyLines } from "@/lib/result-why";
+import { factsOf, olderNote, readAt, whyLines } from "@/lib/result-why";
 import { keepUnits } from "@/lib/number-format";
 import { plannedAnswer } from "@/lib/studio-answer";
 import { printed } from "@/lib/studio-colors";
@@ -128,7 +128,7 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       const fallback = () => plannedAnswer(question, results, printed);
       const inWords = () => (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
         .then((answer) => {
-          const lines = whyLines(answer, false, readAt(facts));
+          const lines = whyLines(answer, false, readAt(facts), olderNote(facts));
           given(lines.prose.length ? { state: "done", heading: lines.heading, more: lines.more, note: lines.note } : fallback());
         })
         .catch(() => given(fallback()));

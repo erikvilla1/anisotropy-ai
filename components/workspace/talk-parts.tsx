@@ -23,6 +23,11 @@ export async function explained(apiBaseUrl: string, question: string, about?: "r
 }
 
 /** What is being done, a line each, the last one still going. */
+/** A line that stands over the message box while what it says is true of what the page holds (`lib/old-values.ts`). */
+export function StandingWarning({ lines }: { lines: string[] }) {
+  return lines.length ? <div className="studio-alert" role="alert" data-testid="old-values-warning">{lines.map((line) => <p key={line}>{line}</p>)}</div> : null;
+}
+
 export function Doing({ what, done, now }: { what: Work; done: string[]; now: string | null }) {
   return (
     <ul className="chat-steps ac-doing" data-testid={`${what}-doing`} role="status">

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asksWhy, factsOf, generalLines, headed, HEADING_ROOM, readAt, reportLink, whyLines, withheldNote } from "../lib/result-why";
+import { asksWhy, factsOf, generalLines, headed, HEADING_ROOM, olderNote, readAt, reportLink, whyLines, withheldNote } from "../lib/result-why";
 import { readResultAnswer, StudioError, type ResultAnswer } from "../lib/studio-api";
 
 const FAILURE = { id: "engine:5-failure", document: "Laminate theory", title: "5. Failure" };
@@ -43,6 +43,12 @@ test("an answer is shown in the page's symbols, its first sentence the heading, 
   // where the result is read, from the fact sheet, leads the line (ADR-0102 amendment 2)
   assert.equal(whyLines(answer(), false, readAt({ basis: "the gauge section" })).note, "Read in the gauge section. From the results and our theory pages.");
   assert.equal(readAt({ basis: "" }), null);
+  assert.equal(readAt({ basis: "the whole model", criteria: [] }), null); // no criterion: the sheet holds the stresses of two places
+  assert.equal(readAt({ basis: "the gauge section", criteria: ["tsai_hill"] }), "the gauge section");
+  // an older run without a criterion: the API's sentence closes the line, and nothing is added for any other sheet
+  const older = "A ply stress read in the gauge section can be higher elsewhere in the model; solve again to see it.";
+  assert.equal(whyLines(answer(), false, null, olderNote({ criteria: [], ext_note: older })).note, `From the results and our theory pages. ${older}`);
+  assert.equal(olderNote({ criteria: [] }), null);
   assert.deepEqual(two.sources, ["Laminate theory, 5. Failure", "Finite element theory, 6. Ply stresses in material axes"]);
 });
 

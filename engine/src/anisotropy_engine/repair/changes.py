@@ -32,7 +32,8 @@ from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler
 from ..library import cited, find_dataset, library_adhesive, library_material
 from ..units import UNIT_SYSTEMS, to_si
 from .description import GAUGE_FACES, PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, WEAVES, RepairError
-from .repair_file import ENERGIES, EVERY_ENERGY, STRENGTHS, THROUGH, WOVEN_ENERGIES
+from .ranges import kept_ranges
+from .repair_file import DELAMINATION_LAW, ENERGIES, EVERY_ENERGY, SHEAR_LAW, STRENGTHS, THROUGH, WOVEN_ENERGIES
 
 # What a change may set: the table and key of the repair file, the kind of quantity (units.py) and its name in a sentence.
 QUANTITIES: dict[str, tuple[str, str, str, str]] = {
@@ -75,17 +76,22 @@ CHOICES = {"units": tuple(UNIT_SYSTEMS), "kind": REPAIR_KINDS, "patch.shape": PA
            **{f"{table}.weave": WEAVES for table in MATERIAL_TABLES}}
 # The kind of every number a repair file may hold, so a change of units converts what it keeps (None: a ratio or a count).
 MATERIAL_KINDS = {**{key: "modulus" for key in ("E1", "E2", "G12", "E3", "G13", "G23")}, "ply_thickness": "length",
-                  **{key: "stress" for key in STRENGTHS}, **{key: "N" for key in EVERY_ENERGY}}
+                  **{key: "stress" for key in STRENGTHS}, **{key: "N" for key in EVERY_ENERGY},
+                  **{key: "stress" for key in ("shear_yield", "shear_hardening", "shear_damage_onset")}}
 FILE_KINDS: dict[str, dict[str, str]] = {
     **{table: dict(MATERIAL_KINDS) for table in MATERIAL_TABLES},
     "damage": {"diameter": "length"}, "steps": {"length": "length"},
     "adhesive": {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "peel_strength": "stress", "peel_energy": "N",
                  "shear_energy": "N"},
+    "pocket": {"E": "modulus"},
+    "delamination": {key: {"stiffness": "stress per length", "strength": "stress", "energy": "N"}[key.split("_")[1]] for key in DELAMINATION_LAW},
     "panel": {"length": "length", "width": "length", "gauge": "length"}, "applied": {"load": "N"},
 }
+# The numbers a repair file holds that no unit system changes: with FILE_KINDS, every number there is (ADR-0136 amendment 12).
+NO_UNIT = {"nu12", "nu13", "nu23", "nu", "poisson", "count", "plies", "layup", "shear_hardening_power", "shear_damage_rate", "shear_damage_most"}
 FILE_KINDS["cover"] |= {"overlap": "length"}
 FILE_KINDS["patch"] |= {"overlap": "length"}
-MATERIAL_KEYS = {"library", "dataset", "name", "weave", "E1", "E2", "G12", "nu12", "ply_thickness", *THROUGH, *STRENGTHS, *EVERY_ENERGY}
+MATERIAL_KEYS = {"library", "dataset", "name", "weave", "E1", "E2", "G12", "nu12", "ply_thickness", *THROUGH, *STRENGTHS, *EVERY_ENERGY, *SHEAR_LAW}
 
 
 class Stated(BaseModel):
@@ -242,7 +248,12 @@ def _listed(data: dict) -> list | None:
 
 def change_repair(data: dict, change: RepairChange) -> dict:
     """The repair file a change gives, as a new table. Whether the repair it states can be built is the reader's to say
-    (`repair_from_dict`); what is refused here is a change that cannot be written."""
+    (`repair_from_dict`); what is refused here is a change that cannot be written. A range that no longer holds its value, or was
+    of another material, goes with the change (ADR-0141 amendment 14)."""
+    return kept_ranges(_changed(data, change), data)
+
+
+def _changed(data: dict, change: RepairChange) -> dict:
     if change.action == "describe":
         return describe_repair(data, change.stated)
     system = _system(data)
@@ -305,19 +316,25 @@ def change_repair(data: dict, change: RepairChange) -> dict:
 
 
 def in_units(data: dict, units: str) -> dict:
-    """The repair file in another unit system: every number it keeps converted, so it states the same repair."""
+    """The repair file in another unit system: every number it keeps converted, so it states the same repair. A number this does not
+    know the kind of is refused, never kept as it was: 3,800 psi read as 3,800 MPa is another repair (ADR-0136 amendment 12)."""
     old, new = _system(data), UNIT_SYSTEMS[units]
+    size = lambda system, kind: system["stress"][0] / system["length"][0] if kind == "stress per length" else system[kind][0]  # noqa: E731
+    is_number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
     changed = copy.deepcopy(data)
     changed["units"] = units
-    for table, kinds in FILE_KINDS.items():
-        stated = changed.get(table)
+    for table, stated in changed.items():
         if not isinstance(stated, dict):
             continue
-        for key, kind in kinds.items():
-            if key not in stated:
+        for key, value in stated.items():
+            held, name = key.split(".", 1) if table == "range" and "." in key else (table, key)
+            kind = FILE_KINDS.get(held, {}).get(name)
+            if kind is None:
+                if key not in NO_UNIT and any(is_number(v) for v in (value if isinstance(value, list) else [value])):
+                    raise RepairError(f"[{table}]: {key} cannot be put in other units, so the repair keeps the units it is in")
                 continue
-            convert = lambda v, kind=kind: v if isinstance(v, bool) or not isinstance(v, (int, float)) else tidy(v * old[kind][0] / new[kind][0])  # noqa: E731
-            stated[key] = [convert(v) for v in stated[key]] if isinstance(stated[key], list) else convert(stated[key])
+            by = size(old, kind) / size(new, kind)
+            stated[key] = [tidy(v * by) if is_number(v) else v for v in value] if isinstance(value, list) else tidy(value * by) if is_number(value) else value
     return changed
 
 

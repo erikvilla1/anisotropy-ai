@@ -1,0 +1,1 @@
+Fixed: A message about a bonded joint is read more safely (ADR-0184 amendment 48, proposed): a total force stays that force on a narrower joint; a load that peels, a bending moment, a strength no adhesive has and a value with no unit are asked about; a push is never worked as a pull; "40 °C lower" is cooling; and a value the answer does not use is listed beside it.

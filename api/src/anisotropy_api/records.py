@@ -198,9 +198,9 @@ class ProjectRow(Base):
     __table_args__ = (CheckConstraint(f"kind IN ({_sql_list(PROJECT_KINDS)})", name="projects_kind_known"),)
 
 
-# What a conversation is about (ADR-0235, migration 0040): a bonded joint, a patch repair or a bolted joint (migration 0042), whose values it holds itself, or a project of
+# What a conversation is about (ADR-0235, migration 0040): a bonded joint, a patch repair a bolted joint (migration 0042) or a flush scarf (0043), whose values it holds itself, or a project of
 # one of the kinds above, whose id it shares and whose values the project holds; or the opening chat's, about no work yet (migration 0041).
-CONVERSATION_KINDS = ("chat", "joint", "repair", "bolted", *PROJECT_KINDS)
+CONVERSATION_KINDS = ("chat", "joint", "repair", "bolted", "scarf", *PROJECT_KINDS)
 
 
 class ConversationRow(Base):
@@ -257,8 +257,8 @@ class ModelVersionRow(Base):
 PLAN_STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
 PLANS_UNCOUNTED = ("capped", "unavailable")
 # A draft, like a repair's plan, names no project (ADR-0163), and nor does a part's plan, whose map and setup the page holds (ADR-0171).
-PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted")
-PROJECTLESS_KINDS = ("repair", "draft", "part", "joint", "bolted")
+PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted", "scarf")
+PROJECTLESS_KINDS = ("repair", "draft", "part", "joint", "bolted", "scarf")
 
 
 class AgentPlanRow(Base):
@@ -1227,6 +1227,11 @@ def fetch_bolted_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None
     return _projectless_plan(engine, plan_id, "bolted")
 
 
+def fetch_scarf_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    """A flush scarf's plan by its id (ADR-0243 amendment 2), as a bonded joint's."""
+    return _projectless_plan(engine, plan_id, "scarf")
+
+
 def update_plan(engine: Engine, plan_id: uuid.UUID, **fields) -> AgentPlanRow:
     """A few columns of a plan moved: its state and steps as its approval runs them, its job."""
     with Session(engine, expire_on_commit=False) as session:
@@ -1359,6 +1364,24 @@ def stage_question(engine: Engine, kind: str, user_email: str | None, actor: str
     return latest if latest is not None and latest.state == "question" and latest.stages else None
 
 
+def questions_answered(engine: Engine, kind: str, user_email: str | None, actor: str, since: dt.datetime, sentence: str) -> list[tuple[str, str]]:
+    """The questions that asker's plans of that kind asked back of this sentence since `since`, the first first, each with the text sent after it: a plan's
+    question belongs to the sentence it was asked of, and the answer comes as that sentence with words after it (ADR-0184 amendment 48). A question asked
+    twice of the same words is kept as it was asked last."""
+    whose = AgentPlanRow.user_email == user_email if user_email else and_(AgentPlanRow.user_email.is_(None), AgentPlanRow.actor == actor)
+    statement = (select(AgentPlanRow.ask, AgentPlanRow.question).where(AgentPlanRow.kind == kind, whose, AgentPlanRow.created_at >= since, AgentPlanRow.state == "question")
+                 .order_by(AgentPlanRow.created_at.desc()).limit(40))
+    with Session(engine) as session:
+        rows = session.execute(statement).all()
+    said, ends = sentence.strip(), {}
+    for ask, question in rows:
+        base = ask.strip().rstrip(".").rstrip()
+        if question and base and said.startswith(base) and said[len(base):len(base) + 1] in (".", " ", "\n", "\t") and said[len(base):].strip(". \n\t"):
+            ends.setdefault(len(base), question)
+    at = sorted(ends)
+    return [(ends[start], said[start:stop].strip(". \n\t")) for start, stop in zip(at, [*at[1:], len(said)])]
+
+
 def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:
     """A request's stages edited in one transaction, its row locked: `edit(stages)` changes a copy in place and returns the fields
     that change beside them (the state, a reason), or None to leave the row as it is. None when the request is gone."""
@@ -1463,6 +1486,7 @@ def approve_plan(engine: Engine, plan_id: uuid.UUID, project_id: uuid.UUID, *, b
 STALE_REPAIR = "The repair changed since this plan was made. Ask again for a new plan."
 STALE_PART = "The part map or its setup changed since this plan was made. Ask again for a new plan."
 STALE_JOINT = "The joint changed since this plan was made. Ask again for a new plan."
+STALE_SCARF = "The scarf changed since this plan was made. Ask again for a new plan."
 
 
 def _approve_projectless(engine: Engine, plan_id: uuid.UUID, kind: str, stale: str, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
@@ -1500,6 +1524,11 @@ def approve_joint_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: 
 def approve_bolted_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
     """A bolted joint's plan approved, once (ADR-0236), as a bonded joint's is: on the joint the approval carries (`base`, its digest)."""
     return _approve_projectless(engine, plan_id, "bolted", STALE_JOINT, base=base, steps=steps, now=now)
+
+
+def approve_scarf_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
+    """A flush scarf's plan approved, once (ADR-0243 amendment 2), as a bolted joint's is: on the scarf the approval carries (`base`, its digest)."""
+    return _approve_projectless(engine, plan_id, "scarf", STALE_SCARF, base=base, steps=steps, now=now)
 
 
 def fetch_version(engine: Engine, project_id: uuid.UUID, n: int | None) -> ModelVersionRow | None:
