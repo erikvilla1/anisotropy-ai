@@ -15,18 +15,20 @@ in each ply, the load its first ply fails at, and the load it still carries afte
 
 Only what the answer needs. A value that is not stated is no reason to refuse: `plies_report` works the laminate twice, with two different
 values in its place, and keeps the numbers that come out the same. What moved is null in the report, and `plies_left` says which unstated value moved
-what a question asks for. So a ply's thickness is not asked for where only a modulus or the plies' stress under a stated stress is wanted, nor a shear
+what a question asks for. A strength is the least of many ways to fail, and the least can come out the same twice while another way becomes the least
+at the real value: so it is kept only where every stress it was picked from comes out the same too. So a ply's thickness is not asked for where only a modulus or the plies' stress under a stated stress is wanted, nor a shear
 modulus where every ply lies along or across the pull. No filled-in value is ever given, nor a number that depends on one.
 
 A strain alone along x is a pull that stretches the strip by it, free to contract. Two or three strains hold the laminate flat to them.
 
 Failing. The first ply is the one that reaches its strength at the lowest load; what is held, the stress left by a temperature change, does not grow with the
-load. A strength that is not stated and that a ply is loaded towards is named as not checked. After the first ply: a ply that has cracked along its
+load; where it breaks a ply by itself the load is nought. A strength that is not stated and that a ply is loaded towards is named as not checked, the
+load is then `at_most`, and it is never said to hold. After the first ply: a ply that has cracked along its
 fibres keeps its stiffness along them and loses it across them and in shear, one whose fibres have broken loses all of it, the load is put on again, and
 the largest load any of these laminates carries is the last (by maximum stress, with no stress from a temperature).
 
 A hole. Its stress is not the plies' stress worked here. The net section's average stress is given beside the gross one, a strength is checked on the net
-section, and the peak at the hole's edge is that of a wide plate that acts as one material (Lekhnitskii), for a laminate with no shear coupling.
+section, at most the one given where no width is stated, and the peak at the hole's edge is that of a wide plate that acts as one material (Lekhnitskii), for a laminate with no shear coupling.
 """
 
 import math
@@ -34,7 +36,7 @@ import math
 import numpy as np
 
 from .engineering import engineering_constants
-from .failure import CRITERIA, face_strength_ratio, first_ply_failure_combined, first_ply_failure_thermal, margin_of_safety, tsai_hill_index
+from .failure import CRITERIA, _mechanical_strain_12, face_strength_ratio, first_ply_failure_combined, first_ply_failure_thermal, margin_of_safety, tsai_hill_index
 from .joint import MAX_EXPANSION, PLY_ELASTIC, PLY_STRENGTHS, MissingValues, _layup, _name, _number, _table
 from .lamina import Lamina, StrainLimits, Strengths, ThermalExpansion, strain_limits_from_strengths
 from .laminate import Ply
@@ -58,7 +60,7 @@ DIRECTIONS = {"tension": ("Nx", 1.0), "compression": ("Nx", -1.0), "shear": ("Nx
 PLIES_CRITERIA = CRITERIA
 F12_TAKEN = -0.5  # Tsai-Wu's F12* where none is stated: Daniel & Ishai's Eq. 6.40, said with the answer
 UNFILLED = 1e6  # how many times a ply's modulus stands for a strength that is not stated
-CRACKED = 1e-6  # what is left of a stiffness that a ply has lost
+CRACKED = 1e-8  # what is left of a stiffness that a ply has lost: less than two workings are held to agree by (SAME), so it moves no answer
 LOOSE = 0.2  # a strain above this is no laminate that carries its load, but plies too few left to hold it in every direction
 SAME = 1e-7  # how closely two workings agree for a number to be one that nothing unstated moves
 ASKS = ("strength", "last", "stress", "strain", "stiffness", "matrices", "section", "hole", "outside", "whole")
@@ -103,6 +105,7 @@ class Laminate:
         self.name = _name(stated.get("name"), "The laminate")
         self.angles = tuple(_layup(stated["layup"], "The layup"))
         self.fill, self.unstated = fill or {}, []
+        self.lacking: dict[str, list[str]] = {}  # for a load that something fails at, the strengths it cannot do without and nobody stated
         si = lambda key, positive=True: _number(stated[key], _words(key), positive) * (1.0 if LAMINATE_KEYS[key] in ("poisson", "strain") else system[LAMINATE_KEYS[key]][0])  # noqa: E731
         record = None
         if "library" in stated:
@@ -312,8 +315,8 @@ def _matrices(lam: Laminate) -> dict:
     return {key: (block / lam.out[key][0]).tolist() for key, block in blocks.items()}
 
 
-def _limits_met(lam: Laminate, stress_12) -> list[str]:
-    """The strengths a ply's stress goes towards."""
+def _limits_met(stress_12) -> list[str]:
+    """The strengths a ply's stress goes towards, or its strain where that is what is held to a limit."""
     s1, s2, t12 = stress_12
     small = 1e-6 * max(abs(s1), abs(s2), abs(t12), 1e-300)
     towards = ["F1t"] if s1 > small else ["F1c"] if s1 < -small else []
@@ -327,11 +330,37 @@ def _held(lam: Laminate, criterion: str) -> list[str]:
     return [key for key in PLY_STRENGTHS if key in lam.held_strengths or _LIMIT_OF[key] in lam.held_limits]
 
 
+def _toward(lam: Laminate, criterion: str, stress_12) -> np.ndarray:
+    """What a criterion holds to its limits in a ply: its strain for the maximum strain, its stress for the others."""
+    return _mechanical_strain_12(lam.lamina, stress_12) if criterion == "max_strain" else np.asarray(stress_12, dtype=float)
+
+
+def _picked_from(lam: Laminate, criterion: str, stresses) -> list[float]:
+    """What a criterion picks the first to fail from: each stress's parts that a stated strength can hold, a strain as a share of its limit, and nought for
+    one so far below the largest that no strength it is held to is near."""
+    held = PLY_STRENGTHS if criterion in ("tsai_hill", "tsai_wu") else _held(lam, criterion)
+    kept = [any(key in held for key in keys) for keys in (("F1t", "F1c"), ("F2t", "F2c"), ("F6",))]
+    limits = lam.lamina.strain_limits
+    size = np.array([limits.eps1t, limits.eps2t, limits.gamma12]) if criterion == "max_strain" else np.ones(3)
+    parts = np.concatenate([np.where(kept, _toward(lam, criterion, stress) / size, 0.0) for stress in stresses])
+    return np.where(np.abs(parts) <= SAME * np.max(np.abs(parts)), 0.0, parts).tolist()
+
+
+def _beyond(lam: Laminate, stress_12) -> bool:
+    """Whether a stress is one that only the number standing for a strength nobody stated could bear."""
+    return float(np.max(np.abs(stress_12))) > 1e-3 * UNFILLED * lam.lamina.E1
+
+
 def _failure(lam: Laminate, loads: Loads, criterion: str, f12_star: float | None):
     none = Loads()
     if not np.any(loads.as_vector()):
         return first_ply_failure_thermal(lam.plies, lam.change_k, criterion, f12_star)
     return first_ply_failure_combined(lam.plies, none, loads, lam.change_k if lam._warm() else None, criterion, f12_star)
+
+
+def _first(found):
+    """The first in the stack of the plies that fail together, so that round-off does not choose between them."""
+    return next(check for check in found.checks if check.strength_ratio <= found.strength_ratio * (1 + SAME))
 
 
 def _strength(lam: Laminate, loads: Loads | None) -> dict | None:
@@ -350,9 +379,9 @@ def _strength(lam: Laminate, loads: Loads | None) -> dict | None:
     f12 = (F12_TAKEN if lam.f12_star is None else lam.f12_star) if lam.criterion == "tsai_wu" else None
     found = _failure(lam, loads, lam.criterion, f12)
     ratio = found.strength_ratio * net
-    if not math.isfinite(ratio) or found.strength_ratio > 0.01 * UNFILLED:
+    if not math.isfinite(ratio) or _beyond(lam, found.governing.stress_12):
         return None
-    first = found.governing
+    first = _first(found)
     applied = loads.as_vector() * found.strength_ratio  # what the laminate itself carries, over the section that fails
     whole = applied * left  # and per unit of the whole width
     per_angle: dict[float, dict] = {}
@@ -362,37 +391,45 @@ def _strength(lam: Laminate, loads: Loads | None) -> dict | None:
         if held is None or check.strength_ratio * net < held["ratio"]:
             per_angle[check.angle_deg] = {"angle": check.angle_deg, "ratio": check.strength_ratio * net, "mode": _mode(lam, check.stress_12, check.mode)}
     eps0, _kappa, faces = _surfaces(lam, Loads(**dict(zip(RESULTANTS, applied, strict=True))))
+    at_rest = _surfaces(lam, Loads())[2] if lam._warm() else []  # what the temperature leaves alone, and does not grow with the load
     for face in faces:
-        unstated += [key for key in _limits_met(lam, face.stress_12) if key not in _held(lam, lam.criterion)]
+        unstated += [key for key in _limits_met(_toward(lam, lam.criterion, face.stress_12)) if key not in _held(lam, lam.criterion)]
+    no_width = lam.hole_m is not None and lam.width_m is None  # what the hole takes out of the section is not known
+    given_net = no_width and lam.section == "net"
     state = next(face for face in faces if face.ply_index == first.ply_index and math.isclose(face.z_m, first.z_m, abs_tol=1e-15))
     rows = {
         "criterion": lam.criterion, "f12_star": f12, "f12_taken": lam.criterion == "tsai_wu" and lam.f12_star is None,
         "ratio": ratio if given or thermal_only else None, "ply": first.ply_index + 1, "angle": first.angle_deg, "mode": _mode(lam, first.stress_12, first.mode),
         "also": sorted(({angle for angle, row in per_angle.items() if math.isclose(row["ratio"], ratio, rel_tol=1e-6)} - {first.angle_deg})),
-        "stress_12": _list(state.stress_12, out["stress"][0]), "load": _resultants(lam, whole), "stress": _list(applied[:3] / lam.thickness_m, out["stress"][0]),
-        "gross_stress": _list(whole[:3] / lam.thickness_m, out["stress"][0]), "strain": _list(eps0),
+        "stress_12": _list(state.stress_12, out["stress"][0]), "load": None if given_net else _resultants(lam, whole), "stress": _list(applied[:3] / lam.thickness_m, out["stress"][0]),
+        "gross_stress": None if given_net else _list(whole[:3] / lam.thickness_m, out["stress"][0]), "strain": _list(eps0),
         "force": whole[0] * lam.width_m / out["force"][0] if lam.width_m and not thermal_only and np.any(whole[:1]) and not np.any(whole[1:]) else None,
         "temperature_change": lam.change_k * found.strength_ratio / out["delta_T"][0] if thermal_only else None,
-        "section": "net" if lam.hole_m and lam.width_m else "gross",
+        "section": "net" if lam.hole_m and lam.width_m or given_net else "gross",
         "by_angle": [per_angle[angle] for angle in sorted(per_angle, key=lambda a: per_angle[a]["ratio"])],
         "unstated": [key for key in PLY_STRENGTHS if key in unstated],
-        "holds": bool(ratio >= (lam.factor or 1.0)) if given else None, "factor": lam.factor,
+        "at_most": bool(unstated) or no_width and not given_net, "temperature_alone": bool(ratio == 0),
+        "holds": None, "factor": lam.factor,
         "margin": margin_of_safety(ratio, lam.factor or 1.0) if given else None, "index": _index(lam, state.stress_12 / ratio, lam.criterion, f12) if given and not lam._warm() else None,
-        "others": [],
+        "others": [], "picked_from": _picked_from(lam, lam.criterion, [face.stress_12 for face in (*faces, *at_rest)]),
     }
+    if given and (ratio < (lam.factor or 1.0) or not rows["at_most"]):  # with a strength or a width not stated it can be said to fail, never to hold
+        rows["holds"] = bool(ratio >= (lam.factor or 1.0))
+    one = loads.as_vector() / net  # the load at a ratio of 1
+    along, pulled = float(one[0] / lam.thickness_m / out["stress"][0]), lam.width_m and not thermal_only and one[0] and not np.any(one[1:])
     for row in rows["by_angle"]:  # the load each angle's plies would fail at with every other ply whole
-        times = row["ratio"] / ratio
-        row |= {"stress": rows["stress"][0] * times if rows["stress"][0] else None, "force": rows["force"] * times if rows["force"] else None}
-    for criterion in PLIES_CRITERIA:
-        if criterion == lam.criterion or set(_limits_everywhere(faces, lam)) - set(_held(lam, criterion)) or criterion == "tsai_wu" and len(_held(lam, criterion)) < 5:
+        row |= {"stress": along * row["ratio"] if along and not thermal_only else None, "force": one[0] * left * row["ratio"] * lam.width_m / out["force"][0] if pulled else None}
+    for criterion in () if rows["temperature_alone"] else PLIES_CRITERIA:
+        if criterion == lam.criterion or {key for face in faces for key in _limits_met(_toward(lam, criterion, face.stress_12))} - set(_held(lam, criterion)) or criterion == "tsai_wu" and len(_held(lam, criterion)) < 5:
             continue
         f12 = (F12_TAKEN if lam.f12_star is None else lam.f12_star) if criterion == "tsai_wu" else None
         other = _failure(lam, loads, criterion, f12)
         if math.isfinite(other.strength_ratio):
-            times = other.strength_ratio * net / ratio
-            rows["others"].append({"criterion": criterion, "ratio": other.strength_ratio * net if given or thermal_only else None, "angle": other.governing.angle_deg, "f12_star": f12,
-                                   "mode": _mode(lam, other.governing.stress_12, other.governing.mode), "stress": _list(np.array(rows["stress"]) * times), "force": rows["force"] * times if rows["force"] else None,
-                                   "load": [value * times for value in rows["load"]] if rows["load"] else None})
+            other_first = _first(other)
+            size, each = other.strength_ratio * net, one * other.strength_ratio * net
+            rows["others"].append({"criterion": criterion, "ratio": size if given or thermal_only else None, "angle": other_first.angle_deg, "f12_star": f12,
+                                   "mode": _mode(lam, other_first.stress_12, other_first.mode), "stress": _list(each[:3] / lam.thickness_m, out["stress"][0]), "force": each[0] * left * lam.width_m / out["force"][0] if pulled else None,
+                                   "load": None if given_net else _resultants(lam, each * left), "picked_from": _picked_from(lam, criterion, [face.stress_12 for face in (*faces, *at_rest)])})
     return rows
 
 
@@ -408,10 +445,6 @@ def _index(lam: Laminate, stress_12, criterion: str, f12_star: float | None) -> 
     zero, state = np.zeros(3), np.asarray(stress_12, dtype=float)
     blank = PlySurface(0, 0.0, 0.0, zero, zero, zero, zero)
     return 1 / face_strength_ratio(criterion, lam.lamina, blank, PlySurface(0, 0.0, 0.0, zero, zero, zero, state), None)[0]
-
-
-def _limits_everywhere(faces: list[PlySurface], lam: Laminate) -> list[str]:
-    return [key for face in faces for key in _limits_met(lam, face.stress_12)]
 
 
 def _mode(lam: Laminate, stress_12, mode: str) -> str:
@@ -442,10 +475,13 @@ def _last(lam: Laminate, loads: Loads | None) -> dict | None:
     along = Lamina(E1=own.E1, E2=own.E2 * CRACKED, G12=own.G12 * CRACKED, nu12=0.0, strengths=own.strengths)
     gone = Lamina(E1=own.E1 * CRACKED, E2=own.E2 * CRACKED, G12=own.G12 * CRACKED, nu12=0.0, strengths=own.strengths)
     unstated: set[str] = set()
+    states: list = []
+    whole = lam.hole_m is None or lam.width_m is not None or lam.section != "net"  # whether what the whole width carries is known
     for _round in range(2 * len(lam.plies)):
         plies = [ply.model_copy(update={"material": gone if n in broken else along if n in cracked else own}) for n, ply in enumerate(lam.plies)]
         eps0, kappa = midplane_response(plies, loads)
         reach: dict[int, tuple[float, str]] = {}
+        now: list = []
         for face in ply_surfaces(plies, eps0, kappa):
             n = face.ply_index
             if n in broken:
@@ -455,18 +491,20 @@ def _last(lam: Laminate, loads: Loads | None) -> dict | None:
             ratio, mode = face_strength_ratio("max_stress", own, PlySurface(n, 0.0, 0.0, zero, zero, zero, zero), PlySurface(n, 0.0, 0.0, zero, zero, zero, stress), None)
             if n not in reach or ratio < reach[n][0]:
                 reach[n] = (ratio, mode)
-            unstated |= {key for key in _limits_met(lam, stress) if key not in lam.held_strengths}
+            now.append(stress)
+            unstated |= {key for key in _limits_met(stress) if key not in lam.held_strengths}
+        states += now
         if not reach:
             break
         least = min(ratio for ratio, _mode_ in reach.values())
-        if not math.isfinite(least) or least > 0.01 * UNFILLED or least * float(np.max(np.abs(eps0))) > LOOSE:
+        if not math.isfinite(least) or _beyond(lam, [least * stress for stress in now]) or least * float(np.max(np.abs(eps0))) > LOOSE:
             break
         failed = {n: mode for n, (ratio, mode) in reach.items() if ratio <= least * (1 + 1e-6)}
         best = max(best, least)
         reaches.append(least)
         load = loads.as_vector() * least
         steps.append({"ratio": least * net if given else None, "angles": sorted({lam.angles[n] for n in failed}), "mode": failed[min(failed)], "stress": _list(load[:3] / lam.thickness_m, lam.out["stress"][0]),
-                      "load": _resultants(lam, load * lam.left)})
+                      "load": _resultants(lam, load * lam.left) if whole else None})
         fibres = {n for n, mode in failed.items() if mode in (MODES["F1t"], MODES["F1c"])}
         broken |= fibres
         cracked |= set(failed) - fibres
@@ -474,9 +512,10 @@ def _last(lam: Laminate, loads: Loads | None) -> dict | None:
         return None
     first = reaches[0]
     load = loads.as_vector() * best
-    return {"ratio": best * net if given else None, "stress": _list(load[:3] / lam.thickness_m, lam.out["stress"][0]), "load": _resultants(lam, load * lam.left),
+    return {"ratio": best * net if given else None, "stress": _list(load[:3] / lam.thickness_m, lam.out["stress"][0]), "load": _resultants(lam, load * lam.left) if whole else None,
             "force": load[0] * lam.left * lam.width_m / lam.out["force"][0] if lam.width_m and not np.any(load[1:]) else None, "after_first": bool(best > first * (1 + 1e-6)), "steps": steps,
-            "unstated": [key for key in PLY_STRENGTHS if key in unstated]}
+            "unstated": [key for key in PLY_STRENGTHS if key in unstated],
+            "at_most": bool(unstated) or lam.hole_m is not None and lam.width_m is None and lam.section != "net", "picked_from": _picked_from(lam, "max_stress", states)}
 
 
 def _hole(lam: Laminate) -> dict | None:
@@ -509,10 +548,14 @@ def _worked(lam: Laminate) -> dict:
                            for n in range(len(lam.angles))]
         if loads is not None:
             net_loaded = lam.section == "net" and lam.hole_m is not None
-            gross = carried * lam.left if net_loaded and lam.width_m else carried
-            report["load"] = _resultants(lam, gross)
+            gross = carried * lam.left
+            if not net_loaded:
+                gross = carried
+            elif not lam.width_m:
+                gross = None  # the stress beside the hole is stated, and what the whole width carries is not known
+            report["load"] = None if gross is None else _resultants(lam, gross)
             report["stress"] = _list(carried[:3] / h, out["stress"][0])
-            report["section"] = {"gross": gross[0] / h / out["stress"][0], "net": gross[0] / h / lam.left / out["stress"][0] if lam.hole_m and lam.width_m else None}
+            report["section"] = {"gross": None, "net": carried[0] / h / out["stress"][0]} if gross is None else {"gross": gross[0] / h / out["stress"][0], "net": gross[0] / h / lam.left / out["stress"][0] if lam.hole_m and lam.width_m else None}
             report["force"] = gross[0] * lam.width_m / out["force"][0] if lam.width_m else None
     report["strength"] = _strength(lam, loads)
     report["last"] = _last(lam, loads)
@@ -548,12 +591,34 @@ def _agree(one, other, size: float = 0.0):
 def _both(data: dict, moved: list[str] | None = None) -> tuple[Laminate, dict]:
     """The laminate and its report with only what nothing unstated moves, or nothing of those named in `moved`."""
     lam = Laminate(data)
-    found = _worked(lam)
-    for key in lam.unstated if moved is None else moved:
-        found = _agree(found, _worked(Laminate(data, {key: 1})))
-    if (moved is None or len(moved) > 1) and len(lam.unstated) > 1:
-        found = _agree(found, _worked(Laminate(data, dict.fromkeys(lam.unstated if moved is None else moved, 1))))
+    moved = lam.unstated if moved is None else moved
+    workings = [_worked(lam), *(_worked(Laminate(data, {key: 1})) for key in moved)]
+    if len(moved) > 1:
+        workings.append(_worked(Laminate(data, dict.fromkeys(moved, 1))))
+    found = workings[0]
+    for other in workings[1:]:
+        found = _agree(found, other)
+    for ask in ("strength", "last"):
+        found[ask] = _settled(found[ask], [working[ask] for working in workings])
+    # a strength left out can lower a load as well as raise it in Tsai-Hill's cross term, and after a first ply that would have cracked and passed its load on
+    for ask in ("last", "strength") if lam.criterion == "tsai_hill" else ("last",):
+        if found[ask] and found[ask]["unstated"]:
+            lam.lacking[ask], found[ask] = found[ask]["unstated"], None
     return lam, found
+
+
+def _settled(row: dict | None, workings: list[dict | None]) -> dict | None:
+    """A load that something fails at, kept only where everything it was picked from is the same in every working: the least of many can be alike in
+    two of them and another one's at the real value."""
+    if row is None or not _whole(row.pop("picked_from")) or not _whole(row["stress"]) or "mode" in row and (row["mode"] is None or row["angle"] is None) or "steps" in row and row["steps"] is None:
+        return None
+    row["unstated"] = [key for key in PLY_STRENGTHS if any(key in working["unstated"] for working in workings)]
+    row["at_most"] = any(working["at_most"] for working in workings)
+    if row["at_most"] and row.get("holds"):
+        row["holds"] = None
+    if "others" in row:
+        row["others"] = [other for other in row["others"] or [] if other and _whole(other.pop("picked_from")) and _whole(other["stress"])]
+    return row
 
 
 def _whole(value) -> bool:
@@ -587,6 +652,8 @@ def _needs(lam: Laminate, asks: str) -> list[str]:
     loaded = lam.way is not None
     if asks in ("strength", "last", "stress", "strain", "section") and lam.lacks():
         return lam.lacks()
+    if asks in ("strength", "last", "section") and lam.hole_m is not None and lam.width_m is None and (asks == "section" or lam.section != "net"):
+        return ["the strip's width, for the section beside the hole"]
     if asks in ("stress", "strain") and not loaded and not lam._warm() or asks == "section" and not loaded:
         return ["the load"]
     if asks in ("strength", "last"):
@@ -617,11 +684,17 @@ def plies_left(data: dict, asks: tuple[str, ...] | list[str] = ("whole",)) -> li
     wanted = [part for ask in asks for part in (_what_whole_asks(lam) if ask == "whole" else [ask])]
     for ask in dict.fromkeys(wanted):
         out += _needs(lam, ask)
-    if out or not lam.unstated:
+    if out:
         return list(dict.fromkeys(out))
-    _lam, whole = _both(data)
+    lam, whole = _both(data)
     for ask in dict.fromkeys(wanted):
         if _answers(whole, ask, lam):
+            continue
+        if ask in ("strength", "last") and (ask in lam.lacking or not lam.unstated):  # else a ply is loaded towards none of the strengths stated
+            held = _held(lam, lam.criterion) if ask == "strength" else lam.held_strengths
+            out += [f"the ply's strength {STRENGTH_WORDS[key]}" for key in lam.lacking.get(ask, PLY_STRENGTHS) if key not in held]
+            continue
+        if not lam.unstated:
             continue
         moved = [key for key in lam.unstated if not _answers(_both(data, [key])[1], ask, lam)] or lam.unstated
         out += [ELASTIC_WORDS.get(key, "the ply's thickness") for key in moved]
@@ -631,11 +704,6 @@ def plies_left(data: dict, asks: tuple[str, ...] | list[str] = ("whole",)) -> li
 def plies_report(data: dict) -> dict:
     """The laminate worked: every number that what is stated gives, null where one not stated moves it, in the table's units with their names."""
     lam, found = _both(data)
-    strength, last = found["strength"], found["last"]
-    if strength is not None and (strength["stress"] is None or strength["angle"] is None or strength["mode"] is None or not _whole(strength["stress"])):
-        found["strength"] = None
-    if last is not None and (last["stress"] is None or last["steps"] is None or not _whole(last["stress"])):
-        found["last"] = None
     symmetric = is_symmetric(lam.plies)
     found |= {
         "units": {key: name for key, (_factor, name) in lam.out.items()}, "angles": list(lam.angles), "symmetric": bool(symmetric), "balanced": bool(is_balanced(lam.plies)),
@@ -664,6 +732,8 @@ def _assumptions(lam: Laminate, found: dict, symmetric: bool) -> list[str]:
     strength = found["strength"]
     if strength and lam.criterion == "max_strain" and not lam.held_limits:
         out.append("The strains at failure are the strengths over the moduli: the ply is taken as linear to failure.")
+    if strength and strength["temperature_alone"]:
+        out.append("The temperature change alone takes a ply to its strength, before any load.")
     if strength and strength["f12_taken"]:
         out.append(f"Tsai-Wu's interaction term is not stated, so F12* = {F12_TAKEN:g} is taken.")
     if strength and lam.hole_m and lam.width_m:
@@ -677,9 +747,11 @@ def _assumptions(lam: Laminate, found: dict, symmetric: bool) -> list[str]:
 
 def _not_checked(lam: Laminate, found: dict) -> list[str]:
     out = []
-    strength = found["strength"]
-    if strength and strength["unstated"]:
-        out.append("failure " + " or ".join(STRENGTH_WORDS[key] for key in strength["unstated"]) + ", whose strength is not stated though plies are loaded that way")
+    unstated = [key for key in PLY_STRENGTHS if any(found[ask] and key in found[ask]["unstated"] for ask in ("strength", "last"))]
+    if unstated:
+        out.append("failure " + " or ".join(STRENGTH_WORDS[key] for key in unstated) + ", whose strength is not stated though plies are loaded that way")
+    if lam.hole_m and lam.width_m is None and lam.section != "net":
+        out.append("the width the hole takes out of the section, since no width is stated: every strength is over the whole section, and at most the one given")
     if lam.hole_m:
         out.append("the peak of stress at the hole's edge, which the plies' stress here does not hold")
     out.append("plies that part from each other, at a free edge above all")

@@ -157,6 +157,92 @@ def test_what_no_value_stands_in_place_of_is_asked_for():
     assert held["strength"]["mode"] == "transverse tension" and set(held["strength"]["unstated"]) <= {"F1c", "F2c", "F6"}
 
 
+GLASS = {"E1": 41e3, "E2": 10.6e3, "G12": 4.3e3, "nu12": 0.27, "F1t": 1040.0, "F1c": 640.0, "F2t": 29.0, "F2c": 125.0, "F6": 68.0}
+
+
+@pytest.mark.parametrize("absent", [["E2"], ["E1"], ["E2", "G12"], ["G12", "nu12"]])
+@pytest.mark.parametrize("ask", ["strength", "last"])
+def test_a_strength_is_not_given_where_another_way_to_fail_could_be_the_least_at_the_real_value(absent, ask):
+    """Glass across its fibres is stiffer beside its fibres than either value standing in for it, and cracks there first; the shear, which needs no modulus, is
+    the least at both. The stress that moves is asked for, and nothing is given."""
+    full = plies_report(table(laminate=GLASS, applied={"sx": 90, "sxy": 52}))
+    assert full["strength"]["mode"] == "transverse tension" and full["strength"]["holds"] is False
+    data = table(laminate=GLASS | dict.fromkeys(absent), applied={"sx": 90, "sxy": 52})
+    left, found = plies_left(data, [ask]), plies_report(data)[ask]
+    if absent == ["G12", "nu12"]:
+        assert left == ["the ply's Poisson's ratio"] and found is None
+    else:
+        assert left and "the ply's shear modulus" not in left and found is None
+
+
+@pytest.mark.parametrize("criterion", ["max_stress", "max_strain", "tsai_hill", "tsai_wu"])
+def test_a_load_given_with_values_left_out_is_the_one_with_them_stated(criterion):
+    """100 made-up laminates, each worked with values left out and whole: what is given is the same, or at most the one given, and never said to hold wrongly."""
+    draw, given = np.random.default_rng(20), 0
+    for _ in range(100):
+        ply = {"E1": 1e5, "E2": 1e5 * draw.uniform(0.04, 1), "G12": 1e5 * draw.uniform(0.03, 0.3), "nu12": draw.uniform(0.04, 0.38), "F1t": 1000.0, "F1c": draw.uniform(400, 1200), "F2t": draw.uniform(30, 400),
+               "F2c": draw.uniform(100, 500), "F6": draw.uniform(40, 120)}
+        layup = ["[0/90]s", "[0/45/-45/90]s", "[45/-45]s", "[0]4", "[30/-30]s", "[0/45/90]"][draw.integers(6)]
+        absent = [str(key) for key in draw.choice(["E1", "E2", "G12", "nu12"], draw.integers(1, 3), replace=False)]
+        if criterion != "tsai_wu" and draw.random() < 0.3:
+            absent += [str(key) for key in draw.choice(["F1t", "F2t", "F2c", "F6"], 2, replace=False)]
+        rows = {"applied": {"sx": draw.uniform(-200, 200), "sxy": draw.uniform(0, 80) * draw.integers(2)}, "check": {"criterion": criterion}}
+        some, full = (plies_report(table(layup, laminate=stated, **rows))["strength"] for stated in (ply | dict.fromkeys(absent), ply))
+        if some is None:
+            continue
+        given += 1
+        assert some["ratio"] >= full["ratio"] * (1 - 1e-6) if some["at_most"] else some["ratio"] == pytest.approx(full["ratio"], rel=1e-5)
+        assert full["holds"] or not some["holds"]
+    assert given >= 4
+
+
+def test_a_strength_not_stated_leaves_the_load_at_most_and_never_says_it_holds():
+    """A cross-ply with only its fibres' strength: the 90 plies crack at less, so the load given is the most it can be."""
+    for own in ({"F1t": 2150}, {"F1t": 2150, "F2c": 205}):
+        found = plies_report(table(laminate=own, applied={"sx": 400}))
+        assert found["strength"]["at_most"] and found["strength"]["ratio"] > 1 and found["strength"]["holds"] is None and "F2t" in found["strength"]["unstated"]
+        assert any("across the fibres in tension" in line for line in found["not_checked"])
+    assert plies_report(table(laminate={"F1t": 2150}, applied={"sx": 1500}))["strength"]["holds"] is False
+    # a ply that would have cracked passes its load on, which can raise the last load as well as lower it: it is not given, and the strengths are asked for
+    alone = table(laminate={"F1t": 2150}, applied={"sx": 400})
+    assert plies_report(alone)["last"] is None and "the ply's strength across the fibres in tension" in plies_left(alone, ["last"]) and plies_left(alone, ["strength"]) == []
+    whole = plies_report(table(laminate=STRENGTHS, applied={"sx": 200}))["strength"]
+    assert whole["holds"] is True and not whole["at_most"]
+
+
+def test_a_strength_the_answer_cannot_do_without_is_asked_for():
+    """Tsai-Hill's cross term takes the strength along the fibres, so a load without it is neither the load nor the most it can be; and plies under shear say nothing of a strength in tension."""
+    hill = {"applied": {"sx": 100}, "check": {"criterion": "tsai_hill"}}
+    assert plies_left(table([30], laminate={"F2t": 57, "F6": 88}, **hill), ["strength"]) == ["the ply's strength along the fibres in tension"]
+    assert plies_report(table([30], laminate={"F2t": 57, "F6": 88}, **hill))["strength"] is None and plies_left(table([30], laminate={"F1t": 2150, "F2t": 57, "F6": 88}, **hill), ["strength"]) == []
+    assert "the ply's strength in shear" in plies_left(table(laminate={"F1t": 2150}, applied={"sxy": 40}), ["strength"])
+
+
+def test_a_hole_with_no_width_is_asked_about_and_never_said_to_hold():
+    data = table(laminate=STRENGTHS, strip={"hole": 6}, applied={"Nx": 60})
+    assert all(plies_left(data, [ask]) == ["the strip's width, for the section beside the hole"] for ask in ("strength", "last", "section")) and plies_left(data, ["stress"]) == []
+    found = plies_report(data)
+    assert found["strength"]["at_most"] and found["last"]["at_most"] and found["strength"]["holds"] is None and any("no width is stated" in line for line in found["not_checked"])
+    # stated beside the hole, the stress is the section's own, and what the whole width carries is not known
+    beside = table(laminate=STRENGTHS, strip={"hole": 6}, applied={"sx": 100, "section": "net"})
+    found = plies_report(beside)
+    assert plies_left(beside, ["strength"]) == [] and found["strength"]["holds"] is True and found["strength"]["section"] == "net"
+    assert found["section"] == {"gross": None, "net": pytest.approx(100)} and found["load"] is None and found["strength"]["load"] is None and found["strength"]["gross_stress"] is None
+
+
+def test_a_temperature_change_that_breaks_a_ply_alone_leaves_no_load():
+    found = plies_report(table(laminate=STRENGTHS | {"alpha1": -0.2e-6, "alpha2": 27e-6}, applied={"sx": 80}, temperature={"change": -400}))
+    assert found["strength"]["ratio"] == 0 and found["strength"]["temperature_alone"] and found["strength"]["holds"] is False and found["strength"]["stress"] == [0, 0, 0]
+    assert any("temperature change alone" in line for line in found["assumptions"])
+
+
+@pytest.mark.parametrize("size", [1e-6, 1, 1e4])
+def test_the_strength_is_the_same_however_small_or_large_the_load_stated(size):
+    found = plies_report(table(laminate=STRENGTHS, applied={"Nx": size}))
+    assert found["strength"]["ratio"] * size == pytest.approx(plies_report(table(laminate=STRENGTHS))["strength"]["load"][0]) and found["last"] is not None
+    assert plies_report(table(laminate={"F6": 88}, applied={"Nx": size}))["strength"] is None, "no strength it is loaded towards is stated"
+
+
 # ---- strains, units and refusals
 
 def test_one_strain_is_a_pull_and_two_hold_the_laminate():
@@ -186,6 +272,10 @@ def test_a_load_stated_takes_the_place_of_one_of_another_way_and_a_push_stays_on
     assert held["applied"] == {"force": -5000}
     assert describe_plies(held, [{"path": "applied.force", "value": 7, "unit": "kN"}])["applied"] == {"force": -7000}
     assert describe_plies(held, [{"path": "applied.ex", "value": 3000, "unit": "microstrain"}, {"path": "applied.direction", "value": "tension", "unit": None}])["applied"] == {"ex": pytest.approx(0.003)}
+    across = [{"path": "applied.sy", "value": 30, "unit": "MPa"}]
+    both = [{"path": "applied.sx", "value": 80, "unit": "MPa"}, *across, {"path": "applied.direction", "value": "compression", "unit": None}]
+    assert describe_plies(table(), both)["applied"] == {"sx": -80, "sy": 30} and describe_plies(table(applied={"sx": -80}), across)["applied"] == {"sx": -80, "sy": 30}
+    assert describe_plies(table(), both[1:])["applied"] == {"sy": -30}
     with pytest.raises(ValueError, match="one way"):
         describe_plies(held, [{"path": "applied.force", "value": 5, "unit": "kN"}, {"path": "applied.sx", "value": 5, "unit": "MPa"}])
     assert "force -5 kN" in "; ".join(plies_words(held, [{"path": "applied.force", "value": 5, "unit": "kN"}]))

@@ -21,7 +21,8 @@ For a value that is not stated: (a) a fixed list for each question of what it ne
 ## Decision
 
 - **What is worked** (`plies_report`). The moduli, the stiffness matrices, the strain and the stretch, the stress in each ply in its own axes, the average stress over the whole width and over the width left beside a hole, the first ply's load with how it fails, the strength ratio and margin under a stated load, and an estimate of the last load by ply discount.
-- **What is asked for** (`plies_left`). Only a value that moves the number asked for (option c). No filled-in value is given, nor a number that depends on one: it is null in the report.
+- **What is asked for** (`plies_left`). Only a value that moves the number asked for (option c). No filled-in value is given, nor a number that depends on one: it is null in the report. A load that something fails at is given only where every stress it was picked from agrees too: the least of many ways to fail can be alike in both workings and be another way at the real value. The solver review found this in glass, 1.52 times too high.
+- **What is not said to hold.** A load is `at_most` the one given where a strength that a ply is loaded towards is not stated, or a hole's strip has no width. It can then be said to fail and never to hold. By Tsai-Hill, and for the last load, a missing strength can lower the load as well as raise it, so it is asked for and no load is given.
 - **How a statement becomes the table** (`describe_plies`). One value at a time, each in its own unit, converted by the engine, as for a bonded joint (ADR-0184 amendment 2).
 - **A strength ratio with no interaction term stated** for Tsai-Wu takes F12* = -0.5, and the report says so.
 - **No page and no route here.** Whatever asks the engine this is a decision of its own.
@@ -30,7 +31,7 @@ For a value that is not stated: (a) a fixed list for each question of what it ne
 
 - Closed forms: a cross-ply, an angle-ply, one ply at an angle, a temperature change, an open hole in a quasi-isotropic laminate (3.0) (`engine/tests/test_plies.py`).
 - Every number of an unsymmetric laminate equals the engine's older functions worked apart (the same file).
-- With a value left out, the numbers kept are those of the full statement (the same file).
+- With a value left out, the numbers kept are those of the full statement: 400 made-up laminates by four criteria (the same file).
 
 ## Consequences
 

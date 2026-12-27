@@ -33,7 +33,7 @@ _LABELS = {"ply_thickness": "ply thickness", "E1": "E1", "E2": "E2", "G12": "G12
            "factor": "factor of safety", "change": "change", "cure": "cure", "service": "in use"}
 _WORDS = {"net": "taken over the width left beside the hole", "gross": "over the whole width", "tension": "in tension", "compression": "in compression", "shear": "in shear",
           "tension_across": "in tension along y", "compression_across": "in compression along y", "max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
-_PUSHED = {"force", "Nx", "Ny", "sx", "sy", "ex", "ey"}
+_PUSHED = {"force": "x", "Nx": "x", "sx": "x", "ex": "x", "Ny": "y", "sy": "y", "ey": "y"}  # and the direction each acts along
 
 
 def plies_path(path: object) -> tuple[str, str] | None:
@@ -167,9 +167,12 @@ def _load(table: dict, loads: dict) -> None:
     way = loads.pop("direction", None)
     if ways:
         kept = {key: value for key, value in held.items() if key in WAYS[ways[0]]}
-        pushed = way in ("compression", "compression_across") or way is None and any(value < 0 for key, value in held.items() if key in _PUSHED) and len(kept) <= 1
+        # a push along one direction says nothing of a load along the other
+        pushed = {"compression": {"x"}, "compression_across": {"y"}}.get(way) or ({_PUSHED[key] for key, value in held.items() if key in _PUSHED and value < 0} if way is None else set())
+        if way == "compression" and not {"x"} & {_PUSHED.get(key) for key in loads}:
+            pushed = {"y"}  # "80 MPa of compression across it", the only load there is to push
         for key, value in loads.items():
-            if key in _PUSHED and pushed and isinstance(value, float | int) and value > 0:
+            if _PUSHED.get(key) in pushed and isinstance(value, float | int) and value > 0:
                 loads[key] = -value
         held = kept | {key: held[key] for key in ("section",) if key in held} | loads
         held = {key: value for key, value in held.items() if not (key in WAYS[ways[0]] and value == 0)}
@@ -240,8 +243,8 @@ def compare_plies(data: dict, path: str, values: list, unit: str | None = None) 
             continue
         strength, strain = report["strength"], report["strain"]
         rows.append({"value": value, "Ex": report["constants"]["Ex"], "strain": strain["eps"][0] if strain else None, "stretch": strain["stretch"] if strain else None, "peaks": _peaks(report["plies"]), "force": report["force"],
-                     "strength": strength and {key: strength[key] for key in ("stress", "gross_stress", "force", "load", "ratio", "angle", "mode", "criterion", "holds", "unstated")},
-                     "last": report["last"] and {key: report["last"][key] for key in ("stress", "force")}, "units": report["units"], "not_checked": report["not_checked"]})
+                     "strength": strength and {key: strength[key] for key in ("stress", "gross_stress", "force", "load", "ratio", "angle", "mode", "criterion", "holds", "at_most", "unstated")},
+                     "last": report["last"] and {key: report["last"][key] for key in ("stress", "force", "at_most")}, "units": report["units"], "not_checked": report["not_checked"]})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])
     return {"path": path, "unit": unit, "rows": rows}

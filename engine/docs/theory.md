@@ -1655,6 +1655,10 @@ An engineer states a laminate, or a strip of it, in a few values and asks for it
 
 **What is not stated.** The laminate is worked twice, with two different values in place of one that nobody stated, and a number is given only where the two agree. So the plies' stress under a stated stress needs no ply thickness, and a cross-ply's modulus no shear modulus. Where what is asked for moves, the value that moves it is asked for (`plies_left`).
 
+A load that something fails at is the least of many ways to fail. The least can be a way that needs none of the missing value, alike in both workings, while another way is the least at the real one: glass is stiffer across its fibres, beside its modulus along them, than either value standing in. So such a load is given only where every stress it was picked from agrees too, or every strain over its limit for the maximum strain; no way to fail can then move under it.
+
+A strength that is not stated and that a ply is loaded towards leaves the load at most the one given (`at_most`): it can be said to fail, and never to hold. So does a hole in a strip whose width is not stated. In Tsai-Hill's cross term, and in the last load, a strength left out can lower the load as well as raise it, so there no load is given and the strength is asked for.
+
 **A hole** of diameter $`d`$ in the strip. The average stress over the width left is $`\bar\sigma_n = \bar\sigma\,w/(w - d)`$, and a strength is checked with it. The stress at the hole's edge, over the one far from it, is that of a wide plate that acts as one material (Lekhnitskii), for a symmetric laminate with no shear coupling:
 
 ```math
