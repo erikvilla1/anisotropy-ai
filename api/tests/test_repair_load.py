@@ -116,7 +116,7 @@ def test_the_next_item_of_a_statement_is_never_the_loads_unit_or_share(words, un
     assert (read.value, read.unit, read.reason) == (Decimal(150), unit, None)
 
 
-@pytest.mark.parametrize("words", ["150, units: kN", "150\nUnit: kN", "150. Units: kN.", "150, the unit of the load is kN", "150, kN is the unit", "150, kN are meant", "150, N total", "150, units: tonnes", "150, step 12 mm, units: kN",
+@pytest.mark.parametrize("words", ["150, units: kN", "150\nUnit: kN", "150. Units: kN.", "150, the unit of the load is kN", "150, kN is the unit", "150, kN are meant", "150, kN total", "150, units: tonnes", "150, step 12 mm, units: kN",
                                   "150 N/mm, each ply", "150 N/mm\neach ply", "150 N/mm, for each ply of 0.2 mm"])
 def test_a_unit_or_a_share_in_words_of_its_own_is_asked_about(words):
     assert load_read(Decimal(150), "N/mm" if "N/mm" in words else None, f"Load {words}").reason is not None
@@ -129,20 +129,14 @@ def test_a_system_of_units_and_the_next_items_total_leave_the_load(words):
     assert (read.value, read.reason) == (Decimal(150), None)
 
 
-def test_a_load_per_width_named_apart_from_its_number_is_converted():
-    for words in ("3, units: kN/cm", "3, kN/cm is the unit", "3. The unit of the load is kN per cm."):
-        read = load_read(Decimal(3), None, f"Load {words}")
-        assert (read.value, read.unit, read.reason) == (Decimal(300), "N/mm", None), words
+def test_a_load_per_width_named_apart_from_its_number_is_asked_about_and_never_converted():
+    for words in ("150, units: kN/cm", "150. The unit of the load is kN per cm.", "150, step 12, units: kN/cm", "150. The unit N/cm is for the peel strength."):
+        read = load_read(Decimal(150), None, f"Load {words}")
+        assert (read.value, read.unit) == (Decimal(150), None) and read.reason is not None and read.reason.now, words
+    assert load_read(Decimal(150), None, "Load 150, units: kN").reason.asking == "Is the load 150 kN or 150 N/mm?"
 
 
 @pytest.mark.parametrize("words", ["150, peel strength 4, unit: N/cm", "150. Peel strength in units of N/cm.", "150, stiffness units: kN/cm", "150, toughness 5, units: lbf/in", "150, bolt load 4, unit: kN", "150, patch weighs 2 kg in total", "150, G = 5, units: kN/mm²",
-                                  "150, units: N, MPa, mm", "150, units: newtons and millimetres", "150, units: N; MPa; mm", "150, units: N (per mm of width)", "150, units: tonne, mm, s, N, MPa"])
+                                  "150, units: N, MPa, mm", "150, units: newtons and millimetres", "150, units: N; MPa; mm", "150, units: N (per mm of width)", "150, units: tonne, mm, s, N, MPa", "150. Units: N/cm for peel strength, N/mm for load.", "150, peel strength 150, unit: N/cm", "150, units: N"])
 def test_the_unit_of_another_quantity_and_a_system_of_units_leave_the_load(words):
     assert load_read(Decimal(150), None, f"Load {words}")[:] == (Decimal(150), None, None)
-
-
-def test_a_unit_that_may_be_anothers_is_asked_about_and_never_converts():
-    for words in ("Load 150, step 12, units: kN/cm", "Units: kN/cm. Load 150", "Load 150, 8 plies, units: kN"):
-        assert load_read(Decimal(150), None, words).reason is not None, words
-    read = load_read(Decimal(150), None, "Load 100, 150 and 200, units: N/cm")
-    assert (read.value, read.unit) == (Decimal(15), "N/mm")

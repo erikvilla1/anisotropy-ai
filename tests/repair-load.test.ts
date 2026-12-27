@@ -84,16 +84,16 @@ test("the next item of a statement is never the load's unit or share", () => {
   for (const load of ["150, t = 0.2 mm", "150, k = 2", "150, N = 8", "150, T is 23 C", "150\nt = 0.2 mm", "150\n0.2 mm glue", "150 N/mm. Each ply is 0.2 mm thick.", "150 N/mm. A patch of 8 plies", "150 N/mm, a patch of 8 plies", "150 N/mm, a step of 12 mm", "150 N/mm\nEach ply is 0.2 mm"]) assert.match(asked(load).heading, /^Yes, by hand: still elastic at 150 N\/mm$/, load);
 });
 test("a unit or a share in words of its own is the load's", () => {
-  for (const load of ["150, units: kN", "150\nUnit: kN", "150. Units: kN.", "150, the unit of the load is kN", "150, kN is the unit", "150, kN are meant", "150, N total", "150, units: tonnes", "150, step 12 mm, units: kN", "150 N/mm, each ply", "150 N/mm\neach ply", "150 N/mm, for each ply of 0.2 mm"]) {
+  for (const load of ["150, units: kN", "150\nUnit: kN", "150. Units: kN.", "150, the unit of the load is kN", "150, kN is the unit", "150, kN are meant", "150, kN total", "150, units: tonnes", "150, step 12 mm, units: kN", "150 N/mm, each ply", "150 N/mm\neach ply", "150 N/mm, for each ply of 0.2 mm"]) {
     assert.equal(set(load), null, load);
     assert.doesNotMatch(asked(load).heading, /^(?:Yes|No)\b/, load);
   }
   for (const load of ["150, SI units", "150, units: N, mm, MPa", "150, units as before", "150 per unit width", "150 N/mm, each ply is 0.2 mm thick", "150, units: N/mm"]) assert.equal(set(load)?.[0], 150, load);
-  assert.deepEqual(set("3, units: kN/cm"), [300, "N/mm"]);
+  assert.equal(set("3, units: kN/cm"), null);
 });
 test("a unit that stands with another number or quantity never makes or converts a load", () => {
   // two numbers in a change are one question, and only the load's own number is ever the load
   for (const load of ["150 as in table 3. Units: N/mm.", "150 for case 2, units: N/mm", "150, ref 7, units kN/m", "150, peel strength 4, unit: N/cm", "150, step 12, units: kN/cm", "100, 150 and 200, units: N/cm"]) assert.equal(set(load), null, load);
   for (const load of ["150, units: N, MPa, mm", "150, units: newtons and millimetres", "150, units: N; MPa; mm", "150, units: N (per mm of width)", "150, stiffness units: kN/cm"]) assert.equal(set(load)?.[0], 150, load);
-  assert.deepEqual(set("1,500, units: N/cm"), [150, "N/mm"]);
+  for (const message of ["set the adhesive G to 4, units: N/cm", "set the peel to 4, units: N/cm", "is it still elastic at step 3, units: N/mm?"]) assert.deepEqual(readRepairAsk(message), readRepairAsk(message.replace(/,? units.*(?=\?)|, units.*/, "")), message);
 });
