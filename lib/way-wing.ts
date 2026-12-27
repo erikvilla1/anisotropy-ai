@@ -13,6 +13,8 @@ import { ASKING, readerOfWords, wordsLeft, type Phrases, type Reader } from "./w
  * and at every place, while one that fails is known to fail in one case, at one place, in one wall (`member`) alone; and whether the wing has
  * spar caps, which the skins' own check takes in. */
 export type WingWay = { of: "wing" | "skin" | "web"; holds: boolean; member: string | null; caps: boolean };
+/** One place that fails answers "does it hold everywhere?" and "does it fail anywhere?", never "does it fail everywhere?". */
+const ASKS_FAILS = /\b(?:fail|br(?:ea|o)k|crack|buckl|give\s+(?:way|out))/i;
 
 const NUM = String.raw`[-+−±]?\d+(?:[.,]\d+)*`, IT = String.raw`(?:(?:the|this|that|my|our|your|its|an?|both|all)\s+)*`, SPEED = String.raw`${NUM}\s*(?:m\/s|km\/h|kph|mph|kts?|knots?|ft\/s)`;
 const LOAD = String.raw`(?:(?:(?:all|the|these|those|its|their|this|that|my|our)\s+)*(?:(?:applied|design|flight|air|given|set|stated|current|present|same|full|limit|proof|ultimate)\s+)*(?:loads?|loading)\b)(?!\s*(?:factor|paths?|cases?))`;
@@ -46,7 +48,7 @@ const NEVER = [
   String.raw`gusts?\s+(?:cases?\s+)?(?:(?:speeds?|of|at|is|up\s+to)\s+)+${NUM}`,
 ];
 
-function known({ of, holds, member, caps }: WingWay, level: boolean, multiple: boolean, held: boolean): Phrases {
+function known({ of, holds, member, caps }: WingWay, level: boolean, multiple: boolean, held: boolean, fails: boolean): Phrases {
   const upper = String.raw`upper|top|compression`, front = String.raw`front|forward`, rear = String.raw`rear|aft`;
   const side = holds ? [SIDES] : /^upper\b/.test(member ?? "") ? [upper] : /^lower\b/.test(member ?? "") ? ["lower|bottom|tension"] : /^front\b/.test(member ?? "") ? [front] : /^rear\b/.test(member ?? "") ? [rear] : ["(?!)"];
   const which = String.raw`(?:(?:${side[0]})\s+)?`, asked = of === "skin" ? SKIN : of === "web" ? WEB : "(?!)";
@@ -57,7 +59,7 @@ function known({ of, holds, member, caps }: WingWay, level: boolean, multiple: b
   // what holds in every case run holds in each of them, and at every place along the wing; one that fails is not said to fail in the one named
   const flight = [
     String.raw`(?:at|up\s+to)\s+(?:(?:the|its|a)\s+)?(?:(?:cruise|dive|stall(?:ing)?|flutter|maneuver|manoeuvre|maneuvering|design)\s+)?speeds?(?:\s+of\s+${SPEED})?`, String.raw`(?:at|up\s+to)\s+${SPEED}`, String.raw`(?:at|in)\s+(?:a\s+)?(?:cruise|stall)\b`, String.raw`at\s+v[acd]\b`,
-    String.raw`in\s+(?:(?:level|normal|straight\s+and\s+level|cruise)\s+)?flight\b`, String.raw`(?:in|under|with|against|for)\s+(?:an?\s+|the\s+)?(?:(?:up|down|vertical|upward|downward)\s+)?gusts?(?:\s+cases?)?(?:\s+at\s+(?:the\s+)?(?:cruise|dive)(?:\s+speed)?)?\b`, String.raw`in\s+a\s+(?:dive|roll|pull-?up)\b`,
+    String.raw`in\s+(?:level|normal|straight\s+and\s+level|cruise)\s+flight\b`, String.raw`(?:in|under|with|against|for)\s+(?:an?\s+|the\s+)?(?:(?:up|down|vertical|upward|downward)\s+)?gusts?(?:\s+cases?)?(?:\s+at\s+(?:the\s+)?(?:cruise|dive)(?:\s+speed)?)?\b`, String.raw`in\s+a\s+(?:dive|roll|pull-?up)\b`,
     String.raw`with\s+(?:the\s+)?(?:aileron|ailerons)(?:\s+(?:up|down|deflected))?\b`, String.raw`(?:at|to)\s+(?:(?:the|an?|its)\s+)?(?:(?:positive|negative|limit|maximum|max)\s+)*load\s+factors?(?:\s+of\s+${NUM}(?:\s*g\b)?)?`, String.raw`at\s+(?:an?\s+|the\s+)?gross\s+weight(?:\s+of\s+${NUM}\s*(?:n|kn|kg|lbf?|lbs?))?`, String.raw`at\s+sea\s+level\b`,
   ].join("|");
   const sees = of === "web" ? "shear" : of === "skin" ? "compression|tension|shear|bending" : "bending|torsion|shear";
@@ -85,6 +87,10 @@ function known({ of, holds, member, caps }: WingWay, level: boolean, multiple: b
     ...(multiple ? [String.raw`(?:to|at|from|between|with)(?=\s+${NUM}\s*(?:(?:to|and|or|-|–)\s*${NUM}\s*)?(?:times|x|×|%))`, String.raw`${NUM}(?=\s*(?:to|and|or|-|–)\s*${NUM}\s*(?:times|x|×|%))`] : []),
     ...(held ? [factor, String.raw`${NUM}\s+(?:safety\s+factor|factor\s+of\s+safety|fos)\b`, String.raw`(?:use|using|add|apply|take)(?=\s+(?:an?\s+)?(?:safety|factor|fos|sf)\b)`, String.raw`(?:need(?:ed|s)?|want(?:ed)?|requir(?:e|ed|es)|meets?|has|have|reach(?:es)?|at\s+least)\b`] : []),
     String.raw`(?:for\s+)?${LOAD}${SET}`, String.raw`(?:fully\s+)?loaded\b(?=\s*(?:[?.!,;]|$|to\s+(?:${levels})))`,
+    // the whole of it, in flight, along the span, in both skins: no one case or place, so known of a wing that fails too, where one place answers it
+    String.raw`in\s+flight\b`, String.raw`(?:(?:in|for|under|at)\s+)?(?:which|what)\s+(?:of\s+the\s+)?${CASES}\b`,
+    ...(holds || !fails ? [String.raw`everywhere\b(?!\s+(?:else|but|except)\b)`, String.raw`(?:along|over|across)\s+(?:(?:the|its)\s+)?(?:(?:whole|entire|full)\s+)?(?:span|length\s+of\s+the\s+(?:wing|span))\b`, String.raw`(?:from\s+)?(?:the\s+)?root\s+to\s+(?:the\s+)?tip\b`, String.raw`at\s+(?:both|all|every)\s+(?:of\s+)?(?:the\s+)?altitudes?\b`] : []),
+    ...(holds || fails ? [String.raw`anywhere\b(?!\s+(?:else|but|except)\b)(?:\s+(?:along|over|on|in)\s+(?:the|its)\s+(?:span|wing))?`, String.raw`(?:in\s+)?either\s+(?:of\s+)?(?:the\s+|its\s+)?(?:two\s+)?${of === "web" ? WEB : of === "skin" ? SKIN : "(?!)"}\b`, String.raw`at\s+(?:either|any)\s+altitude\b`] : []),
     // the cases run
     String.raw`(?:(?:in|for|under|at)\s+)?(?:(?:all|every|each|any)\s+)+(?:of\s+)?(?:(?:the|its)\s+)?(?:\d+\s+)?${CASES}(?:\s+(?:run|worked|set|here))?\b`, String.raw`(?:(?:in|for|under|at)\s+)?(?:the|its|these|this)\s+(?:(?:\d+|worst|critical|governing)\s+)*${CASES}(?:\s+(?:run|worked|set|here))?\b`,
     ...(holds ? [flight,
@@ -92,7 +98,7 @@ function known({ of, holds, member, caps }: WingWay, level: boolean, multiple: b
       String.raw`(?:under|with|from)\s+(?:the\s+|its\s+)?(?:(?:maximum|full|max)\s+)?lift\b`, String.raw`(?:in|under)\s+(?:${sees})\b(?:\s+(?:and|or)\s+(?:in\s+)?(?:${sees})\b)*`,
       String.raw`(?:(?:in|by|from|of|against|a|an|the)\s+)*(?:(?:in-plane|longitudinal|transverse|matrix|fib(?:re|er))[\s-]+)+(?:tension|compression|shear|crack(?:s|ing)?|failures?|breakage|rupture)\b`,
       // anywhere along it
-      String.raw`(?:(?:at|in|near|to|from)\s+)?(?:the|its)\s+(?:wing\s+)?(?:root|tip|mid[\s-]?span)\b`, String.raw`at\s+mid[\s-]?span\b`, String.raw`(?:(?:in|of|by)\s+)?(?:the\s+)?(?:matrix|fib(?:re|er)s?)\b(?!\s+(?:pull|interface|let|come|slide|direction))`, String.raw`crack(?:s|ed)?\b(?<=\b(?:does|do|will|would|can)\s+[\w\s]+)`, String.raw`(?:along|over|across)\s+(?:the\s+)?(?:(?:whole|entire|full)\s+)?span\b`, String.raw`(?:anywhere|everywhere|outboard|inboard)\b(?!\s+of\b)`, String.raw`(?:near|next\s+to|at)\s+(?:the\s+)?(?:(?:first|root|last|second)\s+)?ribs?\b`,
+      String.raw`(?:(?:at|in|near|to|from)\s+)?(?:the|its)\s+(?:wing\s+)?(?:root|tip|mid[\s-]?span)\b`, String.raw`at\s+mid[\s-]?span\b`, String.raw`(?:(?:in|of|by)\s+)?(?:the\s+)?(?:matrix|fib(?:re|er)s?)\b(?!\s+(?:pull|interface|let|come|slide|direction))`, String.raw`crack(?:s|ed)?\b(?<=\b(?:does|do|will|would|can)\s+[\w\s]+)`, String.raw`(?:outboard|inboard)\b(?!\s+of\b)`, String.raw`(?:near|next\s+to|at)\s+(?:the\s+)?(?:(?:first|root|last|second)\s+)?ribs?\b`,
       String.raw`in\s+the\s+(?:outboard|inboard|outer|inner)\s+(?:bays?|sections?|half)\b`, String.raw`at\s+${NUM}\s*(?:%|per\s?cent)\s*(?:of\s+)?(?:the\s+)?(?:half\s+)?-?\s*span\b`,
     ] : []),
     String.raw`(?:(?:in|of)\s+)?(?:the\s+)?(?:(?:panels?|bays?)\s+)?between\s+(?:the\s+)?(?:first\s+and\s+second\s+)?(?:ribs?|spars)\b`,
@@ -128,8 +134,8 @@ export function leftOfWing(message: string, way: WingWay): string[] {
   if (level.change) return [level.unread!];
   if (level.unread !== null) return [];
   const multiple = level.words !== null && (level.safety === null || level.times !== level.safety), held = level.safety !== null;
-  const key = [way.of, way.holds, way.member, way.caps, namesLevel(level), multiple, held].join();
+  const fails = ASKS_FAILS.test(typed), key = [way.of, fails, way.holds, way.member, way.caps, namesLevel(level), multiple, held].join();
   let read = built.get(key);
-  if (!read) built.set(key, read = readerOfWords(known(way, namesLevel(level), multiple, held)));
+  if (!read) built.set(key, read = readerOfWords(known(way, namesLevel(level), multiple, held, fails)));
   return wordsLeft(levelInFigures(typed), read, STOPS);
 }

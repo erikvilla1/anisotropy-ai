@@ -53,6 +53,23 @@ test("a wing that fails in one case and place says nothing of the others", () =>
   for (const words of ["Does the wing hold at cruise?", "Does the lower skin buckle?", "Does the wing hold at the tip?", "Does it fail in a gust?", "Does the skin buckle near the root?"]) assert.equal(asked(words, FAILING).heading, UNSURE, words);
 });
 
+/** The example wing with its upper skin made to fail in one case alone. */
+const ONE: WingAnswer = structuredClone(WORKED);
+ONE.report.cases[0].checks["skin plies"].margin_ultimate = -0.1;
+ONE.report.passes = false;
+ONE.report.governing = { ...ONE.report.governing!, check: "skin plies", margin_ultimate: -0.1, case: ONE.report.cases[0].number, altitude: ONE.report.cases[0].altitude };
+
+test("a word for the whole wing is the wing itself, on one that fails too", () => {
+  for (const words of ["Does the wing hold in flight?", "Does the wing hold everywhere?", "Does the wing hold along the whole span?", "Does the wing hold over the full span?", "Does the wing hold from root to tip?", "Does the wing hold at both altitudes?"]) {
+    assert.match(asked(words, ONE).heading, /^No: fails/, words);
+    assert.match(asked(words).heading, /^Yes: passes/, words);
+  }
+  for (const words of ["Does the wing fail anywhere?", "Does the wing fail in flight?"]) assert.match(asked(words, ONE).heading, /^Yes: fails/, words);
+  for (const of of [WORKED, ONE]) for (const words of ["Which case fails?", "In which case does the wing fail?", "Does either skin fail?"]) assert.notEqual(asked(words, of).heading, UNSURE, words);
+  // one place that fails says nothing of all of them, nor that none holds
+  for (const words of ["Does the wing fail everywhere?", "Does the wing fail along the whole span?", "Does the wing fail at both altitudes?", "Does the wing hold anywhere?", "Does either skin hold?"]) assert.equal(asked(words, ONE).heading, UNSURE, words);
+});
+
 test("a finite element check that finds a part short is shown, and gives no yes or no for what it was not asked", () => {
   assert.match(asked("Does the wing hold?", WORKED, SHORT).heading, /^No: rib strength −0\.150 by the finite element check$/);
   for (const words of ["Does the wing hold at cruise?", "Does the wing hold at the tip?", "Does it fail in a gust?", "Does the wing hold in a storm?"]) {
