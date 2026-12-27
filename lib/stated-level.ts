@@ -34,7 +34,7 @@ const OF_A_SIZE = /\b(?:wide|width|long|length|thick\w*|diameters?|holes?|mesh|e
 const HALF_OF_STRENGTH = /\b(?:half|a\s+third|a\s+quarter|\d+\s*(?:%|per\s?cent))\s+(?:of\s+)?(?:\w+\s+){0,3}?(?:allowables?|strengths?|capacity|failure|breaking|what\s+(?:breaks|fails))\b/i;
 /** A message that sets the model's own load, which the result was then solved with: "double the load", "pull it with 2 kN". */
 const SETS = /^\s*(?:please\s+|now\s+|and\s+|then\s+|ok(?:ay)?,?\s+)*(?:(?:can|could|would)\s+you\s+)?(?:make|set|change|use|apply|add|put|pull|push|load(?!\s*(?:[:=]|(?:is|was|of|will|can)\b))|run|solve|try|doubl\w*|halv\w*|tripl\w*|increase|raise|reduce|lower|switch)\b/i;
-const DEFINES = /\bmeans?\b|^\s*what\s+is\s+an?\b|^\s*(?:why|how)\b/i;
+const DEFINES = /(?<!\bi\s+)\bmeans?\b|^\s*what\s+is\s+an?\b|^\s*(?:why|how)\b/i;
 const TAKES_BACK = /\b(?:forget|ignore|drop|remove|never\s+mind|leave\s+out|no\s+longer|without|no\s+need)\b[^.?!]*\b(?:factors?|safety|that|requirement|margin)\b|^\s*never\s+mind\b/i;
 
 const sentences = (text: string): string[] => text.split(/(?<=[.!?;])\s+(?=\S)|\n+/).map((s) => s.trim()).filter(Boolean);

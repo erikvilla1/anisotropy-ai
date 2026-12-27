@@ -509,15 +509,16 @@ function marginAsked(text: string, figured: string): string | null {
   return null;
 }
 
-export function askedLevel(question: string): AskedLevel {
+/** `pageReads` is for a page that reads a change of the load, a second load and a margin by itself, and asks back in its own words (`levelNamed`). */
+export function askedLevel(question: string, pageReads = false): AskedLevel {
   const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
   const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, stated = quantitiesIn(rest);
   // "raise the load by 5 kN" states no load: 5 kN is what is added to one (`lib/load-change.ts`)
   const steady = unitsInFigures(rest).replace(HOLDS_UP, (words) => "-".repeat(words.length)); // the "up" of "hold up" raises no load
-  const changes = stated.map((q) => changeOfLoad(steady, q.at, q.end)), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
+  const changes = stated.map((q) => (pageReads ? null : changeOfLoad(steady, q.at, q.end))), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
   const changed = i < 0 ? null : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
   const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !stated.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
-  const unread = changed ?? factor.unread ?? figures.unread ?? marginAsked(factor.rest, rest) ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found ? moreAgain(rest) ?? countedOn(question) ?? secondLoad(changesInFigures(rest), factor.safety !== null) : null);
+  const unread = changed ?? factor.unread ?? figures.unread ?? (pageReads ? null : marginAsked(factor.rest, rest)) ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found && !pageReads ? moreAgain(rest) ?? countedOn(question) ?? secondLoad(changesInFigures(rest), factor.safety !== null) : null);
   const of = /\bultimate\b(?!\s+(?:strength|stress|tensile))/i.test(rest) ? "ultimate" : /\bproof\b/i.test(rest) ? "proof" : /\blimit\s+loads?\b|\bthe\s+limit\b/i.test(rest) ? "limit" : null;
   const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
@@ -525,6 +526,10 @@ export function askedLevel(question: string): AskedLevel {
   const also = found && "value" in found && found.also !== undefined ? { also: found.also * (held ?? 1) } : {};
   return { times: (times ?? 1) * (held ?? 1), ...also, of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
 }
+
+/** The level as the repair page takes it. It works a changed load from the load held and names two loads itself (`lib/repair-level.ts`, ADR-0136
+ * amendment 15), so neither makes the level unread here. */
+export const levelNamed = (question: string): AskedLevel => askedLevel(question, true);
 
 /** Whether a question names a level of its own: a multiple, a factor of safety or a load with its unit. */
 export const namesLevel = (level: AskedLevel): boolean => level.words !== null || level.quantities.length > 0;
