@@ -17,7 +17,7 @@ from typing import NamedTuple
 from anisotropy_engine.units import INCH, LBF
 
 from .proposals import _NUMBER, number_of
-from .repair_load import _A_COUNT, _A_NAME, _clean
+from .repair_load import _A_COUNT, _A_NAME, _DOT
 
 _NEAR = 1e-9
 _NUM = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?![\w.]*\d)"
@@ -140,7 +140,7 @@ _NO_INCH = re.compile(
 # After "each" the word is an inch only where the phrase ends or goes on to what is measured by the inch ("2 kN each in of width"); with more after it, it is the
 # "in" of "2 kN each in opposite directions" or "each in the first row", whatever the words are. After "/", "per", "an" and "every" nothing but an inch can stand.
 _EACH_INCH = re.compile(
-    r"\.?\s*(?:$|[,;:)\]!?|¦]|\.(?!\d)|[-\s]*\b(?:of|along|across|around|(?:(?:edge|overlap|bond|bondline|joint|seam|weld|plate|specimen|coupon|panel|strip|laminate)\s+)?(?:width|length)|wide|long)\b)", re.I)
+    r"\.?\s*(?:$|[,;:)\]!?|¦]|\.(?!\d)|(?<=\s)(?:in|to|on)\b|[-\s]*\b(?:of|along|across|around|(?:(?:edge|overlap|bond|bondline|joint|seam|weld|plate|specimen|coupon|panel|strip|laminate)\s+)?(?:width|length)|wide|long)\b)", re.I)
 
 
 def _atom(word: str) -> tuple[Dims, float] | None:
@@ -287,13 +287,16 @@ def _tidy(text: str) -> str:
     for marks, plain in (("“”„″", '"'), ("‘’′", "'"), ("∕⁄", "/"), ("µμ", "u"), ("º", "°"), ("‑", "-")):
         text = re.sub(f"[{marks}]", plain, text)
     text = re.sub(r"[⁻¹²³⁴]+", lambda m: "^" + m[0].translate(str.maketrans("⁻¹²³⁴", "-1234")), text)
-    text = re.sub(r"(?<!\w)\*\*(?=\S)|\*\*(?![\d(-])|`", "", text)  # bold type, and no power
+    text = re.sub(r"(?<![\w*])(\*{1,3})(?=\S)([^*\n]*?\S)\1(?!\d)", r"\2", re.sub(r"\\[,;: ]|\$", " ", text).replace("`", ""))  # "**150** N/mm", "$150\,$N/mm"; "mm**2" is a power
     text = re.sub(r"[{<]\s*([^{}<>\d][^{}<>]{0,14})[}>]", r"(\1)", text)  # "t {mm}: 0.15"
     text = _PREFIX.sub(r"\1", _CSV.sub(_barred, text))
     text = re.sub(r"\s*(?:\r?\n|\r)\s*(?=(?:/|per\s)\s*[A-Za-z])", " ", text)  # "2 kN⏎per cm" is one phrase
+    text = re.sub(r"(/|\bper)[^\S\n\r]*(?:\r?\n|\r)\s*(?=[A-Za-z])", r"\1 ", text)  # and so is "2 kN /⏎cm"
     text = re.sub(r"(?:^|(?<=[\n\r]))\t+(?=[^\t\n\r]*(?:[\n\r]|$))", "", text)  # an indent is no empty cell
     text = re.sub(r"\s*(?:\r?\n|\r)\s*", " ¦ ", text.replace("\t", " | "))
-    return _clean(text)
+    text = re.sub(r"(/\s*(?:mm|cm|m|in|inch|ft))\s*/\s*unit\s+width\b", r"\1", text, flags=re.I)
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", re.sub(r"[−–]", "-", text))  # one kind of minus and no thousands separators
+    return _DOT.sub("", re.sub(r"\s+", " ", text)).strip()
 
 
 def read_unit(text: str) -> Unit | None:

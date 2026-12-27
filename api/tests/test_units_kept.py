@@ -297,3 +297,9 @@ def test_a_table_gives_each_value_the_unit_of_its_own_column(head, mark):
 @pytest.mark.parametrize("said", ["2 te/m: 3 bolts", "2 kN/cm on the joint: 5 bolts", "2 kN/cm = 11.4 kip/in", "25 m glue (mm): 5", "2 kN/cm - 3 kN/cm", "6 times 100 N/mm"])
 def test_what_follows_a_number_with_a_unit_of_its_own_is_no_head(said):
     assert why(said.split()[0], None, said, takes="N" if "/" in said else "length"), said
+
+
+@pytest.mark.parametrize("said", ["2 kN /\ncm", "2 kN per\ncm", "2 kN\n/cm", "**2** kN/cm", "$2\\,$kN/cm", "2 kN for each cm in compression", "2 kN for each in in compression", "2 kN each in to the left edge"])
+def test_a_width_across_a_line_or_before_another_word_stays_with_the_load(said):
+    assert why("2", "kN", f"pull the edge with {said}", takes="N"), said
+    assert why("2", "kN/cm" if "cm" in said else "kN/in", f"pull the edge with {said}", takes="N") is None, said

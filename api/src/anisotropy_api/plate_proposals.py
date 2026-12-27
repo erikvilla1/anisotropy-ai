@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from .proposals import MAX_QUOTE, _plain, _row_value, _written, x_along_length
+from .plate_loads import in_unit, load_reason, per_length, sizes_of, total_of
+from .proposals import MAX_QUOTE, _decimal, _plain, _row_value, _squash, _written, x_along_length
 
 # The regions a plate always has or gains from its rows (ADR-0054; `lib/coupon-form-definition.json`, the `plate` block), with their kind.
 REGION_KINDS: dict[str, str] = {
@@ -306,6 +307,8 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             return False
         return not any(_names(other, sentence) for other, kind in kinds.items() if kind == "area" and other != region)
 
+    size = offer.get("size") or {}
+    plate_sizes = sizes_of({"width": size.get("x"), "length": size.get("y")}, size.get("unit")) or None
     held: set[str] = set()
     for item in list(raw.get("supports") or [])[:MAX_ENTRIES]:
         if not isinstance(item, dict):
@@ -348,16 +351,41 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             continue
         target = offer["force_unit"] if kind == "force" else offer["stress_unit"]
         sine = str(item.get("distribution") or "uniform") == "sine"
-        outcome = _row_value({"kind": "number", "unit": target}, value, unit_text, quote)
+        # the unit the message writes is held whole, and one the coupon's rows have no name for is converted here (ADR-0101 amendment 20)
+        number = _decimal(value)
+        unkept = load_reason(number, unit_text, message, quote, kind, region, plate_sizes) if number is not None else None
+        if unkept is not None:
+            drop(unkept)
+            continue
+        outcome = _row_value({"kind": "number"}, value, None, quote)
         if isinstance(outcome, str) and kind == "pressure" and sine and writes_sine(quote, message):
             # a sine's peak is often named by a symbol and given later in its sentence ("q = q0 sin(...) ..., where q0 = 2 kPa"):
             # its value stands when that sentence writes it (ADR-0101 amendment 8)
-            within = _row_value({"kind": "number", "unit": target}, value, unit_text, sentence_of(message, quote) or "")
+            quoted = sentence_of(message, quote) or ""
+            within = _row_value({"kind": "number"}, value, None, quoted)
             outcome = within if not isinstance(within, str) else outcome
+        else:
+            quoted = quote
         if isinstance(outcome, str):
             drop(outcome)
             continue
-        amount = Decimal(outcome[0])
+        if unit_text is not None and _squash(unit_text) not in _squash(quoted):
+            drop(f"the unit {unit_text!r} is not written in the quoted words")
+            continue
+        amount, working = Decimal(outcome[0]), None
+        if (line := per_length(unit_text)) is not None:
+            size = offer.get("size") or {}
+            made = total_of(amount, line, region, {"width": size.get("x"), "length": size.get("y")}, target, size.get("unit") or "mm")
+            if isinstance(made, str):
+                drop(made)
+                continue
+            amount, working = made
+        else:
+            taken = in_unit(amount, unit_text, target, kind)
+            if taken is None:
+                drop(f"{value} {unit_text} is not a {kind} this plate takes")
+                continue
+            amount = taken
         if amount == 0:
             drop("a load of zero is no load")
             continue
@@ -386,5 +414,5 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             dof = DIRECTIONS[direction]
         kept.loads.append({"region": region, "kind": kind, "dof": dof, "value": _written(amount), "unit": target, "written_value": value,
                            "written_unit": unit_text, "sense": sense if kind == "force" else None, "quote": quote.strip(),
-                           **({"distribution": "sine"} if sine else {})})
+                           **({"distribution": "sine"} if sine else {}), **({"working": working} if working else {})})
     return kept

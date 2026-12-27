@@ -41,6 +41,7 @@ from typing import Any
 from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
 from .numbers_read import whole_numbers
+from .plate_loads import each_along, load_question, load_reason, sizes_of
 from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, PART_UNITS, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
                         _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, LENGTH_IN_MM, line_load_unit, listed_angles, listed_thicknesses, lost_sign, numbers_written, turned_from_x, unit_named,
                         x_along_length)
@@ -1399,6 +1400,12 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
 
     offered = tool_names(content)
     plate = is_plate(content)
+    stated = setup_tools.form_of(content)
+    plate_sizes = sizes_of({"width": stated.get("width"), "length": stated.get("length")}, "in" if str(stated.get("units") or "").startswith("in") else "mm") or None
+    for step in steps:  # and as the plan's own size steps set them
+        args = step.get("args") if isinstance(step, dict) else None
+        if isinstance(args, dict) and args.get("key") in ("width", "length"):
+            plate_sizes = {**(plate_sizes or {}), **sizes_of({str(args["key"]): args.get("value")}, str(args.get("unit") or ("in" if str(stated.get("units") or "").startswith("in") else "mm")))} or None
     regions = {r["name"] for r in setup_tools.regions(content)} if plate else set()
     rows = {r["key"] for r in offered_rows(content)}
     planned: list[tuple[int, str, dict[str, Any] | None, str, str | None]] = []  # (step, tool, change, quote, question)
@@ -1518,7 +1525,12 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             refuse(f"{named} is not a region of this model; it has {', '.join(sorted(regions)) or 'none'}")
             continue
         material = tool in ROW_TOOLS and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
-        value_reasons = [] if material or worked else _value_reasons(change, own, quote) or ([] if plate else _unit_kept(change, own, quote, content))
+        value_reasons = [] if material or worked else _value_reasons(change, *((each_along(own), each_along(quote)) if plate and tool in ("force", "pressure") else (own, quote))) or ([] if plate else _unit_kept(change, own, quote, content))
+        if plate and not value_reasons and not worked and tool in ("force", "pressure", "move") and not (tool == "move" and change.get("dof") in (4, 5, 6)):
+            # a load's unit is held whole: "2 kN/cm" is no 2 kN and no 2 N (ADR-0101 amendment 20)
+            number = _decimal(str(change.get("value")))
+            unkept = load_reason(number, change.get("unit"), own, quote, tool, str(change.get("region") or ""), plate_sizes) if number is not None else None
+            value_reasons = [unkept] if unkept else []
         if value_reasons == [TOO_LONG]:  # never the whole plan for one field it could not read: the step is left out and its words listed
             # in the engineer's own words (ADR-0144 amendment 12); the model's value is never shown
             if _plain(quote) not in {_plain(u["quote"]) for u in out.unread}:
@@ -2074,7 +2086,7 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
             tried.insert(0, again)
         if not retried.ok:
             stands = next((found for one in tried if (found := _without_results(check, one)) is not None), None)
-            asking = retried.asking or unit_question(retried.reasons)  # a unit the plan did not keep twice is the engineer's to say
+            asking = retried.asking or load_question(retried.reasons) or unit_question(retried.reasons)  # a unit the plan did not keep twice is the engineer's to say
             if asking and (stands is None or stands[1].question is not None):  # the server's own question names what the answers still need, and only that
                 return Planned("question", question=asking, unread=retried.unread, writer=reading.writer, model=reading.model)
             if stands is None:
