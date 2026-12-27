@@ -40,7 +40,8 @@ import {
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
 import { otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
-import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, type AboutTopic } from "@/lib/chat-about";
+import { caseSentence, solvedForFields } from "@/lib/solved-for";
+import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, unusedLine, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
 import { firstSolveNote, importedPullAnswer, progressiveWords, pullState } from "@/lib/part-progressive";
@@ -78,12 +79,12 @@ const WorkingSteps = dynamic(() => import("./working-steps").then((module) => mo
 
 /** `stage` marks an entry said while an imported model or a past run had the stage: the conversation about what is shown, which is all
  * the chat shows while it is (ADR-0109 amendment 1). */
-type Entry = { stage?: boolean } & (
+type Entry = { stage?: boolean } & ( // an answer read from a result holds that result as `from`, and the chat says under it which case was solved (ADR-0099 amendment 19)
   | KeptWordsEntry // said before the project was opened again (ADR-0235), in the words it had
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem" }
+  | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem"; from?: Fields | null; pulled?: boolean } // pulled: of a pull followed to failure, whose load is no one load
   | { id: number; role: "assistant"; kind: "ask"; step: ChatStep | "reopen" }
-  | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
+  | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean; /** what the message names that the check judges nothing at */ unused?: string }
   | { id: number; role: "assistant"; kind: "job"; job: string }
   | { id: number; role: "assistant"; kind: "result"; job: string }
   | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null; said?: string } // suggest: the message also asked for a change to try; asked: its ask of the result; said: the message read
@@ -99,7 +100,7 @@ type Entry = { stage?: boolean } & (
   // what an element is and where it sits, said from the fields (ADR-0099 amendment 3)
   | { id: number; role: "assistant"; kind: "element"; answer: ElementFacts; from: Fields }
   // a question of why, answered in words from the results' fact sheet and our theory pages (ADR-0102)
-  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; preview: boolean | string; place: string | null; older: string | null }
+  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; from: Fields; preview: boolean | string; place: string | null; older: string | null }
   // another section asked for while the coupon holds work: one tap to go, the coupon kept (ADR-0124)
   | { id: number; role: "assistant"; kind: "switch"; target: Switchable; carried: string }
   // a plan made by the API from the engineer's sentence (ADR-0144), where it stands, and the words it was made from
@@ -417,7 +418,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }, [form]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `asked` when the engineer asked whether it is ready ("is my setup ok?"): the answer then opens with Yes or No. */
-  async function check(values: StudioForm, lists?: PlateLists, asked = false) {
+  async function check(values: StudioForm, lists?: PlateLists, asked = false, unused?: string) {
     setActive(null);
     if (!apiBaseUrl) {
       add({ role: "assistant", kind: "text", tone: "problem", title: "Analysis unavailable",
@@ -426,7 +427,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     try {
       const answer = await runner.check(valuesOf(values, lists));
-      add({ role: "assistant", kind: "check", answer, asked });
+      add({ role: "assistant", kind: "check", answer, asked, unused });
     } catch (error) {
       add({ role: "assistant", kind: "text", tone: "problem", title: "The setup could not be checked", body: <p>{error instanceof StudioError ? error.message : "Try again."}</p> });
     }
@@ -681,7 +682,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   function answerSummary(text: string, quantity: SummaryQuantity, from: Fields) {
     const said = summaryAnswer(from, quantity, printed);
     const first = firstSolveOf(from);
-    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
+    add({ role: "user", text }, { role: "assistant", kind: "text", from: from, title: said.title, body: (
       <div data-testid="chat-summary" data-quantity={quantity}>
         {said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}
         {first ? <p className="chat-note" data-testid="chat-first-solve">{first}</p> : null}
@@ -699,7 +700,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const result = shown.past ? past.job?.result ?? null : shown.imported || shown.live ? null : job?.result ?? null;
     const meshLine = readQa({ result }, from).checks.find((c) => c.id === "mesh") ?? null;
     const said = trustAnswer(trustOf(from, result, shown.live, meshLine, printed), printed, text);
-    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
+    add({ role: "user", text }, { role: "assistant", kind: "text", from: from, title: said.title, body: (
       <div data-testid="chat-trust">
         {said.lines.map((line, i) => <p key={`${i}-${line}`} className="chat-note">{line}</p>)}
       </div>
@@ -747,6 +748,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * its run. */
   async function answerPlace(request: ResultRequest) {
     const run = shown.past ? past.job?.job_id ?? null : shown.imported || shown.live ? null : job?.job_id ?? null;
+    const solved = shown.fields; // the result the question was asked of, whatever the page shows when the answer comes
     if (!run || !request.place || !request.quantity) {
       add({ role: "assistant", kind: "text", title: "No run to read at that place", body: <p data-testid="chat-place-none">{shown.imported
         ? "A value at a place is read from a run's stored result, and an imported model has none here. Ask for an element's values instead."
@@ -764,7 +766,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       add({ role: "assistant", kind: "text", tone: "problem", title: said.heading, body: <p data-testid="chat-place-refused">{said.text}</p> });
       return;
     }
-    add({ role: "assistant", kind: "text", title: said.heading, body: (
+    add({ role: "assistant", kind: "text", from: solved, title: said.heading, body: (
       <div data-testid="chat-place" data-quantity={request.quantity}>
         <p className="chat-note" data-testid="chat-place-basis">{said.basis}</p>
         {said.rows.length ? (
@@ -833,7 +835,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const words = pull ? progressiveWords(pull, pull.shown_in) : null;
     if (!pull || !words) return;
     const said = importedPullAnswer(words, text);
-    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
+    add({ role: "user", text }, { role: "assistant", kind: "text", from: shown.fields, pulled: true, title: said.title, body: (
       <div data-testid="chat-pull" data-settled={words.settled}>
         {said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}
         <p className="chat-note">{said.note}</p>
@@ -855,7 +857,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** What the result shown was solved with; a past run's and an imported model's sizes are not the setup's. */
-  const solvedNow = () => solvedCase(shown.fields, shown.readOnly ? {} : valuesInUse(checked?.checklist ?? null));
+  const solvedNow = () => solvedCase(shown.fields, shown.readOnly ? {} : valuesInUse(checked?.checklist ?? null), shown.readOnly);
 
   /** A question asked of another case than the one solved (ADR-0099 amendment 18): what the result is for, and the change to say; nothing changes. */
   function answerOtherCase(text: string, other: OtherCase) {
@@ -896,11 +898,12 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** A question of why, answered in words (ADR-0102): the API puts the shown result's fact sheet beside the sections of our theory pages
    * the question finds, and keeps a model's answer only when every number in it is the results' or the question's. No row changes. */
   async function answerWhy(text: string, facts: Record<string, unknown>, preview: boolean | string) {
+    const solved = shown.fields!;
     add({ role: "user", text });
     setReading(true);
     let answer: ResultAnswer | null = null;
     try { answer = await answerResult(apiBaseUrl, text, facts); } catch { /* said below */ } finally { setReading(false); }
-    if (answer) add({ role: "assistant", kind: "why", answer, preview, place: readAt(facts), older: olderNote(facts) });
+    if (answer) add({ role: "assistant", kind: "why", answer, from: solved, preview, place: readAt(facts), older: olderNote(facts) });
     else add({ role: "assistant", kind: "text", title: "No answer right now", body: <p data-testid="chat-why-failed">That question could not be answered right now. Try again in a moment.</p> });
   }
 
@@ -1067,11 +1070,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "failure": answerFailure(text); return;
       case "element": answerElement(text, routed.element, shown.fields!); return;
       case "read-only": void readOfImported(text); return;
-      case "ready": add({ role: "user", text }); void check(formRef.current, undefined, true); return;
+      case "ready": add({ role: "user", text }); void check(formRef.current, undefined, true, routed.unused); return;
       case "plate-edit": void editPlateBy(text); return;
       case "setup-fixed": answerSetup(text, routed.term); return;
       case "run": void run(); return;
-      case "check": add({ role: "user", text }); void check(formRef.current); return;
+      case "check": add({ role: "user", text }); void check(formRef.current, undefined, false, routed.unused); return;
       case "full-form": showAllRows(text); return;
       case "section": add({ role: "user", text }); openSection(routed.target, text); return; // at once when the coupon holds no work, else one tap (ADR-0124)
       case "name": answer(text, { filled_by: text }); return;
@@ -1652,7 +1655,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** A check, as the chat says it. `latest` is the check of the setup as it stands; `ran` says a run of it has finished since, whose
    * result answers it, so the check offers no Run analysis of its own (the chat skill's criterion 9: never a live Run analysis beside a
    * past run). A run that failed or stopped leaves it, to run again. */
-  function checkMessage(result: CheckAnswer, latest: boolean, asked = false, ran = false): ReactNode {
+  function checkMessage(result: CheckAnswer, latest: boolean, asked = false, ran = false, unused?: string): ReactNode {
     const items = result.checklist.items;
     const blocking = items.filter((i) => i.state === "fail" || i.state === "missing");
     const warnings = items.filter((i) => i.state === "warn");
@@ -1670,7 +1673,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     };
     return (
       <div data-testid="chat-check" data-state={result.state}>
-        <h4>{checkTitle(result.state === "ready", blocking.length, asked, unset.length)}</h4>
+        <h4>{unused && !blocking.length ? "The setup is checked as it stands" : checkTitle(result.state === "ready", blocking.length, asked && !unused, unset.length)}</h4>
+        {unused ? <p data-testid="chat-check-unused">{unusedLine(unused)}</p> : null}
         <p>{passed} of {items.length} checks passed.</p>
         {unset.length ? (
           <div data-testid="chat-unset">
@@ -1889,7 +1893,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const asked = entry.asked ?? "";
     const lines = failureLines(found, printed, asked);
     // "does it fail?" opens with Yes or No; a loading stated back wrongly is answered No; a margin asked for is said not to be worked out
-    const verdict = entry.confirmed ? null : failureVerdict(asked, found);
+    const verdict = entry.confirmed ? null : failureVerdict(asked, found, printed);
     const denied = !entry.confirmed && lines.confirmed !== null && contradictsFailure(asked, found, printed);
     const level = judged(asked, found, printed, entry.before); // no Yes, No or margin without the load and the factor it was judged at (ADR-0099 amendment 22)
     const margin = level.margin;
@@ -2025,7 +2029,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       content = <div data-step={entry.step} data-testid={isLive ? "chat-question" : undefined}><h4>{q.title}</h4>{isLive && text ? <p>{text}</p> : null}{askWidget(entry.step, isLive)}</div>;
     } else if (entry.kind === "text") content = <div className={entry.tone === "problem" ? "chat-problem" : undefined}>{entry.title ? <h4>{entry.title}</h4> : null}{entry.body}</div>;
     else if (entry.kind === "check") content = checkMessage(entry.answer, entry.id === latestCheck && checked === entry.answer, entry.asked,
-      entries.some((e) => e.role === "assistant" && e.kind === "result" && e.id > entry.id));
+      entries.some((e) => e.role === "assistant" && e.kind === "result" && e.id > entry.id), entry.unused);
     else if (entry.kind === "job") content = job?.job_id === entry.job ? <ChatRun job={job} /> : <p className="chat-note">An earlier run.</p>;
     else if (entry.kind === "values") content = valuesMessage(entry);
     else if (entry.kind === "extremes") content = extremesMessage(entry);
@@ -2078,10 +2082,16 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         }} />;
     }
     else content = resultMessage(entry.job);
+    // whoever chose or worded the answer, the page's patterns or a model, the case it was solved for is said under it by code
+    const from = "from" in entry ? entry.from : entry.kind === "result" && job?.job_id === entry.job ? fields : null;
+    const solvedFor = from ? solvedForFields(from) : null;
+    // and its loading and load open the answer, but for a verdict, whose heading says them (ADR-0099 amendment 20)
+    const headed = entry.kind === "failure" && !entry.confirmed && !contradictsFailure(entry.asked ?? "", entry.found, printed) ? failureVerdict(entry.asked ?? "", entry.found, printed) : null;
+    const opening = !from || entry.kind === "result" || (entry.kind === "text" && entry.pulled) ? null : caseSentence(from, printed, headed);
     return (
       <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-        <div>{content}</div>
+        <div>{opening ? <p data-testid="chat-case">{opening}</p> : null}{content}{solvedFor ? <p className="chat-note" data-testid="chat-solved-for">{solvedFor}</p> : null}</div>
       </div>
     );
   }

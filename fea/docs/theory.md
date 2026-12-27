@@ -2257,13 +2257,23 @@ Units: mm, N and N mm in, N mm² out. Checked in `tests/test_part_beam.py` again
 
 <!-- also: open hole strength, point stress criterion, residual strength of a damaged panel, load a damaged part can still carry, step patch, scarf repair, repaired panel strength -->
 
-A part with a round place of damage on one flat wall is solved undamaged, damaged and repaired under the same loads (ADR-0237). The place is left out of the part's own mesh (Section 15) and filled with circles of elements that join it node for node on the place's rim: rows 0.4 mm long at each end of a step, where an adhesive's shear peaks, and beside a hole rows whose middles lie on the distance the fibres are read at. The place's mesh is computed by `lay`.
+A part with a round place of damage on one flat wall is solved undamaged, damaged and repaired under the same loads (ADR-0237). The place is left out of the part's own mesh (Section 15) and filled with circles of elements that join it node for node on the place's rim: rows that start short at each end of a step, and beside a hole rows whose middles lie on the distance the fibres are read at. The place's mesh is computed by `lay`.
 
 <!-- code: lay -->
 
 **The plies.** Damage through the wall leaves a hole. Damage some plies deep leaves the plies under it on their own middle, off the wall's drawn surface, so the load through them bends the wall there. The patch is a second layer of elements over the first, its plies those cut out of each step, on the plies left under it, glued through the adhesive as in Section 19.12 with $`k_t = G/t`$ and $`k_n = 2G(1+\nu)/t`$. A place meshed with no damage in it gives back the plain solve's displacements within 0.2 %. Each state's circles and their plies are computed by `rings_of`.
 
 <!-- code: rings_of -->
+
+**The first row at a step's end.** Where a step ends the load moves from one mid-surface to another, so the plies left under it and those laid over it bend, and the adhesive that holds them together straightens them again as a beam on an elastic foundation,
+
+```math
+\ell = \left(\frac{4 D}{k_n}\right)^{1/4},
+```
+
+$`D`$ the stack's bending stiffness, free to stretch, in its softest direction, and never more than its thickness. For a single ply it is about that. The first row is $`\ell/20`$ deep for the thinner of the two stacks, a twentieth of a stack's thickness where no adhesive holds it, and 0.4 mm at most, where the adhesive's shear is settled. A stress that falls as $`e^{-x/\ell}`$ is then read at the first element's middle within 2.5 % of its value at the end. Within a stack's thickness of a step's end plates cannot follow the stress through the plies, and a load read there is said to be an estimate. Each answer is checked: the state is solved once more with those first rows half as long, and a load its linear solve moves by more than 3 % is said not to have settled. These are computed by `end_length`, `beside_step` and `settle_check`.
+
+<!-- code: end_length, beside_step, settle_check -->
 
 **The walls' own pull.** A thin wall pulled in its plane straightens as it deflects, and one pushed bends more, which a linear solve leaves out. Each state is solved with the geometric stiffness of its own in-plane forces (Section 19.10), of the deflection $`w`$ out of the wall's plane alone, as von Karman's plate has it:
 
@@ -2289,7 +2299,7 @@ A laminate whose load no fibres hold, as $`[\pm 45]`$ pulled along 0, carries it
 
 **A pressure** is worked while the undamaged wall leaves its plane by less than half its thickness at the load it carries. Past that a wall held at its edges carries by stretching, which none of these solves follow, and the part is refused.
 
-A published panel (DOT/FAA/TC-24/38, Section 2.2.2: 40 by 24 in, 19 plies, a 3.50 in hole, a stepped patch 12.00 in across), with the library's IM7/8552 for its material, which the report does not give: damaged, its fibres break at 5,580 microstrain, where the report puts notched structure at 4,000 to 6,000; repaired, the adhesive reaches its elastic limit at 4,980 and the fibres break at 11,420, and the panel broke at 7,777. All of it is checked in `fea/tests/test_damaged_part.py`.
+A published panel (DOT/FAA/TC-24/38, Section 2.2.2: 40 by 24 in, 19 plies, a 3.50 in hole, a stepped patch 12.00 in across), with the library's IM7/8552 for its material, which the report does not give: damaged, its fibres break at 5,580 microstrain, where the report puts notched structure at 4,000 to 6,000; repaired, the adhesive reaches its elastic limit at 4,900 and the fibres break at 11,070, and the panel broke at 7,777. All of it is checked in `fea/tests/test_damaged_part.py`.
 
 Not in it: damage at an edge, a support or a load, on a curved wall or in two places; plies that part round the damage; the load the bond lets go at; fatigue, moisture and temperature.
 

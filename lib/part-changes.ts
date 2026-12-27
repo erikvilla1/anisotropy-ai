@@ -5,7 +5,7 @@
  * (ADR-0001). Pure, so `tests/part-changes.test.ts` holds it.
  */
 import {
-  changedSince, damageRefusedWords, damageWords, lengthShown, loadShown, readDamageAsk, readReference, said, stateOf,
+  changedSince, damageRefusedWords, damageWords, lengthShown, loadShown, readDamageAsk, readReference, readsHigh, said, stateOf, upTo,
   type DamagedPart, type DamagedStateName, type DamagePatch, type DamageSaid, type PartDamageAsk, type PartDamageJob,
 } from "./part-damage";
 import type { ReferenceLoad } from "./part-page";
@@ -64,6 +64,7 @@ export type Change = {
   /** the run it is held against: the last one before it that was solved; null for the first */ against: number | null;
   state: "solved" | "working" | "unsolved"; /** where it stands, or why it has no loads */ says: string | null;
   /** what differs, or for the first run what it was worked on */ sizes: ChangeRow[]; loads: ChangeRow[]; notes: string[];
+  /** its loads may read too high, in the answer's own words */ high: string | null; /** the run before was solved on another kind of mesh at the steps' ends */ apart: boolean;
 };
 
 const LOADS: readonly [DamagedStateName | "adhesive", string][] = [["undamaged", "Undamaged"], ["damaged", "Damaged"], ["repaired", "With the patch"], ["adhesive", "Adhesive yields at"]];
@@ -87,14 +88,18 @@ function sizesOf(r: DamagedPart, inches: boolean): Record<string, { name: string
   };
 }
 
-/** A run's loads as its answer writes them, by name; the patched load says "up to" as the answer does. */
+/** A run's loads as its answer writes them, by name, "up to" and "about" with them. */
 function loadsOf(r: DamagedPart, words: DamageSaid): Record<string, string> {
   const repaired = stateOf(r, "repaired");
-  return Object.fromEntries(LOADS.flatMap(([id]) => {
-    const limit = id === "adhesive" ? repaired?.adhesive : stateOf(r, id)?.carries;
-    return limit ? [[id, `${id === "repaired" ? "up to " : ""}${said(loadShown(limit, words))}`]] : [];
+  return Object.fromEntries(LOADS.flatMap(([id]): [string, string][] => {
+    if (id === "adhesive") return repaired?.adhesive ? [[id, said(loadShown(repaired.adhesive, words))]] : [];
+    const state = stateOf(r, id);
+    return state ? [[id, said(upTo(state, loadShown(state.carries, words)))]] : [];
   }));
 }
+
+/** Whether two runs' loads were read on different elements at a step's end: one worked before they followed its plies, the other after. */
+const meshApart = (a: DamagedPart, b: DamagedPart): boolean => a.fineSteps !== b.fineSteps && [a, b].some((r) => !r.fineSteps && readsHigh(r) !== null);
 
 const sizeName = (name: string): string => { const words = name.replace(/_(mm|degrees|count|percent)$/, "").replace(/_/g, " "); return words.charAt(0).toUpperCase() + words.slice(1); };
 const sizeWords = (name: string, value: number, inches: boolean): string => (name.endsWith("_mm") ? said(lengthShown(value, inches)) : `${shown(value)}${name.endsWith("_degrees") ? "°" : name.endsWith("_percent") ? " %" : ""}`);
@@ -111,6 +116,7 @@ function notesOf(before: DamageRun, now: DamageRun, was: DamagedPart, is: Damage
   const other = changed.filter((c) => !(c === "layup" && named.has("layup")) && !(c === "material" && named.has("material")));
   const notes = other.map((c) => (c === "layup" ? "The order, the angles or the thickness of some plies changed." : c === "material" ? "The material's stated values changed."
     : c === "loads" ? "The loads of the setup changed, so the two runs' loads are not of the same loading." : c === "failure criterion" ? "The failure criterion changed." : `The ${c} changed.`));
+  if (meshApart(was, is)) notes.push(`Run ${was.fineSteps ? now.n : before.n} was solved on a coarser mesh where a step ends, so part of the difference between the two runs' loads comes from the mesh and not from the change.`);
   if (JSON.stringify(before.asked.damage.at_mm) !== JSON.stringify(now.asked.damage.at_mm) || before.asked.damage.wall !== now.asked.damage.wall) notes.push("The damage is at another place.");
   const a = was.patch, b = is.patch;
   if (a && b && stepsWords(a) !== stepsWords(b) && b.suggested.steps) {
@@ -145,7 +151,7 @@ export function changesOf(runs: readonly RunRead[]): Change[] {
     if (!result) {
       const working = !now || now.state === "queued" || now.state === "running";
       return { ...head, seconds: null, state: working ? "working" : "unsolved", says: !now ? "Reading its answer" : working ? damageWords(now)
-        : now.state === "done" ? "Its answer could not be read" : damageRefusedWords(now), sizes: [], loads: [], notes: [] };
+        : now.state === "done" ? "Its answer could not be read" : damageRefusedWords(now), sizes: [], loads: [], notes: [], high: null, apart: false };
     }
     const words: DamageSaid = { reference: run.reference, inches: run.inches }, last = before;
     const old = last ? sizesOf(last.result, run.inches) : null, oldLoads = last ? loadsOf(last.result, { reference: last.run.reference, inches: run.inches }) : null;
@@ -156,7 +162,7 @@ export function changesOf(runs: readonly RunRead[]): Change[] {
       ? [{ id, name, is: mine[id] ?? "not solved", was: oldLoads && (oldLoads[id] ?? "not solved") !== (mine[id] ?? "not solved") ? oldLoads[id] ?? "not solved" : null }] : []));
     before = { run, result };
     return { ...head, seconds: result.seconds, state: "solved", says: null, sizes: [...drawn, ...rows.filter((r) => !last || r.was !== null)], loads,
-      notes: last ? notesOf(last.run, run, last.result, result, rows) : [] };
+      notes: last ? notesOf(last.run, run, last.result, result, rows) : [], high: readsHigh(result), apart: last !== null && meshApart(last.result, result) };
   });
 }
 
@@ -169,8 +175,9 @@ export function unsolvedChange(runs: readonly DamageRun[], setup: PartSetup, siz
   return what.length ? `Changed since the last run and not solved: ${list(what)}. No load here includes it.` : null;
 }
 
-/** The loads before the last change, by name, for the card: only where the run shown is the last one solved and one was solved before it. */
+/** The loads before the last change, by name, for the card: only where the run shown is the last one solved, one was solved before it and
+ * the two were read alike, since the card has no room to say that they were not. */
 export function loadsBefore(changes: readonly Change[], job: string): ReadonlyMap<string, string> {
   const at = changes.find((c) => c.job === job);
-  return new Map((at?.state === "solved" && at.against !== null ? at.loads : []).flatMap((l) => (l.was === null ? [] : [[l.id, l.was] as const])));
+  return new Map((at?.state === "solved" && at.against !== null && !at.apart ? at.loads : []).flatMap((l) => (l.was === null ? [] : [[l.id, l.was] as const])));
 }

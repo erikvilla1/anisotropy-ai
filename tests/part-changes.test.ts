@@ -85,3 +85,26 @@ test("the model keeps which run and never its loads, the newest that fit, and re
   assert.deepEqual(readRuns([{ ...kept[0], asked: null }, kept[1], { ...kept[2], reference: { value: "1" } }, "x"]).map((r) => r.n), [5]);
   assert.deepEqual(readRuns(undefined), []);
 });
+
+test("a patched load read beside a step's end says about, and loads that read high say so by their run (ADR-0237 amendment 7)", () => {
+  type Raw = { step_rows?: string; states: { settle?: { settled: boolean; moves: number }; adhesive: { factor: number } | null; carries: { factor: number; beside_step?: boolean } }[] };
+  // the adhesive still elastic at the load carried, so that load is no "up to"
+  const elastic = (r: Raw) => { r.states[2].adhesive!.factor = 2 * r.states[2].carries.factor; };
+  const fine = (r: Raw) => { r.step_rows = "The first row of elements at a step's end follows its plies."; };
+  const beside = answer("b", (r) => { fine(r); elastic(r); r.states[2].carries.beside_step = true; });
+  const patched = (job: PartDamageJob) => changesOf(runsOf(run("a", job)))[0].loads.find((l) => l.id === "repaired")!.is;
+  assert.equal(patched(beside), `about ${load(beside, "repaired")}`);
+  assert.equal(patched(answer("b", (r) => { fine(r); elastic(r); })), load(beside, "repaired"));
+  assert.equal(patched(answer("b", fine)), `up to ${load(FIRST, "repaired")}`);
+
+  const settled = answer("b", (r) => { fine(r); r.states[2].carries.factor *= 0.9; }), moving = answer("c", (r) => { fine(r); r.states[2].settle = { settled: false, moves: 0.0932 }; });
+  const [old, now, last] = changesOf(runsOf(run("a", FIRST), run("b", settled), run("c", moving)));
+  assert.match(old.high!, /^The loads with the patch can read too high/);
+  assert.equal(now.high, null);
+  assert.match(last.high!, /has not settled: it still moves by 9\.3 %/);
+  assert.deepEqual([old.apart, now.apart, last.apart], [false, true, false]);
+  assert.ok(now.notes.includes("Run 1 was solved on a coarser mesh where a step ends, so part of the difference between the two runs' loads comes from the mesh and not from the change."));
+  assert.deepEqual(last.notes, []);
+  assert.equal(loadsBefore([old, now], "b").size, 0, "the card strikes through no load read on another mesh");
+  assert.deepEqual([...loadsBefore([old, now, last], "c").keys()], ["repaired"]);
+});
