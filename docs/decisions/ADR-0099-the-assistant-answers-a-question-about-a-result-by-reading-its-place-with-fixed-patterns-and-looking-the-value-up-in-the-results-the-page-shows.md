@@ -280,6 +280,18 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 
 **Decision.** An entry of the chat that is read from a result holds that result, and the one place that draws entries says under it what it was solved for: the material, layup, hole, grips and load as the package titled the run, then the width, length and thickness of its own mesh (`lib/solved-for.ts`). It stands under values, extremes, failure, why, working, trust, an element, a place, the reaction and modulus, a run's own card and a plan's answers, for a past run and an imported model too, and whoever read the question or worded the answer. The form is not read, since it may have changed. `solvedForLine` takes any page's parts, so the wing, repair and joint pages use the same line.
 
-**Limits.** The line says which case a number is for; it does not stop the answer. That a question holding any other value is not answered at all is the next step, on the strict reader shared with the other pages.
+**Limits.** The line says which case a number is for; it does not stop the answer. That a question holding any other value is not answered at all is the next step, on the strict reader shared with the other pages (amendment 20).
 
 **Evidence.** `tests/solved-for.test.ts` (a coupon, bending, two plates, an imported model), and `tests/browser/studio.spec.ts` (seven kinds of answer, among them one read and one worded by a model that names no case).
+
+## Amendment 20, 2026-12-27 (a value the result was not solved with is never answered from it; follows the founder's rule that a serious fault is fixed before anything else)
+
+**Context.** Amendment 18 let a question through unless it recognised the other case. On ten wordings unseen by its author it missed five, one of them answered with a wrong number. It also compared a past run with the material on the form, and knew none of its sizes.
+
+**Options.** (1) Add the missed wordings. Rejected: the next one is missing too. (2) Chosen: turn the rule round, as the wing's page did (ADR-0128 amendment 5). Every number, material and word of change in a question counts as another case, save what is the result's own or on a written list of phrases that name no case.
+
+**Decision.** `otherCase` turns on the `strict` reading of `lib/named-case.ts`. Its list holds: plies, elements, nodes, directions and components by number; the angles and the count of the result's own plies; a place; a number the answer is compared with; a number of the answer said back; how the answer is given. A length beside a pull is compared with the pull alone, so a 25 mm pull is not the 25 mm width. A load in a question of failure is compared by its own answer (amendment 12); in a question of why or of the working only the result's own load passes, within 3 %. `solvedCase` reads the width and length from the result's own mesh and its material, tabs, span and hole from its title, so a past run and an imported model are compared with themselves; what they do not say is not known, never the form's.
+
+**Limits.** A harmless wording the list lacks is told what the result is for, and how to solve another, where it could have been answered: a refusal, not a wrong number. "The first ply to fail in compression" beside a pull is read as the way a ply fails and answered from the pull, with the case under it (amendment 19). A result whose plies differ in thickness is compared by its whole thickness.
+
+**Evidence.** `tests/other-case.test.ts` (wordings of another case and of the case solved, and the past run and imported model beside a different form) and every question bank through the page's own readers, now given what the stored result was solved with. The author wrote these wordings; the mark on unseen ones is set by a second reader, in the register.

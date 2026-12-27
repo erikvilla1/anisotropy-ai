@@ -1,0 +1,1 @@
+Fixed: on the coupon page, a question that holds any size, load, material or change the result was not solved with is told so instead of being answered from the result shown, for a past run and an imported model too (ADR-0099 amendment 20).

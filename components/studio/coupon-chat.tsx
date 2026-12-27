@@ -852,7 +852,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** What the result shown was solved with; a past run's and an imported model's sizes are not the setup's. */
-  const solvedNow = () => solvedCase(shown.fields, shown.readOnly ? {} : valuesInUse(checked?.checklist ?? null));
+  const solvedNow = () => solvedCase(shown.fields, shown.readOnly ? {} : valuesInUse(checked?.checklist ?? null), shown.readOnly);
 
   /** A question asked of another case than the one solved (ADR-0099 amendment 18): what the result is for, and the change to say; nothing changes. */
   function answerOtherCase(text: string, other: OtherCase) {

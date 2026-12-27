@@ -2,8 +2,8 @@
  * the failure load if the width is 15 mm?"). The result on the page answers nothing asked of it, so the chat says which case the result
  * is for and how to solve the one asked about, in fixed words (ADR-0099 amendment 18). A value stated back as the result has it is no
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
-import { unitOf } from "./asked-level";
-import { LENGTH_MM, listed, namedCase, same, type OtherCase } from "./named-case";
+import { askedLevel, unitOf } from "./asked-level";
+import { alike, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { asksFailure } from "./result-failure";
 import { asksWhy } from "./result-why";
 import { asksWorking } from "./result-working";
@@ -11,26 +11,42 @@ import type { Fields } from "./studio-api";
 import { libraryOptions, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 import { parseLayup, readMessage } from "./studio-chat";
 
-/** What the result on the page was solved with, as far as the page holds it: a size by its row in the coupon's own length unit, each ply's
- * angle, and the applied value and its reaction, in N or mm. What is not held is never taken as the same. */
-export type SolvedCase = { sizes: Record<string, number>; angles: number[]; loads: { dimension: "force" | "length"; base: number }[] };
+/** What the result on the page was solved with, as far as the page holds it: a size by its row in `unit` (the coupon's own length unit where
+ * none is given), each ply's angle, the material as the result names it (null where it names none), and the applied value and its
+ * reaction, in N or mm. What is not held is never taken as the same; `alone` says the setup on the page is not the result's, so nothing
+ * of it stands in for what is missing. */
+export type SolvedCase = { sizes: Record<string, number>; angles: number[]; loads: { dimension: "force" | "length"; base: number }[]; unit?: string; material?: string | null; alone?: boolean };
 export type { OtherCase };
 
-/** What the result on the page was solved with: the sizes in use, as the setup check lists them, the plies of its own mesh, and its load
- * and reaction. Null with no result. */
-export function solvedCase(fields: Fields | null, inUse: Record<string, string>): SolvedCase | null {
+/** What the result on the page was solved with, read from the result itself: the width and length of its own mesh, the plies, the material,
+ * tabs, span and hole its title names, its load and reaction. The sizes in use, as the setup check lists them, fill what it does not say;
+ * a past run or an imported model (`alone`) has none. Null with no result. */
+export function solvedCase(fields: Fields | null, inUse: Record<string, string>, alone = false): SolvedCase | null {
   if (!fields) return null;
   const sizes = Object.fromEntries(Object.entries(inUse).map(([key, value]) => [key, Number(value)]).filter(([, value]) => Number.isFinite(value)));
-  const plies = fields.mesh.ply_thickness, { applied, reaction } = fields.summary;
+  const { mesh, coupon } = fields, plies = mesh.ply_thickness, { applied, reaction } = fields.summary;
   if (plies?.length) {
     sizes.thickness = plies.reduce((a, b) => a + b, 0);
     if (plies.every((t) => same(t, plies[0]))) sizes.ply_thickness = plies[0];
+  }
+  const title = /^[^:]*:\s+(.+)$/.exec(coupon?.title ?? "")?.[1] ?? null, box = extent(mesh.nodes);
+  if (box) [sizes.width, sizes.length] = box; // a coupon lies along y, as every model of this page is drawn
+  for (const [key, words] of [["tab_length", "tabs"], ["span", "span"], ["hole_diameter", "hole"]]) {
+    const read = new RegExp(String.raw`(\d[\d.]*)\s*(?:mm|in)\s+${words}\b`).exec(title ?? "");
+    if (read) sizes[key] = Number(read[1]);
   }
   const loads = [[applied.value, applied.unit], [reaction.value, fields.labels.force ?? ""]].flatMap(([value, unit]) => {
     const read = unitOf(String(unit));
     return read && (read[1] === "force" || read[1] === "length") ? [{ dimension: read[1], base: Math.abs(Number(value)) * read[2] }] : [];
   });
-  return { sizes, angles: fields.mesh.angles ?? [], loads };
+  return { sizes, angles: mesh.angles ?? [], loads, unit: fields.labels.length ?? undefined, material: title ? /^(.*?)\s*\[/.exec(title)?.[1] || null : null, alone };
+}
+
+/** The size of a flat mesh across and along; null for none, or one bent in space. */
+function extent(nodes: readonly number[][]): [number, number] | null {
+  if (!nodes.length || nodes.some((n) => n.length > 2 && n[2] !== nodes[0][2])) return null;
+  const across = (axis: number): number => { let low = Infinity, high = -Infinity; for (const n of nodes) { low = Math.min(low, n[axis]); high = Math.max(high, n[axis]); } return high - low; };
+  return [across(0), across(1)];
 }
 
 /** `say`: the size as a change every reader of the setup reads, "#" for the value. */
@@ -56,36 +72,123 @@ const expanded = (form: StudioForm): number[] => {
 /** A bare number is a size only beside a word of a size. */
 const SIZED = /^\s*\S*(?:width|length|thickness|span|size|diameter)/i;
 
-/** The case a question names that is not the one solved, or null where it names none. */
-export function otherCase(text: string, form: StudioForm, solved: SolvedCase | null = null): OtherCase | null {
-  const unit = unitLabels(unitsOf(form)).length, own = LENGTH_MM[unit] ?? 1, fails = asksFailure(text);
+// ------------------------------------------------------- the phrases with a number, or a word of change, that name no case of a coupon
+
+const N = String.raw`[-+−±]?(?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d+)*`, LIST = String.raw`${N}(?:\s*(?:,|and|or|&)\s*(?:and\s+)?${N})*`, LEN = String.raw`(?:mm|cm|m|millimet(?:er|re)s?|in|inch(?:es)?)\b`;
+/** The units an answer is given in: a stress, a strain, a force, a length, a share. */
+const ANSWER_UNIT = String.raw`(?:[kmg]?pa|[km]?si|k?n(?:\/mm(?:²|\^?2)?)?|lbf?s?|kips?|mm|cm|in(?:ch(?:es)?)?|%|percent|per\s+cent|microstrain|µε|με)(?![\w/])`;
+const SIZE_WORD = String.raw`(?:width|length|long|wide|thick(?:ness)?|diameter|span|hole|tabs?|size)`;
+const PLAIN = [
+  // a ply, an element, a node, a direction or a component by its number
+  /\b(?:pl(?:y|ies)|layers?|laminas?|laminae|elements?|elems?|els?|nodes?|interfaces?)\s*(?:no\.?|numbers?|#)?\s*\d+(?!\.\d|\s*(?:mm|cm|inch|%)(?!\w))(?:\s*(?:,|and|or|to|through|vs\.?|versus|&|[-–])\s*(?:and\s+|or\s+)?(?:ply\s+|element\s+|node\s+)?\d+(?!\.\d|\s*(?:mm|cm|inch|%)(?!\w)))*/gi,
+  /#\s*\d+/g,
+  /\b(?:sigma|epsilon|tau|gamma|stress|strain|direction|axis|mode|principal|step|increment|frame|figure|table|page)[\s-]*[1-3]{1,2}\b(?!\s*(?:[.,]\d|%|mm\b|[kmg]?pa\b|k?n\b))/gi, /[στεγ]\s*[1-3₁₂₃]{1,2}/gi,
+  /\b(?:astm\s+)?d\s?\d{4}\b/gi, /\b[1-3](?:\s*-\s*[1-3])?[\s-]+(?:directions?|axis|axes|plane)\b/gi,
+  /\b1\s+(?:ply|layer|element)\b(?!\s+(?:thick|laminate|coupon))/gi,
+  // how the answer is given
+  /\b(?:the\s+)?(?:top|first|last|worst|largest|highest|lowest|biggest|smallest|next|other|bottom|outer|inner|middle)\s+\d+\b(?!\s*(?:mm|cm|in|%|[kmg]pa|k?n)\b)/gi,
+  /\b(?:the\s+)?\d+\s+(?:largest|highest|lowest|biggest|smallest|worst|most|decimals?|decimal\s+places|digits?|significant|sig\s*figs?|sentences?|lines?|words?|numbers?|values?)\b/gi,
+  // a place
+  new RegExp(String.raw`${N}\s*${LEN}\s+(?:(?:away|out|along|in|up|down|across|inside|outside|left|right|further|above|below)\s+)?(?:from|off|away|above|below|along|across|into|up|down|past|beyond|inside|outside|left|right|before|after|to\s+the|in\s+from)\b`, "gi"),
+  new RegExp(String.raw`\b[xyz]\s*(?:=|of|is|at)?\s*${N}\s*(?:${LEN})?`, "gi"),
+  new RegExp(String.raw`\(\s*${N}\s*(?:${LEN})?\s*[,;]\s*${N}\s*(?:${LEN})?\s*\)`, "gi"),
+  /\b\d+\s*o['’]?\s?clock\b/gi, new RegExp(String.raw`${LIST}\s*(?:radii|radius|diameters?)\b`, "gi"), new RegExp(String.raw`${LIST}\s*(?:°|deg(?:ree)?s?)\s+(?:from|to|off|round|around)\b`, "gi"),
+  new RegExp(String.raw`(?<=\b(?:around|round|edge|rim)\b[^?;]*\bat\s+)${LIST}\s*(?:°|deg(?:ree)?s?\b)`, "gi"), new RegExp(String.raw`(?<=\b(?:line|path|across|along)\b[^?;]*\bat\s+)${LIST}\s*${LEN}`, "gi"),
+  // a number the answer is compared with, never one of a size or of a load applied
+  new RegExp(String.raw`(?<!${SIZE_WORD}\s+(?:(?:of|is|was|were|goes)\s+)?|\b(?:for|at|with|under|if)\s+(?:(?:a|the|any)\s+)?(?:loads?|pulls?|forces?)\s+(?:(?:is|of|goes|was)\s+)?)\b(?:above|over|more\s+than|greater\s+than|higher\s+than|bigger\s+than|larger\s+than|exceed\w*|beyond|below|less\s+than|lower\s+than|smaller\s+than|at\s+least|at\s+most|up\s+to|reach(?:es)?|near(?:ly)?|close\s+to|within)\s+(?:the\s+)?${N}\s*(?:${ANSWER_UNIT})?(?!\s*(?:${SIZE_WORD}|pl(?:y|ies)|pull|load))(?![\w/])`, "gi"),
+  new RegExp(String.raw`(?<=\b(?:reaction|force)\s+(?:\w+\s+){0,2}?)under\s+${N}\s*(?:${ANSWER_UNIT})?(?![\w/])`, "gi"),
+  new RegExp(String.raw`\bunder\s+${N}\s*(?:[kmg]?pa|[km]?si|%|percent)(?![\w/])`, "gi"),
+  new RegExp(String.raw`(?<=^\s*(?:is|are)\b[^?]{0,30}\bpl(?:y|ies)\s+at\s+|(?:^|[,.;?]|\bso)\s*(?:is|are|was)\s+)${N}\s*(?:[kmg]?pa|[km]?si|%)(?![\w/])`, "gi"),
+  new RegExp(String.raw`${N}\s*(?:${ANSWER_UNIT})\s+means?\b`, "gi"),
+  // a number of the answer said back: "is it 1200 MPa?", "why is the reaction 16 kN?", "how did you get 0.83?", "the 16.2 kN reaction"
+  new RegExp(String.raw`(?<=(?:^|[,.;:?!]|\b(?:so|and|but|why|how|then|ok|okay))\s*(?:is|was|are|were|isn['’]?t|does|did|how\s+(?:did|do|does|is|was)|where\s+(?:did|do|does))\s+(?:(?!(?:with|for|at|under|if|using|of|by|on|when|from|${SIZE_WORD})\b)[a-z'’-]+\s+){1,6}(?:of\s+)?(?:about\s+|around\s+|only\s+|as\s+(?:high|low|large|small|much)\s+as\s+)?)${N}\s*(?:${ANSWER_UNIT})?(?!\s*(?:${SIZE_WORD}|pl(?:y|ies)|pull|load|coupon))(?![\w/])`, "gi"),
+  new RegExp(String.raw`(?<=(?<!\b(?:if|when|once|where|until|after|with)\b[^,?]{0,60})\b(?:stress(?:es)?|strain|index|margin|answer|value|result)\b(?:(?!\b(?:if|when|once|where|until|after|with|for)\b)[^,?]){0,40}\b(?:is|was)\s+(?:about\s+|only\s+)?)${N}\s*(?:${ANSWER_UNIT})?(?![\w/])`, "gi"),
+  new RegExp(String.raw`\b(?:the|that|this|your|those)\s+${N}\s*(?:${ANSWER_UNIT})?\s+(?:stress|strain|index|margin|figure|value|number|result|reaction|deflection|modulus|stiffness|answer)\b`, "gi"),
+  /\b(?:how\s+(?:did|do)\s+(?:you|we)\s+(?:get|find|reach|work\s+out)|where\s+(?:does|did|do))\s+(?:the\s+|that\s+)?[-+−]?\d[\d.,]*\s*(?:[kmg]?pa|[km]?si|k?n|lbf?|mm|in|%)?(?![\w/])/gi,
+  // words of change that change nothing: what a ply carries, what a stress does, another place of the same result
+  /\b(?:the\s+)?(?:upper|lower)\s+(?:pl(?:y|ies)|layers?|surface|half|face|side)\b/gi,
+  /\b(?:carr(?:y|ies|ying)|tak(?:e|es|ing)|bears?|sees?|gets?)\s+(?:the\s+|much\s+|a\s+lot\s+)?(?:more|less|higher|lower|greater)\s+load\b/gi,
+  /\bdifferent\s+(?=(?:in|from|for|between|at|on|than|to|across|through|when|and|there|here)\b)|\b(?:another|(?:the\s+|a\s+)?different)\s+(?:pl(?:y|ies)|layers?|elements?|nodes?|values?|components?|spots?|points?|locations?|criteri(?:on|a)|theor(?:y|ies)|directions?|angles?|stress(?:es)?|numbers?|units?|ways?)\b/gi,
+  /\b(?:is|are|does|do|keeps?|starts?|stress(?:es)?|strains?)\s+(?:\w+\s+){0,3}?(?:increasing|reducing|moving|lowering|raising)\b/gi,
+  /\b(?:is|are|was)\b[^?,;]{0,60}\b(?:twice|half|double)\s+(?:as\s+\w+\s+as|(?:the|that)\s+(?:stress|strain|value|one|of|in))\b/gi,
+  /\bwith\s+an?\s+(?:number|value|unit|plot|table|picture|sentence|words?|formula|line|yes|simple|short|star|stress|strain|tsai|hashin|max\w*)\b/gi,
+];
+/** A place said as a share of a size; in a question of a load or a stiffness, which has no place, it is the size itself changed. */
+const SHARED_PLACE = /\b(?:half|a\s+quarter|a\s+third)\s+(?:of\s+)?(?:the|its)\s+(?:length|width|height|gauge(?:\s+length)?|thickness|way)\b/gi;
+const NO_PLACE = /\b(?:loads?|reaction|modulus|stiffness|strength|carry|hold)\b/i;
+/** A load named in a question of failure, which that question's answer compares with the load solved (ADR-0099 amendment 12). */
+const LEVELS = [
+  /\b(?:if\s+)?(?:the\s+|that\s+)?(?:limit\s+|proof\s+|ultimate\s+)?(?:loads?|pull|force)\s+(?:(?:is|was|were|are|gets?)\s+)?(?:doubled|tripled|halved|doubles|triples)\b/gi,
+  /\bif\s+(?:(?:i|we|you|it|this)\s+)?(?:double|triple|halve|doubled|tripled|halved)\s+(?:the|that|its)\s+(?:load|pull|force)\b/gi,
+  /(?:\b\d[\d.]*\s*(?:times|x|×)|\b(?:one|two|three|four|five|ten)\s+times|\b(?:twice|half|double|triple|(?:one\s+and\s+a\s+half|a\s+half)\s+times)|\b\d[\d.]*\s*(?:%|percent|per\s+cent)(?:\s+of)?)\s+(?:the\s+|that\s+|this\s+|its\s+|as\s+)?(?:(?:limit|proof|ultimate|design|applied|present|current|same)\s+)?(?:loads?|limit|ultimate|pull|force|much|more|less|higher|lower)(?:\s+(?:load|pull|force))?\b/gi,
+  /\b(?:with\s+|and\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety|factor\s+of(?=\s*\d)|fos|sf)\s*(?:of|=|is)?\s*\d[\d.]*/gi, /\b\d[\d.]*\s+(?:safety\s+factor|factor\s+of\s+safety)\b/gi,
+];
+const PULLING = /\bif\s+(?:(?:i|we|you|it|it['’]?s|it\s+is|it\s+was|this\s+is)\s+)?(?:pull(?:ed)?|load(?:ed)?|appl(?:y|ied)|stretch(?:ed)?|push(?:ed)?|(?:the\s+)?(?:applied\s+)?(?:load|pull|force)\s+(?:is|was|were|goes(?:\s+up)?|gets?|reaches|becomes|rises))(?:\s+(?:it|this|up|to|at|with|by|on|the\s+coupon))*(?=\s|$)/gi;
+
+/** The text with a laminate written without its brackets put in them, and two or three sizes written as one ("25 x 250 mm") said apart. */
+function toldApart(text: string, now: number[]): string {
+  const bracketed = (stack: string): string => {
+    const turned = /s$/i.test(stack), written = `[${stack.replace(/\s*s$/i, "").replace(/\s+/g, "")}]`, read = parseLayup(written);
+    // half of a symmetric laminate names the whole of it: "the 45/0/-45/90 coupon"
+    return read ? `${written}${turned || (read.plies.length > 2 && alike([...read.plies, ...[...read.plies].reverse()], now)) ? "s" : ""}` : stack;
+  };
+  return text
+    .replace(/\b(im\d\w?|as4c?|t\d{3,4}\w{0,2})\s?-\s?(\d{4})\b/gi, "$1/$2")
+    .replace(/\b(?:lay-?up|stack(?:ing(?:\s+sequence)?)?|laminate|material)\s+(?:is|was|were|of|being|=|:)\s*(?=\[|\w*\d)/gi, "")
+    .replace(/(?<![\w/.[+±−-])[-+−±]?\d{1,2}(?:\s*\/\s*(?:±|\+\/-|[-+−])?\d{1,2}(?!\d))+(?:\s*s\b)?(?!\s*(?:deg\w*|°)?\s*-?\s*(?:pl(?:y|ies)|layers?|interfaces?)\b)(?![\w/.\]])/gi, bracketed)
+    .replace(/(?<![\w.])(\d[\d.]*)\s*(mm|cm|in)?\s*(?:x|×|by)\s*(\d[\d.]*)\s*(mm|cm|in)?(?:\s*(?:x|×|by)\s*(\d[\d.]*)\s*(mm|cm|in)?)?(?![\w.])/gi, (whole, a: string, ua, b: string, ub, c: string | undefined, uc) => {
+      const unit = uc ?? ub ?? ua ?? "", [wide, long] = Number(a) <= Number(b) ? [a, b] : [b, a];
+      return whole.trim() && `width ${wide} ${unit} length ${long} ${unit}${c ? ` thickness ${c} ${unit}` : ""} `;
+    });
+}
+
+/** The case a question names that is not the one solved, or null where it names none. Every number and every change in words counts, save
+ * the phrases above: a value the result was not solved with is never answered from it (ADR-0099 amendment 20). */
+export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | null = null): OtherCase | null {
+  const alone = solved?.alone ?? false, now = solved?.angles.length ? solved.angles : alone ? [] : expanded(form), text = toldApart(typed, now);
+  const unit = solved?.unit ?? unitLabels(unitsOf(form)).length, own = LENGTH_MM[unit] ?? 1, fails = asksFailure(text), about = asksWhy(text) || asksWorking(text);
   const nameOf = (id: string) => libraryOptions.find((m) => m.id === id)?.name ?? id;
-  const now = solved?.angles.length ? solved.angles : expanded(form);
+  const material = solved?.material ?? (alone ? null : form.library ? nameOf(form.library) : null), loads = solved?.loads ?? [];
+  const level = askedLevel(text), compared = fails && level.quantities.length > 0;
+  const pulls = loads.filter((l) => l.dimension === "length").map((l) => l.base);
+  const sizes: HeldSize[] = SIZES.map((size) => {
+    const has = solved?.sizes[size.key] ?? (alone ? NaN : Number(form[size.key]?.trim() || NaN)), known = Number.isFinite(has);
+    return { name: `a ${size.name}`, noun: size.noun, after: size.after, say: size.say, units: LENGTH_MM, own: unit, bare: SIZED,
+      now: known ? [has * own] : [], words: known ? `a ${size.name} of ${Number(has.toPrecision(4))} ${unit}` : null };
+  });
+  const across = sizes.filter((size) => size.name === "a width" || size.name === "a length").flatMap((size) => size.now);
+  if (!compared) sizes.push({ name: "a pull", noun: String.raw`(?:pull(?:ed)?|stretch(?:ed)?|displacement|extension|elongation)(?:\s+(?:it|this))?`, after: String.raw`(?:pull|stretch|displacement|extension|elongation|travel)\b`,
+    say: null, units: LENGTH_MM, own: unit, bare: /(?!)/, now: pulls, words: pulls.length ? `a pull of ${Number((pulls[0] / own).toPrecision(4))} ${unit}` : null });
+  sizes.push({ name: "a size", noun: "(?!)", after: String.raw`(?:coupon|specimen|strip|sample|laminate|plate)\b`, say: null, units: LENGTH_MM, own: unit, bare: /(?!)/, now: across, words: null });
+  const angles = [...new Set(now.map(Math.abs))], counts = Array.from({ length: now.length }, (_, i) => i + 1).join("|"), angle = String.raw`[-+−±]?(?:\+\/-)?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?`;
   return namedCase(text, {
-    sizes: SIZES.map((size) => {
-      const has = solved?.sizes[size.key] ?? Number(form[size.key]?.trim() || NaN), known = Number.isFinite(has);
-      return { name: `a ${size.name}`, noun: size.noun, after: size.after, say: size.say, units: LENGTH_MM, own: unit, bare: SIZED,
-        now: known ? [has * own] : [], words: known ? `a ${size.name} of ${Number(has.toPrecision(4))} ${unit}` : null };
-    }),
-    layups: [now], layupWords: now.length ? `the layup [${now.join("/")}]` : null, layupAsk: (words) => `change the layup to ${words}`,
+    sizes, layups: [now], layupWords: now.length ? `the layup [${now.join("/")}]` : null, layupAsk: (words) => `change the layup to ${words}`,
     plies: (written) => {
       const stack = parseLayup(written);
       return stack && (stack.symmetric ? [...stack.plies, ...[...stack.plies].reverse()] : stack.plies);
     },
     material: () => {
       const library = readMessage(text, unitsOf(form)).rows.library;
-      return library ? { name: nameOf(library), same: library === form.library, ask: `change the material to ${nameOf(library)}` } : null;
+      return library ? { name: nameOf(library), same: material !== null && plainName(nameOf(library)) === plainName(material), ask: `change the material to ${nameOf(library)}` } : null;
     },
-    materialWords: form.library ? nameOf(form.library) : null,
+    materialWords: material,
     also: (rest, put) => {
       const test = OTHER_TEST.exec(rest)?.[1].toLowerCase();
-      if (test && fails && /\b(?:load|strength|carry|force)\b/i.test(rest) && !TEST_WORD[test].test(form.test ?? "")) put(test, form.test?.trim() || null, null);
+      if (test && (/\b(?:modulus|stiffness)\b/i.test(rest) || (fails && /\b(?:load|strength|carry|force)\b/i.test(rest))) && !TEST_WORD[test].test(form.test ?? "")) put(test, form.test?.trim() || null, null);
+      if (/\b(?:extra|additional|fewer)\s*(?:¤|\d|pl(?:y|ies)\b|layers?\b)/i.test(rest)) put("another layup", null, null);
     },
-    loads: solved?.loads ?? [],
-    // a question of why or of the working speaks of the result's own numbers, as one of failure does
-    fails, own: asksWhy(text) || asksWorking(text),
+    loads,
+    // a question of why or of the working says the result's own load as it was read off the page, rounded; another one is another case
+    fails, own: about && level.quantities.every((q) => loads.some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
+    strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
+      plain: [...PLAIN, ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]), ...(fails || about ? [...LEVELS, PULLING] : []),
+        ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
+          new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
+          new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
+        ...(counts ? [new RegExp(String.raw`\b(?:the|these|those|which|all|both|in|of|its)\s+(?:${counts})\s+(?:pl(?:y|ies)|layers?)\b`, "gi"), new RegExp(String.raw`\b${now.length}[\s-]*(?:pl(?:y|ies)|layers?)\b`, "gi")] : [])] },
   });
 }
+const plainName = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** What the chat says of a question asked of another case: what the result is for, and the change to say, where the setup can be changed. */
 export function otherCaseLines(c: OtherCase, readOnly: boolean): { title: string; lines: string[] } {
