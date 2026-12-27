@@ -303,3 +303,19 @@ def test_what_follows_a_number_with_a_unit_of_its_own_is_no_head(said):
 def test_a_width_across_a_line_or_before_another_word_stays_with_the_load(said):
     assert why("2", "kN", f"pull the edge with {said}", takes="N"), said
     assert why("2", "kN/cm" if "cm" in said else "kN/in", f"pull the edge with {said}", takes="N") is None, said
+
+
+@pytest.mark.parametrize("after", [", {n} = 2 mm", " ({n} = 2 mm)", ". {n} = 2 mm", "; {n} = 2 mm", ", {n}: 2 mm", " and {n} = 2 mm"])
+@pytest.mark.parametrize("name", ["t", "T", "G", "K", "k", "m", "M", "g", "n", "N", "w", "t1"])
+def test_a_force_before_the_letter_of_the_next_value_keeps_its_own_unit(name, after):
+    for unit, other in (("N", "kN"), ("kN", "N"), ("lbf", "N")):
+        said = f"P = 4500 {unit}" + after.format(n=name)
+        assert why("4500", unit, said, takes="force") is None, said
+        assert why("4500", other, said, takes="force"), said
+
+
+@pytest.mark.parametrize("said, number, unit, other, takes", [
+    ('the bondline is 0.008". N = 2500 lb/in', "0.008", "in", "mm", "length"), ("The joint carries 4.5 kN - in tension", "4.5", "kN", "N", "force"), ("The joint carries 4.5 kN – in tension", "4.5", "kN", "N", "force"),
+    ("t = 6 mm - N = 250 N/mm", "6", "mm", "in", "length")])
+def test_a_stop_or_a_dash_with_a_space_at_it_joins_no_two_units(said, number, unit, other, takes):
+    assert why(number, unit, said, takes=takes) is None and why(number, other, said, takes=takes)

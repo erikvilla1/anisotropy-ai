@@ -124,7 +124,7 @@ _FORCE_WORD = re.compile(r"[\s-]?force\b", re.I)
 _FILLER = r"(?:(?:one|each|every|linear|lineal|running|unit(?:\s+of)?|an?)\s+)*"
 _OVER = re.compile(rf"(?P<slash>\s*/\s*)\(?\s*{_FILLER}|[\s-]+(?:per|for\s+(?:each|every))[\s-]+{_FILLER}", re.I)
 _EACH = re.compile(r"[\s-]+(?:an?|each|every|for\s+an?|(?:to|on|over)\s+(?:the|each|every))[\s-]+(?:(?:linear|running)\s+)?", re.I)
-_TIMES = re.compile(r"\s*[·⋅∙*×.]\s*|\s*-\s*|\s+")
+_TIMES = re.compile(r"\s*[·⋅∙*×]\s*|\.(?!\s)|-|\s+")  # a stop or a hyphen joins two units only with no space at it: "4.5 kN - in tension"
 _PLACED = re.compile(r"\s+(?:from|away|off|along(?!\s+(?:the|its|each|every|both)\s+(?:\w+\s+)?(?:edges?|sides?|widths?|overlaps?|lengths?|joints?|bonds?)\b)|above|below|beyond|past|in\s+from)\b", re.I)  # "2 kN a metre from the end" is no kN/m, and "a metre along the edge" is
 _PARTS = re.compile(  # what a load is shared over and no length: "kN/bolt"
     r"\s*(?:bolts?|fasteners?|rivets?|pins?|holes?|rows?|plies|ply|layers?|laps?|sides?|ends?|faces?|steps?|ledges?|members?|plates?|straps?|joints?|specimens?|coupons?|parts?|ribs?|spars?|or|and)\b", re.I)
@@ -296,6 +296,7 @@ def _tidy(text: str) -> str:
     text = re.sub(r"\s*(?:\r?\n|\r)\s*", " ¦ ", text.replace("\t", " | "))
     text = re.sub(r"(/\s*(?:mm|cm|m|in|inch|ft))\s*/\s*unit\s+width\b", r"\1", text, flags=re.I)
     text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", re.sub(r"[−–]", "-", text))  # one kind of minus and no thousands separators
+    text = re.sub(r"(?<=[A-Za-z])\.\s+(?=[A-Za-z]\d?\s*[=:])", " ; ", text)  # "4500 N. m = 3" writes no N m
     return _DOT.sub("", re.sub(r"\s+", " ", text)).strip()
 
 
@@ -388,6 +389,8 @@ def _titles(text: str, at: int, begin: int, apart: str) -> bool:
         unit = _unit_at(text, joint.end())
         if not unit or unit[0].soft or not (value := _ITS_VALUE.match(text, unit[1])):
             continue
+        if not apart and "/" not in joint[0] and _A_NAME_OF.fullmatch(text[joint.end():unit[1]]) and not _CLOSES.match(text, unit[1]):
+            continue  # "4500 N, t = 2 mm": the t is the next value's name, and no head "N, in tonnes"
         alone, marks = value[0].endswith(".") or bool(_VALUE_ENDS.match(text, value.end())), value["marks"].strip()
         spans = bool(whole and whole[1] > joint.start() and not whole[0].soft) and not (re.search(r"[(\[]", joint[0]) and _CLOSES.match(text, unit[1]))  # "N/mm": a name and its unit, or one unit
         name, slash = title[1], joint[0].strip() == "/"
