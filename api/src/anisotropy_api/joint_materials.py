@@ -120,10 +120,18 @@ def _changed(joint: dict[str, Any], entries: list[dict[str, Any]]) -> set[str]:
     return found | ({"adhesive"} if new else set())
 
 
+def _old_values(sentence: str, joint: dict[str, Any], entries: list[dict[str, Any]]) -> frozenset[float]:
+    """The numbers of the sentence that are what the change changes, as it was; none where the change cannot be described."""
+    try:
+        return material_words.old_values(sentence, entries, joint, describe_joint(joint, entries))
+    except (ValueError, ArithmeticError, TypeError, KeyError):
+        return frozenset()
+
+
 def _missed(sentence: str, joint: dict[str, Any], entries: list[dict[str, Any]], carried: str) -> dict[str, str]:
     """The parts whose material the sentence's words may change where the plan does not, each with those words."""
     of, held, changed, out = vocabulary(joint), _names(joint), _changed(joint, entries), {}
-    used = frozenset(float(entry["value"]) for entry in entries if isinstance(entry["value"], (int, float)))
+    used = frozenset(float(entry["value"]) for entry in entries if isinstance(entry["value"], (int, float))) | _old_values(sentence, joint, entries)
     planned = " ".join(str(entry["value"]) for entry in entries if entry["path"].endswith((".name", ".library")))
     answered, given = material_words.answered_parts(), material_words.answered(entries) == "given"
     loose = []

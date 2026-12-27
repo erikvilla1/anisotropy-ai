@@ -231,6 +231,40 @@ def test_a_size_a_count_or_a_symbol_is_no_code(change):
     assert changed(change, [THREE]).ok
 
 
+def loaded(load, lap=25.0):
+    return JOINT | {"applied": {"load": load}, "steps": [JOINT["steps"][0] | {"length": lap}]}
+
+
+def moved(change, stated, table):
+    return planned(f"{change} {FAILS}", step("describe", change, stated=stated, whole=False), answer(), table=table)
+
+
+a_load, a_lap = (lambda value, unit="N/mm": said("applied.load", value, unit)), (lambda value: said("steps.1.length", value, "mm"))
+
+
+@pytest.mark.parametrize(("change", "stated", "table"), [
+    *((form.format(old, new), [a_load(new)], loaded(held)) for old, new, held in (("200", "250", 200.0), ("1,000", "1200", 1000.0), ("200.5", "250", 200.5)) for form in (
+        "The load goes from {0} to {1} N/mm.", "The load is {1} N/mm, not {0}.", "The load is {1} N/mm instead of {0}.", "The load was {0}, now {1} N/mm.", "The load is {1} N/mm (was {0}).", "Make the load {1} N/mm, up from {0}.",
+        "The load: {0} -> {1} N/mm.", "The load is {1} N/mm, {0} is wrong.", "The load used to be {0}, make it {1} N/mm.")),
+    ("The load goes from 200 to 250 kN/m.", [a_load(250, "kN/m")], loaded(200.0)), ("The load goes from 1142 to 1500 lbf/in.", [a_load(1500, "lbf/in")], loaded(200.0)),
+    ("The overlap goes from 100 to 120 mm and the load from 200 to 250 N/mm.", [a_lap(120), a_load(250)], loaded(200.0, 100.0))])
+def test_the_value_that_is_changed_told_as_it_was_is_no_material(change, stated, table):
+    out = moved(change, stated, table)
+    assert out.ok, out.asking
+
+
+@pytest.mark.parametrize(("change", "stated", "held"), [
+    ("The plates go from 304 to 316 and the load is 350 N/mm.", a_load(350), 304.0), ("The plates are 316, not 304, and the load is 350 N/mm.", a_load(350), 304.0), ("The load goes from 304 to 350 N/mm, plates in 304.", a_load(350), 304.0),
+    ("Make the plates from 301 and the load 350 N/mm.", a_load(350), 301.0), ("What if the plates were 301 and the load 350 N/mm?", a_load(350), 301.0), ("The plates are to be 301, load 350 N/mm.", a_load(350), 301.0),
+    ("Plates (301), load 350 N/mm.", a_load(350), 301.0), ("Use 301 with a load of 350 N/mm.", a_load(350), 301.0), ("The load is 350 N/mm, not 301 plates.", a_load(350), 301.0),
+    ("The load goes from 200 to 250 N/mm with 2024 plates.", a_load(250), 200.0), ("Change the plates from 7075 to 6061, load 250 N/mm.", a_load(250), 200.0), ("The load is 250 N/mm, not 200, and the plates are 7075.", a_load(250), 200.0),
+    ("The overlap is 30 mm, not 200.", a_lap(30), 200.0), ("The load goes from 180 to 250 N/mm.", a_load(250), 200.0)])
+def test_an_alloys_number_is_asked_about_even_where_the_load_had_that_value(change, stated, held):
+    """Only the value that is changed, told as the old one, passes: the load held here is often the alloy's own number."""
+    out = moved(change, [stated], loaded(held))
+    assert not out.ok and "tension strength of 300 MPa" in out.asking
+
+
 def test_a_code_of_the_material_there_is_asks_nothing():
     table = json.loads(json.dumps(JOINT))
     table["adherends"]["load_in"]["name"], table["adherends"]["load_out"]["name"] = "A36 steel", "17-4PH"
