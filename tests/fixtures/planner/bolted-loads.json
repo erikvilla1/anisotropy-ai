@@ -68,7 +68,8 @@
        "unit": "MPa"
       }
      ],
-     "whole": true
+     "whole": true,
+     "change_said": true
     },
     "question": null,
     "state": "planned",
@@ -82,7 +83,8 @@
     "quote": "For each row give the bearing stress in the skin and the load left in it",
     "regions": [],
     "change": {
-     "asks": "stress"
+     "asks": "stress",
+     "change_said": true
     },
     "question": "What are the bearing stress and the load left in the skin at each row?",
     "state": "planned",
@@ -96,7 +98,8 @@
     "quote": "What is the margin of safety?",
     "regions": [],
     "change": {
-     "asks": "failure"
+     "asks": "failure",
+     "change_said": true
     },
     "question": "What is the margin of safety?",
     "state": "planned",
@@ -192,7 +195,8 @@
         "unit": "MPa",
         "value": 460.0
        }
-      ]
+      ],
+      "change_said": true
      },
      "question": null,
      "state": "done",
@@ -206,7 +210,8 @@
      "quote": "For each row give the bearing stress in the skin and the load left in it",
      "regions": [],
      "change": {
-      "asks": "stress"
+      "asks": "stress",
+      "change_said": true
      },
      "question": "What are the bearing stress and the load left in the skin at each row?",
      "state": "done",
@@ -220,7 +225,8 @@
      "quote": "What is the margin of safety?",
      "regions": [],
      "change": {
-      "asks": "failure"
+      "asks": "failure",
+      "change_said": true
      },
      "question": "What is the margin of safety?",
      "state": "done",
@@ -273,7 +279,8 @@
      "thickness": 3.5,
      "bearing_strength": 460.0
     }
-   }
+   },
+   "change_said": true
   },
   "report": {
    "kind": "joint",
@@ -431,6 +438,25 @@
     }
    ],
    "at_most": true,
+   "settled": {
+    "each": 32.0
+   },
+   "wide": {
+    "each": 32.0,
+    "bolts": [
+     1,
+     1,
+     1
+    ]
+   },
+   "strengths": [
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 460.0
+    }
+   ],
+   "change_said": true,
    "width": 32.0,
    "spread": 1.2545454545454544,
    "shared": "stated",
