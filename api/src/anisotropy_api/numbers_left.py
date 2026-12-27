@@ -32,6 +32,9 @@ _SCALES = (r"\bdoubl(?:e|es|ed|ing)\b|\b(?:tripl|trebl|quadrupl)(?:e|es|ed|ing)\
 # after a word of `_SCALES`: it is a kind of joint, a half of the model, or changes a size
 _NO_SCALE = (r"[\s-]*(?:(?:lap|strap|shear|sided?|scarf|vacuum|curved|bag)s?\b|(?:model|symmetry|section|circle)\b|"
              rf"(?:(?:of|the|its|our|my|this|that|each|every|step|patch|ply|hole)\s+)*{_SIZED})")
+# what a percentage of a laminate is of: "36 percent 0, 56 percent +-45", "10 % 90 degree plies"; a load or a strength is no angle
+_OF_ANGLE = (r"\s*(?:at\s+|of\s+(?:the\s+)?)?(?:\+\s?/?\s?-|\+|-|−|±)?\s?(?:0|15|22\.5|30|45|60|75|90)"
+             r"(?=\s*(?:°|deg|pl(?:y|ies)\b|[,;.)]|and\b|$))(?![.,][0-9])")
 _MULTIPLE = r"\s*(?:times|x|×|%\s*of|per\s?cent\s+of)?\s*(?:of\s+)?(?:(?:the|this|that|its|our|my|stated|applied|design)\s+)+(?:load|pull|tension)\b"
 # half the load is less than all of it: a share that drops out leaves the load judged too high, never too low
 _LESS_LOAD = r"\s+(?:of\s+)?(?:the|this|our|its)\s+(?:[a-z]+(?:['’]s)?\s+)?(?:load|pull)\b"
@@ -144,8 +147,13 @@ def _has_reader(run: Run, text: str) -> bool:
     span = compiled(r"([0-9.]+)\s*(?:to|-|–|[x×])\s*([0-9.]+)(?:\s*[x×]\s*[0-9.]+)?").fullmatch(word)
     whole = run.value is not None or (not figure and not compiled(r"\b(?:times|x|to)\b").search(word))
     if compiled(r"(?:%|per\s?cent)\Z").search(word):
-        return bool(_at(r"\s*(?:rh|relative|humidity|strain|elongation|moisture|fib(?:re|er))\b", after)) or bool(_at(_MULTIPLE, f"% {after}") and compiled(_YES_NO).search(text))
-    unit = _behind(after)
+        ordinary = _at(rf"\s*(?:rh|relative|humidity|strain|elongation|moisture|fib(?:re|er)s?|resin|porosity|voids?)\b|{_OF_ANGLE}", after)
+        return bool(ordinary) or bool(_at(_MULTIPLE, f"% {after}") and compiled(_YES_NO).search(text))
+    if word in _ANGLES and compiled(r"(?:%|per\s?cent)\s*(?:at\s+|of\s+(?:the\s+)?)?[±+\s/−-]*\Z").search(before):
+        return True  # "36 percent 0, 56 percent +-45"
+    unit, layer = _behind(after), compiled(r"([0-9.]+(?:/[±+−-]*[0-9.]+)*)\s+[0-9.]+").fullmatch(word)
+    if unit == "length" and layer and all(a in _ANGLES for a in re.split(r"/[±+−-]*", layer[1])):
+        return True  # "+-45 1.25 in, 0/0 1.75 in": layers by angle and length
     if unit and whole:
         return True
     if unit and span:

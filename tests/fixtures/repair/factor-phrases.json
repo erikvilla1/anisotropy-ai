@@ -718,5 +718,140 @@
   "message": "Is it elastic at 100 N/mm with a factor of safety of 2, 3 for the bond?",
   "factor": "named",
   "without": "Is it elastic at 100 N/mm, 3 for the bond?"
+ },
+ {
+  "message": "Use a factor of safety of 2. A second one covers the bond.",
+  "factor": "named",
+  "without": "Use. A second one covers the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. The allowable drops for hot wet.",
+  "factor": "named",
+  "without": "Use. The allowable drops for hot wet."
+ },
+ {
+  "message": "Use a factor of safety of 2. Go one up for the bond.",
+  "factor": "named",
+  "without": "Use. Go one up for the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. Our manual halves the bond allowable.",
+  "factor": "named",
+  "without": "Use. Our manual halves the bond allowable."
+ },
+ {
+  "message": "Use a factor of safety of 2. Knock the bond down for heat.",
+  "factor": 2,
+  "without": "Use. Knock the bond down for heat."
+ },
+ {
+  "message": "Use a factor of safety of 2. The usual knock-down applies.",
+  "factor": "named",
+  "without": "Use. The usual knock-down applies."
+ },
+ {
+  "message": "Use a factor of safety of 2. There is a margin on top.",
+  "factor": "named",
+  "without": "Use. There is a margin on top."
+ },
+ {
+  "message": "Use a factor of safety of 2. A third off for wear.",
+  "factor": "named",
+  "without": "Use. A third off for wear."
+ },
+ {
+  "message": "Use a factor of safety of 2. The glue has its own.",
+  "factor": "named",
+  "without": "Use. The glue has its own."
+ },
+ {
+  "message": "Use a factor of safety of 2. Another factor covers the fitting.",
+  "factor": "named",
+  "without": "Use. Another factor covers the fitting."
+ },
+ {
+  "message": "Use a factor of safety of 2. A penalty for the rough surface.",
+  "factor": "named",
+  "without": "Use. A penalty for the rough surface."
+ },
+ {
+  "message": "Use a factor of safety of 2. Derate the plies when hot.",
+  "factor": "named",
+  "without": "Use. Derate the plies when hot."
+ },
+ {
+  "message": "Use a factor of safety of 2. Be 20 percent more careful.",
+  "factor": "named",
+  "without": "Use. Be 20 percent more careful."
+ },
+ {
+  "message": "Use a factor of safety of 2. No knock-down is needed.",
+  "factor": 2,
+  "without": "Use. No knock-down is needed."
+ },
+ {
+  "message": "Use a factor of safety of 2. No margin on top.",
+  "factor": 2,
+  "without": "Use. No margin on top."
+ },
+ {
+  "message": "Use a factor of safety of 2. Is that factor of safety enough?",
+  "factor": "named",
+  "without": "Use. Is that factor of safety enough?"
+ },
+ {
+  "message": "Use a factor of safety of 2. The factor of safety covers all of it.",
+  "factor": "named",
+  "without": "Use. The factor of safety covers all of it."
+ },
+ {
+  "message": "Use a factor of safety of 2. The bond line is a third of the ply.",
+  "factor": "named",
+  "without": "Use. The bond line is a third of the ply."
+ },
+ {
+  "message": "Use a factor of safety of 2. A quarter of the panel is painted.",
+  "factor": "named",
+  "without": "Use. A quarter of the panel is painted."
+ },
+ {
+  "message": "A knock-down applies on the bond. Use a factor of safety of 2. Is it still elastic?",
+  "factor": "named",
+  "without": "A knock-down applies on the bond. Use. Is it still elastic?"
+ },
+ {
+  "message": "The bond has a factor of its own. Is it elastic with a factor of safety of 2?",
+  "factor": "named",
+  "without": "The bond has a factor of its own. Is it elastic?"
+ },
+ {
+  "message": "Take a third off for heat and use a factor of safety of 2.",
+  "factor": "named",
+  "without": "Take a third off for heat and use."
+ },
+ {
+  "message": "Use a factor of safety of 2. The laminate is 36 percent 0, 56 percent +-45 and 8 percent 90 degree plies.",
+  "factor": 2,
+  "without": "Use. The laminate is 36 percent 0, 56 percent +-45 and 8 percent 90 degree plies."
+ },
+ {
+  "message": "Use a factor of safety of 2. It holds 1 percent moisture.",
+  "factor": 2,
+  "without": "Use. It holds 1 percent moisture."
+ },
+ {
+  "message": "Use a factor of safety of 2. The patch layers are +-45 1.25 in, 0/0 1.75 in.",
+  "factor": 2,
+  "without": "Use. The patch layers are +-45 1.25 in, 0/0 1.75 in."
+ },
+ {
+  "message": "Use a factor of safety of 2. The factor of safety is the usual one.",
+  "factor": "named",
+  "without": "Use. The factor of safety is the usual one."
+ },
+ {
+  "message": "Use a factor of safety of 2. Take 45 % off for heat.",
+  "factor": "named",
+  "without": "Use. Take 45 % off for heat."
  }
 ]

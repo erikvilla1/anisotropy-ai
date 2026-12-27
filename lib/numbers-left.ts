@@ -62,6 +62,8 @@ const OF_IT = String.raw`(?:(?:the|its|our|my|this|that|each|every|all|an?)\s+)*
 /** What a share is one of: a size, a length's unit, or the load; and a place on the repair, where a word of place stands before it. */
 const SHARE_OF = String.raw`\s+of\s+${OF_IT}(?:(?!strength|capacity|allowable)[a-z]+(?:['’]s)?\s+){0,2}${SHARED_THING}|[\s-]+${OF_IT}${SHARED_THING}|[\s-]*(?:of\s+an?\s+|an?\s+)?(?:${LENGTHS})`;
 const PLACED = String.raw`\b(?:in|at|over|along|within|across|through)\s+(?:(?:the|its)\s+)?(?:(?:first|last|outer|inner|middle|upper|lower|other)\s+)?$`, OF_A_PLACE = String.raw`\s+of\s+${OF_IT}(?:way|distance|overlap|bond(?:\s?line)?|ledges?|steps?|patch|plate|panel|repair|hole|laminate|joint|edge|span|width)\b(?!\s*(?:['’]s)?\s*(?:strength|capacity|allowable))`;
+/** What a percentage of a laminate is of: "36 percent 0, 56 percent +-45", "10 % 90 degree plies". A load or a strength is no angle. */
+const OF_ANGLE = String.raw`\s*(?:at\s+|of\s+(?:the\s+)?)?(?:\+\s?\/?\s?-|\+|-|−|±)?\s?(?:0|15|22\.5|30|45|60|75|90)(?=\s*(?:°|deg|pl(?:y|ies)\b|[,;.)]|and\b|$))(?![.,][0-9])`;
 /** Whether a share has a reader: what it is a share of, or its order, "the third step". */
 function shareRead(word: string, before: string, after: string): boolean {
   if (at(SHARE_OF, after) || (new RegExp(PLACED, "i").test(before) && at(OF_A_PLACE, after))) return true;
@@ -96,8 +98,10 @@ function hasReader(run: Run, text: string): boolean {
   const percent = /(?:%|per\s?cent)$/i.test(word), behind = (rest: string): "length" | "force" | "other" | "count" | null =>
     at(String.raw`\s*-?\s*(?:of\s+)?(?:(?:more|extra|additional|equal|further|new|bonded|bolted|cover|patch|outer|inner|overlap|cut|broken|damaged|(?:carbon|glass)(?:[-/ ]epoxy)?|unidirectional|woven|fabric|equal)\s+){0,2}${COUNTS}`, rest) ? "count"
       : at(String.raw`\s*-?\s*${LENGTHS}`, rest) ? "length" : at(String.raw`\s*-?\s*${FORCES}`, rest) ? "force" : at(String.raw`\s*-?\s*${OTHERS}`, rest) || /^\s?[CFK]\b/.test(rest) ? "other" : null;
-  if (percent) return !!at(String.raw`\s*(?:rh|relative|humidity|strain|elongation|moisture|fib(?:re|er))\b`, after) || (!!at(MULTIPLE, `% ${after}`) && new RegExp(YES_NO, "i").test(text));
-  const unit = behind(after);
+  if (percent) return !!at(String.raw`\s*(?:rh|relative|humidity|strain|elongation|moisture|fib(?:re|er)s?|resin|porosity|voids?)\b|${OF_ANGLE}`, after) || (!!at(MULTIPLE, `% ${after}`) && new RegExp(YES_NO, "i").test(text));
+  if (ANGLES.has(word) && /(?:%|per\s?cent)\s*(?:at\s+|of\s+(?:the\s+)?)?[±+\s/−-]*$/i.test(before)) return true; // "36 percent 0, 56 percent +-45"
+  const unit = behind(after), layer = /^([0-9.]+(?:\/[±+−-]*[0-9.]+)*)\s+[0-9.]+$/.exec(word);
+  if (unit === "length" && layer && layer[1].split(/\/[±+−-]*/).every((a) => ANGLES.has(a))) return true; // "+-45 1.25 in, 0/0 1.75 in": layers by angle and length
   if (unit && whole) return true;
   if (unit && range) return unit !== "force" || (!/[x×]/i.test(word) && Number(range[1]) > 20);
   if (/^(?:st|nd|rd|th|d)\b/i.test(after)) return true; // "3rd", "2D"

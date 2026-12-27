@@ -148,3 +148,36 @@ test("a load added to, a range up to its own multiple and a multiple said after 
   assert.match(ask("repair-solved", "the load must be 3 * 100 N/mm", "is it still elastic?").heading, /^No, by hand: .* 300 N\/mm$/);
   assert.match(ask("repair-solved", "the load is 200 N/mm and it must take twice that", "is it still elastic?").heading, /^No, by hand: .* 400 N\/mm$/);
 });
+
+test("a message that says only the factor asks the question before it again, at that question's own load (VR-637)", () => {
+  const asked = "Is it still elastic at 120 N/mm?";
+  for (const [talk, load] of [
+    [[asked, "With a factor of safety of 2?"], 240], [[asked, "And with a safety factor of 1.5?"], 180], [[asked, "Use a factor of safety of 2."], 240],
+    [[asked, "With a factor of safety of 2 on the bond?"], 240], [[asked, "Is it still elastic with a factor of safety of 2?"], 240],
+    [[asked, "The laminate is flat.", "With a factor of safety of 2?"], 240], [[asked, "Make the steps 15 mm long", "With a factor of safety of 2?"], 240],
+    [[asked, "With a factor of safety of 1.2?", "With a factor of safety of 2?"], 240], [[asked, "The panel sees 90 N/mm.", "With a factor of safety of 2?"], 180],
+    [["With a factor of safety of 2?"], 200],
+  ] as [string[], number][]) assert.ok(whole(ask("repair-solved", ...talk)).includes(`${load} N/mm`), `${talk.join(" / ")}: ${whole(ask("repair-solved", ...talk))}`);
+  assert.doesNotMatch(whole(ask("repair-plies", "How much load can this repair take?", "With a factor of safety of 2?")), /The patch carries/);
+  assert.match(ask("repair-plies", "Does it fail at 700 N/mm?", "With a factor of safety of 2?").heading, /does not carry 1,400 N\/mm/);
+});
+
+test("an amount the load rises or falls by is added to the load stated, and never judged alone (VR-637)", () => {
+  for (const [question, load] of [
+    ["Is it still elastic if the load rises by 200 N/mm?", 300], ["Is it still elastic with 200 N/mm more?", 300], ["Is it still elastic with another 50 N/mm?", 150], ["Is it still elastic if the load drops by 40 N/mm?", 60],
+    ["Is it still elastic if the load rises to 200 N/mm?", 200], ["Is it still elastic if the load rises by 50 N/mm with a factor of safety of 2?", 300],
+  ] as [string, number][]) {
+    const said = ask("repair-solved", question);
+    assert.match(said.heading, new RegExp(`${load > 237.1 ? "^No" : "^Yes"}, by hand: .* ${load} N/mm$`), `${question}: ${said.heading}`);
+    if (/ by |more|another/.test(question)) assert.ok(/N\/mm is the 100 N\/mm stated/.test(whole(said)), question);
+  }
+});
+
+test("a load said in words that no reader takes is asked about, and the load stated is not judged in its place", () => {
+  for (const at of ["three hundred N/mm", "a quarter kN/mm", "two hundred lbf/in"]) {
+    const said = ask("repair-solved", `Is it still elastic at ${at}?`);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, at);
+    assert.ok(whole(said).includes(`“${at}” is not read as a load.`), `${at}: ${whole(said)}`);
+  }
+  assert.match(whole(ask("repair-solved", "What is the shear stress if I pull twice as hard?")), /“twice” is not used/);
+});

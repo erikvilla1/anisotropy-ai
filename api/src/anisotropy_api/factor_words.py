@@ -177,8 +177,9 @@ def readable(text: str) -> str:
 
 def factor_phrases(text: str) -> list[FactorPhrase]:
     """Every place a readable text names a factor or a margin with a number beside it. Only a factor of safety is given a value."""
-    # "the factor of safety is the one we use" states no 1
-    runs = [r for r in runs_of(text) if not (r.text.lower() == "one" and compiled(r"\bthe\s+\Z").search(text[max(0, r.start - 6):r.start]))]
+    # "the factor of safety is the one we use" and "the usual one" state no 1
+    the_one = compiled(r"\bthe\s+(?:(?!(?:is|of|was|be|at|to|as|factors?|safety|margin)\b)[a-z-]+\s+){0,2}\Z")
+    runs = [r for r in runs_of(text) if not (r.text.lower() == "one" and the_one.search(text[max(0, r.start - 40):r.start]))]
     found, stops = [], [s.start() + 1 for s in compiled(_SENTENCE_END).finditer(text)]
     for m in compiled(_ANY).finditer(text):
         begin, to = m.span()

@@ -498,3 +498,13 @@ test("a multiple of the load a yes or no question asks at is read beside a facto
     assert.equal(answer.heading, WHICH_FACTOR, message);
   }
 });
+
+test("a statement beside a counted factor that nothing reads is quoted under the answer, wherever it stands", () => {
+  const F = "Use a factor of safety of 2.", S = "Knock the bond down for heat.", Q = "Is the adhesive still elastic?";
+  for (const talk of [[`${F} ${S} ${Q}`], [`${F}\n${S}\n${Q}`], [`${S} ${F} ${Q}`], [F, S, Q], [`Use a factor of safety of 2, knock the bond down for heat. ${Q}`]])
+    assert.deepEqual(recordOf(statedFactors(talk.at(-1)!, talk)).beside?.map((s) => s.toLowerCase()), ["knock the bond down for heat"], talk.join(" / "));
+  assert.match(factorLine(statedFactors(Q, [F, S, Q])), / Not read as a factor: “Knock the bond down for heat”\. Check your message for any other factor/);
+  for (const plain of ["Keep that factor for all answers.", "Is it still elastic at 90 N/mm?", "Thanks.", "The bond line is 0.2 mm thick.", "Undo that change.", "Carry the repair until it fails.", "No other factor applies."])
+    assert.equal(recordOf(statedFactors(Q, [F, plain, Q])).beside, undefined, plain);
+  for (const said of ["Do it to ultimate.", "Give the glue less credit.", "Do not trust the glue fully.", "Should be lower when hot."]) assert.equal(recordOf(statedFactors(Q, [F, said, Q])).beside?.length, 1, said);
+});

@@ -1177,3 +1177,16 @@ def test_every_steps_length_is_still_set(sentence):
     checked = kinds.check_repair_plan(plan(repair_step("set", sentence.split(" and ")[0], quantity="step_length", value="15", unit="mm"), repair_step("solve", "solve it")),
                                  sentence, repair_example())
     assert checked.ok, checked.reasons
+
+
+@pytest.mark.parametrize(("sentence", "load", "unit", "stands"), [
+    ("Set the load to 1.5 kN/mm with a factor of safety of 1.5 and solve the slice.", "1.5", "kN/mm", True),
+    ("Set the load to 120 N/mm with a factor of safety of 1.5 and solve the slice.", "1.5", "N/mm", False),
+    ("Set the load to 120 N/mm with a factor of safety of 1.5 and solve the slice.", "120", "N/mm", True),
+    ("Use a factor of safety of 1.5 and solve the slice.", "1.5", None, False),
+])
+def test_a_planned_loads_unit_is_kept_and_a_factors_figure_is_no_load_in_any_unit(sentence, load, unit, stands):
+    """ADR-0136 amendments 14 and 16 together: whether a number is a factor's is asked of it as written, before its unit is converted."""
+    step = repair_step("set", sentence.split(" with ")[0].split(" and ")[0], quantity="load", value=load, **({"unit": unit} if unit else {}))
+    checked = kinds.check_repair_plan(plan(step, repair_step("solve_slice", "solve the slice")), sentence, repair())
+    assert bool(checked.steps) == stands, (checked.reasons, checked.question)

@@ -816,7 +816,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
   for (const text of [...(question.after ?? []), question.ask]) {
     if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
       const held = REPAIR_HELD[question.page];
-      const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads);
+      const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads, false, [...before]);
       asked = routed.route === "repair-plan" ? undefined : routed; // a plan's sentence is no reading a fragment leans on (repair-chat.tsx)
       before.push(text);
       const stated = withStated(routed, text, before);

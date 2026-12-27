@@ -81,6 +81,33 @@ function leftIn(messages: readonly string[], counts: number): string[] {
   }
   return [...new Set(found.map((said) => (said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`)))];
 }
+/** The words that start what the page is asked to do, and a short reply: no statement of the loads. */
+const DOES = /^\W*(?:please\s+)?(?:undo|carry|redo|solve|run|show|open|start|stop|try|compare|sweep|sketch|draw|plot|print|export|save|yes|no|ok(?:ay)?|thanks?|thank\s+you|hello|hi|good|great)\b/i;
+/** A question or a request written with no question mark, closely: "do it to ultimate" and "give the glue less credit" are statements beside a factor. */
+const ASKS_FOR = /^\W*(?:(?:and|so|then|but|ok(?:ay)?|now|please)\W+)*(?:what|which|how|(?:at|under)\s+(?:what|which)|(?:is|are|can|could|would|should|will|does|did|has|have|had)\s+(?:it|the|this|that|these|those|we|i|you|they|my|our|any|an?|there)|do\s+(?:we|i|you|they)|(?:give|show|tell)\s+(?:me|us)|find\s+(?:me|the|an?|out)|compute|calculate|work\s+out|(?:check|judge|see)\s+(?:if|whether)|estimate|search)\b/i;
+/** Every statement from the message that states the factor `counts` on that nothing reads: no question, no number, no factor and nothing the page
+ * is asked to do. A second factor can be said in words no reader knows ("knock the bond down for heat"), and no list of words ends that, so
+ * each is quoted as it stands and left to the person: one that says nothing of a load is quoted too. */
+function besideIt(messages: readonly string[], counts: number): string[] {
+  const from = Math.max(0, messages.findLastIndex((message) => settledIn(readable(message)) !== undefined || (stated(message).length > 0 && !askedWords(message)))), found: string[] = [];
+  let counting = false;
+  for (const message of messages.slice(from)) {
+    counting ||= counted(readable(message)).some((phrase) => phrase.value === counts);
+    if (!counting) continue;
+    for (const sentence of message.split(SENTENCES).map((s) => s.trim())) {
+      const phrases = factorPhrases(readable(sentence)), asks = /\?$/.test(sentence) || ASKS_FOR.test(sentence);
+      // of a sentence that states a factor, or asks with one, only the parts behind a comma say anything more
+      const parts = asks && !phrases.length ? [] : phrases.length ? sentence.split(/[,:]\s+|\s[-–—]\s/).slice(asks ? 1 : 0) : [sentence];
+      for (const part of parts) {
+        const words = part.toLowerCase().match(/[a-z]+/g) ?? [];
+        if (words.length < 3 || (/[0-9]/.test(part) && !numbersLeft(spaced(part), multiplesOfLoad(spaced(part))).length) || /\bfactors?\b/i.test(part) || saysNotFactor(part) || factorPhrases(readable(part)).length || part.search(NONE) >= 0 || DOES.test(part) || ASKS_FOR.test(part) || words.every((word) => ONLY.has(word) || FOLLOWS.has(word))) continue;
+        const said = part.replace(/^[\s.,;:!?]+|[\s.,;:?!]+$/g, "");
+        found.push(said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`);
+      }
+    }
+  }
+  return [...new Set(found)];
+}
 /** The factors a message states with their number, and whether it says anything beside them. */
 const stated = (message: string) => counted(readable(message));
 const askedWords = (message: string): boolean => /[0-9]/.test(withoutFactor(message)) || !(withoutFactor(message).toLowerCase().match(/\w+/g) ?? []).every((word) => ONLY.has(word));
@@ -201,6 +228,7 @@ export const withoutNone = (text: string): string => text.replace(NONE_SAID, " "
  * "named" and not read, which its line names as not in the load. Whether a load already had a factor put in it is never worked out from the
  * numbers: what was stated is listed, and what was counted is said. */
 export type FactorRecord = { counts?: number; others: readonly (number | "named")[]; /** each one "named" and not read, in the person's own words, so that the line names it */ words?: readonly string[];
+  /** statements beside the one counted that nothing reads as a factor, in the person's own words: the line quotes them, whatever they mean */ beside?: readonly string[];
   /** the factor that would count is not read: no load is judged or given until it is (`WHICH_FACTOR`) */ unread?: true };
 export type FactorSaid = SaidFactor | FactorRecord;
 export const recordOf = (factor: FactorSaid): FactorRecord =>
@@ -257,11 +285,13 @@ export function statedFactors(own: string, talk: readonly string[]): FactorSaid 
   if (last === "named") return { others: all.includes("named") ? all : [...all, "named"], ...quoted, unread: true }; // so that every line names it
   const left = typeof last === "number" ? leftIn(messages, last) : [];
   if (left.length) return { others: all.includes("named") ? all : [...all, "named"], words: [...new Set([...words, ...left])], unread: true };
-  if (typeof last === "number") { const at = all.lastIndexOf(last); return { counts: last, others: all.filter((_, i) => i !== at), ...quoted }; }
+  if (typeof last === "number") { const at = all.lastIndexOf(last); const beside = besideIt(messages, last); return { counts: last, others: all.filter((_, i) => i !== at), ...quoted, ...(beside.length ? { beside } : {}) }; }
   return all.length ? { others: all, ...quoted } : undefined;
 }
 
 const print = (value: number): string => String(Number(value.toPrecision(6)));
+/** How many statements beside the factor its line quotes, the newest ones. */
+const SHOWN = 3;
 const NOT_READ = "You name a factor or a margin that is not counted here", NAMED_TOO = "Another factor or margin you name is not in it";
 const STATE_ONE = "State one as “a factor of safety of 2”.";
 /** The end of every line on a factor stated: a wording the reader does not know is never listed, so the line never says that there is no other. It
@@ -281,11 +311,12 @@ export function whichFactor(factor: FactorSaid): string[] {
     ...(read.length ? [`You also stated ${read.length > 1 ? `${read.slice(0, -1).join(", ")} and ` : ""}${read.at(-1)}, which ${read.length > 1 ? "are" : "is"} not counted until you say.`] : [])];
 }
 /** The sentences on what was stated and is not counted, or counted once; empty where there is nothing of it. */
-function othersSaid({ counts, others, words = [] }: FactorRecord, counted: boolean): string {
+function othersSaid({ counts, others, words = [], beside = [] }: FactorRecord, counted: boolean): string {
   const apart = [...new Set(others.filter((f): f is number => typeof f === "number" && f !== counts))].map(print);
   return [...(counted && others.some((f) => f === counts) ? [`It is counted once: ${print(counts!)} is stated more than once.`] : []),
     ...(apart.length ? [`The ${apart.length > 1 ? "factors" : "factor"} of safety of ${apart.length > 1 ? `${apart.slice(0, -1).join(", ")} and ` : ""}${apart.at(-1)} also stated ${apart.length > 1 ? "are" : "is"} not in it.`] : []),
     ...(!others.includes("named") ? [] : [words.length ? `Stated and not counted: ${words.map((w) => `“${w}”`).join("; ")}.` : `${counts === undefined ? NOT_READ : NAMED_TOO}.`, ...(counts === undefined ? [STATE_ONE] : [])]),
+    ...(beside.length ? [`Not read as a factor: ${beside.slice(-SHOWN).map((w) => `“${w}”`).join("; ")}${beside.length > SHOWN ? `, and ${beside.length - SHOWN} before` : ""}.`] : []),
     ...(counts === undefined ? [] : [counted ? ONLY_ONE : NOR_ANY])].map((line) => ` ${line}`).join("");
 }
 /** The one way a line on the factor of safety leaves (amendment 14): `said`, what became of the factor counted, then each other factor stated
