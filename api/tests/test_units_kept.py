@@ -89,6 +89,7 @@ def test_a_number_in_a_list_or_a_size_has_the_unit_after_the_last():
     assert "0.3 MN/m" in why("0.3", "N/m", "loads of 0.3, 0.35 or 0.4 MN/m")
     assert why("0.3", "kN/mm", "loads of 0.3 and 0.4 MN/m") is None
     assert "25 cm" in why("25", None, "a plate of 25 x 300 cm")
+    assert why("9", None, "from 9 to 23 mm", takes="length") is None and "0.1 in" in why("0.1", None, "plates of 0.1 and 0.2 in", takes="length")
     assert why("25", "mm", "a plate of 25 x 300 x 4 mm") is None
     assert why("10", "mm", "from 10 to 20 mm") is None
     assert "10 ft" in why("10", "mm", "between 10-20 ft")
@@ -139,6 +140,17 @@ def test_a_share_an_angle_or_a_temperature_is_left_to_its_own_check_and_is_never
 def test_a_force_beside_a_place_is_no_load_per_width():
     assert why("2", "kN", "put 2 kN a metre from the end") is None
     assert why("2", "kN/m", "put 2 kN a metre on it") is None
+
+
+def test_a_force_over_a_stated_width_is_its_force_only_where_the_width_is_kept():
+    assert "30 kN per 100 mm" in why("30", "kN", "it carries 30 kN per 100 mm", takes="N")
+    assert why("30", "kN", "it carries 30 kN per 100 mm", takes="N", strips=True) is None
+    assert why("30", "N", "it carries 30 kN per 100 mm", takes="N", strips=True)
+
+
+def test_an_in_that_is_no_inch():
+    assert why("5", "kN", "5 kN each in the first row") is None and why("5", "kN", "5 kN an inch")
+    assert why("5", "in", "5 in-lb") and why("5", None, "5 in-plane") is None
 
 
 def test_an_unknown_unit_a_nought_and_a_number_not_written_say_nothing():

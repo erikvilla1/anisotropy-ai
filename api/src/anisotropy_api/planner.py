@@ -45,6 +45,7 @@ from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN
                         _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, LENGTH_IN_MM, line_load_unit, listed_angles, listed_thicknesses, lost_sign, numbers_written, turned_from_x, unit_named,
                         x_along_length)
 from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
+from .units_kept import unit_question
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
@@ -2059,8 +2060,9 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
             tried.insert(0, again)
         if not retried.ok:
             stands = next((found for one in tried if (found := _without_results(check, one)) is not None), None)
-            if retried.asking and (stands is None or stands[1].question is not None):  # the server's own question names what the answers still need, and only that
-                return Planned("question", question=retried.asking, unread=retried.unread, writer=reading.writer, model=reading.model)
+            asking = retried.asking or unit_question(retried.reasons)  # a unit the plan did not keep twice is the engineer's to say
+            if asking and (stands is None or stands[1].question is not None):  # the server's own question names what the answers still need, and only that
+                return Planned("question", question=asking, unread=retried.unread, writer=reading.writer, model=reading.model)
             if stands is None:
                 # a question back that cannot stand says nothing of the engineer's case, and why the plan before it was refused does
                 why = checked if _asks_back(again.raw) and not _asks_back(reading.raw) else retried
