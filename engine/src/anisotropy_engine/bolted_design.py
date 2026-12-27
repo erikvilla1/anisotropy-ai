@@ -19,7 +19,7 @@ import copy
 import itertools
 import math
 
-from .bolted import _across, FORCE_UNITS, FORCES, MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, as_shares, bolted_kind, bolted_missing, bolted_report, describe_bolted, in_all, keeps, one_alone, rule_distances, spread, width_unsaid
+from .bolted import _across, FORCE_UNITS, FORCES, MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, as_shares, bolted_kind, bolted_left_behind, bolted_missing, bolted_report, describe_bolted, in_all, keeps, one_alone, rule_distances, spread, width_unsaid
 from .improve import ranked, tried
 from .units import UNIT_SYSTEMS, to_si, units_of
 
@@ -102,7 +102,7 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
         base = table
         if entry["path"] == "rows.all.bolts":  # spread anew over the same width
             base = table | {"layout": {key: held for key, held in table["layout"].items() if key != "pitch"}}
-        found = bolted_report(Bolted(describe_bolted(base, changed)))
+        found = bolted_report(Bolted(describe_bolted(base, changed, keep=True)))  # one input tried on its own, the strengths as they are
         out = {"result": _highest(found) if goal == "bolts" else in_all(table, found)[0], "rules_missed": [rule["words"] for rule in found["rules"] if rule["meets"] is False and rule["rule"] not in missed]}
         if goal == "failure" and found.get("at_most"):  # what the change leaves unchecked may come first, whether or not it did before
             out["at_most"] = True
@@ -244,7 +244,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         out["until"] = until
     if report.get("one_line"):
         out["one_line"] = True
-    out["wide"] = report["wide"]
+    out |= {"wide": report["wide"], "strengths": report["strengths"]}
     if report.get("settled"):
         out["settled"] = report["settled"]
     if wide := width_unsaid(report) or (one[0]["value"] if (one := one_alone(base, path, pick)) else None):
@@ -319,7 +319,8 @@ def _candidates(data: dict, options: list[dict]) -> list[dict]:
             table = describe_bolted(data, [*picked, *(NEW_HOLES if {"bolt.diameter"} == {entry["path"] for entry in picked if entry["path"].startswith("bolt.") and entry["path"].rpartition(".")[2] in ("diameter", "hole_diameter", "holes")} else [])])
             if (bolt := table.get("bolt") or {}).get("holes"):  # a layout made anew has holes of its own
                 table["bolt"] = {key: value for key, value in bolt.items() if key not in ("holes", "hole_other")} | ({"hole_diameter": bolt["hole_other"]} if bolt["holes"] == "kept" else {})
-            out.append({"option": number, "name": option.get("name") or "", "table": table})
+            another = ("members", "outer") in bolted_left_behind(data, table, picked)  # another material than it had takes nothing from the skin's
+            out.append({"option": number, "name": option.get("name") or "", "table": table, "another": another})
     return out
 
 
@@ -332,8 +333,11 @@ def _taken_from_skin(table: dict) -> list[str]:
     if own and not same:
         return []
     taken = [key for key in (("thickness", "bearing_strength", "shear_strength", "material") if same else keys) if key not in patch and key in skin]
+    told = table.get("worked_from") or {}
     for key in taken:
         patch[key] = skin[key]
+        if f"members.inner.{key}" in told:
+            table["worked_from"] = told = told | {f"members.outer.{key}": told[f"members.inner.{key}"]}
     return taken
 
 
@@ -357,7 +361,7 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     found, taken, refused, worked = [], set(), None, 0
     for candidate in _candidates(table, options or [{"name": "", "stated": []}]):
         plain = candidate["table"]
-        if patch:
+        if patch and not candidate["another"]:
             taken |= {(candidate["name"], key) for key in _taken_from_skin(plain)}
         plain.setdefault("shear", "single")
         diameter = plain["bolt"]["diameter"]
@@ -416,7 +420,7 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     for one in fitting:
         groups.setdefault((one["option"], one["name"], one["table"]["bolt"]["diameter"], one["thickness"]), []).append(one)
     best = [pick(group) for group in groups.values()]
-    line = lambda one: {**{key: one[key] for key in ("name", "thickness", "rows", "across", "bolts", "length", "load")}, "diameter": one["table"]["bolt"]["diameter"], **({"hole": one["table"]["bolt"]["hole_diameter"]} if "hole_diameter" in one["table"]["bolt"] else {}), "first": one["report"]["failure"]["words"], "chosen": one is chosen,
+    line = lambda one: {**{key: one[key] for key in ("name", "thickness", "rows", "across", "bolts", "length", "load")}, "diameter": one["table"]["bolt"]["diameter"], **({"hole": one["table"]["bolt"]["hole_diameter"]} if "hole_diameter" in one["table"]["bolt"] else {}), "first": one["report"]["failure"]["words"], "strengths": one["report"]["strengths"], "chosen": one is chosen,
                         **({"at_most": True} if one["report"].get("at_most") else {})}  # noqa: E731
     if all(one is not chosen for one in best):
         best = [chosen if (one["option"], one["thickness"], one["table"]["bolt"]["diameter"]) == (chosen["option"], chosen["thickness"], chosen["table"]["bolt"]["diameter"]) else one for one in best]

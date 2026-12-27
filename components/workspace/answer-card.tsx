@@ -9,7 +9,7 @@ import { usedTitle, type ValuesUsed } from "@/lib/load-taken";
 import { keepUnits } from "@/lib/number-format";
 import { Figured } from "./answer-steps";
 
-export type CardAnswer = { lead: string; second: string | null; rest: string[] };
+export type CardAnswer = { lead: string; second: string | null; rest: string[]; /** what the reader is asked to check, right under the lead and never folded */ check?: string | null };
 export type CardFold = { title: string; body: ReactNode; testId?: string };
 
 export function AnswerCard({ answers, method, figures, folds, old, actions, used, testId = "answer-card" }: {
@@ -31,6 +31,7 @@ export function AnswerCard({ answers, method, figures, folds, old, actions, used
       {answers.map((a, k) => (
         <div key={k} className={k ? "ac-more" : "ac-first"} data-testid={`${testId}-answer`}>
           <h3 data-testid={`${testId}-lead`}><Figured heading={a.lead} large={!k} /></h3>
+          {a.check ? <p className="ac-rest" data-testid={`${testId}-check`}>{keepUnits(a.check)}</p> : null}
           {a.second ? <p className="ac-second">{keepUnits(a.second)}</p> : null}
           {!k && used?.solved ? <p className="ac-rest" data-testid={`${testId}-solved`}>{keepUnits(used.solved)}</p> : null}
           {!k && used?.taken ? <p className="ac-rest" data-testid={`${testId}-taken`}>{keepUnits(used.taken)}</p> : null}
