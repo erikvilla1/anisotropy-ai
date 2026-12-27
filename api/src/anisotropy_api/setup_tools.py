@@ -295,6 +295,18 @@ def load_line(load: dict[str, Any], labels: dict[str, str]) -> str:
     return f"{region}: force of {_text(load.get('total')).strip() or '?'} {labels['force']} along {dof_word(int(load.get('dof') or 0))}"
 
 
+def on_whole(region: str, form: dict[str, str]) -> str:
+    """Where a hold, a move or a load of a plate's region is put, said in the line of every one of them, so a message that meant a part of the
+    region reads that it was not (ADR-0101 amendment 20): "on the whole left edge (350 mm)". As `onWhole` in `lib/studio-plate.ts`."""
+    what, _, side = region.partition("-")
+    if what == "Edge" and region in EDGE_NORMAL:
+        length = _text(form.get("length" if side in ("Left", "Right") else "width")).strip()
+        return f", on the whole {side.lower()} edge" + (f" ({length} {unit_labels(form)['length']})" if length else "")
+    if what == "Tab" and side in ("Top", "Bottom"):
+        return f", on the whole {side.lower()} tab"
+    return {"Face": ", on the whole face", "Hole": ", all around the hole"}.get(region, ", on this box alone")
+
+
 def region_options(form: dict[str, str], lists: dict[str, list[dict[str, Any]]]) -> list[dict[str, str]]:
     """The regions a plate's supports and loads may name (`regionOptions`): the edges, the hole's ring with a hole, the face, the tabs with
     a tab length, and the boxes drawn."""
@@ -716,6 +728,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
         out.refused.append({"change": 0, "reason": f"at most {MAX_CHANGES} changes at a time; {len(changes)} were given"})
         return out
     lines: dict[int, str] = {}  # each change's line, by its number
+    placed: dict[int, str] = {}  # and the region it holds, moves or loads
 
     for index, change in _loading_first(changes):
         def refuse(reason: str, index: int = index) -> None:
@@ -775,6 +788,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             moving = [s for s in lists["supports"] if s.get("region") == region and _text(s.get("value")).strip() and (s.get("dofs") or [0])[0] not in dofs]
             lists["supports"] = [*(s for s in lists["supports"] if s.get("region") != region), *moving, {"region": region, "dofs": dofs, "value": ""}]
             say(held_line(region, dofs))
+            placed[index] = region
             continue
 
         number = _decimal(change.get("value"))
@@ -800,6 +814,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             load = {"region": region, "kind": "pressure", "pressure": _js_written(converted), **_spread({"distribution": distribution})}
             lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")), load]
             say(load_line(load, labels) + _pressure_given(number, change.get("unit"), labels["stress"]))
+            placed[index] = region
             continue
 
         if action == "force":
@@ -844,6 +859,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             say(load_line({"region": region, "kind": "force", "dof": dof, "total": total}, labels) + (f" ({sense})" if sense else "") + working
                         + (f", in place of its move of {_text(moves[-1].get('value')).strip()} {labels['length']} along {dof_word(dof)}" if moves else "")
                         + ("" if working else _load_given(_decimal(change.get("value")) or number, change.get("unit"), labels["force"])))
+            placed[index] = region
             continue
 
         # move: a set displacement or turn, a boundary condition with a value
@@ -867,6 +883,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
         say(support_line({"region": region, "dofs": [dof], "value": moved}, labels)
                     + (f", in place of its force of {_text(forces[-1].get('total')).strip()} {labels['force']} along {dof_word(dof)}" if forces else "")
                     + (_given(number, change.get("unit"), labels["length"]) if dof < 4 else ""))
+        placed[index] = region
 
     if out.refused:
         out.refused.sort(key=lambda refused: refused["change"])
@@ -874,7 +891,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
     after["form"] = {**(after.get("form") or {}), **form}
     if plate:
         after["plate"] = {**(after.get("plate") or {}), **lists}
-    out.content, out.done = after, [lines[index] for index in sorted(lines)]
+    out.content, out.done = after, [lines[index] + (on_whole(placed[index], form) if index in placed else "") for index in sorted(lines)]
     return out
 
 # ===================================================================================================== values written with their units

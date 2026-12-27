@@ -10,12 +10,12 @@
  * Also here: a tension coupon's own grips and pull written as a plate's lists (`plateFromCoupon`), so an engineer who asks for a boundary
  * condition of their own starts from the test's, not from nothing.
  */
-import { eachIn, notPlainlyTotal, notWholeEdge, notWholeRegion, partHeldOrPressed, partOfRegion, perLengthSaid, unitAfter, WHAT_IS_ASKED, wholeUnits, type UnitRead } from "./load-units";
+import { eachIn, leavesOut, notPlainlyTotal, notWholeEdge, notWholeRegion, partOfRegion, perLengthSaid, unitAfter, WHAT_IS_ASKED, wholeUnits, type UnitRead } from "./load-units";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import type { Preview } from "./studio-api";
 import { heldWords } from "./studio-copy";
 import { NO_STANDARD, fieldByKey, formDefinition, isIsotropic, unitLabels, unitsOf, withTest, type StudioForm } from "./studio-form";
-import { DOF_WORDS, PLATE_TEST, SINE_WORDS, regionOptions, type PlateLists, type PlateLoad, type PlateSupport } from "./studio-plate";
+import { DOF_WORDS, onWhole, PLATE_TEST, SINE_WORDS, regionOptions, type PlateLists, type PlateLoad, type PlateSupport } from "./studio-plate";
 import { tensionReady } from "./tension-screen";
 
 export type PlateEdit = {
@@ -72,9 +72,30 @@ function oneSlip(word: string, side: string): boolean {
 
 const OWN_REGION = /^(?:Edge-(?:Left|Right|Top|Bottom)|Tab-(?:Top|Bottom)|Hole|Face)$/;
 const boxName = (name: string): RegExp => new RegExp(String.raw`(?<![a-z0-9_-])${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}(?![a-z0-9_]|-[a-z0-9]|\s+(?:edges?|sides?|tabs?|ends?)\b)`);
-/** The boxes drawn on the plate that a clause names, the longest name first. */
-const boxesNamed = (clause: string, options: Option[]): string[] => options.map((o) => o.name).filter((name) => name && !OWN_REGION.test(name) && boxName(name).test(clause)).sort((a, b) => b.length - a.length);
-const withoutBoxes = (words: string, options: Option[]): string => boxesNamed(words, options).reduce((text, name) => text.replace(boxName(name), " "), words);
+/** A name of ordinary speech, which a clause writes without meaning the box: "a", "Load", "Panel". Such a box is loaded from its row. */
+const ORDINARY = new Set("a an the it all load loads force pressure suction plate panel laminate coupon specimen top bottom left right up down uniform total".split(" "));
+const OPENS_A_PLACE = /(?:^|\b(?:on|onto|upon|to|over|across|in|into|at|within|of|and|from|press|push|pull|load|hold|clamp|fix|pin|support|restrain|free|release|unload|move|turn|rotate|tilt|displace|squeeze|cover)|[,:])\s*(?:(?:the|my|our|this|that|whole|entire|just|only|box|region|area|called|named|drawn)\s+)*["'“”]?$/;
+const LEAVES_OUT = /\b(?:not|except(?:ing)?|excluding|outside|around|round|but|near|beside|besides|by|next\s+to|away\s+from|without|off|avoiding|beyond)\s+(?:(?:for|on|over|in|at|to|of|from|the|my|our|this|that|box)\s+)*["'“”]?$/;
+/** The boxes drawn on the plate that a clause puts something on, the longest name first; `beside` where it names one and puts the load, or some of
+ * it, elsewhere ("not on the patch", "outside the patch", "the patch and the plate"). What is asked of the result names no place of a load. */
+function boxesIn(clause: string, options: Option[]): { taken: string[]; beside: string | null } {
+  const taken: string[] = [];
+  let words = clause.split(WHAT_IS_ASKED)[0], beside: string | null = null;
+  const boxes = options.map((o) => o.name).filter((name) => name && !OWN_REGION.test(name) && !ORDINARY.has(name.toLowerCase())).sort((a, b) => b.length - a.length);
+  for (const name of boxes) {
+    const at = boxName(name).exec(words);
+    if (!at) continue;
+    const before = words.slice(0, at.index), after = words.slice(at.index + at[0].length);
+    if (LEAVES_OUT.test(before) || /^\s+(?:stays?|remains?|is|are|left)\s+(?:bare|free|clear|unloaded|empty|out)\b/.test(after)) beside = name;
+    else if (OPENS_A_PLACE.test(before)) {
+      taken.push(name);
+      if (/\b(?:on|to|over|press|load|push|and)\s+(?:the\s+)?(?:whole\s+)?(?:plate|panel|laminate|face|rest)\b/.test(before + " " + after.replace(/^\s*(?:on|of|in)\s+the\s+(?:plate|panel|laminate|face)\b/, " "))) beside = name;
+    }
+    words = `${before} ${after}`;
+  }
+  return { taken, beside };
+}
+const withoutBoxes = (words: string, options: Option[]): string => boxesIn(words, options).taken.reduce((text, name) => text.replace(boxName(name), " "), words);
 
 /** The regions a clause names, among those the plate has; `missing` names what it asks for and the plate has not (a hole, a tab). None
  * named: an empty list. "here" and "this edge" mean the regions of the element clicked, when exactly one of them fits the words. */
@@ -83,7 +104,7 @@ function regionsIn(clause: string, options: Option[], here: string[]): { regions
   const found: string[] = [];
   let missing: string | null = null;
   // a box the engineer drew is named by its own name, and the words of that name name nothing else ("the middle strip")
-  for (const box of boxesNamed(clause, options)) { found.push(box); clause = clause.replace(boxName(box), " "); }
+  for (const box of boxesIn(clause, options).taken) { found.push(box); clause = clause.replace(boxName(box), " "); }
   const take = (name: string, what: string) => { if (has(name)) found.push(name); else missing = missing ?? what; };
   const tabs = /\btabs?\b/.test(clause);
   // a side is named by its word, or by its word with one slip when "edge", "side" or "tab" follows it
@@ -264,6 +285,9 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
   const clauses = message.split(CLAUSES).map((part) => part.trim().replace(/^(?:please|also|and)\s+/, "")).filter(Boolean).flatMap((clause) => parts(clause, options, here));
   // "clamp the left edge, leaving 80 mm free at the top", "bolt it down every 50 mm": a part is held, and which is not this reader's to say (VR-558)
   if (clauses.some((clause) => /^leaving\b.*\d/.test(clause) || /\bevery\s+\d/.test(clause))) return null;
+  // "clamp the left edge. Its top end is free": an end of the edge is left out in a clause of its own
+  const named = [...new Set(clauses.flatMap((clause) => regionsIn(clause, options, here).regions))];
+  if (clauses.flatMap((clause) => clause.split(/,\s+/)).some((clause) => named.some((region) => clause.length < 80 && !(regionsIn(clause, options, here).regions.includes(region) && /\bedge\b/.test(clause)) && leavesOut(clause, region)))) return null;
   for (const clause of clauses) {
     const { regions, missing } = regionsIn(clause, options, here);
     if (missing && !regions.length) { notes.push(`This plate has no ${missing}.`); continue; }
@@ -346,10 +370,13 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
     if (bare.length && !kind) return null;
 
     // a pressure, a move, a turn or a hold said of a part of a region, or changing along it, is asked about: each acts on the whole (VR-558)
-    const named = kind === "force" || kind === "moment" ? null : partHeldOrPressed(withoutBoxes(clause, options), kind === "stress" && says(/\bsin(?:e|es|usoid|usoidal|usoidally)?\b/));
-    const sine = kind === "stress" && says(/\b(?:sin(?:e|es|usoid|usoidal|usoidally)?|cos(?:ines?)?)\b/);
-    const partial = named ?? (kind === "force" || kind === "moment" || sine || !regions.length ? null
-      : notWholeRegion(withoutBoxes(rest, options).split(WHAT_IS_ASKED)[0], kind ?? "hold", (word) => SIDES.some((side) => oneSlip(word, side))));
+    const beside = boxesIn(clause, options).beside;
+    if (beside && kind === "stress") {
+      notes.push(`Is the pressure on ${beside}, on the rest of the plate, or on both? Say "on ${beside}" or "on the face", or draw a box for each part that is pressed.`);
+      continue;
+    }
+    const partial = kind === "force" || kind === "moment" ? null
+      : (regions.length ? regions : ["Face"]).map((region) => notWholeRegion(withoutBoxes(clause, options), region, kind ?? "hold")).find(Boolean) ?? null;
     if (partial && (regions.length ? kind ? (quantity?.number ?? alone?.number) && (kind === "stress" || regions.every((region) => directionIn(clause, region, kind === "angle") !== null)) : regions.every((region) => heldIn(clause, region, kindOf(region)) !== null) : kind === "stress")) {
       const region = regions[0] ?? "Face", whole = kindOf(region) === "edge" ? "edge" : "area";
       const does = kind === "stress" ? "a pressure here acts on" : kind === "angle" ? "a turn here is given to" : kind ? "a move here is given to" : "a hold here is on";
@@ -373,7 +400,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
         for (const region of targets) {
           const load: PlateLoad = { region, kind: "pressure", pressure, ...(sine ? { distribution: "sine" as const } : {}) };
           lists = { ...lists, loads: [...lists.loads.filter((l) => !(l.region === region && l.kind === "pressure")), load] };
-          done.push(`${region}: pressure of ${pressure} ${labels.stress}${sine ? SINE_WORDS : ""}${sign < 0 ? ", lifting the plate" : ", pressing down on the plate"}`);
+          done.push(`${region}: pressure of ${pressure} ${labels.stress}${sine ? SINE_WORDS : ""}${sign < 0 ? ", lifting the plate" : ", pressing down on the plate"}${onWhole(region, form)}`);
         }
         tab = tab ?? "loads";
         continue;
@@ -427,7 +454,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
           done.push(`${region}: force of ${total} ${labels.force} along ${along}${direction.sense ? ` (${direction.sense})` : ""}`
             + (line ? `, ${lineWorking(line, along_!, value, labels)}` : "")
             + (inward ? `, "each in" read as ${direction.sense ? "inward" : "a direction"} on each edge and not per inch` : "")
-            + (moves.length ? `, in place of its move of ${moves[moves.length - 1].value.trim()} ${labels.length} along ${along}` : ""));
+            + (moves.length ? `, in place of its move of ${moves[moves.length - 1].value.trim()} ${labels.length} along ${along}` : "") + onWhole(region, form));
         }
         tab = tab ?? "loads";
         continue;
@@ -447,7 +474,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
         const forces = lists.loads.filter((l): l is Extract<PlateLoad, { kind: "force" }> => l.region === region && l.kind === "force" && l.dof === direction.dof);
         lists = { ...lists, supports: [...kept, { region, dofs: [direction.dof], value: moved }], loads: lists.loads.filter((l) => !(forces as PlateLoad[]).includes(l)) };
         const replaced = forces.length ? `, in place of its force of ${forces[forces.length - 1].total.trim()} ${labels.force} along ${dofWord(direction.dof)}` : "";
-        done.push(`${region}: ${kind === "angle" ? "turned" : "moved"} ${moved} ${kind === "angle" ? "rad" : labels.length} ${kind === "angle" ? "about" : "along"} ${kind === "angle" ? "xyz"[direction.dof - 4] : dofWord(direction.dof)}${replaced}`);
+        done.push(`${region}: ${kind === "angle" ? "turned" : "moved"} ${moved} ${kind === "angle" ? "rad" : labels.length} ${kind === "angle" ? "about" : "along"} ${kind === "angle" ? "xyz"[direction.dof - 4] : dofWord(direction.dof)}${replaced}${onWhole(region, form)}`);
       }
       tab = tab ?? "conditions";
       continue;
@@ -464,7 +491,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
       const moving = lists.supports.filter((s) => s.region === region && s.value.trim() && !dofs.includes(s.dofs[0]));
       const support: PlateSupport = { region, dofs, value: "" };
       lists = { ...lists, supports: [...lists.supports.filter((s) => s.region !== region), ...moving, support] };
-      done.push(holdLine(region, dofs));
+      done.push(holdLine(region, dofs) + onWhole(region, form));
     }
     if (!read) return null;
     tab = tab ?? "conditions";
