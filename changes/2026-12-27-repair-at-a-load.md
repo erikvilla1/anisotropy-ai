@@ -1,0 +1,2 @@
+Added: a repair's yes or no question that names a load, or a multiple of the load, is answered at that load from the runs the page holds, and a load said earlier in the talk goes with the questions after it (ADR-0136 amendment 15).
+Fixed: a stress, a solve, a sweep, a search or a change to try worked at the load stated says so where another load was asked for, and two loads named in one question are asked about instead of one of them being taken (ADR-0136 amendment 15).

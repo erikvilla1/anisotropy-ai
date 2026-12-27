@@ -7,6 +7,7 @@ import type { Page } from "./assistant-questions/harness";
 import { readFileSync } from "node:fs";
 import { isCard, questionAnswered } from "../lib/repair-card";
 import type { RepairHeld } from "../lib/repair-chat";
+import { notAtAsked } from "../lib/repair-level";
 
 const ask = (page: Page, ...words: string[]) => {
   const { said } = talk({ page, after: words.slice(0, -1), ask: words.at(-1)! } as Parameters<typeof talk>[0], false);
@@ -58,4 +59,53 @@ test("the page's card gives the same answer at a load as its chat, for a questio
   assert.equal(card.explains, false);
   assert.ok(isCard(card.found));
   assert.equal(card.found.heading, "Yes: the bond has not let go at 200 N/mm");
+});
+
+test("two loads named in one question are asked back, whichever comes last", () => {
+  for (const question of ["is it still elastic at 300 and 200 N/mm?", "is it still elastic at 3 times and twice the load?", "does the bond let go between 200 and 1400 N/mm?", "does the bond let go at twice the load and at 1400 N/mm?",
+    "does the bond let go at 1400 N/mm or at half the load?", "does the bond let go at 200-1400 N/mm?"]) {
+    const said = ask("repair-bond", question);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, question);
+    assert.match(said.lines[0], /^You name .* Ask at one load at a time\.$/, question);
+  }
+  // one load said twice, one multiplied, and one written with its thousands apart are one load each
+  assert.equal(ask("repair-bond", "does the bond let go at 200 N/mm, twice the load?").heading, "No: the bond has not let go at 200 N/mm");
+  assert.equal(ask("repair-bond", "does the bond let go at twice 700 N/mm?").heading, "Yes: the bond has let go at 1,400 N/mm");
+  assert.equal(ask("repair-bond", "is it still elastic at 1.5 x 200 N/mm?").heading, "No, by hand: past its elastic limit at 300 N/mm");
+  assert.equal(ask("repair-bond", "does the bond let go at 1,400 N/mm?").heading, "Yes: the bond has let go at 1,400 N/mm");
+  assert.equal(ask("repair-bond", "with 4 plies and 1400 N/mm, does the bond let go?").heading, "Yes: the bond has let go at 1,400 N/mm");
+});
+
+test("a multiple that is not read as one number is asked for, never left out", () => {
+  for (const question of ["is it still elastic at twice or more the load?", "does the bond let go at several times the load?"]) {
+    const said = ask("repair-bond", question);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, question);
+    assert.match(whole(said), /Which load do you mean by “(?:twice or more|several times) the load”\?/, question);
+  }
+});
+
+test("whether the repair holds or fails, and whether it is elastic, are answered at a load the talk names", () => {
+  assert.equal(ask("repair-plies", "will the repair take 600 N/mm?").heading, "Yes: the repair carries 600 N/mm");
+  assert.equal(ask("repair-plies", "it must take 1300 N/mm", "will the repair fail?").heading, "Yes: the repair does not carry 1,300 N/mm");
+  assert.equal(ask("repair-plies", "will the repair hold?").heading, "Answered from our reference pages");
+  assert.equal(ask("repair-bond", "it must take 300 N/mm", "is it elastic?").heading, "No, by hand: past its elastic limit at 300 N/mm");
+  // asked for a verdict, the page says what has not happened and no Yes
+  assert.equal(ask("repair-bond", "it must take 300 N/mm", "is the adhesive ok?").heading, "The bond has not let go at 300 N/mm");
+  // the load at which the bond lets go is named, under a heading at another
+  assert.match(whole(ask("repair-bond", "does the bond let go at 1400 N/mm?")), / At 1,321 N\/mm 18\.48 mm of the bond's 62\.1 mm is softening/);
+});
+
+test("a multiple said before the load was set is told back, and not multiplied into the new load", () => {
+  const said = ask("repair-bond", "say the load is doubled", "set the load to 100 N/mm", "does the bond let go?");
+  assert.equal(said.heading, "The bond lets go at 1,321 N/mm in this model");
+  assert.match(said.lines[0], /^You said before: “say the load is doubled”\. This answer is not judged at that\./);
+  assert.equal(ask("repair-bond", "set the load to 100 N/mm", "say the load is doubled", "does the bond let go?").heading, "No: the bond has not let go at 200 N/mm");
+});
+
+test("a solve, a suggestion, a search and a sweep say they are of the load stated where another is named", () => {
+  assert.equal(ask("repair", "say the load is doubled", "solve it").lines[0], "You said before: “say the load is doubled”. It is solved at the 100 N/mm stated, not at 200 N/mm. Set the load to solve it there.");
+  const found = JSON.parse(readFileSync("tests/fixtures/repair/example-answer.json", "utf8")), held: RepairHeld = { repair: found.repair, report: found.report, slice: null, sliceStale: false, needs: [] };
+  assert.equal(notAtAsked("what should I change to hold twice the load?", [], held), "This is worked at the 100 N/mm stated, not at 200 N/mm. Set the load to 200 N/mm to have it worked there.");
+  assert.match(notAtAsked("what should I change?", ["it must take 300 N/mm"], held)!, /^You said before: “it must take 300 N\/mm”\. This is worked at the 100 N\/mm stated, not at 300 N\/mm\./);
+  assert.equal(notAtAsked("what should I change?", ["make each step 20 mm", "the load is 100 N/mm"], held), null);
 });
