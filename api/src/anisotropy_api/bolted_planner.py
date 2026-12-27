@@ -463,7 +463,7 @@ def _with_both(entries: list[dict[str, Any]], both: Both, sentence: str, table: 
 
 
 def _steps_with_both(steps: list[Any], both: Both, sentence: str) -> list[Any]:
-    """The plan's steps with one that describes the joint, and a design held to the whole load that the sentence states."""
+    """The plan's steps with one that describes the joint, and a design held to the whole load that the sentence states, in every option of it."""
     force, unit = _raw(both.force, sentence)
     out = []
     for step in steps:
@@ -471,7 +471,9 @@ def _steps_with_both(steps: list[Any], both: Both, sentence: str) -> list[Any]:
             held = [entry for entry in step["args"].get("stated") or [] if isinstance(entry, dict)]
             if any(entry.get("path") in ("design.load", "design.force") for entry in held):
                 held = [*(entry for entry in held if entry.get("path") not in ("design.load", "design.force")), {"path": "design.force", "value": force, "unit": unit}]
-            step = {**step, "args": {**step["args"], "stated": held}}
+            cases = [{**case, "stated": [entry for entry in case.get("stated") or [] if not (isinstance(entry, dict) and str(entry.get("path")).startswith("applied."))]} if isinstance(case, dict) else case
+                     for case in step["args"].get("cases") or []]  # an option laid out for the load of an earlier sentence would read stronger than it is
+            step = {**step, "args": {**step["args"], "stated": held, "cases": [case for case in cases if not isinstance(case, dict) or case["stated"]]}}
         out.append(step)
     if not any(isinstance(step, dict) and step.get("tool") == "describe" for step in out):
         out.insert(0, {"tool": "describe", "quote": both.quote, "args": {"stated": [], "whole": False}})
@@ -671,9 +673,6 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
     if table and not out.reasons and "describe" not in seen and (which := another_width([], sentence, table, _tried_elsewhere(steps))[1]):  # a width that no step takes (amendment 15)
         out.reasons.append("the message gives another width than the joint has, which no step takes: ask for the joint's width and the whole load on it")
         out.asking = which
-    if both and any(step["tool"] == "compare" and str(step["change"].get("path")).startswith("applied.") for step in kept):  # its loads were told with the width that was asked about
-        out.reasons.append("the loads to compare were told before the whole load on the joint: ask for them on their own")
-        out.asking = "Which whole loads on the joint do you want compared? Ask for them in a message of their own."
     if not table and kept and "describe" not in seen:
         out.reasons.append("no bolted joint is stated yet, so there is no result to answer from: describe the one the sentence states")
         out.asking = asks_for(bolted_missing({}))

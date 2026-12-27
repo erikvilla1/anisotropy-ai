@@ -223,3 +223,64 @@ def test_the_width_asked_about_said_again_is_not_listed_as_not_used(short):
     # another number, and a strength, stay listed
     assert left(f"{first} 90 mm. The joint is 110 mm wide and carries 9 kN in all.")[0]["quote"] == "90 mm"
     assert "12 kN" in left(f"{first} The rated strength of a clip is 12 kN. The joint is 110 mm wide and carries 9 kN in all.")[0]["quote"]
+
+
+BOTH = " The joint is 110 mm wide and carries 12 kN in all."
+
+
+def planned(sentence: str, *steps) -> tuple:
+    """The joint a plan leaves, with what its designs and comparisons found."""
+    table = joint()[0]
+    checked = bp.check_bolted_plan(plan(*steps), sentence, table)
+    assert not checked.reasons, checked.reasons
+    return checked, bp.worked(table, checked.steps)
+
+
+@pytest.mark.parametrize("held, cases", [([], None), ([said("design.force", "8", "kN")], None), ([], [{"name": "", "stated": [said("applied.force", "8", "kN")]}]),
+                                         ([], [{"name": "", "stated": [said("applied.force", "8", "kN"), said("applied.width", "80", "mm"), said("bolt.diameter", "10", "mm")]}])])
+def test_a_design_beside_the_full_sentence_is_held_to_its_load_in_every_option(held, cases):
+    # an option that kept the 8 kN read a margin of 2.225 where 1.15 is right on 12 kN
+    lay = "Lay out 10 mm bolts for me."
+    _, found = planned(f"The load on 80 mm of it is 8 kN. {lay}{BOTH}", step("design", lay, held, question=lay, cases=cases))
+    assert found["table"]["applied"] == {"force": 12000.0} and found["table"]["layout"]["width"] == 110.0
+    design = next(value for value in found["compared"].values() if value["kind"] == "design")
+    assert design["need"]["force"] == 12000.0
+    drilled = 10 if found["table"]["bolt"]["diameter"] == 10.0 else 12
+    assert found["report"]["failure"]["margin"] == pytest.approx((110 - 2 * drilled) * 300 / 12000 - 1)
+
+
+def test_a_comparison_and_a_size_beside_the_full_sentence_are_worked_at_its_width_and_load():
+    ask = "Which is best, 10, 12 or 14 mm bolts?"
+    _, found = planned(f"The load on 80 mm of it is 8 kN. {ask}{BOTH}", step("compare", ask, [said("bolt.diameter", size, "mm") for size in ("10", "12", "14")], question=ask))
+    rows = next(iter(found["compared"].values()))["rows"]
+    assert [row["failure"]["margin"] for row in rows] == [pytest.approx((110 - 2 * size) * 300 / 12000 - 1) for size in (10, 12, 14)]
+    ask = "How many bolts are needed?"
+    _, found = planned(f"The load on 80 mm of it is 8 kN. {ask}{BOTH}", step("compare", ask, [said("rows.all.bolts", "needed")], question=ask))
+    assert next(iter(found["compared"].values()))["load"] == 12000.0
+    # loads are never compared, at any width: the answer says so, and asks for no message that would be refused too
+    ask = "Compare 8, 9 and 10 kN on 80 mm of it."
+    _, found = planned(ask + BOTH, step("compare", ask[:-1], [said("applied.force", size, "kN") for size in ("8", "9", "10")], question=ask))
+    assert "not an input that can be compared" in next(iter(found["compared"].values()))["refused"] and found["report"]["failure"]["margin"] == pytest.approx(1.15)
+
+
+def test_a_message_that_is_itself_the_full_sentence_is_worked_and_a_strength_may_follow_it():
+    sentence = "The joint is 90 mm wide and carries 12 kN in all."
+    _, found = planned(sentence, step("describe", sentence, [said("applied.width", "90", "mm"), said("applied.force", "12", "kN")], False))
+    assert found["report"]["failure"]["margin"] == pytest.approx((90 - 24) * 300 / 12000 - 1)
+    ask = "What end distance is needed?"
+    size = step("compare", ask, [said("layout.edge_distance", "needed")], question=ask)
+    _, found = planned(f"The load on 80 mm of it is 8 kN. {ask}{BOTH}", size)
+    assert found["missing"]
+    _, found = planned(f"The load on 80 mm of it is 8 kN. {ask}{BOTH} The shear strength is 60 MPa.", step("describe", "The joint is 110 mm wide", [said("members.all.shear_strength", "60", "MPa")], False), size)
+    assert found["table"]["applied"] == {"force": 12000.0} and next(iter(found["compared"].values()))["value"] == pytest.approx(12000 / (2 * 2 * 3 * 60) + 6, rel=1e-3)
+
+
+@pytest.mark.parametrize("sentence", ["The load is 9 kN on the 3 mm plates.", "The load is 9 kN over the full 3 mm of plate thickness.", "The load on the joint's full 3 mm plates is 9 kN.", "The complete 3 mm plate carries 9 kN."])
+def test_how_thick_the_plates_are_is_no_width_of_the_joint(sentence):
+    asked, table, margin = told(sentence + ASK, [NINE], joint()[0])
+    assert asked is None and table["layout"]["width"] == 110.0 and margin == pytest.approx(net(110, 9000))
+
+
+@pytest.mark.parametrize("sentence", ["The load is 9 kN on 3 mm of the plate.", "The load is 9 kN per 3 mm.", "The 3 mm wide plates carry 9 kN.", "The load is 9 kN on its width of 3 mm.", "The load is 9 kN on the 4 mm plates."])
+def test_a_width_as_big_as_the_plates_thickness_is_still_asked_about(sentence):
+    assert told(sentence + ASK, [NINE], joint()[0])[0]

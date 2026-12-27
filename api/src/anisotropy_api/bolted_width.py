@@ -272,6 +272,16 @@ def _beside_a_load(sentence: str, place: Written, table: dict[str, Any]) -> bool
     return bool(_LOADED.search(whole)) and place.value > (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0)
 
 
+def _of_a_thickness(sentence: str, place: Written, entries: Iterable[dict[str, Any]], table: dict[str, Any]) -> bool:
+    """Whether a length that would be the joint's whole width is how thick its plates are: "on the 5 mm plates", "over the full 5 mm of plate thickness". A joint less than two bolts wide
+    is none, so that only such a length is let go, and never one with a word of width beside it."""
+    if place.value >= 2 * (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0) or not whole_width(sentence, place) or _SAID_WIDE.match(sentence[place.stop:]) or re.search(r"\bwidth\s+(?:\w+\s+){0,3}$", sentence[:place.start], re.I):
+        return False
+    held = [_held((member or {}).get("thickness"), table) for member in (table.get("members") or {}).values()]
+    said = [_length(entry) for entry in entries if str(entry.get("path")).endswith(".thickness")]
+    return any(mm is not None and _alike(place.value, mm) for mm in [*held, *said])
+
+
 def _question(new: str, table: dict[str, Any]) -> str:
     system = UNIT_SYSTEMS[table["units"]]
     unit, force = system["length"][1], {"N": "kN"}.get(FORCES[system["N"][1]][1], FORCES[system["N"][1]][1])
@@ -315,6 +325,8 @@ def another_width(entries: list[dict[str, Any]], sentence: str, table: dict[str,
         taken[kind] += [w.value if w.quantity else w.bare for w in written_in(str(entry["worked"]).split("=")[0])] if entry.get("worked") else [mm] if mm is not None else []
     for w in [*written_in(sentence), *_over(sentence)]:
         if w.quantity != "length" or _alike(w.value, held) or any(_alike(w.value, mm) for mm in judged + taken["width"]) or _another(sentence, w) or not (_of_a_width(sentence, w) or _beside_a_load(sentence, w, table)):
+            continue
+        if _of_a_thickness(sentence, w, [*entries, *others], table):
             continue
         if any(_alike(w.value, mm) for mm in taken["other"]) and not whole_width(sentence, w) or _on_each(sentence, w) and any(_alike(v, one) for v in (w.value, w.bare) for one in taken["load"]):
             continue
