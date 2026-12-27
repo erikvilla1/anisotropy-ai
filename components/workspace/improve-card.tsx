@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { improveView, type Improved, type ImproveView } from "@/lib/improve";
 import { shown } from "@/lib/repair";
 import { CATEGORICAL } from "@/lib/studio-colors";
+import type { ValuesUsed } from "@/lib/load-taken";
 import { AnswerCard, type CardFold } from "./answer-card";
 import { CardFigure, useWidth } from "./card-plot";
 import { CompareTable } from "./compare-card";
@@ -38,10 +39,10 @@ function ImproveBars({ view }: { view: ImproveView }) {
   );
 }
 
-export function ImproveCard({ found, leavesOut, method, folds = [], old, actions }: { found: Improved; leavesOut?: string; method: string; folds?: CardFold[]; old?: ReactNode; actions?: ReactNode }) {
+export function ImproveCard({ found, leavesOut, method, folds = [], old, actions, used }: { found: Improved; leavesOut?: string; method: string; folds?: CardFold[]; used?: ValuesUsed; old?: ReactNode; actions?: ReactNode }) {
   if (found.refused) return <div className="ac-gap" data-testid="improve-gap"><p><strong>What would help could not be worked</strong></p><p>{found.refused}</p></div>;
   const view = improveView(found, leavesOut);
-  return <AnswerCard testId="improve-card" answers={[{ lead: view.lead, second: view.second, rest: view.rest }]} method={method} old={old} actions={actions}
+  return <AnswerCard testId="improve-card" answers={[{ lead: view.lead, second: view.second, rest: view.rest }]} method={method} old={old} actions={actions} used={used}
     figures={<CardFigure title={`What each input does to ${view.what}`} note={view.unit}><ImproveBars view={view} /></CardFigure>}
     folds={[{ title: "Every input tried", testId: "improve-table", body: <CompareTable table={view.table} /> }, ...folds]} />;
 }
