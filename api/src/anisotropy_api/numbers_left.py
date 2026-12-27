@@ -11,7 +11,7 @@ from collections.abc import Sequence
 
 from .factor_words import _NEAR, _SMALL, _WORD, SAFETY_NAME, Run, _at, compiled, read_run, runs_of
 
-_SIZED = r"(?:lengths?|widths?|thickness(?:es)?|overlaps?|spacing|diameters?|radius|size|bond\s?lines?|number)\b"
+_SIZED = r"(?:lengths?|widths?|thickness(?:es)?|overlaps?|spacing|diameters?|radius|size|difference|distance|gap|bond\s?lines?|number)\b"
 _COUNTS = (r"(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|fasteners?|rows?|patch(?:es)?|elements?|mesh(?:es)?|cycles?|coupons?|specimens?|sheets?|adhesives|materials|"
            r"repairs|sides|ways|ends)\b")
 _LENGTHS = (r"(?:mm|cm|m|µm|um|in(?=\s*(?:\Z|[.,;:?!)x×]|(?:thick|wide|long|deep|steps?|overlaps?|pl(?:y|ies)|patch|hole|and|or|by|to|each|per|for|with|bond\s?line|instead|"

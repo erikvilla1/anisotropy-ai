@@ -853,5 +853,10 @@
   "message": "Use a factor of safety of 2. Take 45 % off for heat.",
   "factor": "named",
   "without": "Use. Take 45 % off for heat."
+ },
+ {
+  "message": "Use a factor of safety of 2. Each ledge is half the difference between one layer and the next.",
+  "factor": 2,
+  "without": "Use. Each ledge is half the difference between one layer and the next."
  }
 ]

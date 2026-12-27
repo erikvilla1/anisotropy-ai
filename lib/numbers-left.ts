@@ -13,7 +13,7 @@ import { at, LABEL, NEAR, readRun, runsOf, SAFETY_NAME, SMALL, spaced, TAKEN, WO
 export type Span = { start: number; end: number };
 export type Beside = "factor" | "load";
 
-const SIZED = String.raw`(?:lengths?|widths?|thickness(?:es)?|overlaps?|spacing|diameters?|radius|size|bond\s?lines?|number)\b`;
+const SIZED = String.raw`(?:lengths?|widths?|thickness(?:es)?|overlaps?|spacing|diameters?|radius|size|difference|distance|gap|bond\s?lines?|number)\b`;
 const COUNTS = String.raw`(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|fasteners?|rows?|patch(?:es)?|elements?|mesh(?:es)?|cycles?|coupons?|specimens?|sheets?|adhesives|materials|repairs|sides|ways|ends)\b`;
 const LENGTHS = String.raw`(?:mm|cm|m|µm|um|in(?=\s*(?:$|[.,;:?!)x×]|(?:thick|wide|long|deep|steps?|overlaps?|pl(?:y|ies)|patch|hole|and|or|by|to|each|per|for|with|bond\s?line|instead|then|now|is|at|past|beyond|apart|away|above|below|square|of\s+(?:taper|scarf|overlap)|taper|diameter|from\s+the\s+(?:widest|edge|end|hole|middle|cent(?:re|er)))\b))|inch(?:es)?|ft|feet|mils?|thou)(?![a-z0-9µ])|["”](?=\s|[.,;?!)]|$)`;
 const FORCES = String.raw`(?:k?n|mn|newtons?|kilonewtons?|lbf|lbs?|kips?|pounds?|kgf|pli)(?![a-zµ])`;
