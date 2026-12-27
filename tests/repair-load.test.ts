@@ -9,7 +9,7 @@ import { loadIn } from "../lib/repair-load";
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/repair/${name}.json`, import.meta.url), "utf8"));
 const HELD = { repair: fixture("example-answer").repair, report: fixture("example-answer").report, slice: fixture("example-solve").report, sliceStale: false, needs: [] } as unknown as RepairHeld;
 const set = (load: string) => { const ask = readRepairAsk(`Set the load to ${load}`); return ask.route === "repair-change" && ask.change?.action === "set" ? [ask.change.value, ask.change.unit] : null; };
-const asked = (load: string) => { const { heading, lines } = questionAnswered(`is it still elastic at ${load}?`, "number", HELD).found; return { heading, lines }; };
+const asked = (load: string) => { const { heading, lines } = questionAnswered(`is it still elastic at ${load}?`, "number", HELD, [`is it still elastic at ${load}?`]).found; return { heading, lines }; };
 
 test("a load per width in any unit is written in one the engine has, by the unit's own definition", () => {
   for (const [load, value, unit] of [["2 N/mm", 2, "N/mm"], ["2 kN per metre", 2, "kN/m"], ["1,200 kN per metre", 1200, "kN/m"], ["2 kN/m of width", 2, "kN/m"], ["2 N/cm", 0.2, "N/mm"], ["2 kN/cm", 200, "N/mm"], ["-3 kN/cm", null, null],
