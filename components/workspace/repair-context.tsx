@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { analyzeRepair, followRepairBond, getRepairPlies, scaleRepairSolve, solveRepair, startRepairPlies, StudioError } from "@/lib/studio-api";
-import { EMPTY_REPAIR, EXAMPLE_REPAIR, EXTERNAL_REPAIR, goesWithLoad, kindOf, pliesProgress, readKeptRepair, repairEmpty, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
+import { EMPTY_REPAIR, EXAMPLE_REPAIR, EXTERNAL_REPAIR, goesWithLoad, kindOf, pliesProgress, readKeptRepair, repairEmpty, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withRange, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
   type SolveNeed } from "@/lib/repair";
 import type { RepairHeld } from "@/lib/repair-chat";
 import { exampleRepairSaid, unchangedSaid } from "@/lib/worked-with";
@@ -86,6 +86,8 @@ export type RepairContextValue = {
   /** The conversation's repair has been read: before it, the page holds none yet to change. */
   opened: boolean;
   setValue(path: string, value: RepairValue | undefined): void;
+  /** the low and the high of a value nobody measured (ADR-0141 amendment 14), or null to take them out */
+  setRange(path: string, ends: [number, number] | null): void;
   replace(repair: RepairDescription): void;
   /** Makes the repair the other kind, giving back what it had when it was last of that kind in this page (`withKindKept`). */
   changeKind(kind: RepairKind): void;
@@ -229,6 +231,7 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
   }, [apiBaseUrl, repair, revision]);
 
   const setValue = useCallback((path: string, value: RepairValue | undefined) => setRepair((r) => withValue(r, path, value)), [setRepair]);
+  const setRange = useCallback((path: string, ends: [number, number] | null) => setRepair((r) => withRange(r, path, ends)), [setRepair]);
   const replace = useCallback((next: RepairDescription) => {
     setRepair(next); setRevision((r) => r + 1);
     if (next === EXAMPLE_REPAIR || next === EXTERNAL_REPAIR) setExample(true);
@@ -401,12 +404,12 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
   }, [replace]);
 
   const value = useMemo<RepairContextValue>(() => ({
-    apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, replace, changeKind, openFile, answer, stale: !repairEmpty(repair) && answered !== repair, working, problem,
+    apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, stale: !repairEmpty(repair) && answered !== repair, working, problem,
     solve: kept?.solve ?? null, solveStale, solveFollows: solveFrom !== null, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
     bond: keptBond?.bond ?? null, bondStale, following, bondProblem, bondNeeds, followBond,
     plies: keptPlies?.run ?? null, pliesFiner: keptPlies?.finer ?? null, pliesSettle: keptPlies?.settle ?? null, pliesSettleAsked: keptPlies?.settleAsked === true,
     pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, example ? exampleRepairSaid(repair) : null], setUnchanged,
-  }), [apiBaseUrl, repair, restart, revision, opened, setValue, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solveFrom, solving, solveProblem, cutFaces,
+  }), [apiBaseUrl, repair, restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solveFrom, solving, solveProblem, cutFaces,
     setCutFaces, solveSlice, keptBond, bondStale, following, bondProblem, bondNeeds, followBond, keptPlies, pliesStale, carrying, pliesProblem, pliesNeeds,
     carryPlies, settlePlies, adoptPlan, unchangedOn, example]);
   return <RepairContext.Provider value={value}>{children}</RepairContext.Provider>;

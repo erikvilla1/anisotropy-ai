@@ -102,7 +102,7 @@ function GraphTitle({ answer, values, shows, ply }: { answer: RepairAnswer; valu
 
 function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boolean; problem: string }) {
   const { report, views, needs } = answer;
-  const { solve, solveStale: solveOld, solveFollows, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
+  const { repair, solve, solveStale: solveOld, solveFollows, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
     plies, pliesFiner, pliesSettle, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, basis } = useRepair();
   const sized = panelStated(answer.repair); // the 3D view draws the whole panel, so it needs its size; the hand calculation does not
   const slots = useCanvasSlots();
@@ -286,7 +286,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
         <section className="band-answer" data-testid="repair-answer">
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last repair that could be worked.</p> : null}
           <AnswerBasis lines={basis} />
-          <CardVerdictLine stale={stale || solveFollows} verdict={repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried })} />
+          <CardVerdictLine stale={stale || solveFollows} verdict={repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried, repair })} />
           <dl className="band-rows" data-testid="repair-rows">{rows.map((r) => (
             <div key={r.is}><dt>{r.is}</dt><dd>{r.part && model ? (
               <button type="button" className="band-link" title="Show it on the model" onClick={() => { if (r.shows) setAsked(r.shows); setCut(0); pick({ part: r.part! }); }}>{r.value}</button>
@@ -366,7 +366,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
             <h3>The repair carried until it cannot hold the load</h3>
             <PliesResults plies={carried} finer={carriedFiner} third={carriedSettle} stale={pliesStale} />
             <figure className="wing-figure">
-              <h4>{carried.model.gauge ? "The loads held against the strain the gauge reads" : <>The loads held against the movement of the panel&apos;s end</>}</h4>
+              <h4>{carried.model.gauge ? "The loads held against the strain the gauge reads" : <>The loads held against the movement of the panel&apos;s end</>}{carried.range ? ", with the values as stated" : ""}</h4>
               <HeldCurve plies={carried} />
             </figure>
           </section>
