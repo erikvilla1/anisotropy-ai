@@ -17,7 +17,7 @@ from anisotropy_engine.repair.changes import FILE_KINDS, QUANTITIES, angle_words
 from anisotropy_engine.repair.repair_file import EVERY_ENERGY, SHEAR_LAW, STRENGTHS, THROUGH
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from . import planner_kinds, run_lists, tool_list
+from . import planner_kinds, run_lists
 from .example_repair import EXAMPLES
 from .planner import numbers_written
 
