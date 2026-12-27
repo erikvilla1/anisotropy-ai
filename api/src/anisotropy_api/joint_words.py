@@ -676,18 +676,38 @@ def _is_a_size(sentence: str, p: Written) -> bool:
         return True
     if p.quantity == "" and _SIZE_CHANGED.search(head):
         return True
-    if sentence[p.start:p.stop].lower() == "half" and not re.match(r"\s+(?:again|more|extra|on\s+top|as\s+much|(?:of\s+)?(?:the|its|their)\s+(?:\w+\s+)?(?:strengths?|allowables?|limits?|loads?))\b", tail, re.I):
+    if sentence[p.start:p.stop].lower() == "half" and not re.match(r"\s+(?:again|more|extra|on\s+top|as\s+much|(?:of\s+)?(?:the|its|their)\s+(?:\w+\s+)?(?:strengths?|allowables?|limits?|loads?)|(?:of\s+(?:it|that|this)\s+)?(?:remains?|(?:is|are|was)\s+left|left|stays?|survives?))\b", tail, re.I):
         return True
     if (p.bare <= 1 or p.quantity == "share" and p.bare < 100) and _OF_A_SIZE.match(tail) or p.bare == 2 and re.fullmatch(r"twice|double|two\s+times", sentence[p.start:p.stop], re.I) and _OF_A_SIZE.match(tail):
         return True
     return False
 
 
+_HALVES = re.compile(r"\bhalv(?:e|es|ing)\b(?!\s+(?:(?:the|its|their|each|both)\s+)?(?:[\w'’-]+\s+){0,2}?(?:overlaps?|laps?|lengths?|widths?|thickness(?:es)?|bondlines?|steps?)\b)", re.I)
+_OF_THE_LOAD_SAID = re.compile(r"\b(?:margins?|reserves?|overload|utili[sz]ations?|headroom)\b", re.I)
+
+
+def _lowers_a_strength(sentence: str, p: Written) -> bool:
+    """Whether a number nothing used may be put on a strength or another value of the joint, and not on the load: "the strength is reduced by 20 %", "it keeps 80 % when wet".
+    A factor of safety stated later does not settle that, since the value would stay as high as it was. In doubt it is taken as put on the value, which asks for more."""
+    part = next((m[0] for m in words._PARTS.finditer(sentence) if m.start() <= p.start < m.end()), "")
+    if words._OF_STRENGTH.search(part):
+        return p.bare > 0 or not words._NAMED.search(part)
+    head, tail = sentence[:p.start], sentence[p.stop:]
+    below = 0 < p.bare < (100 if p.quantity == "share" else 1)
+    return below and not (words._ADDED.match(tail) or words._ADDED_BEFORE.search(head) or words._SPARE.match(tail) or _OF_THE_LOAD_SAID.search(part))
+
+
 def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, Any]], questions: Iterable[str], held: Any, factor: float | None, tried: str | None) -> list[tuple[Written, str]]:
-    """What of the message may be a factor of safety and is not counted, by the bolted joint's own rule (`left_over`). A value with its unit is `unused`'s."""
+    """What of the message may be a factor of safety and is not counted, by the bolted joint's own rule (`left_over`), or lowers a strength the plan uses whole. A value
+    with its unit is `unused`'s."""
     named = {w.start for w in words.named_factors(sentence)}
-    return [(place, reason) for place, reason in words.left_over(sentence, raw, kept, held, factor, tried, _of_bonds(sentence, questions, factor))
+    left = [(place, NOT_USED if place.start not in named and _lowers_a_strength(sentence, place) else reason)
+            for place, reason in words.left_over(sentence, raw, kept, held, factor, tried, _of_bonds(sentence, questions, factor))
             if reason == words.NO_FACTOR and not (place.bare and place.start not in named and _is_a_size(sentence, place))]
+    if not any(entry.get("worked") for entry in kept):
+        left += [(Written(m.start(), m.end(), "", 0.5, 0.5), NOT_USED) for m in _HALVES.finditer(sentence)]
+    return left
 
 
 def _values_unused(sentence: str, steps: list[dict[str, Any]], held: Any, listed: Iterable[str]) -> list[str]:

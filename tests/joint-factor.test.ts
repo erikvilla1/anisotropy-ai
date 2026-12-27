@@ -42,9 +42,12 @@ test("where part of the message is not counted the answer says so first and give
   assert.equal(missed.length, 18);
   for (const row of missed) {
     const said = answer(row), what = `${row.joint}: ${row.question}`;
-    assert.equal(said.lines[0], "Part of what you wrote is not counted in these loads. To settle it, state the factor of safety.", what);
+    // what lowers a strength is not settled by a factor stated later: the strength would stay as high as it was
+    const lowered = row.unread[0].reason === "not_used";
+    assert.equal(lowered, row.question.startsWith("Derate it"), what);
+    assert.equal(said.lines[0], `Part of what you wrote is not counted in these loads. ${lowered ? "To settle it, state the whole joint again with that part in it." : "To settle it, state the factor of safety."}`, what);
     for (const line of words(said)) assert.doesNotMatch(line, YES, what);
-    const card = cardAnswers([said], reports[row.report], "factor")[0];
+    const card = cardAnswers([said], reports[row.report], lowered ? "value" : "factor")[0];
     for (const line of [card.lead, card.second ?? "", ...card.rest]) assert.doesNotMatch(line, YES, what);
   }
   assert.equal(of("film", "It must hold double. Will the bond hold?").heading, "At your 200 N/mm the margin of safety is 0.0836 against its elastic limit with no factor of safety applied, but part of what you wrote is not counted");

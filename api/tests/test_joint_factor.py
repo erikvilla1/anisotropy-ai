@@ -43,11 +43,11 @@ def test_a_factor_in_the_question_is_the_joints_too(question):
 
 @pytest.mark.parametrize("words", [
     " with a safety factor of 1.5 and an impact factor of 1.3", " with a safety factor of 1.5 and 1.2 for vibration", " with a safety factor of 1.5 and a 20 % overload", " with a safety factor of 1.5 on yield and 2 on ultimate",
-    ". Keep the utilisation under 0.7", ". Use no more than two thirds of its strength", ". We want 2 on it", ". It must hold double", ". It must hold twice the joint's load", ". It must hold double the bond load", ". Derate it by 40 %", " with 60 % in hand", ". It has to survive x1.5", ". Keep our standard safety factor",
-    ". It sees 5 g", ". It loses fifty percent when hot", ". A scatter factor of 3 is usual here", ". The knockdown is 1.2",
+    ". Keep the utilisation under 0.7", ". We want 2 on it", ". It must hold double", ". It must hold twice the joint's load", ". It must hold double the bond load", " with 60 % in hand", ". It has to survive x1.5", ". Keep our standard safety factor",
+    ". It sees 5 g",
     ". It must hold 1.5 design loads", ". It must hold 2 ultimate loads", ". It must hold 1.5 limit loads", ". It must hold 1.5 joint loads", ". It must hold 2 joint loads", ". It must hold 1.5 its design values",
-    ". It must hold 2 its design values", " (design case 1.5)", ". It is made in 1 step and 1.5 on the load", ". It is made in 1 step and 2 on the load", ". It must hold 2 loads", ". It must hold 1.5 adhesive strengths",
-    ". It must hold 2 design loads without joint failure", ". It must hold one and a half design loads", ". It must hold 1.5 design-loads", ". Size it for 2 limit loads", ". It must reach 1.5 strengths"])
+    ". It must hold 2 its design values", " (design case 1.5)", ". It is made in 1 step and 1.5 on the load", ". It is made in 1 step and 2 on the load", ". It must hold 2 loads",
+    ". It must hold 2 design loads without joint failure", ". It must hold one and a half design loads", ". It must hold 1.5 design-loads", ". Size it for 2 limit loads"])
 def test_what_may_be_a_factor_and_is_not_counted_is_said(words):
     stated = [said(SF, "1.5")] if "safety factor of 1.5" in words else []
     assert reasons(planned(LOADED.format(words), lap(LOAD, *stated), asks="limit")) == [NO_FACTOR]
@@ -71,7 +71,28 @@ def test_a_count_of_the_same_size_never_uses_the_factor_up():
 
 def test_a_value_of_the_joint_never_stands_for_another_number():
     """The strain past yield, 0.4, is written once: the 40 % that is taken off later is not it."""
-    assert reasons(planned(LOADED.format(". Take 40 % off for heat"), lap(LOAD), asks="limit")) == [NO_FACTOR]
+    assert reasons(planned(LOADED.format(". Take 40 % off for heat"), lap(LOAD), asks="limit")) == [NOT_USED]
+
+
+@pytest.mark.parametrize("words", [
+    ". The shear strength is reduced by 20 %", ". Its strength is factored by 0.8", ". Hot and wet it keeps 80 % of its strength", ". The glue loses a fifth of its strength in water", ". Halve the strength", ". Halving its strength for heat is our rule",
+    ". Only half remains when hot", ". Derate it by 40 %", ". It loses fifty percent when hot", ". A knockdown factor of 0.8 applies", ". The knockdown is 1.2", ". We use a wet knockdown", ". Use no more than two thirds of its strength",
+    ". The shear modulus is reduced by 20 % when hot", ". A scatter factor of 3 is usual here", ". It must hold 1.5 adhesive strengths", ". It must reach 1.5 strengths"])
+def test_what_lowers_a_strength_is_no_factor_that_a_later_one_settles(words):
+    """The plan uses the strength whole. "State the factor of safety" would end the line with the strength as high as it was."""
+    assert reasons(planned(LOADED.format(words), lap(LOAD), asks="limit")) == [NOT_USED]
+    assert reasons(planned(LOADED.format(" with a safety factor of 1.3" + words), lap(LOAD, said(SF, "1.3")), asks="limit")) == [NOT_USED]
+
+
+def test_a_strength_the_plan_lowers_is_counted():
+    ask = LOADED.format(". Its shear strength is factored by 0.8")
+    entries = [entry for entry in lap(LOAD) if entry["path"] != "adhesives.1.shear_strength"]
+    out = planned(ask, [*entries, said("adhesives.1.shear_strength", "= 35 MPa * 0.8")], asks="limit")
+    assert reasons(out) == [] and table_of(out)["adhesives"][0]["shear_strength"] == pytest.approx(28)
+
+
+def test_a_size_that_is_halved_lowers_no_strength():
+    assert reasons(planned(LOADED.format(". We may halve the overlap later"), lap(LOAD), asks="limit")) == []
 
 
 def test_a_factor_worked_into_the_load_is_sent_back():

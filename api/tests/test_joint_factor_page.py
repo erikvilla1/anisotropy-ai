@@ -101,7 +101,7 @@ def test_the_page_is_given_the_factor_or_what_is_left_out():
     for row in now["asked"]:
         report = now["reports"][row["report"]]
         assert ("safety" in report) == isinstance(row["factor"], float), row["question"]
-        assert ([part["reason"] for part in row["unread"]] == ["no_factor"]) == (row["factor"] == "missed"), (row["question"], row["unread"])
+        assert ([part["reason"] for part in row["unread"]] in (["no_factor"], ["not_used"])) == (row["factor"] == "missed"), (row["question"], row["unread"])
     if os.environ.get("ANISOTROPY_WRITE_PLANNER_FIXTURES"):
         FILE.write_text(json.dumps(now, separators=(",", ":")) + "\n")
     assert json.loads(FILE.read_text())["asked"] == now["asked"]
