@@ -589,8 +589,10 @@ def answering_shell(part_map: dict) -> str:
 
 
 # A break followed on elements laid along the fibres is stopped once the job's solve has run this long (s): the queue stops a job after
-# 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS), and the mesh in rings then needs its own time
-ALONG_STOP_S = 360.0
+# 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS) and its answer is then lost, and the mesh in rings needs its own time after this:
+# 11 to 40 s on the plates timed, so a machine three times slower still answers
+ALONG_STOP_S = 480.0
+IN_TURN = "a job that solves the part several times over does not have the time for it"  # why such a job's elements are laid in rings
 
 
 class SlowAlong(Exception):
@@ -601,7 +603,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
           model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
           plane: bool = True, across: int | None = None, drilling: float | None = None,
-          load_cases: list[tuple[dict, dict, dict[str, float]]] | None = None) -> Solved:
+          load_cases: list[tuple[dict, dict, dict[str, float]]] | None = None, in_rings: str | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4), CalculiX
     when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 8, which our shell refuses): our shell takes
@@ -623,7 +625,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     study's check of a part's corners changes (`part_settle.corner_check`, ADR-0182 amendment 10). `load_cases`, a setup's load cases
     as `part_cases.load_case_setups` makes them, with `setup` the same setup with all its loads (ADR-0169 amendment 13), solves each
     case on the one mesh and answers the governing case whole with every case's row beside it: on our shell each load once and the
-    cases summed from them (`part_shell.solve_model_cases`), else each case's setup solved in turn."""
+    cases summed from them (`part_shell.solve_model_cases`), else each case's setup solved in turn. `in_rings`, why no wall's elements
+    are to lie along its plies' fibres (`build_model`), given by a job that solves the part several times on meshes of one kind."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -668,7 +671,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     stage("mesh")
     if model is None:
         with timed("geometry_mesh_s"):
-            model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across)
+            model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across, in_rings=in_rings)
     if most_elements is not None:
         count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
         most = most_elements_for(most_elements, plies)
@@ -1483,7 +1486,8 @@ def pull_rows(part_map: dict, size_mm: float, most: int) -> int:
 
 
 def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None, size_rule: str | None = None,
-                round_a_hole: int = ROUND_A_HOLE, across: int | None = None, site: Site | None = None, along: bool = True) -> PartModel:
+                round_a_hole: int = ROUND_A_HOLE, across: int | None = None, site: Site | None = None, along: bool = True,
+                in_rings: str | None = None) -> PartModel:
     """Read the file again, check it against the map, cut the surfaces where they meet, mesh them and orient every element. Without a
     size, the rule's (`default_element_size`); `size_rule` says where a size given here came from, None for the request. Every hole
     gets `round_a_hole` elements round it, or as long as a round hole of its narrowest span gets (`ring_edge`). Each four-sided piece
@@ -1491,7 +1495,10 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
     default `ACROSS_OURS` where our shell answers the part (`answering_shell`, ADR-0182 amendment 9), and 0, none, where CalculiX's
     eight-node shell does, for walls solved as solid layers (ADR-0201) and for a part with walls bonded face to face (ADR-0204), whose
     overlaps are meshed node over node by constraints the rows' grid is not put together with yet. `site`, a round place on a flat wall,
-    is left out of the mesh, its circle's nodes kept (`PartModel.site_nodes`), for `site_mesh` to lay a mesh of its own in (ADR-0237)."""
+    is left out of the mesh, its circle's nodes kept (`PartModel.site_nodes`), for `site_mesh` to lay a mesh of its own in (ADR-0237).
+    A wall with a hole or a notch whose plies are softened by their fracture energies has its elements laid along their fibres where they
+    can be (`part_along`), unless `along` is False; where they cannot, or `in_rings` says why they are not to be, they are laid in rings
+    round its holes and the model says why (`PartModel.not_along`)."""
     data = step_path.read_bytes()
     if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(HEADER):
         raise PartSolveRefused("This is not a STEP file: a STEP file begins with ISO-10303-21;")
@@ -1533,7 +1540,7 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
         gmsh.model.setCurrent("part-as-drawn")
         _check_against_map(gmsh, part_map)
         try:
-            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole, across, site, along)
+            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole, across, site, along, in_rings)
         except part_along.NotLaid as exc:  # meshed again below, in rings round its holes, and said
             not_along = str(exc)
         except PartSolveRefused:
@@ -1587,7 +1594,7 @@ def _agrees(measured: float, mapped: float) -> bool:
 
 
 def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_rule: str | None, round_a_hole: int = ROUND_A_HOLE,
-               across: int = 0, site: Site | None = None, along: bool = True) -> PartModel:
+               across: int = 0, site: Site | None = None, along: bool = True, in_rings: str | None = None) -> PartModel:
     model, occ = gmsh.model, gmsh.model.occ
     walls = {wall["id"]: wall for wall in part_map["walls"]}
     face_of = {wall["side_a"]["faces"][0]: wall["id"] for wall in walls.values()}
@@ -1624,6 +1631,8 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     model.setCurrent("part-solved")
     area_mm2 = {}
     fibre_rows = _fibre_rows(walls, setup, element_size_mm, round_a_hole, site) if along else {}
+    if fibre_rows and in_rings is not None:
+        raise part_along.NotLaid(in_rings)
     if len(face_of) > 1 or cuts or setup.connections or boxed or site is not None or fibre_rows:
         area_mm2 = _fragment(model, occ, walls, face_of, cuts, setup.connections, boxed, near, site, fibre_rows)
     pieces = [tag for _, tag in model.getEntities(2)]

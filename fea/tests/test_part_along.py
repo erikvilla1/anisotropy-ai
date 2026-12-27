@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from test_plate_step import Drawn
 
-from anisotropy_fea import part_along, part_damage, part_solve
+from anisotropy_fea import part_along, part_damage, part_settle, part_solve
 from anisotropy_fea.facet_shell import FacetShell
 from anisotropy_fea.facet_softening import Splits, band_widths, longer_than_high
 from anisotropy_fea.part_map import read_part_map
@@ -205,6 +206,52 @@ def test_a_solve_past_its_time_is_made_in_rings_instead_and_it_is_said(tmp_path,
     rings = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=30_000)
     assert rings.along == {} and "past the time" in rings.not_along
     assert part_solve.solve(path, found, setup, element_size_mm=1.2).along  # with no job's ceiling there is no job's time
+
+
+def test_a_job_of_several_solves_takes_rings_and_says_so_only_where_the_elements_would_have_been_laid(tmp_path):
+    path, found, setup = plate(tmp_path, hole(5.0))
+    stated = part_solve.read_setup(found, setup)
+    rings = part_solve.build_model(path, found, stated, 1.2, in_rings=part_solve.IN_TURN)
+    assert rings.along == {} and rings.not_along == part_solve.IN_TURN
+    said = part_damage.one_place_says("ultimate load", 43, rings.not_along)
+    assert "since a job that solves the part several times over does not have the time for it, so a split along the fibres is held back" in said
+    whole = plate(tmp_path, lambda occ: [])
+    assert part_solve.build_model(whole[0], whole[1], part_solve.read_setup(*whole[1:]), 4.0, in_rings=part_solve.IN_TURN).not_along is None
+
+
+def a_pull(size, along, not_along, force=1000.0):
+    """What a pull's study asks of a solve: its model, its setup and its answer, on a mesh of this size."""
+    model = SimpleNamespace(element_size_mm=size, across=0, round_a_hole=64, along=along, not_along=not_along, laid_across={})
+    found = {"raised": "moves", "moved": [{"largest_force_n": force, "at_move_mm": 1.0}], "stopped": "gave way", "element_needed_mm": None, "break_starts_at_one_place": True,
+             "may_read_high_measured_percent": 43, "law": "crack band"}
+    region = SimpleNamespace(walls=("W1",), plies=(1, 2, 2, 1))
+    return SimpleNamespace(model=model, setup=SimpleNamespace(regions=(region,), analysis="progressive"),
+                           answer={"seconds": 1.0, "mesh": {"elements": 100, "element": part_settle.OUR_ELEMENT}, "progressive": found, "checks": [{"name": "ultimate load", "says": "", "settled": False}]})
+
+
+@pytest.mark.parametrize(("laid", "why"), [(True, None), (False, "laid along them the solve would run past the time it has here")])
+def test_a_pulls_further_meshes_are_laid_as_its_first_and_share_its_time(monkeypatch, laid, why):
+    """A first mesh that ran out of its time along the fibres is not tried along them again at the next size; and the coarser meshes of
+    one laid along them are stopped with the job's time, not each given its own."""
+    monkeypatch.setattr(part_damage, "pulled_words", lambda *_, **__: "")
+    rows = {"W1": SimpleNamespace(high=1.0)} if laid else {}
+    first, asked, late = a_pull(1.0, rows, why), [], [0.0]
+    clock = part_settle.time.perf_counter
+    monkeypatch.setattr(part_settle.time, "perf_counter", lambda: clock() + late[0])
+
+    def run(step, part_map, setup, size, workdir, ccx, most, stage, **more):
+        asked.append(more.get("in_rings"))
+        if laid:
+            late[0] = part_settle.PULL_STOP_S + 1
+            stage("plies soften")
+        return a_pull(size, rows, why)
+
+    wall = {"id": "W1", "area_mm2": 2400.0, "holes": []}
+    found = part_settle.settle_pull(first, run, "p.step", {"walls": [wall]}, {}, None, None, 30_000, None).answer["progressive"]
+    if laid:
+        assert asked == [None] and [m["size_mm"] for m in found["meshes"]] == [1.0]
+    else:
+        assert asked == [why, why] and len(found["meshes"]) == 3
 
 
 def test_a_break_beside_the_hole_is_told_from_one_at_the_grip(tmp_path):

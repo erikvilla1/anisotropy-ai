@@ -51,6 +51,7 @@ import json
 import time
 import traceback
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from .calculix import CalculixError
@@ -70,7 +71,7 @@ from .part_modes import BUCKLING_TWIN, modes_twin_check
 from .part_settle import BUCKLING_CHECK, DISPLACEMENT_CHECK, REFINE_STAGE, rows_at, settle
 from .part_shell import OWN_FAULT, SOLVER, THIS_RUNS_OWN, second_solver_check, twin_not_run
 from .part_size_study import solve_study
-from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused, Solved, solve
+from .part_solve import HOLE_CHECK, IN_TURN, MESH_CHECK, PartSolveRefused, Solved, solve
 from .part_standing import standing_of
 from .stopwatch import pieces, reset, timed
 from .wing_shape import ShapeError
@@ -237,6 +238,12 @@ def solve_again(step: Path, part_map: dict, setup: dict, solved: Solved, most: i
     return again
 
 
+def in_turn(*args, **kwargs) -> Solved:
+    """One of the solves of a job that solves the part several times over: every one on elements in rings (`part_solve.IN_TURN`), so that
+    each has its time and they are compared on one kind of mesh."""
+    return settle(*args, solve_at=partial(solve, in_rings=IN_TURN), **kwargs)
+
+
 def _write(path: Path, payload: dict) -> None:
     """A JSON file written whole: to a neighbour first, then moved into place, so a reader never sees half of it."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -294,14 +301,15 @@ def main(argv: list[str] | None = None) -> int:
         elif isinstance(swept, dict) and swept.get("what") == "size":  # the part drawn and solved at each size listed (ADR-0224): the
             # sample answered is the lightest that passes, and the second solver, the standing and the files are that sample's
             solved, own, size_study, sample_fields = solve_study(step, part_map, setup, swept, size, most_elements=args.most,
-                                                                on_stage=progress, out=args.out)
+                                                                on_stage=progress, out=args.out, solve_at=in_turn)
             step, part_map, setup = own["step"], own["part_map"], own["setup"]
             asked = setup
         elif swept is not None:
-            solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress)
+            solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress, solve_at=in_turn)
             asked = case_setup(setup, cases, cases["values"][0])  # the answer is the first case's
         elif study_asked(args.request):
-            solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+            solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress,
+                                  solve_at=partial(solve, in_rings=IN_TURN))
         else:
             solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
     except PartSolveRefused as error:  # the solve's own sentence: what the request, the setup or the part does not allow

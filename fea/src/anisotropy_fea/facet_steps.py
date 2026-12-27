@@ -3,10 +3,16 @@
 A part followed to failure (`facet_softening`) is solved once for every step its plies soften by, hundreds of times, and a step
 changes the laminates of the few elements a crack runs through. `solve_facet` forms and factors the whole stiffness each time. Here
 the stiffness is kept: a step forms again only the elements whose laminate changed and adds what they changed by, and the equations
-are solved by conjugate gradients from the last step's displacements, with the last factors taken as the preconditioner. The iteration
-goes on until the residual is `CLOSE` of the loads', about what the factors themselves leave, so the answer is the direct solve's and
-not an estimate of it. Where the changes since the factors were taken make it slow (`MOST_ITERATIONS`), the stiffness is factored
-again. The first solve is `solve_facet`'s own, with every refusal it makes.
+are solved with the last factors and that change (Woodbury's formula). With K0 the stiffness factored, S the freedoms of the elements
+changed since, D what they changed by there and G the share of K0's inverse at S, the solution of (K0 + D) x = r is
+
+    x = K0^-1 (r - D y),    (1 + G D) y = (K0^-1 r) at S,
+
+one substitution with the factors a step, and one for each freedom the first time an element beside it changes, for its column of G.
+The answer is put back into the equations and corrected until the residual is `CLOSE` of the loads', about what the factors themselves
+leave, so it is the direct solve's and not an estimate of it. Where the changes since the factors were taken have grown so many that a
+new factorisation pays, or the corrections do not come, the stiffness is factored again. The first solve is `solve_facet`'s own, with
+every refusal it makes.
 """
 
 from __future__ import annotations
@@ -14,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 import numpy as np
+from scipy.linalg import lu_factor, lu_solve
 from scipy.sparse import csr_matrix
 
 from .facet_shell import (
@@ -23,9 +30,12 @@ from .facet_shell import (
 from .mesh import KernelError
 from .shell import factor_stiffness
 
-CLOSE = 1e-12  # the residual the iteration stops at, over the loads', each freedom scaled by its own stiffness
-MOST_ITERATIONS = 30  # past this many iterations the stiffness is factored again
-FACTOR_WORTH = 40.0  # a factorisation's time over one iteration's, about what a plate of 5,000 elements takes
+CLOSE = 1e-12  # the residual a solve is corrected to, over the loads', each freedom scaled by its own stiffness
+MOST_CORRECTIONS = 6  # past this many the stiffness is factored again
+FACTOR_WORTH = 40.0  # a factorisation's time over one substitution's, about what a plate of 5,000 elements takes
+COLUMN = 0.5  # a column of G's time over one substitution's, many of them taken at once
+DENSE = 1000.0  # the freedoms at S whose equations take as long as one substitution
+AT_ONCE = 64  # columns of G worked out at a time
 
 
 class SteppedShell:
@@ -34,9 +44,8 @@ class SteppedShell:
     def __init__(self, held: Mapping[tuple[int, int], float], forces: np.ndarray | None = None, pressure: np.ndarray | None = None,
                  ties: Sequence[Tie] = (), glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None):
         self.held, self.forces, self.pressure, self.ties, self.glued, self.axes = dict(held), forces, pressure, ties, glued, axes
-        self.factored = self.iterations = 0  # how often the stiffness was factored, and the iterations in all
-        self.spent: list[int] = []  # the iterations of each solve since the last factorisation
-        self.last = 0
+        self.factored = self.iterations = 0  # how often the stiffness was factored, and the corrections in all
+        self.spent: list[float] = []  # what each solve since the last factorisation cost, in substitutions, its new columns of G left out
         self.K: csr_matrix | None = None
 
     def solve(self, shell: FacetShell) -> FacetSolution:
@@ -51,21 +60,18 @@ class SteppedShell:
         self.sections = now
         if changed.size:
             k = self._stiffness(shell, changed)
-            np.add.at(self.K.data, self.where[changed].ravel(), (k - self.k[changed]).ravel())
+            by = k - self.k[changed]
+            np.add.at(self.K.data, self.where[changed].ravel(), by.ravel())
             self.k[changed] = k
             self.rows[changed] = self._state_rows(shell, changed)
         u = self.u.copy()
         if self.free.size:
-            load = self.load[self.free]
-            if self.spent and self.last * len(self.spent) > FACTOR_WORTH + sum(self.spent):  # a solve now costs more than one costs on
-                self._factor()  # average since the factorisation, its own cost among them: a new one pays
-            before = self.iterations
-            u = self._iterate(u, load)
-            self.last = self.iterations - before
-            self.spent.append(self.last)
+            if changed.size:
+                self._change(changed, by)
+            u = self._correct(u)
             if u is None:  # slow, or lost: factored again as the stiffness stands, summed afresh so no rounding is carried on
                 self._factor()
-                u = self._iterate(self.u.copy(), load)
+                u = self._correct(self.u.copy())
                 if u is None:
                     raise KernelError("the solve produced displacements that do not settle; the stiffness matrix is singular or badly scaled")
         self.u = u
@@ -96,6 +102,10 @@ class SteppedShell:
         held_dofs = np.array(sorted(DOFS * node + dof for node, dof in self.held), dtype=int)
         self.T, self.kept, self.fixed = tied_space(n, held_dofs, self.ties, self.axes)
         self.free = np.setdiff1d(np.arange(self.kept.size), self.fixed)
+        self.P = None if self.T is None else self.T[:, self.free].tocsr()  # the free freedoms' part of every node's
+        self.place = np.full(size, -1)  # each freedom's place among the free ones, where none is tied or turned
+        if self.T is None:
+            self.place[self.free] = np.arange(self.free.size)
         load = np.zeros((n, DOFS)) if self.forces is None else np.array(self.forces, dtype=float).reshape(n, DOFS)
         if self.pressure is not None:
             load = load + facet_pressure_loads(shell, self.pressure)
@@ -104,7 +114,7 @@ class SteppedShell:
         self.u[self.fixed] = [self.held[(int(self.kept[r]) // DOFS, int(self.kept[r]) % DOFS)] for r in self.fixed]
         self._factor()
         if self.free.size:
-            self.u = self._iterate(self.u, self.load[self.free])
+            self.u = self._correct(self.u)
             if self.u is None:
                 raise KernelError("the solve produced displacements that do not settle; the stiffness matrix is singular or badly scaled")
 
@@ -151,42 +161,86 @@ class SteppedShell:
             raise KernelError(f"the stiffness matrix is singular to working precision (smallest scaled pivot {pivots.min():.2g} against "
                               f"{pivots.max():.2g}); a wall can move as a rigid body. Hold it somewhere")
         self.factored += 1
-        self.spent, self.last = [], 0
+        self.spent = []
+        self.S = np.zeros(0, dtype=int)  # the free freedoms changed since, `at` each one's place among them, and D and G there
+        self.at = np.full(self.free.size, -1)
+        self.D, self.G = np.zeros((0, 0)), np.zeros((0, 0))
+        self.dense = None
 
     def _times(self, u: np.ndarray) -> np.ndarray:
         return self.T.T @ (self.K @ (self.T @ u)) if self.T is not None else self.K @ u
 
-    def _iterate(self, u: np.ndarray, load: np.ndarray) -> np.ndarray | None:
-        """The displacements from `u` by conjugate gradients on the free freedoms; None where they do not come in `MOST_ITERATIONS`."""
-        free, scale = self.free, self.scale
-        moved = np.zeros_like(u)
+    def _change(self, changed: np.ndarray, by: np.ndarray) -> None:
+        """D and G with these elements' stiffness changed `by` this; the stiffness factored again where that costs less."""
+        dofs, where = np.unique(self.dofs[changed], return_inverse=True)
+        where = where.reshape(len(changed), -1)
+        D = np.zeros((dofs.size, dofs.size))
+        np.add.at(D, (np.repeat(where, ELEMENT_DOFS, axis=1).ravel(), np.tile(where, (1, ELEMENT_DOFS)).ravel()), by.ravel())
+        if self.P is None:
+            free = self.place[dofs]
+            D, free = D[np.ix_(free >= 0, free >= 0)], free[free >= 0]
+        else:
+            P = self.P[dofs]
+            free = np.unique(P.indices)
+            P = P[:, free].toarray()
+            D = P.T @ D @ P
+        new = free[self.at[free] < 0]
+        before, count = self.S.size, self.S.size + new.size
+        cost = 1.0 + (count / DENSE) ** 3
+        if COLUMN * new.size > FACTOR_WORTH or cost * len(self.spent) > FACTOR_WORTH + sum(self.spent):  # the new columns alone cost more
+            self._factor()  # than the factors, or a solve now costs more than one costs on average since they were taken, their own cost
+            return  # among them
+        self.spent.append(cost)
+        if new.size:
+            self.S = np.r_[self.S, new]
+            self.at[new] = np.arange(before, count)
+            G, wider = np.zeros((count, count)), np.zeros((count, count))
+            G[:before, :before], wider[:before, :before] = self.G, self.D
+            for k in range(0, new.size, AT_ONCE):
+                some = new[k:k + AT_ONCE]
+                unit = np.zeros((self.free.size, some.size))
+                unit[some, np.arange(some.size)] = 1.0
+                G[:, before + k:before + k + some.size] = self._substitute(unit)[self.S]
+            G[before:, :before] = G[:before, before:].T
+            self.G, self.D = G, wider
+        at = self.at[free]
+        self.D[np.ix_(at, at)] += D
+        self.dense = lu_factor(np.eye(count) + self.G @ self.D, check_finite=False)
+
+    def _substitute(self, r: np.ndarray) -> np.ndarray:
+        """K0^-1 r, one vector or a column each."""
+        scale = self.scale if r.ndim == 1 else self.scale[:, None]
+        return scale * self.factors.solve(scale * r)
+
+    def _correct(self, u: np.ndarray) -> np.ndarray | None:
+        """The displacements from `u` that hold the equations to `CLOSE`; None where `MOST_CORRECTIONS` do not bring them there."""
+        free, scale, S = self.free, self.scale, self.S
+        load, moved = self.load[free], np.zeros_like(u)
         moved[self.fixed] = u[self.fixed]
-        rhs = float(np.linalg.norm(scale * (load - self._times(moved)[free])))
+        rhs = float(np.linalg.norm(scale * (load - self._times(moved)[free] if moved.any() else load)))
         if rhs == 0.0:
             u[free] = 0.0
             return u
         r = load - self._times(u)[free]
-        x, p, before = u[free], None, 0.0
-        for _ in range(MOST_ITERATIONS):
+        for turn in range(MOST_CORRECTIONS + 1):
             if float(np.linalg.norm(scale * r)) <= CLOSE * rhs:
+                return u
+            if turn == MOST_CORRECTIONS:
                 break
-            z = scale * self.factors.solve(scale * r)
-            rho = float(r @ z)
-            if not np.isfinite(rho) or rho <= 0.0:
-                return None
-            p = z if p is None else z + (rho / before) * p
-            before = rho
+            x = r
+            if S.size:  # the last solve held the equations, so what is left first lies at S, but for rounding the next turn takes
+                there = self.G @ r[S] if turn == 0 else self._substitute(r)[S]
+                x = r.copy()
+                x[S] -= self.D @ lu_solve(self.dense, there, check_finite=False)
+            x = self._substitute(x)
+            if not np.isfinite(x).all():
+                break
             moved[:] = 0.0
-            moved[free] = p
-            q = self._times(moved)[free]
-            alpha = rho / float(p @ q)
-            x = x + alpha * p
-            r = r - alpha * q
+            moved[free] = x
+            u[free] += x
+            r = r - self._times(moved)[free]
             self.iterations += 1
-        else:
-            return None
-        u[free] = x
-        return u
+        return None
 
     def _solution(self, shell: FacetShell, u: np.ndarray) -> FacetSolution:
         n, size = shell.node_count, DOFS * shell.node_count

@@ -57,7 +57,27 @@ def test_many_small_steps_keep_the_factors_and_stay_the_direct_solve():
         now = weakened(shell, [40, 41], float(share))
         last = steps.solve(now)
     alike(last, solve_facet(now, dict(held)))
-    assert steps.factored < 5 and steps.iterations > 25
+    assert steps.factored == 1 and steps.iterations <= 2 * 25  # one correction a solve, or two
+
+
+def test_a_step_that_changes_a_large_part_is_factored_again_and_small_ones_after_it_are_not():
+    shell, _, held, _ = pulled_strip(0.5e-3)
+    steps, count = SteppedShell(held), shell.element_count
+    steps.solve(shell)
+    for part, factored in ((range(0, count, 3), 2), ([7], 3), ([7, 9], 3)):
+        now = weakened(shell, list(part), 0.4)
+        alike(steps.solve(now), solve_facet(now, dict(held)))
+        assert steps.factored == factored
+
+
+def test_elements_broken_through_and_changed_again_stay_the_direct_solve():
+    """Elements at a millionth of their stiffness, all but free, then others, then the first made whole: the largest change the last
+    factors are asked to carry."""
+    shell, _, held, _ = pulled_strip(1e-3)
+    steps, across = SteppedShell(held), [k for k in range(shell.element_count) if abs(shell.nodes[shell.elements[k], 0].mean() - shell.nodes[:, 0].mean()) < 1e-3]
+    for some, share in ((across[:3], 1e-6), (across[:6], 1e-6), (across[2:5], 1e-3), (across[:1], 1.0)):
+        now = weakened(shell, some, share)
+        alike(steps.solve(now), solve_facet(now, dict(held)))
 
 
 def test_walls_glued_together_step_as_they_solve():

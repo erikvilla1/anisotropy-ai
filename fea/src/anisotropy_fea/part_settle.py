@@ -322,6 +322,8 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
     series: list[dict] = []
     since = began - float(first.answer.get("seconds") or 0.0) if since is None else since
     untimely: str | None = None  # the finer mesh the job's time did not hold
+    # an answer whose elements could not lie along its fibres, or not in time, is judged on meshes laid as its own is
+    rings = {} if getattr(first.model, "not_along", None) is None else {"in_rings": first.model.not_along}
 
     def in_time(_: str) -> None:
         if time.perf_counter() - since > PULL_STOP_S:
@@ -341,15 +343,20 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
         started = time.perf_counter()
         try:
             solved[size] = run(step_path, part_map, setup, size, workdir, ccx, most_elements, stage, round_a_hole=round_a_hole,
-                               size_rule=rule, across=rows_at(size, size0, rows0))
+                               size_rule=rule, across=rows_at(size, size0, rows0), **rings)
         except PartSolveRefused:  # a mesh the mesher cannot make, or one past the ceiling: the series does without it
             return None
         return entry(size, solved[size], time.perf_counter() - started) if pulled(solved[size]) else None
 
     # a wall laid along its fibres in rows lower than the size asked takes the same rows at a coarser one: the same mesh, which tells nothing
-    alike = any(rows.high < size0 * (1 - 1e-9) for rows in (getattr(first.model, "along", None) or {}).values())
-    for step in range(0 if alike else COARSER, 0, -1):  # the coarser meshes, the coarsest first: each a fraction of the answer's cost
-        made = tried(size0 * RATIO**step)
+    laid = getattr(first.model, "along", None) or {}
+    alike = any(rows.high < size0 * (1 - 1e-9) for rows in laid.values())
+    for step in range(0 if alike else COARSER, 0, -1):  # the coarser meshes, the coarsest first: each a fraction of the answer's cost,
+        try:  # which is most of the job's time where its elements lie along the fibres
+            made = tried(size0 * RATIO**step, in_time if laid else None)
+        except OutOfTime:
+            untimely = "the coarser meshes were left out, since they ran past the time of a job"
+            break
         if made is not None:
             series.append(made)
     series.append(entry(sized(size0), first, float(first.answer.get("seconds") or 0.0)))
@@ -359,7 +366,7 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
     most_finer = PULL_FINER + bool(series[-1]["needed_mm"] and not first.answer["progressive"].get("break_starts_at_one_place"))
     # none is tried past a mesh over whose rows the break spread, which a finer one does the more, nor where even the finest that would
     # be tried is longer than the plies can soften in (ADR-0205 amendment 6)
-    while not alike and sum(e["softens"] for e in series) < 3 and finer < most_finer and not series[-1]["spread"]:
+    while not alike and untimely is None and sum(e["softens"] for e in series) < 3 and finer < most_finer and not series[-1]["spread"]:
         if series[-1]["needed_mm"] and size / RATIO ** (most_finer - finer) > series[-1]["needed_mm"]:
             break
         size = size / RATIO
