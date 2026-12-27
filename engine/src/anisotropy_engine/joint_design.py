@@ -27,7 +27,7 @@ from typing import Callable
 
 from .bolted_design import design_limits as _limits
 from .improve import ranked, short, tried
-from .joint import NOT_WORKED, PLY_KEYS, MissingValues, _layup, describe_joint, joint_from_dict, joint_report, not_bent, peel_of, side_by_side, stated_path, with_bending
+from .joint import NOT_WORKED, PLY_KEYS, MissingValues, _layup, describe_joint, joint_from_dict, joint_report, keeps, not_bent, peel_of, side_by_side, stated_path, with_bending
 from .units import UNIT_SYSTEMS
 
 GOALS = ("failure", "peak")
@@ -290,6 +290,9 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
                     entries.append({"path": f"steps.{k}.load_out_layup", "value": stack(k), "unit": None})
         return {"entries": entries, "table": describe_joint(data, entries, whole)}
 
+    # the load it has to carry is the one asked of it times the factor of safety (ADR-0184 amendment 50)
+    factor_of = lambda table: (table.get("safety") or {}).get("factor", 1.0)  # noqa: E731
+
     def answered(option: dict, plies: int | None, lengths: list[float]) -> dict:
         made = laid(option, plies, lengths)
         report = joint_report(joint_from_dict(made["table"]), bending=False)  # a patch over a cut bends otherwise than a lap does
@@ -320,7 +323,7 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
         long = answered(option, None, [_neat(LONG / near["report"]["adhesives"][0]["equations"]["constants"][0]["lambda"])])
         if long["report"]["adhesives"][0]["breaks"]["load"] is None:
             raise MissingValues("The design is missing: the adhesive's plastic shear strain", ["the adhesive's plastic shear strain, or how many times the elastic one it is"], long["table"])
-        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], held.get("load"), held["transfer_lengths"])
+        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], None if held.get("load") is None else held["load"] * factor_of(long["table"]), held["transfer_lengths"])
         overlap = max(rule["each"], held.get("ledge") or 0.0) * (2 if rule["doubler"] else 1)
         if room is not None and overlap > room * (1 + 1e-9):
             refused = f"The shortest overlap by that rule is {overlap:.4g} {UNIT_SYSTEMS[units]['length'][1]}, which is longer than there is room for"
@@ -355,7 +358,8 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     if not rows:
         raise ValueError(refused or "No bond could be laid out within the limits stated")
     need = held.get("load")
-    carries = [row for row in rows if need is not None and row["load"] >= need]
+    factor = factor_of(rows[0]["table"])
+    carries = [row for row in rows if need is not None and keeps(row["load"], need * factor)]
 
     def pick(among: list[dict]) -> dict:
         top = max(row["load"] for row in among)
@@ -371,10 +375,13 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     others = [pick([row for row in rows if row["name"] == option.get("name")]) for option in choices if (option.get("name") or "") != chosen["name"] and any(row["name"] == option.get("name") for row in rows)]
     line = lambda row: {key: row[key] for key in ("name", "plies", "lengths", "overlap", "long", "load", "first", "fails", "area")} | {"chosen": row is chosen}  # noqa: E731
     steps = chosen["table"]["steps"]
+    bends = None if ladder or "damage" in held else _bends(chosen["table"])
+    if bends is not None and need is not None and bends["load"] is not None:
+        bends["met"] = keeps(bends["load"], need * factor)
     return {"stated": chosen["entries"], "table": chosen["table"], "report": chosen["report"], "chosen": line(chosen), "options": [line(row) for row in (*own, *others)], "worked": taken,
             "steps": [{"length": step["length"], "plies": None if chosen["plies"] is None else k, "thickness": step["load_out_thickness"]} for k, step in enumerate(steps, 1)],
-            "bends": None if ladder or "damage" in held else _bends(chosen["table"]),
-            "need": None if need is None else {"load": need, "met": chosen["load"] >= need, "any": bool(carries)}, "aim": aim,
+            "bends": bends,
+            "need": None if need is None else {"load": need, "met": keeps(chosen["load"], need * factor), "any": bool(carries), **({} if factor == 1 else {"factor": factor, "needs": need * factor})}, "aim": aim,
             "damage": held.get("damage"), "longest": held.get("longest"), "width": held.get("width"), "ledge": held.get("ledge"), "drop": held.get("drop"),
             "units": {"length": UNIT_SYSTEMS[units]["length"][1], "force": UNIT_SYSTEMS[units]["N"][1]},
             "by_plies": [{"name": name, "points": [{"plies": plies, "load": max(row["load"] for row in group)} for (own_name, plies), group in groups.items() if own_name == name]} for name in dict.fromkeys(key[0] for key in groups)] if ladder else [],
