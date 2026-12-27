@@ -82,9 +82,9 @@ export function tellsLoad({ heading, lines }: { heading: string | null; lines: r
 export const cardTellsLoad = (answers: readonly { said: JointSaid; form: JointForm }[], report: JointReport): boolean =>
   answers.some((a) => tellsLoad(a.said, report) || jointFigures(a.said.asks, a.form, report).length > 0);
 
-/** A bonded joint's answer given as text, with how its load was taken and its values after it, or, where it tells no load, the joint it is of. `report` is null where the joint's own is not at hand.
- * `onPage`: the joint is still the one the page shows; where it is not, the answer says so after its values (amendment 61). */
+/** A bonded joint's answer given as text, with the joint it is of, how its load was taken and its values after it, or, where it tells no load, that joint alone. `report` is null where the joint's own is not at hand.
+ * `onPage`: the joint is still the one the page shows; where it is not, the answer says so last (amendment 61). */
 export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null, onPage = true): JointSaid {
   return said.kind !== "answer" ? said : !tellsLoad(said, report) ? withSolved(said, joint, onPage)
-    : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), values: valueRows(joint) }), ...(onPage ? [] : [jointSolvedLine(joint), JOINT_CHANGED])] };
+    : { ...said, lines: [...said.lines, jointSolvedLine(joint), ...usedLines({ taken: jointLoadTaken(joint, report), values: valueRows(joint) }), ...(onPage ? [] : [JOINT_CHANGED])] };
 }
