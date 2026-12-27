@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { modelAsksResults, routeMessage, type ChatState } from "../lib/chat-route";
 import { otherCase, otherCaseLines, solvedCase, type SolvedCase } from "../lib/other-case";
 import { applyMessage } from "../lib/studio-chat";
-import { failureAnswer, failureLevel } from "../lib/result-failure";
+import { failureAnswer, failureLevel, failureVerdict } from "../lib/result-failure";
 import type { Fields } from "../lib/studio-api";
 import { exampleForm } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
@@ -488,3 +488,21 @@ for (const [text, times] of LEVELS_READ) test(`judged at its level: ${text}`, ()
 });
 for (const text of ["Does it hold with 10% overload and 4 plies?", "Does it hold at twice the load and half the thickness?", "Does it hold if I pull it 2 mm at 15 mm wide?", "Does it hold if the thickness is doubled?", "Does it hold at 2 tonnes with a 6 mm hole?", "Assume twice the force on a wider strip. Does it hold?"])
   test(`a level beside another case is still another case: ${text}`, () => assert.notEqual(otherCase(text, form, solved), null));
+
+// Register VR-428 to VR-433: a load per width was dropped, and the question answered at the load solved
+const PER_WIDTH: [string, number, string][] = [["Does it fail at 50 kN/cm?", 125000, "Yes, it fails in tension at 50 kN/cm (125 kN over the 25 mm width)"], ["Does it hold at 1 kN/cm?", 2500, "Yes, the coupon holds in tension at 1 kN/cm (2.5 kN over the 25 mm width)"],
+  ["Does it hold at 1 kN per cm of width?", 2500, "Yes, the coupon holds"], ["Does it hold at 1000 N/mm?", 25000, "No, it fails in tension at 1000 N/mm (25 kN over the 25 mm width)"], ["Does it hold at 1000 newtons per millimetre?", 25000, "No, it fails"], ["Does it hold at 5000 lbf/in?", 5000 * 4.4482216 / 25.4 * 25, "No, it fails"]];
+for (const [text, newtons, verdict] of PER_WIDTH) test(`a load per width is judged over the coupon's width: ${text}`, () => {
+  assert.equal(routeMessage(text, state()).route, "failure");
+  const found = failureAnswer(stored("studio"), text)!, times = failureLevel(text, found.answer).times!;
+  assert.ok(Math.abs(times * 16222.04 / newtons - 1) < 1e-3, `${times}`);
+  assert.ok(failureVerdict(text, found)!.startsWith(verdict), failureVerdict(text, found)!);
+});
+for (const text of ["Max stress at 5 kN/cm?", "What is the largest stress at 700 N/mm?", "Largest stress at 5 kN per cm?", "Does it hold at 2 kN per ply?", "Does it hold at 30 kN/foot?"])
+  test(`a load per width or per anything is never dropped: ${text}`, () => assert.equal(routeMessage(text, state()).route, "other-case"));
+test("a load per area, or per width where there is no one width, is not compared", () => {
+  for (const [name, text] of [["studio", "Does it hold at 200 N per square mm?"], ["studio", "Does it hold at 5 kN/cm2?"], ["studio-plate-clamped", "Does it hold at 1 kN/cm?"]]) {
+    const found = failureAnswer(stored(name), text)!;
+    assert.match(failureVerdict(text, found)!, /^Not compared at /, text);
+  }
+});

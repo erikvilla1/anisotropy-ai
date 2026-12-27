@@ -4,3 +4,4 @@ Changed: whether a coupon or a plate holds is answered with the loading and the 
 Changed: on the coupon page every value read from a result opens with the loading and the load it was solved for, "In tension at 1 mm, 16,220 N", whatever the question named (ADR-0099 amendment 20).
 Fixed: on the coupon page, whether the coupon holds under another kind of loading than the one solved (compression, bending, shear, torsion, an impact, a repeated load, a pressure, buckling) is no longer answered from the result shown (ADR-0099 amendment 20).
 Fixed: a load said in tonnes, kilograms or daN, as an overload or an increase, or a pull said as "pull it 2 mm", is judged at that load, a mass as its weight (ADR-0099 amendment 20).
+Fixed: a load per width ("50 kN/cm", "1 kN per cm") is judged over the coupon's own width, with the total shown, and is never dropped (ADR-0099 amendment 20).

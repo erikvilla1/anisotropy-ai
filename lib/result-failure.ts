@@ -65,11 +65,21 @@ export function missingLine(missing: string): string {
     : `${missing} is not in this result, so the governing criterion is shown.`;
 }
 
+/** The width in mm of a coupon as wide at its middle as at its ends; undefined for another shape, a plate or an imported model. */
+function widthOf(fields: Fields): number | undefined {
+  const { nodes } = fields.mesh, unit = unitOf(fields.labels.length ?? "");
+  if (loadingOf(fields) === null || !nodes.length || unit?.[1] !== "length") return undefined;
+  const range = (of: readonly (readonly number[])[], axis: number) => of.reduce(([low, high], n) => [Math.min(low, n[axis]), Math.max(high, n[axis])], [Infinity, -Infinity]);
+  const [low, high] = range(nodes, 0), [bottom, top] = range(nodes, 1), middle = (bottom + top) / 2;
+  const [left, right] = range(nodes.filter((n) => Math.abs(n[1] - middle) <= 0.05 * (top - bottom)), 0);
+  return high > low && Math.abs(right - left - (high - low)) <= 0.005 * (high - low) ? (high - low) * unit[2] : undefined;
+}
+
 /** The package's answer for a question of failure; null for a result solved before the package wrote one. */
 export function failureAnswer(fields: Fields, text: string): FailureAnswer | null {
-  const answer = answerOf(fields);
-  if (!answer) return null;
-  const named = criterionNamed(text);
+  const held = answerOf(fields);
+  if (!held) return null;
+  const answer = { ...held, widthMm: widthOf(fields) }, named = criterionNamed(text);
   const row = named ? answer.rows.find((r) => r.criterion === named) : undefined;
   return { answer, row: row ?? answer.earliest, missing: named && !row ? CRITERION_NAMES[named] ?? named : null, loading: loadingOf(fields) };
 }
@@ -122,11 +132,13 @@ const ownLoads = (answer: Answer): OwnLoads => (loads) => {
 };
 /** A mass borne, in newtons by the kilogram. */
 const G = 9.80665;
-/** A mass stated as a load is its weight, which is said beside it: "2 tonnes (19.61 kN)". */
-const asWeight = (asked: AskedLevel): AskedLevel => ({ ...asked, quantities: asked.quantities.map((q) => q.dimension !== "mass" ? q
+/** A mass stated as a load is its weight, and a load per width is that times the coupon's width; each is said beside it: "2 tonnes (19.61 kN)",
+ * "50 kN/cm (125 kN over the 25 mm width)". One per width stays as it is where the width is not one, and is then not compared. */
+const asForce = (asked: AskedLevel, width: number | undefined): AskedLevel => ({ ...asked, quantities: asked.quantities.map((q) => q.dimension === "running load" && width
+  ? { ...q, dimension: "force", base: q.base * width, words: `${q.words} (${shown(q.base * width / 1e3, 4)} kN over the ${shown(width, 4)} mm width)` } : q.dimension !== "mass" ? q
   : { ...q, dimension: "force", base: q.base * G, words: `${q.words} (${shown(q.base * G / 1e3, 4)} kN)` }) });
 function failureLevelOf(stated: AskedLevel, answer: Answer): FailureLevel {
-  const asked = asWeight(stated);
+  const asked = asForce(stated, answer.widthMm);
   const applied = appliedOf(answer);
   const times = asked.of && !asked.quantities.length ? null : multipleOf(asked, applied);
   const other = namesLevel(asked) && (times === null || Math.abs(times - 1) > 0.005);

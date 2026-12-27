@@ -33,10 +33,11 @@ const UNITS: Record<string, [string, Dimension, number]> = {
   kip: ["kip", "force", LBF * 1e3], kips: ["kip", "force", LBF * 1e3], kgf: ["kgf", "force", G], dan: ["daN", "force", 10],
   "n/mm": ["N/mm", "running load", 1], "n/m": ["N/m", "running load", 1e-3], "kn/m": ["kN/m", "running load", 1], "kn/mm": ["kN/mm", "running load", 1e3],
   "lbf/in": ["lbf/in", "running load", LBF / 25.4], "lb/in": ["lbf/in", "running load", LBF / 25.4], "lbs/in": ["lbf/in", "running load", LBF / 25.4],
+  "n/cm": ["N/cm", "running load", 0.1], "kn/cm": ["kN/cm", "running load", 100], "lbf/ft": ["lbf/ft", "running load", LBF / 304.8], "lb/ft": ["lbf/ft", "running load", LBF / 304.8], "lbs/ft": ["lbf/ft", "running load", LBF / 304.8],
   pli: ["lbf/in", "running load", LBF / 25.4], "kip/in": ["kip/in", "running load", LBF * 1e3 / 25.4], "kips/in": ["kip/in", "running load", LBF * 1e3 / 25.4],
   pa: ["Pa", "pressure", 1e-3], kpa: ["kPa", "pressure", 1], mpa: ["MPa", "pressure", 1e3], gpa: ["GPa", "pressure", 1e6], psi: ["psi", "pressure", 6.894757293168361],
   ksi: ["ksi", "pressure", 6894.757293168361], bar: ["bar", "pressure", 100], mbar: ["mbar", "pressure", 0.1], atm: ["atm", "pressure", 101.325],
-  "n/mm2": ["N/mm²", "pressure", 1e3], "kn/m2": ["kN/m²", "pressure", 1], "n/m2": ["N/m²", "pressure", 1e-3], "kn/mm2": ["kN/mm²", "pressure", 1e6], psf: ["psf", "pressure", 0.04788025898],
+  "n/mm2": ["N/mm²", "pressure", 1e3], "kn/m2": ["kN/m²", "pressure", 1], "n/cm2": ["N/cm²", "pressure", 10], "kn/cm2": ["kN/cm²", "pressure", 1e4], "n/m2": ["N/m²", "pressure", 1e-3], "kn/mm2": ["kN/mm²", "pressure", 1e6], psf: ["psf", "pressure", 0.04788025898],
   nm: ["N·m", "moment", 1e3], nmm: ["N·mm", "moment", 1], knm: ["kN·m", "moment", 1e6], knmm: ["kN·mm", "moment", 1e3],
   lbfin: ["lbf·in", "moment", LBF * 25.4], lbin: ["lbf·in", "moment", LBF * 25.4], inlbf: ["lbf·in", "moment", LBF * 25.4], inlb: ["lbf·in", "moment", LBF * 25.4],
   lbfft: ["lbf·ft", "moment", LBF * 304.8], lbft: ["lbf·ft", "moment", LBF * 304.8], ftlbf: ["lbf·ft", "moment", LBF * 304.8], ftlb: ["lbf·ft", "moment", LBF * 304.8],
@@ -47,7 +48,7 @@ const UNITS: Record<string, [string, Dimension, number]> = {
   tonne: ["tonnes", "mass", 1e3], tonnes: ["tonnes", "mass", 1e3], metricton: ["tonnes", "mass", 1e3], metrictons: ["tonnes", "mass", 1e3], // a bare "ton" is one of three
 };
 const J = "[\\s·.*-]?"; // what joins the two units of a moment
-const UNIT_SOURCE = String.raw`(?:k?n${J}mm\/mm|n${J}m\/m|k?n\/mm(?:\^?2|²)|k?n\/m(?:\^?2|²)|m\/s(?:\^?2|²)|k?n\/m{1,2}|(?:kips?|lbf?s?|lbs)\/in(?:ch)?|k?n[·.*-]?mm?|lbf?${J}(?:in|ft)|(?:in|ft)${J}lbf?|`
+const UNIT_SOURCE = String.raw`(?:k?n${J}mm\/mm|n${J}m\/m|k?n\/mm(?:\^?2|²)|k?n\/c?m(?:\^?2|²)|m\/s(?:\^?2|²)|k?n\/(?:cm|m{1,2})|lb(?:f|s)?\/ft|(?:kips?|lbf?s?|lbs)\/in(?:ch)?|k?n[·.*-]?mm?|lbf?${J}(?:in|ft)|(?:in|ft)${J}lbf?|`
   + String.raw`k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|kgs?|dan|kilo(?:gram)?s?|tonnes?|metric\s+tons?|pli|[kmg]?pa|psi|ksi|psf|m?bar|atm|g['’]?s?|mm|cm|m|inch(?:es)?|in)(?![\w/²·^])`;
 const QUANTITY = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s*-?(${UNIT_SOURCE})`, "gi");
 
@@ -69,9 +70,14 @@ const print = (value: number): string => String(Number(value.toPrecision(4)));
 const figure = (said: string): string => { const value = readWorded(said); return Number.isFinite(value) ? print(value) : said; };
 const UNIT_WORDS: [RegExp, string][] = [[/^millimet(?:er|re)s?$/i, "mm"], [/^centimet(?:er|re)s?$/i, "cm"], [/^kilonewtons?$/i, "kN"]];
 const IN_WORDS = new RegExp(String.raw`(?:(${WORDED_SOURCE}|${SHARE_WORDS_SOURCE})[\s-]+(?:of\s+)?(?:an?\s+)?)?\b(millimet(?:er|re)s?|centimet(?:er|re)s?|kilonewtons?|newtons?|mm|cm|kn|kips?|inch(?:es)?)\b(?!\s*\/)`, "gi");
+/** A force said of each length or area, "2 kN per cm of width", is the unit written with a stroke: it is never the force alone. */
+const PER = /\b(k?n|(?:kilo)?newtons?|lbf|lbs?|pounds|kips?)\s+(?:per|(?:for|on|over)\s+(?:each|every))\s+(square\s+)?(mm|cm|m|in|ft|millimet(?:er|re)|centimet(?:er|re)|met(?:er|re)|inch|foot)\b(\s*(?:²|\^2|2\b|squared\b))?(?:\s+of\s+(?:the\s+|its\s+)?(?:coupon\s+)?width\b)?/gi;
+const LENGTHS: [RegExp, string][] = [[/^milli/i, "mm"], [/^centi/i, "cm"], [/^met/i, "m"], [/^inch/i, "in"], [/^foot/i, "ft"]];
+const stroked = (text: string): string => text.replace(PER, (whole, force: string, square: string, length: string, squared: string) =>
+  `${/^kilo/i.test(force) ? "kN" : /^newton/i.test(force) ? "N" : /^(?:pound|lb)/i.test(force) ? "lbf" : force}/${LENGTHS.find(([word]) => word.test(length))?.[1] ?? length}${square || squared ? "²" : ""}`.padEnd(whole.length));
 /** The text with a load or a movement written in words put in figures ("half a millimetre" is "0.5 mm"), as long as before, so a place in
  * it is the same place in the text as typed. */
-export const unitsInFigures = (text: string): string => text.replace(IN_WORDS, (whole, said: string | undefined, unit: string) =>
+export const unitsInFigures = (text: string): string => stroked(text).replace(IN_WORDS, (whole, said: string | undefined, unit: string) =>
   `${said ? `${figure(said)} ` : ""}${UNIT_WORDS.find(([word]) => word.test(unit))?.[1] ?? unit}`.padEnd(whole.length));
 
 /** Every load, or movement, a text states with a unit, in the order written. */
