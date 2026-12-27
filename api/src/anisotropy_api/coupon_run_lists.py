@@ -282,8 +282,8 @@ def held_by(content: dict[str, Any], after: dict[str, Any], steps: list[dict[str
     lists, before, labels = setup_tools.lists_of(after), setup_tools.lists_of(content), setup_tools.unit_labels(form)
     lines = [str(s.get("line")) for s in steps]
     for name, words in (("supports", setup_tools.support_line), ("loads", setup_tools.load_line)):
-        out += [line for entry in lists.get(name) or [] if entry in (before.get(name) or []) and not any(told.startswith(line := words(entry, labels)) for told in lines)
-                for line in [words(entry, labels)]]
+        kept = [words(entry, labels) for entry in lists.get(name) or [] if entry in (before.get(name) or [])]
+        out += [line for line in kept if not any(told.startswith(line) for told in lines)]
     done = {*SIZES, *plies, "ply_thickness", "library", "own_E", "own_nu", *CONSTANTS, "control", "value"}
     for key in form:  # any other row the run is sent, by its own label, so that none is silent
         if key in taken and key not in done and not _is_default(key, form):
@@ -324,7 +324,6 @@ def _folded(after: dict[str, Any], every: bool) -> list[dict[str, str]]:
         out.append({"how": "library", "says": f"The {what} of {material.name}, the library's"})
     if every:
         return out
-    form.get("test") == setup_tools.plate_test()
     blank = [words for key, words in list(SIZES.items())[:3] if key not in form]
     if form.get("test") in (None, setup_tools.DOGBONE_TEST) and form.get("standard", "").lower() != "none" and blank:
         out.append({"how": "standard", "says": f"The {' and the '.join(blank)}, from ASTM D3039 where its table has the layup; else the check asks for it"})
