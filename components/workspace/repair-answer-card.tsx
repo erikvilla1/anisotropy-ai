@@ -9,6 +9,7 @@ import { shown, statedGroups, unitText, valueAt, type RepairReport, type RepairV
 import { sliceWords } from "@/lib/repair";
 import { fromSlice, repairAssumptions, repairCardWords, repairFigures, repairMethod, repairWorkingTable, sliceLines, type RepairCardAnswer, type RepairFigure, type RepairWorked, type SliceLines } from "@/lib/repair-card";
 import type { PlanAnswer } from "@/lib/plan-kinds";
+import { repairSolvedFor } from "@/lib/repair-other-case";
 import { keepUnits } from "@/lib/number-format";
 import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot, useWidth, type PlotSeries } from "./card-plot";
@@ -128,7 +129,7 @@ export function RepairAnswerCard({ worked, answers, prose, old, read, actions }:
   if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
   const table = repairWorkingTable(report), taken = repairAssumptions(worked);
   return (
-    <AnswerCard testId="repair-card" answers={said} method={repairMethod(answers[0]?.asks ?? "shear", worked)} figures={figures.map(draw)} old={old} actions={actions} folds={[
+    <AnswerCard testId="repair-card" answers={said} method={repairMethod(answers[0]?.asks ?? "shear", worked)} solvedFor={repairSolvedFor(worked.repair)} figures={figures.map(draw)} old={old} actions={actions} folds={[
       { title: "Values", testId: "repair-card-fold-values", body: <Values worked={worked} read={read} /> },
       ...(table ? [{ title: "Steps", testId: "repair-card-fold-steps", body: (
         <div className="ac-working">

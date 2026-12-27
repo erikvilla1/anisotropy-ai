@@ -32,7 +32,7 @@ const answered = (onFlow: OnFlow, n: number, given: PlanAnswer, more: Partial<Ki
 const CHANGED: PlanAnswer = { state: "failed", heading: "The repair changed before this was answered", more: [], note: null };
 const asAnswer = (a: RepairCardAnswer): PlanAnswer => ({ state: "done", heading: a.heading, more: a.lines, note: null, question: a.question, asks: a.asks, form: a.form });
 /** What could not be answered, named: a result the page has not worked says what it needs, and any other question is said not to be worked here. */
-const gap = (said: RepairSaid): PlanAnswer => ({ state: "failed", ...(said.kind === "none" ? { heading: said.heading, more: said.lines } : { heading: "That question is not worked for a repair yet", more: [] }), note: null });
+const gap = (said: RepairSaid): PlanAnswer => ({ state: "failed", ...(said.kind === "none" || said.kind === "other-case" ? { heading: said.heading, more: said.lines } : { heading: "That question is not worked for a repair yet", more: [] }), note: null });
 
 /** Carries an approved plan on the page, and gives its steps as they stand. A plies' run (amendment 8) takes minutes, so the page starts it
  * as its own job once every step before it is done on the repair the plan left, follows it as the page follows its own, and reports it as
@@ -82,7 +82,7 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = []
       if (!leftNow) { answered(onFlow, 0, CHANGED); return; }
       if (!ready || views.some((v) => v.state === "failed")) return;
       const held = heldOf(ctx), before = last.filter((a) => !["carries", "bond"].includes(a.asks));
-      const found = (before.length ? before : [null]).map((again) => questionAnswered(again?.question ?? "", again && again.form !== "explanation" ? again.form : "number", held).found);
+      const found = (before.length ? before : [null]).map((again) => questionAnswered(again?.question ?? "", again && again.form !== "explanation" ? again.form : "number", held, true).found);
       const lead = found.find(isCard), was = flow.repairBefore && lead ? beforeSaid(flow.repairBefore.report, ctx.answer!.report, lead.asks) : null;
       const [first, ...also] = saidOnce(found.map((f) => (isCard(f) ? asAnswer(f === lead && was ? { ...f, lines: [...f.lines, was] } : f) : gap(f))), (a) => a.heading);
       answered(onFlow, 0, also.length ? { ...first, also } : first, { repairWorked: repairWorked(ctx.answer!, held.slice) });
@@ -99,7 +99,7 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = []
       asking.current.add(step.n);
       const question = step.question ?? plan.ask;
       if (talk) {
-        const held = heldOf(ctx), { found, explains } = questionAnswered(question, formOf(step.change?.form), held), kept = { repairWorked: repairWorked(ctx.answer!, held.slice) };
+        const held = heldOf(ctx), { found, explains } = questionAnswered(question, formOf(step.change?.form), held, true), kept = { repairWorked: repairWorked(ctx.answer!, held.slice) };
         if (isCard(found) && !explains) { answered(onFlow, step.n, asAnswer(found), kept); continue; }
         if (!isCard(found) && !explains) { answered(onFlow, step.n, gap(found)); continue; }
         answered(onFlow, step.n, { state: "running", heading: null, more: [], note: null });

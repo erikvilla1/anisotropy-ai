@@ -472,6 +472,7 @@ export function WingChat() {
                       onPick={(row) => e.search && update(e.id, { picked: row.rank, preview: wingFoundPreview(e.search, row) })}
                       onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => (suggest.message ? send(suggest.message) : suggest.panel ? openPanel(suggest.panel) : undefined)} />
                   )}
+                  {e.role === "assistant" && e.said.solvedFor && !e.waiting ? <p className="chat-note" data-testid="chat-solved-for">{keepUnits(e.said.solvedFor)}</p> : null}
                 </div>
               </div>
             ))}

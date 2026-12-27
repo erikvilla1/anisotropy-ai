@@ -625,6 +625,22 @@ test("the patch analysis is answered, its largest shear marked on the 3D repair,
   await expect(peak.getByTestId("repair-chat-heading")).not.toHaveText(title);
 });
 
+test("a question of another repair is told which repair the result is for, and an answer says which repair it was read from (ADR-0136 amendment 13)", async ({ page }) => {
+  await playRepairs(page);
+  await openExample(page);
+  for (const question of ["What is the elastic limit with a bondline of 0.3 mm?", "What is the largest shear stress at twice the load?", "What should I change if the hole is 60 mm?"]) {
+    const told = await ask(page, question);
+    await expect(told).toHaveAttribute("data-kind", "other-case");
+    await expect(told).toContainText("The repair worked: a flush repair, deepest cut 25 mm, 4 steps each 12.5 mm");
+    await expect(told).not.toContainText("12.65");
+    await expect(told).not.toContainText("237.1");
+  }
+  const answer = await ask(page, "What is the largest shear stress with 4 steps?");
+  await expect(answer.getByTestId("repair-chat-heading")).toContainText("12.65 MPa");
+  await expect(answer.getByTestId("chat-solved-for")).toContainText("Solved for: a flush repair, deepest cut 25 mm, 4 steps each 12.5 mm");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/repair-other-case.png` });
+});
+
 test("the plies' largest stress and the first ply are answered as a ply's and marked on that ply of the 3D repair (ADR-0136 amendment)", async ({ page }) => {
   await playRepairs(page);
   await openExample(page);

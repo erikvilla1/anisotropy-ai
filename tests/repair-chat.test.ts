@@ -12,6 +12,12 @@ import {
 import { bannedIn } from "../lib/studio-copy";
 import { elasticSentence } from "../lib/repair-card";
 
+import { isCard, questionAnswered } from "../lib/repair-card";
+/** What a message is read as, without the message itself, which every ask answered from the result keeps (ADR-0136 amendment 13). */
+const without = ({ text: _, ...ask }: RepairAsk): RepairAsk => ask;
+const readAs = (...of: Parameters<typeof readRepairAsk>) => without(readRepairAsk(...of));
+const routed = (...of: Parameters<typeof routeRepairAsk>) => without(routeRepairAsk(...of));
+
 // The repair's chat (ADR-0136): what the page reads in a message by its own patterns, and how it answers from the engine's report and
 // the solved slice. The answers, the previews, the sweep and its check are the engine's and the solver's own, written by
 // scripts/repair-choices.py and checked against the API by api/tests/test_repairs_api.py.
@@ -159,9 +165,9 @@ test("a fragment takes its question, its sweep or its change from the message be
   assert.deepEqual((readRepairAsk("try 0.1", "flush", set) as typeof set).change, { action: "set", quantity: "bondline", value: 0.1 });
   // A value of another kind, a message that says more than a value, or no message before, is read on its own.
   assert.deepEqual(changeOf("200 N/mm").change, (readRepairAsk("200 N/mm", "flush", set) as typeof set).change);
-  assert.deepEqual(readRepairAsk("and at 10 mm?", "flush", elastic), readRepairAsk("and at 10 mm?"));
+  assert.deepEqual(readAs("and at 10 mm?", "flush", elastic), readAs("and at 10 mm?"));
   assert.deepEqual(changeOf("add a step", "flush").change, (readRepairAsk("add a step", "flush", elastic) as typeof set).change);
-  assert.deepEqual(readRepairAsk("and at 250?"), readRepairAsk("and at 250?", "flush", undefined));
+  assert.deepEqual(readAs("and at 250?"), readAs("and at 250?", "flush", undefined));
 });
 
 test("a sweep reads its quantity, its range and the load, each with its unit", () => {
@@ -319,7 +325,7 @@ test("when the bond lets go is answered from the bond followed, never as a stren
 
 test("the bond is followed on a command, when the repair states what that needs (ADR-0140)", () => {
   for (const message of ["follow the bond", "follow the bond until it lets go", "run the bond to failure", "run a progressive failure analysis", "progressive failure", "take the bond to failure"]) {
-    assert.deepEqual(readRepairAsk(message), { route: "repair-command", command: "bond" }, message);
+    assert.deepEqual(readAs(message), { route: "repair-command", command: "bond" }, message);
   }
   const started = say("follow the bond", CAN_FOLLOW);
   assert.deepEqual([started.kind, started.heading, started.panel], ["bond", "Following the bond until it lets go", "repair-solve"]);
@@ -327,14 +333,14 @@ test("the bond is followed on a command, when the repair states what that needs 
   assert.deepEqual([needs.kind, needs.heading, needs.panel], ["none", "The bond cannot be followed yet", "repair-solve"]);
   assert.equal(say("follow the bond").heading, "The bond cannot be followed here");
   // the slice is still solved by its own command, and a change of the bondline is still a change
-  assert.deepEqual(readRepairAsk("solve the slice"), { route: "repair-command", command: "solve" });
+  assert.deepEqual(readAs("solve the slice"), { route: "repair-command", command: "solve" });
   assert.equal(readRepairAsk("make the bondline 0.2 mm").route, "repair-change");
 });
 
 test("the bond is set against the plies with the earlier named first, a fragment asks where, and a fracture energy is never read as the load (ADR-0140)", () => {
   // "does the bond fail before the plies?" opens with No where a ply of the solved slice comes first (criterion 1)
-  assert.deepEqual(readRepairAsk("does the bond fail before the plies?"), { route: "repair-result", topic: "bond", plies: "yes-no" });
-  assert.deepEqual(readRepairAsk("which fails first, the bond or the plies"), { route: "repair-result", topic: "bond", plies: "which" });
+  assert.deepEqual(readAs("does the bond fail before the plies?"), { route: "repair-result", topic: "bond", plies: "yes-no" });
+  assert.deepEqual(readAs("which fails first, the bond or the plies"), { route: "repair-result", topic: "bond", plies: "which" });
   const no = say("does the bond fail before the plies?", FOLLOWED);
   assert.equal(no.heading, "No: a ply reaches a strength first, at 460.3 N/mm");
   assert.match(no.lines[0], /^Laminate ply 6 \(−45°\), in the solved slice\. The bond lets go later in this model, at 1,321 N\/mm, with every ply kept elastic\.$/);
@@ -351,11 +357,11 @@ test("the bond is set against the plies with the earlier named first, a fragment
   assert.match(alone.heading, /^The bond lets go at 1,321 N\/mm in this model; the plies' loads are not worked here$/);
   // "and where?" after a question of the bond is where it first softens
   const asked = readRepairAsk("when does the bond let go?");
-  assert.deepEqual(readRepairAsk("and where?", "flush", asked), { route: "repair-result", topic: "bond", onset: true });
+  assert.deepEqual(readAs("and where?", "flush", asked), { route: "repair-result", topic: "bond", onset: true });
   assert.equal(readRepairAsk("and where?", "flush").route, "repair-reference");
   // more of the words a user has for it
   for (const message of ["how much of the bond has failed", "has the adhesive failed", "will the adhesive fail"]) assert.equal((readRepairAsk(message) as { topic?: string }).topic, "bond", message);
-  assert.deepEqual(readRepairAsk("what is the damage initiation load"), { route: "repair-result", topic: "bond", onset: true });
+  assert.deepEqual(readAs("what is the damage initiation load"), { route: "repair-result", topic: "bond", onset: true });
   // a fracture energy is written in the load's unit: the chat changes neither energy and never reads one as the load
   for (const message of ["set the peel fracture energy to 0.3 N/mm", "make GIIc 3", "change the shear toughness to 2.5 N/mm"]) {
     const read = readRepairAsk(message);
@@ -409,7 +415,7 @@ test("the load the repair carries is answered from the run with the plies damagi
   // asked as a load, however it is named: the largest, the maximum, the ultimate, the failure load, how much it takes
   const asks = ["what is the largest load it carries", "whats teh max load", "ultimate load?", "what is the failure load", "how much load can the repair take",
     "how much can it carry", "what load does it carry before it fails", "load capacity", "when does the repair fail"];
-  for (const message of asks) assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "carries" }, message);
+  for (const message of asks) assert.deepEqual(readAs(message), { route: "repair-result", topic: "carries" }, message);
   const carries = say("what is the largest load it carries", CARRIED);
   assert.deepEqual([carries.kind, carries.heading, carries.panel, carries.offer], ["result", "This mesh gives 1,164 N/mm in this model", "repair-solve", undefined]);
   assert.deepEqual(carries.lines, ["It holds 1,164 N/mm and does not hold 1,169 N/mm.", "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED,
@@ -441,7 +447,7 @@ test("the load the repair carries is answered from the run with the plies damagi
   assert.equal(say("what load does the bond let go at", CARRIED).heading, "The bond lets go at 1,321 N/mm in this model");
   assert.equal(say("what is the bond failure load", CARRIED).heading, "The bond lets go at 1,321 N/mm in this model");
   assert.equal(say("how much does the patch carry", CARRIED).heading, "The patch carries 53.04 of the 100 N/mm at the middle");
-  assert.deepEqual(readRepairAsk("largest load that stays elastic"), { route: "repair-result", topic: "elastic" });
+  assert.deepEqual(readAs("largest load that stays elastic"), { route: "repair-result", topic: "elastic" });
   assert.equal(readRepairAsk("can it carry 200 N/mm?").route === "repair-result" && (readRepairAsk("can it carry 200 N/mm?") as { topic: string }).topic, "verdict");
   assert.equal(readRepairAsk("set the load to 300 N/mm").route, "repair-change");
 });
@@ -457,7 +463,7 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
     `This mesh gives 1,164 N/mm in this model. ${CARRIES_IS_NOT_THE_STRENGTH}`,
   ]);
   for (const message of ["which plies crack", "what gives", "where is the matrix cracking", "what breaks in the plies"]) assert.equal(say(message, CARRIED).heading, failed.heading, message);
-  assert.deepEqual(readRepairAsk("do the fibres break"), { route: "repair-result", topic: "carries", failed: true, crack: "fibre" });
+  assert.deepEqual(readAs("do the fibres break"), { route: "repair-result", topic: "carries", failed: true, crack: "fibre" });
   assert.equal(say("do the fibers break", CARRIED).heading, "Yes: fibres are broken in 13 elements at 1,164 N/mm");
   assert.equal(say("does the matrix crack?", CARRIED).heading, "Yes: the matrix is cracked in 4,555 elements at 1,164 N/mm");
   const whole = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, plies: PLIES.at_held.plies.filter((row) => row.crack === "matrix") } } };
@@ -487,7 +493,7 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
 
 test("the repair is carried on a command, when it states what that needs, and one run at a time (ADR-0141)", () => {
   for (const message of ["carry it until it cannot hold the load", "carry the repair", "run the ply damage", "carry it again", "follow the damage in the plies", "load it until it cannot hold"]) {
-    assert.deepEqual(readRepairAsk(message), { route: "repair-command", command: "plies" }, message);
+    assert.deepEqual(readAs(message), { route: "repair-command", command: "plies" }, message);
   }
   const started = say("carry the repair", CAN_CARRY);
   assert.deepEqual([started.kind, started.heading, started.panel], ["plies", "Carrying the repair until it cannot hold the load", "repair-solve"]);
@@ -499,16 +505,16 @@ test("the repair is carried on a command, when it states what that needs, and on
   assert.equal(say("carry the repair").heading, "The repair cannot be carried to that load here");
   // a question of it is not a command, and the bond's own run keeps its words
   assert.equal(readRepairAsk("how long does it take to carry the repair?").route === "repair-command", false);
-  assert.deepEqual(readRepairAsk("follow the bond"), { route: "repair-command", command: "bond" });
+  assert.deepEqual(readAs("follow the bond"), { route: "repair-command", command: "bond" });
 });
 
 test("a command is started or pointed to, and what cannot be read is said with examples", () => {
-  for (const message of ["solve the slice", "solve it", "Solve", "run the finite element check", "please solve the slice"]) assert.deepEqual(readRepairAsk(message), { route: "repair-command", command: "solve" }, message);
+  for (const message of ["solve the slice", "solve it", "Solve", "run the finite element check", "please solve the slice"]) assert.deepEqual(readAs(message), { route: "repair-command", command: "solve" }, message);
   assert.equal(say("solve the slice").kind, "solve");
   assert.deepEqual([say("solve the slice", { ...HAND, needs: [{ path: "adhesive.poisson", words: "the adhesive's Poisson's ratio" }] }).kind], ["none"]);
   assert.deepEqual([say("open the report").offer, say("open the report").panel], ["report", "repair-report"]);
   assert.equal(say("download the step file").heading, "The STEP file is built in Report and shape");
-  for (const message of ["undo", "undo that", "revert", "go back"]) assert.deepEqual(readRepairAsk(message), { route: "repair-command", command: "undo" }, message);
+  for (const message of ["undo", "undo that", "revert", "go back"]) assert.deepEqual(readAs(message), { route: "repair-command", command: "undo" }, message);
   for (const message of ["hello", "thanks", "asdf"]) {
     assert.equal(readRepairAsk(message).route, "repair-unread", message);
     assert.deepEqual(say(message).lines, [REPAIR_EXAMPLES]);
@@ -610,18 +616,18 @@ test("where a repair fails first and in which ply is read from the run that carr
 
 test("grips, a gauge or a weave stated in a sentence go to the plan, and with no model nothing starts without them (ADR-0219)", () => {
   const gripped = "Grip the strip at its ends 200 mm apart, read the strain over a 40 mm gauge on the back face, and carry it until it cannot hold the load";
-  assert.deepEqual(readRepairAsk(gripped), { route: "repair-unread", states: ["held", "gauge"] }, "the run never starts with the grips and the gauge dropped");
+  assert.deepEqual(readAs(gripped), { route: "repair-unread", states: ["held", "gauge"] }, "the run never starts with the grips and the gauge dropped");
   assert.equal(asksRepairPlan(gripped), true);
-  assert.deepEqual(readRepairAsk("read the strain over a 40 mm gauge on the front face"), { route: "repair-unread", states: ["gauge"] });
-  assert.deepEqual(readRepairAsk("make the patch plies a woven fabric"), { route: "repair-unread", states: ["weave"] });
-  assert.deepEqual(readRepairAsk("mount it in the test machine grips and put an extensometer on the back face"), { route: "repair-unread", states: ["held", "gauge"] });
+  assert.deepEqual(readAs("read the strain over a 40 mm gauge on the front face"), { route: "repair-unread", states: ["gauge"] });
+  assert.deepEqual(readAs("make the patch plies a woven fabric"), { route: "repair-unread", states: ["weave"] });
+  assert.deepEqual(readAs("mount it in the test machine grips and put an extensometer on the back face"), { route: "repair-unread", states: ["held", "gauge"] });
   assert.equal(asksRepairPlan("make the step length 12 mm and grip it at its ends"), true, "a change with grips is one plan");
   // a question of them is asked, never planned; a command without them is as before
   for (const asked of ["what is a gauge length", "what strain does the gauge read?", "is the laminate woven?", "explain the grips"]) {
     assert.deepEqual(setupOf(asked), [], asked);
     assert.equal(asksRepairPlan(asked), false, asked);
   }
-  assert.deepEqual(readRepairAsk("carry it until it cannot hold the load"), { route: "repair-command", command: "plies" });
+  assert.deepEqual(readAs("carry it until it cannot hold the load"), { route: "repair-command", command: "plies" });
   assert.deepEqual(setupOf("the gauge modulus"), [], "a gauge named with no length and nothing done to it states nothing");
   const said = repairAnswer(readRepairAsk(gripped), {} as RepairHeld);
   assert.equal(said.kind, "redirect");
@@ -669,4 +675,56 @@ test("what a repair carries under a push is never answered with the load it carr
   const light: RepairHeld = { ...HAND, report: { ...ANSWER.report, lap: { ...ANSWER.report.lap, load: -0.4 * limit } } };
   assert.match(say("Is the repair strong enough at twice this load?", light).lines[0], /^By hand, the adhesive is still elastic at −/);
   assert.match(elasticSentence(light.report!)!, /^The adhesive stays elastic at −/);
+});
+
+test("a question of another repair than the one worked is never answered from this one (ADR-0136 amendment 13)", () => {
+  for (const question of [
+    "What is the largest shear stress if the overlap per step is 25 mm?", "What is the largest shear stress if each step is 6 mm?", "What is the largest shear stress with 8 steps?",
+    "What is the elastic limit with a bondline of 0.3 mm?", "What is the largest shear stress if the bondline is twice as thick?", "What is the largest shear stress at 200 N/mm?",
+    "What is the largest shear stress at twice the load?", "What is the peel stress at 200 N/mm?", "What is the elastic limit if the patch is T300/5208?",
+    "What is the elastic limit with a paste adhesive?", "What is the elastic limit if the adhesive is EA 9394?", "What is the largest shear stress if the laminate is [0/90]2s?",
+    "How much load can it carry if the damage is 50 mm across?", "What is the largest shear stress if the hole is twice as big?", "When does the bond let go if each step is 6 mm?",
+    "How much load can it carry at 82 degrees C?", "What is the elastic limit if it is hot and wet?", "Which ply fails first if the patch is all zeros?",
+    "Is the repair strong enough if the panel is 100 mm wide?", "What would the peak shear be with a 6 mm step?", "How much load can it carry with five steps?",
+    "What is the elastic limit with 0.3 mm of adhesive?", "What is the peak shear stress if the load is doubled?", "Which ply fails first in a [0/90]2s laminate?",
+    "What is the peel stress with a stiffer adhesive?", "What is the elastic limit if the adhesive modulus is 3 GPa?", "When does the bond let go with a shear strength of 40 MPa?",
+    "What is the largest shear without the cover ply?", "What is the elastic limit if the laminate is glass?", "How much load can it carry with a 2 in hole?",
+    "What is the largest shear stress in compression?", "What is the peel stress at 1 kN/m2?", "What had failed at 800 N/mm?",
+    "What is the elastic limit at minus fifty degrees?", "How much load does the patch carry at 250 N/mm?", "What is the largest shear stress after fatigue?",
+    "Does it stay elastic if the bondline is thinner?", "What fails first with two plies per step?", "What is the elastic limit if the patch is steel?",
+    "What is the peak shear if it is a patch bonded on top?", "What is the largest shear stress with the steps half as long?",     "Is it strong enough with one more step?", "What should I change if the hole is 60 mm?", "What is the elastic limit of a scarf repair?",
+    "What is the peak shear if the panel is 50 mm wide?", "How much load can the repair carry if I use AS4/8552?", "What is the largest shear stress if the overlap is 20 mm?",
+    "What is the elastic limit when the glue is Hysol EA 9309?", "Show me the working for a 0.25 mm bondline", "What is the largest shear with a 1 mm thick laminate?"]) {
+    const said = say(question, CARRIED);
+    assert.equal(said.kind, "other-case", question);
+    assert.doesNotMatch([said.heading, ...said.lines].join(" "), /12\.65|11\.55|237\.1|4\.164|1,321|1,164|\b209\b|\b208\b/, question);
+    assert.ok(!isCard(questionAnswered(question, "number", CARRIED).found), question);
+  }
+  assert.equal(say("What is the largest shear stress if each step is 6 mm?").heading, "This result is for a step length of 12.5 mm");
+  assert.match(say("What is the largest shear stress if each step is 6 mm?").lines[1], /4 steps each 12\.5 mm.*bondline 0\.1 mm.*load 100 N\/mm/, "the repair it is for is said");
+  assert.equal(say("What is the largest shear stress with 8 steps?").heading, "This result is for a step count of 4");
+  // how a part of it gives is no other repair where the question is of its strength, and hides none named beside it
+  assert.equal(say("Is the patch strong enough if its plies split?", CARRIED).kind, "verdict");
+  assert.equal(say("Is the patch strong enough if its plies split and each step is 6 mm?", CARRIED).kind, "other-case");
+  assert.equal(say("What is the elastic limit if its plies split?", CARRIED).kind, "other-case");
+});
+
+test("a question that names no other repair, or states this one's own values back, keeps its answer and says which repair it is for", () => {
+  for (const [question, plainly] of [
+    ["What is the largest shear stress with 4 steps?", "What is the largest shear stress?"], ["What is the elastic limit with a bondline of 0.1 mm?", "What is the elastic limit?"], ["What is the largest shear stress at 100 N/mm?", "What is the largest shear stress?"],
+    ["What is the peel stress with 12.5 mm steps?", "What is the peel stress?"], ["Which ply fails first in the IM7/8552 laminate?", "Which ply fails first?"], ["What is the largest shear stress with the 25 mm hole?", "What is the largest shear stress?"],
+    ["How much load can it carry with the 1 GPa adhesive modulus?", "How much load can it carry?"], ["What is the largest shear stress in the [45/0/-45/90]s laminate?", "What is the largest shear stress?"], ["What is the peak shear stress under 100 N/mm?", "What is the peak shear stress?"],
+    ["What is the largest shear stress if each step is 0.4921 in?", "What is the largest shear stress?"]] as const) {
+    assert.deepEqual([say(question, CARRIED).kind, say(question, CARRIED).heading], [say(plainly, CARRIED).kind, say(plainly, CARRIED).heading], question);
+    assert.notEqual(say(question, CARRIED).kind, "other-case", question);
+    assert.match(say(question, CARRIED).solvedFor ?? "", /^Solved for: a flush repair, deepest cut 25 mm, 4 steps each 12\.5 mm, .*load 100 N\/mm\.$/, question);
+  }
+  assert.match(say("does it stay elastic at 400 N/mm?").heading, /^No, by hand: .* at 400 N\/mm$/, "a load the answer is given at is no other case");
+  const first = readRepairAsk("does it stay elastic with 8 steps?");
+  assert.equal(repairAnswer(readRepairAsk("and at 400 N/mm?", "flush", first), HAND).kind, "other-case", "a fragment asks of the case the message before it named");
+});
+
+test("a plan's question of the repair its own steps left is answered, and one that names a case the steps left out is not (ADR-0136 amendment 13)", () => {
+  assert.ok(isCard(questionAnswered("What is the largest shear stress after adding a step?", "number", HAND, true).found));
+  assert.ok(!isCard(questionAnswered("What is the largest shear stress if each step is 6 mm?", "number", HAND, true).found));
 });

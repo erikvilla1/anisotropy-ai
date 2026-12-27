@@ -22,6 +22,7 @@ import { asksSearch } from "./design-search";
 import { repairWorking, type ShownWorking } from "./model-working";
 import type { RepairPart } from "./repair-model";
 import { asksWorking } from "./result-working";
+import { repairOtherCase, repairOtherCaseLines, repairSolvedFor } from "./repair-other-case";
 
 /** Every way the repair's chat answers a message; `repair-plan` is a change or a sweep and another step in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -64,7 +65,11 @@ export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: numbe
 export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "plystress" | "first" | "forces" | "size" | "steps" | "layup" | "stated" | "verdict" | "bond" | "carries"
   | "analysis" | "working";
 
-export type RepairAsk =
+export type RepairAsk = RepairRead & {
+  /** The message as typed, which a question of another case than the repair worked is told by (ADR-0136 amendment 13). */
+  text?: string;
+};
+type RepairRead =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
   | { route: "repair-change"; change: RepairChange | null; problem: string | null; asks: boolean; panel?: string }
   /** A sweep: read whole, or not; `assumed` says what the page took when the message named no quantity. */
@@ -458,6 +463,46 @@ function following(text: string, before: RepairAsk | undefined): RepairAsk | nul
 
 /** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. */
 export function readRepairAsk(message: string, kind: RepairKind = "flush", before?: RepairAsk): RepairAsk {
+  const read = readOf(message, kind, before);
+  if (!FROM_RESULT.has(read.route)) return read;
+  // a fragment that leans on the message before it ("and at 400 N/mm?") asks of the case that message named
+  const leans = before?.text && following(plain(message).replace(/[?!.]+$/, "").trim(), before);
+  return { ...read, text: leans ? `${before.text} ${message}` : message };
+}
+
+/** The routes that answer from the repair on the page, or work changes of it. */
+const FROM_RESULT = new Set<RepairRoute>(["repair-result", "repair-reference", "repair-sweep", "repair-suggest", "repair-search"]);
+/** The questions whose answer is a load itself, or is compared at the load named: a load in them names no other case. */
+const AT_ANY_LOAD = new Set<RepairTopic>(["elastic", "verdict", "limit", "bond", "carries", "ply", "first"]);
+/** A value alone ("300 N/mm", "8 steps"), or a change said with none. */
+const VALUE_ALONE = /^(?:another case|[-−]?[\d.,]+ (?!°|deg).*|(?:a|an|plies in each step) .*\d.*)$/;
+
+/** What is said of a question that names another case than the repair on the page, whatever reader took it; null where it names none. */
+export function repairElsewhere(ask: RepairAsk, repair: RepairDescription): RepairSaid | null {
+  if (!ask.text) return null;
+  const load = valueAt(repair, "applied.load");
+  // asked under a push of a repair that is pulled: told that only a pull is followed, with no number of this repair
+  if (ask.route === "repair-result" && ask.pushed && !(typeof load === "number" && load < 0)) return null;
+  const found = repairOtherCase(ask.text, repair, { compared: ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed, strength: ask.route === "repair-result" && ask.topic === "verdict", sense: ask.route === "repair-result" && ask.topic === "plystress" && !/\bshe[ae]r/i.test(ask.text) });
+  // a sweep names the values it tries, and a question of why or of a better repair may speak of more or less of something
+  const other = !found || ask.route === "repair-result" ? found
+    : { ...found, held: [], named: found.named.filter((name) => (ask.route === "repair-sweep" ? !VALUE_ALONE.test(name) : name !== "another case")) };
+  if (!other?.named.length) return null;
+  const words = repairOtherCaseLines(other, repair);
+  return ask.route === "repair-reference" ? said("reference", "Answered from our reference pages", [words.lines[0]], { topic: ask.topic })
+    : said("other-case", words.heading, words.lines, { named: other.named });
+}
+
+/** A question a plan asks of the repair its own steps have left, or one asked again after a change: the change it speaks of is in that
+ * repair already ("the largest shear after adding a step"), and a whole statement of the repair is the repair itself. */
+export function readPlannedAsk(question: string, kind: RepairKind = "flush"): RepairAsk {
+  const ask = readRepairAsk(question, kind);
+  if (!ask.text) return ask;
+  const made = /\b(?:after|with|by|once|when|if|now\s+that)\s+(?:(?:the|you|we|i|it)\s+)?(?:(?:add|remov|chang|mak|sett|doubl)(?:e|es|ed|ing)?|added|made|set|extra|new)\b(?![^,;?.]*\d)[^,;?.]*\b(?:steps?|ledges?|change|bond\s*-?\s*line|overlap)\b/gi;
+  return { ...ask, text: describesRepair(question) ? undefined : question.replace(made, " ") };
+}
+
+function readOf(message: string, kind: RepairKind = "flush", before?: RepairAsk): RepairRead {
   const text = plain(message).replace(/[?!.]+$/, "").trim();
   const follows = following(text, before);
   if (follows) return follows;
@@ -628,6 +673,8 @@ export type RepairSaid = {
   steps?: string[]; mark?: RepairMark; suggest?: RepairSuggest;
   /** the working behind its limits, from the report (results plan, slice 6; ADR-0160) */
   working?: ShownWorking;
+  /** the repair the answer was read from, said under it by code (ADR-0099 amendment 19) */
+  solvedFor?: string;
 };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}, panel?: string, offer?: RepairOffer): RepairSaid =>
@@ -1180,6 +1227,14 @@ export const REPAIR_EXAMPLES = "Ask “what is the largest shear?”, “add a s
 
 /** What the chat says to a message as read, from what the page holds. A change and a sweep are then worked by the API. */
 export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
+  const elsewhere = held.report || ask.route !== "repair-result" ? repairElsewhere(ask, held.repair) : null; // a question of another repair is not answered from this one
+  if (elsewhere) return elsewhere;
+  const answer = answerOf(ask, held), read = ask.route === "repair-result" || (ask.route === "repair-reference" && answer.lines.length > 0) || (ask.route === "repair-command" && ["solve", "bond", "plies"].includes(answer.kind));
+  const solvedFor = read && answer.kind !== "none" ? repairSolvedFor(held.repair) : null;
+  return solvedFor ? { ...answer, solvedFor } : answer;
+}
+
+function answerOf(ask: RepairAsk, held: RepairHeld): RepairSaid {
   switch (ask.route) {
     case "repair-change":
       if (!ask.change) return said(ask.asks ? "ask" : "refused", ask.asks ? "One question" : "Not a change the chat makes", [ask.problem ?? ""], {}, ask.panel);
