@@ -33,6 +33,8 @@ BESIDE_RADIUS = 0.035  # and over the hole's radius: the stress that starts the 
 LEAST_SOFTENS = 0.1  # but it need be no lower than this share of `split_length` however small the hole
 CLEAR, TALLEST = 0.8, 2.0  # the line over a hole's top stands clear of it by this share of a row at least, so that the two rows between them are
 # not squeezed flat; a hole so large that they would be more than this many times as high as the others is not laid
+SPLITS_UNDER = 0.5  # a ply splits only where it is weaker across its fibres or in shear than this share of its strength along them: beside a hole
+# the stress across the fibres and the shear stay well under half the peak along them
 SAME = 1.0  # fibres this many degrees off one direction, or off square to it, lie along or across it
 HARDER = 1.1  # beside a tip, a split begins at this many times its strength in a row that is not its own (`harder`)
 HIGHER, HIGHEST = 0.1, 5.0  # away from the holes each row is higher than the one before by this share, up to this many times the first
@@ -97,12 +99,14 @@ def fibre_direction(plies, zero: np.ndarray, normal: np.ndarray, pull: np.ndarra
 
 def split_length(plies, energies) -> float:
     """The length, m, the shortest of the plies' splits softens over: an element that long across a split would snap back as it starts,
-    2 G E / S^2 for its opening and for its sliding. `energies[k]` is ply k's material's (`facet_softening.Energies`); a ply with no strengths
-    or no energies says nothing."""
+    2 G E / S^2 for its opening and for its sliding. `energies[k]` is ply k's material's (`facet_softening.Energies`). Infinite where no ply
+    splits before its fibres break: a ply with no strengths or no energies, or strong along its fibres' sides (`SPLITS_UNDER`)."""
     lengths = [math.inf]
     for ply, energy in zip(plies, energies, strict=True):
         lamina = ply.lamina
-        if energy is not None and lamina.strengths is not None:
+        if energy is None or lamina.strengths is None:
+            continue
+        if min(lamina.strengths.F2t, lamina.strengths.F6) < SPLITS_UNDER * max(lamina.strengths.F1t, lamina.strengths.F1c):
             lengths += [2 * energy.matrix_mode_one * lamina.E2 / lamina.strengths.F2t**2,
                         2 * energy.matrix_mode_two * lamina.G12 / lamina.strengths.F6**2]
     return min(lengths)

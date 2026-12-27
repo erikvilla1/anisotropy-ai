@@ -164,19 +164,18 @@ def test_a_breaking_load_whose_break_starts_at_one_place_says_it_may_read_high_a
     assert next(c for c in standing["checks"] if c["name"] == "ultimate load")["verdict"] == "warn"
 
 
-def test_a_pressed_laminate_whose_matrix_crushes_round_its_hole_is_followed_to_its_top_and_read_there(tmp_path):
-    """A made-up [0/90/90/0] plate with a 16 mm hole, pressed. Its matrix crushes round the hole before and while its fibres break. A
-    crushed ply then cracks across its fibres at next to no load: taken for the part giving way, that ended the run at 131 MPa. And its
-    fibres go on breaking a little way off, not beside the last, a step the reading left out. Two calculations that share no code with
-    ours: 173 MPa, the fibres' break as a line through the plate, and 174 MPa, the plies softened evenly with no teeth, which reads a
-    few per cent high. Ours reads 160 to 173 from one meshing of the plate to the next."""
-    path, mapped, made = plate_cut(tmp_path, "hole", False, radius=8.0)
+def test_a_pressed_laminate_breaks_at_the_load_its_plies_split_along_the_fibres_at(tmp_path):
+    """ADR-0205 amendment 13: a made-up [0/90/90/0] plate, 60 by 40 mm with a 24 mm hole, pressed. Its plies split along the load from the
+    hole's side, and the strip behind the hole carries no more. An independent calculation with the split as a line that slides gives 100.6
+    MPa. Rings of elements round the hole lie across the split's path and read 102 to 119."""
+    path, mapped, made = plate_cut(tmp_path, "hole", False, radius=12.0)
     made["materials"][0].update(E1_MPa=140000, E2_MPa=9000, G12_MPa=5000, strengths_MPa={"F1t": 2000, "F1c": 1200, "F2t": 60, "F2c": 200, "F6": 90})
     made["fracture_energies"][0].update(fibre_tension_kj_m2=80, fibre_compression_kj_m2=60, matrix_mode_one_kj_m2=0.3, matrix_mode_two_kj_m2=1.0)
     made["regions"][0]["plies"] = [{"material": "M1", "angle_degrees": a, "thickness_mm": 0.15} for a in (0, 90, 90, 0)]
     made["loads"][0]["force_N"] = [-2400.0, 0.0, 0.0]  # 100 MPa on the whole section
     found = part_solve.solve(path, mapped, made, element_size_mm=1.2).answer["progressive"]
-    assert found["stopped"] == "gave way" and 157 < 100 * found["ultimate_factor"] < 174
+    assert found["stopped"] == "gave way" and 0.87 * 100.6 < 100 * found["ultimate_factor"] < 1.03 * 100.6
+    assert found["elements_along_fibres"] and found["not_along_fibres_because"] is None and found["may_read_high_measured_percent"] == 3
 
 
 def test_three_meshes_that_agree_settle_nothing_where_the_break_starts_at_one_place():

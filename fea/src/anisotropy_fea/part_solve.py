@@ -1791,10 +1791,12 @@ def _fibre_rows(walls: dict[str, dict], setup: Setup, size_mm: float, round_a_ho
     for wall_id, wall in walls.items():
         if not wall.get("holes") and not notched(wall):
             continue
-        if setup.connections or site is not None or setup.refine:
-            raise part_along.NotLaid("the wall is bonded to another, or a place on it is meshed finer")
         region = region_of[wall_id]
         softens = part_along.split_length(tuple(reversed(region.plies)), energies_in[region.id]) / MM
+        if not math.isfinite(softens):
+            continue  # its fibres break before it splits: the break runs across them, and rings round its holes serve
+        if setup.connections or site is not None or setup.refine:
+            raise part_along.NotLaid("the wall is bonded to another, or a place on it is meshed finer")
         rows = part_along.rows_of(wall, region.plies, region.zero, pull, size_mm, softens,
                                   round_a_hole / ROUND_A_HOLE, _met(wall, walls))
         if rows is not None:

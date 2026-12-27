@@ -143,6 +143,13 @@ def test_where_the_layup_has_no_one_direction_the_answer_says_so(tmp_path, angle
     assert "do not lie along the plies' fibres" in said and "may carry less" in said
 
 
+def test_a_ply_whose_fibres_break_before_it_splits_is_meshed_in_rings_and_nothing_is_said(tmp_path):
+    path, found, setup = plate(tmp_path, hole(5.0))
+    setup["materials"] = [{**PLY, "strengths_MPa": {"F1t": 1000, "F1c": 1000, "F2t": 900, "F2c": 900, "F6": 600}}]
+    model = model_of(path, found, setup)
+    assert model.along == {} and model.not_along is None
+
+
 def test_beside_a_tip_a_split_begins_later_in_a_row_that_is_not_its_own(tmp_path):
     model = model_of(*plate(tmp_path, hole(10.0)))
     rows = next(iter(model.along.values()))
