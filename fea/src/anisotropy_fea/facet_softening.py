@@ -3,7 +3,7 @@
 The ply discount of `facet_damage` drops a failed ply's stiffness at once, over its whole element, so where failure starts at a
 peak of stress it gathers into the elements there and the load the part carries falls as they shrink (measured on a panel with
 holes). Here each of Hashin's four modes, once reached, softens the ply in a straight line until the energy it has released per
-unit of crack area is the mode's fracture energy, the softening spread over the element's characteristic length (Bazant and Oh's
+unit of crack area is the mode's fracture energy, the softening spread over the element's length across the mode's crack (Bazant and Oh's
 crack band, as Abaqus's damage evolution for Hashin's modes, Lapczyk and Hurtado 2007). The energy a crack takes is then the
 same whatever the element's size, and so is the load the part carries.
 
@@ -11,7 +11,7 @@ Each element's ply is read at its middle, at the element's centroid (one point a
 axes, with the stress it would carry undamaged (the effective stress):
 
 - Onset is Hashin's (`facet_damage.hashin_ratios`). For each mode an equivalent displacement and stress, with L the element's
-  characteristic length, the square root of its area (gamma12 the engineering shear strain):
+  length across the mode's crack, Oliver's (1989; `band_widths`, amendment 12; gamma12 the engineering shear strain):
 
       fibre tension       delta = L <s1> / E1                 sigma = <s1>
       fibre compression   delta = L <-s1> / E1                sigma = <-s1>
@@ -24,8 +24,9 @@ axes, with the stress it would carry undamaged (the effective stress):
   deltaf = 2 G / sigma0, G the mode's fracture energy. In a matrix mode G is the share of the mode I and mode II energies the
   normal and shear work take at onset.
 - Damage comes in teeth (sequentially linear analysis, Rots and Invernizzi): tooth i leaves a mode 1 - d_i = `TOOTH`^i of its
-  stiffness, to 1 - `LEFT` at the last (amendment 12: what a broken ply keeps pulls across its open crack by the crack's opening over
-  the element's length, so a thousandth, as the ply discount keeps, held a long crack shut the more the finer its elements), a fibre mode in teeth of 0.6 and a matrix mode in coarser teeth of 0.3. The part is linear at any fixed damage, so each step solves it once at its stated
+  stiffness, a fibre mode in teeth of 0.8 and a matrix mode in coarser teeth of 0.3, and the last leaves it `LEFT` (amendment 12:
+  what a broken ply keeps pulls across its open crack by the crack's opening over the element's length, so a thousandth, as the ply
+  discount keeps, held a long crack shut the more the finer its elements). The part is linear at any fixed damage, so each step solves it once at its stated
   loads (or moves) and finds the factor on them at which the next tooth is reached anywhere: a fresh mode at Hashin's onset, a
   softening one where its equivalent displacement reaches the place set for its next tooth. Every tooth reached within
   `TOGETHER` of that factor is taken (0.2 % for a fibre mode, whose cracks set the ultimate load; 3 % for a matrix mode, whose
@@ -52,19 +53,22 @@ axes, with the stress it would carry undamaged (the effective stress):
   undamaged, which the modes are read with, is the damaged stiffness's stress over what each modulus keeps, as Abaqus's
   effective stress: a fibre crack's opening pulls nothing across through the Poisson's ratio it lost.
 
-Under loads the ultimate load is the largest factor at which a tooth was taken, and the damage answered is the state there; the
-part has given way once, its fibres breaking, a step reaches its tooth only below `GAVE_WAY` of that (a crack's teeth dip the
-load a little as it runs; a part under its loads does not follow its curve back up from a deep fall, but matrix cracks alone that
+The ultimate load is not the highest tooth where a break grows, since each new element of a break needs a peak of load that is the
+mesh's: it is read at the load that does the work of one step of the break (`breaking_load`, amendment 12), and the damage answered
+is the state where that step begins. A fibre mode begins at `BESIDE` times its strength on the fibres of a break beside it.
+
+Under loads the part has given way once, its fibres breaking, a step reaches its tooth only below `GAVE_WAY` of the largest (a crack's
+teeth dip the load a little as it runs; a part under its loads does not follow its curve back up from a deep fall, but matrix cracks alone that
 dip it as they run across a ply stop where the fibres still carry the loads), or once it is `COLLAPSE` times softer under its
 loads than at the start (what it carries after, on the plies'
 residual stiffness, is not a load it takes). Where only moving supports load the part (amendment 2), the force is the one the moves
-work against, the ultimate is the move at the largest force, and the curve is followed until the part is that soft and every crack
+work against, the ultimate is the move at the largest force so read, and the curve is followed until the part is that soft and every crack
 started has opened ("traced"); or it is that soft, the cracks of the last step have opened and the next tooth needs the supports
 moved further than they have been (the cracks left part open in what unloaded are not opened by pulling the broken part on).
 Where plies still whole then hold most of its work it is not broken but bent, as an unsymmetric laminate bends once its
 other plies crack, short of the end ("bent", amendment 8). Or, with fibres breaking, the curve has turned back under the move of its largest force and the
-force is under `FELL` of the largest (the cracks run with the supports held, and the rest of the fall is not
-followed). Matrix cracks never end it alone.
+force is under `FELL` of the largest, or under `GAVE_WAY` of it after a long fall (`PATIENCE`): the cracks run with the supports held,
+and the rest of the fall is not followed. Matrix cracks never end it alone.
 
 SI units throughout (fracture energies in J/m^2).
 """
@@ -371,7 +375,7 @@ def _sections(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray, d
     return FacetShell(shell.nodes, shell.elements, section_of, tuple(sections), shell.reference)
 
 
-def teeth(tooth: float = 0.6) -> np.ndarray:
+def teeth(tooth: float) -> np.ndarray:
     """The damage of each tooth of a saw-tooth whose teeth each leave `tooth` of the stiffness, 0 (intact) to 1 - `LEFT`: the
     tooth that would leave `DISCOUNT` or less leaves only `LEFT`, for what is left pulls on an open crack by its opening over the
     element's length, more the finer the mesh and the further the crack has run."""
