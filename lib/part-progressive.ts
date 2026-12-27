@@ -238,7 +238,7 @@ export const asksOfFailure = (question: string, p: Pick<ProgressiveWords, "stiff
 /** Under a value read from the fields of an imported model that was followed to failure (ADR-0105 amendment 2): the fields are its
  * first solve, at the whole move the file states with no ply failed, which the model may not reach; the pull's largest force is beside it. */
 export const firstSolveNote = (p: ProgressiveWords): string =>
-  `From the model’s first solve, at the whole move stated with no ply failed. Followed to failure, its largest force is ${p.largest}.`;
+  `From the model’s first solve, at the whole move stated with no ply failed. Followed to failure, its largest force is ${p.largest}${p.settled ? "" : ", not settled"}.${p.high ? ` ${p.high}` : ""}`;
 
 /** A question of the first failure in a customer's plainer words, or of the peak alone ("is the peak settled?"), beside those above. */
 const ASKS_FIRST_PLAINLY = /\bfails?\s+first\b|\bfirst\s+(?:to\s+)?fail\w*\b|\bwhen\s+(?:does|will|did)\s+(?:it|the\s+\w+)\s+(?:first\s+)?(?:fail|break|crack)\b/;

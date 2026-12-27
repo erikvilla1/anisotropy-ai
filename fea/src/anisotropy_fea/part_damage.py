@@ -218,17 +218,17 @@ def energies_of(stated: Setup) -> tuple[list[list[Energies]], list[dict], list[s
     return per_section, list(used.values()), sorted(lacking)
 
 
-def starts_at_one_place(broke: np.ndarray, section_of: np.ndarray, wall_of: np.ndarray, shell, before) -> bool:
+def starts_at_one_place(broke: np.ndarray, wall_of: np.ndarray, shell, before) -> bool:
     """Whether a wall that broke (`broke`, its elements where some mode began) was loaded unevenly before any ply failed: `before` is
     the shell's solution then, its forces and its bending at each element's middle. An evenly loaded wall breaks where rounding has it,
-    in some of its elements or all, and its load is the laminate's own on any mesh."""
-    thickness = np.sqrt(12 * np.array([np.trace(s.D[:2, :2]) / np.trace(s.A[:2, :2]) for s in shell.sections]))[section_of]
+    in some of its elements or all, and its load is the laminate's own on any mesh. Whatever sections the wall is written in, it is read
+    whole: a hole in a wall of one section per element is still a hole."""
+    thickness = np.sqrt(12 * np.array([np.trace(s.D[:2, :2]) / np.trace(s.A[:2, :2]) for s in shell.sections]))[np.asarray(shell.section_of, dtype=int)]
     state = np.hstack([before.section_force, 6 * before.moment / thickness[:, None]])
     for wall in np.unique(wall_of[broke]):
-        for section in np.unique(section_of[wall_of == wall]):
-            here = state[(wall_of == wall) & (section_of == section)]
-            if np.ptp(here, axis=0).max() > EVEN * np.abs(here).max():
-                return True
+        here = state[wall_of == wall]
+        if np.ptp(here, axis=0).max() > EVEN * np.abs(here).max():
+            return True
     return False
 
 
@@ -292,7 +292,9 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         partial = matrix.any(axis=0) & ~matrix.all(axis=0)
         gathered[members] = (matrix & partial[None, :, :]).any(axis=(1, 2))
     coarse = ultimate is not None and bool(gathered.any())
-    one_place = starts_at_one_place(reached.any(axis=(1, 2)), base, np.asarray(model.wall_of), shell, before)
+    # a file's walls are only its sections' names, and the file's model is one flat plate
+    walls = np.zeros(len(base), dtype=int) if from_bottom else np.asarray(model.wall_of)
+    one_place = starts_at_one_place(reached.any(axis=(1, 2)), walls, shell, before)
     mesh_settled = ultimate is not None and not short.any() and not one_place
     settled = mesh_settled and not coarse
     if pulls is not None and found.stopped in NOT_ENDED:
