@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { boltedOtherCase, boltedOtherCaseLines, saidBack } from "../lib/bolted-other-case";
+import { boltedOtherCase, boltedOtherCaseLines, saidBack, stillOpen } from "../lib/bolted-other-case";
 import type { BoltedAsks, BoltedReport, BoltedTable } from "../lib/bolted";
 
 type Joint = { table: BoltedTable; report: BoltedReport; told: string[] };
@@ -49,6 +49,8 @@ const THIS: Case[] = [
 /** More of another joint: said back with no digit, by a trade size, of one part, or of a part taken away. */
 const MORE_ANOTHER: Case[] = [
   ["row", "failure", "Would it hold 50 kN?"],
+  ["rows", "bolts", "How do they share the load left after the straps are cut to 3 mm?"],
+  ["rows", "bolts", "How do the bolts share the load with only two left?"],
   ["row", "failure", "Does it take 600 N/mm?"],
   ["row", "failure", "And with M10s?"],
   ["row", "failure", "What load does it fail at with quarter-inch bolts?"],
@@ -133,6 +135,8 @@ const MORE_THIS: Case[] = [
   ["rows", "bolts", "Do the bolts share the load evenly?"],
   ["rows", "bolts", "wich bolt takes teh most"],
   ["rows", "stress", "What is the stress in the titanium straps at the last bolt?"],
+  ["rows", "stress", "Give the load left in it at each row"],
+  ["rows", "bolts", "How much load is left in the plate after the first bolt?"],
   ["patch", "bolts", "How do the 5 mm bolts share it on each side of the hole?"],
   ["patch", "rules", "Are the 25 mm between bolts enough?"],
   ["patch", "rules", "Is the patch long enough past the last bolt?"],
@@ -176,6 +180,20 @@ test("without the messages it was stated with, a material the table does not hol
   const { table, report } = J.row;
   assert.ok(boltedOtherCase("What load do the aluminium straps take?", table, { report, asks: ["failure"] }));
   assert.equal(boltedOtherCase("What load does it fail at?", table, { asks: ["failure"] }), null);
+});
+
+test("the very message a joint was stated with is that joint, until a later one changed it", () => {
+  const { table, report, told } = J.loads;
+  assert.equal(boltedOtherCase(told[0], table, { report, asks: ["stress"], told }), null);
+  assert.ok(boltedOtherCase(told[0], J.row.table, { report: J.row.report, asks: ["stress"], told: [told[0], "Make the plate 7 mm thick"] }));
+});
+
+test("a factor of safety or a lowered strength of a message held back stays not counted after it, another size does not", () => {
+  const open = (quote: string, reason = "no_factor") => stillOpen({ quote, reason } as Parameters<typeof stillOpen>[0]);
+  for (const kept of ["a safety factor of 1.5", "the strengths are reduced by 20 %", "with a margin"]) assert.ok(open(kept), kept);
+  assert.ok(open("the strengths are lowered by 10 MPa", "not_used"));
+  for (const not of ["with two rows", "10 mm bolts"]) assert.ok(!open(not) && !open(not, "not_used"), not);
+  assert.ok(!open("a safety factor of 1.5", "not_offered"));
 });
 
 test("the note on a number not used goes only where the number is the joint's own said back", () => {

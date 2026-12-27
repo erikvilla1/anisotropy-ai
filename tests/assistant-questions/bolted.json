@@ -6,6 +6,8 @@
  ],
  "watches": [
   "lib/bolted.ts",
+  "lib/bolted-other-case.ts",
+  "lib/joint-words.ts",
   "components/workspace/bolted-chat.tsx",
   "components/workspace/bolted-answer-card.tsx",
   "engine/src/anisotropy_engine/bolted.py",

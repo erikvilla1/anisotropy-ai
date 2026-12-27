@@ -234,6 +234,7 @@ const PHRASE = /\b(?:if|when|with|for|given|assuming|since|as|at|under|on|of|in|
 
 /** The case a question names that is not this joint, or null where it names none and every word of it was read. */
 export function boltedOtherCase(text: string, table: BoltedTable, { report, asks = [], told = [] }: BoltedReading = {}): BoltedOtherCase | null {
+  if (told.length === 1 && told[0].trim() === text.trim()) return null; // the very message the joint was stated with
   const held = heldBy(table, report), made = madeOf(held, table, told), named: string[] = [], put = (name: string) => { named.push(name); };
   const failing = !asks.length || asks.some((a) => a === "failure" || a === "modes" || a === "whole"), sharing = asks.some((a) => a === "bolts" || a === "stress" || a === "movement");
   let rest = plain(text).replace(/\bdouble[\s-]*check\w*/gi, "check");
@@ -291,6 +292,7 @@ export function boltedOtherCase(text: string, table: BoltedTable, { report, asks
   rest = rest.replace(new RegExp(String.raw`\b((?:(?:failure|failing|breaking)\s+load|strength|margin|stress|(?:first|last|second|third|end|middle|worst)\s+(?:${BOLT}|row)(?:'s)?(?:\s+load)?)(?:\s+(?!with\b|if\b|for\b|at\b|of\b)[a-z]+){0,3}\s+)${LIMIT}\s+${NUMBER_SOURCE}(?:\s*-?\s*${UNIT_SOURCE}(?![\w/]))?`, "gi"), "$1");
   if (asks.includes("rules")) rest = rest.replace(new RegExp(String.raw`(?:\b(?:${LIMIT}|min(?:imum)?(?:\s+of)?|the\s+(?:usual|standard|normal)|rule\s+of|needs?|recommended|required)\s+)(\d+(?:\.\d+)?)\s*(?:D|x|times)\b`, "gi"), "the rule");
   if (sharing) rest = rest.replace(/\b(?:take|takes|carry|carries|get|gets|see|sees)\s+(?:(?:more|less)\s+than\s+|about\s+|over\s+|exactly\s+)?(?:a\s+)?(?:half|quarter|third)\s+(?:of\s+)?(?:the|its)\s+(?:whole\s+|total\s+|applied\s+)?load\b/gi, "carry the load");
+  if (sharing) rest = rest.replace(/\b(load|force|pull)\s+(?:(?:that\s+)?(?:is|stays)\s+)?left(?=\s*(?:[?.,;]|$)|\s+(?:in|for|after|behind|past)\b)/gi, "$1"); // the load past a bolt
   if (held.shear === "double") rest = rest.replace(/\b(?:on|for|of|in|by)\s+(?:the\s+|one\s+|each\s+)?half(?:\s+(?:of\s+)?(?:the\s+|this\s+)?joint)?\b|\bhalf[\s-]joint\b/gi, " the joint ");
   if (!held.factor.length) rest = rest.replace(/\b(?:with(?:out)?|and)\s+(?:no|any|a)\s+(?:safety\s+factor|factor\s+of\s+safety)\b|\bwithout\s+(?:safety\s+factor|factor\s+of\s+safety)\b/gi, (said) => (/\bno\b|without/i.test(said) ? " " : said));
   const peaks = [...held.concentration.inner, ...held.concentration.outer];

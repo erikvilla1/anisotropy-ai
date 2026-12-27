@@ -1,0 +1,1 @@
+Fixed: on the bolted joint's page, a question that names another size, material, load, number of bolts or kind of shear than the joint worked is no longer answered from the joint shown; the chat says which joint the result is for (ADR-0236 amendment 13).
