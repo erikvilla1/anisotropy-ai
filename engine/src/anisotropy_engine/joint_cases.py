@@ -39,7 +39,7 @@ def _held(table: dict, report: dict) -> list[dict | None]:
     if not any(past):
         return [None] * len(past)
     elastic = table | {"adhesives": [{key: value for key, value in row.items() if key not in ("plastic_strain", "design_strain", "design_share")} for row in table["adhesives"]]}
-    return [answer["at_load"] if each else None for each, answer in zip(past, joint_report(joint_from_dict(elastic))["adhesives"], strict=True)]
+    return [answer["at_load"] if each else None for each, answer in zip(past, joint_report(joint_from_dict(elastic), bending=False)["adhesives"], strict=True)]
 
 
 def _worked(report: dict, answer: dict, held: dict | None = None) -> dict:
