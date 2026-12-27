@@ -468,11 +468,11 @@ export function JointChat() {
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
                   {e.role === "card" ? (
-                    <JointAnswerCard worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
+                    <JointAnswerCard from={[]} worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
                   ) : e.role === "compared" ? (
-                    <JointCompareCard compared={e.compared} onAgain={compare} />
+                    <JointCompareCard from={[]} compared={e.compared} onAgain={compare} />
                   ) : e.role === "cased" ? (
-                    <JointCasesCard cased={e.cased} onAgain={compare} />
+                    <JointCasesCard from={[]} cased={e.cased} onAgain={compare} />
                   ) : e.role === "set" ? (
                     <div className="chat-act" ref={k === newestAsk && !arrived ? newest : undefined} data-testid="joint-set-in-cad"><Box size={14} aria-hidden="true" /> <span>{keepUnits(e.text)}{JSON.stringify(joint) === JSON.stringify(e.after)
                       ? <> <button type="button" className="ac-link" onClick={() => replace(e.before)} data-testid="joint-set-undo">Undo</button></> : null}</span></div>

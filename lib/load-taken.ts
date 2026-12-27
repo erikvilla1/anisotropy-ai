@@ -9,8 +9,9 @@ import { valueRows } from "./joint-card";
 import { shown, unitText } from "./repair";
 
 /** What an answer was worked with, as its card shows it under the answer. `before`: the answer tries other values of one of them, so they are the joint's own
- * and not what every row was worked with. */
-export type ValuesUsed = { taken: string | null; values: readonly { is: string; value: string }[]; before?: boolean };
+ * and not what every row was worked with. `from`: what the message's own numbers were worked out to, and on what (`workedOut`). Every card has to say it, so it is
+ * never left out by default: empty only where another card of the same reply says it, or where no message was read. */
+export type ValuesUsed = { taken: string | null; from: readonly string[]; values: readonly { is: string; value: string }[]; before?: boolean };
 export const usedTitle = ({ before }: ValuesUsed): string => (before ? "Your joint's values, before the ones tried here" : "Values used");
 
 type Varies = { load?: boolean; bolts?: boolean };
@@ -84,9 +85,9 @@ export function variesBy(paths: readonly string[]): { load: boolean; bolts: bool
 }
 
 /** The same as lines, for an answer shown as text and not on a card. */
-export const usedLines = ({ taken, values }: ValuesUsed): string[] => [...(taken ? [taken] : []), ...(values.length ? [`Values used. ${values.map((v) => `${v.is}: ${v.value}`).join("; ")}.`] : [])];
+export const usedLines = ({ taken, from, values }: ValuesUsed): string[] => [...(taken ? [taken] : []), ...from, ...(values.length ? [`Values used. ${values.map((v) => `${v.is}: ${v.value}`).join("; ")}.`] : [])];
 
 /** A bonded joint's answer given as text, with how its load was taken and its values after it. */
 export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null): JointSaid {
-  return said.kind !== "answer" || said.asks === "outside" ? said : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), values: valueRows(joint) })] };
+  return said.kind !== "answer" || said.asks === "outside" ? said : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), from: [], values: valueRows(joint) })] };
 }

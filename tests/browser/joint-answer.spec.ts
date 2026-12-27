@@ -526,3 +526,16 @@ test("what would help keeps to its own joint's values, called the joint's own, a
   await expect(values).toHaveCount(0); // never the new joint's values under the old answer
   await expect(card.getByTestId("improve-card-taken")).toHaveCount(0);
 });
+
+test("a bonded comparison asked alone says what a load worked out from the message stands on", async ({ page }) => {
+  const turn = structuredClone(TALK.compared) as unknown as Turn & { plan: { steps: { n: number; tool: string; line: string }[] }; approved: { plan: { steps: unknown[] } } }, stated = (TALK.stated.plan as unknown as { steps: object[] }).steps[0];
+  turn.plan.steps = [{ ...stated, n: 9, line: "Change the joint: the load 24 kN. Worked out from your message: 2 straps, 12 kN on each: 2 × 12 kN = 24 kN" } as never, ...turn.plan.steps.filter((s) => s.tool === "compare")];
+  turn.approved.plan.steps = turn.plan.steps;
+  await play(page, [TALK.stated, turn]);
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  await expect(page.getByTestId("joint-card")).toHaveCount(1);
+  await say(page, "Now each strap carries 12 kN. Compare three overlaps.");
+  await expect(page.getByTestId("joint-compare-from")).toBeVisible();
+  expect((await page.getByTestId("joint-compare-from").innerText()).replace(/\s/g, " ")).toBe("From your message: 2 straps, 12 kN on each: 2 × 12 kN = 24 kN.");
+});

@@ -243,3 +243,36 @@ test("a plate given another stiffness says that its old strengths are still used
   await page.getByTestId("bolted-undo").click();
   await expect(warning).toHaveCount(0);
 });
+
+test("a comparison, or what would help, asked alone says what a load worked out from the message stands on, and says it once beside an answer", async ({ page }) => {
+  const words = "3 rows, 12 kN on each: 3 × 12 kN = 36 kN", cards = JSON.parse(readFileSync("tests/fixtures/planner/load-part-cards.json", "utf-8"));
+  type Kept = { lines: string[]; table: unknown; report: unknown; compared: unknown[] };
+  // each turn is the planner's own answer with the lines, the joint and what was worked of it as api/tests/test_load_part.py keeps them
+  const turn = (kept: Kept, ask: string, answers = false) => {
+    const { proposed, approved } = JSON.parse(readFileSync("tests/fixtures/planner/bolted-holes.json", "utf-8")), [describe, second] = proposed.steps, answer = { ...second, n: 3, tool: "answer", line: "Answer: does it hold?", change: { asks: "failure" } };
+    const steps = [{ ...describe, line: kept.lines[0] }, { ...second, line: kept.lines[1] }, ...(answers ? [answer] : [])];
+    return { proposed: { ...proposed, ask, steps }, approved: { ...approved, bolted: kept.table, report: kept.report, compared: { 2: kept.compared[0] }, plan: { ...approved.plan, steps } } } as unknown as Fixture;
+  };
+  const sent = [turn(cards.width, "Compare widths"), turn(cards.improve, "What would help"), turn(cards.width, "Does it hold, and compare widths", true)];
+  await play(page, []);
+  let now: Fixture | undefined;
+  await page.route(/\/v1\/workspace\/bolted-plans/, (route) => {
+    const approving = route.request().url().endsWith("/approve");
+    if (!approving) now = sent.shift();
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(approving ? now!.approved : now!.proposed) });
+  });
+  await open(page);
+  const said = page.getByTestId("bolted-chat-answer");
+  await say(page, "Now each row carries 12 kN, left and right. Compare widths of 60 mm and 80 mm.");
+  await expect(page.getByTestId("bolted-compare-lead")).toHaveText(/^80\smm carries the most: it fails at 36,590\sN$/);
+  await expect(page.getByTestId("bolted-compare-from")).toBeVisible();
+  expect((await page.getByTestId("bolted-compare-from").innerText()).replace(/\s/g, " ")).toBe(`From your message: ${words}.`);
+  await say(page, "Now each row carries 12 kN, left and right. What would make it stronger?");
+  await expect(page.getByTestId("improve-card-from")).toBeVisible();
+  await say(page, "Now each row carries 12 kN, left and right. Does it hold? Compare widths of 60 mm and 80 mm.");
+  await expect(said).toHaveCount(3);
+  await expect(said.last().getByTestId("bolted-card-from")).toHaveCount(1);
+  await expect(said.last().getByTestId("bolted-compare")).toHaveCount(1);
+  await expect(said.last().getByTestId("bolted-compare-from")).toHaveCount(0);
+  if (process.env.SHOT) await said.first().screenshot({ path: process.env.SHOT });
+});

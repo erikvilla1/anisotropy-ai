@@ -5,7 +5,6 @@
 
 import type { ReactNode } from "react";
 import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
-import { workedOut } from "@/lib/joint-card";
 import { boltedLoadTaken, variesBy, type ValuesUsed } from "@/lib/load-taken";
 import { unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
@@ -24,8 +23,8 @@ const valuesFold = ({ table, report, engine_version }: BoltedWorked, read: strin
     <p className="ac-rest">Worked by our bolted joint solver, version {engine_version}.</p></>
 ) });
 
-/** How the load was taken, and the values where this card is the only one that lists them. */
-const usedOf = ({ table, report }: BoltedWorked, open: boolean, paths: string[] = [], before = paths.length > 0): ValuesUsed => ({ taken: boltedLoadTaken(table, report, variesBy(paths)), values: open ? boltedValues(table, report) : [], before });
+/** How the load was taken, what the message's numbers were worked out to (`from`), and the values where this card is the only one that lists them. */
+const usedOf = ({ table, report }: BoltedWorked, from: string[], open: boolean, paths: string[] = [], before = paths.length > 0): ValuesUsed => ({ taken: boltedLoadTaken(table, report, variesBy(paths)), from, values: open ? boltedValues(table, report) : [], before });
 
 const assumedFold = (lines: string[]) => ({ title: "Assumptions", testId: "bolted-assumptions", body: <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul> });
 
@@ -36,11 +35,11 @@ function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedRepo
 }
 
 /** `asked` is what each question asks for, in the order asked, `questions` its own words where they are kept; `uncounted`: what of the message it does not count. */
-export function BoltedAnswerCard({ worked, asked, questions, uncounted = false, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; uncounted?: Uncounted; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
-  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions, uncounted).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
+export function BoltedAnswerCard({ worked, asked, questions, uncounted = false, read = [], from, old, actions }: { /** what the message's numbers were worked out to, `workedOut`; here as on every card below, empty only where another card of the reply says it */ from: string[]; worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; uncounted?: Uncounted; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
+  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions, uncounted);
   const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside"), matrix = asked.includes("movement") ? matrixTables(report) : null;
   return (
-    <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions} used={draws ? usedOf(worked, true) : undefined}
+    <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions} used={draws ? usedOf(worked, from, true) : { taken: null, from, values: [] }}
       figures={draws ? <>{report.drawing ? <CardFigure title="How I read it" note={`${unitText(report.units.length)}, thickness drawn larger`}><BoltedDrawing report={report} drawing={report.drawing} /></CardFigure> : null}
         {graphs.map((graph) => <Graph key={graph} graph={graph} report={report} />)}
         {matrix ? <><CardFigure wide title="Stiffness matrix" note={matrix.note}><CompareTable table={matrix.matrix} /></CardFigure>
@@ -56,20 +55,20 @@ export function BoltedAnswerCard({ worked, asked, questions, uncounted = false, 
 }
 
 /** What a plan's step worked beside the answer: what would help, a layout chosen, or several values of one input. */
-export function BoltedExtraCard({ out, worked, old, uncounted = false, read = [], alone = false }: { /** no other card of this reply lists the values */ alone?: boolean; out: BoltedWorkedOut; worked: BoltedWorked; old?: ReactNode; uncounted?: Uncounted; read?: string[] }) {
-  if (out.kind === "improve") return <ImproveCard found={out} method={boltedMethod(worked.report)} old={old} used={usedOf(worked, alone, ["rows"])} folds={[valuesFold(worked, [], alone)]} />;
+export function BoltedExtraCard({ out, worked, old, uncounted = false, from, alone = false }: { from: string[]; /** no other card of this reply lists the values */ alone?: boolean; out: BoltedWorkedOut; worked: BoltedWorked; old?: ReactNode; uncounted?: Uncounted }) {
+  if (out.kind === "improve") return <ImproveCard found={out} method={boltedMethod(worked.report)} old={old} used={usedOf(worked, from, alone, ["rows"])} folds={[valuesFold(worked, [], alone)]} />;
   if (out.kind === "size") {
     const view = boltedSizeView(out, worked.report, uncounted);
-    return view ? <CompareCard testId="bolted-size" view={{ ...view, rest: [...view.rest, ...workedOut(read)] }} old={old}
-      used={usedOf(worked, alone, [out.path])} folds={[valuesFold(worked, [], alone), ...(out.assumptions?.length ? [assumedFold(out.assumptions)] : [])]} />
+    return view ? <CompareCard testId="bolted-size" view={view} old={old}
+      used={usedOf(worked, from, alone, [out.path])} folds={[valuesFold(worked, [], alone), ...(out.assumptions?.length ? [assumedFold(out.assumptions)] : [])]} />
       : <div className="ac-gap" data-testid="bolted-gap"><p><strong>That size could not be worked out</strong></p>{out.refused ? <p>{out.refused}</p> : null}</div>;
   }
-  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report, uncounted)} old={old} used={usedOf(worked, alone, ["rows"], false)} />;
-  return <BoltedCompareCard compared={out} worked={worked} old={old} alone={alone} />;
+  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report, uncounted)} old={old} used={usedOf(worked, from, alone, ["rows"], false)} />;
+  return <BoltedCompareCard compared={out} worked={worked} old={old} alone={alone} from={from} />;
 }
 
-export function BoltedCompareCard({ compared, worked, old, alone = false }: { alone?: boolean; compared: BoltedCompared; worked: BoltedWorked; old?: ReactNode }) {
+export function BoltedCompareCard({ compared, worked, old, from, alone = false }: { from: string[]; alone?: boolean; compared: BoltedCompared; worked: BoltedWorked; old?: ReactNode }) {
   const view = boltedCompareView(compared, worked.report);
   if (!view) return <div className="ac-gap" data-testid="bolted-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}</div>;
-  return <><StandingWarning lines={comparedWarning(worked.table, [[compared.path]])} /><CompareCard testId="bolted-compare" view={view} old={old} used={usedOf(worked, alone, [compared.path])} folds={[valuesFold(worked, [], alone)]} /></>;
+  return <><StandingWarning lines={comparedWarning(worked.table, [[compared.path]])} /><CompareCard testId="bolted-compare" view={view} old={old} used={usedOf(worked, from, alone, [compared.path])} folds={[valuesFold(worked, [], alone)]} /></>;
 }

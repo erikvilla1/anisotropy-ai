@@ -1,6 +1,10 @@
 """What a load of a message is on, in the plans of a bolted and of a bonded joint (ADR-0236 amendment 12, ADR-0184 amendment 53): made-up messages. One bolt's, one row's or one strap's load is never taken as the
 whole joint's: clear words send the plan back, open ones are asked of the engineer, and a load on the whole joint is answered with no question."""
 
+import json
+import os
+from pathlib import Path
+
 import pytest
 from anisotropy_api import bolted_planner as bp
 from anisotropy_api import joint_planner as jp
@@ -355,3 +359,28 @@ def test_a_pitch_along_the_load_is_the_rows_spacing(words):
 def test_a_pitch_across_the_load_is_still_no_spacing_of_rows():
     for words in ("a pitch of 40 mm across the load", "a transverse pitch of 40 mm, with 30 mm along the load", "a pitch of 40 mm, and 30 mm in the load direction", "a pitch of 40 mm"):
         assert misread([{"path": "rows.all.spacing", "value": 40, "unit": "mm"}], f"Three rows of 2 bolts, {words}.") and not misread([{"path": "layout.pitch", "value": 40, "unit": "mm"}], f"Three rows of 2 bolts, {words}.")
+
+
+# ------------------------------------------------------------------------------------------- each kind of card, for the page's test
+CARDS = Path(__file__).resolve().parents[2] / "tests/fixtures/planner/load-part-cards.json"
+ROW_LOAD = "Now each row carries 12 kN, left and right."
+ASKED = {"answer": (HOLD, "answer", []), "width": ("Compare widths of 60 mm and 80 mm.", "compare", [said("layout.width", "60", "mm"), said("layout.width", "80", "mm")]),
+         "diameter": ("Compare bolts of 8 mm and 12 mm.", "compare", [said("bolt.diameter", "8", "mm"), said("bolt.diameter", "12", "mm")]),
+         "size": ("How thick must both plates be?", "compare", [said("members.all.thickness", "needed")]), "improve": ("What would make it stronger?", "improve", [])}
+
+
+def test_the_plan_says_what_a_load_stands_on_whatever_is_asked_after_it():
+    """The page's cards of these answers are held to the same words in tests/worked-from-cards.test.ts, from the fixture this writes with ANISOTROPY_WRITE_PLANNER_FIXTURES=1."""
+    whole = [*JOINT, said("members.all.modulus", "70", "GPa"), said("members.all.tension_strength", "500", "MPa"), said("bolt.modulus", "200", "GPa"), said("rows.all.spacing", "40", "mm"), said("layout.edge_distance", "30", "mm"), said("applied.force", "40", "kN")]
+    words = f"{SIX}Both plates are 70 GPa and take 500 MPa in tension, the bolts 200 GPa. The bolts are spaced 40 mm and the last holes are 30 mm from the plate's end. The joint carries 40 kN. {HOLD}"
+    held = bp.worked({}, bp.check_bolted_plan(plan(step("describe", SIX.split(". ")[0], whole, True), step("answer", HOLD, question=HOLD, asks="failure")), words, {}).steps)["table"]
+    made = {}
+    for name, (asked, tool, values) in ASKED.items():
+        out = bp.check_bolted_plan(plan(step("describe", ROW_LOAD, [said("applied.force", "12", "kN")], False), step(tool, asked, values, question=asked, asks="failure")), f"{ROW_LOAD} {asked}", held)
+        done = bp.worked(held, out.steps)
+        assert "Worked out from your message: 3 rows, 12 kN on each: 3 × 12 kN = 36 kN" in out.steps[0]["line"] and done["report"], name
+        made[name] = {"lines": [each["line"] for each in out.steps], "table": done["table"], "report": done["report"], "compared": list(done["compared"].values())}
+    if os.environ.get("ANISOTROPY_WRITE_PLANNER_FIXTURES") == "1":
+        CARDS.write_text(json.dumps(made, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(CARDS.read_text(encoding="utf-8"))
+    assert {name: (each["lines"], each["table"]) for name, each in kept.items()} == {name: (each["lines"], json.loads(json.dumps(each["table"]))) for name, each in made.items()}

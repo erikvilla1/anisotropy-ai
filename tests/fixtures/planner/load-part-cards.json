@@ -1,0 +1,2050 @@
+{
+ "answer": {
+  "lines": [
+   "Change the joint: the load: 36.0 kN in all. Worked out from your message: 3 rows, 12 kN on each: 3 × 12 kN = 36 kN",
+   "Answer: does it hold? (read as: the load it fails at, and what fails first)"
+  ],
+  "table": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 10.0,
+    "shear_strength": 400.0,
+    "modulus": 200000.0
+   },
+   "rows": [
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2
+    }
+   ],
+   "members": {
+    "inner": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    },
+    "outer": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    }
+   },
+   "shear": "single",
+   "stiffness": {
+    "method": "equal"
+   },
+   "layout": {
+    "edge_distance": 30.0,
+    "width": 60.0
+   },
+   "applied": {
+    "force": 36000.0
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "single",
+   "names": {
+    "inner": "the plate the load comes in through",
+    "outer": "the plate the load leaves through"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "whole": true
+   },
+   "failure": {
+    "mode": "net_section",
+    "member": "inner",
+    "row": 1,
+    "words": "tension across the holes in the plate the load comes in through",
+    "load": 512.8205128205128,
+    "strength": 500.0,
+    "force": 30769.230769230766,
+    "concentration": 3.25,
+    "stress": 585.0,
+    "margin": -0.14529914529914534
+   },
+   "checks": [
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the plate the load comes in through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 3,
+     "words": "tension across the holes in the plate the load leaves through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 3141.5926535897934,
+     "strength": 400.0,
+     "force": 188495.5592153876,
+     "stress": 76.39437268410975,
+     "margin": 4.235987755982989
+    },
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the plate the load comes in through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the plate the load leaves through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of both plates"
+   ],
+   "asks": [],
+   "at": {
+    "load": 600.0,
+    "what": "applied",
+    "force": 36000.0,
+    "strip_force": 36000.0,
+    "stated": "force"
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     },
+     "outer": {
+      "load": 200.0,
+      "bearing": 119.99999999999999,
+      "average": 60.0,
+      "concentration": 3.25,
+      "peak": 195.0
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 400.00000000000006,
+      "bearing": 119.99999999999999,
+      "average": 120.00000000000001,
+      "concentration": 3.25,
+      "peak": 390.00000000000006
+     },
+     "outer": {
+      "load": 400.0,
+      "bearing": 119.99999999999999,
+      "average": 120.0,
+      "concentration": 3.25,
+      "peak": 390.0
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 200.00000000000003,
+      "bearing": 119.99999999999999,
+      "average": 60.00000000000001,
+      "concentration": 3.25,
+      "peak": 195.00000000000003
+     },
+     "outer": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the plate's end, along the load",
+     "value": 3.0,
+     "limit": "at least 3 D in a composite, 2 D in metal",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 3.0,
+     "limit": "at least 4 D",
+     "meets": false,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
+    "Every bolt is taken to carry the same load, as you say.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The bolts in one row share its load equally.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+    "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
+   ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    }
+   ],
+   "at_most": false,
+   "width": 60.0,
+   "spread": 1.0,
+   "shared": "equal",
+   "drawing": {
+    "inner_thickness": 5.0,
+    "outer_thickness": 5.0,
+    "bolt": 10.0,
+    "hole": 10.0,
+    "rows": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "strip": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "pitch": null,
+    "end": 30.0,
+    "covers": null
+   }
+  },
+  "compared": []
+ },
+ "width": {
+  "lines": [
+   "Change the joint: the load: 36.0 kN in all. Worked out from your message: 3 rows, 12 kN on each: 3 × 12 kN = 36 kN",
+   "Compare the width: 60 mm, 80 mm"
+  ],
+  "table": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 10.0,
+    "shear_strength": 400.0,
+    "modulus": 200000.0
+   },
+   "rows": [
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2
+    }
+   ],
+   "members": {
+    "inner": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    },
+    "outer": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    }
+   },
+   "shear": "single",
+   "stiffness": {
+    "method": "equal"
+   },
+   "layout": {
+    "edge_distance": 30.0,
+    "width": 60.0
+   },
+   "applied": {
+    "force": 36000.0
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "single",
+   "names": {
+    "inner": "the plate the load comes in through",
+    "outer": "the plate the load leaves through"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "whole": true
+   },
+   "failure": {
+    "mode": "net_section",
+    "member": "inner",
+    "row": 1,
+    "words": "tension across the holes in the plate the load comes in through",
+    "load": 512.8205128205128,
+    "strength": 500.0,
+    "force": 30769.230769230766,
+    "concentration": 3.25,
+    "stress": 585.0,
+    "margin": -0.14529914529914534
+   },
+   "checks": [
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the plate the load comes in through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 3,
+     "words": "tension across the holes in the plate the load leaves through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 3141.5926535897934,
+     "strength": 400.0,
+     "force": 188495.5592153876,
+     "stress": 76.39437268410975,
+     "margin": 4.235987755982989
+    },
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the plate the load comes in through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the plate the load leaves through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of both plates"
+   ],
+   "asks": [],
+   "at": {
+    "load": 600.0,
+    "what": "applied",
+    "force": 36000.0,
+    "strip_force": 36000.0,
+    "stated": "force"
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     },
+     "outer": {
+      "load": 200.0,
+      "bearing": 119.99999999999999,
+      "average": 60.0,
+      "concentration": 3.25,
+      "peak": 195.0
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 400.00000000000006,
+      "bearing": 119.99999999999999,
+      "average": 120.00000000000001,
+      "concentration": 3.25,
+      "peak": 390.00000000000006
+     },
+     "outer": {
+      "load": 400.0,
+      "bearing": 119.99999999999999,
+      "average": 120.0,
+      "concentration": 3.25,
+      "peak": 390.0
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 200.00000000000003,
+      "bearing": 119.99999999999999,
+      "average": 60.00000000000001,
+      "concentration": 3.25,
+      "peak": 195.00000000000003
+     },
+     "outer": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the plate's end, along the load",
+     "value": 3.0,
+     "limit": "at least 3 D in a composite, 2 D in metal",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 3.0,
+     "limit": "at least 4 D",
+     "meets": false,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
+    "Every bolt is taken to carry the same load, as you say.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The bolts in one row share its load equally.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+    "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
+   ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    }
+   ],
+   "at_most": false,
+   "width": 60.0,
+   "spread": 1.0,
+   "shared": "equal",
+   "drawing": {
+    "inner_thickness": 5.0,
+    "outer_thickness": 5.0,
+    "bolt": 10.0,
+    "hole": 10.0,
+    "rows": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "strip": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "pitch": null,
+    "end": 30.0,
+    "covers": null
+   }
+  },
+  "compared": [
+   {
+    "path": "layout.width",
+    "unit": "mm",
+    "rows": [
+     {
+      "value": 60.0,
+      "failure": {
+       "mode": "net_section",
+       "member": "inner",
+       "row": 1,
+       "words": "tension across the holes in the plate the load comes in through",
+       "load": 512.8205128205128,
+       "strength": 500.0,
+       "force": 30769.230769230766,
+       "concentration": 3.25,
+       "stress": 585.0,
+       "margin": -0.14529914529914534
+      },
+      "shares": [
+       0.3333333333333333,
+       0.3333333333333333,
+       0.3333333333333333
+      ],
+      "highest_bolt": 0.16666666666666666,
+      "rules_missed": [
+       "bolt to bolt, across the load"
+      ],
+      "in_all": 30769.23076923077
+     },
+     {
+      "value": 80.0,
+      "failure": {
+       "mode": "net_section",
+       "member": "inner",
+       "row": 1,
+       "words": "tension across the holes in the plate the load comes in through",
+       "load": 457.3170731707317,
+       "strength": 500.0,
+       "force": 36585.365853658535,
+       "concentration": 4.1,
+       "stress": 491.99999999999994,
+       "margin": 0.016260162601626105
+      },
+      "shares": [
+       0.3333333333333333,
+       0.3333333333333333,
+       0.3333333333333333
+      ],
+      "highest_bolt": 0.16666666666666666,
+      "rules_missed": [],
+      "in_all": 36585.36585365854
+     }
+    ]
+   }
+  ]
+ },
+ "diameter": {
+  "lines": [
+   "Change the joint: the load: 36.0 kN in all. Worked out from your message: 3 rows, 12 kN on each: 3 × 12 kN = 36 kN",
+   "Compare the bolts' diameter: 8 mm, 12 mm"
+  ],
+  "table": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 10.0,
+    "shear_strength": 400.0,
+    "modulus": 200000.0
+   },
+   "rows": [
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2
+    }
+   ],
+   "members": {
+    "inner": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    },
+    "outer": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    }
+   },
+   "shear": "single",
+   "stiffness": {
+    "method": "equal"
+   },
+   "layout": {
+    "edge_distance": 30.0,
+    "width": 60.0
+   },
+   "applied": {
+    "force": 36000.0
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "single",
+   "names": {
+    "inner": "the plate the load comes in through",
+    "outer": "the plate the load leaves through"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "whole": true
+   },
+   "failure": {
+    "mode": "net_section",
+    "member": "inner",
+    "row": 1,
+    "words": "tension across the holes in the plate the load comes in through",
+    "load": 512.8205128205128,
+    "strength": 500.0,
+    "force": 30769.230769230766,
+    "concentration": 3.25,
+    "stress": 585.0,
+    "margin": -0.14529914529914534
+   },
+   "checks": [
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the plate the load comes in through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 3,
+     "words": "tension across the holes in the plate the load leaves through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 3141.5926535897934,
+     "strength": 400.0,
+     "force": 188495.5592153876,
+     "stress": 76.39437268410975,
+     "margin": 4.235987755982989
+    },
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the plate the load comes in through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the plate the load leaves through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of both plates"
+   ],
+   "asks": [],
+   "at": {
+    "load": 600.0,
+    "what": "applied",
+    "force": 36000.0,
+    "strip_force": 36000.0,
+    "stated": "force"
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     },
+     "outer": {
+      "load": 200.0,
+      "bearing": 119.99999999999999,
+      "average": 60.0,
+      "concentration": 3.25,
+      "peak": 195.0
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 400.00000000000006,
+      "bearing": 119.99999999999999,
+      "average": 120.00000000000001,
+      "concentration": 3.25,
+      "peak": 390.00000000000006
+     },
+     "outer": {
+      "load": 400.0,
+      "bearing": 119.99999999999999,
+      "average": 120.0,
+      "concentration": 3.25,
+      "peak": 390.0
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 200.00000000000003,
+      "bearing": 119.99999999999999,
+      "average": 60.00000000000001,
+      "concentration": 3.25,
+      "peak": 195.00000000000003
+     },
+     "outer": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the plate's end, along the load",
+     "value": 3.0,
+     "limit": "at least 3 D in a composite, 2 D in metal",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 3.0,
+     "limit": "at least 4 D",
+     "meets": false,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
+    "Every bolt is taken to carry the same load, as you say.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The bolts in one row share its load equally.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+    "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
+   ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    }
+   ],
+   "at_most": false,
+   "width": 60.0,
+   "spread": 1.0,
+   "shared": "equal",
+   "drawing": {
+    "inner_thickness": 5.0,
+    "outer_thickness": 5.0,
+    "bolt": 10.0,
+    "hole": 10.0,
+    "rows": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "strip": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "pitch": null,
+    "end": 30.0,
+    "covers": null
+   }
+  },
+  "compared": [
+   {
+    "path": "bolt.diameter",
+    "unit": "mm",
+    "rows": [
+     {
+      "value": 8.0,
+      "failure": {
+       "mode": "net_section",
+       "member": "inner",
+       "row": 1,
+       "words": "tension across the holes in the plate the load comes in through",
+       "load": 472.31638418079086,
+       "strength": 500.0,
+       "force": 28338.98305084745,
+       "concentration": 3.8815789473684212,
+       "stress": 635.1674641148327,
+       "margin": -0.2128060263653485
+      },
+      "shares": [
+       0.3333333333333333,
+       0.3333333333333333,
+       0.3333333333333333
+      ],
+      "highest_bolt": 0.16666666666666666,
+      "rules_missed": [
+       "bolt to bolt, across the load"
+      ],
+      "in_all": 28338.983050847455
+     },
+     {
+      "value": 12.0,
+      "failure": {
+       "mode": "net_section",
+       "member": "inner",
+       "row": 1,
+       "words": "tension across the holes in the plate the load comes in through",
+       "load": 524.9999999999999,
+       "strength": 500.0,
+       "force": 31499.999999999993,
+       "concentration": 2.857142857142857,
+       "stress": 571.4285714285714,
+       "margin": -0.12500000000000022
+      },
+      "shares": [
+       0.3333333333333333,
+       0.3333333333333333,
+       0.3333333333333333
+      ],
+      "highest_bolt": 0.16666666666666666,
+      "rules_missed": [
+       "bolt to bolt, across the load",
+       "row to row, along the load"
+      ],
+      "in_all": 31499.999999999993,
+      "not_checked": [
+       "shear-out behind the holes of both plates"
+      ],
+      "asks": [
+       "the shear strength of both plates"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "size": {
+  "lines": [
+   "Change the joint: the load: 36.0 kN in all. Worked out from your message: 3 rows, 12 kN on each: 3 × 12 kN = 36 kN",
+   "Find the thickness needed for the load"
+  ],
+  "table": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 10.0,
+    "shear_strength": 400.0,
+    "modulus": 200000.0
+   },
+   "rows": [
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2
+    }
+   ],
+   "members": {
+    "inner": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    },
+    "outer": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    }
+   },
+   "shear": "single",
+   "stiffness": {
+    "method": "equal"
+   },
+   "layout": {
+    "edge_distance": 30.0,
+    "width": 60.0
+   },
+   "applied": {
+    "force": 36000.0
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "single",
+   "names": {
+    "inner": "the plate the load comes in through",
+    "outer": "the plate the load leaves through"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "whole": true
+   },
+   "failure": {
+    "mode": "net_section",
+    "member": "inner",
+    "row": 1,
+    "words": "tension across the holes in the plate the load comes in through",
+    "load": 512.8205128205128,
+    "strength": 500.0,
+    "force": 30769.230769230766,
+    "concentration": 3.25,
+    "stress": 585.0,
+    "margin": -0.14529914529914534
+   },
+   "checks": [
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the plate the load comes in through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 3,
+     "words": "tension across the holes in the plate the load leaves through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 3141.5926535897934,
+     "strength": 400.0,
+     "force": 188495.5592153876,
+     "stress": 76.39437268410975,
+     "margin": 4.235987755982989
+    },
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the plate the load comes in through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the plate the load leaves through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of both plates"
+   ],
+   "asks": [],
+   "at": {
+    "load": 600.0,
+    "what": "applied",
+    "force": 36000.0,
+    "strip_force": 36000.0,
+    "stated": "force"
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     },
+     "outer": {
+      "load": 200.0,
+      "bearing": 119.99999999999999,
+      "average": 60.0,
+      "concentration": 3.25,
+      "peak": 195.0
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 400.00000000000006,
+      "bearing": 119.99999999999999,
+      "average": 120.00000000000001,
+      "concentration": 3.25,
+      "peak": 390.00000000000006
+     },
+     "outer": {
+      "load": 400.0,
+      "bearing": 119.99999999999999,
+      "average": 120.0,
+      "concentration": 3.25,
+      "peak": 390.0
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 200.00000000000003,
+      "bearing": 119.99999999999999,
+      "average": 60.00000000000001,
+      "concentration": 3.25,
+      "peak": 195.00000000000003
+     },
+     "outer": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the plate's end, along the load",
+     "value": 3.0,
+     "limit": "at least 3 D in a composite, 2 D in metal",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 3.0,
+     "limit": "at least 4 D",
+     "meets": false,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
+    "Every bolt is taken to carry the same load, as you say.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The bolts in one row share its load equally.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+    "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
+   ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    }
+   ],
+   "at_most": false,
+   "width": 60.0,
+   "spread": 1.0,
+   "shared": "equal",
+   "drawing": {
+    "inner_thickness": 5.0,
+    "outer_thickness": 5.0,
+    "bolt": 10.0,
+    "hole": 10.0,
+    "rows": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "strip": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "pitch": null,
+    "end": 30.0,
+    "covers": null
+   }
+  },
+  "compared": [
+   {
+    "kind": "size",
+    "path": "members.all.thickness",
+    "value": 5.85,
+    "unit": "mm",
+    "sense": "least",
+    "stated": 5.0,
+    "first": "tension across the holes in the plate the load comes in through",
+    "assumed_row": false,
+    "load": 36000.0,
+    "load_unit": "N",
+    "rows": [
+     {
+      "value": 4.68,
+      "failure": {
+       "mode": "net_section",
+       "member": "inner",
+       "row": 1,
+       "words": "tension across the holes in the plate the load comes in through",
+       "load": 28799.999999999996,
+       "strength": 500.0,
+       "force": 28799.999999999996,
+       "concentration": 3.25,
+       "stress": 625.0,
+       "margin": -0.20000000000000007
+      }
+     },
+     {
+      "value": 5.85,
+      "failure": {
+       "mode": "net_section",
+       "member": "inner",
+       "row": 1,
+       "words": "tension across the holes in the plate the load comes in through",
+       "load": 36000.0,
+       "strength": 500.0,
+       "force": 36000.0,
+       "concentration": 3.25,
+       "stress": 500.0,
+       "margin": 0.0
+      }
+     },
+     {
+      "value": 7.3125,
+      "failure": {
+       "mode": "net_section",
+       "member": "inner",
+       "row": 1,
+       "words": "tension across the holes in the plate the load comes in through",
+       "load": 44999.99999999999,
+       "strength": 500.0,
+       "force": 44999.99999999999,
+       "concentration": 3.25,
+       "stress": 400.00000000000006,
+       "margin": 0.24999999999999978
+      }
+     }
+    ],
+    "rules_missed": [
+     "bolt to bolt, across the load"
+    ],
+    "assumptions": [
+     "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
+     "Every bolt is taken to carry the same load, as you say.",
+     "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+     "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+     "The bolts in one row share its load equally.",
+     "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+     "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
+    ]
+   }
+  ]
+ },
+ "improve": {
+  "lines": [
+   "Change the joint: the load: 36.0 kN in all. Worked out from your message: 3 rows, 12 kN on each: 3 × 12 kN = 36 kN",
+   "Try each input higher and lower, and rank what raises the failure load"
+  ],
+  "table": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 10.0,
+    "shear_strength": 400.0,
+    "modulus": 200000.0
+   },
+   "rows": [
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2,
+     "spacing": 40.0
+    },
+    {
+     "bolts": 2
+    }
+   ],
+   "members": {
+    "inner": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    },
+    "outer": {
+     "thickness": 5.0,
+     "bearing_strength": 800.0,
+     "modulus": 70000.0,
+     "tension_strength": 500.0
+    }
+   },
+   "shear": "single",
+   "stiffness": {
+    "method": "equal"
+   },
+   "layout": {
+    "edge_distance": 30.0,
+    "width": 60.0
+   },
+   "applied": {
+    "force": 36000.0
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "single",
+   "names": {
+    "inner": "the plate the load comes in through",
+    "outer": "the plate the load leaves through"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "whole": true
+   },
+   "failure": {
+    "mode": "net_section",
+    "member": "inner",
+    "row": 1,
+    "words": "tension across the holes in the plate the load comes in through",
+    "load": 512.8205128205128,
+    "strength": 500.0,
+    "force": 30769.230769230766,
+    "concentration": 3.25,
+    "stress": 585.0,
+    "margin": -0.14529914529914534
+   },
+   "checks": [
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the plate the load comes in through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 3,
+     "words": "tension across the holes in the plate the load leaves through",
+     "load": 512.8205128205128,
+     "strength": 500.0,
+     "force": 30769.230769230766,
+     "concentration": 3.25,
+     "stress": 585.0,
+     "margin": -0.14529914529914534
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 3141.5926535897934,
+     "strength": 400.0,
+     "force": 188495.5592153876,
+     "stress": 76.39437268410975,
+     "margin": 4.235987755982989
+    },
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the plate the load comes in through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the plate the load leaves through",
+     "load": 4000.0000000000005,
+     "strength": 800.0,
+     "force": 240000.00000000003,
+     "stress": 119.99999999999999,
+     "margin": 5.666666666666668
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of both plates"
+   ],
+   "asks": [],
+   "at": {
+    "load": 600.0,
+    "what": "applied",
+    "force": 36000.0,
+    "strip_force": 36000.0,
+    "stated": "force"
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     },
+     "outer": {
+      "load": 200.0,
+      "bearing": 119.99999999999999,
+      "average": 60.0,
+      "concentration": 3.25,
+      "peak": 195.0
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 400.00000000000006,
+      "bearing": 119.99999999999999,
+      "average": 120.00000000000001,
+      "concentration": 3.25,
+      "peak": 390.00000000000006
+     },
+     "outer": {
+      "load": 400.0,
+      "bearing": 119.99999999999999,
+      "average": 120.0,
+      "concentration": 3.25,
+      "peak": 390.0
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 2,
+     "share": 0.3333333333333333,
+     "bolt_load": 6000.0,
+     "bolt_shear": 76.39437268410977,
+     "inner": {
+      "load": 200.00000000000003,
+      "bearing": 119.99999999999999,
+      "average": 60.00000000000001,
+      "concentration": 3.25,
+      "peak": 195.00000000000003
+     },
+     "outer": {
+      "load": 600.0,
+      "bearing": 119.99999999999999,
+      "average": 180.0,
+      "concentration": 3.25,
+      "peak": 585.0
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the plate's end, along the load",
+     "value": 3.0,
+     "limit": "at least 3 D in a composite, 2 D in metal",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 3.0,
+     "limit": "at least 4 D",
+     "meets": false,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
+    "Every bolt is taken to carry the same load, as you say.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The bolts in one row share its load equally.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+    "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
+   ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 20.512820512820507,
+     "needed": 23.999999999999996
+    }
+   ],
+   "at_most": false,
+   "width": 60.0,
+   "spread": 1.0,
+   "shared": "equal",
+   "drawing": {
+    "inner_thickness": 5.0,
+    "outer_thickness": 5.0,
+    "bolt": 10.0,
+    "hole": 10.0,
+    "rows": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "strip": 60.0,
+    "across": [
+     2,
+     2,
+     2
+    ],
+    "pitch": null,
+    "end": 30.0,
+    "covers": null
+   }
+  },
+  "compared": [
+   {
+    "kind": "improve",
+    "goal": "failure",
+    "present": 30769.23076923077,
+    "unit": "N",
+    "half": false,
+    "at": null,
+    "first": "tension across the holes in the plate the load comes in through",
+    "rows": [
+     {
+      "path": "members.inner.thickness",
+      "name": "thickness of the plate the load comes in through",
+      "unit": "mm",
+      "from": 5.0,
+      "options": [
+       {
+        "value": 3.33,
+        "result": 20492.30769230769,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 0.6659999999999999
+       },
+       {
+        "value": 7.5,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load leaves through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.3340000000000001,
+      "gain": 0.0,
+      "matters": "strong"
+     },
+     {
+      "path": "members.outer.thickness",
+      "name": "thickness of the plate the load leaves through",
+      "unit": "mm",
+      "from": 5.0,
+      "options": [
+       {
+        "value": 3.33,
+        "result": 20492.30769230769,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load leaves through",
+        "ratio": 0.6659999999999999
+       },
+       {
+        "value": 7.5,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.3340000000000001,
+      "gain": 0.0,
+      "matters": "strong"
+     },
+     {
+      "path": "members.inner.tension_strength",
+      "name": "strength in tension of the plate the load comes in through",
+      "unit": "MPa",
+      "from": 500.0,
+      "options": [
+       {
+        "value": 333.0,
+        "result": 20492.307692307695,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 0.666
+       },
+       {
+        "value": 750.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load leaves through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.33399999999999996,
+      "gain": 0.0,
+      "matters": "strong"
+     },
+     {
+      "path": "members.outer.tension_strength",
+      "name": "strength in tension of the plate the load leaves through",
+      "unit": "MPa",
+      "from": 500.0,
+      "options": [
+       {
+        "value": 333.0,
+        "result": 20492.307692307695,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load leaves through",
+        "ratio": 0.666
+       },
+       {
+        "value": 750.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.33399999999999996,
+      "gain": 0.0,
+      "matters": "strong"
+     },
+     {
+      "path": "rows.all.bolts",
+      "name": "bolts across",
+      "unit": "",
+      "from": 2,
+      "options": [
+       {
+        "value": 1,
+        "result": 21084.33734939759,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 0.6852409638554217
+       },
+       {
+        "value": 3,
+        "result": 30000.0,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 0.975
+       }
+      ],
+      "best": null,
+      "moves": 0.31475903614457834,
+      "gain": 0.0,
+      "matters": "strong"
+     },
+     {
+      "path": "bolt.diameter",
+      "name": "bolts' diameter",
+      "unit": "mm",
+      "from": 10.0,
+      "options": [
+       {
+        "value": 6.67,
+        "result": 25674.44223051552,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 0.8344193724917544
+       },
+       {
+        "value": 15.0,
+        "result": 30000.0,
+        "rules_missed": [
+         "row to row, along the load"
+        ],
+        "at_most": true,
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 0.975
+       }
+      ],
+      "best": null,
+      "moves": 0.16558062750824565,
+      "gain": 0.0,
+      "matters": "strong"
+     },
+     {
+      "path": "members.inner.bearing_strength",
+      "name": "strength in bearing of the plate the load comes in through",
+      "unit": "MPa",
+      "from": 800.0,
+      "options": [
+       {
+        "value": 533.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       },
+       {
+        "value": 1200.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.0,
+      "gain": 0.0,
+      "matters": "little"
+     },
+     {
+      "path": "members.outer.bearing_strength",
+      "name": "strength in bearing of the plate the load leaves through",
+      "unit": "MPa",
+      "from": 800.0,
+      "options": [
+       {
+        "value": 533.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       },
+       {
+        "value": 1200.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.0,
+      "gain": 0.0,
+      "matters": "little"
+     },
+     {
+      "path": "bolt.shear_strength",
+      "name": "bolts' shear strength",
+      "unit": "MPa",
+      "from": 400.0,
+      "options": [
+       {
+        "value": 267.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       },
+       {
+        "value": 600.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.0,
+      "gain": 0.0,
+      "matters": "little"
+     },
+     {
+      "path": "rows.all.spacing",
+      "name": "spacing between the rows",
+      "unit": "mm",
+      "from": 40.0,
+      "options": [
+       {
+        "value": 26.7,
+        "result": 30769.23076923077,
+        "rules_missed": [
+         "row to row, along the load"
+        ],
+        "at_most": true,
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       },
+       {
+        "value": 60.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.0,
+      "gain": 0.0,
+      "matters": "little"
+     },
+     {
+      "path": "layout.edge_distance",
+      "name": "distance to the plate's end",
+      "unit": "mm",
+      "from": 30.0,
+      "options": [
+       {
+        "value": 20.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "at_most": true,
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       },
+       {
+        "value": 45.0,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.0,
+      "gain": 0.0,
+      "matters": "little"
+     },
+     {
+      "path": "rows.count",
+      "name": "number of rows",
+      "unit": "",
+      "from": 3,
+      "options": [
+       {
+        "value": 2,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       },
+       {
+        "value": 4,
+        "result": 30769.23076923077,
+        "rules_missed": [],
+        "first": "tension across the holes in the plate the load comes in through",
+        "ratio": 1.0
+       }
+      ],
+      "best": null,
+      "moves": 0.0,
+      "gain": 0.0,
+      "matters": "little"
+     }
+    ],
+    "not_checked": [
+     "shear-out behind the holes of both plates"
+    ],
+    "asks": [
+     "the shear strength of both plates"
+    ]
+   }
+  ]
+ }
+}

@@ -75,7 +75,7 @@ export type JointContextValue = {
   saidFromCad(): void;
 };
 
-const JointContext = createContext<JointContextValue | null>(null);
+export const JointContext = createContext<JointContextValue | null>(null);
 
 /** The joint the page edits and the engine's answer to it (ADR-0184), shared by the model tree, the drawing and the words beside them.
  * The joint is its conversation's (ADR-0235): read from it once it is open and kept with it on every change. Every change is worked by hand again once the typing settles, and an answer that comes back for an
