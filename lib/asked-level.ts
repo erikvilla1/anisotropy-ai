@@ -430,7 +430,7 @@ function moreAgain(text: string): string | null {
 
 /** A number that belongs to a word of margin, "a 1.5x margin", "a reserve of 50%", "at least 50% headroom": how much strength is asked to be left,
  * and no level of the load. Which factor of safety it comes to is not said, a margin of 0.5 or a factor of 0.5, so the page asks. */
-const MARGIN_WORD = String.raw`(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?|safety|uncertaint(?:y|ies)|confidence|in\s+hand|(?:to\s+)?spare|left|overload\s+capacity)`;
+const MARGIN_WORD = String.raw`(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?|safety|in\s+hand|(?:to\s+)?spare|left|overload\s+capacity)`;
 const AN_AMOUNT = String.raw`(?:(?<![\w./,^-])(?:${NUMBER_SOURCE}|${WORDED_SOURCE}|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?)|one|two|three|four|five|ten)(?:\s*(?:%|per\s?cent\b|times\b|[x×](?![\w])|-?fold\b))?|\b(?:half|twice|double|triple|quadruple|two-?fold|three-?fold|a\s+(?:half|third|quarter)))`;
 const A_MARGIN = new RegExp(String.raw`${AN_AMOUNT}(?:\s+as)?(?:\s+the)?(?:[\s(-]+(?!(?:the|an?|what|which|how|is|are|does|do|will|with|at|and|or|for|by|its|that|this|if|when|to|in|on|of|from|than|plies|ply|mm|kn|n|mpa)\b)[a-z]+\)?){0,3}?[\s-]+${MARGIN_WORD}\b(?!\s+(?:side|edge|end|wall|ply|hand))|\b(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?)(?:\s+(?:of|for)\s+safety)?[\s(:=]+(?:(?:of|is|be|being|at\s+least|at\s+minimum|no\s+less\s+than|not\s+less\s+than|not\s+below|more\s+than|above|over|about|around|roughly|minimum|equal\s+to|a|an|up\s+to|that\s+is)\s+)*${AN_AMOUNT}(?![.,]?\d)(?!\s*(?:(?:of|the|this|that|its|applied)\s+)*${LOAD})`, "i");
 /** "Does it hold at 2x by 1.5x?": by how much it holds, where nothing in the sentence is changed by it. */
@@ -457,8 +457,26 @@ const WITH_IT = /\b(?:with|leaving|having|keeping)\s+(?:(?:at\s+least|a|an|about
 const JOINS = /[,;:?.!/&+–—-]|\b(?:and|or|to|then|but|also|even|versus|vs|until|till|through|while|if|when)\b/i;
 /** An amount of what is said right after it, which the other readers have: "half of the width", "twice the thickness". */
 const SAYS_WHICH = new RegExp(String.raw`^\s+(?:(?:of|the|this|that|its|my|our)\s+)+(?!(?:failure|break\w*|strengths?|allowables?|limits?|capacity|it|load\w*|need\w*)\b)[a-z]{3,}`, "i");
+/** An amount of uncertainty or of confidence, "5% uncertainty", "a factor two for uncertainty", "confidence 95%". */
+const SO_MUCH = String.raw`(?:\d+(?:[.,]\d+)?\s*(?:%|per\s?cent\b|times\b|[x×])?|half|twice|double|triple|(?:two|three|four|five|ten)\s+times|(?:an?|one|two|three)\s+(?:third|quarter|fifth|tenth)s?|(?:a\s+)?factor\s+(?:of\s+)?(?:two|three|\d+(?:\.\d+)?))`;
+export const AMOUNT_OF_IT = new RegExp(String.raw`(?<![\w.])${SO_MUCH}\s+(?:of\s+)?(?:\w+\s+){0,2}?(?:uncertaint(?:y|ies)|confidence)\b|\b(?:uncertaint(?:y|ies)|confidence)\s+(?:\w+\s+){0,2}?${SO_MUCH}(?![\w.])`, "gi");
+/** The words of a question of the result, whose uncertainty is its own, and those of a question of whether the part holds. */
+const OF_THE_RESULT = /\b(?:results?|values?|numbers?|answers?|solutions?|models?|mesh\w*|analysis|calculations?|predictions?|margins?|deflections?|stress(?:es)?|strains?|accura\w*|trust\w*|rel(?:y|ied)|right|correct|sure|certain|known?|settled|converged|how|what)\b/i;
+const OF_THE_PART_HOLDING = /\b(?:hold(?:s|ing)?|surviv\w*|pass(?:es)?|fail\w*|break\w*|crack\w*|snap\w*|strong|safe|ok|okay|fine|adequate|acceptable|enough|take|handle|withstand\w*|cope\w*|stand|bear|support|carry\s+(?:it|the)|give\s+(?:way|in)|make\s+it|last|intact)\b/i;
+/** An amount of uncertainty the part is asked to bear, or null: only where the question asks whether the part holds, or names a load for it. */
+export function uncertaintyToBear(text: string): string | null {
+  const found = text.match(AMOUNT_OF_IT);
+  if (!found || OF_THE_RESULT.test(text)) return null;
+  const rest = text.replace(AMOUNT_OF_IT, " ");
+  return OF_THE_PART_HOLDING.test(rest) || multipleIn(changesInFigures(inFigures(rest).text)) !== null || /\d\s*(?:x|×|times)(?![\w])|\b(?:twice|double|triple)\b/i.test(rest) || quantitiesIn(rest).length ? found[0].trim() : null;
+}
 function marginAsked(text: string, figured: string): string | null {
   if (FOR_A_VALUE.test(text) && !HOLDING.test(text) && !YES_NO.test(text)) return null;
+  const bear = uncertaintyToBear(text);
+  if (bear !== null) return bear;
+  // an uncertainty of the result is no amount of the load or of the part
+  const own = (whole: string): string => whole.replace(AMOUNT_OF_IT, (words) => "¤".repeat(words.length));
+  [text, figured] = [own(text), own(figured)];
   const margin = A_MARGIN.exec(text), stated = quantitiesIn(text);
   if (margin) return margin[0].trim();
   for (const by of text.matchAll(BY_AMOUNT)) {

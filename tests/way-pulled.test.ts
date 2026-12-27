@@ -182,6 +182,13 @@ test("a multiple of the load that gives a multiple of something is a question of
   for (const words of ["Does twice the load crush it?", "Does it make it to twice the load?", "Does it get through twice the load with a 1.5x index?", "Does twice the load leave twice the strength in hand?", "Will it give way at twice the load with double in all plies?"]) assert.notEqual(ask(words, "bend-settled").heading, "Yes: the solve is linear", words);
 });
 
+test("a word of giving in said of a stress, or an uncertainty of the result, refuses no ordinary question (register VR-979)", () => {
+  for (const words of ["Does the stress scale up to twice the load?", "Is it linear up to twice the load?", "Does twice the load yield twice the stress?", "Does the stress split evenly at twice the load?", "Is scaling allowed at twice the load?", "Does the strength stay the same at twice the load?", "Does twice the load make it bend more?"]) assert.equal(ask(words, "bend-settled").heading, "Yes: the solve is linear", words);
+  for (const words of ["Will the coupon collapse under the stress of twice the load?", "Does it snap under the strain of twice the load?", "Does it yield at twice the load?"]) assert.doesNotMatch(ask(words, "bend-settled").heading, /^(?:Yes|No)\b/, words);
+  for (const words of ["Can I trust it with 5% uncertainty?", "Is it accurate with 5% uncertainty?", "Is it correct to 5% uncertainty?", "Is there a 5% uncertainty?", "Is this right with 95% confidence?"]) assert.match(ask(words, "bend-settled").heading, /^Yes: every value followed has settled/, words);
+  for (const words of ["Does it hold at twice the load with 1.5x uncertainty?", "Is it strong enough with 1.5x uncertainty?", "Will it break with 10% uncertainty on the load?"]) assert.doesNotMatch(ask(words, "bend-settled").heading, /^(?:Yes|No)\b/, words);
+});
+
 test("the hole that was solved may stand first, with its own size, or be said to be open", () => {
   assert.match(ask("At the hole, does it hold at 2 kN?", "hole-results").heading, /^Yes, .* at 2 kN$/);
   assert.match(ask("Near the hole, does it fail?", "hole-results").heading, /^Yes, it fails in tension at 1 mm, /);

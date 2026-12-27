@@ -5,6 +5,7 @@
  * itself leaves out (a theory limit, what a second solver found). Nothing here computes a number of the result: every number is the
  * package's, and a verdict only compares the study's own estimate with its own mark.
  */
+import { AMOUNT_OF_IT, uncertaintyToBear } from "./asked-level";
 import type { BendStudy, Fields, HoleStudy, PlateStudy } from "./studio-api";
 import { checkShownOf, firstMeshOf, offBy, shareWords, thickShellLine, verificationOf } from "./studio-copy";
 
@@ -64,12 +65,9 @@ const TRUST = new RegExp([
 /** A question of the mesh alone, which the shell theory is no part of the answer to. */
 const OF_THE_MESH = /\b(?:mesh\w*|converge\w*|settled?|elements?\s+(?:fine|small)\b)/i;
 
-/** Whether a message asks how far the result can be trusted: its accuracy, its mesh's convergence, the error left. */
-export const asksTrust = (text: string): boolean => TRUST.test(OF_THE_RESULT.test(text) ? text : text.replace(AMOUNT_OF_IT, " "));
-/** An amount of uncertainty or confidence that the part is asked to bear, "does it hold at twice the load with 1.5x uncertainty?": no question of the result. */
-const NUMBER = String.raw`(?:\d+(?:[.,]\d+)?\s*(?:%|per\s?cent\b|times\b|[x×])?|half|twice|double|triple|(?:two|three|four|five|ten)\s+times|(?:an?|one|two|three)\s+(?:third|quarter|fifth|tenth)s?|(?:a\s+)?factor\s+(?:of\s+)?(?:two|three|\d+(?:\.\d+)?))`;
-const AMOUNT_OF_IT = new RegExp(String.raw`(?<![\w.])${NUMBER}\s+(?:of\s+)?(?:\w+\s+){0,2}?(?:uncertaint(?:y|ies)|confidence)\b|\b(?:uncertaint(?:y|ies)|confidence)\s+(?:\w+\s+){0,2}?${NUMBER}(?![\w.])`, "gi");
-const OF_THE_RESULT = /\b(?:results?|values?|numbers?|answers?|solutions?|models?|mesh\w*|analysis|calculations?|predictions?|margins?|deflections?|stress(?:es)?|strains?|accura\w*|trust\w*|rel(?:y|ied)|how|what|(?:is|are)\s+(?:the|its|their|there|any)\s+(?:\w+\s+)?(?:uncertaint\w+|confidence))\b/i;
+/** Whether a message asks how far the result can be trusted: its accuracy, its mesh's convergence, the error left. An amount of uncertainty that
+ * the part is asked to bear ("does it hold at twice the load with 1.5x uncertainty?") is a question of the part. */
+export const asksTrust = (text: string): boolean => TRUST.test(uncertaintyToBear(text) === null ? text : text.replace(AMOUNT_OF_IT, " "));
 
 /** A value's sentence, as the part page's `number_words` says it: its series, and settled with the error left, not settling as at a
  * singular point, or not settled. */
