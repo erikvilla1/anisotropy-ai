@@ -3639,6 +3639,35 @@ class RepairSweepAnswer(Contract):
     check: dict[str, Any] | None = None
 
 
+class RepairSafetyRequest(Contract):
+    """Loads a repair reaches, held against a factor of safety (ADR-0136 amendment 14): each by its name on the page, in one unit, the
+    `factor` as stated, and in the same unit the load `stated` for the repair, null where none is."""
+
+    factor: float
+    stated: float | None = None
+    loads: Annotated[dict[Annotated[str, Field(max_length=40)], float], Field(min_length=1, max_length=24)]
+
+
+class RepairSafetyLoad(Contract):
+    """One load held against the factor: the `load` reached, the one the factor `allows` (its size over the factor) and, beside a load
+    stated, the `margin` of safety with the factor in it and whether the factor is `kept` there."""
+
+    load: float
+    allows: float
+    margin: float | None = None
+    kept: bool | None = None
+
+
+class RepairSafetyAnswer(Contract):
+    """What a factor of safety allows of each load sent, as the engine's `safety_factor.factored` works it."""
+
+    run_id: str | None = None
+    engine_version: str
+    factor: float
+    stated: float | None
+    loads: dict[str, RepairSafetyLoad]
+
+
 class RepairShapeAnswer(Contract):
     """A repair's solids for a CAD program (ADR-0131, ADR-0135): its STEP file's text, in millimetres with every solid named, and the
     table of the solids: each one's name, kind, ply angle and volume."""

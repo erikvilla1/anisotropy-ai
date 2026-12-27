@@ -596,3 +596,37 @@ def test_a_repairs_suggestion_is_recorded_by_its_state_and_limits_never_the_repa
     run = recording.get(f"/v1/runs/{answer.json()['run_id']}").json()
     assert run["endpoint"] == SUGGESTION and run["status"] == "solved"
     assert set(run["response"]) == {"state", "basis", "reason", "title", "limit_before", "limit_after", "tried", "seconds"}
+
+
+# A factor of safety on the loads a repair reaches (ADR-0136 amendment 14)
+SAFETY = "/v1/repairs/safety"
+
+
+def test_a_factor_of_safety_divides_each_load_and_says_whether_it_is_kept_at_the_load_stated():
+    sent = {"factor": 2, "stated": 150, "loads": {"carries": 1163.9, "hand": 237.1}}
+    answer = client.post(SAFETY, json=sent)
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["factor"] == 2 and body["stated"] == 150 and set(body["loads"]) == {"carries", "hand"}
+    assert body["loads"]["carries"]["allows"] == pytest.approx(581.95) and body["loads"]["carries"]["kept"] is True
+    assert body["loads"]["hand"]["allows"] == pytest.approx(118.55) and body["loads"]["hand"]["kept"] is False
+    assert body["loads"]["hand"]["margin"] == pytest.approx(237.1 / 300 - 1)
+    alone = client.post(SAFETY, json={"factor": 1.5, "loads": {"hand": -300.0}}).json()
+    assert alone["stated"] is None and alone["loads"]["hand"] == {"load": -300.0, "allows": 200.0, "margin": None, "kept": None}
+    for factor, words in ((0.5, "A factor of safety is 1 or more"), (150, "state it as a number")):
+        refused = client.post(SAFETY, json=sent | {"factor": factor})
+        assert refused.status_code == 422 and words in refused.json()["detail"], factor
+    assert client.post(SAFETY, json={"factor": 2, "loads": {}}).status_code == 422
+
+
+@needs_test_database
+def test_a_factor_of_safety_is_recorded_with_its_loads(recording):
+    answered = recording.post(SAFETY, json={"factor": 2, "loads": {"hand": 237.1}})
+    run = recording.get(f"/v1/runs/{answered.json()['run_id']}").json()
+    assert run["endpoint"] == SAFETY and run["status"] == "solved" and run["response"]["loads"]["hand"]["allows"] == pytest.approx(118.55)
+
+
+def test_a_sweeps_pick_is_held_to_the_load_named_times_its_factor_and_the_slice_says_so(fake_tools):
+    body = client.post(SWEEPS, json={"repair": example(), "sweep": {"quantity": "step_length", "start": 3, "end": 25, "load": 115, "factor": 2}}).json()
+    assert body["target"] == 230.0 and body["rows"][body["pick"]]["value"] == 4.0
+    assert body["check"]["words"][-1] == "That is at or above the 230 N/mm that keep the factor of safety of 2: the slice holds the pick."

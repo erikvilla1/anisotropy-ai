@@ -38,6 +38,7 @@ from anisotropy_engine.joint_compare import compare_joint
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
 from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, from_library, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_unstated, repair_views, solve_needs, sweep_repair
+from anisotropy_engine.safety_factor import factored, safety_factor
 from anisotropy_engine.response import midplane_response, prescribed_curvature_response
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
@@ -93,7 +94,7 @@ from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartDamageOutput, PartDamageReceipt, PartDamageRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointCasesAnswer, JointCasesRequest, JointCheckAnswer, JointCheckRequest, JointCompareAnswer, JointCompareRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairScaleRequest, RepairSolveRequest,
-    RepairSweepAnswer, RepairSweepRequest,
+    RepairSafetyAnswer, RepairSafetyRequest, RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
@@ -6461,6 +6462,7 @@ def repair_plies_run(job_id: uuid.UUID, request: Request) -> RepairPliesOutput:
 REPAIR_CHANGES = "/v1/repairs/changes"
 REPAIR_SUGGESTION = "/v1/repairs/suggestion"
 REPAIR_SWEEPS = "/v1/repairs/sweeps"
+REPAIR_SAFETY = "/v1/repairs/safety"
 PICK_NOT_CHECKED = "The pick's slice could not be solved right now, so the pick is not checked by a solved slice."
 
 
@@ -6562,6 +6564,27 @@ def search_wing_endpoint(problem: WingRequest, actor: Actor, request: Request, r
     return _searched("wing", found, run_id)
 
 
+@app.post(REPAIR_SAFETY, response_model=RepairSafetyAnswer)
+def repair_safety_endpoint(problem: RepairSafetyRequest, actor: Actor, request: Request, response: Response) -> RepairSafetyAnswer:
+    """What a factor of safety allows of the loads a repair reaches (ADR-0136 amendment 14): the engine's `safety_factor` divides each by the
+    factor and, beside a load stated, says whether the factor is kept there and with what margin. The loads are results the page already
+    holds, sent by name and given back by name; nothing is solved. A factor below 1 or above 20 is refused in the engine's words. Recorded
+    with its actor, as every answer the page shows is."""
+    try:
+        factor = safety_factor(problem.factor)
+        loads = {name: factored(load, problem.stated, factor) for name, load in problem.loads.items()}
+        if not _finite(loads):
+            raise ValueError("These loads do not give a finite answer.")
+    except ValueError as exc:
+        run_id = _record(request, actor, problem, error=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc), headers=_run_header(run_id)) from exc
+    run_id = _record(request, actor, problem, response={"factor": factor, "stated": problem.stated, "loads": loads})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return RepairSafetyAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), factor=factor,
+                              stated=problem.stated, loads=loads)
+
+
 @app.post(REPAIR_SWEEPS, response_model=RepairSweepAnswer)
 def sweep_repair_endpoint(problem: RepairSweepRequest, actor: Actor, request: Request, response: Response) -> RepairSweepAnswer:
     """One quantity of a repair swept (ADR-0136): the engine works the repair by hand at every value, in milliseconds, and with a load
@@ -6582,7 +6605,7 @@ def sweep_repair_endpoint(problem: RepairSweepRequest, actor: Actor, request: Re
             ended, report = _slice_solved(found["picked"], problem.cut_faces, REPAIR_SOLVE_TIMEOUT_S)
             if ended == "solved":
                 try:
-                    check = pick_check(found["target"], report) | {"headline": report["headline"]}
+                    check = pick_check(found["target"], report, found["sweep"].get("factor")) | {"headline": report["headline"]}
                 except (KeyError, TypeError, ValueError):  # a report without what the check reads: the pick stays unchecked
                     check = {"state": "failed", "holds": None, "words": [PICK_NOT_CHECKED]}
             elif ended == "refused":
@@ -7046,7 +7069,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
     """A repair plan's steps carried in order on the description, each set in place as it ends: the description they leave and each
     run's answer. A step that cannot be carried stops the plan at it with the reason in the engine's or the tool's words."""
     runs: list[PlanRun] = []
-    found, target = None, None
+    found, target, factor = None, None, None
     for step in steps:
         tool, n = step["tool"], step["n"]
         if step["state"] != "planned" or tool not in (*planner_kinds.REPAIR_CHANGES, "sweep", "use_pick", "solve", "bond"):
@@ -7062,7 +7085,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
                 if found is None or found["pick"] is None:
                     planner.stop_at(steps, n, " ".join(found["answer"]) if found else "The plan's sweep did not run, so there is no pick to use.")
                     break
-                repair, target = found["picked"], found["target"]
+                repair, target, factor = found["picked"], found["target"], found["sweep"].get("factor")
             else:
                 missing = planner_kinds.tool_needs(tool, repair)
                 if missing:
@@ -7081,7 +7104,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
                 answer: dict[str, Any] = {"headline": headline, "report": report}
                 if tool == "solve" and target is not None:
                     try:
-                        answer["check"] = pick_check(target, report) | {"headline": headline}
+                        answer["check"] = pick_check(target, report, factor) | {"headline": headline}
                     except (KeyError, TypeError, ValueError):  # a report without what the check reads: the pick stays unchecked
                         answer["check"] = {"state": "failed", "holds": None, "words": [PICK_NOT_CHECKED]}
                 runs.append(PlanRun(n=n, tool=tool, answer=answer))
