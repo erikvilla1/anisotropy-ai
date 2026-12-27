@@ -1,0 +1,217 @@
+[
+ {
+  "message": "What is the largest load it can carry with a factor of safety of 2?",
+  "factor": 2,
+  "without": "What is the largest load it can carry?"
+ },
+ {
+  "message": "The factor of safety is 2. What load does it carry?",
+  "factor": 2,
+  "without": "What load does it carry?"
+ },
+ {
+  "message": "with an FoS of 1.5",
+  "factor": 1.5,
+  "without": ""
+ },
+ {
+  "message": "SF = 2",
+  "factor": 2,
+  "without": ""
+ },
+ {
+  "message": "a safety factor of two",
+  "factor": 2,
+  "without": ""
+ },
+ {
+  "message": "a safety factor of at least 1.5",
+  "factor": 1.5,
+  "without": ""
+ },
+ {
+  "message": "factor of safety 2:1",
+  "factor": 2,
+  "without": ""
+ },
+ {
+  "message": "1.5 safety factor on 100 N/mm",
+  "factor": 1.5,
+  "without": "on 100 N/mm"
+ },
+ {
+  "message": "factor of safety of 2, 25 mm steps",
+  "factor": 2,
+  "without": "25 mm steps"
+ },
+ {
+  "message": "a factor of safety between 1.5 and 2",
+  "factor": "named",
+  "without": "a factor of safety between 1.5 and 2"
+ },
+ {
+  "message": "a safety factor of 1.5 to 2",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "a safety factor of 2 on the adhesive and 1.5 on the plies",
+  "factor": "named",
+  "without": "on the adhesive and 1.5 on the plies"
+ },
+ {
+  "message": "with a 50 % margin",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "with a factor of 2",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "with our usual safety factor",
+  "factor": "named",
+  "without": "with our usual safety factor"
+ },
+ {
+  "message": "a safety factor of 150 %",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "a safety factor of one and a half",
+  "factor": "named",
+  "without": "a safety factor of one and a half"
+ },
+ {
+  "message": "a factor of safety of 0.5",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "what is the factor of safety?",
+  "factor": null,
+  "without": "what is the factor of safety?"
+ },
+ {
+  "message": "with no safety factor",
+  "factor": null,
+  "without": "with no safety factor"
+ },
+ {
+  "message": "without a factor of safety",
+  "factor": null,
+  "without": "without a factor of safety"
+ },
+ {
+  "message": "what is the elastic limit?",
+  "factor": null,
+  "without": "what is the elastic limit?"
+ },
+ {
+  "message": "a safety factor of 1 1/2",
+  "factor": 1.5,
+  "without": ""
+ },
+ {
+  "message": "safety factor of 1½",
+  "factor": 1.5,
+  "without": ""
+ },
+ {
+  "message": "a safety factor of 1,5",
+  "factor": 1.5,
+  "without": ""
+ },
+ {
+  "message": "SF=1.5, 100 N/mm",
+  "factor": 1.5,
+  "without": "100 N/mm"
+ },
+ {
+  "message": "a factor of safety of 2 and 100 N/mm",
+  "factor": 2,
+  "without": "and 100 N/mm"
+ },
+ {
+  "message": "a factor of safety of 2 against yield and 3 against failure",
+  "factor": "named",
+  "without": "against yield and 3 against failure"
+ },
+ {
+  "message": "use 2 as the safety factor",
+  "factor": 2,
+  "without": "use"
+ },
+ {
+  "message": "FOS: 3",
+  "factor": 3,
+  "without": ""
+ },
+ {
+  "message": "f.o.s. 2",
+  "factor": 2,
+  "without": ""
+ },
+ {
+  "message": "a safety factor of 25",
+  "factor": 25,
+  "without": ""
+ },
+ {
+  "message": "a design factor of 1.5",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "with the load factored",
+  "factor": "named",
+  "without": "with the load factored"
+ },
+ {
+  "message": "a factor of safety of 1,200",
+  "factor": 1200,
+  "without": ""
+ },
+ {
+  "message": "Find the smallest repair that stays elastic at 100 N/mm with a factor of safety of 2.",
+  "factor": 2,
+  "without": "Find the smallest repair that stays elastic at 100 N/mm."
+ },
+ {
+  "message": "The factor of safety is 2. Find the smallest repair that stays elastic at 100 N/mm.",
+  "factor": 2,
+  "without": "Find the smallest repair that stays elastic at 100 N/mm."
+ },
+ {
+  "message": "a safety factor of 2 or 3",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "safety factor 2 to 1",
+  "factor": 2,
+  "without": ""
+ },
+ {
+  "message": "a factor of safety of 2 with 2 mm steps",
+  "factor": 2,
+  "without": "with 2 mm steps"
+ },
+ {
+  "message": "a safety margin of 20 %",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "a safety factor of 1/2",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "what safety factor do we have at a factor of safety of 2?",
+  "factor": 2,
+  "without": "what safety factor do we have?"
+ }
+]

@@ -37,7 +37,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
-from . import new_plies, setup_tools, specialists, tool_list, typical_values
+from . import new_plies, safety_words, setup_tools, specialists, tool_list, typical_values
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
@@ -1020,7 +1020,9 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
 
 
 def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, list[str]]:
-    """A step's sweep in the engine's form (`RepairSweep`), every number the sentence's; or why it cannot be made one."""
+    """A step's sweep in the engine's form (`RepairSweep`), every number the sentence's; or why it cannot be made one. A factor of safety the
+    sentence states is read here in code and never taken from the step, and its figure is no load, size or count (ADR-0136 amendment 14)."""
+    factor, sentence = safety_words.said_factor(sentence), safety_words.without_factor(sentence)
     quantity = args.get("quantity")
     if quantity not in SWEPT:
         return None, [f"{quantity or 'no quantity'} is not a quantity a sweep varies; they are {', '.join(SWEPT)}"]
@@ -1049,6 +1051,8 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
             missing = _no_unit(Decimal(str(last)), None, sentence)
             if missing:
                 reasons.append(missing)
+    if isinstance(factor, float):
+        fields["factor"] = factor
     if reasons:
         return None, reasons
     try:
@@ -1070,6 +1074,8 @@ def _sweep_line(sweep: RepairSweep, repair: dict[str, Any]) -> str:
         line += f" at {', '.join(listed[:-1])}{' and ' if len(listed) > 1 else ''}{listed[-1]} {sweep.unit or system[QUANTITIES[sweep.quantity][2]][1]}"
     if sweep.load is not None:
         line += f", picking by its rule the smallest repair whose adhesive is still elastic at {written(sweep.load)} {sweep.load_unit or system['N'][1]}"
+    if sweep.factor is not None:
+        line += f"{' times' if sweep.load is not None else ', with the load each allows at'} the factor of safety of {sweep.factor:g}"
     return line
 
 
@@ -1179,6 +1185,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     planned: list[tuple[int, str, Any, str, str | None]] = []  # (step, tool, its change, its sweep or its cut faces, its quote, its question)
     said: dict[int, list[str]] = {}  # where a description's value given in words comes from, by step
     ran: list[str] = []
+    factor_read = False  # whether the sweep counts the factor of safety the sentence states
     previous = None  # the tool of the step before, kept or refused
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
@@ -1257,6 +1264,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 refuse(reason)
             if sweep is not None:
                 planned.append((index, tool, sweep, quote, None))
+                if sweep.factor is not None:  # counted in the sweep, so the words that state it alone are read
+                    factor_read = True
+                    out.unread = [u for u in out.unread if not safety_words.only_factor(u["quote"])]
             continue
         plies = ply_thicknesses(repair)
         change, reasons = _repair_change(tool, args, own, held_values(repair), plies)
@@ -1271,7 +1281,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     # swept, solved or answered with no change while the sentence asks for one no step makes: as a wing's and a coupon's
     changing = [entry for entry in planned if entry[1] in REPAIR_CHANGES or entry[1] == "use_pick"]
     out.reasons += run_leaves_out(out.unread, ran=len(planned) > len(changing), changes=bool(changing), refused=bool(out.reasons))
-    left = None if out.reasons else asked_unplanned(own, quotes_of(steps), out.unread, parts=True)  # as a coupon's (ADR-0144 amendment 31)
+    left = None if out.reasons else asked_unplanned(  # as a coupon's (ADR-0144 amendment 31)
+        own, quotes_of(steps), out.unread, parts=True, given=lambda start, stop: factor_read and safety_words.only_factor(own[start:stop]))
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
@@ -1325,7 +1336,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 line = REPAIR_LINES[tool]
                 if tool == "solve":
                     line += ", the cut faces bonded" if typed["cut_faces"] == "bonded" else ""
-                    line += ", and hold the sweep's pick to the load it names" if picked else ""
+                    line += f", and hold the sweep's pick to the load it names{' times the factor of safety' if found['sweep'].get('factor') else ''}" if picked else ""
                 kept.append(_step(0, "Solver", tool, line, quote=quote, change=typed))
             else:
                 kept.append(_step(0, "Report", tool, answer_line(asked), quote=quote, question=asked, change=typed))

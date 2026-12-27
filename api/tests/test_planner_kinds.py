@@ -264,6 +264,40 @@ def test_the_founders_repair_sentence_is_a_sweep_its_own_pick_and_the_solve():
     assert solve["change"] == {"cut_faces": "open"}
 
 
+@pytest.mark.parametrize("sentence", [
+    "find the smallest repair that stays elastic at 150 N/mm with a factor of safety of 2, then solve it",
+    "The factor of safety is 2. find the smallest repair that stays elastic at 150 N/mm, then solve it",
+    "find the smallest repair that stays elastic at 150 N/mm, then solve it. Use a factor of safety of 2."])
+def test_a_factor_of_safety_is_read_in_code_and_held_by_the_sweep_and_its_pick(sentence):
+    """ADR-0136 amendment 14: 150 N/mm at a factor of 2 picks what 300 N/mm picks, and the factor's words are read, wherever they stand."""
+    steps = [repair_step("sweep", "find the smallest repair that stays elastic at 150 N/mm", quantity="step_length", load="150", load_unit="N/mm"),
+             repair_step("use_pick", "the smallest repair"), repair_step("solve", "then solve it")]
+    unread = [{"quote": quote, "reason": "not_offered"} for quote in ("with a factor of safety of 2", "The factor of safety is 2.", "Use a factor of safety of 2") if quote in sentence]
+    for left in (unread, []):
+        checked = kinds.check_repair_plan(plan(*steps, unread=left), sentence, repair())
+        assert checked.reasons == [] and checked.unread == [], checked.reasons
+        sweep, use, solve = checked.steps
+        assert sweep["change"]["factor"] == 2 and sweep["change"]["load"] == 150
+        assert sweep["line"].endswith("whose adhesive is still elastic at 150 N/mm times the factor of safety of 2")
+        assert use["line"] == "Use the sweep's pick: the step length goes from 12.5 mm to 4 mm.", "the pick of 300 N/mm"
+        assert solve["line"].endswith("hold the sweep's pick to the load it names times the factor of safety")
+
+
+def test_a_factors_figure_is_never_the_load_of_a_sweep_and_one_not_read_is_not_counted():
+    sentence = "find the smallest repair that stays elastic with a factor of safety of 2"
+    as_load = kinds.check_repair_plan(plan(repair_step("sweep", "find the smallest repair that stays elastic", quantity="step_length", load="2")), sentence, repair())
+    assert as_load.reasons == ["step 1: 2 is not a number the sentence writes; a value is copied as written and the tools convert it"]
+    alone = kinds.check_repair_plan(plan(repair_step("sweep", "find the smallest repair that stays elastic", quantity="step_length")), sentence, repair())
+    assert alone.reasons == [] and alone.steps[0]["line"] == "Sweep the step length, with the load each allows at the factor of safety of 2"
+    named = "find the smallest repair that stays elastic at 300 N/mm with a 50 % margin"
+    left = kinds.check_repair_plan(plan(repair_step("sweep", "find the smallest repair that stays elastic at 300 N/mm", quantity="step_length", load="300", load_unit="N/mm"),
+                                        repair_step("use_pick", "the smallest repair"), unread=[{"quote": "with a 50 % margin", "reason": "not_offered"}]), named, repair())
+    assert "factor" not in left.steps[0]["change"] and [u["quote"] for u in left.unread] == ["with a 50 % margin"], "a margin is not counted, and stays named as not read"
+    more = "find the smallest repair that stays elastic at 150 N/mm. Use a factor of safety of 2 and make the patch wider."
+    kept = kinds.check_repair_plan(plan(repair_step("sweep", "find the smallest repair that stays elastic at 150 N/mm", quantity="step_length", load="150", load_unit="N/mm")), more, repair())
+    assert kept.reasons and "make the patch wider" in kept.reasons[0], "only the factor's own words are taken as read"
+
+
 def test_a_sweep_takes_the_values_the_sentence_lists_and_no_other():
     ask = "Compare step lengths of 8, 10 and 15 mm"
     listed = plan(repair_step("sweep", "Compare step lengths of 8, 10 and 15 mm", quantity="step_length", values=["8", "10", "15"], unit="mm"))

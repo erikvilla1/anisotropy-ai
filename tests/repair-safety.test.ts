@@ -6,7 +6,7 @@ import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, t
 import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
-import { factorLine, NO_FACTOR, saidFactor } from "../lib/repair-safety";
+import { factorLine, NO_FACTOR, saidFactor, withoutFactor } from "../lib/repair-safety";
 import { repairCompareView } from "../lib/repair-compare";
 import { readRepairSuggestion, repairSuggestionLines } from "../lib/repair-suggestion";
 import { repairSearchLines, type RepairSearch } from "../lib/design-search";
@@ -23,15 +23,12 @@ const RANGED: RepairHeld = { ...HAND, repair: read<{ repair: RepairHeld["repair"
 const say = (message: string, held: RepairHeld) => repairAnswer(readRepairAsk(message), held);
 
 test("a factor of safety is read as an engineer writes it, and one that is not sure is named and not counted", () => {
-  const read: [string, number | "named" | undefined][] = [
-    ["What is the largest load it can carry with a factor of safety of 2?", 2], ["The factor of safety is 2. What load does it carry?", 2], ["with an FoS of 1.5", 1.5],
-    ["SF = 2", 2], ["a safety factor of two", 2], ["a safety factor of at least 1.5", 1.5], ["factor of safety 2:1", 2], ["1.5 safety factor on 100 N/mm", 1.5], ["factor of safety of 2, 25 mm steps", 2],
-    ["a factor of safety between 1.5 and 2", "named"], ["a safety factor of 1.5 to 2", "named"], ["a safety factor of 2 on the adhesive and 1.5 on the plies", "named"],
-    ["with a 50 % margin", "named"], ["with a factor of 2", "named"], ["with our usual safety factor", "named"], ["a safety factor of 150 %", "named"],
-    ["a safety factor of one and a half", "named"], ["a factor of safety of 0.5", "named"],
-    ["what is the factor of safety?", undefined], ["with no safety factor", undefined], ["without a factor of safety", undefined], ["what is the elastic limit?", undefined],
-  ];
-  for (const [message, factor] of read) assert.equal(saidFactor(message), factor, message);
+  // the workspace's planner reads the same list in Python (api/tests/test_safety_words.py)
+  const phrases = read<{ message: string; factor: number | "named" | null; without: string }[]>("factor-phrases");
+  for (const { message, factor, without } of phrases) {
+    assert.equal(saidFactor(message) ?? null, factor, message);
+    assert.equal(withoutFactor(message), without, message);
+  }
 });
 
 const ASKS = ["What is the largest load it can carry", "What is the elastic limit load", "Is the adhesive still elastic at 200 N/mm", "Is it strong enough", "When does the bond let go",
