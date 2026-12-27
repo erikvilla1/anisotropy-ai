@@ -67,8 +67,9 @@ export function missingLine(missing: string): string {
 
 /** The width in mm of a coupon as wide at its middle as at its ends; undefined for another shape, a plate or an imported model. */
 function widthOf(fields: Fields): number | undefined {
+  if (loadingOf(fields) === null || !fields.mesh?.nodes.length) return undefined;
   const { nodes } = fields.mesh, unit = unitOf(fields.labels.length ?? "");
-  if (loadingOf(fields) === null || !nodes.length || unit?.[1] !== "length") return undefined;
+  if (unit?.[1] !== "length") return undefined;
   const range = (of: readonly (readonly number[])[], axis: number) => of.reduce(([low, high], n) => [Math.min(low, n[axis]), Math.max(high, n[axis])], [Infinity, -Infinity]);
   const [low, high] = range(nodes, 0), [bottom, top] = range(nodes, 1), middle = (bottom + top) / 2;
   const [left, right] = range(nodes.filter((n) => Math.abs(n[1] - middle) <= 0.05 * (top - bottom)), 0);
