@@ -96,6 +96,8 @@ COLLAPSE = 10.0  # the part has given way once it is this many times softer unde
 GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once its load falls below this share of its largest
 BESIDE = 1.05  # a fibre mode begins at this many times its strength where the same ply's has begun on the same fibres near it (`on_its_fibres`)
 ALONG = np.cos(np.radians(10.0))  # two elements' plies whose fibres lie within 10 degrees are one ply, the same place in the stack and material
+AT_REST = TOOTH[0] ** -0.5  # a fibre crack begun is at rest where its next tooth needs this many times the load: a tooth's height, so that what it
+# carries lies under its softening line, not on a tooth above it, and the part holds that load whatever its elements
 BELOW = 0.999  # a softening mode's later teeth are placed at this share of its onset's stress at most
 LEFT = 1e-6  # of its stiffness, what a ply keeps in what has broken through: so little that a crack wide open pulls nothing across itself
 # (1e-5 and 1e-7 give the same load to 0.01 %)
@@ -278,7 +280,8 @@ def steps_over(given: np.ndarray, starts: Sequence[Start], centre: np.ndarray) -
             for start, goes_on in zip(starts, beside, strict=True)], [start for start in starts if start.point == last] + running(last)
 
 
-def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts: Sequence[Start], centre: np.ndarray) -> tuple[int, float]:
+def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts: Sequence[Start], centre: np.ndarray,
+                  at_rest: np.ndarray | None = None) -> tuple[int, float]:
     """The load a part breaks at, from its curve of teeth: the curve point it is read at and the load over that point's (ADR-0205
     amendment 12). `load` is each point's load (or force), `given` the energy its damage gave up (J) and `rise` the compliance it added.
 
@@ -290,7 +293,8 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     energy of all that began with it (`energy_begun`). However many ends run at once, a step is over when its own end has moved on by
     an element. The next need not begin beside it: where matrix cracks and crushing spread, the break goes on at another place, and the
     step is over with the energy of one element of each end that ran in it, whether or not they began together (`steps_over`): over one
-    end's alone it would be read at half a step, near its peak. A step the run ends inside is not read, but where the last fibre break to begin stops
+    end's alone it would be read at half a step, near its peak. Where the plies split along their fibres while the breaks begun are `at_rest`
+    (`AT_REST`) the load is one the part holds, as before any fibre broke, and is read as it stands. A step the run ends inside is not read, but where the last fibre break to begin stops
     and the load rises past the one it began at, that later peak is read over as much of the cracks' work before it, again that of every
     end still running. The largest of these, and of the loads before any fibre broke, is the load."""
     count = len(load)
@@ -303,6 +307,9 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     broken, since = np.array(list(first_in)), np.array(list(first_in.values()))
     before = load[: min(start.point for start in starts) + 1]
     best = (float(before.max()), int(np.argmax(before)))
+    if at_rest is not None and at_rest.any():
+        held = np.where(at_rest, load, 0.0)
+        best = max(best, (float(held.max()), int(np.argmax(held))))
     took = np.concatenate([[0.0], np.cumsum(given)])
     ends, running = steps_over(given, starts, centre)
     for start, end in zip(starts, ends, strict=True):
@@ -577,6 +584,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     starts: list[Start] = []
     given: list[float] = []  # each step's energy, and the compliance it added
     rise: list[float] = []
+    resting: list[bool] = []  # whether every fibre crack begun is at rest at each curve point (`AT_REST`)
     taken: list[tuple] = []  # the teeth each step took: what makes the damage at any curve point again
     # under moves: the largest move reached, the largest force and the move it was at, and a crack of the last step still opening
     furthest, most, at_most, ran = 0.0, 0.0, 0.0, False
@@ -635,6 +643,8 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             break
         # the state just before this step's teeth, at the load that reaches them
         state = scaled(unit, factor)
+        begun = trigger[:, :, :2][tooth[:, :, :2] > 0]
+        resting.append(not begun.size or float(begun.min()) >= AT_REST * factor)
         out.curve.append((factor, float(np.linalg.norm(state.displacement[:, :3], axis=1).max()), before))
         out.reactions.append(state.reaction.copy())
         out.last = state
@@ -743,7 +753,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             reach[idx] = np.maximum(wanted_reach, at[going])  # never back below where the last tooth was taken
     if out.curve:
         load = np.array(out.pull if loads_moves else [point[0] for point in out.curve])
-        out.top, out.of_top = breaking_load(load, np.array(given), np.array(rise), starts, unit.frames.centre)
+        out.top, out.of_top = breaking_load(load, np.array(given), np.array(rise), starts, unit.frames.centre, np.array(resting))
         at_top = np.zeros_like(tooth)
         for elements, layers, modes, reached in taken[: out.top]:
             at_top[elements, layers, modes] = reached

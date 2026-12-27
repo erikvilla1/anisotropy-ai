@@ -153,6 +153,7 @@ from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.rotation import stress_transformation
 
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
+from . import part_along
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
 from .part_map import _area_and_centre
@@ -506,6 +507,8 @@ class PartModel:
     centre: np.ndarray = field(default_factory=lambda: np.zeros(3))
     holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span, elements round it and nodes on it
     round_a_hole: int = 64  # the elements round a round hole the mesh was made with (`ring_edge`; ROUND_A_HOLE unless a study refined it)
+    along: dict[str, object] = field(default_factory=dict)  # each wall whose elements lie along its plies' fibres: its rows (`part_along`)
+    not_along: str | None = None  # why a wall with holes and a crack band's plies is meshed in rings instead
     layered: bool = False  # whether the elements next to its holes lie in layers along them (`RING_LAYERS`)
     pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
     areas: dict[str, np.ndarray] = field(default_factory=dict)  # each piece of a wall's area: its elements (ADR-0187 amendment 2)
@@ -1455,7 +1458,7 @@ def pull_rows(part_map: dict, size_mm: float, most: int) -> int:
 
 
 def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None, size_rule: str | None = None,
-                round_a_hole: int = ROUND_A_HOLE, across: int | None = None, site: Site | None = None) -> PartModel:
+                round_a_hole: int = ROUND_A_HOLE, across: int | None = None, site: Site | None = None, along: bool = True) -> PartModel:
     """Read the file again, check it against the map, cut the surfaces where they meet, mesh them and orient every element. Without a
     size, the rule's (`default_element_size`); `size_rule` says where a size given here came from, None for the request. Every hole
     gets `round_a_hole` elements round it, or as long as a round hole of its narrowest span gets (`ring_edge`). Each four-sided piece
@@ -1505,7 +1508,9 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
         gmsh.model.setCurrent("part-as-drawn")
         _check_against_map(gmsh, part_map)
         try:
-            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole, across, site)
+            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole, across, site, along)
+        except part_along.NotLaid as exc:  # meshed again below, in rings round its holes, and said
+            not_along = str(exc)
         except PartSolveRefused:
             raise
         except Exception as exc:  # none of the kernel's words reach a refusal
@@ -1522,6 +1527,9 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
                     gmsh.model.remove()
                 except Exception:  # noqa: S110  a model that was never added
                     pass
+    model = build_model(step_path, part_map, setup, element_size_mm, size_rule, round_a_hole, across=across, site=site, along=False)
+    model.not_along = not_along
+    return model
 
 
 def _check_against_map(gmsh, part_map: dict) -> None:
@@ -1554,7 +1562,7 @@ def _agrees(measured: float, mapped: float) -> bool:
 
 
 def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_rule: str | None, round_a_hole: int = ROUND_A_HOLE,
-               across: int = 0, site: Site | None = None) -> PartModel:
+               across: int = 0, site: Site | None = None, along: bool = True) -> PartModel:
     model, occ = gmsh.model, gmsh.model.occ
     walls = {wall["id"]: wall for wall in part_map["walls"]}
     face_of = {wall["side_a"]["faces"][0]: wall["id"] for wall in walls.values()}
@@ -1590,8 +1598,9 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     # overlap they are meshed alike.
     model.setCurrent("part-solved")
     area_mm2 = {}
-    if len(face_of) > 1 or cuts or setup.connections or boxed or site is not None:
-        area_mm2 = _fragment(model, occ, walls, face_of, cuts, setup.connections, boxed, near, site)
+    fibre_rows = _fibre_rows(walls, setup, element_size_mm, round_a_hole, site) if along else {}
+    if len(face_of) > 1 or cuts or setup.connections or boxed or site is not None or fibre_rows:
+        area_mm2 = _fragment(model, occ, walls, face_of, cuts, setup.connections, boxed, near, site, fibre_rows)
     pieces = [tag for _, tag in model.getEntities(2)]
     curve_points, curve_length = {}, {}
     for _, curve in model.getEntities(1):
@@ -1604,7 +1613,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     for wall_id, wall in walls.items():
         for hole in wall.get("holes") or []:
             edge = min(ring_edge(hole, round_a_hole), finer.get((wall_id, hole["id"]), math.inf))
-            if edge < element_size_mm:
+            if edge < element_size_mm and wall_id not in fibre_rows:
                 rings.update(dict.fromkeys(_hole_curves(model, hole, curve_points, near), edge))
     places = _refined_curves(model, walls, setup, tuple(p for p in used_pieces if not p.area), piece_length, near, curve_points)
     model.setCurrent("part-solved")
@@ -1622,9 +1631,16 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
             rings[sited[0]] = 2 * math.pi * site.radius_mm / site.around
         ringed = {**part_map, "walls": [{**w, "holes": [*(w.get("holes") or []), circle]} if w["id"] == site.wall else w
                                         for w in part_map["walls"]]}
-    laid, laid_extra = _lay_across(gmsh, _pieces_of(model, pieces, face_of, near), part_map, element_size_mm, across) if across else ({}, 0.0)
+    pieces_of = _pieces_of(model, pieces, face_of, near) if across or fibre_rows else {}
+    laid, laid_extra = _lay_across(gmsh, {w: p for w, p in pieces_of.items() if w not in fibre_rows}, part_map, element_size_mm,
+                                   across) if across else ({}, 0.0)
+    # Gmsh drops nodes nearer to each other than the size it is given, and the rows' elements beside a hole are shorter than their length
+    size_mm = min([element_size_mm, *(rows.length / 2 for rows in fibre_rows.values())])
+    for wall_id, rows in fibre_rows.items():
+        laid_extra += part_along.lay(gmsh, pieces_of[wall_id], rows, near) - float(walls[wall_id]["area_mm2"]) / size_mm**2
+        ringed = {**ringed, "walls": [{**w, "holes": []} if w["id"] == wall_id else w for w in ringed["walls"]]}
     try:
-        layered = _generate(gmsh, element_size_mm, rings, ring_elements(ringed, element_size_mm, round_a_hole, finer) + laid_extra, places)
+        layered = _generate(gmsh, size_mm, rings, ring_elements(ringed, size_mm, round_a_hole, finer) + laid_extra, places)
     except SurfacesNotMeshed as exc:  # whose walls, in words (ADR-0169 amendment 16)
         owners = sorted(_pieces_of(model, exc.surfaces, face_of, near))
         said = ", ".join(owners[:-1]) + f" and {owners[-1]}" if len(owners) > 1 else (owners[0] if owners else "some of its pieces")
@@ -1632,7 +1648,9 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
                                f"of {said}, at any way it meshes. Redraw "
                                f"{'the surface of that wall' if len(owners) == 1 else 'the surfaces of those walls'}, or try another element "
                                "size") from exc
-    except PartSolveRefused:
+    except PartSolveRefused as exc:
+        if fibre_rows:
+            raise part_along.NotLaid("its elements would be too misshapen") from exc
         if not laid:
             raise
         model.mesh.removeConstraints([])  # the rows' counts, the only constraints set: the walls are meshed at the size alone
@@ -1746,9 +1764,29 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     ties, glued = adhesive_layers(mesh.nodes, mesh.elements[:, :4], wall_of, ties, bonds, setup.connections, thickness_of)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered),
+                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered), along=fibre_rows,
                      pieces=used_pieces, areas=areas, refine=setup.refine, laid_across=laid, across=int(across or 0),
                      connections=setup.connections, ties=ties, bonds=bonds, glued=glued, site_nodes=site_nodes)
+
+
+def _fibre_rows(walls: dict[str, dict], setup: Setup, size_mm: float, round_a_hole: int, site: Site | None) -> dict:
+    """The walls whose elements are laid along their plies' fibres, each with its rows (`part_along`): those with a hole in a run that
+    softens the plies by their fracture energies."""
+    if setup.analysis != "progressive" or setup.law != "crack band":
+        return {}
+    pulls = [load.force_N for load in setup.loads if load.force_N is not None]
+    pulls += [support.moves_m for support in setup.supports if support.moves_m is not None]
+    pull = max((np.nan_to_num(np.asarray(p, dtype=float)) for p in pulls), key=lambda p: float(np.linalg.norm(p)), default=np.zeros(3))
+    region_of = {wall: region for region in setup.regions for wall in region.walls}
+    out = {}
+    for wall_id, wall in walls.items():
+        if not wall.get("holes"):
+            continue
+        if len(walls) > 1 or setup.connections or site is not None or setup.refine:
+            raise part_along.NotLaid("the wall meets another, or a place on it is meshed finer")
+        region = region_of[wall_id]
+        out[wall_id] = part_along.rows_of(wall, region.plies, region.zero, pull, size_mm, 2 * math.pi / round_a_hole)
+    return out
 
 
 def bonds_answer(model: PartModel) -> dict:
@@ -1784,7 +1822,7 @@ TIE_REACH = 1e-6  # a node bonded on lies over an element when its place there i
 
 
 def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts: list, connections: tuple[Connection, ...],
-              boxed: list[Piece] = (), near: float = 0.0, site: Site | None = None) -> dict[str, float]:
+              boxed: list[Piece] = (), near: float = 0.0, site: Site | None = None, fibre_rows: dict | None = None) -> dict[str, float]:
     """The cut model's surfaces (`_mesh_part`): every face of the map cut where another meets it and at the points `cuts`; and for each
     bonded pair, a copy of the wall bonded on laid on the wall under it and a copy of that wall laid on the wall bonded on, cut with
     them, so each holds the other's outline. A copy's piece that lies on no wall (the doubler over a hole of the skin, or past its
@@ -1796,6 +1834,8 @@ def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts:
     faces = {wall_id: wall["side_a"]["faces"][0] for wall_id, wall in walls.items()}
     objects = [(2, tag) for tag in sorted(face_of)]
     tools = [(0, occ.addPoint(*p)) for p in cuts]
+    for rows in (fibre_rows or {}).values():  # the lines a wall's elements are laid between, along its fibres (`part_along`)
+        tools += part_along.add_lines(occ, rows)
     area_mm2 = {}
     for piece in boxed:
         low, high = np.asarray(piece.low_mm, dtype=float), np.asarray(piece.high_mm, dtype=float)
@@ -1834,6 +1874,9 @@ def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts:
     copies = {t for k in range(len(objects), len(out)) for _, t in out[k]}
     occ.remove([(2, t) for t in sorted(copies - kept)], recursive=True)
     occ.synchronize()
+    if fibre_rows:  # what of the lines lies off the wall or across its holes
+        occ.remove([(1, t) for _, t in model.getEntities(1) if not model.getAdjacencies(1, t)[0].size], recursive=True)
+        occ.synchronize()
     for connection, shift, _, _, _ in laid:
         under = after[faces[connection.base]]
         for piece in sorted(after[faces[connection.on]]):
