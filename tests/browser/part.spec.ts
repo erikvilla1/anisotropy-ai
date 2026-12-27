@@ -391,17 +391,17 @@ test("a strip pulled to failure shows its force against its move with the stages
   expect(asked.solves[0].setup).toEqual(PULLED.clamped.setup);
   const solveStep = card.locator("li[data-step='5']");
   await expect(solveStep).toHaveAttribute("data-state", "done", { timeout: 30_000 });
-  await expect(solveStep).toContainText("Followed to failure: largest force on S2 36,510 N at a move of 3.131 mm; first ply failure at 17,370 N at a move of 1.411 mm; the largest force has not settled");
+  await expect(solveStep).toContainText("Followed to failure: largest force on S2 36,420 N at a move of 3.124 mm; first ply failure at 17,180 N at a move of 1.396 mm; the largest force has not settled");
 
   // the answer leads with the largest force and the first ply failure, and says that the largest force has not settled
-  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes. It may read high, as the break starts at one place.");
-  await expect(page.getByTestId("part-answer-largest")).toHaveText("Largest force on S236,510 N at a move of 3.131 mm");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,420 N at a move of 3.124 mm. First ply failure at 17,180 N at a move of 1.396 mm. Not settled on 3 meshes. It may read high, as the break starts at one place.");
+  await expect(page.getByTestId("part-answer-largest")).toHaveText("Largest force on S236,420 N at a move of 3.124 mm");
   await expect(page.getByTestId("part-answer-stiffness")).toHaveText("Stiffness at the start12,310 N/mm");
   await expect(page.getByTestId("part-progressive-unsettled")).toContainText("the largest force has not settled");
 
   // on the part, the grip that moves is labelled with the largest force it reaches; the first solve's reactions, at the whole move with
   // no ply failed, label no support, and the legend says what the colours are of
-  await expect(page.getByTestId("part-label-held").locator("xpath=..")).toHaveText(["S1: clamped", "S2: clamped, movedlargest force 36,510 N"]);
+  await expect(page.getByTestId("part-label-held").locator("xpath=..")).toHaveText(["S1: clamped", "S2: clamped, movedlargest force 36,420 N"]);
   await expect(page.getByTestId("part-answer-support")).toHaveCount(0);
   await expect(page.getByTestId("part-legend-note")).toHaveText("One over each wall's lowest strength ratio, at the whole move stated with no ply failed. Red past 100 %: a ply fails before that move.");
 
@@ -414,31 +414,31 @@ test("a strip pulled to failure shows its force against its move with the stages
   await expect(curve.locator("polyline")).toHaveCount(2);
   await expect(curve.locator("circle.ac-dot")).toHaveCount(3);
   await expect(curve.locator("g > circle.ac-dot + text")).toHaveText(["1", "2, 3", "4"]);
-  await expect(curve).toHaveAttribute("aria-label", /^The force on S2 against its move, in N against mm: it rises to 36,510 N at a move of 3\.131 mm, then falls\. 4 stages are numbered on it/);
+  await expect(curve).toHaveAttribute("aria-label", /^The force on S2 against its move, in N against mm: it rises to 36,420 N at a move of 3\.124 mm, then falls\. 4 stages are numbered on it/);
   await page.screenshot({ path: ".local/website/screenshots/part-pull.png" });
   // pointing at the curve reads the solve's own nearest point
   const box = (await curve.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await expect(page.getByTestId("pull-curve-readout")).toHaveText(/^[\d,]+ N at a move of [\d.]+ mm(, the largest force)?$/);
   await page.mouse.move(box.x + box.width - 16, box.y + box.height * 0.5);
-  await expect(page.getByTestId("pull-curve-readout")).toHaveText("36,510 N at a move of 3.131 mm, the largest force");
+  await expect(page.getByTestId("pull-curve-readout")).toHaveText("36,420 N at a move of 3.124 mm, the largest force");
 
   // the details: the stages in a table numbered as on the curve, the laminate ply by ply, the three meshes and the solve's own account
   await page.getByTestId("details-toggle").click();
-  await expect(page.getByTestId("part-details-heading")).toHaveText("Largest force on S2 36,510 N at a move of 3.131 mm");
+  await expect(page.getByTestId("part-details-heading")).toHaveText("Largest force on S2 36,420 N at a move of 3.124 mm");
   await expect(page.getByTestId("part-basis")).toHaveText(/static, linear, then followed to failure by the crack band$/);
   const stages = page.getByTestId("part-pull-stages").locator("tbody tr");
-  await expect(stages).toHaveText(["1Matrix tension begins in the 90 degree plies1.42 mm17,480 Nbefore the largest force", "2The largest force3.131 mm36,510 N",
-    "3Fibre tension begins in the 0 degree plies3.131 mm36,510 Nat the largest force", "4Matrix tension begins in the 0 degree plies2.129 mm24,590 Nafter the largest force"]);
+  await expect(stages).toHaveText(["1Matrix tension begins in the 90 degree plies1.409 mm17,340 Nbefore the largest force", "2The largest force3.124 mm36,420 N",
+    "3Fibre tension begins in the 0 degree plies3.124 mm36,420 Nat the largest force", "4Matrix tension begins in the 0 degree plies2.114 mm24,590 Nafter the largest force"]);
   await expect(stages.nth(1)).toHaveAttribute("data-peak", "true");
-  await expect(page.getByTestId("part-pull-stiffness")).toHaveText("The part starts at a stiffness of 12,310 N/mm. Its first ply failure, at the worst point of a ply, is at 17,370 N at a move of 1.411 mm.");
+  await expect(page.getByTestId("part-pull-stiffness")).toHaveText("The part starts at a stiffness of 12,310 N/mm. Its first ply failure, at the worst point of a ply, is at 17,180 N at a move of 1.396 mm.");
   const plies = page.getByTestId("part-pull-plies").locator("li[data-ply]");
   await expect(plies).toHaveCount(8);
   expect(await plies.evaluateAll((all) => all.map((li) => `${li.getAttribute("data-ply")} ${li.getAttribute("data-state")}`)))
     .toEqual(["1 fibre", "2 matrix", "3 fibre", "4 matrix", "5 matrix", "6 fibre", "7 matrix", "8 fibre"]);
   await expect(plies.nth(1)).toHaveText("290°matrix tension from 1.42 mm, 17,480 N, before the largest force");
   await expect(page.getByTestId("part-pull-plies-says")).toHaveText("8 of 8 plies failed: 4 in their fibres, 4 in their matrix alone.");
-  await expect(page.getByTestId("part-pull-meshes").locator("tbody tr")).toHaveText(["7.5 mm39236,560 N3.136 mm", "5 mm88036,540 N3.134 mm", "3.33 mm1,98436,510 N3.131 mm"]);
+  await expect(page.getByTestId("part-pull-meshes").locator("tbody tr")).toHaveText(["3.33 mm1,32036,530 N3.133 mm", "2.22 mm2,94436,490 N3.13 mm", "1.48 mm6,52836,420 N3.124 mm"]);
   await expect(page.getByTestId("part-pull-settled")).toContainText("the largest force has not settled");
   await expect(page.getByTestId("part-pull-energies")).toContainText("im7-8552: fibre tension 81.5");
   await expect(page.getByTestId("part-pull-account")).toContainText("no delamination between plies");

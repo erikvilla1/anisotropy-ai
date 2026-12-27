@@ -297,11 +297,13 @@ def pulled_by_its_end(mapped: dict, move_mm: float = 4.0, **more) -> dict:
     return made | more
 
 
-@pytest.mark.parametrize("size", [5.0, 2.5])
+@pytest.mark.parametrize("size", [5.0, 10.0 / 3, 2.5])
 def test_a_strip_pulled_by_a_moved_support_answers_its_curve_its_stiffness_and_its_largest_force_as_laminate_theory(strip, size):  # noqa: F811
     """Free to narrow, the strip is in one state all over, so laminate theory worked by hand gives the curve: the stiffness it
     starts at, the move and the force at which the 90 degree plies crack, and the largest force, where the 0 degree fibres break.
-    The moved end shares a corner with the edge on rollers, listed before it: that node moves with the end."""
+    The moved end shares a corner with the edge on rollers, listed before it: that node moves with the end. At 5 mm the elements are
+    longer along the fibres than they can soften in (2 G E1 / X^2, 4.13 mm): they fail at once, at the same largest force, and the
+    answer names the length they need."""
     path, mapped = strip
     solved = part_solve.solve(path, mapped, pulled_by_its_end(mapped), element_size_mm=size)
     found = solved.answer["progressive"]
@@ -317,8 +319,14 @@ def test_a_strip_pulled_by_a_moved_support_answers_its_curve_its_stiffness_and_i
     assert pull["largest_force_n"] == pytest.approx(last[1] * WIDTH * 1e-3, rel=2e-3)
     assert pull["at_move_mm"] == pytest.approx(last[0] * LENGTH, rel=2e-3)
     assert found["ultimate_factor"] == pytest.approx(pull["at_move_mm"] / 4.0, rel=1e-5)
+    curve, lamina = pull["curve"], library_material(MATERIAL).lamina
+    if size == 5.0:
+        snaps = 2 * found["fracture_energies"][0]["fibre_tension_kj_m2"] * 1e3 * lamina.E1 / lamina.strengths.F1t**2 * 1e3  # mm
+        assert found["element_needed_mm"] == pytest.approx(snaps, rel=0.01) and found["ultimate_settled"] is False
+        check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+        assert f"it needs elements of at most {snaps:.3g} mm" in check["says"]
+        return
     # the curve starts at rest, rises to the largest force and is followed down to under half of it, its move turning back
-    curve = pull["curve"]
     assert curve[0] == {"move_mm": 0.0, "force_n": 0.0}
     top = max(range(len(curve)), key=lambda i: curve[i]["force_n"])
     assert curve[top] == {"move_mm": pull["at_move_mm"], "force_n": pull["largest_force_n"]}
@@ -569,14 +577,15 @@ def test_a_pull_pushed_the_other_way_presses_the_strip_to_failure(strip):  # noq
 
 def test_a_pull_free_to_narrow_reads_one_largest_force_on_three_meshes_and_says_it_settled(strip):  # noqa: F811
     """The study of a pull's meshes (ADR-0205 amendment 4): in one state all over, the strip breaks at laminate theory's force on
-    every mesh whose elements are short enough to soften, so the three read the same and the largest force has settled. The
-    coarsest mesh tried fails its fibres at once, its elements longer than their energy allows: it is left out and said."""
+    every mesh whose elements are short enough to soften, so the three read the same and the largest force has settled. Its 5 mm along
+    the fibres are longer than the 4.13 mm the fibres can soften in (2 G E1 / X^2), so three finer meshes are judged, and the coarser
+    ones, which fail their fibres at once, are left out and said."""
     path, mapped = strip
     made = pulled_by_its_end(mapped)
     solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
     found = solved.answer["progressive"]
     by_hand = laminate_by_hand(list(reversed(CROSS_PLY)), library_material(MATERIAL).lamina, PLY_MM * 1e-3)
-    assert [m["size_mm"] for m in found["meshes"]] == pytest.approx([7.5, 5.0, 5.0 / 1.5], rel=1e-5)
+    assert [m["size_mm"] for m in found["meshes"]] == pytest.approx([5.0 / 1.5, 5.0 / 1.5**2, 5.0 / 1.5**3], rel=1e-5)
     assert [m["largest_force_n"] for m in found["meshes"]] == pytest.approx([by_hand[-1][1] * WIDTH * 1e-3] * 3, rel=2e-3)
     assert found["meshes_settled"] is True and found["ultimate_settled"] is True
     check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
@@ -589,16 +598,52 @@ def test_a_pull_free_to_narrow_reads_one_largest_force_on_three_meshes_and_says_
     assert verdicts["linear"] == "pass"  # stretched 4 mm in its own plane, 2.7 times its thickness: it does not stiffen for that
 
 
+def test_a_finer_mesh_the_jobs_time_does_not_hold_is_not_begun_and_one_it_stops_has_no_load(strip, monkeypatch):  # noqa: F811
+    """The queue stops a job after 12 minutes: a finer mesh that is not expected to end in time is not started, and one that runs past
+    it is stopped. Neither is a mesh of the study, no load of theirs is in the answer, and the answer is not settled and says why."""
+    path, mapped = strip
+    made, asked, late = pulled_by_its_end(mapped), [], [0.0]
+    clock = part_settle.time.perf_counter
+    monkeypatch.setattr(part_settle.time, "perf_counter", lambda: clock() + late[0])
+
+    def solve_at(*args, **more):
+        asked.append(args[3])
+        if len(asked) == 6:  # the third finer mesh: the clock passes the job's time while it is solved
+            late[0] = part_settle.PULL_STOP_S
+        return part_solve.solve(*args, **more)
+
+    def read(words):
+        answer = part_settle.settle(path, mapped, made, element_size_mm=5.0, solve_at=solve_at).answer
+        found, check = answer["progressive"], next(c for c in answer["checks"] if c["name"] == "ultimate load")
+        assert [m["size_mm"] for m in found["meshes"]] == pytest.approx([5.0 / 1.5, 5.0 / 1.5**2], rel=1e-5)
+        assert found["ultimate_settled"] is False and check["settled"] is False and check["left"] is None
+        assert words in found["says"] and words in check["says"] and "had settled" not in check["says"]
+
+    read("a finer mesh of 1.48 mm was stopped, since it ran past the time of a job, and has no load")
+    assert len(asked) == 6
+    asked.clear()
+    late[0] = 0.0
+    monkeypatch.setattr(part_settle, "PULL_START_S", 0.0)
+    answer = part_settle.settle(path, mapped, made, element_size_mm=5.0, solve_at=solve_at).answer["progressive"]
+    assert len(asked) == 3 and len(answer["meshes"]) == 1 and not answer["ultimate_settled"]
+    assert "a finer mesh of 3.33 mm was not started, since the time of a job would not have held it" in answer["says"]
+
+
 def test_a_pull_held_by_clamped_grips_says_its_largest_force_has_not_settled_and_where_its_fibres_first_break(strip):  # noqa: F811
     """Clamped grips hold the strip's width, so its fibres first break at a grip's corner, a point whose stress has no value in the
     model: the largest force falls a little on each finer mesh by steps that do not shrink. The answer says not settled, how far
-    apart the three lie, and names the corner and the grip that would take it away."""
+    apart the three lie, and names the corner and the grip that would take it away. Stated at 10/3 mm: the fibres soften in at most
+    4.13 mm here, so 5 mm along them is not one of the three; and a break at one place has no third finer mesh tried, yet still names
+    its corner where fewer than three soften."""
     path, mapped = strip
     made = pulled_by_its_end(mapped)
     made["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "clamped"},
                         {"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped",
                          "moves_mm": [4.0, 0.0, 0.0]}]
-    solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
+    coarse = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer["progressive"]
+    assert [m["size_mm"] for m in coarse["meshes"]] == pytest.approx([5.0 / 1.5, 5.0 / 1.5**2], rel=1e-5) and not coarse["ultimate_settled"]
+    assert "too few meshes" in coarse["says"] and "an end of the clamped edge" in coarse["says"] and "free to narrow" in coarse["says"]
+    solved = part_settle.settle(path, mapped, made, element_size_mm=10.0 / 3)
     found = solved.answer["progressive"]
     forces = [m["largest_force_n"] for m in found["meshes"]]
     assert forces[0] > forces[1] > forces[2] and (forces[0] - forces[2]) / forces[2] < 0.005  # falling, within half a per cent
@@ -723,7 +768,8 @@ def test_the_pages_fixture_of_a_pull_is_what_the_solve_answers_today(strip):  # 
                       "fea/tests/test_part_progressive.py.",
              "read": {"map": mapped, "drawing": part_map.read_part(path)[1]}}
     for name, made in (("clamped", clamped), ("free", free)):
-        answer = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer
+        # 10/3 mm: the fibres soften in 4.13 mm at most, and a break at a grip's corner has no third finer mesh tried
+        answer = part_settle.settle(path, mapped, made, element_size_mm=10.0 / 3).answer
         today[name] = {"setup": made, "result": answer | {"standing": standing_of(answer, mapped, made)}}
     if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
         PULLED_PAGE.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")

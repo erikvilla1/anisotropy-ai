@@ -193,7 +193,8 @@ def on_its_fibres(shell: FacetShell, centre: np.ndarray, e: int, fibres: np.ndar
 @dataclass(frozen=True)
 class Start:
     """A fibre mode's beginning in one element's ply: the curve point it began at, the element's own breaking energy (J), the length of
-    the material a break's softening takes (m) and the elements beside it a break goes on into, of the same ply and off its fibres."""
+    the material a break's softening takes (m), the elements beside it a break goes on into, of the same ply and off its fibres, and its
+    width along the crack (m)."""
 
     point: int
     element: int
@@ -201,6 +202,7 @@ class Start:
     energy: float
     near: float
     next_ones: np.ndarray
+    width: float = 0.0
 
 
 def same_work(load: np.ndarray, given: np.ndarray, rise: np.ndarray, begin: int, end: int) -> float:
@@ -614,7 +616,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
                 touching = same & np.isin(shell.elements, shell.elements[e]).any(axis=1)
                 touching &= np.abs((middles - middles[e]) @ across_them) >= 0.5 * width
                 starts.append(Start(len(out.curve) - 1, int(e), int(k), float(energy[e, k, m] * width * thickness[e, k]), float(near),
-                                    np.flatnonzero(touching)))
+                                    np.flatnonzero(touching), float(width)))
         at = np.zeros_like(trigger)
         at[now] = delta_at[now] * factor / np.maximum(delta0[now], 1e-300)  # where each tooth taken is, over its onset
         was = d_of(tooth)

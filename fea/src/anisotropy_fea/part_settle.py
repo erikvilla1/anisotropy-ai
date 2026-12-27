@@ -57,7 +57,9 @@ but for a part pulled to failure by a support that moves (ADR-0205 amendment 4),
 for: it is solved on the two coarser meshes as well, and the largest force and the move it is at are judged on the three by the
 same rule, each against itself (`settle_pull`). A mesh whose elements are longer than its plies can soften in where the failure
 gathers fails them at once, as a ply discount, and is not one of the three: where a coarser mesh is such, or the answer's own, the
-series goes finer in its place, `PULL_FINER` meshes at most. The answer is the finest of the three, and its check of the ultimate
+series goes finer in its place, `PULL_FINER` meshes at most, and one more where the answer's own elements were such and its break
+does not start at one place (ADR-0205 amendment 12). A finer mesh is started only where the job's time holds it, as the meshes before
+it grew, and one that runs past its time is stopped: it is no mesh of the study and its load is nowhere. The answer is the finest of the three, and its check of the ultimate
 load says the three forces, the error left and whether the force settled; where it did not, it says where the fibres first break
 if that is a point whose stress has no value in the model (the end of a held edge), since a break that begins there begins
 earlier on every finer mesh, and whether the fibres first broke before the largest force, a rise that grows as the elements shrink.
@@ -105,6 +107,14 @@ FACTORS = (("lowest", "lowest_factor", "the lowest buckling factor"), ("reversed
 PULL_CHECK = "ultimate load"  # the check of a pull's largest force (`part_damage.pulled_check`), which the study of its meshes joins
 PULL_QUANTITY = "part pull largest force"  # what a pull's series is in `hole_study.FORMAL_ORDERS`: no order is shown for it yet
 PULL_FINER = 2  # the most meshes finer than the answer's a pull's study solves, where a coarser mesh's elements are too long to soften
+PULL_START_S = 480.0  # a finer mesh of a pull is started only where it is expected to end this long after the job's solve began (s): the
+# queue stops a job after 12 minutes and its answer is then lost (`part_job.MOST_ELEMENTS`)
+PULL_STOP_S = 600.0  # and it is stopped, and left out, once that long has passed all the same
+
+
+class OutOfTime(Exception):
+    """A finer mesh of a pull's study ran past the job's time: it has no load."""
+
 
 
 def applies(solved: Solved) -> bool:
@@ -155,10 +165,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     estimate is made on, with the check of its displacement (`DISPLACEMENT_CHECK`): the meshes judged (each size, rows, elements, the
     largest displacement and the probes' displacements), each quantity's estimate, whether it settled, whether at the ceiling. `solve_at`
     stands in for `part_solve.solve` (a test's)."""
-    run = solve_at or solve
+    run, since = solve_at or solve, time.perf_counter()
     first = part_hole_study.settle(step_path, part_map, setup, element_size_mm, workdir, ccx, most_elements, on_stage, solve_at=solve_at)
     if pulled(first):  # a part pulled to failure: its largest force on three meshes (ADR-0205 amendment 4)
-        return settle_pull(first, run, step_path, part_map, setup, workdir, ccx, most_elements, on_stage)
+        return settle_pull(first, run, step_path, part_map, setup, workdir, ccx, most_elements, on_stage, since)
     if not applies(first):
         return first
     stage = on_stage or (lambda _: None)
@@ -295,9 +305,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
 
 def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str, part_map: dict, setup: dict,
                 workdir: Path | str | None, ccx: str | None, most_elements: int | None,
-                on_stage: Callable[[str], None] | None) -> Solved:
+                on_stage: Callable[[str], None] | None, since: float | None = None) -> Solved:
     """A part pulled to failure by a support that moves, solved on the two coarser meshes too, and its largest force judged on three
-    (see the module). Returns the finest of the three judged, its check of the ultimate load joined with the study's."""
+    (see the module). Returns the finest of the three judged, its check of the ultimate load joined with the study's. `since`: when the
+    part's solve began (`time.perf_counter`), what its time is counted from."""
     from .part_damage import NOT_ENDED, pulled_words
 
     (on_stage or (lambda _: None))(REFINE_STAGE)
@@ -309,6 +320,12 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
                              [float(wall["area_mm2"]) for wall in part_map["walls"]])
     solved: dict[float, Solved] = {sized(size0): first}
     series: list[dict] = []
+    since = began - float(first.answer.get("seconds") or 0.0) if since is None else since
+    untimely: str | None = None  # the finer mesh the job's time did not hold
+
+    def in_time(_: str) -> None:
+        if time.perf_counter() - since > PULL_STOP_S:
+            raise OutOfTime
 
     def entry(size: float, done: Solved, seconds: float) -> dict:
         found = done.answer["progressive"]
@@ -319,11 +336,11 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
                 "softens": found.get("element_needed_mm") is None and found.get("stopped") not in NOT_ENDED, "spread": found.get("stopped") in NOT_ENDED,
                 "needed_mm": found.get("element_needed_mm")}
 
-    def tried(size: float) -> dict | None:
+    def tried(size: float, stage: Callable[[str], None] | None = None) -> dict | None:
         size = sized(size)
         started = time.perf_counter()
         try:
-            solved[size] = run(step_path, part_map, setup, size, workdir, ccx, most_elements, None, round_a_hole=round_a_hole,
+            solved[size] = run(step_path, part_map, setup, size, workdir, ccx, most_elements, stage, round_a_hole=round_a_hole,
                                size_rule=rule, across=rows_at(size, size0, rows0))
         except PartSolveRefused:  # a mesh the mesher cannot make, or one past the ceiling: the series does without it
             return None
@@ -335,15 +352,28 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
             series.append(made)
     series.append(entry(sized(size0), first, float(first.answer.get("seconds") or 0.0)))
     size, finer = size0, 0
+    # one more where the answer's own elements were too long to soften, so that three finer ones may be judged; not where the break
+    # starts at one place, which no number of meshes settles
+    most_finer = PULL_FINER + bool(series[-1]["needed_mm"] and not first.answer["progressive"].get("break_starts_at_one_place"))
     # none is tried past a mesh over whose rows the break spread, which a finer one does the more, nor where even the finest that would
     # be tried is longer than the plies can soften in (ADR-0205 amendment 6)
-    while sum(e["softens"] for e in series) < 3 and finer < PULL_FINER and not series[-1]["spread"]:
-        if series[-1]["needed_mm"] and size / RATIO ** (PULL_FINER - finer) > series[-1]["needed_mm"]:
+    while sum(e["softens"] for e in series) < 3 and finer < most_finer and not series[-1]["spread"]:
+        if series[-1]["needed_mm"] and size / RATIO ** (most_finer - finer) > series[-1]["needed_mm"]:
             break
         size = size / RATIO
         if expected_elements(part_map, size, round_a_hole) + narrow_elements(part_map, size, rows_at(size, size0, rows0)) > most:
             break
-        made = tried(size)
+        # its time as the last mesh's grew over the one before, never less than its elements grow
+        last, before = series[-1]["seconds"], series[-2]["seconds"] if len(series) > 1 else 0.0
+        grows = max(RATIO**2, last / before) if before > 0 else RATIO**4
+        if time.perf_counter() - since + last * grows > PULL_START_S:
+            untimely = f"a finer mesh of {size:.3g} mm was not started, since the time of a job would not have held it"
+            break
+        try:
+            made = tried(size, in_time)
+        except OutOfTime:
+            untimely = f"a finer mesh of {size:.3g} mm was stopped, since it ran past the time of a job, and has no load"
+            break
         if made is None:
             break
         series.append(made)
@@ -353,7 +383,8 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
     found = judged_pull(chosen)
     progressive = answered.answer["progressive"]
     check = next(c for c in answered.answer["checks"] if c.get("name") == PULL_CHECK)
-    study = pull_study(chosen, found, series, progressive, part_map, setup, time.perf_counter() - began, own=answered is first)
+    study = pull_study(chosen, found, series, progressive, part_map, setup, time.perf_counter() - began, own=answered is first,
+                       untimely=untimely)
     # a part that bent away short of its break has no largest force for its meshes to settle (ADR-0205 amendment 8)
     judged = check["says"] if progressive["stopped"] == "bent" else f"{check['says']}; {study['says']}"
     check.update({"settled": bool(check.get("settled")) and study["settled"], "says": judged,
@@ -385,11 +416,12 @@ def judged_pull(three: list[dict]) -> dict:
 
 
 def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive: dict, part_map: dict, setup: dict,
-               seconds: float, own: bool = True) -> dict:
+               seconds: float, own: bool = True, untimely: str | None = None) -> dict:
     """What the study of a pull's meshes says: the forces it read, the error left, whether the largest force settled, and where it did
     not, where the fibres first break if that is a point whose stress has no value in the model. `own`: the finest judged is the mesh
     the part was first solved on. Where the break starts at one place every mesh may read high alike (`part_damage.ONE_PLACE_HIGH`,
-    ADR-0205 amendment 10), so meshes that agree settle nothing there and the change between them is not given as the error left."""
+    ADR-0205 amendment 10), so meshes that agree settle nothing there and the change between them is not given as the error left.
+    `untimely`: the finer mesh the job's time did not hold, in words."""
     one_place = bool(progressive.get("break_starts_at_one_place"))
     settled = bool(found["settled"]) and len(chosen) == 3 and not one_place
     at = ", ".join(f"{e['size_mm']:.3g}" for e in chosen)
@@ -402,11 +434,18 @@ def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive:
     if one_place:
         left = None
         estimated = "how near they are to one another does not show how far they are from the right force where a break starts at one place"
-    begins = None
+    fibre, begins = progressive.get("first_fibre_failure"), None
+    if fibre is not None and not settled:
+        point, reach = np.asarray(fibre["at_mm"], dtype=float), NEAR_ELEMENTS * chosen[-1]["size_mm"]
+        begins = next((words for what, words, a, b, _ in _singular_places(part_map, setup)
+                       if what == "support end" and _distance(point, a, b) <= reach), None)
+    grips = "" if begins is None else (
+        f"; its fibres first break at {begins}, where the stress rises each time the mesh is refined, so the break begins earlier on a "
+        "finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs")
     too_long = [e for e in series if not e["softens"]]
     if len(chosen) < 3:
         says = (f"the largest force is one mesh's, not known to have settled: {of}, and too few meshes could be solved whose elements "
-                "are short enough for their plies to soften in")
+                "are short enough for their plies to soften in" + ("" if untimely is None else f": {untimely}") + grips)
     elif settled:
         says = (f"solved on {'two coarser meshes as well' if own else 'three meshes'}, the largest force had settled: {of}, and "
                 f"{estimated}, under the {100 * hole_study.SETTLED:g} % taken as settled")
@@ -415,20 +454,12 @@ def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive:
         spread = (max(values) - min(values)) / abs(values[-1])
         says = (f"solved on three meshes, the largest force has not settled: {of}, within {100 * spread:.2g} % of one another, and "
                 f"{estimated}"
-                + ("" if left is None else f", past the {100 * hole_study.SETTLED:g} % taken as settled"))
-        fibre = progressive.get("first_fibre_failure")
-        if fibre is not None:
-            point, reach = np.asarray(fibre["at_mm"], dtype=float), NEAR_ELEMENTS * chosen[-1]["size_mm"]
-            begins = next((words for what, words, a, b, _ in _singular_places(part_map, setup)
-                           if what == "support end" and _distance(point, a, b) <= reach), None)
-            if begins is not None:
-                says += (f"; its fibres first break at {begins}, where the stress rises each time the mesh is refined, so the break "
-                         "begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone "
-                         "there, or model its tabs")
-            if fibre.get("when") == "before":
-                says += (f"; the fibres first broke at {fibre['force_n']:,.5g} N, before the largest force, and the part carried more "
-                         "as the break spread, a rise that grows as the elements shrink: the force at the first fibre break is the "
-                         "steadier number")
+                + ("" if left is None else f", past the {100 * hole_study.SETTLED:g} % taken as settled")
+                + grips)
+        if fibre is not None and fibre.get("when") == "before":
+            says += (f"; the fibres first broke at {fibre['force_n']:,.5g} N, before the largest force, and the part carried more "
+                     "as the break spread, a rise that grows as the elements shrink: the force at the first fibre break is the "
+                     "steadier number")
     if too_long:
         listed = ", ".join(f"{e['size_mm']:.3g} mm ({e['largest_force_n']:,.5g} N)" for e in too_long if e not in chosen)
         if listed:

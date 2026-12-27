@@ -133,9 +133,10 @@ def test_the_force_falls_alike_on_two_meshes_where_a_ply_discount_would_not():
 
 
 def centre_crack(a: float, size: float, energy: float, grow: float = 1.3):
-    """A quarter of a square plate 20 a wide with a centre crack 2 a long across its fibres, pulled along them by 100 MPa: the
+    """A quarter of a square plate 80 a wide with a centre crack 2 a long across its fibres, pulled along them by 100 MPa: the
     crack a soft row of elements, the row ahead of it of the same plies, uniform elements of `size` to 2 mm past the tip and
-    growing by `grow` to the edges."""
+    growing by `grow` to the edges. The plate is that wide for the closed answer below, a wide sheet's: at 20 a, as tall as it is wide
+    and stiff along the pull, the crack adds 2.3 % more compliance than the sheet's, on any mesh, and at 80 a within 0.1 %."""
     def axis(uniform_to, end):
         xs, step = list(np.arange(0.0, uniform_to + 1e-12, size)), size
         while xs[-1] < end:
@@ -145,7 +146,7 @@ def centre_crack(a: float, size: float, energy: float, grow: float = 1.3):
             xs.pop(-2)
         return np.array(xs)
 
-    width = 10 * a
+    width = 40 * a
     xs = axis(a + 2e-3, width)
     up = axis(0.0, width)[1:]
     ys = np.concatenate([-up[::-1] - size / 2, [-size / 2, size / 2], up + size / 2])
@@ -176,13 +177,44 @@ def centre_crack(a: float, size: float, energy: float, grow: float = 1.3):
     return found, closed / 100e6
 
 
+def line_crack(a: float, zone: float, count: int = 200) -> float:
+    """The load a centre crack 2 a long carries in a wide sheet over what fracture mechanics says of a sharp one, the material ahead of
+    each tip holding its strength at first and nothing once it has opened by twice its energy over its strength, in a straight line
+    between: Muskhelishvili's openings of a sheet's crack under its far stress and the zone's own stresses, and no stress peak at the
+    zone's end (Barenblatt; Dugdale). `zone` is E' G / strength^2. No elements, and nothing of the module's. In strengths, with E' 1."""
+    best = 0.0
+    for reach in np.linspace(0.3, 1.2, 46) * zone:
+        end, first = a + reach, np.arcsin(a / (a + reach))
+        half = (np.pi / 2 - first) / count / 2
+        at = first + half * (2 * np.arange(count) + 1)
+        points, weights = np.polynomial.legendre.leggauss(8)
+        rise = end * np.cos(at)
+        opens = np.zeros((count, count))  # the closing at each point by a stress of 1 over each piece of the zone
+        for point, weight in zip(points, weights, strict=True):
+            there = end * np.cos(at + half * point)
+            opens += 4 / np.pi * np.log(np.abs((rise[:, None] + there) / (rise[:, None] - there))) * there * half * weight
+        # the logarithm's own piece exactly
+        opens[np.diag_indices(count)] -= 4 / np.pi * rise * half * (2 * (np.log(half) - 1) - (weights * np.log(np.abs(half * points))).sum())
+        rows = np.zeros((count + 1, count + 1))
+        rows[:count, :count] = np.eye(count) - opens / (2 * zone)
+        rows[:count, count] = 4 * rise / (2 * zone)
+        rows[count, :count], rows[count, count] = 2 * half, -np.pi / 2
+        found = np.linalg.solve(rows, np.append(np.ones(count), 0.0))
+        if found[:count].min() < 0:  # opened through: the crack has grown
+            break
+        best = max(best, float(found[count]))
+    return best / np.sqrt(zone / (np.pi * a))
+
+
 @pytest.mark.parametrize("size", [0.2e-3, 0.1e-3])
 def test_a_centre_crack_grows_at_the_load_fracture_mechanics_gives_on_two_meshes(size):
-    """A sharp crack in a wide orthotropic plate, its process zone (about E' G / sigma0^2, 0.6 mm here) over several elements: the
-    crack band's ultimate load is linear elastic fracture mechanics' (within a few %), from the energy alone."""
+    """A crack in a wide orthotropic plate, its breaking zone (E' G / sigma0^2 is 0.61 mm here) over several elements: the crack band's
+    ultimate load is the line crack's, 0.9755 of what linear elastic fracture mechanics says of a sharp one, whose zone has no length."""
+    owed = line_crack(5e-3, 0.61184e-3)
+    assert owed == pytest.approx(0.9755, abs=2e-4) and line_crack(40e-3, 0.61184e-3) == pytest.approx(0.9967, abs=2e-4)
     found, closed = centre_crack(5e-3, size, 50e3)
     assert found.stopped == "gave way"
-    assert found.ultimate_factor == pytest.approx(closed, rel=0.03)
+    assert found.ultimate_factor == pytest.approx(owed * closed, rel=0.03)
 
 
 # A laminate pulled by a grip that moves (ADR-0205 amendment 2): a strip 60 mm by 12 mm, one end held and the other moved along it.
