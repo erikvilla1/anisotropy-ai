@@ -6,7 +6,8 @@ import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
-import { bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
+import { NEARLY, NO_FACTOR_SAID, SETTLES, UNCOUNTED, withFactor, type Uncounted } from "./safety-factor";
+import { allowsSaid, factorHeadline, heldBy, safetyLines, type JointSafety, bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -18,7 +19,8 @@ export type JointRoute = (typeof JOINT_ROUTES)[number];
  * strain asked for. */
 export type JointQuestion = "peak" | "limit" | "failure" | "design" | "breaks" | "equations" | "yielded" | "combined" | "transverse" | "bondline" | "temperature" | "forces" | "steps" | "stations" | "place" | "outside" | "whole";
 export type JointAsk = { route: JointRoute; text: string; asks?: JointQuestion };
-export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion };
+export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion;
+  /** the heading says a load is carried; taken off again before an answer leaves this file (amendment 50) */ holds?: true };
 
 // "stressed" too: "where is the adhesive most highly stressed?" asks for the largest shear stress and its place (amendment 10)
 const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest|most|worst)\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\b(?:shear|stress(?:es|ed)?|tau)\b.*\b(?:peak|largest|highest|maximum|max|most|hardest)\b|\bwhere\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\bcritical\s+(?:point|place|location|station)\b|\b(?:work(?:s|ing|ed)?|load(?:ed)?)\s+(?:the\s+)?hardest\b|\bhardest[- ]worked\b/i;
@@ -329,7 +331,21 @@ const AS_A_STRENGTH = /\b(?:reach(?:es|ed|ing)?|strength|breaks?\s+at|yields?\s+
 
 /** The load a question of the limit is judged at (amendment 17): the one stated on the joint, or the one the question names, a load per
  * width or a multiple of the load stated. `words` says the multiple; `unlike` a load of another kind, which is not compared. */
-function loadAsked(question: string, report: JointReport): { load: number | undefined; words: string | null; unlike: string | null } {
+function loadAsked(question: string, report: JointReport, plain = false): { load: number | undefined; words: string | null; unlike: string | null } {
+  const { safety } = report;
+  if (!safety || plain) return levelAsked(question, report);
+  // the joint's factor of safety is on whatever load is judged, once: a question that names one of its own is judged with that (amendment 50)
+  const level = askedLevel(question), named = levelAsked(question, report);
+  if (level.safety !== null || named.load === undefined) return named;
+  const own = named.words === null && !level.quantities.length, held = `the factor of safety of ${shown(safety.factor)}`;
+  return { ...named, load: own && safety.needs !== undefined ? safety.needs : Math.abs(named.load) * safety.factor, words: `your ${loadSaid(report, named.load)}${named.words ? `, ${named.words},` : ""} with ${held}` };
+}
+/** A load is past another: by more than the last bits, as one of exactly what is allowed is kept. */
+const over = (load: number, most: number): boolean => Math.abs(load) > Math.abs(most) * (1 + NEARLY);
+/** At the elastic limit to the digits printed; with a factor of safety only where the factor is kept, as the margin beside it is then not below 0. */
+const levelWith = (a: JointReport["adhesives"][number], load: number, report: JointReport): boolean => atLimit(a, load) && !(report.safety && over(load, a.elastic_limit_load!));
+/** The load as the question names it, the joint's own factor of safety not in it. */
+function levelAsked(question: string, report: JointReport): { load: number | undefined; words: string | null; unlike: string | null } {
   const stated = loadStated(report), unit = unitOfLoad(force(report));
   const level = askedLevel(question), quantities = level.quantities.filter((q) => q.dimension !== "length" && !(q.dimension === "pressure" && AS_A_STRENGTH.test(question)));
   if (!quantities.length && level.words === null) return { load: stated, words: null, unlike: null };
@@ -514,6 +530,7 @@ function turned(report: JointReport, question: string): JointReport & { asked?: 
   return { ...report, total: null, width: null, asked: way, adhesives: report.adhesives.map((a) => {
     const own = a.temperature?.[way];
     return { ...a, at_load: null, at_limit: null, at_failure: undefined, past_failure: null, reserve: null, failure_reserve: null, above_lowest: null, failure_above_lowest: undefined, transverse: undefined,
+      ...(report.safety && typeof own?.limit === "number" ? { safety: { limit: { allows: own.limit / report.safety.factor }, ...(typeof own.failure === "number" && a.failure_load !== undefined ? { failure: { allows: own.failure / report.safety.factor } } : {}) } } : { safety: undefined }), // each way's own limit over the factor
       elastic_limit_load: typeof own?.limit === "number" ? sign * own.limit : null, ...(typeof own?.failure === "number" && a.failure_load !== undefined ? { failure_load: own.failure, failure_over_limit: undefined } : {}) };
   }) };
 }
@@ -540,7 +557,7 @@ const CARRIES = /\b(?:hold|carry|carries|take|survive|withstand|stand|bear|safe|
 const PUSHED = /\bcompress\w*|\bpush(?:ed|es|ing)?\b/i;
 /** The load a question judges is past what breaks an adherend first: that leads, whatever word of the bond the question used (amendment 45). */
 const breaksSooner = (report: JointReport, question: string): boolean => { const load = loadAsked(question, report).load;
-  return YES_NO.test(question.trim()) && load !== undefined && report.adhesives.some((a) => typeof a.breaks?.load === "number" && a.breaks.first !== "adhesive" && Math.abs(load) > a.breaks.load); };
+  return YES_NO.test(question.trim()) && load !== undefined && report.adhesives.some((a) => typeof a.breaks?.load === "number" && a.breaks.first !== "adhesive" && over(load, a.breaks.load)); };
 /** The load the adhesive fails at (amendment 21): that load first, or Yes or No where the question asks whether it fails at a load, then
  * the load beside the elastic limit and the load stated, and the lengths yielded at it. Where no plastic strain is stated, the elastic
  * limit is answered and what is missing said. */
@@ -553,30 +570,30 @@ function failureAnswer(report: JointReport & { asked?: string }, question: strin
   const open = notChecked(report, PUSHED.test(question)); // said right under a load the adhesive is found to hold (amendment 45)
   const holds = CARRIES.test(question), yesNo = YES_NO.test(question.trim()) && load !== undefined;
   if (!worked.length) {
-    const limit = jointAnswer("limit", report, question);
+    const limit = inner("limit", report, question);
     // below every elastic limit the adhesive has not even yielded: that answers whether it fails there; past one, nothing here does
-    const elastic = yesNo && report.adhesives.every((a) => a.elastic_limit_load !== null && Math.abs(load) <= Math.abs(a.elastic_limit_load));
+    const elastic = yesNo && report.adhesives.every((a) => a.elastic_limit_load !== null && !over(load, a.elastic_limit_load));
     // the load it first reaches its strength at is known, and said before what is missing for the one it fails at
     const [only] = report.adhesives, reaches = report.adhesives.length === 1 && only.elastic_limit_load !== null && !report.temperature ? `The adhesive reaches its shear strength at ${limitSaid(only, report)}` : "The load it fails at is not worked out";
-    return { ...limit, asks, heading: elastic ? carriesSaid(holds, at) : reaches,
+    return { ...limit, asks, holds: elastic || undefined, heading: elastic ? carriesSaid(holds, at) : reaches,
       lines: [...(elastic ? [`${report.adhesives.length > 1 ? "Every adhesive" : "The adhesive"} stays elastic there. ${open}`] : []), ...(elastic ? [] : [needsPlastic(report)]), ...limit.lines, ...(elastic ? [needsPlastic(report)] : [])] };
   }
   const said = (a: JointReport["adhesives"][number]) => loadSaid(report, a.failure_load as number);
   const missing = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => typeof a.failure_load !== "number")
     .map(({ a, i }) => `${adhesiveName(a, i)}: no plastic strain stated, so the load it fails at is not worked out.`);
-  const fail = load === undefined ? [] : worked.filter(({ a }) => Math.abs(load) > (a.failure_load as number));
+  const fail = load === undefined ? [] : worked.filter(({ a }) => over(load, a.failure_load as number));
   const judges = yesNo && !missing.length;
   const unlike = judged.unlike ? [`Not compared at ${judged.unlike}: give the load in ${unit} to compare it.`] : [];
   if (worked.length === 1 && !missing.length) {
-    const a = worked[0].a, yields = load !== undefined && Math.abs(load) > Math.abs(a.elastic_limit_load!) ? "yields but " : "";
+    const a = worked[0].a, yields = load !== undefined && over(load, a.elastic_limit_load!) ? "yields but " : "";
     const ways = waysSaid(a, report, "failure"), eachWay = ways ? [`After the temperature change it fails at ${ways}.`] : [];
     const carries = carriesSaid(holds, at), under = judges && fail.length ? [] : [judges ? `The adhesive ${yields && "yields and "}holds in shear. ${open}` : open];
-    if (!a.at_failure) return { kind: "answer", heading: judges ? (fail.length ? `${holds ? "No" : "Yes"}, the adhesive fails before ${at}` : carries)
+    if (!a.at_failure) return { kind: "answer", holds: judges && !fail.length || undefined, heading: judges ? (fail.length ? `${holds ? "No" : "Yes"}, the adhesive fails before ${at}` : carries)
       : `${said(a)}${report.asked ? ` in ${report.asked}` : ""}, the load the adhesive fails at`, asks, lines: [...unlike, ...under, ...eachWay, ...(report.bent ? [...failureLines(a, report), ...onWidth(report)] : [`Its elastic limit is ${waysSaid(a, report, "limit")}.`]), notAStrength(report)] }; // the way the load does not act
     const heading = !judges ? ways && !report.asked ? `It fails at ${ways}` : `${said(a)}${ways ? ` in ${report.asked}` : ""}, the load the adhesive fails at`
       : fail.length ? `${holds ? "No" : "Yes"}, the adhesive fails before ${at}` : carries;
     const zones = yieldedSaid(a.at_failure!, report);
-    return { kind: "answer", heading, asks, lines: [...unlike, ...under, ...(judges ? [`It fails at ${said(a)}, by hand.`] : [`Where its shear strain reaches ${strainSaid(a.strains!.failure)}, ${peakPlace(a.at_failure!.peak_strain!, report)}, by hand.`]),
+    return { kind: "answer", holds: judges && !fail.length || undefined, heading, asks, lines: [...unlike, ...under, ...(judges ? [`It fails at ${said(a)}, by hand.`] : [`Where its shear strain reaches ${strainSaid(a.strains!.failure)}, ${peakPlace(a.at_failure!.peak_strain!, report)}, by hand.`]),
       ...failureLines(a, report), ...eachWay, ...(zones ? [`At that load it has ${zones}.`] : []), ...longBondLines(a, report, "failure"), ...designLines(a, report), ...onWidth(report), notAStrength(report)] };
   }
   const ranked = [...worked].sort((x, y) => (x.a.failure_load as number) - (y.a.failure_load as number));
@@ -586,7 +603,7 @@ function failureAnswer(report: JointReport & { asked?: string }, question: strin
     : judges ? (fail.length ? `${holds ? "No" : "Yes"}, ${fail.map(({ a, i }) => adhesiveName(a, i)).join(" and ")} ${fail.length === 1 ? "fails" : "fail"} before ${at}` : carriesSaid(holds, at))
     : "The load each adhesive fails at";
   const more = ranked.length > 1 ? high.a.failure_above_lowest : undefined;
-  return { kind: "answer", heading, asks, lines: [...unlike, ...(judges && fail.length ? [] : [judges ? `Every adhesive holds in shear. ${open}` : open]),
+  return { kind: "answer", holds: judges && !fail.length && !which || undefined, heading, asks, lines: [...unlike, ...(judges && fail.length ? [] : [judges ? `Every adhesive holds in shear. ${open}` : open]),
     ...worked.map(({ a, i }) => `${adhesiveName(a, i)}: ${said(a)}, ${a.failure_over_limit ? `${shown(a.failure_over_limit.factor)} times ` : "beside "}its elastic limit, ${shown(Math.abs(a.elastic_limit_load!))} ${unit}${a.failure_reserve ? `, ${shown(a.failure_reserve.factor)} times the load stated` : ""}.`), ...missing,
     ...(more && more.above > 0 ? [`${adhesiveName(high.a, high.i)}'s is ${shown(more.percent)} % above ${adhesiveName(low.a, low.i)}'s (${shown(more.above)} ${unit} more).`] : []),
     ...onWidth(report), notAStrength(report)] };
@@ -648,7 +665,7 @@ const PART_ASKED = /\b(?:fraction|per\s?cent(?:age)?|proportion|efficiency|share
 function breaksAnswer(report: JointReport, question: string): JointSaid {
   const asks = "breaks" as const, several = report.adhesives.length > 1;
   if (!report.adhesives.some((a) => a.breaks)) {
-    const bond = jointAnswer("failure", report, question);
+    const bond = inner("failure", report, question);
     return { ...bond, asks, heading: "Not worked out: no adherend's strength is stated",
       lines: ["State each adherend's strength along the joint, in tension or in compression as it is loaded, or a laminate's layup with its ply's moduli and strengths, and the load that breaks it is worked out beside the adhesive's.", ...(report.adhesives.some((a) => typeof a.failure_load === "number") && !several ? [`The adhesive fails at ${loadSaid(report, report.adhesives[0].failure_load!)}.`] : []), ...bond.lines] };
   }
@@ -660,9 +677,9 @@ function breaksAnswer(report: JointReport, question: string): JointSaid {
     ...report.adhesives.flatMap((a, i) => [...(several ? [`${adhesiveName(a, i)}:`] : []), ...breakLines(a, report)]), ...onWidth(report), breaksLeaveOut(report)];
   const found = report.adhesives.every((a) => a.breaks!.first), at = load === undefined ? "" : `${loadSaid(report, load)}${judged.words ? `, ${judged.words}` : ""}`;
   if (found && !other && YES_NO.test(question.trim()) && load !== undefined) {
-    const over = report.adhesives.filter((a) => Math.abs(load) > a.breaks!.load!);
+    const past = report.adhesives.filter((a) => over(load, a.breaks!.load!));
     // what is not checked, peel always among it, may fail sooner: said first, and never "nothing fails" (amendment 45)
-    return { kind: "answer", asks, lines: over.length ? lines : [notChecked(report, asksPush), ...lines], heading: over.length ? several ? `With ${over.map((a) => adhesiveName(a, report.adhesives.indexOf(a))).join(" and ")} the joint ${over.every((a) => firstIsPly(a.breaks)) ? "starts to fail" : "fails"} before ${at}` : `The joint ${failSaid(first.breaks) === "fail" ? "fails" : "starts to fail"} before ${at}`
+    return { kind: "answer", asks, holds: !past.length || undefined, lines: past.length ? lines : [notChecked(report, asksPush), ...lines], heading: past.length ? several ? `With ${past.map((a) => adhesiveName(a, report.adhesives.indexOf(a))).join(" and ")} the joint ${past.every((a) => firstIsPly(a.breaks)) ? "starts to fail" : "fails"} before ${at}` : `The joint ${failSaid(first.breaks) === "fail" ? "fails" : "starts to fail"} before ${at}`
       : `Nothing that is checked fails at ${at}` };
   }
   if (several) return { kind: "answer", heading: "What fails first with each adhesive", asks, lines };
@@ -681,12 +698,13 @@ function pastBoth(report: JointReport, asks: JointQuestion, question: string): J
     return typeof alone?.load.failure === "number" && typeof alone.shear.failure === "number"
       ? [`${name}lone, the adhesive fails at ${shown(alone.load.failure)} ${force(report)} along the joint, and at ${shown(alone.shear.failure)} ${force(report)} of in-plane shear.`] : [];
   });
-  return { kind: "answer", heading: "Past the elastic limit, two loads at once are not worked", asks, lines: [...each, ...jointAnswer("limit", report, withoutState(question)).lines] };
+  return { kind: "answer", heading: "Past the elastic limit, two loads at once are not worked", asks, lines: [...each, ...inner("limit", report, withoutState(question)).lines] };
 }
 
 const MARGIN_OF_SAFETY = /\bmargins?\b/i;
-/** "The margin of safety is 0.574.", the elastic limit over the load less 1; null with no load or no limit. */
-const marginSaid = (a: JointReport["adhesives"][number]): string | null => (typeof a.reserve?.margin === "number" ? `The margin of safety against the elastic limit is ${shown(a.reserve.margin, 3)}.` : null);
+/** "The margin of safety is 0.574 with no factor of safety applied.", the elastic limit over the load less 1, and with the factor stated where there is one
+ * (amendment 50); null with no load or no limit. */
+const marginSaid = (a: JointReport["adhesives"][number], factor?: number): string | null => (typeof a.reserve?.margin === "number" ? `The margin of safety against the elastic limit is ${factor && a.safety?.limit?.margin !== undefined ? `${shown(a.safety.limit.margin, 3)}${withFactor(factor)}, and ` : ""}${shown(a.reserve.margin, 3)}${NO_FACTOR_SAID}.` : null);
 /** The one load whose limit is asked for with none of the other: "the Nx limit with no shear", "in tension alone". */
 function aloneAsked(question: string): "load" | "shear" | null {
   const shear = "(?:in-plane\\s+)?(?:shear|nxy)(?:\\s+(?:load|flow))?", load = "(?:tension|compression|axial(?:\\s+load)?|pull|nx)";
@@ -710,15 +728,16 @@ function combinedAnswer(report: JointReport, question: string): JointSaid {
   const one = aloneAsked(question), stressAsked = PEAK.test(question) ? combinedStress(a, report) : null;
   // several loads held: the limit left beside each, in the order asked
   const each = (list: typeof rows) => (list.every((row) => row.held === list[0].held) ? `${list[0].held === "load" ? "In-plane shear left" : "Load along the joint left"}: ${list.map((row) => `${row.limit === null ? "none" : `${shown(row.limit)} ${unit}`} at ${shown(Math.abs(row.value))}`).join(", ")}` : "The elastic limit in each case");
-  const margin = MARGIN_OF_SAFETY.test(question) ? marginSaid(a) : null, stressed = combinedStress(a, report);
-  const heading = yesNo ? `${a.reserve!.factor >= 1 ? "Yes, it stays elastic under" : "No, it is not elastic under"} both loads`
+  const margin = MARGIN_OF_SAFETY.test(question) ? marginSaid(a, report.safety?.factor) : null, stressed = combinedStress(a, report);
+  const named = loadAsked(question, report), judged = named.load !== undefined && a.elastic_limit_load !== null ? !over(named.load, a.elastic_limit_load) : a.reserve ? a.reserve.factor >= 1 && !report.safety : false;
+  const heading = yesNo ? `${judged ? "Yes, it stays elastic under" : "No, it is not elastic under"} both loads${named.words ? `, ${named.words.replace(/^.* with /, "with ")}` : ""}`
     : rows.length === 1 && rows[0].limit !== null ? `${shown(rows[0].limit)} ${unit} ${rows[0].held === "load" ? "of in-plane shear" : "along the joint"}, with ${shown(rows[0].value)} ${unit} held`
     : one ? `${shown(alone[one].limit)} ${unit} ${one === "load" ? "along the joint" : "of in-plane shear"} alone, the elastic limit`
     : rows.length ? each(rows)
     : stressAsked ? stressAsked.lead
     : report.loading === "both" && a.reserve ? `Both loads reach the elastic limit at ${shown(a.reserve.factor)} times the loads stated`
     : `${shown(alone.shear.limit)} ${unit} of in-plane shear alone, the elastic limit`;
-  return { kind: "answer", heading, asks, lines: [...(stressed && !stressAsked ? [`${stressed.lead}.`] : []), ...(stressed ? [stressed.parts] : []), ...(margin ? [margin] : []), ...combinedLines(a, report), COMBINED_IS] };
+  return { kind: "answer", holds: Boolean(yesNo) && judged || undefined, heading, asks, lines: [...(stressed && !stressAsked ? [`${stressed.lead}.`] : []), ...(stressed ? [stressed.parts] : []), ...(margin ? [margin] : []), ...combinedLines(a, report), COMBINED_IS] };
 }
 
 const ASKS_LOAD = /\b(?:limits?|loads?|carr(?:y|ies)|fails?|failure|strength|capacity|hold)\b/i, ASKS_RATIO = /\bratio\b|\bcompar\w*|\bversus\b|\bover\s+(?:the\s+)?volkersen\b/i;
@@ -808,8 +827,55 @@ function withDoubler(said: JointSaid, report: JointReport, question: string): Jo
 }
 
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
-export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
-  return withTypical(withPart(answered(asks, report, question), report, question), report);
+export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = "", uncounted: Uncounted = false): JointSaid {
+  return withTypical(withFactorSaid(inner(asks, report, question), report, question, uncounted), report);
+}
+/** An answer inside another, which says the factor of safety for both. */
+const inner = (asks: JointQuestion | undefined, report: JointReport | null, question: string): JointSaid => withPart(answered(asks, report, question), report, question);
+
+/** An answer that gives a limit, a load at failure, a margin or a verdict, whatever was asked. */
+const LOADED = /elastic limit|\bfails?\b|\bfailure\b|margin of safety|\bholds?\b|stays? elastic|strength at|expected to|yields at|allows/i;
+/** Asked for the load itself by its name, with nothing of what the joint may carry: that load leads, and what the factor allows is under it. */
+const LOAD_ITSELF = /\belastic\s+limit\b|\blimit\s+load\b|\byield\w*\b|\bfail\w*\b|\bbreak\w*\b/i, MAY_CARRY = /\ballow\w*|\bsafe\w*|\bfactors?\b|\bcarr(?:y|ies)\b|\btakes?\b|\bholds?\b|\bwithstand|\blargest\b|\bmax\w*|\bmost\b|\bbear\b|\bstand\b/i;
+/** A line that says a load is carried, without that part of it; null where nothing else is in it. */
+const noVerdict = (line: string): string | null => (/\b[Tt]he adhesive stays elastic at [^:]+: its elastic limit/.test(line) ? line.replace(/([Tt])he adhesive stays elastic at [^:]+: its elastic limit/, "$1he adhesive's elastic limit")
+  : /\b[Ee]very adhesive stays elastic at [^:]+: the lowest/.test(line) ? line.replace(/([Ee])very adhesive stays elastic at [^:]+: the lowest/, (_, e: string) => (e === "E" ? "The lowest" : "the lowest"))
+  : /\b(?:holds in shear|stays? elastic|is still elastic there|within (?:its|their) elastic limit)\b/i.test(line) ? (/ (Not checked: .+)$/.exec(line)?.[1] ?? null) : line);
+/** Every answer that gives a load, a margin or a verdict says the factor of safety it was worked with, or that none was applied, and gives no yes where part of
+ * what the engineer wrote is not counted (amendment 50). With a factor, what the joint allows leads where a load it may carry is asked for. */
+export function withFactorSaid(given: JointSaid, report: JointReport | null, question: string, uncounted: Uncounted = false): JointSaid {
+  const { holds, ...said } = given;
+  const loads = ["limit", "failure", "breaks", "design", "combined", "whole", "transverse", "bondline"].includes(said.asks ?? "whole");
+  if (!report || said.kind !== "answer" || said.asks === "outside" || !loads && ![said.heading, ...said.lines].some((line) => LOADED.test(line))) return said;
+  const turnedTo = said.asks === "limit" || said.asks === "failure" ? turned(bentReport(report), question) : bentReport(report) as ReturnType<typeof turned>, { safety } = turnedTo, each = safetyLines(turnedTo);
+  const level = askedLevel(question), ownFactor = level.safety !== null && level.safety !== safety?.factor, open: Uncounted = uncounted || (ownFactor && !YES_NO.test(question.trim()) ? "factor" : false);
+  const told = [...each, ...(safety && (each.some((line) => line.includes("allows")) ? ["Every other load here is given without the factor."] : []) || [])];
+  const [a] = turnedTo.adhesives, one = turnedTo.adhesives.length === 1;
+  const keys: (keyof JointSafety)[] = said.asks === "breaks" ? ["breaks", "limit"] : said.asks === "failure" ? ["breaks", "failure", "limit"] : ["limit", "breaks"];
+  const known = keys.filter((key) => a.safety?.[key]), key = said.asks === "limit" ? [...known].sort((x, y) => Math.abs(a.safety![x]!.allows) - Math.abs(a.safety![y]!.allows))[0] : known[0];
+  if (open) {
+    const reserve = { limit: a.reserve, failure: a.failure_reserve, breaks: a.breaks?.reserve }, of = (k: keyof typeof reserve) => (safety ? a.safety?.[k]?.margin : reserve[k]?.margin);
+    const by = (["breaks", "failure", "limit"] as const).filter((k) => typeof of(k) === "number").sort((x, y) => of(x)! - of(y)!)[0], margin = one && by ? of(by) : undefined, stated = loadStated(turnedTo); // the least of them
+    const heading = !holds ? noVerdict(said.heading) ?? "Part of what you wrote is not counted" : margin !== undefined && stated !== undefined ? `At your ${loadSaid(turnedTo, stated)} the margin of safety is ${shown(margin, 3)} against ${heldBy(by, a)}${withFactor(safety?.factor)}${UNCOUNTED}` : "Not judged, as part of what you wrote is not counted";
+    return { ...said, heading, lines: [`Part of what you wrote is not counted in these loads. ${SETTLES[open]}`, ...told, ...said.lines.flatMap((line) => noVerdict(line) ?? [])] };
+  }
+  if (holds) return { ...said, heading: safety || /factor of safety/.test(said.heading) ? said.heading : `${said.heading}${/[,;]/.test(said.heading) ? "," : ""}${NO_FACTOR_SAID}`, lines: [...said.lines.slice(0, 1), ...(safety ? told : []), ...said.lines.slice(1)] };
+  const isLoad = said.heading.includes(force(report)), verdict = YES_NO.test(question.trim()) && loadAsked(question, turnedTo).load !== undefined;
+  const lines = !loads || !safety ? [...said.lines, ...told] : [...told, ...said.lines];
+  if (safety && verdict && !level.quantities.length && level.of === null && (level.words === null || level.times === safety.factor && level.safety === safety.factor)) {
+    const lead = /^(?:No|Yes|Every|What|Nothing|It does not)\b|\bbefore\b/.test(said.heading) ? null : factorHeadline(turnedTo); // asked yes or no of the load stated, and the answer had none to give
+    if (lead) return { ...said, heading: lead, lines: [...told, `${said.heading}.`, ...said.lines] };
+  }
+  // with no factor the line that says so stands last: right under a load is what that load rests on (amendments 45 and 47)
+  if (!safety || verdict || !loads) return { ...said, lines };
+  if (said.asks === undefined || said.asks === "whole") { const lead = factorHeadline(report); return lead ? { ...said, heading: lead, lines: [...told, `${said.heading}.`, ...said.lines] } : { ...said, lines }; }
+  if (!isLoad || PART_ASKED.test(question)) return { ...said, lines };
+  const margin = key && a.safety![key]!.margin, answersLoad = said.asks === "limit" || said.asks === "failure" || said.asks === "breaks";
+  if (one && key && answersLoad && MARGIN_OF_SAFETY.test(question) && margin !== undefined) return { ...said, heading: `The margin of safety is ${shown(margin, 3)} against ${heldBy(key, a)}${withFactor(safety.factor)}`, lines: [...told, `${said.heading}.`, ...said.lines] };
+  const both = report.temperature && loadStated(turnedTo) === undefined && !turnedTo.asked;
+  if (one && key && answersLoad && !both && (MAY_CARRY.test(question) || !LOAD_ITSELF.test(question))) return { ...said, heading: `${allowsSaid(a.safety![key]!, turnedTo)}${turnedTo.asked && loadStated(turnedTo) === undefined ? ` in ${turnedTo.asked}` : ""} allowed${withFactor(safety.factor)}, by ${heldBy(key, a)}`, lines: [...told, `Without the factor: ${said.heading}.`, ...said.lines] };
+  const at = said.asks === "design" && one ? report.adhesives[0].safety?.design : undefined, least = at && [at, ...(report.adhesives[0].bent ? Object.values(a.safety ?? {}) : [])].reduce((x, y) => (Math.abs(y.allows) < Math.abs(x.allows) ? y : x));
+  return { ...said, heading: `${said.heading}, before the factor of safety`, lines: [...(least ? [`${capital(withFactor(safety.factor).trim())} it allows ${allowsSaid(least, turnedTo)}.`] : []), ...lines] };
 }
 
 /** The bond's load as a part of what the adherend holds by itself, under an answer of that load whose question asks the part too ("what load
@@ -863,7 +929,7 @@ function answered(asks: JointQuestion | undefined, report: JointReport | null, q
   if (asks === undefined || asks === "outside" || asks === "whole" || asks === "equations") { const said = answeredFlat(asks, report, question); return asks === "outside" ? said : { ...said, lines: [...said.lines, bendsLine(report)] }; }
   const said = answeredFlat(asks, report, question);
   if (said.kind !== "answer") return said;
-  const load = asks === "yielded" ? loadAsked(question, report).load : undefined;
+  const load = asks === "yielded" ? loadAsked(question, report, true).load : undefined;
   if (load !== undefined && report.adhesives.every((a) => a.elastic_limit_load !== null && Math.abs(load) <= a.elastic_limit_load) && report.adhesives.some((a) => typeof a.bent?.elastic_limit_load === "number" && load > a.bent.elastic_limit_load)) {
     const answer = !YES_NO.test(question.trim()) ? "It" : /\belastic/i.test(question) ? "No, it" : "Yes, it", limits = report.adhesives.flatMap((a, i) => (typeof a.bent?.elastic_limit_load === "number" ? [`${report.adhesives.length > 1 ? `${adhesiveName(a, i)}: its` : "Its"} elastic limit is ${loadSaid(report, a.bent.elastic_limit_load)} with the bending of the overlap, and ${loadSaid(report, a.elastic_limit_load!)} held flat.`] : []));
     return { ...said, heading: `${answer} yields at ${loadSaid(report, load)}, as the overlap bends`, lines: [...limits, "How far it yields is worked for the bond held flat alone, which is still elastic there."] };
@@ -952,13 +1018,13 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
     const each = several ? report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${a.elastic_limit_load === null ? "no shear strength stated, so no elastic limit"
       : `elastic limit ${limitSaid(a, report)}${beside(a) ? `, ${beside(a)}` : ""}`
         + `${report.adhesives.length > 2 && aboveLowestLine(a, report) ? `; ${aboveLowestLine(a, report)}` : ""}`}`)
-      : report.adhesives.flatMap((a) => [...(beside(a) ? [`The elastic limit is ${beside(a)}.`] : []), ...(MARGIN_OF_SAFETY.test(question) && marginSaid(a) ? [marginSaid(a)!] : [])]);
+      : report.adhesives.flatMap((a) => [...(beside(a) ? [`The elastic limit is ${beside(a)}.`] : []), ...(MARGIN_OF_SAFETY.test(question) && marginSaid(a, report.safety?.factor) ? [marginSaid(a, report.safety?.factor)!] : [])]);
     if (!limits.length && report.temperature && pastFromChange(report)) return { kind: "answer", heading: `${YES_NO.test(question.trim()) ? `${OVER.test(question) && !LIMIT_OVER.test(question) ? "Yes" : "No"}, the` : "The"} temperature change alone takes it past its elastic limit`, asks, lines: report.adhesives.flatMap((a) => temperatureLines(a, report)) };
     if (!limits.length) return { kind: "answer", heading: "No elastic limit: no shear strength is stated", asks, lines: [`${jointHeadline(report)}.`] };
     // the load the question names is the one judged ("at twice the load", "is 400 N/mm more than it can take?", amendment 17); one
     // that cannot be compared gets the limit and neither Yes nor No
     const judged = loadAsked(question, report), load = judged.load;
-    const elastic = limits.every((a) => load === undefined || Math.abs(load) <= Math.abs(a.elastic_limit_load!) || (report.loading !== "both" && atLimit(a, load)));
+    const elastic = limits.every((a) => load === undefined || !over(load, a.elastic_limit_load!) || (report.loading !== "both" && levelWith(a, load, report)));
     // under two loads at once the shear load goes with the load along the joint, by the same factor
     const together = report.adhesives[0].at_load, shear = report.loading === "both" && load !== undefined && together ? (together.shear_load! * load) / together.load : null;
     const at = load === undefined ? "" : `${loadSaid(report, load, shear)}${judged.words ? `, ${judged.words}` : ""}`;
@@ -966,11 +1032,11 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
     const past = OVER.test(question) && !LIMIT_OVER.test(question);
     const isPast = shear === null ? `${at} is` : `both loads${words}${words ? "," : ""} are`;
     // whether the joint carries a load, asked in no word of its elastic limit, is not answered yes by that limit alone (amendment 45)
-    const carried = (CARRIES.test(question) || /\bfail|\bbreak/i.test(question)) && !/\belastic|\blimit|\byield/i.test(question), atEnd = !several && shear === null && load !== undefined && atLimit(limits[0], load);
+    const carried = (CARRIES.test(question) || /\bfail|\bbreak/i.test(question)) && !/\belastic|\blimit|\byield/i.test(question), atEnd = !several && shear === null && load !== undefined && levelWith(limits[0], load, report);
     const sooner = several || report.adhesives[0].breaks?.load == null || report.adhesives[0].breaks.first === "adhesive" || report.adhesives[0].breaks.load >= Math.abs(limits[0].elastic_limit_load!) ? [] : [`The joint is expected to fail before its elastic limit: ${breakLines(report.adhesives[0], report)[0].replace(/^E/, "e")}`];
     const heading = YES_NO.test(question.trim()) && load !== undefined && limits.length === report.adhesives.length
       ? carried && (elastic || atEnd) ? atEnd ? `${at} is the adhesive's elastic limit, with nothing to spare` : carriesSaid(CARRIES.test(question), shear === null ? at : `both loads${words}`)
-      : !several && shear === null && atLimit(limits[0], load) ? `${past ? "No" : "Yes"}, but ${at} is its elastic limit, with nothing to spare` : (past ? (elastic ? `No, ${isPast} within the elastic limit` : `Yes, ${isPast} past the elastic limit`)
+      : !several && shear === null && levelWith(limits[0], load, report) ? `${past ? "No" : "Yes"}, but ${at} is its elastic limit, with nothing to spare` : (past ? (elastic ? `No, ${isPast} within the elastic limit` : `Yes, ${isPast} past the elastic limit`)
         : elastic ? `Yes, ${several ? "every adhesive stays" : "it stays"} elastic ${under}` : `No, ${several ? "not every adhesive is" : "it is not"} elastic ${under}`)
       : several ? "Each adhesive's elastic limit load" : ways && !asked ? ways : `${limitSaid(limits[0], report)}${asked ? ` in ${asked}` : ""}, the elastic limit${report.loading === "both" ? "" : " load"}`;
     // "which gives the higher load?" is answered by naming that adhesive first (criterion 1), and with several the highest is always
@@ -989,7 +1055,7 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
       + (which === high && more && byHowMuch ? `: ${more}` : "") : null;
     // among several adhesives under a load stated, which stay within their elastic limit there is said by name (amendment 15):
     // "which would you keep for this load?" is answered by that, from the engine's limits, and never as the joint's strength
-    const within = load === undefined ? [] : ranked.filter((r) => Math.abs(load) <= r.limit);
+    const within = load === undefined ? [] : ranked.filter((r) => !over(load, r.limit));
     const names = (list: typeof ranked) => list.map((r) => adhesiveName(r.a, r.i)).sort().join(" and ");
     const kept = !compared || load === undefined || limits.length !== report.adhesives.length ? null
       : within.length === 0 ? `No adhesive is within its elastic limit at ${at}`
@@ -1000,7 +1066,7 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
     // "which end yields first?": the place is the answer, with the load it yields at under it
     const own = asked && !several ? report.adhesives[0].temperature![asked] as JointPlaceFirst : report.adhesives[0].at_limit ? largestAt(report.adhesives[0].at_limit) : null; // the end of the way asked in
     const first = !several && own && YIELDS_FIRST.test(question) && !LIMIT.test(question) ? endsFirst(own) : null;
-    return { kind: "answer", heading: first ?? (named ? named[0].toUpperCase() + named.slice(1) : chosen ?? heading), asks,
+    return { kind: "answer", holds: !first && !named && (chosen ? within.length > 0 : YES_NO.test(question.trim()) && load !== undefined && limits.length === report.adhesives.length && (elastic || atEnd)) || undefined, heading: first ?? (named ? named[0].toUpperCase() + named.slice(1) : chosen ?? heading), asks,
       lines: [...sooner, ...(carried && YES_NO.test(question.trim()) && load !== undefined && (elastic || atEnd) ? [`${several ? "Every adhesive" : "The adhesive"} ${atEnd ? "is still elastic" : "stays elastic"} there. ${notChecked(report, PUSHED.test(question))}`] : []), ...(judged.unlike ? [report.loading === "both" ? `Not compared at ${judged.unlike}: two loads act, so change them in the model tree to compare them.` : `Not compared at ${judged.unlike}: give the load in ${force(report)} to compare it with the limit.`] : []), ...(ways && loadStated(report) === undefined ? [] : [`${jointHeadline(report)}.`]), ...onWidth(report), ...(several ? [] : temperatureLines(report.adhesives[0], report).filter((line) => /^(?:Its|In) /.test(line))), ...(keptSaid && !chosen ? [`${keptSaid}.`] : []), ...highest, ...each,
         ...(first || YIELDS_WHERE.test(question) ? !several && own ? [`It ${yieldsFirst(own, report)}${asked ? ` in ${asked}` : ""}.`] : report.adhesives.flatMap((a, i) => (a.at_limit ? [`${several ? `${adhesiveName(a, i)} ` : "It "}${yieldsFirst(largestAt(a.at_limit), report)}.`] : [])) : []), notAStrength(report)] };
   }
