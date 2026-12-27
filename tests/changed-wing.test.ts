@@ -11,7 +11,7 @@ const CHANGES = ["weaker plies", "stronger spars", "damaged ribs", "voids in the
 
 test("a value asked for a changed wing is never answered from the wing worked", () => {
   for (const change of CHANGES) for (const text of [`What is the tip deflection with ${change}?`, `What is the largest stress in the skin with ${change}?`, `What is the smallest margin with ${change}?`]) assert.ok(refused(text), text);
-  for (const text of ["What is the tip deflection for weaker plies?", "What is the tip deflection when the skins are weaker?", "What is the tip deflection after ageing?", "What is the smallest margin once a rib has cracked?", "Say the caps are cracked. What is the smallest margin?", "What is the margin of a wing with cracked caps?",
+  for (const text of ["How do I get the smallest margin with cracked caps?", "What is the tip deflection for weaker plies?", "What is the tip deflection when the skins are weaker?", "What is the tip deflection after ageing?", "What is the smallest margin once a rib has cracked?", "Say the caps are cracked. What is the smallest margin?", "What is the margin of a wing with cracked caps?",
     "What is the smallest margin with a dent in the skin?",
     "What is the smallest margin with recycled fibres?",
     "What is the tip deflection with fuel inside?",
@@ -104,6 +104,7 @@ test("a question of the wing worked is answered as before", () => {
     "What is the smallest margin before flutter?",
     "Is the margin okay with the regulations?",
     "How does the smallest margin compare with the allowable?",
+    "How do I raise the smallest margin?", "How can we improve the smallest margin with this material?",
     "What is the largest stress in outboard bays?",
     "What is the stress in thin parts of the skin?",
     "What is the margin of the most critical part?",
