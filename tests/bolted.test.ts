@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize, FACTOR_MISSED } from "../lib/bolted";
 import { improveView } from "../lib/improve";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -84,7 +84,7 @@ test("values compared are put side by side, the best leading, and one refused ke
   assert.equal(view.lead, "10 mm carries the most: it fails at 700 N/mm");
   assert.equal(view.second, "The least is 400 N/mm, at 6 mm.");
   assert.deepEqual(view.graph!.series[0].points.map((p) => p.x), [6, 8, 10]);
-  assert.deepEqual(view.rest, ["At 6 mm a design rule is missed: edge distance."]);
+  assert.deepEqual(view.rest, [FACTOR_MISSED, "At 6 mm a design rule is missed: edge distance."]);
   assert.ok(view.table.rows.some((r) => r.cells.includes("The holes meet.")));
   assert.equal(boltedCompareView({ path: "bolt.diameter", refused: "No." }, report), null);
 });
@@ -180,7 +180,7 @@ test("a layout left open is answered with the one chosen, the rules it keeps and
   assert.ok(view.rest.some((l) => l.startsWith("By the design rules: ")));
   assert.equal(view.table.rows.length, 4);
   assert.equal(view.table.rows.filter((r) => r.own).length, 1);
-  assert.match(boltedDesignView({ ...design, need: { load: 1e4, met: false, any: false } }, DESIGN.report!).rest[0], /^That is below the 10,000 N\/mm you asked for, with no factor of safety applied: nothing on offer carries it\.$/);
+  assert.match(boltedDesignView({ ...design, need: { load: 1e4, met: false, any: false } }, DESIGN.report!).rest[1], /^That is below the 10,000 N\/mm you asked for, with no factor of safety applied: nothing on offer carries it\.$/);
   for (const line of [view.lead, view.second!, ...view.rest]) assert.deepEqual(bannedIn(line), [], line);
 });
 
@@ -420,26 +420,39 @@ test("rows that carry the same are said to, and a metal's evened out stress has 
   assert.ok(boltedSaid("failure", ROW.report!, ROW.bolted).rest.some((l) => /with the stress spread evenly between the holes it fails at [\d,.]+ N\/mm, by /.test(l)));
 });
 
+test("every bolted card says once that a factor of safety in the message may be missed, whatever was asked and whether the load is carried or not", () => {
+  const loaded = (margin: number, at_most: boolean) => ({ ...ROW.report!, at_most, at: { load: 100, what: "applied" as const }, failure: { ...ROW.report!.failure!, margin } });
+  const lines = (answers: { lead: string; second: string | null; rest: string[] }[]) => answers.flatMap((a) => [a.lead, a.second, ...a.rest]);
+  const asks: BoltedAsks[][] = [["failure"], ["modes"], ["whole"], ["bolts"], ["stress"], ["failure", "modes"], ["bolts", "failure"]];
+  for (const asked of asks) for (const question of ["Does it hold?", "Will it fail?", "What is the margin of safety?", ""]) for (const margin of [0.4, 0, -0.2]) for (const at_most of [false, true]) {
+    const said = lines(boltedAnswers(asked, loaded(margin, at_most), ROW.bolted, asked.map(() => question)));
+    assert.equal(said.filter((line) => line === FACTOR_MISSED).length, 1, `${asked} ${question} ${margin}`);
+    assert.ok(!said.some((line) => /\b(?:yes|no), it carries/i.test(line ?? "")));
+  }
+  for (const view of [boltedDesignView(Object.values(DESIGN.compared)[0] as BoltedDesign, DESIGN.report!), boltedCompareView(Object.values(HOLES.compared)[0] as BoltedCompared, HOLES.report!)!]) assert.equal(view.rest[0], FACTOR_MISSED);
+  assert.deepEqual(bannedIn(FACTOR_MISSED), []);
+});
+
 test("a size found from the load is said first, with what decides it and the size beside it (ADR-0236 amendment 4)", () => {
   const report = ROW.report!, size = (over: Partial<BoltedSize>): BoltedSize => ({ kind: "size", path: "bolt.diameter", value: 9.874, unit: "mm", sense: "least", stated: null, first: "shear of the bolts", load: 250, load_unit: "N/mm",
     assumed_row: false, rows: [{ value: 7.9, failure: { load: 160, words: "shear of the bolts" } }, { value: 9.874, failure: { load: 250, words: "shear of the bolts" } }], rules_missed: [], ...over });
   const pin = boltedSizeView(size({}), report)!;
   assert.equal(pin.lead, "The bolt diameter has to be at least 9.874 mm to carry the 250 N/mm with no factor of safety applied");
   assert.equal(pin.second, "What decides it is shear of the bolts.");
-  assert.match(boltedSizeView(size({ stated: 8 }), report)!.rest[0], /^The 8 mm you gave is not enough\.$/);
+  assert.match(boltedSizeView(size({ stated: 8 }), report)!.rest[1], /^The 8 mm you gave is not enough\.$/);
   const pitch = boltedSizeView(size({ path: "layout.pitch", sense: "most", value: 45, over: 500, bolts: 12 }), report)!;
   assert.equal(pitch.lead, "The spacing across the load may be at most 45 mm to carry the 250 N/mm with no factor of safety applied");
-  assert.match(pitch.rest[0], /12 bolts in each row/);
+  assert.match(pitch.rest[1], /12 bolts in each row/);
   const count = boltedSizeView(size({ path: "rows.all.bolts", unit: "", value: 6, assumed_row: true, rows: [{ value: 5, failure: { load: 72000, words: "bearing" } }, { value: 6, failure: { load: 86400, words: "bearing" } }], load: 80000, load_unit: "N" }), report)!;
   assert.match(count.lead, /^6 bolts (?:in each row )?carry the 80,000 N with no factor of safety applied$/);
   assert.match(count.second!, /5 would fail at 72,000 N\.$/);
   assert.equal(boltedSizeView(size({ refused: "No value carries that load" }), report), null);
   // past the size found the plate parts between the holes: a stated size beyond that is not enough, and what was not checked is said
   const wide = boltedSizeView(size({ stated: 20, until: 14.5, not_checked: ["each outer plate"], asks: ["the outer plates' thickness"] }), report)!;
-  assert.deepEqual(wide.rest, ["Each outer plate is not checked. That needs the outer plates' thickness. It may need more than this.", "The 20 mm you gave is not enough.", "Above 14.5 mm it fails again."]);
-  assert.match(boltedSizeView(size({ stated: 12, until: 14.5, not_checked: ["each outer plate"], asks: [] }), report)!.rest[1], /^The 12 mm you gave is enough for what is checked with no factor of safety applied\.$/);
+  assert.deepEqual(wide.rest, [FACTOR_MISSED, "Each outer plate is not checked. That needs the outer plates' thickness. It may need more than this.", "The 20 mm you gave is not enough.", "Above 14.5 mm it fails again."]);
+  assert.match(boltedSizeView(size({ stated: 12, until: 14.5, not_checked: ["each outer plate"], asks: [] }), report)!.rest[2], /^The 12 mm you gave is enough for what is checked with no factor of safety applied\.$/);
   const close = boltedSizeView(size({ path: "layout.pitch", sense: "most", value: 40, stated: 13, until: 15.2, over: 50, bolts: null }), report)!;
-  assert.deepEqual(close.rest, ["The 13 mm you gave is not enough.", "Across 50 mm no whole number of bolts carries it: fewer are too far apart, and more leave too little plate between the holes.", "Below 15.2 mm it fails again."]);
+  assert.deepEqual(close.rest, [FACTOR_MISSED, "The 13 mm you gave is not enough.", "Across 50 mm no whole number of bolts carries it: fewer are too far apart, and more leave too little plate between the holes.", "Below 15.2 mm it fails again."]);
   assert.deepEqual(boltedSizeView(size({ assumptions: ["No width is stated, so every load is a total force and the net section is not worked.", "The bolts in one row share its load equally."] }), report)!.rest,
-    ["No width is stated, so every load is a total force and the net section is not worked."]);
+    [FACTOR_MISSED, "No width is stated, so every load is a total force and the net section is not worked."]);
 });

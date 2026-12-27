@@ -190,7 +190,7 @@ test("holes near a plate's end with no shear strength stated: the load is the mo
 });
 
 for (const [what, quote, ends, then] of [
-  ["a factor of safety an answer does not count leaves no plain yes, nor do the button and the message after it, until one is stated", "the safety factor should be 2", { settled_by: "factor" }, /^With the factor of safety of 2, it carries your /],
+  ["a factor of safety an answer does not count leaves no plain yes, nor do the button and the message after it, until one is stated", "the safety factor should be 2", { settled_by: 2 }, /^With the factor of safety of 2, it carries your /],
   ["a strength the message lowers stays not counted when a factor of safety is stated after it", "the strengths are reduced by 20 %", {}, /^The margin of safety is .* with the factor of safety of 2, but part of what you wrote is not counted$/]] as const) test(what, async ({ page }) => {
   await play(page, []);
   const loads = JSON.parse(readFileSync("tests/fixtures/planner/bolted-loads.json", "utf-8"));

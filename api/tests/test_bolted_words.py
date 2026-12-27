@@ -363,7 +363,7 @@ def test_the_plan_says_which_values_are_to_try():
 
 
 @pytest.mark.parametrize("words, ends", [
-    (" with a safety factor of 1.5", "factor"), (" with FoS = 2", "factor"), (" with a design factor of 1.5", "factor"), (" with a margin of safety of 0.5", "factor"), (" with a margin on it", "factor"), (" with a safety factor of 150 %", "factor"),
+    (" with a safety factor of 1.5", 1.5), (" with FoS = 2", 2.0), (" with a design factor of 1.5", 1.5), (" with a margin of safety of 0.5", 1.5), (" with a margin on it", "factor"), (" with a safety factor of 150 %", 1.5),
     (". We want 1.5 on it", 1.5), (" and must take 1.5 times that load", 1.5), (" and must take 50 % more", 1.5), (" with a service factor of 2", 2.0),
     (". The strengths are reduced by 20 %", None), (". Heat takes the bolt down by 20 %", None), (". It keeps 80 % when wet", None), (". Use 80% of the strengths", None), (". Factored by 0.8", None), (". Use a knock-down factor of 0.8", None),
     (" with a hot-wet knockdown of 0.8", None), (", reduced by 20 percent for moisture", None), (". The bolt loses a fifth when hot", None), (". A scatter factor of 1.25 is to be taken off them", None), (". Divide the strengths by 1.5", None),
@@ -389,15 +389,17 @@ def test_a_factor_of_safety_of_a_part_or_a_second_one_is_settled_by_no_later_one
 
 
 @pytest.mark.parametrize("words", [". Use a factor of safety of 1.5", ". Our design factor is 1.5", ". The required safety factor is 1.5", ". A factor of safety of 1.5 on the load", ". The joint must have a factor of safety of two", ". It must keep an overall safety factor of 1.5", ". FoS=1.5"])
-def test_the_one_factor_of_safety_of_the_joint_is_settled_by_the_next(words):
-    assert ends_of(words) == ["factor"]
+def test_the_one_factor_of_safety_of_the_joint_is_settled_by_that_factor(words):
+    """And by no other: "Use a safety factor of 1.25. It is for the strengths.", then "a factor of safety of 1.5" (the eleventh look)."""
+    assert ends_of(words) == [2.0 if "two" in words else 1.5]
 
 
 def test_a_factor_named_beside_another_is_settled_by_no_later_one():
     both = ". Use a safety factor of 1.5. Use a safety factor of 1.25"
     assert ends_of(both) == [None, None] and ends_of(both, "1.5") == [None]
     assert ends_of(". Use a factor of safety of 1.5 on the load and a safety factor of 1.25 on the strengths", "1.5") == [None]
-    assert ends_of(". Use a safety factor of 1.25") == ["factor"]
+    assert ends_of(". Use a safety factor of 1.25. It is for the strengths") == [1.25]
+    assert ends_of(". Use an FS of 1.5 and 1.25 for the fitting", "1.5") == [None] and ends_of(". Use a fitting factor of 1.25 and an FS of 1.5", "1.5") == [None]
     joint = bp.worked({}, checked(ONE.format(" with a safety factor of 1.5"), [*ONE_IS, said("safety.factor", "1.5")]).steps)["table"]
     ask = "Use a safety factor of 1.25. Does it hold?"
     parts = bp.check_bolted_plan(plan(step("answer", "Does it hold?", question="Does it hold?", asks="failure")), ask, joint).unread
