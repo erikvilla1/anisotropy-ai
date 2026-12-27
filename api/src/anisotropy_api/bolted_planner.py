@@ -18,7 +18,7 @@ import re
 from typing import Any
 
 from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, FORCES, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_path,
-                                      bolted_report, bolted_words, compare_bolted, describe_bolted, force_unclear)
+                                      bolted_report, bolted_words, bolts_open, compare_bolted, describe_bolted, force_unclear)
 from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, design_bolted, design_limits, improve_bolted, size_bolted
 from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -707,7 +707,8 @@ def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
             if found["stated"] is None:
                 table = found["table"]
             done[step["n"]] = {"kind": "size", **{key: value for key, value in found.items() if key != "table"}}
-    missing = bolted_missing(table)
+    sized = any(step["tool"] == "design" or step["tool"] == "compare" and step["change"]["path"] in ("layout.pitch", "rows.all.bolts") for step in steps)  # how the bolts lie is what is looked for
+    missing = bolted_missing(table) or (["how many bolts each row has"] if not sized and bolts_open(table) else [])
     if missing:
         return {"table": table, "report": None, "missing": missing, "question": asks_for(missing), "compared": {}}
     compared = done
