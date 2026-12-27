@@ -788,6 +788,6 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 
 **Limits of the second joint's rule, which the list shows.** A third joint planned with the second one's values, all of them written in the message, is worked with them. One value stated for two materials named together ("one brass plate and one titanium plate, modulus 110 GPa") goes to both. An adhesive named late, where the first has no name, is taken as the first joint's own. "Strap B, steel." with no verb and no colon is not heard. A name of a firm, a person or a program may cost a needless question where it stands as a material would.
 
-**Evidence of both.** `api/tests/test_joint_second.py`: 60 cases with plans written by hand, most of them wordings on one made-up lap. The rule was built with most of them, so they are no proof on unseen wordings. `tests/browser/joint-answer.spec.ts` for the list. No check with a live model yet.
+**Evidence of both.** `api/tests/test_joint_second.py`: 62 cases with plans written by hand, most of them wordings on one made-up lap. The rule was built with most of them, so they are no proof on unseen wordings. `tests/browser/joint-answer.spec.ts` for the list. No check with a live model yet.
 
 **How we will know it was wrong.** Engineers are asked for strengths after a change that was no new material, or a joint answers with a strength that was another material's.

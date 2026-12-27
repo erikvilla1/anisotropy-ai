@@ -81,7 +81,8 @@ _BY_A_VERB = re.compile(r"\b(?:in|with|using|uses?|used|from|into|(?<!according 
 _OF_A_PART = re.compile(rf"\b(?:{JOINT}|{_PLATE}s?|made|out|instead)\s+(?:out\s+)?of\s+$", re.I)
 _OPENS_A_QUESTION = re.compile(r"(?:\b(?:do|does|did|would|could|should|will|can|might)|^\W*(?:is|are|and|or|but|then)?)\s*$", re.I)  # "would brass carry", "Brass instead?"
 _A_PLACE = re.compile(r"\b(?:where|when|why)\b", re.I)  # "where would cracking initiate?"
-_LEFT = re.compile(r"\s+(?:too|also|again|please|rather|like|plus)\b|\s+[\w-]+\s*$", re.I)  # "carbon fibre?"
+_A_FORMULA = re.compile(r"\d{1,2}(?:\.\d+)?\s*/\s*[^\W\d]")  # "3/lambda"
+_LEFT = re.compile(r"\s+(?:too|also|again|please|rather|like|plus|fib(?:re|er)s?|fabric|cloth|tape|alloys?|composites?|metal)\b", re.I)  # "carbon fibre?"
 
 
 def _told(message: str, described: list[dict[str, Any]]) -> int:
@@ -100,7 +101,7 @@ def _of_another(message: str, at: int, name: str) -> bool:
     end = match.start() if (match := _ENDS.search(message, at)) else len(message)
     ahead, sentence, stop = message[start:at], message[start:end], at - start + len(name)
     question, ended = message[end:end + 1] == "?", _ENDED.match(sentence, stop) or _LEFT.match(sentence, stop)
-    if ahead.count("(") > ahead.count(")") or _AGAINST.search(ahead):
+    if ahead.count("(") > ahead.count(")") or _AGAINST.search(ahead) or _A_FORMULA.match(name):
         return False
     if not (_BEARS.match(sentence, stop) or (_BY_A_VERB.search(ahead) or _OF_A_PART.search(ahead)) and ended
             or question and _OPENS_A_QUESTION.search(ahead) and not _A_PLACE.search(ahead)):

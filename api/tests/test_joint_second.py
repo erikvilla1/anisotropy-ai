@@ -92,7 +92,8 @@ def test_a_case_that_leaves_out_the_material_its_words_name_is_asked_about(words
 @pytest.mark.parametrize("words", [
     "The plates are 4130. What load does it fail at?", "Both plates are normalized 4130 steel.", "The adhesive is FM 300.", "It is for the wing of a Cessna.", "What load does it fail at by Volkersen's theory?", "Does it carry twice the load?",
     "Will it hold three times the load?", "What load does it fail at? Thanks, Maria.", "The steel is hot rolled.", "Is the steel strong enough? What load does it fail at?", "What load does the steel lap fail at?", "We will test it on an Instron machine.",
-    "Room temperature, dry.", "The lap was made by Boeing in Seattle.", "What load does it fail at, and where would cracking initiate?", "What load does it fail at according to MIL-HDBK-17?"])
+    "Room temperature, dry.", "The lap was made by Boeing in Seattle.", "What load does it fail at, and where would cracking initiate?", "What load does it fail at according to MIL-HDBK-17?",
+    "Work in SI units. What load does it fail at?", "What load does it fail at? Take 3/lambda for the elastic zone."])
 def test_words_past_the_joints_own_statement_that_name_no_other_joint_are_not_asked_about(words):
     out = after(words)
     assert out.ok, (out.reasons, out.asking)
