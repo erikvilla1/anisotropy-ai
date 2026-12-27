@@ -11,11 +11,11 @@ const KNOWN = new RegExp(`^(?:${OF_LANGUAGE}|${OF_AN_ANSWER}|${OF_THE_CASE})$`, 
 const PHRASE_END = /[,?;:()]|\.(?=\s|$)|\b(?:which|what|where|how|why|when|does|do|did|will|would|can|could|show|give|tell|list|plot)\b/i;
 const SUPPOSES = /\bw\/(?=\s)|\b(?:how|what)\s+about\b|\bsay\s+(?=(?:the|that|its|it|we|i)\b)|\b(?:with|using|having|given|assuming|suppos(?:e|ing)|when|once|after|(?<!\b(?:me|us|see|know|check|ask|sure|wonder|wondering)\s+)if|whose|but)\b(?!\s+(?:me|us)\b)/gi;
 /** Words that suppose a change where a value is asked, and are of the work or of another part elsewhere ("can I analyse a plate under a pressure?"). */
-const OF_A_VALUE = /\b(?:stress(?:es)?|strains?|displacements?|deflections?|reactions?|ind(?:ex|ices)|margins?|sigma|tau)\b/i;
+const OF_A_VALUE = /\b(?:stress(?:es)?|strains?|displacements?|deflections?|reactions?|ind(?:ex|ices)|margins?|sigma|tau|twists?|frequenc(?:y|ies)|reserve\s+factors?)\b/i;
 const SUPPOSES_TOO = /\b(?:let|pretend|take|as)\s+(?=(?:the|it|an?|weaker|stronger)\b)|\b(?:due\s+to|because\s+of|in\s+case|as\s+long\s+as|provided|under|including|includes|ignoring|excluding|plus|during|before|until|unless|on\s+(?:an?|mars|the\s+moon))\b/gi;
 /** "What is wrong with my repair?", "check it with a 3D model", "what are you using for the caps?", "search for better layups", "like for
  * like", "have I solved one with a slot before?": of the work, and nothing supposed of the part. */
-const OF_THE_WORK = /\b(?:wrong|off|matter|problems?|issues?|happen(?:s|ed|ing)?|going\s+on|verif(?:y|ied)|validated?|check(?:ed)?|confirm(?:ed)?|agrees?|agreement|help|start|begin)\s+(?:(?:it|this|that|the|these|those|result|results|answer)\s+){0,3}with\b|\b(?:are|is|were|was)\s+(?:you|it|this|we)\s+using\b|\b(?:searc?h|look(?:ing)?|serch|ask(?:ing)?|find|hunt)\s+for\b|\blike[\s-]+for[\s-]+like\b|^\s*(?:have|has|had|did)\s+(?:i|we|you)\b|^\s*how\s+(?:has|have|was|were)\b/i;
+const OF_THE_WORK = /\b(?:wrong|off|matter|problems?|issues?|happen(?:s|ed|ing)?|going\s+on|verif(?:y|ied)|validated?|check(?:ed)?|confirm(?:ed)?|agrees?|agreement|help|start|begin)\s+(?:(?:it|this|that|the|these|those|result|results|answer)\s+){0,3}with\b|\b(?:are|is|were|was)\s+(?:you|it|this|we)\s+using\b|\b(?:searc?h|look(?:ing)?|serch|ask(?:ing)?|find|hunt)\s+for\b|\blike[\s-]+for[\s-]+like\b|^\s*(?:have|has|had|did)\s+(?:i|we|you)\b|^\s*how\s+(?:has|have|was|were|(?:do|can|could|should|would)\s+(?:i|we))\b/i;
 const THINGS = String.raw`(?:pl(?:y|ies)|layers?|laminas?|laminae|laminates?|lay-?ups?|materials?|prepregs?|composites?|fib(?:er|re)s?|matri(?:x|ces)|resins?|epox(?:y|ies)|coupons?|specimens?|strips?|plates?|tabs?|grips?|stiffness|strength|modulus|moduli)`;
 /** "For weaker plies", "in a cheaper material", "at reduced stiffness", "weaker plies:": a thing of the part that is not said to be its own. */
 const OWN = String.raw`(?!(?:the|its|this|that|these|those|my|our|your|their|each|every|all|both|any|which|what|an?|some)\b)`;
@@ -35,26 +35,36 @@ const THIS_ONE = new RegExp(String.raw`\b(?:this|these|that|those)\s+[a-z-]+\s+$
 /** A word the page does not know is a change only beside a thing of the part, or where it is of a condition, a defect or a comparison. Beside
  * anything else ("with my doodle") the number is given, with the case solved named under it. */
 const OF_THE_PART = new RegExp(String.raw`\b(?:${THINGS}|loads?|pull|nose|span|rollers?|supports?|mesh|holes?|thickness|width|length|loading|faces?|edges?|corners?|ends?|parts?|panel|bonding|e\s?\d+|g\s?\d+)\b`, "i");
-const CONDITION = /\b(?:drop(?:ped|s)?\b|immers|fuel|oil|foam|core|years?\b|months?\b|hours?\b|held\b|fixed|clamp|pinned|uneven|void|poro|crack|delamin|debond|disbond|unbond|damag|impact|dent|scratch|gouge|notch|age[di]|ag(?:e?)ing|weather|wet|dry|moist|humid|water|soak|ice|icy|hot|cold|cool|warm|heat|freez|frozen|cryo|temperature|thermal|cur(?:e|ed|ing)\b|residual|fatigue|cycl|creep|corro|wear\b|worn|rust|repair|patch|glue|bond|adhesive|solder|weld|bolt|rivet|paint|coat|friction|slip|slid|misalign|eccentric|off-?cent|tilt|skew|vibrat|shock|twist|torsion|torque|buckl|imperfect|defect|flaw|fault|wrinkl|wav[ey]|gap|missing|gone|remov|add(?:ed|ing)\b|doubl|halv|reduc|increas|weak|strong|stiff|soft|tough|brittl|ductil|plastic|yield|harden|thick|thin|wide|narrow|long(?:er)\b|short(?:er)\b|heav|light(?:er)\b|cheap|better|worse|poor|bad(?:ly)?\b|loose|tight|rotat|revers|swap|replac|flipp|vacuum|space|orbit|mars|moon)/i;
-const IN_USE = /\b(?:in|at|on)\s+(?:service|flight|use|practice|winter|summer|altitude|space|orbit|fuel|water|sea|vacuum)\b/i;
+const CONDITION = /\b(?:strike|icing|lightning|flaps?\b|turbulen|bent|hail|rain|snow|storm|drop(?:ped|s)?\b|immers|fuel|oil|foam|core|years?\b|months?\b|hours?\b|held\b|fixed|clamp|pinned|uneven|void|poro|crack|delamin|debond|disbond|unbond|damag|impact|dent|scratch|gouge|notch|age[di]|ag(?:e?)ing|weather|wet|dry|moist|humid|water|soak|ice|icy|hot|cold|cool|warm|heat|freez|frozen|cryo|temperature|thermal|cur(?:e|ed|ing)\b|residual|fatigue|cycl|creep|corro|wear\b|worn|rust|repair|patch|glue|bond|adhesive|solder|weld|bolt|rivet|paint|coat|friction|slip|slid|misalign|eccentric|off-?cent|tilt|skew|vibrat|shock|twist|torsion|torque|buckl|imperfect|defect|flaw|fault|wrinkl|wav[ey]|gap|missing|gone|remov|add(?:ed|ing)\b|doubl|halv|reduc|increas|weak|strong|stiff|soft|tough|brittl|ductil|plastic|yield|harden|thick|thin|wide|narrow|long(?:er)\b|short(?:er)\b|heav|light(?:er)\b|cheap|better|worse|poor|bad(?:ly)?\b|loose|tight|rotat|revers|swap|replac|flipp|vacuum|space|orbit|mars|moon)/i;
+const IN_USE = /\b(?:in|at|on)\s+(?:service|flight|use|practice|winter|summer|altitude|space|orbit|fuel|water|sea|vacuum|turbulence|rain|storms?)\b/i;
 /** Beside a thing not said to be its own, more or less of it is another one: "at lower stiffness". */
 const MORE = /^(?:lower|higher|more|less|greater|smaller|larger|bigger|fewer)$/i;
 
-/** `own`: the words of the result's own material, as its name has them. The words that suppose a change, as they stand in the question, or null
+/** The words of a wing's answer and of the wing worked, and the things of a wing. */
+const OF_A_WING = /^(?:apart|spaced|placed|pitch|weighing|half|main|front|rear|box|flat|curved|solid|percent|wings?|tips?|roots?|skins?|spars?|caps?|webs?|ribs?|bays?|cores?|foam|honeycomb|sandwich|stations?|spanwise|chordwise|semi-?span|chords?|spacing|inboard|outboard|limit|ultimate|proof|gusts?|man(?:oeuvre|euver)s?|cruise|dive|speeds?|weight|gross|cases?|conditions?|buckl(?:es?|ing)|wrinkl(?:es?|ing)|crippling|crushing|twist|deflections?|frequenc(?:y|ies)|flutter|divergence|torsion|lift|aero(?:dynamic)?|leading|trailing|panels?|knock-?downs?|rules?|guidelines?|handbook|ratios?|checks?|reserve|parts?|members?|flight|envelope|smeared)$/i;
+const WING_THINGS = String.raw`(?:skins?|spars?|caps?|webs?|ribs?|cores?|foam|joints?|bonds?|wings?)`;
+/** "For weaker skins", "of a wing with ..." is not one; "the caps are cracked. What is ...". */
+const ANOTHER_WING = new RegExp(String.raw`\b(?:for|in|on|of|at|and|to|from)\s+(?:an?\s+|some\s+)?${OWN}([a-z][a-z-]*)\s+${WING_THINGS}\b|(?:^|[.;,!?]|\bsay)\s*(?:the|my|its)?\s*${WING_THINGS}\s+(?:is|are|was|were|has|have|had|gets?)\s+(?:(?:been|be|got|become)\s+)*([a-z-]+)\s*(?=[.;,!?]|$)`, "gi");
+const PART_OF_A_WING = new RegExp(String.raw`\b${WING_THINGS}\b`, "i");
+
+/** `own`: the words of the result's own material, as its name has them; `wing`: the part is a wing. The words that suppose a change, as they stand in the question, or null
  * where none does. */
-export function changeSupposed(text: string, own = ""): string[] | null {
+export function changeSupposed(text: string, own = "", wing = false): string[] | null {
   if (OF_THE_WORK.test(text)) return null;
   const mine = new Set([...own.toLowerCase().split(/[^a-z]+/).filter(Boolean), ...(/glass|7781/i.test(own) ? ["glass"] : ["carbon"])]), found: string[] = [];
-  const unknown = (words: string) => words.toLowerCase().replace(/\[[^\]]*\]\s*\d*\s*s?\b/g, " ").replace(THIS_ONE, " ").replace(/\b\S+\s+as\s+(?:it|they)\s+(?:is|are|was|were)\b/g, " ").split(/[^a-z0-9-]+/)
-    .some((word) => /[a-z]/.test(word) && !/\d/.test(word) && !KNOWN.test(word) && !mine.has(word) && !word.split("-").every((part) => !part || KNOWN.test(part)));
+  const known = (word: string) => KNOWN.test(word) || (wing && OF_A_WING.test(word));
+  const unknown = (words: string) => words.toLowerCase().replace(/\[[^\]]*\]\s*\d*\s*s?\b/g, " ").replace(THIS_ONE, " ").replace(/\d[\d.]*\s*[a-z]*\s+(?:thick|deep|wide|long|high|apart)\b/g, " ").replace(/\b\S+\s+as\s+(?:it|they)\s+(?:is|are|was|were)\b/g, " ").split(/[^a-z0-9-]+/)
+    .some((word) => /[a-z]/.test(word) && !/\d/.test(word) && !known(word) && !mine.has(word) && !word.split("-").every((part) => !part || known(part)));
   const say = (words: string) => { const said = words.replace(/^[\s.,;:?!]+|[\s.,;:?!]+$/g, "").split(/\s+/); found.push(said.length > 8 ? `${said.slice(0, 8).join(" ")} …` : said.join(" ")); };
-  if (IN_USE.test(text)) say(IN_USE.exec(text)![0]);
+  const used = IN_USE.exec(text)?.[0];
+  if (used && !(wing && /flight|use|practice/i.test(used))) say(used);
   for (const said of [...text.matchAll(SUPPOSES), ...(OF_A_VALUE.test(text) ? text.matchAll(SUPPOSES_TOO) : [])]) {
     const put = text.slice(said.index + said[0].length).split(PHRASE_END)[0];
-    if (RECAST.test(`${said[0]} ${put}`) || (unknown(put) && (OF_THE_PART.test(put) || CONDITION.test(put)))) say(`${said[0]} ${put}`);
+    if (RECAST.test(`${said[0]} ${put}`) || (unknown(put) && (OF_THE_PART.test(put) || CONDITION.test(put) || (wing && PART_OF_A_WING.test(put))))) say(`${said[0]} ${put}`);
   }
   for (const said of text.matchAll(OF_ANOTHER)) { const how = said[1] ?? said[2]; if (MORE.test(how) || unknown(how)) say(said[0]); }
   for (const said of text.matchAll(SAID_ANOTHER)) { const how = said[1] ?? said[2] ?? said[3]; if (MORE.test(how) || unknown(how)) say(said[0]); }
+  if (wing) for (const said of text.matchAll(ANOTHER_WING)) { const how = said[1] ?? said[2]; if ((MORE.test(how) && !/^lower$/i.test(how)) || unknown(how)) say(said[0]); } // "in lower skins" is a place
   // the longest of those that hold one another
   return found.length ? found.filter((words, i) => !found.some((other, j) => j !== i && other.includes(words) && (other !== words || j < i))) : null;
 }
