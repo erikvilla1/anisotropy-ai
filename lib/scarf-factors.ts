@@ -121,8 +121,8 @@ export function takenOff(message: string, record: ScarfRecord): TakenOff | null 
 }
 export const without = (record: ScarfRecord, these: TakenOff): ScarfRecord => ({ ...later(record), left: record.left.filter((p) => !these.left.includes(p)), unworked: record.unworked.filter((m) => !these.unworked.includes(m)), factors: later(record).factors.filter((f) => !these.factors.some((g) => g.n === f.n)) });
 
-/** One factor in words, its number and the engineer's own words for it. */
-const named = (f: FactorSaid): string => (f.value === null ? f.quote ? quoted([f]) : "one in an earlier message" : `${shown(f.value)}${f.quote ? ` (${quoted([f])})` : ""}`);
+/** One factor in words, its number and the engineer's own words for it; where those have none, that is said. */
+const named = (f: FactorSaid): string => (f.value === null ? f.quote ? `${quoted([f])}${NUMBER_WORDS.test(f.quote) ? "" : " (no number with it)"}` : "one in an earlier message" : `${shown(f.value)}${f.quote ? ` (${quoted([f])})` : ""}`);
 export const factorsNamed = (these: readonly FactorSaid[]): string => these.map(named).join("; ");
 const messages = (these: readonly Unworked[]): string => quoted(these.map((m) => ({ quote: m.text })));
 export const takenOffSaid = ({ left, factors, unworked }: TakenOff): string => `Left out, as you said: ${[...(left.length ? [quoted(left)] : []), ...(factors.length ? [`the factor${factors.length > 1 ? "s" : ""} of safety ${factorsNamed(factors)}`] : []),

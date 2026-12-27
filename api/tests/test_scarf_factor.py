@@ -279,6 +279,14 @@ def test_a_factor_with_no_number_is_on_the_record_unless_it_is_asked_for_or_is_t
     assert record(factors_said(words, table={"safety": {"factor": 1.5}} if factored else {})[0]) == [(None, [])] * on_record
 
 
+@pytest.mark.parametrize("words, factored, on_record", [
+    ("What does it carry with the load factored?", False, 1), ("What does it carry if the load is factored?", False, 1), ("The load should be factored up.", False, 1), ("With the load of 600 N/mm factored, will it hold?", False, 1),
+    ("Work it with the load factored by the usual amount.", False, 1), ("What does it carry with the load factored?", True, 0), ("The load is already factored.", False, 0), ("The factored load is 600 N/mm.", False, 0),
+    ("The load is not factored.", False, 0), ("What does it carry without the load factored?", False, 0), ("Is the load factored?", False, 0), ("With the load factored (1.5).", False, 0), ("With heat and moisture factored in.", False, 0)])
+def test_a_load_to_be_factored_with_no_number_is_a_factor_not_counted(words, factored, on_record):
+    assert record(factors_said(words, table={"safety": {"factor": 1.5}} if factored else {})[0]) == [(None, [])] * on_record
+
+
 def test_a_message_that_is_not_worked_has_its_factors_on_the_record_too():
     assert record(sp.factors_of("Weld it with a factor of safety of 1.5, and 2 for heat.")) == [(1.5, []), (2, [])]
 
@@ -670,7 +678,7 @@ def test_whatever_number_a_plan_takes_from_a_phrase_a_wrong_one_is_refused_or_sa
         else:
             assert got is None or got[1], f"{factor:g} is counted for {words!r} and nothing is said"
     alone = counted_and_said(words, None)
-    assert alone is None or alone[0] == 1 and alone[1] == (right not in (None, "none counted")), alone
+    assert alone is None or alone[0] == 1 and alone[1] == (right is not None), alone
 
 
 @pytest.mark.parametrize("row", PHRASES["raised"], ids=lambda row: row["words"])

@@ -301,6 +301,12 @@ def _asked_for(before: str) -> bool:
     return bool(asked) and all(word in _BETWEEN for word in re.findall(r"[a-z]+", before[asked[-1].end():].lower()))
 
 
+# "With the load factored", no number and no name of a factor, asks for one. Not "already factored" or "the factored load", which the load has, and not where a number follows
+_LOAD_FACTORED = re.compile(rf"\b(?:loads?|forces?|pull|push)\s+(?:of\s+[\d.,]*{_A_LOAD}\s+)?(?:(?:(?:must|should|has|have|needs?|is|are)\s+)?(?:to\s+)?(?:is|are|be|being)\s+)?(?:(?:suitably|properly)\s+)?factored\b(?:\s+up\b)?"
+                            r"(?!\s+(?:in|into)\b)(?!\W*(?:(?:by|at|to|with|of|a|an|factor)\W+)*[\d.]*\d)", re.I)
+_ONLY_ASKED = re.compile(r"\b(?:without|whether|is|are|was|were)\s+(?:(?:the|our|its|this|that|design|limit)\s+)*$", re.I)  # "is the load factored?"
+
+
 def _with_no_number(sentence: str, called: list[tuple[Written, bool]], factored: bool) -> list[Written]:
     """The factors a sentence speaks of that no number belongs to, "and the usual safety factor on the strengths", each where its words stand. Not one that is asked for,
     taken off, or no more than the one that is counted, "that factor of safety"."""
@@ -334,6 +340,8 @@ def _with_no_number(sentence: str, called: list[tuple[Written, bool]], factored:
             if the_one and (_ASKS.search(before) or _same_again(before)) and _same_again(after):
                 continue
             out.append(Written(part.start() + a, part.start() + b, "", 0.0, 0.0))
+        if not factored and not spans and not any(part.start() <= w.start < part.end() for w, _ in called):
+            out += [Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0) for m in _LOAD_FACTORED.finditer(text) if not _ONLY_ASKED.search(text[:m.start()])]
     return out
 
 

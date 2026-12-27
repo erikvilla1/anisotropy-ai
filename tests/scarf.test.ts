@@ -123,11 +123,11 @@ test("a factor of safety that is not counted is said so: not worked, left out of
   assert.equal(all.match(/factor of safety of 2/g)!.length, 1);
   const held = change(SLOPE.report!, (r) => { r.load = 300; r.strength!.holds = true; r.strength!.reserve = 2.6; });
   const factors = [{ n: 1, quote: "a healthy margin", value: null, at: [], is: [] }], left = scarfSaid("strength", held, SLOPE.scarf, { factors });
-  assert.equal(left.rest[0], 'No factor of safety is counted here. Stated and not counted: "a healthy margin". If it is meant too, the load is lower, and a length longer. ' + CHECK);
+  assert.equal(left.rest[0], 'No factor of safety is counted here. Stated and not counted: "a healthy margin" (no number with it). If it is meant too, the load is lower, and a length longer. ' + CHECK);
   assert.doesNotMatch(left.lead, /carries your|keeps/);
   const both = scarfSaid("strength", change(HELD.report!, (r) => { Object.assign(r.strength!, { allows: 700, margin: 1 / 6, kept: true }); }), HELD.scarf, { factors });
   assert.doesNotMatch(both.lead, /keeps/);
-  assert.match(both.rest[0], /^One factor of safety is counted: 2, on the load\..* Stated and not counted: "a healthy margin"\./);
+  assert.match(both.rest[0], /^One factor of safety is counted: 2, on the load\..* Stated and not counted: "a healthy margin" \(no number with it\)\./);
   const ended = [{ n: 1, quote: "with a factor of 2", value: 2, at: [], is: [] }];
   assert.equal(scarfSaid("strength", SLOPE.report!, SLOPE.scarf, { ended }).rest[0], `Stated for the scarf before this one, and not carried over: 2 ("with a factor of 2"). ${FACTOR}`);
 });
