@@ -10,6 +10,8 @@ given is not changed.
   and both adherends' loads along the bond and at every step's end, under the load stated, or at the case's own elastic limit with none (`basis`).
   An adhesive whose plastic strain is stated has its stress, its strain and the lengths it has yielded over `at_failure`, and the load a bond of one step
   carries at most however long it is (`longest`).
+- With a factor of safety stated (ADR-0184 amendment 50), `safety` is the joint's own and each case's (they may differ), and an adhesive's `safety` holds each load
+  its row gives against it (`row_factored`). `elastic` stays what it was: whether the adhesive is elastic at the load stated, with no factor in it.
 - `beside`: each of those loads and the largest stress over the least of the cases'.
 - `against`: every case worked again over a range of one more input, such as the bondline's thickness, for one curve each on one graph: the largest
   shear stress, its ratio to the one without the adherends' shear, and the loads. Every point drawn is worked, none interpolated.
@@ -22,7 +24,7 @@ given is not changed.
 
 import math
 
-from .joint import _shears, _value, describe_joint, described_words, joint_from_dict, joint_report, not_bent, other_share, peel_of, side_by_side, stated_path, with_bending
+from .joint import _shears, _value, describe_joint, described_words, joint_from_dict, joint_report, not_bent, other_share, peel_of, row_factored, side_by_side, stated_path, with_bending
 from .joint_compare import ONLY_BENDING, _ends, _named, compared_kind, only_bending
 from .units import UNIT_SYSTEMS
 
@@ -85,6 +87,7 @@ def _bent(answer: dict) -> dict:
 
 
 _NONE_GIVEN = {"failure_load": None, "expected_load": None, "first": None, "peel_load": None}
+_FACTORED = {"limit": "elastic_limit_load", "failure": "failure_load", "breaks": "expected_load", "design": "design_load"}
 _FLAT = ("elastic_limit_load", "failure_load", "expected_load", "design_load", "first")
 
 
@@ -242,7 +245,7 @@ def joint_cases(data: dict, cases: list[dict], against: dict | None = None, bend
                 said = {str(entry.get("path")).split(".")[-1].replace("half_", "").replace("_plies", "_thickness") for entry in stated if str(entry.get("path")).startswith("steps.")}
                 differs += [{"path": f"steps.1.{key}", "value": value, "unit": None} for key, value in table["steps"][0].items()
                             if key in ("length", "load_in_thickness", "load_out_thickness") and key not in said and not _unchanged(data, table, f"steps.all.{key}")]
-            row |= {"differs": described_words(table, differs) if differs else [], "joint": table, "length": own["length"], "steps": len(table["steps"]),
+            row |= {"differs": described_words(table, differs) if differs else [], "joint": table, "length": own["length"], "steps": len(table["steps"]), **({"safety": own["safety"]} if "safety" in own else {}),
                     "adhesives": [_worked(own, answer, held) for answer, held in zip(own["adhesives"], _held(table, own), strict=True)]}
             answers.append(own["adhesives"])
             paths |= {entry["path"] for entry in differs}
@@ -259,7 +262,12 @@ def joint_cases(data: dict, cases: list[dict], against: dict | None = None, bend
             only_bending(only[0][1], _named(data, only[0][1]), loads, [answer for each in answers for answer in each], peels, len(peels))
         for row, each in zip((row for row in out if not row["refused"]), answers, strict=True):
             row["adhesives"] = [_with_bending(row["adhesives"][k], answer, loads, peels[k]) for k, answer in enumerate(each)]
-    return {"units": report["units"], "adherends": report["adherends"], **({"loading": report["loading"]} if "loading" in report else {}), "axis": report["axis"],
+    for row in out:  # once every row has the loads it is set beside the others by
+        for each in row["adhesives"]:
+            each |= row_factored(each, row.get("safety"), _FACTORED)
+            if each.get("bent"):  # the loads with the bending in them, beside those of the bond held flat
+                each["bent"] = row_factored(each["bent"], row.get("safety"), _FACTORED)
+    return {"units": report["units"], "adherends": report["adherends"], **({"loading": report["loading"]} if "loading" in report else {}), "axis": report["axis"], **({"safety": report["safety"]} if "safety" in report else {}),
             **({"middle": report["middle"]} if "middle" in report else {}), **({"doubler": report["doubler"]} if "doubler" in report else {}),
             "adhesives": [answer["name"] for answer in report["adhesives"]], "cases": out, "beside": _beside(out, len(report["adhesives"])),
             "against": None if not against else _over_range(tables, data, against, bending), "bending": said}

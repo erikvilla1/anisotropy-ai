@@ -58,7 +58,7 @@ import math
 
 import numpy as np
 
-from .joint import FORCE_UNITS, MissingValues, _name, _number, _table, _tidy
+from .joint import FORCE_UNITS, KEPT_CLOSE, SAFETY_KEYS, MissingValues, _factor, _name, _number, _table, _tidy, keeps
 from .units import INCH, UNIT_SYSTEMS, to_si, units_of
 
 SHEARS = ("single", "double")
@@ -90,9 +90,6 @@ ROW_KEYS = {"spacing": "length", "bolts": "count", "share": "share", "bolt_load"
 STIFFNESS_KEYS = {"method": (*METHODS, EQUAL), "constants": tuple(HUTH), "held": HELD}
 CONCENTRATION_KEYS = {"method": (*CONCENTRATIONS, AVERAGE), "relief": "share"}
 TOP_KEYS = {"units", "shear", "kind", "members", "bolt", "layout", "patch", "rows", "applied", "safety", "stiffness", "concentration"}
-SAFETY_KEYS = {"factor": "ratio"}
-KEPT_CLOSE = 1e-8  # a size is given to ten digits, and carries the load it was found for
-MOST_FACTOR = 20.0  # above any factor of safety in use: one stated above it is a percentage, or another number
 MAX_ROWS = 20
 FORCES = {"N/m": (1.0, "N"), "N/mm": (1.0, "N"), "lb/in": (FORCE_UNITS["lb"], "lb")}  # the force beside each unit of load, in N
 SUM_CLOSE = 0.02  # how near one the shares of the rows are to add up, as numbers rounded by hand
@@ -109,20 +106,6 @@ def _count(value: object, name: str, most: int) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value) or not 1 <= value <= most:
         raise ValueError(f"{name} is a whole number from 1 to {most}, got {value!r}")
     return int(value)
-
-
-def _factor(value: object) -> float:
-    number = _number(value, "The factor of safety")
-    if number < 1:
-        raise ValueError(f"A factor of safety is 1 or more, got {number:g}")
-    if number > MOST_FACTOR:
-        raise MissingValues(f"A factor of safety of {number:g} is not usable", [f"the factor of safety as a number ({number:g} is not one in use: 150 % is 1.5)"])
-    return number
-
-
-def keeps(ratio: float, factor: float = 1.0) -> bool:
-    """Whether a failure load that is `ratio` times the load stated keeps the factor of safety: one kept exactly is."""
-    return ratio >= factor * (1 - KEPT_CLOSE)
 
 
 def huth_stiffness(inner: float, outer: float, diameter: float, inner_modulus: float, outer_modulus: float, bolt_modulus: float, planes: int, constants: str) -> float:
