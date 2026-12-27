@@ -1,0 +1,1 @@
+Added: behind the scenes and called by no page yet, a simple question on a bonded or a bolted joint can be answered from the solvers with every number written by code: solver calls held to the message, a fixed list of simple steps, and a reply that is refused until each part asked is answered and a stated factor of safety is counted (ADR-0248, proposed).
