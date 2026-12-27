@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, bentReport, runsOnLine, adhesiveName, breaksLeaveOut, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, jointCheckSaid, jointHeadline,
+  adherendName, bentReport, runsOnLine, adhesiveName, breaksLeaveOut, breakLines, adhesiveRows, besideTable, NO_FACTOR_HERE, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, jointCheckSaid, jointHeadline,
   jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines,
   thicknessesSaid, thicknessLine, notAStrength, stateLoadSaid, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, wholeSaid, type JointAnswer,
   type JointBasis, type JointCheck, type JointReport,
@@ -195,6 +195,7 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
               {adhesiveRows(a, report, check && check.report.adhesive.number === i + 1 ? check : null).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}
             </dl>
           ))}
+          <p className="band-note" data-testid="joint-no-factor">{NO_FACTOR_HERE}</p>
           {said ? <p className="band-note" data-testid="joint-check-line">{said.heading}.</p>
             : checked && !(checked.current && !stale) ? <p className="band-note" data-testid="joint-check-stale">The joint has changed since its 3D model was solved. Ask for the check again to see it for this joint.</p> : null}
           {jointTotals(report) ? <p className="band-note" data-testid="joint-totals">{jointTotals(report)}.</p> : null}

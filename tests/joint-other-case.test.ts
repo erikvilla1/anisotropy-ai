@@ -551,3 +551,17 @@ test("a plan's step of the peel is held to its joint, and the peel asked beside 
   assert.ok(plannedElsewhere(one, "outside", BENT.joint, "What is the peel stress?", ask, BENT.report));
   assert.equal(plannedElsewhere([...one, ...one], "limit", BENT.joint, "What is the elastic limit load?", both, BENT.report), null);
 });
+
+test("a stress, a peel, a strain or a force asked for at a multiple of the load is not given at the load stated (VR-342)", () => {
+  // the lap's values at 200 N/mm, 19.82 MPa of shear and 44.75 MPa of peel, were given for twice the load, where 35 and 80.17 are right
+  const { joint, report } = JSON.parse(readFileSync("tests/fixtures/joint/lap-bends-holds.json", "utf8"));
+  const asked = [["peak", "what is the peak shear at twice the load?"], ["outside", "what is the largest peel at twice the load?"], ["yielded", "how much has yielded at 3 times the load?"], ["yielded", "what is the largest shear strain at 3 times the load?"],
+    ["stations", "what is the shear stress at every station at twice the load?"], ["forces", "what force does each plate carry at twice the load?"]] as const;
+  for (const [asks, question] of asked) for (const kind of new Set([asks, jointQuestion(question)])) {
+    const said = jointAnswer(kind, report, question, joint);
+    const lines = [said.heading, ...said.lines].join(" ");
+    assert.equal(said.kind, "help", `${question}: ${said.heading}`);
+    assert.doesNotMatch(lines, /19\.82|44\.75|0\.0248|Nothing has yielded/, question);
+  }
+  assert.match(jointAnswer("peak", report, "what is the peak shear?", joint).heading, /^19\.82 MPa/);
+});
