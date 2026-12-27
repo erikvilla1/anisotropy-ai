@@ -509,6 +509,11 @@ def _one_parts_load(entry: dict[str, Any]) -> tuple[dict[str, Any], int | None]:
     return {"path": entry.get("path"), "value": float(found["each"].replace(",", "")), "unit": found["unit"]}, times
 
 
+def worked_from_a_part(entry: dict[str, Any]) -> bool:
+    """Whether an entry is a load on the whole joint worked out from the load on one bolt, one row or one strap."""
+    return entry.get("path") in LOADS and _one_parts_load(entry)[1] is not None
+
+
 def _times(entry: dict[str, Any], count: int, sentence: str, says: str) -> bool:
     """Works a load on each bolt or row out to the whole joint's, in its place, where the message does not write how many the held joint has and so no working of the model may: "Now each bolt carries 12 kN" on six
     held bolts. The step's line shows it with what it stands on (`says`). False where the model can write the working itself.
@@ -701,4 +706,4 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
     return out
 
 
-__all__ = ["LOADS", "Loads", "answered", "asks_which", "loads"]
+__all__ = ["LOADS", "Loads", "answered", "asks_which", "loads", "worked_from_a_part"]

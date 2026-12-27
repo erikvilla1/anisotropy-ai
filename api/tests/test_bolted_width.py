@@ -363,7 +363,43 @@ def test_values_given_after_the_sentence_with_both_facts_do_not_take_it_back(ans
         assert "how wide is the joint" in out.asking.lower()
 
 
-@pytest.mark.parametrize("answer", ["The same, but the joint is narrower.", "The same. That is on each strip.", "They hold on 90 mm only."])
+GIVEN = ["Tension 90 MPa, bearing 700 MPa, bolts 400 MPa in shear.", "Titanium: 90 MPa in tension, 700 MPa in bearing, bolts 400 MPa in shear, both sides.", "Ftu 90 MPa, Fbru 700 MPa, bolts Fsu 400 MPa.", "Use 90 MPa in tension, 700 MPa in bearing and 400 MPa in shear for the bolts.",
+         "Our data sheet says 90 MPa in tension but 700 MPa in bearing, and 400 MPa in shear for the bolts, thanks", "90 N/mm² in tension, 700 N/mm2 in bearing, 400 newtons per square millimetre in shear.", "The doubler has 90 MPa in tension and 700 MPa in bearing, the bolts 400 MPa in shear."]
+
+
+@pytest.mark.parametrize("answer", GIVEN)
+@pytest.mark.parametrize("width_first", [True, False])
+def test_the_strengths_given_in_any_words_do_not_bring_the_width_back(answer, width_first):
+    # an answer was known by a short list of words, and each other wording asked for the width and the load a second time
+    full = "The joint is 80 mm wide and carries 8 kN in all."
+    sentence = f"The load is 8 kN on 80 mm in titanium.{ASK}"
+    values = [said("members.all.tension_strength", "90", "MPa"), said("members.all.bearing_strength", "700", "MPa"), said("bolt.shear_strength", "400", "MPa")]
+    raw = [plan(step("describe", "The load is 8 kN on 80 mm in titanium", [KN, ON, *more], False), step("answer", ASK.strip(), question=ASK.strip(), asks="failure")) for more in ([], values)]
+    of_material = bp.check_bolted_plan(raw[0], f"{sentence} {full}", joint()[0], [(WHICH, full)]).asking
+    asked = [(WHICH, full), (of_material, answer)] if width_first else [(of_material, answer), (WHICH, full)]
+    whole = f"{sentence} {asked[0][1].rstrip('.')}. {asked[1][1]}"  # as the page puts an answer after the message
+    out = bp.check_bolted_plan(raw[1], whole, joint()[0], asked)
+    assert not out.reasons, (out.asking, out.reasons)
+    found = bp.worked(joint()[0], out.steps)
+    assert found["table"]["layout"]["width"] == 80.0 and found["table"]["applied"] == {"force": 8000.0}
+    assert found["report"]["failure"]["margin"] == pytest.approx((80 - 24) * 3 * 90 / 8000 - 1)
+
+
+@pytest.mark.parametrize("load", ["Each bolt takes 3 kN", "One bolt carries 3 kN", "3 kN per bolt"])
+@pytest.mark.parametrize("wide", ["80", "150"])
+@pytest.mark.parametrize("path", ["applied.width", "layout.width"])
+def test_a_load_on_one_part_and_on_a_strip_is_asked_for_with_the_width(load, wide, path):
+    # "The whole joint." answered whose load it is, and 3 kN on each 150 mm of a joint 110 mm wide was then worked as 2.2 kN
+    sentence = f"{load} over a {wide} mm wide strip.{ASK}"
+    raw = plan(step("describe", sentence.removesuffix(ASK), [said("applied.force", "3", "kN"), said(path, wide, "mm")], False), step("answer", ASK.strip(), question=ASK.strip(), asks="failure"))
+    first = bp.check_bolted_plan(raw, sentence, joint()[0])
+    assert first.asking == WHICH.replace("80 mm", f"{wide} mm")
+    out = bp.check_bolted_plan(raw, sentence + BOTH, joint()[0], [(first.asking, BOTH.strip())])
+    found = bp.worked(joint()[0], out.steps)
+    assert not out.reasons and found["table"]["layout"]["width"] == 110.0 and found["table"]["applied"] == {"force": 12000.0}
+
+
+@pytest.mark.parametrize("answer", ["The same, but the joint is narrower.", "The same. That is on each strip.", "They hold on 90 mm only.", "The same, at twice the load.", "Still 100 MPa, and 90 wide.", "The same, on each bolt.", "They hold, over ninety millimetres."])
 def test_an_answer_about_the_strengths_that_says_more_leaves_the_width_asked_about(answer):
     full = "The joint is 80 mm wide and carries 8 kN in all."
     sentence = f"The load is 8 kN on 80 mm in titanium.{ASK} {full}"

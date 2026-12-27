@@ -356,6 +356,17 @@ def another_width(entries: list[dict[str, Any]], sentence: str, table: dict[str,
     return (settled, None, True) if settled else (entries, None, False)
 
 
+def strip_of_a_part(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> str | None:
+    """The question to ask back where a load whose own part is open ("each bolt takes 3 kN over a 90 mm wide strip") is on so much of the width too: an answer on the part alone would
+    leave the whole load to the strip, and only the joint's width and the whole load together settle both. None where the message gives no such strip."""
+    held = own_width(table)
+    for entry in entries if held is not None else ():
+        mm = _mm(entry, table, entries) if entry["path"] in ("layout.width", "applied.width") else None
+        if mm is not None and not _alike(mm, held) and (places := _places(sentence, entry, mm)) and all(_on_each(sentence, w) for w in places):
+            return _question(_shown(entry), table)
+    return None
+
+
 def design_width(options: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> str | None:
     """The question to ask back where a design's options give the joint another width than it has: at several widths, or at one that the message does not say is the joint's. One that it
     does, "Lay out the bolts for an 80 mm wide joint", is the width the design is laid out at. `table`: the joint the design is for."""
