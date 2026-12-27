@@ -277,14 +277,15 @@ def stated_twice(kept: Iterable[dict[str, Any]], left: list[Written], text: str)
     return None
 
 
-def owed(left: list[Written], used: list[Written], text: str) -> list[Written]:
-    """The values nothing used that a solver takes and an answer may read too strong without: a load, a strength, a thickness, a width, a diameter, a modulus."""
+def owed(left: list[Written], used: list[Written], text: str, across: bool = False) -> list[Written]:
+    """The values nothing used that a solver takes and an answer may read too strong without: a load, a strength, a thickness, a width, a diameter, a modulus; and, where the solver took
+    a width by itself (`across`), a distance to an edge, which may settle it."""
     out = []
     for place in left:
         if any(one.quantity == place.quantity and _alike(one.value, place.value) for one in used):
             continue
         kinds = named(text, place)
-        if not _NO_ENTRY.search(_clause(text, place).text) and (_load_said(text, place) or kinds & (_STRENGTHS | {THICKNESS, WIDTH, DIAMETER, MODULUS, SHEAR_MODULUS})):
+        if not _NO_ENTRY.search(_clause(text, place).text) and (_load_said(text, place) or kinds & (_STRENGTHS | {THICKNESS, WIDTH, DIAMETER, MODULUS, SHEAR_MODULUS} | ({EDGE} if across else set()))):
             out.append(place)
     return out
 

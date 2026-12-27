@@ -38,7 +38,7 @@ Option 3. Built in steps, behind a setting that is off by default:
 
 As built so far: the rows, the calls of the bonded and the bolted solver, the steps and the reply's check (`direct.py`), with no model in them. The laminate waits for PR 1011's fix. The AI's loop with its limits, the setting and the chat follow in pull requests of their own.
 
-What a solver takes by itself where the message states nothing (holes at the bolts' own diameter, which constants, an adhesive's tensile modulus) is one list in the code, `direct_taken.py`, and the answer's text says each one that can move a number it gives. A test holds the list to every setting of the two solvers and to every sentence their reports can write, and leaves each setting out in turn: a result that moves has to say so.
+What a solver takes by itself where the message states nothing (holes at the bolts' own diameter, which constants, an adhesive's tensile modulus) is one list in the code, `direct_taken.py`, and the answer's text says each one that can move a number it gives. A test holds the list to every setting of the two solvers and to every sentence their reports can write, and leaves each setting out in turn: a result that moves has to say so. It also adds, to joints that state little, whatever a message could say more. How the bolts lie across the width is worked from the message's own numbers where they settle it (`direct_across.py`): a width from the spacing, the count and the distance to the sides, or a count from the width. A count nothing settles, and numbers that cannot all hold, are asked for. A width taken as one spacing for each bolt is said. Whatever is given at the load of the first failure names what was not checked, as that load does.
 
 ## Why (evidence)
 
