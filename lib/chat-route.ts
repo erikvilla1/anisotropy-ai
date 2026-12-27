@@ -425,7 +425,7 @@ function readerOf(typed: string, s: ChatState): ChatRoute {
   if (s.readOnly) return { route: "read-only" };
   // whether the setup is ready is the setup check's answer, said as Yes or No (ADR-0121 amendment 2)
   // but beside a result, with a factor of safety or a load stated before, "is it ok?" is whether it holds (ADR-0099 amendment 22)
-  if (asksReady(text)) return { route: s.results && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text) && (statedLevels(text, s.before ?? []).length || /\bto\s+(?:pull|push|stretch|load)\b/i.test(text)) ? "failure" : "ready" };
+  if (asksReady(text)) return { route: s.results && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text) && (statedLevels(text, s.before ?? []).length || /\b(?:ok|okay|good|fine)\s+to\s+(?!run|start|solve|submit|mesh|go\b(?!\s+to\b)|proceed)\w|\b(?:ok|okay|good|fine)\s+(?:in|at|for|under|with|when|if|after|on|near|against|during)\b/i.test(text)) ? "failure" : "ready" };
   // a boundary condition or a load on an edge or a face, said so the page itself reads all of it, is applied at once, with no model to
   // wait for (ADR-0101 amendment 4): on a plate into its lists; on a tension coupon the coupon is first carried over to boundary conditions
   // of the engineer's own, the test's grips kept (ADR-0089 amendment 8). The coupon's own pull ("pull it with 2 kN") stays the coupon's,
