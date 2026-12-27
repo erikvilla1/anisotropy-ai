@@ -132,7 +132,7 @@ test("a first ply that cracks earlier with the patch is said beside the load, wi
 });
 
 test("loads read where a step of the patch or shallow damage ends are said to read high, and no other", () => {
-  assert.match(readsHigh(HOLE)!, /^The loads with the patch can read too high: .* up to about twice, and the load carried by up to 26 %\./);
+  assert.match(readsHigh(HOLE)!, /^The loads with the patch can read far too high: the first ply's crack, the load carried and the adhesive's limit, by twice or more on some parts\./);
   assert.match(readsHigh(HOLE)!, /ask for the damage to be worked again\.$/, "the recorded answer is one worked before the correction");
   assert.equal(readsHigh({ ...HOLE, fineSteps: true }), null);
   const moving = { ...HOLE, fineSteps: true, states: HOLE.states.map((s) => (s.is === "repaired" ? { ...s, moves: 0.0932 } : s)) };

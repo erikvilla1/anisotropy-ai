@@ -342,10 +342,10 @@ export function readsHigh(result: DamagedPart): string | null {
     return moves > 0 ? `A load where a step of the patch or the damage ends has not settled: it still moves by ${shown(100 * moves, 2)} % on a finer mesh, so it may read too high.` : null;
   }
   if (stateOf(result, "repaired")) {
-    return "The loads with the patch can read too high: the load the first ply cracks at by far, up to about twice, and the load carried by up to 26 %. They were worked before this was corrected: ask for the damage to be worked again.";
+    return "The loads with the patch can read far too high: the first ply's crack, the load carried and the adhesive's limit, by twice or more on some parts. They were worked before this was corrected: ask for the damage to be worked again.";
   }
   return result.damage.through ? null
-    : "The loads with the damage can read too high: the load the first ply cracks at by up to 17 % and the load carried by up to 4 %. They were worked before this was corrected: ask for the damage to be worked again.";
+    : "The loads with the damage can read too high: the first ply's crack and the load carried, by a third or more on some parts. They were worked before this was corrected: ask for the damage to be worked again.";
 }
 
 /** Whether the damage takes load from the part: less than one part in two hundred is within what the solve can tell. */
