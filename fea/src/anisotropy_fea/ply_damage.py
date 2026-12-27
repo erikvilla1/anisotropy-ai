@@ -620,8 +620,8 @@ class Held:
     movement: float
     solves: int
     why: str  # "stopped" (the damage stopped growing), "parted" (the model came apart), "solves" (it was still growing at the limit)
-    # or "time" (the caller's time came first: nothing is known of whether the model holds this load) or "cut" (a break began
-    # beside the cut the model is halved at, `Holder.on_cut`: nothing is known of it from the half)
+    # or "time" (the caller's time came first: nothing is known of whether the model holds this load) or "break" (a break began
+    # in an element of `Holder.watched`: nothing is known of the load from a model halved at a plane of symmetry)
     pulled: tuple | None = None  # each crack's way at the state it stopped in (`PlyDamage.pulled`), when the model has plies
     flipped: bool = False  # it ended with a crack at the point of closing flipping open and closed, both states at rest
 
@@ -633,7 +633,7 @@ class Holder:
     is one the model can rest in under that load; where it never stops, the model cannot carry the load."""
 
     def __init__(self, model: BondModel, *, tolerance: float = 1e-3, parted: float = 50.0, tied: np.ndarray | None = None,
-                 on_cut: np.ndarray | None = None) -> None:
+                 watched: np.ndarray | None = None) -> None:
         if model.plies is None:
             raise BondError("Holding a load is for a model whose solids damage")
         self.model, self.plies, self.tolerance, self.parted = model, model.plies, tolerance, parted
@@ -644,9 +644,9 @@ class Holder:
         tied = model.tied if tied is None else np.setdiff1d(np.asarray(tied, dtype=int), model.fixed)
         self.free = np.setdiff1d(self.moving, tied[1:])
         self.solves = 0
-        # the elements beside a cut the model is halved at (`whole_slice`): a hold in which a break across the fibres, or a woven ply's
-        # weft, begins in one of them ends there, not held, and says "cut": from there on the half does not answer for the whole
-        self.on_cut = np.zeros(0, dtype=int) if on_cut is None else np.asarray(on_cut, dtype=int)
+        # the elements of a model halved at a plane of symmetry in which a break ends the half's answer (`whole_slice`): a hold in which
+        # a break across the fibres, or a woven ply's weft, begins in one of them ends there, not held, and says "break"
+        self.watched = np.zeros(0, dtype=int) if watched is None else np.asarray(watched, dtype=int)
         self.flips = 0  # holds ended with a crack at the point of closing flipping open and closed (`hold`)
         # What the turns share. An element's stiffness matrix is its nine stiffnesses, each times a matrix of the element's
         # shape alone (kept, six of them: the stiffness is symmetric); the forces a stress in the elements puts on the nodes
@@ -832,10 +832,10 @@ class Holder:
             five, onsets = plies.damage_and_onsets(plies.own_strain(answer, load, damage.plies, self._pulled), damage.plies,
                                                    plies.own_points(answer, load, damage.plies, self._pulled), damage.onsets)
             damage = Damage(bond, five, onsets)
-            if len(self.on_cut):
+            if len(self.watched):
                 fibre_t, fibre_c, _, weft_t, weft_c = plies.five(five)
-                if any((one[self.on_cut] > 0).any() for one in (fibre_t, fibre_c, weft_t, weft_c)):
-                    return Held(load, False, damage, answer, movement, turn + 1, "cut")
+                if any((one[self.watched] > 0).any() for one in (fibre_t, fibre_c, weft_t, weft_c)):
+                    return Held(load, False, damage, answer, movement, turn + 1, "break")
         return Held(load, False, damage, answer, movement, solves, "solves")
 
 

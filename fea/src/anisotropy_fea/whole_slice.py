@@ -1,14 +1,15 @@
 """A repair's slice with its mirror image joined on (ADR-0141 amendment 16).
 
 The slice is modelled from the repair's middle outward, and the cut there is held as a plane of symmetry. That is exact for as
-long as nothing breaks across the fibres on the cut: a break there is one crack in the whole slice, and the half gives it, and
-so its image too, a crack's whole fracture energy each. So from the load at which such a break begins the run goes on in the
-whole slice: the half's nodes, elements and pairs, and after them their images, sharing the nodes on the cut. Its damage
-begins as the half's on both sides, and a break beside the cut then runs on one side of it only.
+long as nothing breaks across the fibres, or across a woven ply's weft. From there on it reads high in two ways. A break on the
+cut is one crack in the whole slice, and the half gives it, and so its image too, a crack's whole fracture energy each. And a
+break away from the cut, as at the hole's edge, has a twin at the same place on the other side, which the half breaks with it:
+two breaks at once hold more than the one a real repair breaks along, whose sides are never exactly alike.
 
-Two sides exactly alike would break alike, at both edges of the hole at once, and two breaks side by side can hold more than the
-one a real repair breaks along, whose sides are never exactly alike. So the image's plies are `WEAKER` than the half's: which of
-two equal breaks runs is then settled, and the load is lower than the side's own by no more than that share.
+So from the load at which the first such break begins, wherever it is, the run goes on in the whole slice: the half's nodes,
+elements and pairs, and after them their images, sharing the nodes on the cut. Its damage begins as the half's on both sides, a
+break beside the cut then runs on one side of it only, and the image's plies are `WEAKER` than the half's, which settles which
+of two equal breaks runs.
 """
 
 from __future__ import annotations

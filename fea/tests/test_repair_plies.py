@@ -747,7 +747,7 @@ def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(
     load = 0.95 * min(yielding.load, angled.load)
     moved, linear = (float(np.interp(load, [one.load for one in run.levels], [one.end_movement_m for one in run.levels])) for run in (yielding, angled))
     assert moved > 1.005 * linear
-    assert yielding.whole and yielding.load == pytest.approx(629.8e3, rel=0.005)
+    assert yielding.whole_slice and yielding.load == pytest.approx(629.8e3, rel=0.005)
     assert 0.96 * angled.load < yielding.load <= angled.load and yielding.equilibrium_error < 1e-3
     json.dumps(plies_report(yielding, "mm-MPa"))
 

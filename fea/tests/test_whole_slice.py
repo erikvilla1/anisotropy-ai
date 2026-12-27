@@ -36,7 +36,7 @@ def test_the_whole_slice_has_the_halfs_nodes_once_on_the_cut_and_twice_elsewhere
     assert (area > 0).all() and area[: len(half.elements)] == pytest.approx(area[len(half.elements):])
 
 
-def test_until_a_break_begins_on_the_cut_the_whole_slice_answers_as_the_half_does(pair) -> None:
+def test_until_a_break_begins_the_whole_slice_answers_as_the_half_does(pair) -> None:
     """The cut is a plane of symmetry there: loads, movements and damage are the half's, cracks and a softening bond among them."""
     built, whole = pair
     one, both = Holder(built.model, tied=built.end), Holder(whole.model, tied=whole.end)
@@ -93,17 +93,17 @@ def test_the_halfs_damage_is_put_on_both_sides_and_told_back_as_the_worse(pair) 
     assert np.array_equal(np.delete(told.damage.plies[0], 3), np.delete(damage.plies[0], 3))
 
 
-def test_a_hold_ends_where_a_break_begins_on_the_cut_and_says_so(pair) -> None:
-    """With the fibres beside the cut weak, the first break is there: the half says "cut" and gives no finding of the load."""
+def test_a_hold_ends_where_a_break_begins_in_a_watched_element_and_says_so(pair) -> None:
+    """With the fibres beside the cut weak, the first break is there: the half says "break" and gives no finding of the load."""
     built, _ = pair
     first = np.flatnonzero(built.built.mesh.cell[:, 0] == 0)
     plies = copy.deepcopy(built.model.plies)
     strength = np.array(plies.fibre_tension)
     strength[first] *= 1e-3
     plies.fibre_tension = strength
-    holder = Holder(dataclasses.replace(built.model, plies=plies), tied=built.end, on_cut=first)
+    holder = Holder(dataclasses.replace(built.model, plies=plies), tied=built.end, watched=first)
     now = holder.hold(holder.onset_load * 1.05, holder.begin(), 500)
-    assert (now.why, now.held) == ("cut", False)
+    assert (now.why, now.held) == ("break", False)
 
 
 def test_a_model_not_held_along_the_load_on_the_cut_is_refused(pair) -> None:

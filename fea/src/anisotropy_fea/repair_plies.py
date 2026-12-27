@@ -373,7 +373,7 @@ class PliesAnswer:
     # run has them free to part, and `free` with them free to part, where this one, with them whole, sets the load
     whole: PliesAnswer | None = None
     free: PliesAnswer | None = None
-    whole_slice: bool = False  # a break began on the cut at the repair's middle, and from there on the whole slice was carried (`whole_slice`, amendment 16)
+    whole_slice: bool = False  # a break across the fibres, or a woven ply's weft, began, and from there on the whole slice was carried (`whole_slice`, amendment 16)
 
     @property
     def beside(self) -> PliesAnswer | None:
@@ -422,22 +422,27 @@ def gauge_chord(built: RepairPliesModel, holder: Holder, solves: int, until: flo
     """A gripped strip's gauge as its test reads it, with the plies' own laws (ADR-0196's chord, `GAUGE_CHORD`): the load at
     which the gauge reads each of the two strains, each held from no damage, so a ply's shear that yields or a crack that opens
     below them bends the line as it would in the test; the chord modulus is the change of the load over the laminate's
-    thickness over the change of strain. None without a gauge, when the gauge shortens under the pull, or when the slice
-    does not hold a load the chord needs."""
+    thickness over the change of strain. From a load at which a break begins (`Holder.watched`) the whole slice is held in the
+    half's place (amendment 16), and the gauge reads the mean of its two sides. None without a gauge, when the gauge shortens
+    under the pull, or when the slice does not hold a load the chord needs."""
     gauge, repair = built.built.gauge, built.repair
     if gauge is None:
         return None
     per_unit = float(gauge @ holder.unit) / repair.gauge_length_m
     if not per_unit > 0:
         return None
-    loads = []
+    loads, joined = [], None
     for target in GAUGE_CHORD:
         load = target / per_unit
         for _ in range(LIMIT_SOLVES):
             now = holder.hold(load, holder.begin(), solves, until)
+            if now.why == "break":
+                joined = whole_slice(built.model, built.end)
+                holder, solves = Holder(joined.model, tied=joined.end), max(solves, len(joined.model.weight))
+                now = holder.hold(load, holder.begin(), solves, until)
             if not now.held:
                 return None
-            strain = built.built.gauge_strain(now.displacement)
+            strain = built.built.gauge_strain(now.displacement if joined is None else joined.as_half(now).displacement)
             if abs(strain / target - 1) <= 1e-7:
                 break
             load *= target / strain
@@ -475,7 +480,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     try:
         # from the first break across the fibres on, wherever it begins, the whole slice is carried (amendment 16): the half breaks
         # alike on both sides, and on the cut twice over. The panel without its repair is let go at once, with no energy to spend
-        holder = Holder(built.model, tied=built.end, on_cut=None if unrepaired else np.flatnonzero(~built.plies.snaps))
+        holder = Holder(built.model, tied=built.end, watched=None if unrepaired else np.flatnonzero(~built.plies.snaps))
     except BondError as error:
         raise BondRunError(str(error)) from error
     check_far_field(built.built, holder.unit, 1.0)
@@ -512,7 +517,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             event, crack = "delamination_softens", "delamination"
             onset_words = "the patch's plies parting, " + next(one.name for one in built.built.interfaces if pair in one.pairs).lower()
     held, not_held, why, ended = [first], None, "held", "levels"
-    begun, joined, top, top_plies = [holder], None, first, holder.plies  # the whole slice, from the load at which a break begins on the cut (`whole_slice`)
+    begun, joined, top, top_plies = [holder], None, first, holder.plies  # the whole slice, from the load at which a break begins (`whole_slice`)
     state = first.damage  # the last load held's damage, of the slice the holder holds: the half, then the whole
     stage("raise")
     for _ in range(most):
@@ -530,7 +535,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             not_held, why = most_load, PANEL_SLIPS
             continue
         now = holder.hold(aim, state, solves, until)
-        if now.why == "cut":
+        if now.why == "break":
             joined = whole_slice(built.model, built.end)
             ways, state = joined.ways(*holder.ways), joined.damage(state)
             holder = Holder(joined.model, tied=joined.end)

@@ -642,7 +642,7 @@ export type PliesReport = {
     /** The repair breaks over the middle of the hole and the model read the load high there (ADR-0141 amendment 15): a stored run's only, false
      * since the whole slice is carried (amendment 16), and absent for a run made before it was looked for. */
     middle_break?: boolean;
-    /** A break began on the cut at the repair's middle, and from there on the whole slice was carried and not its half (amendment 16). */
+    /** A break across the fibres, or a woven ply's weft, began, and from there on the whole slice was carried and not its half (amendment 16). */
     whole_slice?: boolean };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
