@@ -552,6 +552,50 @@ def test_a_load_that_acts_otherwise_than_stated_at_a_held_node_fails_the_balance
     assert stands["trusted"] is False and next(c for c in stands["checks"] if c["name"] == "balance")["verdict"] == "fail"
 
 
+@needs_gmsh
+@needs_ccx
+def test_a_couple_that_reaches_the_part_short_at_a_held_node_fails_the_moment_balance(ends, monkeypatch):
+    """ADR-0169 amendment 25: an edge moment is checked as an edge force is, about the turning its edge is free in."""
+    right, _ = solved_at(ends, "at 30 degrees", "moment")
+    assert named(right.answer, "moment equilibrium")["passed"]
+    written = part_solve.loads_as_read
+    monkeypatch.setattr(part_solve, "loads_as_read", lambda applied, groups: (written(applied, groups)[0], 0.99 * written(applied, groups)[1]))
+    short, _ = solved_at(ends, "at 30 degrees", "moment")
+    found = named(short.answer, "moment equilibrium")
+    assert not found["passed"] and "a load did not reach the part as stated" in found["says"]
+
+
+@needs_gmsh
+@needs_ccx
+def test_the_couple_a_support_puts_on_the_node_where_two_walls_meet_is_no_load_gone_astray(tmp_path):
+    """ADR-0169 amendment 25: an angle section of 6 mm walls, clamped at one end and simply supported at the other, cut on a slant,
+    pressed on one wall. CalculiX holds each wall's own faces at the node where both meet, so the support turns it about the one direction
+    left free there: 5e-4 of the moments added up, where no load put a couple on, and the answer is right."""
+    long, slant, wide, high = 120.0, 12.0, 50.0, 40.0
+
+    def build(occ):
+        at = [occ.addPoint(*p) for p in ((0, 0, 0), (0, wide, 0), (0, 0, high), (long, 0, 0), (long - slant, wide, 0), (long - slant, 0, high))]
+        floor, web = ([(2, occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(at[i], at[j]) for i, j in loop])]))]
+                      for loop in (((0, 3), (3, 4), (4, 1), (1, 0)), ((0, 3), (3, 5), (5, 2), (2, 0))))
+        occ.fragment(floor, web)
+
+    path = Drawn(tmp_path).write(build, "angle.step")
+    mapped = read_part_map(path)
+    floor, web = sorted(mapped["walls"], key=lambda wall: -abs(wall["normal"][2]))
+
+    def edge(wall: dict, *at) -> dict:
+        return {"wall": wall["id"], "edge": min(wall["edges"], key=lambda e: np.linalg.norm(np.asarray(e["centre_mm"]) - at))["id"]}
+
+    far = long - slant / 2
+    supports = [{"id": "S1", "on": [edge(floor, 0, wide / 2, 0), edge(web, 0, 0, high / 2)], "holds": "clamped"},
+                {"id": "S2", "on": [edge(floor, far, wide / 2, 0), edge(web, far, 0, high / 2)], "holds": "simply supported"}]
+    stated = setup([floor["id"], web["id"]], [0, 90, 90, 0] * 12, supports,
+                   [{"id": "L1", "is": "pressure", "on": [floor["id"]], "pressure_kPa": 20.0, "pushes_on": "side_a"}])
+    solved = solve(path, mapped, stated, element_size_mm=10.0, shell="calculix", plane=False)
+    assert any(hold.freedoms == (1, 2, 3, 4, 5) and hold.axes is not None for hold in held_nodes(solved.model, solved.setup)[1].values())
+    assert named(solved.answer, "equilibrium")["passed"] and named(solved.answer, "moment equilibrium")["passed"]
+
+
 def test_only_what_a_hold_leaves_free_counts_as_astray_and_the_loads_put_on_are_held_to_the_loads_stated():
     R = turn()
     simple = Hold((2, 3, 4), R)  # the first of its axes free, and the turns about the second and third
