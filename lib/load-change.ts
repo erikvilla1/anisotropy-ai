@@ -4,8 +4,8 @@
 
 /** What was said: the amount as written, whether it adds (1) or takes away (-1), and where it stands in the text; `phrase` is the whole that says so. `from` is "other" where the
  * amount is measured from something else than the load held, "40 N/mm below the elastic limit", "200 N/mm more than 300 N/mm": no load is known.
- * `sure` is false where the words are none of the whole forms that can only be a change ("by 40", "40 off the load", "40 less than now", "the load drops
- * 40", "a drop of 40"): the amount may as well be the load itself, and a page that works a changed load asks which is meant instead. */
+ * `sure` is false where the words are none of the whole forms that can only be a change ("by 40", "40 off the load", "40 less than now",
+ * "a drop of 40"): the amount may as well be the load itself, and a page that works a changed load asks which is meant instead. */
 export interface LoadChange { words: string; sign: 1 | -1; from: "load" | "other"; sure: boolean; start: number; end: number; phrase: string }
 
 const LOADED = String.raw`(?:(?:line|running)\s+load|loads?|loading|pull|push|tension|compression|force|pressure|displacement|stretch|extension|moment|it|that|this|things)`;
@@ -80,7 +80,6 @@ const ITSELF = new RegExp(String.raw`\b(?:(?:at|under|onto|until|for|with|${NOT_
 /** "For a 40 N/mm reduction": the article is of the change behind the amount. */
 const IN_THE_LOAD = /^\s+(?:in|of|on|to|from)\s+(?:the\s+|its\s+)?(?:applied\s+|stated\s+)?(?:load|pull|tension)\b/i;
 const A_NOUN = /\ban?\s+(?:further\s+|extra\s+|sudden\s+|small\s+)?$/i;
-const SUBJECT = new RegExp(String.raw`(?:^|[,.;:?!]|\b(?:${LOADED}|we|i|you|they|he|she|and|then|to|could|can|would|will|should|might|may|must|does|do|did|let|let's|please|if|when)\b)\s*(?:(?:is|are|was|were|been|be|gets?|got|has|have|had|being|to|then|also|just|only|now|further)\s+)*$`, "i");
 const OF_LOAD = new RegExp(String.raw`^\s*(?:${ITS}\s*)?(?:(?:is|are|was|were|been|be|has|have|goes|go|up|down|back|off|further|again)\s+)*$`, "i");
 /** Whether the words are one of the whole forms that can only be a change of the load held. */
 function whole(before: string, cue: string, tail: string, rest: string, word: string | undefined): boolean {
@@ -98,10 +97,11 @@ function whole(before: string, cue: string, tail: string, rest: string, word: st
   const ends = ENDS.test(rest) || IN_THE_LOAD.test(rest);
   if (/\s(?:and|with|as)\s+(?:an?\s+|the\s+)?$/i.test(cue)) return true; // "with the load and 200 N/mm"
   if (/\b(?:plus|add(?:s|ed|ing)?|extra|additional|another|further|more|\+)\s*(?:on\s+|in\s+)?(?:(?:an?|the|about|around|some|only|just)\s+)*$/i.test(cue)) return ends || /^\s+(?:from|to|on|in|for|of|at|across|over)\b/i.test(rest);
-  if (/^(?:minus|less)\b/i.test(cue)) return ends && new RegExp(String.raw`\b${LOADED}\s+$`, "i").test(before); // "the load minus 40 N/mm"
-  if (/^(?:subtract|deduct)/i.test(cue)) return ends;
-  // "we lower the load 40 N/mm". A bare verb and an amount are none of these: "when the pressure drops 240 N/mm remains" only lacks a comma
-  return ends && /^[a-z]+(?:\s+(?:up|down|back|off))?\s+(?:the|its|our|my|this|that|it)\b/i.test(cue) && SUBJECT.test(before);
+  const stops = /^\s*(?:$|[,.;:?!)])/.test(rest) || IN_THE_LOAD.test(rest);
+  if (/^(?:minus|less)\b/i.test(cue)) return stops && new RegExp(String.raw`\b${LOADED}\s+$`, "i").test(before); // "the load minus 40 N/mm"
+  if (/^(?:subtract|deduct)/i.test(cue)) return stops;
+  // a verb and an amount with no "by" are none of these, whatever stands between: "now that we lowered the load 240 N/mm is the limit" only lacks a comma
+  return false;
 }
 /** The clause ends behind the amount, or a question follows it. */
 const ENDS = /^\s*(?:$|[,.;:?!)]|(?:and|or|but|with|if|when|while|so|does|do|did|will|would|can|could|now|then|instead|as\s+well|is\s+(?:it|this|the\s+(?:adhesive|bond|glue|repair)))\b)/i;
