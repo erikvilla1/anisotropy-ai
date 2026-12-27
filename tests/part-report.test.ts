@@ -117,7 +117,7 @@ test("what nobody stated is printed with its value: the side cut from, the patch
   const kept = (id: string, change: (result: any) => void) => answer(id, (r) => { r.patch.suggested.cut_from = "either side will do"; r.materials = [{ id: "im7-8552", name: "IM7 / 8552", nu12: 0.316, values_MPa: values }]; change(r); });
   const first = kept("a", (r) => { r.patch.cut_from = "side_a"; }), second = kept("b", (r) => { r.patch.cut_from = "side_b"; r.patch.cover = null; });
   const made = report(runsOf(run("a", first), run("b", second)))!, of = (id: string) => made.assumed.find((g) => g.id === id)!.lines.map((l) => JSON.stringify(l));
-  assert.ok(of("chosen").some((l) => l.includes("side A; either side will do")) && of("chosen").some((l) => l.includes("side B; either side will do")));
+  assert.ok(of("chosen").some((l) => l.includes("side A. Either side will do")) && of("chosen").some((l) => l.includes("side B. Either side will do")));
   assert.ok(of("chosen").some((l) => l.includes("the same material and angles as the plies cut out, with no cover ply over them")));
   const material = of("material").join(" ");
   for (const said of ["IM7 / 8552, the values held in the library, in MPa: E1 158,510, E2 8,963, G12 4,688, G13 4,688, G23 2,987.7, with Poisson's ratio 0.316.", "along the fibers in tension 2,559, in compression 1,732, across them in tension 64, in compression 286, in shear 91."]) assert.ok(material.includes(said), material);
