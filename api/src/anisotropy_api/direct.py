@@ -27,6 +27,7 @@ from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Result
 from .direct_fractions import in_decimals, inch_fractions
 from .direct_loads import one_bolts, whole
 from .direct_names import counted_only, factor_said, misnamed, owed, stated_twice, worked_with
+from .direct_sides import half_of_it
 from .direct_taken import GRANTED, GRANTED_BARE, taken
 from .direct_unread import unread
 from .direct_steps import FORCE, LINE, STEPS, Amount, Refused, counts_factor, is_capacity, moves, shown, take
@@ -118,7 +119,9 @@ class Direct:
             return {"refused": [f"{kind!r} is no solver here; they are {', '.join(SOLVERS)}"]}
         raw = [{"path": str(one.get("path") or ""), "value": str(one.get("value") if one.get("value") is not None else ""), "unit": one.get("unit") or None} for one in stated or [] if isinstance(one, dict)]
         raw = [{**one, "value": in_decimals(one["value"], one["unit"], self.fractions)} for one in raw]
-        plan = {"steps": [{"tool": "describe", "quote": self._opening(), "args": {"stated": raw, "whole": True, "question": None}}], "unread": [], "question": None}
+        halved = kind == "bolted_joint" and half_of_it(raw, self.text)  # a load on each outside plate: the check behind reads "half" alone, so it is put back after it
+        checking = [one for one in raw if one["path"] != "applied.on"] if halved else raw
+        plan = {"steps": [{"tool": "describe", "quote": self._opening(), "args": {"stated": checking, "whole": True, "question": None}}], "unread": [], "question": None}
         checked = (check_bolted_plan if kind == "bolted_joint" else check_joint_plan)(plan, self.text, {}, alone=True)
         call = Call(f"s{len(self.calls) + 1}", kind)
         if not checked.steps:
@@ -128,6 +131,8 @@ class Direct:
             return {"id": call.id, "refused": checked.reasons, **({"needs": call.asks} if call.asks else {})}
         step = checked.steps[0]
         call.kept, call.line = step["change"]["stated"], step.get("text") or step.get("summary") or step.get("line") or ""
+        if halved:
+            call.kept, call.line = [*call.kept, {"path": "applied.on", "value": "half", "unit": None}], f"{call.line}; that load is on each outside plate, so on one half of the joint"
         if kind == "bonded_joint" and (wrong := _factored(call.kept, self.text)):
             return {"refused": wrong + ["state the value as the message writes it; a factor of safety goes into a step afterwards"]}
         if wrong := misnamed(call.kept, self.text):
@@ -137,7 +142,7 @@ class Direct:
                 return {"refused": [f"{factor['value']} only counts parts in the message, and is no factor of safety it states: leave it out"]}
         if wrong := unsaid(kind, call.kept, self.text):
             return {"refused": wrong}
-        wrong, call.asks = self._load_unsaid(kind, call.kept)
+        wrong, call.asks = ([], None) if halved else self._load_unsaid(kind, call.kept)
         if wrong and call.asks:  # the engineer can say it, so the reply may ask
             call.left = left_over(self.text, raw, call.kept)
             self.calls[call.id] = call
@@ -156,7 +161,7 @@ class Direct:
             return {"refused": [str(exc)]}
         counted = [entry for entry in raw if entry["path"] != "safety.factor"] if call.factor is None else raw
         call.left = left_over(self.text, counted, call.kept, None, call.factor)
-        call.given, call.taken = call.kept, [*self._taken(kind, call.kept), *told(kind, call.kept)]
+        call.given, call.taken = call.kept, [*self._taken(kind, call.kept, halved), *told(kind, call.kept)]
         self.calls[call.id] = call
         return self._told(call, [self._load_named(row, call) for row in rows])
 
@@ -324,7 +329,7 @@ class Direct:
                     asks.append(f"whether the {said} is the load on the whole joint or on {'each bolt' if bolts else 'one side of it'}")
         return wrong, "; ".join(dict.fromkeys(asks))
 
-    def _taken(self, kind: str, kept: list[dict[str, Any]]) -> list[str]:
+    def _taken(self, kind: str, kept: list[dict[str, Any]], halved: bool = False) -> list[str]:
         """How each load of the message went in, worked from the entries and not from the words, so that it is said whatever the words were."""
         given = {entry["path"]: entry["value"] for entry in kept}
         counts = [value for path, value in given.items() if re.fullmatch(r"rows\.\d+\.bolts", path)] or [given.get("rows.all.bolts")] * int(given.get("rows.count") or 1)
@@ -342,7 +347,7 @@ class Direct:
             if path.endswith(".bolt_load"):
                 out.append(f"{said} taken as the load on each bolt{' of one half of the joint' if half else ''}")
             elif half:
-                out.append(f"{said} taken as the load on one half of the joint")
+                out.append(f"{said} taken as the load on one half of the joint" + (f", as it is given on each outside plate: {shown(2 * entry['value'], entry['unit'])} on the whole joint" if halved else ""))
             elif path == "applied.force" and given.get("applied.width_is") in ("strip", "unclear") and (strip := next((one for one in kept if one["path"] == "applied.width"), None)):
                 out.append(f"{said} taken as the load on each {strip['value']:g} {strip['unit']} of the joint's width")
             else:
