@@ -1,0 +1,1 @@
+Fixed: on the bonded joint's page, every answer that gives a load of a pulled lap, single or double, now says once that its peel is not checked, where it is not. Before, some answers, such as the one to "does it hold?", gave the load without saying so (ADR-0184 amendment 57).
