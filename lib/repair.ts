@@ -5,6 +5,7 @@
  * the page shows its numbers. What this file does is keep the description (its fields, its two kinds, its materials), write it out as a
  * repair file, and word the engine's and the solver's answers. */
 import choices from "./repair-choices.json";
+import { NO_FACTOR } from "./repair-safety";
 import { shown, unitText, valueAt, wingToml, withValue, type CardVerdict, type WingDescription, type WingValue } from "./wing";
 
 /** A repair's description: the object a repair file's TOML reads as. Its tables and keys are the engine's
@@ -653,7 +654,7 @@ export const FIRST_WORDS: Record<"adhesive" | "peel" | "ply", string> = {
 };
 export const CRITERION_WORDS: Record<string, string> = { max_stress: "maximum stress", tsai_hill: "Tsai-Hill" };
 /** The sentence that stands beside every limit load of the adhesive (ADR-0130): it is not a strength. */
-export const NOT_THE_STRENGTH = "Not the repair's strength: the adhesive yields before it fails.";
+export const NOT_THE_STRENGTH = `Not the repair's strength: the adhesive yields before it fails. ${NO_FACTOR}`;
 
 /** A name of the engine's inside a sentence: "Ledge of step 2" as "the ledge of step 2", "The whole patch" as "the whole patch",
  * "Adhesive on the floor" as "the adhesive on the floor", "Between patch plies 2 and 3" as "between patch plies 2 and 3"; a ply's name ("Laminate ply 6 (−45°)") keeps no article. */
@@ -784,7 +785,7 @@ export function twoAnswersDiffer(slice: SliceReport): string | null {
 }
 
 /** The sentence that stands beside the load at which a followed bond lets go (ADR-0140): it is not a strength either. */
-export const LET_GO_IS_NOT_THE_STRENGTH = "Not the repair's strength: the plies are not checked for damage, and the load follows the fracture energies stated.";
+export const LET_GO_IS_NOT_THE_STRENGTH = `Not the repair's strength: the plies are not checked for damage, and the load follows the fracture energies stated. ${NO_FACTOR}`;
 
 /** What following the bond until it lets go still needs, as one sentence, or empty when it can be followed. */
 export function bondNeedsWords(needs: readonly SolveNeed[]): string {
@@ -793,7 +794,7 @@ export function bondNeedsWords(needs: readonly SolveNeed[]): string {
 }
 
 /** The sentence that stands beside the load a repair carries with its plies damaging (ADR-0141): still not a strength. */
-export const CARRIES_IS_NOT_THE_STRENGTH = "Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated.";
+export const CARRIES_IS_NOT_THE_STRENGTH = `Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated. ${NO_FACTOR}`;
 
 /** What carrying the repair until it cannot hold the load still needs, as one sentence, or empty when it can be carried. The plies'
  * strengths and energies are named as the page's fields name them, not by the repair file's keys. */

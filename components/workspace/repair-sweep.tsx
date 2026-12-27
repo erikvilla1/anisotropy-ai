@@ -2,6 +2,7 @@
 
 import { sweepHeading, sweepTable, type RepairSweepAnswer } from "@/lib/repair-chat";
 import { repairCompareView } from "@/lib/repair-compare";
+import { NO_FACTOR } from "@/lib/repair-safety";
 import { keepUnits } from "@/lib/number-format";
 import { OldAnswer } from "./talk-parts";
 import { CompareCard } from "./compare-card";
@@ -68,6 +69,7 @@ export function Sweep({ sweep, worked, assumed = false }: { sweep: RepairSweepAn
       {sweep.answer.map((line) => <p key={line} data-testid="repair-sweep-words">{keepUnits(line)}</p>)}
       {sweep.check ? <p data-testid="repair-sweep-check" data-holds={sweep.check.close ? "close" : sweep.check.holds === null ? "unchecked" : String(sweep.check.holds)}>{keepUnits(sweep.check.words.join(" "))}</p> : null}
       {sweep.cautions.map((line) => <p key={line} className="chat-note" data-testid="repair-sweep-caution">{keepUnits(line)}</p>)}
+      <p className="chat-note" data-testid="repair-sweep-factor">{NO_FACTOR}</p>
       <details className="chat-details" open={sweep.answer.length === 0 ? true : undefined}>
         <summary>Details: the {sweep.rows.length} values</summary>
         {rest.map((line) => <p key={line} className="chat-note" data-testid="repair-sweep-rest">{keepUnits(line)}</p>)}

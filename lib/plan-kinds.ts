@@ -9,10 +9,10 @@ import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
 import type { StepView } from "./plan-steps";
-import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
+import { repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readPlannedAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
 import { kindOf, middleBreakWords, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
-import type { RepairWorked } from "./repair-card";
+import { askWithin, type RepairWorked } from "./repair-card";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
@@ -324,8 +324,9 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
   return { ...answer, more: [...answer.more, ...left], kind: said.kind };
 }
 
-/** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run. */
-export function repairPlanAnswer(question: string, held: RepairHeld): PlanAnswer & { kind: string } {
-  const said = repairAnswer(readRepairAsk(question, kindOf(held.repair)), held);
+/** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run; `message` is
+ * the one the plan was made of, whose factor of safety is the question's too. */
+export function repairPlanAnswer(question: string, held: RepairHeld, message = ""): PlanAnswer & { kind: string } {
+  const said = repairAnswer(askWithin(question, message, held), held);
   return { ...given(said), kind: said.kind };
 }

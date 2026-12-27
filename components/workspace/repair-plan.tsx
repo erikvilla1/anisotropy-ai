@@ -82,7 +82,7 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = []
       if (!leftNow) { answered(onFlow, 0, CHANGED); return; }
       if (!ready || views.some((v) => v.state === "failed")) return;
       const held = heldOf(ctx), before = last.filter((a) => !["carries", "bond"].includes(a.asks));
-      const found = (before.length ? before : [null]).map((again) => questionAnswered(again?.question ?? "", again && again.form !== "explanation" ? again.form : "number", held).found);
+      const found = (before.length ? before : [null]).map((again) => questionAnswered(again?.question ?? "", again && again.form !== "explanation" ? again.form : "number", held, plan.ask).found);
       const lead = found.find(isCard), was = flow.repairBefore && lead ? beforeSaid(flow.repairBefore.report, ctx.answer!.report, lead.asks) : null;
       const [first, ...also] = saidOnce(found.map((f) => (isCard(f) ? asAnswer(f === lead && was ? { ...f, lines: [...f.lines, was] } : f) : gap(f))), (a) => a.heading);
       answered(onFlow, 0, also.length ? { ...first, also } : first, { repairWorked: repairWorked(ctx.answer!, held.slice) });
@@ -99,7 +99,7 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = []
       asking.current.add(step.n);
       const question = step.question ?? plan.ask;
       if (talk) {
-        const held = heldOf(ctx), { found, explains } = questionAnswered(question, formOf(step.change?.form), held), kept = { repairWorked: repairWorked(ctx.answer!, held.slice) };
+        const held = heldOf(ctx), { found, explains } = questionAnswered(question, formOf(step.change?.form), held, plan.ask), kept = { repairWorked: repairWorked(ctx.answer!, held.slice) };
         if (isCard(found) && !explains) { answered(onFlow, step.n, asAnswer(found), kept); continue; }
         if (!isCard(found) && !explains) { answered(onFlow, step.n, gap(found)); continue; }
         answered(onFlow, step.n, { state: "running", heading: null, more: [], note: null });
@@ -107,7 +107,7 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = []
           : prose ? { state: "done", heading: null, more: [], note: null, prose, question } : { state: "failed", heading: "Our pages do not cover that yet", more: [], note: null }, kept));
         continue;
       }
-      const found = repairPlanAnswer(question, heldOf(ctx));
+      const found = repairPlanAnswer(question, heldOf(ctx), plan.ask);
       const { kind, ...answer } = found;
       if (kind !== "reference" || !apiBaseUrl) { onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: answer } })); continue; }
       onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "running", heading: null, more: [], note: null } } }));

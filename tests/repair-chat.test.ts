@@ -9,6 +9,7 @@ import {
   BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
+import { NO_FACTOR } from "../lib/repair-safety";
 import { bannedIn } from "../lib/studio-copy";
 import { elasticSentence } from "../lib/repair-card";
 
@@ -264,7 +265,7 @@ test("what only the solved slice holds is answered from it, and asked for when i
   assert.deepEqual([needs.lines[0], needs.offer], ["The solve of the slice still needs the adhesive's Poisson's ratio.", undefined]);
   const peel = say("what is the peel stress", SOLVED);
   assert.equal(peel.heading, "4.164 MPa in the solved slice");
-  assert.deepEqual(peel.lines, ["The largest peel stress, 62.45 mm from the middle (the adhesive under the cover plies).", "It reaches the peel strength at 960.7 N/mm.", "The hand calculation has no peel stress."]);
+  assert.deepEqual(peel.lines, ["The largest peel stress, 62.45 mm from the middle (the adhesive under the cover plies).", "It reaches the peel strength at 960.7 N/mm.", "The hand calculation has no peel stress.", NO_FACTOR]);
   assert.equal(say("where is the peel stress highest", SOLVED).heading, peel.heading);
   assert.equal(say("which ply fails first", SOLVED).heading, "Laminate ply 6 (−45°) at 460.3 N/mm");
   const first = say("what fails first", SOLVED);
@@ -314,7 +315,7 @@ test("when the bond lets go is answered from the bond followed, never as a stren
   // why it lets go is the pages', with the repair's own loads beside them
   const why = readRepairAsk("why does the bond let go before it has all parted?");
   assert.deepEqual([why.route, why.route === "repair-reference" ? why.topic : null], ["repair-reference", "bond"]);
-  assert.deepEqual(repairAnswer(why, FOLLOWED).lines, ["Here: the bond first softens at 209 N/mm and lets go at 1,321 N/mm in this model."]);
+  assert.deepEqual(repairAnswer(why, FOLLOWED).lines, ["Here: the bond first softens at 209 N/mm and lets go at 1,321 N/mm in this model.", NO_FACTOR]);
 });
 
 test("the bond is followed on a command, when the repair states what that needs (ADR-0140)", () => {
@@ -379,7 +380,7 @@ test("a question that asks for a verdict is told the page gives none, with what 
   const followed = say("is it strong enough?", FOLLOWED);
   assert.deepEqual([followed.kind, followed.heading], ["verdict", "This page gives no strength or verdict"]);
   assert.deepEqual(followed.lines.slice(2), ["With the bond followed, it lets go at 1,321 N/mm in this model.",
-    "None of these is the repair's strength: the plies are not checked for damage, and what the analysis leaves out is listed under the results."]);
+    "None of these is the repair's strength: the plies are not checked for damage, and what the analysis leaves out is listed under the results.", NO_FACTOR]);
   // with a load named in the repair's unit, the page compares it with the engine's limit load: still not a verdict
   assert.equal(say("can it carry 200 N/mm?").lines[0], "By hand, the adhesive is still elastic at 200 N/mm: it reaches that limit at 237.1 N/mm.");
   assert.equal(say("will it fail at 300 N/mm").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
@@ -396,7 +397,7 @@ test("a question that asks for a verdict is told the page gives none, with what 
 test("a question of why, how or what a thing is goes to the reference pages, beside the repair's own number", () => {
   const why = say("why does the shear peak at the ends of a step?");
   assert.deepEqual([why.kind, why.lines], ["reference", ["Here: 12.65 MPa by hand, at the inner end of the ledge of step 1."]]);
-  assert.deepEqual(say("why is it not the strength").lines, ["Here: the adhesive reaches its elastic limit at 237.1 N/mm by hand."]);
+  assert.deepEqual(say("why is it not the strength").lines, ["Here: the adhesive reaches its elastic limit at 237.1 N/mm by hand.", NO_FACTOR]);
   assert.deepEqual(say("what is peel stress?", SOLVED).lines, ["Here: 4.164 MPa in the solved slice (the adhesive under the cover plies)."]);
   for (const message of ["what is peel stress?", "what are cover plies for", "what does the pick mean", "explain shear lag", "should I add a step?",
     "how does the bondline thickness change the shear", "what is the difference between a flush and an external patch", "is there a rule for step length?"]) {
@@ -481,7 +482,7 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
   const verdict = say("is it strong enough", CARRIED);
   assert.equal(verdict.heading, "This page gives no strength or verdict");
   assert.ok(verdict.lines.includes(`With the plies damaging as well, this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high.`));
-  assert.equal(verdict.lines.at(-1), "None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
+  assert.equal(verdict.lines.at(-2), "None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
   assert.equal(verdict.data.carries, PLIES.load.held);
 });
 

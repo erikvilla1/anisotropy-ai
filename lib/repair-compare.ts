@@ -1,6 +1,7 @@
 /** A stepped patch's sweep as the conversation shows it (ADR-0136 amendment 11): the answer in words, the graph over the values worked and a
  * row for each that matters. Every number, the pick and the place the length stops mattering are the engine's (ADR-0001). Pure, so
  * `tests/repair-compare.test.ts` holds it. */
+import { NO_FACTOR } from "./repair-safety";
 import { cap, runsWords, withUnit, type CompareView } from "./compare-view";
 import { sweepHeading, sweepTable, type RepairSweepAnswer, type SweepRow } from "./repair-chat";
 import { shown, unitText } from "./repair";
@@ -30,7 +31,7 @@ export function repairCompareView(a: RepairSweepAnswer, assumed = false): Compar
   const answered = a.target === null && runs ? a.answer.filter((line) => !flatLine(line)) : a.answer;
   const second = (a.target === null ? its : null) ?? answered[0] ?? null;
   const rest = [...answered.filter((line) => line !== second), ...(a.check?.words ?? []),
-    ...a.words.slice(1).filter((line) => !a.answer.includes(line)), ...a.cautions];
+    ...a.words.slice(1).filter((line) => !a.answer.includes(line)), ...a.cautions, ...(worked.some((r) => typeof r.elastic_limit_load === "number") ? [NO_FACTOR] : [])];
   const asked = a.sweep as { start?: number | null; values?: number[] | null };
   if (!steps && a.target === null && (asked.start ?? null) === null && !asked.values?.length)
     rest.push(`You named no values, so these run from a fifth of yours to twice it. Name others and they are worked the same way.`);

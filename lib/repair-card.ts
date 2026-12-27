@@ -4,6 +4,7 @@
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
 import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
+import { NO_FACTOR, saidFactor, type SaidFactor } from "./repair-safety";
 import type { JointForm } from "./joint-card";
 
 /** The solved slice's stresses along the bond, as an answer read from it keeps them. */
@@ -30,18 +31,24 @@ export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, 
   return said.kind === "none" || said.kind === "redirect" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question };
 }
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
-export const wholeAnswer = (held: RepairHeld): RepairCardAnswer | RepairSaid =>
-  cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit" }, held, "number", "");
+export const wholeAnswer = (held: RepairHeld, safety?: SaidFactor): RepairCardAnswer | RepairSaid =>
+  cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit", ...(safety !== undefined ? { safety } : {}) }, held, "number", "");
+/** A question read with the factor of safety its message states in another sentence, where the question names none of its own. */
+export function askWithin(question: string, message: string, held: RepairHeld): RepairAsk {
+  const ask = readRepairAsk(question, kindOf(held.repair)), safety = saidFactor(message);
+  return safety !== undefined && (ask.route === "repair-result" || ask.route === "repair-reference") && ask.safety === undefined ? { ...ask, safety } : ask;
+}
 export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCardAnswer => "asks" in found;
 
 /** A question as a card answers it: of the result, or why a value of it is so (`explains`, whose words our pages give); with no question, the
- * whole. A question of something else comes back as the page's own words for it. */
-export function questionAnswered(question: string, form: RepairForm, held: RepairHeld): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
-  if (!question) return { found: wholeAnswer(held), explains: false };
-  const ask = readRepairAsk(question, kindOf(held.repair));
+ * whole. A question of something else comes back as the page's own words for it. `message` is what the question is part of: a factor of
+ * safety stated beside the question is the question's too (amendment 14). */
+export function questionAnswered(question: string, form: RepairForm, held: RepairHeld, message = ""): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
+  if (!question) return { found: wholeAnswer(held, saidFactor(message)), explains: false };
+  const ask = askWithin(question, message, held);
   if (ask.route === "repair-result") return { found: cardAnswer(ask, held, form, question), explains: form === "explanation" };
   if (ask.route === "repair-reference" && ask.topic) {
-    const found = cardAnswer({ route: "repair-result", topic: ask.topic }, held, "explanation", question);
+    const found = cardAnswer({ route: "repair-result", topic: ask.topic, ...(ask.safety !== undefined ? { safety: ask.safety } : {}) }, held, "explanation", question);
     if (isCard(found)) return { found, explains: true };
   }
   return { found: repairAnswer(ask, held), explains: ask.route === "repair-reference" };
@@ -65,7 +72,8 @@ export function repairCardWords(said: RepairCardAnswer, report: RepairReport, al
   if (said.asks === "shear" && lap && said.heading.includes(" by hand, ")) {
     const own = rest.filter((line) => !/^The largest shear stress in the adhesive under\b/.test(line) && !line.startsWith("Before this change"));
     const was = rest.filter((line) => line.startsWith("Before this change"));
-    return { lead: `The largest shear stress is ${shown(Math.abs(lap.peak_shear.value))} ${stress}, ${peakPlace(report)}`, second: alone ? elasticSentence(report) : null, rest: [...own, ...was] };
+    const yields = alone ? elasticSentence(report) : null; // a load the adhesive reaches, so the factor is said under it (amendment 14)
+    return { lead: `The largest shear stress is ${shown(Math.abs(lap.peak_shear.value))} ${stress}, ${peakPlace(report)}`, second: yields, rest: [...own, ...was, ...(yields && !own.some((line) => /factor of safety/i.test(line)) ? [NO_FACTOR] : [])] };
   }
   if (said.asks === "limit" && elasticLimit(report) !== null) {
     return { lead: `The adhesive yields at ${shown(elasticLimit(report))} ${force}`, second: lap ? `It reaches its elastic limit in shear ${peakPlace(report)}.` : "The load at which it reaches its elastic limit in shear.",
