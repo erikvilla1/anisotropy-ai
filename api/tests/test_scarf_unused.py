@@ -304,10 +304,15 @@ PLATE_700, F2T_90, PLATE_4 = (STRENGTH, "700", "MPa"), ("both.F2t", "90", "MPa")
     ("The plate's strength is 700 MPa instead of 500 MPa where it is thick.", PLATE_700, HOLDS), ("The plate's strength is 700 MPa rather than 500 MPa as delivered.", PLATE_700, HOLDS), ("We take from 500 MPa to 700 MPa.", PLATE_700, HOLDS),
     ("The plate's strength is 700 MPa, not 500 MPa, unless it is worn.", PLATE_700, HOLDS), ("The rim was 500 MPa, the rest is now 700 MPa.", PLATE_700, HOLDS), ("The patch was 500 MPa and the plate is now 700 MPa.", PLATE_700, HOLDS),
     ("Reduce the load where the plate changes from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Raise the strength, which runs from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Update the plate: 500 MPa to 700 MPa.", PLATE_700, HOLDS),
+    # the same told before the numbers
+    ("At the pad-up the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("At high strain rates the strength is increased from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Next to the bolt the plate is 700 MPa, not 500 MPa.", PLATE_700, HOLDS),
+    ("In thin plies F2t is 90 MPa instead of 62 MPa.", F2T_90, PLIED), ("Across the width the load drops from 1200 N/mm to 1100 N/mm.", ("applied.load", "1100", "N/mm"), LOADED),
+    ("By the patch the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("For thick plates the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS), ("If the load is lowered the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS),
+    ("The plate's strength is 700 MPa, not 500 MPa, which is at the rim.", PLATE_700, HOLDS), ("The plate is 700 MPa, not 500 MPa, but use the lower.", PLATE_700, HOLDS), ("Yesterday the plate was 500 MPa, now it is 700 MPa.", PLATE_700, HOLDS),
     ("Do not raise the plate's strength from 500 MPa to 700 MPa.", PLATE_700, HOLDS)])
 def test_the_lower_end_of_a_range_and_a_result_of_one_place_or_state_are_no_old_value(words, stated, held):
     """The held value came back as one end of a range, or as the weakest result, was taken for the value being replaced and passed over in silence, and the load read up to 45 % high (VR-784)."""
-    lower = next(number for number in ("500", "35 MPa", "62", "3 mm") if number in words)
+    lower = next(number for number in ("500", "35 MPa", "62", "3 mm", "1200") if number in words)
     assert any(lower in quote for quote in left(words, stated, held=held))
 
 
@@ -315,6 +320,17 @@ def test_the_lower_end_of_a_range_and_a_result_of_one_place_or_state_are_no_old_
     ("What happens when I raise the strength from 500 MPa to 700 MPa?", PLATE_700, HOLDS), ("I want to increase the strength from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Would raising the strength from 500 MPa to 700 MPa help?", PLATE_700, HOLDS),
     ("Go from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Go up to 45 MPa adhesive from 35 MPa.", FILM, HOLDS), ("The strength was raised from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("I mean 700 MPa, not 500 MPa.", PLATE_700, HOLDS),
     ("Use 700 MPa instead of 500 MPa for the plate.", PLATE_700, HOLDS), ("The plate was 500 MPa. Make it 700 MPa.", PLATE_700, HOLDS), ("The plate was 500 MPa, now it is 700 MPa.", PLATE_700, HOLDS),
+    ("Please change the ply's F2t from 62 MPa to 90 MPa.", F2T_90, PLIED), ("Take F2t as 90 MPa instead of 62 MPa.", F2T_90, PLIED), ("Use a 45 MPa adhesive instead of the 35 MPa one.", FILM, HOLDS),
     ("The adhesive is now 45 MPa, it was 35 MPa.", FILM, HOLDS), ("Replace the 3 mm plate with a 4 mm one.", PLATE_4, HOLDS), ("Lower the load from 1200 N/mm to 1100 N/mm.", ("applied.load", "1100", "N/mm"), LOADED)])
 def test_an_old_value_that_the_words_change_into_the_new_one_is_not_named(words, stated, held):
     assert left(words, stated, held=held) == []
+
+
+@pytest.mark.parametrize("words, old", [("Raise the strength from 500_MPa to 700_MPa.", "500 MPa"), ("The strength is 700_MPa, not 500_MPa.", "500 MPa"), ("The plate was 500_MPa, now it is 700_MPa.", "500 MPa")])
+def test_a_word_that_is_no_part_of_the_change_names_the_old_number_wherever_it_stands(words, old):
+    """The rule itself, and not one more wording: a word nobody listed is put in every gap of a sentence whose old number is passed over, and the number is named each time."""
+    assert left(words.replace("_", " "), PLATE_700) == []
+    pieces = words.rstrip(".").split(" ")
+    for gap in range(len(pieces) + 1):
+        said_so = " ".join([*pieces[:gap], "fribbled", *pieces[gap:]]).replace("_", " ") + "."
+        assert any(old in quote for quote in left(said_so, PLATE_700)), said_so

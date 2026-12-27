@@ -229,6 +229,42 @@ _WAS = re.compile(rf"(?:^|[,:]|\b(?:and|but)\b)\s*(?:it|that|(?:the|my|our|its)\
 _NOW = re.compile(rf"\b(?:now\s+(?:it\s+)?(?:(?:is|at|has|holds)\s+)?|(?:make|set|change|raise|increase|lower|reduce)\s+(?:it|them|that|this)\s+(?:to\s+)?){_A_NAME}$", re.I)
 _NOW_AFTER = re.compile(r"^\s*(?:[a-z-]+\s+)?now\b", re.I)
 
+# Every word a sentence may say beside its two numbers, for the old one to be passed over: the thing, its value and the change, and after them what is asked next. Any other word, "at the
+# pad-up", "under impact", "across the width", may make the new value one of a place or a case, so it names the number: a word nobody thought of costs a press and is never silent.
+_PLAIN = frozenset("""the a an its it it's that's my our your this that both old new present current existing original of value strength strengths allowable allowables modulus stiffness thickness load loads stress
+    tension tensile compression compressive shear ply plies fibre fibres fiber fibers matrix transverse adhesive film glue laminate plate plates patch skin panel parent repair scarf bond bondline slope slopes
+    please let let's lets us i we you i'd we'd want like need going would could can should to change changed changing raise raised raising increase increased increasing reduce reduced reducing decrease decreased decreasing
+    lower lowered lowering update updated upgrade upgraded correct corrected switch swap replace replaces replaced replacing go goes went rises falls drops increases decreases changes move take bring make set use keep from
+    instead rather than not no longer previously used be becomes become is are was were been has have now then also just so and but what how about sorry mean""".split())
+_ASKS = _PLAIN | frozenset("""which does do will it'll tell give show me much long far must carry carries hold holds take takes fail fails first largest maximum load length need needs enough ok help matter new with by for in answer
+    result if""".split())
+_PHRASES = re.compile(r"\bin\s+(?:place\s+of|tension|compression|shear)\b|\bwhat\s+(?:happens\s+)?(?:if|when)\b|\b(?:up|down)\s+(?=(?:to|from)\b)|\b(?:cut|drop|double|halve)\s+(?=(?:the|its|my|our|your|this|both)\b)|\bas\s+(?=#)|#\s+(?:thick|one)\b|\b[FEG]\d\w*", re.I)
+_ONE_OF_SOME = re.compile(r"\bnew\s+(?:plates|plies|loads|strengths)\b|\b(?:can|could|would)\s+be\b|\b(?:the|which)\s+(?:lower|lesser|smaller)\b", re.I)
+_BEGINS = re.compile(r"[.!?]\s+(?=[A-Z\d])")
+
+
+def _says_only_the_change(read: _Read, first: Written, second: Written) -> bool:
+    """Whether the whole sentence two numbers stand in says nothing but one thing, its value and its change."""
+    begin = max((m.end() for m in _BEGINS.finditer(read.sentence) if m.end() <= first.start), default=0)
+    end = min((m.start() + 1 for m in _BEGINS.finditer(read.sentence) if m.start() >= second.stop), default=len(read.sentence))
+
+    def plain(start: int, stop: int, words: frozenset[str]) -> str | None:
+        text = read.sentence[start:stop].replace("’", "'")
+        for p in read.places:
+            if start <= p.start and p.stop <= stop:
+                text = text[:p.start - start] + "#".ljust(p.stop - p.start) + text[p.stop - start:]
+        left = _PHRASES.sub(" ", re.sub(r"'s\b(?<!it's)(?<!that's)(?<!let's)", "", text, flags=re.I))
+        return text if all(word.lower() in words for word in re.findall(r"[^\W\d_]+(?:'[a-z]+)?", left)) else None
+
+    middle_end = second.start
+    if swap := re.search(r"\b(?:with|by)\s+(?:(?:a|an|the|one|of)\s+)*$", read.sentence[first.stop:second.start], re.I):
+        middle_end = first.stop + swap.start()
+    front, middle, tail = plain(begin, first.stop, _PLAIN), plain(first.start, middle_end, _PLAIN), plain(second.start, end, _ASKS)
+    if front is None or middle is None or tail is None or _ONE_OF_SOME.search(read.sentence[begin:end]):
+        return False
+    said = front + middle  # "if the load is lowered the strength is 700 MPa instead of 500 MPa" is of two things
+    return sum(bool(words.search(re.sub(r"\bpl(?:y|ies)\b", "", said, flags=re.I))) for words in _SIDES.values()) <= 1 and sum(bool(words.search(said)) for kind, words in _KINDS.items() if kind != "slope") <= 1 and bool(_ENDS.search(read.words(second)[1]))
+
 
 def _is_old(read: _Read, place: Written, held: dict[str, Any]) -> bool:
     """Whether a number is the old value of the very thing this message states anew, and its words change it into that: "raise it from 35 MPa to 45 MPa", "4 mm instead of 3 mm".
@@ -242,6 +278,8 @@ def _is_old(read: _Read, place: Written, held: dict[str, Any]) -> bool:
     if _SPREAD.search(part) or _MEASURED.search(_I_CHANGE.sub("", part)):
         return False
     new = [p for p in read.places if p.quantity == place.quantity and any(_near(abs(entry["is"][1]), p.value) for entry in anew)]
+    if not any(_says_only_the_change(read, *sorted((p, place), key=lambda one: one.start)) for p in new):
+        return False
     if _REPLACED.search(before):
         return bool(_ENDS.search(after) or re.search(r"\breplac\w+\s+[^,:]*$", before, re.I) and _WITH.search(after))
     if _WAS.search(before):
