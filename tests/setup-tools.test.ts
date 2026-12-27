@@ -29,7 +29,7 @@ test("a coupon's values are what the page sends for a run, which the planner's r
 
 test("each sentence the page reads makes the change the API's typed change makes", () => {
   const { form, start, cases } = FIXTURE.edits;
-  assert.equal(cases.length, 15);
+  assert.equal(cases.length, 17);
   for (const c of cases) {
     const read = readPlateEdit(c.text, form, start);
     assert.ok(read && !read.notes.length, `the page reads “${c.text}”`);

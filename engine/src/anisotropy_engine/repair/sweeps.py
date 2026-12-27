@@ -16,6 +16,9 @@ The values are round ones: the multiples of a round increment inside the range (
 stands and a stated range's two ends among them. Left unsaid, the range runs from a fifth of the value as it stands to twice
 it. Values an engineer lists (`values`, ADR-0136 amendment 11) are worked as listed, beside the repair as it stands. A repair with no load
 stated is swept for its elastic limit load alone, which needs the adhesive's shear strength and no load.
+
+A factor of safety (`factor`, amendment 14) is counted once, here: with a load named, the rows and the pick are held to that load times the
+factor (`target`), which the sentences say; every row's limit load is given as it is, with the load the factor `allows` of it beside it.
 """
 
 from __future__ import annotations
@@ -23,7 +26,9 @@ from __future__ import annotations
 import math
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+
+from ..safety_factor import factored, safety_factor
 
 from .changes import QUANTITIES, RepairChange, _steps, _system, change_repair, in_file_units, shown, summary, tidy
 from .description import RepairError
@@ -45,7 +50,8 @@ PICKED = {"step_length": "a step length", "bondline": "a bondline", "cover_overl
 
 class RepairSweep(BaseModel):
     """One quantity varied. `start` and `end` are in `unit` (as the engineer wrote it) or the file's unit when none is given;
-    both or neither. `values`, in the same unit, are the values themselves, in place of a range. `load`, in `load_unit` or the file's, is the load the adhesive is to stay elastic at."""
+    both or neither. `values`, in the same unit, are the values themselves, in place of a range. `load`, in `load_unit` or the file's, is the load the adhesive is to stay elastic at,
+    and `factor` the factor of safety it is to keep there."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
@@ -56,6 +62,12 @@ class RepairSweep(BaseModel):
     unit: str | None = Field(default=None, max_length=20)
     load: float | None = Field(default=None, gt=0)
     load_unit: str | None = Field(default=None, max_length=20)
+    factor: float | None = None
+
+    @model_serializer(mode="wrap")
+    def _as_stated(self, form):
+        """Its values; a factor of safety only where one is stated, so that a sweep without one reads as it always did."""
+        return {key: value for key, value in form(self).items() if key != "factor" or value is not None}
 
     @model_validator(mode="after")
     def _checked(self) -> "RepairSweep":
@@ -71,6 +83,8 @@ class RepairSweep(BaseModel):
             raise ValueError("A unit belongs to a range or to the values listed")
         if self.load_unit is not None and self.load is None:
             raise ValueError("A load's unit belongs to a load")
+        if self.factor is not None:
+            safety_factor(self.factor)
         return self
 
 
@@ -143,7 +157,8 @@ def sweep_repair(data: dict, sweep: RepairSweep) -> dict:
     if load == 0 or load is None and repair.adhesive.shear_strength_pa is None:
         raise RepairError("A sweep needs a load per unit width that is not zero, stated on the Panel and load step, or the adhesive's shear strength: "
                           "the bondline is worked under the one or to the other")
-    target = None if sweep.load is None else in_file_units(data, sweep.load, sweep.load_unit, "N")
+    named = None if sweep.load is None else in_file_units(data, sweep.load, sweep.load_unit, "N")
+    target = None if named is None else named * (sweep.factor or 1)
     if target is not None and repair.adhesive.shear_strength_pa is None:
         raise RepairError("A sweep to a load needs the adhesive's shear strength, stated on the Adhesive step: without it no elastic limit load is worked")
     force, length = system["N"][1], system["length"][1]
@@ -192,6 +207,8 @@ def sweep_repair(data: dict, sweep: RepairSweep) -> dict:
         raise RepairError(f"No value of the range could be worked. The first was refused: {rows[0]['refused']}")
     for row in rows:
         row["elastic"] = None if target is None or row["refused"] is not None or row.get("elastic_limit_load") is None else row["elastic_limit_load"] >= target
+        if sweep.factor is not None and row.get("elastic_limit_load") is not None:
+            row["allows"] = factored(row["elastic_limit_load"], None, sweep.factor)["allows"]
     pick = None
     if target is not None:
         now = next((row["value"] for row in rows if row["current"]), None)
@@ -219,26 +236,31 @@ def sweep_repair(data: dict, sweep: RepairSweep) -> dict:
         first = next(row for row in rows if row["refused"] is not None)
         words.append(f"{refused} of them could not be worked. At {shown(first['value'])}{' ' + unit if unit else ' steps'}: {first['refused']}.")
     answer: list[str] = []  # the sweep's answer in a sentence or two: what the page says first, the rest of `words` under it
+    held = "" if target is None else f"{shown(target)} {force}" + ("" if sweep.factor is None else f", the {shown(named)} {force} named times the factor of safety of {sweep.factor:g}")
     if target is not None:
         if pick is not None:
             row = rows[pick]
             same_size = all(math.isclose(other["repair_diameter"], row["repair_diameter"], rel_tol=1e-9) for other in worked)
             limit = f"Its adhesive reaches its elastic limit at {shown(row['elastic_limit_load'])} {force}."
             if same_size:  # the quantity does not change the repair's size: the pick is the nearest to the repair as it stands
-                answer.append(f"The nearest of these to the repair as it stands whose adhesive is still elastic at {shown(target)} {force}: {value_words(row)}. {limit}")
+                answer.append(f"The nearest of these to the repair as it stands whose adhesive is still elastic at {held}: {value_words(row)}. {limit}")
             else:
-                answer.append(f"The smallest of these whose adhesive is still elastic at {shown(target)} {force}: {value_words(row)}, the repair "
+                answer.append(f"The smallest of these whose adhesive is still elastic at {held}: {value_words(row)}, the repair "
                               f"{shown(row['repair_diameter'])} {length} across. {limit}")
             if sweep.quantity != "steps" and row is worked[0] and not same_size:
                 answer.append("It is the first value of the range: a smaller one was not tried.")
         elif most is not None:
-            answer.append(f"None of these keeps the adhesive elastic at {shown(target)} {force}. The most is {shown(most['elastic_limit_load'])} {force}, with {value_words(most)}.")
+            answer.append(f"None of these keeps the adhesive elastic at {held}. The most is {shown(most['elastic_limit_load'])} {force}, with {value_words(most)}.")
         words.extend(answer)
     if flat is not None:
         words.append(f"From {shown(flat['value'])} {unit} up the elastic limit load stays within 1 % of {shown(flat['elastic_limit_load'])} {force}: "
                      f"{'over this whole range' if flat['every_row'] else 'past it'}, {name} no longer changes it.")
         if target is None:  # with no load named, where the curve goes flat is the sweep's answer
             answer.append(words[-1])
+    if sweep.factor is not None and target is None and most is not None:  # no load to hold it to: what the factor allows of the most
+        allowed = f"With the factor of safety of {sweep.factor:g} the most these allow is {shown(most['allows'])} {force}, with {value_words(most)}: its elastic limit load, {shown(most['elastic_limit_load'])} {force}, over the factor."
+        words.append(allowed)
+        answer.append(allowed)
     cautions = [NOT_A_STRENGTH] if any(row.get("elastic_limit_load") is not None for row in worked) else []
     if sweep.quantity == "step_length" and (pick is not None or flat is not None):
         cautions.append(NOT_A_STEP_RULE)
@@ -248,9 +270,10 @@ def sweep_repair(data: dict, sweep: RepairSweep) -> dict:
             "answer": answer, "cautions": cautions}
 
 
-def pick_check(target: float, solved: dict) -> dict:
+def pick_check(target: float, solved: dict, factor: float | None = None) -> dict:
     """What a solved slice of a sweep's pick says of it (ADR-0132, ADR-0136). `solved` is the slice's report in the file's units,
-    as `anisotropy_fea.repair_model` writes it; `target` is the load named, in the same units. The slice holds what the hand
+    as `anisotropy_fea.repair_model` writes it; `target` is the load named, in the same units, times the `factor` of safety where one is
+    stated. The slice holds what the hand
     calculation does not, the peel stress and every ply's stresses, so what reaches its limit first there may not be the
     adhesive's shear: the pick is held when that first limit is at or above the load named. No number is worked here beyond
     that comparison. A first limit within `MESH_MARK` of the load named is neither held nor not: a finer mesh may move the slice's
@@ -259,6 +282,7 @@ def pick_check(target: float, solved: dict) -> dict:
     bond, first = solved["bond"], solved.get("first")
     close = first is not None and abs(first["load"] - target) <= MESH_MARK * target
     holds = None if first is None or close else first["load"] >= target
+    named = "named" if factor is None else f"that keep the factor of safety of {factor:g}"
     words = [f"The pick solved as a slice under {shown(solved['load'])} {force}: largest bondline shear {shown(abs(bond['peak_shear']['value']))} {stress}, "
              f"largest peel stress {shown(bond['peak_peel']['value'])} {stress}."]
     if first is None:
@@ -268,10 +292,10 @@ def pick_check(target: float, solved: dict) -> dict:
         if first["what"] == "ply" and solved.get("first_ply"):
             came += f" ({solved['first_ply']['name']})"
         words.append(f"As the load grows, {came} first, at {shown(first['load'])} {force}.")
-        words.append(f"That is within {MESH_MARK * 100:g} % of the {shown(target)} {force} named, as far as a finer mesh may move a slice's number: "
+        words.append(f"That is within {MESH_MARK * 100:g} % of the {shown(target)} {force} {named}, as far as a finer mesh may move a slice's number: "
                      "too close to say whether the slice holds the pick." if close else
-                     f"That is at or above the {shown(target)} {force} named: the slice holds the pick." if holds else
-                     f"That is below the {shown(target)} {force} named: the slice does not hold the pick.")
+                     f"That is at or above the {shown(target)} {force} {named}: the slice holds the pick." if holds else
+                     f"That is below the {shown(target)} {force} {named}: the slice does not hold the pick.")
     return {"state": "solved", "holds": holds, "close": close, "first": first, "elastic_limit_load": solved.get("elastic_limit_load"), "peel_limit_load": solved.get("peel_limit_load"),
             "peak_shear": bond["peak_shear"], "peak_peel": bond["peak_peel"],
             "first_ply": None if not solved.get("first_ply") else {"name": solved["first_ply"]["name"], "load": solved["first_ply"]["load"]},

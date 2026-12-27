@@ -37,11 +37,12 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
-from . import new_plies, setup_tools, specialists, tool_list, typical_values
-from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
+from . import new_plies, safety_words, setup_tools, specialists, tool_list, typical_values
+from .planner import (ASK_WORDS, MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
-from .repair_load import LoadReason, load_read
+from .repair_load import LoadRead, LoadReason, load_read
+from .units_kept import asked_as, unit_reason as kept_reason
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
 REFUSALS = (ValueError, TypeError, KeyError, ArithmeticError)
@@ -240,6 +241,38 @@ def _places(words: str) -> list[tuple[Decimal, str | None, bool]]:
     return [(Decimal(m.group("number")), kind, bool(m.group("far") or m.group("tip"))) for m, kind in zip(found, kinds)]
 
 
+# A number stands for a percentage of the half span with no unit written only where nothing but the end, a stop or a word a sentence goes on with
+# follows it, and no part of the wing is named or counted by it. "1/2 of the span", "2 thirds", "3 bays", "rib 3", "2 chords" and "20 degrees" are asked for.
+_PLACE_ENDS = re.compile(
+    r"\s*(?:$|[;!?)\]]|[.,:](?!\s*\d)|\.\s|,\s|(?:%|percent\b|pct\b)|-\s*(?=[\d.])|(?:of|times|x)\s+(?:the\s+|its\s+)?(?:(?:wing|half|semi|full)(?:'s)?[\s-]*)*span\b"
+    r"|out\b(?!\s+of\b)|(?:and|or|to|through|until|up|then|with|so|but|from|on|at|in|for|by|while|where|when|as|is|past|beyond|before|after|along|across|over|only|instead|please|"
+    r"inclusive|measured|counted|outward|(?:out|in)board(?=\s*(?:$|[.,;]|(?:of|from|and|on)\b))|spanwise|span|half[\s-]span|semi[\s-]?span|b/2|run|check)\b)")
+_LEADS = (r"to|from|first|last|inner|outer|inboard|outboard|outermost|innermost|and|or|between|until|till|through|about|around|approximately|roughly|nearly|some|at|is|be|are|as|up|within|over|past|beyond|"
+          r"of|near|by|the|its|than|only|just|exactly|not|out|then|for|plus|minus|span|eta|x|y|z|location|percent|percentage|place|range|end|ends|start|starts|stop|stops")
+_SPAN_SAID = re.compile(r"\s*(?:of|times|x)\s+(?:the\s+|its\s+)?(?:(?:(?:wing|half|semi)(?:'s)?[\s-]*)*span|way)\b|\s*(?:out|outboard)\s+from\s+the\s+root\b")
+_PART_NAMED = re.compile(  # what stands before the number, where that is a name ("rib 3", "zone 3", "rib no. 3", "ribs 2 to 5") or the top of a fraction
+    rf"(?:\d\s*[/:]\s*|\b(?!(?:{_LEADS})\b)[a-z]+(?:\s+(?:station|position|location|number|no|nr)\b)*\.?\s*[-(#]*\s*(?:\d+\s*(?:to|and|through|-|,)\s*)?|\b(?:rib|bay|frame|panel|station|zone)s?\s*[:=(]\s*)$")
+# A share of something else than the half span the wing is stated by ("20 % of the chord", "20 % of the full span")
+_SHARE_OF = re.compile(rf"(?P<number>{_NUM})\s*(?:%|percent\b|per\s+cent\b|pct\b)?\s*of\s+(?:(?:the|its)\s+)?(?:(?:wing|local|root|tip|mean)(?:'s)?\s+)?(?:chord|(?:full|whole|entire|total|overall|tip[\s-]to[\s-]tip)\s+(?:wing\s*)?span)\b")
+_PLIES_AFTER = re.compile(r"\s+(?:(?:more|extra|new|additional|off|single|carbon|glass|cap|[±+-]*[\d.]+[\s-]?(?:°|deg(?:rees?)?|mm|in)?)[\s-]+){0,4}?(?:pl(?:y|ies)|layers?)\b")
+
+
+def _no_place(number: Decimal, words: str) -> str | None:
+    """What the words write where the number is no place along the span; None where they write it as one anywhere, or only as a count of plies."""
+    plain, other = _plain(words), None
+    for m in re.finditer(_NUM, plain):
+        if Decimal(m.group()) != number:
+            continue
+        if _PLIES_AFTER.match(plain, m.end()):  # "add 2 0-degree plies"
+            continue
+        before = _PART_NAMED.search(plain[:m.start()]) if not 0 < number < 1 else None  # no rib and no count is a share
+        if _SPAN_SAID.match(plain, m.end()) or not before and _PLACE_ENDS.match(plain, m.end()):
+            return None
+        after = re.compile(r"\s*[^\s.,;!?]+(?:\s+(?!and\b|to\b|run\b)[^\s.,;!?]+)?").match(plain, m.end())
+        other = other or (before.group() + m.group() if before else m.group() + (after.group() if after else ""))
+    return other
+
+
 def _span(text: Any, sentence: str, end: str, quote: str = "", wing: dict[str, Any] | None = None) -> tuple[Decimal | None, str | None]:
     """Where along the half span, as a percentage from the root: `root` or `tip` by the word, else a number the sentence writes, read by
     what it is written as: a percentage, a share of the span ("0.2 of the half span") or a length ("1 m"), which is worked out on the
@@ -259,6 +292,13 @@ def _span(text: Any, sentence: str, end: str, quote: str = "", wing: dict[str, A
         ways = {w for w in ways if w[0] is not None} or ways
         if ways:
             break
+    if not {kind for kind, _ in ways} - {None, "share"} and (reason := asked_as(
+            kept_reason(number, None, sentence, quote=quote, takes="length"), "Where is that along the half span, as a percentage or in the wing's own unit?")):
+        return None, f"its {what} {text!r}: {reason}"  # 20" and 2' are lengths, and no 20 % or 2 %
+    if other := next((m for m in _SHARE_OF.finditer(_plain(sentence)) if Decimal(m["number"]) == number), None):
+        return None, f"its {what} {text!r}: the sentence writes “{other.group()}”, which is no share of the half span: plan nothing and ask where that is, as a percentage of the half span"
+    if {kind for kind, _ in ways} <= {None, "share"} and (other := _no_place(number, sentence)):
+        return None, f"its {what} {text!r}: the sentence writes “{other}”, which is no percentage of the half span and no length: plan nothing and ask where that is, as a percentage of the half span"
     if not ways:
         return number, None
     if len(ways) > 1:
@@ -310,6 +350,7 @@ def _ply_change(tool: str, args: dict[str, Any], sentence: str, parts: list[str]
     if reason:
         reasons.append(reason)
     count, reason = _count(args.get("count"), sentence, "count of plies")
+    reason = reason or asked_as(kept_reason(Decimal(count or 0), None, sentence, quote=quote, takes="count", words=COUNT_WORDS), "How many plies is that?")  # "2 mm of plies" is no 2 plies
     if reason:
         reasons.append(reason)
     start, reason = _span(args.get("from"), sentence, "from", quote, wing)
@@ -729,6 +770,33 @@ def _no_unit(value: Decimal, unit: str | None, sentence: str) -> str | None:
     return f"{said}, and the step gives it {'with no unit' if unit is None else f'in {unit}'}"
 
 
+def _factor_as_load(value: Decimal, unit: str | None, message: str) -> str | None:
+    """Why a number a step takes as a load may be a factor's figure, by the page's own rule (lib/repair-load.ts; ADR-0136 amendment 14): the
+    message speaks of a factor, a margin or an allowance, and writes the number nowhere with the step's unit, or with the word load beside it in a
+    sentence that speaks of none. None where it is said to be a load, or where the message speaks of no factor at all."""
+    if not safety_words.may_state_factor(message):
+        return None
+    for sentence in (_plain(undotted(s)) for s in safety_words.sentences_of(message)):
+        for match in _NUMBER.finditer(sentence):
+            number = number_of(match.group())
+            if number is None or abs(number) != abs(value):
+                continue
+            line, after = line_load_unit(sentence[match.end():]), _UNIT_AFTER.match(sentence, match.end())
+            beside = f"{line[0]}/{line[1]}" if line else after.group(1) if after else None
+            if _unit_meant(beside) == _unit_meant(unit) if unit and beside else not unit and safety_words.said_as_load(sentence, match.start(), match.end()):
+                return None
+    return (f"the message speaks of a factor or a margin and does not say that {setup_tools._written(abs(value))} is a load: a load is written with its unit, or with the word "
+            "load beside it in a sentence of its own. A factor is never a load: leave the load as it is, or ask which load is meant")
+
+
+def _load_read(value: Decimal, unit: str | None, sentence: str, message: str | None = None) -> LoadRead:
+    """A step's load held to the unit the sentence writes with it (`load_read`), and refused where its number may be a factor's figure: that is asked
+    of the number and the unit as written, before the unit is converted. `message` is the sentence with its factor's words still in it."""
+    load = load_read(value, unit, sentence)
+    factor = None if load.reason else _factor_as_load(value, unit, message or sentence)
+    return load._replace(unit=None, reason=LoadReason(factor)) if factor else load
+
+
 # one step or ledge named by its number or its place, as the repair page's chat reads it (`namesOneStep` in lib/repair-chat.ts)
 _ONE_STEP = re.compile(r"\b(?:step|ledge)\s*(?:no\.?\s*|number\s+|#\s*)?(?:\d+(?![\d./]|\s*(?:mm|cm|m|in|inch|inches)\b|\s*\")|one|two|three|four|five|six)\b|"
                        r"\b(?:steps|ledges)\s+\d+\s*(?:,|and|&)\s*\d+\b|"
@@ -935,7 +1003,7 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
                 stated.append({"path": path, "value": float(value)})
             continue
         if path == "applied.load":  # its unit is never dropped (ADR-0136 amendment 16)
-            load = load_read(value, unit, sentence)
+            load = _load_read(value, unit, sentence)
             reasons += [load.reason] if load.reason else []
             stated.append({"path": path, "value": float(load.value), "unit": load.unit})
             continue
@@ -997,7 +1065,7 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
             return None, [f"{quantity or 'no quantity'} is not a quantity a change sets; they are {', '.join(SET_QUANTITIES)}"]
         value, reason = _number(args.get("value"), sentence, "value")
         if quantity == "load" and reason is None:  # its unit is never dropped (ADR-0136 amendment 16)
-            value, unit, reason = load_read(value, args.get("unit"), sentence)
+            value, unit, reason = _load_read(value, args.get("unit"), sentence)
             reasons += [reason] if reason else []
         else:
             unit, unit_reason = _unit(args.get("unit"), sentence)
@@ -1030,7 +1098,9 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
 
 
 def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, list[str]]:
-    """A step's sweep in the engine's form (`RepairSweep`), every number the sentence's; or why it cannot be made one."""
+    """A step's sweep in the engine's form (`RepairSweep`), every number the sentence's; or why it cannot be made one. A factor of safety the
+    sentence states, one read as one number, is read here in code and never taken from the step, and its figure is no load, size or count (ADR-0136 amendment 14)."""
+    whole, factor, sentence = sentence, safety_words.said_factor(sentence), safety_words.without_factor(sentence)
     quantity = args.get("quantity")
     if quantity not in SWEPT:
         return None, [f"{quantity or 'no quantity'} is not a quantity a sweep varies; they are {', '.join(SWEPT)}"]
@@ -1040,7 +1110,7 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
             continue
         value, reason = _number(args.get(name), sentence, name)
         if reason is None and name == "load":  # its unit is never dropped (ADR-0136 amendment 16)
-            value, unit, reason = load_read(value, args.get("load_unit"), sentence)
+            value, unit, reason = _load_read(value, args.get("load_unit"), sentence, whole)
             fields.update({} if unit is None else {"load_unit": unit})
         elif name == "load" and (unwritten := _unit(args.get("load_unit"), sentence)[1]):
             reasons += [reason, unwritten]
@@ -1065,6 +1135,8 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
         missing = _no_unit(Decimal(str(last)), None, sentence)
         if missing:
             reasons.append(missing)
+    if isinstance(factor, float):
+        fields["factor"] = factor
     if reasons:
         return None, reasons
     try:
@@ -1086,6 +1158,8 @@ def _sweep_line(sweep: RepairSweep, repair: dict[str, Any]) -> str:
         line += f" at {', '.join(listed[:-1])}{' and ' if len(listed) > 1 else ''}{listed[-1]} {sweep.unit or system[QUANTITIES[sweep.quantity][2]][1]}"
     if sweep.load is not None:
         line += f", picking by its rule the smallest repair whose adhesive is still elastic at {written(sweep.load)} {sweep.load_unit or system['N'][1]}"
+    if sweep.factor is not None:
+        line += f"{' times' if sweep.load is not None else ', with the load each allows at'} the factor of safety of {sweep.factor:g}"
     return line
 
 
@@ -1195,6 +1269,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     planned: list[tuple[int, str, Any, str, str | None]] = []  # (step, tool, its change, its sweep or its cut faces, its quote, its question)
     said: dict[int, list[str]] = {}  # where a description's value given in words comes from, by step
     ran: list[str] = []
+    factor_read = False  # whether the sweep counts the factor of safety the sentence states
     previous = None  # the tool of the step before, kept or refused
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
@@ -1272,12 +1347,20 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 refuse("the plan sweeps once")
                 continue
             ran.append("sweep")
+            if safety_words.said_factor(own) == "named":
+                # which factor the rows and the pick are held to changes every one of them: it is asked for, and nothing is planned without it
+                out.steps, out.reasons, out.question = [], [], safety_words.WHICH_FACTOR
+                return out
             sweep, reasons = _sweep(args, own)
             for reason in reasons:
                 refuse(reason)
                 ask_load(reason)
             if sweep is not None:
                 planned.append((index, tool, sweep, quote, None))
+                if sweep.factor is not None:  # counted in the sweep, so the words that state it alone are read
+                    factor_read = True
+                    out.unread = [u for u in out.unread if not safety_words.only_factor(u["quote"])]
+                out.unread = [u for u in out.unread if not safety_words.beside_settled(u["quote"], own, ASK_WORDS)]
             continue
         plies = ply_thicknesses(repair)
         change, reasons = _repair_change(tool, args, own, held_values(repair), plies)
@@ -1293,7 +1376,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     # swept, solved or answered with no change while the sentence asks for one no step makes: as a wing's and a coupon's
     changing = [entry for entry in planned if entry[1] in REPAIR_CHANGES or entry[1] == "use_pick"]
     out.reasons += run_leaves_out(out.unread, ran=len(planned) > len(changing), changes=bool(changing), refused=bool(out.reasons))
-    left = None if out.reasons else asked_unplanned(own, quotes_of(steps), out.unread, parts=True)  # as a coupon's (ADR-0144 amendment 31)
+    left = None if out.reasons else asked_unplanned(  # as a coupon's (ADR-0144 amendment 31)
+        own, quotes_of(steps), out.unread, parts=True, given=lambda start, stop: "sweep" in ran and (
+            factor_read and safety_words.only_factor(own[start:stop]) or safety_words.beside_settled(own[start:stop], own, ASK_WORDS)))
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
@@ -1347,7 +1432,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 line = REPAIR_LINES[tool]
                 if tool == "solve":
                     line += ", the cut faces bonded" if typed["cut_faces"] == "bonded" else ""
-                    line += ", and hold the sweep's pick to the load it names" if picked else ""
+                    line += f", and hold the sweep's pick to the load it names{' times the factor of safety' if found['sweep'].get('factor') else ''}" if picked else ""
                 kept.append(_step(0, "Solver", tool, line, quote=quote, change=typed))
             else:
                 kept.append(_step(0, "Report", tool, answer_line(asked), quote=quote, question=asked, change=typed))
