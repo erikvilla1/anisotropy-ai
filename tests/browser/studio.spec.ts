@@ -1867,6 +1867,17 @@ test("the guided chat asks one thing at a time, checks the setup itself, reads t
   expect([changed.ply_1, changed.ply_2, changed.ply_3, changed.ply_4, changed.ply_5]).toEqual([0, 90, 0, 90, undefined]);
   await expect(page.getByTestId("chat-spec")).toContainText("[0/90/0/90]s, 8 plies");
 
+  // a check asked at another load says it judged nothing there, and is not called ready (ADR-0099 amendment 20)
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("check it at twice the load");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
+  await expect(page.getByTestId("chat-check")).toHaveCount(3);
+  await expect(page.getByTestId("chat-check").last().locator("h4")).toHaveText("The setup is checked as it stands");
+  await expect(page.getByTestId("chat-check-unused")).toContainText("Nothing is judged at 2 × the load");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("check it");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
+  await expect(page.getByTestId("chat-check")).toHaveCount(4);
+  await expect(page.getByTestId("chat-check").last().locator("h4")).toHaveText("Ready to run");
+
   await page.getByTestId("chat-run").click();
   await expect(page.getByTestId("chat-result")).toBeVisible({ timeout: 30_000 }) // the first results render compiles the shaders, slow on CI's software GL, and the missed read adds a poll interval;
   expect((calls.solves[0] as { run_by: string }).run_by).toBe("A. Engineer");
