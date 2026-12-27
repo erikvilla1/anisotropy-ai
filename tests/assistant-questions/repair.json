@@ -1145,7 +1145,7 @@
     "kind": "result",
     "heading": "This mesh gives 1,164 N/mm in this model",
     "says": [
-     "This load may be too high, by about 10 % in the worst case found so far and possibly by more",
+     "This load may be too high, by about 11 % in the worst case found so far and possibly by more",
      "the repair breaks over the middle of the hole",
      "Not the repair's strength"
     ],

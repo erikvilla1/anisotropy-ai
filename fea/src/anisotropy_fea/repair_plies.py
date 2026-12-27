@@ -668,7 +668,7 @@ LONG_FOR_CRACK_WORDS = ("Some elements are too long for a crack in the bond to r
 
 # a run made before the whole slice was carried (ADR-0141 amendment 16) charged a break on the cut at the repair's middle its whole energy,
 # though its mirror image is the same break, and its load reads high (amendment 15). Said beside such a run's load, never a new one's
-MIDDLE_BREAK_WORDS = ("This load may be too high, by about 10 % in the worst case found so far and possibly by more: "
+MIDDLE_BREAK_WORDS = ("This load may be too high, by about 11 % in the worst case found so far and possibly by more: "
                       "the repair breaks over the middle of the hole, where this model gives a break more energy than it has.")
 
 
@@ -866,7 +866,6 @@ def headline(report: dict) -> str:
     held = (f"at least {panel['held']:.4g} {u['force']}" if panel["not_held"] is None or panel["why"] == "solves"
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
     return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it{', a share as high as that load may be' if middle else ''}."
-
 
 
 def patch_off_words(report: dict) -> str:
