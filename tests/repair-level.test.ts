@@ -218,3 +218,12 @@ test("a question at a load named is still held to the repair worked, and the loa
   const shear = ask("repair-solved", "What is the largest shear if we take 40 N/mm off the load?");
   assert.ok(shear.kind === "other-case" && whole(shear).includes("a load of 60 N/mm") && !whole(shear).includes("12.65"), whole(shear));
 });
+
+test("a word behind the load that no reader takes is quoted and asked about, and words of its place, kind and sense are not", () => {
+  for (const words of ["with 200 N/mm to spare", "with 200 N/mm from heat as well", "when 200 N/mm joins in", "with 40 N/mm not there", "if 200 N/mm is piled on", "with 40 N/mm diverted elsewhere", "with 200 N/mm of overload"]) {
+    const said = ask("repair-solved", `Is it still elastic ${words}?`);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, `${words}: ${said.heading}`);
+  }
+  for (const words of ["at 200 N/mm in flight", "at 200 N/mm of tension in the skin", "at 200 N/mm near the hole", "at 200 N/mm along x", "at 200 N/mm uniaxial load", "at 200 N/mm maximum", "when 200 N/mm acts on it", "at 200 N/mm, yes or no", "if 200 N/mm is applied to it"])
+    assert.equal(ask("repair-solved", `Is it still elastic ${words}?`).heading, "Yes, by hand: still elastic at 200 N/mm", words);
+});

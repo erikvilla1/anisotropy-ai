@@ -36,15 +36,16 @@ export function changesOfLoad(figure: string): (text: string) => LoadChange | nu
     String.raw`\b(?:rise|increase|growth|gain|jump|raise|climb|step|increment|addition|overload|bump|surcharge)\s+(?:in\s+(?:the\s+)?(?:\w+\s+)?(?:load|pull|push|tension)\s+)?of\s+${AMOUNT}`,
     String.raw`${AMOUNT}\s+(?:load\s+)?(?:increase|rise|jump|growth|overload|addition|increment|raise|step\s+up)\b`,
     String.raw`\b(?:plus|add(?:s|ed|ing)?(?:\s+(?:on|in))?|and\s+then|on\s+top\s+of\s+(?:that|this|it)\s*,?)\s+${AMOUNT}`, String.raw`\b${MORE}\s+(?:of\s+)?${AMOUNT}`, String.raw`\b(?:loads?|pull|push|tension|that|it|this)\s*\+\s*${AMOUNT}`,
+    String.raw`\b(?:with|under|at|has|have|take|carry|hold)\s+(?:both\s+)?(?:the|its|this|that)\s+(?:(?:stated|applied|present|current)\s+)?(?:load|pull|tension)\s+(?:and|with|together\s+with|as\s+well\s+as)\s+${AMOUNT}`,
     String.raw`\b${PUTS}\s+${AMOUNT}(?:\s+of\s+(?:load|pull|tension))?\s+(?:on\s+top|(?:on\s+to|onto|on)\s+(?:(?:the|its|that|this)\s+)(?:\w+\s+)?load)\b`,
-    String.raw`(?<!\bor\s+)${AMOUNT}(?:\s+of\s+(?:load|pull|push|force|tension|it|that))?${JOINED}\s+(?:of\s+)?(?<than>more|extra|higher|greater|larger|bigger|heavier|harder|stronger|further|additional|added|on\s+top|up|(?:above|over|beyond|past|in\s+excess(?:\s+of)?)${PLACE})\b`,
+    String.raw`(?<!\bor\s+)${AMOUNT}(?:\s+of\s+(?:load|pull|push|force|tension|it|that))?${JOINED}\s+(?:of\s+)?(?<than>more|extra|higher|greater|larger|bigger|heavier|harder|stronger|further|additional|added|(?:to\s+spare\s+)?on\s+top|up|(?:above|over|beyond|past|in\s+excess(?:\s+of)?)${PLACE})\b`,
   ], takes = [
     String.raw`\b${DOWN}\s+(?:${ITS}\s+)?(?:(?:down\s+)?by\s+)?${ALONE}${AMOUNT}`, String.raw`\b${DOWN}\b${GAP}\s(?:down\s+)?by\s+${AMOUNT}`, String.raw`\bdown\s+(?:by\s+)?${AMOUNT}`,
     String.raw`\b(?:drop|fall|decrease|reduction|cut|decline|loss|relief|cutback|dip|discount|lowering)\s+(?:in\s+(?:the\s+)?(?:\w+\s+)?(?:load|pull|push|tension)\s+)?of\s+${AMOUNT}`,
     String.raw`${AMOUNT}\s+(?:load\s+)?(?:decrease|reduction|drop|cut|fall|cutback|dip|step\s+down)\b`,
     String.raw`\b(?:minus|less|without|remov(?:e|es|ed|ing)|subtract(?:s|ed|ing)?|deduct(?:s|ed|ing)?|shed(?:s|ding)?|(?:tak(?:e|es|en|ing)|took|knock(?:s|ed|ing)?|cut(?:s|ting)?|trim(?:s|med|ming)?|shav(?:e|es|ed|ing)|com(?:e|es|ing)|eas(?:e|es|ed|ing)|back(?:s|ed|ing)?|let)\s+(?:off|away|out|down))\s+(?:by\s+)?${AMOUNT}`,
     String.raw`\b(?:loads?|pull|push|tension|that|it|this)\s+[-−–]\s+${AMOUNT}`,
-    String.raw`(?<!\bor\s+)${AMOUNT}${JOINED}\s+(?:of\s+(?:(?:(?:the|its|that)\s+)?(?:applied\s+|stated\s+)?load\s+|it\s+|that\s+)?)?${JOINED}\s*(?:(?:taken|knocked|removed|shaved|cut|trimmed|dropped|subtracted|deducted|shed|lifted|relieved|unloaded|gone|lost|goes|comes)\s*)?(?<than>off(?![\s-]+(?:the\s+)?(?:cent(?:re|er)|axis|set\b|side|angle))|away|out\s+of|less(?!\s+(?:the|its|a)\s+(?:cover|ply|patch|step|adhesive|glue))|lower|lighter|smaller|softer|gentler|down|(?:below|beneath|under(?=\s+(?:the|its|our|my|what|that|it|now|[0-9])\b)(?!\s+(?:[a-z]+\s+){0,3}(?:load\s+case|tension|compression)\b))${PLACE}|short(?:\s+of)?|shy(?:\s+of)?|fewer|removed|subtracted|deducted|taken|dropped|shed|gone|lost)\b`,
+    String.raw`(?<!\bor\s+)${AMOUNT}${JOINED}\s+(?:of\s+(?:(?:(?:the|its|that)\s+)?(?:applied\s+|stated\s+)?(?:load|pull|push|tension|force)\b\s*|it\s+|that\s+)?)?${JOINED}\s*(?:(?:taken|knocked|removed|shaved|cut|trimmed|dropped|subtracted|deducted|shed|lifted|relieved|unloaded|gone|lost|goes|comes)\s*)?(?<than>off(?![\s-]+(?:the\s+)?(?:cent(?:re|er)|axis|set\b|side|angle))|away|out\s+of|less(?!\s+(?:the|its|a)\s+(?:cover|ply|patch|step|adhesive|glue))|lower|lighter|smaller|softer|gentler|down|(?:below|beneath|under(?=\s+(?:the|its|our|my|what|that|it|now|[0-9])\b)(?!\s+(?:[a-z]+\s+){0,3}(?:load\s+case|tension|compression)\b))${PLACE}|short(?:\s+of)?|shy(?:\s+of)?|fewer|removed|subtracted|deducted|taken|dropped|shed|gone|lost)\b`,
     String.raw`\b${TAKES}\s+${AMOUNT}(?:\s+(?:of\s+(?:load|pull|tension|it|that)))?(?<than>\s+(?:from|off(?![\s-]+(?:the\s+)?(?:cent(?:re|er)|axis|side))|away|out))\b`,
   ];
   const held = new RegExp(String.raw`^\s*${HELD}`, "i"), than = new RegExp(`^${THAN}`, "i");
@@ -59,7 +60,7 @@ export function changesOfLoad(figure: string): (text: string) => LoadChange | nu
       return [{ words, sign, from, start, end, phrase: m[0] + (OF_IT.exec(text.slice(m.index + m[0].length))?.[0] ?? "") } as LoadChange];
     }).sort((a, b) => a.start - b.start || b.phrase.length - a.phrase.length); // the longest of one amount's readings holds its verb too
     // "lower the load to 40 N/mm more than ...": two readings of one amount that do not agree give no load
-    return found.length ? { ...found[0], from: found.some((f) => f.start === found[0].start && f.sign !== found[0].sign) ? "other" : found.filter((f) => f.start === found[0].start).some((f) => f.from === "other") ? "other" : "load" } : null;
+    return found.length ? { ...found[0], from: found.some((f) => f.start === found[0].start && f.sign !== found[0].sign && !found[0].phrase.includes(f.phrase.trim())) ? "other" : found.filter((f) => f.start === found[0].start).some((f) => f.from === "other") ? "other" : "load" } : null;
   };
   function measured(rest: string, word?: string): "load" | "other" {
     if (word && /^\s*(?:above|over|beyond|past|below|under|beneath|short\s+of|shy\s+of|out\s+of|off|from)\s*$/i.test(word)) return !/^\s+(?:the|its|our|my|an?|any|what|that|this|\d|[a-z]+\s+limit)/i.test(rest) || held.test(rest) ? "load" : "other";

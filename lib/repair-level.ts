@@ -110,6 +110,9 @@ function twoLevels(text: string, own: number | undefined): [string, string] | nu
   return null;
 }
 
+/** What may stand behind the load a question is asked at, up to the next clause: where it acts, its kind and its sense, and words that say nothing
+ * of its size. Any other word may make it a part of the load, or more than it ("200 N/mm from heat as well", "40 N/mm not there"). */
+const LOAD_ENDS = new RegExp(String.raw`^(?:\s*,?\s*(?:of|in|on|to|along|across|through|over|the|an?|this|that|these|it|its|our|my|both|each|either|any|repair|repaired|patch(?:ed)?|panel|plate|strip|laminate|joint|part|skin|structure|slice|loads?|loading|pull|push|tension|tensile|compression|compressive|force|line|running|applied|stated|static|steady|limit|ultimate|proof|design|working|service|level|case|flow|here|there|now|then|instead|too|still|yet|already|anywhere|everywhere|alone|only|today|total|overall|altogether|say|please|exactly|roughly|or\s+so|width|unit|length|x|y|axis|axial|direction|ends?|edges?|sides?|steps?|ledges?|middle|bond(?:line)?|adhesive|glue|cover|ply|plies|hole|cut|by\s+hand|thanks?|thank\s+you|mate|near|close\s+to|next\s+to|inside|outside|during|flight|cruise|taxi|your|opinion|uniform(?:ly)?|uniaxial(?:ly)?|axially|membrane|remote(?:ly)?|far(?:-field)?|field|nominal|average|mean|max(?:imum)?|peak|acts|acting|act|solved)\b)*\s*(?:$|[^a-z\s]|(?:and|or|but|with|without|if|when|while|where|whether|as|before|after|until|till|because|since|so|that|which|what|how|why|than|against|according|to(?=\s+[0-9])|at|under|for|by|per|times|multiplied|divided|doubled|tripled|quadrupled|halved|plus|minus|does|do|did|(?:is|are|was|be|has\s+been)(?=\s+(?:it|the|this|that|our|my|its|what|applied|put|placed|reached|stated|set|enough|still|on)\b)|will|would|can|could|has(?=\s+(?:it|the))|have(?=\s+(?:we|the))|stays?|holds?|using|given|assuming|both|either|even|rather|in\s+(?:hot|cold|dry|wet|the))\b)`, "i");
 const RANGED = new RegExp(String.raw`\b(?:from|between)\b|(?:${NUMBER_SOURCE}|${MULTIPLE})\s*(?:-|–|(?:down\s+|up\s+)?to)\s*${MULTIPLE}`, "i");
 const TWO_NAMED = "You name ";
 type Read = Pick<RepairAt, "plain" | "times" | "named" | "problem" | "sum" | "range">;
@@ -157,6 +160,9 @@ function readAgainst(level: AskedLevel, text: string, held: RepairHeld): Read | 
     const plain = own < 0 ? -size : size;
     return { plain, times: 1, named: plain, problem: null, sum: `the ${shown(own)} ${unitText(unit)} stated and ${said}` };
   }
+  // a word behind the load that no reader takes, "200 N/mm from heat as well": it may be put on the load stated, so no Yes and no No is given
+  const joined = own === undefined || same(value, Math.abs(own)) ? undefined : [...text.matchAll(new RegExp(LOAD_FIGURE, "gi"))].map((m) => [m[0], text.slice(m.index + m[0].length)]).find(([, behind]) => !LOAD_ENDS.test(behind));
+  if (joined) return none(`“${joined[0].trim()}${/^[^,.;:?!]*/.exec(joined[1])![0].trimEnd()}” is not read: it may be the whole load, or a change of the load stated. Give the load asked for as one number, in ${unitText(unit)}.`);
   const before = MULTIPLIED_FIGURE.exec(text), times = before ? multipleOf(before[1]) : own !== undefined && same(value, Math.abs(own) * level.times) ? 1 : level.times; // "at 200 N/mm, twice the load" says one load twice
   return { plain: signed(value * times), times, named: signed(value), problem: null };
 }

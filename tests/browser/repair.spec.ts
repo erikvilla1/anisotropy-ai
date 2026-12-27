@@ -1371,11 +1371,14 @@ test("asked at another load, the chat answers there where the page holds the run
   await playRepairs(page);
   await openExample(page);
   await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const less = await ask(page, "is it still elastic if we take 40 N/mm off the load?"); // a change of the load, never the load
+  await expect(less.getByTestId("repair-chat-heading")).toHaveText("Yes, by hand: still elastic at 60 N/mm");
   const two = await ask(page, "is it still elastic at 300 and 200 N/mm?"); // of two loads neither is taken without a word
   await expect(two.getByTestId("repair-chat-heading")).toHaveText("The adhesive reaches its elastic limit at 237.1 N/mm by hand");
   await expect(two).toContainText("You name 300 and 200 N/mm. Ask at one load at a time.");
   const shear = await ask(page, "what is the largest shear at twice the load?");
-  await expect(shear.getByTestId("repair-chat-heading")).toHaveText("Worked at 100 N/mm, not at 200 N/mm");
+  await expect(shear.getByTestId("repair-chat-heading")).toHaveText("This result is for a load of 100 N/mm"); // a stress is of the load solved (amendment 13)
+  await expect(shear).not.toContainText("12.65");
   // a load said before goes with the questions after it, and with the cards whose numbers it does not move
   await ask(page, "it must take 300 N/mm"); // offered as a change, and not applied
   const elastic = await ask(page, "is it still elastic?");
