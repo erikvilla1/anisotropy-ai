@@ -664,6 +664,9 @@ function partHeading(ask: Extract<WingAsk, { route: "wing-result" }>, report: Wi
   return { heading: v.yes === null ? alone : `${v.yes ? "Yes" : "No"}: ${words}`, line: [] };
 }
 
+/** The lowest margin of what the hand calculation checked, which stands under every answer about a way it does not check. */
+const lowestChecked = (report: WingReport): string | null => (report.governing ? `In what was checked: lowest margin ${marginText(report.governing.margin_ultimate)}, ${CHECK_WORDS[report.governing.check].toLowerCase()}, over the ${report.cases.length} cases run.` : null);
+
 /** What is said of a way of failing the wing is not checked for: that it is not, neither a yes nor a no, then what was found in what was
  * checked. Where the question names another wing too, that is said in place of this one's verdict. */
 function wayAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, wing: WingDescription | null, ways: readonly Way[] = ask.way?.ways ?? []): WingSaid {
@@ -673,11 +676,13 @@ function wayAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: Wing
   const worked = g && report.cases.find((c) => c.number === g.case && c.altitude === g.altitude)?.checks[g.check];
   const v = worked && comparesLevel(ask) ? wingVerdict(ask.verdict, worked, wing) : null, at = v?.at && worked && g ? atLevel({ ...v, yes: null }, worked, g.check) : null;
   const level = !at || other ? [] : [v!.unlike ? `${at.heading}. ${at.line}` : `Of what was checked, ${at.line.charAt(0).toLowerCase()}${at.line.slice(1)}`];
-  const found = other && wing ? [wingOtherCaseLines(other, wing).lines[0]] : g ? [`In what was checked: lowest margin ${marginText(g.margin_ultimate)}, ${CHECK_WORDS[g.check].toLowerCase()}, over the ${report.cases.length} cases run.`] : [];
+  const found = other && wing ? [wingOtherCaseLines(other, wing).lines[0]] : g ? [lowestChecked(report)!] : [];
   return said("result", words.heading, [words.line, ...(ways.some((way) => way.by) ? ["The finite element check works that: start it under the results."] : []), ...found, ...level, ...(ask.decides ? [DECIDED_BY_ENGINEER] : [])],
     { topic: "way", ways: ways.map((way) => way.name), ...(g && !other ? { margin: g.margin_ultimate } : {}) });
 }
 
+/** Words of something besides the ribs that could hold or fail. */
+const OF_ANOTHER_PART = /\b(?:wings?|skins?|webs?|spars?|caps?|flanges?|cores?|panels?|box|it|they|everything|anything|all\s+(?:parts|of\s+it)|the\s+rest|others?|parts?|structure|pl(?:y|ies)|stringers?)\b/i;
 /** The same with the finite element check of this wing: a rib's strength and flutter are its to answer, and a margin it finds short leads what
  * was checked. */
 function wayChecked(said: WingSaid, ask: Extract<WingAsk, { route: "wing-result" }>, check: WingFeReport, report: WingReport | null, wing: WingDescription | null): WingSaid {
@@ -688,7 +693,8 @@ function wayChecked(said: WingSaid, ask: Extract<WingAsk, { route: "wing-result"
   if (worked.some((way) => way.by === "rib")) {
     const low = Math.min(...ribs), level = ask.verdict?.level, plain = !level || !namesLevel(level);
     const unread = leftOfWing((ask.text ?? "").replace(/\b(?:(?:the|any|all|a|of|its)\s+)*ribs?\b/gi, "the wing"), { of: "wing", holds: low >= 0, member: null, caps: false }).length > 0; // a word not understood gets no yes and no no
-    const so = plain && !unread && !left.length ? ask.verdict?.so : null;
+    const more = OF_ANOTHER_PART.test((ask.text ?? "").replace(/\bwing(?:['’]?s)?\s+(?=ribs?\b)/gi, "")); // a yes of the ribs would be read as one of the skins too
+    const so = plain && !unread && !more && !left.length ? ask.verdict?.so : null;
     const words = `rib strength ${marginText(low)} by the finite element check`;
     found.push(so === "holds" ? `${low < 0 ? "No" : "Yes"}: ${words}` : so === "fails" ? `${low < 0 ? "Yes" : "No"}: ${words}` : `${capital(words)}, at ultimate load`);
   }
@@ -696,9 +702,9 @@ function wayChecked(said: WingSaid, ask: Extract<WingAsk, { route: "wing-result"
     const slow = speeds.length ? speeds.reduce((a, b) => (b.speed! < a.speed! ? b : a)) : null, u = check.units;
     found.push(slow ? `Lowest flutter speed ${shown(slow.speed)} ${unitText(u.speed)} by the finite element check` : "No flutter found by the finite element check at the altitudes run");
   }
-  const short = feShort(check), base = left.length || !found.length ? wayAnswer({ ...ask, way: { ...ask.way, ways: left } }, report, wing, left) : null;
+  const short = feShort(check), all = wayAnswer({ ...ask, way: { ...ask.way, ways: left } }, report, wing, left), base = left.length || !found.length ? all : null;
   const falls = short ? [`By the finite element check it falls short: ${short.what} ${marginText(short.margin)}.`] : [];
-  if (!base) return { ...said, heading: found[0], lines: [...found.slice(1).map((line) => `${line}.`), ...falls], data: { topic: "way", ways: [] } };
+  if (!base) return { ...said, heading: found[0], lines: [...found.slice(1).map((line) => `${line}.`), ...falls, ...[lowestChecked(report)].filter((line) => line !== null && !all.lines.includes(line)) as string[], ...all.lines.slice(1)], data: { topic: "way", ways: [] } };
   return { ...base, lines: [base.lines[0], ...found.map((line) => `${line}.`), ...falls, ...base.lines.slice(1)] };
 }
 

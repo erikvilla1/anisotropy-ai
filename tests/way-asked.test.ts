@@ -181,6 +181,19 @@ test("a rib that says where is a place: the part asked about is answered, never 
   for (const text of ["Do the ribs hold?", "Does the root rib hold?", "Will any of the ribs break?", "Are the ribs ok?", "Is the rib strong enough?", "Do the wing's ribs hold?", "Does it fail in a rib?", "What is the margin of the ribs?", "Do ribs 1 and 2 hold?"]) assert.equal(ask("wing", text).heading, "A rib breaking is not checked by hand", text);
 });
 
+test("the ribs or flutter asked of with another part: what was checked by hand stands beside the check's number, and there is no yes", () => {
+  const low = structuredClone(WING); for (const c of low.report.cases) c.checks["skin plies"].margin_ultimate = -0.3;
+  low.report.passes = false; low.report.governing = { ...low.report.governing!, check: "skin plies", margin_ultimate: -0.3 };
+  const say = (text: string) => { const asked = readWingAsk(text); return withCheck(wingAnswer(asked, low.report, low.wing), asked, CHECK, low.wing, low.report); };
+  for (const text of ["Does the wing hold and do the ribs hold?", "Do the ribs and the skins hold?", "Does the skin fail in the rib region?", "Do the ribs hold, and is it safe?", "Does the wing hold and does it flutter?", "Do the ribs hold?", "Does it flutter?", "Does the skin fail in the rib area?", "If the ribs hold, does the wing hold?", "Does it hold without flutter?", "Does it flutter if it were aluminium?"]) {
+    const said = say(text);
+    assert.ok([said.heading, ...said.lines].some((line) => line.includes("−0.300")), text);
+    if (!/^Do the ribs hold\?$/.test(text)) assert.doesNotMatch(said.heading, /^Yes\b/, text);
+  }
+  assert.match(say("Do the ribs hold?").heading, /^Yes: rib strength/);
+  assert.match(say("Do the wing's ribs hold?").heading, /^Yes: rib strength/);
+});
+
 test("a word of the list that means something else names no way", () => {
   for (const text of ["Do all the plies through the thickness hold?", "Does it fail in shear through the 45 plies?", "Does Tsai-Wu yield a failure?"]) assert.doesNotMatch(ask("results", text).heading, /not checked/, text);
 });
