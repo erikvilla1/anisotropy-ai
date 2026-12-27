@@ -4,6 +4,7 @@
  * why, the formulas, then how they follow, what each letter is and what is left out. Every formula is the engine's, as the plan's step holds it. */
 
 import dynamic from "next/dynamic";
+import { FACTOR_NOT_COUNTED } from "@/lib/joint";
 import { drawnLetter, IN_LETTERS, lettered, type FormulaPart, type FreeBody, type JointFormula } from "@/lib/joint-formula";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { AnswerCard } from "./answer-card";
@@ -65,7 +66,7 @@ function Letters({ formula }: { formula: JointFormula }) {
 
 export function JointFormulaCard({ formula }: { formula: JointFormula }) {
   return (
-    <AnswerCard testId="joint-formula-card" answers={[{ lead: formula.lead, second: null, rest: [formula.why] }]} method={formula.method ?? IN_LETTERS}
+    <AnswerCard testId="joint-formula-card" answers={[{ lead: formula.lead, second: null, rest: [...(formula.method ? [FACTOR_NOT_COUNTED] : []), formula.why] }]} method={formula.method ?? IN_LETTERS}
       figures={<>{formula.freeBody ? <FreeBodyDrawn body={formula.freeBody} /> : null}<Results formula={formula} /></>}
       folds={[
         { title: "How it follows", testId: "joint-formula-steps", body: <ol className="ac-derivation">{formula.steps.map((step) => <li key={step.title}><strong><Lettered text={step.title} /></strong><p><Lettered text={step.text} /></p><Lines latex={step.latex} /></li>)}</ol> },

@@ -38,6 +38,7 @@ test("a joint stated in the opening chat goes to its page and is worked at once:
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/workspace\/bolted/);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^The joint fails at [\d,.]+\sN\/mm, by /);
+  await expect(page.getByTestId("bolted-card-solved")).toHaveText(/^Solved for: double shear, plate 7\smm, straps 4\smm, 1 row of 8\smm bolts, 36\smm apart across the load\.$/);
   expect(sent.plans).toEqual([{ ask, bolted: {} }]);
   expect(sent.approvals).toHaveLength(1);
   await expect(page.getByTestId("bolted-drawing")).toBeVisible();
@@ -54,6 +55,7 @@ test("several rows show the load on each bolt, the half-joint method beside it; 
   await open(page);
   await say(page, fixture("rows").proposed.ask);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^Rows 1 and 4 carry the most/);
+  await expect(page.getByTestId("bolted-card").locator(".ac-method")).toContainText("Taken for granted: straight rows, not staggered");
   await expect(page.getByTestId("bolted-card-taken")).toHaveText(/^3,000\slb\/in taken as the load on the whole joint, all its bolts and both outer plates together\.$/);
   await expect(page.getByTestId("bolted-card-values")).toBeVisible(); // the values by name, with nothing pressed
   const graph = page.getByTestId("bolt-loads");
@@ -191,6 +193,35 @@ test("holes near a plate's end with no shear strength stated: the load is the mo
   await expect(cards(page).last().getByText(/shear-out behind the holes of both plates is not checked/).first()).toBeVisible();
 });
 
+for (const [what, quote, ends, then] of [
+  ["a factor of safety an answer does not count leaves no plain yes, nor do the button and the message after it, until one is stated", "the safety factor should be 2", { settled_by: 2 }, /^With the factor of safety of 2, it carries your /],
+  ["a strength the message lowers stays not counted when a factor of safety is stated after it", "the strengths are reduced by 20 %", {}, /^The margin of safety is .* with the factor of safety of 2, but part of what you wrote is not counted$/]] as const) test(what, async ({ page }) => {
+  await play(page, []);
+  const loads = JSON.parse(readFileSync("tests/fixtures/planner/bolted-loads.json", "utf-8"));
+  const of = loads.proposed.steps.find((s: { tool: string }) => s.tool === "describe"), last = loads.proposed.steps.at(-1), asks = { ...last, change: { ...last.change, asks: "failure", question: "Does it hold?" }, quote: "Does it hold?" };
+  const steps = [[of, asks], [asks], [{ ...of, change: { ...of.change, whole: false, stated: [{ path: "safety.factor", value: 2, unit: null }] } }, asks]], unread = [[{ quote, reason: "no_factor", ...ends }], [], []];
+  const report = { ...loads.approved.report, at_most: false, unchecked: [], asks: [], not_checked: [] }, stated = { ...report, safety: { factor: 2, allows: 1, margin: 0.225, kept: true } };
+  let turn = -1;
+  await page.route(/\/v1\/workspace\/bolted-plans(\/[^/]+\/approve)?$/, (route) => {
+    const approve = route.request().url().endsWith("/approve");
+    if (!approve) turn++;
+    const plan = { ...(approve ? loads.approved.plan : loads.proposed), steps: steps[turn], unread: unread[turn] };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(approve
+      ? { ...loads.approved, plan, compared: {}, report: turn < 2 ? report : stated, bolted: turn < 2 ? loads.approved.bolted : { ...loads.approved.bolted, safety: { factor: 2 } } } : plan) });
+  });
+  await open(page);
+  const leads = page.getByTestId("bolted-card-lead");
+  await say(page, `${loads.proposed.ask} And ${quote}. Does it hold?`);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
+  await expect(page.getByTestId("not-answered")).toContainText(quote);
+  await say(page, "Does it hold?");
+  await expect(leads).toHaveCount(2);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
+  await say(page, "The safety factor is 2. Does it hold?");
+  await expect(leads).toHaveCount(3);
+  await expect(leads.last()).toHaveText(then);
+});
+
 test("a plate given another stiffness says that its old strengths are still used, over the message box, until the change is undone", async ({ page }) => {
   const row = fixture("row"), changed = JSON.parse(JSON.stringify(row)) as Fixture & { proposed: { steps: { tool: string; change: Record<string, unknown> }[] } };
   const inner = (changed.approved.bolted.members as Record<string, Record<string, unknown>>).inner, strength = inner.tension_strength as number;
@@ -212,4 +243,85 @@ test("a plate given another stiffness says that its old strengths are still used
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await page.getByTestId("bolted-undo").click();
   await expect(warning).toHaveCount(0);
+});
+
+/** Plays the server for one joint: each message in turn gets the plan given for it, and the joint is worked as it was unless the turn changes it. */
+type Step = { tool: string; quote?: string; change: Record<string, unknown> };
+type Turn = { asks: string; describe?: Record<string, unknown>; unread?: unknown[]; bolted?: Record<string, unknown> };
+async function talkOf(page: Page, name: string, turns: Turn[]): Promise<{ plans: Sent[]; approvals: Sent[]; ask: string }> {
+  const { proposed, approved } = fixture(name) as Fixture & { proposed: { steps: Step[] } }, sent = { plans: [] as Sent[], approvals: [] as Sent[], ask: proposed.ask };
+  const state = proposed.steps.find((s) => s.tool === "describe")!, answer = proposed.steps.find((s) => s.tool === "answer")!;
+  await play(page, []);
+  await page.route(/\/v1\/workspace\/bolted-plans(\/[^/]+\/approve)?$/, (route) => {
+    const approve = route.request().url().endsWith("/approve");
+    (approve ? sent.approvals : sent.plans).push(route.request().postDataJSON() as Sent);
+    const turn = turns[sent.plans.length - 2]; // the first message states the joint
+    const steps = !turn ? proposed.steps : [...(turn.describe ? [{ ...state, change: { ...state.change, ...turn.describe } }] : []), { ...answer, change: { ...answer.change, asks: turn.asks, question: sent.plans.at(-1)!.ask } }];
+    const plan = { ...(approve ? approved.plan : proposed), ask: sent.plans.at(-1)!.ask, steps, unread: turn?.unread ?? [] };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(approve ? { ...approved, plan, compared: {}, bolted: turn?.bolted ?? approved.bolted } : plan) });
+  });
+  await open(page);
+  await say(page, sent.ask);
+  await expect(cards(page)).toHaveCount(1);
+  return sent;
+}
+
+test("a question of another joint gets no number and nothing is worked; one of this joint is answered, and the page's own buttons still are", async ({ page }) => {
+  const sent = await talkOf(page, "row", [{ asks: "failure" }, { asks: "failure" }, { asks: "failure" }]);
+  await say(page, "What load does it fail at with 10 mm bolts?");
+  const held = page.getByTestId("bolted-chat-answer").last();
+  await expect(held).toHaveAttribute("data-kind", "said");
+  await expect(held.locator("h4")).toHaveText("This result is for the joint as it was worked");
+  await expect(held).toContainText(/a bolt diameter of 10\smm/);
+  await expect(held).toContainText(/The joint worked: .*8\smm bolts/);
+  await expect(held).not.toContainText(/N\/mm/); // no load of the joint that was worked
+  expect(bannedIn(await held.innerText())).toEqual([]);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await say(page, "What load does it fail at if the straps are steel?");
+  await expect(page.getByTestId("bolted-chat-answer")).toHaveCount(3);
+  await expect(page.getByTestId("bolted-chat-answer").last()).toContainText(/steel/);
+  await expect(cards(page)).toHaveCount(1);
+  expect(sent.plans).toHaveLength(3);
+  expect(sent.approvals).toHaveLength(1); // only the joint itself
+  await say(page, "What load does it fail at with the 8 mm bolts?");
+  await expect(cards(page)).toHaveCount(2);
+  await expect(page.getByTestId("not-answered")).toHaveCount(0);
+  expect(sent.approvals).toHaveLength(2);
+  await page.getByTestId("bolted-next").getByRole("button").first().click();
+  await expect(cards(page)).toHaveCount(3);
+  await expect(page.getByTestId("bolted-card-values")).toHaveCount(3); // every answer says the values it was worked with
+});
+
+test("a joint stated again with the values it has is no change: a question of another one is held back there too, and one of this joint is answered", async ({ page }) => {
+  const again = { whole: false, stated: [{ path: "bolt.diameter", value: 8, unit: "mm" }] };
+  const sent = await talkOf(page, "row", [{ asks: "failure", describe: again }, { asks: "failure", describe: again, unread: [{ quote: "8 mm bolts", reason: "held_already" }] }]);
+  await say(page, "With the 8 mm bolts, what load does it fail at if the plate is 10 mm thick?");
+  await expect(page.getByTestId("bolted-chat-answer").last()).toContainText(/10\smm/);
+  await expect(page.getByTestId("bolted-chat-answer").last()).toHaveAttribute("data-kind", "said");
+  await expect(cards(page)).toHaveCount(1);
+  await say(page, "With the 8 mm bolts, what load does it fail at?");
+  await expect(cards(page)).toHaveCount(2);
+  await expect(page.getByTestId("not-answered")).toHaveCount(0); // its own number said back is nothing left out
+  expect(sent.approvals).toHaveLength(3);
+});
+
+const LOWERED = "the strengths are reduced by 20 %", NOT_COUNTED = /part of what you wrote is not counted/i;
+for (const [what, before, held] of [
+  ["a message held back leaves what an earlier one did not count on the answers after it", [{ asks: "failure", describe: { whole: false, stated: [] }, unread: [{ quote: LOWERED, reason: "no_factor" }], bolted: undefined }], []],
+  ["a strength lowered in a message that is held back is not counted in the answers after it either", [], [{ quote: LOWERED, reason: "no_factor" }]]] as [string, Turn[], unknown[]][]) test(what, async ({ page }) => {
+  const table = JSON.parse(JSON.stringify(fixture("row").approved.bolted)) as Record<string, unknown>;
+  const changed = { ...table, applied: { ...(table.applied as object | undefined), load: 100 } };
+  const first = before.map((turn) => ({ ...turn, bolted: changed })), now = first.length ? changed : table;
+  await talkOf(page, "row", [...first, { asks: "failure", unread: held, bolted: now }, { asks: "failure", bolted: now }]);
+  const answer = page.getByTestId("bolted-chat-answer");
+  if (first.length) { await say(page, `The load is 100 N/mm and ${LOWERED}. Does it hold?`); await expect(cards(page)).toHaveCount(2); await expect(cards(page).last()).toContainText(NOT_COUNTED); }
+  const worked = await cards(page).count();
+  await say(page, held.length ? `Now ${LOWERED}. Does it hold?` : "Does it hold with 10 mm bolts?");
+  await expect(answer).toHaveCount(worked + 1);
+  await expect(answer.last()).toHaveAttribute("data-kind", "said");
+  await say(page, "Does it hold?");
+  await expect(cards(page)).toHaveCount(worked + 1);
+  await expect(cards(page).last()).toContainText(NOT_COUNTED);
+  await page.getByTestId("bolted-next").getByRole("button").first().click();
+  await expect(cards(page)).toHaveCount(worked + 2);
 });

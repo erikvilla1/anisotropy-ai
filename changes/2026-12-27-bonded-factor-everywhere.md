@@ -1,0 +1,1 @@
+Fixed: every card and value of a bonded joint says that no factor of safety is in its numbers and how to count one, the card of what would lower the largest stress too, however the message words the factor (ADR-0184).
