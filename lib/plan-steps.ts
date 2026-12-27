@@ -144,13 +144,10 @@ export function runLists(plan: Pick<Plan, "also_uses" | "not_used" | "steps">): 
   const also = plan.also_uses ?? [], unused = plan.not_used ?? [];
   if (!also.length && !unused.length) return null;
   const uses = also.filter((u) => !FOLDED.includes(u.how)).map((u) => u.says);
-  const counted = (how: string, one: string, many: string) => {
-    const n = also.filter((u) => u.how === how).length;
-    return n ? [`${n} ${n === 1 ? one : many}`] : [];
-  };
-  const counts = [...counted("library", "library value", "library values"), ...counted("standard", "standard setting", "standard settings")].join(" and ");
+  const folded = also.filter((u) => FOLDED.includes(u.how));
+  const named = [["library", "the library's values"], ["standard", "standard settings"]].filter(([how]) => folded.some((u) => u.how === how)).map(([, words]) => words);
   const runs = plan.steps.some((s) => s.role === "Solver" && s.tool !== "check");
-  return { uses, folded: counts ? { summary: uses.length ? `And ${counts}` : `The run also uses ${counts}`, lines: also.filter((u) => FOLDED.includes(u.how)).map((u) => u.says) } : null,
+  return { uses, folded: folded.length ? { summary: `${uses.length ? "And" : "The run also uses"} ${named.join(" and ")} (${folded.length})`, lines: folded.map((u) => u.says) } : null,
     unusedHeading: `You said, and the ${runs ? "run" : "plan"} does not use`,
     unused: unused.map((words) => words.replace(/^[a-z]+\b/, (first) => first[0].toUpperCase() + first.slice(1))) };
 }

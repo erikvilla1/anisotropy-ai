@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
+import { planCase, planCount, planDrawing, planPastJobs, runLists, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
 import { readPlanApproval, readPlanOutput, type JobStatus } from "../lib/studio-api";
 import type { QaReading } from "../lib/plan-qa";
 
@@ -103,4 +103,20 @@ test("a plan says which past jobs it was read beside, by name and day closed, an
   const read = readPlanOutput({ ...proposed, past_jobs: [vent, { name: "no job" }, "x", { job: "4c", name: 7, closed: null }] });
   assert.deepEqual(read.past_jobs, [vent, { job: "4c", name: null, closed: null }]);
   assert.deepEqual(readPlanOutput(proposed).past_jobs, []);
+});
+
+test("a part's plan says what the run also uses and what the message says that it does not, and never drops a line (ADR-0251)", () => {
+  const plan = readPlanOutput(planner("part-plan-run-lists"));
+  const said = runLists(plan)!;
+  assert.deepEqual(said.uses.map((line) => line.replace(/, kept from before$/, "")), ["A 2 kN pull (+x) on the end at x = 200 mm", "Clamped on the end at x = 0 mm",
+    "The layup of W1: IM7 / 8552 [0/90]2s, 0.18288 mm a ply, 0 degrees along x"]);
+  assert.equal(said.folded?.summary, "And the library's values and standard settings (3)");
+  assert.equal(said.unusedHeading, "You said, and the run does not use");
+  assert.deepEqual(said.unused, ["Wet", "Safety factor of 1.5"]);
+  // only folded lines: one line alone; nothing at all: no list, as every plan kept before the lists reads
+  assert.equal(runLists({ ...plan, also_uses: plan.also_uses.slice(3), not_used: [] })?.folded?.summary, "The run also uses the library's values and standard settings (3)");
+  assert.equal(runLists(readPlanOutput(planner("plan-proposed"))), null);
+  // a plan with no run says so of itself, and a way the page does not know stands open
+  assert.equal(runLists({ ...plan, steps: plan.steps.filter((s) => s.role !== "Solver") })?.unusedHeading, "You said, and the plan does not use");
+  assert.deepEqual(runLists(readPlanOutput({ ...planner("part-plan-run-lists"), also_uses: [{ how: "a new way", says: "A value" }] }))?.uses, ["A value"]);
 });

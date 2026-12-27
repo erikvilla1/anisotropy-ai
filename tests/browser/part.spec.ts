@@ -786,6 +786,30 @@ test("a plan read beside the engineer's past jobs names them on its card, a ques
   expect(JSON.stringify(asked.plans)).not.toContain("Vent cover"); // the page sends no past job: the service reads the engineer's own
 });
 
+test("a plan's card shows the old load and the words the run leaves out before the approval, and no longer after it (ADR-0251)", async ({ page }) => {
+  const asked = await api(page, PANEL, [planner("part-plan-run-lists")], planner("part-approve-run-lists"));
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, "Add 10 kPa on the top, wet, with a safety factor of 1.5, and solve it");
+  const card = page.getByTestId("plan-card").last();
+  await expect(card).toHaveAttribute("data-state", "proposed");
+  const uses = card.getByTestId("plan-also-uses"), unused = card.getByTestId("plan-not-used");
+  await expect(uses.locator("h5")).toHaveText("The run also uses");
+  await expect(uses.locator(":scope > ul > li").first()).toHaveText("A 2 kN pull (+x) on the end at x = 200 mm, kept from before");
+  await expect(unused.locator("h5")).toHaveText("You said, and the run does not use");
+  await expect(unused.locator("li")).toHaveText(["Wet", "Safety factor of 1.5"]);
+  const folded = card.getByTestId("plan-also-folded");
+  await expect(folded.locator("li").first()).toBeHidden();
+  if (process.env.PART_SHOTS) await card.screenshot({ path: `${process.env.PART_SHOTS}/run-lists.png` });
+  await folded.locator("summary").click();
+  await expect(folded.locator("li")).toHaveCount(3);
+  if (process.env.PART_SHOTS) await card.screenshot({ path: `${process.env.PART_SHOTS}/run-lists-open.png` });
+  await card.getByTestId("plan-approve").click();
+  await expect.poll(() => asked.approvals.length).toBe(1);
+  await expect(card.getByTestId("plan-also-uses")).toHaveCount(0);
+  await expect(card.getByTestId("plan-not-used")).toHaveCount(0);
+});
+
 test("a question of rules or theory is answered from our pages, a section that names a tool left out; a sentence of a change is still planned (ADR-0127 amendment 1)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

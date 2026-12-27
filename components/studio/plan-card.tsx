@@ -10,6 +10,7 @@ import { resultOffer } from "@/lib/result-question";
 import { answersDue, planCase, planCount, planDrawing, planPastJobs, runLists, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, readAt, whyLines } from "@/lib/result-why";
+import { keepUnits } from "@/lib/number-format";
 import { plannedAnswer } from "@/lib/studio-answer";
 import { printed } from "@/lib/studio-colors";
 import { customerText } from "@/lib/studio-copy";
@@ -249,20 +250,20 @@ function RunLists({ plan }: { plan: Plan }) {
   if (!said) return null;
   const folded = said.folded ? (
     <details className="chat-details" data-testid="plan-also-folded"><summary>{said.folded.summary}</summary>
-      <ul>{said.folded.lines.map((line) => <li key={line}>{line}</li>)}</ul>
+      <ul>{said.folded.lines.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul>
     </details>
   ) : null;
   return (
     <>
       {said.uses.length ? (
         <section className="plan-list" data-testid="plan-also-uses"><h5>The run also uses</h5>
-          <ul>{said.uses.map((line) => <li key={line}>{line}</li>)}</ul>
+          <ul>{said.uses.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul>
           {folded}
         </section>
       ) : folded}
       {said.unused.length ? (
         <section className="plan-list" data-testid="plan-not-used"><h5>{said.unusedHeading}</h5>
-          <ul>{said.unused.map((line, i) => <li key={`${line}-${i}`}>{line}</li>)}</ul>
+          <ul>{said.unused.map((line, i) => <li key={`${line}-${i}`}>{keepUnits(line)}</li>)}</ul>
         </section>
       ) : null}
     </>
