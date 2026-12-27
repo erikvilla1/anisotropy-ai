@@ -162,6 +162,13 @@ _HOLE_PLACE = re.compile(r"^\W*(?:(?:its|their|the)\s+cent(?:re|er)s?\s+(?:is\s+
 _POINTS_BACK = re.compile(r"\b(?:it|that|this|these|those|(?:the|this)\s+(?:line\s+)?(?:load|force|tension|pull)|loaded)\b", re.I)
 
 
+_LAYER = r"(?:single\s+)?(?:ply|plies|layers?|lamina|faces?|skins?|laminates?|plates?)\b"
+_PER_LAYER = re.compile(rf"\b(?:per|each|every|for\s+(?:one|a\s+single))\s+{_LAYER}", re.I)  # "All loads are per ply.": the load is another one
+_RESULT_IN_EACH = re.compile(rf"\b(?:stress(?:es)?|strains?|margins?|factors?|ratios?)\b[^,;]*?\b(?:in|of|for|at)\s+(?:each|every)\s+{_LAYER}", re.I)
+_TO_THE_HOLE = re.compile(  # the hole as the end of the load, or "at the hole" of no result
+    r"\b(?:above|below|from|to|at)\s+(?:the|its)\s+(?:\w+\s+)?hole\b|\b(?:start(?:s|ing)?|stop(?:s|ping)?|end(?:s|ing)?|peak(?:s|ing)?|highest)\b[^,;]*\bhole\b", re.I)
+
+
 def _of_a_hole(text: str, pieces: list[_Piece], at: int) -> bool:
     """Whether the clause runs on from a hole of its own sentence, with only the hole's places between ("two holes on its center line, 60 mm and 180 mm from the left end")."""
     if not _HOLE_PLACE.match(text[pieces[at].start:pieces[at].end]):
@@ -226,6 +233,8 @@ def _says_more(text: str, pieces: list[_Piece], spot: _Spot, sizes: dict[str, fl
         part = text[piece.start:piece.end]
         if i == spot.piece or _KIND_WORDS.match(part) or _MATTER.match(part) or i < spot.piece and _AXES.match(part) or piece.sentence != pieces[spot.piece].sentence and _of_a_hole(text, pieces, i):
             continue
+        if _PER_LAYER.search(_RESULT_IN_EACH.sub(" ", part)) or _TO_THE_HOLE.search(part) and not _QUESTION.search(part):
+            return True
         before = i < spot.piece
         load = any((unit := _unit_beside(text, m.end())) and (_related(unit[0], "force") or _related(unit[0], "pressure")) for m in _NUMBER.finditer(text, piece.start, piece.end))
         named = load and bool(_names(part)) or bool(_HOLDS.search(part))  # another load on its own region, or a hold
