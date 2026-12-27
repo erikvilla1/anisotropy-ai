@@ -448,7 +448,7 @@ for (const [name, id] of [["row", "bolted-card"], ["holes", "bolted-compare"], [
     const line = page.getByTestId(`${id}-check`).first(), table = fixture(name).approved.bolted as { members: Record<string, Record<string, number>>; bolt: Record<string, number> };
     await expect(line).toBeVisible();
     const text = (await line.innerText()).replace(/\s/g, " "), held = [...Object.values(table.members), table.bolt].flatMap((part) => ["tension", "bearing", "shear"].flatMap((kind) => (typeof part[`${kind}_strength`] === "number" ? [[kind, part[`${kind}_strength`]] as const] : [])));
-    expect(text).toMatch(/^Check that .*these strengths are yours: /);
+    expect(text).toMatch(/^(?:Every load here is on [^.]+\. )?Check that .*these strengths are yours: /); // what the loads are on comes first (amendment 12)
     expect(held.length).toBeGreaterThan(0);
     for (const [kind, value] of held) expect(text).toMatch(new RegExp(`${Number(value.toPrecision(4)).toLocaleString("en-US")} \\S+ in ${kind}`)); // read from the joint's own table
     expect(await line.evaluate((e) => e.closest("details") === null && e.scrollWidth <= e.clientWidth + 1)).toBe(true);
