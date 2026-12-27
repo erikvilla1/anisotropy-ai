@@ -323,6 +323,9 @@ class Checked:
     # what to ask the engineer when the model's second try still leaves out a value the work cannot be done without: a question made by code
     # of the values that are missing, asked instead of refusing the plan (ADR-0184 amendment 31)
     asking: str | None = None
+    # `asking` is put to the engineer at once: a word of the sentence and a sign of the plan disagree, and a plan turned round on being sent back
+    # would be the word's doing and nobody's (ADR-0184 amendment 48)
+    ask_now: bool = False
     # the sentence's cases when it states several, the words of each, and the one this plan sets up (ADR-0144 amendment 5)
     cases: list[str] = field(default_factory=list)
     case: str | None = None
@@ -2002,6 +2005,8 @@ def asks_for(missing: list[str]) -> str:
         return f"Can you {ends}?"
     if len(values) == 1 and not either and (count := re.fullmatch(r"(how many \w+(?: of \w+)?) there are(.*)", values[0])):
         return f"{count[1][0].upper()}{count[1][1:]} are there{count[2]}?"  # "What is how many ..." is no question either
+    if len(values) == 1 and not either and (count := re.fullmatch(r"(how many \w+) each (\w+) has(.*)", values[0])):
+        return f"{count[1][0].upper()}{count[1][1:]} does each {count[2]} have{count[3]}?"
     listed = values[0] if len(values) == 1 else f"{'; '.join(values[:-1])}; and {values[-1]}" if any("," in m for m in values) else \
         f"{', '.join(values[:-1])} and {values[-1]}"
     return f"What {'is' if len(values) == 1 else 'are'} {listed}{f', and can you {ends}' if either else ''}?"
@@ -2043,6 +2048,8 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
     tried = [reading]
     if checked.final and not checked.ok:  # settled in the server's own words: no more try would change it
         return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
+    if checked.ask_now and checked.asking and not checked.ok:
+        return Planned("question", question=checked.asking, unread=checked.unread, writer=reading.writer, model=reading.model)
     if not checked.ok:
         refused = {"plan": reading.raw, "reasons": checked.reasons}
         again = _billed(calls, ask(assistant, view(refused), schema, system))

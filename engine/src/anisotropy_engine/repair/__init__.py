@@ -8,6 +8,7 @@ from .changes import MissingRepairValues, RepairChange, change_repair, from_libr
 from .combined_lap import CombinedLap, combined_lap
 from .description import PANEL_NEEDED, Delamination, PlyShear, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
 from .lap_file import lap_from_dict, lap_report
+from .ranges import at_ends, repair_ends
 from .patch_lap import lap_steps, repair_lap, shared_stiffnesses, stretching_matrix
 from .repair_file import bond_needs, ply_needs, repair_from_dict, repair_report, repair_views, solve_needs
 from .section import Interface, Region, areas, bond_lengths, check_regions, interfaces, region_at, regions, unrepaired_regions, volumes
@@ -23,6 +24,6 @@ __all__ = [
     "PANEL_NEEDED", "MissingRepairValues", "repair_missing", "repair_unstated", "Adhesive", "CombinedLap", "Delamination", "FarField", "PlyShear", "PocketResin", "Interface", "Region", "Repair", "RepairChange", "RepairError", "RepairMaterial", "RepairSweep", "Step", "StepLap", "ThroughThickness", "YieldingLap", "adhesive_stiffness", "areas",
     "bond_lengths", "bond_needs", "boundary_forces", "change_repair", "check_regions", "combined_lap", "double_lap_strength", "elastic_limit_load", "failure_lap", "far_field", "from_library", "interfaces", "lap_from_dict", "lap_report",
     "lap_steps", "long_overlap_strength", "pick_check", "plane_stress_stiffness", "ply_needs", "ply_axis_stress", "ply_compliance", "ply_stiffness", "resin_stiffness", "preview_change", "region_at", "regions", "unrepaired_regions",
-    "repair_from_dict", "repair_lap", "repair_report", "repair_standing", "repair_views", "shared_stiffnesses", "solve_needs", "step_constants", "step_lap",
+    "at_ends", "repair_ends", "repair_from_dict", "repair_lap", "repair_report", "repair_standing", "repair_views", "shared_stiffnesses", "solve_needs", "step_constants", "step_lap",
     "stretching_matrix", "sweep_repair", "tape_through_thickness", "turned_stiffness", "volumes", "yielding_lap",
 ]

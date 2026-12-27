@@ -189,7 +189,8 @@ export function PliesResults({ plies, finer = null, third = null, stale }: { pli
       <ul className="repair-lines" data-testid="repair-plies-lines">
         <li>{words.softens}</li>
         <li><strong>{words.headline}. {words.bracket}</strong></li>
-        <li data-testid="repair-plies-failed">At the largest load held:
+        {words.range ? <li data-testid="repair-plies-range"><strong>{words.range}</strong></li> : null}
+        <li data-testid="repair-plies-failed">At the largest load held{plies.range ? ", with the values as stated" : ""}:
           <ul>{words.failed.map((line) => <li key={line}>{line}</li>)}</ul>
         </li>
         {words.gives ? <li>{words.gives}</li> : null}
@@ -200,7 +201,7 @@ export function PliesResults({ plies, finer = null, third = null, stale }: { pli
       </ul>
       {order.length ? (
         <div data-testid="repair-plies-order">
-          <p className="studio-muted">The order in which it fails as the load is raised:</p>
+          <p className="studio-muted">The order in which it fails as the load is raised{plies.range ? ", with the values as stated" : ""}:</p>
           <ol className="repair-lines">{order.map((line) => <li key={line}>{line}</li>)}</ol>
         </div>
       ) : null}
@@ -215,7 +216,7 @@ export function PliesResults({ plies, finer = null, third = null, stale }: { pli
           ))}</tbody>
         </table>
       </div>
-      <p className="studio-hint">Each row is a load the slice was held under until its damage stopped growing. An element of ply is counted once any of it has begun to crack; of {plies.at_held.elements.toLocaleString("en-US")} elements of ply in all.</p>
+      <p className="studio-hint">Each row is a load the slice was held under{plies.range ? ", with its values as stated," : ""} until its damage stopped growing. An element of ply is counted once any of it has begun to crack; of {plies.at_held.elements.toLocaleString("en-US")} elements of ply in all.</p>
     </div>
   );
 }

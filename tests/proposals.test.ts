@@ -224,6 +224,13 @@ test("a finite element check that lacks a value is said to need it, and stays on
   assert.match(line.words, /not made yet.*width.*Poisson's ratio/);
 });
 
+test("a value the message gives and no step uses is listed, and stays with the answer once approved (ADR-0236 amendment 7)", () => {
+  const parts = [{ quote: "With a factor of safety of 2", reason: "not_used" as const }], line = [{ quote: "With a factor of safety of 2", words: "not used in this answer" }];
+  assert.deepEqual(unreadLines(parts), line);
+  assert.deepEqual(unreadLines(leftUnanswered(parts)), line);
+  assert.deepEqual(notAnswered(parts), line);
+});
+
 test("a question no page answers yet is said so, and stays on the card once approved; a value not taken does not (ADR-0144 amendment 35)", () => {
   const parts = [{ quote: "(c) What load does the panel fail at, and how?", reason: "not_offered" as const }, { quote: "the failure mode", reason: "not_offered" as const },
     { quote: "Xt = 700 MPa", reason: "not_offered" as const }, { quote: "a bit thicker", reason: "no_value" as const }];

@@ -43,6 +43,8 @@ test("an answer is shown in the page's symbols, its first sentence the heading, 
   // where the result is read, from the fact sheet, leads the line (ADR-0102 amendment 2)
   assert.equal(whyLines(answer(), false, readAt({ basis: "the gauge section" })).note, "Read in the gauge section. From the results and our theory pages.");
   assert.equal(readAt({ basis: "" }), null);
+  assert.equal(readAt({ basis: "the whole model", criteria: [] }), null); // no criterion: the sheet holds the stresses of two places
+  assert.equal(readAt({ basis: "the gauge section", criteria: ["tsai_hill"] }), "the gauge section");
   assert.deepEqual(two.sources, ["Laminate theory, 5. Failure", "Finite element theory, 6. Ply stresses in material axes"]);
 });
 

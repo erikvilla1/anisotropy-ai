@@ -1,0 +1,1 @@
+Fixed: a coupon solved without a failure criterion says "In the gauge section" over the gauge section's largest ply stresses, which it called the whole model's, and then gives each stress that is higher elsewhere in the model; a report names the place beside each largest stress (ADR-0085).
