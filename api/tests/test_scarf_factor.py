@@ -284,3 +284,47 @@ def test_a_strength_halved_by_a_verb_is_named_where_the_plan_misses_it(words):
     _, _, checked = asked(f"{words} What load does it carry?")
     assert checked.ok, checked.reasons
     assert [part["reason"] for part in checked.unread] == ["not_used"], checked.unread
+
+
+WITH_FACTOR = describe_scarf(HELD, [{"path": "safety.factor", "value": 1.5, "unit": None}], False)
+LOAD_ASKED = "What is the largest load?"
+
+
+def given(words: str, *entries: dict, table: dict = WITH_FACTOR, compare: list[dict] | None = None):
+    """The notes on a factor of safety a message gives to a scarf that has one, with the reasons of what it leaves out, and the load allowed."""
+    sentence = f"{words} The slope is 20 to 1. {LOAD_ASKED}"
+    asks = step("compare", words, compare, question=LOAD_ASKED) if compare else step("answer", LOAD_ASKED, question=LOAD_ASKED, asks="strength")
+    checked = settled(plan(step("describe", words, [said("scarf.slope", "20"), *entries], False), asks), sentence, table)
+    assert checked.ok, checked.reasons
+    report = sp.worked(table, checked.steps)["report"]
+    return [part["over"] for part in checked.unread if part["reason"] == "factor_again"], [part["reason"] for part in checked.unread], report["strength"].get("allows")
+
+
+@pytest.mark.parametrize("words", [
+    "Use a second factor of safety of {} for heat.", "Add a further factor of safety of {} for heat.", "Use another FS of {} for the fitting.", "Put an extra factor of safety of {} on it.", "Use an FS of {} on top of that.",
+    "Use a safety factor of {} for heat as well.", "Keep the factor of safety of {}.", "It must hold {} times the load.", "The safety factor is now {}.", "Allow a further {} safety factor for damage."])
+def test_a_factor_given_to_a_scarf_that_has_one_is_said_whatever_the_words(words):
+    """No list of words that mean "one more": each says which factor counts, stated by the plan or left out of it."""
+    for entries in ([], [said("safety.factor", "1.5")]):
+        over, _, allows = given(words.format("1.5"), *entries)
+        assert over == [{"held": 1.5, "said": 1.5, "both": False}] and allows == pytest.approx(1000, rel=1e-3)
+    over, reasons, allows = given(words.format("1.25"), said("safety.factor", "1.25"))
+    assert over == [{"held": 1.5, "said": 1.25, "both": False}] and allows == pytest.approx(1200, rel=1e-3)
+    over, reasons, allows = given(words.format("1.25"))
+    assert not over and "not_used" in reasons and allows == pytest.approx(1000, rel=1e-3)  # left out: named as any other number
+
+
+def test_a_factor_the_load_has_already_is_on_top_of_the_one_the_scarf_has():
+    both = {"held": 1.5, "both": True}
+    assert given("The load was 600 N/mm. Now it must hold 1.5 times the load.", said("applied.load", "= 1.5 * 600 N/mm"))[0] == [both | {"said": 1.5}]
+    assert given("The load was 600 N/mm. Now it must hold 1.25 times the load.", said("applied.load", "= 1.25 * 600 N/mm"))[0] == [both | {"said": 1.25}]
+    assert given("The load of 600 N/mm already includes a factor of safety of 1.5.")[0] == [both | {"said": 1.5}]
+
+
+def test_nothing_is_said_of_a_second_factor_where_there_is_none():
+    assert given("Use a factor of safety of 1.5.", said("safety.factor", "1.5"), table=HELD)[0] == []
+    assert given("Take the factor of safety off.", said("safety.factor", "1"))[0] == []
+    assert given("Make it so.")[0] == [] and given("Keep the factor of safety.")[0] == []
+    assert given("Compare factors of safety of 1.5 and 2.", compare=[said("safety.factor", "1.5"), said("safety.factor", "2")])[0] == []
+    _, _, anew = asked("The load is 600 N/mm. The factor of safety is 2. Will it hold?", said("applied.load", "600", "N/mm"), said("safety.factor", "2"))
+    assert not anew.unread

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { asksOf, asksWhy, keptLeft, keptScarf, leavesOut, leftOpen, leftOutSaid, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, UNCOUNTED, type ScarfAsks, type ScarfReport } from "../lib/scarf";
+import { allFactors, asksOf, asksWhy, factorOver, keptLeft, keptOver, keptScarf, leavesOut, leftOpen, leftOutSaid, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, UNCOUNTED, type ScarfAsks, type ScarfReport } from "../lib/scarf";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -139,7 +139,7 @@ test("each row of a comparison counts the factor of safety, and so does the one 
   const factors = { ...compared, path: "safety.factor", unit: null, rows: [1.5, 2].map((value) => ({ ...compared.rows![1], value, safety: { factor: value }, strength: { ...compared.rows![1].strength!, allows: 1050 / value, kept: value < 1.75 } })) };
   const own = scarfCompareView(factors, SLOPES.scarf)!;
   assert.equal(own.lead, "By hand calculation a factor of 1.5 allows the most in tension: 700 N/mm");
-  assert.deepEqual(own.rest.slice(0, 2), ["Each factor of safety is counted on the load in its own row.", "Your load is not carried with a factor of 2."]);
+  assert.deepEqual(own.rest.slice(0, 2), ["Each factor of safety is counted on the load in its own row. None is on top of the 2 this scarf has.", "Your load is not carried with a factor of 2."]);
 });
 
 test("a comparison of factors names every one the load is not carried with, 1 too, and one no length carries is not a value missing", () => {
@@ -391,4 +391,32 @@ test("under every answer and every comparison, whatever the message says: what i
   assert.match(STANDING, /^A strength your message lowers, or a factor of safety in it, counts only where this answer names it/);
   for (const a of [SLOPE, PLATES, LENGTH]) for (const asks of ["whole", "strength", "bond", "plies", "length", "outside"] as const) assert.equal(scarfSaid(asks, a.report!, a.scarf).rest.filter((l) => l === STANDING).length, 1, asks);
   assert.equal(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.filter((l) => l === STANDING).length, 1);
+});
+
+test("a factor of safety given to a scarf that has one: which counts is said and asked under every answer until it is settled", () => {
+  const unread = readPlanOutput(fixture("over-again").proposed).unread, again = approved("over-again"), over = factorOver(unread, [])!;
+  assert.deepEqual(over, { said: 1.5, before: [1.5] });
+  assert.equal(allFactors(over), 2.25);
+  assert.deepEqual(leftOpen(unread, [], [], again.scarf), [], "it is no part of the message left out");
+  for (const asks of ALL) {
+    const s = scarfSaid(asks, again.report!, again.scarf, { over });
+    assert.match(said(s), /One factor of safety of 1\.5 is counted: the one you gave again is not on top of the one before\. Are both meant\? Then the factor is 2\.25\./, asks);
+    assert.doesNotMatch(said(s), /keeps the factor|margin of safety, with/, asks);
+    assert.deepEqual(bannedIn(said(s)), []);
+  }
+  const slope = [{ tool: "describe", change: { whole: false, stated: [{ path: "scarf.slope", value: 30 }] } }], note = (held: number, given: number, both = false) => [{ over: { held, said: given, both } }];
+  const words = (o: typeof over) => scarfSaid("strength", again.report!, again.scarf, { over: o }).rest[0];
+  assert.deepEqual(factorOver([], slope, over), over, "a new slope settles nothing");
+  assert.equal(factorOver(note(1.5, 2.25), slope, over), undefined, "both given as one factor settles it");
+  assert.equal(factorOver([], [{ tool: "describe", change: { whole: true } }], over), undefined, "another scarf");
+  assert.equal(factorOver([], [{ tool: "describe", change: { stated: [{ path: "safety.factor" }] } }], over), undefined, "the factor taken off");
+  const two = factorOver(note(1.5, 1.25), slope)!, three = factorOver(note(1.25, 2), slope, two)!;
+  assert.match(words(two), /^The factor of safety of 1\.25 took the place of the 1\.5 before it, and is not on top of it\. Are both meant\? Then the factor is 1\.875\.$/);
+  assert.deepEqual(three, { said: 2, before: [1.5, 1.25] });
+  assert.match(words(three), /the 1\.5 and the 1\.25 before it, and is not on top of them\. Are all meant\? Then the factor is 3\.75\.$/);
+  const both = factorOver(note(1.5, 1.25, true), slope)!;
+  assert.match(words(both), /^Both count: the load has a factor of 1\.25 in it, and the factor of safety of 1\.5 is on top of it\.$/);
+  assert.equal(factorOver([], slope, both), undefined, "said once: nothing is open");
+  assert.deepEqual(keptOver({ over: two }), two);
+  assert.equal(keptOver({ over: { said: 1.5, before: ["x"] } }) ?? keptOver(null) ?? keptOver({ over: both }), undefined);
 });

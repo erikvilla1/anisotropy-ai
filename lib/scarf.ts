@@ -83,7 +83,9 @@ export const FACTOR = "No factor of safety is counted here. If your message has 
 /** Where a part of the message may be one and is not counted. */
 export const UNCOUNTED = "Part of your message may be a factor of safety, and it is not counted here. To count it, state it, such as \"with a factor of safety of 1.5\".";
 /** What the conversation left out or let go of a factor of safety: a part of the message that may be one, or the one stated before that went with the scarf it was for. */
-export type FactorNote = { uncounted?: boolean; went?: number; /** every number the conversation has left out and nothing has settled */ left?: LeftOut[] };
+export type FactorNote = { uncounted?: boolean; went?: number; /** every number the conversation has left out and nothing has settled */ left?: LeftOut[]; /** a factor given while one was held, until the engineer says which is meant */ over?: FactorOver };
+/** The factor of safety that counts, those it took the place of, and `both` where one is in the load and the other on top of it. */
+export type FactorOver = { said: number; before: number[]; both?: boolean };
 /** A part of a message with a number no value uses (amendment 6), in the engineer's words, and what the scarf's values have to be, by path, for it to be used. */
 export type LeftOut = { quote: string; needs?: Record<string, number[]> };
 /** A value of the scarf by its path: the patch's own, or the laminate's where it has none of its own. A push is kept below zero, so its size is read. */
@@ -99,7 +101,7 @@ const met = (needs: LeftOut["needs"], table: ScarfTable): boolean => !!needs && 
  * stated anew ends what was said of the one before. A factor of safety stated later ends nothing: the lowered strength it is counted over is still not lowered. */
 export function leftOpen(unread: readonly { quote: string; reason: string; needs?: Record<string, number[]> }[], steps: readonly { tool: string; change?: unknown }[], before: readonly LeftOut[], table: ScarfTable): LeftOut[] {
   const anew = steps.some((s) => s.tool === "describe" && (s.change as { whole?: unknown } | null | undefined)?.whole === true);
-  const now = unread.filter((p) => p.reason === "not_used" || p.reason === "held_already" || p.reason !== "no_factor" && /\d/.test(p.quote)).map(({ quote, needs }): LeftOut => (needs ? { quote, needs } : { quote }));
+  const now = unread.filter((p) => p.reason !== "factor_again").filter((p) => p.reason === "not_used" || p.reason === "held_already" || p.reason !== "no_factor" && /\d/.test(p.quote)).map(({ quote, needs }): LeftOut => (needs ? { quote, needs } : { quote }));
   const kept = anew ? [] : before.filter((b) => !now.some((p) => p.quote === b.quote));
   return [...kept, ...now.filter((p, k) => now.findIndex((q) => q.quote === p.quote) === k)].filter((p) => !met(p.needs, table));
 }
@@ -127,7 +129,31 @@ function openWords(note: FactorNote): string[] {
   const settles = left.every((p) => p.needs) ? "State the value with it counted" : "State the scarf again with it counted", factor = left.some((p) => p.needs?.["safety.factor"]);
   return [`Not in these values: ${quoted(left)}. If it lowers a strength, the load can read too high, and a length too short. ${left.every((p) => p.needs?.["safety.factor"]) ? "" : `${settles}, or say "leave it out".`}${factor ? " If it is a factor of safety, state it as one." : ""}`.replace(/ {2,}/g, " ")];
 }
+/** All the factors as one, what counts when each is meant on top of the others. */
+export const allFactors = (over: FactorOver): number => Number([...over.before, over.said].reduce((a, b) => a * b, 1).toPrecision(6));
+/** What a factor of safety did to the one before it, after a message: it stays open, and said under every answer, until the engineer says which is meant, states a
+ * factor anew or states another scarf. All of them given as one number answers it. */
+export function factorOver(unread: readonly { over?: { held: number; said: number; both: boolean } }[], steps: readonly { tool: string; change?: unknown }[], before?: FactorOver): FactorOver | undefined {
+  const now = unread.find((p) => p.over)?.over, open = before && !before.both ? before : undefined;
+  if (now?.both) return open ?? { said: now.said, before: [now.held], both: true };
+  if (now) return open && Math.abs(now.said / allFactors(open) - 1) < 1e-3 ? undefined : { said: now.said, before: [...(open?.before ?? []), now.held] };
+  const change = steps.find((s) => s.tool === "describe")?.change as { whole?: unknown; stated?: { path?: unknown }[] } | null | undefined;
+  return change?.whole === true || change?.stated?.some((e) => e.path === "safety.factor") ? undefined : open;
+}
+/** What a conversation was kept with, read back. */
+export function keptOver(values: unknown): FactorOver | undefined {
+  const over = values && typeof values === "object" ? (values as { over?: Partial<FactorOver> | null }).over : null, is = (n: unknown): n is number => typeof n === "number" && n > 1;
+  return over && !over.both && is(over.said) && Array.isArray(over.before) && over.before.length && over.before.every(is) ? { said: over.said, before: over.before } : undefined;
+}
+function overWords({ over }: FactorNote): string[] {
+  if (!over) return [];
+  const said = shown(over.said), before = over.before.map((n) => shown(n));
+  if (over.both) return [`Both count: the load has a factor of ${said} in it, and the factor of safety of ${before[0]} is on top of it.`];
+  return [`${before.length === 1 && before[0] === said ? `One factor of safety of ${said} is counted: the one you gave again is not on top of the one before` : `The factor of safety of ${said} took the place of the ${before.join(" and the ")} before it, and is not on top of ${before.length > 1 ? "them" : "it"}`}. Are ${before.length > 1 ? "all" : "both"} meant? Then the factor is ${allFactors(over)}.`];
+}
 const isOpen = (note: FactorNote): boolean => !!note.left?.length;
+/** No yes and no margin while a number is left out, or it is open which factor is meant. */
+const unsure = (note: FactorNote): boolean => isOpen(note) || !!note.over && !note.over.both;
 /** A lead that gives no result has nothing to hold back. */
 const NO_RESULT = /^(?:A strength needs|The length depends on|That needs the strengths)\b/;
 const without = (lead: string, note: FactorNote): string => (!isOpen(note) || NO_RESULT.test(lead) ? lead
@@ -189,13 +215,13 @@ function strengthSaid(report: ScarfReport, table: ScarfTable, note: FactorNote):
     : factored ? factoredLead(report, s, factored, table, note)
     : s.holds === false ? `It does not carry your ${own}: at ${carries} ${words}`
     : s.holds && note.uncounted ? `The load worked is ${carries}, an upper estimate with no factor of safety in it`
-    : isOpen(note) ? `The load worked is ${carries}, an upper estimate${s.holds ? "" : ", and not every strength is stated"}`
+    : unsure(note) ? `The load worked is ${carries}, an upper estimate${s.holds ? "" : ", and not every strength is stated"}`
     : s.holds ? `What is checked carries your ${own}, but the load worked, ${carries}, is an upper estimate`
     : `Your ${own} is below the ${carries} at which ${words}, but not every strength is stated`;
-  const second = [...(factored ? [`Without the factor, ${words} at ${carries}.`] : load !== null && (s.holds || s.holds === null && isOpen(note)) ? [`At ${carries} ${words}.`] : []), ...(s.of_undamaged === null ? [] : [`That is ${percent(s.of_undamaged)} of what ${sideName(table, "laminate")} carries undamaged, by the same check.`])];
+  const second = [...(factored ? [`Without the factor, ${words} at ${carries}.`] : load !== null && (s.holds || s.holds === null && unsure(note)) ? [`At ${carries} ${words}.`] : []), ...(s.of_undamaged === null ? [] : [`That is ${percent(s.of_undamaged)} of what ${sideName(table, "laminate")} carries undamaged, by the same check.`])];
   return {
     lead: cap(lead), second: second.join(" ") || null,
-    rest: [...(isOpen(note) ? [] : factored ? marginLine(s) : s.reserve !== null && s.holds !== false ? [`The load worked is ${shown(s.reserve, 3)} times yours. Do not count that as a margin.`] : []),
+    rest: [...(unsure(note) ? [] : factored ? marginLine(s) : s.reserve !== null && s.holds !== false ? [`The load worked is ${shown(s.reserve, 3)} times yours. Do not count that as a margin.`] : []),
       ...(bond && s.first !== "bond" ? [bond.failure === null ? `The bond reaches its elastic limit at ${shown(bond.elastic_limit)} ${unit}${bond.safety ? `, which allows ${shown(bond.safety.limit.allows)} with the factor` : ""}.` : `The bond by itself fails at ${shown(bond.failure)} ${unit}${bond.safety?.failure ? `, which allows ${shown(bond.safety.failure.allows)} with the factor` : ""}.`] : []),
       ...fibreLines(report, table), ...cautions(report, table)],
   };
@@ -205,8 +231,8 @@ function factoredLead(report: ScarfReport, s: ScarfStrength, safety: ScarfSafety
   const unit = unitsOf(table).load, own = `${shown(report.load!)} ${unit}`, allows = `${shown(s.allows!)} ${unit}`, factor = `the factor of safety of ${shown(safety.factor)}`;
   return s.holds === false ? `It does not carry your ${own}, even without ${factor}: with it the most is ${allows}`
     : s.kept === false ? `It does not keep ${factor} at your ${own}: with it the most is ${allows}`
-    : s.kept && !note.uncounted && !isOpen(note) ? `What is checked keeps ${factor} at your ${own}, but the most it allows, ${allows}, is an upper estimate`
-    : s.kept || isOpen(note) ? `With ${factor} the most is ${allows}, an upper estimate${s.kept ? "" : ", and not every strength is stated"}`
+    : s.kept && !note.uncounted && !unsure(note) ? `What is checked keeps ${factor} at your ${own}, but the most it allows, ${allows}, is an upper estimate`
+    : s.kept || unsure(note) ? `With ${factor} the most is ${allows}, an upper estimate${s.kept ? "" : ", and not every strength is stated"}`
     : `With ${factor} your ${own} is below the most worked, ${allows}, but not every strength is stated`;
 }
 /** The margin with the factor in it. Where a strength is not stated it is of what was checked alone, so none is given. */
@@ -236,13 +262,13 @@ function lengthSaid(report: ScarfReport, table: ScarfTable, note: FactorNote): S
     const taken = undamaged.first !== null && undamaged.first <= needs;
     if (!bond && !taken && noBond(report)) return { ...NO_STRENGTH, rest: cautions(report, table) };
     return { lead: taken ? `No scarf length carries ${own}: ${sideName(table, "laminate")} itself gives out at ${shown(undamaged.first!)} ${unit.load}${safety ? `, and that takes ${shown(needs)}` : ""}` : `No length looked at carries ${own} with everything under its strength`,
-      second: bond ? isOpen(note) ? `By this calculation the bond alone needs ${of(bond)}.` : `The bond alone would carry it over ${of(bond)}.` : null, rest: [...elastic, ...cautions(report, table)] };
+      second: bond ? unsure(note) ? `By this calculation the bond alone needs ${of(bond)}.` : `The bond alone would carry it over ${of(bond)}.` : null, rest: [...elastic, ...cautions(report, table)] };
   }
   const differ = bond && !close(bond.length, whole.length);
   return {
-    lead: whole.any && isOpen(note) ? `By hand calculation the load worked is above ${own} even at the steepest scarf looked at, ${slopeWords(whole.slope)}, but it is an upper estimate`
+    lead: whole.any && unsure(note) ? `By hand calculation the load worked is above ${own} even at the steepest scarf looked at, ${slopeWords(whole.slope)}, but it is an upper estimate`
       : whole.any ? `By hand calculation even the steepest scarf looked at, ${slopeWords(whole.slope)}, carries ${own}, but the load worked is an upper estimate` : `By hand calculation ${own} needs a scarf at least ${shown(whole.length)} ${unit.length} long, ${slopeWords(whole.slope)}`,
-    second: differ ? isOpen(note) ? `The bond alone needs only ${of(bond)}.` : `The bond alone needs only ${of(bond)}. By this calculation the longer scarf also keeps the laminate and the patch under their strength.` : "The bond decides it.",
+    second: differ ? unsure(note) ? `The bond alone needs only ${of(bond)}.` : `The bond alone needs only ${of(bond)}. By this calculation the longer scarf also keeps the laminate and the patch under their strength.` : "The bond decides it.",
     rest: [safety ? `This is the shortest that works on paper for ${shown(needs)} ${unit.load}, your load times the factor, with nothing in hand beyond it.` : "This is the shortest that works on paper, with nothing in hand, so a real repair needs a margin.", ...elastic, ...past,
       ...yoursSaid(report, whole, table), ...cautions(report, table)],
   };
@@ -278,7 +304,7 @@ function pliesSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
  * compared with tests, as a length where a length is what leads. */
 function trust(report: ScarfReport, asks: ScarfAsks = "outside", note: FactorNote = {}): string[] {
   const { lengths: { whole }, load, shape } = report, length = load !== null && !!whole && !whole.any && (asks === "length" || shape.found && (asks === "strength" || asks === "whole"));
-  return [...openWords(note), ...factorWords(report.safety, !noBond(report), note), ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING];
+  return [...openWords(note), ...overWords(note), ...factorWords(report.safety, !noBond(report), note), ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING];
 }
 /** The words of an answer: what was asked, first and large. */
 export function scarfSaid(asks: ScarfAsks, report: ScarfReport, table: ScarfTable, note: FactorNote = {}): ScarfSaid {
@@ -385,7 +411,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const yours = loaded || stated === null ? "your load" : `your ${shown(Math.abs(stated))} ${unit.load}`, either = (r: ScarfComparedRow[]) => r.map(at).join(" or ");
   const notCarried = none.length === rows.length ? `No scarf length looked at carries ${yours}${factors ? "" : withFactor(safety)} with any of them.`
     : `No scarf length looked at carries ${loaded ? either(none) : yours}${factors ? "" : withFactor(safety)}${loaded ? "" : ` ${factors ? "with" : "at"} ${either(none)}`}.`;
-  const rest = [...openWords(note), ...(none.length ? [notCarried] : []), ...(factors && worked ? ["Each factor of safety is counted on the load in its own row."] : factorWords(safety, worked, note)),
+  const rest = [...openWords(note), ...overWords(note), ...(none.length ? [notCarried] : []), ...(factors && worked ? [`Each factor of safety is counted on the load in its own row.${Number(row(table, "safety").factor) > 1 ? ` None is on top of the ${shown(Number(row(table, "safety").factor))} this scarf has.` : ""}`] : factorWords(safety, worked, note)),
     ...(short.length ? [`${factors ? `${cap(yours)} is not carried with` : "The factor is not kept at your load with"} ${short.length === rows.length ? "any of them" : listed(short.map(at))}.`] : []), ...(worked ? [loads && !lengths ? UPPER : LEAST, FIRST, HOT_WET] : []), STANDING, ...(!report && worked ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
   if (!lengths && none.length) return { lead: without(notCarried.slice(0, -1), note), second: null, rest: rest.filter((line) => line !== notCarried), method: scarfMethod(report, way), graph: null, table: table_(null) };
   if (!lengths && !loads) return { lead: without(`The scarf at ${listed(rows.map(at))}`, note), second: "No load it carries can be worked without the adhesive's shear strength.", rest, method: scarfMethod(report, way), graph: null, table: table_(null) };
@@ -393,7 +419,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const best = sought.reduce((b, r) => ((lengths ? is(r) < is(b) : is(r) > is(b)) ? r : b)), least = sought.reduce((b, r) => ((lengths ? is(r) > is(b) : is(r) < is(b)) ? r : b));
   const flat = sought.length > 1 && close(is(best), is(least)), sorted = numeric ? [...sought].sort((a, b) => size(a) - size(b)) : rows;
   return {
-    lead: without(flat ? `The ${name} changes little here: about ${withUnit(shown(is(best)), isUnit)} at every value${none.length ? " that has a length" : ""}${factors ? "" : withFactor(safety)}` : lengths && sought.length === 1 ? `Only ${at(best)} has a length ${isOpen(note) ? "for" : "that carries"} ${loaded ? "it" : yours}${factors ? "" : withFactor(safety)}: ${withUnit(shown(is(best)), isUnit)}` : lengths ? `${cap(at(best))} needs the shortest scarf${factors ? "" : withFactor(safety)}: ${withUnit(shown(is(best)), isUnit)}` : `By hand calculation${factors || !safety ? "" : `,${withFactor(safety)},`} ${at(best)} ${factors ? "allows" : "carries"} the most${way ? ` in ${way}` : ""}: ${withUnit(shown(is(best)), isUnit)}`, note),
+    lead: without(flat ? `The ${name} changes little here: about ${withUnit(shown(is(best)), isUnit)} at every value${none.length ? " that has a length" : ""}${factors ? "" : withFactor(safety)}` : lengths && sought.length === 1 ? `Only ${at(best)} has a length ${unsure(note) ? "for" : "that carries"} ${loaded ? "it" : yours}${factors ? "" : withFactor(safety)}: ${withUnit(shown(is(best)), isUnit)}` : lengths ? `${cap(at(best))} needs the shortest scarf${factors ? "" : withFactor(safety)}: ${withUnit(shown(is(best)), isUnit)}` : `By hand calculation${factors || !safety ? "" : `,${withFactor(safety)},`} ${at(best)} ${factors ? "allows" : "carries"} the most${way ? ` in ${way}` : ""}: ${withUnit(shown(is(best)), isUnit)}`, note),
     second: flat || sought.length < 2 ? null : `${lengths ? "The longest" : "The least"} is ${withUnit(shown(is(least)), isUnit)}, at ${at(least)}.`,
     rest, method: scarfMethod(report, way),
     graph: numeric && sought.length > 2 && !flat ? { title: lengths ? "Length it needs" : safety ? "Load it carries with the factor" : "Load it carries", note: isUnit, unit: isUnit, across: withUnit(name, of && of !== "to 1" ? `(${of})` : ""), limit: null, marks: [{ x: size(best), y: is(best), text: shown(is(best)), under: true }],

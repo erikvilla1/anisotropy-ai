@@ -375,6 +375,30 @@ def test_a_lowered_strength_left_out_is_said_with_the_value_it_needs_on_the_firs
 
 
 @needs_test_database
+def test_a_second_factor_of_safety_is_counted_alone_and_said_so_and_both_as_one_factor_lower_the_load(joints_api, monkeypatch):  # noqa: F811
+    """The page's browser test plays these three: 1.5, then a second 1.5, which counts once and is said, then both given as 2.25."""
+    load, alike = "What is the largest load it can carry?", ALIKE.replace("10 to 1", "20 to 1")
+    asks = step("answer", load, question=load, asks="strength")
+    scarf = [said(v["path"], "20") if v["path"] == "scarf.slope" else v for v in ALIKE_VALUES]
+    first = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 20 to 1", [*scarf, said("safety.factor", "1.5")], True), asks)
+    client, table, loads = joints_api.client, {}, []
+    for name, raw, ask, over in (
+            ("over-first", first, f"{alike} The factor of safety is 1.5. {load}", None),
+            ("over-again", plan(asks), f"Use a second factor of safety of 1.5 for heat. {load}", {"held": 1.5, "said": 1.5, "both": False}),
+            ("over-both", plan(step("describe", "Use a factor of safety of 2.25", [said("safety.factor", "2.25")], False), asks), f"Use a factor of safety of 2.25. {load}", {"held": 1.5, "said": 2.25, "both": False})):
+        scripted(monkeypatch, raw)
+        body = a_plan(client, ask, table)
+        done = client.post(f"{SCARF_PLANS}/{body['id']}/approve", json={"scarf": table, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        approved = done.json()
+        contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
+        assert [(part["reason"], part.get("over")) for part in body["unread"]] == ([("factor_again", over)] if over else [])
+        table = approved["scarf"]
+        loads.append(approved["report"]["strength"]["allows"])
+    assert loads == [pytest.approx(1000), pytest.approx(1000), pytest.approx(1500 / 2.25)]
+
+
+@needs_test_database
 def test_a_scarf_changed_since_its_plan_is_409(joints_api, monkeypatch):  # noqa: F811
     scripted(monkeypatch, SLOPE_PLAN)
     client = joints_api.client

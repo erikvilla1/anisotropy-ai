@@ -29,7 +29,7 @@ from .joint_planner import _BRITTLE, _NO_LOAD, _degree_unit, _name_only, _percen
 from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_a_value, asks_for,
                       decimal_points, left_out, only_set_out, plan_with, quotes_of, settling, shown_numbers)
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
-from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factor_unsaid, only_a_factor
+from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_again, factor_stated, factor_unmet, factor_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
 from .scarf_unused import numbers_unused, unused_needs, worked_in
 from .worked_values import is_working, plain_value, worked_entry, workings_said
@@ -473,6 +473,11 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
                                lambda left: unused_needs(sentence, values, _held(table), describe_scarf(table or None, told["stated"], told["whole"]) if told["stated"] else table, left),
                                worked_in(sentence, values, _held(table)))
         out.unread = [part for part in out.unread if not any(part["quote"] in said["quote"] or said["quote"] in part["quote"] for said in unsaid)] + unsaid
+        compared = [value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"]]
+        stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None)
+        over = None if told["whole"] else factor_again(sentence, held, stated, compared, loads, worked_in(sentence, values, _held(table)))
+        if over and (stated is not None or not any(part["quote"] in over["quote"] or over["quote"] in part["quote"] for part in unsaid)):
+            out.unread.append(over)  # a factor given to a scarf that has one: which of them counts is said, and asked
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
     return out
 

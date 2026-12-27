@@ -150,3 +150,41 @@ test("a number the answer left out stays first on every later answer, over a fac
   await expect(page.getByTestId("scarf-leave-out")).toHaveCount(0);
   expect(sent.plans).toHaveLength(2);
 });
+
+test("a second factor of safety is counted alone, which every answer says and asks, over a reload, until both are given as one or the last is said to count", async ({ page }) => {
+  const server = new Conversations(), asks = "Are both meant? Then the factor is 2.25.", now = cards(page).last();
+  const sent = await play(page, ["over-first", "over-again", "over-both"], true, server);
+  await open(page);
+  await say(page, fixture("over-first").proposed.ask);
+  await expect(now.getByTestId("scarf-card-lead")).toHaveText(/1,000\sN\/mm/);
+  await expect(page.getByTestId("scarf-over")).toHaveCount(0);
+  await say(page, fixture("over-again").proposed.ask);
+  await expect(cards(page)).toHaveCount(2);
+  await expect(now).toContainText(asks);
+  await expect(page.getByTestId("scarf-over")).toHaveText(["Use a factor of safety of 2.25", "Only 1.5 counts"]);
+  await expect.poll(() => [...server.rows.values()].some((r) => JSON.stringify(r).includes('"over":{"said":1.5,"before":[1.5]}'))).toBe(true);
+  await page.waitForTimeout(900); // the conversation is kept a moment after the answer
+  await page.reload();
+  await ready(page);
+  await expect(now).toContainText(asks);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}.png` });
+  await page.getByTestId("scarf-over").first().click();
+  await expect(now.getByTestId("scarf-card-lead")).toHaveText(/666\.7\sN\/mm/);
+  await expect(now).not.toContainText("meant?");
+  await expect(page.getByTestId("scarf-over")).toHaveCount(0);
+  expect(sent.plans).toHaveLength(3);
+  expect(sent.plans[2].ask).toBe("Use a factor of safety of 2.25");
+});
+
+test("the last factor of safety alone is kept on the engineer's word, with nothing planned", async ({ page }) => {
+  const sent = await play(page, ["over-first", "over-again"]);
+  await open(page);
+  await say(page, fixture("over-first").proposed.ask);
+  await expect(cards(page)).toHaveCount(1);
+  await say(page, fixture("over-again").proposed.ask);
+  await page.getByTestId("scarf-over").last().click();
+  await expect(page.getByText("Only the factor of safety of 1.5 counts, as you said.")).toBeVisible();
+  await expect(cards(page).last()).not.toContainText("meant?");
+  await expect(page.getByTestId("scarf-over")).toHaveCount(0);
+  expect(sent.plans).toHaveLength(2);
+});

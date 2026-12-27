@@ -1128,18 +1128,26 @@ class LoadProposal(Contract):
     distribution: Literal["sine"] | None = None
 
 
+class FactorOver(Contract):
+    """A factor of safety given to a scarf that has one already (ADR-0243 amendment 6)."""
+
+    held: float
+    said: float
+    both: bool
+
+
 class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_again"]
     needs: dict[str, list[float]] | None = None  # what the scarf's values have to be for the number to be used (ADR-0243 amendment 6)
+    over: FactorOver | None = None  # with `factor_again` alone: the factor of safety the scarf had, the one this message gives, and whether both count
 
     @model_serializer(mode="wrap")
     def _only_what_is_told(self, handler: Any) -> dict[str, Any]:
-        """No `needs` where none is told, so every other plan's words stay as they were."""
-        told = handler(self)
-        return told if self.needs is not None else {key: value for key, value in told.items() if key != "needs"}
+        """No `needs` and no `over` where none is told, so every other plan's words stay as they were."""
+        return {key: value for key, value in handler(self).items() if value is not None or key not in ("needs", "over")}
 
 
 class ProposalResponse(Contract):

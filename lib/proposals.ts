@@ -33,6 +33,7 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   not_used: "not used in this answer",
   held_already: "taken as what the joint already has",
   no_factor: "not counted in this answer",
+  factor_again: "one factor of safety is counted, not two multiplied",
   not_planned: "this plan does not answer it; ask it on its own once this is worked",
 };
 export type UnreadLine = { quote: string; words: string };

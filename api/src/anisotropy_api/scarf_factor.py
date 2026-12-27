@@ -7,6 +7,7 @@ the load or as so many times the load.
 - `factor_unmet`: a factor the sentence asks for that the plan does not count, takes off, or counts though the load is said to have it already.
 - `only_a_factor`: a part of a message that says no more than a factor, and so asks for no step.
 - `factor_unsaid`: what is left of it once the plan stands, listed under the answer in the engineer's own words.
+- `factor_again`: a factor given to a scarf that has one already, and whether it took its place or is on top of it.
 
 It adds no value to a plan and changes none."""
 
@@ -18,6 +19,8 @@ from typing import Any
 
 from .bolted_words import _ASKED, _FACTOR_WORDS, _MARGIN, _MARGIN_AFTER, _MENTION, _NAMED, _PARTS, _POSITIVE, _SPARE, NO_FACTOR, NOT_USED, Written, _alike, _as_factors, _numbers_said, _taken_off, factor_written, \
     named_factors, said_left
+
+FACTOR_AGAIN = "factor_again"  # the server's own reason: a factor of safety given to a scarf that has one already
 
 # a slope as engineers write it: "20 to 1", "20:1", "20-to-1", "20 in 1", "1:20", "1 in 20", "1/20", "20h:1v", "twenty to one", "20 times the depth"
 SLOPE_TO = r"\s*(?:h(?:oriz(?:ontal)?)?\.?)?\s*(?:[-\s]*to[-\s]*|:|/|[-\s]+in[-\s]+)\s*"
@@ -238,4 +241,28 @@ def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[
     return out
 
 
-__all__ = ["SLOPE_ONE", "SLOPE_TO", "factor_stated", "factor_unmet", "factor_unsaid", "only_a_factor"]
+def factor_again(sentence: str, held: float | None, stated: float | None, compared: Sequence[float], loads: Iterable[dict[str, Any]], elsewhere: Collection[int] = ()) -> dict[str, Any] | None:
+    """What a message's factor of safety did to the one the scarf has (`held`): the server's note for the page, or None where the message gives none. One rule for every wording:
+    a scarf holds one factor, so the one given (`stated`, by the plan, or an equal one the plan leaves out) is counted alone, and only one the load has in it already is on top of it.
+    Whether the engineer means both is not read from the words here: the page says which it was and asks. `compared`: the factors a comparison works, each in its own row;
+    `elsewhere`: where the numbers stand that are worked into a strength or a size, or named as left out already."""
+    if not held or held <= 1:
+        return None
+    called = [(w, named) for w, named in _called(sentence) if w.start not in elsewhere]
+    worked = [w.bare for w in _numbers_said(" ".join(str(entry.get("worked") or "").split("=")[0] for entry in loads))]
+    for w, named in called:
+        inside = any(_alike(f, held) for f in _as_factors(w, sentence)) and _has_it_already(sentence, w) is True  # one the load has that is not the held one is named as not counted
+        if stated is None and (inside or not named and any(_alike(w.bare, n) for n in worked)):  # "1.5 times the load", worked into the load the plan states
+            return {**said_left(sentence, [(w, FACTOR_AGAIN)], [])[0], "over": {"held": held, "said": max(_as_factors(w, sentence)), "both": True}}
+    said = stated if stated is not None else held
+    if said <= 1 or stated is None and any(_alike(said, n) for n in compared):
+        return None
+    places = [w for w, _ in called if any(_alike(f, said) for f in _as_factors(w, sentence))]
+    if not places and stated is not None:
+        places = [w for w in _numbers_said(sentence) if any(_alike(f, said) for f in _as_factors(w, sentence))]  # "and with 2?"
+    if not places:
+        return None
+    return {**said_left(sentence, [(places[0], FACTOR_AGAIN)], [])[0], "over": {"held": held, "said": said, "both": False}}
+
+
+__all__ = ["FACTOR_AGAIN", "SLOPE_ONE", "SLOPE_TO", "factor_again", "factor_stated", "factor_unmet", "factor_unsaid", "only_a_factor"]
