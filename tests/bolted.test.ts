@@ -288,15 +288,22 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   assert.equal(says(-0.5, "Does it hold?", 1, false, "factor").lead, "No, it fails before your 200 N/mm"); // a no needs no factor
   for (const said of [short, open, no, says(0.6, "Does it hold?", 1, true, "factor")]) for (const line of all(said).split("\n")) assert.deepEqual(bannedIn(line), [], line);
   // it stays open from one answer to the next until another factor than the one held is stated, or the joint is a new one
-  const left = [{ reason: "no_factor" }], told = (whole: boolean, ...stated: [string, number][]) => [{ tool: "describe", change: { whole, stated: stated.map(([path, value]) => ({ path, value })) } }, { tool: "answer", change: { asks: "failure" } }];
+  const left = [{ reason: "no_factor", settled_by: "factor" as const }], told = (whole: boolean, ...stated: [string, number][]) => [{ tool: "describe", change: { whole, stated: stated.map(([path, value]) => ({ path, value })) } }, { tool: "answer", change: { asks: "failure" } }];
   assert.deepEqual([factorOpen(left, told(true, ["safety.factor", 2]), false), factorOpen([], [], "factor"), factorOpen([], told(false, ["applied.load", 9]), "factor"), factorOpen([], told(false, ["safety.factor", 1.1]), "factor", 1.1)], ["factor", "factor", "factor", "factor"]);
   assert.deepEqual([factorOpen([], told(true, ["applied.load", 9]), "factor"), factorOpen([], told(false, ["safety.factor", 2]), "factor", 1.1), factorOpen([], [], false)], [false, false, false]);
   // a factor and a value left out together each have their own end: the factor stated later settles no value, and the kept conversation holds both
   const two = [...left, { reason: "not_used" }];
-  assert.deepEqual([factorOpen(two, told(true), false), factorOpen([], [], "both"), factorOpen([], told(false, ["safety.factor", 1.1]), "both"), factorOpen([], told(true), "both"), factorOpen(left, [], "value"), factorOpen([{ reason: "not_used" }], [], "factor"), factorOpen([{ reason: "no_factor", quote: "1.2 on it" }], [], false)],
-    ["both", "both", "value", false, "both", "both", "factor"]);
+  assert.deepEqual([factorOpen(two, told(true), false), factorOpen([], [], "both"), factorOpen([], told(false, ["safety.factor", 1.1]), "both"), factorOpen([], told(true), "both"), factorOpen(left, [], "value"), factorOpen([{ reason: "not_used" }], [], "factor"), factorOpen([{ reason: "no_factor", quote: "1.2 on it", settled_by: 1.2 }], [], false)],
+    ["both", "both", "value", false, "both", "both", "factor 1.2"]);
+  // a strength the message lowers is no factor that a later one settles, and a number that may be one is settled by that very factor: message after message
+  const lowered = [{ reason: "no_factor", quote: "factored by 0.8" }], may = factorOpen([{ reason: "no_factor", settled_by: 1.5 }], [], false), sf = (value: number) => told(false, ["safety.factor", value]);
+  assert.deepEqual([factorOpen(lowered, told(true), false), factorOpen([], sf(1.5), "value"), factorOpen([], told(false, ["layout.width", 58]), factorOpen([], sf(1.5), "value")), factorOpen([], told(true, ["layout.width", 58]), "value")], ["value", "value", "value", false]);
+  assert.deepEqual([may, factorOpen([], sf(2), may), factorOpen([], [], may), factorOpen([], sf(1.5), may), factorOpen([], told(true), may)], ["factor 1.5", "factor 1.5", "factor 1.5", false, false]);
+  assert.deepEqual([factorOpen(lowered, [], may), factorOpen(left, [], may), factorOpen([{ reason: "no_factor", settled_by: 2 }], [], may), factorOpen([], sf(1.5), factorOpen(lowered, [], may)), factorOpen(left, sf(1.5), "value")], ["value", "both", "value", "value", "both"]);
+  assert.ok(says(0.6, "Does it hold?", 1, false, "factor 1.5").rest.includes("If it is a factor of safety of 1.5, state it as one. If not, state the whole joint again with that part in it."));
+  assert.deepEqual(["factor 1.5", "factor x"].map(keptUncounted), ["factor 1.5", "both"]);
   assert.deepEqual(["value", "factor", "both", true, undefined, false].map(keptUncounted), ["value", "factor", "both", "both", false, false]);
-  assert.ok(says(0.6, "Does it hold?", 1.1, false, "value").rest.includes("To settle it, state the whole joint again with that part in it."));
+  assert.ok(says(0.6, "Does it hold?", 1.1, false, "value").rest.includes("To settle it, state the whole joint again with that part in it, or without it if it does not count."));
   // another value nothing used, whoever says so, takes the word away too, until the joint is a new one: a width stated later settles no thickness
   for (const unread of [{ reason: "not_used" }, { reason: "held_already" }, { reason: "not_offered", quote: "bolts 30 mm long" }]) assert.equal(factorOpen([unread], told(true), false), "value");
   assert.deepEqual([factorOpen([], [], "value"), factorOpen([], told(false, ["layout.width", 58]), "value"), factorOpen([], told(true, ["layout.width", 58]), "value"), factorOpen([], told(false, ["safety.factor", 2]), "value"), factorOpen([{ reason: "not_offered", quote: "in blue" }], [], false)], ["value", "value", false, "value", false]);

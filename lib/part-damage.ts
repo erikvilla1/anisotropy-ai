@@ -14,7 +14,7 @@ import { customerText } from "./studio-copy";
 import { bucklingLoadWords, referenceLoad, wallName, type ReferenceLoad } from "./part-page";
 import { NOT_THE_STRENGTH } from "./repair";
 import type { TreeRow } from "./one-tree";
-import type { PartMap, PartSolve, Plan } from "./studio-api";
+import type { PartMap, PartSetup, PartSolve, Plan } from "./studio-api";
 
 export type Side = "side_a" | "side_b";
 /** What a plan's damage step asks, as the server wrote it: sent back as it is with the run, and with every later sentence. */
@@ -259,15 +259,50 @@ export function damageSaid(ask: PartDamageAsk["damage"], map: PartMap | null, in
     : `Damage ${across} across, ${ask.depth.plies} ${ask.depth.plies === 1 ? "ply" : "plies"} deep from ${sideText(ask.depth.from)} of ${wall}`;
 }
 
+/** What of a setup changed since a damaged part was worked on it, in the page's words, or null when nothing its loads hang on did
+ * (amendment 1). A point where a displacement is read moves no load, so it does not count; anything not named here does, as the setup. */
+export function changedSince(before: PartSetup, now: PartSetup): string | null {
+  const materials = (s: PartSetup) => [s.regions.map((r) => r.plies.map((p) => p.material)), s.materials ?? []];
+  const layup = (s: PartSetup) => s.regions.map((r) => ({ ...r, plies: r.plies.map(({ material: _material, ...ply }) => ply) }));
+  const rest = ({ regions: _regions, materials: _materials, supports: _supports, loads: _loads, criterion: _criterion, probes: _probes, ...others }: PartSetup) => others;
+  const same = (a: unknown, b: unknown) => ordered(a) === ordered(b);
+  const names = [
+    ...(same(materials(before), materials(now)) ? [] : ["material"]), ...(same(layup(before), layup(now)) ? [] : ["layup"]),
+    ...(same(before.supports, now.supports) ? [] : ["supports"]), ...(same(before.loads, now.loads) ? [] : ["loads"]),
+    ...(same(before.criterion ?? null, now.criterion ?? null) ? [] : ["failure criterion"]), ...(same(rest(before), rest(now)) ? [] : ["setup"])];
+  return names.length ? (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`) : null;
+}
+
+/** A value as text with every object's keys in one order, so the same setup written twice reads the same. */
+const ordered = (value: unknown): string => JSON.stringify(value, (_key, v) => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v)) ?? "";
+
+/** What stands between the damage on the part and what the page shows (amendment 1). `changed`: its loads were worked before that changed,
+ * so they are no longer the part's. `left_out`: the run shown was started without the damage. `lost`: the part was drawn again and the
+ * damage did not come with it. */
+export type DamageApart = { is: "changed"; what: string } | { is: "left_out" | "lost"; asked: PartDamageAsk; inches: boolean };
+
+export const notSince = (what: string): string => `Not solved since the change of ${what}.`;
+export const WORK_AGAIN = "Ask to work the damage again.";
+export const ASK_DAMAGED = "Ask to work the damage for the load the damaged part carries.";
+
+/** The same said on the card and in the details, whole: what is not shown, or not in what is shown, and what to do about it. */
+export function apartWords(apart: DamageApart, map: PartMap | null): string {
+  if (apart.is === "changed") return `${notSince(apart.what)} The loads of the damaged part were worked before it, so they are not shown here. ${WORK_AGAIN}`;
+  const across = `${said(lengthShown(apart.asked.damage.diameter_mm, apart.inches))} across`;
+  if (apart.is === "lost") return `The damage was not carried over to the part as it is drawn now: ${across}. Nothing shown here includes it. State it again to work it.`;
+  const wall = wallName(map?.walls.find((w) => w.id === apart.asked.damage.wall), apart.asked.damage.wall);
+  return `The damage is left out of this answer: ${across} on ${wall}. What is shown is the part without it. ${ASK_DAMAGED}`;
+}
+
 /** The damage and its patch as the model tree lists them: the damage approved with the patch once solved, and the damage a waiting plan
  * proposes. */
-export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | null; inches: boolean } | null, waiting: { asked: PartDamageAsk; inches: boolean } | null, map: PartMap | null): TreeRow[] {
+export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | null; inches: boolean; note?: string | null } | null, waiting: { asked: PartDamageAsk; inches: boolean } | null, map: PartMap | null): TreeRow[] {
   const row = (id: string, label: string, value: string, more: Partial<TreeRow> = {}): TreeRow => ({ id, numbered: false, label, value, detail: null, source: "said", quote: null, proposed: false, ...more });
   const where = (d: PartDamageAsk["damage"]) => `On ${wallName(map?.walls.find((w) => w.id === d.wall), d.wall)}`;
   const size = (d: PartDamageAsk["damage"], inches: boolean) => `${said(lengthShown(d.diameter_mm, inches))} across, ${d.depth === "through" ? "right through" : `${d.depth.plies} ${d.depth.plies === 1 ? "ply" : "plies"} deep`}`;
   const patch = held?.result?.patch;
   return [
-    ...(held ? [row("damage", where(held.asked.damage), size(held.asked.damage, held.inches))] : []),
+    ...(held ? [row("damage", where(held.asked.damage), size(held.asked.damage, held.inches), { detail: held.note ?? null })] : []),
     ...(patch ? [row("patch", "Step patch", `${patch.steps} ${patch.steps === 1 ? "step" : "steps"}, ${said(lengthShown(patch.across, held!.inches))} across`, { source: Object.keys(patch.suggested).length ? "rule" : "said" })] : []),
     ...(waiting ? [row("damage proposed", "Proposed", `${damageSaid(waiting.asked.damage, map, waiting.inches)}`, { proposed: true })] : []),
   ];

@@ -13,6 +13,8 @@ import { BoltLoads, FailureLoads } from "./bolted-figures";
 import { CardFigure } from "./card-plot";
 import { CompareCard, CompareTable } from "./compare-card";
 import { ImproveCard } from "./improve-card";
+import { StandingWarning } from "./talk-parts";
+import { comparedWarning } from "@/lib/old-values";
 
 const valuesFold = ({ table, report, engine_version }: BoltedWorked, read: string[]) => ({ title: "Values", testId: "bolted-values", body: (
   <><dl className="ac-values">{boltedValues(table, report).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
@@ -64,5 +66,5 @@ export function BoltedExtraCard({ out, worked, old, uncounted = false, read = []
 export function BoltedCompareCard({ compared, worked, old }: { compared: BoltedCompared; worked: BoltedWorked; old?: ReactNode }) {
   const view = boltedCompareView(compared, worked.report);
   if (!view) return <div className="ac-gap" data-testid="bolted-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}</div>;
-  return <CompareCard testId="bolted-compare" view={view} old={old} folds={[valuesFold(worked, [])]} />;
+  return <><StandingWarning lines={comparedWarning(worked.table, [[compared.path]])} /><CompareCard testId="bolted-compare" view={view} old={old} folds={[valuesFold(worked, [])]} /></>;
 }

@@ -362,6 +362,18 @@ def test_the_plan_says_which_values_are_to_try():
         assert not out.reasons and len(out.unread) == count, words
 
 
+@pytest.mark.parametrize("words, ends", [
+    (" with a safety factor of 1.5", "factor"), (" with FoS = 2", "factor"), (" with a design factor of 1.5", "factor"), (" with a margin of safety of 0.5", "factor"), (" with a margin on it", "factor"), (" with a safety factor of 150 %", "factor"),
+    (". We want 1.5 on it", 1.5), (" and must take 1.5 times that load", 1.5), (" and must take 50 % more", 1.5), (" with a service factor of 2", 2.0),
+    (". The strengths are reduced by 20 %", None), (". Heat takes the bolt down by 20 %", None), (". It keeps 80 % when wet", None), (". Use 80% of the strengths", None), (". Factored by 0.8", None), (". Use a knock-down factor of 0.8", None),
+    (" with a hot-wet knockdown of 0.8", None), (", reduced by 20 percent for moisture", None), (". The bolt loses a fifth when hot", None), (". A scatter factor of 1.25 is to be taken off them", None), (". Divide the strengths by 1.5", None),
+    (". Knock them down by 1.5 for heat", None), (". Use a wet knockdown", None), (" with a safety factor of 0.8", None), (" with 50 % in hand", None)])
+def test_what_a_later_factor_settles_is_what_names_one(words, ends):
+    """The ninth look of 2026-12-27: "factored by 0.8", then "Use a factor of safety of 1.5": the notice was gone and the strength as high as it was."""
+    parts = [p for p in checked(ONE.format(words), ONE_IS).unread if p["reason"] == NO_FACTOR]
+    assert [p.get("settled_by") for p in parts] == [ends], parts
+
+
 def test_a_factor_and_a_value_left_out_together_are_both_said():
     out = checked(ONE.format(". Corrosion has taken 2 mm off the plates. We want 1.2 on it"), ONE_IS)
     assert sorted(p["reason"] for p in out.unread) == [NO_FACTOR, NOT_USED]
