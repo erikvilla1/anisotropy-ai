@@ -39,8 +39,12 @@ export const asksFailure = (text: string): boolean => !SETTING.test(text) && !OF
 
 /** Whether a message asks if it is ok, good or strong enough at a load or a factor it names ("we need twice the load, is it ok?"): a question
  * of failure wherever in the message it stands, never one of whether the setup is ready (ADR-0099 amendment 22). */
-export const asksAtLevel = (text: string): boolean => (namesLevel(askedLevel(text)) || unreadLevel(text) !== null) && (verdictClause(text) !== null || (askedLevel(text).safety !== null && YES_OR_NO.test(text) && !OF_A_VALUE.test(text)));
-const YES_OR_NO = /^\s*(?:does|do|did|is|are|will|would|can|could|has|have)\b/i;
+export const asksAtLevel = (text: string): boolean => (namesLevel(askedLevel(text)) || unreadLevel(text) !== null) && (verdictClause(text) !== null || asksChecked(text) || (askedLevel(text).safety !== null && YES_OR_NO.test(text) && !OF_A_VALUE.test(text)));
+const YES_OR_NO = /(?:^|[.,;:!?]\s)\s*(?:(?:and|so|but|then)\s+)?(?:does|do|did|is|are|will|would|can|could|has|have)\b/i;
+/** "Check it at three quarters of the load", "can you verify it at 20 kN?": the check asked for is of the result at that level, never of the
+ * setup as it stands (ADR-0099 amendment 20). Its answer is the verdict there, with no Yes and no No, since it asks neither. */
+const CHECKED = /^\s*(?:(?:please|now|then|and|so|ok|okay|let['’]?s|(?:can|could|would|will)\s+(?:you|we|i))[\s,]+)*(?:re-?)?(?:check|verify|evaluate|assess|judge)\b|\b(?:it|this|that|the\s+(?:coupon|plate|part|laminate|specimen))\s+(?:to\s+be\s+)?(?:checked|verified|evaluated|assessed|judged)\b/i;
+const asksChecked = (text: string): boolean => CHECKED.test(text) && !OF_A_VALUE.test(text) && namesLevel(askedLevel(text));
 const OF_A_VALUE = /\b(?:stress(?:es)?|strains?|deflections?|displacements?|setup|run)\b/i;
 
 export type FailureAnswer = {
@@ -161,9 +165,10 @@ export function failureVerdict(message: string, found: FailureAnswer, print: (va
   // the answer beside a hole not known from its mesh (ADR-0030 amendments 12 and 13): neither Yes nor No; at a plate's corner of the supports,
   // not known from the model itself (amendment 17)
   const unknown = found.answer.notKnown, from = found.answer.plateStudy?.corner ? "model" : "mesh";
-  const asks = DECIDES.test(text) || ASKS_FAILS.test(text) || asksHolds(text, level.asked);
-  if (asks && level.other && level.times === null && !unknown) return `Not compared at ${levelWords(level.asked)}`;
+  const asks = DECIDES.test(text) || ASKS_FAILS.test(text) || asksHolds(text, level.asked), checked = !asks && asksChecked(message);
+  if ((asks || checked) && level.other && level.times === null && !unknown) return `Not compared at ${levelWords(level.asked)}`;
   if (DECIDES.test(text)) return unknown ? `Whether it holds is not known from this ${from}` : fails ? `It fails${at}` : `The ${noun} holds${at}`; // no Yes: see decidesNote
+  if (checked) return unknown ? `Whether it holds is not known from this ${from}` : fails ? `The ${noun} fails${at}` : `The ${noun} holds${at}`;
   if (ASKS_FAILS.test(text)) return unknown ? `Not known from this ${from}` : fails ? `Yes, it fails${at}` : `No, the ${noun} holds${at}`;
   if (asksHolds(text, level.asked)) return unknown ? `Not known from this ${from}` : fails ? `No, it fails${at}` : `Yes, the ${noun} holds${at}`;
   return null;

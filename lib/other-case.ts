@@ -6,6 +6,7 @@ import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, without
 import { alike, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { noRunLine, otherLoading } from "./other-loading";
 import { asksAtLevel, asksFailure, loadingOf } from "./result-failure";
+import { answerOf } from "./studio-answer";
 import { asksWhy } from "./result-why";
 import { asksWorking } from "./result-working";
 import type { Fields } from "./studio-api";
@@ -17,7 +18,8 @@ import { parseLayup, readMessage } from "./studio-chat";
  * reaction, in N or mm. What is not held is never taken as the same; `alone` says the setup on the page is not the result's, so nothing
  * of it stands in for what is missing. */
 export type SolvedCase = { sizes: Record<string, number>; angles: number[]; loads: { dimension: "force" | "length"; base: number }[]; unit?: string; material?: string | null; alone?: boolean;
-  /** The kind of loading the result was solved in, by its own test; null for a plate or an imported model, whose loads are its own. */ loading?: string | null };
+  /** The kind of loading the result was solved in, by its own test; null for a plate or an imported model, whose loads are its own. */ loading?: string | null;
+  /** The load and the reaction at the first ply failure, which a question of why says back; none where the result holds no answer of it. */ failsAt?: { dimension: "force" | "length"; base: number }[] };
 export type { OtherCase };
 
 /** What the result on the page was solved with, read from the result itself: the width and length of its own mesh, the plies, the material,
@@ -37,11 +39,14 @@ export function solvedCase(fields: Fields | null, inUse: Record<string, string>,
     const read = new RegExp(String.raw`(\d[\d.]*)\s*(?:mm|in)\s+${words}\b`).exec(title ?? "");
     if (read) sizes[key] = Number(read[1]);
   }
-  const loads = [[applied.value, applied.unit], [reaction.value, fields.labels.force ?? ""]].flatMap(([value, unit]) => {
+  const inBase = (stated: [unknown, unknown][]) => stated.flatMap(([value, unit]): SolvedCase["loads"] => {
     const read = unitOf(String(unit));
     return read && (read[1] === "force" || read[1] === "length") ? [{ dimension: read[1], base: Math.abs(Number(value)) * read[2] }] : [];
   });
-  return { sizes, angles: mesh.angles ?? [], loads, unit: fields.labels.length ?? undefined, material: title ? /^(.*?)\s*\[/.exec(title)?.[1] || null : null, alone, loading: loadingOf(fields) };
+  const answer = answerOf(fields), first = answer?.earliest;
+  const loads = inBase([[applied.value, applied.unit], [reaction.value, fields.labels.force ?? ""]]);
+  const failsAt = answer && first && first.applied !== null ? inBase([[first.applied, answer.appliedUnit], ...(first.reaction !== null ? [[first.reaction, answer.forceUnit] as [unknown, unknown]] : [])]) : [];
+  return { sizes, failsAt, angles: mesh.angles ?? [], loads, unit: fields.labels.length ?? undefined, material: title ? /^(.*?)\s*\[/.exec(title)?.[1] || null : null, alone, loading: loadingOf(fields) };
 }
 
 /** The size of a flat mesh across and along; null for none, or one bent in space. */
@@ -136,6 +141,8 @@ const MOVED = String.raw`(?:of\s+)?(?:(?:applied\s+)?(?:pull|stretch|displacemen
 /** A share in words: of the load it is a level; one the reader of levels does not read is still no word to pass over. */
 const SHARE_LEFT = /\b(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|\d+)[\s-]+(?:half|third|quarter|fifth|sixth|seventh|eighth|ninth|tenth|twelfth)s?\b/i;
 
+/** A share of what the part bears, said with no word of load: "nine tenths of what it carries now". */
+export const SHARE_OF_IT = new RegExp(String.raw`(?:${SHARE_LEFT.source}|\bhalf)\s+(?:of\s+)?(?:what|that|this|it|now)\b`, "i");
 /** The text with a laminate written without its brackets put in them, and two or three sizes written as one ("25 x 250 mm") said apart. */
 function toldApart(text: string, now: number[]): string {
   const bracketed = (stack: string): string => {
@@ -175,6 +182,8 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
   const angles = [...new Set(now.map(Math.abs))], counts = Array.from({ length: now.length }, (_, i) => i + 1).join("|"), angle = String.raw`[-+−±]?(?:\+\/-)?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?`;
   // a factor of safety in a question of failure is judged, or asked again, where that question is answered (amendment 22): its number names no case
   const loading = solved?.loading !== undefined ? solved.loading : alone ? null : /\b(tension|compression|bending|shear)$/i.exec(form.test ?? "")?.[1] ?? null;
+  // "half the pressure" of a coupon that is pulled is half its load: a multiple of the load as it stands names no other loading
+  const said = level.words !== null && !level.quantities.length ? text.replace(/\b(the|this|that|its)\s+pressure\b/gi, "$1 load") : text;
   // and the words of the one level it was read at are that answer's too, so only what the reader left is looked through for another case
   return namedCase(fails ? withoutLevel(withoutFactors(text)) : text, {
     sizes, layups: [now], layupWords: now.length ? `the layup [${now.join("/")}]` : null, layupAsk: (words) => `change the layup to ${words}`,
@@ -188,12 +197,12 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     },
     materialWords: material,
     also: (rest, put) => {
-      const other = loading && otherLoading(text, loading.toLowerCase());
+      const other = loading && otherLoading(said, loading.toLowerCase());
       if (other) put(other, loading, null);
       const test = other || loading ? null : OTHER_TEST.exec(rest)?.[1].toLowerCase(); // a result that says no loading of its own
       if (test && (/\b(?:modulus|stiffness)\b/i.test(rest) || (fails && /\b(?:load|strength|carry|force)\b/i.test(rest))) && !TEST_WORD[test].test(form.test ?? "")) put(test, form.test?.trim() || null, null);
       if (/¤\s+per\s+(?!cent\b)[a-z]/i.test(rest)) put("a load per something the result does not hold", null, null); // "2 kN per ply": never the 2 kN alone
-      if (fails && !namesLevel(level) && SHARE_LEFT.test(rest)) put("another load", null, null);
+      if (!namesLevel(level) && ((fails && SHARE_LEFT.test(rest)) || SHARE_OF_IT.test(rest))) put("another load", null, null);
       if (/\b(?:extra|additional|fewer)\s*(?:¤|\d|pl(?:y|ies)\b|layers?\b)/i.test(rest)) put("another layup", null, null);
     },
     loads,

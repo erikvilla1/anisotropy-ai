@@ -103,6 +103,10 @@ const ONCE_WORD = new RegExp(String.raw`\b(twice|thrice|half|a\s+quarter(?:\s+of
 const TURNED = new RegExp(String.raw`\b${LOAD}\s+(?:(?:is|was|were|are|gets?|goes|be)\s+)?(doubled|tripled|quadrupled|halved|doubles|triples)\b`, "i");
 const SHARE = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s*(?:%|per\s?cent\b)\s*(?:of\s+(?:the\s+|this\s+|that\s+|its\s+)?${LOAD}|${LOAD}(?!\s+(?:margin|reserve|increase|reduction|drop|rise|decrease|factor|change|step|sharing))|(more|higher|greater|extra|additional|over(?:load)?|above|less|lower|below|under)\b)`, "i");
 const MIXED_WORDS = new RegExp(MIXED_WORDS_SOURCE, "gi");
+/** "Three halves of the load" is 1.5 times it: "halves" after a number is no verb that halves the load. */
+const HALVES = /\b(three|five|seven|nine|[3579])[\s-]+halves\b(?:\s+of\b)?/gi;
+/** "At 3/4 load": a fraction in figures beside the load is a share of it, never a load whose unit is left out. */
+const FRACTION_BESIDE = new RegExp(String.raw`(?<![\w./,[(+±−-]|\d\s)((?:\d{1,3}[\s-]+)?[1-9]\d?\/(?:[2-9]|1[026]))\s+(?=${LOAD}(?!\s+(?:cases?|steps?|factors?|paths?|cells?)\b))`, "gi");
 /** A number in words where it is a level's: before times, percent or a unit of load. A factor of safety's is read by its own reader. */
 const WORDED_LEVELS = [
   new RegExp(String.raw`${WORDED_SOURCE}(?=\s*-?(?:times(?=\s+\w)|per\s?cent|%|k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|kgs?|dan|kilo(?:gram)?s?|tonnes?|metric\s+tons?|pli|[kmg]?pa|psi|ksi)(?![\w/]))`, "gi"),
@@ -138,7 +142,8 @@ const unreadWords = (text: string, at: number, end: number): string => ((/(?:[^\
  * "half" that belongs to a number is left to be read as half the load; `unread`, where one is said of the load and cannot be read. */
 function inFigures(text: string): { text: string; mixed: number[]; unread: string | null } {
   const mixed: number[] = [];
-  let read = text.replace(MIXED_WORDS, (said) => { mixed.push(Number(figure(said))); return figure(said); });
+  let read = text.replace(HALVES, (_, count: string) => `${print((WORDS[count.toLowerCase()] ?? Number(count)) / 2)} times`)
+    .replace(FRACTION_BESIDE, (_, share: string) => `${print(readNumber(share))} times the `).replace(MIXED_WORDS, (said) => { mixed.push(Number(figure(said))); return figure(said); });
   for (const words of WORDED_LEVELS) read = read.replace(words, figure);
   for (const more of HALF_MORE) {
     const found = more.exec(read);
@@ -151,10 +156,12 @@ function inFigures(text: string): { text: string; mixed: number[]; unread: strin
   return { text: read, mixed, unread: null };
 }
 const A_SAFETY_FACTOR = new RegExp(`^(?:${SAFETY_NAME})$`, "i");
-const COUNT_OR_UNIT = new RegExp(String.raw`^(?:\s*-?\s*(?:${UNIT_SOURCE}|°|deg)|\s*-?\s*(?:plies|ply|steps?|layers?|holes?|bolts?|cases?|elements?)\b)`, "i");
+/** The unit or the noun that makes a number beside the name a load, a size or a count; "in" before a word is no inch ("2 in tension"). */
+const COUNT_OR_UNIT = new RegExp(String.raw`^(?!\s+in\s+[a-z])(?:\s*-?\s*(?:${UNIT_SOURCE}|°|deg)|\s*-?\s*(?:plies|ply|steps?|layers?|holes?|bolts?|cases?|elements?)\b)`, "i");
 /** "The margin of safety with a factor of 1.5": a factor stated beside a margin of safety is the factor of safety, and is read as one. */
 const OF_A_MARGIN = /\bmargins?\s+of\s+safety\b|\bsafety\s+margins?\b/i;
-const factorsNamed = (question: string): string => { const text = readable(question); return OF_A_MARGIN.test(text) ? text.replace(/\b(with|at|for|under|using)\s+a\s+factor\s+of\s+(?=\d|one\b|two\b|three\b|four\b)/i, "$1 a safety factor of ") : text; };
+const HOLDING = /\b(?:holds?|survives?|pass(?:es)?|fails?|strong\s+enough|ok|okay|fine|adequate|acceptable|safe)\b/i;
+const factorsNamed = (question: string): string => { const text = readable(question); return OF_A_MARGIN.test(text) || HOLDING.test(text) ? text.replace(/\b(with|at|for|under|using)\s+a\s+factor\s+of\s+(?=\d|one\b|two\b|three\b|four\b)/i, "$1 a safety factor of ") : text; };
 /** Where a readable text states a factor of safety, by the one reader of a factor (`lib/factor-words.ts`). A number beside the name that is a
  * load, a size or a count is none of it: "what is the safety factor at 50 kN?" states no factor. */
 const factorsIn = (text: string): FactorPhrase[] => factorPhrases(text).filter((phrase) => A_SAFETY_FACTOR.test(phrase.name)
@@ -170,16 +177,25 @@ function factorOf(question: string): { rest: string; safety: number | null; unre
   const values = [...new Set(found.map((phrase) => phrase.value))], sure = values.length === 1 && values[0] !== null && !PUT_RIGHT.test(rest);
   return { rest, safety: sure ? values[0] : null, unread: found.length && !sure ? found.filter((p) => p.value === null || values.length > 1 || found.length === 1).map((p) => text.slice(p.start, p.end).trim()).join("” and “") : null };
 }
+/** A fraction in figures said of a load or before its unit, "3/4 of the load", "3/4 mm": a number, never two plies of a layup. */
+const FRACTION_OF = new RegExp(String.raw`(?<![\w./,[(+±−-]|\d\s)(?:\d{1,3}[\s-]+)?[1-9]\d?\/(?:[2-9]|1[026])(?=\s*-?\s*(?:times\b|[x×]|(?:of\s+)?(?:(?:the|this|that|its)\s+)?${LOAD}|${UNIT_SOURCE}))`, "gi");
 /** A text with every level it names written in figures, for a reader that looks for another case by its digits: "a safety factor of three
  * and a half" and "a safety factor of 3.5" are then the same question (ADR-0099 amendment 22). */
 export function levelInFigures(question: string): string {
   let text = factorsNamed(question);
   for (const { start, end, value, name } of factorsIn(text).reverse()) if (value !== null) text = `${text.slice(0, start)}${name} of ${print(value)}${text.slice(end)}`;
   const read = inFigures(text);
-  return read.unread === null ? read.text : text;
+  return (read.unread === null ? read.text : text).replace(FRACTION_OF, (written) => print(readNumber(written)));
 }
+/** What a factor of safety is brought in with and what it is said to be on: "if I use a", "on the load", "against first ply failure". */
+const BROUGHT_IN = /(?:\b(?:if|when|once|and)\s+(?:i|we|you)\s+(?:were\s+to\s+)?(?:use|used|apply|applied|add|added|take|took|want|wanted|need|needed|assume|assumed|include|included|put|ask\s+for)\s+)(?:an?\s+|the\s+)?$/i;
+const SAID_ON = new RegExp(String.raw`^\s+(?:on|over|against|applied\s+to)\s+(?:(?:the|its|that|this)\s+)?(?:first[- ]ply\s+)?(?:${LOAD}|failure\b)`, "i");
 /** A text without the words of its factors of safety, for a reader that leaves them to the answer. */
-export const withoutFactors = (question: string): string => factorOf(question).rest;
+export function withoutFactors(question: string): string {
+  let text = factorsNamed(question);
+  for (const { start, end } of factorsIn(text).reverse()) text = `${text.slice(0, start).replace(BROUGHT_IN, "")} ${text.slice(end).replace(SAID_ON, "")}`;
+  return text;
+}
 // a mixed number said of the load with nothing that ties it: "at two and a half?", "two and a half the load", or times something that is no size;
 // one a ratio is held to is the ratio's
 const OF_A_SIZE = String.raw`\s+(?:(?:as|the|its|a|their|of|hole|bolt|ply|bond|total)\s+)*(?:thick\w*|diamet\w*|wid\w*|leng\w*|long\w*|deep\w*|depth|tall\w*|height|radius|span|chord|overlap|stiff\w*|size|spacing|pitch)\b`;
@@ -243,7 +259,7 @@ function multipleIn(text: string): Multiple {
 }
 
 /** The load a multiple is said of, right after it or before it in the same clause; never a width that is doubled. */
-const LOAD_AFTER = new RegExp(String.raw`^\s*(?:(?:as|the|this|that|its|of|same)\s+)*(?:${LOAD}|much\b)`, "i"), LOAD_BEFORE = new RegExp(String.raw`\b(?:(?:if|when|with)\s+)?(?:(?:the|this|that|its)\s+)?${LOAD}\s+(?:(?!and\b|or\b|with\b|but\b)[a-z]+\s+){0,3}$`, "i");
+const LOAD_AFTER = new RegExp(String.raw`^\s*(?:(?:as|the|this|that|its|of|same)\s+)*(?:${LOAD}|${PRESENT_ONE}|much\b)`, "i"), LOAD_BEFORE = new RegExp(String.raw`\b(?:(?:if|when|with)\s+)?(?:(?:the|this|that|its)\s+)?${LOAD}\s+(?:(?!and\b|or\b|with\b|but\b)[a-z]+\s+){0,3}$`, "i");
 /** A text without the words of the level read in it, the loads stated and the multiple, for a reader that leaves the level to the answer:
  * whatever else stands there, a number not read too, is still read. A multiple not said of a load, as a width doubled, is left. */
 export function withoutLevel(question: string): string {

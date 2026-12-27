@@ -41,7 +41,7 @@ import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
 import { otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
 import { caseSentence, solvedForFields } from "@/lib/solved-for";
-import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, type AboutTopic } from "@/lib/chat-about";
+import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, unusedLine, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
 import { firstSolveNote, importedPullAnswer, progressiveWords, pullState } from "@/lib/part-progressive";
@@ -84,7 +84,7 @@ type Entry = { stage?: boolean } & ( // an answer read from a result holds that 
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem"; from?: Fields | null; pulled?: boolean } // pulled: of a pull followed to failure, whose load is no one load
   | { id: number; role: "assistant"; kind: "ask"; step: ChatStep | "reopen" }
-  | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
+  | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean; /** what the message names that the check judges nothing at */ unused?: string }
   | { id: number; role: "assistant"; kind: "job"; job: string }
   | { id: number; role: "assistant"; kind: "result"; job: string }
   | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null; said?: string } // suggest: the message also asked for a change to try; asked: its ask of the result; said: the message read
@@ -418,7 +418,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }, [form]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `asked` when the engineer asked whether it is ready ("is my setup ok?"): the answer then opens with Yes or No. */
-  async function check(values: StudioForm, lists?: PlateLists, asked = false) {
+  async function check(values: StudioForm, lists?: PlateLists, asked = false, unused?: string) {
     setActive(null);
     if (!apiBaseUrl) {
       add({ role: "assistant", kind: "text", tone: "problem", title: "Analysis unavailable",
@@ -427,7 +427,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     try {
       const answer = await runner.check(valuesOf(values, lists));
-      add({ role: "assistant", kind: "check", answer, asked });
+      add({ role: "assistant", kind: "check", answer, asked, unused });
     } catch (error) {
       add({ role: "assistant", kind: "text", tone: "problem", title: "The setup could not be checked", body: <p>{error instanceof StudioError ? error.message : "Try again."}</p> });
     }
@@ -1070,11 +1070,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "failure": answerFailure(text); return;
       case "element": answerElement(text, routed.element, shown.fields!); return;
       case "read-only": void readOfImported(text); return;
-      case "ready": add({ role: "user", text }); void check(formRef.current, undefined, true); return;
+      case "ready": add({ role: "user", text }); void check(formRef.current, undefined, true, routed.unused); return;
       case "plate-edit": void editPlateBy(text); return;
       case "setup-fixed": answerSetup(text, routed.term); return;
       case "run": void run(); return;
-      case "check": add({ role: "user", text }); void check(formRef.current); return;
+      case "check": add({ role: "user", text }); void check(formRef.current, undefined, false, routed.unused); return;
       case "full-form": showAllRows(text); return;
       case "section": add({ role: "user", text }); openSection(routed.target, text); return; // at once when the coupon holds no work, else one tap (ADR-0124)
       case "name": answer(text, { filled_by: text }); return;
@@ -1655,7 +1655,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** A check, as the chat says it. `latest` is the check of the setup as it stands; `ran` says a run of it has finished since, whose
    * result answers it, so the check offers no Run analysis of its own (the chat skill's criterion 9: never a live Run analysis beside a
    * past run). A run that failed or stopped leaves it, to run again. */
-  function checkMessage(result: CheckAnswer, latest: boolean, asked = false, ran = false): ReactNode {
+  function checkMessage(result: CheckAnswer, latest: boolean, asked = false, ran = false, unused?: string): ReactNode {
     const items = result.checklist.items;
     const blocking = items.filter((i) => i.state === "fail" || i.state === "missing");
     const warnings = items.filter((i) => i.state === "warn");
@@ -1673,7 +1673,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     };
     return (
       <div data-testid="chat-check" data-state={result.state}>
-        <h4>{checkTitle(result.state === "ready", blocking.length, asked, unset.length)}</h4>
+        <h4>{unused && !blocking.length ? "The setup is checked as it stands" : checkTitle(result.state === "ready", blocking.length, asked && !unused, unset.length)}</h4>
+        {unused ? <p data-testid="chat-check-unused">{unusedLine(unused)}</p> : null}
         <p>{passed} of {items.length} checks passed.</p>
         {unset.length ? (
           <div data-testid="chat-unset">
@@ -2028,7 +2029,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       content = <div data-step={entry.step} data-testid={isLive ? "chat-question" : undefined}><h4>{q.title}</h4>{isLive && text ? <p>{text}</p> : null}{askWidget(entry.step, isLive)}</div>;
     } else if (entry.kind === "text") content = <div className={entry.tone === "problem" ? "chat-problem" : undefined}>{entry.title ? <h4>{entry.title}</h4> : null}{entry.body}</div>;
     else if (entry.kind === "check") content = checkMessage(entry.answer, entry.id === latestCheck && checked === entry.answer, entry.asked,
-      entries.some((e) => e.role === "assistant" && e.kind === "result" && e.id > entry.id));
+      entries.some((e) => e.role === "assistant" && e.kind === "result" && e.id > entry.id), entry.unused);
     else if (entry.kind === "job") content = job?.job_id === entry.job ? <ChatRun job={job} /> : <p className="chat-note">An earlier run.</p>;
     else if (entry.kind === "values") content = valuesMessage(entry);
     else if (entry.kind === "extremes") content = extremesMessage(entry);

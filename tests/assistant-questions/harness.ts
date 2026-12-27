@@ -7,7 +7,7 @@ import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading } from "../../lib/studio-api";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
-import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
+import { aboutAnswer, checkTitle, unreadWords, unusedLine } from "../../lib/chat-about";
 import { otherCaseLines, solvedCase } from "../../lib/other-case";
 import { caseSentence, solvedForFields } from "../../lib/solved-for";
 import { modelFileAnswer } from "../../lib/model-file";
@@ -727,7 +727,8 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
     }
     case "read-only": return s.past ? said("said", "A past run is shown as it was solved") : said("said", "An imported model is read as it stands");
     // the setup check answers; on the page set up and checked it is ready, and a setup not yet checked is checked first
-    case "ready": return s.state.ready ? said("check", checkTitle(true, 0, true), [], { ready: true }) : said("said", "Checking the setup");
+    case "ready": if (routed.unused) return said("check", "The setup is checked as it stands", [unusedLine(routed.unused)]);
+      return s.state.ready ? said("check", checkTitle(true, 0, true), [], { ready: true }) : said("said", "Checking the setup");
     case "plate-edit": { // as editPlateBy in coupon-chat.tsx: a tension coupon is carried over first, the test's grips kept
       const over = s.form.test === PLATE_TEST ? null : plateFromCoupon(s.form, null);
       const edit = readPlateEdit(text, over?.form ?? s.form, over?.lists ?? emptyPlate(), []);
@@ -742,7 +743,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       return said("said", heading, [term.here], { term: term.id });
     }
     case "run": return said("said", "Running the analysis");
-    case "check": return said("said", "Checking the setup");
+    case "check": return routed.unused ? said("check", "The setup is checked as it stands", [unusedLine(routed.unused)]) : said("said", "Checking the setup");
     case "full-form": return said("said", "All inputs");
     // a coupon that holds the engineer's work asks first, with one tap to go (switch-ask.tsx); a blank one opens the section at once. A
     // wing opens its own page under FEA, and no message goes with it (ADR-0118 amendment 1)
