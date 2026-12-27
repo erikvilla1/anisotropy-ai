@@ -47,7 +47,7 @@ export type DamagedPart = {
   /** the load where the damage is, in the undamaged part at the loads as stated: a running load in N/mm, or a bending moment per width */
   there: { running: number; bending: boolean; sense: string; direction: number; strain: number | null };
   loads: DamagedLoad[]; states: DamagedState[]; criterion: string | null; heldByMatrix: boolean; pointDistance: number | null; /** the plies' materials: the library's by name, the setup's own with none */ materials: PlyMaterial[];
-  patch: DamagePatch | null; noPatch: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
+  patch: DamagePatch | null; noPatch: string | null; /** why this part's states have no model files, where they have none */ noFiles?: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
 };
 /** The damage a kept part has (ADR-0237 amendment 2): what was asked, and the run that works it, with the setup it was started on and how
  * its loads were written. `run` is null when the last thing run on the part left the damage out. The answer itself stays the run's. */
@@ -150,7 +150,7 @@ export function readDamagedPart(d: unknown): DamagedPart | null {
       plies: num(d.damage.plies) ?? 0, depth: num(d.damage.depth_mm) ?? 0, thickness: num(d.damage.wall_thickness_mm) ?? 0 },
     there: { running, bending: d.at_damage.sense === "bending", sense: String(d.at_damage.sense ?? ""), direction: num(d.at_damage.direction_degrees) ?? 0, strain: num(d.at_damage.strain) },
     loads: readLoads(d.loads), states, criterion: isText(d.criterion) ? d.criterion : null, heldByMatrix: d.held_by_matrix === true, pointDistance: num(d.point_distance_mm),
-    materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null, values: isObject(m.values_MPa) ? m.values_MPa as Record<string, unknown> : null, nu12: num(m.nu12) }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null,
+    materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null, values: isObject(m.values_MPa) ? m.values_MPa as Record<string, unknown> : null, nu12: num(m.nu12) }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null, noFiles: isText(d.no_files) ? d.no_files : null,
     basis: texts(d.basis), notWorked: texts(d.not_worked), seconds: num(d.seconds),
   };
 }

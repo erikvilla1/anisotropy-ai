@@ -413,7 +413,7 @@ def test_a_wall_that_leans_with_edges_along_no_axis_keeps_its_holds_its_loads_an
     holds_the_patch(answer, part_map, Path(files["patch_step"]))
 
 
-def test_a_bond_these_files_do_not_state_is_refused_with_a_reason(worked):
+def test_a_bond_these_files_do_not_state_is_refused_with_a_reason(worked, tmp_path):
     from dataclasses import replace
 
     state = worked[2]["repaired"]
@@ -421,6 +421,9 @@ def test_a_bond_these_files_do_not_state_is_refused_with_a_reason(worked):
     bonded = replace(state, site=replace(state.site, model=replace(model, glued=(replace(model.glued[0], weights=(0.25,) * 4), *model.glued[1:]))))
     with pytest.raises(DamagedFilesError, match="bonded face to face"):
         stated(bonded)
+    answer = dict(worked[1])  # and the answer carries the reason, for the page to say; the patch's own file still stands
+    files = files_of(answer, {"repaired": bonded}, worked[0], tmp_path)
+    assert set(files) == {"patch_step"} and "bonded face to face" in answer["no_files"] and "no_files" not in worked[1]
 
 
 def test_a_state_that_buckles_is_given_a_linear_step(worked, tmp_path):

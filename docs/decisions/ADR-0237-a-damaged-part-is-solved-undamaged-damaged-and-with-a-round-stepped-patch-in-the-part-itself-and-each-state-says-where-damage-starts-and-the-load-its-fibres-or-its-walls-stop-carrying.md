@@ -185,7 +185,7 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 - **The adhesive** is stated as the solve has it: at its middle over each glued node two nodes at one point, each on a rigid link to its own shell, joined by springs, two along the wall and one across.
 - **The load** is the one that state carries, in one step with large displacement on, as the answer itself takes the walls' pull into account. Where the walls buckle at that load the step is linear and the file says so.
 - A load at a node held in axes of its own is written along those axes, as both programs read it.
-- A file that cannot be written, as for walls bonded face to face, is left out with its cause on the console, and the answer stands.
+- A file that cannot be written, as for walls bonded face to face, is left out, and the answer stands. For walls bonded face to face the answer says why, and the page prints that in place of the buttons.
 
 **Rejected.** The adhesive as cohesive elements: they need faces that meet, and the two shells are drawn at their own surfaces. The patch as one fused solid: it loses the plies, and a CAD program joins solids in one step.
 

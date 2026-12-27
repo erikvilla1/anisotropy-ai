@@ -41,7 +41,7 @@ export function DamageFiles({ result }: { result: DamagedPart }) {
         <table className="studio-table studio-table-compact part-damage-files">
           <tbody>
             {result.patch ? <tr><th scope="row" className="studio-text-cell">Patch</th><td><div className="studio-buttons">{button("patch", "CAD (STEP)", "Patch, CAD (STEP)", { program: "step" })}</div></td></tr> : null}
-            {result.states.map((s) => (
+            {result.noFiles ? null : result.states.map((s) => (
               <tr key={s.is}><th scope="row" className="studio-text-cell">{STATE_WORDS[s.is]}</th>
                 <td><div className="studio-buttons">{PROGRAMS.map((p) => button(`${p.id}-${s.is}`, p.label, `${STATE_WORDS[s.is]}, ${p.label}`, { program: p.id, state: s.is }))}</div></td></tr>
             ))}
@@ -49,9 +49,10 @@ export function DamageFiles({ result }: { result: DamagedPart }) {
         </table>
       </div>
       {said ? <p className={said.problem ? "studio-problem" : "studio-muted"} role={said.problem ? "alert" : "status"} data-testid={said.problem ? "part-damage-file-problem" : "part-damage-file-saved"}>{said.line}</p> : null}
-      <p className="studio-muted">{result.patch ? "The patch is one solid for each ply, named by its number, angle and material, where it sits on the part. " : ""}
-        Each model holds the mesh, plies{result.patch ? ", adhesive" : ""}, supports and loads that state was solved with, at the load it carries.
-        Your program works large movements in its own way, so its answer will not be the same number.</p>
+      {result.patch ? <p className="studio-muted">The patch is one solid for each ply, named by its number, angle and material, where it sits on the part.
+        Each ply lies {result.patch.adhesive.thickness === null ? "the adhesive's thickness" : `${result.patch.adhesive.thickness} mm`} off its step, the room its adhesive takes.</p> : null}
+      {result.noFiles ? <p className="studio-muted" data-testid="part-damage-no-files">No Abaqus or Ansys file: {result.noFiles.charAt(0).toLowerCase()}{result.noFiles.slice(1)}.</p> : <p className="studio-muted">Each model holds the mesh, plies{result.patch ? ", adhesive" : ""}, supports and loads that state was solved with, at the load it carries.
+        Your program works large movements in its own way, so its answer will not be the same number.</p>}
     </section>
   );
 }

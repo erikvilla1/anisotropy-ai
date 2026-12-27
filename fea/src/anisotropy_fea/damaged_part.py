@@ -65,7 +65,7 @@ from anisotropy_engine.repair.step_lap import Step, elastic_limit_load, step_lap
 from anisotropy_engine.response import ply_surface_arrays
 from anisotropy_engine.units import PSI
 
-from .damaged_files import PATCH_FILE, Posed, patch_plies, write_model_files, write_patch_step
+from .damaged_files import PATCH_FILE, DamagedFilesError, Posed, patch_plies, write_model_files, write_patch_step
 from .facet_modes import assemble_geometric, buckling_modes
 from .facet_shell import at_middle, facet_ply_faces, facet_pressure_loads, facet_strength_ratios, glue_stresses, solve_facet
 from .mesh import KernelError
@@ -1375,11 +1375,13 @@ PATCH_KEY = "patch_step"  # the patch as a STEP file
 
 def files_of(answer: dict, states: dict[str, State], part_map: dict, folder: Path) -> dict[str, str]:
     """Each state's model files and the patch's STEP file (`damaged_files`), by output key. One that cannot be written is left out with
-    its cause on the console: the answer stands without it."""
+    its cause on the console: the answer stands without it, and where the part is one these files cannot state, says so (`no_files`)."""
     out: dict[str, str] = {}
     for name, state in states.items():
         try:
             out |= {MODEL_KEY.format(program=program, state=name): str(path.resolve()) for program, path in write_model_files(state, folder).items()}
+        except DamagedFilesError as refused:
+            answer["no_files"] = str(refused)
         except Exception as error:
             print(f"no model files of the {name} part: {error}", flush=True)
     if "repaired" in states:
@@ -1468,16 +1470,16 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:  # a fault of ours or the machine's: the cause goes to the console, the outcome names no folder
         traceback.print_exc()
         return end("stopped", f"The damaged part could not be worked: it stopped on a fault of its own ({type(error).__name__})")
+    files = files_of(answer, states, asked["part_map"], args.out)
     report = args.out / REPORT
     _write(report, answer)
-    outputs = {OUTPUT_KEY: str(report.resolve())}
+    outputs = {OUTPUT_KEY: str(report.resolve()), **files}
     shown_at = field_load(answer)
     for name, state in states.items():
         path = args.out / f"{name}-field.json"
         path.write_text(json.dumps(state_field(state, asked["part_map"], answer["criterion"], shown_at), separators=(",", ":"), allow_nan=False),
                         encoding="utf-8")
         outputs[FIELD_KEY.format(state=name)] = str(path.resolve())
-    outputs |= files_of(answer, states, asked["part_map"], args.out)
     summary = {"state": answer["state"], "patched": "repaired" in states, "elements": max(row["elements"] for row in answer["states"]),
                "seconds": answer["seconds"]}
     return end("done", "The damaged part is worked", outputs, summary)
