@@ -1135,6 +1135,11 @@ class FactorStated(Contract):
     at: list[str]  # the values of the scarf it is in, by path; none where it is not counted
     compared: bool  # in a comparison alone, in its own row
     already: bool  # the message says its load, or its strengths, have it in them already
+    repeats: bool = False  # no factor of its own: words that may ask for the one listed before it more than once, "1.5 each for heat and for the fitting"
+
+    @model_serializer(mode="wrap")
+    def _only_a_repeat_says_so(self, handler: Any) -> dict[str, Any]:
+        return {key: value for key, value in handler(self).items() if value or key != "repeats"}
 
 
 class UnreadPart(Contract):

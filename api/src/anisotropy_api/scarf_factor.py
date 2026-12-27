@@ -337,11 +337,90 @@ def _with_no_number(sentence: str, called: list[tuple[Written, bool]], factored:
     return out
 
 
+# One number asked for more than once, read by these words, so another wording may still pass unnamed: "1.5 each for heat and for the fitting", "1.5 on heat, ditto on the fitting". Not "both plates", "each step" or "the same laminate": one factor on the load covers those.
+_SIDES = r"(?:sides?|plates?|laminates?|patch(?:es)?|ends?|faces?|adherends?|sheets?|skins?|panels?|pl(?:y|ies)|layers?|steps?|slopes?|adhesives?|films?|bonds?|lengths?|widths?|materials?|repairs?|scarfs?|joints?|loads?|cases?|directions?|ways?|tension" \
+         r"|compression|shear|bending|designs?|options?|questions?|answers?|parts?|lay-?ups?|thickness(?:es)?|conditions?|time|as|(?:next|new|old|other|last)\s+one)\b(?!(?:['’]s?)?\s+(?:strengths?|allowables?)\b)"
+_OF_THE = r"(?:of\s+)?(?:(?:the|our|its|these|those|them|two|three|other|both|each|of)\s+)*(?:\w+\s+)?"
+_EACH = rf"(?<!\bas )\b(?:(?:each|both)\b(?!\s+{_OF_THE}{_SIDES})(?!\s+(?:of\s+)?[\d.])|apiece\b|(?:every|per)\s+(?:one|cause|effect|source|reason|risk|item)\b)"
+_ONCE_MORE = re.compile("|".join((
+    _EACH, r"\bditto\b|\blikewise\b|\bsimilarly\b|\bone\s+like\s+(?:it|that)\b",
+    rf"\banother\b(?!\s+(?:\w+\s+)?{_SIDES})", r"\bas\s+much\s+(?:for|on|to)\b",
+    rf"\bsame\s+(?=(?:for|on|to|goes|applies|with)\b(?!\s+{_OF_THE}{_SIDES}))|\bsame\s+(?=(?:again|size|amount|number|value|once|too|as\s+well)\b)|(?:,|\band\b)\s*(?:the\s+)?same\s*$",
+    r"\b(?:second|third)\s+time\b|\bitself\b|\b(?:equal|identical|similar|matching)\s+(?:one|amount|value)\b|(?:,|\band\b|\bwith\b|\bplus\b)\s*one\s+(?:for|on|to)\b",
+    r"\bso\s+(?:does|do|should|must|is)\b(?!\s+(?:not|I|we|you)\b)|\b(?:needs?|gets?|wants?|requires?|takes?|has|have)\s+(?:(?:one|(?:the\s+)?same)\b(?=\s*(?:$|[,;)]|(?:too|also|as\s+well|for|on|and|again)\b))|it\s+(?:too|also|as\s+well|again)\b)",
+    r"\bon\s+top\s+of\s+(?:(?:the|each|one\s+an)\s*other|it|that\s+one)\b|\bone\s+after\s+the\s+other\b|\b(?:compounded|stacked|cumulatively|individually|doubly)\b|\bone\s+(?:for|on)\b.*\bone\s+(?:for|on)\b",
+    r"\bonce\s+(?:more|again)\b|\bonce\s+(?:for|on)\b|\b(?:then|plus|also|separately|as\s+well\s+as)\s+(?:for|on|to|against)\b|\bfor\b[^,;]*\bseparately\b|\bas\s+well\s+as\b|\btwice\b|\b(?:two|2|three|3)\s+times\b",
+    r"(?<!half )(?:(?<!\bas much )\bagain\b)")), re.I)
+_TOO = re.compile(r"(?:[,;(]|\band\b|\bplus\b|&)\s*(?P<what>[^,;]{1,60}?)\s+(?:too|also|as\s+well)\s*$", re.I)
+_TOO_ALONE = re.compile(r"\b(?:too|also|as\s+well)\s*$", re.I)
+_FOR_TWO = re.compile(r"\b(?P<by>for|on|against|over|because\s+of|due\s+to)\s+(?P<one>[^,;()]{1,40}?)\s*(?P<and>,\s*(?:and\b|&|plus\b)?|\band\b|&|\bplus\b)\s*(?P<again>(?:for|on|against|over|because\s+of|due\s+to)\s+)?(?P<two>[^,;()]{1,40})", re.I)
+# what is no second thing the factor is for: "for heat and use a slope of", "for heat, the plate is thin"
+_A_CLAUSE = re.compile(r"\b(?:is|are|was|were|has|have|had|use|using|with|apply|make|keep|take|put|add|set|change|do|I|we|it|they|you|that|then|so|but|at|in|under|if|when|because|as|to|no)\b", re.I)
+_FOR_ALONE = re.compile(rf"^\W*(?:(?:and|also|plus|then)\s+)*(?:for|on|against)\s+(?!{_OF_THE}{_SIDES})(?:[\w'’-]+\s*){{1,5}}$", re.I)
+_LOAD_AND_STRENGTH = re.compile(rf"\b(?:loads?|forces?)\s*(?:,|and|&|plus)\s*(?:and\s+)?(?:\w+\s+){{0,3}}?{_OUR_STRENGTH}|\b{_OUR_STRENGTH}\s*(?:,|and|&|plus)\s*(?:and\s+)?(?:\w+\s+){{0,3}}?(?:loads?|forces?)\b", re.I)
+_EACH_NEEDS = re.compile(rf"{_EACH}[^,;]*\b(?:needs?|gets?|wants?|requires?|takes?|has|have|carry|carries|must|should|with)\b|\b(?:for|on|to|against)\s+(?:the\s+)?{_EACH}", re.I)
+_A_COUNT = re.compile(rf"(?:twice|once|(?:two|2|three|3)\s+times|one)\b(?!\s+(?:and|point)\b)|(?:two|three)\s+(?:\w+\s+)?{_SIDES}", re.I)  # no value of its own: "each of the two plates", "two times"
+_SEVERAL = re.compile(r"\b(?:factors|coefficients|margins)\b(?:\s+of\s+safety)?[^,;]*$", re.I)
+_ELSE_DONE = re.compile(r"\b(?:what|which|how|find|give|show|tell|compare|check|try|run|solve|compute|calculate|look|start|please|will|would|can|could|does|is\s+it|thanks?)\b|(?:\bnot|\bnever|n['’]t)\b(?!\s+forget)", re.I)
+
+
+def _more_than_once(sentence: str, place: Written, places: Sequence[Written]) -> tuple[int, int] | None:
+    """Where the words stand that may ask for one factor more than once, or none. Its own part of the sentence is read up to the next number, a load's left aside, and the
+    words before it; and the next part, where that is short, holds no number and is no question. What another number belongs to, "and another 1.25 for heat", is that number's."""
+    part = next((m for m in _PARTS.finditer(sentence) if m.start() <= place.start < m.end()), None)
+    if part is None:
+        return None
+    loads = [m.span() for m in _LOAD_SAID.finditer(sentence)]
+    numbers = [w for w in _numbers_said(sentence) if not any(a <= w.start < b for a, b in loads)]
+    follows = min((w.start for w in numbers if w.start >= place.stop and not _A_COUNT.match(sentence[w.start:])), default=len(sentence))
+    end = min(part.end(), follows)
+    after, numbered = sentence[place.stop:end], follows < part.end()
+    own = re.match(rf"\s*-?\s*(?:{_ITS_NAME})?\s*(?:(?:too|also|as\s+well)\b(?!\s+as\b))?", after)
+    skip = own.end() if own else 0
+
+    def clause(a: int, b: int) -> tuple[int, int, bool]:
+        """Where the clause of the words found stands in `after`, and whether a number follows it with nothing between."""
+        start = max((m.end() for m in re.finditer(r"[,;(]|\band\b", after[:a])), default=0)
+        stop = next((m.start() for m in re.finditer(r"[,;)]", after[b:])), None)
+        return start, len(after) if stop is None else b + stop, stop is None and numbered
+
+    for m in _ONCE_MORE.finditer(after, skip):
+        start, stop, leads = clause(m.start(), m.end())
+        if leads and not re.match(_EACH, m[0], re.I) or _ELSE_DONE.search(after[start:m.start()]):
+            continue
+        return place.start, place.stop + stop
+    text = after[skip:]
+    if not numbered and (m := _TOO.search(text)) and not _ELSE_DONE.search(m["what"]) and not re.search(rf"\b{_SIDES}", m["what"], re.I):
+        return place.start, end
+    for m in _FOR_TWO.finditer(text):
+        sides = [bool(re.search(rf"\b{_SIDES}", m[k], re.I)) for k in ("one", "two")]
+        listed = m["again"] or not (sides[1] or _A_CLAUSE.search(m["two"]) or m["and"].strip() == "," and len(m["two"].split()) > 4)
+        if listed and not all(sides) and not _ELSE_DONE.search(m["two"]) and not (numbered and m.end() == len(text)):
+            return place.start, place.stop + skip + m.end()
+    if (m := _LOAD_AND_STRENGTH.search(text)) and not _ELSE_DONE.search(m[0]) and not (numbered and "," not in text[m.end():]):
+        return place.start, place.stop + skip + m.end()
+    since = max([part.start(), *(w.stop for w in numbers if part.start() <= w.start < place.start and not _A_COUNT.match(sentence[w.start:]))])
+    before = sentence[since:place.start]
+    own_clause = before[max((m.end() for m in re.finditer(r"[;(]|,(?!\s*(?:and\b|use\b|apply\b|take\b|put\b|the\s+factor))", before)), default=0):]
+    alone = not any(w is not place and part.start() <= w.start < part.end() for w in places)
+    if _EACH_NEEDS.search(own_clause) or alone and _SEVERAL.search(own_clause):
+        return place.start - len(own_clause), place.stop
+    if any(w.start > place.start and w.start < part.end() for w in places):
+        return None
+    later = next((m for m in _PARTS.finditer(sentence) if m.start() >= part.end() and m[0].strip()), None)
+    if later is None or len(later[0].split()) > 12 or sentence[later.end():later.end() + 1] == "?" or any(later.start() <= w.start < later.end() and not _A_COUNT.match(sentence[w.start:]) for w in numbers) or _ELSE_DONE.search(later[0]):
+        return None
+    first = _ONCE_MORE.search(later[0]) or _TOO_ALONE.search(later[0]) or _FOR_ALONE.search(later[0])
+    if first and not re.search(rf"\b{_SIDES}\s+(?:is|are)\b", later[0], re.I):
+        return later.start(), later.end()
+    return None
+
+
 def factors_said(sentence: str, stated: float | None = None, compared: Sequence[float] = (), loads: Iterable[dict[str, Any]] = (), worked: Mapping[int, list[str]] | None = None,
                  table: Mapping[str, Any] | None = None, strengths: Sequence[str] = ()) -> tuple[list[dict[str, Any]], set[int]]:
     """Every factor of safety a message states, one entry for each place it is written in, never two as one, for the record the page keeps over the conversation
     (ADR-0243 amendment 6); and where the numbers of them stand. `at`: the values by path the plan put it in, none where it is in none. `value`: what it
-    comes to, none where the words leave that open or give no number. What is in a value is what the plan did and what the person said of their own load:
+    comes to, none where the words leave that open or give no number. `repeats`: on a second entry after the factor's own, words that may ask for that number once more. What is in a value is what the plan did and what the person said of their own load:
     `stated`, the factor the plan states, has one place; `compared`, those a comparison works, one each; `worked` (`worked_at`), the strengths and
     sizes; `loads`, those the plan states with what each was worked from; `table`, the scarf after the plan, with its `strengths`. Given the sentence alone, as for a message that is
     not worked, none is in anything."""
@@ -390,6 +469,8 @@ def factors_said(sentence: str, stated: float | None = None, compared: Sequence[
         above = sorted({f for f in by or () if f > 1})
         factor = {"value": value.get(w.start, above[0] if len(above) == 1 else None), "at": at.get(w.start, []) if by is not None else [], "compared": w.start in beside, "already": w.start in already}
         out.append({"quote": said_left(sentence, [(w, NOT_USED)], [])[0]["quote"], "reason": FACTOR_STATED, "factor": factor})
+        if by is not None and (more := _more_than_once(sentence, w, places)) and not any(more[0] <= one.start < more[1] for one, _ in without):  # "another safety factor for heat" has its own entry
+            out.append({"quote": sentence[more[0]:more[1]].strip(" ,;("), "reason": FACTOR_STATED, "factor": {"value": None, "at": [], "compared": False, "already": False, "repeats": True}})
     return out, {w.start for w in places}
 
 

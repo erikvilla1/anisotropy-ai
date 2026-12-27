@@ -6,6 +6,7 @@ import pytest
 from anisotropy_api import scarf_planner as sp
 from anisotropy_api.planner import results_left
 from anisotropy_api.scarf_factor import factor_stated, factors_said
+from anisotropy_api.schemas import UnreadPart
 from anisotropy_engine.scarf_description import describe_scarf
 
 from test_scarf_planner import ALIKE as SCARF, ALIKE_VALUES as VALUES, plan, said, step
@@ -475,3 +476,163 @@ def test_a_load_not_plainly_said_to_have_this_factor_does_not_have_it(words):
     """Asked, denied, doubted, said of another load or of the past, or asked for: a plan may count the factor, and one that does not has it named."""
     assert record(factors_said(words, table={"applied": {"load": 600}}, strengths=["adhesive.shear_strength"])[0]) == [(1.5, [])]
     assert factor_stated("1.5", None, words) == (1.5, None)
+
+
+@pytest.mark.parametrize("words", [
+    "Use a factor of safety of 1.5 each for heat and for the fitting.",
+    "Use a factor of safety of 1.5 for heat and for the fitting, one on top of the other.",
+    "Use a factor of safety of 1.5 for heat and for the fitting.",
+    "Heat and the fitting each need a factor of safety of 1.5.",
+    "Both heat and the fitting need a factor of safety of 1.5.",
+    "For both heat and the fitting use a factor of safety of 1.5.",
+    "A factor of safety of 1.5 on heat, ditto on the fitting.",
+    "A factor of safety of 1.5 on heat, and likewise for the fitting.",
+    "A factor of safety of 1.5 for heat, moisture too.",
+    "A factor of safety of 1.5 for heat, and for the fitting as well.",
+    "A factor of safety of 1.5 for heat as well as for the fitting.",
+    "Use a factor of safety of 1.5 and another for heat, the same size.",
+    "Use a factor of safety of 1.5 and one like it for heat.",
+    "Use a factor of safety of 1.5 for heat and the same for the fitting.",
+    "Use a factor of safety of 1.5 for heat, same again for the fitting.",
+    "Use a factor of safety of 1.5 on the load and the strengths.",
+    "Use a factor of safety of 1.5 on the load and on the strengths.",
+    "Use factors of safety of 1.5 for heat and the fitting.",
+    "Use a factor of safety of 1.5 apiece for heat and the fitting.",
+    "Heat needs a factor of safety of 1.5 and so does the fitting.",
+    "Use a factor of safety of 1.5 for heat. Ditto for the fitting.",
+    "Use a factor of safety of 1.5 for heat. The same for the fitting.",
+    "Use a factor of safety of 1.5 for heat. The fitting needs one too.",
+    "Use a factor of safety of 1.5 for heat. The fitting as well.",
+    "Use a factor of safety of 1.5 on the 1200 N/mm each for heat and for the fitting.",
+    "Use a 1.5 factor of safety once for heat and once for the fitting.",
+    "Use a factor of safety of 1.5 for heat, then for the fitting.",
+    "Use a factor of safety of 1.5 separately for heat and for the fitting.",
+    "Use a factor of safety of 1.5 for both heat and the fitting.",
+    "Use a factor of safety of 1.5 twice.",
+    "Apply the 1.5 factor of safety two times.",
+    "Use an SF of 1.5 each for heat and for the fitting, and 2 for damage.",
+    "Use a factor of safety of 1.5 again.",
+    "Use a factor of safety of 1.5 for heat, moisture and damage.",
+    "Use FoS 1.5 for both the heat and the fitting effects.",
+    "We need a safety factor of 1.5 for each of these: heat, damage.",
+    "Apply a safety factor of 1.5 for heat, and apply it again for the fitting.",
+    "Apply a safety factor of 1.5 for heat, and apply it a second time for the fitting.",
+    "Safety factor 1.5 on the load, and on the strengths as well.",
+    "The factor of safety is 1.5 for heat. Do the same for the fitting.",
+    "The factor of safety is 1.5 for heat. And for the fitting.",
+    "The factor of safety is 1.5 for heat; the fitting has the same.",
+    "Two effects, heat and damage, each with a factor of safety of 1.5.",
+    "Fatigue and heat each carry a safety factor of 1.5.",
+    "Use a factor of safety of 1.5 per effect: heat and damage.",
+    "Use a factor of safety of 1.5 on both the load and the strengths.",
+    "Put a factor of safety of 1.5 on heat and one on the fitting.",
+    "Put a factor of safety of 1.5 on heat and an equal one on the fitting.",
+    "Heat gets a factor of safety of 1.5, the fitting gets it too.",
+    "Use a factor of safety of 1.5 for heat, with an identical one for the fitting.",
+    "The factor of safety is 1.5 for heat and it is the same for the fitting.",
+    "Use a safety factor of 1.5 for heat, damage gets the same.",
+    "Use a safety factor of 1.5 multiplied by itself.",
+    "Apply a safety factor of 1.5 due to ageing and due to lightning.",
+    "A safety factor of 1.5 goes on ageing and on impact.",
+    "Ageing: safety factor 1.5. Impact: likewise.",
+    "With a safety factor of 1.5 for ageing, and also for impact.",
+    "A safety factor of 1.5 for ageing. Impact needs the same.",
+    "A safety factor of 1.5 covers ageing, another covers impact.",
+    "A safety factor of 1.5 for ageing and as much for impact.",
+    "We add a safety factor of 1.5 to the load and again to the strengths.",
+    "Ageing and impact both have a safety factor of 1.5.",
+])
+def test_one_factor_that_may_be_asked_for_more_than_once_has_a_second_entry_in_its_own_words(words):
+    """Counted once in silence, 1.5 for heat and 1.5 for the fitting read 50 % high. The second entry has no number and is in no value."""
+    first, *more = [part for part in factors_said(words, 1.5, table={"safety": {"factor": 1.5}})[0]]
+    assert first["factor"]["value"] == 1.5 and first["factor"]["at"] == ON and "repeats" not in first["factor"]
+    again = [part for part in more if part["factor"].get("repeats")]
+    assert len(again) == 1 and again[0]["quote"] in words and again[0]["factor"] == {"value": None, "at": [], "compared": False, "already": False, "repeats": True}
+
+
+@pytest.mark.parametrize("words", [
+    "Use a factor of safety of 1.5.",
+    "Use a factor of safety of 1.5 on both sides.",
+    "Use a factor of safety of 1.5 for both plates.",
+    "Use a factor of safety of 1.5 on each of the two laminates.",
+    "Use a factor of safety of 1.5 in both tension and compression.",
+    "Use a factor of safety of 1.5 with the same laminate and the same slope.",
+    "Use a factor of safety of 1.5, with the same adhesive.",
+    "Use a factor of safety of 1.5 too.",
+    "Use a factor of safety of 1.5 as well.",
+    "Use a safety factor of 1.5 for heat as well.",
+    "Use an FS of 1.5 on top of that.",
+    "Use a factor of safety of 1.5 on top of the load.",
+    "Use a factor of safety of 1.5 and another FS of 1.25 for heat.",
+    "Use an FS of 1.5 on the load and another 1.25 for heat.",
+    "Use a factor of safety of 1.5 and a second safety factor of 2 for heat.",
+    "Use a factor of safety of 1.5 and also 2 for the fitting.",
+    "Use an FS of 1.5 and 1.25 for the fitting.",
+    "Use a factor of safety of 1.5 on the load and a safety factor of 1.25 on the strengths.",
+    "Use a factor of safety of 1.5, and what length does it need as well?",
+    "Use a factor of safety of 1.5, then check the load again.",
+    "Use a factor of safety of 1.5. The patch is the same.",
+    "Use a factor of safety of 1.5. The patch is the same as the laminate.",
+    "Use a factor of safety of 1.5. The patch has the same layup.",
+    "Use a factor of safety of 1.5. Both plates are the same.",
+    "Use a factor of safety of 1.5. What length does it need too?",
+    "Both plates are 16 plies of 0.2 mm each and the factor of safety is 1.5.",
+    "Use a factor of safety of 1.5, with 16 plies of 0.2 mm each.",
+    "Use a factor of safety of 1.5 for the laminate and for the patch.",
+    "Use a factor of safety of 1.5 with a slope of 20 to 1 on both sides.",
+    "The factor of safety is 1.5 and the patch is the same.",
+    "It must carry 600 N/mm with a factor of safety of 1.5 at the same time.",
+    "Compare factors of safety of 1.5 and 2.",
+    "Use a factor of safety of 1.5 on the load and find the strength.",
+    "Keep the factor of safety of 1.5 for the new load too.",
+    "The slope is 20 to 1 on both sides and the factor of safety is 1.5.",
+    "Use a factor of safety of 1.5 and a slope of 30 for both the plate and the patch.",
+    "With a factor of safety of 1.5, what is the largest load?",
+    "Use a factor of safety of 1.5 and tell me the length too.",
+    "Both the laminate and the patch have 16 plies, use a factor of safety of 1.5.",
+    "The factor of safety is 1.5. The adhesive is the same on both sides.",
+    "Each step is 0.5 in long and the factor of safety is 1.5.",
+    "Use a factor of safety of 1.5 on the load. The film is 0.2 mm thick.",
+    "I need a factor of safety of 1.5 for this repair and for the next one.",
+    "Now use a factor of safety of 1.5 and keep the rest the same.",
+    "Keep everything the same but with a factor of safety of 1.5.",
+    "Is it still safe with a factor of safety of 1.5? The load is the same.",
+    "Use a factor of safety of 1.5. Keep the same laminate for the patch.",
+    "Change the factor of safety to 1.5, everything else stays the same.",
+    "Use a factor of safety of 1.5. Everything else is the same.",
+    "Make the patch of the same material and use a factor of safety of 1.5.",
+    "Use a factor of safety of 1.5 and solve it again.",
+    "The factor of safety is 1.5, as each customer asks.",
+    "Use a factor of safety of 1.5 on the load, as the FAA requires it.",
+    "Use a factor of safety of 1.5 because the customer needs it.",
+    "What load does it carry with a factor of safety of 1.5, and with a longer slope as well?",
+    "The repair needs a safety factor of 1.5, and the panel is 16 plies on both sides.",
+    "Add a safety factor of 1.5 to the load and use a film adhesive.",
+    "We want a safety factor of 1.5 under tension.",
+    "A safety factor of 1.5 is what the manual asks, so apply it.",
+    "With a safety factor of 1.5, is the repair strong enough?",
+    "Raise the safety factor to 1.5 and keep the slope and the patch.",
+    "The safety factor is 1.5. For the patch use the same tape.",
+    "The safety factor is 1.5. The film is cured at the same time.",
+    "A safety factor of 1.5 on the limit load, please.",
+    "For the damaged skin, a safety factor of 1.5 and a slope of 30 to 1.",
+])
+def test_a_factor_asked_for_once_has_no_second_entry(words):
+    assert not [part for part in factors_said(words)[0] if part["factor"].get("repeats")]
+
+
+@pytest.mark.parametrize("words", ["Use a 1.5 factor of safety for damage plus 1.5 for heat.", "Use a safety factor 1.5 (heat), 1.5 (fitting).", "Use a factor of safety of 1.5 on heat. The fitting takes 1.5."])
+def test_the_same_number_written_twice_is_named_as_a_number_not_used(words):
+    unread, _ = later(words, "1.5")
+    assert record(unread) == [(1.5, ON)] and [part["reason"] for part in others(unread)] == ["not_used"]
+
+
+def test_a_second_factor_called_one_with_no_number_has_its_own_entry_and_no_third():
+    assert record(factors_said("SF 1.5 on fatigue, and the same factor again on heat.")[0]) == [(1.5, []), (None, [])]
+
+
+def test_the_mark_of_a_repeat_reaches_the_page_and_no_other_factor_carries_it():
+    unread, stands = later("Use a factor of safety of 1.5 each for heat and for the fitting.", "1.5")
+    first, again = [UnreadPart(**part).model_dump() for part in unread]
+    assert stands and "repeats" not in first["factor"] and again == {"quote": "1.5 each for heat and for the fitting", "reason": "factor_stated",
+                                                                     "factor": {"value": None, "at": [], "compared": False, "already": False, "repeats": True}}
