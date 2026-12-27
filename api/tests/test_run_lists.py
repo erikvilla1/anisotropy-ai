@@ -104,6 +104,10 @@ def test_a_phrase_ends_at_its_last_unused_word():
     # a temperature keeps its sign, and is one value in either scale
     (" at -55 °C and solve", ["-55 °C"]),
     (" at -67 °F and solve it hot/wet", ["-67 °F", "hot/wet"]),
+    # a bending asked of a part that is only pulled, a count with its whole noun
+    (" and solve in three-point bending", ["bending"]),
+    (" and solve with 3 load cases", ["3 load cases"]),
+    (" and solve with 4 plies of E-glass on top", ["4 plies", "E-glass"]),
     # families of materials: IM7 is carbon
     (". The panel is a carbon laminate. Solve", []),
     (". The panel is a glass laminate. Solve", ["glass"]),

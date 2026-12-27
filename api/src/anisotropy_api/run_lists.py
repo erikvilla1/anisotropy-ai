@@ -400,13 +400,13 @@ _OF_THE_PART = r"(?=(?:[\s/-]+(?:fib(?:re|er)|epoxy|fabric|cloth|weave|woven|all
 # kind of analysis. A layup and a material's designation are read by their form.
 CHOICES: tuple[Choice, ...] = (
     _choice(rf"(?:carbon|graphite){_OF_THE_PART}", _CARBON, r"\w+", f"{_GLASS}|{_ARAMID}|{_METAL}"),
-    _choice(rf"(?:fib(?:re|er) ?)?glass{_OF_THE_PART}", _GLASS, r"\w+", f"{_CARBON}|{_ARAMID}|{_METAL}"),
+    _choice(rf"(?:fib(?:re|er) ?)?glass{_OF_THE_PART}|(?:(?<=ply of )|(?<=plies of )|(?<=made of ))(?:[es][- ])?glass", _GLASS, r"\w+", f"{_CARBON}|{_ARAMID}|{_METAL}"),
     _choice(rf"(?:aramid|kevlar){_OF_THE_PART}", _ARAMID, r"\w+", f"{_CARBON}|{_GLASS}|{_METAL}"),
     *(_choice(f"{metal}{_OF_THE_PART}", metal, r"\w+", f"{_CARBON}|{_GLASS}|{_ARAMID}") for metal in _METAL.split("|")),
     _choice(rf"{_PROPERTY}(?:tension|tensile){_NO_LOAD}", _PULLS, _A_LOAD, _PUSHES),
     _choice(rf"{_PROPERTY}compress(?:ion|ive){_NO_LOAD}", _PUSHES, _A_LOAD, _PULLS),
     _choice(rf"{_PROPERTY}shear(?:ed|ing)?{_NO_LOAD}", r"shear\w*", _A_LOAD, f"{_PULLS}|{_PUSHES}|{_BENDS}"),
-    _choice(rf"{_PROPERTY}(?:bending|flexure|flexural){_NO_LOAD}", _BENDS, f"{_A_LOAD}|pressure"),
+    _choice(rf"{_PROPERTY}(?:bending|flexure|flexural){_NO_LOAD}", f"{_BENDS}|pressure", _A_LOAD, f"{_PULLS}|{_PUSHES}"),
     _choice(rf"torsion|torsional|torque{_NO_LOAD}", _TWISTS),
     _choice(r"pressure(?![\s-]+(?:coefficient|side|centre|center)\b)|suction", r"pressures?|suction|aerodynamic\w*"),
     _choice(r"impact(?:ed)?", r"impact\w*|dropped|struck|damage\w*", asked=True),
@@ -476,7 +476,7 @@ def _named_span(said: str, number: _Number) -> tuple[int, int]:
             at = found.start(1) + word.start()
         if at < found.end(1):
             start = at
-    if number.value.of in _KINDS and (after := re.compile(r"[ -]([a-z]{3,})\b").match(said, end)) and after.group(1) not in _JOINS \
+    if number.value.of is not None and (after := re.compile(r"[ -]([a-z]{3,})\b").match(said, end)) and after.group(1) not in _JOINS \
             and not after.group(1).endswith("ly") and ((following := _WORD.match(said, after.end() + 1)) is None or following.group() in _JOINS - _NAMES_NEXT):
         end = after.end()  # the noun it is of, where the phrase ends with it: "2 mm elements at the edge"
     return start, end
