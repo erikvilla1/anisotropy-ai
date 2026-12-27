@@ -91,3 +91,9 @@ test("a unit or a share in words of its own is the load's", () => {
   for (const load of ["150, SI units", "150, units: N, mm, MPa", "150, units as before", "150 per unit width", "150 N/mm, each ply is 0.2 mm thick", "150, units: N/mm"]) assert.equal(set(load)?.[0], 150, load);
   assert.deepEqual(set("3, units: kN/cm"), [300, "N/mm"]);
 });
+test("a unit that stands with another number or quantity never makes or converts a load", () => {
+  // two numbers in a change are one question, and only the load's own number is ever the load
+  for (const load of ["150 as in table 3. Units: N/mm.", "150 for case 2, units: N/mm", "150, ref 7, units kN/m", "150, peel strength 4, unit: N/cm", "150, step 12, units: kN/cm", "100, 150 and 200, units: N/cm"]) assert.equal(set(load), null, load);
+  for (const load of ["150, units: N, MPa, mm", "150, units: newtons and millimetres", "150, units: N; MPa; mm", "150, units: N (per mm of width)", "150, stiffness units: kN/cm"]) assert.equal(set(load)?.[0], 150, load);
+  assert.deepEqual(set("1,500, units: N/cm"), [150, "N/mm"]);
+});

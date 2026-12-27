@@ -45,22 +45,40 @@ export function unfinished(before: string, rest: string): string | null | undefi
 }
 
 /** The unit in words of its own, "units: kN", "the unit of the load is kN/cm", and after it, "kN is the unit", ", N total". */
-const UNIT_IS = /\b(?:load\s+)?units?(?:\s+(?:of|for)\s+(?:the\s+)?(?:load|force))?\b\s*(?:[:=]|(?:is|are|in|of|being)\b)?\s*/gi;
-const IS_UNIT = /(?:^|(?<=[\s(]))([^\s,;|()]+(?:\s+per\s+[a-z]+)?)\s+(?:(?:is|are|as|being)\s+(?:(?:the|its|my|our)\s+)?(?:load\s+)?units?\b|(?:is|are)\s+meant\b|(?:(?:in\s+)?total|altogether|overall)\b(?=\s*(?:$|[.,;)|?!])))/gi;
-const FORCE_ALONE = /^(?:(?:da|[kmµμ])?n(?:ewtons?)?|(?:kilo|mega|deca)newtons?|k?lbf?s?|(?:kilo)?pounds?|poundals?|kips?|k|kgf?|kilos?|kilograms?|tons?|tonnes?|tf|grams?|dyn|dynes?|ozf?|ounces?|stones?)(?![\wµμ²³^/])/i;
-/** "units: N, mm" names a system of units and no whole force. */
-const SYSTEM = /^(?:n|newtons?|lbf?s?|pounds?)\s*(?:[,;/&|-]|and\b)?\s*(?:mm|cm|m|in|inch(?:es)?|ft)(?![\w/])/i;
-/** The unit a message states its load in apart from the number: a load per width, or a whole force; null where it states none so. */
-export function unitApart(message: string): string | null {
+const UNIT_IS = /\b(?:load\s+(?:(?:is|being)\s+)?in\s+|(?:load\s+)?units?(?:\s+(?:of|for)\s+(?:the\s+)?(?:load|force))?\b\s*(?:[:=|]|[-–]>?|→|(?:is|are|in|of|being)\b)?\s*(?:total\s+)?)[(\['‘“"*]*/gi;
+const IS_UNIT = /(?:^|(?<=[\s(]))([^\s,;|()]+(?:\s+per\s+[a-z]+)?)\s+(?:(?:is|are|as|being)\s+(?:(?:the|its|my|our)\s+)?(?:load\s+)?units?\b|units?\b|(?:is|are)\s+meant\b|(?:(?:in\s+)?total|altogether|overall|in\s+all|all\s+told)\b(?=\s*(?:$|[.,;)|?!])))/gi;
+/** Words that name no quantity; the marks a clause ends at; another unit behind a force, which names a system of units ("N, MPa, mm"); a share
+ * ("N/ply"); a unit or a count a number has of its own; "table 3" and "step 12". */
+const ONLY = /^(?:[\s.,;:|()\[\]>→–-]|(?:and|with|in|the|its|where|all|measured|given|stated|expressed|are|is|my|our|it|load|force)\b)*$/i, MARK = /[.,](?!\d)|[;:|()]/g;
+const LISTED = /^\s*(?:[,;\/&|·.-]|and\b)?\s*(?:and\s+)?(?:mm|cm|m|in(?!\s+(?:all|total))|inch(?:es)?|ft|feet|(?:milli|centi)?met(?:re|er)s?|s|ms|sec(?:onds?)?|[kmg]?pa|(?:mega|giga|kilo)?pascals?|[km]?si|psi|kg|g|tonnes?|t|[km]?n|newtons?)(?![\w\/²³^]|\s*(?:=|:|\d))/i;
+const FOR_A_PART = /^\s*(?:\/\s*(?:mm|cm|m|in)\s*)?(?:\/|per\b|for\s+each\b)\s*(?:ply|plies|layer|lamina|bolt|fastener|rivet|side|face|step|ledge|row)\b/i;
+const HAS_UNIT = /^\s*-?\s*(?:(?:mm|cm|m|in|inch(?:es)?|ft|mils?|µm|um|s|kg|°\s*[cf]?|c|f|k|deg\w*|[kmg]?pa|[km]?si|psi|[km]?n|lbf?|kips?|steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)(?![a-z])|[%"°])/i;
+const A_PLACE = /\b(?:steps?|ledges?|ply|plies|layers?|cases?|fig(?:ure)?|tables?|problem|example|part|rows?|no|number|ref(?:erence)?|page|sheet|section|run)\.?\s*#?\s*$/i;
+const FORCE_ALONE = /^(?:(?:da|[kmµμ])?n(?:ewtons?)?|(?:kilo|mega|deca)newtons?|k?lbf?s?|(?:kilo)?pounds?|poundals?|kips?|k|kgf?|kilos?|kilograms?|tons?|tonnes?|tf|grams?|dyn|dynes?|ozf?|ounces?|stones?)(?![\wµμ²³^])/i;
+/** The unit a message gives its load in words of its own, where the load's number ends at `end`: `said` as written, and `sure` where it is a load per
+ * width that is surely the load's. Null where it names none, a system of units, or another quantity's. The same rule is `_apart` in the API's repair_load.py. */
+export function unitApart(message: string, end: number): { said: string; sure: boolean } | null {
   const perWidth = (words: string): string | null => { const found = PER_WIDTH_AT.exec(`0 ${words}`)?.[0]; return found ? found.slice(2).trim() : null; };
-  for (const m of message.matchAll(UNIT_IS)) {
-    const rest = message.slice(m.index + m[0].length), line = perWidth(rest), force = FORCE_ALONE.exec(rest)?.[0];
-    if (line) return line;
-    if (force && !/^\s*(?:[=:]|\d)/.test(rest.slice(force.length)) && !SYSTEM.test(rest)) return force;
-  }
-  for (const m of message.matchAll(IS_UNIT)) {
-    const line = perWidth(m[1]);
-    if (line === m[1] || FORCE_ALONE.exec(m[1])?.[0] === m[1]) return m[1];
+  const list = new RegExp(String.raw`^(?:\s*(?:,\s*(?:and|or)?|to|and|or|through|-)\s*${NUMBER_SOURCE})+`, "i").exec(message.slice(end))?.[0].length ?? 0;
+  const places = [...[...message.matchAll(UNIT_IS)].map((m) => ({ m, at: m.index + m[0].length, after: true })), ...[...message.matchAll(IS_UNIT)].map((m) => ({ m, at: m.index, after: false }))];
+  for (const { m, at, after } of places) {
+    const rest = message.slice(at), line = perWidth(rest), force = line ? null : FORCE_ALONE.exec(rest)?.[0];
+    if (!line && !force) continue;
+    if (!after && /^n\s+(?:in\s|total|overall|altogether|all\s)/.test(rest)) continue; // "n total" is a count
+    if (!after && /\d\s*-?\s*$/.test(message.slice(0, at))) continue; // "2 kg in total"
+    if (force) {
+      const more = rest.slice(force.length), large = /^(?:kn|kilonewtons?|kips?)$/i.test(force); // "kN, mm" is no N/mm
+      if (!FOR_A_PART.test(more) && (/^\s*(?:[=:/^²³]|\d)/.test(more) || (!large && (LISTED.test(more) || /^\s*[,(]\s*(?:per|(?:for\s+)?(?:each|every))\s+(?:mm|millimet)/i.test(more))))) continue;
+    }
+    const share = line ? shareAfter(rest.slice(line.length).toLowerCase()) : FOR_A_PART.exec(rest.slice(force!.length))?.[0] ?? null;
+    const said = (line ?? force!) + (share ?? ""), found = { said, sure: line !== null && share === null };
+    const since = end <= m.index ? end + (end + list <= m.index ? list : 0) : 0, between = message.slice(since, m.index);
+    if (since && ONLY.test(between)) return found;
+    if (!ONLY.test(between.slice(Math.max(0, ...[...between.matchAll(MARK)].map((x) => x.index + 1))))) continue; // "toughness units: lbf/in"
+    if (/\bload\b/i.test(m[0])) return found;
+    const numbers = [...message.matchAll(new RegExp(String.raw`(?<![\w.])${NUMBER_SOURCE}`, "gi"))].filter((n) => n.index >= since && n.index < m.index);
+    if (numbers.some((n) => !HAS_UNIT.test(message.slice(n.index + n[0].trimEnd().length)) && !A_PLACE.test(message.slice(0, n.index)))) continue; // "peel strength 4, unit: N/cm"
+    return { said, sure: false };
   }
   return null;
 }
@@ -84,9 +102,10 @@ const forceOf = (word: string) => FORCES.find(([name]) => name.test(word)), widt
 /** A unit written in brackets after its number, "2 (kN/cm)", or before it, "the load in kN/cm to 2", "load (kN) = 2". */
 const IN_BRACKETS = new RegExp(String.raw`(?<![\w./])(${NUMBER_SOURCE})\s*[([]\s*((?:${FORCE}|k|kg|ppi|pli|plf|klf)(?![a-z])[^)\]\d]*[²³\d]?)\s*[)\]]`, "gi");
 const BEFORE = new RegExp(String.raw`\b(load(?:s|ing)?)\s*,?\s*(?:in\s+|[([]\s*)((?:${FORCE}|k|kg|ppi|pli|plf|klf)(?![a-z])(?:\s*\/\s*[a-z]+[²³\d]?|\s+(?:per|for\s+each|for\s+every)\s+[a-z]+)?)\s*[)\]]?\s*,?(\s*(?:to|=|:|of|is|at|as)?\s*)(${NUMBER_SOURCE})(?![\w.]|\s*(?:${FORCE}|k|kg|mm|cm|m|in)(?![a-z]))`, "gi");
-/** "150, units: kN/cm": a load per width named right after its number stands with it. */
+/** "150, units: kN/cm": a load per width named right after the only number of a message, and with no other quantity, stands with it. */
 const NAMED_AFTER = new RegExp(String.raw`(?<![\w./])(${NUMBER_SOURCE})\s*[,;.(|]?\s*(?:(?:with|in|the)\s+)?(?:load\s+)?units?(?:\s+of\s+(?:the\s+)?load)?\s*(?:[:=]|(?:is|are|in|of)\b)?\s*(?=(?:(?:${FORCE})(?:[ -]force)?(?:\s*\/\s*|\s+per\s+)(?:${WIDTH})|ppi|pli|plf|klf)(?![\w²³^/⁻]))`, "gi");
-const besideNumber = (message: string): string => message.replace(NAMED_AFTER, "$1 ").replace(AFTER_IN, "$1 ").replace(IN_BRACKETS, "$1 $2").replace(BEFORE, "$1 $3$4 $2");
+const onlyLoad = (message: string): boolean => (message.match(/\d[\d.,]*/g) ?? []).length === 1 && !/\b(?:tough\w*|strength|stiff\w*|energy|modul\w*|weight|preload)\b/i.test(message);
+const besideNumber = (message: string): string => (onlyLoad(message) ? message.replace(NAMED_AFTER, "$1 ") : message).replace(AFTER_IN, "$1 ").replace(IN_BRACKETS, "$1 $2").replace(BEFORE, "$1 $3$4 $2");
 
 /** The message with each load per width in a unit the engine has: "2 kN per metre" as "2 kN/m", "20 N/cm" as "2 N/mm". The number is the
  * person's wherever the unit only needs its engine's name. */

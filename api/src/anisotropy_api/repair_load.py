@@ -87,10 +87,16 @@ _LIST = re.compile(rf"(?:\s*(?:,\s*(?:and|or)?|to|and|or|through|-)\s*{_NUMBER.p
 _A_NAME = re.compile(r"\b(?:steps?|ledges?|ply|plies|layers?|cases?|fig(?:ure)?|tables?|problem|example|part|rows?|no|number)\.?\s*#?\s*$", re.I)  # "step 2" is no 2
 _A_COUNT = re.compile(r"\s*-?\s*(?:steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)\b", re.I)
 _LOAD_IN = re.compile(r"\bload(?:s|ing)?\b[^\d.;]{0,30}?(?:\bin\s+|[(\[]\s*)$", re.I)  # "the load in kN/cm is 2", "load (kN) = 2"
-# The unit in words of its own, "units: kN", "the unit of the load is kN/cm", and after it, "kN is the unit", ", N total"; "units: N, mm" names a system
-_UNIT_IS = re.compile(r"\b(?:load\s+)?units?(?:\s+(?:of|for)\s+(?:the\s+)?(?:load|force))?\b\s*(?:[:=]|(?:is|are|in|of|being)\b)?\s*", re.I)
-_IS_UNIT = re.compile(r"(?:^|(?<=[\s(]))([^\s,;|()]+(?:\s+per\s+[a-z]+)?)\s+(?:(?:is|are|as|being)\s+(?:(?:the|its|my|our)\s+)?(?:load\s+)?units?\b|(?:is|are)\s+meant\b|(?:(?:in\s+)?total|altogether|overall)\b(?=\s*(?:$|[.,;)|?!])))", re.I)
-_SYSTEM = re.compile(r"\s*(?:[,;/&|-]|and\b)?\s*(?:mm|cm|m|in|inch(?:es)?|ft)(?![\w/])", re.I)
+# The unit in words of its own, "units: kN", "the unit of the load is kN/cm", and after it, "kN is the unit", ", N total". It is the load's only where it
+# names the load or stands behind its number with no other quantity between (`_apart`). The same rule is in lib/repair-load.ts (`unitApart`).
+_UNIT_IS = re.compile(r"""\b(?:load\s+)?units?(?:\s+(?:of|for)\s+(?:the\s+)?(?:load|force))?\b\s*(?:[:=|]|[-–]>?|→|(?:is|are|in|of|being)\b)?\s*(?:total\s+)?[(\['‘“"*]*""", re.I)
+_IS_UNIT = re.compile(r"(?:^|(?<=[\s(]))([^\s,;|()]+(?:\s+per\s+[a-z]+)?)\s+(?:(?:is|are|as|being)\s+(?:(?:the|its|my|our)\s+)?(?:load\s+)?units?\b|units?\b|(?:is|are)\s+meant\b|(?:(?:in\s+)?total|altogether|overall|in\s+all|all\s+told)\b(?=\s*(?:$|[.,;)|?!])))", re.I)
+_ONLY = re.compile(r"(?:[\s.,;:|()\[\]>→–-]|(?:and|with|in|the|its|where|all|measured|given|stated|expressed|are|is|my|our|it|load|force)\b)*", re.I)  # words that name no quantity
+_MARK = re.compile(r"[.,](?!\d)|[;:|()]")
+_LISTED = re.compile(r"\s*(?:[,;/&|·.-]|and\b)?\s*(?:and\s+)?(?:mm|cm|m|in(?!\s+(?:all|total))|inch(?:es)?|ft|feet|(?:milli|centi)?met(?:re|er)s?|s|ms|sec(?:onds?)?|[kmg]?pa|(?:mega|giga|kilo)?pascals?|[km]?si|psi|kg|g|tonnes?|t|[km]?n|newtons?)(?![\w/²³^]|\s*(?:=|:|\d))", re.I)  # "N, MPa, mm": another unit behind a force names a system of units
+_FOR_A_PART = re.compile(r"\s*(?:/\s*(?:mm|cm|m|in)\s*)?(?:/|per\b|for\s+each\b)\s*(?:ply|plies|layer|lamina|bolt|fastener|rivet|side|face|step|ledge|row)\b", re.I)  # "N/ply", "N/mm/ply"
+_HAS_UNIT = re.compile(r"""\s*-?\s*(?:(?:mm|cm|m|in|inch(?:es)?|ft|mils?|µm|um|s|kg|°\s*[cf]?|c|f|k|deg\w*|[kmg]?pa|[km]?si|psi|[km]?n|lbf?|kips?|steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)(?![a-z])|[%\"°])""", re.I)  # "12 mm", "8 plies": a number with a unit or a count of its own
+_A_PLACE = re.compile(r"\b(?:steps?|ledges?|ply|plies|layers?|cases?|fig(?:ure)?|tables?|problem|example|part|rows?|no|number|ref(?:erence)?|page|sheet|section|run)\.?\s*#?\s*$", re.I)  # "table 3", "step 12"
 _STOP = re.compile(r"(?<=[A-Za-z])\.(?=\s+(?!per\b|force\b|of\s+width\b)[^\d\s])")  # "150 N/mm. Each ply is": the stop ends the load; "lb. per in" and "fig. 2" have none
 _DOT = re.compile(r"(?<=[A-Za-z])\.(?=\s*(?:$|[/*·,;:)\]-])|\s)")
 
@@ -224,7 +230,7 @@ def places(value: Decimal, sentence: str) -> list[Place]:
 
 
 def _load_in(sentence: str) -> tuple[Line | str, str] | None:
-    """The unit the sentence states its load in apart from the number, and as written: "the load in kN/cm is 2", "units: kN"; None where it states none so."""
+    """The unit the sentence states its load in apart from the number, and as written: "the load in kN/cm is 2"; None where it states none so."""
     text = _clean(sentence)
     for match in re.finditer(r"\bin\s+|[(\[]\s*", text, re.I):
         if _LOAD_IN.search(text[:match.end()]):
@@ -232,17 +238,46 @@ def _load_in(sentence: str) -> tuple[Line | str, str] | None:
                 return line, found.group()
             if found := _FORCE_ALONE.match(text, match.end()):
                 return "force", found.group()
-    for match in _UNIT_IS.finditer(text):
-        if (found := _LINE.match(text, match.end())) and (line := _line(found)):
-            return line, found.group()
-        if (found := _FORCE_ALONE.match(text, match.end())) and not re.match(r"\s*(?:[=:]|\d)", text[found.end():]):
-            if not (re.fullmatch(r"n|newtons?|lbf?s?|pounds?", found.group(), re.I) and _SYSTEM.match(text, found.end())):
-                return "force", found.group()
-    for match in _IS_UNIT.finditer(text):
-        if line := line_named(match[1]):
-            return line, match[1]
-        if _FORCE_ALONE.fullmatch(match[1]):
-            return "force", match[1]
+    return None
+
+
+def _apart(value: Decimal, sentence: str) -> tuple[Line | str, str, bool] | None:
+    """The unit the sentence gives the load in words of its own, as written, and whether it is surely the load's; None where it names none, a system of
+    units, or another quantity's."""
+    text = _clean(sentence)
+    numbers = [m for m in _NUMBER.finditer(text)]
+    ends = [(listed.end() if (listed := _LIST.match(text, m.end())) else m.end()) for m in numbers if (n := number_of(m.group())) is not None and abs(n) == abs(value)]
+    for match, at in [(m, m.end()) for m in _UNIT_IS.finditer(text)] + [(m, m.start(1)) for m in _IS_UNIT.finditer(text)]:
+        unit: Line | str | None = None
+        if match.re is _IS_UNIT and re.match(r"n\s+(?:in\s|total|overall|altogether|all\s)", text[at:]):  # "n total" is a count
+            continue
+        if (found := _LINE.match(text, at)) and (unit := _line(found)):
+            unit = "other" if _SHARE.match(text, found.end()) else unit
+        elif found := _FORCE_ALONE.match(text, at):
+            rest = text[found.end():]
+            large = re.fullmatch(r"kn|kilonewtons?|kips?", found.group(), re.I)  # "kN, mm" is no N/mm
+            if _FOR_A_PART.match(rest):
+                unit = "other"
+            elif re.match(r"\s*(?:[=:/^²³]|\d)", rest) or (_LISTED.match(rest) and not large) or (not large and re.match(r"\s*[,(]\s*(?:per|(?:for\s+)?(?:each|every))\s+(?:mm|millimet)", rest, re.I)):
+                continue
+            else:
+                unit = "force"
+        if unit is None or found is None or re.search(r"\d\s*-?\s*$", text[:at]) and at == match.start(1 if match.re is _IS_UNIT else 0):  # "2 kg in total"
+            continue
+        before = [end for end in ends if end <= match.start()]
+        since = max(before, default=0)
+        between = text[since:match.start()]
+        named = bool(re.search(r"\bload\b", match.group(), re.I))
+        if before and _ONLY.fullmatch(between):
+            return unit, found.group(), True
+        clause = between[max((m.end() for m in _MARK.finditer(between)), default=0):]
+        if not _ONLY.fullmatch(clause):  # "toughness units: lbf/in"
+            continue
+        if named:
+            return unit, found.group(), True
+        if any(since <= m.start() < match.start() and not _HAS_UNIT.match(text, m.end()) and not _A_PLACE.search(text[:m.start()]) for m in numbers):
+            continue  # "peel strength 4, unit: N/cm"
+        return unit, found.group(), False
     return None
 
 
@@ -274,6 +309,16 @@ def load_read(value: Decimal, unit: str | None, sentence: str) -> LoadRead:
                         (ASK_WHOLE if whole else ASK_LOAD).format(said=wrong.said), whole and not lines)  # a load written elsewhere is the plan's to take first
     if given is None:
         stated = _load_in(sentence)
+        if stated is None and (apart := _apart(value, sentence)):
+            of, name, sure = apart
+            said = _said(value, name)
+            if isinstance(of, tuple) and (sure or _same(of, ("N", "mm"))):
+                return LoadRead(*in_engine_unit(value, of)) if sure else LoadRead(value, None)
+            if isinstance(of, tuple):
+                return _refused(value, f"the sentence names {name} and does not say whether it is the load's unit", f"Is the load {said}?")
+            whole = of == "force"
+            return _refused(value, (WHOLE_FORCE if whole else NO_LOAD).format(said=said) + ": plan no load from it, and ask for the load in one question",
+                            (ASK_WHOLE if whole else ASK_LOAD).format(said=said), whole and not lines)
         if stated is None:
             return LoadRead(value, None)
         if isinstance(stated[0], tuple):  # the number stands bare, and the sentence says what the load is in
