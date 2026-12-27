@@ -54,6 +54,9 @@ test("several rows show the load on each bolt, the half-joint method beside it; 
   await open(page);
   await say(page, fixture("rows").proposed.ask);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^Rows 1 and 4 carry the most/);
+  await expect(page.getByTestId("bolted-card").locator(".ac-method")).toContainText("Taken for granted: straight rows, not staggered");
+  await expect(page.getByTestId("bolted-card-taken")).toHaveText(/^3,000\slb\/in taken as the load on the whole joint, all its bolts and both outer plates together\.$/);
+  await expect(page.getByTestId("bolted-card-values")).toBeVisible(); // the values by name, with nothing pressed
   const graph = page.getByTestId("bolt-loads");
   await expect(graph.locator("g[data-row]")).toHaveCount(4);
   await expect(graph.locator("g[data-strong=true]")).toHaveCount(2);
@@ -187,6 +190,35 @@ test("holes near a plate's end with no shear strength stated: the load is the mo
   await say(page, fixture("ends").proposed.ask);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^The joint fails at no more than [\d,.]+\sN\/mm, by /);
   await expect(cards(page).last().getByText(/shear-out behind the holes of both plates is not checked/).first()).toBeVisible();
+});
+
+for (const [what, quote, ends, then] of [
+  ["a factor of safety an answer does not count leaves no plain yes, nor do the button and the message after it, until one is stated", "the safety factor should be 2", { settled_by: 2 }, /^With the factor of safety of 2, it carries your /],
+  ["a strength the message lowers stays not counted when a factor of safety is stated after it", "the strengths are reduced by 20 %", {}, /^The margin of safety is .* with the factor of safety of 2, but part of what you wrote is not counted$/]] as const) test(what, async ({ page }) => {
+  await play(page, []);
+  const loads = JSON.parse(readFileSync("tests/fixtures/planner/bolted-loads.json", "utf-8"));
+  const of = loads.proposed.steps.find((s: { tool: string }) => s.tool === "describe"), last = loads.proposed.steps.at(-1), asks = { ...last, change: { ...last.change, asks: "failure", question: "Does it hold?" }, quote: "Does it hold?" };
+  const steps = [[of, asks], [asks], [{ ...of, change: { ...of.change, whole: false, stated: [{ path: "safety.factor", value: 2, unit: null }] } }, asks]], unread = [[{ quote, reason: "no_factor", ...ends }], [], []];
+  const report = { ...loads.approved.report, at_most: false, unchecked: [], asks: [], not_checked: [] }, stated = { ...report, safety: { factor: 2, allows: 1, margin: 0.225, kept: true } };
+  let turn = -1;
+  await page.route(/\/v1\/workspace\/bolted-plans(\/[^/]+\/approve)?$/, (route) => {
+    const approve = route.request().url().endsWith("/approve");
+    if (!approve) turn++;
+    const plan = { ...(approve ? loads.approved.plan : loads.proposed), steps: steps[turn], unread: unread[turn] };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(approve
+      ? { ...loads.approved, plan, compared: {}, report: turn < 2 ? report : stated, bolted: turn < 2 ? loads.approved.bolted : { ...loads.approved.bolted, safety: { factor: 2 } } } : plan) });
+  });
+  await open(page);
+  const leads = page.getByTestId("bolted-card-lead");
+  await say(page, `${loads.proposed.ask} And ${quote}. Does it hold?`);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
+  await expect(page.getByTestId("not-answered")).toContainText(quote);
+  await say(page, "Does it hold?");
+  await expect(leads).toHaveCount(2);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
+  await say(page, "The safety factor is 2. Does it hold?");
+  await expect(leads).toHaveCount(3);
+  await expect(leads.last()).toHaveText(then);
 });
 
 test("a plate given another stiffness says that its old strengths are still used, over the message box, until the change is undone", async ({ page }) => {

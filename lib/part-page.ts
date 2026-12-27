@@ -643,7 +643,7 @@ export function solvedLine(result: PartResult): string {
   const buckles = buckleTail(result);
   if (followed) {
     return `Followed to failure: ${followed.pulled ? `largest force on ${followed.support}` : "the part carries at most"} ${followed.largest}`
-      + `${followed.first ? `; first ply failure at ${followed.first}` : ""}${followed.settled ? "" : `; the largest ${followed.pulled ? "force" : "load"} has not settled`}${buckles}`;
+      + `${followed.first ? `; first ply failure at ${followed.first}` : ""}${followed.settled ? "" : `; the largest ${followed.pulled ? "force" : "load"} has not settled${followed.high ? " and may read high" : ""}`}${buckles}`;
   }
   const lowest = wallsByRatio(result)[0];
   const d = result.displacement;

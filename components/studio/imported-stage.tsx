@@ -25,7 +25,7 @@ function followedOf(pull: ImportedPull) {
           <div><dt>First ply failure</dt><dd>{words.first ?? "none within the move stated"}</dd></div>
           {words.stiffness ? <div><dt>Starts at</dt><dd>{words.stiffness}</dd></div> : null}
         </dl>
-        <p className="band-note" data-testid="import-pull-note">Followed to failure as its boundary moves{words.settled ? "." : ", on the file’s own mesh alone: not settled."}
+        <p className="band-note" data-testid="import-pull-note">Followed to failure as its boundary moves{words.settled ? "." : ", on the file’s own mesh alone: not settled."}{words.high ? ` ${words.high}` : ""}
           {first ? " The colours are the first solve’s, at the whole move stated with no ply failed." : ""}</p>
       </>
     ),

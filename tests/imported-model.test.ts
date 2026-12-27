@@ -186,5 +186,5 @@ test("on a model followed to failure the chat's questions of its failure are the
   // the first failure is at one point; the answer says beside it where the crack has spread over its ply (ADR-0205 amendment 6)
   assert.match(importedPullAnswer(words, "when does it first fail").lines.join(" "),
     /That is at the worst point of a ply\. Matrix tension has begun over half of the 90 degree plies at [\d,]+ N at a move of [\d.]+ mm\./);
-  assert.match(firstSolveNote(words), /first solve, at the whole move stated with no ply failed.*largest force is 19,760 N at a move of 1.751 mm/);
+  assert.match(firstSolveNote(words), /first solve, at the whole move stated with no ply failed.*largest force is 19,760 N at a move of 1.751 mm, not settled\. It may read high, as the break starts at one place\.$/);
 });

@@ -7,6 +7,8 @@ the scarf length a load needs. The bond is the lap along a taper of `repair/tape
                   library, dataset                        # a ply from the library in place of the typed one
                   optional: tension_strength, compression_strength (along the load, for one modulus), thermal_expansion (along the load), name
     [patch]       the same; left out, it is the plies or the plate removed, put back as they were. `thickness` is the depth where not stated
+                  as_laminate = true: what was removed, but for the values stated here (`patch_row`)
+    both          the values, by key, that were said of the two sides together: kept for `scarf_description.py`, and nothing here reads them
     [scarf]       one of slope (20 for 20 to 1), angle (degrees), length, length_per_ply; left out, a load is needed and the length is found
                   optional: depth or plies_removed, from the top face; the whole thickness where neither is stated
     [damage]      length                                  # the flat bottom of a part-depth scarf, along the load: needed for one
@@ -60,11 +62,16 @@ from .rotation import stress_transformation, transformed_reduced_stiffness
 from .thermal import thermal_resultants
 from .units import UNIT_SYSTEMS
 
-TOP_KEYS = {"units", "laminate", "patch", "scarf", "damage", "adhesive", "temperature", "applied", "check"}
+TOP_KEYS = {"units", "both", "laminate", "patch", "scarf", "damage", "adhesive", "temperature", "applied", "check"}
 PLATE_KEYS = {"modulus": "modulus", "thickness": "length", "tension_strength": "stress", "compression_strength": "stress"}
 PLY_EXPANSION = {"alpha1": "alpha", "alpha2": "alpha"}
 PLY_TABLE = {"layup": None, "ply_thickness": "length", **PLY_ELASTIC, **PLY_STRENGTHS, **PLY_EXPANSION, "library": None, "dataset": None}
 SIDE_KEYS = {**PLATE_KEYS, **PLY_TABLE, "thermal_expansion": "alpha", "name": None}
+PLATE_ONLY = ("modulus", "tension_strength", "compression_strength")
+STIFFNESS = {"modulus", "layup", "library", *PLY_ELASTIC}  # another of these is another material, whose expansion is its own
+STRENGTHS = {"tension_strength", "compression_strength", *PLY_STRENGTHS}
+UNSTATED = {"name", "thickness", "as_laminate"}  # a patch with no more than these is what was removed
+WHOLE = ("layup", "thickness")  # said of both sides, these are the whole laminate's, and a cut takes what it takes of them
 SLOPES = {"slope": None, "angle": None, "length": "length", "length_per_ply": "length"}
 SCARF_KEYS = {**SLOPES, "depth": "length", "plies_removed": None}
 ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "plastic_strain": None, "name": None}
@@ -76,6 +83,43 @@ CLOSE = 1e-6  # how closely a needed length is closed in on
 POINTS = 100  # the parts the curves along the lap are given in
 ELASTIC_WORDS = {"E1": "modulus along the fibres", "E2": "modulus across the fibres", "G12": "in-plane shear modulus", "nu12": "Poisson's ratio"}
 SIDE_WORDS = {"laminate": "the laminate", "patch": "the patch"}
+KEY_WORDS = {"nu12": "Poisson's ratio", "E1": "modulus along the fibres", "E2": "modulus across the fibres", "G12": "shear modulus", "F1t": "strength along the fibres in tension",
+             "F1c": "strength along the fibres in compression", "F2t": "strength across the fibres in tension", "F2c": "strength across the fibres in compression", "F6": "shear strength",
+             "alpha1": "expansion along the fibres", "alpha2": "expansion across the fibres", "library": "library material"}
+
+
+def over(held: dict, row: dict) -> dict:
+    """A side's values with new ones over them, each taking off what it stands in place of: plies one modulus, or the other way; a library ply the
+    typed one, or the other way; a layup the thickness; and what the old material or layup expanded by."""
+    plied, plate = set(PLY_TABLE) & set(row), set(PLATE_ONLY) & set(row)
+    typed = {key for key in PLY_TABLE if key not in ("layup", "ply_thickness", "library", "dataset")}
+    gone: set[str] = set()
+    if plied:
+        gone |= {*PLATE_ONLY, *(["thickness"] if {"layup", "ply_thickness"} & plied else [])}
+    elif plate:
+        gone |= set(PLY_TABLE)
+    if "library" in row:
+        gone |= {*typed, "dataset", "ply_thickness"}
+    elif typed & set(row) and "library" in held:
+        gone |= {"library", "dataset"}
+    was_plied, was_plate = bool(set(PLY_TABLE) & set(held)), bool(set(PLATE_ONLY) & set(held))
+    if plied and was_plate or plate and was_plied or {"library", *PLY_EXPANSION} & set(row) or was_plied and "layup" in row and row["layup"] != held.get("layup"):
+        gone.add("thermal_expansion")
+    if "thermal_expansion" in row:
+        gone |= set(PLY_EXPANSION)
+    return {key: value for key, value in held.items() if key not in gone} | row
+
+
+def patch_row(data: dict) -> dict:
+    """The patch's values as they are worked: those its table states, and for one marked `as_laminate`, the laminate's under them, but for its
+    name and thickness, and for an expansion of the whole where the patch is stiffer or softer than what that was stated for."""
+    own = data.get("patch") if isinstance(data.get("patch"), dict) else {}
+    if not own.get("as_laminate"):
+        return own
+    own = {key: value for key, value in own.items() if key != "as_laminate"}
+    parent = data.get("laminate") if isinstance(data.get("laminate"), dict) else {}
+    off = {"name", "thickness", *(["thermal_expansion"] if STIFFNESS & set(own) else [])}
+    return over({key: value for key, value in parent.items() if key not in off}, own) if set(own) - UNSTATED else own
 
 
 class _Side:
@@ -151,6 +195,12 @@ class _Side:
             out.angles = self.angles[len(self.angles) - round(depth_m / self.ply_m):]
         return out
 
+    def top(self, count: int) -> "_Side":
+        """Its topmost plies, a number of them."""
+        out = copy.copy(self)
+        out.angles, out.thickness_m = self.angles[len(self.angles) - count:], count * self.ply_m
+        return out
+
     def free_strain(self) -> float | None:
         """Its strain along the load for one degree warmer, held flat and free of load; None where its expansion is not stated."""
         if self.expansion is not None or not self.plied or self.lamina.thermal_expansion is None:
@@ -170,8 +220,8 @@ def scarf_missing(data: dict) -> list[str]:
     out = []
     table = lambda name: data.get(name) if isinstance(data.get(name), dict) else {}  # noqa: E731
     for side in ("laminate", "patch"):
-        row = table(side)
-        if side == "patch" and set(row) <= {"name", "thickness"}:
+        row = table(side) if side == "laminate" else patch_row(data)
+        if side == "patch" and set(row) <= UNSTATED:
             continue  # what was removed, put back
         if not set(PLY_TABLE) & set(row):
             if "modulus" not in row:
@@ -221,10 +271,24 @@ class Scarf:
         self.depth_m = self._depth(geometry, si)
         self.full = math.isclose(self.depth_m, self.laminate.thickness_m, rel_tol=1e-9)
         out = self.laminate.removed(self.depth_m)
-        own = data.get("patch") or {}
-        self.patch_stated = not set(own) <= {"name", "thickness"}
-        if self.patch_stated:
+        own = dict(data.get("patch") or {})
+        both = data.get("both") or []
+        if not isinstance(both, list) or not all(isinstance(key, str) for key in both):
+            raise ValueError(f"What is said of both sides is a list of the keys, got {both!r}")
+        if not self.full and "thickness" in both:
+            own.pop("thickness", None)
+        self.patch_stated, self.patch_of_both = not set(own) <= UNSTATED, False
+        follows = own.get("as_laminate", False)
+        if not isinstance(follows, bool):
+            raise ValueError(f"The patch's as_laminate is true or false, got {follows!r}")
+        self.patch_own = [key for key in own if key not in ("name", "as_laminate")] if follows and self.patch_stated else []
+        if self.patch_own:
+            self.patch = self._as_laminate(_Side(patch_row(data | {"patch": own}), "patch", system, self.depth_m), "thickness" in own)
+        elif self.patch_stated:
             self.patch = _Side(own, "patch", system, self.depth_m)
+            if "layup" in both and self.patch.plied:
+                self.patch_of_both = not self.full
+                self.patch = self._as_laminate(self.patch, False)
         else:
             self.patch = copy.copy(out)
             self.patch.name = _name(own.get("name"), "The patch")
@@ -233,6 +297,8 @@ class Scarf:
                     raise ValueError("A patch of plies has the thickness of its layup: state the patch's layup")
                 self.patch.thickness_m = si(own["thickness"], "length", "The patch's thickness")
         self.same = self.patch.like(out)
+        # a patch that is what was removed but for its strengths shrinks as it does
+        self.shrinks_alike = self.same or bool(self.patch_own) and set(self.patch_own) <= STRENGTHS and self.patch.plied == self.laminate.plied
         plastic = _number(glue.get("plastic_strain", 0.0), "The adhesive's plastic strain", positive=False)
         if not 0 <= plastic <= MAX_PLASTIC_STRAIN:
             raise ValueError(f"The adhesive's plastic strain is a ratio from 0 to {MAX_PLASTIC_STRAIN:g} (0.5 is 50 %), got {plastic:g}")
@@ -301,6 +367,20 @@ class Scarf:
             return round(held) * laminate.ply_m
         return min(depth, laminate.thickness_m)
 
+    def _as_laminate(self, side: _Side, thick: bool) -> _Side:
+        """A patch whose layup is the whole laminate's, or was said of both: of its plies, as many as the cut takes, or all in a cut right through."""
+        if not side.plied:
+            return side
+        if thick:
+            raise ValueError("A patch of plies has the thickness of its layup: state the patch's layup")
+        if self.full:
+            return side
+        plies = self.depth_m / (self.laminate if self.laminate.plied else side).ply_m
+        count = round(plies)
+        if not 1 <= count <= len(side.angles) or abs(plies - count) > PLY_TOLERANCE * plies:
+            raise ValueError(f"The cut is {plies:.4g} plies deep and the patch's layup has {len(side.angles)}: state the layup of the patch in the cut")
+        return side.top(count)
+
     def _length(self, geometry: dict, si) -> float:
         stated = sorted(set(SLOPES) & set(geometry))
         if len(stated) > 1:
@@ -329,7 +409,7 @@ class Scarf:
 
     def _mismatch(self, out: _Side) -> float:
         """The laminate's free strain less the patch's: what was removed is what the patch stands in for."""
-        if not self.change_k or self.same:
+        if not self.change_k or self.shrinks_alike:
             return 0.0
         own = {"laminate": out.free_strain(), "patch": self.patch.free_strain()}
         missing = [f"{SIDE_WORDS[side]}'s thermal expansion" + (", along the load or its ply's two" if self.sides[side].plied else " along the load") for side, a in own.items() if a is None]
@@ -562,7 +642,7 @@ def _not_checked(scarf: Scarf) -> list[str]:
         out += [f"{SIDE_WORDS[side]}'s strength, though it is stated: that load is needed for it" for side in scarf.sides if side not in _unheld(scarf)]
     if scarf.strong and not scarf.yields:
         out.append("the bond past its elastic limit: the adhesive's plastic strain is not stated")
-    if scarf.change_k is None and not scarf.same:
+    if scarf.change_k is None and not scarf.shrinks_alike:
         out.append("stress in the bond from curing: no temperature is stated, and the patch is not the plies removed")
     if any(own.plied for own in scarf.sides.values()):
         out += ["plies that part from each other", "each ply's own stress from the cure"]
@@ -579,14 +659,18 @@ def _assumptions(scarf: Scarf) -> list[str]:
     out = ["The scarf is even, cut along the load, and its bond is one thickness everywhere."]
     if not scarf.patch_stated:
         out.append("The patch is " + ("the plies removed, put back at the same angles." if scarf.laminate.plied else "of the laminate's own material."))
+    elif scarf.patch_own:
+        out.append(f"The patch is what was removed, but for what was said of it: its {', '.join(KEY_WORDS.get(key, key.replace('_', ' ')) for key in scarf.patch_own)}.")
+    if scarf.patch_of_both:
+        out.append(f"The patch's layup is the one said of both sides: the top {len(scarf.patch.angles)} of its plies go in the cut.")
     if not math.isclose(scarf.patch.thickness_m, scarf.depth_m, rel_tol=1e-6):
         length, unit = scarf.system["length"]
         out.append(f"The patch is {scarf.patch.thickness_m / length:.4g} {unit} thick in a cut {scarf.depth_m / length:.4g} {unit} deep, so it is not flush.")
     if not scarf.full:
         out.append("The load stays in line: a part-depth patch does not bend the laminate under it.")
-    if scarf.change_k and scarf.same:
+    if scarf.change_k and scarf.shrinks_alike:
         out.append("The patch shrinks as the laminate does, so the temperature change puts no stress in the bond.")
-    if scarf.mismatch or not scarf.same:  # two sides alike share the load evenly at any length
+    if scarf.mismatch or not scarf.same or not scarf.full:  # two sides alike share the load evenly at any length, where the cut goes right through
         past = scarf.lengths["adherend"]
         out.append("A longer scarf is not always a stronger one here: "
                    + ("" if past is None else f"from {past / scarf.depth_m:.3g} to 1 on, the laminate or the patch reaches its strength before the bond fails, and ")

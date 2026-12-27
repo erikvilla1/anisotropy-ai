@@ -421,6 +421,9 @@ export function notChecked(report: JointReport, pushed = false): string {
   const each = [...(report.middle ? ["peel"] : ["bending of the overlap", "peel"]), ...(open.length === 2 ? ["whether either part breaks"] : open.map((side) => `whether ${adherendSaid(report, side)} breaks`)), ...(pushed || isPushed(report) ? ["buckling"] : [])];
   return `Not checked: ${each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : each[0]}. ${each.length > 1 ? "Any of them" : "It"} can make the joint fail at less.`;
 }
+/** On every card of a bonded joint's result, as on a bolted one's: the joint has no place for a factor of safety yet. Only a yes or no whose own question
+ * names one counts it, and says so; a factor in another sentence, and every margin, reserve and load, leaves it out. */
+export const FACTOR_NOT_COUNTED = "A safety factor in your message is counted only where the answer names it, so check the margin and the loads against it yourself.";
 /** The same under loads set side by side, one value or one joint against another, where each may leave out something else (amendment 45). */
 export const NOT_COMPARED = "Not checked, and any of them can make a joint fail at less: bending of a lap with one bond, peel, a part whose strength is not stated, and buckling where the joint is pushed.";
 /** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */

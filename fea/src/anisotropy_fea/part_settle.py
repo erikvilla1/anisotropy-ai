@@ -316,7 +316,7 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
         return {"size_mm": size, "rows": max(done.model.laid_across.values(), default=0), "elements": int(done.answer["mesh"]["elements"]),
                 "seconds": round(seconds, 2), "largest_force_n": float(pull["largest_force_n"]), "at_move_mm": float(pull["at_move_mm"]),
                 "first_fibre_force_n": None if fibre is None else float(fibre["force_n"]),
-                "softens": bool(found.get("mesh_settled")) and found.get("stopped") not in NOT_ENDED, "spread": found.get("stopped") in NOT_ENDED,
+                "softens": found.get("element_needed_mm") is None and found.get("stopped") not in NOT_ENDED, "spread": found.get("stopped") in NOT_ENDED,
                 "needed_mm": found.get("element_needed_mm")}
 
     def tried(size: float) -> dict | None:
@@ -362,7 +362,7 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
     progressive["ultimate_settled"] = check["settled"]
     progressive["meshes"] = study["meshes"]
     progressive["meshes_settled"] = study["settled"]
-    progressive["says"] = pulled_words(progressive, progressive["mesh_settled"], progressive["element_needed_mm"],
+    progressive["says"] = pulled_words(progressive, progressive["element_needed_mm"] is None, progressive["element_needed_mm"],
                                        progressive["may_read_high_measured_percent"] is not None, study=study["says"])
     return answered
 
@@ -388,8 +388,10 @@ def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive:
                seconds: float, own: bool = True) -> dict:
     """What the study of a pull's meshes says: the forces it read, the error left, whether the largest force settled, and where it did
     not, where the fibres first break if that is a point whose stress has no value in the model. `own`: the finest judged is the mesh
-    the part was first solved on."""
-    settled = bool(found["settled"]) and len(chosen) == 3
+    the part was first solved on. Where the break starts at one place every mesh may read high alike (`part_damage.ONE_PLACE_HIGH`,
+    ADR-0205 amendment 10), so meshes that agree settle nothing there and the change between them is not given as the error left."""
+    one_place = bool(progressive.get("break_starts_at_one_place"))
+    settled = bool(found["settled"]) and len(chosen) == 3 and not one_place
     at = ", ".join(f"{e['size_mm']:.3g}" for e in chosen)
     forces = ", ".join(f"{e['largest_force_n']:,.5g}" if e["largest_force_n"] < 1e5 else f"{e['largest_force_n']:,.0f}" for e in chosen)
     moves = ", ".join(f"{e['at_move_mm']:.4g}" for e in chosen)
@@ -397,6 +399,9 @@ def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive:
     left = found.get("left")
     estimated = ("the three do not move one way with shrinking steps, so the error left cannot be estimated" if left is None
                  else f"the error left in the last is estimated at {100 * left:.2g} % of it")
+    if one_place:
+        left = None
+        estimated = "how near they are to one another does not show how far they are from the right force where a break starts at one place"
     begins = None
     too_long = [e for e in series if not e["softens"]]
     if len(chosen) < 3:
@@ -430,9 +435,9 @@ def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive:
             says += (f"; solved too and left out: {listed}, where the elements are longer than the plies can soften in where the failure "
                      "gathers, or the break spread")
     keep = ("size_mm", "rows", "elements", "seconds", "largest_force_n", "at_move_mm", "first_fibre_force_n")
+    judged = ("what", "values", "monotone") if one_place else ("what", "values", "left", "order", "order_used", "safety", "monotone", "settled")
     return {"settled": settled, "says": says, "meshes": [{k: e[k] for k in keep} for e in chosen], "left": left, "begins_at": begins,
-            "quantities": [{k: q.get(k) for k in ("what", "values", "left", "order", "order_used", "safety", "monotone", "settled")}
-                           for q in found["quantities"]],
+            "quantities": [{k: q.get(k) for k in judged} for q in found["quantities"]],
             "seconds": round(seconds, 1)}
 
 
