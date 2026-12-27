@@ -1348,7 +1348,8 @@ class AssistantInfo(Contract):
     `plates_on_model`: whether a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16):
     stages are worked and the deployment's switch is on. `start_on_model`: whether a statement that names no section starts on the one
     model with no pick of a section (ADR-0206 amendment 33), on the same two conditions. `readings`: whether a stated plate problem is
-    read into fields the engineer confirms before it is set up (ADR-0233): a model reads and readings are kept."""
+    read into fields the engineer confirms before it is set up (ADR-0233): a model reads and readings are kept. `direct_answers`:
+    whether a joint's question stated whole is asked of the direct route first (ADR-0248): a model reads and the switch is on."""
 
     proposes: bool
     provider: str | None
@@ -1358,6 +1359,7 @@ class AssistantInfo(Contract):
     plates_on_model: bool = False
     start_on_model: bool = False
     readings: bool = False
+    direct_answers: bool = False
 
 
 class CouponSummary(Contract):
