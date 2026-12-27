@@ -738,7 +738,7 @@ def test_a_count_is_asked_for_in_words_a_person_would_use():
     assert asks_for(["how many rows of bolts there are on each side of the hole"]) == "How many rows of bolts are there on each side of the hole?"
 
 
-@pytest.mark.parametrize("made, sent_back", [("plates", False), ("IM7/8552 laminates", True), ("carbon plates", True), ("[0/45/90/-45]s laminates", True), ("carbon steel plates", False), ("G10 plates", True)])
+@pytest.mark.parametrize("made, sent_back", [("plates", False), ("IM7/8552 laminates", True), ("carbon plates", True), ("[0/45/90/-45]s laminates", True), ("carbon steel plates", False), ("G10 plates", True), ("CFRP plates", True), ("E-glass plates", True), ("woven plates", True), ("CF/PEEK plates", True), ("GFRP plates", True)])
 def test_a_composite_the_plan_leaves_out_is_sent_back_and_not_worked_as_a_metal(made, sent_back):
     """With no distance to the plate's end a plate of no stated material has its net section at the average stress, which is too much for a composite (amendment 8)."""
     ask = (f"One 10 mm bolt laps two 5 mm {made} in single shear, 30 mm wide. The bolt takes 400 MPa in shear and the plates 800 MPa in bearing, 300 MPa in shear and 500 MPa in tension. "

@@ -252,7 +252,7 @@ function marginsSaid(report: BoltedReport, table: BoltedTable, uncounted: Uncoun
   return {
     lead: `The lowest reserve factor is ${most}${shown(reserve(first))}${held}, by ${first.words}${atRow(first, report)}${open}`,
     second: `That is a margin of safety of ${most}${shown(less(first), 3)} at your ${load}${held}.`,
-    rest: [...checks.map((c) => `${cap(c.words)}: reserve factor ${asMetal(c, report) ? "at most " : ""}${shown(reserve(c))}, margin ${shown(less(c), 3)}${c.stress === undefined ? "" : `, from ${shown(c.stress)} ${unit.stress} at your load against ${shown(c.strength)} ${unit.stress}`}`),
+    rest: [...checks.map((c) => `${cap(c.words)}: reserve factor ${asMetal(c, report) ? "at most " : ""}${shown(reserve(c))}, margin ${asMetal(c, report) ? "at most " : ""}${shown(less(c), 3)}${c.stress === undefined ? "" : `, from ${shown(c.stress)} ${unit.stress} at your load against ${shown(c.strength)} ${unit.stress}`}`),
       ...withoutSaid(report), ...(report.at_most ? [`It may be less: ${openWords(report)}.`] : []), ...strengthsLeft(report, uncounted), ...cautions(report, table)],
   };
 }

@@ -2,7 +2,7 @@
  * the API with the joint the page holds (`POST /v1/workspace/joint-plans`) and shown on a plan's card; a question of the result the page
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
-import { askedLevel, levelWords, quantitiesIn, unitOf as unitOfLoad } from "./asked-level";
+import { askedLevel, levelWords, quantitiesIn, unitOf as unitOfLoad, type Quantity } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
@@ -346,41 +346,86 @@ const AS_A_STRENGTH = /\b(?:reach(?:es|ed|ing)?|strength|breaks?\s+at|yields?\s+
 
 const GLUE_SAID = /\b(?:adhesives?|glue\w*|bond(?:[- ]?lines?|s)?|film|epoxy|shear)\b/gi, PART_SAID = /\b(?:laminates?|skins?|straps?|doublers?|patch(?:es)?|panels?|sheets?|plates?|adherends?|metal|composite)\b/gi;
 const GLUE_IN_A_PART = /\b((?:adhesives?|glue\w*|bond(?:[- ]?lines?|s)?|film|epoxy|shear)(?:['’]s)?(?:\s+(?:shear|stress|line|layer))*)\s+(?:of|in|on|under|beneath|between|to)\s+(?:(?:the|each|its|both)\s+)?(?:[\w-]+\s+){0,2}?(?:laminates?|skins?|straps?|doublers?|patch(?:es)?|panels?|sheets?|plates?|adherends?)\b/gi;
+/** The adhesive said after the stress: "to 20 MPa in the glue line", "of 20 MPa is reached in the bond". */
+const THEN_GLUE = /^\s*(?:(?:is|are|be|reached|found|shear|stress)\s+){0,3}(?:in|on|across|along)\s+(?:(?:the|its|each)\s+)?(?:adhesives?|glue\w*|bond(?:[- ]?lines?|s)?|film|epoxy)\b/i;
+/** A modulus and not a stress of the joint in its plane: "G = 800 MPa", "an 800 MPa shear modulus"; nor its peel. */
+const A_MODULUS = /\b(?:modul\w*|stiffness|[EG]\d{0,2}|peel(?:\s+(?:strength|stress))?)\s*(?:is|of|=|:|at)?\s*$/i, THEN_MODULUS = /^\S+\s*[a-z]+\s+(?:(?:shear|tensile|young['’]?s?|elastic)\s+)*modulus\b/i;
+/** A part or a multiple of what follows: "two thirds of 30 MPa", "70 % of its strength", "1.5 times", "twice". */
+const SHARE = String.raw`(?:\d[\d.]*\s*(?:%|per\s?cent)|(?:(?:an?|one|two|three|four|five|six|seven|eight|nine|[1-9])[\s-]+)?(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)|\d[\d.]*\s*(?:times|x|×)|twice|double)`;
+const A_SHARE_OF = new RegExp(String.raw`(?<![\w.])(${SHARE})\s+(?:of\s+)?(?:(?:the|its|a)\s+)?$`, "i");
+const SHARE_OF_STRENGTH = new RegExp(String.raw`(?<![\w.])(${SHARE})\s+(?:of\s+)?((?:(?!of\b)[\w'’/-]+\s+){0,4}?)(?:shear\s+)?(?:strength|allowable)\b`, "gi");
+const COUNTS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 }, PARTS: Record<string, number> = { hal: 2, thi: 3, qua: 4, fou: 4, fif: 5, six: 6, eig: 8, ten: 10 };
+function shareOf(said: string): number {
+  const text = said.toLowerCase().trim(), number = Number.parseFloat(text);
+  if (/%|cent$/.test(text)) return number / 100;
+  if (/times$|x$|×$/.test(text)) return number;
+  if (/^(?:twice|double)$/.test(text)) return 2;
+  const [count, part] = /[\s-]/.test(text) ? text.split(/[\s-]+/) : ["one", text];
+  return (COUNTS[count] ?? Number(count)) / PARTS[part.slice(0, 3)];
+}
+const adhesiveStrengths = (report: JointReport): number[] => report.adhesives.map((a) => Math.abs(a.at_limit?.peak_shear.value ?? 0)).filter((value) => value > 0);
+const GLUE_OWNS = /\b(?:adhesive|glue|bond|film|epoxy)/i;
+/** Whether the words name a part last, and not the adhesive. */
+function saidOfAPart(before: string): boolean {
+  const text = before.replace(GLUE_IN_A_PART, "$1"), last = (words: RegExp) => Math.max(-1, ...[...text.matchAll(words)].map((m) => m.index));
+  return last(PART_SAID) >= 0 && last(GLUE_SAID) <= last(PART_SAID);
+}
+/** Every stress a question names that is not the strength an elastic limit load is found at, nor a part's own strength in this answer, nor a modulus. The numbers are
+ * compared and no word round them is asked, but for a share of one ("two thirds of 30 MPa", "half its strength"), so a load is never given beside a stress it is not for with nothing said. */
+function otherStresses(question: string, report: JointReport): Quantity[] {
+  const unit = unitOfLoad(report.units.stress);
+  if (!unit) return [];
+  const own = [...adhesiveStrengths(report), ...report.adhesives.flatMap((a) => (["load_in", "load_out"] as const).flatMap((side) => a.breaks?.adherends?.[side]?.strength ?? []))].map(Math.abs);
+  const glue = adhesiveStrengths(report), shares: Quantity[] = [...question.matchAll(SHARE_OF_STRENGTH)].map((m) => {
+    // of the adhesive's strength where it is said to be, or is "its" or "the" with no part named in front; of another's it is a stress nobody works here
+    const ours = GLUE_OWNS.test(m[2]) || /^(?:its?\s+|the\s+|)$/i.test(m[2]) && !saidOfAPart(question.slice(0, m.index));
+    const base = ours && glue.length === 1 ? shareOf(m[1]) * glue[0] * unit[2] : NaN;
+    return { value: base / unit[2], unit: unit[0], dimension: "pressure", base, at: m.index, words: Number.isFinite(base) ? `${shown(base / unit[2])} ${stress(report)}` : m[0] };
+  });
+  return [...shares, ...quantitiesIn(question).map((q) => { const share = question.slice(0, q.at).match(A_SHARE_OF)?.[1]; return share ? { ...q, base: q.base * shareOf(share), words: `${shown(q.value * shareOf(share))} ${q.unit}` } : q; })].filter((q) => q.dimension === "pressure" && q.unit !== "GPa" && !A_MODULUS.test(question.slice(0, q.at)) && !THEN_MODULUS.test(question.slice(q.at)) && !own.some((value) => Math.abs(q.base / unit[2] / value - 1) < 0.005));
+}
 /** A shear stress a question holds the adhesive to ("that keeps the adhesive within 20 MPa", "brings the glue to 20 MPa"), beside the adhesive's own strength in this answer,
- * which is the stress its elastic limit load is worked at: `share` is the one over the other. The numbers are compared and not the words, so a stress that is not the strength
- * is never answered with the strength's load. Null where none is named, or it is another part's. */
+ * which is the stress its elastic limit load is worked at: `share` is the one over the other. Null where none is named but the strength itself, or it is another part's, or
+ * nobody says whose. */
 function stressHeld(question: string, report: JointReport): { words: string; share: number; strength: string } | null {
-  const named = quantitiesIn(question).filter((q) => q.dimension === "pressure"), unit = unitOfLoad(report.units.stress);
-  const own = report.adhesives.map((a) => Math.abs(a.at_limit?.peak_shear.value ?? 0)).filter((value) => value > 0);
-  if (named.length !== 1 || !unit || !own.length) return null;
-  const before = question.slice(0, question.indexOf(named[0].words.split(" ")[0])).replace(GLUE_IN_A_PART, "$1");
-  const last = (words: RegExp) => Math.max(-1, ...[...before.matchAll(words)].map((m) => m.index));
-  if (last(GLUE_SAID) <= last(PART_SAID)) return null;
-  const share = named[0].base / unit[2] / own[0];
-  return { words: named[0].words, share: own.some((value) => Math.abs(named[0].base / unit[2] / value - 1) < 0.005) ? 1 : share, strength: `${shown(own[0])} ${stress(report)}` };
+  const named = otherStresses(question, report), unit = unitOfLoad(report.units.stress), own = adhesiveStrengths(report);
+  if (named.length !== 1 || !Number.isFinite(named[0].base) || !unit || !own.length) return null;
+  const [one] = named, before = question.slice(0, one.at), after = question.slice(one.at).replace(/^.*?(?:[kmg]?pa|psi|ksi|mm\S*|strength|allowable)(?![a-z])/i, "");
+  if (saidOfAPart(before) || !(new RegExp(GLUE_SAID.source, "i").test(before) || GLUE_OWNS.test(question.slice(one.at).match(/^.*?(?:strength|allowable)\b/i)?.[0] ?? "") || THEN_GLUE.test(after))) return null;
+  return { words: one.words, share: one.base / unit[2] / own[0], strength: `${shown(own[0])} ${stress(report)}` };
 }
 /** The answer at a stress of the adhesive below its strength. One adhesive under one load, with no temperature change, is linear up to its elastic limit, so the load and every
- * stress go with that stress; any other is said not to be worked at it. */
+ * stress go with that stress; any other is said not to be worked at it. It says no Yes and no No: the question may name another load, or ask of the whole joint, and the load
+ * that stress is reached at stands to be compared with either. */
 function heldAnswer(asks: "limit" | "failure", given: JointReport, question: string, held: NonNullable<ReturnType<typeof stressHeld>>): JointSaid | null {
-  if (held.share === 1) return null;
-  const report = turned(given, question), [a] = report.adhesives, said = lapAnswer(asks, given, question);
-  if (held.share > 1) return said.kind === "answer" ? { ...said, lines: [`${held.words} is more than the adhesive's shear strength, ${held.strength}, so this is the load at its strength.`, ...said.lines] } : said;
-  if (report.adhesives.length > 1 || report.temperature || report.loading === "both" || !a.at_limit || a.elastic_limit_load === null)
-    return said.kind === "answer" ? { ...said, lines: [`This is not worked at ${held.words}: every load here is for ${report.adhesives.length > 1 ? "each adhesive's" : "the adhesive's"} own shear strength.`, ...said.lines] } : said;
+  const report = turned(given, question), [a] = report.adhesives;
+  if (held.share > 1 || report.adhesives.length > 1 || report.temperature || report.loading === "both" || (report as { bent?: boolean }).bent || !a.at_limit || a.elastic_limit_load === null) {
+    const said = atOwnStrength(asks, given, question);
+    return said.kind !== "answer" ? said : { ...said, lines: [held.share > 1 ? `${held.words} is more than the adhesive's shear strength, ${held.strength}, so this is the load at its strength.`
+      : `This is not worked at ${held.words}: every load here is for ${report.adhesives.length > 1 ? "each adhesive's" : "the adhesive's"} own shear strength.`, ...said.lines] };
+  }
   const most = a.elastic_limit_load * held.share, state = a.at_limit, own = state.adherend_stress, unit = force(report), load = loadStated(report);
   const part = (side: "load_in" | "load_out") => ({ ...own![side], value: own![side].value * held.share, ...(own![side].full === undefined ? {} : { full: own![side].full! * held.share }) });
   const stressed = own && stressToo(question, report) ? stressSaid(report, { ...state, adherend_stress: { load_in: part("load_in"), load_out: part("load_out") } }, question) : null;
   const at = loadSaid(report, most), total = a.elastic_limit_total, breaks = a.breaks?.load;
-  const lines = [...(stressed ? [`The adherends' ${stressed.full ? "average stress along the load past the bond" : "largest average stress along the load"} there: ${stressed.each.join(", ")}.`] : []),
+  const stands = load === undefined || !Math.abs(load) ? [] : Math.abs(load) <= Math.abs(a.elastic_limit_load)
+    ? [`At the load stated, ${loadSaid(report, load)}, it peaks at ${shown((Math.abs(load) / Math.abs(most)) * Math.abs(state.peak_shear.value) * held.share)} ${stress(report)}.`]
+    : [`That is ${shown(Math.abs(most / load))} times the load stated, ${shown(Math.abs(load))} ${unit}.`];
+  return { kind: "answer", heading: `${at}, where the adhesive peaks at ${held.words}`, asks, lines: [
+    ...(stressed ? [`The adherends' ${stressed.full ? "average stress along the load past the bond" : "largest average stress along the load"} there: ${stressed.each.join(", ")}.`] : []),
+    ...stands,
+    ...(typeof breaks === "number" && a.breaks!.first !== "adhesive" && Math.abs(breaks) < Math.abs(most) ? [`The joint is expected to fail before that load, ${breakLines(a, report)[0].replace(/^Expected to fail /, "")}`] : []),
     `The adhesive is elastic there, so its stress grows with the load: it reaches its own shear strength, ${held.strength}, at ${limitSaid(a, report)}.`,
-    ...(typeof total === "number" && report.total ? [`On the width stated ${at} is ${shown(Math.abs(total * held.share))} ${report.total.unit}.`] : []),
-    ...(typeof breaks === "number" && a.breaks!.first !== "adhesive" && Math.abs(breaks) < Math.abs(most) ? [`The joint is expected to fail before that load: ${breakLines(a, report)[0].replace(/^E/, "e")}`] : []), notAStrength(report)];
-  if (YES_NO.test(question.trim()) && load !== undefined && !/\bwhat\b|\bhow\b/i.test(question)) {
-    const peak = `${shown((Math.abs(load) / Math.abs(most)) * Math.abs(state.peak_shear.value) * held.share)} ${stress(report)}`, over = Math.abs(load) > Math.abs(most) * (1 + 1e-9);
-    if (Math.abs(load) <= Math.abs(a.elastic_limit_load)) return { kind: "answer", heading: `${over === OVER.test(question) ? "Yes" : "No"}, it peaks at ${peak} at ${loadSaid(report, load)}`, asks, lines: [`${held.words} is reached at ${at}.`, ...lines] };
-  }
-  return { kind: "answer", heading: `${at}, where the adhesive peaks at ${held.words}`, asks, lines: [...lines.slice(0, stressed ? 1 : 0), ...(load === undefined || !Math.abs(load) ? [] : [`That is ${shown(Math.abs(most / load))} times the load stated, ${shown(Math.abs(load))} ${unit}.`]), ...lines.slice(stressed ? 1 : 0)] };
+    ...(typeof total === "number" && report.total ? [`On the width stated ${at} is ${shown(Math.abs(total * held.share))} ${report.total.unit}.`] : []), notAStrength(report)] };
 }
+/** The answer at the adhesive's own strength where the question names another stress: the load with the stress it is for, and no Yes or No, as either would be read as said of that stress. */
+function atOwnStrength(asks: "limit" | "failure", given: JointReport, question: string): JointSaid {
+  const report = turned(given, question), said = lapAnswer(asks, report, YES_NO.test(question.trim()) ? "" : withoutPressures(question)), own = adhesiveStrengths(report);
+  return said.kind === "answer" && own.length === 1 && /, the elastic limit load$/.test(said.heading) ? { ...said, heading: `${said.heading}, where the adhesive reaches its ${shown(own[0])} ${stress(given)}` } : said;
+}
+/** A question with its stresses taken out, so that none of them is compared as a load. */
+const withoutPressures = (question: string): string => quantitiesIn(question).filter((q) => q.dimension === "pressure").reverse()
+  .reduce((text, q) => text.slice(0, q.at) + text.slice(q.at).replace(/^.*?(?:[kmg]?pa|psi|ksi|psf|m?bar|atm|n\/m\S*)(?![a-z])/i, "its stress"), question);
 
 /** The load a question of the limit is judged at (amendment 17): the one stated on the joint, or the one the question names, a load per
  * width or a multiple of the load stated. `words` says the multiple; `unlike` a load of another kind, which is not compared. */
@@ -965,8 +1010,14 @@ function answered(asks: JointQuestion | undefined, report: JointReport | null, q
   return own.length ? { ...said, lines: [...own, ...said.lines] } : said;
 }
 function answeredAlone(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
-  const held = report && (asks === "limit" || asks === "failure") ? stressHeld(question, report) : null, at = held && heldAnswer(asks as "limit" | "failure", report!, question, held);
-  if (at) return at;
+  if (report && (asks === "limit" || asks === "failure")) {
+    const held = stressHeld(question, report), others = otherStresses(question, report), at = held && heldAnswer(asks, report, question, held);
+    if (at) return at;
+    if (others.length && adhesiveStrengths(report).length) {
+      const said = atOwnStrength(asks, report, question), several = report.adhesives.length > 1, not = others.map((q) => q.words).join(" or ");
+      return said.kind === "answer" ? { ...said, lines: [`This is ${said.asks === "limit" ? `the load at ${several ? "each adhesive's" : "the adhesive's"} own shear strength` : "the load it fails at"}, not at ${not}: ask what stress a part has at a load to compare it.`, ...said.lines] } : said;
+    }
+  }
   if (!report?.doubler) return lapAnswer(asks, report, question);
   return withDoubler(asks === "steps" ? { ...lapAnswer("forces", report, question), asks: "steps" } : lapAnswer(asks, report, question), report, question);
 }

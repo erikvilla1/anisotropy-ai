@@ -2059,6 +2059,9 @@ def test_plies_along_the_load_need_no_more_than_their_own_modulus_and_a_rule_giv
     ("A quarter of the plies lie along the load.", False), ("Two of the eight plies lie along the load.", False), ("Only the outer plies are parallel to the load.", False),
     ("The surface ply is along the load.", False), ("The plies drop off along the load.", False), ("The plies step down 5 mm at a time in the load direction.", False),
     ("The 45 degree plies carry little and the fibres along the load carry most.", False),
+    ("Four plies lie along the load and four across it.", False), ("Five plies along the load and three at right angles.", False), ("The plies lie along the load, except two.", False),
+    ("Every second ply lies along the load.", False), ("Alternate plies lie along the load.", False), ("Woven plies along the load", False), ("The plies lie along the load and the rest are perpendicular to it.", False),
+    ("The 8 plies along the load run across the whole joint.", True),
 ])
 def test_plies_are_all_along_the_load_only_where_every_one_is_said_to_be(said_so, every):
     assert one_angle_written(0, said_so) is every

@@ -866,15 +866,32 @@ test("a stress the adhesive is held to that is not its strength is answered at t
     assert.ok(stressed.lines[0].includes(`${shown((Math.abs(own.full ?? own.value) * 20) / 35)} MPa`), stressed.lines[0]);
     // written as the strength itself it is the elastic limit, and past the strength the strength governs
     assert.match(jointAnswer("limit", report, "What load keeps the adhesive within 35 MPa?").heading, /the elastic limit load$/);
+    // the words round the number, another number in front of it and the place of the adhesive's name change nothing
+    for (const question of ["At what load does the stress reach 20 MPa in the adhesive?", "What load does it take to reach 20 MPa in the glue line?", "The adhesive strength is 35 MPa. What is the largest load that keeps the adhesive within 20 MPa?",
+      "We carry 200 N/mm now. At what load does the adhesive reach 20 MPa?", "With 20 mm of overlap left, at what load does the adhesive reach 20 MPa?"]) assert.equal(jointAnswer("limit", report, question).heading, `${at} N/mm, where the adhesive peaks at 20 MPa`, question);
+    for (const question of ["At what load does the adhesive reach half its strength?", "What load keeps the adhesive at 50 % of 35 MPa?", "What load brings the glue to half of the adhesive's shear strength?"])
+      assert.equal(jointAnswer("limit", report, question).heading, `${shown(limit / 2)} N/mm, where the adhesive peaks at 17.5 MPa`, question);
+    // where nobody says whose stress it is, the heading says the stress its load is for, and the line which it is not
+    for (const question of ["At what load does it reach 20 MPa?", "At what load does the sheet reach 100 MPa and the adhesive 20 MPa?", "What load takes the FM73 to 20 MPa?", "At what load does the sheet reach half its strength?"]) {
+      const said = jointAnswer("limit", report, question);
+      assert.equal(said.heading, `${shown(limit)} N/mm, the elastic limit load, where the adhesive reaches its 35 MPa`, question);
+      assert.match(said.lines.find((l) => l.startsWith("This is the load at"))!, /not at (?:100 MPa or )?(?:20 MPa|half its strength): /);
+    }
     const past = jointAnswer("limit", report, "What load keeps the adhesive below 60 MPa?");
     assert.ok(past.heading.startsWith(`${shown(limit)} N/mm`) && past.lines[0].startsWith("60 MPa is more than the adhesive's shear strength, 35 MPa"));
     // a stress of another part, or of none named, is not the one this load is found at, and that is said
     for (const question of ["What load keeps the sheet below 75 MPa?", "What load keeps it below 20 MPa?"]) assert.ok(jointAnswer("limit", report, question).lines.some((l) => /^This is the load at the adhesive's own shear strength, not at /.test(l)), question);
   }
   const lap = read("double-lap");
-  assert.match(jointAnswer("limit", lap, "Does the adhesive stay below 20 MPa?").heading, /^No, it peaks at 29\.3 MPa at 600 N\/mm$/);
-  assert.match(jointAnswer("limit", lap, "Does the glue exceed 20 MPa?").heading, /^Yes, it peaks at /);
-  assert.match(jointAnswer("limit", lap, "Does the adhesive stay below 30 MPa?").heading, /^Yes, it peaks at /);
+  // no Yes and no No: the question may name another load, or ask of the whole joint
+  const most = `${shown((lap.adhesives[0].elastic_limit_load! * 20) / 35)} N/mm, where the adhesive peaks at 20 MPa`;
+  for (const question of ["Does the adhesive stay below 20 MPa?", "Does the glue exceed 20 MPa?", "Does 180 N/mm keep the adhesive within 20 MPa?", "Can we double the load with the adhesive below 20 MPa?", "Will the joint hold if we keep the adhesive below 20 MPa?", "Is the joint safe if the adhesive is limited to 20 MPa?"]) {
+    const said = jointAnswer("limit", lap, question);
+    assert.equal(said.heading, most, question);
+    assert.ok(said.lines.includes("At the load stated, 600 N/mm, it peaks at 29.3 MPa."), said.lines.join(" / "));
+  }
+  assert.doesNotMatch(jointAnswer("limit", lap, "Is it below 20 MPa?").heading, /^(?:Yes|No)/);
+  assert.doesNotMatch(jointAnswer("limit", lap, "Does the adhesive stay below 60 MPa at 900 N/mm?").heading, /^(?:Yes|No)/);
   // with a temperature change the stress does not grow with the load alone, so it is not worked and says so first
   const warm = jointAnswer("limit", { ...lap, temperature: { change: -100 } } as unknown as JointReport, "What load keeps the adhesive within 20 MPa?");
   assert.match(warm.kind === "answer" ? warm.lines[0] : "", /^This is not worked at 20 MPa/);

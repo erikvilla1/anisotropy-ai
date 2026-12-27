@@ -250,7 +250,7 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
 # so they are stated, and stand in the step's line before the approval.
 _STUFF = r"(?:alumini?um|stainless|steel|titanium|brass|bronze|copper|nickel|magnesium|carbon|glass|composite|laminate|metal)"
 # what only a composite plate is called: its fibres, its plies, its layup or a prepreg's name
-_COMPOSITE = re.compile(r"\b(?:carbon(?![\s-]+steel)|composites?|laminate[sd]?|[CG]FRP|fib(?:re|er)[\s-]?glass|glass[\s/-]+(?:epoxy|fib\w+)|graphite|kevlar|aramid|pl(?:y|ies)|prepreg|quasi[\s-]?isotropic|G-?10|FR-?4|IM[678]|AS4|T[3678]00S?)\b|\[\s*[±+-]?\d+\s*[/,]", re.I)
+_COMPOSITE = re.compile(r"\b(?:carbon(?![\s-]+steel)|composites?|laminate[sd]?|[CG]?FRP|GRP|CFC|fib(?:re|er)[\s-]?glass|[ES]-?glass|glass[\s/-]+(?:epoxy|fib\w+|cloth|fabric|laminate)|CF/\w+|hexply|8552|woven|graphite|kevlar|aramid|pl(?:y|ies)|prepreg|quasi[\s-]?isotropic|G-?10|FR-?4|IM[678]|AS4|T[3678]00S?)\b|\[\s*[±+-]?\d+\s*[/,]", re.I)
 _MATERIAL = rf"(?:{_STUFF}|material|alloy|stock)"
 _BOLTS = r"(?:bolts?|fasteners?|rivets?|pins?|screws?)"
 _SKIN = r"(?:(?:middle|inner|main|base|parent|repaired)\s+)?(?:skin|panel|sheet|plate|part|web|laminate)"

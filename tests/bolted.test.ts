@@ -462,5 +462,5 @@ test("a plate said to be of nothing, counted as a metal across its holes, says s
   const said = (asks: BoltedAsks) => { const s = boltedSaid(asks, report, bolted); return [s.lead, s.second ?? "", ...s.rest]; };
   assert.match(said("failure")[1], /^It may fail at less: shear-out behind the holes is not checked, and tension across the holes is counted as in a metal\.$/);
   const margins = said("margins").filter((line) => /^Tension across the holes/i.test(line) && /reserve factor/.test(line));
-  assert.ok(margins.length && margins.every((line) => /reserve factor at most /.test(line)), margins.join("\n"));
+  assert.ok(margins.length && margins.every((line) => /reserve factor at most [^,]+, margin at most /.test(line)), margins.join("\n"));
 });
