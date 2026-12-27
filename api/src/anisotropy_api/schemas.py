@@ -2684,6 +2684,24 @@ def _joint_held(joint: dict[str, Any]) -> None:
         raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")
 
 
+class DirectAnswerOutput(Contract):
+    """A joint's question answered by the solvers with nothing to approve (ADR-0248), or not answered, and then planned as before with
+    nothing said of it. `text` is made by code: blocks a blank line apart, one for each thing asked, headed by its words, then what was not
+    checked and what of the message was not used. `asks`: what is still needed, where a value is missing. `joint` or `bolted`: the table the
+    next question goes on from, null where the message holds a value that table would leave out."""
+
+    answered: bool
+    text: str | None = None
+    working: list[str] = []
+    assumptions: list[str] = []
+    asks: list[str] = []
+    joint: dict[str, Any] | None = None
+    bolted: dict[str, Any] | None = None
+    requests_left: int | None = None
+    engine_version: str
+    run_id: str | None = None
+
+
 class JointAdvanceIn(Contract):
     """One step of a joint's request (ADR-0191 amendment 11): the table as the page holds it now."""
 

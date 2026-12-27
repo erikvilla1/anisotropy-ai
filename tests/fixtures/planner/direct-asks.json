@@ -1,0 +1,14 @@
+{
+ "answered": true,
+ "text": "**What is the peak shear stress in the adhesive**\nStill needed: What is each adherend's modulus?",
+ "working": [],
+ "assumptions": [],
+ "asks": [
+  "What is each adherend's modulus?"
+ ],
+ "joint": null,
+ "bolted": null,
+ "requests_left": 29,
+ "engine_version": "0.1.0",
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000001"
+}

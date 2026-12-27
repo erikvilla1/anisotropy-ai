@@ -54,7 +54,7 @@ from anisotropy_engine.wing.wing_file import core_withheld, panels_withheld, win
 from .abaqus_coupon import NotABuildScript, coupon_data
 from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware, is_batch_person
 from .access import verifier as access_verifier
-from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
+from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, PROVIDER_ANTHROPIC, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
@@ -112,8 +112,9 @@ from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, su
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
 from . import reading_setup, statement_reader
-from .records import fetch_reading
-from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
+from .direct_loop import Asked, answer_directly
+from .records import directly_answered_since, fetch_reading
+from .schemas import DirectAnswerOutput, ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
 from . import report as report_agent
 from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
@@ -3132,19 +3133,24 @@ def mark_project_version_run(project_id: uuid.UUID, n: int, run: VersionRun, act
 # ----------------------------------------------------------------------------- the workspace's planner (ADR-0144)
 
 PLANS = PROJECTS + "/{project_id}/plans"
+DIRECT_ANSWERS = "/v1/workspace/direct-answers"
 STALE_WING = "The wing changed since this plan was made. Ask again for a new plan."
 
 
 def _plans_left(request: Request, engine, email: str | None) -> int | None:
     """How many planned requests the signed-in person has left today (ADR-0144), counted since midnight UTC; None when nothing is
-    counted: a request with no email, which behind Access is a service token of ours (as ADR-0139), and locally the one user."""
+    counted: a request with no email, which behind Access is a service token of ours (as ADR-0139), and locally the one user. A question
+    answered directly counts as one (ADR-0248)."""
     if email is None:
         return None
     settings = getattr(request.app.state, "settings", None)
     cap = getattr(settings, "agent_requests_per_user_per_day", planner.AGENT_REQUESTS_DEFAULT)
     midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     try:
-        return max(cap - plans_since(engine, email, midnight), 0)
+        used = plans_since(engine, email, midnight)
+        if getattr(settings, "direct_answers", False):
+            used += directly_answered_since(engine, email, DIRECT_ANSWERS, midnight)
+        return max(cap - used, 0)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
 
@@ -5876,6 +5882,54 @@ def a_reports_pdf(project_id: uuid.UUID, report_id: uuid.UUID, actor: Actor, req
     name = re.sub(r"[^A-Za-z0-9]+", "-", kept.title).strip("-")[:80] or "report"
     return Response(content=made, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{name}.pdf"', "Cache-Control": "private, max-age=3600"})
+
+
+# ----------------------------------------------------------------------------- a joint's question answered directly (ADR-0248)
+
+@app.post(DIRECT_ANSWERS, response_model=DirectAnswerOutput)
+def answer_a_question_directly(problem: PlanRequest, actor: Actor, request: Request, response: Response) -> DirectAnswerOutput:
+    """A bonded or bolted joint's question stated whole, answered by the solvers the model calls (`direct_loop.py`), with nothing to
+    approve. `answered` is false, and the page plans the message as before, where the switch is off, the day's requests are used, no model
+    is here, a limit is reached, the work failed or nothing in the message is worked here: why is in the run's record and in no answer. The
+    record also keeps every tool called with what it gave, the words the model was given and the cost, so an answer can be followed back."""
+    engine = _records_engine(request)
+    calls: list[ModelCall] = []
+    trace: dict[str, Any] = {}
+
+    def unanswered(why: str, left: int | None) -> DirectAnswerOutput:
+        trace["reason"] = why
+        print(f"not answered directly for the actor {actor}: {why}", flush=True)
+        return DirectAnswerOutput(answered=False, requests_left=left, engine_version=version("anisotropy-engine"))
+
+    def compute() -> DirectAnswerOutput:
+        left = _plans_left(request, engine, _email(request))
+        if left is not None and left <= 0:
+            return unanswered("the day's requests are used", left)
+        assistant = _assistant(request, actor)
+        if not _answers_directly(request, assistant):
+            return unanswered("the direct route is off here, or no model takes its turns", left)
+        try:
+            asked: Asked = answer_directly(assistant, problem.ask, calls=calls)
+        except Exception as exc:  # whatever went wrong, the page goes on as it does without this route
+            trace["error"] = (str(exc).splitlines() or [""])[0][:300]
+            return unanswered(f"it ended in an error ({exc.__class__.__name__})", left)
+        trace.update(words=asked.version, tools=list(asked.tools))
+        answer = asked.answer
+        if answer is None:
+            return unanswered(asked.reason or "no answer was given", left)
+        if not answer.working and not answer.asks:
+            return unanswered("nothing in it is worked by a solver here", left)
+        return DirectAnswerOutput(answered=True, text=answer.text, working=answer.working, assumptions=answer.assumptions, asks=answer.asks,
+                                  joint=answer.table if answer.kind == "bonded_joint" else None,
+                                  bolted=answer.table if answer.kind == "bolted_joint" else None,
+                                  requests_left=None if left is None else left - 1, engine_version=version("anisotropy-engine"))
+
+    def recorded(body: BaseModel) -> dict[str, Any]:
+        cost = sum((call.cost_usd or Decimal(0) for call in calls), Decimal(0))
+        return {**body.model_dump(mode="json", exclude={"run_id"}), "trace": {**trace, "cost_usd": str(cost)}}
+
+    return _deliver(request, response, actor, problem, compute, calls=calls, endpoint=DIRECT_ANSWERS, recorded=recorded,
+                    llm_of=lambda _body: (PROVIDER_ANTHROPIC, calls[-1].model) if calls else (None, None))
 
 
 # ----------------------------------------------------------------------------- a bonded joint's plans (ADR-0184 amendment 2)
