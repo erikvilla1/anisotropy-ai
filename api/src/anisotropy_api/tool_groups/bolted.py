@@ -39,7 +39,7 @@ TOOLS: tuple[Tool, ...] = (
          words=("Work the joint at several values of one of its inputs, after the description, and set the answers side by side: the number of rows, the spacing, a thickness, "
                 "the bolts' diameter, a modulus or a strength. For a question of which of several values does better, or of how the result changes with one; and "
                 "of how big one has to be, or how many bolts or rows are needed, for the load stated. Values compared change nothing in the joint; a size found becomes the joint's where it had none."),
-         takes={"stated": "two entries or more, all under the one path that is varied (rows.count, layout.pitch, members.outer.thickness, bolt.diameter), or one entry with the value needed where the question is how big or how many it has to be; each value and unit as "
+         takes={"stated": "two entries or more, all under the one path that is varied (rows.count, layout.pitch, members.outer.thickness, bolt.diameter), or one entry with the value needed where the question is how big or how many it has to be; for the bolts' diameter, bolt.holes may stand beside them; each value and unit as "
                           "the sentence writes them",
                 "question": "the engineer's question about the comparison, in one short sentence"}),
     Tool(group="bolted", name="improve", kind="reads", fits=FITS, doors=PLANNER,
