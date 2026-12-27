@@ -784,7 +784,7 @@ test("a hole said and not run is never answered from the coupon without it, and 
   await expect(last.getByTestId("chat-failure")).toBeVisible();
   await expect(last.getByTestId("chat-not-run")).toHaveCount(0);
   await say("use a 6 mm hole");
-  await expect(page.locator(".chat-user").last()).toHaveText(/use a 6 mm hole/);
+  await expect(last.getByTestId("chat-dropped")).toContainText("Hole diameter: a run of this coupon does not use it"); // never set (ADR-0144 amendment 44)
   for (const text of ["Does it hold with the 6 mm hole?", "What load does it fail at with a 6 mm hole?", "Does it hold with the hole?", "Does it hold now?"]) {
     await say(text);
     await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
@@ -794,10 +794,16 @@ test("a hole said and not run is never answered from the coupon without it, and 
   await say("What load does it fail at?"); // names no case: the coupon solved, said, and what was not run
   await expect(last.getByTestId("chat-failure")).toBeVisible();
   await expect(last.getByTestId("chat-solved-for")).toContainText("25 mm wide, 250 mm long.");
-  await expect(last.getByTestId("chat-not-run")).toHaveText("The setup on the page now says a hole of 6 mm. That has not been run.");
+  await expect(last.getByTestId("chat-refused")).toHaveText("Your message also stated the hole diameter, which was not applied. No answer here is for it.");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-not-run-plain.png` });
   await say("Does it hold with no hole?");
   await expect(last.getByTestId("chat-failure")).toBeVisible();
+  await say("make it 30 mm wide"); // a change the setup takes, whose preview does not come
+  await expect(page.locator(".chat-user").last()).toHaveText(/30 mm wide/);
+  await say("What load does it fail at?");
+  await expect(last.getByTestId("chat-not-run")).toHaveText("The setup on the page now says a width of 30 mm. That has not been run.");
+  await say("Does it hold now?");
+  await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
 });
 
 test("an own ply's E1 changed in words keeps its strengths, and the page says so until they are stated, after a reload too", async ({ page }) => {

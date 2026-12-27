@@ -40,7 +40,7 @@ import {
 } from "@/lib/studio-chat";
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
-import { notRunLine, otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
+import { notRunLine, otherCaseLines, refusedLine, solvedCase, type OtherCase } from "@/lib/other-case";
 import { caseSentence, solvedForFields } from "@/lib/solved-for";
 import { notRun } from "@/lib/not-run";
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, unusedLine, type AboutTopic } from "@/lib/chat-about";
@@ -240,6 +240,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** What the setup says that the result shown was not solved with, one line for under its answers; null for a result kept as it was solved. */
   const solvedWith = shown.live ? runner.liveFor : runner.ranFor, kept = shown.readOnly ? null : shown.fields;
   const unrun = useMemo(() => (kept ? notRun(form, workspaceValues(form, plate, allTests), kept, solvedWith) : []), [form, plate, allTests, kept, solvedWith]);
+  /** What a message stated and the setup did not take, by name: a question of "now" asks of it, and no answer holds for it (ADR-0144 amendment 44). */
+  const refused = useMemo(() => (kept ? stillUnset(runner.unset, form).map((u) => unsetName(u.key, (key) => labelOf(key, unitsOf(form))).replace(/^Own material: /, "").replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase())) : []), [kept, runner.unset, form]);
   /** Whether a plate's regions are offered to a message: every test is, or a plate is, and the coupon is one. */
   const platesRef = useRef(plates);
   platesRef.current = plates;
@@ -863,7 +865,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** What the result shown was solved with, from the result alone: the setup may have been changed since (ADR-0099 amendment 25). */
-  const solvedNow = () => { const held = solvedCase(shown.fields); return held && { ...held, notRun: unrun }; };
+  const solvedNow = () => { const held = solvedCase(shown.fields); return held && { ...held, notRun: unrun, refused }; };
 
   /** A question asked of another case than the one solved (ADR-0099 amendment 18): what the result is for, and the change to say; nothing changes. */
   function answerOtherCase(text: string, other: OtherCase) {
@@ -2116,7 +2118,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
         <div>{opening ? <p data-testid="chat-case">{opening}</p> : null}{content}{solvedFor ? <p className="chat-note" data-testid="chat-solved-for">{solvedFor}</p> : null}
-          {solvedFor && unrun.length && sameResults(shown.fields, from ?? null) ? <p className="chat-note" data-testid="chat-not-run">{notRunLine(unrun)}</p> : null}</div>
+          {solvedFor && unrun.length && sameResults(shown.fields, from ?? null) ? <p className="chat-note" data-testid="chat-not-run">{notRunLine(unrun)}</p> : null}
+          {solvedFor && refused.length && sameResults(shown.fields, from ?? null) ? <p className="chat-note" data-testid="chat-refused">{refusedLine(refused)}</p> : null}</div>
       </div>
     );
   }
