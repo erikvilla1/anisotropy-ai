@@ -1,0 +1,84 @@
+/** The record of the factors of safety stated in a bonded joint's conversation (ADR-0184 amendment 50): whatever was stated and is not the engine's own factor is named. */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { recordLines, recordOf, recordOpen, turnsOf, type EntryRead } from "../lib/joint-record";
+
+type Move = { say: string; /** the plan's factor after it; left out, the message got no answer */ left?: number | null; stated?: number; whole?: boolean; beside?: number[]; page?: boolean; question?: boolean };
+/** The talk as the page keeps it: each message, then what became of it. */
+function talk(moves: (Move | { leaveOut: string })[]): EntryRead[] {
+  let held: number | null = null, asking = "";
+  return moves.flatMap((m): EntryRead[] => {
+    if ("leaveOut" in m) return [{ role: "leftout", text: m.leaveOut }];
+    const said: EntryRead = { role: "user", text: m.say }, ask = asking ? `${asking}. ${m.say}` : m.say;
+    asking = "";
+    if (m.page) return [said, { role: "card", answers: [{ question: m.say }] }];
+    if (m.question) { asking = m.say.replace(/[.\s]+$/, ""); return [said, { role: "plan", said: m.say, flow: { stage: "proposed", left: null, plan: { ask, steps: [] } } }]; }
+    if (m.left === undefined) return [said, { role: "problem", text: "The plan could not be made." }];
+    const before = held; held = m.left;
+    const steps = [...(m.stated !== undefined || m.whole ? [{ tool: "describe", change: { whole: !!m.whole, stated: m.stated === undefined ? [] : [{ path: "safety.factor", value: m.stated }] } }] : []),
+      ...(m.beside ? [{ tool: "cases", change: { cases: m.beside.map((value) => ({ stated: [{ path: "safety.factor", value }] })) } }] : [])];
+    return [said, { role: "plan", said: m.say, flow: { stage: "approved", left: JSON.stringify(m.left === null ? {} : { safety: { factor: m.left } }), before: before === null ? {} : { safety: { factor: before } }, plan: { ask, steps } } }];
+  });
+}
+const under = (moves: Parameters<typeof talk>[0], counted: number | null, words = "") => { const record = recordOf(turnsOf(talk(moves)), counted); return { lines: recordLines(record, counted, words).map((l) => l.text).join("\n"), open: recordOpen(record), record }; };
+const JOINT: Move = { say: "Two 3 mm plates, 25 mm overlap, 200 N/mm. Use a factor of safety of 1.5. What does it carry?", left: 1.5, stated: 1.5, whole: true };
+
+test("a factor counted alone leaves nothing to name, and one none states is said to be none", () => {
+  assert.deepEqual(under([JOINT], 1.5, "With the factor of safety of 1.5 it allows 144 N/mm."), { lines: "", open: false, record: [] });
+  assert.equal(under([{ ...JOINT, say: "Two 3 mm plates, 25 mm overlap, 200 N/mm. What is the stress?", left: null, stated: undefined }], null, "39 MPa").lines, "No factor of safety is applied.");
+  assert.match(under([JOINT, { say: "What is the shear at 5 mm?", page: true }], 1.5, "12 MPa").lines, /^The factor of safety of 1\.5 is not in these numbers: they are at the load as stated\.$/);
+});
+
+test("a message that gave no answer stays on the record with its own words until it is settled", () => {
+  for (const say of ["Multiply the load by 3.", "Apply a load factor of 2.", "Now add another 1.5 on top.", "Use a second factor of safety of 2 for heat.", "Three times, please."]) {
+    const { lines, open } = under([JOINT, { say }, { say: "Make the overlap 30 mm.", left: 1.5 }], 1.5);
+    assert.ok(lines.includes(`This message was not worked, so a factor of safety in it is not counted: “${say}”`), lines);
+    assert.equal(open, "factor", say);
+    assert.ok(!under([JOINT, { say }, { leaveOut: say }], 1.5).lines.includes(say), say);
+    assert.ok(!under([JOINT, { say }, JOINT], 1.5).lines.includes(say), "a whole new joint ends it");
+    assert.ok(!under([JOINT, { say }, { say, left: 3, stated: 3 }], 3).lines.includes("not worked"), "worked when it is sent again");
+  }
+  // one asked about and dropped is on it, one asked about and answered is not
+  const asked: Move = { say: "Use a factor of safety between 1.5 and 2.", question: true };
+  assert.match(under([JOINT, asked, { say: "Two.", left: 2, stated: 2 }], 2).lines, /^(?![\s\S]*not worked)/);
+  assert.match(under([JOINT, asked], 1.5).lines, /not worked.*between 1\.5 and 2/);
+});
+
+test("the word already never puts a factor in the load, and no line says that every factor is counted", () => {
+  for (const say of ["The plate is already cut, so use a factor of safety of 1.5. What does it carry?", "The factor of safety is already fixed at 1.5.", "Our load already leaves out the factor of safety of 1.5.",
+    "The load of 200 N/mm already includes a factor of safety of 1.5."]) {
+    const { lines, open } = under([{ say, left: null }], null);
+    assert.match(lines, /Stated and not counted: 1\.5, “/, say); assert.equal(open, "factor", say);
+    assert.doesNotMatch(lines.replace(/“[^”]*”/g, ""), /every|already in|nothing left out|\ball\b/i, say);
+  }
+});
+
+test("one number for two things is never said to be settled", () => {
+  for (const say of ["Use a factor of safety of 1.5 each for heat and for the fitting.", "Heat and the fitting each need a factor of safety of 1.5.", "A factor of safety of 1.5 for heat and for the fitting.", "A factor of safety of 1.5 on heat, ditto on the fitting.",
+    "A factor of safety of 1.5 on heat, and likewise for the fitting.", "A factor of safety of 1.5 for heat, moisture too.", "A factor of safety of 1.5 squared.", "A factor of safety of 1.5 and another for heat, the same size.", "Two things, a factor of safety of 1.5 for both."]) {
+    const { lines, open } = under([{ say, left: 1.5, stated: 1.5 }], 1.5);
+    assert.match(lines, /Not known how often it counts, and counted once at most: 1\.5, “|not read as one factor/, say); assert.equal(open, "factor", say);
+  }
+  for (const say of ["Use a factor of safety of 1.5 on each adherend and on the bond.".replace(" and on the bond", ""), "Use a factor of safety of 1.5 for both plates.", "Each plate is 2 mm thick and the factor of safety is 1.5."]) assert.equal(under([{ say, left: 1.5, stated: 1.5 }], 1.5).open, false, say);
+});
+
+test("a second factor, a range and a replaced factor are named, and a later one stated by itself settles them", () => {
+  const two: Move = { say: "Use a factor of safety of 1.5. Use a factor of safety of 1.2 for heat.", left: 1.5, stated: 1.5 };
+  assert.match(under([two], 1.5).lines, /Stated and not counted: 1\.2, “Use a factor of safety of 1\.2 for heat\.”/);
+  assert.equal(under([two], 1.5).open, "factor");
+  const after = under([two, { say: "Use a factor of safety of 1.8.", left: 1.8, stated: 1.8 }], 1.8);
+  assert.equal(after.open, false); assert.match(after.lines, /1\.2, “/); assert.match(after.lines, /1\.5, “/);
+  const added = under([JOINT, { say: "Add another factor of safety of 1.2.", left: 1.2, stated: 1.2 }], 1.2);
+  assert.equal(added.open, "factor"); assert.match(added.lines, /Stated and not counted: 1\.5, “/);
+  assert.match(under([{ say: "Use a factor of safety between 1.5 and 2.", left: 2, stated: 2 }], 2).lines, /not read as one factor: “Use a factor of safety between 1\.5 and 2\.”/);
+  assert.equal(under([JOINT, { say: "Take the factor of safety off.", left: null, stated: 1 }], null).lines, "No factor of safety is applied."); // the engineer's own word ends it
+});
+
+test("whole numbers in words count, a case's own factor is not left out, and what the page answers itself is read too", () => {
+  for (const [say, factor] of [["Use a factor of safety of two and a half.", 2.5], ["Use a safety factor of 3:1.", 3]] as const) assert.equal(under([{ say, left: factor, stated: factor }], factor).open, false, say);
+  assert.equal(under([JOINT, { say: "And with a factor of safety of 2?", left: 1.5, beside: [2] }], 1.5).open, false);
+  assert.match(under([JOINT, { say: "Why not a factor of safety of two on top of it? Please use it.", page: true }], 1.5).lines, /“Why not a factor of safety of two on top of it\?”/);
+  assert.equal(under([JOINT, { say: "What is the margin of safety at 150 N/mm?", page: true }], 1.5).open, false);
+  // stated in the page's own field since: the engine's factor is another one, and answers what was open
+  assert.equal(under([{ say: "A factor of safety of 2 for heat.", left: null }], 3).open, false);
+});

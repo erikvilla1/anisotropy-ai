@@ -13,7 +13,7 @@ import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, joint
 import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import type { JointCased, JointCasesAsk } from "@/lib/joint-cases";
-import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
+import { JOINT_UNIT_LABELS, jointSent, type JointTable, type StatedKept } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
 import { answersGiven, newKindFlow, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
@@ -25,6 +25,11 @@ import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation"
 import { withUsed } from "@/lib/load-taken";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { factorOpen, type Uncounted } from "@/lib/safety-factor";
+import { recordOf, recordOpen, recordSaid, turnsOf, type FactorRecord } from "@/lib/joint-record";
+import { FactorRecordShown, flowWords } from "./joint-record";
+import { cardAnswers } from "@/lib/joint-card";
+import { jointCasesView } from "@/lib/joint-cases";
+import { jointCompareView } from "@/lib/joint-compare";
 import { answerWithMiddle, askAtPlace, JointCasesCard, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
 import { Doing, explained, OldAnswer, StandingWarning } from "./talk-parts";
 import { useJoint } from "./joint-context";
@@ -35,7 +40,9 @@ import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry =
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "assistant"; said: JointSaid }
+  | { id: number; role: "assistant"; said: JointSaid; /** the factor of safety it was worked with, for the record under it (amendment 50) */ counted?: number | null }
+  /** the engineer's word that what a message states does not count */
+  | { id: number; role: "leftout"; text: string }
   /** a sentence planned by the API (ADR-0184 amendment 2), its card and where it stands; `said` is the message as typed; `talk`, asked in
    * the conversation, where it is worked at once and answered as part of the talk (amendment 31) */
   | { id: number; role: "plan"; said: string; flow: KindFlow; talk?: boolean }
@@ -61,7 +68,7 @@ const flowsOf = (entries: Entry[]): KindFlow[] => entries.flatMap((e) => (e.role
 function entryBack(e: Entry): Entry | null {
   if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "joint") };
   if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "joint") };
-  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "cased" || e.role === "ask" || e.role === "set" ? e : null;
+  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "cased" || e.role === "ask" || e.role === "set" || e.role === "leftout" ? e : null;
 }
 
 /** The question answered last before an entry, every part of it, and what was said: a change stated alone is answered for the question it
@@ -75,6 +82,19 @@ function answeredBefore(entries: Entry[], id: number): JointCardAnswer[] {
   return [];
 }
 
+/** What was stated up to an entry of the talk, that entry's own message too, and is not counted at `counted` (amendment 50). */
+const recordAt = (entries: Entry[], counted: number | null, at = entries.length - 1): FactorRecord => recordOf(turnsOf(entries.slice(0, at + 1)), counted);
+/** The words of a reply and the factor it was worked with; null for an entry that gives no load and no stress. */
+function replyOf(e: Entry, record: (counted: number | null) => Uncounted): { words: string; counted: number | null } | null {
+  const view = (v: { lead: string; second: string | null; rest: string[] }) => [v.lead, v.second ?? "", ...v.rest].join(" ");
+  if (e.role === "card") { const counted = e.worked.report.safety?.factor ?? null; return { words: cardAnswers(e.answers.map((a) => a.said), e.worked.report, record(counted)).map(view).join(" "), counted }; }
+  if (e.role === "compared") { const counted = e.compared.joint.safety?.factor ?? null; return { words: view(jointCompareView(e.compared, record(counted))), counted }; }
+  if (e.role === "cased") { const counted = e.cased.joint.safety?.factor ?? null; return { words: view(jointCasesView(e.cased, record(counted))), counted }; }
+  if (e.role === "assistant") return e.said.kind === "answer" && e.counted !== undefined ? { words: [e.said.heading, ...e.said.lines].join(" "), counted: e.counted } : null;
+  if (e.role === "plan") return flowWords(e.flow);
+  return e.role === "request" ? Object.values(e.flows).map(flowWords).findLast(Boolean) ?? null : null;
+}
+
 /** Whether the page shows its conversation now, as its address says. */
 const talking = (): boolean => typeof window !== "undefined" && showsChat(window.location.search);
 
@@ -84,7 +104,7 @@ const talking = (): boolean => typeof window !== "undefined" && showsChat(window
  * here is said plainly. Beside the model nothing changes until Approve; in the conversation asking is the approval, and each answer is given
  * there with its drawing, its graph and its working (amendment 31). */
 export function JointChat() {
-  const { apiBaseUrl, here, joint, empty, opened, answer, stale, working, checkedWidth, replace, restart, uncounted, setUncounted, setUnchanged, setInCad, saidFromCad } = useJoint();
+  const { apiBaseUrl, here, joint, empty, opened, answer, stale, working, checkedWidth, replace, restart, uncounted, setUncounted, setStated, setUnchanged, setInCad, saidFromCad } = useJoint();
   const show = useJointViews();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -103,10 +123,17 @@ export function JointChat() {
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const live = useRef({ entries, joint, answer, uncounted });
   live.current = { entries, joint, answer, uncounted };
+  /** What an answer given now does not count: what the plans left, and what the talk states besides, `message` too where the page itself answers it. */
+  const openNow = (message?: string): Uncounted => { const { entries: now, joint: held } = live.current;
+    const with_ = message === undefined ? now : [...now.filter((e, k) => k < now.length - 1 || e.role !== "user" || e.text !== message), { id: -1, role: "user" as const, text: message }, { id: -2, role: "assistant" as const, said: { kind: "answer" as const, heading: "", lines: [] } }];
+    return recordOpen(recordAt(with_, held.safety?.factor ?? null), live.current.uncounted); };
   const [due, setDue] = useState<{ question: string; asks?: JointQuestion; form: JointForm }[] | null>(null); // answered on the joint as it is, once it is worked
   const stopped = lastStopped(entries);
   useEffect(() => { setUnchanged(stopped === null ? null : live.current.joint); }, [stopped, setUnchanged]);
   const onTalk = useTalkView();
+  // the page beside the talk says the same of the factors stated in it: kept with the joint, as it is shown where the talk is not
+  const nowRecord = recordAt(entries, joint.safety?.factor ?? null), nowStated = nowRecord.length ? JSON.stringify({ lines: recordSaid(nowRecord), open: nowRecord.some((item) => item.open) }) : "";
+  useEffect(() => { if (opened && entries.length) setStated(nowStated ? JSON.parse(nowStated) as StatedKept : null); }, [nowStated, opened, entries.length, setStated]);
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
@@ -176,21 +203,21 @@ export function JointChat() {
     const ask = asksFormula(message) ? null : compareAsked(message, empty ? null : live.current.joint);
     if (!ask) return false;
     setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, ...(empty ? [{ id: nextId(), role: "assistant" as const, said: NO_JOINT }] : [])]);
-    if (!empty) compare(ask);
+    if (!empty) compare(ask, message);
     return true;
   }
-  function compare(ask: JointCompareAsk | JointCasesAsk) {
+  function compare(ask: JointCompareAsk | JointCasesAsk, message?: string) {
     const cases = "cases" in ask;
     setPlacing(cases ? "Working each joint" : "Working the joint at each value");
-    void (cases ? casesJoint(apiBaseUrl, live.current.joint, ask).then((cased): Entry => ({ id: nextId(), role: "cased", cased, uncounted: live.current.uncounted }))
-      : compareJoint(apiBaseUrl, live.current.joint, ask).then((compared): Entry => ({ id: nextId(), role: "compared", compared, uncounted: live.current.uncounted })))
+    void (cases ? casesJoint(apiBaseUrl, live.current.joint, ask).then((cased): Entry => ({ id: nextId(), role: "cased", cased, uncounted: openNow(message) }))
+      : compareJoint(apiBaseUrl, live.current.joint, ask).then((compared): Entry => ({ id: nextId(), role: "compared", compared, uncounted: openNow(message) })))
       .catch((error: unknown): Entry => ({ id: nextId(), role: "problem", title: "Not compared", text: error instanceof StudioError ? error.message : "The comparison could not be worked. Try again." }))
       .then((entry) => { setPlacing(null); setEntries((list) => [...list, entry]); });
   }
 
   /** A message answered by the page's own patterns; a question at a place, by the engine at that place. */
   function answerHere(message: string) {
-    const ask = routeJointAsk(message, false);
+    const ask = routeJointAsk(message, false), uncounted = openNow(message), counted = live.current.joint.safety?.factor ?? null;
     if (ask.route === "joint-place" && !empty) {
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
       setPlacing("Working the joint out at that place");
@@ -198,7 +225,7 @@ export function JointChat() {
       void askAtPlace(apiBaseUrl, asked, message, uncounted).then((said) => {
         setPlacing(null);
         const now = live.current.answer, held = now && stillWorked(now, asked) ? now : null;
-        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held), uncounted } : { id: nextId(), role: "assistant", said: withUsed(said, asked, held?.report ?? null) }]);
+        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held), uncounted } : { id: nextId(), role: "assistant", said: withUsed(said, asked, held?.report ?? null), counted }]);
       });
       return;
     }
@@ -222,7 +249,7 @@ export function JointChat() {
       void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
       return;
     }
-    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: held ? withUsed(said, held.joint, held.report) : said }]);
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: held ? withUsed(said, held.joint, held.report) : said, ...(held ? { counted } : {}) }]);
   }
 
   /** A sentence planned by the API on the joint the page holds. With no planner here the sentence is read by the page's patterns, and the
@@ -285,9 +312,12 @@ export function JointChat() {
       const approval = await approveJointPlan(apiBaseUrl, plan.id, before, plan.base);
       const left = approval.report ? approval.joint : before; // none in values: the plan only wrote a formula, and the page's table stays as empty as it is
       const open = factorOpen(plan.unread, plan.steps, live.current.uncounted, before.safety?.factor); // a factor named and not taken stays open until one is stated (amendment 50)
+      const settledFlow = (f: KindFlow): KindFlow => ({ ...f, stage: "approved", before, left: JSON.stringify(left) });
+      const after = live.current.entries.map((e): Entry => (e.id !== id ? e : e.role === "plan" ? { ...e, flow: settledFlow(e.flow) } : e.role === "request" && stageN !== undefined ? { ...e, flows: { ...e.flows, [stageN]: settledFlow(e.flows[stageN]) } } : e));
+      const told = recordOpen(recordAt(after, left.safety?.factor ?? null, after.findIndex((e) => e.id === id)), open);
       replace(left);
       setUncounted(open);
-      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, uncounted: open, left: JSON.stringify(left), kept: keptAfter(before, left, plan.steps, lastKept(flowsOf(live.current.entries))), own: approval.report && jointWorked({ joint: left, report: approval.report, engine_version: "" }) }));
+      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, uncounted: told, left: JSON.stringify(left), kept: keptAfter(before, left, plan.steps, lastKept(flowsOf(live.current.entries))), own: approval.report && jointWorked({ joint: left, report: approval.report, engine_version: "" }) }));
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -378,6 +408,7 @@ export function JointChat() {
   useEffect(() => {
     if (!due || !answer || stale || working) return;
     setDue(null);
+    const uncounted = openNow();
     void Promise.all(due.map(async (d): Promise<JointCardAnswer> => ({ form: d.form, question: d.question,
       said: d.asks === "place" ? await askAtPlace(apiBaseUrl, answer.joint, d.question, uncounted) : await answerWithMiddle(apiBaseUrl, answer.joint, jointAnswer(d.asks, answer.report, d.question, uncounted), d.asks, d.question) }))).then((answers) =>
       setEntries((list) => [...list, { id: nextId(), role: "card", answers: saidOnce(answers, (a) => a.said.heading), worked: jointWorked(answer), uncounted }]));
@@ -393,6 +424,14 @@ export function JointChat() {
     else setDue([{ question: "", asks: "whole", form: "number" }]);
     saidFromCad();
   }, [setInCad, opened]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** "Leave it out": what a message states does not count, on the engineer's word. The question answered last is answered again without it. */
+  function leaveOut(message: string) {
+    const now: Entry[] = [...live.current.entries, { id: nextId(), role: "leftout", text: message }], before = answeredBefore([...now, { id: -1, role: "ask", ask: "", text: "" }], -1);
+    if (uncounted !== false && uncounted !== "value" && !recordAt(now, live.current.joint.safety?.factor ?? null).some((item) => item.open)) setUncounted(uncounted === "both" ? "value" : false);
+    setEntries(now);
+    again(before.length ? before.map((a) => (a.form === "explanation" ? { ...a, form: "number" } : a)) : [{ said: { kind: "answer", heading: "", lines: [], asks: "whole" }, form: "number", question: "" }]);
+  }
 
   /** "Start from the example": the example's values, answered whole. */
   function fromExample() {
@@ -471,12 +510,13 @@ export function JointChat() {
               <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="joint-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
-                  {e.role === "card" ? (
+                  {e.role === "leftout" ? <div className="chat-act" data-testid="joint-left-out"><span>Left out, as you said: “{e.text}”</span></div>
+                  : e.role === "card" ? (
                     <JointAnswerCard uncounted={e.uncounted} worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
                   ) : e.role === "compared" ? (
-                    <JointCompareCard uncounted={e.uncounted} compared={e.compared} onAgain={compare} />
+                    <JointCompareCard uncounted={e.uncounted} compared={e.compared} onAgain={(ask) => compare(ask)} />
                   ) : e.role === "cased" ? (
-                    <JointCasesCard uncounted={e.uncounted} cased={e.cased} onAgain={compare} />
+                    <JointCasesCard uncounted={e.uncounted} cased={e.cased} onAgain={(ask) => compare(ask)} />
                   ) : e.role === "set" ? (
                     <div className="chat-act" ref={k === newestAsk && !arrived ? newest : undefined} data-testid="joint-set-in-cad"><Box size={14} aria-hidden="true" /> <span>{keepUnits(e.text)}{JSON.stringify(joint) === JSON.stringify(e.after)
                       ? <> <button type="button" className="ac-link" onClick={() => replace(e.before)} data-testid="joint-set-undo">Undo</button></> : null}</span></div>
@@ -484,7 +524,7 @@ export function JointChat() {
                     <div className="ac-ask"><p data-testid="plan-question">{keepUnits(e.text)}</p></div>
                   ) : e.role === "plan" && e.talk ? (
                     <JointTalkCard flow={e.flow} last={answeredBefore(entries, e.id)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
-                      onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerHere(e.said)} onUndo={() => { if (e.flow.before) replace(e.flow.before); }} onAgain={again} onCompare={compare} />
+                      onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerHere(e.said)} onUndo={() => { if (e.flow.before) replace(e.flow.before); }} onAgain={again} onCompare={(ask) => compare(ask)} />
                   ) : e.role === "request" ? (
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
                       planOf={(stage) => (e.flows[stage.n] ? (
@@ -501,6 +541,8 @@ export function JointChat() {
                     <><h4 data-testid="joint-chat-heading">{keepUnits(e.said.heading)}</h4>{e.said.lines.map((line) => <p key={line}>{keepUnits(line)}</p>)}
                       {empty && (e.said.kind === "opened" || e.said.heading === NO_JOINT.heading) ? <p><button type="button" className="ac-link" onClick={fromExample} data-testid="joint-example-chat">Start from an example</button></p> : null}</>
                   )}
+                  {(() => { const reply = replyOf(e, (counted) => recordOpen(recordAt(entries, counted, k), "uncounted" in e ? e.uncounted : false));
+                    return reply ? <FactorRecordShown record={recordAt(entries, reply.counted, k)} counted={reply.counted} words={reply.words} onLeaveOut={k === entries.length - 1 ? leaveOut : undefined} /> : null; })()}
                 </div>
               </div>
             ))}

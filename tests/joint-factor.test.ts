@@ -30,7 +30,7 @@ test("every wording says the factor its loads were worked with, or that none was
     if (typeof row.factor === "number") {
       assert.ok(!all.includes("No factor of safety is applied"), what);
       if (speaks) assert.match(all, new RegExp(`factor of safety of ${String(row.factor).replace(".", "\\.")}\\b`), what);
-      if (speaks) assert.match(all, /Every other load here is given without the factor\./, what);
+      if (speaks) assert.match(all, /Every other load and every stress here is given without the factor\./, what);
     } else if (speaks) assert.match(all, /No factor of safety is applied\.|with no factor of safety\b/, what);
     // each is said of the loads the engine held against the factor, and no other factor is spoken of
     for (const [, factor] of all.matchAll(/factor of safety of ([\d.]*\d)/g)) assert.equal(Number(factor), row.factor, what);

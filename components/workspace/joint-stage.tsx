@@ -65,7 +65,7 @@ function BesideChart({ check, report, strength }: { check: JointCheck; report: J
  * the joint, under the load or at its own elastic limit; the tables under Details. Every number is the engine's; the page draws and
  * words. */
 export function JointStage() {
-  const { answer, stale, working, problem, checked, basis, empty, opened, restart, uncounted } = useJoint();
+  const { answer, stale, working, problem, checked, basis, empty, opened, restart, uncounted: left, stated } = useJoint(), uncounted: Uncounted = left || (stated?.open ? "factor" : false);
   if (empty && opened) {
     return (
       <div className="studio-panel wing-stage wing-waiting" data-testid="joint-stage" data-state="empty">
@@ -82,10 +82,10 @@ export function JointStage() {
       </div>
     );
   }
-  return <Answer answer={answer} uncounted={uncounted} stale={stale} problem={problem} checked={checked} basis={basis} />;
+  return <Answer answer={answer} uncounted={uncounted} stated={stated?.lines ?? []} stale={stale} problem={problem} checked={checked} basis={basis} />;
 }
 
-function Answer({ answer, uncounted, stale, problem, checked, basis: workedWith }: { answer: JointAnswer; uncounted: Uncounted; stale: boolean; problem: string;
+function Answer({ answer, uncounted, stated, stale, problem, checked, basis: workedWith }: { answer: JointAnswer; stated: string[]; uncounted: Uncounted; stale: boolean; problem: string;
   checked: { check: JointCheck; current: boolean } | null; basis: (string | null)[] }) {
   const { report, joint } = answer;
   const slots = useCanvasSlots();
@@ -190,7 +190,7 @@ function Answer({ answer, uncounted, stale, problem, checked, basis: workedWith 
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last joint that could be worked.</p> : null}
           <AnswerBasis lines={workedWith} />
           <h2 data-testid="joint-headline">{uncounted ? "Not judged, as part of what you wrote is not counted" : jointLead(report)}{stale ? " (updating for your last change)" : ""}</h2>
-          <p className="band-note" data-testid="joint-factor">{[...(uncounted ? [settles(uncounted)] : jointLead(report) === jointHeadline(report) ? [] : [`${jointHeadline(report)}.`]), ...safetyLines(report)].join(" ")}</p>
+          <p className="band-note" data-testid="joint-factor">{[...(uncounted ? [settles(uncounted)] : jointLead(report) === jointHeadline(report) ? [] : [`${jointHeadline(report)}.`]), ...safetyLines(report), ...stated].join(" ")}</p>
           {report.adhesives.map((a, i) => (
             <dl key={i} className="band-rows" data-testid="joint-rows">
               {report.adhesives.length > 1 ? <div className="band-rows-of"><dt>{adhesiveName(a, i)}</dt></div> : null}

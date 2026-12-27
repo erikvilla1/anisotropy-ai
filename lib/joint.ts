@@ -78,8 +78,10 @@ export type JointValue = number | string;
 /** The joint this page keeps: its name, which the engine never reads, its table, and whether the example was put in, so that what is still
  * its is said (`exampleJointSaid`): a value the engineer stated is theirs, also where the example has the same. */
 export type KeptJoint = { title: string; joint: JointTable; example?: boolean; /** what of the messages before the joint does not count (amendment 50) */ uncounted?: Uncounted;
+  /** the record of the factors stated in its conversation and not counted, in words, and whether one is open (`lib/joint-record.ts`) */ stated?: StatedKept;
   /** the width its last 3D check was given, in the units it was given in (amendment 35): it is drawn that wide in CAD, and no answer reads it */
   width?: CheckedWidth };
+export type StatedKept = { lines: string[]; open: boolean };
 export type CheckedWidth = { value: number; units: JointUnits };
 
 export const MAX_STEPS = 50;
@@ -119,6 +121,7 @@ export function keptJoint(value: unknown): KeptJoint | null {
     || !Array.isArray(joint.steps) || !joint.steps.every(isObject) || !Array.isArray(joint.adhesives) || !joint.adhesives.every(isObject)) return null;
   return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable, ...(typeof value.example === "boolean" ? { example: value.example } : {}),
     ...(value.uncounted ? { uncounted: keptUncounted(value.uncounted) } : {}),
+    ...(isObject(value.stated) && Array.isArray(value.stated.lines) && value.stated.lines.every((line) => typeof line === "string") ? { stated: { lines: value.stated.lines as string[], open: value.stated.open !== false } } : {}),
     ...(isObject(value.width) && typeof value.width.value === "number" && value.width.value > 0 && JOINT_UNITS.includes(value.width.units as JointUnits) ? { width: { value: value.width.value, units: value.width.units as JointUnits } } : {}) };
 }
 

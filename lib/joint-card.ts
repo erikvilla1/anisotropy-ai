@@ -45,7 +45,7 @@ export function cardWords(said: JointSaid, report: JointReport | null, alone: bo
   if (said.kind !== "answer" || !report) return { lead: said.heading, second: null, rest: said.lines };
   if (said.asks === "peak" && report.adhesives.length === 1) {
     const found = /^([\d.,]+ \S+), (.+)$/.exec(said.heading), at = /^The largest shear stress in the adhesive, (.+), by hand\.$/.exec(first ?? "");
-    const second = !alone || report.adhesives[0].elastic_limit_load === null ? null : uncounted ? "Whether it stays elastic is not said, as part of what you wrote is not counted." : `${jointLead(report)}. ${safetyLines(report).filter((line) => !said.lines.includes(line)).join(" ")}`.trim();
+    const second = !alone || report.adhesives[0].elastic_limit_load === null ? null : uncounted ? "Whether it stays elastic is not said, as part of what you wrote is not counted." : `${jointLead(report)}. ${safetyLines(report).filter((line) => !said.lines.includes(line)).join(" ")}${report.safety ? " The stress is at the load as stated, without the factor." : ""}`.trim();
     if (found && at) return { lead: `The largest shear stress is ${found[1]}, ${sameAtBothEnds(report) ? `at both ends of the ${report.adhesives[0].at_load?.boundaries.length === 2 && !report.doubler ? "overlap" : "bond"}` : found[2]}`,
       second, rest: second?.includes(at[1]) ? rest : said.lines };
     return { lead: said.heading, second, rest: said.lines };

@@ -10,6 +10,7 @@ import { pageErrors } from "./page-errors";
 type Turn = { plan: { ask: string }; approved: { joint: unknown; report: unknown; plan: unknown }; comparison?: { comparison: unknown } };
 const TALKS = JSON.parse(readFileSync("tests/fixtures/planner/joint-factor-talk.json", "utf-8")) as Record<"stated" | "missed" | "compared" | "laid out", Turn[]>;
 const ANSWER = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf-8"));
+const LOST = "Multiply the load by 3.";
 const LIMIT = { 15: 183.66, 25: 216.71, 60: 301.29 };
 const MINUS = /[−-]/g;
 
@@ -20,6 +21,7 @@ async function play(page: Page, turns: Turn[]) {
     const request = route.request(), path = new URL(request.url()).pathname, turn = turns[sent.asked.length - 1];
     const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, stages: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/workspace/joint-plans" && JSON.stringify(request.postDataJSON()).includes(LOST)) return reply(503, { detail: "The plan could not be made. Try again." });
     if (path === "/v1/workspace/joint-plans") { sent.asked.push(request.postDataJSON()); return reply(200, turns[sent.asked.length - 1].plan); }
     if (path === "/v1/joints/compare") { sent.compared.push(request.postDataJSON()); return reply(200, turn.comparison); }
     if (path === "/v1/joints/analyze") {
@@ -74,7 +76,7 @@ test("a factor of safety stated once is in every answer after it, and a new one 
   within(number(largest.lead, /([\d.,]+) N\/mm/), LIMIT[25] / 2);
   expect(largest.lead).toContain("allowed with the factor of safety of 2");
   expect(largest.text).toMatch(/200 N\/mm does not keep it \(margin of safety -0\.458\)/);
-  expect(largest.text).toContain("Every other load here is given without the factor.");
+  expect(largest.text).toContain("Every other load and every stress here is given without the factor.");
 
   // the next question names no factor and the page answers it by itself: the joint holds the factor, and the load without it says so
   const fails = await talk.ask("What load does it fail at?");
@@ -103,7 +105,7 @@ test("a factor said another way is named as not counted, no answer says yes mean
   const talk = await start(page, TALKS.missed);
   for (const words of [TALKS.missed[0].plan.ask, "What is the margin of safety?"]) { // the doubt stays for the next question
     const { lead, text } = await talk.ask(words);
-    expect(text).toContain("Part of what you wrote is not counted in these loads. To settle it, state the factor of safety.");
+    expect(text).toContain("Part of what you wrote is not counted in these loads. If it is a factor of safety of 2, state it as one.");
     expect(text).toContain("No factor of safety is applied.");
     expect(Math.abs(number(text, /margin of safety (?:is|against the elastic limit is) (-?[\d.]+)/) - (LIMIT[25] / 200 - 1))).toBeLessThan(0.01);
     expect(lead).not.toMatch(/\bholds\b|^Yes/);
@@ -112,6 +114,27 @@ test("a factor said another way is named as not counted, no answer says yes mean
   expect(settled.lead).toMatch(/^No, .*400 N\/mm, your 200 N\/mm with the factor of safety of 2/);
   expect(settled.text).toMatch(/margin of safety -0\.458/);
   expect(settled.text).not.toContain("not counted");
+  await talk.done();
+});
+
+test("a message that got no answer stays named under every later answer, after a reload too, until the engineer leaves it out", async ({ page }) => {
+  const talk = await start(page, TALKS.stated), record = talk.chat.getByTestId("joint-factor-record"), named = `This message was not worked, so a factor of safety in it is not counted: “${LOST}”`;
+  await talk.ask(TALKS.stated[0].plan.ask);
+  await expect(record).toHaveCount(0); // the answer itself says the one factor stated
+  await say(page, LOST);
+  await expect(talk.chat.getByTestId("plan-failed")).toBeVisible();
+  const { text, lead } = await talk.ask("Does it stay elastic?");
+  await expect(record.last()).toContainText(named);
+  expect(text).toContain("Part of what you wrote is not counted");
+  expect(lead).not.toMatch(/\bholds\b|stays elastic|^Yes/);
+  await page.reload();
+  await expect(record.last()).toContainText(named);
+  const n = await talk.cards.count();
+  await record.last().getByTestId("joint-leave-out").click();
+  await expect(talk.cards).toHaveCount(n + 1);
+  await expect(talk.chat.getByTestId("joint-left-out")).toContainText(LOST);
+  expect(await talk.cards.last().innerText()).not.toContain("Part of what you wrote is not counted");
+  await expect(record).toHaveCount(1); // the earlier answer keeps what it said
   await talk.done();
 });
 

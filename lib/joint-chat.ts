@@ -915,7 +915,7 @@ export function withFactorSaid(given: JointSaid, report: JointReport | null, que
   if (!report || said.kind !== "answer" || said.asks === "outside" || !loads && ![said.heading, ...said.lines].some((line) => LOADED.test(line))) return said;
   const turnedTo = said.asks === "limit" || said.asks === "failure" ? turned(bentReport(report), question) : bentReport(report) as ReturnType<typeof turned>, { safety } = turnedTo, each = safetyLines(turnedTo);
   const level = askedLevel(question), ownFactor = level.safety !== null && level.safety !== safety?.factor, open: Uncounted = uncounted || (ownFactor && !YES_NO.test(question.trim()) ? "factor" : false);
-  const told = [...each, ...(safety && (each.some((line) => line.includes("allows")) ? ["Every other load here is given without the factor."] : []) || [])];
+  const told = [...each, ...(safety && (each.some((line) => line.includes("allows")) ? ["Every other load and every stress here is given without the factor."] : []) || [])];
   const [a] = turnedTo.adhesives, one = turnedTo.adhesives.length === 1;
   const keys: (keyof JointSafety)[] = said.asks === "breaks" ? ["breaks", "limit"] : said.asks === "failure" ? ["breaks", "failure", "limit"] : ["limit", "breaks"];
   const known = keys.filter((key) => a.safety?.[key]), key = said.asks === "limit" ? [...known].sort((x, y) => Math.abs(a.safety![x]!.allows) - Math.abs(a.safety![y]!.allows))[0] : known[0];
