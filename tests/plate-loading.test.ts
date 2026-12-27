@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { otherCase, otherCaseLines, solvedCase } from "../lib/other-case";
+import { ownLoading } from "../lib/plate-loading";
+import type { Fields } from "../lib/studio-api";
+import { talk } from "./assistant-questions/harness";
+
+// A plate or an imported model answers only for the loading it was solved with (ADR-0099 amendment 20; register VR-564)
+const stored = (name: string): Fields => { const held = JSON.parse(readFileSync(`tests/fixtures/${name}/fields.json`, "utf8")); return held.fields ?? held; };
+const ask = (words: string, page: string) => talk({ ask: words, after: [], kind: "yes-no", style: "plain", route: "plan", page } as never, true).said;
+/** A result with its mean forces, its count of loads and its load's axis put in the place of its own. */
+const loaded = (force: number[], loads: number, dof = 2, out: "x" | "y" | "z" = "y"): Fields => {
+  const fields = stored("studio-plate-clamped");
+  return { ...fields, coupon: { ...fields.coupon, title: `P-L1, plate: IM7 / 8552 [45/0/-45/90]s, 1 support, ${loads} load${loads > 1 ? "s" : ""}` }, element: { ...fields.element, section_force: [force] },
+    summary: { ...fields.summary, applied: { ...fields.summary.applied, dof }, max_displacement: { ...fields.summary.max_displacement, axis: out } } } as Fields;
+};
+
+test("the loading a result holds is read from its own load and forces", () => {
+  assert.deepEqual(ownLoading(stored("studio-plate-clamped")), { kinds: ["tension"], axis: "y", words: "tension along y" });
+  assert.deepEqual(ownLoading(stored("studio-plate")), { kinds: ["bending", "a pressure", "a load across it"], axis: "z", words: "a pressure on its face" });
+  assert.equal(ownLoading(stored("studio-import-pull"))?.words, "tension along x");
+  assert.equal(ownLoading(stored("studio")), null); // a coupon's test says it
+  assert.equal(ownLoading(loaded([3, -400, 0], 1))?.words, "compression along y");
+  assert.equal(ownLoading(loaded([2, 5, 400], 1, 1))?.words, "shear along x");
+  assert.deepEqual(ownLoading(loaded([300, -400, 5], 2))?.kinds, ["tension", "compression"]);
+  assert.deepEqual(ownLoading(loaded([300, 5, 5], 2, 1, "z"))?.kinds, ["bending", "a pressure", "a load across it", "tension"]);
+  assert.equal(ownLoading({ ...loaded([0, 1, 0], 1), element: undefined } as unknown as Fields), null); // no forces kept: not guessed
+});
+
+test("a question of another kind or direction of load is told so beside a plate and an imported model, and one of its own is answered", () => {
+  const pulled = { own: ["Does it hold?", "Does it hold when it is pulled?", "Does it hold in tension?", "Does it hold if I pull it along y?", "Does it fail in shear?", "Does it hold at twice the load?", "Does it hold without the bending?"],
+    other: ["Does it hold when it is pushed?", "Does it hold in bending?", "Does it hold in compression?", "Is it strong enough in shear?", "Does it hold under pressure?", "Will it survive an impact?", "Does it hold if I pull it along x?", "Will it hold if the load is reversed?"] };
+  const pressed = { own: ["Does it hold?", "Does it hold in bending?", "Does it hold when it is pushed?", "Does it hold under this pressure?", "Does it hold at twice the pressure?"], other: ["Does it hold when it is pulled?", "Does it hold in compression?", "Is it strong enough in shear?", "Will it hold if the pressure is reversed?"] };
+  for (const [page, asks] of [["plate-results", pulled], ["imported", pulled], ["plate-settled", pressed]] as const) {
+    for (const words of asks.own) assert.match(ask(words, page).heading, /\b(?:holds|fails)\b/, `${page}: ${words}`);
+    for (const words of asks.other) assert.match(ask(words, page).heading, /^This result is for (?:tension along y|a pressure on its face)$/, `${page}: ${words}`);
+  }
+});
+
+test("with several loads, a loading the result does not hold is told so, and a way with no run says it of a plate", () => {
+  const form = { test: "plate" } as never, solved = solvedCase(loaded([300, 400, 5], 2), {});
+  for (const words of ["Does it hold in tension?", "Does it hold if I pull it along x?"]) assert.equal(otherCase(words, form, solved), null, words);
+  const other = otherCase("Does it hold in compression?", form, solved)!;
+  assert.deepEqual([other.named, other.held], [["compression"], ["the loads it was solved with"]]);
+  assert.match(otherCaseLines(otherCase("Does it hold under an impact?", form, solved)!, false).lines[1], /^A plate is solved here once and slowly/);
+});

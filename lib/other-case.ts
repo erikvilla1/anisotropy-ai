@@ -4,7 +4,8 @@
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
 import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, withoutFactors, withoutLevel } from "./asked-level";
 import { alike, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
-import { leftOut, noRunLine, otherLoading } from "./other-loading";
+import { ownLoading, type OwnLoading } from "./plate-loading";
+import { leftOut, noRunLine, otherDirection, otherLoading } from "./other-loading";
 import { asksAtLevel, asksFailure, loadingOf } from "./result-failure";
 import { answerOf } from "./studio-answer";
 import { asksWhy } from "./result-why";
@@ -19,6 +20,7 @@ import { parseLayup, readMessage } from "./studio-chat";
  * of it stands in for what is missing. */
 export type SolvedCase = { sizes: Record<string, number>; angles: number[]; loads: { dimension: "force" | "length"; base: number }[]; unit?: string; material?: string | null; alone?: boolean;
   /** The kind of loading the result was solved in, by its own test; null for a plate or an imported model, whose loads are its own. */ loading?: string | null;
+  /** What a plate or an imported model was loaded with; null for a coupon, or where its result does not say. */ own?: OwnLoading | null;
   /** The load and the reaction at the first ply failure, which a question of why says back; none where the result holds no answer of it. */ failsAt?: { dimension: "force" | "length"; base: number }[] };
 export type { OtherCase };
 
@@ -46,7 +48,7 @@ export function solvedCase(fields: Fields | null, inUse: Record<string, string>,
   const answer = answerOf(fields), first = answer?.earliest;
   const loads = inBase([[applied.value, applied.unit], [reaction.value, fields.labels.force ?? ""]]);
   const failsAt = answer && first && first.applied !== null ? inBase([[first.applied, answer.appliedUnit], ...(first.reaction !== null ? [[first.reaction, answer.forceUnit] as [unknown, unknown]] : [])]) : [];
-  return { sizes, failsAt, angles: mesh.angles ?? [], loads, unit: fields.labels.length ?? undefined, material: title ? /^(.*?)\s*\[/.exec(title)?.[1] || null : null, alone, loading: loadingOf(fields) };
+  return { sizes, failsAt, angles: mesh.angles ?? [], loads, unit: fields.labels.length ?? undefined, material: title ? /^(.*?)\s*\[/.exec(title)?.[1] || null : null, alone, loading: loadingOf(fields), own: ownLoading(fields) };
 }
 
 /** The size of a flat mesh across and along; null for none, or one bent in space. */
@@ -184,11 +186,12 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
   const angles = [...new Set(now.map(Math.abs))], counts = Array.from({ length: now.length }, (_, i) => i + 1).join("|"), angle = String.raw`[-+−±]?(?:\+\/-)?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?`;
   // a factor of safety in a question of failure is judged, or asked again, where that question is answered (amendment 22): its number names no case
   const loading = solved?.loading !== undefined ? solved.loading : alone ? null : /\b(tension|compression|bending|shear)$/i.exec(form.test ?? "")?.[1] ?? null;
+  const plate = loading ? null : solved?.own ?? null, kinds = loading ? [loading.toLowerCase()] : plate?.kinds ?? [];
   const flat = now.length > 0 && now.every((a, i) => a === now[now.length - 1 - i]); // symmetric: a pull along it bends nothing
   // "half the pressure" of a coupon that is pulled is half its load: a multiple of the load as it stands names no other loading
   const said = level.words !== null && !level.quantities.length ? text.replace(/\b(the|this|that|its)\s+pressure\b/gi, "$1 load") : text;
   // and the words of the one level it was read at are that answer's too, so only what the reader left is looked through for another case
-  return namedCase(fails ? withoutLevel(withoutFactors(text)) : text, {
+  const found = namedCase(fails ? withoutLevel(withoutFactors(text)) : text, {
     sizes, layups: [now], layupWords: now.length ? `the layup [${now.join("/")}]` : null, layupAsk: (words) => `change the layup to ${words}`,
     plies: (written) => {
       const stack = parseLayup(written);
@@ -200,9 +203,9 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     },
     materialWords: material,
     also: (rest, put) => {
-      const other = loading && otherLoading(said, loading.toLowerCase(), flat);
-      if (other) put(other, loading, null);
-      const test = other || loading ? null : OTHER_TEST.exec(rest)?.[1].toLowerCase(); // a result that says no loading of its own
+      const other = kinds.length ? otherLoading(said, kinds, flat) ?? (plate ? otherDirection(said, plate.axis) : null) : null;
+      if (other) put(other, loading ?? plate?.words ?? null, null);
+      const test = other || kinds.length ? null : OTHER_TEST.exec(rest)?.[1].toLowerCase(); // a result that says no loading of its own
       if (test && (/\b(?:modulus|stiffness)\b/i.test(rest) || (fails && /\b(?:load|strength|carry|force)\b/i.test(rest))) && !TEST_WORD[test].test(form.test ?? "")) put(test, form.test?.trim() || null, null);
       if (/¤\s+per\s+(?!cent\b)[a-z]/i.test(rest)) put("a load per something the result does not hold", null, null); // "2 kN per ply": never the 2 kN alone
       if (!namesLevel(level) && ((fails && SHARE_LEFT.test(rest)) || SHARE_OF_IT.test(rest))) put("another load", null, null);
@@ -215,18 +218,19 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     // case. One of why it fails may say the load its first ply fails at
     fails, own: about && level.quantities.every((q) => [...loads, ...(/\b(?:fail|break|broke)/i.test(text) ? solved?.failsAt ?? [] : [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
-      plain: [...PLAIN, ...(loading ? leftOut(loading.toLowerCase(), flat) : []), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), PULLING] : []),
+      plain: [...PLAIN, ...leftOut(kinds, flat), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), PULLING] : []),
         ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
           new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
         ...(counts ? [new RegExp(String.raw`\b(?:the|these|those|which|all|both|in|of|its)\s+(?:${counts})\s+(?:pl(?:y|ies)|layers?)\b`, "gi"), new RegExp(String.raw`\b${now.length}[\s-]*(?:pl(?:y|ies)|layers?)\b`, "gi")] : [])] },
   });
+  return found && plate ? { ...found, plate: true } : found;
 }
 const plainName = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** What the chat says of a question asked of another case: what the result is for, and the change to say, where the setup can be changed. */
 export function otherCaseLines(c: OtherCase, readOnly: boolean): { title: string; lines: string[] } {
-  const none = noRunLine(c.named);
+  const none = noRunLine(c.named, c.plate);
   return { title: c.held.length ? `This result is for ${listed(c.held)}` : "This result is for the setup as it was solved",
     lines: [`Nothing here is solved for ${listed(c.named)}, so no number on the page answers that.`,
       none ?? (readOnly ? "What is open is kept as it was solved. Set the case up as a new run, then ask again."
