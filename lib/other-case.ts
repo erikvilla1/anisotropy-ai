@@ -2,6 +2,7 @@
  * the failure load if the width is 15 mm?"). The result on the page answers nothing asked of it, so the chat says which case the result
  * is for and how to solve the one asked about, in fixed words (ADR-0099 amendment 18). A value stated back as the result has it is no
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
+import { ONCE_FAILED, supposesAChange } from "./changed-part";
 import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, withoutFactors, withoutLevel } from "./asked-level";
 import { alike, asksOfNow, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { leavesOut, noRunLine, otherLoading } from "./other-loading";
@@ -224,7 +225,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
   // "half the pressure" of a coupon that is pulled is half its load: a multiple of the load as it stands names no other loading
   const said = level.words !== null && !level.quantities.length ? text.replace(/\b(the|this|that|its)\s+pressure\b/gi, "$1 load") : text;
   // and the words of the one level it was read at are that answer's too, so only what the reader left is looked through for another case
-  const found = namedCase(fails ? withoutLevel(withoutFactors(text)) : text, {
+  const compare = (): OtherCase | null => namedCase(fails ? withoutLevel(withoutFactors(text)) : text, {
     sizes, layups: [now], layupWords: now.length ? `the layup [${now.join("/")}]` : null, layupAsk: (words) => `change the layup to ${words}`,
     plies: (written) => {
       const stack = parseLayup(written);
@@ -261,6 +262,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
         ...(counts ? [new RegExp(String.raw`\b(?:the|these|those|which|all|both|in|of|its)\s+(?:${counts})\s+(?:pl(?:y|ies)|layers?)\b`, "gi"), new RegExp(String.raw`\b${now.length}[\s-]*(?:pl(?:y|ies)|layers?)\b`, "gi")] : [])] },
   });
+  const found = compare() ?? (solved && (!fails || ONCE_FAILED.test(text)) && supposesAChange(text, material ?? "") ? { named: ["another case"], held: [], ask: null } : null);
   // "does it hold now?" after a change that was not run asks of the change, whatever else it leaves unsaid
   const vague = !found || found.named.every((name) => name === "another case" || name === "another size" || name === "another layup" || name === "another load");
   const waiting = solved?.notRun?.length ? solved.notRun : undefined;
