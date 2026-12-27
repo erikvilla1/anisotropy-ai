@@ -144,6 +144,7 @@ _WAY = r"(?:(?:in\s+)?(?:tension|tensile|bearing|shear|compression|compressive)\
 _NEXT = r"(?:\s*(?:,\s*(?:and|or)\b|,|/|&|\band\b|\bor\b)\s*)"
 _ITS_OWN = r"(?:\s+(?:strengths?|stress(?:es)?|allowables?|values?|limits?))?(?:\s*(?:=|:|\b(?:is|are|being|of|at|to|takes?|about|only|just)\b))*\s*~?\d"  # "450 MPa in tension, shear 270 MPa": the shear is of the 270 after it
 _WAYS_LISTED = re.compile(rf"^\s*\(?{_WAY}(?!{_ITS_OWN})(?:{_NEXT}{_WAY}(?!{_ITS_OWN}))+", re.I)
+_WAY_BEFORE = re.compile(rf"(?<!single )(?<!double )(?<!\d )(?<!Pa )(?<!si )(?<!\d in )(?<!Pa in )(?<!si in ){_WAY}[^.;\d]*$", re.I)  # "the bearing strength of the plates is 850 MPa": the first of a list with a name of its own before it
 # Which of those words a path takes; a path that is not here is held to none of them.
 _TAKES = {"tension_strength": {"in tension"}, "bearing_strength": {"in bearing"}, "shear_strength": {"in shear"}, "modulus": {"in tension"},
           "thickness": {"a thickness"}, "half_thickness": {"a thickness"}, "pitch": {"the spacing across the load", "a width"}, "spacing": {"the spacing between the rows"},
@@ -166,13 +167,16 @@ def _said_to_be(sentence: str, place: Written) -> set[str]:
         before = set()  # "strengths in tension, bearing and shear of 440, 800 and 260 MPa"
     if ways := _WAYS_LISTED.match(sentence[place.stop:]):  # "400, 800 and 260 MPa in tension, bearing and shear": the last number is the last of them
         listed, start = 1, place.start
+        own = lambda at: not _LISTED.search(sentence[max(0, at - 60):at]) and any(_BEFORE[way].search(sentence[:at]) for way in ("in tension", "in bearing", "in shear", "in compression"))  # noqa: E731
         for other in reversed([w for w in written_in(sentence[:place.start]) if w.quantity in ("", place.quantity)]):
-            if not re.fullmatch(_NEXT, sentence[other.stop:start], re.I):
+            if not re.fullmatch(_NEXT, sentence[other.stop:start], re.I) or own(other.start):  # "bearing strength 850 MPa, 450 MPa in tension, shear about 270": the 850 is no part of the list
                 break
             listed, start = listed + 1, other.start
         names = re.findall(r"tensi|bearing|shear|compressi", ways[0], re.I)
         if listed > 1:
-            return {{"tensi": "in tension", "compressi": "in compression"}.get(names[-1].lower(), f"in {names[-1].lower()}")} if listed == len(names) else set()
+            said = [{"tensi": "in tension", "compressi": "in compression"}.get(name.lower(), f"in {name.lower()}") for name in names]
+            either = _WAY_BEFORE.search(sentence[:start]) and not _LISTED.search(sentence[max(0, start - 60):start])  # the first may have its name before it: either reading holds
+            return ({said[0], said[-1]} if either else {said[-1]}) if listed == len(names) else set()
     return after or before if len(after or before) < 2 else set()
 
 
