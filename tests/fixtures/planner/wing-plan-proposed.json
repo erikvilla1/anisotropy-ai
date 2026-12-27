@@ -58,62 +58,161 @@
  "run_id": "5d1f2c3a-7777-4888-9999-000000000003",
  "cases": [],
  "case": null,
- "also_uses": [
-  {
-   "how": "example",
-   "says": "Shape: half span 2 m, chord 0.45 m, NACA 2412, spars at 25 % and 65 % of the chord, ribs every 0.5 m, the example's"
-  },
-  {
-   "how": "example",
-   "says": "Skin: [0/45/-45/0]s on a core 6 mm thick (48 kg/m³, modulus 500 MPa, shear modulus 300 MPa, shear strength 1.5 MPa), the example's"
-  },
-  {
-   "how": "example",
-   "says": "Spar webs: [45/-45/0/0]s, the example's"
-  },
-  {
-   "how": "kept",
-   "says": "Spar caps: 0.045 m wide in front, 0.045 m at the rear, kept from before"
-  },
-  {
-   "how": "example",
-   "says": "Ribs: [45/-45]s, the example's"
-  },
-  {
-   "how": "example",
-   "says": "Flight loads: gross weight 2700 N, load factors 3.8 and −1.52, altitudes 0 and 3000 m, equivalent airspeeds in m/s: stall with flaps 20, stall clean 23, cruise 50, dive 70, flutter 84, positive maneuver 44.8, negative maneuver 28.4, the example's"
-  },
-  {
-   "how": "example",
-   "says": "Gusts: 15.24 m/s at cruise and 7.62 m/s at dive, lift slope 5 per radian on a wing area of 1.8 m², the example's"
-  },
-  {
-   "how": "example",
-   "says": "Aileron from 1.2 to 1.9 m from the root: lift change 0.3 down and −0.3 up, moment change −0.06 and 0.06, 0.6667 of the load factor in a rolling pull-up, the example's"
-  },
-  {
-   "how": "example",
-   "says": "Airfoil: aerodynamic center at 25 % of the chord, pitching moment coefficient −0.05, lift slope 6 per radian, the example's"
-  },
-  {
-   "how": "example",
-   "says": "Ultimate factor 1.5, proof factor 1.25, judged by the maximum stress criterion, the example's"
-  },
-  {
-   "how": "example",
-   "says": "Ply material IM7 / 8552 on its B-basis strengths, the example's"
-  },
-  {
-   "how": "library",
-   "says": "IM7 / 8552, the library's (NCAMP 2019 · normalized means): E1 158.5 GPa, E2 8.963 GPa, G12 4.688 GPa, nu12 0.316; strengths F1t 2228 MPa, F1c 1504 MPa, F2t 52.33 MPa, F2c 251.3 MPa, F6 79.08 MPa (NCAMP 2019 · B-basis); 0.18288 mm a ply; density 1580 kg/m³"
-  },
-  {
-   "how": "standard",
-   "says": "An element size of 40 mm in the finite element model, which the software sets"
-  },
-  {
-   "how": "standard",
-   "says": "Layup design rules the software sets, as the wing sets none: at least 10 % of each angle, at most 4 plies of one angle in a row, a run-out of 20 to 1 at a ply drop, at most 2 plies ending at one place"
-  }
- ]
+ "run_card": {
+  "message": [
+   {
+    "kind": "used",
+    "text": "add"
+   },
+   {
+    "kind": "plain",
+    "text": " "
+   },
+   {
+    "kind": "used",
+    "text": "2"
+   },
+   {
+    "kind": "plain",
+    "text": " "
+   },
+   {
+    "kind": "used",
+    "text": "0-degree"
+   },
+   {
+    "kind": "plain",
+    "text": " plies to the "
+   },
+   {
+    "kind": "used",
+    "text": "spar caps"
+   },
+   {
+    "kind": "plain",
+    "text": " and run the "
+   },
+   {
+    "kind": "used",
+    "text": "check"
+   }
+  ],
+  "uses": [
+   {
+    "how": "plan",
+    "what": "Step 1",
+    "value": "From the root to the tip, put beside the plies of the same angle, or at the middle where there are none"
+   },
+   {
+    "how": "message",
+    "what": "Step 1",
+    "value": "Plies added, 2 plies in the whole laminate, 1 on each side of its middle, at 0°, in the spar caps"
+   },
+   {
+    "how": "message",
+    "what": "Step 2",
+    "value": "The finite element check, beside the hand calculation"
+   },
+   {
+    "how": "change",
+    "what": "Spar caps",
+    "value": "[0/0/0/45/−45/0]s"
+   },
+   {
+    "how": "before",
+    "what": "Spar caps",
+    "value": "No core, front width 0.045 m, rear width 0.045 m"
+   },
+   {
+    "how": "example",
+    "what": "Skins",
+    "value": "[0/45/−45/0]s, core 6 mm thick, density 48 kg/m³, core modulus 500 MPa, core shear modulus 300 MPa, core shear strength 1.5 MPa"
+   },
+   {
+    "how": "example",
+    "what": "Spar webs",
+    "value": "[45/−45/0/0]s, no core"
+   },
+   {
+    "how": "example",
+    "what": "Ribs",
+    "value": "[45/−45]s, no core"
+   },
+   {
+    "how": "example",
+    "what": "Shape",
+    "value": "Half span 2 m, chord 0.45 m, airfoil NACA 2412, front spar at 25 % of the chord, rear spar at 65 % of the chord, ribs every 0.5 m, so at 0, 0.5, 1, 1.5 and 2 m from the root"
+   },
+   {
+    "how": "example",
+    "what": "Airfoil data",
+    "value": "Aerodynamic center at 25 % of the chord, pitching moment coefficient −0.05, lift curve slope 6 per radian"
+   },
+   {
+    "how": "example",
+    "what": "Flight loads",
+    "value": "Gross weight 2700 N, load factor up 3.8, load factor down −1.52, equivalent airspeeds, altitudes 0 and 3000 m"
+   },
+   {
+    "how": "example",
+    "what": "Speeds",
+    "value": "Stall with flaps 20 m/s, stall clean 23 m/s, cruise 50 m/s, dive 70 m/s, flutter 84 m/s, positive maneuver 44.8 m/s, negative maneuver 28.4 m/s"
+   },
+   {
+    "how": "example",
+    "what": "Strength check",
+    "value": "Ultimate factor 1.5, proof factor 1.25, maximum stress criterion, no strain limits set"
+   },
+   {
+    "how": "example",
+    "what": "Gusts",
+    "value": "Gust at cruise 15.24 m/s, gust at dive 7.62 m/s, lift curve slope 5 per radian, wing area 1.8 m²"
+   },
+   {
+    "how": "example",
+    "what": "Aileron",
+    "value": "Starts at 1.2 m, ends at 1.9 m, lift change down 0.3, moment change down −0.06, lift change up −0.3, moment change up 0.06, rolling pull-up at 0.6667 of the load factor up"
+   },
+   {
+    "how": "example",
+    "what": "Ply material",
+    "value": "IM7 / 8552, B-basis strengths, tested at 70 °F (21.1 °C), dry as fabricated"
+   },
+   {
+    "how": "library",
+    "what": "Ply material",
+    "value": "E1 158.51 GPa, E2 8.96318 GPa, G12 4.68843 GPa, nu12 0.316, F1t 2227.63 MPa, F1c 1504.44 MPa, F2t 52.3312 MPa, F2c 251.314 MPa, F6 79.0829 MPa, no thermal expansion, so no load from temperature, ply thickness 0.18288 mm, density 1580 kg/m³, strengths from NCAMP 2019 · B-basis"
+   },
+   {
+    "how": "software",
+    "what": "Design rules",
+    "value": "At least 10 % of each angle, at most 4 plies of one angle in a row, a run-out of 20 to 1 at a ply drop, at most 2 plies ending at one place"
+   },
+   {
+    "how": "software",
+    "what": "Finite element model",
+    "value": "An element size of 40 mm"
+   },
+   {
+    "how": "software",
+    "what": "Support",
+    "value": "The wing is clamped at its root"
+   },
+   {
+    "how": "software",
+    "what": "Air",
+    "value": "The standard atmosphere at each altitude"
+   },
+   {
+    "how": "software",
+    "what": "Left out",
+    "value": "The wing's own weight, and any effect of temperature or moisture on the laminate"
+   },
+   {
+    "how": "software",
+    "what": "Method",
+    "value": "Its own numerical settings, such as how many steps it takes, are fixed and not listed here"
+   }
+  ]
+ }
 }

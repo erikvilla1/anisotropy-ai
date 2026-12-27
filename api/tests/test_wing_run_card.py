@@ -223,6 +223,11 @@ def test_what_a_wing_shares_with_the_example_is_told_from_what_it_does_not():
     assert said(card, "before") == "Gross weight 3000 N" and "oad factor up 3.8" in said(card, "example")
 
 
+def test_a_part_the_example_has_not_is_never_said_to_be_the_same_as_its():
+    card = carded("run the check", wing_step("check", "run the check"))
+    assert [r["how"] for r in card["uses"] if r["what"] == "Spar caps"] == ["before"]
+
+
 def test_the_example_and_the_element_size_are_the_engines_and_the_models():
     assert HELD_EXAMPLE == {k: v for k, v in EXAMPLE.items() if k not in ("title", "source")}
     source = (Path(__file__).parents[2] / "fea/src/anisotropy_fea/wing_check.py").read_text(encoding="utf-8")

@@ -345,9 +345,9 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
       </ol>
       {drawn ? <p className="chat-note" data-testid="plan-drawn">The regions it holds and loads are drawn dashed on the model.</p> : null}
       <PastJobsNote plan={plan} />
-      {card ? <RunCard said={card} /> : null}
+      {card ? <RunCard said={card}><UnreadList lines={unreadLines(unreadBeside(plan))} /></RunCard> : null}
       {/* what the sentence asked that no step does, shown before the approval as a refused plan shows it (ADR-0144, step 4) */}
-      <UnreadList lines={unreadLines(open ? unreadBeside(plan) : stage === "approved" ? leftUnanswered(plan.unread) : [])} />
+      <UnreadList lines={unreadLines(card ? [] : open ? plan.unread : stage === "approved" ? leftUnanswered(plan.unread) : [])} />
       {open && !card ? <RunLists said={runLists(plan)} /> : null}
       {open && !card ? <p className="chat-note" data-testid="plan-check-message">{CHECK_YOUR_MESSAGE}</p> : null}
       {blocked.length ? <ul className="chat-understood" data-testid="plan-blocked">{blocked.map((line) => <li key={line}>{line}</li>)}</ul> : null}

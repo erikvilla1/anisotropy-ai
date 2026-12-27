@@ -297,7 +297,8 @@ WORDS: dict[Path, Written] = {
     ("geometry", "half_span_m"): (_SHAPE, ("geometry", "half_span"), _in("length", "half span")),
     ("geometry", "chord_m"): (_SHAPE, ("geometry", "chord"), _in("length", "chord")),
     ("geometry", "airfoil", "name"): (_SHAPE, ("geometry", "airfoil"), lambda v, w: f"airfoil {v}"),
-    ("geometry", "airfoil", "naca"): (_SHAPE, ("geometry", "airfoil"), lambda v, w: "its outline given by points" if v is None else f"its outline worked from the digits {v}"),
+    ("geometry", "airfoil", "naca"): (_SHAPE, ("geometry", "airfoil"), lambda v, w: "its outline given by points" if v is None
+                                      else "" if str(w["geometry"]["airfoil"]).lower().endswith(v) else f"its outline worked from the digits {v}"),
     ("geometry", "airfoil", "upper"): (_SHAPE, ("geometry", "airfoil"), lambda v, w: f"upper surface through {len(v)} points" if v else ""),
     ("geometry", "airfoil", "lower"): (_SHAPE, ("geometry", "airfoil"), lambda v, w: f"lower surface through {len(v)} points" if v else ""),
     ("geometry", "front_spar"): (_SHAPE, ("geometry", "front_spar"), _pure("front spar at", 100, " % of the chord")),
@@ -364,8 +365,8 @@ def _at(data: Any, path: Path) -> Any:
 
 
 def _kept(wing: dict[str, Any], places: Iterable[Path]) -> str:
-    """How a value this plan leaves alone is held: as the example wing has it, or the wing's own."""
-    same = wing["units"] == EXAMPLE["units"] and all(_at(wing, place) == _at(EXAMPLE, place) for place in places)
+    """How a value this plan leaves alone is held: as the example wing has it, or the wing's own. A part the example has not is the wing's own."""
+    same = wing["units"] == EXAMPLE["units"] and all((place[0] in wing) == (place[0] in EXAMPLE) and _at(wing, place) == _at(EXAMPLE, place) for place in places)
     return "example" if same else "before"
 
 

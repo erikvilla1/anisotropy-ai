@@ -133,7 +133,7 @@
    {
     "how": "before",
     "what": "Spar caps",
-    "value": "Front width 0.045 m, rear width 0.045 m"
+    "value": "No core, front width 0.045 m, rear width 0.045 m"
    },
    {
     "how": "example",
@@ -147,18 +147,13 @@
    },
    {
     "how": "example",
-    "what": "Spar caps",
-    "value": "No core"
-   },
-   {
-    "how": "example",
     "what": "Ribs",
     "value": "[45/−45]s, no core"
    },
    {
     "how": "example",
     "what": "Shape",
-    "value": "Half span 2 m, chord 0.45 m, airfoil NACA 2412, its outline worked from the digits 2412, front spar at 25 % of the chord, rear spar at 65 % of the chord, ribs every 0.5 m, so at 0, 0.5, 1, 1.5 and 2 m from the root"
+    "value": "Half span 2 m, chord 0.45 m, airfoil NACA 2412, front spar at 25 % of the chord, rear spar at 65 % of the chord, ribs every 0.5 m, so at 0, 0.5, 1, 1.5 and 2 m from the root"
    },
    {
     "how": "example",
