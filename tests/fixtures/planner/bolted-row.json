@@ -458,6 +458,12 @@
    "assumptions": [
     "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
    ],
+   "wide": {
+    "each": 36.0,
+    "bolts": [
+     1
+    ]
+   },
    "yielded": {
     "load": 1322.2222222222222,
     "words": "bearing in the plate"

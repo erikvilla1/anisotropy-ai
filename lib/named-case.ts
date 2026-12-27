@@ -33,7 +33,7 @@ export type HeldCase = {
   also?: (rest: string, put: Put) => void;
   /** Every number and every change in words counts, save these: the phrases with a number that name no case ("case 6", "at 40 % span"), and
    * the names of the materials the result has. For a page whose answers are all read by its own patterns. */
-  strict?: { plain: RegExp[]; materials: string[] };
+  strict?: { plain: RegExp[]; materials: string[]; /** What stands where a phrase was read, so words on its two sides are not read as one; a space where not given. */ gap?: string };
 };
 /** `named`: what the question names and the result does not have; `held`: the same of the result, where known; `ask`: the change as a
  * request with a run, where the page can word it. */
@@ -72,7 +72,7 @@ const COUNTED = new RegExp(String.raw`\b(${Object.keys(COUNTS).join("|")})(?=[\s
 const LEFT = new RegExp(String.raw`(?<![\w./])[-+−±]?\s*(${NUMBER_SOURCE})(?!(?:st|nd|rd|th|d)\b)\s*-?\s*(%|[a-z°µ]+(?:\/[a-z]+²?)?)?`, "i");
 const LEFT_UNIT = /^(?:%|°[cf]?|mm|cm|m|in|inch(?:es)?|ft|feet|foot|met(?:er|re)s?|k?n|lbf?s?|pounds?|kg|g|m\/s|km\/h|kt|knots?|mph|ft\/s|k?n\/m{1,2}|lbf?\/in|[kmg]?pa|psi|[km]si|degrees?|plies|ply|layers?|steps?|ribs?|spars?|times|x)$/i;
 /** A material by its maker's code, alone or fibre and resin: "T300/5208", "AS4/3501-6", "EA 9394". */
-const CODE = /\b(?!d\d{4}\b)(?:[a-z]{1,4}-?\d{3,4}[a-z]{0,2}|as4c?|im\d{1,2}|ims\d{2}|m\d{2}j|(?:ea|fm|af|fms?|redux)\s?\d{2,4})(?:\s*\/\s*[a-z]*[\d][\w-]*)?(?!\s*(?:mm|n|m|g|%))\b|\b\d{4}(?:-\d+)?\s*\/\s*[a-z]+\s?\d{2,4}\b/gi;
+const CODE = /\b(?!d\d{4}\b)(?:[a-z]{1,4}-?\d{3,4}[a-z]{0,2}|as4c?|im\d{1,2}|ims\d{2}|m\d{2}j|(?:ea|fm|af|fms?|redux)\s?\d{2,4})(?:\s*\/\s*[a-z]*[\d][\w-]*)?(?!\s*(?:(?:mm|n|m|g)\b|%))\b|\b\d{4}(?:-\d+)?\s*\/\s*[a-z]+\s?\d{2,4}\b/gi;
 const STUFF = /\b(alumini?um|steel|titanium|magnesium|(?:[es]-?)?glass|fib(?:er|re)glass|carbon|kevlar|aramid|flax|boron|balsa|nomex|plywood|wood(?:en)?)\b/gi;
 /** A change said with no value: more or less of something, something in another's place, taken away or put in, or the air it is in. */
 const CHANGED = new RegExp([
@@ -89,7 +89,7 @@ const CHANGED = new RegExp([
   /\b(?:hot|cold|wet|humid(?:ity)?|moist(?:ure)?|soaked|cryogenic|frozen|freezing|aged)\b(?!\s*(?:spot|zone))|\b(?:high|low|elevated|service|different|sub-?zero)\s+temperatures?\b|\b(?:after|under|in)\s+(?:fatigue|an?\s+impact|impact)\b/.source,
 ].join("|"), "i");
 const JOINING = /\b(?:the|this|that|an?|is|are|was|were|be|and|with|of|its|it|we|i|our|my|still|kept|stays?|has|have|had|at|for|same|wing|repair|joint|now|only|just|as|shown|given|here)\b|[^a-z0-9]/gi;
-const CLAUSE_END = /[,?;]|\b(?:which|what|where|how|does|do|will|would|can|when)\b/i;
+const CLAUSE_END = /[,?;]|\.(?=\s|$)|\b(?:which|what|where|how|does|do|will|would|can|when)\b/i;
 const squeezed = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** The case a question names that is not the one the result was worked with, or null where it names none. */
@@ -97,10 +97,10 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
   const named: string[] = [], held: string[] = [], asks: (string | null)[] = [], strict = page.strict;
   let read = 0, rest = text; // how many values the question states, the same as the result's or not; the text with those taken out
   const put: Put = (name, now, ask) => { named.push(name); if (now) held.push(now); asks.push(ask); };
-  const blank = (words: string) => { rest = rest.replace(words, " ".repeat(words.length)); };
+  const gap = strict?.gap ?? " ", blank = (words: string) => { rest = rest.replace(words, gap.repeat(words.length)); };
   if (strict) {
     rest = rest.replace(COUNTED, (word) => String(COUNTS[word.toLowerCase()]));
-    for (const plain of strict.plain) rest = rest.replace(plain, (words) => " ".repeat(words.length));
+    for (const plain of strict.plain) rest = rest.replace(plain, (words) => gap.repeat(words.length));
   }
 
   for (const size of page.sizes) {
@@ -145,7 +145,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
   if (hot) { put(hot[0].trim(), null, null); blank(hot[0]); }
 
   // the load: a question of failure, of why or of the working speaks of the result's own numbers, or compares the level itself
-  const level = askedLevel(rest), times = level.times / (level.safety || 1);
+  const level = askedLevel(rest), times = level.times; // a value at a factor of safety is another load's too (ADR-0099 amendment 22)
   if (page.loads) {
     const loads = level.quantities.filter((q) => q.dimension === "force" || q.dimension === "length" || q.dimension === "running load"), own = page.loads;
     if (loads.length) read++;
@@ -161,8 +161,11 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
         put(q.words, null, q.dimension === "force" ? `pull it with ${q.words}` : null);
       }
       if (level.unread !== null) put(level.words!, null, null);
-      else if (!same(times, 1)) put(`${Number(times.toPrecision(4))} × the load`, null, null);
+      else if (!same(times, 1)) put(level.safety !== null ? level.words! : `${Number(times.toPrecision(4))} × the load`, null, null);
     }
+  }
+  if (strict && page.loads) for (const q of level.quantities) { // compared above, or by the answer itself: no number left unread
+    if (page.fails || page.own || page.loads.some((l) => l.dimension === q.dimension && same(l.base, q.base))) blank(new RegExp(`${q.words.split(" ")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*-?\\s*[a-z²·/]+`, "i").exec(rest)?.[0] ?? "");
   }
 
   if (!strict && !named.length && RESIZED.test(rest)) put("another size", null, null);
@@ -175,7 +178,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     else if (CHANGED.test(rest)) put("another case", null, null);
   }
   const condition = CONDITION.exec(strict ? rest : text);
-  if (!named.length && condition && condition[1].trim() && !WHETHER.test(text) && !VERDICT.test(condition[1])) {
+  if (!named.length && condition && condition[1].trim() && !WHETHER.test(text) && !VERDICT.test(gap === " " ? condition[1] : condition[1].replace(new RegExp(`${gap}+`, "g"), "it"))) {
     if (strict ? condition[1].split(CLAUSE_END)[0].replace(JOINING, "") : !read && !(page.fails && level.words)) put("another case", null, null);
   }
   if (!named.length) return null;

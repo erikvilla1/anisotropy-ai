@@ -11,7 +11,7 @@ import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, plannedEl
 import { besideOf, cardMethod, formOf, jointWorked, stillWorked, type JointWorked } from "@/lib/joint-card";
 import { comparedMethod, jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCasesView, readCasesAsk, sameCases, togetherView, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
-import { FACTOR_NOT_COUNTED, jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
+import { FACTOR_NOT_COUNTED, isPushed, jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
 import { answersGiven, JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, saidOnce, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
@@ -94,7 +94,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       const form = formOf(step.change?.form), kept = talk ? { worked: jointWorked(answer) } : {};
       const ended = (found: JointSaid, prose: PlanAnswer["prose"] = null, said = talk ? found : withUsed(found, joint, answer.report)) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: talk || said.kind !== "answer" || said.asks === "outside" ? said.lines : [FACTOR_NOT_COUNTED, ...said.lines], note: null,
         ...(talk ? { question, asks, form, prose } : {}) }, kept);
-      const elsewhere = plannedElsewhere(plan.steps, asks, joint, question, plan.ask); // a case the message names and the plan left out (amendment 55)
+      const elsewhere = plannedElsewhere(plan.steps, asks, joint, question, plan.ask, answer.report); // a case the message names and the plan left out (amendment 55)
       if (elsewhere) { ended(elsewhere); continue; }
       if (asks === "place") { // asked of the engine at that place, on the joint the plan left
         answered(onFlow, step.n, RUNNING);
@@ -198,12 +198,12 @@ const formulasOf = (plan: KindFlow["plan"]) => plan.steps.flatMap((s) => { const
 
 /** What a plan worked of the joint as it was made and keeps in its step (ADR-0238 amendment 4): a bond designed, or every input tried. */
 function MadeWithPlan({ plan, only, worked, open = false }: { /** what the plan's joint was worked with */ worked?: Pick<JointWorked, "joint" | "report">; /** no other card of the reply lists the values */ open?: boolean; plan: KindFlow["plan"]; only?: "design" | "improve" }) {
-  const { answer } = useJoint(), report = answer?.report;
+  const { answer } = useJoint(), report = answer?.report, of = worked?.report ?? report, push = { pushed: !!of && isPushed(of), single: !of?.middle };
   return <>{plan.steps.map((s) => {
     if (only && s.tool !== only) return null;
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
-    return design ? <CompareCard key={s.n} testId="joint-design" view={bondDesignView(design, report)} used={worked && jointUsed(worked.joint, worked.report, open)} folds={design.steps.length > 1 ? [{ title: "The patch step by step", testId: "joint-design-steps", body: <CompareTable table={bondStepsTable(design)} /> }] : []} />
-      : improved ? <ImproveCard key={s.n} found={improved} used={worked && jointUsed(worked.joint, worked.report, open, undefined, true)} under={improvedUnder(improved)} method={improved.bending === null && report ? cardMethod(report) : comparedMethod(improved.bending, "each input tried by itself")} /> : null;
+    return design ? <CompareCard key={s.n} testId="joint-design" view={bondDesignView(design, report, push)} used={worked && jointUsed(worked.joint, worked.report, open)} folds={design.steps.length > 1 ? [{ title: "The patch step by step", testId: "joint-design-steps", body: <CompareTable table={bondStepsTable(design)} /> }] : []} />
+      : improved ? <ImproveCard key={s.n} found={improved} used={worked && jointUsed(worked.joint, worked.report, open, undefined, true)} under={improvedUnder(improved)} bonded={push} method={improved.bending === null && report ? cardMethod(report) : comparedMethod(improved.bending, "each input tried by itself")} /> : null;
   })}</>;
 }
 const madeWithPlan = (plan: KindFlow["plan"]) => plan.steps.some((s) => s.tool === "design" || s.tool === "improve");

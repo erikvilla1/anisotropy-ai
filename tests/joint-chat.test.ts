@@ -521,12 +521,13 @@ test("how much has yielded is answered under the load stated, at the failure whe
   const now = say("how long is the plastic zone?", YIELDS);
   assert.equal(now.heading, "2.001 mm at each end has yielded");
   assert.match(now.lines[0], /^At 700 N\/mm it has yielded from 0 to 2\.001 mm .* 28 of the 32 mm is still elastic\.$/);
-  assert.match(now.lines[1], /largest shear strain is 0\.108, at the start of step 1 \(0 mm\): it yields at 0\.05 and fails at 0\.17/);
+  assert.match(now.lines[1], /^Not checked: bending of the overlap, peel and /); // right under the first load (amendment 57)
+  assert.match(now.lines[2], /largest shear strain is 0\.108, at the start of step 1 \(0 mm\): it yields at 0\.05 and fails at 0\.17/);
   assert.equal(say("how long is the plastic zone at failure?", YIELDS).heading, "10.37 of the 32 mm has yielded");
   assert.match(say("how much has yielded?", PAST).lines[0], /^At the load it fails at, 909\.3 N\/mm, before the 5,000 N\/mm stated, it has yielded/);
   const none = say("how long is the plastic zone?", DUCTILE);
   assert.equal(none.heading, "Nothing has yielded at 250 N/mm");
-  assert.match(none.lines[0], /^At the load it fails at, 909\.3 N\/mm, it has yielded/);
+  assert.match(none.lines[1], /^At the load it fails at, 909\.3 N\/mm, it has yielded/); // under what is not checked, as the heading gives a load
   assert.equal(say("what is the largest shear strain?", YIELDS).heading, "0.108, the largest shear strain");
   assert.equal(say("how long is the plastic zone?", EXAMPLE.report).heading, "Yielding is not worked out for this joint");
   assert.equal(say("what is the largest shear stress at failure?", DUCTILE).heading, "35 MPa, at the start of step 1 (0 mm)");
@@ -537,7 +538,7 @@ test("several adhesives worked to their failure are named and compared", () => {
   assert.equal(say("which adhesive fails at the higher load?", TWO_DUCTILE).heading, "Paste adhesive fails at the highest load, 960 N/mm");
   assert.equal(say("which one fails first?", TWO_DUCTILE).heading, "Film adhesive fails at the lowest load, 909.3 N/mm");
   assert.match(say("what load does each adhesive fail at?", TWO_DUCTILE).lines.join(" "), /paste adhesive's is 5\.57 % above film adhesive's \(50\.65 N\/mm more\)/);
-  assert.equal(say("how much has yielded at failure?", TWO_DUCTILE).lines.length, 2);
+  assert.equal(say("how much has yielded at failure?", TWO_DUCTILE).lines.length, 3); // each adhesive's, and what is not checked
   const one: JointReport = { ...TWO_DUCTILE, adhesives: [TWO_DUCTILE.adhesives[0], { ...EXAMPLE.report.adhesives[0], name: "brittle paste" }] };
   assert.match(say("what load does each adhesive fail at?", one).lines.join(" "), /brittle paste: no plastic strain stated, so the load it fails at is not worked out/);
 });
@@ -602,8 +603,9 @@ test("what the adherends' shear through their thickness changes is said with it 
   const change = say("what does the transverse shear change?", THICK);
   assert.equal(change.heading, "The largest stress falls to 0.7457 of what it was, 25.4 % lower");
   assert.match(change.lines[0], /^With it, a third of each thickness shearing with the bond: largest shear stress 16\.9 MPa, 2\.163 times the average, elastic limit 517\.8 N\/mm\.$/);
-  assert.match(change.lines[1], /^Without it: largest shear stress 22\.66 MPa/);
-  assert.match(change.lines[3], /^With a quarter of each thickness instead/);
+  assert.match(change.lines[1], /^Not checked: bending of the overlap, peel and /); // amendment 57
+  assert.match(change.lines[2], /^Without it: largest shear stress 22\.66 MPa/);
+  assert.match(change.lines[4], /^With a quarter of each thickness instead/);
   assert.match(change.lines.at(-1)!, /the largest stress and each limit lie between the two\. The one without is the safer limit\.$/);
   assert.equal(jointAnswer("transverse", THICK, "what load does it carry with it and without it?").heading, "517.8 N/mm with it, 386.1 N/mm without");
   // wherever a limit or the largest stress is worked with that shear, the other is said beside it
