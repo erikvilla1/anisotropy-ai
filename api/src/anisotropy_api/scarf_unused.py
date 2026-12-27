@@ -185,12 +185,6 @@ def worked_at(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, A
             for p in bare if read.subject(p)[1] - {"load"} and _whole(read, p, into[p.start])}
 
 
-def strengths_of(table: dict[str, Any]) -> list[str]:
-    """Every strength the scarf states, by path."""
-    return [f"{side}.{key}" for side, row in table.items() if isinstance(row, dict) for key, value in row.items()
-            if isinstance(value, (int, float)) and not isinstance(value, bool) and scarf_path(f"{side}.{key}") and _kind(f"{side}.{key}") == "strength"]
-
-
 def _named_factor(read: _Read, place: Written) -> bool:
     """Whether a number is in a part of the message that names a factor of safety, and can be one."""
     return bool(not read.subject(place)[1] - {"load"} and _NAMED.search(read.words(place)[2]) and (place.quantity == "share" or 1 < place.bare <= 20))
@@ -345,4 +339,4 @@ def _written(name: str, row: Any, system: dict[str, Any]) -> Any:
     return {key: f"{value:.10g} {system[kinds[key]][1]}" if kinds[key] in system and isinstance(value, (int, float)) else value for key, value in row.items() if key != "name"}
 
 
-__all__ = ["numbers_unused", "strengths_of", "unused_needs", "worked_at"]
+__all__ = ["numbers_unused", "unused_needs", "worked_at"]

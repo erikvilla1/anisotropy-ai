@@ -1374,7 +1374,7 @@ export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for thi
 export type UnreadPart = { quote: string; reason: (typeof UNREAD_REASONS)[number];
   /** what a scarf's values have to be, by path and in its own units, for a number left out to be used (ADR-0243 amendment 6); not there where that cannot be told */ needs?: Record<string, number[]>;
   /** with `factor_stated` alone: what it comes to, the scarf's values it is in, by path, and whether it is only compared or the message says it was there already */
-  factor?: { value: number | null; at: string[]; compared: boolean; already: boolean;
+  factor?: { value: number | null; at: string[]; compared: boolean;
     /** no factor of its own: its words may ask for the factor listed just before it more than once, "1.5 each for heat and for the fitting"; not there on any other */ repeats?: true } };
 export type ProposalAnswer = {
   run_id: string | null; writer: string; model: string | null; proposals: Proposal[];

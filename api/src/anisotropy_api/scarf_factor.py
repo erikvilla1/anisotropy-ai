@@ -4,7 +4,7 @@ a factor would be a wrong answer. So a number is a factor of safety only where t
 the load or as so many times the load.
 
 - `factor_stated`: the factor a step states, where the sentence calls that number one.
-- `factor_unmet`: a factor the sentence asks for that the plan does not count, takes off, or counts though the load is said to have it already.
+- `factor_unmet`: a factor the sentence asks for that the plan does not count, or takes off.
 - `only_a_factor`: a part of a message that says no more than a factor, and so asks for no step.
 - `factors_said`: every factor a message states and the value its plan put it in, for the record the page keeps over the whole conversation.
 - `numbers_unsaid`: every other number the plan does not use, listed under the answer in the engineer's own words.
@@ -49,7 +49,6 @@ _HAS = r"(?:has|have|had|includes?|contains?)\b(?!\s+to\b)"
 _IN_THE_LOAD = re.compile(rf"\balready\b|\b(?:is|was|are|were|been)\s+(?:included|built\s+in|in\s+(?:it|that|the\s+load))\b|\bbeen\s+(?:applied|multiplied|counted)\b"
                           rf"|\bincludes\b|\bcontains\b|{_THE_LOAD}[\s,(]*\b(?:which|that)\s+{_HAS}|^\s*(?:the|this|that|our|its|a)\s+(?:\w+\s+){{0,2}}?(?:loads?|forces?)\b.*\band\s+{_HAS}", re.I)
 _THING_HAS = re.compile(rf"\b{_THING}\s+(?:(?:that|which|to|must|should|and)\s+)*(?:already\s+)?{_HAS}", re.I)  # the repair is to have it, not the load
-_THING_SAID = re.compile(rf"\b{_THING}\b|\b(?:carry|hold|take|withstand|survive|support|resist)\b", re.I)
 _UNTOLD = re.compile(rf"\b(?:which|that|this|it|and)\s+(?:(?:has|had)\b(?!\s+to\b)|includes\b|contains\b)|(?<!be )\b(?:included|includ(?:ing|sive)|inclusive|incl\b|built\s+in|baked\s+in|applied|factored\s+in)"
                      rf"|\bfactored\s+(?:design\s+)?(?:loads?|forces?|pull|push)\b|\bultimate\s+(?:loads?|forces?)?\s*(?:of|is|=|:|at)?\s*[\d.,]*{_A_LOAD}|{_A_LOAD}\s*[,(]?\s*(?:(?:is|as|at)\s+)?(?:(?:the|an|our)\s+)?(?:design\s+)?ultimate\b(?!\s+factor)"
                      rf"|\b(?:loads?|forces?)\s+(?:with|at|after)\s+(?:(?:the|a|its|our)\s+)?[^,;]*?(?:\bis|=|:)\s*[\d.,]*{_A_LOAD}", re.I)
@@ -61,29 +60,8 @@ _AGAIN = re.compile(r"\b(?:again|twice|second\s+time|once\s+more)\b", re.I)
 _ASKS = re.compile(r"\b(?:what|which|how|give|find|get|show|tell|report|check|calculate|compute|determine|work\s+out)\b", re.I)
 _BETWEEN = frozenset("""is are was be s the its it that this me us we do does did can will would of for much many big large high low and or load loads force length slope strength stress largest highest maximum max
     lowest least smallest minimum allowable failure breaking resulting actual overall real current remaining available margin margins reserve reserves safety factor factors""".split())
-# What a load or a strength is called where a sentence says that it has the factor in it. Another word before it, "the gust load", "the old load", makes it another load.
-_OUR = r"(?:(?:the|this|that|these|those|our|my|your|its|a|an|all)\s+|(?:design|limit|ultimate|factored|applied|stated|given|working|service|same|full|total|running|line|axial|tensile|tension|compressive|compression|shear)\s+)"
 _OUR_STRENGTH = r"(?:strengths?|allowables?)\b(?!\s+(?:loads?|forces?))"
-_OF_LOAD = rf"(?:(?:^|[,;:(]|\b(?:and|but|as|because|since|so|for|of|at|hold|carry|take|is|under|with|to|by))\s*{_OUR}*(?:[\d.,]*{_A_LOAD}\s+)?\b(?:loads?|forces?|pull|push)\b|{_A_LOAD})"
-_OF_STRENGTH = rf"\b{_OUR_STRENGTH}(?:\s+(?:of|is|are|=|:)?\s*[\d.,]+\s*(?:[GMk]?Pa|[km]?psi|msi|N/mm(?:2|²|\^2)))?"
 _ITS_NAME = rf"(?:{_NAMED.pattern}|(?i:\b(?:safety\s+)?margins?(?:\s+of\s+safety)?\b))"
-_ARTICLE = r"(?:(?:a|an|the|our|its|this|that|usual|normal|standard|full|overall|minimum)\s+)*"
-_IS = r"(?:(?:of|is|at|=|:)\s*)*"
-# "includes" says it by itself; "has" and "include" only beside "already", as "it has a factor of safety of 1.5 to meet" and "for these loads include one" ask for it
-_HOLDS_IT = r"(?:already\s+(?:includes?|contains?|has|have|had)|(?:has|have)\s+already|(?:includes|contains)(?:\s+already)?)"
-_RAISED = r"(?:(?:is|are|was|were|has|have)\s+)?already\s+(?:been\s+)?(?:factored|multiplied|increased|raised|scaled{})\s+(?:up\s+|down\s+)?by"
-_LINK = r"[\s,(]*(?P<link>\b(?:which|that|and|it)\b)?\s*"
-_SAYS_IT_HAS = {of: re.compile(rf"(?i:(?P<subject>{subject}){_LINK}(?:{_HOLDS_IT}\s+{_ARTICLE}|{_RAISED.format(more)}\s+{_ARTICLE}))(?P<name>{_ITS_NAME})?\s*(?i:{_IS})$")
-                for of, subject, more in (("load", _OF_LOAD, ""), ("strengths", _OF_STRENGTH, "|divided|reduced|lowered"))}
-_FACTOR_FIRST = re.compile(rf"(?:(?i:^|[,;:(]|\b(?:and|but|as|because|since)\b)\s*)(?i:{_ARTICLE})(?P<name>{_ITS_NAME})?\s*(?i:{_IS})$")
-_IS_IN = re.compile(rf"^\s*(?:(?:is|are)\s+(?:already\s+)?|already\s+|(?:was|were|has\s+been)\s+(?:already\s+)?(?=included|built|counted))(?:(?:included|contained|counted)\s+)?(?:in|built\s+into)\s+"
-                    rf"(?:(?P<it>it)\b|{_OUR}*(?:(?P<load>loads?|forces?)|(?P<strengths>{_OUR_STRENGTH}))\b)", re.I)
-_STARTS_LOAD = re.compile(rf"^\s*(?:{_OUR}|[\d.,]*{_A_LOAD}\s+)*(?:loads?|forces?)\b", re.I)
-_DOUBT = re.compile(r"\b(?:if|whether|unless|until|once|when|not|never|cannot|instead\s+of|without|old|previous|former|earlier|check|make\s+sure|ensure|assum\w+|suppos\w+)\b|n['’]t\b", re.I)
-_A_QUESTION = re.compile(r"(?:^|[,;:]|\b(?:and|so|but|or))\s*(?:does|do|did|is|are|was|were|has|have|should|must|shall|may|might|could|would|can|will)\b", re.I)
-# after the number: "to meet", "or not", "right?", "that should be 2"; "so do not add it again" is no doubt
-_DOUBT_AFTER = re.compile(r"^\s*,?\s*(?:to|yet|later|once|if|when|unless|or|only|right|correct|yes|no|by\s+mistake)\b|\b(?:should|must|has\s+to|needs?\s+to|instead|remov\w+|tak(?:e|en)\s+(?:it\s+)?(?:out|off)|wrong|whether)\b"
-                          r"|(?:n['’]t|\bnot|\bnever)\b(?!\s+(?:add|apply|count|use|multiply|put|need|include|double)\b)", re.I)
 _LOAD_SAID = re.compile(rf"([\d.,]*{_A_LOAD})(?!\s*(?:/|per\b)|[\^²2])", re.I)
 _SAID_LOOSELY = re.compile(rf"{_THE_LOAD}|\b{_OUR_STRENGTH}|\balready\s+(?:includ|contain|ha(?:s|ve|d)\b|in\b|been\b|applied|counted|multiplied|factored)|\b(?:has|have|had|includes?|contains?)\s+already\b", re.I)
 
@@ -191,55 +169,15 @@ def only_a_factor(sentence: str, start: int, stop: int) -> bool:
     return len(text.split()) <= 14 and any(start <= w.start < stop for w, _ in _called(sentence)) and not re.search(r"\?|\b(?:what|which|how|then|also|compare|find)\b", text, re.I)
 
 
-def _said_to_be_in(sentence: str, place: Written) -> str | None:
-    """What the sentence says has this very factor in it already, "load" or "strengths": "700 N/mm, which already includes a factor of safety of 1.5", "a factor of
-    safety of 1.5 is already in the strengths". None where it says that of anything else, of another number, asks it, denies it, or states more than one load."""
-    part, begins = _part(sentence, place), _start(sentence, place)
-    before, after = part[:place.start - begins], part[place.stop - begins:]
-    named_after = re.match(rf"\s*-?\s*(?:{_ITS_NAME})", after)
-    if _DOUBT.search(before) or len({re.sub(r"[\s,]", "", m[1]).lower() for m in _LOAD_SAID.finditer(sentence)}) > 1:
-        return None
-    if (first := _FACTOR_FIRST.search(before)) and (first["name"] or named_after) and (said := _IS_IN.match(after[0 if first["name"] else named_after.end():] if named_after or first["name"] else "")):
-        rest = after[(0 if first["name"] else named_after.end()) + said.end():]
-        loads = len(re.findall(r"\b(?:loads?|forces?)\b", before, re.I))
-        if _DOUBT_AFTER.search(rest) or _asks(sentence, begins + len(part), rest) or said["it"] and not (_STARTS_LOAD.match(before) and loads == 1 and not re.search(rf"\b{_OUR_STRENGTH}", before, re.I)):
-            return None
-        return "strengths" if said["strengths"] else "load"
-    rest = after[named_after.end():] if named_after else after
-    for of, words in _SAYS_IT_HAS.items():
-        said = words.search(before)
-        if not said or not (said["name"] or named_after or re.search(r"\bby\s*$", before, re.I)) or _DOUBT_AFTER.search(rest):
-            continue
-        link, comma = (said["link"] or "").lower(), re.match(r"\s*[,(]", before[said.end("subject"):])
-        if _asks(sentence, begins + len(part), rest) and not (link == "which" and _A_QUESTION.search(before)):
-            continue
-        if not (link == "which" and comma) and (_THING_SAID.search(before) and of == "load" or _A_QUESTION.search(before)):
-            return None  # "a repair for 600 N/mm that already has one", "does the load already include one"
-        if link in ("and", "it") and of == "load" and not _STARTS_LOAD.match(before):
-            return None  # "the requirement is 600 N/mm and includes one"
-        if of == "load" and len(re.findall(r"\b(?:loads?|forces?)\b", before, re.I)) > 1:
-            return None
-        return of
-    return None
-
-
-def _asks(sentence: str, end: int, rest: str) -> bool:
-    """Whether the words are themselves the question: "The load already includes a factor of safety of 1.5?"."""
-    return sentence[end:end + 1] == "?" and not re.search(r"\w", rest)
-
-
-def _has_it_already(sentence: str, place: Written) -> bool | None:
-    """Whether the sentence says that its load, or its strengths, have the factor in them. None where its words can be read both ways, "the ultimate load is 700 N/mm, factor of
-    safety 1.5", or say "already" beside the load of something else: a plan may then count it, which errs safe, or leave it out, and it is named."""
-    if _said_to_be_in(sentence, place):
-        return True
+def _may_be_in(sentence: str, place: Written) -> bool:
+    """Whether the sentence may be read to say that its load, or its strengths, have the factor in them: "the load, which already includes a factor of safety of 1.5", "the ultimate load is
+    700 N/mm, factor of safety 1.5". No wording settles it: of which load it is said, by whom, and whether it still holds is the engineer's to say. So the factor is in nothing for that. A plan
+    may count it, or leave it out without being asked again, and then it is named and the page asks."""
     part = _part(sentence, place)
     if _NOT_IN.search(part) and not _AGAIN.search(part):
         return False
     of_the_thing = _THING_HAS.search(part)
-    if _IN_THE_LOAD.search(part) and (of_the_thing or _SAID_LOOSELY.search(part)):
-        return None
-    return None if not of_the_thing and _UNTOLD.search(part) else False
+    return bool(_IN_THE_LOAD.search(part) and (of_the_thing or _SAID_LOOSELY.search(part)) or not of_the_thing and _UNTOLD.search(part))
 
 
 def factor_stated(written: str, unit: str | None, sentence: str, held: float | None = None) -> tuple[float | None, str | None]:
@@ -253,8 +191,6 @@ def factor_stated(written: str, unit: str | None, sentence: str, held: float | N
     called = [w for w, _ in _called(sentence) if any(_alike(value, f) for f in _as_factors(w, sentence))]
     if not called and not (held and value <= 10 and len(sentence.split()) <= 8):
         return None, f"the sentence does not call {written} a factor of safety: state it under what the sentence says it is, or leave it out"
-    if called and all(_has_it_already(sentence, w) is True for w in called):
-        return None, "the sentence says its load has the factor of safety in it already: leave safety.factor out"
     if value < 1:
         return None, f"safety.factor is 1 or more, not {written}"
     return value, None
@@ -272,13 +208,13 @@ def _same_again(part: str) -> bool:
     return all(word in _SAME_AGAIN for word in re.findall(r"[a-z]+", _NAMED.sub(" ", part).lower()))
 
 
-def _unmet(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]]) -> list[tuple[Written, bool | None]]:
-    """The factors the sentence calls for that are not among those counted, and whether the load is said to have each already, None where that cannot be told. One it gives only as so
+def _unmet(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]]) -> list[tuple[Written, bool]]:
+    """The factors the sentence calls for that are not among those counted, and whether each may be left out without asking the model again, as it may be in the load already or on no load. One it gives only as so
     many times the load is met by a load worked out as that."""
     worked = " ".join(str(entry.get("worked") or "").split("=")[0] for entry in loads)
     said = [w.bare for w in _numbers_said(worked)]
     seen = _factor_blind(sentence)
-    return [(w, None if (has := _has_it_already(sentence, w)) is False and not named and _put_on_the_load(seen, w) is None else has) for w, named in _called(sentence)
+    return [(w, _may_be_in(sentence, w) or not named and _put_on_the_load(seen, w) is None) for w, named in _called(sentence)
             if not any(_alike(f, n) for f in _as_factors(w, sentence) for n in (*counted, 1.0)) and not (not named and any(_alike(w.bare, n) for n in said))]
 
 
@@ -286,7 +222,7 @@ def factor_unmet(sentence: str, counted: Sequence[float], held: float | None, lo
     """Why a plan does not do what the sentence says of a factor of safety, for the model's one more try. `counted`: the factors its description, its
     comparisons and the scarf it stands on count; `held`: the one the scarf had before; `loads`: the loads it states;
     `worked`: where the numbers stand that are worked into a strength or a size, as "a safety factor of 1.25 on the strengths" is."""
-    left = [w for w, already in _unmet(sentence, counted, loads) if already is False and w.start not in worked]
+    left = [w for w, may_be_left in _unmet(sentence, counted, loads) if not may_be_left and w.start not in worked]
     if left:
         said = " and ".join(sentence[w.start:w.stop].strip() for w in left)
         return f"the sentence asks for a factor of safety ({said}) that no step counts: state it once as safety.factor, in the description or as what is compared, and the load as the sentence writes it"
@@ -425,12 +361,12 @@ def _more_than_once(sentence: str, place: Written, places: Sequence[Written]) ->
 
 
 def factors_said(sentence: str, stated: float | None = None, compared: Sequence[float] = (), loads: Iterable[dict[str, Any]] = (), worked: Mapping[int, list[str]] | None = None,
-                 table: Mapping[str, Any] | None = None, strengths: Sequence[str] = ()) -> tuple[list[dict[str, Any]], set[int]]:
+                 table: Mapping[str, Any] | None = None) -> tuple[list[dict[str, Any]], set[int]]:
     """Every factor of safety a message states, one entry for each place it is written in, never two as one, for the record the page keeps over the conversation
     (ADR-0243 amendment 6); and where the numbers of them stand. `at`: the values by path the plan put it in, none where it is in none. `value`: what it
-    comes to, none where the words leave that open or give no number. `repeats`: on a second entry after the factor's own, words that may ask for that number once more. What is in a value is what the plan did and what the person said of their own load:
+    comes to, none where the words leave that open or give no number. `repeats`: on a second entry after the factor's own, words that may ask for that number once more. What is in a value is what the plan did, never what the words say a load or a strength has in it already:
     `stated`, the factor the plan states, has one place; `compared`, those a comparison works, one each; `worked` (`worked_at`), the strengths and
-    sizes; `loads`, those the plan states with what each was worked from; `table`, the scarf after the plan, with its `strengths`. Given the sentence alone, as for a message that is
+    sizes; `loads`, those the plan states with what each was worked from; `table`, the scarf after the plan. Given the sentence alone, as for a message that is
     not worked, none is in anything."""
     worked, table = worked or {}, table or {}
     seen, called = _factor_blind(sentence), _called(sentence)
@@ -441,11 +377,6 @@ def factors_said(sentence: str, stated: float | None = None, compared: Sequence[
     named = {w.start for w, by_name in called if by_name}
     at: dict[int, list[str]] = {w.start: list(worked[w.start]) for w in places if worked.get(w.start)}
     value: dict[int, float] = {}
-    already: set[int] = set()
-    for w in places:
-        if w.start not in at and (of := _said_to_be_in(sentence, w)):  # each by the words about itself, no other of the same part
-            at[w.start] = list(strengths) if of == "strengths" else [f"applied.{key}" for key in ("load", "stress") if (table.get("applied") or {}).get(key) is not None]
-            already.add(w.start)
 
     def take(number: float, among: list[Written]) -> Written | None:
         return next((w for w in among if w.start not in at and w.start not in beside and any(_alike(f, number) for f in _as_factors(w, sentence))), None)
@@ -475,10 +406,10 @@ def factors_said(sentence: str, stated: float | None = None, compared: Sequence[
     out = []
     for w, by in sorted([*((w, may_be[w.start]) for w in places), *without], key=lambda one: one[0].start):
         above = sorted({f for f in by or () if f > 1})
-        factor = {"value": value.get(w.start, above[0] if len(above) == 1 else None), "at": at.get(w.start, []) if by is not None else [], "compared": w.start in beside, "already": w.start in already}
+        factor = {"value": value.get(w.start, above[0] if len(above) == 1 else None), "at": at.get(w.start, []) if by is not None else [], "compared": w.start in beside}
         out.append({"quote": said_left(sentence, [(w, NOT_USED)], [])[0]["quote"], "reason": FACTOR_STATED, "factor": factor})
         if by is not None and (more := _more_than_once(sentence, w, places)) and not any(more[0] <= one.start < more[1] for one, _ in without):  # "another safety factor for heat" has its own entry
-            out.append({"quote": sentence[more[0]:more[1]].strip(" ,;("), "reason": FACTOR_STATED, "factor": {"value": None, "at": [], "compared": False, "already": False, "repeats": True}})
+            out.append({"quote": sentence[more[0]:more[1]].strip(" ,;("), "reason": FACTOR_STATED, "factor": {"value": None, "at": [], "compared": False, "repeats": True}})
     return out, {w.start for w in places}
 
 

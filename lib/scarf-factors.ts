@@ -8,7 +8,6 @@ import type { UnreadPart } from "./studio-api";
 /** One factor of safety a message states. `at`: the scarf's values it is in, by path, none where it is in none; `is`: what those were when it was put there. */
 export type FactorSaid = { n: number; quote: string; /** null where the words give no one number */ value: number | null; at: string[]; is: number[];
   /** compared in the answer just given, where each has its own row; in every later one it is a factor stated and not counted */ compared?: "now" | "before";
-  /** the message says that the load or the strengths had it in them */ already?: true;
   /** no factor of its own: words that may ask for the one before it more than once, "1.5 each for heat and for the fitting" */ repeats?: true };
 /** A message with no answer: refused, lost on the way, not read, or asked about and the question still open. A factor of safety in it is in no load, whatever its words are. */
 export type Unworked = { n: number; text: string };
@@ -31,7 +30,7 @@ function added(record: ScarfRecord, unread: readonly UnreadPart[], table: ScarfT
   return saidIn(unread).map(({ quote, factor }, k) => {
     const is = (table && factor?.at ? factor.at : []).map((path) => valueAt(table!, path)), held = is.length > 0 && is.every((v) => v !== null);
     const at = held ? factor!.at : [];
-    return { n: record.next + k, quote, value: at.includes(COUNTED) ? valueAt(table!, COUNTED) : factor?.value ?? null, at, is: held ? is as number[] : [], ...(factor?.compared && !at.length ? { compared: "now" as const } : {}), ...(factor?.already && at.length ? { already: true as const } : {}), ...(factor?.repeats ? { repeats: true as const } : {}) };
+    return { n: record.next + k, quote, value: at.includes(COUNTED) ? valueAt(table!, COUNTED) : factor?.value ?? null, at, is: held ? is as number[] : [], ...(factor?.compared && !at.length ? { compared: "now" as const } : {}), ...(factor?.repeats ? { repeats: true as const } : {}) };
   });
 }
 /** A factor the table has and no entry is for: it gets one, so the record never disagrees with what the load is worked with. */
@@ -127,11 +126,14 @@ export const factorsNamed = (these: readonly FactorSaid[]): string => these.map(
 const messages = (these: readonly Unworked[]): string => quoted(these.map((m) => ({ quote: m.text })));
 export const takenOffSaid = ({ left, factors, unworked }: TakenOff): string => `Left out, as you said: ${[...(left.length ? [quoted(left)] : []), ...(factors.length ? [`the factor${factors.length > 1 ? "s" : ""} of safety ${factorsNamed(factors)}`] : []),
   ...(unworked.length ? [`the message${unworked.length > 1 ? "s" : ""} ${messages(unworked)}`] : [])].join("; ")}.`;
+/** The one question under what is not counted, whatever its words are: only the engineer can say that the load or a strength worked with has a factor in it already, and leaving it out is how. */
+const already = (out: readonly FactorSaid[]): string => { const one = out.find((f) => f.value !== null);
+  return out.length > 1 ? `Is any of them already in the load or a strength this answer uses? If so, leave that one out${one ? `, as in "leave out the ${shown(one.value!)}"` : ""}.` : 'Is it already in the load or a strength this answer uses? If so, say "leave it out".'; };
 /** What is stated and not counted, in one sentence, and what words may ask for a factor more than once, in another; none where there is no such. */
 export function outSaid(factors: readonly FactorSaid[]): string[] {
   const out = factors.filter((f) => isOut(f) && !f.repeats), many = out.length > 1, lower = "the load is lower, and a length longer";
   const again = factors.map((f) => ({ f, once: factors.some((g) => g.n === f.n - 1 && g.at.length > 0) })).filter(({ f }) => f.repeats && isOut(f));
-  return [...(out.length ? [`Stated and not counted: ${factorsNamed(out)}. If ${many ? "they are" : "it is"} meant too, ${lower}.`] : []),
+  return [...(out.length ? [`Stated and not counted: ${factorsNamed(out)}. If ${many ? "they are" : "it is"} meant too, ${lower}. ${already(out)}`] : []),
     ...[true, false].flatMap((once) => { const these = again.filter((a) => a.once === once).map((a) => a.f); return these.length ? [`${once ? "Counted once, but your words" : "Your words"} may ask for a factor of safety more than once: ${quoted(these)}. If they do, ${lower}: state the one factor they come to, or say "leave it out".`] : []; })];
 }
 /** The messages that gave no answer, in the engineer's words, under every answer until one works them or the engineer settles them. */
@@ -145,7 +147,7 @@ export function keptRecord(values: unknown, table: ScarfTable): ScarfRecord {
   const held = (values && typeof values === "object" ? values : {}) as { factors?: unknown; next?: unknown; uncounted?: unknown; unworked?: unknown }, is = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   const factors = (Array.isArray(held.factors) ? held.factors : held.uncounted === true ? [{ quote: "" }] : []).filter((f): f is Partial<FactorSaid> => !!f && typeof f === "object").map((f, k): FactorSaid => {
     const at = Array.isArray(f.at) && Array.isArray(f.is) && f.at.length === f.is.length && f.at.every((p, i) => { const v = typeof p === "string" ? valueAt(table, p) : null; return v !== null && is(f.is![i]) && Math.abs(v - f.is![i]) <= 1e-4 * Math.max(v, f.is![i]); }) ? f.at : [];
-    return { n: is(f.n) ? f.n : k + 1, quote: typeof f.quote === "string" ? f.quote : "", value: is(f.value) ? f.value : null, at, is: at.length ? f.is! : [], ...(f.compared && !at.length ? { compared: "before" as const } : {}), ...(f.already && at.length ? { already: true as const } : {}), ...(f.repeats ? { repeats: true as const } : {}) };
+    return { n: is(f.n) ? f.n : k + 1, quote: typeof f.quote === "string" ? f.quote : "", value: is(f.value) ? f.value : null, at, is: at.length ? f.is! : [], ...(f.compared && !at.length ? { compared: "before" as const } : {}), ...(f.repeats ? { repeats: true as const } : {}) };
   });
   const unworked = (Array.isArray(held.unworked) ? held.unworked : []).filter((m): m is Unworked => !!m && typeof m === "object" && is((m as Unworked).n) && typeof (m as Unworked).text === "string").map(({ n, text }) => ({ n, text }));
   return withTable({ factors, left: keptLeft(values), unworked, next: Math.max(is(held.next) ? held.next : 1, ...[...factors, ...unworked].map((e) => e.n + 1)) }, table);

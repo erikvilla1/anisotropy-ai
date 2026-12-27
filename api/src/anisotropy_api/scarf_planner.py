@@ -31,7 +31,7 @@ from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _que
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factors_said, numbers_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
-from .scarf_unused import numbers_unused, strengths_of, unused_needs, worked_at
+from .scarf_unused import numbers_unused, unused_needs, worked_at
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
 SPECIALIST = specialists.load("scarf")
@@ -473,7 +473,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         after = describe_scarf(table or None, told["stated"], told["whole"]) if told["stated"] else table
         compared = [value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"]]
         stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None)
-        factors, places = factors_said(sentence, stated, compared, [entry for entry in told["stated"] if entry["path"].startswith("applied.")], worked_into, after, strengths_of(after))
+        factors, places = factors_said(sentence, stated, compared, [entry for entry in told["stated"] if entry["path"].startswith("applied.")], worked_into, after)
         unsaid = numbers_unsaid(sentence, places, lambda these: numbers_unused(sentence, values, _held(table), these), lambda left: unused_needs(sentence, values, _held(table), after, left))
         said = [*unsaid, *factors]  # every factor stated goes on the page's record, counted or not
         out.unread = [part for part in out.unread if not any(part["quote"] in one["quote"] or one["quote"] in part["quote"] for one in said)] + said

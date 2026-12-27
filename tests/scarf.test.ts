@@ -123,7 +123,7 @@ test("a factor of safety that is not counted is said so: not worked, left out of
   assert.equal(all.match(/factor of safety of 2/g)!.length, 1);
   const held = change(SLOPE.report!, (r) => { r.load = 300; r.strength!.holds = true; r.strength!.reserve = 2.6; });
   const factors = [{ n: 1, quote: "a healthy margin", value: null, at: [], is: [] }], left = scarfSaid("strength", held, SLOPE.scarf, { factors });
-  assert.equal(left.rest[0], 'No factor of safety is counted here. Stated and not counted: "a healthy margin" (no number with it). If it is meant too, the load is lower, and a length longer. ' + CHECK);
+  assert.equal(left.rest[0], 'No factor of safety is counted here. Stated and not counted: "a healthy margin" (no number with it). If it is meant too, the load is lower, and a length longer. Is it already in the load or a strength this answer uses? If so, say "leave it out". ' + CHECK);
   assert.doesNotMatch(left.lead, /carries your|keeps/);
   const both = scarfSaid("strength", change(HELD.report!, (r) => { Object.assign(r.strength!, { allows: 700, margin: 1 / 6, kept: true }); }), HELD.scarf, { factors });
   assert.doesNotMatch(both.lead, /keeps/);
@@ -398,8 +398,8 @@ test("under every answer and every comparison, whatever the message says: what i
 
 // amendment 6: the record of every factor of safety stated. What a message states and where the plan counted it is what the API sends; the oracle here is the
 // script's own list of what was stated and what the plan counted, never the code under test
-type Message = { stated?: [value: number | null, at: string[], more?: { compared?: boolean; already?: boolean; quote?: string }][]; set?: Record<string, number>; whole?: boolean; unworked?: boolean };
-const stating = (m: Message): UnreadPart[] => (m.stated ?? []).map(([value, at, more], k) => ({ quote: more?.quote ?? `factor ${value ?? "x"} place ${k + 1}`, reason: "factor_stated", factor: { value, at, compared: !!more?.compared, already: !!more?.already } }));
+type Message = { stated?: [value: number | null, at: string[], more?: { compared?: boolean; quote?: string }][]; set?: Record<string, number>; whole?: boolean; unworked?: boolean };
+const stating = (m: Message): UnreadPart[] => (m.stated ?? []).map(([value, at, more], k) => ({ quote: more?.quote ?? `factor ${value ?? "x"} place ${k + 1}`, reason: "factor_stated", factor: { value, at, compared: !!more?.compared } }));
 const withValues = (table: ScarfTable, set: Record<string, number> = {}): ScarfTable => Object.entries(set).reduce((t, [path, value]) => { const [of, key] = path.split("."); return { ...t, [of]: { ...(t[of] as object | undefined), [key]: value } }; }, table);
 type Talk = { table: ScarfTable; record: ScarfRecord; ended: ScarfRecord["factors"] };
 const START: Talk = { table: {}, record: EMPTY_RECORD, ended: [] };
@@ -440,8 +440,8 @@ test("a factor in a strength or a load leaves with it, and one compared is out f
   assert.match(lineOf(strong), /^One factor of safety is counted: 1\.2 \("factor 1\.2 place 1"\), in the strength in tension of the laminate and the strength in tension of the patch\. None is on the load\. Check this/);
   assert.equal(notCounted(strong), "");
   for (const value of [600, 500]) assert.equal(notCounted(talk([{ set: { "both.tension_strength": value, "laminate.tension_strength": value } }], strong)), '1.2 ("factor 1.2 place 1")', "stated anew, the same number too");
-  const load = talk([SCARF, { stated: [[1.5, ["applied.load"], { already: true }]] }]);
-  assert.match(lineOf(load), /^One factor of safety is counted: 1\.5 \("factor 1\.5 place 1"\), already in the load, as you said\. Check this/);
+  const load = talk([SCARF, { stated: [[1.5, ["applied.load"]]] }]);
+  assert.match(lineOf(load), /^One factor of safety is counted: 1\.5 \("factor 1\.5 place 1"\), in the load\. Check this/);
   assert.equal(notCounted(talk([{ set: { "applied.load": 400 } }], load)), '1.5 ("factor 1.5 place 1")');
   const compared = talk([SCARF, { stated: [[2, [], { compared: true }], [3, [], { compared: true }]] }]);
   assert.equal(notCounted(compared), "");
@@ -494,7 +494,7 @@ test("the one line stands under every answer and every comparison, and no answer
   const t = talk([SCARF, F(1.25), F(2)]), note = t.record;
   for (const [report, table] of [[HELD.report!, HELD.scarf], [LARGEST.report!, LARGEST.scarf], [NEEDS.report!, NEEDS.scarf]] as const) for (const asks of ALL) {
     const s = scarfSaid(asks, report, table, note);
-    assert.match(s.rest[0], /^One factor of safety is counted: [\d.]+ \("factor 2 place 1"\), on the load\..*Stated and not counted: 1\.25 \("factor 1\.25 place 1"\)\. If it is meant too, the load is lower/, asks);
+    assert.match(s.rest[0], /^One factor of safety is counted: [\d.]+ \("factor 2 place 1"\), on the load\..*Stated and not counted: 1\.25 \("factor 1\.25 place 1"\)\. If it is meant too, the load is lower, and a length longer\. Is it already in the load or a strength this answer uses\? If so, say "leave it out"\./, asks);
     assert.doesNotMatch(said(s), /keeps the factor|margin of safety, with|carries your/, asks);
     if (asks !== "outside" && !/^The length depends on/.test(s.lead)) assert.match(s.lead, /^Without part of what you wrote, /, s.lead);
     assert.deepEqual(bannedIn(said(s)), []);
@@ -502,6 +502,20 @@ test("the one line stands under every answer and every comparison, and no answer
   const view = scarfCompareView(Object.values(SLOPES.compared)[0], SLOPES.scarf, null, note)!;
   assert.match(view.rest[0], /Stated and not counted: 1\.25/);
   assert.match(view.lead, /^Without part of what you wrote/);
+});
+
+test("a factor not counted is asked about, whether what was stated has it already, and only the engineer's own word settles it", () => {
+  const t = talk([SCARF, { stated: [[1.5, []]] }, { set: { "scarf.slope": 25 } }]);
+  assert.match(lineOf(t), /Is it already in the load or a strength this answer uses\? If so, say "leave it out"\./);
+  assert.doesNotMatch(lineOf(t), /as you said/);
+  for (const asks of ALL) assert.doesNotMatch(said(scarfSaid(asks, HELD.report!, t.table, t.record)), /keeps the factor|margin of safety, with|carries your/, asks);
+  const taken = takenOff("Leave it out.", t.record)!, settled = without(t.record, taken);
+  assert.equal(takenOffSaid(taken), 'Left out, as you said: the factor of safety 1.5 ("factor 1.5 place 1").');
+  assert.equal(settled.factors.length, 0);
+  assert.equal(notCounted(talk([{ stated: [[1.5, []]] }], { ...t, record: settled })), '1.5 ("factor 1.5 place 1")', "stated again, it is asked about again");
+  const two = talk([SCARF, { stated: [[1.5, []], [2, []]] }]);
+  assert.match(lineOf(two), /If they are meant too, .*Is any of them already in the load or a strength this answer uses\? If so, leave that one out, as in "leave out the 1\.5"\./);
+  assert.deepEqual(takenOff("leave out the 1.5", two.record)!.factors.map((f) => f.value), [1.5]);
 });
 
 /** Conversations made by lot, of three and four messages with other values changed in between. */
@@ -519,7 +533,7 @@ test("in 4,000 conversations made by lot, every factor stated and not counted at
       else if (kind === 2) { slope = slope / value; t = talk([{ set: { "scarf.slope": slope } }], t); }
       else if (kind === 3) { load = load / value; drop("applied.load"); t = talk([{ set: { "applied.load": load } }], t); }
       else if (kind === 4) { drop("laminate.tension_strength"); inside.push({ quote, path: "laminate.tension_strength" }); t = talk([{ stated: [[value, ["laminate.tension_strength"], { quote }]], set: { "laminate.tension_strength": 600 / value } }], t); }
-      else if (kind === 5) { inside.push({ quote, path: "applied.load" }); t = talk([{ stated: [[value, ["applied.load"], { quote, already: true }]] }], t); }
+      else if (kind === 5) { inside.push({ quote, path: "applied.load" }); t = talk([{ stated: [[value, ["applied.load"], { quote }]] }], t); }
       else { out.push(quote); t = talk([{ stated: [[value, [], { quote, compared: true }]] }, { set: { "adhesive.thickness": 0.1 + place / 100 } }], t); }
     }
     const line = notCounted(t);
@@ -529,11 +543,11 @@ test("in 4,000 conversations made by lot, every factor stated and not counted at
 });
 
 test("the line names what is counted, how many and what they come to on the load, asks the engineer to check it, and never says that all are counted", () => {
-  const two = talk([SCARF, { stated: [[1.5, ["applied.load"], { already: true }], [1.2, ["safety.factor"]]], set: { "safety.factor": 1.2 } }]);
-  assert.equal(lineOf(two), `Two factors of safety are counted: 1.2 ("factor 1.2 place 2"), on the load; 1.5 ("factor 1.5 place 1"), already in the load, as you said. On the load they come to 1.8. The loads that parts give out at, and the bond's stress, are without the one on the load. ${CHECK}`);
+  const two = talk([SCARF, { stated: [[1.5, ["applied.load"]], [1.2, ["safety.factor"]]], set: { "safety.factor": 1.2 } }]);
+  assert.equal(lineOf(two), `Two factors of safety are counted: 1.2 ("factor 1.2 place 2"), on the load; 1.5 ("factor 1.5 place 1"), in the load. On the load they come to 1.8. The loads that parts give out at, and the bond's stress, are without the one on the load. ${CHECK}`);
   const apart = talk([SCARF, { stated: [[1.5, ["safety.factor"]], [1.2, ["laminate.tension_strength"]]], set: { "safety.factor": 1.5, "laminate.tension_strength": 500 } }]);
   assert.match(lineOf(apart), /^Two factors of safety are counted: 1\.5 .*, on the load; 1\.2 .*, in the strength in tension of the laminate\. On the load that is 1\.5: one in a strength lowers that strength alone\./);
-  const open = talk([SCARF, { stated: [[1.5, ["safety.factor"]], [null, ["applied.load"], { already: true }]], set: { "safety.factor": 1.5 } }]);
+  const open = talk([SCARF, { stated: [[1.5, ["safety.factor"]], [null, ["applied.load"]]], set: { "safety.factor": 1.5 } }]);
   assert.match(lineOf(open), /One on the load has no number, so what they come to is not known\./);
   assert.match(CHECK, /^Check this against what you wrote/);
   const boasts = /\b(?:every|all|each|any|no other) (?:of (?:the|your) )?factors?\b|nothing (?:is )?left out/i;
@@ -546,7 +560,7 @@ test("the line names what is counted, how many and what they come to on the load
 });
 
 test("one factor that the words may ask for more than once is counted once, named, and gives no yes until the engineer settles it", () => {
-  const quote = "1.5 each for heat and for the fitting", twice: UnreadPart[] = [{ quote: "a factor of safety of 1.5", reason: "factor_stated", factor: { value: 1.5, at: ["safety.factor"], compared: false, already: false } }, { quote, reason: "factor_stated", factor: { value: null, at: [], compared: false, already: false, repeats: true } }];
+  const quote = "1.5 each for heat and for the fitting", twice: UnreadPart[] = [{ quote: "a factor of safety of 1.5", reason: "factor_stated", factor: { value: 1.5, at: ["safety.factor"], compared: false } }, { quote, reason: "factor_stated", factor: { value: null, at: [], compared: false, repeats: true } }];
   const at = talk([SCARF]), set = withValues(at.table, { "safety.factor": 1.5 }), t: Talk = { table: set, ...afterAnswer(at.record, twice, describes([{ path: "safety.factor" }]), set, at.table) };
   assert.match(lineOf(t), new RegExp(`^One factor of safety is counted: 1\\.5 .*Counted once, but your words may ask for a factor of safety more than once: "${quote}"\\. If they do, the load is lower`));
   assert.doesNotMatch(lineOf(t), /Stated and not counted/);

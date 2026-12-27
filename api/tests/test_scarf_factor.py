@@ -1,5 +1,5 @@
 """A stated factor of safety on a flush scarf read from the sentence (ADR-0243 amendment 5): counted once where the sentence calls a number one, refused where
-it does not, never left out in silence, and never counted on a load said to have it. The model is played by plans written here: nothing calls one."""
+it does not, never left out in silence, and never held to be in a load because words say so. The model is played by plans written here: nothing calls one."""
 
 import json
 import re
@@ -35,8 +35,8 @@ def settled(raw: dict, sentence: str, table: dict | None = None):
 
 
 def record(unread: list[dict]) -> list[tuple]:
-    """The factors on the record of a message: what each comes to, where it is counted, and whether the message says it was there already or only compares it."""
-    return [(part["factor"]["value"], part["factor"]["at"], *(word for word in ("already", "compared") if part["factor"][word])) for part in unread if part["reason"] == "factor_stated"]
+    """The factors on the record of a message: what each comes to, where it is counted, and whether the message only compares it."""
+    return [(part["factor"]["value"], part["factor"]["at"], *(["compared"] if part["factor"]["compared"] else [])) for part in unread if part["reason"] == "factor_stated"]
 
 
 def others(unread: list[dict]) -> list[dict]:
@@ -82,14 +82,14 @@ def test_a_number_not_called_a_factor_of_safety_is_refused_as_one(value):
     assert not checked.ok and any("factor of safety" in reason for reason in checked.reasons)
 
 
-def test_a_load_said_to_have_the_factor_is_not_multiplied_again():
+def test_a_load_said_to_have_the_factor_is_worked_as_the_plan_has_it_and_the_factor_named_where_it_is_not_counted():
     words = "The load is 600 N/mm, which already includes a factor of safety of 1.5. Will it hold?"
     load = said("applied.load", "600", "N/mm")
     _, _, twice = asked(words, load, said("safety.factor", "1.5"))
-    assert not twice.ok and any("in it already" in reason for reason in twice.reasons)
+    assert twice.ok and record(twice.unread) == [(1.5, ON)], twice.reasons  # reads low, and the line says that it is counted
     _, _, once = asked(words, load)
     assert once.ok, once.reasons
-    assert "safety" not in sp.worked({}, once.steps)["report"] and record(once.unread) == [(1.5, ["applied.load"], "already")]
+    assert "safety" not in sp.worked({}, once.steps)["report"] and record(once.unread) == [(1.5, [])]
     _, _, asked_for = asked("The load is 600 N/mm, which does not include the factor of safety of 1.5 yet. Will it hold?", load, said("safety.factor", "1.5"))
     assert asked_for.ok, asked_for.reasons
 
@@ -339,13 +339,10 @@ def test_a_factor_given_to_a_scarf_that_has_one_is_said_whatever_the_words(words
     assert given(words.format("1.25"))[::2] == ([(1.25, [])], pytest.approx(1000, rel=1e-3))
 
 
-def test_a_factor_the_load_or_the_strengths_have_already_is_on_the_record_there():
+def test_a_factor_worked_into_the_load_is_on_the_record_there_and_one_only_said_to_be_in_it_is_not():
     assert given("The load was 600 N/mm. Now it must hold 1.5 times the load.", said("applied.load", "= 1.5 * 600 N/mm"))[0] == [(1.5, ["applied.load"])]
-    assert given("The load of 600 N/mm already includes a factor of safety of 1.5.")[0] == [(1.5, ["applied.load"], "already")]
-    two = given("The load of 600 N/mm already includes a factor of safety of 1.5, and use another factor of safety of 2 for heat.")[0]
-    assert two == [(1.5, ["applied.load"], "already"), (2, [])]  # those words are of the one they stand beside
-    (value, at, word), = given("A factor of safety of 1.5 is already in the strengths.")[0]
-    assert (value, word) == (1.5, "already") and "adhesive.shear_strength" in at and not any(path.startswith("applied") for path in at)
+    assert given("The load of 600 N/mm already includes a factor of safety of 1.5.")[0] == [(1.5, [])]
+    assert given("The load of 600 N/mm already includes a factor of safety of 1.5, and use another factor of safety of 2 for heat.")[0] == [(1.5, []), (2, [])]
 
 
 def test_what_a_message_does_with_its_factor_is_on_the_record():
@@ -429,32 +426,103 @@ def test_a_factor_beside_an_already_of_something_else_is_counted_where_the_plan_
     assert not stands and record(unread) == [(1.5, [])]
 
 
-@pytest.mark.parametrize("words, where", [
-    ("The load is 600 N/mm, which already includes a factor of safety of 1.5.", "applied.load"),
-    ("The load of 600 N/mm already includes a factor of safety of 1.5.", "applied.load"),
-    ("The load of 600 N/mm already includes a 1.5 factor of safety.", "applied.load"),
-    ("The load includes a factor of safety of 1.5.", "applied.load"),
-    ("It must carry a load of 600 N/mm, which already includes a factor of safety of 1.5.", "applied.load"),
-    ("Does the repair hold 600 N/mm, which already includes an SF of 1.5?", "applied.load"),
-    ("The load is 600 N/mm and already includes a factor of safety of 1.5.", "applied.load"),
-    ("The load is 600 N/mm and a factor of safety of 1.5 is already in it.", "applied.load"),
-    ("A factor of safety of 1.5 is already in the load.", "applied.load"),
-    ("The factor of safety of 1.5 was included in the load.", "applied.load"),
-    ("The 1.5 factor of safety is already in the design load.", "applied.load"),
-    ("The load is already factored by 1.5.", "applied.load"),
-    ("The load of 600 N/mm has already been multiplied by a factor of safety of 1.5.", "applied.load"),
-    ("The load of 600 N/mm already includes a factor of safety of 1.5, so do not add it again.", "applied.load"),
-    ("The load of 600 N/mm already includes a factor of safety of 1.5, will it hold?", "applied.load"),
-    ("Our limit load of 1,200 N/mm already has a safety factor of 1.5 in it.", "applied.load"),
-    ("A factor of safety of 1.5 is already in the strengths.", "adhesive.shear_strength"),
-    ("The strengths already include a factor of safety of 1.5.", "adhesive.shear_strength"),
-    ("The allowables already have a safety factor of 1.5.", "adhesive.shear_strength"),
-    ("The load is 600 N/mm and the strengths already include a factor of safety of 1.5.", "adhesive.shear_strength"),
-    ("The strength of 500 MPa already includes a factor of safety of 1.5.", "adhesive.shear_strength"),
-])
-def test_a_load_or_a_strength_plainly_said_to_have_this_factor_has_it(words, where):
-    assert record(factors_said(words, table={"applied": {"load": 600}}, strengths=["adhesive.shear_strength"])[0]) == [(1.5, [where], "already")]
-    assert "in it already" in factor_stated("1.5", None, words)[1]
+# What the words say a load or a strength has in it already: plainly, of another load, of a paper about the load, taken back, of one strength alone (the reviewer's, VR-549), and 20 of the
+# same kind written before the mend was run (one of them, "1.5 in pounds", has its own test below)
+IN_IT_ALREADY = [
+    "The load is 600 N/mm, which already includes a factor of safety of 1.5.",
+    "The load of 600 N/mm already includes a factor of safety of 1.5.",
+    "The load of 600 N/mm already includes a 1.5 factor of safety.",
+    "The load includes a factor of safety of 1.5.",
+    "It must carry a load of 600 N/mm, which already includes a factor of safety of 1.5.",
+    "Does the repair hold 600 N/mm, which already includes an SF of 1.5?",
+    "The load is 600 N/mm and already includes a factor of safety of 1.5.",
+    "The load is 600 N/mm and a factor of safety of 1.5 is already in it.",
+    "A factor of safety of 1.5 is already in the load.",
+    "The factor of safety of 1.5 was included in the load.",
+    "The 1.5 factor of safety is already in the design load.",
+    "The load is already factored by 1.5.",
+    "The load of 600 N/mm has already been multiplied by a factor of safety of 1.5.",
+    "The load of 600 N/mm already includes a factor of safety of 1.5, so do not add it again.",
+    "The load of 600 N/mm already includes a factor of safety of 1.5, will it hold?",
+    "Our limit load of 1,200 N/mm already has a safety factor of 1.5 in it.",
+    "A factor of safety of 1.5 is already in the strengths.",
+    "The strengths already include a factor of safety of 1.5.",
+    "The allowables already have a safety factor of 1.5.",
+    "The load is 600 N/mm and the strengths already include a factor of safety of 1.5.",
+    "The strength of 500 MPa already includes a factor of safety of 1.5.",
+    "The limit load is 1200 N/mm. The ultimate load already includes a factor of safety of 1.5.",
+    "The limit load is 1200 N/mm. The ultimate load already has the factor of safety of 1.5 in it.",
+    "The working load is 1200 N/mm. The design load includes a factor of safety of 1.5.",
+    "The service load is 1200 N/mm. A factor of safety of 1.5 is included in the design load.",
+    "The tension load is 1200 N/mm. The shear load already includes a factor of safety of 1.5.",
+    "The factored load already includes a factor of safety of 1.5. The unfactored load is 1200 N/mm.",
+    "The load is 1200 N/mm. All loads already include a factor of safety of 1.5 except this one.",
+    "The load is 1200 N/mm. Our loads already include a factor of safety of 1.5, apart from the 1200 N/mm.",
+    "The load is 1200 N/mm. A factor of safety of 1.5 is in the load spec, so use it.",
+    "The load is 1200 N/mm. The factor of safety of 1.5 is in the load sheet you have to follow.",
+    "The load is 1200 N/mm. The factor of safety of 1.5 is in the load report.",
+    "The load is 1200 N/mm. A factor of safety of 1.5 is in the load case description, use it.",
+    "The load is 1200 N/mm. A factor of safety of 1.5 is in the design load requirements.",
+    "The load is 1200 N/mm. A factor of safety of 1.5 is included in the load requirements of the customer.",
+    "The load is 1200 N/mm. The load already includes a factor of safety of 1.5. Sorry, it does not, please add it.",
+    "The load is 1200 N/mm. The load already includes a factor of safety of 1.5, said the customer, who was mistaken.",
+    "The load is 1200 N/mm. The load already includes a factor of safety of 1.5 as a target.",
+    "The load is 1200 N/mm. A factor of safety of 1.5 is included in the load from now on.",
+    "The load is 1200 N/mm. The load has already been multiplied by 1.5 in the spreadsheet column B, 1200 N/mm is column A.",
+    "The load is 1200 N/mm. The laminate strength already includes a factor of safety of 1.5.",
+    "The load is 1200 N/mm. The compression strength already includes a factor of safety of 1.5.",
+    "The load is 1200 N/mm. The adhesive's shear strength already includes a factor of safety of 1.5.",
+    "The load is 1200 N/mm. Our stress office put a factor of safety of 1.5 in the load already.",
+    "The load is 1200 N/mm. The load you see has had its factor of safety of 1.5.",
+    "The load is 1200 N/mm. There is a factor of safety of 1.5 baked into that load.",
+    "The load is 1200 N/mm. That load carries a factor of safety of 1.5 already.",
+    "The load is 1200 N/mm. The load is inclusive of a factor of safety of 1.5.",
+    "The load is 1200 N/mm. No need to add a factor of safety of 1.5, the load has it.",
+    "The load is 1200 N/mm. The load already includes a factor of safety of 1.5, or it should.",
+    "The load is 1200 N/mm. The landing load already includes a factor of safety of 1.5, the load here is the gust load.",
+    "The load is 1200 N/mm. In the test plan the load already includes a factor of safety of 1.5.",
+    "The load is 1200 N/mm. The load already includes a factor of safety of 1.5 for the wing, this is the flap.",
+    "The load is 1200 N/mm. Next month the load already includes a factor of safety of 1.5.",
+    "The load is 1200 N/mm. The load envelope already includes a factor of safety of 1.5.",
+    "The load is 1200 N/mm. A factor of safety of 1.5 is in the load, and I want one on top too.",
+    "The load is 1200 N/mm. The peak load already includes a factor of safety of 1.5, I gave the mean load.",
+    "The load is 1200 N/mm. The strengths I gave are allowables, with a factor of safety of 1.5 taken already.",
+    "The load is 1200 N/mm. The patch strength already includes a factor of safety of 1.5, the plate's does not.",
+    "The load is 1200 N/mm. The strengths in the handbook already include a factor of safety of 1.5, mine are raw.",
+    "The load is 1200 N/mm. The load already includes the factor of safety of 1.5 that you should use.",
+    "The load is 1200 N/mm. The load limit already includes a factor of safety of 1.5.",
+]
+
+
+@pytest.mark.parametrize("words", IN_IT_ALREADY)
+def test_no_words_put_a_factor_in_a_load_or_a_strength(words):
+    """Which load is meant, and whether it still holds, is the engineer's to say: a plan may count the factor, and one that does not has it named and asked about."""
+    message = f"{words} What is the largest load it can carry?"
+    table = {"applied": {"load": 1200}, "laminate": {"tension_strength": 500}, "adhesive": {"shear_strength": 25}}
+    assert [one for one in record(factors_said(message, table=table)[0]) if one[0]] == [(1.5, [])]
+    assert [one for one in record(factors_said(message, 1.5, table=table)[0]) if one[0]] == [(1.5, ON)]
+    assert factor_stated("1.5", None, message) == (1.5, None)
+
+
+@pytest.mark.parametrize("words", IN_IT_ALREADY)
+def test_a_factor_said_to_be_in_a_load_is_in_the_answer_or_named_whichever_way_the_plan_goes(words):
+    message = words.replace("1,200", "1200").replace("600", "1200")
+    load = [said("applied.load", "1200", "N/mm")] if "1200" in message else []
+    for entries, at in ((load, []), ([*load, said("safety.factor", "1.5")], ON)):
+        sentence, raw, checked = asked(message + " What is the largest load it can carry?", *entries)
+        if not checked.ok:
+            checked = settled(raw, sentence)  # as after the model's one more try
+        if not checked.ok:  # "please add it" planned by no step: there is no answer, and the factor is on the record of a message not worked
+            assert "add it" in checked.reasons[0] and [one for one in record(sp.factors_of(sentence)) if one[0]] == [(1.5, [])]
+            continue
+        assert [one for one in record(checked.unread) if one[0]] == [(1.5, at)]
+
+
+def test_a_factor_whose_number_is_read_as_inches_is_named_and_not_counted():
+    """"1.5 in pounds", "2 in service": the number is read as a length, so the factor cannot be counted. A limit, on the safe side: the words are quoted twice."""
+    for words in ("The load already includes a factor of safety of 1.5 in pounds, not here.", "Use a factor of safety of 2 in service."):
+        _, _, checked = asked(f"The load is 1200 N/mm. {words} What is the largest load it can carry?", said("applied.load", "1200", "N/mm"))
+        assert checked.ok and record(checked.unread) == [(None, [])] and [part["reason"] for part in others(checked.unread)] == ["not_used"]
 
 
 @pytest.mark.parametrize("words", [
@@ -486,7 +554,7 @@ def test_a_load_or_a_strength_plainly_said_to_have_this_factor_has_it(words, whe
 ])
 def test_a_load_not_plainly_said_to_have_this_factor_does_not_have_it(words):
     """Asked, denied, doubted, said of another load or of the past, or asked for: a plan may count the factor, and one that does not has it named."""
-    assert record(factors_said(words, table={"applied": {"load": 600}}, strengths=["adhesive.shear_strength"])[0]) == [(1.5, [])]
+    assert record(factors_said(words, table={"applied": {"load": 600}})[0]) == [(1.5, [])]
     assert factor_stated("1.5", None, words) == (1.5, None)
 
 
@@ -559,7 +627,7 @@ def test_one_factor_that_may_be_asked_for_more_than_once_has_a_second_entry_in_i
     first, *more = [part for part in factors_said(words, 1.5, table={"safety": {"factor": 1.5}})[0]]
     assert first["factor"]["value"] == 1.5 and first["factor"]["at"] == ON and "repeats" not in first["factor"]
     again = [part for part in more if part["factor"].get("repeats")]
-    assert len(again) == 1 and again[0]["quote"] in words and again[0]["factor"] == {"value": None, "at": [], "compared": False, "already": False, "repeats": True}
+    assert len(again) == 1 and again[0]["quote"] in words and again[0]["factor"] == {"value": None, "at": [], "compared": False, "repeats": True}
 
 
 @pytest.mark.parametrize("words", [
@@ -647,7 +715,7 @@ def test_the_mark_of_a_repeat_reaches_the_page_and_no_other_factor_carries_it():
     unread, stands = later("Use a factor of safety of 1.5 each for heat and for the fitting.", "1.5")
     first, again = [UnreadPart(**part).model_dump() for part in unread]
     assert stands and "repeats" not in first["factor"] and again == {"quote": "1.5 each for heat and for the fitting", "reason": "factor_stated",
-                                                                     "factor": {"value": None, "at": [], "compared": False, "already": False, "repeats": True}}
+                                                                     "factor": {"value": None, "at": [], "compared": False, "repeats": True}}
 
 
 PHRASES = json.loads((Path(__file__).parent / "fixtures" / "scarf-factor-phrases.json").read_text(encoding="utf-8"))
