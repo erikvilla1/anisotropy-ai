@@ -202,7 +202,8 @@ def test_a_load_written_over_its_width_is_on_each_so_much():
     assert asked is None and table["layout"]["width"] == 110 and margin == pytest.approx(net(110, 9000 * 110 / 80))
 
 
-@pytest.mark.parametrize("sentence", ["Make the joint 80 mm wide. The load is 9 kN.", "The load is 9 kN on each 80 mm of width.", "The load is 9 kN on the joint, 80 mm wide."])
+@pytest.mark.parametrize("sentence", ["Make the joint 80 mm wide. The load is 9 kN.", "The load is 9 kN on each 80 mm of width.", "The load is 9 kN on the joint, 80 mm wide.", "80 mm carries 9 kN.", "The load is 9 kN/80 mm.",
+                                      "The load of 9 kN is applied to 80 mm of it."])
 def test_a_width_the_plan_leaves_out_is_asked_about_however_plainly_it_is_said(sentence):
     table, _ = joint()
     assert told(sentence + ASK, [NINE], table)[0] == WHICH

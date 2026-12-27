@@ -93,6 +93,8 @@ _ABOUT_WIDTH = re.compile(rf"\b(?:width|wide|wider|narrow\w*|across|(?:edge|side
 _LAID = re.compile(rf"\b(?:over|on|across|through|for|at|into|along)\s+(?:(?:about|only|just|nearly)\s+)?(?:an?\s+(?:width\s+of\s+)?|(?:the|this|all)\s+(?:(?:middle|{WIDE_PARTS}['’]s?)\s+)?|its\s+)?$", re.I)
 _LAID_ENDS = re.compile(r"^\s*(?:[.,;?!)]|$|(?:of\s+)?(?:width|plate|joint)\b)", re.I)
 
+_STROKE = re.compile(r"\d\s*[kM]?(?:N|lbf?|kips?)\s*/\s*((\d+(?:\.\d+)?)\s*(mm|cm|m|in))\b", re.I)
+
 # the one answer that is worked: the joint's width and the whole load on it, from the start of a sentence to its end. "@w" is a length, "@f" a force, "@s" a stress, "@x" any other number
 _WHOLE_JOINT = r"(?:it|(?:the|our)\s+(?:(?:whole|bolted)\s+)*(?:joint|lap|splice)|(?:the|both)\s+(?:two\s+)?plates)"
 _CARRIES = r"(?:(?:must|has\s+to|have\s+to|needs?\s+to)\s+)?(?:carr(?:y|ies)|takes?|holds?)"
@@ -249,9 +251,15 @@ def _changed(sentence: str, places: list[Written], held: float) -> bool:
     return False
 
 
+def _over(sentence: str) -> list[Written]:
+    """The lengths that a load is written over with a stroke, "9 kN/80 mm", which are no numbers of their own to `written_in`."""
+    return [Written(m.start(1), m.end(1), *_measured(m[3], float(m[2])), float(m[2])) for m in _STROKE.finditer(sentence)]
+
+
 def _of_a_width(sentence: str, place: Written) -> bool:
     before, after = sentence[:place.start], sentence[place.stop:]
-    laid = _LAID.search(before) and _LAID_ENDS.match(after) and any(w.quantity in ("force", "line") for w in written_in(sentence))
+    forces = [w for w in written_in(sentence) if w.quantity in ("force", "line")]
+    laid = _LAID.search(before) and _LAID_ENDS.match(after) and forces or any(w.quantity == "force" for w in written_in(_clause(sentence, place)[0]))  # "80 mm carries 9 kN"
     return whole_width(sentence, place) or _on_each(sentence, place) or each_width(sentence, place) or bool(laid or _ABOUT_WIDTH.search(before[max([m.end() for m in _ENDS.finditer(before)], default=0):]) or _ABOUT_WIDTH.search(_clause(sentence, place)[0]))
 
 
@@ -296,7 +304,7 @@ def another_width(entries: list[dict[str, Any]], sentence: str, table: dict[str,
         path, mm = str(entry.get("path")), _length(entry)
         kind = "load" if path.startswith("applied.") else "width" if path == "layout.width" else "other"
         taken[kind] += [w.value if w.quantity else w.bare for w in written_in(str(entry["worked"]).split("=")[0])] if entry.get("worked") else [mm] if mm is not None else []
-    for w in written_in(sentence):
+    for w in [*written_in(sentence), *_over(sentence)]:
         if w.quantity != "length" or _alike(w.value, held) or any(_alike(w.value, mm) for mm in judged + taken["width"]) or _another(sentence, w) or not _of_a_width(sentence, w):
             continue
         if any(_alike(w.value, mm) for mm in taken["other"]) and not whole_width(sentence, w) or _on_each(sentence, w) and any(_alike(v, one) for v in (w.value, w.bare) for one in taken["load"]):
