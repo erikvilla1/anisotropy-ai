@@ -1372,6 +1372,8 @@ export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_re
  * (`DAILY_LIMIT_REASON` in api/src/anisotropy_api/assistant.py): the page then reads with its own patterns until midnight UTC. */
 export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for this sign-in is reached";
 export type UnreadPart = { quote: string; reason: (typeof UNREAD_REASONS)[number];
+  /** what a later message may state that settles a `no_factor`: any factor of safety, or this one alone; absent, only the whole joint stated anew */
+  settled_by?: "factor" | number | null;
   /** what a scarf's values have to be, by path and in its own units, for a number left out to be used (ADR-0243 amendment 6); not there where that cannot be told */ needs?: Record<string, number[]>;
   /** with `factor_stated` alone: what it comes to, the scarf's values it is in, by path, and whether it is only compared or the message says it was there already */
   factor?: { value: number | null; at: string[]; compared: boolean;
@@ -2127,7 +2129,7 @@ export type PartPullMesh = { size_mm: number; rows?: number; elements: number; s
  * each moved support's curve, `stages` the curve's named points in the order they are reached, and `meshes` the three meshes the
  * largest force was read on. `says` is the answer's own account. */
 export type PartProgressive = { law: string; raised?: string; first_failure_factor: number | null; ultimate_factor: number | null;
-  ultimate_settled?: boolean; meshes_settled?: boolean; stopped?: string; events: PartPlyEvent[]; events_not_listed?: number;
+  ultimate_settled?: boolean; meshes_settled?: boolean; break_starts_at_one_place?: boolean; may_read_high_measured_percent?: number | null; stopped?: string; events: PartPlyEvent[]; events_not_listed?: number;
   moved?: PartPulled[]; stages?: { what: string; move_mm: number; force_n: number; when?: string }[];
   first_fibre_failure?: (PartPullPoint & { ply: number; angle_degrees: number; mode: string; when?: string }) | null;
   force_fell?: boolean; followed_down_to?: number | null; meshes?: PartPullMesh[]; elements_too_long?: number; element_needed_mm?: number | null;

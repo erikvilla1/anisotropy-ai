@@ -13,7 +13,7 @@ to each example (POST /v1/repairs/analyze, with no run id) and, with --solve, th
 /v1/repairs/solve) and its bond followed until it lets go (POST /v1/repairs/bond, ADR-0140), their run times fixed so the files do
 not change from run to run; with --plies, the flush example carried until its plies and its bond cannot hold the load (GET
 /v1/repairs/plies/{job}, ADR-0141), on the run's own mesh and on one a step finer. For the repair's chat (ADR-0136) it also
-holds two changes previewed on the flush example (POST /v1/repairs/changes: each step 0.5 in long, and a step added), a sweep of
+holds three changes previewed on the flush example (POST /v1/repairs/changes: each step 0.5 in long, a step added, a load), a sweep of
 its step length to a load (POST /v1/repairs/sweeps, with no check) and, with --solve, what the solved slice of that sweep's
 pick says of it (the answer's `check`).
 
@@ -28,6 +28,7 @@ from pathlib import Path
 from anisotropy_engine.library import library_core, library_material, list_datasets
 from anisotropy_engine.repair import (RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change, repair_from_dict,
                                       repair_report, repair_standing, repair_views, solve_needs, sweep_repair)
+from anisotropy_engine.repair.repair_file import RANGED
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "api" / "src"))  # the agents' files are read by the standard library alone (ADR-0185)
@@ -36,10 +37,11 @@ EXAMPLES = {"example": ROOT / "engine" / "examples" / "example-patch-repair.toml
             "external": ROOT / "engine" / "examples" / "example-external-patch-repair.toml"}
 OUT = ROOT / "lib" / "repair-choices.json"
 FIXTURES = ROOT / "tests" / "fixtures" / "repair"
-# The chat's fixtures: the plan's own words, "make each step 0.5 in" and "add a step", and a sweep to a load between the limit loads
+# The chat's fixtures: the plan's own words, "make each step 0.5 in" and "add a step", a load as the page writes "2 kN/cm" (amendment 16), and a sweep to a load between the limit loads
 # of a 3 mm and a 4 mm step, so the pick is not the range's first value.
 CHANGES = {"example-change": {"action": "set", "quantity": "step_length", "value": 0.5, "unit": "in"},
-           "example-step-change": {"action": "add_steps", "count": 1}}
+           "example-step-change": {"action": "add_steps", "count": 1},
+           "example-load-change": {"action": "set", "quantity": "load", "value": 200, "unit": "N/mm"}}
 SWEEP = {"quantity": "step_length", "start": 3, "end": 25, "unit": "mm", "load": 230, "load_unit": "N/mm"}
 
 
@@ -65,7 +67,8 @@ def choices() -> dict:
             continue
         if record.ply_thickness_m:
             materials.append({"id": material_id, "name": record.name, "strengths": record.lamina.strengths is not None, "woven": record.woven})
-    return {"example": example("example"), "external": example("external"), "materials": materials}
+    return {"example": example("example"), "external": example("external"), "materials": materials,
+            "ranged": sorted(RANGED)}  # what may be stated with a low and a high (ADR-0141 amendment 14)
 
 
 def text() -> str:
@@ -114,12 +117,12 @@ def plies(name: str, finer: int = 0, earlier: list[dict] | None = None) -> dict:
     steps finer, as the job's tool picks it. With `earlier` (the jobs on the coarser meshes, finer 2 only), the run joins them as
     the last of a study and says how far the load may still move (ADR-0141 amendment 7). Each run takes minutes, so they are
     written only with `--plies` or `--settle`."""
-    from anisotropy_fea.repair_plies import MESH_STEP, SHORTEN, STAGES, headline, longest_element, plies_report, run_plies, with_earlier
+    from anisotropy_fea.repair_plies import MESH_STEP, SHORTEN, STAGES, headline, longest_element, plies_report, run_lower, with_earlier
 
     data = example(name)
     repair = repair_from_dict(data)[0]
     size = MESH_STEP ** finer * SHORTEN * longest_element(repair) if finer else None
-    report = plies_report(run_plies(repair, element_size_m=size, units=data["units"]), data["units"])
+    report = plies_report(run_lower(repair, element_size_m=size, units=data["units"]), data["units"])
     sys.stdout.write(f"{name}, {finer} finer: {report['model']['elements']} elements, {report['model']['seconds']:.0f} s\n")
     report["model"]["seconds"] = (260.0, 420.0, 540.0)[finer]
     if earlier:

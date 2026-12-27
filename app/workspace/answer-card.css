@@ -48,6 +48,9 @@
 .ac-fold ul { font-size: 13px; }
 .ac-values { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 6px 0; font-size: 13px; }
 .ac-values > div { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 16px; }
+.ac-used { margin-top: 12px; }
+.cv-chat .ac .ac-used > p { font-size: 13px; font-weight: 500; color: #cfcfcf; }
+@container (min-width: 700px) { .ac-used > .ac-values { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; } .ac-used > .ac-values > div { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); } }
 .ac-values dt { color: #a0a0a0; }
 .ac-values dd { margin: 0; color: #cfcfcf; }
 .ac-working + .ac-working { margin-top: 14px; }

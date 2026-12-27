@@ -51,7 +51,7 @@ type Repairing = Designing & { analyze?: Record<string, unknown> };
 
 /** The API as the page meets it: the part read, each plan in turn, its approval, the solve (or the design, or the repair) started and
  * polled to its end, and the repair page's hand calculation of a repair opened there. */
-async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing,
+async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown> | Record<string, unknown>[], polls = part.polls, design?: Designing,
   repair?: Repairing, damage?: Damaging): Promise<Asked> {
   const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [], redrawings: [], drawings: [], damages: [], states: [] };
   let polled = 0, designPolled = 0, repairPolled = 0, damagePolled = 0;
@@ -73,7 +73,7 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       asked.plans.push(request.postDataJSON());
       return json(plans[Math.min(asked.plans.length, plans.length) - 1]);
     }
-    if (/^\/v1\/part-plans\/[^/]+\/approve$/.test(path)) { asked.approvals.push(request.postDataJSON()); return json(approval); }
+    if (/^\/v1\/part-plans\/[^/]+\/approve$/.test(path)) { asked.approvals.push(request.postDataJSON()); return json(Array.isArray(approval) ? approval[Math.min(asked.approvals.length, approval.length) - 1] : approval); }
     const step = /^\/v1\/part-plans\/[^/]+\/steps\/(\d+)$/.exec(path);
     if (step) { asked.steps.push({ n: Number(step[1]), body: request.postDataJSON() }); return json((approval as { plan: unknown }).plan); }
     if (path === "/v1/part-solves" && request.method() === "POST") {
@@ -394,7 +394,7 @@ test("a strip pulled to failure shows its force against its move with the stages
   await expect(solveStep).toContainText("Followed to failure: largest force on S2 36,510 N at a move of 3.131 mm; first ply failure at 17,370 N at a move of 1.411 mm; the largest force has not settled");
 
   // the answer leads with the largest force and the first ply failure, and says that the largest force has not settled
-  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes. It may read high, as the break starts at one place.");
   await expect(page.getByTestId("part-answer-largest")).toHaveText("Largest force on S236,510 N at a move of 3.131 mm");
   await expect(page.getByTestId("part-answer-stiffness")).toHaveText("Stiffness at the start12,310 N/mm");
   await expect(page.getByTestId("part-progressive-unsettled")).toContainText("the largest force has not settled");
@@ -1327,6 +1327,73 @@ test("damage the API refuses at its start (422) says its sentence in the chat, r
   await expect(page.getByTestId("part-damage-views")).toHaveCount(0);
 });
 
+/** A second plan on the damaged panel, and its approval: a new layup alone, or with a solve of the part after it. */
+const LAID = DAMAGE_APPROVAL.setup.regions[0];
+const RELAID = { ...DAMAGE_APPROVAL.setup, regions: [{ ...LAID, plies: LAID.plies.map((p: object) => ({ ...p, material: "as4-8552" })) }] };
+const LAY_AGAIN = { ...DAMAGE_PLAN.steps[0], line: "Lay up W1 with AS4 / 8552 [45/-45/0/90]2s", quote: "AS4/8552 [45/-45/0/90]2s" };
+const relaid = (solves: boolean) => {
+  const steps = [LAY_AGAIN, ...(solves ? [{ ...DAMAGE_PLAN.steps[3], n: 2 }, { ...planner("part-plan-proposed").steps[4], n: 3 }] : [])];
+  const plan = { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000003", ask: `Lay up W1 with AS4/8552 [45/-45/0/90]2s${solves ? " and solve it" : ""}`, steps, done: [] };
+  return { plan, approval: { ...DAMAGE_APPROVAL, setup: RELAID, plan: { ...plan, state: solves ? "running" : "done", approved_at: DAMAGE_APPROVAL.plan.approved_at,
+    steps: steps.map((s) => ({ ...s, state: s.tool === "solve" ? "planned" : "done" })) } } };
+};
+const DAMAGED_KN = kN(DAMAGE_STATES[1].carries.factor);
+async function damagedThen(page: Page, next: { plan: { ask: string }; approval: Record<string, unknown> }, last?: { plan: unknown; approval: Record<string, unknown> }) {
+  const asked = await api(page, DAMAGED_PANEL, [DAMAGE_PLAN, next.plan, ...(last ? [last.plan] : [])], [DAMAGE_APPROVAL, next.approval, ...(last ? [last.approval] : [])],
+    PANEL.polls, undefined, undefined, { polls: DAMAGE.polls, fields: DAMAGE.fields });
+  await drop(page, "panel.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, DAMAGE_PLAN.ask);
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-damage-answer")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN);
+  await say(page, next.plan.ask);
+  await page.getByTestId("plan-approve").click();
+  await expect.poll(() => asked.approvals.length).toBe(2);
+  return asked;
+}
+
+test("a damaged part whose layup changed shows none of the old loads as its own: the card, the model, the tree and the details wait for a new solve, and the old answer says it is old (ADR-0237 amendment 1)", async ({ page }) => {
+  const next = relaid(false);
+  const again = { plan: { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000004", ask: "Work the damage again" }, approval: { ...DAMAGE_APPROVAL, setup: RELAID } };
+  const asked = await damagedThen(page, next, again);
+  if (process.env.PART_SHOTS) await page.screenshot({ path: `${process.env.PART_SHOTS}/damage-layup-changed.png` });
+  await expect(page.getByTestId("part-damage-stands")).toHaveText("Not solved since the change of material. The loads of the damaged part were worked before it, so they are not shown here. Ask to work the damage again.");
+  await expect(page.getByTestId("part-stage")).not.toContainText(DAMAGED_KN);
+  await expect(page.getByTestId("part-card-answer")).not.toContainText(DAMAGED_KN);
+  await expect(page.getByTestId("part-damage-views")).toHaveCount(0);
+  await expect(page.getByTestId("part-damage-section")).toHaveCount(0);
+  await expect(page.getByTestId("part-damage-note")).toContainText("Not solved since the change of material.");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-place", "W1 100,40,0 24"); // the damage itself is still the part's
+  await expect(page.getByTestId("part-tree-damage")).toContainText("24 mm across, 4 plies deep");
+  await expect(page.getByTestId("part-tree-damage")).not.toContainText("Step patch");
+  await expect(page.getByTestId("cv-badge")).toHaveText("Ready to solve");
+  await expect(page.getByTestId("project-status")).toContainText("Not solved since the change of material.");
+  await expect(page.getByTestId("part-damage-answer").getByTestId("part-damage-old")).toHaveText("Worked before the change of material: these are not the loads of the part as it is now.");
+  // worked again, the answer is the part's again, and the first one still says it is old
+  await say(page, again.plan.ask);
+  expect(asked.plans[2].damaged).toEqual(DAMAGE_PLAN.steps[4].damage);
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
+  await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);
+  await expect(page.getByTestId("part-damage-views")).toBeVisible();
+});
+
+test("a plain solve of a damaged part says the damage is not in it, on the card, in the tree, the details and the chat (ADR-0237 amendment 1)", async ({ page }) => {
+  const asked = await damagedThen(page, relaid(true));
+  await expect.poll(() => asked.solves.length).toBe(1);
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used", { timeout: 30_000 });
+  if (process.env.PART_SHOTS) await page.screenshot({ path: `${process.env.PART_SHOTS}/damage-plain-solve.png` });
+  const words = "The damage is left out of this answer: 24 mm across on W1 (Skin panel). What is shown is the part without it. Ask to work the damage for the load the damaged part carries.";
+  await expect(page.getByTestId("part-damage-stands")).toHaveText(words);
+  await expect(page.getByTestId("project-status")).toHaveText("Solved without the damage. Ask to work the damage for the load the damaged part carries.");
+  await expect(page.getByTestId("part-tree-damage")).toContainText("24 mm across, 4 plies deep");
+  await expect(page.getByTestId("part-tree-damage")).toContainText("Not in the answer shown");
+  await expect(page.getByTestId("part-damage-without")).toContainText("Without the damage: this run is of the part as undamaged.");
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("part-details").getByTestId("part-damage-left-out")).toHaveText(words);
+});
+
 /** Pictures of the part's page beside the wing's at the same window sizes, for a review: taken only when PART_SHOTS names the folder they
  * go to. Each page is shown as an engineer leaves it: the part solved, the wing worked on its example. */
 test("a flat panel is offered the plate engine: the server states it as a plate, the plate's own check and run follow, and its results sit in the details", async ({ page }) => {
@@ -1415,6 +1482,7 @@ test("a part whose setup bonds walls is offered the joint's hand calculation: th
   const worked = page.getByTestId("part-joint-worked");
   await expect(worked).toBeVisible();
   await expect(worked.getByTestId("part-joint-headline")).toContainText("its elastic limit is");
+  await expect(worked.getByTestId("part-joint-no-factor")).toHaveText("No factor of safety is in these numbers. To count yours, multiply the load you apply by it.");
   await expect(worked.getByTestId("part-joint-line")).toHaveCount(1);
   await expect(worked.getByTestId("part-joint-left-out")).toContainText("Poisson's ratio");
   // the page sent the model and its setup as it holds them, then the server's table unchanged to the joint's own route

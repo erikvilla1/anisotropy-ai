@@ -55,6 +55,8 @@ from .abaqus_coupon import NotABuildScript, coupon_data
 from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware, is_batch_person
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
+from .kept_loads import SAYS as KEPT_LOAD_SAYS
+from .kept_loads import unwarned, with_the_warning
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
@@ -119,7 +121,7 @@ from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part, solver_faults
+from . import airfoil_library, case_records, design_find, design_library, older_runs, past_jobs, rebuilt_part, solver_faults
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
@@ -2007,6 +2009,8 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
         except (KeyError, OSError, ValueError, PermissionError) as exc:
             print(f"{job.inputs.get('kind')} {job.id}: its result could not be read: {exc}", flush=True)
             message, result = unread, None
+        if unwarned(result):  # kept from before its breaking load said that it may read high (ADR-0205 amendment 10)
+            result, message = with_the_warning(result), "; ".join(said for said in (message, KEPT_LOAD_SAYS) if said)
         standing = result.get("standing") if isinstance(result, dict) else None
         if isinstance(standing, dict):  # the FEA agent's rules for the situations its own checks found (ADR-0186 amendment 2)
             result = {**result, "standing": {**standing, "skills": _skills_on(standing.get("situations"))}}
@@ -4163,6 +4167,11 @@ def coupon_job_file(job_id: uuid.UUID, key: str, request: Request, name: Downloa
         filename = _download_name(name, path.suffix) or f"{alias}{path.suffix}"
         return Response(neutral_deck(path.read_text(encoding="utf-8"), NEUTRAL_DECKS[alias]), media_type=content_type(path),
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    if key == "explanation":  # an older run's is put right as it is read, so it comes from here and not from the store
+        explanation = _job_json_or_none(jobs, job, key)
+        if explanation is not None and (read := _explanation_as_read(jobs, job, explanation)) is not explanation:
+            saved = _download_name(name, ".json")
+            return JSONResponse(read, headers={"Content-Disposition": f'attachment; filename="{saved}"'} if saved else None)
     stored = job.stored.get(key)
     if name is not None and stored is not None:
         _download_name(name, Path(stored).suffix or (".zip" if key == "package" else ""))
@@ -4218,6 +4227,27 @@ def _job_json(jobs: CouponJobs, job: Job, key: str, what: str) -> dict:
         raise HTTPException(status_code=409, detail=f"the file {key} of coupon job {job.id} is not readable yet: {exc}") from exc
 
 
+def _job_json_or_none(jobs: CouponJobs, job: Job, key: str) -> dict | None:
+    """One JSON file of a job, or None when it cannot be read now: the route that serves the file then says why."""
+    try:
+        read = _job_json(jobs, job, key, "no file")
+    except Exception as exc:
+        print(f"coupon job {job.id}: its {key} could not be read: {getattr(exc, 'detail', exc)}", flush=True)
+        return None
+    return read if isinstance(read, dict) else None
+
+
+def _explanation_as_read(jobs: CouponJobs, job: Job, explanation: dict) -> dict:
+    """A job's explanation as every reader is given it: an older run's place of its largest ply stresses put right (`older_runs`)."""
+    def fields() -> dict | None:
+        try:
+            return json.loads(jobs.output_file(job, "fields").read_text(encoding="utf-8"))
+        except Exception as exc:  # whatever the store or the file raises, the explanation still opens, with no place named
+            print(f"coupon job {job.id}: its fields could not be read for the place of its largest stresses: {exc}", flush=True)
+            return None
+    return older_runs.explanation_as_read(explanation, fields)
+
+
 @app.post(COUPON_JOBS + "/{job_id}/at", response_model=PlaceResponse)
 def coupon_job_at(job_id: uuid.UUID, asked: PlaceRequest, request: Request) -> PlaceResponse:
     """A job's result read at a place named in words (ADR-0181): a point, a height through the laminate, points along a line or out
@@ -4270,7 +4300,7 @@ def explain_coupon_job(job_id: uuid.UUID, problem: ExplainRequest, actor: Actor,
     model itself, has changed (amendment 3)."""
     jobs = _coupon_jobs(request)
     job = _known_job(request, jobs, job_id)
-    explanation = _job_json(jobs, job, "explanation", "no explanation")
+    explanation = _explanation_as_read(jobs, job, _job_json(jobs, job, "explanation", "no explanation"))
     facts, sentences = explanation.get("facts", {}), list(explanation.get("sentences", []))
     checklist = _job_json(jobs, job, "checklist", "no setup check") if problem.kind == "setup" else None
     template = list(explanation.get("setup_sentences", [])) if problem.kind == "setup" else sentences
@@ -4287,7 +4317,10 @@ def explain_coupon_job(job_id: uuid.UUID, problem: ExplainRequest, actor: Actor,
         if kept is not None:
             return kept
         draft = _billed(calls, assistant.explain_setup(checklist, template) if problem.kind == "setup" else assistant.explain_result(facts, template))
-        return ExplainResponse(run_id=None, job_id=str(job_id), kind=problem.kind, writer=draft.writer, model=draft.model, prose=list(draft.prose),
+        prose = list(draft.prose)
+        if problem.kind == "result" and (note := facts.get("ext_note")) and note not in prose:  # an older run's, which a model may leave out
+            prose.append(note)
+        return ExplainResponse(run_id=None, job_id=str(job_id), kind=problem.kind, writer=draft.writer, model=draft.model, prose=prose,
                                withheld=draft.withheld, reason=draft.reason, facts=facts if problem.kind == "result" else {"checklist": checklist})
 
     return _deliver(request, response, actor, receipt, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
@@ -5703,7 +5736,7 @@ def _coupon_run_of(request: Request, engine, row, content: dict[str, Any]) -> tu
         if job is None:
             continue
         try:
-            sheet = json.loads(jobs.output_file(job, "explanation").read_text(encoding="utf-8")).get("facts")
+            sheet = _explanation_as_read(jobs, job, json.loads(jobs.output_file(job, "explanation").read_text(encoding="utf-8"))).get("facts")
         except (KeyError, OSError, ValueError, PermissionError, AttributeError) as exc:
             print(f"coupon job {job.id}: its fact sheet could not be read for a report: {exc}", flush=True)
             continue
@@ -5879,11 +5912,11 @@ def a_reports_pdf(project_id: uuid.UUID, report_id: uuid.UUID, actor: Actor, req
 JOINT_PLANS = "/v1/workspace/joint-plans"
 
 
-def _joint_answers(request: Request, engine, actor: str, ask: str) -> list[tuple[str, str]]:
+def _joint_answers(request: Request, engine, actor: str, ask: str, kind: str = "joint") -> list[tuple[str, str]]:
     """The questions asked back of this sentence, each with what the engineer sent after it (ADR-0184 amendment 48). None where they cannot be read:
     nothing is then taken for an answer, and what is in doubt is asked again."""
     try:
-        return questions_answered(engine, "joint", _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, ask)
+        return questions_answered(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, ask)
     except SQLAlchemyError:
         return []
 
@@ -6024,7 +6057,7 @@ def plan_a_bolted_joint(problem: BoltedPlanRequest, actor: Actor, request: Reque
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise HTTPException(status_code=422, detail=UNREADABLE_BOLTED) from exc
         return _plan_and_keep(request, actor, engine, problem.ask, kind="bolted", project_id=None, base=bolted_planner.bolted_digest(table),
-                              make=lambda assistant: bolted_planner.make_bolted_plan(assistant, problem.ask, table, calls), calls=calls,
+                              make=lambda assistant: bolted_planner.make_bolted_plan(assistant, problem.ask, table, calls, _joint_answers(request, engine, actor, problem.ask, "bolted")), calls=calls,
                               specialist=bolted_planner.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=BOLTED_PLANS)

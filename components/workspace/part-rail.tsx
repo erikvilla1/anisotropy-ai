@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { partTree } from "@/lib/one-tree";
-import { damageTree, damageWaiting } from "@/lib/part-damage";
+import { damageTree, damageWaiting, notSince } from "@/lib/part-damage";
 import { DRAWN_FILE_NAME } from "@/lib/part-start";
 import { REBUILT_WITHIN_MM } from "@/lib/rebuilt-part";
 import { ModelTree, type TreeNames } from "./one-tree";
@@ -20,8 +20,11 @@ const NAMES: TreeNames = { geometry: { list: "part-tree-walls", row: "data-wall"
  * the approved plans left, each with where it came from, then what a plan proposes and nobody approved yet. It changes only by a plan
  * approved in the chat. */
 export function PartRail() {
-  const { map, file, setup, check, sources, proposals, libraryDesign, damage, takeDesign, leaveDesign } = usePart();
-  const damaged = useMemo(() => damageTree(damage ? { asked: damage.asked, result: damage.job.result, inches: damage.said.inches } : null, damageWaiting(proposals), map), [damage, proposals, map]);
+  const { map, file, setup, check, sources, proposals, libraryDesign, damage, damageApart, takeDesign, leaveDesign } = usePart();
+  // damage whose answer is not the one shown stays listed, and says so; its patch, sized for the part as it was, does not (ADR-0237 amendment 1)
+  const damaged = useMemo(() => damageTree(damageApart?.is === "left_out" ? { ...damageApart, result: null, note: "Not in the answer shown" }
+    : damage ? { asked: damage.asked, result: damageApart ? null : damage.job.result, inches: damage.said.inches, note: damageApart?.is === "changed" ? notSince(damageApart.what) : null }
+      : null, damageWaiting(proposals), map), [damage, damageApart, proposals, map]);
   const tree = useMemo(() => (map ? partTree({ map, setup, check, fileName: file?.name ?? null, drawn: file?.name === DRAWN_FILE_NAME, sources, proposals, design: libraryDesign, damage: damaged }) : null),
     [map, setup, check, file, sources, proposals, libraryDesign, damaged]);
   if (!tree) {

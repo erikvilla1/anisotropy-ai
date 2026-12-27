@@ -7,11 +7,13 @@ import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading } from "../../lib/studio-api";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
-import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
+import { aboutAnswer, checkTitle, unreadWords, unusedLine } from "../../lib/chat-about";
+import { otherCaseLines, solvedCase } from "../../lib/other-case";
+import { caseSentence, solvedForFields } from "../../lib/solved-for";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine } from "../../lib/result-failure";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine } from "../../lib/result-failure";
 import { summaryAnswer } from "../../lib/result-summary";
 import { readQa } from "../../lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "../../lib/trust-answer";
@@ -69,15 +71,16 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-wide-hole", "repair-unbalanced", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-wide-hole", "repair-unbalanced", "repair-range", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its bond
  * cannot hold the load, on two meshes, ADR-0141, and "repair-settled" the same settled on three, ADR-0141 amendment 7, and
- * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-wide-hole" a hole so wide that the whole
- * panel sets the load, amendment 13, and "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
+ * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a break over the middle of the hole, amendment 15, "repair-wide-hole" a hole so wide that the whole
+ * panel sets the load, amendment 13, "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12, and "repair-range" a patch on top whose adhesive's
+ * fracture energy in shear is stated from a low to a high, amendment 14; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
  * "cad-plate" a flat plate, "cad-tabs" a coupon with bonded tabs and "cad-open-hole" an open-hole coupon (ADR-0089 amendment 9);
  * `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149), then the wing's CAD assistant (page "cad-wing", the example wing; `routeWingCadAsk` in
@@ -321,11 +324,11 @@ const WING_ANSWERS: Record<string, { report: WingReport; wing: WingDescription }
  * bonded on top, the flush example with its bond followed until it lets go (ADR-0140), and the same carried until its plies and its
  * bond cannot hold the load, on its own mesh and a finer one (ADR-0141), as the page holds them when a message is answered. */
 const repairFile = (name: string) => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf8"));
-const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string, settled = false): RepairHeld => {
+const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string, settled = false, finer = true): RepairHeld => {
   const found = repairFile(answer);
   return { repair: found.repair, report: found.report, slice: solve ? repairFile(solve).report : null, sliceStale: false, needs: found.needs,
     bond: bond ? repairFile(bond).report : null, bondStale: false, bondNeeds: found.bond_needs ?? null,
-    plies: plies ? repairFile(plies).report : null, pliesFiner: plies ? repairFile(`${plies}-finer`).report : null,
+    plies: plies ? repairFile(plies).report : null, pliesFiner: plies && finer ? repairFile(`${plies}-finer`).report : null,
     pliesSettle: plies && settled ? repairFile(`${plies}-settle`).report : null, pliesStale: false, pliesNeeds: found.ply_needs ?? null };
 };
 /** The example's own answer with its crack in the bond given a share of its strength (ADR-0141 amendment 10): the words are what is tried. */
@@ -338,6 +341,11 @@ function panelSets(held: RepairHeld): RepairHeld {
   const load = held.plies && { ...held.plies.load, why: "panel", panel: { load: held.plies.load.not_held as number, line: 45, width: 91 } };
   return { ...held, plies: held.plies && { ...held.plies, unsettled: undefined, load: load! }, pliesFiner: null };
 }
+/** The example's own answer as one that breaks over the middle of the hole (ADR-0141 amendment 15): the words are what is tried. */
+function breaksOverHole(held: RepairHeld): RepairHeld {
+  const load = held.plies && { ...held.plies.load, middle_break: true };
+  return { ...held, plies: held.plies && { ...held.plies, load: load! }, pliesFiner: null };
+}
 /** The example as a laminate that is not balanced is answered (ADR-0141 amendment 12): the engine's words, which its own tests hold. */
 const A_BALANCED = { path: "laminate.layup", words: "a balanced laminate, with as many plies at each angle as at its opposite, since this run keeps the "
   + "laminate from shearing, and one that is not balanced shears as it is pulled and carries less" };
@@ -349,8 +357,10 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
   "repair-plies": repairHeld("example-answer", "example-solve", "example-bond", "example-plies"),
   "repair-settled": repairHeld("example-answer", "example-solve", "example-bond", "example-plies", true),
   "repair-thin-bond": coarseForCrack(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
+  "repair-middle-break": breaksOverHole(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-wide-hole": panelSets(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-unbalanced": unbalanced(repairHeld("example-answer")),
+  "repair-range": repairHeld("external-range-answer", undefined, undefined, "external-range-plies", false, false),
 };
 type BoltedAsk = { route: "general" | "bolted-plan" | "bolted-unread" };
 /** The bolted joint's page (ADR-0236): the values its conversation holds, as the API left them. */
@@ -552,7 +562,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: brought, pull, picked: picked >= 0 ? picked : null,
     ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
-      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, facts: !!results?.facts, api: true, modelReads,
+      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields, {}, brought || question.page === "past"), facts: !!results?.facts, api: true, modelReads,
       onPlate: (plateToSetUp(question.page) || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
       about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
@@ -565,7 +575,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
 }
 
 /** What the chat says: the heading and the lines under it, as the page prints them, and what it read. */
-export type Said = { kind: string; heading: string; lines: string[]; data: Record<string, unknown> };
+export type Said = { kind: string; heading: string; lines: string[]; data: Record<string, unknown>; /** What the chat says before the heading: the case a coupon's or a plate's value is of. */ opening?: string };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}): Said => ({ kind, heading, lines, data });
 
@@ -612,6 +622,14 @@ function firstSolved(answer: Said, s: Scene): Said {
 
 /** The page's own answer to a message on a scene, and the route it took: no model writes any of it. */
 export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
+  const answer = answerOf(text, s, routed), line = s.fields && OF_A_RESULT.has(answer.kind) ? solvedForFields(s.fields) : null;
+  const opening = line && answer.kind !== "pull" ? caseSentence(s.fields!, printed, answer.heading) : null;
+  return line ? { ...answer, lines: [...answer.lines, line], ...(opening ? { opening } : {}) } : answer; // as render in coupon-chat.tsx (ADR-0099 amendments 19 and 20)
+}
+/** The answers that hold the result they were read from, under which the chat says the case it was solved for. */
+const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place"]);
+
+function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
   switch (routed.route) {
     case "start-over": return said("said", "A new coupon");
     case "model-file": { // as answerModelFile in coupon-chat.tsx: fixed words, and one button per file offered
@@ -626,6 +644,10 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     case "about": {
       const answer = aboutAnswer(routed.topic, text, { form: s.form, results: !!s.fields, readOnly: s.state.readOnly });
       return said("about", answer.title, answer.lines, { topic: routed.topic });
+    }
+    case "other-case": { // as answerOtherCase in coupon-chat.tsx: what the result is for, and the change to say
+      const answer = otherCaseLines(routed.other, s.state.readOnly);
+      return said("said", answer.title, answer.lines);
     }
     case "pull": { // as answerPull in coupon-chat.tsx: the pull's own numbers, spoken of as a model
       const words = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
@@ -678,21 +700,21 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       const lines = failureLines(found, printed, text);
       const confirmed = confirmsFailure(text, found, printed) && lines.confirmed !== null;
       const data = { criterion: found.row.criterion, confirmed, element: found.row.label.split(".").pop(), plies: [found.row.ply], marked: true };
-      const margin = marginNote(text, found, printed);
-      const decides = decidesNote(text);
+      const level = judged(text, found, printed, s.state.before), margin = level.margin;
+      const decides = decidesNote(text, found);
       // as the failure card in coupon-chat.tsx: a plate's first failure at a held edge or region is said so, by whichever criterion was
       // asked for (ADR-0108 amendment 6)
       const held = found.row.held ? [found.row.held] : [];
       // and an answer beside a hole that is not known from its mesh says why, under the held edge (ADR-0030 amendments 12 and 13)
       // a criterion asked that the result does not hold is said so under the card (coupon-chat.tsx, `chat-failure-missing`)
       const missing = found.missing ? [missingLine(found.missing)] : [];
-      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(decides ? [decides] : []), ...missing];
-      if (confirmed) return said("failure", "Yes", [lines.confirmed!, ...facts], data);
+      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(level.basis ? [level.basis] : []), ...(decides ? [decides] : []), ...missing];
+      if (confirmed) return said("failure", "Yes", [...level.first, lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No
-      if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [lines.confirmed, ...facts], data);
-      const verdict = failureVerdict(text, found);
-      if (verdict) return said("failure", verdict, [`${lines.headline}, ${lines.loading.charAt(0).toLowerCase()}${lines.loading.slice(1)}`, ...(lines.applied ? [lines.applied] : []), ...facts], data);
-      return said("failure", lines.headline, [lines.loading, ...(lines.applied ? [lines.applied] : []), ...facts], data);
+      if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [...level.first, lines.confirmed, ...facts], data);
+      const verdict = failureVerdict(text, found, printed);
+      if (verdict) return said("failure", verdict, [...level.first, `${lines.headline}, ${lines.loading.charAt(0).toLowerCase()}${lines.loading.slice(1)}`, ...(lines.applied ? [lines.applied] : []), ...facts], data);
+      return said("failure", lines.headline, [...level.first, lines.loading, ...(lines.applied ? [lines.applied] : []), ...facts], data);
     }
     case "element": {
       const answer = describeElement(s.fields!, routed.element === "last" ? s.state.about : routed.element, s.picked);
@@ -706,7 +728,8 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     }
     case "read-only": return s.past ? said("said", "A past run is shown as it was solved") : said("said", "An imported model is read as it stands");
     // the setup check answers; on the page set up and checked it is ready, and a setup not yet checked is checked first
-    case "ready": return s.state.ready ? said("check", checkTitle(true, 0, true), [], { ready: true }) : said("said", "Checking the setup");
+    case "ready": if (routed.unused) return said("check", "The setup is checked as it stands", [unusedLine(routed.unused)]);
+      return s.state.ready ? said("check", checkTitle(true, 0, true), [], { ready: true }) : said("said", "Checking the setup");
     case "plate-edit": { // as editPlateBy in coupon-chat.tsx: a tension coupon is carried over first, the test's grips kept
       const over = s.form.test === PLATE_TEST ? null : plateFromCoupon(s.form, null);
       const edit = readPlateEdit(text, over?.form ?? s.form, over?.lists ?? emptyPlate(), []);
@@ -721,7 +744,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       return said("said", heading, [term.here], { term: term.id });
     }
     case "run": return said("said", "Running the analysis");
-    case "check": return said("said", "Checking the setup");
+    case "check": return routed.unused ? said("check", "The setup is checked as it stands", [unusedLine(routed.unused)]) : said("said", "Checking the setup");
     case "full-form": return said("said", "All inputs");
     // a coupon that holds the engineer's work asks first, with one tap to go (switch-ask.tsx); a blank one opens the section at once. A
     // wing opens its own page under FEA, and no message goes with it (ADR-0118 amendment 1)
@@ -778,6 +801,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
   let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk | ScarfAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
+  const before: string[] = []; // what the engineer said to the wing or the coupon before this message (wing-chat.tsx, coupon-chat.tsx, ADR-0099 amendment 22)
   let worked: WingSaid | null = null; // the wing's last answer with a working, which "show me the working" shows again (wing-chat.tsx, ADR-0160)
   for (const text of [...(question.after ?? []), question.ask]) {
     if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
@@ -843,7 +867,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       if (view) { last = { route: "joint-view", said: said("said", `Opens ${view === "chat" ? "the chat" : view.toUpperCase()}`), routed: routeJointAsk(text, modelReads) }; continue; }
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
-        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text)
+        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text, JOINT_HELD.joint)
           : routed.route === "joint-place" ? jointAtPlace(text) : jointHelp();
       last = { route: routed.route, said: said(shown.kind, shown.heading, shown.lines, { asks: (shown as { asks?: string }).asks }), routed };
       continue;
@@ -852,7 +876,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       const routed = routeWingAsk(text, modelReads);
       const shown = WING_ANSWERS[question.page];
       // one change to try (ADR-0165): as suggestFor in wing-chat.tsx, the card of the API's answer for the wing on the page
-      const answer: WingSaid = routed.route === "wing-suggest" ? wingSuggested(question.page) : workingAgain(routed, worked) ?? wingAnswer(routed, shown.report, shown.wing);
+      const answer: WingSaid = routed.route === "wing-suggest" ? wingSuggested(question.page) : workingAgain(routed, worked, before) ?? wingAnswer(routed, shown.report, shown.wing, before);
+      before.push(text);
       if (answer.working) worked = answer;
       last = { route: routed.route, said: answer, routed };
       continue;
@@ -882,6 +907,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       last = { route: routed.route, said: startAnswer(routed), routed };
       continue;
     }
+    s.state = { ...s.state, before: [...before] }; // what was said before it, as coupon-chat.tsx passes it (ADR-0099 amendment 22)
+    before.push(text);
     const routed = routeMessage(text, s.state);
     const answer = firstSolved(pageAnswer(text, s, routed), s);
     if ((routed.route === "value" || routed.route === "follow-up") && (answer.kind === "values" || answer.kind === "extremes")) {
@@ -938,7 +965,7 @@ function expected(e: Expected, answer: Said): string[] {
 /** The rules every answer keeps, whatever was asked and whoever read it. */
 function rules(question: Question, answer: Said): string[] {
   const out: string[] = [];
-  const text = [answer.heading, ...answer.lines].join("\n");
+  const text = [...(answer.opening ? [answer.opening] : []), answer.heading, ...answer.lines].join("\n");
   // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100); a
   // point read ("how far does this point move?") adds a place to read the answer at and changes no model (ADR-0171 amendment 3); a part
   // opened as the open-hole coupon goes to the FEA page and changes nothing on the part (ADR-0171 amendment 6); values compared and a formula written leave the joint as

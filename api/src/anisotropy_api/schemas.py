@@ -1146,13 +1146,14 @@ class UnreadPart(Contract):
 
     quote: str
     reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated"]
+    settled_by: Literal["factor"] | float | None = None  # for no_factor: this very factor of safety stated later, or any one; None, only the whole joint stated anew
     needs: dict[str, list[float]] | None = None  # what the scarf's values have to be for the number to be used (ADR-0243 amendment 6)
     factor: FactorStated | None = None  # with `factor_stated` alone: what it comes to and where it is counted
 
     @model_serializer(mode="wrap")
     def _only_what_is_told(self, handler: Any) -> dict[str, Any]:
-        """No `needs` and no `factor` where none is told, so every other plan's words stay as they were."""
-        return {key: value for key, value in handler(self).items() if value is not None or key not in ("needs", "factor")}
+        """No `needs`, no `factor` and no `settled_by` where none is told, so every other plan's words stay as they were."""
+        return {key: value for key, value in handler(self).items() if value is not None or key not in ("needs", "factor", "settled_by")}
 
 
 class ProposalResponse(Contract):

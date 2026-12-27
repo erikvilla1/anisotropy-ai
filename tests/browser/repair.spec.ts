@@ -22,9 +22,9 @@ const PLIES = read("example-plies"), PLIES_FINER = read("example-plies-finer");
 // and the run two steps finer that joins the two as the last of a study (ADR-0141 amendment 7)
 const PLIES_SETTLE = read("example-plies-settle");
 const SETTLED = "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,164, 1,178 and 1,189 N/mm: about 11 % of the load on the finest may still move with the mesh.";
-// the chat's (ADR-0136): the engine's previews of two changes, its sweep of the step length to a load, and what the solved slice of
+// the chat's (ADR-0136): the engine's previews of three changes, its sweep of the step length to a load, and what the solved slice of
 // that sweep's pick says of it, as the API puts the two together
-const STEP_CHANGE = read("example-step-change"), LENGTH_CHANGE = read("example-change"), SWEEP = { ...read("example-sweep"), check: read("example-sweep-check") };
+const STEP_CHANGE = read("example-step-change"), LENGTH_CHANGE = read("example-change"), LOAD_CHANGE = read("example-load-change"), SWEEP = { ...read("example-sweep"), check: read("example-sweep-check") };
 /** One change to try for the flush example (ADR-0165 amendment 1), as the API answers it: the engine's pick, written by scripts/repair-choices.py. */
 const SUGGESTION = read("example-suggestion");
 /** A search of the flush example (ADR-0209), as the API answers it: written by scripts/make-optimization-exam-fixtures.py. */
@@ -847,7 +847,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
     "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in patch ply 4 (45°), 37.41 mm from the middle.",
     "4,555 of the 6,322 elements of ply are cracked along the fibres, 41 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
   ]);
-  await expect(lines).toContainText("What gives is the plies: no part of the bond has parted at that load.");
+  await expect(lines).toContainText("What gives is not settled by this run: at that load 15.12 mm of the bond is past its strength and still carrying, none has parted");
   await expect(page.getByTestId("repair-plies-mesh")).toHaveText("This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
   await expect(page.getByTestId("repair-plies-not")).toHaveText("Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated.");
   const rows = page.getByTestId("repair-plies-table").locator("tbody tr");
@@ -896,7 +896,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   const fibres = await ask(page, "do the fibres break");
   await expect(fibres.getByTestId("repair-chat-heading")).toHaveText("Yes: fibres are broken in 13 elements at 1,164 N/mm");
   const first = await ask(page, "does the bond fail before the plies?");
-  await expect(first.getByTestId("repair-chat-heading")).toHaveText("No: the plies give first in this model; no bond has parted");
+  await expect(first.getByTestId("repair-chat-heading")).toHaveText("This run does not settle which gives first");
   const verdict = await ask(page, "is it strong enough?");
   await expect(verdict.getByTestId("repair-chat-heading")).toHaveText("This page gives no strength or verdict");
   await expect(verdict).toContainText("With the plies damaging as well, this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high.");
@@ -929,6 +929,39 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect.poll(() => carries.length).toBe(4);
   expect((carries[3].repair?.applied as Record<string, unknown>).load).toBe(120);
   await expect(page.getByTestId("repair-plies-short")).toContainText("Carried with the plies damaging:");
+});
+
+test("a value nobody measured takes a low and a high, which are sent with the repair, and its load is then said from the low to the high (ADR-0141 amendment 14)", async ({ page }) => {
+  const sent = await playRepairs(page);
+  await openExample(page);
+  const id = "repair-adhesive-shear-energy", value = ANSWER.repair.adhesive.shear_energy as number;
+  await page.getByTestId(`${id}-range`).click();
+  await page.getByTestId(`${id}-low`).fill(String(value / 2));
+  await expect(page.getByTestId(`${id}-range`)).toContainText("Give both, as numbers.");
+  await page.getByTestId(`${id}-high`).fill(String(value * 0.9));
+  await expect(page.getByTestId(`${id}-range`)).toContainText("The value must be between its low and its high.");
+  await page.getByTestId(`${id}-high`).fill(String(value * 2));
+  await expect(page.getByTestId(`${id}-range`).getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => (sent.at(-1)?.repair as Record<string, unknown> | undefined)?.range).toEqual({ "adhesive.shear_energy": [value / 2, value * 2] });
+  // the run's own answer with a made-up low and high round it
+  const run = { path: null, ended: "closed", why: "held", gives: "bond", onset: 80, patch_off: { load: 600, after: 590 }, of_mesh: false, elements: 1, element_size: 1, seconds: 1 };
+  const end = { path: null, open: false, of_mesh: false };
+  const range = { values: [{ path: "adhesive.shear_energy", name: "the adhesive's fracture energy in shear", low: value / 2, stated: value, high: value * 2, unit: "N/mm" }],
+    runs: [{ ...run, which: "low", held: 700, not_held: 710 }, { ...run, which: "high", held: 1300, not_held: 1310, gives: "plies" }],
+    low: { ...end, which: "low", held: 700 }, high: { ...end, which: "high", held: 1300 }, moves: 0.52, missed: 0, decides: ["adhesive.shear_energy"], patch_off: { load: 600, after: 590 }, onset: 80 };
+  if (process.env.SHOTS) await page.locator("#panel-repair-adhesive").screenshot({ path: `${process.env.SHOTS}/0-fields.png` });
+  carry.looks = 0;
+  carry.done = () => ({ ...PLIES, report: { ...PLIES.report, range } });
+  await page.getByTestId("repair-plies-here").click();
+  await expect(page.getByTestId("repair-plies-short")).toContainText("this mesh gives 700 to 1,300 N/mm in this model. It rests on the adhesive's fracture energy in shear: until it is measured, go by the low load, 700 N/mm, the lowest of the runs made, with the adhesive's fracture energy in shear at its low");
+  await expect(page.getByTestId("card-verdict")).toContainText("Past its first limit at 100 N/mm.");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/1-page.png` });
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("repair-plies-range")).toContainText("at its low value");
+  await expect(page.getByTestId("repair-plies-order")).toContainText("The earliest the patch starts to come off, over the low and the high stated, is between 590 and 600 N/mm.");
+  const said = await ask(page, "what is the largest load it carries");
+  await expect(said.getByTestId("repair-chat-heading")).toHaveText("This mesh gives 700 to 1,300 N/mm in this model");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/2-details.png` });
 });
 
 test("settling a break-set load on three meshes carries it one step finer first when no such run is done, then two steps finer (ADR-0141 amendment 7)", async ({ page }) => {
@@ -1162,6 +1195,37 @@ test("“add a step” and “make each step 0.5 in” are previewed by the engi
   const vague = await ask(page, "thicker bondline");
   await expect(vague).toContainText("To what value?");
   expect(changes).toHaveLength(3);
+});
+
+test("a load keeps the unit it is written in: 2 kN/cm is previewed as 200 N/mm, 3 kN/cm is judged at 300 N/mm, and 2 kN is asked about (ADR-0136 amendment 16)", async ({ page }) => {
+  const sent = await playRepairs(page);
+  chat.change = () => ({ status: 200, body: LOAD_CHANGE });
+  await openExample(page);
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const worked = sent.length;
+  // a question is judged at the load it names, on the right side of the limit
+  const past = await ask(page, "is it still elastic at 3 kN/cm?");
+  await expect(past.getByTestId("repair-chat-heading")).toHaveText("No, by hand: past its elastic limit at 300 N/mm");
+  await expect(past).toContainText("237.1 N/mm");
+  // a whole force is no load per width: no Yes or No, nothing sent, and the page asks
+  const force = await ask(page, "is it still elastic at 2 kN?");
+  await expect(force.getByTestId("repair-chat-heading")).not.toHaveText(/^(?:Yes|No)\b/);
+  await expect(force).toContainText("“2 kN” is a whole force");
+  const asked = await ask(page, "set the load to 2 kN");
+  await expect(asked).toContainText("“2 kN” is a whole force, and the load here is a force for each unit of width.");
+  await expect(asked.getByTestId("repair-preview-table")).toHaveCount(0);
+  await expect(asked.getByTestId("repair-apply")).toHaveCount(0);
+  expect(changes).toHaveLength(0);
+  // a load per width in a unit the engine has no name for is sent in one it has, and the preview shows the engine's own numbers
+  const set = await ask(page, "set the load to 2 kN/cm");
+  await expect(set).toHaveAttribute("data-kind", "preview");
+  expect(changes).toHaveLength(1);
+  expect(changes[0].change).toEqual({ action: "set", quantity: "load", value: 200, unit: "N/mm" });
+  await expect(set.getByTestId("repair-preview-words")).toHaveText(LOAD_CHANGE.words);
+  await expect(set.getByTestId("repair-preview-table").locator("tbody tr", { hasText: /^Load/ })).toHaveText("Load (N/mm)100200");
+  expect(sent.length).toBe(worked); // nothing changes before Apply
+  await set.getByTestId("repair-apply").click();
+  await expect.poll(() => (sent.at(-1)?.repair as { applied?: { load?: number } } | undefined)?.applied?.load).toBe(200);
 });
 
 test("a search for better repairs offers what it found in rank with the first limit and the width, previews the first, and Apply works it (ADR-0209)", async ({ page }) => {

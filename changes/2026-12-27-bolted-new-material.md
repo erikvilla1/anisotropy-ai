@@ -1,0 +1,2 @@
+Fixed: A bolted joint's plate or bolt given another material no longer keeps the strengths of the one before: they are dropped and the new ones are asked for before a failure load is given, also where the change names the material in a word we do not know, and the plan names the strengths that stay (ADR-0236 amendment 8, proposed).
+Fixed: A bolted strength worked from a lowering keeps its working in the answer when the engineer says that it still holds for a new material, and when another plate or a patch is given it (ADR-0236 amendment 14, proposed).

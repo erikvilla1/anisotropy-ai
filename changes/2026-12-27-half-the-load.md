@@ -1,0 +1,1 @@
+Fixed: a question with a number said in words, as "a factor of safety of two and a half" or "one and a half times the load", is answered at that number on every page, no longer at half the load; a number that can't be read is asked for (ADR-0099 amendment 21).
