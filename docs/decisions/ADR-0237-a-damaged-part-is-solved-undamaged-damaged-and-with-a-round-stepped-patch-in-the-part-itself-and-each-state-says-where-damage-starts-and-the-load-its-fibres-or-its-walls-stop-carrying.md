@@ -138,4 +138,4 @@ Without a patch, damage through the wall was right; damage part of the way throu
 
 **Rejected.** Reading the plies a set distance from a step's end, as the fibres are read beside a hole: no test gives that distance for a step. A solid model of the whole place: minutes to hours a run.
 
-**Evidence.** `fea/tests/test_damaged_part.py` holds the length to the beam on an elastic foundation and a repair whose single ply ends at a step to rows four times shorter, within 3 %.
+**Evidence.** `fea/tests/test_damaged_part.py` holds the length to the beam on an elastic foundation and a repair whose single ply ends at a step to rows four times shorter, within 3 %. The published panel of this record, repaired, now reads 4,900 microstrain at the adhesive's elastic limit and 11,070 at the fibres' break, where it read 4,980 and 11,420; it broke at 7,777, still between the two.

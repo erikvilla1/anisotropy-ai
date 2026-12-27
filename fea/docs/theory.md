@@ -2299,7 +2299,7 @@ A laminate whose load no fibres hold, as $`[\pm 45]`$ pulled along 0, carries it
 
 **A pressure** is worked while the undamaged wall leaves its plane by less than half its thickness at the load it carries. Past that a wall held at its edges carries by stretching, which none of these solves follow, and the part is refused.
 
-A published panel (DOT/FAA/TC-24/38, Section 2.2.2: 40 by 24 in, 19 plies, a 3.50 in hole, a stepped patch 12.00 in across), with the library's IM7/8552 for its material, which the report does not give: damaged, its fibres break at 5,580 microstrain, where the report puts notched structure at 4,000 to 6,000; repaired, the adhesive reaches its elastic limit at 4,980 and the fibres break at 11,420, and the panel broke at 7,777. All of it is checked in `fea/tests/test_damaged_part.py`.
+A published panel (DOT/FAA/TC-24/38, Section 2.2.2: 40 by 24 in, 19 plies, a 3.50 in hole, a stepped patch 12.00 in across), with the library's IM7/8552 for its material, which the report does not give: damaged, its fibres break at 5,580 microstrain, where the report puts notched structure at 4,000 to 6,000; repaired, the adhesive reaches its elastic limit at 4,900 and the fibres break at 11,070, and the panel broke at 7,777. All of it is checked in `fea/tests/test_damaged_part.py`.
 
 Not in it: damage at an edge, a support or a load, on a curved wall or in two places; plies that part round the damage; the load the bond lets go at; fatigue, moisture and temperature.
 
