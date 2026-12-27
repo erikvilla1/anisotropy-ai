@@ -32,7 +32,7 @@ const NO_CHANGE = [
 /** The words that only name a load, or load the repair to it: beside the load itself they are one phrase with it ("with a load of", "if I pull
  * it to", "once the load goes up to"). None of them says anything else of a repair. */
 const LOADS_IT = new Set(("someone somebody anyone if when once even suppose with under at to up by for of a an the its it that this i we you they load loads loaded loading pull pulls pulled pulling tension force applied stated "
-  + "design limit proof ultimate working service is are was were be been goes go went rises rise raise raises raised increase increases increased take takes taken took put puts apply applies "
+  + "design limit proof ultimate working service is are was were be been goes go went rises rise from raise raises raised lower lowers lowered reduce reduces reduced decrease decreases decreased drop drops dropped fall falls fell grow grows grew change changes changed increase increases increased take takes taken took put puts apply applies "
   + "reaches reach gets get becomes became repair panel strip just only about around now").split(" "));
 const AFTER_LOAD = /^(?:\s+(?:of\s+)?(?:(?:the|its|that|this)\s+)?(?:applied\s+|stated\s+)?(?:loads?|pull|tension|force)\b|\s+(?:is\s+)?(?:on|to)\s+(?:it|the\s+(?:repair|panel|strip))\b|\s+applied\b|\s+instead\b)+/i;
 /** What is joined to a load in the same condition: "if the load is 200 N/mm and there is no cover ply" states two things, and the load is
@@ -41,11 +41,16 @@ const JOINED = /^\s*,?\s*(?:and|but|while|plus)\s+(?:also\s+)?(?!(?:if|when|with
 /** The text without the load it names, where the answer is given at that load or is one itself: the load, or the multiple of it, with the
  * whole phrase that names it. What else stands there is still read. */
 function withoutLoad(text: string): string {
-  // a stress is no load of a repair, whose load is one per width: kept from the reader of loads, which takes any
-  let out = withoutLevel(withoutFactors(text).replace(/(\d\s*-?\s*)([gmk]pa|[mk]?psi|[mk]si)\b/gi, "$1stress$2")).replace(/(\d\s*-?\s*)stress(?=[gmk]pa|[mk]?psi|[mk]si)/gi, "$1");
+  // a stress and a length are no load of a repair, whose load is one per width: kept from the reader of loads, which takes any
+  let out = withoutLevel(withoutFactors(text).replace(/(\d\s*-?\s*)([gmk]pa|[mk]?psi|[mk]si|mm|cm|inch(?:es)?|mils?|µm)\b/gi, "$1stress$2")).replace(/(\d\s*-?\s*)stress(?=[gmk]pa|[mk]?psi|[mk]si|mm|cm|inch|mil|µm)/gi, "$1");
   for (const found of [...out.matchAll(/¤+/g)].reverse()) {
     let at = found.index, end = at + found[0].length;
-    for (let word = /([a-z]+)\s*$/i.exec(out.slice(0, at)); word && LOADS_IT.has(word[1].toLowerCase()); word = /([a-z]+)\s*$/i.exec(out.slice(0, at))) at = word.index;
+    const cut = /\b(?:load|pull|tension|force)\s+(?:(?:is|was|gets|got)\s+)?cut\s+(?:down\s+)?to\s*$/i.exec(out.slice(0, at)); // a load cut, never the cut of the repair
+    if (cut) at = cut.index;
+    const names = (): void => { for (let word = /([a-z]+)\s*$/i.exec(out.slice(0, at)); word && LOADS_IT.has(word[1].toLowerCase()); word = /([a-z]+)\s*$/i.exec(out.slice(0, at))) at = word.index; };
+    names();
+    const was = /\bfrom\s+\d[\d.,]*\s*$/i.exec(out.slice(0, at)); // "lower the load from 300 to 200 N/mm": the load it was
+    if (was) { at = was.index; names(); }
     end += AFTER_LOAD.exec(out.slice(end))?.[0].length ?? 0;
     const opens = /^\s*(?:if|when|once|with|suppose)\b/i.exec(out.slice(at, end))?.[0].trim(), joined = opens ? JOINED.exec(out.slice(end)) : null;
     const left = out.slice(end + (joined?.[0].length ?? 0));
