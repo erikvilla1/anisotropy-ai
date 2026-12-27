@@ -2,7 +2,7 @@
  * or answered by the engine (ADR-0001); this file words, orders and picks, and computes nothing else. Pure, so `tests/bolted.test.ts` holds it. */
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import type { Improved } from "./improve";
-import { shown, unitText } from "./repair";
+import { REPAIR_UNIT_LABELS, shown, unitText, type RepairUnits } from "./repair";
 
 export type BoltedSide = "inner" | "outer";
 export type BoltedTable = { units?: string } & Record<string, unknown>;
@@ -386,16 +386,17 @@ export function rowsTable(report: BoltedReport): { caption: string; head: string
 /** What the calculation is, in the small line under the answer. */
 export const boltedMethod = (report: BoltedReport): string => ["Hand calculation", ...(report.shared === "equal" ? ["bolts sharing the load alike"] : []), ...(report.stiffness ? [`each bolt a spring, ${report.stiffness.words}`] : []), "static load in tension"].join(" · ");
 
-const PLATE_VALUES: [string, string, keyof ReturnType<typeof unitsOf>][] = [["thickness", "thickness", "length"], ["edge_distance", "last holes to its own end", "length"], ["modulus", "modulus", "stress"], ["tension_strength", "strength in tension", "stress"],
+const PLATE_VALUES: [string, string, keyof ReturnType<typeof unitsOf>][] = [["thickness", "thickness", "length"], ["edge_distance", "last holes to its own end", "length"], ["modulus", "modulus", "modulus"], ["tension_strength", "strength in tension", "stress"],
   ["bearing_strength", "strength in bearing", "stress"], ["shear_strength", "strength in shear", "stress"], ["concentration", "stress concentration, as stated", "none"], ["material", "material", "none"]];
 const VALUES: [string, string, string, keyof ReturnType<typeof unitsOf>][] = [
-  ["bolt", "diameter", "Bolts: diameter", "length"], ["bolt", "hole_diameter", "Bolts: hole diameter", "length"], ["bolt", "modulus", "Bolts: modulus", "stress"], ["bolt", "shear_strength", "Bolts: shear strength", "stress"],
+  ["bolt", "diameter", "Bolts: diameter", "length"], ["bolt", "hole_diameter", "Bolts: hole diameter", "length"], ["bolt", "modulus", "Bolts: modulus", "modulus"], ["bolt", "shear_strength", "Bolts: shear strength", "stress"],
   ["layout", "pitch", "Spacing across the load", "length"], ["layout", "width", "Whole width", "length"], ["layout", "edge_distance", "Last holes to the plate's end", "length"], ["layout", "side_distance", "Holes to the plate's side", "length"],
   ["patch", "hole_diameter", "Hole the patch covers: diameter", "length"]];
-const unitsOf = (report: BoltedReport) => ({ ...unitOf(report), none: "" });
+/** With the unit a modulus is stated in, which the report does not name: Msi beside ksi, GPa beside MPa. */
+const unitsOf = (report: BoltedReport, table: BoltedTable) => ({ ...unitOf(report), modulus: (REPAIR_UNIT_LABELS[table.units as RepairUnits] as { modulus: string } | undefined)?.modulus ?? "", none: "" });
 /** Every value stated, in words, in the order an engineer states them. */
 export function boltedValues(table: BoltedTable, report: BoltedReport): { is: string; value: string }[] {
-  const units = unitsOf(report), out = [{ is: "Bolts work in", value: `${report.shear} shear` }];
+  const units = unitsOf(report, table), out = [{ is: "Bolts work in", value: `${report.shear} shear` }];
   const group = (name: string) => (table[name] ?? {}) as Record<string, unknown>;
   const add = (is: string, value: unknown, unit: string) => { if (typeof value === "number") out.push({ is, value: withUnit(shown(value, 6), unit) }); else if (typeof value === "string") out.push({ is, value }); };
   for (const side of ["inner", "outer"] as const) for (const [key, words, unit] of PLATE_VALUES) {
