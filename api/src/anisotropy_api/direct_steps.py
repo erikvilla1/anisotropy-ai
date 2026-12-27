@@ -17,7 +17,7 @@ from typing import Any
 from .bolted_words import _BOLT, _BOLTS_COUNTED, _IN_ALL, Written, _alike, _clause, _numbers_said, factor_written
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Row
 from .worked_values import NONE, SAID, NotWorked, _read, unit_of
-from .direct_loads import whole
+from .direct_loads import shared_by_all, whole
 
 _dim = lambda force, length: (Fraction(force), Fraction(length), Fraction(0))  # noqa: E731
 Known = Callable[[float, Any], frozenset[str]]  # the entries of the solvers called that hold a number of the message
@@ -94,7 +94,9 @@ def on_what(places: list[Written], sentence: str, dims: Any) -> str | None:
     said = set()
     for place in places:
         clause = _clause(sentence, place)
-        if _EACH_BOLT.search(clause.text) or _ANY_BOLT.search(clause.text) and re.match(r"\s*(?:each|apiece)\b", clause.after, re.I):
+        if dims == FORCE and not _EACH.search(clause.text) and not _IN_PART.search(clause.text) and shared_by_all(place, sentence):
+            said.add(WHOLE)
+        elif _EACH_BOLT.search(clause.text) or _ANY_BOLT.search(clause.text) and re.match(r"\s*(?:each|apiece)\b", clause.after, re.I):
             said.add(None if re.search(r"\bhalf\b", clause.text, re.I) else BOLT)
         elif dims == LINE:
             said.add(None if not whole(place, sentence, False, True) or re.search(r"\bhalf\b|\b(?:each|every|either)\s+(?!(?:unit|mm|cm|m|in|inch|millimet\w+|met\w+)\b)", clause.text, re.I) else WIDTH)
