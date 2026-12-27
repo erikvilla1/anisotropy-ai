@@ -12,7 +12,7 @@ and a layup of more or fewer plies keeps the ply's thickness, not the laminate's
 import copy
 
 from .joint import FORCE_UNITS, STRAIN_UNITS, MissingValues, _degrees, _layup, _name, _number, _tidy
-from .plies import DIRECTIONS, LAMINATE_KEYS, PLIES_CRITERIA, PLY_ELASTIC, PLY_EXPANSION, PLY_STRENGTHS, RESULTANTS, SECTIONS, STRAIN_LIMITS, STRAINS, STRESSES, STRIP_KEYS, WAYS, force_unit, plies_report
+from .plies import DIRECTIONS, LAMINATE_KEYS, PLIES_CRITERIA, PLY_ELASTIC, PLY_EXPANSION, PLY_STRENGTHS, RESULTANTS, SECTIONS, STRAIN_LIMITS, STRAINS, STRESSES, STRIP_KEYS, WAYS, force_unit, plies_left, plies_report
 from .units import UNIT_SYSTEMS, to_si, units_of
 
 COMPARED = 12
@@ -112,7 +112,7 @@ def _value(path: str, entry: dict, units: str) -> object:
 
 def describe_plies(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The laminate a description gives, as a new table: each entry a path (`plies_path`), a value and the unit it was written in. `whole` starts
-    from none, keeping only the units; otherwise what is not stated is kept. A load of 0 takes that load off."""
+    from none, keeping only the units; otherwise what is not stated is kept. A load of 0 takes that load off, and a strain of 0 beside another is held."""
     stated: dict[tuple[str, str], dict] = {}
     for entry in entries:
         path = plies_path(entry.get("path"))
@@ -180,26 +180,30 @@ def _laminate(table: dict, row: dict) -> None:
         table["laminate"] = held | row
 
 
+def _axis(loads: dict, way: str) -> str:
+    """The axis a direction is about: its own, or y for a pull or a push where no load acts along x ("80 MPa of compression across it")."""
+    acts = {_ALONG.get(key) for key in loads}
+    return "y" if way in ("tension", "compression") and "x" not in acts and "y" in acts else _AXIS[way]
+
+
 def _directed(loads: dict, way: str, stated: bool) -> dict:
     """The loads with the direction said of them: a pull or a push turns the one along its axis, and one that no load stated acts along is refused, since the
-    load would be worked as another. `stated`: whether the numbers were stated with the direction, or stood before it."""
-    axis = _AXIS[way]
-    if way in ("tension", "compression") and "x" not in {_ALONG.get(key) for key in loads}:
-        axis = "y"  # "80 MPa of compression across it", the only load there is to push
+    load would be worked as another. `stated`: whether the numbers were stated with the direction or after it, or stood before it."""
+    axis = _axis(loads, way)
     turned = [key for key in loads if _ALONG.get(key) == axis]
     if not turned:
-        raise ValueError(f"The load is said to act {_WORDS[way]}, and the one stated in numbers does not ({', '.join(_LABELS.get(key, key) for key in loads)}): state its size in that direction. A total force is along x")
+        raise ValueError(f"The load is said to act {_WORDS[way]}, and the one stated in numbers does not ({', '.join(_LABELS.get(key, key) for key in loads)}): state its size in that direction, or its direction anew. A total force is along x, and a load that only bends has none")
     if way == "shear":
         return loads
     sign = DIRECTIONS[way][1]
     if stated and sign > 0 and any(loads[key] < 0 for key in turned):
         raise ValueError(f"The load is said to act {_WORDS[way]}, and its number is below zero, which is a push: state one of them")
-    return loads | {key: sign * abs(loads[key]) for key in turned}
+    return loads | {key: sign * abs(loads[key]) for key in turned if loads[key]}
 
 
 def _load(table: dict, loads: dict) -> None:
     """The load a description states over the one held: one of another way takes the held one off, and a pushed one is kept below zero. A direction is kept
-    only while no load is stated in numbers, whose signs are their direction, and the first number stated after it takes it."""
+    only while no load is stated in numbers, whose signs are their direction, and the first ones stated after it are read as if it were said with them."""
     if not loads:
         return
     held, way = dict(table.get("applied") or {}), loads.pop("direction", None)
@@ -210,14 +214,17 @@ def _load(table: dict, loads: dict) -> None:
     section = {key: row[key] for row in (held, loads) for key in ("section",) if key in row}
     before = {key: value for key, value in held.items() if key != "section"}
     now = {key: value for key, value in loads.items() if key != "section" and value != 0}
+    if set(now) & set(WAYS["strain"]):
+        now = {key: value for key, value in loads.items() if key != "section"}  # a strain of nought beside another holds the laminate, and is no load taken off
+    if way is None and asked and any(value == 0 and _ALONG.get(key) == _AXIS[asked] for key, value in loads.items()):
+        asked = None  # no load in that direction, after all
     if ways:
-        if now and way:
-            now = _directed(now, way, True)
-        elif now and asked and not set(now) <= {"Mx", "My", "Mxy"} and not any(value < 0 for value in now.values()):
-            now = _directed(now, asked, False)  # "in compression", and then how much
-        else:  # a load that was a push stays one when only its size is stated
-            pushed = {_ALONG[key] for key, value in before.items() if key in _ALONG and value < 0} - {"xy"}
-            now = {key: -abs(value) if _ALONG.get(key) in pushed else value for key, value in now.items()}
+        said = way or asked  # "in compression", and how much, in one message or in two
+        # a load that was a push stays one when only its size is stated
+        pushed = {_ALONG[key] for key, value in before.items() if key in _ALONG and value < 0} - {"xy", said and _axis(now, said)}
+        now = {key: -abs(value) if value and _ALONG.get(key) in pushed else value for key, value in now.items()}
+        if now and said:
+            now = _directed(now, said, True)
         before = {key: value for key, value in before.items() if key in WAYS[ways[0]] and key not in loads}
     if way and before and not now:
         before = _directed(before, way, False)
@@ -246,6 +253,9 @@ def plies_words(table: dict, entries: list[dict]) -> list[str]:
             own = unit or _own_unit(kind, table["units"])
             said = f"{label} {value:g}{'' if own == '%' else ' '}{own}".strip()
         parts.setdefault(_TITLES[name], []).append(said)
+    laminate, told = table.get("laminate") or {}, {key for name, key in map(plies_path, (entry["path"] for entry in entries)) if name == "laminate"}
+    if told & set(PLY_ELASTIC) and {*PLY_STRENGTHS, *STRAIN_LIMITS} & (set(laminate) - told):  # a modulus is changed and the ply taken as the same
+        parts.setdefault(_TITLES["laminate"], []).append("the strengths as stated before")
     return [values[0] if title == "units" else f"{title}: {', '.join(values)}" for title, values in parts.items()]
 
 
@@ -266,7 +276,7 @@ def _peaks(plies: list[dict] | None) -> list[float | None] | None:
 
 def compare_plies(data: dict, path: str, values: list, unit: str | None = None) -> dict:
     """The same laminate at several values of one input: its stiffness, its strain and stretch, the largest stress along and across the fibres, and the load its
-    first ply fails at, one by one. A value the laminate cannot take is kept with the reason."""
+    first ply fails at with what that load still lacks (`lacks`, as `plies_left` says it), one by one. A value the laminate cannot take is kept with the reason."""
     if not isinstance(values, list) or not 2 <= len(values) <= COMPARED:
         raise ValueError(f"2 to {COMPARED} values are compared, one input at a time")
     if plies_path(path) is None or path in ("units", "applied.section", "laminate.name", "check.f12_star"):
@@ -274,7 +284,8 @@ def compare_plies(data: dict, path: str, values: list, unit: str | None = None) 
     rows = []
     for value in values:
         try:
-            report = plies_report(describe_plies(data, [{"path": path, "value": value, "unit": unit}]))
+            table = describe_plies(data, [{"path": path, "value": value, "unit": unit}])
+            report = plies_report(table)
         except MissingValues:
             raise
         except ValueError as refused:
@@ -283,7 +294,7 @@ def compare_plies(data: dict, path: str, values: list, unit: str | None = None) 
         strength, strain = report["strength"], report["strain"]
         rows.append({"value": value, "Ex": report["constants"]["Ex"], "strain": strain["eps"][0] if strain else None, "stretch": strain["stretch"] if strain else None, "peaks": _peaks(report["plies"]), "force": report["force"],
                      "strength": strength and {key: strength[key] for key in ("stress", "gross_stress", "force", "load", "ratio", "angle", "mode", "criterion", "holds", "at_most", "unstated")},
-                     "last": report["last"] and {key: report["last"][key] for key in ("stress", "force", "at_most")}, "units": report["units"], "not_checked": report["not_checked"]})
+                     "last": report["last"] and {key: report["last"][key] for key in ("stress", "force", "at_most")}, "lacks": plies_left(table, ["strength"]), "units": report["units"], "not_checked": report["not_checked"]})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])
     return {"path": path, "unit": unit, "rows": rows}

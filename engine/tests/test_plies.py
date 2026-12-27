@@ -358,6 +358,7 @@ def said(path, value, unit=None):
     ([said("applied.direction", "compression")], [said("applied.force", 32, "kN")]), ([said("applied.force", 32, "kN")], [said("applied.direction", "compression")]),
     ([said("applied.sy", 900, "MPa")], [said("applied.direction", "compression_across")]), ([said("applied.direction", "compression_across")], [said("applied.sy", 900, "MPa")]),
     ([said("applied.sx", 900, "MPa"), said("applied.sy", 1, "MPa")], [said("applied.direction", "compression")]), ([said("applied.sx", 900, "MPa"), said("applied.sxy", 5, "MPa")], [said("applied.direction", "compression")]),
+    ([said("applied.direction", "compression")], [said("applied.Nx", 700, "N/mm"), said("applied.Nxy", -5, "N/mm")]), ([said("applied.direction", "compression")], [said("applied.sx", 900, "MPa"), said("applied.sy", -1, "MPa")]),
     ([said("applied.sx", -900, "MPa")], [said("applied.direction", "tension")]), ([said("applied.direction", "shear")], [said("applied.sxy", 30, "MPa")]), ([said("applied.sx", 40, "MPa")], [said("applied.direction", "shear"), said("applied.sxy", 30, "MPa")])])
 def test_a_direction_said_before_or_after_its_load_is_the_one_said_with_it(first, then):
     start = table(strip={"width": 25})
@@ -367,10 +368,41 @@ def test_a_direction_said_before_or_after_its_load_is_the_one_said_with_it(first
 
 @pytest.mark.parametrize("first, then", [
     ([said("applied.sx", 80, "MPa")], [said("applied.direction", "shear")]), ([said("applied.direction", "shear")], [said("applied.force", 32, "kN")]), ([], [said("applied.direction", "tension_across"), said("applied.force", 32, "kN")]),
-    ([said("applied.Mx", 10, "N*mm/mm")], [said("applied.direction", "compression")]), ([], [said("applied.direction", "tension"), said("applied.sx", -80, "MPa")])])
+    ([said("applied.Mx", 10, "N*mm/mm")], [said("applied.direction", "compression")]), ([said("applied.direction", "compression")], [said("applied.Mx", 10, "N*mm/mm")]),
+    ([said("applied.direction", "tension")], [said("applied.sx", -80, "MPa")]), ([], [said("applied.direction", "tension"), said("applied.sx", -80, "MPa")])])
 def test_a_direction_that_the_load_does_not_act_in_is_refused(first, then):
     with pytest.raises(ValueError, match="said to act"):
         describe_plies(describe_plies(table(), first), then)
+
+
+def test_a_push_stays_one_beside_a_shear_and_a_strain_of_nought_is_held():
+    pushed = describe_plies(table(applied={"sx": -80}), [said("applied.sx", 60, "MPa"), said("applied.sxy", 30, "MPa"), said("applied.direction", "shear")])
+    assert pushed["applied"] == {"sx": -60, "sxy": 30}
+    assert describe_plies(table(), [said("applied.ex", 0.004), said("applied.ey", 0)])["applied"] == {"ex": 0.004, "ey": 0}
+    bent = [said("applied.Mx", 10, "N*mm/mm"), said("applied.Nx", 0, "N/mm")]
+    assert describe_plies(describe_plies(table(), [said("applied.direction", "compression")]), bent)["applied"] == {"Mx": 10}
+
+
+def test_tsai_wu_takes_all_five_strengths_and_a_comparison_says_what_a_row_lacks():
+    data = table([0] * 4, laminate=GLASS | {"F1c": None}, applied={"sx": 600, "sy": -100})
+    hill, wu = compare_plies(data, "check.criterion", ["max_stress", "tsai_wu"])["rows"]
+    assert hill["strength"]["ratio"] and hill["lacks"] == [] and wu["strength"] is None and wu["lacks"] == ["the ply's strength along the fibres in compression, which Tsai-Wu takes"]
+    assert plies_report(data | {"check": {"criterion": "tsai_wu"}})["strength"] is None
+
+
+@pytest.mark.parametrize("layup, applied", [([60] * 4, {"sx": 50}), ([90] * 4, {"sx": 100, "sy": 50})])
+def test_a_criterion_that_nothing_reaches_is_left_out_and_does_not_stop_the_report(layup, applied):
+    found = plies_report(table(layup, laminate={"F1t": 2150, "F1c": 1280}, applied=applied))
+    assert found["constants"]["Ex"] and found["strength"]["at_most"] and found["strength"]["holds"] is None and "F2t" in found["strength"]["unstated"]
+    alone = plies_report(table([0] * 4, laminate=STRENGTHS | {"alpha1": 0.0, "alpha2": 3e-5}, temperature={"change": -100}))
+    assert alone["constants"]["Ex"] and alone["strength"] is None, "plies that all shrink alike hold no stress"
+
+
+def test_strengths_kept_beside_a_new_modulus_are_said_to_be():
+    held, change = table(laminate=STRENGTHS), [said("laminate.E1", 45, "GPa"), said("laminate.G12", 4, "GPa")]
+    assert "the strengths as stated before" in plies_words(describe_plies(held, change), change)[0]
+    both = [*change, said("laminate.E2", 11, "GPa")]
+    assert "as stated before" not in plies_words(describe_plies(held, both), both)[0]
 
 
 def test_a_load_of_nought_leaves_the_direction_that_is_asked():

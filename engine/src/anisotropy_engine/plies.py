@@ -348,6 +348,11 @@ def _picked_from(lam: Laminate, criterion: str, stresses) -> list[float]:
     return np.where(np.abs(parts) <= SAME * np.max(np.abs(parts)), 0.0, parts).tolist()
 
 
+def _workable(lam: Laminate, criterion: str) -> bool:
+    """Whether a criterion can be worked at all with the strengths stated: Tsai-Wu's one curve takes the five of them, whatever way a ply is loaded."""
+    return criterion != "tsai_wu" or len(_held(lam, criterion)) == len(PLY_STRENGTHS)
+
+
 def _unheld(lam: Laminate, criterion: str, faces) -> set[str]:
     """The strengths that nobody stated and that a ply is loaded towards in any of these faces."""
     return _limits_met([_toward(lam, criterion, face.stress_12) for face in faces]) - set(_held(lam, criterion))
@@ -359,10 +364,13 @@ def _beyond(lam: Laminate, stress_12) -> bool:
 
 
 def _failure(lam: Laminate, loads: Loads, criterion: str, f12_star: float | None):
-    none = Loads()
-    if not np.any(loads.as_vector()):
-        return first_ply_failure_thermal(lam.plies, lam.change_k, criterion, f12_star)
-    return first_ply_failure_combined(lam.plies, none, loads, lam.change_k if lam._warm() else None, criterion, f12_star)
+    """The first ply to fail; None where nothing takes a ply to the criterion: all it is loaded towards are strengths nobody stated, or it carries no stress."""
+    try:
+        if not np.any(loads.as_vector()):
+            return first_ply_failure_thermal(lam.plies, lam.change_k, criterion, f12_star)
+        return first_ply_failure_combined(lam.plies, Loads(), loads, lam.change_k if lam._warm() else None, criterion, f12_star)
+    except ValueError:  # what they say of such a load; the plies, the criterion and F12* are checked before
+        return None
 
 
 def _first(found):
@@ -371,8 +379,9 @@ def _first(found):
 
 
 def _strength(lam: Laminate, loads: Loads | None) -> dict | None:
-    """The first ply's failure, on the net section where there is a hole; None where no strength is stated, or none that a ply is loaded towards."""
-    if not _held(lam, lam.criterion):
+    """The first ply's failure, on the net section where there is a hole; None where no strength is stated, or none that a ply is loaded towards, and by
+    Tsai-Wu where one of the five it takes is not."""
+    if not _held(lam, lam.criterion) or not _workable(lam, lam.criterion):
         return None
     out, given = lam.out, loads is not None and bool(np.any(loads.as_vector()))
     thermal_only = not given and lam._warm() and lam.direction is None
@@ -385,6 +394,8 @@ def _strength(lam: Laminate, loads: Loads | None) -> dict | None:
     net = 1.0 if lam.section == "net" else left  # the plies' own loads are the net section's already, or grow to it beside the hole
     f12 = (F12_TAKEN if lam.f12_star is None else lam.f12_star) if lam.criterion == "tsai_wu" else None
     found = _failure(lam, loads, lam.criterion, f12)
+    if found is None:
+        return None
     ratio = found.strength_ratio * net
     if not math.isfinite(ratio) or _beyond(lam, found.governing.stress_12):
         return None
@@ -425,11 +436,11 @@ def _strength(lam: Laminate, loads: Loads | None) -> dict | None:
     for row in rows["by_angle"]:  # the load each angle's plies would fail at with every other ply whole
         row |= {"stress": along * row["ratio"] if along and not thermal_only else None, "force": one[0] * left * row["ratio"] * lam.width_m / out["force"][0] if pulled else None}
     for criterion in () if rows["temperature_alone"] else PLIES_CRITERIA:
-        if criterion == lam.criterion or criterion == "tsai_wu" and len(_held(lam, criterion)) < 5:
+        if criterion == lam.criterion or not _workable(lam, criterion):
             continue
         f12 = (F12_TAKEN if lam.f12_star is None else lam.f12_star) if criterion == "tsai_wu" else None
         other = _failure(lam, loads, criterion, f12)
-        if math.isfinite(other.strength_ratio) and not _unheld(lam, criterion, [*_surfaces(lam, Loads(**dict(zip(RESULTANTS, loads.as_vector() * other.strength_ratio, strict=True))))[2], *at_rest]):
+        if other and not _unheld(lam, criterion, [*_surfaces(lam, Loads(**dict(zip(RESULTANTS, loads.as_vector() * other.strength_ratio, strict=True))))[2], *at_rest]):
             other_first = _first(other)
             size, each = other.strength_ratio * net, one * other.strength_ratio * net
             rows["others"].append({"criterion": criterion, "ratio": size if given or thermal_only else None, "angle": other_first.angle_deg, "f12_star": f12,
@@ -678,7 +689,7 @@ def _needs(lam: Laminate, asks: str) -> list[str]:
         held = _held(lam, lam.criterion) if asks == "strength" else lam.held_strengths
         if not held:
             return ["the ply's strengths: along and across its fibres in tension and in compression, and in shear"]
-        if asks == "strength" and lam.criterion == "tsai_wu" and len(held) < 5:
+        if asks == "strength" and not _workable(lam, lam.criterion):
             return [f"the ply's strength {STRENGTH_WORDS[key]}, which Tsai-Wu takes" for key in PLY_STRENGTHS if key not in held]
     if asks == "hole" and lam.hole_m is None:
         return ["the hole's diameter"]
