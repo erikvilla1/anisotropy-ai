@@ -234,12 +234,44 @@ export function readIntent(text: string): Intent | null {
   return { target: found[0], start: !QUESTION.test(said) || ASKS_FOR.test(said) };
 }
 
+/** A laminate stated in values, with a question that laminate theory answers by hand (ADR-0247): its layup, or a ply at an angle; at least two of the
+ * ply's own values; and its stiffness, its strain, its plies' stress, its first ply's failure or its average stress asked for. */
+const LAYUP_SAID = /\[[^\][]{0,80}\d[^\][]{0,80}\]|\b(?:cross|angle)[- ]?ply\b|\bquasi-?\s?isotropic\b|±\s*\d|\b(?:unidirectional|UD|off-axis|on-axis)\b[^.;?]{0,60}\b(?:ply|lamina|laminate|coupon|specimen|strip|composite|layer)\b|\b(?:ply|lamina|layer|fib(?:re|er)s?|laminate)\b[^.;?]{0,60}\d+(?:\.\d+)?\s*(?:°|deg)/i;
+const PLY_VALUE = /\b(?:E_?\{?(?:11|22|1|2|L|T)|G_?\{?(?:12|LT)|(?:nu|ν|v)_?\{?(?:12|LT)|[XY]_?\{?[tcTC]|F_?\{?(?:1t|1c|2t|2c|6|12))\}?(?=\s*(?:\/|,|=|is\b|of\b|:|≈|~|\d|-?\d))/g;
+const MODULUS_VALUE = /\d\s*(?:GPa|Msi|[x×*]\s*10\s*\^?\s*(?:6|9))\b/gi;
+const LAMINATE_BY_HAND = /\bclassical\s+(?:laminat\w+|plate)\s*(?:plate\s+)?theory\b|\blaminat(?:e|ion)\s+(?:plate\s+)?theory\b|\bCLP?T\b|\bply[- ]discount\b|\bby hand\b|\bhand[- ]calc\w*/i;
+const LAMINATE_ASKED = /\bpl(?:y|ies)\b|\blamina(?:e|s)?\b|\blayers?\b|\bfib(?:re|er)s?\b|\btsai\b|\bmax(?:imum)?[- ](?:stress|strain)\b|\bstrength ratio\b|\b(?:margin|factor) of safety\b|\breserve factor\b|\bfailure (?:index|criteri\w+|load|stress)\b|\bmodul(?:us|i)\b|\bstiff\w*\b|\bE_?\{?(?:xx?|yy?)\b|\bG_?\{?xy\b|\b(?:engineering|elastic) constants\b|\bpoisson|\bmatri(?:x|ces)\b|\bABD\b|\bstrain\w*\b|\bmicrostrain\b|\bstretch\w*\b|\belongat\w*\b|\bextension\b|\bgau?ge\b|\bstress(?:es)?\b|\bσ|\bsigma|\btau|\bcurvatures?\b|\bwarp\w*\b|\bload\b|\bforce\b|\bfail\w*\b|\bcrack\w*\b|\bcarry\b|\bhold\b/i;
+const ASKS_A_VALUE = /\?|\b(?:what|which|how|find|calculate|compute|determine|evaluate|obtain|predict|estimate|report|give|tell|show|list|need|want|work out|check|does|will|compare)\b/i;
+// what laminate theory does not answer, once the words that rule a thing out ("ignore curing stresses", "no buckling") are taken away
+const RULED_OUT = /\b(?:ignor\w*|neglect\w*|disregard\w*|exclud\w*|omit\w*|without|no|not|forget|leave out|leaving out)\b[^.,;:?)]*/gi;
+const NOT_BY_HAND = /\bmesh\w*|\bfinite[- ]elements?\b|\b(?:FEA|FEM|abaqus|ansys|calculix)\b|\bsimulat\w*|\b(?:run|solve) (?:it|this|the (?:test|model))\b|\bdelaminat\w*|\bbuckl\w*|\binterlaminar\b|\bfree[- ]edges?\b|\b(?:three|four|3|4)[- ]?(?:point|pt)\b|\bflex(?:ure|ural)\b|\bbend(?:ing)? (?:test|bar|beam|specimen)\b|\bbeams?\b|\bcantilever\w*|\bdeflect\w*|\bsimply[- ]supported\b|\bclamp\w*|\bsupport(?:s|ed)\b|\bbuilt[- ]in\b|\bpressure\b|\bpress(?:ed|es)?\b|\b(?:draw|sketch|CAD)\b|\bprogressive\w*|\btoughness\b|\bfracture energ\w*|\bwings?\b|\bspars?\b|\btub(?:e|es|ular)\b|\bpipes?\b|\bvessels?\b|\bcylind\w*|\bsandwich\b|\bhoneycomb\b|\bcore\b|\bstiffen(?:er|ers|ed)\b|\bstringers?\b|\bflanges?\b|\bimpact\b|\bfatigue\b|\bvibrat\w*|\bfrequenc\w*|\bwalls?\b|\bfixed\b|\bto keep\b/i;
+const PAST_THE_FIRST = /\b(?:past|beyond|after)\b[^.;?]{0,20}\bfirst\b|\bcomes? apart\b|\b(?:largest|peak|maximum|final|ultimate) load\b/i;
+const HOLE_SAID = /\b(?:holes?|notch\w*|cut-?outs?)\b/i, HOLE_PEAK = /\bconcentration\b|\bpeak\b|\b(?:beside|around|next to|near) the hole\b|\b(?:edge|rim)\b|\bK_?t\b|\bSCF\b/i;
+const AVERAGED = /\b(?:net|gross|far|away|remote|average|mean|overall)\b/i, HOLE_FORMULA = /\blekhnitskii\b|\binfinite\b|\bformula\b|\bclosed[- ]form\b|\borthotropic\b/i;
+const FOOTPRINT = /((?:\d+)?\.?\d+)\s*(?:mm|cm|m|in|inch(?:es)?|")?\s*(?:x|×|by)\s*((?:\d+)?\.?\d+)\s*(?:mm|cm|m|in|inch(?:es)?|")/i, SPECIMEN = /\b(?:coupons?|specimens?|strips?|bars?|tapes?|straps?)\b/i;
+
+/** Whether a message states a laminate to be worked by hand ("start"): the page of laminate theory answers it, and asks for no length or tabs. Null for
+ * every other, one that states a panel by its two sizes included: that is a plate, which FEA works. */
+export function readPlies(text: string): "start" | null {
+  const said = text.normalize("NFKC").trim();
+  if (/\blaminates?\s+by\s+hand\b/i.test(said) && kindOnly(said)) return "start"; // the start screen's own words
+  if (!said || saysBolted(said) || saysScarf(said) || readRepair(said) || readJoint(said) || !LAYUP_SAID.test(said)) return null;
+  const values = new Set((said.match(PLY_VALUE) ?? []).map((v) => v.replace(/[_{}]/g, "").toUpperCase())).size;
+  if (values < 2 && (said.match(MODULUS_VALUE)?.length ?? 0) < 3) return null;
+  const left = said.replace(RULED_OUT, " "), named = LAMINATE_BY_HAND.test(said);
+  if (NOT_BY_HAND.test(left) || (PAST_THE_FIRST.test(left) && !named)) return null;
+  if (HOLE_SAID.test(left) && (HOLE_PEAK.test(left) ? !HOLE_FORMULA.test(left) : !AVERAGED.test(said))) return null; // the stress beside a hole is FEA's
+  const [, a, b] = FOOTPRINT.exec(said) ?? [], panel = a && b ? Math.min(+a, +b) / Math.max(+a, +b) > 0.125 : /\blong\b/i.test(said) && /\b(?:wide|width)\b/i.test(said) && !SPECIMEN.test(said);
+  if (panel && !named) return null;
+  return named || sentences(said).some((s, k) => (ASKS_A_VALUE.test(s) || said[said.indexOf(s) + s.length] === "?" || k === 0) && LAMINATE_ASKED.test(s)) ? "start" : null;
+}
+
 /** Every way the FEA assistant of a blank project answers a message (ADR-0124), in the order `routeStart` tries them. The question banks
  * ask at least one question that takes each (ADR-0121, `tests/assistant-questions/sections.json`, page "start"). */
 export const START_ROUTES = ["private", "set-up", "library-part", "not-here", "open", "general"] as const;
 export type StartRoute =
   | { route: "private"; topic: PrivateTopic } // a key, the hidden prompt or another person's work: answered in fixed words, never sent to a model (ADR-0139)
-  | { route: "set-up"; kind: "coupon" | "wing" | "repair" | "joint" | "bolted" | "scarf" } // a kind of FEA work: a coupon set up in place, a wing, a patch repair, a bonded or a bolted joint opened on its own page (ADR-0118 amendment 1, ADR-0135, ADR-0184)
+  | { route: "set-up"; kind: "coupon" | "wing" | "repair" | "joint" | "bolted" | "scarf" | "plies" } // a kind of FEA work: a coupon set up in place, a wing, a patch repair, a bonded or a bolted joint, a laminate worked by hand opened on its own page (ADR-0118 amendment 1, ADR-0135, ADR-0184)
   | { route: "library-part" } // a statement the words would set up or open elsewhere that names a design of the library first: that part, on the part's page with the statement (ADR-0215 amendment 5)
   | { route: "not-here"; target: "fea" } // FEA itself, where the engineer already is
   | { route: "open"; target: "laminate" | "cad" } // another section, opened at once with the message: a blank project holds no work
@@ -292,6 +324,7 @@ export function routeStart(text: string, named: string | null = null): StartRout
   // then a bonded joint's: "a step-lap joint between a titanium strap and a carbon panel" is a joint, though a panel is a plate's word
   const joint = readJoint(text);
   if (joint === "start" || (joint === "about" && stated)) return { route: "set-up", kind: "joint" };
+  if (readPlies(text)) return { route: "set-up", kind: "plies" }; // a laminate stated in values, which laminate theory answers (ADR-0247)
   if (saysNoWord(text)) return { route: "not-here", target: "fea" }; // nothing to read: asked what to analyse, in fixed words
   const intent = readIntent(text);
   if (intent && (intent.start || statesValues(text))) {
@@ -321,7 +354,7 @@ export function saysMore(text: string, reads: (text: string) => boolean = () => 
 const ASKING_ONLY = new Set(("i we d m s ll re ve want wants would like need needs to let lets us me can could you please help set setting up setup open start begin "
   + "make design do create new go take show a an the some my our this that it of for on in at with and now here there analyse analyze analysing analyzing "
   + "analysis run check test testing work section page workspace fea cad laminate wing wings coupon coupons repair repairs patch patches step stepped steps "
-  + "lap joint joints scarf bonded flush external bolted bolt bolts").split(" "));
+  + "lap joint joints scarf bonded flush external bolted bolt bolts by hand").split(" "));
 
 /** Whether a message says nothing besides asking for a kind of work ("I want to design a patch repair", "Set up a wing analysis"): what
  * is left once the asking and the kind's names are taken out is nothing. "A titanium patch over a carbon skin" says more. */
@@ -330,7 +363,7 @@ export function kindOnly(text: string): boolean {
 }
 
 /** The pages a message can open, each with an assistant that reads what is left for it. */
-export type CarryTarget = WorkTarget | "repair" | "joint" | "bolted" | "scarf";
+export type CarryTarget = WorkTarget | "repair" | "joint" | "bolted" | "scarf" | "plies";
 
 /** What a message that opens a page leaves for that page's assistant (ADR-0124 amendment 1): every word goes with it. FEA's own assistant
  * and CAD's read it whole (`prompt`); the chat of a kind of work shows it at the head of its talk (`setUp`) and reads it too when it says
@@ -339,7 +372,7 @@ export type CarryTarget = WorkTarget | "repair" | "joint" | "bolted" | "scarf";
 export function carriedTo(target: CarryTarget, text: string, reads?: (text: string) => boolean): { setUp: string; prompt: string } {
   const said = text.trim();
   if (target === "fea" || target === "cad") return { setUp: "", prompt: said };
-  const more = target === "wing" || target === "repair" || target === "joint" || target === "bolted" || target === "scarf" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
+  const more = target === "wing" || target === "repair" || target === "joint" || target === "bolted" || target === "scarf" || target === "plies" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
   return { setUp: said, prompt: saysMore(said, more) ? said : "" };
 }
 

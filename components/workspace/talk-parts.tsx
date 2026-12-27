@@ -11,7 +11,7 @@ import { generalLines } from "@/lib/result-why";
 import type { UnreadPart } from "@/lib/studio-api";
 import { UnreadList } from "@/components/studio/proposal-card";
 
-export type Work = "joint" | "repair" | "bolted" | "scarf";
+export type Work = "joint" | "repair" | "bolted" | "scarf" | "laminate";
 
 /** An explanation asked for, in the words of our own pages, or null where they have none to give: the numbers under it stand without.
  * `about` names the subject whose pages are searched first. */

@@ -75,6 +75,9 @@ REACHED_BY = {
     # a flush scarf's plan (ADR-0243 amendment 2), the same
     "/v1/workspace/scarf-plans": lambda q: q["route"] == "scarf-plan",
     "/v1/workspace/scarf-plans/{plan_id}/approve": lambda q: q["route"] == "scarf-plan",
+    # the plan of a laminate worked by hand (ADR-0247), the same
+    "/v1/workspace/plies-plans": lambda q: q["route"] == "plies-plan",
+    "/v1/workspace/plies-plans/{plan_id}/approve": lambda q: q["route"] == "plies-plan",
     # a first draft of a part from one sentence (ADR-0163): the start box, with a model reading, sends a part a template makes and more
     "/v1/workspace/drafts": lambda q: q["route"] == "draft",
     "/v1/workspace/part-starts": lambda q: STARTED,  # a whole problem with no file, read for the shape of its part

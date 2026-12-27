@@ -11,7 +11,7 @@ import { MAX_MESSAGE } from "@/lib/studio-api";
 import { carriedTo, offerCarries, routeStart, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { putPartStart } from "@/lib/part-start";
 import { privateAnswerOnStart } from "@/lib/chat-private";
-import { BOLTED_HREF, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, SCARF_HREF, type FeaKind } from "@/lib/workspaces";
+import { BOLTED_HREF, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, PLIES_HREF, REPAIR_HREF, SAID_KINDS, SCARF_HREF, type FeaKind } from "@/lib/workspaces";
 import { inThisView } from "@/lib/work-view";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
@@ -33,6 +33,7 @@ function useSetUp() {
     if (kind === "joint") { putHandoff(tabStorage(), carriedTo("joint", said)); router.push(inThisView(JOINT_HREF, window.location.search)); return; }
     if (kind === "bolted") { putHandoff(tabStorage(), carriedTo("bolted", said)); router.push(BOLTED_HREF); return; }
     if (kind === "scarf") { putHandoff(tabStorage(), carriedTo("scarf", said)); router.push(SCARF_HREF); return; }
+    if (kind === "plies") { putHandoff(tabStorage(), carriedTo("plies", said)); router.push(PLIES_HREF); return; }
     putHandoff(tabStorage(), carriedTo("coupon", said, couponReads));
     setAnalysis(kind);
   }, [setAnalysis, router]);

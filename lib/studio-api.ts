@@ -7,6 +7,7 @@ import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
 import type { BoltedWorkedOut, BoltedReport, BoltedTable } from "./bolted";
+import type { PliesCompared, PliesReport, PliesTable } from "./plies";
 import type { ScarfCompared, ScarfReport, ScarfTable } from "./scarf";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
@@ -775,7 +776,7 @@ export async function getProject(apiBase: string, id: string, signal?: AbortSign
 }
 
 const CONVERSATIONS = "/v1/conversations";
-const CONVERSATION_KINDS: readonly string[] = ["chat", "joint", "repair", "bolted", "scarf", "fea", "laminate", "wing", "model"];
+const CONVERSATION_KINDS: readonly string[] = ["chat", "joint", "repair", "bolted", "scarf", "plies", "fea", "laminate", "wing", "model"];
 
 function readListedConversation(payload: unknown): ConversationListed {
   if (!isObject(payload) || typeof payload.id !== "string" || !CONVERSATION_KINDS.includes(String(payload.kind)) || typeof payload.name !== "string"
@@ -1609,7 +1610,7 @@ export type PlanProgressive = { setup: Record<string, unknown>; shown_in: { forc
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
-export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted", "scarf"] as const;
+export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted", "scarf", "plies"] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export type Plan = {
   id: string;
@@ -1668,10 +1669,10 @@ function readPlanStep(value: unknown): PlanStep | null {
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
- * a bonded or a bolted joint or a scarf or is a draft; a step the page cannot read is left out. */
+ * a bonded or a bolted joint or a scarf, a laminate worked by hand or is a draft; a step the page cannot read is left out. */
 export function readPlanOutput(payload: unknown): Plan {
   const kind = isObject(payload) && (PLAN_KINDS as readonly unknown[]).includes(payload.kind) ? payload.kind as PlanKind : null;
-  const projectless = kind === "repair" || kind === "draft" || kind === "part" || kind === "joint" || kind === "bolted" || kind === "scarf";
+  const projectless = kind === "repair" || kind === "draft" || kind === "part" || kind === "joint" || kind === "bolted" || kind === "scarf" || kind === "plies";
   if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || (projectless && payload.project === null)) || !isText(payload.ask)
     || !(PLAN_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the plan");
   const steps = (Array.isArray(payload.steps) ? payload.steps : []).map(readPlanStep).filter((s): s is PlanStep => s !== null).sort((a, b) => a.n - b.n);
@@ -1934,6 +1935,25 @@ export async function askScarfPlan(apiBase: string, ask: string, scarf: ScarfTab
 
 export async function approveScarfPlan(apiBase: string, plan: string, scarf: ScarfTable, digest: string | null, signal?: AbortSignal): Promise<ScarfApproval> {
   return readScarfApproval(await call(`${base(apiBase)}${SCARF_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ scarf, base: digest }), signal }, "working the scarf"));
+}
+
+/** The plans of a laminate worked by hand (ADR-0247), as a bolted joint's: planned with the values the conversation holds and approved once with them. */
+const PLIES_PLANS = "/v1/workspace/plies-plans";
+export type PliesApproval = { plan: Plan; laminate: PliesTable; report: PliesReport | null; missing: string[]; question: string | null; compared: Record<string, PliesCompared>; engine_version: string };
+
+export function readPliesApproval(payload: unknown): PliesApproval {
+  if (!isObject(payload) || !isObject(payload.laminate) || payload.report !== null && (!isObject(payload.report) || !isObject(payload.report.constants) || !isObject(payload.report.units) || !Array.isArray(payload.report.angles) || !Array.isArray(payload.report.not_checked))) throw unreadable("the answer");
+  return { plan: readPlanOutput(payload.plan), laminate: payload.laminate as PliesTable, report: payload.report as unknown as PliesReport | null,
+    missing: Array.isArray(payload.missing) ? payload.missing.filter(isText) : [], question: isText(payload.question) ? payload.question : null,
+    compared: isObject(payload.compared) ? payload.compared as Record<string, PliesCompared> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
+}
+
+export async function askPliesPlan(apiBase: string, ask: string, laminate: PliesTable, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${PLIES_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, laminate }), signal }, "the plan"));
+}
+
+export async function approvePliesPlan(apiBase: string, plan: string, laminate: PliesTable, digest: string | null, signal?: AbortSignal): Promise<PliesApproval> {
+  return readPliesApproval(await call(`${base(apiBase)}${PLIES_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ laminate, base: digest }), signal }, "working the laminate"));
 }
 
 /** Any part brought in as a STEP file (ADR-0167 to ADR-0172): read into its map with a light drawing beside it, planned from a sentence

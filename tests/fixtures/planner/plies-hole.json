@@ -1,0 +1,1193 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "plies",
+  "project": null,
+  "ask": "Strip of [±45]2s glass, 1.2 in wide with a 0.2 in hole, plies 0.006 in, E1 5.6 Msi, E2 1.3 Msi, G12 0.6 Msi, v12 0.26, Xt 150, Xc 85, Yt 6, Yc 20, S 10 ksi, under 900 lbf. Take the average net stress as the laminate's. Give the net stress, the stresses along the fibres axes in the +45 plies and the Tsai-Wu strength ratio with F12 = 0.",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the laminate: in US; the laminate: layup [±45]2s, ply thickness 0.006 in, E1 5.6 Msi, E2 1.3 Msi, G12 0.6 Msi, Poisson's ratio 0.26, strength along the fibres in tension 150 ksi, strength along the fibres in compression 85 ksi, strength across the fibres in tension 6 ksi, strength across the fibres in compression 20 ksi, shear strength 10 ksi; the strip: width 1.2 in, hole 0.2 in; the load: force 900 lb, taken over the width left beside the hole; the check: Tsai-Wu, F12* 0",
+    "quote": "Strip of [±45]2s glass, 1.2 in wide with a 0.2 in hole",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "US",
+       "unit": null
+      },
+      {
+       "path": "laminate.layup",
+       "value": "[±45]2s",
+       "unit": null
+      },
+      {
+       "path": "strip.width",
+       "value": 1.2,
+       "unit": "in"
+      },
+      {
+       "path": "strip.hole",
+       "value": 0.2,
+       "unit": "in"
+      },
+      {
+       "path": "laminate.ply_thickness",
+       "value": 0.006,
+       "unit": "in"
+      },
+      {
+       "path": "laminate.E1",
+       "value": 5.6,
+       "unit": "Msi"
+      },
+      {
+       "path": "laminate.E2",
+       "value": 1.3,
+       "unit": "Msi"
+      },
+      {
+       "path": "laminate.G12",
+       "value": 0.6,
+       "unit": "Msi"
+      },
+      {
+       "path": "laminate.nu12",
+       "value": 0.26,
+       "unit": null
+      },
+      {
+       "path": "laminate.F1t",
+       "value": 150.0,
+       "unit": "ksi"
+      },
+      {
+       "path": "laminate.F1c",
+       "value": 85.0,
+       "unit": "ksi"
+      },
+      {
+       "path": "laminate.F2t",
+       "value": 6.0,
+       "unit": "ksi"
+      },
+      {
+       "path": "laminate.F2c",
+       "value": 20.0,
+       "unit": "ksi"
+      },
+      {
+       "path": "laminate.F6",
+       "value": 10.0,
+       "unit": "ksi"
+      },
+      {
+       "path": "applied.force",
+       "value": 900.0,
+       "unit": "lb"
+      },
+      {
+       "path": "applied.section",
+       "value": "net",
+       "unit": null
+      },
+      {
+       "path": "check.criterion",
+       "value": "tsai_wu",
+       "unit": null
+      },
+      {
+       "path": "check.f12_star",
+       "value": 0.0,
+       "unit": null
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what is the net stress? (read as: the average stress over its section)",
+    "quote": "Give the net stress",
+    "regions": [],
+    "change": {
+     "asks": "section"
+    },
+    "question": "What is the net stress?",
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 3,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what are the stresses in the +45 plies? (read as: the stress in its plies)",
+    "quote": "the stresses along the fibres axes in the +45 plies",
+    "regions": [],
+    "change": {
+     "asks": "stress",
+     "angles": [
+      45.0
+     ]
+    },
+    "question": "What are the stresses in the +45 plies?",
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 4,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what is the Tsai-Wu strength ratio? (read as: the load its first ply fails at)",
+    "quote": "the Tsai-Wu strength ratio with F12 = 0",
+    "regions": [],
+    "change": {
+     "asks": "strength"
+    },
+    "question": "What is the Tsai-Wu strength ratio?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the laminate: in US; the laminate: layup [±45]2s, ply thickness 0.006 in, E1 5.6 Msi, E2 1.3 Msi, G12 0.6 Msi, Poisson's ratio 0.26, strength along the fibres in tension 150 ksi, strength along the fibres in compression 85 ksi, strength across the fibres in tension 6 ksi, strength across the fibres in compression 20 ksi, shear strength 10 ksi; the strip: width 1.2 in, hole 0.2 in; the load: force 900 lb, taken over the width left beside the hole; the check: Tsai-Wu, F12* 0"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "plies",
+   "project": null,
+   "ask": "Strip of [±45]2s glass, 1.2 in wide with a 0.2 in hole, plies 0.006 in, E1 5.6 Msi, E2 1.3 Msi, G12 0.6 Msi, v12 0.26, Xt 150, Xc 85, Yt 6, Yc 20, S 10 ksi, under 900 lbf. Take the average net stress as the laminate's. Give the net stress, the stresses along the fibres axes in the +45 plies and the Tsai-Wu strength ratio with F12 = 0.",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the laminate: in US; the laminate: layup [±45]2s, ply thickness 0.006 in, E1 5.6 Msi, E2 1.3 Msi, G12 0.6 Msi, Poisson's ratio 0.26, strength along the fibres in tension 150 ksi, strength along the fibres in compression 85 ksi, strength across the fibres in tension 6 ksi, strength across the fibres in compression 20 ksi, shear strength 10 ksi; the strip: width 1.2 in, hole 0.2 in; the load: force 900 lb, taken over the width left beside the hole; the check: Tsai-Wu, F12* 0",
+     "quote": "Strip of [±45]2s glass, 1.2 in wide with a 0.2 in hole",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "US"
+       },
+       {
+        "path": "laminate.layup",
+        "unit": null,
+        "value": "[±45]2s"
+       },
+       {
+        "path": "strip.width",
+        "unit": "in",
+        "value": 1.2
+       },
+       {
+        "path": "strip.hole",
+        "unit": "in",
+        "value": 0.2
+       },
+       {
+        "path": "laminate.ply_thickness",
+        "unit": "in",
+        "value": 0.006
+       },
+       {
+        "path": "laminate.E1",
+        "unit": "Msi",
+        "value": 5.6
+       },
+       {
+        "path": "laminate.E2",
+        "unit": "Msi",
+        "value": 1.3
+       },
+       {
+        "path": "laminate.G12",
+        "unit": "Msi",
+        "value": 0.6
+       },
+       {
+        "path": "laminate.nu12",
+        "unit": null,
+        "value": 0.26
+       },
+       {
+        "path": "laminate.F1t",
+        "unit": "ksi",
+        "value": 150.0
+       },
+       {
+        "path": "laminate.F1c",
+        "unit": "ksi",
+        "value": 85.0
+       },
+       {
+        "path": "laminate.F2t",
+        "unit": "ksi",
+        "value": 6.0
+       },
+       {
+        "path": "laminate.F2c",
+        "unit": "ksi",
+        "value": 20.0
+       },
+       {
+        "path": "laminate.F6",
+        "unit": "ksi",
+        "value": 10.0
+       },
+       {
+        "path": "applied.force",
+        "unit": "lb",
+        "value": 900.0
+       },
+       {
+        "path": "applied.section",
+        "unit": null,
+        "value": "net"
+       },
+       {
+        "path": "check.criterion",
+        "unit": null,
+        "value": "tsai_wu"
+       },
+       {
+        "path": "check.f12_star",
+        "unit": null,
+        "value": 0.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what is the net stress? (read as: the average stress over its section)",
+     "quote": "Give the net stress",
+     "regions": [],
+     "change": {
+      "asks": "section"
+     },
+     "question": "What is the net stress?",
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 3,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what are the stresses in the +45 plies? (read as: the stress in its plies)",
+     "quote": "the stresses along the fibres axes in the +45 plies",
+     "regions": [],
+     "change": {
+      "asks": "stress",
+      "angles": [
+       45.0
+      ]
+     },
+     "question": "What are the stresses in the +45 plies?",
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 4,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what is the Tsai-Wu strength ratio? (read as: the load its first ply fails at)",
+     "quote": "the Tsai-Wu strength ratio with F12 = 0",
+     "regions": [],
+     "change": {
+      "asks": "strength"
+     },
+     "question": "What is the Tsai-Wu strength ratio?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the laminate: in US; the laminate: layup [±45]2s, ply thickness 0.006 in, E1 5.6 Msi, E2 1.3 Msi, G12 0.6 Msi, Poisson's ratio 0.26, strength along the fibres in tension 150 ksi, strength along the fibres in compression 85 ksi, strength across the fibres in tension 6 ksi, strength across the fibres in compression 20 ksi, shear strength 10 ksi; the strip: width 1.2 in, hole 0.2 in; the load: force 900 lb, taken over the width left beside the hole; the check: Tsai-Wu, F12* 0"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "laminate": {
+   "units": "US",
+   "laminate": {
+    "layup": "[±45]2s",
+    "ply_thickness": 0.006,
+    "E1": 5.6,
+    "E2": 1.3,
+    "G12": 0.6,
+    "nu12": 0.26,
+    "F1t": 150.0,
+    "F1c": 85.0,
+    "F2t": 6.0,
+    "F2c": 20.0,
+    "F6": 10.0
+   },
+   "applied": {
+    "force": 900.0,
+    "section": "net"
+   },
+   "strip": {
+    "width": 1.2,
+    "hole": 0.2
+   },
+   "check": {
+    "criterion": "tsai_wu",
+    "f12_star": 0.0
+   }
+  },
+  "report": {
+   "constants": {
+    "Ex": 1.829521351372952,
+    "Ey": 1.829521351372952,
+    "Gxy": 1.5808073844546204,
+    "nu_xy": 0.5246011261441264,
+    "nu_yx": 0.5246011261441265,
+    "eta_xs": 0.0,
+    "eta_ys": 0.0,
+    "bending_Ex": 1.8044887425438796,
+    "bending_Ey": 1.8044887425438787
+   },
+   "matrices": {
+    "A": [
+     [
+      0.12116141448299388,
+      0.06356141448299386,
+      0.0
+     ],
+     [
+      0.06356141448299385,
+      0.12116141448299385,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.07587875445382178
+     ]
+    ],
+    "B": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "D": [
+     [
+      23.26299158073483,
+      12.203791580734823,
+      3.7744316161476905
+     ],
+     [
+      12.203791580734821,
+      23.26299158073482,
+      3.774431616147689
+     ],
+     [
+      3.77443161614769,
+      3.7744316161476887,
+      14.568720855133781
+     ]
+    ],
+    "a": [
+     [
+      1.1387313582155845e-05,
+      -5.973797528955263e-06,
+      0.0
+     ],
+     [
+      -5.9737975289552615e-06,
+      1.1387313582155845e-05,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.3178919543395763e-05
+     ]
+    ],
+    "b": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "d": [
+     [
+      0.060131682667898895,
+      -0.030290771035804773,
+      -0.007731116646329013
+     ],
+     [
+      -0.030290771035804766,
+      0.060131682667898916,
+      -0.007731116646329015
+     ],
+     [
+      -0.007731116646329015,
+      -0.007731116646329013,
+      0.07264612677530372
+     ]
+    ]
+   },
+   "thickness": 0.048,
+   "ply_thickness": 0.006,
+   "load": [
+    750.0000000000001,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section": {
+    "gross": 15.625000000000004,
+    "net": 18.750000000000004
+   },
+   "stress": [
+    18.750000000000007,
+    0.0,
+    0.0
+   ],
+   "force": 900.0,
+   "strain": {
+    "eps": [
+     0.010248582223940263,
+     -0.005376417776059737,
+     0.0
+    ],
+    "kappa": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "stretch": null,
+    "contraction": -0.006451701331271684
+   },
+   "plies": [
+    {
+     "n": 1,
+     "angle": 45.0,
+     "faces": [
+      {
+       "z": -0.024,
+       "strain_12": [
+        0.002436082223940264,
+        0.0024360822239402604,
+        -0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059739,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448792,
+        4.0539202745512135,
+        -9.375000000000004
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        5.3210797254487865
+       ]
+      },
+      {
+       "z": -0.018,
+       "strain_12": [
+        0.0024360822239402643,
+        0.002436082223940261,
+        -0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059738,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        -9.375000000000004
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        5.321079725448787
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "angle": -45.0,
+     "faces": [
+      {
+       "z": -0.018,
+       "strain_12": [
+        0.0024360822239402643,
+        0.002436082223940261,
+        0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059738,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        9.375000000000004
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        -5.321079725448787
+       ]
+      },
+      {
+       "z": -0.011999999999999997,
+       "strain_12": [
+        0.0024360822239402643,
+        0.002436082223940261,
+        0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059738,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        9.375000000000004
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        -5.321079725448787
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "angle": 45.0,
+     "faces": [
+      {
+       "z": -0.011999999999999997,
+       "strain_12": [
+        0.0024360822239402643,
+        0.002436082223940261,
+        -0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059738,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        -9.375000000000004
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        5.321079725448787
+       ]
+      },
+      {
+       "z": -0.0059999999999999975,
+       "strain_12": [
+        0.0024360822239402648,
+        0.0024360822239402613,
+        -0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059737,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        -9.375000000000002
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        5.321079725448789
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "angle": -45.0,
+     "faces": [
+      {
+       "z": -0.0059999999999999975,
+       "strain_12": [
+        0.0024360822239402648,
+        0.0024360822239402613,
+        0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059737,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        9.375000000000002
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        -5.321079725448789
+       ]
+      },
+      {
+       "z": 2.1342562450502056e-18,
+       "strain_12": [
+        0.0024360822239402648,
+        0.0024360822239402613,
+        0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059737,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        9.375000000000002
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        -5.321079725448789
+       ]
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "angle": -45.0,
+     "faces": [
+      {
+       "z": 2.1342562450502056e-18,
+       "strain_12": [
+        0.0024360822239402648,
+        0.0024360822239402613,
+        0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059737,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        9.375000000000002
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        -5.321079725448789
+       ]
+      },
+      {
+       "z": 0.006000000000000002,
+       "strain_12": [
+        0.0024360822239402648,
+        0.0024360822239402613,
+        0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059737,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        9.375000000000002
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        -5.321079725448789
+       ]
+      }
+     ]
+    },
+    {
+     "n": 6,
+     "angle": 45.0,
+     "faces": [
+      {
+       "z": 0.006000000000000002,
+       "strain_12": [
+        0.0024360822239402648,
+        0.0024360822239402613,
+        -0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059737,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448795,
+        4.053920274551214,
+        -9.375000000000002
+       ],
+       "stress_xy": [
+        18.750000000000007,
+        0.0,
+        5.321079725448789
+       ]
+      },
+      {
+       "z": 0.012000000000000002,
+       "strain_12": [
+        0.002436082223940265,
+        0.0024360822239402617,
+        -0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059736,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448799,
+        4.053920274551215,
+        -9.375000000000002
+       ],
+       "stress_xy": [
+        18.75000000000001,
+        0.0,
+        5.32107972544879
+       ]
+      }
+     ]
+    },
+    {
+     "n": 7,
+     "angle": -45.0,
+     "faces": [
+      {
+       "z": 0.012000000000000002,
+       "strain_12": [
+        0.002436082223940265,
+        0.0024360822239402617,
+        0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059736,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448799,
+        4.053920274551215,
+        9.375000000000002
+       ],
+       "stress_xy": [
+        18.75000000000001,
+        0.0,
+        -5.32107972544879
+       ]
+      },
+      {
+       "z": 0.018000000000000002,
+       "strain_12": [
+        0.002436082223940265,
+        0.0024360822239402617,
+        0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059736,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448799,
+        4.053920274551215,
+        9.375000000000002
+       ],
+       "stress_xy": [
+        18.75000000000001,
+        0.0,
+        -5.32107972544879
+       ]
+      }
+     ]
+    },
+    {
+     "n": 8,
+     "angle": 45.0,
+     "faces": [
+      {
+       "z": 0.018000000000000002,
+       "strain_12": [
+        0.002436082223940265,
+        0.0024360822239402617,
+        -0.015625
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059736,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448799,
+        4.053920274551215,
+        -9.375000000000002
+       ],
+       "stress_xy": [
+        18.75000000000001,
+        0.0,
+        5.32107972544879
+       ]
+      },
+      {
+       "z": 0.024000000000000004,
+       "strain_12": [
+        0.0024360822239402656,
+        0.002436082223940262,
+        -0.015624999999999998
+       ],
+       "strain_xy": [
+        0.010248582223940263,
+        -0.005376417776059735,
+        0.0
+       ],
+       "stress_12": [
+        14.696079725448804,
+        4.053920274551217,
+        -9.375
+       ],
+       "stress_xy": [
+        18.75000000000001,
+        0.0,
+        5.321079725448791
+       ]
+      }
+     ]
+    }
+   ],
+   "hole": {
+    "wide": 2.4519405128860656,
+    "strip": 2.5291312327361823
+   },
+   "strength": {
+    "criterion": "tsai_wu",
+    "f12_star": 0.0,
+    "f12_taken": false,
+    "ratio": 0.8099865446647214,
+    "ply": 1,
+    "angle": 45.0,
+    "mode": "in-plane shear",
+    "also": [
+     -45.0
+    ],
+    "stress_12": [
+     11.903626836933539,
+     3.2836208755299974,
+     -7.593623856231765
+    ],
+    "load": [
+     607.4899084985412,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "stress": [
+     15.187247712463533,
+     0.0,
+     0.0
+    ],
+    "gross_stress": [
+     12.656039760386276,
+     0.0,
+     0.0
+    ],
+    "strain": [
+     0.00830121370328166,
+     -0.004354826057104613,
+     0.0
+    ],
+    "force": 728.9878901982494,
+    "temperature_change": null,
+    "section": "net",
+    "by_angle": [
+     {
+      "angle": 45.0,
+      "ratio": 0.8099865446647214,
+      "mode": "in-plane shear",
+      "stress": 15.187247712463533,
+      "force": 728.9878901982494
+     },
+     {
+      "angle": -45.0,
+      "ratio": 0.8099865446647214,
+      "mode": "in-plane shear",
+      "stress": 15.187247712463533,
+      "force": 728.9878901982494
+     }
+    ],
+    "unstated": [],
+    "holds": false,
+    "factor": null,
+    "margin": -0.19001345533527858,
+    "index": 1.4308338680181851,
+    "others": [
+     {
+      "criterion": "max_stress",
+      "ratio": 1.0666666666666662,
+      "angle": 45.0,
+      "f12_star": null,
+      "mode": "in-plane shear",
+      "stress": [
+       20.0,
+       0.0,
+       0.0
+      ],
+      "force": 959.9999999999998,
+      "load": [
+       799.9999999999999,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "criterion": "max_strain",
+      "ratio": 1.0666666666666662,
+      "angle": 45.0,
+      "f12_star": null,
+      "mode": "in-plane shear",
+      "stress": [
+       20.0,
+       0.0,
+       0.0
+      ],
+      "force": 959.9999999999998,
+      "load": [
+       799.9999999999999,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "criterion": "tsai_hill",
+      "ratio": 0.8631071780699682,
+      "angle": 45.0,
+      "f12_star": null,
+      "mode": "in-plane shear",
+      "stress": [
+       16.183259588811907,
+       0.0,
+       0.0
+      ],
+      "force": 776.7964602629714,
+      "load": [
+       647.3303835524763,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ]
+   },
+   "last": {
+    "ratio": 1.0666666666666662,
+    "stress": [
+     20.0,
+     0.0,
+     0.0
+    ],
+    "load": [
+     799.9999999999999,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "force": 959.9999999999997,
+    "after_first": false,
+    "steps": [
+     {
+      "ratio": 1.0666666666666662,
+      "angles": [
+       -45.0,
+       45.0
+      ],
+      "mode": "in-plane shear",
+      "stress": [
+       20.0,
+       0.0,
+       0.0
+      ],
+      "load": [
+       799.9999999999999,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "unstated": []
+   },
+   "units": {
+    "modulus": "Msi",
+    "stress": "ksi",
+    "length": "in",
+    "N": "lb/in",
+    "M": "lb*in/in",
+    "kappa": "1/in",
+    "A": "10^6 lb/in",
+    "B": "10^3 lb",
+    "D": "lb*in",
+    "alpha": "1/degF",
+    "delta_T": "degF",
+    "compliance": "1/Msi",
+    "a": "in/lb",
+    "b": "1/lb",
+    "d": "1/(lb*in)",
+    "areal_mass": "lb/in^2",
+    "force": "lb"
+   },
+   "angles": [
+    45.0,
+    -45.0,
+    45.0,
+    -45.0,
+    -45.0,
+    45.0,
+    -45.0,
+    45.0
+   ],
+   "symmetric": true,
+   "balanced": true,
+   "way": "force",
+   "given": "net",
+   "direction": null,
+   "width": 1.2,
+   "hole_size": 0.2,
+   "length": null,
+   "temperature_change": null,
+   "unstated": [],
+   "even": true,
+   "assumptions": [
+    "Laminate theory: the plies are bonded perfectly, each is in plane stress and elastic up to its strength, and plane sections stay plane. It holds away from edges, grips and holes.",
+    "Angles are from the load's direction, x. Ply 1 is the first listed and lies at the bottom face.",
+    "The strength is checked with the load over the width left beside the hole, as an average.",
+    "After the first ply: a ply that cracks along its fibres keeps its stiffness along them only, and one whose fibres break keeps none. Maximum stress decides each, and no stress from a temperature change is in it.",
+    "The peak at the hole's edge takes the laminate as one material and elastic, with a correction for the strip's width that is exact for an isotropic strip only."
+   ],
+   "not_checked": [
+    "the peak of stress at the hole's edge, which the plies' stress here does not hold",
+    "plies that part from each other, at a free edge above all",
+    "the stress left by the cure",
+    "moisture, fatigue and impact"
+   ],
+   "warnings": []
+  },
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

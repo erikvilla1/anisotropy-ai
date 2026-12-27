@@ -1,0 +1,647 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "plies",
+  "project": null,
+  "ask": "A [0/60/-60]s laminate has 0.125 mm plies: E1 145 GPa, E2 9.5 GPa, G12 5.2 GPa, nu12 0.31, strengths 2100, 1300, 55, 210 and 90 MPa. A 25 mm wide strip is pulled along 0. At what load does the first ply fail, and how?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the laminate: in mm-MPa; the laminate: layup [0/60/-60]s, ply thickness 0.125 mm, E1 145 GPa, E2 9.5 GPa, G12 5.2 GPa, Poisson's ratio 0.31, strength along the fibres in tension 2100 MPa, strength along the fibres in compression 1300 MPa, strength across the fibres in tension 55 MPa, strength across the fibres in compression 210 MPa, shear strength 90 MPa; the strip: width 25 mm",
+    "quote": "A [0/60/-60]s laminate has 0.125 mm plies",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "laminate.layup",
+       "value": "[0/60/-60]s",
+       "unit": null
+      },
+      {
+       "path": "laminate.ply_thickness",
+       "value": 0.125,
+       "unit": "mm"
+      },
+      {
+       "path": "laminate.E1",
+       "value": 145.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "laminate.E2",
+       "value": 9.5,
+       "unit": "GPa"
+      },
+      {
+       "path": "laminate.G12",
+       "value": 5.2,
+       "unit": "GPa"
+      },
+      {
+       "path": "laminate.nu12",
+       "value": 0.31,
+       "unit": null
+      },
+      {
+       "path": "laminate.F1t",
+       "value": 2100.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "laminate.F1c",
+       "value": 1300.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "laminate.F2t",
+       "value": 55.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "laminate.F2c",
+       "value": 210.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "laminate.F6",
+       "value": 90.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "strip.width",
+       "value": 25.0,
+       "unit": "mm"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: at what load does the first ply fail, and how? (read as: the load its first ply fails at)",
+    "quote": "At what load does the first ply fail, and how?",
+    "regions": [],
+    "change": {
+     "asks": "strength"
+    },
+    "question": "At what load does the first ply fail, and how?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the laminate: in mm-MPa; the laminate: layup [0/60/-60]s, ply thickness 0.125 mm, E1 145 GPa, E2 9.5 GPa, G12 5.2 GPa, Poisson's ratio 0.31, strength along the fibres in tension 2100 MPa, strength along the fibres in compression 1300 MPa, strength across the fibres in tension 55 MPa, strength across the fibres in compression 210 MPa, shear strength 90 MPa; the strip: width 25 mm"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "plies",
+   "project": null,
+   "ask": "A [0/60/-60]s laminate has 0.125 mm plies: E1 145 GPa, E2 9.5 GPa, G12 5.2 GPa, nu12 0.31, strengths 2100, 1300, 55, 210 and 90 MPa. A 25 mm wide strip is pulled along 0. At what load does the first ply fail, and how?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the laminate: in mm-MPa; the laminate: layup [0/60/-60]s, ply thickness 0.125 mm, E1 145 GPa, E2 9.5 GPa, G12 5.2 GPa, Poisson's ratio 0.31, strength along the fibres in tension 2100 MPa, strength along the fibres in compression 1300 MPa, strength across the fibres in tension 55 MPa, strength across the fibres in compression 210 MPa, shear strength 90 MPa; the strip: width 25 mm",
+     "quote": "A [0/60/-60]s laminate has 0.125 mm plies",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "laminate.layup",
+        "unit": null,
+        "value": "[0/60/-60]s"
+       },
+       {
+        "path": "laminate.ply_thickness",
+        "unit": "mm",
+        "value": 0.125
+       },
+       {
+        "path": "laminate.E1",
+        "unit": "GPa",
+        "value": 145.0
+       },
+       {
+        "path": "laminate.E2",
+        "unit": "GPa",
+        "value": 9.5
+       },
+       {
+        "path": "laminate.G12",
+        "unit": "GPa",
+        "value": 5.2
+       },
+       {
+        "path": "laminate.nu12",
+        "unit": null,
+        "value": 0.31
+       },
+       {
+        "path": "laminate.F1t",
+        "unit": "MPa",
+        "value": 2100.0
+       },
+       {
+        "path": "laminate.F1c",
+        "unit": "MPa",
+        "value": 1300.0
+       },
+       {
+        "path": "laminate.F2t",
+        "unit": "MPa",
+        "value": 55.0
+       },
+       {
+        "path": "laminate.F2c",
+        "unit": "MPa",
+        "value": 210.0
+       },
+       {
+        "path": "laminate.F6",
+        "unit": "MPa",
+        "value": 90.0
+       },
+       {
+        "path": "strip.width",
+        "unit": "mm",
+        "value": 25.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: at what load does the first ply fail, and how? (read as: the load its first ply fails at)",
+     "quote": "At what load does the first ply fail, and how?",
+     "regions": [],
+     "change": {
+      "asks": "strength"
+     },
+     "question": "At what load does the first ply fail, and how?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the laminate: in mm-MPa; the laminate: layup [0/60/-60]s, ply thickness 0.125 mm, E1 145 GPa, E2 9.5 GPa, G12 5.2 GPa, Poisson's ratio 0.31, strength along the fibres in tension 2100 MPa, strength along the fibres in compression 1300 MPa, strength across the fibres in tension 55 MPa, strength across the fibres in compression 210 MPa, shear strength 90 MPa; the strip: width 25 mm"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "laminate": {
+   "units": "mm-MPa",
+   "laminate": {
+    "layup": "[0/60/-60]s",
+    "ply_thickness": 0.125,
+    "E1": 145000.0,
+    "E2": 9500.0,
+    "G12": 5200.0,
+    "nu12": 0.31,
+    "F1t": 2100.0,
+    "F1c": 1300.0,
+    "F2t": 55.0,
+    "F2c": 210.0,
+    "F6": 90.0
+   },
+   "strip": {
+    "width": 25.0
+   }
+  },
+  "report": {
+   "constants": {
+    "Ex": 55.75388313816523,
+    "Ey": 55.75388313816521,
+    "Gxy": 21.293950983103624,
+    "nu_xy": 0.3091483863751959,
+    "nu_yx": 0.30914838637519587,
+    "eta_xs": 0.0,
+    "eta_ys": 0.0,
+    "bending_Ex": 105.31119228537021,
+    "bending_Ey": 24.64779699175287
+   },
+   "matrices": {
+    "A": [
+     [
+      46234.13457350956,
+      14293.208098854137,
+      0.0
+     ],
+     [
+      14293.208098854131,
+      46234.134573509546,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      15970.463237327716
+     ]
+    ],
+    "B": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "D": [
+     [
+      3813.1864209864802,
+      355.65914949504497,
+      121.7556239167722
+     ],
+     [
+      355.6591494950449,
+      1149.9336555575255,
+      339.53328639535454
+     ],
+     [
+      121.7556239167722,
+      339.53328639535454,
+      434.28048411099405
+     ]
+    ],
+    "a": [
+     [
+      2.39146272561709e-05,
+      -7.3931684270095144e-06,
+      0.0
+     ],
+     [
+      -7.393168427009513e-06,
+      2.3914627256170905e-05,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      6.26155913663608e-05
+     ]
+    ],
+    "b": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "d": [
+     [
+      0.0002700989688481187,
+      -7.954068863931247e-05,
+      -1.3538156262212888e-05
+     ],
+     [
+      -7.954068863931246e-05,
+      0.0011540359754651473,
+      -0.0008799591857745805
+     ],
+     [
+      -1.3538156262212906e-05,
+      -0.0008799591857745807,
+      0.0029944329263708012
+     ]
+    ]
+   },
+   "thickness": 0.75,
+   "ply_thickness": 0.125,
+   "load": null,
+   "section": null,
+   "stress": null,
+   "force": null,
+   "strain": null,
+   "plies": null,
+   "hole": null,
+   "strength": {
+    "criterion": "max_stress",
+    "f12_star": null,
+    "f12_taken": false,
+    "ratio": null,
+    "ply": 2,
+    "angle": 60.0,
+    "mode": "transverse tension",
+    "also": [
+     -60.0
+    ],
+    "stress_12": [
+     39.35620207695903,
+     55.00000000000001,
+     -50.00046894047301
+    ],
+    "load": [
+     354.6399125749022,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "stress": [
+     472.8532167665363,
+     0.0,
+     0.0
+    ],
+    "gross_stress": [
+     472.8532167665363,
+     0.0,
+     0.0
+    ],
+    "strain": [
+     0.008481081319389822,
+     -0.0026219126046061808,
+     0.0
+    ],
+    "force": 8.865997814372557,
+    "temperature_change": null,
+    "section": "gross",
+    "by_angle": [
+     {
+      "angle": 60.0,
+      "ratio": 472.8532167665363,
+      "mode": "transverse tension",
+      "stress": 472.8532167665363,
+      "force": 8.865997814372557
+     },
+     {
+      "angle": -60.0,
+      "ratio": 472.8532167665364,
+      "mode": "transverse tension",
+      "stress": 472.85321676653643,
+      "force": 8.865997814372559
+     },
+     {
+      "angle": 0.0,
+      "ratio": 807.4559769489375,
+      "mode": "longitudinal tension",
+      "stress": 807.4559769489375,
+      "force": 15.13979956779258
+     }
+    ],
+    "unstated": [],
+    "holds": null,
+    "factor": null,
+    "margin": null,
+    "index": null,
+    "others": [
+     {
+      "criterion": "max_strain",
+      "ratio": null,
+      "angle": 60.0,
+      "f12_star": null,
+      "mode": "transverse tension",
+      "stress": [
+       479.8267397378143,
+       0.0,
+       0.0
+      ],
+      "force": 8.99675137008402,
+      "load": [
+       359.8700548033607,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "criterion": "tsai_hill",
+      "ratio": null,
+      "angle": 60.0,
+      "f12_star": null,
+      "mode": "transverse tension",
+      "stress": [
+       413.36921591493876,
+       0.0,
+       0.0
+      ],
+      "force": 7.750672798405104,
+      "load": [
+       310.02691193620404,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "criterion": "tsai_wu",
+      "ratio": null,
+      "angle": 60.0,
+      "f12_star": -0.5,
+      "mode": "transverse tension",
+      "stress": [
+       395.8630261913086,
+       0.0,
+       0.0
+      ],
+      "force": 7.4224317410870375,
+      "load": [
+       296.8972696434814,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ]
+   },
+   "last": {
+    "ratio": null,
+    "stress": [
+     700.3393519841582,
+     0.0,
+     0.0
+    ],
+    "load": [
+     525.2545139881187,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "force": 13.131362849702965,
+    "after_first": true,
+    "steps": [
+     {
+      "ratio": null,
+      "angles": [
+       -60.0,
+       60.0
+      ],
+      "mode": "transverse tension",
+      "stress": [
+       472.8532167665363,
+       0.0,
+       0.0
+      ],
+      "load": [
+       354.6399125749022,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "ratio": null,
+      "angles": [
+       0.0
+      ],
+      "mode": "longitudinal tension",
+      "stress": [
+       700.3393519841582,
+       0.0,
+       0.0
+      ],
+      "load": [
+       525.2545139881187,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "unstated": []
+   },
+   "units": {
+    "modulus": "GPa",
+    "stress": "MPa",
+    "length": "mm",
+    "N": "N/mm",
+    "M": "N*mm/mm",
+    "kappa": "1/mm",
+    "A": "N/mm",
+    "B": "N",
+    "D": "N*mm",
+    "alpha": "1/degC",
+    "delta_T": "degC",
+    "compliance": "1/MPa",
+    "a": "mm/N",
+    "b": "1/N",
+    "d": "1/(N*mm)",
+    "areal_mass": "kg/m^2",
+    "force": "kN"
+   },
+   "angles": [
+    0.0,
+    60.0,
+    -60.0,
+    -60.0,
+    60.0,
+    0.0
+   ],
+   "symmetric": true,
+   "balanced": true,
+   "way": null,
+   "given": null,
+   "direction": null,
+   "width": 25.0,
+   "hole_size": null,
+   "length": null,
+   "temperature_change": null,
+   "unstated": [],
+   "even": false,
+   "assumptions": [
+    "Laminate theory: the plies are bonded perfectly, each is in plane stress and elastic up to its strength, and plane sections stay plane. It holds away from edges, grips and holes.",
+    "Angles are from the load's direction, x. Ply 1 is the first listed and lies at the bottom face.",
+    "After the first ply: a ply that cracks along its fibres keeps its stiffness along them only, and one whose fibres break keeps none. Maximum stress decides each, and no stress from a temperature change is in it."
+   ],
+   "not_checked": [
+    "plies that part from each other, at a free edge above all",
+    "the stress left by the cure",
+    "moisture, fatigue and impact"
+   ],
+   "warnings": []
+  },
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

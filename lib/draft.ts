@@ -6,7 +6,7 @@
  * the day's planned requests, the start box opens the work as before (ADR-0124). Pure: `tests/draft.test.ts` runs it in Node. */
 
 import type { Plan } from "./studio-api";
-import { asksToStart, readIntent, readBolted, readJoint, readRepair, readScarf, sectionOf, statesValues, type WorkTarget, pulledStrip } from "./work-intent";
+import { asksToStart, readIntent, readBolted, readJoint, readPlies, readRepair, readScarf, sectionOf, statesValues, type WorkTarget, pulledStrip } from "./work-intent";
 
 /** The templates a draft starts from, as the API names them, and the CAD page each is made on. */
 export const DRAFT_TEMPLATES = ["coupon", "plate", "wing", "repair", "repair_on_top"] as const;
@@ -55,7 +55,7 @@ export function draftOutcome(plan: Plan): DraftOutcome {
  * opened as before. A repair stated by its own words is opened as before too, sizes or not: that is the repair's page, which works it, where a part's
  * agents hold no patch and would set up the coupon it was tested as. */
 export function withoutDraft(sentence: string, sizes: boolean): "part" | "as-before" {
-  return sizes && !readRepair(sentence) && !readScarf(sentence) ? "part" : "as-before";
+  return sizes && !readRepair(sentence) && !readScarf(sentence) && !readPlies(sentence) ? "part" : "as-before";
 }
 
 /** A question asked back is answered in the same box: the answer goes with the sentence it answers, as a plan's does (coupon-chat.tsx). */
@@ -90,6 +90,7 @@ const SAYS_MORE = /\d|\[|\b(check|analy[sz]e|analysis|run|solve|pull(ed)?|push(e
 export function draftPart(text: string, plates: boolean): DraftPage | null {
   const said = text.trim();
   if (!said || !SAYS_MORE.test(said)) return null;
+  if (readPlies(said)) return null; // a laminate worked by hand has nothing to draw, whatever its strip is called (ADR-0247)
   // a flat plate stated with its numbers is a plate to draft though the statement ends by asking what to expect or whether to trust the
   // answer, as the start box reads a problem stated so (ADR-0124 amendment 2; ADR-0163 amendment 6): "a 250 x 500 mm panel, ..., what
   // is its deflection?" is drafted, "what is a plate?" is not. A coupon, a wing or a repair asked about keeps the start box's own way.
@@ -126,6 +127,7 @@ export function routeWorkspace(text: string, opts: { modelReads: boolean; plates
   if (page) return { route: "draft", page };
   if (readBolted(text)) return { route: "workspace-open", target: "fea" }; // the FEA assistant opens the bolted joint's page, or answers about it (ADR-0236)
   if (readScarf(text)) return { route: "workspace-open", target: "fea" }; // and the scarf's (ADR-0243)
+  if (readPlies(text)) return { route: "workspace-open", target: "fea" }; // and the laminate's worked by hand (ADR-0247)
   if (readRepair(text)) return { route: "workspace-open", target: "fea" }; // the FEA assistant opens the repair's page, or answers about it (ADR-0135)
   if (readJoint(text)) return { route: "workspace-open", target: "fea" }; // and the bonded joint's, with the sentence (ADR-0184 amendment 3)
   const intent = readIntent(text);

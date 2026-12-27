@@ -17,8 +17,8 @@ test("the workspace has three sections, FEA, CAD and Laminate, in that order, an
   assert.deepEqual(WORKSPACES.map((w) => w.href), ["/workspace/fea", "/workspace/cad", "/workspace/laminate"]);
   assert.equal("planned" in workspace("cad"), false); // built: the part made from a template (ADR-0149)
   // the wing, the repair and the bonded joint on their own pages under FEA (ADR-0118 amendment 1, ADR-0135, ADR-0184)
-  assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted", "scarf"]);
-  assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair", "/workspace/joint", "/workspace/bolted", "/workspace/scarf"]);
+  assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted", "scarf", "plies"]);
+  assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair", "/workspace/joint", "/workspace/bolted", "/workspace/scarf", "/workspace/plies"]);
   assert.deepEqual(ASKED_KINDS, ["coupon", "wing"]); // a model is offered only the kinds whose page it has been taught
   assert.equal(COUPON_HREF, "/workspace/fea?for=coupon");
 });
@@ -172,7 +172,7 @@ test("a bonded joint is asked for by its own words, after a repair's: what is jo
   }
   // words that are not a joint's: a joint of a wing's or a mesh's, a coupon
   for (const text of ["the joint stiffness of the wing root", "an open-hole coupon", "a laminate of [0/90]s", ""]) assert.equal(readJoint(text), null, text);
-  assert.deepEqual(SAID_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted", "scarf"], "every kind is offered as words, since each is read");
+  assert.deepEqual(SAID_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted", "scarf", "plies"], "every kind is offered as words, since each is read");
   for (const kind of SAID_KINDS) assert.equal(routeStart(`Set up a ${kind.title.toLowerCase()}`).route, "set-up", kind.title);
 });
 
@@ -293,8 +293,10 @@ test("a bond or a pinned hole told only by its values opens its page, whatever i
 
 test("a strip told by its layup and its pull opens the coupon test, and one held as a part is held does not (ADR-0124 amendment 6)", () => {
   for (const text of ["A 30 mm wide laminate, [45/0/-45/90]s of 0.13 mm plies, has a 5 mm hole in the middle and is pulled with 8 kN. How high does the stress get beside the hole?",
-    "What tension modulus should I expect from a [0/90]2s carbon strip? E1 = 130 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3",
+    "What tension modulus should I expect from a [0/90]2s carbon strip 20 mm wide, 0.13 mm plies?",
     "At what load does the first ply crack in a [0/90/90/0] strip 20 mm wide, 0.125 mm plies?"]) assert.deepEqual(routeStart(text), { route: "set-up", kind: "coupon" }, text);
+  // one whose ply is stated in values is worked by hand, with no length and no tabs to ask for (ADR-0247)
+  assert.deepEqual(routeStart("What tension modulus should I expect from a [0/90]2s carbon strip? E1 = 130 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3"), { route: "set-up", kind: "plies" });
   for (const text of ["A cantilevered strip, [0/90]s, 0.2 mm plies, sticks out 50 mm with 3 N at its tip",
     "A 200 x 100 mm plate, [0/90]s, is pulled along one edge with 50 N/mm", "Lay [0/90]2s on every wall, clamp the end at x = 0 and pull the other with 2 kN",
     "What does a [0/90]s layup look like?"]) assert.notDeepEqual(routeStart(text), { route: "set-up", kind: "coupon" }, text);

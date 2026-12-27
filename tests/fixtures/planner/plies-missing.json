@@ -1,0 +1,256 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "plies",
+  "project": null,
+  "ask": "A [0/60/-60]s laminate has 0.125 mm plies: E1 145 GPa, G12 5.2 GPa, strengths 2100, 1300, 55, 210 and 90 MPa. A 25 mm wide strip is pulled along 0. At what load does the first ply fail, and how?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the laminate: in mm-MPa; the laminate: layup [0/60/-60]s, ply thickness 0.125 mm, E1 145 GPa, G12 5.2 GPa, strength along the fibres in tension 2100 MPa, strength along the fibres in compression 1300 MPa, strength across the fibres in tension 55 MPa, strength across the fibres in compression 210 MPa, shear strength 90 MPa; the strip: width 25 mm",
+    "quote": "A [0/60/-60]s laminate has 0.125 mm plies",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "laminate.layup",
+       "value": "[0/60/-60]s",
+       "unit": null
+      },
+      {
+       "path": "laminate.ply_thickness",
+       "value": 0.125,
+       "unit": "mm"
+      },
+      {
+       "path": "laminate.E1",
+       "value": 145.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "laminate.G12",
+       "value": 5.2,
+       "unit": "GPa"
+      },
+      {
+       "path": "laminate.F1t",
+       "value": 2100.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "laminate.F1c",
+       "value": 1300.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "laminate.F2t",
+       "value": 55.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "laminate.F2c",
+       "value": 210.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "laminate.F6",
+       "value": 90.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "strip.width",
+       "value": 25.0,
+       "unit": "mm"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: at what load does the first ply fail, and how? (read as: the load its first ply fails at)",
+    "quote": "At what load does the first ply fail, and how?",
+    "regions": [],
+    "change": {
+     "asks": "strength"
+    },
+    "question": "At what load does the first ply fail, and how?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the laminate: in mm-MPa; the laminate: layup [0/60/-60]s, ply thickness 0.125 mm, E1 145 GPa, G12 5.2 GPa, strength along the fibres in tension 2100 MPa, strength along the fibres in compression 1300 MPa, strength across the fibres in tension 55 MPa, strength across the fibres in compression 210 MPa, shear strength 90 MPa; the strip: width 25 mm"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "plies",
+   "project": null,
+   "ask": "A [0/60/-60]s laminate has 0.125 mm plies: E1 145 GPa, G12 5.2 GPa, strengths 2100, 1300, 55, 210 and 90 MPa. A 25 mm wide strip is pulled along 0. At what load does the first ply fail, and how?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the laminate: in mm-MPa; the laminate: layup [0/60/-60]s, ply thickness 0.125 mm, E1 145 GPa, G12 5.2 GPa, strength along the fibres in tension 2100 MPa, strength along the fibres in compression 1300 MPa, strength across the fibres in tension 55 MPa, strength across the fibres in compression 210 MPa, shear strength 90 MPa; the strip: width 25 mm",
+     "quote": "A [0/60/-60]s laminate has 0.125 mm plies",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "laminate.layup",
+        "unit": null,
+        "value": "[0/60/-60]s"
+       },
+       {
+        "path": "laminate.ply_thickness",
+        "unit": "mm",
+        "value": 0.125
+       },
+       {
+        "path": "laminate.E1",
+        "unit": "GPa",
+        "value": 145.0
+       },
+       {
+        "path": "laminate.G12",
+        "unit": "GPa",
+        "value": 5.2
+       },
+       {
+        "path": "laminate.F1t",
+        "unit": "MPa",
+        "value": 2100.0
+       },
+       {
+        "path": "laminate.F1c",
+        "unit": "MPa",
+        "value": 1300.0
+       },
+       {
+        "path": "laminate.F2t",
+        "unit": "MPa",
+        "value": 55.0
+       },
+       {
+        "path": "laminate.F2c",
+        "unit": "MPa",
+        "value": 210.0
+       },
+       {
+        "path": "laminate.F6",
+        "unit": "MPa",
+        "value": 90.0
+       },
+       {
+        "path": "strip.width",
+        "unit": "mm",
+        "value": 25.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: at what load does the first ply fail, and how? (read as: the load its first ply fails at)",
+     "quote": "At what load does the first ply fail, and how?",
+     "regions": [],
+     "change": {
+      "asks": "strength"
+     },
+     "question": "At what load does the first ply fail, and how?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the laminate: in mm-MPa; the laminate: layup [0/60/-60]s, ply thickness 0.125 mm, E1 145 GPa, G12 5.2 GPa, strength along the fibres in tension 2100 MPa, strength along the fibres in compression 1300 MPa, strength across the fibres in tension 55 MPa, strength across the fibres in compression 210 MPa, shear strength 90 MPa; the strip: width 25 mm"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "laminate": {
+   "units": "mm-MPa",
+   "laminate": {
+    "layup": "[0/60/-60]s",
+    "ply_thickness": 0.125,
+    "E1": 145000.0,
+    "G12": 5200.0,
+    "F1t": 2100.0,
+    "F1c": 1300.0,
+    "F2t": 55.0,
+    "F2c": 210.0,
+    "F6": 90.0
+   },
+   "strip": {
+    "width": 25.0
+   }
+  },
+  "report": null,
+  "missing": [
+   "the ply's modulus across its fibres",
+   "the ply's Poisson's ratio"
+  ],
+  "question": "What are the ply's modulus across its fibres and the ply's Poisson's ratio?",
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

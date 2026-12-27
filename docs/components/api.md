@@ -100,6 +100,8 @@ A bolted joint or patch (ADR-0236, `bolted_planner.py`, migration 0042) is plann
 
 A flush scarf repair or scarf joint (ADR-0243 amendment 2, `scarf_planner.py`, migration 0043) is planned the same way: `POST /v1/workspace/scarf-plans` with `{ask, scarf}` answers a plan of `describe`, `answer` and `compare` steps, and `POST /v1/workspace/scarf-plans/{plan_id}/approve` with `{scarf, base}` works it: `{plan, scarf, report, missing, question, compared}`, the report `scarf_report`'s. No page calls it yet.
 
+A laminate stated in values (ADR-0247, `plies_planner.py`, migration 0044) is planned the same way: `POST /v1/workspace/plies-plans` with `{ask, laminate}` answers a plan of `describe`, `answer` and `compare` steps, and `POST /v1/workspace/plies-plans/{plan_id}/approve` with `{laminate, base}` works it: `{plan, laminate, report, missing, question, compared}`, the report `plies_report`'s. `missing` names only what moves a number a question asks for (`plies_left`). A value outside what plies have is said in the report's `warnings` (`laminate_checks.unlikely`).
+
 ## Dependencies and connections
 
 Uvicorn -> FastAPI -> Pydantic contract -> existing `anisotropy_engine` -> NumPy. Separate `api/pyproject.toml` and `api/uv.lock`; no HTTP dependency added to the engine. pytest and HTTPX2 exercise the app in process.
