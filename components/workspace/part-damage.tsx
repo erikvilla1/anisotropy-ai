@@ -153,6 +153,7 @@ export function DamageDetails({ result, map, said: words }: { result: DamagedPar
         <p className="cv-eyebrow">Damaged part · solved three ways</p>
         <h2>{keepUnits(answer.heading)}.</h2>
         {answer.patch ? <p className="studio-muted">{keepUnits(answer.patch)}</p> : null}
+        {answer.crack ? <p className="studio-muted">{keepUnits(answer.crack)}</p> : null}
         {answer.caution ? <p className="studio-muted">{answer.caution}</p> : null}
         <DamageTable result={result} said={words} />
         {result.states.some((s) => s.near) ? <p className="studio-muted" data-testid="part-damage-near">Read away from the supports and the loaded edges. {result.states.flatMap((s) => (s.near

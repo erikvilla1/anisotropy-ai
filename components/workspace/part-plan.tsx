@@ -260,6 +260,7 @@ function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said:
       {since ? <p className="studio-alert" role="status" data-testid="part-damage-old">Worked before the change of {since}: these are not the loads of the part as it is now.</p> : null}
       <p className="plan-answer-heading" data-testid="part-damage-heading"><strong>{keepUnits(answer.heading)}.</strong></p>
       {answer.patch ? <p data-testid="part-damage-patch">{keepUnits(answer.patch)}</p> : null}
+      {answer.crack ? <p data-testid="part-damage-crack">{keepUnits(answer.crack)}</p> : null}
       {answer.caution ? <p data-testid="part-damage-caution">{answer.caution}</p> : null}
       <DamageTable result={result} said={words} />
       <p className="part-damage-first-head">What gives first</p>

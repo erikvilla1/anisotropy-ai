@@ -114,6 +114,23 @@ test("the answer leads with the load the damaged part carries, gives the patch's
     text: "With the patch, up to ", value: loadShown(repaired.carries, IN_POUNDS).value, after: " if the bond holds.", tone: "none" });
 });
 
+test("a first ply that cracks earlier with the patch is said beside the load, with where and why, and as an estimate where a step ends (ADR-0237 amendment 7)", () => {
+  const [undamaged, damaged, repaired] = HOLE.states, load = (l: DamagedPart["states"][number]["starts"]) => said(loadShown(l, IN_POUNDS));
+  const crack = (starts: Partial<typeof repaired.starts>) => {
+    const result = { ...HOLE, states: [undamaged, damaged, { ...repaired, starts: { ...repaired.starts, ...starts } }] };
+    return { said: damageAnswer(result, PLATE, IN_POUNDS).crack, cell: damageRows(result, IN_POUNDS)[0].cells[2].shown.value };
+  };
+  const at = { ply: 18, plies: 21, angle: 90, in: "wall W1 under step 9" }, factor = 0.8 * damaged.starts.factor!;
+  const early = crack({ ...at, factor, besideStep: true });
+  assert.equal(early.said, `The first ply cracks earlier with the patch: at about ${load({ ...repaired.starts, factor })}, against ${load(damaged.starts)} without it. It is ply 18 of 21 (90°), wall W1 under step 9. `
+    + "Where a step ends, the plies that stop there pass their load to the few left beside them. That load is an estimate: the crack may come about a third lower, or lower still.");
+  assert.ok(early.cell.startsWith("about "));
+  const late = crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: true });
+  assert.ok(late.said!.startsWith("With the patch the first ply cracks at about ") && late.said!.endsWith("or lower still.") && !late.said!.includes("earlier"));
+  assert.equal(crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: undefined }).said, null, "a crack that comes no earlier, away from a step, needs no word");
+  assert.equal(damageAnswer({ ...HOLE, states: [undamaged, damaged] }, PLATE, IN_POUNDS).crack, null);
+});
+
 test("damage that takes no load is said so, the first fibres still those beside the part's own hole", () => {
   const shallow = damageAnswer(SHALLOW, MAP, SAID);
   assert.equal(shallow.heading, `The damage takes no load from the part: it carries ${said(loadShown(SHALLOW.states[1].carries, SAID))}`);
