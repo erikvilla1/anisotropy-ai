@@ -6,14 +6,14 @@ words, and one input worked at several values. Nothing here computes a result: `
 A path is a table and a key of `plies.py`. What a new value stands in place of goes: a load of one way (a total force, loads per unit width, stresses,
 strains) for one of another, a total thickness for a ply's, a temperature change for the cure's and the one in use, a library ply for the typed one.
 Another ply, by its name or by both its moduli, takes the strengths, the strains at failure, the expansions and the other constants of the old one off,
-and a layup of more or fewer plies keeps the ply's thickness, not the laminate's. A direction once said stays the
-sign of the loads it is about until another is said. What is not stated is kept.
+and a layup of more or fewer plies keeps the ply's thickness, not the laminate's. A direction is the
+sign of the loads stated with it. What is not stated is kept.
 """
 
 import copy
 
 from .joint import FORCE_UNITS, STRAIN_UNITS, MissingValues, _degrees, _layup, _name, _number, _tidy
-from .plies import ALONG, DIRECTION_WORDS, DIRECTIONS, LAMINATE_KEYS, PLIES_CRITERIA, PLY_ELASTIC, PLY_EXPANSION, PLY_STRENGTHS, RESULTANTS, SECTIONS, STRAIN_LIMITS, STRAINS, STRESSES, STRIP_KEYS, WAYS, directed, force_unit, plies_left, plies_report, turned_by
+from .plies import ALONG, DIRECTION_WORDS, DIRECTIONS, LAMINATE_KEYS, PLIES_CRITERIA, PLY_ELASTIC, PLY_EXPANSION, PLY_STRENGTHS, RESULTANTS, SECTIONS, STRAIN_LIMITS, STRAINS, STRESSES, STRIP_KEYS, WAYS, force_unit, plies_left, plies_report
 from .units import UNIT_SYSTEMS, to_si, units_of
 
 COMPARED = 12
@@ -25,6 +25,7 @@ _TABLES = {
     "temperature": {"cure": "temperature", "service": "temperature", "change": "delta_T"},
     "check": {"criterion": PLIES_CRITERIA, "f12_star": "ratio", "factor": "ratio"},
 }
+_AXIS = {"tension": "x", "compression": "x", "tension_across": "y", "compression_across": "y", "shear": "xy"}  # what a direction is about
 _TYPED = {*PLY_ELASTIC, *PLY_STRENGTHS, *STRAIN_LIMITS, *PLY_EXPANSION}
 _TITLES = {"laminate": "the laminate", "strip": "the strip", "applied": "the load", "temperature": "the temperature", "check": "the check"}
 _LABELS = {"ply_thickness": "ply thickness", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "Poisson's ratio", "F1t": "strength along the fibres in tension", "F1c": "strength along the fibres in compression",
@@ -178,10 +179,32 @@ def _laminate(table: dict, row: dict) -> None:
         table["laminate"] = held | row
 
 
+def _about(loads: dict, way: str) -> list[str]:
+    """The loads a direction is about: those along its own axis, or for a pull or a push with none along x, those along y ("80 MPa of compression across it")."""
+    acts = {key: ALONG.get(key) for key, value in loads.items() if value}
+    axis = "y" if way in ("tension", "compression") and "x" not in acts.values() else _AXIS[way]
+    return [key for key, along in acts.items() if along == axis]
+
+
+def _turned(loads: dict, way: str) -> dict:
+    """The loads with the sign of the direction said of them. One that is about none of them is refused: the load would be worked as another."""
+    about = _about(loads, way)
+    if not about:
+        raise ValueError(f"The load is said to act {DIRECTION_WORDS[way]}, and none stated in numbers does: state its size in that direction. A total force is along x, and a load that only bends has no such direction")
+    if way == "shear":
+        return dict(loads)
+    sign = DIRECTIONS[way][1]
+    if sign > 0 and any(loads[key] < 0 for key in about):
+        raise ValueError(f"The load is said to act {DIRECTION_WORDS[way]}, and its number is below zero, which is a push: state one of them")
+    return loads | {key: sign * abs(loads[key]) for key in about}
+
+
 def _load(table: dict, loads: dict) -> None:
-    """The load a description states over the one held. One rule: the load is the one that a single message with the last size of each and the last direction said
-    would state, in whatever order they came. So the numbers are held as they were typed and the direction beside them, and the signs are read from both each
-    time (`plies.directed`); numbers the direction is about none of are refused, and so asked about. A load of another way takes the held one off."""
+    """The load a description states over the one held. A direction is about the loads of its own message and no others: a number is held with its sign, and
+    only a message that names the load changes it. While nothing but pulls has been spoken of, a number above zero is a pull. Once a push or a shear has been
+    (`open` is there from then on), a number stated with neither a minus nor a direction is held as open, and which way it acts is asked for; a direction said
+    by itself is the answer to that, and of no load already settled. A direction that no load can take is refused, and so is a load that would take the place of
+    strains the laminate is held at: neither is dropped without a word."""
     if not loads:
         return
     held, way = dict(table.get("applied") or {}), loads.pop("direction", None)
@@ -189,28 +212,47 @@ def _load(table: dict, loads: dict) -> None:
     if len(ways) > 1:
         raise ValueError("The load is stated one way: a total force, loads per unit width, stresses over the laminate, or strains")
     section = {key: row[key] for row in (held, loads) for key in ("section",) if key in row}
-    asked, now = held.pop("direction", None), {key: value for key, value in loads.items() if key != "section"}
-    before = {key: value for key, value in held.items() if key != "section"}
-    said = way or asked
-    kept = {key: value for key, value in before.items() if not ways or key in WAYS[ways[0]]}
-    about = turned_by(kept | now, said) if said else []
-    if asked and said != asked:  # another direction is said: the loads it is not about keep the sign the first one gave them
-        kept |= {key: value for key, value in directed(before, asked).items() if key in kept and key not in about}
-    if said and DIRECTIONS[said][1] > 0 and said != "shear" and any(now.get(key, 0) < 0 for key in about):
-        raise ValueError(f"The load is said to act {_WORDS[said]}, and its number is below zero, which is a push: state one of them")
-    # a load whose number was a push stays one when only its size is stated
-    pushed = {ALONG[key] for key, value in before.items() if key in ALONG and value < 0} - {"xy", *(ALONG[key] for key in about)}
+    asked, before = held.pop("direction", None), {key: value for key, value in held.items() if key not in ("section", "open")}
+    now = {key: value for key, value in loads.items() if key != "section"}
+    if ways and before:
+        strained = set(before) <= set(STRAINS)
+        if strained and ways[0] != "strain" and (len(before) > 1 or not all(before.values())) or not strained and ways[0] == "strain" and not any(now.values()):
+            raise ValueError("The laminate is held at strains, and a load is stated another way: state every strain, or the laminate and its load from the start")
+    kept = {key: value for key, value in before.items() if (not ways or key in WAYS[ways[0]]) and key not in now}
+    still = [key for key in held.get("open") or [] if key in kept]
+    direct = [key for key, value in now.items() if value and ALONG.get(key) in ("x", "y")]  # the ones that pull or push
+    spoken = "open" in held or _a_push(before) or asked not in (None, "tension", "tension_across")
+    if any(now.values()):
+        if way:
+            now = _turned(now, way)
+            about = _about(now, way)
+            still += [key for key in direct if key not in about and now[key] > 0 and (spoken or way not in ("tension", "tension_across"))]
+        elif spoken:
+            still += [key for key in direct if now[key] > 0]
+        if asked and not way and not direct and not (asked == "shear" and _about(now, asked)):
+            raise ValueError(f"The strength is asked {DIRECTION_WORDS[asked]}, and the load stated does not act so: state the laminate and its load from the start")
+    elif way and any(kept.values()):
+        if still:  # the answer to which way they act
+            answer = {key: kept[key] for key in still}
+            still = [key for key in still if key not in _about(answer, way)]
+            kept |= _turned(answer, way)
+        elif _turned(kept, way) != kept or way == "compression" and any(value > 0 for key, value in kept.items() if ALONG.get(key) == "y"):
+            raise ValueError(f"A direction is said together with the size of its load: state the size of the load that acts {DIRECTION_WORDS[way]}")
     # a load of nought is none, and a strain of nought holds the laminate: it stays
-    numbers = {key: -abs(value) if value and ALONG.get(key) in pushed and key in now else value for key, value in (kept | now).items() if value or key in STRAINS}
-    directed(numbers, said)  # refused here if the direction is about none of them
-    table["applied"] = section | numbers | ({"direction": said} if said else {})
+    numbers = {key: value for key, value in (kept | now).items() if value or key in STRAINS}
+    alone = {"direction": way or asked} if (way or asked) and not any(numbers.values()) else {}
+    ever = spoken or way not in (None, "tension", "tension_across") or _a_push(numbers)
+    table["applied"] = section | numbers | alone | ({"open": still} if ever else {})
+
+
+def _a_push(loads: dict) -> bool:
+    return any(value < 0 and ALONG.get(key) in ("x", "y") for key, value in loads.items())
 
 
 def plies_words(table: dict, entries: list[dict]) -> list[str]:
     """What a description stated, in words, a part for each thing it is about, each value as it was typed."""
     parts: dict[str, list[str]] = {}
-    applied = table.get("applied") or {}
-    loads = directed({key: value for key, value in applied.items() if key not in ("section", "direction")}, applied.get("direction"))  # each with its sign
+    loads = table.get("applied") or {}
     for entry in entries:
         name, key = plies_path(entry["path"])
         kind, value, unit = plies_kind(entry["path"]), entry["value"], entry.get("unit")
@@ -227,7 +269,7 @@ def plies_words(table: dict, entries: list[dict]) -> list[str]:
                 held = loads.get(key)
                 value = -abs(value) if isinstance(held, (int, float)) and held < 0 else value
             own = unit or _own_unit(kind, table["units"])
-            said = f"{label} {value:g}{'' if own == '%' else ' '}{own}".strip()
+            said = f"{label} {value:g}{'' if own == '%' else ' '}{own}".strip() + (", a pull or a push not said" if name == "applied" and key in (loads.get("open") or []) else "")
         parts.setdefault(_TITLES[name], []).append(said)
     laminate, told = table.get("laminate") or {}, {key for name, key in map(plies_path, (entry["path"] for entry in entries)) if name == "laminate"}
     if told & set(PLY_ELASTIC) and {*PLY_STRENGTHS, *STRAIN_LIMITS} & (set(laminate) - told):  # a modulus is changed and the ply taken as the same
