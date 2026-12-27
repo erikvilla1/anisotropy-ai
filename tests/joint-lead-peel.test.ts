@@ -6,7 +6,7 @@ import { BUCKLING_LEFT_OUT, isPushed, loadIsOf, NOT_COMPARED, type JointReport, 
 import { jointCasesView, type JointCased } from "../lib/joint-cases";
 import { jointAnswer, jointPlaceAnswer, type JointQuestion, type JointSaid } from "../lib/joint-chat";
 import { jointCompareView, type JointCompared } from "../lib/joint-compare";
-import { bondDesignView, improvedUnder, readBondDesign, readImproved } from "../lib/joint-design";
+import { bondDesignView, improvedUnder, pushOf, readBondDesign, readImproved } from "../lib/joint-design";
 
 // The main sentence of a card that sets values or joints side by side, ranks inputs or chooses a length says itself that the peel of its load is not checked, and
 // every answer of a pushed lap says that its peel and its buckling are not (ADR-0184 amendment 58).
@@ -82,4 +82,14 @@ test("no answer that gives a load of a pushed lap leaves without its peel and it
   }
   assert.ok(gave > 500, `${gave} answers gave a load`);
   assert.match(NOT_COMPARED, /peel.*buckling/);
+});
+
+test("a bond laid out or made stronger for a shear in its plane alone says nothing of peel, which only a load along it brings (amendments 58 and 60)", () => {
+  const step = (of: { plan: { steps: { tool: string; change: unknown }[] } }, tool: string) => of.plan.steps.find((s) => s.tool === tool)!.change;
+  const design = readBondDesign(step(DESIGN.design, "design"))!, found = readImproved(step(DESIGN.improve, "improve"))!;
+  assert.match(bondDesignView(design).lead, /peel not checked/);
+  assert.doesNotMatch(bondDesignView({ ...design, need: { load: 100, met: true, any: true, kind: "shear" } }).lead, /peel|buckling/);
+  assert.doesNotMatch(bondDesignView(design, undefined, false, pushOf({ loading: "shear", adhesives: [] } as never)).lead, /peel|buckling/);
+  assert.match(improveView(found, [], { pushed: false, single: true }).lead, /peel/);
+  assert.doesNotMatch(improveView(found, [], { pushed: false, single: true, sheared: true }).lead, /peel|buckling/);
 });

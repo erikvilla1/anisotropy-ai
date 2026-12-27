@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { askedLevel, askForNumber, levelWords, multipleOf, quantitiesIn } from "../lib/asked-level";
+import type { JointReport } from "../lib/joint";
+import { jointAnswer } from "../lib/joint-chat";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, WORDED_SOURCE } from "../lib/numbers";
 import { partPlanAnswer } from "../lib/part-page";
 import { talk, type Question } from "./assistant-questions/harness";
@@ -180,16 +182,19 @@ test("every page answers a number said with a half at that number, asks where it
   const heading = (page: string, ask: string) => talk({ ask, page, kind: "yes-no", style: "plain", route: "plan" } as Question, true).said;
   const panel = JSON.parse(readFileSync("tests/fixtures/part-page/skin-panel-stresses.json", "utf8"));
   const part = (ask: string) => { const answer = partPlanAnswer(ask, panel.polls.at(-1).result, panel.read.map)!; return { heading: answer.heading!, lines: answer.more }; };
+  const JOINT = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8")).report as JointReport;
   const odd = "a couple and a half times the load";
   for (const [said, wanted] of [
     [heading("results", "does it hold with a factor of safety of two and a half?"), "No, it fails at a factor of safety of 2.5"], [heading("results", "does it hold at one and a half times the load?"), "No, it fails at 1.5 × the load"],
     [heading("results", "does it hold at half again as much load?"), "No, it fails at 1.5 × the load"], [heading("results", "does it hold at half the load?"), "Yes, the coupon holds at 0.5 × the load"],
     [heading("plate-results", "does it hold with a factor of safety of two and a half?"), "No, it fails at a factor of safety of 2.5"], [heading("plate-results", "does it hold at half load?"), "Yes, the plate holds at 0.5 × the load"],
     [heading("wing", "does it hold with a factor of safety of two and a half?"), "No: it fails at a factor of safety of 2.5"], [heading("wing", "does the web hold at half the load?"), "Yes: it holds at 0.5 × the load"],
-    [heading("joint", "is it still elastic with a factor of safety of two and a half?"), "No, it is not elastic at 625 N/mm, a factor of safety of 2.5"], [heading("joint", "is it still elastic at half the load?"), "Yes, it stays elastic at 125 N/mm, 0.5 × the load"],
+    [heading("joint", "is it still elastic with a factor of safety of two and a half?"), "Planned with the joint on the page"], [heading("joint", "is it still elastic at half the load?"), "Yes, it stays elastic at 125 N/mm, 0.5 × the load"],
     [heading("repair", "is the adhesive elastic at two and a half times the load?"), "No, by hand: past its elastic limit at 250 N/mm"], [heading("repair-external", "is the adhesive elastic at one and a half times the load?"), "No, by hand: past its elastic limit at 150 N/mm"],
     [heading("repair", "is the adhesive elastic at half the load?"), "Yes, by hand: still elastic at 50 N/mm"],
     [part("does it hold at ten and a half times the load?"), "No: a ply fails at 10.5 × the load; "], [part("does it hold at half the load?"), "Yes: no ply fails at 0.5 × the load; "],
+    // a factor of safety on a bonded joint is planned, so that every answer after it keeps it (ADR-0184 amendment 50); the answer itself reads the number whole
+    [jointAnswer("limit", JOINT, "is it still elastic with a factor of safety of two and a half?"), "No, it is not elastic at 625 N/mm, a factor of safety of 2.5"],
   ] as const) assert.ok(said.heading.startsWith(wanted), `${said.heading}, not ${wanted}`);
   for (const said of [heading("results", `does it hold at ${odd}?`), heading("plate-results", `does it hold at ${odd}?`), heading("wing", `does it hold at ${odd}?`), heading("repair", `is the adhesive elastic at ${odd}?`), part(`does it hold at ${odd}?`)]) {
     assert.doesNotMatch(said.heading, /^(?:Yes|No)\b(?!t)/, said.heading);
