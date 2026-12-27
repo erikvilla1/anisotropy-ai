@@ -2993,7 +2993,7 @@ test("a question is answered and changes nothing: the units, inches, who it is, 
   await expect(heading()).toHaveText(`Reaction: ${printed(16222.038876522856)} N`);
   await expect(page.getByTestId("chat-summary").last()).toContainText("the top grip, in tension");
   await say("does it fail?");
-  await expect(page.getByTestId("chat-failure-verdict").last()).toHaveText("No, the coupon holds");
+  await expect(page.getByTestId("chat-failure-verdict").last()).toHaveText(/^No, the coupon holds in tension at 1 mm, [\d,. ]+ N$/);
   await say("what is the margin of safety");
   await expect(page.getByTestId("chat-failure-margin").last()).toContainText("No margin of safety is worked out here");
   await say("is ply 2 above 1000 MPa in σ₁ at element 125?");

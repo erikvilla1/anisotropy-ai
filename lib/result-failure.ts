@@ -42,7 +42,13 @@ export type FailureAnswer = {
   row: AnswerRow;
   /** A criterion the message names that this result does not hold, by its name; the governing one is spoken of in its place. */
   missing: string | null;
+  /** The kind of loading the result was solved in, as its test names it ("tension", "bending"); null of a plate or an imported
+   * model, whose loads are its own. */
+  loading: string | null;
 };
+
+/** The kind of loading a result was solved in, from the test the package names in it, never from the form or the question. */
+const loadingOf = (fields: Fields): string | null => /\b(tension|compression|bending|shear)$/i.exec(fields.coupon?.test ?? "")?.[1] ?? null;
 
 /** The line said when the criterion a message names is not in the result: for Tsai-Wu, that it needs the interaction term f12* and where
  * it is given (ADR-0099 amendment); for another, only that it is not in the result. The governing criterion is spoken of in its place. */
@@ -58,7 +64,7 @@ export function failureAnswer(fields: Fields, text: string): FailureAnswer | nul
   if (!answer) return null;
   const named = criterionNamed(text);
   const row = named ? answer.rows.find((r) => r.criterion === named) : undefined;
-  return { answer, row: row ?? answer.earliest, missing: named && !row ? CRITERION_NAMES[named] ?? named : null };
+  return { answer, row: row ?? answer.earliest, missing: named && !row ? CRITERION_NAMES[named] ?? named : null, loading: loadingOf(fields) };
 }
 
 /** A criterion named by its words ("max stress", "Tsai-Hill"): with a word of failure, the message asks the criterion's first ply, never a
@@ -95,18 +101,20 @@ export function failureLevel(text: string, answer: Answer): FailureLevel {
  * ply fails above the applied load, "will the coupon hold?" is "Yes, the coupon holds", and of a plate's result "the plate holds".
  * "Is it safe?" is answered with the verdict and no Yes (ADR-0139). A question that names another level ("at 50 kN", "at twice the load",
  * "with a safety factor of 1.5") is answered at that level, or with neither Yes nor No where the two cannot be compared (amendment 12).
- * Null for any other question. */
-export function failureVerdict(message: string, found: FailureAnswer): string | null {
+ * Every verdict says the case it is of, the loading and the load of the result itself, whatever the question named and however it was
+ * said (amendment 20): "Yes, the coupon holds in tension at 1 mm, 16220 N". Null for any other question. */
+export function failureVerdict(message: string, found: FailureAnswer, print: (value: number) => string = (value) => shown(value, 4)): string | null {
   const text = message.replace(CONDITION, "");
   const level = failureLevel(message, found.answer), noun = found.answer.noun;
   const fails = level.other && level.times !== null ? found.row.factor < level.times : found.row.fails;
-  const at = level.other ? ` at ${levelWords(level.asked)}` : "";
+  const own = appliedLoading(found.answer, print) ?? (found.answer.everyLoad ? "the applied loads" : "the applied load");
+  const at = `${found.loading ? ` in ${found.loading}` : ""} at ${level.other ? levelWords(level.asked) : own}`;
   // the answer beside a hole not known from its mesh (ADR-0030 amendments 12 and 13): neither Yes nor No; at a plate's corner of the supports,
   // not known from the model itself (amendment 17)
   const unknown = found.answer.notKnown, from = found.answer.plateStudy?.corner ? "model" : "mesh";
   const asks = DECIDES.test(text) || ASKS_FAILS.test(text) || ASKS_HOLDS.test(text);
-  if (asks && level.other && level.times === null && !unknown) return `Not compared${at}`;
-  if (DECIDES.test(text)) return unknown ? `Whether it holds is not known from this ${from}` : fails ? `It fails${at || " at the applied load"}` : `The ${noun} holds${at || " at the applied load"}`; // no Yes: see decidesNote
+  if (asks && level.other && level.times === null && !unknown) return `Not compared at ${levelWords(level.asked)}`;
+  if (DECIDES.test(text)) return unknown ? `Whether it holds is not known from this ${from}` : fails ? `It fails${at}` : `The ${noun} holds${at}`; // no Yes: see decidesNote
   if (ASKS_FAILS.test(text)) return unknown ? `Not known from this ${from}` : fails ? `Yes, it fails${at}` : `No, the ${noun} holds${at}`;
   if (ASKS_HOLDS.test(text)) return unknown ? `Not known from this ${from}` : fails ? `No, it fails${at}` : `Yes, the ${noun} holds${at}`;
   return null;

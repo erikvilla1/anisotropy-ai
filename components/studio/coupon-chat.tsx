@@ -1886,7 +1886,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const asked = entry.asked ?? "";
     const lines = failureLines(found, printed, asked);
     // "does it fail?" opens with Yes or No; a loading stated back wrongly is answered No; a margin asked for is said not to be worked out
-    const verdict = entry.confirmed ? null : failureVerdict(asked, found);
+    const verdict = entry.confirmed ? null : failureVerdict(asked, found, printed);
     const denied = !entry.confirmed && lines.confirmed !== null && contradictsFailure(asked, found, printed);
     const margin = marginNote(asked, found, printed);
     const decides = decidesNote(asked); // "is it safe?": the verdict, and that the decision is the engineer's (ADR-0139)
