@@ -974,6 +974,64 @@ def _plates_and_bolts(words: str) -> set[str]:
     return {part for match in re.finditer(_A_PART, words, re.I) if (part := _which(match.group()))} or material_words.parts_of(words)
 
 
+# The whole questions that ask of a part only what load it has or whether it holds. They are written out whole, since a word more may give the part the material: "do the
+# bolts hold in it?", "does it hold if we make the straps of it?".
+_ONE_PART = rf"(?:(?:each|one|all|both)\s+(?:one\s+)?(?:of\s+)?)?(?:(?:the|our|these|those)\s+)?(?:(?:first|second|third|last|end|worst|inner|outer)\s+)*{_A_PART}"
+_WHEN = r"(?:\s+(?:now|then|still|here))*"
+_BEARS = r"(?:carry|carries|hold|holds|take|takes|bear|bears|see|sees|pick\s+up|picks\s+up)"
+_MUCH = r"(?:\s+(?:the\s+)?(?:most|more|less|least|enough|evenly|equally|hardest|best|first|alone|up))?"
+_THE_LOAD = r"(?:(?:(?:most|more|less|much|part|half|all)\s+(?:of\s+)?)?(?:the\s+|that\s+|this\s+|any\s+)?(?:loads?|forces?)|(?:(?:most|more|less|much|part|half|all)\s+of\s+)?it)"
+_ASKS_OF_THE_LOAD = re.compile("|".join(rf"(?:{one})" for one in (
+    rf"(?!(?:can|could|will)\b.*\bshare\s+it\b)(?:how\s+(?:(?:evenly|unevenly|equally|well|hard|much|much\s+load|much\s+force|much\s+of\s+(?:it|the\s+load))\s+)?|what\s+(?:(?:load|force|share|stress)\s+)?)?(?:do|does|will|can|could)(?:n['’]t)?\s+{_ONE_PART}{_WHEN}\s+"
+    rf"(?:(?:{_BEARS}|share(?:\s+out)?|split)(?:\s+{_THE_LOAD}|(?<=carry)\s+that|(?<=hold)\s+that)?|work|fail|break){_MUCH}(?:\s+than\s+(?:{_ONE_PART}|(?:the\s+)?(?:(?:inner|outer|middle|other)\s+ones|before)))?{_WHEN}",
+    rf"which\s+(?:of\s+)?{_ONE_PART}\s+(?:{_BEARS}|works?|fails?|breaks?)(?:\s+{_THE_LOAD})?{_MUCH}{_WHEN}",
+    rf"(?:is|are)\s+{_ONE_PART}{_WHEN}\s+(?:ok|okay|safe|strong\s+enough|critical|overloaded|(?:the\s+)?(?:worst|weakest)|(?:evenly|equally)\s+loaded|loaded\s+(?:(?:evenly|equally)|(?:more|less)(?:\s+than\s+before)?)){_WHEN}",
+    rf"how\s+(?:is|are)\s+(?:it|the\s+(?:loads?|forces?)){_WHEN}\s+(?:shared|split|spread|divided)(?:\s+out)?\s+(?:among|amongst|between|over|across|by)\s+{_ONE_PART}{_WHEN}",
+    rf"(?:how\s+does\s+(?:that|this|it)\s+change|what\s+happens\s+to|what\s+about|what\s+(?:is|are))\s+(?:(?:the\s+)?(?:(?:worst|highest)\s+)?(?:loads?|forces?)\s+(?:in|on)\s+{_ONE_PART}|the\s+(?:bolt|fastener|rivet)\s+(?:loads?|forces?)){_WHEN}",
+    rf"how\s+does\s+the\s+load\s+(?:go\s+into|split\s+(?:across|over|between|among))\s+{_ONE_PART}{_WHEN}",
+    rf"what\s+share\s+of\s+the\s+load\s+goes\s+(?:to|into|through)\s+{_ONE_PART}{_WHEN}",
+    rf"(?:is|does)\s+the\s+(?:load|force)\s+(?:in|on)\s+{_ONE_PART}{_WHEN}\s+(?:ok|okay|safe|(?:more\s+)?even|higher|lower|go\s+(?:up|down)(?:\s+or\s+(?:up|down))?|change|rise|drop){_WHEN}",
+    rf"how\s+far\s+(?:is|are)\s+{_ONE_PART}{_WHEN}\s+from\s+(?:failing|failure|breaking)",
+)), re.I)
+# The whole sentences that give one part a material and say nothing of another one. The part stands as "<p>", the material as "<m>", a value of it or a size as "<v>".
+_ITS_VALUES = r"(?:\s+(?:(?:and|with|of|at|has|having|(?:and\s+)?it\s+(?:has|is))\s+)?<v>)*"
+_THE_NEW = rf"(?:(?:an?|the|some|new)\s+)*<m>(?:\s+(?:plate|bolts?|sheet|one|alloy|metal))?(?:\s+now)?{_ITS_VALUES}(?:\s+(?:now|instead|please|from\s+now\s+on))*"
+_GIVES_ONE = re.compile("|".join(rf"(?:{one})" for one in (
+    rf"(?:swap|change|replace|switch|turn)\s+(?:out\s+)?<p>\s+(?:over\s+)?(?:for|to|with|by|into)\s+{_THE_NEW}",
+    rf"<p>{_ITS_VALUES}\s+(?:is|are|becomes?|will\s+be|should\s+be|goes\s+to|changes?\s+to)(?:\s+now)?(?:\s+(?:made\s+)?(?:of|from|in|out\s+of))?\s+{_THE_NEW}",
+    rf"make\s+<p>\s+(?:(?:of|from|in|out\s+of)\s+)?{_THE_NEW}",
+    rf"(?:use|try|take)\s+{_THE_NEW}\s+(?:for|as)\s+<p>",
+)), re.I)
+_ONE_VALUE = re.compile(rf"\bE\s*(?:=|is|of)?\s*\d[\d,.]*\s*(?:[kMG]?Pa|[kM]?si)\b|{_VALUE.pattern}|(?:{_LENGTH_OR_LOAD.pattern})(?:\s+(?:thick|wide|long))?", re.I)
+
+
+def _gives_one(words: str, given: set[str], news: list[str], held: dict[str, str | None]) -> bool:
+    """Whether a sentence is one of `_GIVES_ONE`, for a part of `given`: "swap the middle plate for steel, E 29 Msi", and not "swap the middle plate and
+    the hardware for steel"."""
+    if not all(re.fullmatch(rf"(?:(?:{_STUFF}|alloy|A?\d{{2,4}}(?:-T\d{{1,4}})?|\d\d-\d(?:PH)?)(?:\s+|$))+", name, re.I) for name in news):
+        return False  # "steel hardware", "x3 steel": what is no material's may stand in the name
+    for name in sorted(news, key=len, reverse=True):
+        words = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "<m>", words, flags=re.I)
+    words = _ONE_VALUE.sub("<v>", words)
+    words = re.sub(rf"(?:(?:the|our)\s+)?{_A_PART}", lambda match: "<p>" if _which(match.group()) in given else match.group(), _CENTRE.sub(" middle plate ", words), flags=re.I)
+    for part in given:
+        if held[part]:
+            words = re.sub(rf"(?<!\w)(?:(?:the|our)\s+)?{re.escape(held[part] or '')}(?!\w)", "<p>", words, flags=re.I)
+    return _GIVES_ONE.fullmatch(" ".join(re.sub(r"[,;:]", " ", words).split())) is not None
+
+
+_A_LOAD = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*(?:k?N|MN|kips?|lbf?s?)(?:\s*(?:/|per)\s*(?:mm|cm|m|in(?:ch)?|ft))?(?![\w/])", re.I)
+
+
+def _asks_of_the_load(sentence: str, given: set[str], news: list[str], held: dict[str, str | None]) -> bool:
+    """Whether a whole message is one change of one plate's material (`_gives_one`) and then one of `_ASKS_OF_THE_LOAD`: "Swap the middle plate for steel,
+    E 29 Msi. How do the bolts share it now?" Any other sentence, before, between or after, may give the part it asks of the material too."""
+    said = re.fullmatch(r"(?P<change>.*?)\.\s+(?P<asks>[^.?!\n]*)\?\s*", sentence)  # a "." of a number has no space after it, and there is no line break
+    if said is None or len(given) != 1 or given == {"bolt"} or re.search(r"[.?!](?=\s)", said["change"]):
+        return False
+    return _gives_one(said["change"].strip(), given, news, held) and _ASKS_OF_THE_LOAD.fullmatch(_A_LOAD.sub("the load", said["asks"]).strip()) is not None
+
+
 def _own_words(words: str, name: str | None, stated: bool) -> str:
     """What a piece of a sentence that speaks of a part says of it: "own", a size, a place, a load, the name it has, or that it stays; "bare", nothing
     at all; "more", anything else. `stated`: the plan states a value of this part's material."""
@@ -990,7 +1048,7 @@ def _own_words(words: str, name: str | None, stated: bool) -> str:
     rest = [token.lower().replace("’", "'") for token in tokens]
     if any(token not in _ITS_OWN and not re.fullmatch(r"\d{1,3}(?:st|nd|rd|th)?", token) and not (name and material_words.is_named(token, name)) for token in rest):
         return "more"
-    asks = re.search(r"\b(?:what|which|how\s+(?:much|many))\b.*\b(?:carr(?:y|ies)|takes?|holds?|shares?)\b", words, re.I | re.S)
+    asks = re.search(r"\b(?:what(?!\s+if\b)|which|how\s+(?:much|many))\b.*\b(?:carr(?:y|ies)|takes?|holds?|shares?)\b", words, re.I | re.S)
     says = sized != left or asks or any(token in _SAYS_IT or token.isdigit() or name and material_words.is_named(token, name) for token in rest)
     return "own" if says else "bare" if set(rest) <= _BARE else "more"
 
@@ -1072,7 +1130,7 @@ def _said_beside(sentence: str, entries: list[dict[str, Any]], table: dict[str, 
         specific = spoken[n] if plain[n] or spoken[n] == {"bolt"} else set() if spoken[n] & given or any(one.name.lower() in text.lower() for one in material_words.named(sentence, tuple(held.values()))) else spoken[n]
         for part in sorted(specific - given | {part for part in specific & given if part not in whole | named and _LIKE_SAID.search(_SAME_SIZE.sub(" ", _KEEPS.sub(" ", text)))}):
             words = _SIZE_OR_PLACE.sub(" ", text)
-            says = _own_words(words, held[part], part in given)
+            says = "own" if _asks_of_the_load(sentence, given, news, held) else _own_words(words, held[part], part in given)
             after = next((m for m in near if m > n), None)
             if says == "bare" and after is not None and not spoken[after]:  # "the middle plate, 4 mm thick"
                 says = _own_words(f"{words} {texts[after]}", held[part], part in given)

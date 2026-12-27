@@ -2,6 +2,7 @@
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +14,7 @@ from anisotropy_engine.bolted_design import _taken_from_skin, design_bolted, des
 JOINT = {"units": "mm-MPa", "shear": "double", "members": {"inner": {"material": "metal", "thickness": 4.0, "modulus": 70000.0, "bearing_strength": 600.0, "tension_strength": 450.0},
                                                          "outer": {"material": "metal", "thickness": 3.0, "modulus": 200000.0, "bearing_strength": 1200.0, "tension_strength": 900.0}},
          "bolt": {"diameter": 8.0, "modulus": 200000.0, "shear_strength": 600.0}, "rows": [{"spacing": 40.0}, {}], "layout": {"pitch": 40.0, "edge_distance": 24.0}, "applied": {"load": 300.0}}
+REPO = Path(__file__).resolve().parents[2]
 FAILS = "What load does it fail at?"
 
 
@@ -734,3 +736,46 @@ def test_an_option_as_another_plate_has_its_workings_too(name, answer):
     assert bool(out.asking) == bool(answer)
     out = designed(f"{name}, 1.5 mm thick.", case, answer=answer, asked=out.asking, table=table) if answer else out
     assert came_from(after(out, table)) == {"inner": "600 MPa / 2", "outer": "600 MPa / 2"}
+
+
+ROWS = json.loads((REPO / "tests/fixtures/planner/bolted-rows.json").read_text())["approved"]["bolted"]  # the joint of the question bank, with no strength stated
+SWAP = ("Swap the plate in the middle for steel, E 29 Msi.", [said("members.inner.modulus", 29, "Msi")])  # the bank's own question, with "How do the bolts share it now?"
+
+
+@pytest.mark.parametrize("question", [
+    "How do the bolts share it now?", "How do the fasteners share it then?", "Do the bolts share it evenly?", "How evenly do the bolts share it?", "What does the worst bolt carry?", "Do the bolts hold?",
+    "Will the bolts take it?", "Can the bolts carry that now?", "Are the bolts ok?", "Do the straps still carry it?", "How does that change the bolt loads?", "How hard does each bolt work now?",
+    "Are the end bolts still the worst?", "Do the outer bolts carry more than the inner ones?", "How is it shared among the bolts?", "Is the load on the straps still ok?",
+    "How does the load split across the bolts?", "Do the straps carry 3 kip?", "Does each strap hold 3 kip?"])
+def test_a_question_of_the_load_in_the_bolts_or_the_straps_is_no_new_material_of_theirs(question):
+    assert planned(*SWAP, question=question, asks="bolts", table=ROWS).ok
+
+
+@pytest.mark.parametrize("question", [
+    "Do the bolts share it with the plate?", "What if the bolts share it?", "Will the bolts take it too?", "Would the straps take the same?", "Do the bolts take that one?", "Do the bolts take it from the plate?",
+    "How do the straps share it, same alloy?", "How do the bolts share it now that they are steel?", "Do the bolts take the change?", "Do the bolts take 36?", "And the bolts?", "How about the bolts?",
+    "Does it hold if we make the straps of it?", "What does it take if we give the straps that?", "Would the straps hold in it?", "How is the load shared if the straps are of it?", "Do the straps hold? They match.",
+    "Do the bolts hold? They get it.", "Do the straps hold? All steel.", "They match. Do the straps hold?", "Do the straps hold? Cut from the middle plate.", "Can the straps take it instead?", "Can the bolts share it?", "It is for two. Do the bolts hold?", "Do the bolts hold? 30 Msi.", "Keep the change for the bolts. Do the bolts hold?", "Do the bolts hold? Keep it for the bolts.", "It is 16 Msi. Do the bolts hold?", "The middle plate is one of three in it. Do the straps hold?", "Not only the middle plate. Do the straps hold?", "36. Do the bolts hold?", "Does it hold if we make the straps thicker?",
+    "What load does it fail at if we change the straps?", "Does it hold if the straps get two more rows?"])
+def test_a_question_that_may_give_the_bolts_or_the_straps_the_material_is_asked_about(question):
+    assert planned(*SWAP, question=question, asks="bolts", table=ROWS).asking
+
+
+def test_the_load_said_as_a_statement_beside_a_new_plate_is_still_asked_about():
+    assert planned(f"{SWAP[0]} The bolts share it.", SWAP[1], table=ROWS).asking
+
+
+GIVES = "steel, E 29 Msi"
+
+
+@pytest.mark.parametrize("change", ["Swap the middle plate for {m}.", "The middle plate is {m} now.", "Make the middle plate a steel one, 29 Msi.", "Use {m} for the middle plate.", "The middle plate is now made of {m}."])
+def test_a_plain_sentence_that_gives_one_plate_its_material_leaves_the_bolts(change):
+    assert planned(change.format(m=GIVES), SWAP[1], question="Do the bolts hold?", asks="bolts", table=ROWS).ok
+
+
+@pytest.mark.parametrize("change", ["Swap the middle plate and the hardware for {m}.", "The middle plate is {m}, and so is the hardware.", "The middle plate is {m}, along with its neighbours.", "The middle plate is {m}, use it for the joint.",
+                                    "The middle plate is {m}, a single alloy joint.", "The joint is {m} now, the middle plate first.", "Swap the middle plate, and what it sits between, for {m}.",
+                                    "The middle plate is x3 {m}.", "The middle plate is hardware {m}."])
+@pytest.mark.parametrize("question", ["Do the bolts hold?", "How do the straps share it now?"])
+def test_a_sentence_that_may_give_more_than_the_one_plate_its_material_is_asked_about(change, question):
+    assert planned(change.format(m=GIVES), SWAP[1], question=question, asks="bolts", table=ROWS).asking
