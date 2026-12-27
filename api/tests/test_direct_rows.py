@@ -257,3 +257,25 @@ def test_the_peak_at_a_hole_says_which_way_the_laminate_is_pulled():
     across = results("laminate", text.format("sy"))  # the peak is known for a pull along x alone, and what is left out is said
     assert not [row.id for row in across.rows if "hole_" in row.id]
     assert any("not along x alone" in words for words in across.not_checked)
+
+
+@pytest.mark.parametrize("load", ["applied.force 10 kN", "applied.sx -80 MPa; applied.sy 50 MPa"])
+def test_a_load_the_laminate_still_asks_about_is_in_no_result_and_that_is_said(load):
+    """Cooled by 120 K, the strains and the plies' stresses the engine holds are the cooling's alone until it knows the load."""
+    text = UNLOADED.replace("[0]4", "[0/90]s") + "; laminate.alpha1 -0.5e-6 1/K; laminate.alpha2 28e-6 1/K; temperature.change -120 K; "
+    found = results("laminate", text + load)
+    keys = {row.id.partition(".")[2] for row in found.rows}
+    if "sx" in load:  # both ways said: the load is in the results
+        assert "ply0_fibre" in keys and not any("in no result here" in words for words in found.not_checked)
+        return
+    assert "Ex" in keys and not [key for key in keys if key.startswith(("first", "last", "ply", "strain", "stretch"))]
+    assert any("the load stated, which is in no result here" in words for words in found.not_checked)
+    assert "ply0_fibre" in rows("laminate", text + load + "; strip.width 25 mm")
+
+
+def test_a_failure_that_is_not_given_is_said():
+    text = UNLOADED.replace("[0]4", "[0/90]s") + "; applied.sx 100 MPa"
+    assert not any("as not every value needed" in words for words in results("laminate", text).not_checked)
+    bare = results("laminate", "; ".join(one for one in text.split("; ") if not one.startswith("laminate.F")))
+    assert not [row for row in bare.rows if row.id.partition(".")[2].startswith(("first", "last"))]
+    assert any("first ply fails" in words and "as not every value needed" in words for words in bare.not_checked)
