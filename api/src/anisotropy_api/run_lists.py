@@ -3,33 +3,30 @@
 - `also_uses`: what the run takes that the sentence did not say, each with how it got there (`HOW`): kept from before, an example's,
   a default standing in for words the plan did not follow, a place the sentence points at and does not name (`pointed_at`), the library's, or a standard setting.
   Each page's own module lists these from the setup it sends; the last two kinds are folded under one line on the card.
-- `not_used`: what the sentence says that the run does not take, in the engineer's own words. `not_used` here makes it for every page.
+- `not_used`: what the sentence says that the run does not hold, in the engineer's own words. `not_used` here makes it for every page.
 
 The lists read three things only: the sentence, the plan's kept steps and the values the run is sent. No model is asked, nothing in
-the plan is changed, asked or refused on them. There is no list of engineering words:
+the plan is changed, asked or refused on them.
 
-- A *number* is used only when the run receives it. Received is what a step's line (written by code) and its change state, and what the
-  run itself is sent (its sweep, its patch, its design); never a quote and never the question an answer step carries, since those
-  only repeat the sentence. "Solve it with a safety factor of 1.5" is quoted whole by the solve, which receives no such factor.
-  A number is compared in its own quantity: 82 °C is never matched by a length of 82 mm, and a number the sentence gives with no unit
-  is matched only inside the quote of the step that received it.
-- *Words with no number* count as used inside the quote of a step that changes the setup or answers a question. Everywhere else they count
-  only when a word of the run holds them: a step's line, the description of a run tool the plan holds ("natural frequencies" is in
-  neither), or the words the page gives for its own steps. What a line says the run leaves out ("no buckling") is no word of the run.
-- A number another step or the part itself holds is received only where the words right beside it are the run's own, so "2 mm elements"
-  is listed though a wall is 2 mm thick.
-- A number the sentence itself sets aside ("8 steps instead of 12", "from 12 steps to 8", "not 6 mm") is not listed.
-- What the plan lists as not read is on the card already, so it is not said twice.
+`not_used` names two things and nothing else (ADR-0251 amendment 1), each only when the run holds nothing equal to it:
 
-The limit of this: a word with no number inside the quote of a step that changes the setup ("pull it cyclically with 2 kN") is taken as
-read by that step."""
+- *A value with a number.* The run holds what a step's line (written by code) and its change state, what the run itself is sent (its sweep,
+  its patch, its design), the part's own lengths and what the card's other list says it takes; never a quote and never the question an answer
+  step carries, since those only repeat the sentence. A number is compared in its own quantity after its unit is converted: 82 °C is never held
+  by a length of 82 mm, nor by -82 °C. A number with no unit is held inside the quote of the step that took it, or where the words beside
+  it are the run's own.
+- *A named choice* (`CHOICES`): a material, a layup, a load kind, an end condition, a test condition, a failure criterion or a kind of analysis.
+
+Every other word is left out, so the list can miss a condition written without a number. It can also miss a number the run holds for something
+else ("a 2 mm gap" where a wall is 2 mm thick); only a factor and an element size are held by their own name alone. The card says so under the list.
+What the sentence itself sets aside ("8 steps instead of 12", "not 6 mm") is not listed, and what the plan lists as not read is on the card already."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from . import account
 from .planner import decimal_points
@@ -46,7 +43,7 @@ _AXIS = re.compile(r"\b[xyz]\s*(?:=|at)\s*-?\s*$")
 # the words that join others and say nothing of the part: articles, pronouns, conjunctions, prepositions, the auxiliary verbs, and the
 # words of asking. A closed class of English, not a list of engineering words.
 _JOINS = frozenset("""a an the that this these those it its it's i i'm i'd i've me my we we'd our us you your they them their he she his her here there
-and or but so then than as if when while also too both either each every all any some such only just first next now after before again finally
+and or nor but so then than as if when while also too both either each every all any some such only just first next now after before again finally thought
 of in on at to from by with within into onto over under for per about between along across around up down off out through via without
 is are was were be been being am do does did done doing has have had having can could will would shall should may might must let lets let's
 theres there's whats what's try go goes going went gone gave given instead rather other else yet still near don't doesn't isn't won't can't
@@ -59,6 +56,7 @@ _NOTHING_ELSE = re.compile(r"\bnothing else\b[^.,;:!?]*")  # what the sentence s
 _BREAK = re.compile(r"[.;:!?](?=\s|$)|,(?=\s)|\n|\s[-(]\s?|[()]")
 _STEM = re.compile(r"(?:ies|es|s|ing|ed|ly)$")
 _WOVEN_PAIR = re.compile(r"(?<![\w./])\d+/-?\d+(?![\w./])")  # a woven ply's warp and fill, "0/90": read as a layup, never as two numbers
+_NAMES_NEXT = frozenset("a an the this that these those it its".split())  # after a verb ("500 N pushes the middle"), never after the noun of a number
 # the word after a length that says which way it runs
 _WAY = re.compile(r"\s+(?:long|wide|thick|deep|high|tall|across|apart|past|in\s+total)\b(?:\s+in\s+total\b)?")
 # what a line written by code says the run leaves out ("no buckling, large displacement or mesh study"): not a word of what it does
@@ -68,6 +66,12 @@ _COUNTED = {word: Decimal(n) for n, word in enumerate("two three four five six s
 # the words that say which size of the part a length is ("its 80 mm ends", "through its 18 mm holes")
 _SIZES = "edge edges end ends side sides wall walls hole holes face faces corner rim long wide deep high across apart length width diameter radius"
 
+_OPENS = re.compile(r"\b(?:an?|the|this|that|these|those|its|our|my|your|their|each|every|another|one)\s+$")  # what opens a noun and its adjectives
+_HOW = re.compile(r"\b\w{3,}ly\b(?<!only)(?<!apply)(?<!supply)(?<!assembly)")  # how a thing is done ("pulled cyclically"): never the name of a number
+_VERB = re.compile(r"[^su]s$")  # by its ending: "acts", "hangs", never "wet", "porous" or "glass"
+_ARTICLE = re.compile(r"\b(?:an?|the)\s+$")
+_WHICH = frozenset("outer inner upper lower top bottom left right first second last other same new full whole total single further additional extra remaining only".split())
+
 # The quantities a number is compared in, each unit by its size in the quantity's own base unit. Two units of one quantity are one value
 # ("3 in-lb" is the line's "3 lbf·in", "4 N/mm" its "4 N per mm of width"); a number of one quantity is never one of another.
 _TABLES = account._QUANTITIES
@@ -75,6 +79,7 @@ _LENGTHS = {**account.LENGTH_MM, "ft": Decimal("304.8"), "mil": Decimal("0.0254"
 _LENGTH_NAMES = {"ft": "ft", "foot": "ft", "feet": "ft", "mil": "mil", "mils": "mil", "thou": "mil", "um": "um", "µm": "um", "μm": "um",
                  "micron": "um", "microns": "um"}
 _TOKEN = r"(?:[a-zµμ]+(?![a-z])\.?(?=\s|$|[^\w.])|[a-zµμ]+(?![a-zµμ])|\")"
+_SIGN = re.compile(r"(?:^|[\s(=])([-+]|±\s?)$")
 _UNIT = re.compile(rf"\s*-?\s*({_TOKEN})(?:(\s+per\s+|\s*/\s*|\s*[·*-]\s*|\s)({_TOKEN})(\^?[23]|[²³])?)?")
 _PER_WIDTH = re.compile(rf"\s*(?:/|per\b)\s*({_TOKEN})(?!\s*\^?[23²³])")
 _TEMPERATURE = re.compile(r"\s*-?\s*(?:(?:°|º|deg(?:rees?)?\.?)\s*([cfk])\b(?!\s*[/-])|(celsius|fahrenheit|kelvin|c|k)\b(?!\s*[/-]))")
@@ -121,6 +126,8 @@ class _Number:
 def _stem(word: str) -> str:
     word = word.strip("'’-")
     word = re.sub(r"['’]s$", "", word)
+    if len(word) > 4 and word.endswith(("ies", "ied")):
+        word = word[:-3] + "y"  # "plies" is "ply" and "applied" is "apply"
     cut = _STEM.sub("", word) if len(word) > 4 else word
     return cut.rstrip("e")[:7] if len(cut) > 3 else cut
 
@@ -185,6 +192,21 @@ def _unit_at(said: str, at: int) -> tuple[str, Decimal, int] | None:
     return one[0], one[1], found.end(1)
 
 
+_DEGREES = {"degC": (Decimal(1), Decimal(0)), "degF": (Decimal(5) / 9, Decimal(-160) / 9), "degK": (Decimal(1), Decimal("-273.15"))}
+_BY_DEGREES = re.compile(r"\b(?:by|through|(?:change|difference|drop|rise|fall|delta)\s+(?:of|is|=)|Δt\s*(?:of|is|=)?|δt\s*(?:of|is|=)?)\s+(?:about\s+)?[-+±]?\s?$")
+
+
+def _temperatures(number: Decimal, scale: str, said: str, at: int) -> list[Value]:
+    """A temperature in °C with its sign, and as a change of temperature where the words before it say one ("cooled by 180 °F")."""
+    size, zero = _DEGREES[scale]
+    sign = _SIGN.search(said, 0, at)
+    signed = -number if sign and sign.group(1) == "-" else number
+    out = [Value(signed * size + zero, "degC", signed)]
+    if _BY_DEGREES.search(said[:at]):
+        out += [Value(way * number * size, "degC", number) for way in (1, -1)]
+    return out
+
+
 def _numbers(said: str, skip: Iterable[tuple[int, int]] = (), markers: Iterable[int] = ()) -> list[_Number]:
     """Every number a plain text writes, with its quantity; a list's or a size's numbers take the unit after its last ("1, 2 and 5 kN"),
     and a list under a heading that gives its unit takes that one ("Strengths in MPa: 1080 fibre tension")."""
@@ -217,6 +239,10 @@ def _numbers(said: str, skip: Iterable[tuple[int, int]] = (), markers: Iterable[
             number = abs(Decimal(m.group()))
         except InvalidOperation:
             continue
+        if unit and unit[0] in _DEGREES:
+            warm, *others = _temperatures(number, unit[0], said, m.start())
+            out.append(_Number(m.start(), end, max(end, reach), warm, account._ABOUT.search(said[:m.start()]) is not None, tuple(others)))
+            continue
         reach = max(end, reach)
         if unit and unit[0] == "mm" and (after := _WAY.match(said, end)):
             reach = after.end()
@@ -231,6 +257,9 @@ _KEYED = re.compile(r"_(mm|cm|m|kn|n|kpa|mpa|gpa|pa|n_mm|kg|g|kj_m2|degrees)$")
 _KEY_UNITS = {"n_mm": ("N*mm", Decimal(1)), "kj_m2": ("N/mm", Decimal(1)), "kg": ("kg", Decimal(1)), "g": ("g", Decimal(1)), "degrees": ("deg", Decimal(1))}
 
 
+_REPEATS = re.compile(r"(?<=\])\d+s\b")  # how often a layup is laid, "[0/90]2s": never two seconds
+
+
 def values_of(sent: Any, key: str = "") -> list[Value]:
     """Every number in what a run is sent, whatever its shape: in text as it reads, and under a key with the key's unit (`thickness_mm`),
     which a table's own key gives what it holds (`strengths_MPa`)."""
@@ -240,7 +269,8 @@ def values_of(sent: Any, key: str = "") -> list[Value]:
     if isinstance(sent, (list, tuple)):
         return [v for inner in sent for v in values_of(inner, key)]
     if isinstance(sent, str):
-        return [n.value for n in _numbers(_plain(sent))]
+        text = _plain(sent)
+        return [n.value for n in _numbers(text, [m.span() for m in _REPEATS.finditer(text)])]
     if isinstance(sent, (int, float, Decimal)) and not isinstance(sent, bool):
         keyed = _KEYED.search(key.lower())
         try:
@@ -274,78 +304,188 @@ def _in(at: tuple[int, int], spans: Iterable[tuple[int, int]]) -> bool:
     return any(a <= at[0] and at[1] <= b for a, b in spans)
 
 
-def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[str], unread: Iterable[str] = (), sent: Any = None,
-             lengths_mm: Iterable[Decimal] = (), run_words: Iterable[str] = (), names: Iterable[str] = (),
-             asks: str = "", phrases: Iterable[str] = ()) -> list[str]:
-    """What the sentence says that the run does not take, in its own words and order (see the module). `runs` names the tools that run,
-    `sent` is what the run is sent beside the setup, `lengths_mm` the part's own lengths, `run_words` the descriptions of the run tools
-    this plan holds (never of the others: a plan that only solves does not answer a buckling asked) and `names` the words the page itself
-    writes for the part and for what this plan's steps do. `asks` holds the words that count in a question alone ("will it break?" is
-    answered by a strength ratio, "solve it until it breaks" is not), and `phrases` what the run does under words that alone would ask for
-    more ("first ply failure")."""
+def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[str] = (), unread: Iterable[str] = (), sent: Any = None,
+             lengths_mm: Iterable[Decimal] = (), run_words: Iterable[str] = (), names: Iterable[str] = (), holds: Iterable[str] = (),
+             same: Callable[[str], bool] = lambda written: False) -> list[str]:
+    """What the sentence says that the run does not hold, in its own words and order (see the module): a value with a number, or a named choice
+    (`CHOICES`). `sent` is what the run is sent beside the setup, `lengths_mm` the part's own lengths and `holds` what the card's other list says
+    the run takes, whose values and choices the run holds as much as those of its steps. `run_words` are the descriptions of the run tools this
+    plan holds (never of the others: a plan that only solves does not answer a buckling asked) and `names` the words the page itself writes,
+    which tell what a bare number is of and never what the run holds. `runs` names the tools that run, whose quote is the whole sentence and
+    so gives a layup to nothing. `same` tells whether a layup or a material's designation written in the sentence is the run's own, however it
+    is written ("[0/90/90/0]" where the run holds [0/90]s)."""
     sentence = decimal_points(sentence)
     said = _plain(sentence)
-    runs = set(runs)
+    runs, holds = set(runs), list(holds)
     steps = [s for s in steps if isinstance(s, dict)]
     lengths = [Value(v, "mm", v) for v in lengths_mm]
     listed = _spans(said, unread)
     lines = [_affirmed(s["line"]) for s in steps if s.get("tool") != "answer" and isinstance(s.get("line"), str)]
-    known = _stems([*names, *lines, *map(_affirmed, run_words)])
-    placed = known | _stems([_SIZES])
-    receiving = [(s, _spans(said, [s.get("quote")]), values_of([s.get("line") if s.get("tool") != "answer" else None,
-                                                                {k: v for k, v in s.items() if k in ("sweep", "design", "repair", "damage", "progressive")},
-                                                                _setup_of(s.get("change"))]) + _layup_values(s.get("change")))
+    known = _stems([*names, *lines, *map(_affirmed, holds), *map(_affirmed, run_words)])
+    receiving = [(_spans(said, [s.get("quote")]), values_of([s.get("line") if s.get("tool") != "answer" else None,
+                                                             {k: v for k, v in s.items() if k in ("sweep", "design", "repair", "damage", "progressive")},
+                                                             _setup_of(s.get("change"))]) + _layup_values(s.get("change")))
                  for s in steps]
-    every = [v for _, _, values in receiving for v in values] + values_of(sent)
-    changing = [span for s, spans, _ in receiving if s.get("tool") not in runs for span in spans]
-    running = [span for s, spans, _ in receiving if s.get("tool") in runs for span in spans]
+    every = [v for _, values in receiving for v in values] + values_of([sent, holds]) + lengths
+    changing = [span for s, (spans, _) in zip(steps, receiving) if s.get("tool") not in runs for span in spans]
     loose: list[tuple[int, int]] = []
 
     # a material's designation or a layup in brackets, read whole and never number by number
     skip = [m.span() for found in (account._DESIGNATION, account._BRACKETS, _WOVEN_PAIR) for m in found.finditer(said)]
-    received = [_marks_off(line) for line in lines]
-    loose += [at for at in skip if not _in(at, listed) and not _in(at, changing) and not any(_marks_off(said[slice(*at)]) in line for line in received)]
+    skip = [at for at in skip if not any(at != whole and whole[0] <= at[0] and at[1] <= whole[1] for whole in skip)]  # "0/90" within "[0/90]s"
+    written = [_marks_off(text) for text in (*lines, *map(_affirmed, holds))]
+    loose += [at for at in skip if not _in(at, listed) and not _in(at, changing) and not any(_marks_off(said[slice(*at)]) in text for text in written)
+              and not same(said[slice(*at)]) and not _set_aside(said, at)]
 
-    used: list[tuple[int, int]] = list(listed) + [m.span() for m in _NOTHING_ELSE.finditer(said)]
-    used += [m.span() for phrase in phrases for m in re.finditer(r"\b" + re.sub(r"[ -]", "[ -]", phrase) + r"\b", said)]
+    # a value with a number
+    numbers = _numbers(said, skip, account.list_markers(sentence, said)) + [n for n in _counts(said, known) if n.value.of in _KINDS or not _in((n.start, n.end), changing)]
+    own = [*lines, *map(_affirmed, holds)]
     dropped: list[_Number] = []
-    for number in _numbers(said, skip, account.list_markers(sentence, said)):
-        if _in((number.start, number.start), listed) or _in((number.start, number.end), listed):
+    for number in sorted(numbers, key=lambda n: n.start):
+        at = (number.start, number.end)
+        if _in(at, listed) or _in((number.start, number.start), listed) or _set_aside(said, at) or _LABEL.search(said, 0, number.start):
             continue
-        holders = [values for _, spans, values in receiving if _in((number.start, number.start + 1), spans)]
-        if _set_aside(said, number) or any(_received(replace(number, value=v), said, holders, every, lengths, known, placed)
-                                           for v in (number.value, *number.others)):
-            used += [(number.start, number.reach), *_beside(said, number, set())]
-        else:
+        holders = [values for spans, values in receiving if _in((number.start, number.start + 1), spans)]
+        if not any(_received(replace(number, value=v), said, holders, every, known, own) for v in (number.value, *number.others)):
             dropped.append(number)
-
-    # words: used, or not, by where they stand
-    known, asked = placed, _stems([asks])
-    quoted = known | _stems(said[a:b] for a, b in changing)  # and the words a step that changes the setup is read from: "the rib"
-    unit_ends = 0  # where the last unit read ends: "in kJ/m2" is one unit
-    weak: list[tuple[int, int]] = []  # words the run's own words hold: shown only beside one that none does
-    tight: set[tuple[int, int]] = set()  # the same inside a run's quote: only right beside one
-    loose += [(axis.start() if (axis := _AXIS.search(said, 0, n.start)) else n.start, n.end) for n in dropped]
-    for word in _WORD.finditer(said):
-        at = word.span()
-        if word.group() in _JOINS or _in(at, used) or _in(at, changing) or any(a <= at[0] < b for a, b in skip) or any(
-                n.start <= at[0] < n.end for n in dropped) or (at[0] and said[at[0] - 1].isdigit()) or at[1] <= unit_ends:
-            continue
-        if (unit := _unit_at(said, at[0])) is not None and unit[2] >= at[1]:  # "what load in kN": a unit with no number asks, and sets nothing
-            unit_ends = unit[2]
-            continue
-        if word.group() in _COUNTED:
-            held = any(v.written == _COUNTED[word.group()] for v in every)
+    for number in dropped:
+        start, end = _named_span(said, number)
+        if loose and number is not dropped[0] and _LISTED.fullmatch(said, loose[-1][1], start):  # "1, 2 and 5 kN" is one phrase
+            loose[-1] = (loose[-1][0], end)
         else:
-            held = all(_stem(piece) in (known if _in(at, running) else quoted) or _stem(piece) in asked and _asked(said, at[1]) for piece in word.group().split("-") if piece not in _JOINS)
-        if held:
-            weak.append(at)
-            if _in(at, running):
-                tight.add(at)
-            continue
-        loose.append(at)
-    loose = [*loose, *(beside for n in dropped for beside in _beside(said, n, known))]
-    return [_as_typed(phrase, sentence) for phrase in _phrases(said, loose, [at for at in weak if at not in tight or any(re.fullmatch(r"[\s-]", said[min(at[1], b):max(at[0], a)]) for a, b in loose)])]
+            loose.append((start, end))
+
+    # a named choice
+    held = " . ".join(map(_plain, [*lines, *map(_affirmed, holds), *map(_affirmed, run_words)]))
+    affirmed = _DENIED.sub(lambda m: " " * len(m.group()), said)  # as long as the sentence, with what it denies blanked out
+    for choice in CHOICES:
+        for m in choice.said.finditer(affirmed):
+            if _in(m.span(), listed) or _set_aside(said, m.span()) or not choice.asked and _asked(said, m.end()) or _held(choice, held):
+                continue
+            if not any(a < m.end() and m.start() < b for a, b in loose):
+                loose.append(m.span())
+                break  # one naming of a choice is enough
+    return list(dict.fromkeys(_as_typed(_signed(said, at), sentence) for at in sorted(loose)))
+
+
+@dataclass(frozen=True)
+class Choice:
+    """A choice a page knows by name. The run holds it where its own words say it (`held`), and where they are of its kind and leave open which
+    (`open`: "a force" may be a pull or a push) unless they say another of the same kind (`other`). `asked`: a question about it asks for it."""
+
+    said: re.Pattern[str]
+    held: re.Pattern[str]
+    open: re.Pattern[str] | None = None
+    other: re.Pattern[str] | None = None
+    asked: bool = False
+
+
+def _choice(said: str, held: str | None = None, open: str | None = None, other: str | None = None, asked: bool = False) -> Choice:  # noqa: A002
+    made = lambda words: None if words is None else re.compile(rf"\b(?:{words})\b")  # noqa: E731
+    return Choice(made(said), made(held or said), made(open), made(other), asked)  # type: ignore[arg-type]
+
+
+# A word for a load before one of these names a property, a side or a stress of the part and no load
+_NO_LOAD = r"(?![\s-]+(?:modul\w+|strengths?|stiffness\w*|stress\w*|strains?|allowables?|energy|energies|side|skin|face|flange|cap|fail\w*|limit|properties)\b)"
+_PROPERTY = r"(?<!fibre )(?<!fiber )(?<!matrix )(?<!transverse )(?<!longitudinal )(?<!in-plane )(?<!interlaminar )(?<!ply )(?<!in )"
+_A_LOAD = r"forces?|loads?|loaded|moved?|moves|displacement|travel|swept|sweep"
+_PULLS, _PUSHES = r"tension|tensile|pull\w*|stretch\w*", r"compress\w*|push\w*|buckl\w*"
+_BENDS, _TWISTS = r"bend\w*|bent|flexur\w*|moments?|point bending", r"torsion\w*|torque\w*|twist\w*|moments?"
+# A family of materials, held unless the run's own material is known by its fibre or its name to be of another
+_CARBON = r"carbon|graphite|cfrp|im\d+\w*|as4\w*|t\d{3,4}\w*|hts\d+\w*|ims\d+\w*|mr60h|x840|agp370\w*"
+_GLASS, _ARAMID, _METAL = r"\w*glass|gfrp|7781|m10e", r"aramid|kevlar", r"alumini?um|steel|titanium"
+_OF_THE_PART = r"(?=(?:[\s/-]+(?:fib(?:re|er)|epoxy|fabric|cloth|weave|woven|alloy|ud))*[\s/-]+(?:plates?|panels?|skins?|pl(?:y|ies)|laminates?|cores?|patch|" \
+               r"adherends?|tape|prepreg|spars?|ribs?|face ?sheets?|doublers?|straps?|coupons?|wing|parts?|tubes?|beams?)\b)"
+# The kinds of the second rule of ADR-0251 that are words: material family, load kind, end condition, test condition, failure criterion,
+# kind of analysis. A layup and a material's designation are read by their form.
+CHOICES: tuple[Choice, ...] = (
+    _choice(rf"(?:carbon|graphite){_OF_THE_PART}", _CARBON, r"\w+", f"{_GLASS}|{_ARAMID}|{_METAL}"),
+    _choice(rf"(?:fib(?:re|er) ?)?glass{_OF_THE_PART}", _GLASS, r"\w+", f"{_CARBON}|{_ARAMID}|{_METAL}"),
+    _choice(rf"(?:aramid|kevlar){_OF_THE_PART}", _ARAMID, r"\w+", f"{_CARBON}|{_GLASS}|{_METAL}"),
+    *(_choice(f"{metal}{_OF_THE_PART}", metal, r"\w+", f"{_CARBON}|{_GLASS}|{_ARAMID}") for metal in _METAL.split("|")),
+    _choice(rf"{_PROPERTY}(?:tension|tensile){_NO_LOAD}", _PULLS, _A_LOAD, _PUSHES),
+    _choice(rf"{_PROPERTY}compress(?:ion|ive){_NO_LOAD}", _PUSHES, _A_LOAD, _PULLS),
+    _choice(rf"{_PROPERTY}shear(?:ed|ing)?{_NO_LOAD}", r"shear\w*", _A_LOAD, f"{_PULLS}|{_PUSHES}|{_BENDS}"),
+    _choice(rf"{_PROPERTY}(?:bending|flexure|flexural){_NO_LOAD}", _BENDS, f"{_A_LOAD}|pressure"),
+    _choice(rf"torsion|torsional|torque{_NO_LOAD}", _TWISTS),
+    _choice(r"pressure(?![\s-]+(?:coefficient|side|centre|center)\b)|suction", r"pressures?|suction|aerodynamic\w*"),
+    _choice(r"impact(?:ed)?", r"impact\w*|dropped|struck|damage\w*", asked=True),
+    _choice(r"fatigue|cyclic(?:ally)?", r"fatigue|cycl\w+", asked=True),
+    _choice(r"clamped|built[- ]in|encastre|cantilever(?:ed)?", r"clamp\w*|built[- ]in|encastre|cantilever\w*|gripp?\w*|bolted solidly|against turning"),
+    _choice(r"simply[- ]supported|pinned|hinged", r"simply[- ]supported|simply|pin|pinned|hinged|three-point|four-point|rests? on"),
+    _choice(r"hot(?:[/-]wet)?|elevated temperature", r"hot|elevated"),
+    _choice(r"wet|humid(?:ity)?|moisture|(?:salt|sea)[- ]?water|soaked|saturated", r"wet|humid\w*|moist\w*|water|soaked|saturated"),
+    _choice(r"cold|cryogenic", r"cold|cryogenic"),
+    _choice(r"max(?:imum)?[- ]stress (?:criterion|criteria|theory)", r"max(?:imum)?[- ]stress|every failure criterion"),
+    _choice(r"max(?:imum)?[- ]strain (?:criterion|criteria|theory)", r"max(?:imum)?[- ]strain|every failure criterion"),
+    _choice(r"tsai[- ]?wu", r"tsai[- ]?wu|every failure criterion"),
+    _choice(r"tsai[- ]?hill", r"tsai[- ]?hill|every failure criterion"),
+    _choice(r"hashin", r"hashin|every failure criterion"),
+    _choice(r"puck|larc\d*|hoffman|christensen"),
+    _choice(r"buckl(?:e|es|ing)", r"buckl\w*", asked=True),
+    _choice(r"natural frequenc(?:y|ies)|vibrat(?:e|es|ion|ions)|mode shapes?|modal", r"frequenc\w*|vibrat\w*|modal|modes", asked=True),
+    _choice(r"creep", r"creep", asked=True),
+    _choice(r"large[- ](?:displacements?|deflections?|rotations?)|(?:geometric(?:ally)? )?non-?linear(?:ity)?", r"large[- ](?:displacement|deflection|rotation)s?|non-?linear\w*"),
+)
+
+
+def _held(choice: Choice, words: str) -> bool:
+    return choice.held.search(words) is not None or (choice.open is not None and choice.open.search(words) is not None
+                                                     and (choice.other is None or choice.other.search(words) is None))
+
+
+def choices_in(text: str) -> list[Choice]:
+    """The named choices a text of the page affirms."""
+    plain = _affirmed(_plain(text))
+    return [c for c in CHOICES if c.said.search(plain)]
+
+
+# a number that says which one is meant and is no value: "problem 4", "figure 3.2", "case 2"
+_LABEL = re.compile(r"\b(?:problem|exercise|question|example|figure|fig|table|case|step|part|section|chapter|page|equation|eq|item|number|no|version|revision|rev)\b\.?\s*#?$")
+_THE_ONES = re.compile(r"\b(?:the|these|those|both|its|their|all|of|other|last|first|next)\s+$")  # "the two ends": those there, and no count stated
+_NAME_BEFORE = re.compile(r"((?:factor of safety|(?:[a-z][a-z0-9*'-]*\s+){0,2}?[a-z][a-z0-9*'-]*)\s+)(?:of|to|is|=|:)\s+(?:about\s+|only\s+|just\s+)?$")
+_WORDS_BEFORE = re.compile(r"((?:[a-z][a-z0-9*'-]*[ -]){1,3})$")
+
+
+def _counts(said: str, known: set[str]) -> list[_Number]:
+    """The numbers written as a word: with a unit ("two inches"), or as a count of a thing the run says nothing of ("three load cases")."""
+    out = []
+    for m in re.finditer(rf"\b({'|'.join(_COUNTED)})(?=[\s-])", said):
+        number = _COUNTED[m.group(1)]
+        unit = _unit_at(said, m.end())
+        if unit is not None and len(re.sub(r"[^a-zµμ]", "", said[m.end():unit[2]])) > 1 and not re.match(r"[\s-]*in\b", said[m.end():]):
+            out.append(_Number(m.start(), unit[2] - (said[unit[2] - 1] == "."), unit[2], Value(number * unit[1], unit[0], number), False))
+        elif (noun := re.compile(r"[\s-]([a-z]+)").match(said, m.end())) and noun.group(1) not in _JOINS and not _THE_ONES.search(said, 0, m.start()) \
+                and _stem(noun.group(1)) not in known | _stems([_SIZES]):
+            out.append(_Number(m.start(), m.end(), noun.end(), Value(number, _stem(noun.group(1)), number), False))
+    return out
+
+
+def _named_span(said: str, number: _Number) -> tuple[int, int]:
+    """Where a listed number stands with the words that name it: its unit or the noun it counts, "at x =", and what it is said to be of
+    ("a gross weight of 3000 N"). A number with neither unit nor noun takes the words before it, since alone it says nothing."""
+    start, end = number.start, number.reach
+    if axis := _AXIS.search(said, 0, start):
+        return axis.start(), end
+    bare = number.value.of is None
+    if found := _NAME_BEFORE.search(said, 0, start) or (_WORDS_BEFORE.search(said, 0, start) if bare else None):
+        at = start
+        for word in reversed(list(re.finditer(r"\S+", said[found.start(1):found.end(1)]))):
+            if word.group().strip("-") in _JOINS and said[found.start(1):found.end(1)].strip() != "factor of safety":
+                break
+            at = found.start(1) + word.start()
+        if at < found.end(1):
+            start = at
+    if number.value.of in _KINDS and (after := re.compile(r"[ -]([a-z]{3,})\b").match(said, end)) and after.group(1) not in _JOINS \
+            and not after.group(1).endswith("ly") and ((following := _WORD.match(said, after.end() + 1)) is None or following.group() in _JOINS - _NAMES_NEXT):
+        end = after.end()  # the noun it is of, where the phrase ends with it: "2 mm elements at the edge"
+    return start, end
+
+
+def _signed(said: str, at: tuple[int, int]) -> str:
+    text = said[slice(*at)].strip(" ,.;:-")
+    start = said.find(text, at[0])
+    return f"{sign.group(1)}{text}" if text[:1].isdigit() and (sign := _SIGN.search(said, 0, start)) else text  # "-55 °C" is never shown as 55 °C
 
 
 def pointed_at(sentence: str, quote: Any, nouns: Iterable[str], taken_as: str) -> list[str]:
@@ -358,6 +498,24 @@ def pointed_at(sentence: str, quote: Any, nouns: Iterable[str], taken_as: str) -
     found = [*re.finditer(rf"\b(?:this|these)\s+(?:[a-z0-9.-]+\s+)?(?:{noun})\b(?!-)", _plain(quote)),
              *re.finditer(r"\b(?:right |just )?here\b(?=\s*(?:$|[.,;:!?]|and\b|then\b|with\b))", _plain(quote))]
     return [f"“{_as_typed(m.group(), sentence)}” is taken as {taken_as}: what is picked on the model is not read" for m in found]
+
+
+_NAMED = r"((?:[a-z][a-z0-9*'-]*\s+){1,3}(?:of|to|is|=)\s+)"
+
+
+def with_its_name(phrase: str, sentence: str) -> str:
+    """A number listed alone with the words that name it in the sentence: "gross weight of 3000 N" and never only "3000 N"."""
+    if not phrase[:1].isdigit():
+        return phrase
+    found = re.findall(_NAMED + re.escape(phrase) + r"(?![\w.])", sentence, re.IGNORECASE)
+    if len(found) != 1:
+        return phrase
+    words = found[0].split()
+    joint = words.pop()
+    named: list[str] = []
+    while words and words[-1].lower() not in _JOINS:
+        named.insert(0, words.pop())
+    return f"{' '.join(named)} {joint} {phrase}" if named else phrase
 
 
 def _as_typed(phrase: str, sentence: str) -> str:
@@ -378,9 +536,9 @@ def _marks_off(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", _plain(text))
 
 
-def _set_aside(said: str, number: _Number) -> bool:
-    before = said[:number.start]
-    return _SET_ASIDE.search(before) is not None or (_CHANGED_FROM.search(before) is not None and re.match(r"[^.;,]{0,20}?\bto\s+\d", said[number.end:]) is not None)
+def _set_aside(said: str, at: tuple[int, int]) -> bool:
+    before = said[:at[0]]
+    return _SET_ASIDE.search(before) is not None or (_CHANGED_FROM.search(before) is not None and re.match(r"[^.;,]{0,20}?\bto\s+\d", said[at[1]:]) is not None)
 
 
 def _setup_of(change: Any) -> Any:
@@ -392,24 +550,37 @@ def _setup_of(change: Any) -> Any:
     return change
 
 
-def _received(number: _Number, said: str, holders: list[list[Value]], every: list[Value], lengths: list[Value], known: set[str], placed: set[str]) -> bool:
-    """Whether the run receives a number: from the step whose quote holds it, or from another step or the part itself where the words right
-    beside the number are words of what is received. So "2 mm elements" is not received because a wall is 2 mm thick."""
+# what a run holds only where its own words speak of it, whatever equal number it holds for something else
+_BY_NAME = (("factor", re.compile(r"\bfactor(?:\s+of\s+safety)?\s+(?:of|is|=)\s+$"), re.compile(r"\s+(?:safety\s+)?factor\b")),
+            ("mesh element elements", re.compile(r"\b(?:mesh|elements?)(?:\s+(?:size|length))?\s+(?:of|is|=|to)\s+$"),
+             re.compile(r"[\s-]+(?:(?:finite|shell|solid|square)\s+)?(?:mesh|elements?)\b")))
+
+
+def _received(number: _Number, said: str, holders: list[list[Value]], every: list[Value], known: set[str], own: list[str]) -> bool:
+    """Whether the run holds a number: one with a unit wherever the run holds that amount, and a bare one in the step whose quote holds it, or
+    where the run counts the same noun or has the same bare number and the words beside it are the run's own. A factor and an element size
+    are held only by a line of the run's (`own`) that speaks of one, so "a safety factor of 2" is never held by two steps."""
     value = number.value
+    for name, before, after in _BY_NAME:
+        if before.search(said[max(0, number.start - 30):number.start]) or after.match(said, number.end):
+            return any(value.is_one(v, account._SAME) or value.of not in _KINDS and _near(value.written, v.written)
+                       for text in own if _stems([name]) & _stems([text]) for v in values_of(text) if v.written is not None)
     for within in [account._SAME] + ([account._ABOUT_NEAR] if number.about else []):
         for v in (v for values in holders for v in values):
             # a number with no unit on one side is the other as written: "E1 135, E2 8.5, G12 4.5 GPa", or a stiffness held by its symbol
             if value.is_one(v, within) or (value.of not in _KINDS or v.of is None) and _near(value.written, v.written, within):
                 return True
-        if any(value.is_one(v, within) for v in every) and not _beside(said, number, known):
+        if any(value.is_one(v, within) for v in every):
             return True
-        # a ratio with its own decimals, outside every quote ("Poisson ratio 0.28")
-        if value.of is None and not holders and value.size % 1 and any(v.of is None and value.same(v, within) for v in every) and not _beside(said, number, known):
+        if value.of is None and any(v.of is None and value.same(v, within) for v in every) and not _beside(said, number, known):
             return True
-    return value.of == "mm" and any(abs(value.size - v.size) <= account._NEAR * max(Decimal(1), v.size) for v in lengths) and not _beside(said, number, placed)
+    return False
 
 
-_KINDS = frozenset({"mm", "N", "Pa", "N/mm", "N*mm", "N*mm/mm", "degC", "degF", "degK", "kg", "g", "deg", "%"})
+_KINDS = frozenset({"mm", "N", "Pa", "N/mm", "N*mm", "N*mm/mm", "degC", "kg", "g", "deg", "%"})
+
+
+_AFTER_A_NUMBER = re.compile(r"\d\s*-?\s*$")
 
 
 def _beside(said: str, number: _Number, known: set[str]) -> list[tuple[int, int]]:
@@ -420,6 +591,8 @@ def _beside(said: str, number: _Number, known: set[str]) -> list[tuple[int, int]
     edge = number.start
     for word in reversed(before[-5:]):
         if _BREAK.search(said, word.end(), edge) or re.search(r"\d", said[word.end():edge]):
+            break
+        if _AFTER_A_NUMBER.search(said, 0, word.start()) and _one_unit(word.group()):  # "5 kN at 82 °C": the unit of the number before
             break
         if word.group() in ("of", "is", "to", "at", "by", "than", "about"):
             edge = word.start()
@@ -434,33 +607,3 @@ def _beside(said: str, number: _Number, known: set[str]) -> list[tuple[int, int]
         out.append(after.span())
     return out
 
-
-_BARE = re.compile(rf"(?:[\s-]+(?!(?:{'|'.join(sorted(map(re.escape, _JOINS), key=len, reverse=True))})(?![\w'’]))[^\s-]+)*")
-
-
-def _phrases(said: str, loose: list[tuple[int, int]], weak: list[tuple[int, int]]) -> list[str]:
-    """The unused words and numbers as phrases of the sentence: neighbours joined over the words that join them, never over a comma, a
-    stop or a word the run uses. A `weak` word is taken only with a neighbour that is not."""
-    out: list[str] = []
-    joined: list[list[int]] = []
-    strong = set(loose)
-    for start, end in sorted(strong | set(weak)):
-        if joined:
-            gap = said[joined[-1][1]:start]
-            if start <= joined[-1][1]:
-                joined[-1][1] = max(joined[-1][1], end)
-                continue
-            if not _BREAK.search(gap) and all(w in _JOINS for w in _WORD.findall(gap)) and not re.search(r"\d", gap):
-                joined[-1][1] = end
-                continue
-        joined.append([start, end])
-    for start, end in joined:
-        if not any(start <= a and b <= end for a, b in strong):
-            continue
-        # "0.0075 in plies on all walls": what follows the last unused word over a joining word is used, and is no part of the phrase
-        last = max(b for a, b in strong if start <= a and b <= end)
-        end = last + (_BARE.match(said[last:end]).end() if last < end else 0)
-        text = said[start:end].strip(" ,.;:-")
-        if text and text not in out:
-            out.append(text)
-    return out

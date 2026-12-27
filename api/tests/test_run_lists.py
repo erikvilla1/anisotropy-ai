@@ -1,4 +1,4 @@
-"""What the sentence says that the run does not take (`run_lists.not_used`, ADR-0251), on parts' plans as `check_part_plan` keeps them."""
+"""What the sentence says that the run does not hold (`run_lists.not_used`, ADR-0251 and its amendment 1), on parts' plans as `check_part_plan` keeps them."""
 
 from __future__ import annotations
 
@@ -21,14 +21,14 @@ def left(raw: dict, ask: str) -> list[str]:
     ("solve", []),
     ("solve it with a safety factor of 1.5", ["safety factor of 1.5"]),
     ("solve for its natural frequencies", ["natural frequencies"]),
-    ("solve for the interlaminar shear stress at the free edge", ["interlaminar"]),
+    ("solve for the interlaminar shear stress at the free edge", []),  # words with no number and no named choice are never listed
     ("solve it at 82 degC wet", ["82 degC wet"]),
-    ("solve with the part heated by 50 degC", ["heated by 50 degC"]),
+    ("solve with the part heated by 50 degC", ["50 degC"]),
     ("solve with 0.5 mm elements at the free edge", ["0.5 mm elements"]),
-    ("solve for the fatigue life at 10000 cycles", ["fatigue life at 10000 cycles"]),
+    ("solve for the fatigue life at 10000 cycles", ["fatigue", "10000 cycles"]),
 ])
 @pytest.mark.parametrize("quoted", ["whole", "short"])
-def test_words_and_numbers_the_run_never_receives_are_listed_whether_or_not_the_run_quotes_them(tail, said, quoted):
+def test_numbers_and_named_choices_the_run_never_receives_are_listed_whether_or_not_the_run_quotes_them(tail, said, quoted):
     quote = tail if quoted == "whole" else "solve it" if tail.startswith("solve it") else "solve"
     found = left(plan(*PANEL_PLAN["steps"][:3], step("solve", quote)), HEAD + tail)
     assert len(found) == len(said) and all(words in shown for words, shown in zip(said, found)), found
@@ -63,9 +63,9 @@ def test_what_the_plan_lists_as_not_read_is_not_said_twice():
     (" and solve using Tsai-Wu", ["Tsai-Wu"]),
     (" and solve. Each ply is 0.0075 in thick.", ["ply is 0.0075 in thick"]),
     (". Wet, 180 °F service. Solve", ["Wet", "180 °F service"]),
-    (" and solve. The load is cyclic.", ["load is cyclic"]),
-    (" and solve. The deflection must stay under 3 mm.", ["deflection must stay under 3 mm"]),
-    (" and solve. A second force of 500 N pushes the middle down.", ["second force of 500 N pushes the middle"]),
+    (" and solve. The load is cyclic.", ["cyclic"]),
+    (" and solve. The deflection must stay under 3 mm.", ["3 mm"]),
+    (" and solve. A second force of 500 N pushes the middle down.", ["second force of 500 N"]),
 ])
 def test_what_stands_outside_every_quote(tail, said):
     assert left(plan(*PANEL_PLAN["steps"][:3], step("solve", "Solve" if "Solve" in tail else "solve")), HEAD.removesuffix(" and ") + tail) == said
@@ -94,3 +94,39 @@ def test_a_phrase_ends_at_its_last_unused_word():
     out = checked(raw, ask)
     assert out.ok, out.reasons
     assert part_run_lists.not_used(ask, out.steps, [], offer("skin-panel-surface")) == ["0.0075 in plies"]
+
+
+@pytest.mark.parametrize("tail, said", [
+    # an equal number the run holds for something else does not hold an element size or a factor
+    (" and solve with 8 mm elements", ["8 mm elements"]),
+    (" and solve with an element size of 200 mm", ["element size of 200 mm"]),
+    (" and solve with a factor of safety of 2", ["factor of safety of 2"]),
+    # a temperature keeps its sign, and is one value in either scale
+    (" at -55 °C and solve", ["-55 °C"]),
+    (" at -67 °F and solve it hot/wet", ["-67 °F", "hot/wet"]),
+    # families of materials: IM7 is carbon
+    (". The panel is a carbon laminate. Solve", []),
+    (". The panel is a glass laminate. Solve", ["glass"]),
+    (". It is an aluminium panel. Solve", ["aluminium"]),
+    # what holds or drives the part is not its material, and a word that is no choice is never listed
+    (". The steel frame takes the clamp. Solve", []),
+    (" slowly in the test machine and solve overnight please", []),
+    # the end condition the run has, and one it does not
+    (" and solve. The other sides are pinned.", ["pinned"]),
+    (" and solve. The end at x = 0 is built in.", []),
+])
+def test_only_numbers_and_named_choices_are_listed(tail, said):
+    assert left(plan(*PANEL_PLAN["steps"][:3], step("solve", "Solve" if "Solve" in tail else "solve")), HEAD.removesuffix(" and ") + tail) == said
+
+
+@pytest.mark.parametrize("a, b, same", [("-55 °C", "-67 °F", True), ("82.2222 °C", "180 °F", True), ("-55 °C", "55 °C", False), ("cooled by 180 °F", "100 °C", False),
+                                        ("20 °C", "293.15 K", True)])
+def test_temperatures_are_compared_on_one_scale_with_their_sign(a, b, same):
+    one, two = run_lists.values_of(a), run_lists.values_of(b)
+    assert one[0].is_one(two[0], run_lists.account._SAME) is same
+
+
+def test_what_the_other_list_says_the_run_takes_is_held():
+    held = "A pull of 3 kN (+x) on the end at x = 200 mm, kept from before"
+    assert run_lists.not_used("With the 3 kN pull, solve", []) == ["3 kN pull"]
+    assert run_lists.not_used("With the 3 kN pull, solve", [], holds=[held]) == []
