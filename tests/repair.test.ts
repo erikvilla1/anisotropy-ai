@@ -291,7 +291,7 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
     "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in patch ply 4 (45°), 37.41 mm from the middle.",
     "4,555 of the 6,322 elements of ply are cracked along the fibres, 41 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
   ]);
-  assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
+  assert.equal(words.gives, "What gives is not settled by this run: at that load 15.12 mm of the bond is past its strength and still carrying, none has parted, and the plies are cracked with no fibres broken through. The slice comes apart before 1,169 N/mm, and the run does not say which lets go first.");
   assert.equal(words.mesh, "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
   assert.equal(words.panel, "", "a run made before the panel without its repair was carried says nothing of it");
   // the bond's crack in elements too long for it (ADR-0141 amendment 10): what the mesh gives, never a settled load, with no break begun
@@ -353,6 +353,14 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(bondOnly.gives, "What gives is the bond: no ply has begun to fail at that load.");
   assert.deepEqual(bondOnly.failed, ["15.12 mm of the bond's 62.1 mm is past its strength and still carrying, and 2.5 mm has parted."]);
   assert.equal(pliesWords({ ...report, at_held: { ...report.at_held, bond: { ...report.at_held.bond, parted: 2.5 } } }).gives, "The bond and the plies have both begun to fail at that load.");
+  // cracks along the fibres beside a bond past its strength do not say which lets go; fibres broken through, or a bond nowhere past its strength, do
+  const counts = (more: { softening?: number; through?: number; crack?: "matrix" | "fibre_tension" }) => pliesWords({ ...report, at_held: { ...report.at_held, bond: { ...report.at_held.bond, softening: more.softening ?? 25.3 },
+    plies: [{ crack: more.crack ?? "matrix", elements: 706, through: more.through ?? 0, worst: place }] } }).gives;
+  for (const through of [0, 39]) assert.match(counts({ through }), /^What gives is not settled by this run: at that load 25\.3 mm of the bond is past its strength and still carrying, none has parted/);
+  assert.match(counts({ crack: "fibre_tension" }), /^What gives is not settled by this run/);
+  assert.equal(counts({ crack: "fibre_tension", through: 3 }), "The plies fail first: at that load fibres are broken through, and no part of the bond has parted.");
+  assert.equal(counts({ softening: 0 }), "What gives is the plies: no part of the bond is past its strength at that load.");
+  assert.doesNotMatch(pliesWords({ ...report, load: { ...report.load, not_held: null }, ended: "time" }).gives, /comes apart/);
   const nothing = pliesWords({ ...report, at_held: { ...report.at_held, bond: { ...report.at_held.bond, softening: 0, parted: 0 }, plies: [] } });
   assert.deepEqual([nothing.failed, nothing.gives], [["Nothing had failed yet at that load: the slice came apart within one step of it."], ""]);
   // a run whose time came first: the load it holds is a floor and is said as one, and a search cut short says so beside its two loads
@@ -503,7 +511,7 @@ test("the patch's plies may part from each other where the repair says, by a law
   const at = { ...report.at_held, plies: [], bond: { ...report.at_held.bond, parted: 0 }, delamination: { softening: 1.89, parted: 4.87, length: 124.6 } };
   const words = pliesWords({ ...report, at_held: at });
   assert.ok(words.failed.includes("Of the 124.6 mm along which the patch's plies lie one on another, 4.87 mm has parted and 1.89 mm is past its strength and still holding."));
-  assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
+  assert.equal(words.gives, "The plies fail first: at that load the patch's plies have parted from each other, and no part of the bond has parted.");
   // which of the two loads is given, with the plies whole or free to part (ADR-0200 amendment 2)
   const whole = { held: 1185, not_held: 1190, ended: "closed", why: "parted", sets: false, seconds: 200 };
   const given = (one: Partial<typeof whole>) => pliesWords({ ...report, load: { ...report.load, whole: { ...whole, ...one } } }).bracket;
@@ -529,7 +537,7 @@ test("the patch's plies may part from each other where the repair says, by a law
   assert.equal(patchOffWords({ ...after, patch_off: null }), "");
   // the load given lies between the two the other run's bond was found between: "no part has parted" is said of the run that sets the load
   const whole_ = { ...after, patch_off: { ...off, sets: false }, at_held: { ...at, bond: { ...at.bond, parted: 0 } } };
-  assert.doesNotMatch(pliesWords(whole_).gives, /no part of the bond has parted at that load\.$/);
+  assert.match(pliesWords(whole_).gives, /^The plies fail first: at that load in the run that sets it the patch's plies have parted/);
   assert.equal(pliesWords({ ...report, at_held: { ...at, delamination: { softening: 0, parted: 0, length: 124.6 } } }).failed.some((f) => /lie one on another/.test(f)), false);
   assert.deepEqual(orderWords({ ...report, order: [
     { what: "delamination_softens", load: 78.89, after: null, place: { part: "Between patch plies 3 and 4", step: null, r: 37.4 } },

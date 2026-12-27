@@ -31,6 +31,7 @@ from .repair_bond import BondRunError
 from .repair_shape import ShapeError
 
 MOVES = 0.05  # of the stated load: a spread of the loads past this is one the ranged values decide
+BENDS = ("shear_yield", "shear_softening")  # a ply's shear yielding and softening (ADR-0203): no crack, and no failure
 LEAST_SECONDS = 5.0  # a run given less than this is not started: it would not reach its first softening
 ONE_THREAD = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")  # the solver has two cores, and two runs go at a time
 Task = tuple[str, str | None]  # ("low", None), ("high", None) or ("alone", the path of the one value at its low)
@@ -53,20 +54,36 @@ def values_of(case: dict) -> list[dict]:
     return [{**item, "unit": unit(item["path"])} for item in repair_ends(case)]
 
 
+def gives_of(report: dict) -> str | None:
+    """What a run's own counts at the largest load held say gives. `bond` where some of it has parted and no ply has begun to fail,
+    `both` where one has. With none parted, `plies` where fibres are broken through, where the patch's plies have parted from each
+    other, or where the bond is nowhere past its strength. Where the plies are only cracked and some of the bond is past its strength,
+    a crack along the fibres is no proof that the plies let go, nor is a bond still holding proof that it does not: `unsettled`.
+    None where nothing had begun to fail but the bond's softening; a ply's shear yielding or softening is not a failure."""
+    at = report["at_held"]
+    bond, split = at["bond"], at.get("delamination", {}).get("parted", 0) > 0
+    begun = [row for row in at["plies"] if row["crack"] not in BENDS]
+    if report["load"]["why"] == "panel":
+        return "panel"
+    if bond["parted"] > 1e-9 * bond["length"]:
+        return "both" if begun or split else "bond"
+    if not begun and not split:
+        return None
+    through = any(row["through"] > 0 for row in begun if row["crack"] not in ("matrix", "shear"))
+    return "plies" if split or through or bond["softening"] <= 1e-9 * bond["length"] else "unsettled"
+
+
 def run_words(answer, units: str) -> dict:
     """What a run says of its load, in the given units: the load held and the one not held, how the search ended, what gives, the first
     softening, where the patch starts to come off, and whether the load is only what its mesh gives."""
     from .repair_plies import plies_report
 
     report = plies_report(answer, units)
-    load, at, found = report["load"], report["at_held"], report["unsettled"]
-    parted, length = at["bond"]["parted"], at["bond"]["length"]
-    plies = any(row["crack"] not in ("shear_yield", "shear_softening") for row in at["plies"]) or at.get("delamination", {}).get("parted", 0) > 0
-    gives = "panel" if load["why"] == "panel" else {(True, True): "both", (True, False): "bond", (False, True): "plies"}.get((parted > 1e-9 * length, plies))
+    load, found = report["load"], report["unsettled"]
     off = report["patch_off"] if "patch_off" in report else next((one for one in report["order"] if one["what"] == "bond_parts"), None)
     onset = report["onset"]
     softens = min([onset["load"]] + ([onset["beside"]["load"]] if "beside" in onset else []))
-    return {"held": load["held"], "not_held": load["not_held"], "ended": report["ended"], "why": load["why"], "gives": gives,
+    return {"held": load["held"], "not_held": load["not_held"], "ended": report["ended"], "why": load["why"], "gives": gives_of(report),
             "onset": softens if onset["known"] else None, "patch_off": None if off is None else {"load": off["load"], "after": off["after"]},
             "of_mesh": bool(found.get("break_set") or found.get("crack_strength_share", 1.0) < 1), "elements": report["model"]["elements"],
             "element_size": report["model"]["element_size"], "seconds": report["model"]["seconds"]}

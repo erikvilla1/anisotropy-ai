@@ -601,7 +601,7 @@ export type RepairBond = { run_id: string | null; headline: string; report: Bond
 export type PliesPlace = { kind: RegionKind; ply: number; angle: number; r: number };
 export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix" | "weft_tension" | "weft_compression" | "shear" | "shear_yield" | "shear_softening";
 /** A ply's shear yielding and softening (ADR-0203): no crack, so none goes through, and the plies do not give by it. */
-const BENDING: readonly PliesCrack[] = ["shear_yield", "shear_softening"];
+export const BENDING: readonly PliesCrack[] = ["shear_yield", "shear_softening"];
 /** One step of the order in which a repair fails as its load is raised (ADR-0141 amendment 2): what first happened, and where, at the
  * load held at which it was first seen; it began after `after`, the load held before (null: the first softening, found at its own
  * load). A ply's place is its element's; the bond's is the pair's stretch and its distance from the middle. */
@@ -674,7 +674,7 @@ export type PliesReport = {
 /** One of the runs beside the stated one: every ranged value at its low, every one at its high, or one of them (`path`) alone at its
  * low. A run that could not be carried says why (`refused`) and nothing else. */
 export type RangeRun = { which: "low" | "high" | "alone"; path: string | null } & ({ refused: string } | {
-  held: number; not_held: number | null; ended: string; why: string; gives: "panel" | "both" | "bond" | "plies" | null; onset: number | null;
+  held: number; not_held: number | null; ended: string; why: string; gives: Gives; onset: number | null;
   patch_off: { load: number; after: number | null } | null; of_mesh: boolean; elements: number; element_size: number; seconds: number });
 export type RangeEnd = { held: number; which: "stated" | "low" | "high" | "alone"; path: string | null; open: boolean; of_mesh: boolean };
 /** What those runs give (anisotropy_fea.repair_range.range_of): the lowest and the highest load any run held, with the run each is of;
@@ -1068,21 +1068,32 @@ export function rangeWords(report: PliesReport): string {
   return `${line}${cut}${stated} The load rests on ${restsOn(range)}: until ${measured(range)}, go by the low load, ${low.open ? "at least " : ""}${shown(low.held)} ${force}.`;
 }
 
-/** What gives, by a run's own counts, in the words of the report's `gives`: the plies' shear yielding or softening is not a failure. */
-function givesOf(report: PliesReport): "panel" | "both" | "bond" | "plies" | null {
-  const at = report.at_held, parted = at.bond.parted > 1e-9 * at.bond.length;
-  const plies = at.plies.some((row) => !BENDING.includes(row.crack)) || (at.delamination?.parted ?? 0) > 0;
-  return report.load.why === "panel" ? "panel" : parted && plies ? "both" : parted ? "bond" : plies ? "plies" : null;
+/** What gives, by a run's own counts at the largest load it held (`gives_of` in anisotropy_fea.repair_range). With none of the bond
+ * parted the plies give only where fibres are broken through, where the patch's plies have parted, or where the bond is nowhere past
+ * its strength: plies that are only cracked beside a bond past its strength do not say which lets go (`unsettled`). The plies' shear
+ * yielding or softening is not a failure. */
+type Gives = "panel" | "both" | "bond" | "plies" | "unsettled" | null;
+export function givesOf(report: PliesReport): Gives {
+  const { bond, delamination, plies } = report.at_held, split = (delamination?.parted ?? 0) > 0;
+  const begun = plies.filter((row) => !BENDING.includes(row.crack));
+  if (report.load.why === "panel") return "panel";
+  if (bond.parted > 1e-9 * bond.length) return begun.length || split ? "both" : "bond";
+  if (!begun.length && !split) return null;
+  const through = begun.some((row) => row.through > 0 && row.crack !== "matrix" && row.crack !== "shear");
+  return split || through || bond.softening <= 1e-9 * bond.length ? "plies" : "unsettled";
 }
-const GIVES_WORDS = { panel: "the whole panel gives", both: "the bond and the plies both begin to fail", bond: "the bond gives", plies: "the plies give" } as const;
-/** Where a run at the low or the high values fails another way than the stated one does: said, since what gives then rests on them too. */
+const GIVES_WORDS = { panel: "the whole panel gives instead", both: "the bond and the plies both begin to fail instead", bond: "the bond gives instead", plies: "the plies give instead",
+  unsettled: "the run does not settle whether the bond or the plies give" } as const;
+/** Where a run at the low or the high values fails another way than the stated one does: said, since what gives then rests on them too.
+ * A run that settles it is named before one that does not. */
 export function givesOtherwise(report: PliesReport): string {
   const mine = givesOf(report), range = report.range;
-  const other = range?.runs.find((run) => !("refused" in run) && run.gives !== null && run.gives !== mine);
-  if (!range || !other || "refused" in other || !other.gives) return "";
+  const others = (range?.runs ?? []).flatMap((run) => ("refused" in run || run.gives === null || run.gives === mine ? [] : [run]));
+  const other = others.find((run) => run.gives !== "unsettled") ?? others[0];
+  if (!range || !other || !other.gives) return "";
   const name = other.path === null ? null : range.values.find((value) => value.path === other.path)?.name;
   const at = name ? `${name} alone at its low` : `${listed(range.values.map((value) => value.name))} at ${range.values.length === 1 ? "its" : "their"} ${other.which}`;
-  return `With ${at}, ${GIVES_WORDS[other.gives]} instead.`;
+  return `With ${at}, ${GIVES_WORDS[other.gives]}.`;
 }
 
 /** When the bond first parts before the largest load held, the patch starts to come off there, an engineer's design load for a
@@ -1255,10 +1266,14 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   }
   if (!failed.length) failed.push(slips ? "Nothing had failed in the slice at that load: the whole panel sets it."
     : "Nothing had failed yet at that load: the slice came apart within one step of it.");
-  const cracked = at.plies.filter((row) => !BENDING.includes(row.crack)).length;  // a ply that only yields or softens in shear has not given
-  const giving = slips ? "What gives is the whole panel across its width, not the slice." : (cracked || parted) && none(at.bond.parted) ? `What gives is the plies: no part of the bond has parted at that load${report.patch_off && !report.patch_off.sets ? " in the run that sets it" : ""}.`
-    : !cracked && !parted && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
-      : cracked || parted ? "The bond and the plies have both begun to fail at that load." : "";
+  const gave = givesOf(report), inRun = report.patch_off && !report.patch_off.sets ? " in the run that sets it" : "";
+  const giving = gave === "panel" ? "What gives is the whole panel across its width, not the slice."
+    : gave === "bond" ? "What gives is the bond: no ply has begun to fail at that load."
+    : gave === "both" ? "The bond and the plies have both begun to fail at that load."
+    : gave === "plies" ? (none(at.bond.softening) ? `What gives is the plies: no part of the bond is past its strength at that load${inRun}.`
+      : `The plies fail first: at that load${inRun} ${parted ? "the patch's plies have parted from each other" : "fibres are broken through"}, and no part of the bond has parted.`)
+    : gave === "unsettled" ? `What gives is not settled by this run: at that load${inRun} ${shown(at.bond.softening)} ${length} of the bond is past its strength and still carrying, none has parted, and the plies are cracked with no fibres broken through.`
+      + (open || cutOff ? "" : ` The slice comes apart before ${shown(load.not_held as number)} ${force}, and the run does not say which lets go first.`) : "";
   const gives = [giving && asStated(giving), givesOtherwise(report)].filter(Boolean).join(" ");
   const panel = unrepairedWords(report);
   let mesh = "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.";

@@ -11,7 +11,7 @@ const read = <T>(name: string): T => JSON.parse(readFileSync(new URL(`./fixtures
 const JOB = read<RepairPliesJob>("example-plies"), ANSWER = read<RepairAnswer>("example-answer");
 const ENERGY = "adhesive.shear_energy", NAME = "the adhesive's fracture energy in shear";
 const STATED: PliesReport = { ...JOB.report!, unsettled: undefined, load: { ...JOB.report!.load, held: 1000, not_held: 1010 } };
-const run = (which: RangeRun["which"], held: number, more: object = {}): RangeRun => ({ which, path: null, held, not_held: held + 10, ended: "closed", why: "held", gives: "plies", onset: 208,
+const run = (which: RangeRun["which"], held: number, more: object = {}): RangeRun => ({ which, path: null, held, not_held: held + 10, ended: "closed", why: "held", gives: "unsettled", onset: 208,
   patch_off: null, of_mesh: false, elements: 10, element_size: 1, seconds: 1, ...more }) as RangeRun;
 const LOW = run("low", 700, { gives: "bond", onset: 80, patch_off: { load: 600, after: 590 } }), HIGH = run("high", 1100);
 const RANGE: PliesRange = { values: [{ path: ENERGY, name: NAME, low: 3, stated: 5, high: 9, unit: "N/mm" }], runs: [LOW, HIGH],
@@ -48,6 +48,9 @@ test("where the value decides the load, the heading, the card and the line give 
   assert.match(words.bracket, /^With its values as stated, it holds 1,000 N\/mm and does not hold 1,010 N\/mm\.$/);
   assert.match(words.softens, /^With its values as stated, the first softening is at 208 N\/mm.* The earliest of the runs at the low and the high stated is at 80 N\/mm\.$/);
   assert.match(words.gives, new RegExp(`With ${NAME} at its low, the bond gives instead\\.$`));
+  // a run at the low that does not settle it is said as that, where the stated one does
+  const broken = { ...WIDE, at_held: { ...WIDE.at_held, plies: WIDE.at_held.plies.map((row) => ({ ...row, through: 5 })) }, range: { ...RANGE, runs: [run("low", 700), HIGH] } };
+  assert.equal(givesOtherwise(broken), `With ${NAME} at its low, the run does not settle whether the bond or the plies give.`);
   assert.deepEqual(carriedData(WIDE), { held: 700, not_held: 710, high: 1100, onset: 80 });
   assert.match(unrepairedWords({ ...WIDE, unrepaired: { held: 1650, not_held: 1657, why: "held", ended: "closed", onset: { load: 1, what: "" }, fibres_break: null, share: 0.606 } }), /the repair, with its values as stated, carries 60\.6 % of it/);
   // either end only what its mesh gives, or cut by its time: said
@@ -116,8 +119,11 @@ test("the chat gives the low load to the high one wherever it gives the load", (
   assert.match(load.lines[0], /go by the low load, 700 N\/mm\.$/);
   assert.equal(load.data.held, 700);
   const which = say("does the bond fail before the plies?");
-  assert.equal(which.heading, "Which gives first rests on values not measured");
+  assert.equal(which.heading, "This run does not settle which gives first");
   assert.match(which.lines[0], /the bond gives instead\.$/);
+  // the stated run's fibres are broken through, so its plies give, and at the low the bond does: which comes first rests on the value
+  const broken = { ...WIDE, at_held: { ...WIDE.at_held, plies: WIDE.at_held.plies.map((row) => ({ ...row, through: 5 })) } };
+  assert.equal(say("does the bond fail before the plies?", broken).heading, "Which gives first rests on values not measured");
   assert.equal(givesOtherwise(CLOSE), "");
   assert.doesNotMatch(say("does the bond fail before the plies?", CLOSE).heading, /rests on/);
   const failed = say("what had failed at that load?");

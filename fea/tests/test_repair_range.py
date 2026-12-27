@@ -11,7 +11,7 @@ import time
 import pytest
 from anisotropy_fea import repair_plies, repair_range
 from anisotropy_fea.repair_plies import main, plies_report
-from anisotropy_fea.repair_range import Beside, carry, is_open, range_of, range_words, run_words, tasks_of, typical_words, values_of
+from anisotropy_fea.repair_range import Beside, carry, gives_of, is_open, range_of, range_words, run_words, tasks_of, typical_words, values_of
 from test_repair_plies import SMALL, answer  # noqa: F401 - the small repair and its one run, made once
 
 ENERGY, STRENGTH = "adhesive.shear_energy", "adhesive.shear_strength"
@@ -126,7 +126,25 @@ def test_typical_values_with_no_range_ask_for_one() -> None:
 def test_a_run_gives_the_reports_own_numbers_in_words(answer) -> None:  # noqa: F811
     said, report = run_words(answer, "mm-MPa"), plies_report(answer, "mm-MPa")
     assert (said["held"], said["not_held"]) == (report["load"]["held"], report["load"]["not_held"])
-    assert said["onset"] == (report["onset"]["load"] if report["onset"]["known"] else None) and said["gives"] in ("bond", "plies", "both", None)
+    assert said["onset"] == (report["onset"]["load"] if report["onset"]["known"] else None) and said["gives"] in ("bond", "plies", "both", "unsettled", None)
+
+
+@pytest.mark.parametrize(("softening", "parted", "rows", "split", "why", "gives"), [
+    (25.3, 0, [("matrix", 0)], 0, "parted", "unsettled"),  # the plies only cracked beside a bond past its strength
+    (15.1, 0, [("matrix", 39), ("fibre_tension", 0)], 0, "parted", "unsettled"),  # a crack along the fibres through its ply is no break of it
+    (15.1, 0, [("shear", 4)], 0, "parted", "unsettled"),
+    (15.1, 0, [("fibre_tension", 2)], 0, "parted", "plies"),
+    (15.1, 0, [], 4.9, "parted", "plies"),
+    (0, 0, [("matrix", 0)], 0, "parted", "plies"),
+    (15.1, 2.5, [("matrix", 0)], 0, "parted", "both"),
+    (15.1, 2.5, [("shear_yield", 0)], 0, "parted", "bond"),
+    (15.1, 0, [("shear_softening", 0)], 0, "parted", None),
+    (15.1, 2.5, [("matrix", 0)], 0, "panel", "panel"),
+])
+def test_what_gives_is_said_only_where_the_counts_settle_it(softening, parted, rows, split, why, gives) -> None:
+    at = {"bond": {"softening": softening, "parted": parted, "length": 40.0}, "plies": [{"crack": crack, "through": through} for crack, through in rows],
+          "delamination": {"softening": 0, "parted": split, "length": 100.0}}
+    assert gives_of({"load": {"why": why}, "at_held": at}) == gives
 
 
 def test_the_runs_go_two_at_a_time_once_the_stated_one_has_ended_and_a_fault_loses_only_its_own() -> None:
