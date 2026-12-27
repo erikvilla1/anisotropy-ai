@@ -303,8 +303,8 @@ def ends_words(values: list[dict], ends: dict[str, str]) -> str:
 
 # said of a range's loads where any of its runs breaks over the middle of the hole (`MIDDLE_BREAK_WORDS` of the run itself, ADR-0141 amendment 15):
 # a run read high may hold less than the one called the lowest, so neither load is free of it
-RANGE_MIDDLE_WORDS = ("The low and the high load may be too high, by up to about 6 % in our checks so far: in at least one of these runs the repair breaks "
-                      "over the middle of the hole, where this model gives a break more energy than it has.")
+RANGE_MIDDLE_WORDS = ("The low and the high load may be too high, by about 10 % in the worst case found so far and possibly by more: in at least one of these "
+                      "runs the repair breaks over the middle of the hole, where this model gives a break more energy than it has.")
 
 
 def missed_words(found: dict) -> str:

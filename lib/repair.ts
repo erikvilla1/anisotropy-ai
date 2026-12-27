@@ -1175,11 +1175,11 @@ export const MIDDLE_BREAK = "This load may be too high, by up to about 6 % in ou
 const BREAKS: readonly PliesCrack[] = ["fibre_tension", "fibre_compression", "weft_tension", "weft_compression"];
 
 /** The same beside the low and the high load of a range, where any of its runs breaks there: a run read high may hold less than the lowest. */
-export const RANGE_MIDDLE_BREAK = "The low and the high load may be too high, by up to about 6 % in our checks so far: in at least one of these runs the repair breaks over the "
-  + "middle of the hole, where this model gives a break more energy than it has.";
+export const RANGE_MIDDLE_BREAK = "The low and the high load may be too high, by about 10 % in the worst case found so far and possibly by more: in at least one of these runs the "
+  + "repair breaks over the middle of the hole, where this model gives a break more energy than it has.";
 /** The same beside the stated load alone, where it is another run of the range that breaks there. */
-const RANGE_MIDDLE_BREAK_ELSEWHERE = "With one of its low or high values the repair breaks over the middle of the hole, where this model's load may be too high, by up to about 6 % "
-  + "in our checks so far: it may carry less with it.";
+const RANGE_MIDDLE_BREAK_ELSEWHERE = "With one of its low or high values the repair breaks over the middle of the hole, where this model's load may be too high, by about 10 % "
+  + "in the worst case found so far and possibly by more: it may carry less with it.";
 /** The same beside a run made before that was looked for, whose plies break: it keeps only the worst break's place, so it cannot say. */
 export const MIDDLE_BREAK_UNKNOWN = "This load may be too high, by up to about 6 % in our checks so far, if the repair breaks over the middle of the hole. This run was made "
   + "before that was looked for: carry the repair again to see.";

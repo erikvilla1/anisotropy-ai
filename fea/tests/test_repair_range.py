@@ -333,7 +333,7 @@ def test_a_low_load_that_is_only_what_its_mesh_gives_is_said_to_be() -> None:
 @pytest.mark.parametrize(("stated", "low", "high"), [(True, False, False), (False, True, False), (False, False, True)])
 def test_a_range_warns_beside_its_loads_whichever_run_breaks_over_the_middle_of_the_hole(stated, low, high) -> None:
     """Any of the runs read high may hold less than the lowest one, so the warning is of both loads (ADR-0141 amendment 15)."""
-    warned = "The low and the high load may be too high, by up to about 6 %"
+    warned = "The low and the high load may be too high, by about 10 %"
     case = ranged()
     for loads in ((700.0, 1100.0), (990.0, 1010.0)):  # the value decides the load, then it does not
         runs = [beside("low", loads[0], middle_break=low), beside("high", loads[1], middle_break=high)]
