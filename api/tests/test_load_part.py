@@ -469,6 +469,12 @@ def test_a_part_named_further_off_asks_nothing(words, table):
     assert _asked(words, LATER[table]) is None
 
 
+@pytest.mark.parametrize("words, asked", [("The applied load on the half joint is F = 12 kN. Find the load in each bolt (be sure these sum to the applied total loading F = 12 kN).", False), ("The load on each bolt of the half joint is 12 kN.", True), ("Each bolt in that half now takes 12 kN in all.", True)])
+def test_a_load_on_the_half_that_is_counted_is_asked_about_only_beside_a_bolt(words, asked):
+    held = LATER["double"] | {"applied": (LATER["double"].get("applied") or {}) | {"on": "half"}}
+    assert bool(_asked(words, held)) is asked
+
+
 def test_the_load_it_is_not_does_not_ask():
     assert _asked("The joint now carries 12 kN, not 12 kN per bolt.", LATER["single"]) is None
 

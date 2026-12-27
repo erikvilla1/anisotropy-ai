@@ -280,7 +280,7 @@ def _names_one(sentence: str, place: Written, rows: int, count: int | None, stra
 
 
 # ------------------------------------------------------------------------------------------------------------- a load tied to one part right where it stands, though the joint or a total is named
-_TOTAL_SAID = re.compile(rf"\b(?:in\s+(?:all|total)|altogether|overall|(?:a\s+)?total(?:\s+(?:load|force)|\s+of(?=\s*(?:\d|$))|(?=\s+(?:on|for|per|at)\b))|whole\s+(?:load|force))\b", re.I)
+_TOTAL_SAID = re.compile(rf"\b(?:in\s+(?:all|total)|altogether|overall|(?:a\s+)?total(?:\s+(?:load(?:ing)?|force)|\s+of(?=\s*(?:\d|$))|(?=\s+(?:on|for|per|at)\b))|whole\s+(?:load|force))\b", re.I)
 _NOT_THIS = re.compile(r"\b(?:not|never)\s+(?:the\s+)?$", re.I)  # "12 kN, not 12 kN per bolt"
 
 
@@ -593,7 +593,7 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
                 one = "open" if count != 1 and not _of_a_side(sentence, place, told, straps) else "open strap"
             elif _tied_to_part(sentence, place, rows, count, straps):
                 one = "open" if count != 1 and not _of_a_side(sentence, place, told, straps) else "open strap"
-            elif _said_in_all(sentence, place) and not _said_beside(sentence, place):
+            elif (_said_in_all(sentence, place) or half and re.search(r"\b(?:on|in|at|for|through)\s+(?:(?:the|this|that|one|our)\s+)?(?:\w+\s+)?half\b", clause, re.I) and not re.search(rf"\b(?:{_BOLT}|holes?|rows?)\b", clause, re.I)) and not _said_beside(sentence, place):  # "the load on the half joint is F = 1000 N"
                 one = None
             elif straps and _on_strap(sentence, place) or sided and _SIDED.search(clause) and not re.search(rf"\b(?:{_BOLT}|holes?|rows?)\b|\bplanes?\b", clause, re.I) or straps and count == 1 and _left_open(sentence, place, False, True):
                 one = "open strap"
