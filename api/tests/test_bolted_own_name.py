@@ -107,3 +107,35 @@ def test_the_options_of_a_design_and_a_comparison_go_by_the_same_rule():
     words = "Compare a lug modulus of 70, 72 and 74 GPa."
     out = check_bolted_plan({"steps": [step("compare", words, question=words, stated=[said(f"{INNER}modulus", value, "GPa") for value in (70, 72, 74)])], "question": None, "unread": []}, words, held())
     assert out.ok and "materials" not in out.steps[0]["change"]
+
+
+NAMED = [("lug", "rib"), ("clevis", "flange"), ("aluminium 7075", "steel"), ("fitting", "strap")]
+
+
+@pytest.mark.parametrize("pair", NAMED)
+@pytest.mark.parametrize("words", ["The {} is now A 36. The load is 250 N/mm.", "Get the {} in A 36. The load is 250 N/mm.", "The {} is 17 4 now. The load is 250 N/mm.", "The {} is 60 61 now. The load is 250 N/mm.", "The load is 250 N/mm and the {} is 36 now."])
+def test_a_material_written_as_a_number_or_with_a_space_is_asked_about_for_a_name_and_for_a_place(words, pair):
+    for name, place, part in ((pair[0], "middle plate", "inner"), (pair[1], "outer plates", "outer")):
+        assert part in asked_of(planned(words.format(called(name)), LOAD, table=held(*pair))), name
+        assert asked_of(planned(words.format(place).replace("plates is", "plates are"), LOAD, table=held(*pair))) == {part}, place
+
+
+def test_such_a_code_beside_a_size_a_bolt_or_in_a_question_is_asked_about():
+    assert asked_of(planned("The outer plates are now A 36, 3 mm thick.", [said(f"{OUTER}thickness", 3, "mm")])) == {"outer"}
+    assert asked_of(planned("The lug is 5 mm thick, the rib A 36.", FIVE, table=held())) == {"outer"}
+    assert asked_of(question("Does the lug hold in A 36?", held())) == {"inner"}
+    assert asked_of(question("Does the middle plate hold in 60 61?", held())) == {"inner"}
+    assert asked_of(planned("Use A 36 outer plates. The load is 250 N/mm.", LOAD, table=held())) == {"outer"}
+    assert asked_of(planned("The bolts are 12 9 now. The load is 250 N/mm.", LOAD)) == {"bolt"}
+    assert designs("Which is best, 3 mm A 36 outer plates or 5 mm A 36 outer plates?", [("3 mm A 36 outer plates", 3), ("5 mm A 36 outer plates", 5)], held(), lambda size: [said(f"{OUTER}thickness", size, "mm")]).asking
+
+
+@pytest.mark.parametrize("words", ["Does row 2 of the outer plates fail?", "Does the middle plate hold with a factor of 2?", "Does the middle plate hold 1.5 times the load?", "Which of the 2 outer plates carries more?", "What does the middle plate take at bolt 1?",
+                                   "Is the margin of the middle plate above 0.2?", "Would a middle plate 5, 6 or 8 mm thick hold?", "Does the lug fail before the 4 bolts?", "Is the middle plate's e/D of 3 enough?", "Would 3, 5 or 6 rows even the bolts out better than the 4 we have?", "Would a lug 5, 6 or 8 mm thick hold?"])
+def test_a_number_that_counts_something_is_no_material(words):
+    assert question(words, held()).ok
+
+
+@pytest.mark.parametrize("words", ["What if the rib is a lug?", "What if the ribs are what the lug is?", "Would it hold with a lug for the rib?", "What if we make the rib a lug?", "What if the outer plates are lugs?", "What if both are the lug?"])
+def test_a_question_that_makes_one_part_the_other_is_asked_about(words):
+    assert "outer" in asked_of(question(words, held()))
