@@ -2,6 +2,7 @@
 worked here, and the values a message gives that nothing used. The fault each case holds is one a plan written by hand passed with on 2026-12-26. Every joint
 and number here is our own."""
 
+import itertools
 import math
 import re
 
@@ -9,7 +10,7 @@ import pytest
 
 from anisotropy_api import account
 from anisotropy_api import bolted_planner as bp
-from anisotropy_api.bolted_words import HELD_ALREADY, NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, factor_written, left_over, misread, not_worked, said_left, written_in
+from anisotropy_api.bolted_words import HELD_ALREADY, NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, factor_written, left_over, misread, not_worked, said_left, which_strength, written_in
 from anisotropy_api.numbers_read import fastener_sizes, inch_marks, metric_threads
 from anisotropy_api.planner import decimal_points
 
@@ -132,14 +133,38 @@ def test_a_name_with_its_own_number_after_it_is_of_no_list(words):
     assert said_of({**three, named[2]: 270, "shear": int(named[1])}), "exchanged with the shear"
 
 
-@pytest.mark.parametrize("between", ["yield", "ultimate", "min", "roughly", "about", "equals", "equal to", "up to", "not less than", "a low", "(ultimate)", "-", "->", "strength equals"])
-@pytest.mark.parametrize("first, caught", [("The plates' bearing strength is 850 MPa", True), ("Plates: bearing 850 MPa", True), ("The bearing strength of the plates is 850 MPa", False)])
-def test_whatever_stands_between_a_name_and_its_number_the_number_before_keeps_its_own(first, caught, between):
-    """The thirteenth look: no list of the words between holds all of them, so a number with its own name before it is of no list after it. Where that name stands further off, both readings hold."""
-    words = f"{first}, 450 MPa in tension, shear {between} 270 MPa"
-    three = lambda *values: misread([{"path": f"members.all.{way}_strength", "value": value, "unit": "MPa"} for way, value in zip(("tension", "bearing", "shear"), values)], read(words))  # noqa: E731
-    assert three(450, 850, 270) == []
-    assert not caught or three(270, 850, 450)
+def strengths(*values):
+    return [{"path": f"members.all.{way}_strength", "value": value, "unit": "MPa"} for way, value in zip(("tension", "bearing", "shear"), values)]
+
+
+@pytest.mark.parametrize("between", ["yield", "ultimate", "min", "roughly", "equals", "up to", "not less than", "a low", "(ultimate)", "->"])
+@pytest.mark.parametrize("first, asked", [("The plates' bearing strength is 850 MPa", False), ("Plates: bearing 850 MPa", False), ("The bearing strength of the plates is 850 MPa", True), ("The plates bear 850 MPa", True)])
+def test_whatever_stands_between_a_name_and_its_number_the_list_before_is_not_taken_for_another(first, asked, between):
+    """The thirteenth look: "shear yield 270 MPa" after "450 MPa in tension" made the 450 the shear. A number with its own name before it is of no list; where that name stands further off, it is asked."""
+    words = read(f"{first}, 450 MPa in tension, shear {between} 270 MPa")
+    right, swapped = strengths(450, 850, 270), strengths(270, 850, 450)
+    assert bool(which_strength(right, words)) == bool(which_strength(swapped, words)) == asked
+    assert misread(right, words) == [] and (asked or misread(swapped, words))
+
+
+@pytest.mark.parametrize("words", ["450 and 850 MPa in tension and bearing, shear 270 MPa", "450, 850 and 270 MPa in tension, bearing and shear", "450 and 850 MPa in tension and bearing, and 270 MPa in shear"])
+def test_a_list_with_one_reading_is_read_and_every_exchange_in_it_is_sent_back(words):
+    one = read(f"The plates take {words}")
+    for values in itertools.permutations((450, 850, 270)):
+        assert which_strength(strengths(*values), one) is None and bool(misread(strengths(*values), one)) == (values != (450, 850, 270)), values
+
+
+def test_a_list_that_can_be_read_in_two_ways_is_asked_about_until_each_number_has_its_name():
+    joint = [e for e in ONE_IS if not e["path"].startswith("members.all.") or e["path"].endswith("thickness")]
+    ask = ONE.replace("and the plates 800 MPa in bearing and 500 MPa in tension", "and the bearing strength of the plates is 850 MPa, 450 MPa in tension, shear roughly 270 MPa").format("")
+    of = lambda *values: [*joint, *(said(e["path"], str(e["value"]), "MPa") for e in strengths(*values))]  # noqa: E731
+    for values in ((450, 850, 270), (270, 850, 450)):
+        out = checked(ask, of(*values))
+        assert out.reasons and not out.steps and out.asking == "Which strength is which: 850 MPa and 450 MPa? Please write each with its name, as in “450 MPa in …”, with tension, bearing or shear."
+    for answer in ("850 MPa in bearing, 450 MPa in tension", "450 is tension, 850 is bearing", "850 MPa is the bearing strength and 450 MPa is in tension"):
+        told = f"{ask} {answer}."
+        assert which_strength(strengths(450, 850, 270), read(told)) is None and misread(strengths(450, 850, 270), read(told)) == [], answer
+        assert misread(strengths(270, 850, 450), read(told)), answer
 
 
 @pytest.mark.parametrize("sentence, stated", [

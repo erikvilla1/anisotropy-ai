@@ -24,7 +24,7 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
+from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor, which_strength
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
@@ -553,6 +553,10 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
         if reasons:
             for reason in reasons:
                 refuse(reason)
+            continue
+        if two := which_strength(entries, sentence):
+            refuse("a list of strengths in the sentence can be read in two ways, so ask")
+            out.asking = two
             continue
         against = misread(entries, sentence)  # a value the sentence writes, under a path its own words speak against (amendment 7)
         if against:
