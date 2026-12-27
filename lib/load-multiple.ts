@@ -11,6 +11,8 @@ export const MULTIPLIED_FIGURE = new RegExp(String.raw`(?<![\w.,/^#-])(${MULTIPL
  * N/mm": the one level as "3 times 100 N/mm", which is read whole. A size, a count or a second multiple behind the number leaves it as it is. */
 const COUNT_WORD = "two|three|four|five|six|seven|eight|nine|ten|twelve";
 export const MULTIPLE_BEHIND = new RegExp(String.raw`(${LOAD_FIGURE})\s*,?\s*\(?\s*(?:(?:multiplied\s+by|times)\s+|[x×*]\s*)(${NUMBER_SOURCE}|(?:${COUNT_WORD})\b)(?:\s*\))?(?=\s*(?:[?!,;:)]|\.(?!\d)|$|(?:and|or|now|then|please|too|instead|with|under|in|by|on|for|as|before|is|does|do|will|without|the|it|still)\b(?!\s+(?:a\s+)?(?:half|third|quarter|\d))))`, "gi");
+/** "The load is 200 N/mm and it must take twice that": the multiple is of the load before it. A range up to it is two loads. */
+export const MULTIPLE_OF_IT = new RegExp(String.raw`(?<!\b(?:between|from)\s+)(${LOAD_FIGURE})(?!\s*,?\s*(?:or|and|to|up\s+to)\s+${MULTIPLE})(\b[^.?!;]{0,80}?\s)(${MULTIPLE})(?:\s+of)?\s+(?:that|this)\b(?!\s+[a-z]*\s*(?:load|pull|push))`, "gi");
 export const TURNED_BEHIND = new RegExp(String.raw`(${LOAD_FIGURE})\s*,?\s*\(?\s*(doubled|tripled|quadrupled|halved)\b(?:\s*\))?`, "gi");
 export const SIGNED_BEFORE = new RegExp(String.raw`(?<![\w.,/^#-])(${NUMBER_SOURCE})\s*(?:\*|[x×](?=\d))\s*(?=${LOAD_FIGURE})`, "gi");
 /** "Twice the load", "150 % of the load". */

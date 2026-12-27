@@ -4,7 +4,7 @@
  * never given for another load without saying so. Pure, so `tests/repair-level.test.ts` holds it. */
 import { readable } from "./factor-words";
 import { askedLevel, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
-import { LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
+import { LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
 import { carriedData, elasticLimit, shown, unitText, type PliesReport } from "./repair";
@@ -68,7 +68,7 @@ const TWO_LEVELS = [
   new RegExp(String.raw`(?<![\w.,/^#-])(${LOAD_FIGURE})${TOGETHER}(${MULTIPLE})(?!\s*(?:it|that)\b)`, "i"),
 ];
 const TURNED_TO: Record<string, string> = { doubled: "2", tripled: "3", quadrupled: "4", halved: "0.5" };
-const multipleFirst = (text: string): string => text.replace(MULTIPLE_BEHIND, "$2 times $1").replace(TURNED_BEHIND, (_, load: string, turned: string) => `${TURNED_TO[turned.toLowerCase()]} times ${load}`).replace(SIGNED_BEFORE, "$1 times ");
+const multipleFirst = (text: string): string => text.replace(MULTIPLE_OF_IT, "$2$3 $1").replace(MULTIPLE_BEHIND, "$2 times $1").replace(TURNED_BEHIND, (_, load: string, turned: string) => `${TURNED_TO[turned.toLowerCase()]} times ${load}`).replace(SIGNED_BEFORE, "$1 times ");
 /** A multiple said of a load the sentence names in figures beside it, "at 200 N/mm, twice the load": one load said twice, where they agree. */
 const OF_THE_LOAD = /\s*(?:of\s+)?(?:(?:the|its|this|that|my|our)\s+)?(?:(?:applied|stated|present|design)\s+)?loads?\b/i;
 /** The numbers of a text beside the load read from it that were not used: its figures, its multiple and nothing else were (`numbersLeft`). */
@@ -93,7 +93,7 @@ const figureOf = (words: string): number => { const m = new RegExp(NUMBER_SOURCE
 const multipleOf = (words: string): number => (SAID[/^[a-z]+/i.exec(words.trim())?.[0].toLowerCase() ?? ""] ?? figureOf(words)) * (/^[^a-z]*(?:%|per\s?cent)/i.test(words) ? 0.01 : 1);
 /** A load with another added to it or taken from it, whether or not they are alike, and a range up to a multiple of its own start. */
 const SUMMED = new RegExp(String.raw`(?<![\w.,/^#-])(${LOAD_FIGURE})\s*(?:\+|−|-|plus|minus|and\s+another|on\s+top\s+of)\s*(${LOAD_FIGURE})`, "i");
-const UP_TO_ITS_MULTIPLE = new RegExp(String.raw`\b(?:between|from)\s+(${LOAD_FIGURE})\s+(?:and|to|up\s+to)\s+(${MULTIPLE}\s+(?:of\s+)?(?:that|it|this))\b`, "i");
+const UP_TO_ITS_MULTIPLE = new RegExp(String.raw`(${LOAD_FIGURE})\s*,?\s+(?:and|or|to|up\s+to)\s+(${MULTIPLE}\s+(?:of\s+)?(?:that|it|this))\b`, "i");
 /** The two levels a text names together, as written; null where it names one, or one of them twice ("at 200 N/mm, twice the load"). */
 function twoLevels(text: string, own: number | undefined): [string, string] | null {
   const size = (words: string): number => (new RegExp(`^${MULTIPLE}`, "i").test(words) && own !== undefined ? multipleOf(words) * Math.abs(own) : figureOf(words));

@@ -136,7 +136,7 @@ test("a number beside the load that was not used is named, and there is no Yes a
 });
 
 test("a load added to, a range up to its own multiple and a multiple said after the full stop get no Yes and no No (VR-488)", () => {
-  for (const at of ["200 N/mm + 200 N/mm", "200 N/mm plus 200 N/mm", "between 100 N/mm and 2 times that", "from 100 N/mm to twice that"]) {
+  for (const at of ["200 N/mm + 200 N/mm", "200 N/mm plus 200 N/mm", "between 100 N/mm and 2 times that", "100 N/mm or 3 times that", "from 100 N/mm to twice that"]) {
     const said = ask("repair-solved", `Is it still elastic at ${at}?`);
     assert.ok(!/^(?:Yes|No)\b/.test(said.heading) && said.lines.some((l) => /^You name .* Ask at one load at a time\./.test(l)), `${at}: ${said.heading} ${said.lines[0]}`);
   }
