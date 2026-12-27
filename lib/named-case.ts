@@ -120,7 +120,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? size.units[size.own] ?? 1);
     if (size.now.some((now) => same(now, said)) || size.fits?.(said)) continue;
     const unit = m[2] ? (m[2].toLowerCase() in LENGTH_MM ? m[2].toLowerCase() : m[2]) : size.own, words = `${m[1].trim()}${unit ? ` ${unit}` : ""}`;
-    put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words) ?? null);
+    put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words).replace(/\ba (?=(?:8|11|18)(?:\D|$))/, "an ") ?? null);
   }
 
   const layup = /\[[^\]]*\d[^\]]*\]\s*\d*\s*s?/i.exec(rest);

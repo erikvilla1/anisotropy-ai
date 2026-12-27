@@ -104,3 +104,25 @@ test("a question of the setup as it is now, after a change that was not run, is 
   for (const text of ["Does it hold?", "What load does it fail at?", "Which ply fails first?"]) assert.equal(fromResult(text, typed, solved), true, text); // answered, with the case and the change said under it
   assert.match(otherCaseLines(otherCase("Does it hold with the 6 mm hole?", typed, solved)!, false).lines.at(-1)!, /^The setup on the page now says a hole of 6 mm\. That has not been run\.$/);
 });
+
+test("a hole supposed somewhere else, or filled, patched or bolted, is another case than the open hole solved at the centre", () => {
+  const typed = { ...form, test: "open-hole tension", hole_diameter: "6", width: "36", length: "150", tab_length: "30" }, solved = solvedCase(holed);
+  for (const said of ["a hole 3 mm from the edge", "a hole, 3 mm from the edge", "a hole at the edge", "a hole near the grip", "a hole in the tab", "a hole on each side", "a hole filled with resin", "a hole and a bolt in it", "a hole patched",
+    "a hole which is filled", "a hole where the grip is", "a hole twice as big", "a hole off centre", "a hole of 6 mm at the edge", "a 6 mm hole 3 mm from the edge", "a 6 mm hole filled with resin", "the 6 mm hole near the grip", "the hole plugged", "the hole and a bolt in it",
+    "the hole moved to the edge", "its hole patched"])
+    for (const text of [`What load does it fail at with ${said}?`, `Does it hold with ${said}?`, `What is the largest stress with ${said}?`]) assert.equal(fromResult(text, typed, solved), false, text);
+  for (const text of ["What load does it fail at if the hole is 3 mm from the edge?", "Does it hold when the hole is patched?"]) assert.equal(fromResult(text, typed, solved), false, text);
+  assert.match(otherCaseLines(otherCase("Does it hold with the hole plugged?", typed, solved)!, false).title, /an open hole of 6 mm at the centre/);
+  for (const text of ["Does it hold with a hole?", "With a hole, what load does it fail at?", "Does it hold with the hole?", "Does it hold with a 6 mm hole?", "Which ply fails first with the 6 mm hole?", "Which ply fails first at the hole?",
+    "What is the largest stress at the edge of the hole?", "What is the largest stress around the 6 mm hole?"]) assert.equal(fromResult(text, typed, solved), true, text);
+  assert.match(otherCaseLines(otherCase("Does it hold with an 8 mm hole?", typed, solved)!, false).lines.join(" "), /use an 8 mm hole/);
+});
+
+test("an imported file's heading is its author's: nothing of a hole, a material or a size is taken from it", () => {
+  const imported = stored("studio-import");
+  for (const title of ["Panel 7: open hole test, 6.35 mm", "Panel 7: IM7 / 8552 [0/90]s, 40 mm tabs", "coupon.inp"]) {
+    const solved = solvedCase({ ...imported, coupon: { ...imported.coupon!, title } })!;
+    assert.deepEqual([solved.noHole, solved.material, solved.sizes.hole_diameter, solved.sizes.tab_length], [false, null, undefined, undefined], title);
+    for (const text of ["Which ply fails first at the hole?", "What is the largest stress at the hole?"]) assert.equal(otherCase(text, form, solved), null, `${title}: ${text}`);
+  }
+});
