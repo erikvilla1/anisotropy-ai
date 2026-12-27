@@ -70,6 +70,7 @@ test("a load raised by an amount is judged at no load", () => {
   }
   assert.match(ask("Does it hold if the load goes up by 5 kN?").lines[0], /^“5 kN more” is a change of the load\. Give the load it comes to, .* It is solved in tension at /);
   assert.match(ask("Does it hold if I raise the load to 12 kN?").heading, /^Yes, .* at 12 kN$/);
+  for (const words of ["Does it hold 12 kN under tension?", "Does it hold up 12 kN?", "Does it hold when the load is raised up to 12 kN?"]) assert.match(ask(words).heading, /^Yes, .* at 12 kN$/, words);
   assert.match(ask("Does it hold if I raise the load by 10%?").heading, /^No, .* at 1\.1 × the load$/);
 });
 
