@@ -4,12 +4,13 @@ A part followed to failure (`facet_softening`) is solved once for every step its
 changes the laminates of the few elements a crack runs through. `solve_facet` forms and factors the whole stiffness each time. Here
 the stiffness is kept: a step forms again only the elements whose laminate changed and adds what they changed by, and the equations
 are solved with the last factors and that change (Woodbury's formula). With K0 the stiffness factored, S the freedoms of the elements
-changed since, D what they changed by there and G the share of K0's inverse at S, the solution of (K0 + D) x = r is
+changed since that a load has reached, D what the stiffness changed by there and G the share of K0's inverse at S, the solution of
+(K0 + D) x = r is
 
     x = K0^-1 (r - D y),    (1 + G D) y = (K0^-1 r) at S,
 
-one substitution with the factors a step, and one for each freedom the first time an element beside it changes, for its column of G.
-The answer is put back into the equations and corrected until the residual is `CLOSE` of the loads', about what the factors themselves
+one substitution with the factors a step, and one for each freedom the first time it is met, for its column of G. A flat part loaded in
+its plane meets only half of its freedoms, the others at rest. The answer is put back into the equations and corrected until the residual is `CLOSE` of the loads', about what the factors themselves
 leave, so it is the direct solve's and not an estimate of it. Where the changes since the factors were taken have grown so many that a
 new factorisation pays, or the corrections do not come, the stiffness is factored again. The first solve is `solve_facet`'s own, with
 every refusal it makes.
@@ -27,13 +28,13 @@ from .facet_shell import (
     DOFS, ELEMENT_DOFS, GAUSS_POINTS, INCOMPATIBLE, PICK, SINGULAR_PIVOT_RATIO, FacetShell, FacetSolution, Glued, Tie, assemble_glue,
     element_bends, element_frames, element_stiffness_facet, facet_dofs, facet_links, facet_pressure_loads, facet_sections, fold_elements,
     incompatible_rows_all, incompatible_stiffness, jacobians_all, own_axes_transform, shell_rows_all, solve_facet, tied_space)
+from .factoring import factor
 from .mesh import KernelError
-from .shell import factor_stiffness
 
 CLOSE = 1e-12  # the residual a solve is corrected to, over the loads', each freedom scaled by its own stiffness
 MOST_CORRECTIONS = 6  # past this many the stiffness is factored again
 FACTOR_WORTH = 40.0  # a factorisation's time over one substitution's, about what a plate of 5,000 elements takes
-COLUMN = 0.5  # a column of G's time over one substitution's, many of them taken at once
+COLUMN = 0.25  # a column of G's time over one substitution's, many of them taken at once
 DENSE = 1000.0  # the freedoms at S whose equations take as long as one substitution
 AT_ONCE = 64  # columns of G worked out at a time
 
@@ -45,7 +46,7 @@ class SteppedShell:
                  ties: Sequence[Tie] = (), glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None):
         self.held, self.forces, self.pressure, self.ties, self.glued, self.axes = dict(held), forces, pressure, ties, glued, axes
         self.factored = self.iterations = 0  # how often the stiffness was factored, and the corrections in all
-        self.spent: list[float] = []  # what each solve since the last factorisation cost, in substitutions, its new columns of G left out
+        self.spent: list[float] = []  # what each solve since the last factorisation cost, in substitutions, the columns of G left out
         self.K: csr_matrix | None = None
 
     def solve(self, shell: FacetShell) -> FacetSolution:
@@ -60,14 +61,16 @@ class SteppedShell:
         self.sections = now
         if changed.size:
             k = self._stiffness(shell, changed)
-            by = k - self.k[changed]
-            np.add.at(self.K.data, self.where[changed].ravel(), by.ravel())
+            np.add.at(self.K.data, self.where[changed].ravel(), (k - self.k[changed]).ravel())
             self.k[changed] = k
             self.rows[changed] = self._state_rows(shell, changed)
         u = self.u.copy()
         if self.free.size:
-            if changed.size:
-                self._change(changed, by)
+            self.changed[self._free_of(self.dofs[changed])] = True
+            cost = 1.0 + (self.S.size / DENSE) ** 3
+            if cost * len(self.spent) > FACTOR_WORTH + sum(self.spent):  # a solve now costs more than one costs on average since the
+                self._factor()  # factorisation, its own cost among them: a new one pays
+            self.spent.append(cost)
             u = self._correct(u)
             if u is None:  # slow, or lost: factored again as the stiffness stands, summed afresh so no rounding is carried on
                 self._factor()
@@ -102,10 +105,9 @@ class SteppedShell:
         held_dofs = np.array(sorted(DOFS * node + dof for node, dof in self.held), dtype=int)
         self.T, self.kept, self.fixed = tied_space(n, held_dofs, self.ties, self.axes)
         self.free = np.setdiff1d(np.arange(self.kept.size), self.fixed)
-        self.P = None if self.T is None else self.T[:, self.free].tocsr()  # the free freedoms' part of every node's
-        self.place = np.full(size, -1)  # each freedom's place among the free ones, where none is tied or turned
-        if self.T is None:
-            self.place[self.free] = np.arange(self.free.size)
+        # what each free freedom moves of every node's (one where none is tied or turned)
+        self.P = csr_matrix((np.ones(self.free.size), (self.free, np.arange(self.free.size))), shape=(size, self.free.size)) if self.T is None \
+            else self.T[:, self.free].tocsr()
         load = np.zeros((n, DOFS)) if self.forces is None else np.array(self.forces, dtype=float).reshape(n, DOFS)
         if self.pressure is not None:
             load = load + facet_pressure_loads(shell, self.pressure)
@@ -153,7 +155,7 @@ class SteppedShell:
             raise KernelError("a freedom has no stiffness; a wall can move as a rigid body. Hold it somewhere")
         self.scale = 1.0 / np.sqrt(diagonal)
         try:
-            self.factors = factor_stiffness((K_ff.multiply(self.scale[:, None]).multiply(self.scale[None, :])).tocsc())
+            self.factors = factor((K_ff.multiply(self.scale[:, None]).multiply(self.scale[None, :])).tocsc(), repairs=True)
         except RuntimeError as exc:
             raise KernelError(f"the stiffness matrix is singular ({exc}); a wall can move as a rigid body. Hold it somewhere") from None
         pivots = self.factors.pivots
@@ -162,50 +164,40 @@ class SteppedShell:
                               f"{pivots.max():.2g}); a wall can move as a rigid body. Hold it somewhere")
         self.factored += 1
         self.spent = []
-        self.S = np.zeros(0, dtype=int)  # the free freedoms changed since, `at` each one's place among them, and D and G there
-        self.at = np.full(self.free.size, -1)
-        self.D, self.G = np.zeros((0, 0)), np.zeros((0, 0))
-        self.dense = None
+        self.K0 = self.K.data.copy()
+        self.changed = np.zeros(self.free.size, dtype=bool)  # the free freedoms whose stiffness changed since, and S, those of them met
+        self.S, self.G = np.zeros(0, dtype=int), np.zeros((0, 0))
+
+    def _free_of(self, dofs: np.ndarray) -> np.ndarray:
+        """The free freedoms that move any of these of the nodes'."""
+        return np.unique(self.P[np.unique(dofs)].indices)
 
     def _times(self, u: np.ndarray) -> np.ndarray:
         return self.T.T @ (self.K @ (self.T @ u)) if self.T is not None else self.K @ u
 
-    def _change(self, changed: np.ndarray, by: np.ndarray) -> None:
-        """D and G with these elements' stiffness changed `by` this; the stiffness factored again where that costs less."""
-        dofs, where = np.unique(self.dofs[changed], return_inverse=True)
-        where = where.reshape(len(changed), -1)
-        D = np.zeros((dofs.size, dofs.size))
-        np.add.at(D, (np.repeat(where, ELEMENT_DOFS, axis=1).ravel(), np.tile(where, (1, ELEMENT_DOFS)).ravel()), by.ravel())
-        if self.P is None:
-            free = self.place[dofs]
-            D, free = D[np.ix_(free >= 0, free >= 0)], free[free >= 0]
-        else:
-            P = self.P[dofs]
-            free = np.unique(P.indices)
-            P = P[:, free].toarray()
-            D = P.T @ D @ P
-        new = free[self.at[free] < 0]
-        before, count = self.S.size, self.S.size + new.size
-        cost = 1.0 + (count / DENSE) ** 3
-        if COLUMN * new.size > FACTOR_WORTH or cost * len(self.spent) > FACTOR_WORTH + sum(self.spent):  # the new columns alone cost more
-            self._factor()  # than the factors, or a solve now costs more than one costs on average since they were taken, their own cost
-            return  # among them
-        self.spent.append(cost)
-        if new.size:
-            self.S = np.r_[self.S, new]
-            self.at[new] = np.arange(before, count)
-            G, wider = np.zeros((count, count)), np.zeros((count, count))
-            G[:before, :before], wider[:before, :before] = self.G, self.D
-            for k in range(0, new.size, AT_ONCE):
-                some = new[k:k + AT_ONCE]
-                unit = np.zeros((self.free.size, some.size))
-                unit[some, np.arange(some.size)] = 1.0
-                G[:, before + k:before + k + some.size] = self._substitute(unit)[self.S]
-            G[before:, :before] = G[:before, before:].T
-            self.G, self.D = G, wider
-        at = self.at[free]
-        self.D[np.ix_(at, at)] += D
-        self.dense = lu_factor(np.eye(count) + self.G @ self.D, check_finite=False)
+    def _meet(self, new: np.ndarray) -> None:
+        """G with these freedoms' columns too."""
+        before = self.S.size
+        self.S = np.r_[self.S, new]
+        G = np.zeros((self.S.size, self.S.size))
+        G[:before, :before] = self.G
+        for k in range(0, new.size, AT_ONCE):
+            some = new[k:k + AT_ONCE]
+            unit = np.zeros((self.free.size, some.size))
+            unit[some, np.arange(some.size)] = 1.0
+            G[:, before + k:before + k + some.size] = self._substitute(unit)[self.S]
+        G[before:, :before] = G[:before, before:].T
+        self.G = G
+
+    def _change(self) -> np.ndarray:
+        """D: what the stiffness at S changed by since it was factored."""
+        P = self.P[:, self.S].tocsc()
+        rows = np.unique(P.indices)
+        P, starts = P[rows], self.K.indptr
+        at = np.concatenate([np.arange(starts[row], starts[row + 1]) for row in rows])
+        by = csr_matrix((self.K.data[at] - self.K0[at], self.K.indices[at], np.r_[0, np.cumsum(starts[rows + 1] - starts[rows])]),
+                        shape=(rows.size, self.K.shape[1]))
+        return (P.T @ by[:, rows] @ P).toarray()
 
     def _substitute(self, r: np.ndarray) -> np.ndarray:
         """K0^-1 r, one vector or a column each."""
@@ -214,7 +206,7 @@ class SteppedShell:
 
     def _correct(self, u: np.ndarray) -> np.ndarray | None:
         """The displacements from `u` that hold the equations to `CLOSE`; None where `MOST_CORRECTIONS` do not bring them there."""
-        free, scale, S = self.free, self.scale, self.S
+        free, scale = self.free, self.scale
         load, moved = self.load[free], np.zeros_like(u)
         moved[self.fixed] = u[self.fixed]
         rhs = float(np.linalg.norm(scale * (load - self._times(moved)[free] if moved.any() else load)))
@@ -223,15 +215,27 @@ class SteppedShell:
             return u
         r = load - self._times(u)[free]
         for turn in range(MOST_CORRECTIONS + 1):
-            if float(np.linalg.norm(scale * r)) <= CLOSE * rhs:
+            left = scale * r
+            if float(np.linalg.norm(left)) <= CLOSE * rhs:
                 return u
             if turn == MOST_CORRECTIONS:
                 break
+            waiting = self.changed.copy()
+            waiting[self.S] = False
+            new = np.flatnonzero(waiting & (np.abs(left) > CLOSE * rhs / np.sqrt(free.size)))
+            if COLUMN * new.size > FACTOR_WORTH:  # their columns cost more than new factors
+                break
+            if new.size:
+                self._meet(new)
             x = r
-            if S.size:  # the last solve held the equations, so what is left first lies at S, but for rounding the next turn takes
-                there = self.G @ r[S] if turn == 0 else self._substitute(r)[S]
+            if self.S.size:
+                if new.size or turn == 0:
+                    D = self._change()
+                    dense = lu_factor(np.eye(self.S.size) + self.G @ D, check_finite=False)
+                # the last solve held the equations, so what is left first lies at S, but for rounding the next turn takes
+                there = self.G @ r[self.S] if turn == 0 else self._substitute(r)[self.S]
                 x = r.copy()
-                x[S] -= self.D @ lu_solve(self.dense, there, check_finite=False)
+                x[self.S] -= D @ lu_solve(dense, there, check_finite=False)
             x = self._substitute(x)
             if not np.isfinite(x).all():
                 break

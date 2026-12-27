@@ -13,6 +13,7 @@ from test_facet_softening import pulled_strip
 
 from anisotropy_fea.facet_shell import DOFS, FacetShell, solve_facet
 from anisotropy_fea.facet_steps import SteppedShell
+from anisotropy_fea.factoring import CHOLMOD, REPAIR_SWITCH, SUPERLU, cholmod_module
 from anisotropy_fea.mesh import KernelError
 
 FIELDS = ("displacement", "reaction", "strain", "curvature", "shear_strain", "section_force", "moment", "shear_force")
@@ -39,6 +40,12 @@ def weakened(shell: FacetShell, elements: list[int], share: float) -> FacetShell
         sections.append(replace(whole, A=share * whole.A, B=share * whole.B, D=share * whole.D, H=share * whole.H))
         section_of[element] = len(sections) - 1
     return replace(shell, sections=tuple(sections), section_of=section_of)
+
+
+@pytest.fixture(autouse=True, params=[SUPERLU, pytest.param(CHOLMOD, marks=pytest.mark.skipif(cholmod_module() is None, reason="scikit-sparse is not installed"))])
+def library(request, monkeypatch):
+    """Every test here with each of the libraries a run may take its factors by (`factoring`)."""
+    monkeypatch.setenv(REPAIR_SWITCH, request.param)
 
 
 def test_each_step_of_a_pulled_strip_is_the_direct_solve():

@@ -37,8 +37,8 @@ SPLITS_UNDER = 0.5  # a ply splits only where it is weaker across its fibres or 
 # the stress across the fibres and the shear stay well under half the peak along them
 SAME = 1.0  # fibres this many degrees off one direction, or off square to it, lie along or across it
 HARDER = 1.1  # beside a tip, a split begins at this many times its strength in a row that is not its own (`harder`)
-HIGHER, HIGHEST = 0.1, 5.0  # away from the holes each row is higher than the one before by this share, up to this many times the first
-GROWTH, LONGEST = 0.06, 3.0  # and each element along the rows longer than the one before by this share, up to this many times the first
+HIGHER, GROWTH = 0.1, 0.06  # away from the holes each row is higher than the one before by this share, and each element along the rows longer
+FAR = 1.0  # up to the solve's element size, or this many times what a split softens over where that is less: a split that runs there is under way
 
 ODD_STRIP = "the wall's outline leaves a strip between the rows that is not four-sided"
 
@@ -255,7 +255,7 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
             continue
         if top - low < high:
             raise NotLaid("two holes or notches, or one and a corner of the wall, ask for rows too near each other")
-        steps = _steps(top - low, 2 * high, fixed[low], fixed[top], max(1.0, min(HIGHEST, size_mm / high)))
+        steps = _steps(top - low, 2 * high, fixed[low], fixed[top], max(1.0, size_mm / high))
         lines += list(low + np.cumsum(steps))
     corners = np.array([p[end] for loop in wall["loops"] for p in loop["pieces"] for end in ("from_mm", "to_mm") if end in p], dtype=float) - origin
     long = min(LONGER * high, max(size_mm, high))
@@ -270,7 +270,7 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
         margin, (low, top) = max(margin, tip.radius / 4), tip.over(high)
         even.append((low - 2 * long * math.ceil((low - tip.spans[0] + margin) / (2 * long)),
                      top + 2 * long * math.ceil((tip.spans[1] + margin - top) / (2 * long))))
-    places = _lengths(even, long, max(long, min(LONGEST * long, size_mm)), reach)
+    places = _lengths(even, long, max(long, min(size_mm, FAR * softens_mm)), reach)
     return Rows(wall["id"], origin, along, across, np.array(lines), long, reach, tuple(tips), places, high)
 
 
@@ -298,7 +298,7 @@ def _lengths(even: list[tuple[float, float]], first: float, most: float, reach: 
     return tuple(kept)
 
 
-def _steps(gap: float, first: float, from_hole: bool, to_hole: bool, most: float = HIGHEST) -> np.ndarray:
+def _steps(gap: float, first: float, from_hole: bool, to_hole: bool, most: float) -> np.ndarray:
     """Strips that fill a gap between two fixed lines: of the first's height beside a hole's, each higher going away from it."""
     if gap < 1.5 * first:
         return np.array([gap])
