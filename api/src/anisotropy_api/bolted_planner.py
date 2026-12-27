@@ -474,6 +474,8 @@ def _steps_with_both(steps: list[Any], both: Both, sentence: str) -> list[Any]:
             cases = [{**case, "stated": [entry for entry in case.get("stated") or [] if not (isinstance(entry, dict) and str(entry.get("path")).startswith("applied."))]} if isinstance(case, dict) else case
                      for case in step["args"].get("cases") or []]  # an option laid out for the load of an earlier sentence would read stronger than it is
             step = {**step, "args": {**step["args"], "stated": held, "cases": [case for case in cases if not isinstance(case, dict) or case["stated"]]}}
+        elif isinstance(step, dict) and step.get("tool") == "describe" and isinstance(step.get("args"), dict):  # what the plan makes of the joint's width and its load gives way, and is not counted as used
+            step = {**step, "args": {**step["args"], "stated": [entry for entry in step["args"].get("stated") or [] if not isinstance(entry, dict) or entry.get("path") != "layout.width" and not str(entry.get("path")).startswith("applied.")]}}
         out.append(step)
     if not any(isinstance(step, dict) and step.get("tool") == "describe" for step in out):
         out.insert(0, {"tool": "describe", "quote": both.quote, "args": {"stated": [], "whole": False}})
@@ -610,8 +612,6 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
             continue
         whole = args.get("whole") is True or not table
         said = args.get("stated")
-        if both:  # what the plan makes of the joint's width and its load gives way to what the sentence says
-            said = [entry for entry in said or [] if not isinstance(entry, dict) or entry.get("path") != "layout.width" and not str(entry.get("path")).startswith("applied.")]
         entries, reasons = _stated(said, sentence) if said or not both else ([], [])
         if reasons:
             for reason in reasons:
@@ -697,7 +697,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
     written = [entry for args in raw_steps for stated in (args.get("stated"), *(case.get("stated") for case in args.get("cases") or [] if isinstance(case, dict))) for entry in stated or [] if isinstance(entry, dict)]
     left = left_over(sentence, written, told["stated"], _held(table), factor, tried)
     if both:
-        left = [(place, reason) for place, reason in left if not superseded(sentence, both, place, table, written)]
+        left = [(place, reason) for place, reason in left if not superseded(sentence, both, place, table)]
     factors = [place.start for place, reason in left if reason == NO_FACTOR]
     out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= start < at + len(part["quote"]) for start in factors)]
     out.unread += said_left(sentence, left, [part["quote"] for part in out.unread], factor is not None)

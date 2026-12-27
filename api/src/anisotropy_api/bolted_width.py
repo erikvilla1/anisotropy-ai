@@ -97,7 +97,7 @@ _LOADED = re.compile(r"\d\s*(?:[kM]?N|lbf?|kips?)\b|\b(?:load\w*|forces?|pull\w*
 _STROKE = re.compile(r"\d\s*[kM]?(?:N|lbf?|kips?)\s*/\s*((\d+(?:\.\d+)?)\s*(mm|cm|m|in))\b", re.I)
 
 # the one answer that is worked: the joint's width and the whole load on it, from the start of a sentence to its end. "@w" is a length, "@f" a force, "@s" a stress, "@x" any other number
-_WHOLE_JOINT = r"(?:it|(?:the|our)\s+(?:(?:whole|bolted)\s+)*(?:joint|lap|splice)|(?:the|both)\s+(?:two\s+)?plates)"
+_WHOLE_JOINT = r"(?:it|(?:the|our)\s+(?:(?:whole|bolted|new)\s+)*(?:joint|lap|splice)|(?:the|both)\s+(?:two\s+)?plates)"
 _CARRIES = r"(?:(?:must|has\s+to|have\s+to|needs?\s+to)\s+)?(?:carr(?:y|ies)|takes?|holds?)"
 _IN_ALL = r"(?:in\s+all|in\s+total|altogether)"
 _BOTH = (rf"[\"“]?(?:(?:yes|ok(?:ay)?|sorry|no|right|correct(?:ion)?)\s*[,:.]\s+)?(?:{_WHOLE_JOINT}\s+(?:is|are)|(?:its|the\s+joint['’]s)\s+width\s+is)\s+@w(?:\s*-?\s*wide|\s+in\s+width)?\s*(?:,?\s+and|[,.;])\s+"
@@ -106,8 +106,10 @@ _BOTH = (rf"[\"“]?(?:(?:yes|ok(?:ay)?|sorry|no|right|correct(?:ion)?)\s*[,:.]\
          r"(?:\s*,?\s+(?:please|thanks|thank\s+you))?\s*(?:[.!]+[\"”]?|[\"”]?$)")
 # what may stand after it: thanks, a strength asked for later, or a plain question, every word of which is one of these. Any other word may take the answer back, or change the load
 _ASKS = (r"(?:does|do|will|can|is|are|what|which|how|where|when|it|they|the|this|that|a|of|at|in|on|and|then|so|ok|okay|joint|lap|plates?|bolts?|holes?|rows?|load|carry|hold|take|takes|fail|fails|failing|break|breaks|"
-         r"first|most|safe|strong|enough|margins?|strength|mode|failure|much|its|has|have|by|share|shared|shares|loaded|highest|lowest|smallest|for|be|with)")
-_REST = (rf"(?:\s*(?:(?:thanks|thank\s+you|please)[.!]*|(?:[^@.:?!]*\b(?:strength|modulus|shear|bearing|tension)\b[^@.:?!]*(?::|\bis\b)\s*)?@s[.!]?|{_ASKS}(?:,?\s+{_ASKS})*\s*\?))*\s*")
+         r"first|most|safe|strong|enough|margins?|strength|mode|failure|much|its|has|have|by|share|shared|shares|loaded|highest|lowest|smallest|for|be|with|many|needed|need|would)")
+_OF_STRENGTH = (r"(?:the|a|its|their|both|each|every|and|of|in|for|to|at|joint|lap|plates?|sheets?|straps?|bolts?|fasteners?|material|metal|aluminium|aluminum|steel|titanium|laminate|composite|members?|inner|outer|middle|"
+                r"tensile|tension|shear|bearing|strengths?|modulus|elastic)(?:['’]s?)?")
+_REST = (rf"(?:\s*(?:(?:thanks|thank\s+you|please)[.!]*|(?:(?=[^@]*\b(?:strength|modulus|shear|bearing|tension)\b)(?:{_OF_STRENGTH}\s+)*(?:{_OF_STRENGTH}\s*:|(?:is|are))\s*)?@s[.!]?|{_ASKS}(?:,?\s+{_ASKS})*\s*\?))*\s*")
 _BOTH_SAID = re.compile(_BOTH + _REST, re.I)
 _BEGINS = re.compile(r"(?:^|(?<=[.?!])\s+|\s*\n\s*)", re.M)
 _NO_END = re.compile(r"\b(?:e\.g|i\.e|cf|vs|approx|say)\.\s*$", re.I)
@@ -252,6 +254,23 @@ def _changed(sentence: str, places: list[Written], held: float) -> bool:
     return False
 
 
+def _said_whole(sentence: str, mm: float, table: dict[str, Any]) -> bool:
+    """Whether a message states the joint's new width and the load on it as its only width and its only load, "The joint is 95 mm wide and the load is 14 kN": both facts are there, since
+    "The load is 14 kN" alone is the whole load too. Not where the load held so far is one per width, nor where another width, another load or a word more stands in the message."""
+    if {"load", "strip"} & set(table.get("applied") or {}):
+        return False
+    written = [*written_in(sentence), *_over(sentence)]
+    if [w.quantity for w in written if w.quantity in ("length", "force")] not in (["length", "force"], ["force", "length"]) or not any(_alike(w.value, mm) for w in written if w.quantity == "length"):
+        return False
+    return bool(_WHOLE_SAID.fullmatch(_marked(sentence, sorted(written, key=lambda w: w.start), lambda w: _MARKS.get(w.quantity, "@x")).strip()))
+
+
+_NEW_JOINT = r"(?:it|(?:the|our|this)\s+(?:(?:new|whole|bolted)\s+)*(?:joint|lap|splice)|(?:the|both)\s+(?:(?:two|new)\s+)*plates)"
+_ONE_WIDTH = rf"(?:{_NEW_JOINT}\s+(?:is|are)\s+(?:now\s+)?@w(?:\s*-?\s*wide|\s+in\s+width|\s+across)|(?:(?:the|its|the\s+joint['’]s)\s+)?(?:new\s+)?width\s*(?:is|of|:|=)?\s*(?:now\s+)?@w|{_ORDER}\s+{_NEW_JOINT}(?:\s+to)?\s+@w(?:\s*-?\s*wide)?)"
+_ONE_LOAD = rf"(?:(?:the|its)\s+(?:(?:new|total|whole)\s+)*(?:load|force)(?:\s+on\s+(?:it|the\s+joint))?\s*(?:is|of|:|=)?\s*(?:now\s+)?@f|(?:(?:{_NEW_JOINT})\s+)?(?:now\s+)?{_CARRIES}\s+(?:a\s+(?:load|force)\s+of\s+)?@f)(?:\s+{_IN_ALL})?"
+_WHOLE_SAID = re.compile(rf"(?:(?:now|so|ok(?:ay)?|sorry)\s*,?\s+)?(?:{_ONE_WIDTH}(?:\s*[,.;]?\s+(?:and\s+|with\s+(?=the|a\b))?)(?:{_ONE_LOAD}|a\s+(?:load|force)\s+of\s+@f)|{_ONE_LOAD}(?:\s*[,.;]?\s+(?:and\s+)?{_ONE_WIDTH}|\s+on\s+(?:the|a)\s+@w\s*-?\s*wide\s+(?:joint|lap|splice)))\s*(?:[.!]+|$|(?=\n))" + _REST, re.I)
+
+
 def _over(sentence: str) -> list[Written]:
     """The lengths that a load is written over with a stroke, "9 kN/80 mm", which are no numbers of their own to `written_in`."""
     return [Written(m.start(1), m.end(1), *_measured(m[3], float(m[2])), float(m[2])) for m in _STROKE.finditer(sentence)]
@@ -312,10 +331,11 @@ def another_width(entries: list[dict[str, Any]], sentence: str, table: dict[str,
         discussed = "strip" in (table.get("applied") or {}) and _alike(_held(table["applied"]["strip"], table) or 0.0, mm)
         if entry is on and discussed and not any(whole_width(sentence, w) for w in places):
             continue  # what the load now held is on was asked, and this answers it
-        if not _changed(sentence, places, held) or entry is on and any(w.quantity == "force" and _SHARED.search(_clause(sentence, w)[0]) for w in written_in(sentence)):
+        whole = _said_whole(sentence, mm, table)
+        if not (whole or _changed(sentence, places, held)) or entry is on and any(w.quantity == "force" and _SHARED.search(_clause(sentence, w)[0]) for w in written_in(sentence)):
             return entries, _question(_shown(entry), table), False
-        if entry is on:  # the joint is changed, though the plan calls the number the load's width
-            settled = [*(one for one in entries if one not in (on, own) and one["path"] != "applied.width_is"), {**on, "path": "layout.width"},
+        if entry is on or whole:  # the joint is changed, though the plan calls the number the load's width
+            settled = [*(one for one in entries if one not in (on, own) and one["path"] != "applied.width_is"), {**entry, "path": "layout.width"},
                        *([{"path": "applied.width_is", "value": "joint", "unit": None}] if "applied.force" in at else [])]
     # a width that no step takes. One that another value of the plan has is that value, unless the words say that it is the joint's
     taken = {"width": [], "load": [], "other": []}
@@ -342,27 +362,62 @@ def _length(entry: dict[str, Any]) -> float | None:
     return mm if quantity == "length" else None
 
 
-def superseded(sentence: str, both: Both, place: Written, table: dict[str, Any], stated: Iterable[dict[str, Any]]) -> bool:
-    """Whether a number that the plan does not use is one the question was about, which the answer replaces: a width of the joint or of its load, or the load told with it. `stated`:
-    the plan's own entries of them. Any other number stays listed as not used."""
+def superseded(sentence: str, both: Both, place: Written, table: dict[str, Any]) -> bool:
+    """Whether a number that the plan does not use is one that the sentence with both facts replaces: the joint's own width, the width its load is on, or its load, and nothing else. It is one
+    only where every word of its own sentence is of these (`_PLAIN`): a slot, a place such as "at the bolts", one plate of the two, a peak or a sideways load bring a word of their own, and
+    their number stays listed as not used. One notice too many is safe, a fact gone without a word is not."""
     if place.start >= both.start:
         return place.start in (both.width.start, both.force.start)
-    # the widths asked about are said again in other words: "The 80 mm was a typo"
-    asked = [w.value for w in written_in(sentence) if w.quantity == "length" and w.start < both.start and not _another(sentence, w) and _of_a_width(sentence, w)]
-    widths, forces = [both.width.value, own_width(table) or 0.0, *asked], [both.force.value]
-    for entry in stated:
-        path, unit, text = str(entry.get("path")), entry.get("unit"), str(entry.get("value") or "")
-        if path in ("layout.width", "applied.width", "applied.force") and unit and re.fullmatch(r"\d+(?:\.\d+)?", text):
-            (forces if path == "applied.force" else widths).append(_measured(str(unit), float(text))[1])
-    if place.quantity == "length":
-        return not _another(sentence, place) and (_of_a_width(sentence, place) or any(_alike(place.value, mm) for mm in widths))
-    clause = _clause(sentence, place)[0]
-    beside = any(w.quantity == "length" and not _another(sentence, w) and _of_a_width(sentence, w) for w in written_in(clause)) or re.search(rf"\bloads?\b|\b{_IN_ALL}\b", clause, re.I)
-    return place.quantity == "force" and (any(_alike(place.value, force) for force in forces) and not _STRONG.search(clause) or bool(beside) and not _NO_LOAD.search(clause))
+    if place.quantity not in ("length", "force"):
+        return False
+    before = [w for w in [*written_in(sentence), *_over(sentence)] if w.start < both.start]
+    parts = [(start, stop, [w for w in before if start <= w.start < stop]) for start, stop in _sentences(sentence)]
+    plain = [part for part in parts if part[2] and _plain(sentence[part[0]:part[1]], part[0], part[2])]
+    known = [both.width.value, own_width(table) or 0.0]
+    widths = [w.value for _, _, held in plain for w in held if w.quantity == "length" and not any(_alike(w.value, mm) for mm in known)]
+    mine = next((part for part in parts if part[0] <= place.start < part[1]), None)
+    if mine is None:
+        return False
+    start, stop, held = mine
+    said = sentence[start:stop]
+    if mine not in plain:  # "The 80 mm was a typo": of a width that was asked about
+        marked = _marked(said, [Written(w.start - start, w.stop - start, w.quantity, w.value, w.bare) for w in held], lambda w: "@w" if w.quantity == "length" else "@x")
+        return place.quantity == "length" and bool(_TAKEN_BACK.fullmatch(marked)) and any(_alike(place.value, mm) for mm in [*known, *widths])
+    if place.quantity == "length":  # of several widths, one with nothing but a question round it was asked about for itself
+        return any(_alike(place.value, mm) for mm in known) or not (len({round(mm, 6) for mm in widths}) > 1 and said.rstrip().endswith("?") and not any(w.quantity == "force" for w in held))
+    if _alike(place.value, both.force.value):
+        return True
+    if len({round(w.value, 6) for w in held if w.quantity == "force"}) > 1:
+        return False
+    return any(w.quantity == "length" for w in held) or bool(re.search(rf"\b{_IN_ALL}\b", said, re.I)) or sum(w.quantity == "force" for w in before) == 1
 
 
-_NO_LOAD = re.compile(r"\b(?:strength|fails?|failure|allowable|preload\w*|clamp\w*|bolts?|fasteners?|rivets?|pins?|second|another|further|extra|additional|more|plus|also)\b", re.I)
-_STRONG = re.compile(r"\b(?:strengths?|allowable|preload\w*|clamp\w*|rated|each|every|per)\b", re.I)  # a force that is no load of the joint, though as big as the load
+def _sentences(sentence: str) -> list[tuple[int, int]]:
+    cuts = [0, *(m.end() for m in re.finditer(r"(?<=[.?!;])\s+|\s*\n\s*", sentence)), len(sentence)]
+    return [(a, b) for a, b in zip(cuts, cuts[1:], strict=False) if a < b]
 
+
+def _plain(said: str, start: int, held: list[Written]) -> bool:
+    """Whether a sentence holds no word but those that state the joint's width, the width its load is on and its load."""
+    marked = _marked(said, [Written(w.start - start, w.stop - start, w.quantity, w.value, w.bare) for w in held], lambda w: _MARKS.get(w.quantity, "@x"))
+    marked = _FROM_SIDE.sub(" ", _EACH_WIDTH.sub(" @w", marked))
+    if len({round(w.value, 6) for w in held if w.quantity == "length"}) > 1 and not re.search(r"\bnot\b|\binstead\b|\brather\b", said, re.I) or "@x" in marked or re.search(r"\d", marked):
+        return False
+    words = re.findall(r"@[wfs]|[^\W\d_]+(?:['’][^\W\d_]+)?", _ON_THE_PLATE.sub(" ", marked).lower())
+    return all(word in ("@w", "@f") or word in _PLAIN for word in words) and any(word in _PLAIN_SUBJECT for word in words)
+
+
+# every word a sentence may hold for its numbers to be the joint's width, the width its load is on and its load. A word that is not here may make the number another fact, and it is listed
+_PLAIN_SUBJECT = frozenset("joint joint's joint’s lap lap's lap’s splice plates plates' strip width wide load force it carries carry takes take holds hold pull acts".split())
+_PLAIN = _PLAIN_SUBJECT | frozenset("""a an the this that which these its both two whole full entire total overall all of in on over across through with and but to for from by as so
+    is are was were be been has have must does do will can could would should we i our what if how about suppose say imagine assume now new old only just
+    acting applied apply goes runs spread evenly distributed measure measures reads said means meant make change set becomes rises raise increase increases increased reduce reduced
+    altogether please thanks sorry actually instead rather than not together wide-joint still really enough safe much ok loaded gripped pulled pulls grips introduction taken try use let""".split())
+_EACH_WIDTH = re.compile(r"\s(?:each|every|per)\s+@w", re.I)
+_FROM_SIDE = re.compile(r"\s(?:from\s+)?(?:side\s+to\s+side|edge\s+to\s+edge|one\s+(?:side|edge)\s+to\s+the\s+other)\b", re.I)
+_ON_THE_PLATE = re.compile(r"\b(?:on|over|across|of|in|through)\s+(?:(?:the|a|this|whole|full|entire|@w|wide)\s+)*plate\b", re.I)  # a plate that is the subject may be one of the two
+_ONLY_W = r"(?:the\s+)?@w(?:\s*-?\s*wide|\s+of\s+(?:width|it))?"
+_TAKEN_BACK = re.compile(rf"(?:(?:no|yes|ok|sorry|oops|so|now|actually)\s*[,.]?\s+)*(?:(?:(?:please\s+)?(?:ignore|forget|drop|disregard|use|take|go\s+with|keep)|not|it\s+is|it['’]s|each|every|per|i\s+meant)?\s*{_ONLY_W}"
+                         rf"(?:\s*,?\s+(?:not|instead\s+of|rather\s+than|replaces|supersedes)\s+{_ONLY_W}|\s+(?:please|is\s+right|no\s+longer\s+applies|(?:was|is)\s+(?:a\s+|my\s+)?(?:typo|mistake|slip|error|wrong)))?)\s*[.!]?\s*", re.I)
 
 __all__ = ["PIECES", "WIDE_PARTS", "Both", "another_width", "both_stated", "each_width", "own_width", "superseded", "whole_width"]

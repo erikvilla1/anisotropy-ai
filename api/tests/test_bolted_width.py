@@ -2,6 +2,7 @@
 worked. Plans written by hand; the margins are worked by hand from what holds. Every joint and sentence here is our own."""
 
 import math
+import re
 
 import pytest
 
@@ -54,12 +55,10 @@ WHICH = ('The joint is 110 mm wide so far, and this message gives 80 mm. How wid
     ("The load is 8 kN over the joint's whole 80 mm of width.", [KN, ON, said("applied.width_is", "strip")], WHICH),  # planned as a strip's all the same
     ("The load is 8 kN over the joint's whole 80 mm of width.", [KN, ON], WHICH), ("The load is 8 kN over the joint's whole 80 mm of width.", [KN, OWN], WHICH),
     ("The load is 8 kN over the joint's whole 80 mm of width.", [KN], WHICH),  # and where the plan leaves it out
-    ("Now the load is 8 kN on the 80 mm wide joint.", [KN, OWN], WHICH), ("Now the load is 8 kN on the 80 mm wide lap.", [KN, ON], WHICH),
     ("The joint is 80 mm wide.", [OWN], WHICH), ("The plates are 80 mm wide.", [], WHICH), ("The width of the joint is 80 mm.", [OWN], WHICH),
     ("The load is 100 N/mm over the joint's whole 80 mm of width.", [said("applied.load", "100", "N/mm"), ON], WHICH),
-    ("The load is now 8 kN, and the joint is 80 mm wide.", [KN, OWN], WHICH), ("The load is 8 kN on the joint's full width of 8 cm.", [KN, said("applied.width", "8", "cm"), WHOLE], WHICH.replace("80 mm", "8 cm")),
+    ("The load is 8 kN on the joint's full width of 8 cm.", [KN, said("applied.width", "8", "cm"), WHOLE], WHICH.replace("80 mm", "8 cm")),
     ("The load is 8 kN; the plates measure 80 mm from side to side.", [KN, ON], WHICH), ("The load is 8 kN. The free edges are 80 mm apart.", [KN, ON], WHICH),
-    ("The load is 8 kN. The width is 80 mm.", [KN, ON], WHICH), ("The load is 8 kN. The width is 80 mm.", [KN, OWN], WHICH),
     ("The load is 8 kN over 80 mm of width.", [KN, ON], WHICH), ("The load is 8 kN on 80 mm.", [KN, ON], WHICH),
 ])
 def test_another_width_for_the_joint_is_asked_about_whatever_it_is_given_with(sentence, stated, question):
@@ -126,7 +125,7 @@ def bolts_govern():
 
 
 @pytest.mark.parametrize("sentence", ["Now the width it acts on is 80 mm. The load is 9 kN.", "The load is 9 kN. Now the loaded width is 80 mm.", "The load is 9 kN. The width it is pulled over is now 80 mm.", "The load is 9 kN over 80 mm, not 110 mm.",
-                                      "Make the load 9 kN and the width it acts on 80 mm.", "Change the load to 9 kN on 80 mm.", "Set the loaded width to 80 mm. The load is 9 kN.", "The load is now 9 kN on the 80 mm wide joint."])
+                                      "Make the load 9 kN and the width it acts on 80 mm.", "Change the load to 9 kN on 80 mm.", "Set the loaded width to 80 mm. The load is 9 kN."])
 def test_a_change_of_the_width_a_load_is_on_is_no_change_of_the_joint(sentence):
     shear = 2 * math.pi / 4 * 12**2 * 100
     for stated in ([NINE, OWN], [NINE, ON], [NINE, ON, WHOLE], [NINE, ON, STRIP]):
@@ -284,3 +283,45 @@ def test_how_thick_the_plates_are_is_no_width_of_the_joint(sentence):
 @pytest.mark.parametrize("sentence", ["The load is 9 kN on 3 mm of the plate.", "The load is 9 kN per 3 mm.", "The 3 mm wide plates carry 9 kN.", "The load is 9 kN on its width of 3 mm.", "The load is 9 kN on the 4 mm plates."])
 def test_a_width_as_big_as_the_plates_thickness_is_still_asked_about(sentence):
     assert told(sentence + ASK, [NINE], joint()[0])[0]
+
+
+FACTS = ["There is a sideways load of 6 kN.", "A side load of 6 kN acts on it too.", "The bending load is 6 kN.", "The test failed under a load of 6 kN.", "The peak load is 21 kN.", "The dynamic load is 21 kN.", "The ultimate load is 21 kN.", "The gust load is 21 kN.",
+         "In a gust, the load is 21 kN.", "The load goes up to 21 kN in a gust.", "The load is 8 kN and 21 kN at the peak.", "The load per row is 21 kN.", "The crack is 6 mm across.", "A slot 20 mm wide is cut in the plate.", "The slot is 20 mm across.", "A 20 mm wide notch sits at the edge.",
+         "The washers are 20 mm wide.", "A cut-out 20 mm wide takes away width.", "The plate has a 20 mm wide groove.", "The top plate is 60 mm wide.", "The lower plate is 60 mm wide.", "The plate is 60 mm wide.", "The plates narrow to 60 mm at the bolts.", "The plates taper to 60 mm wide at the bolt row.",
+         "The width at the bolts is 60 mm.", "The load is offset by 20 mm across the width.", "The load sits 20 mm off the middle of the width.", "The load is 20 mm from the edge.", "The fastener row is 60 mm wide.", "The plate behind it is 200 mm wide.", "The plates are 60 mm wide at the last bolt.",
+         "The plates are 80 mm and 60 mm wide.", "Does it hold 45 kN?", "The load is 45 kN.", "20 mm of the width has no load.", "The clip carries 25 kN."]
+
+
+@pytest.mark.parametrize("fact", FACTS)
+def test_the_full_sentence_hides_no_other_fact_of_the_message(fact):
+    number = re.findall(r"\d+", fact)[-1]
+    for first, stated in (("Now the load is 8 kN on 80 mm.", [KN, ON]), ("Now the load is 8 kN on 80 mm.", []), ("Now the load is 8 kN on 80 mm.", [said("applied.force", number, "kN")] if "kN" in fact else [said("layout.width", number, "mm")])):
+        sentence = f"{first} {fact}{ASK} The joint is 80 mm wide and carries 8 kN in all."
+        steps = [step("describe", first.rstrip("."), stated, False)] if stated else []
+        out = bp.check_bolted_plan(plan(*steps, step("answer", ASK.strip(), question=ASK.strip(), asks="failure")), sentence, joint()[0])
+        assert not out.reasons and any(number in part["quote"] for part in out.unread), out.unread
+
+
+@pytest.mark.parametrize("sentence", ["The joint is 80 mm wide and the load is 9 kN.", "The joint is 80 mm wide with a load of 9 kN.", "The width is 80 mm, the load 9 kN.", "Now the load is 9 kN on the 80 mm wide joint.", "The load is now 9 kN, and the joint is 80 mm wide.",
+                                      "The load is 9 kN; make the joint 80 mm wide.", "The new joint is 80 mm wide and carries 9 kN in all.", "The load is 9 kN. The width is 80 mm."])
+def test_a_message_that_states_the_joints_width_and_its_load_is_worked_however_the_plan_puts_it(sentence):
+    for stated in ([NINE, OWN], [NINE, ON], [NINE, ON, WHOLE], [NINE, ON, STRIP], [NINE, OWN, STRIP]):
+        asked, table, margin = told(sentence + ASK, stated, joint()[0])
+        assert asked is None and table["layout"]["width"] == 80.0 and margin == pytest.approx(net(80, 9000))
+
+
+@pytest.mark.parametrize("sentence", ["The joint is 80 mm wide and the load is 9 kN on each strip.", "The joint is 80 mm wide at the bolts and the load is 9 kN.", "The load is 9 kN and the joint is 80 mm wide. The old one.", "The joint is 80 mm wide and the load is 9 kN. The load is 20 kN.",
+                                      "The joint is not 80 mm wide and the load is 9 kN.", "The load is 9 kN on 80 mm. The joint is 80 mm wide and the load is 9 kN."])
+def test_a_message_with_a_word_more_is_still_asked_about(sentence):
+    for stated in ([NINE, OWN], [NINE, ON]):
+        assert told(sentence + ASK, stated, joint()[0])[0] == WHICH
+
+
+def test_a_load_that_was_one_per_width_is_asked_about_where_the_joint_gets_another_width():
+    table = told("The load is 9 kN on each 50 mm of width." + ASK, [NINE, said("applied.width", "50", "mm")], joint()[0])[1]
+    assert told("The joint is 80 mm wide and the load is 9 kN." + ASK, [NINE, OWN], table)[0] == WHICH
+
+
+@pytest.mark.parametrize("more", ["That is for one bolt and the shear strength is 60 MPa.", "Forget that load; the shear strength is 60 MPa."])
+def test_words_that_take_the_load_back_before_a_strength_are_asked_about(more):
+    assert told(f"The load is 8 kN on 80 mm.{ASK} The joint is 110 mm wide and carries 11 kN in all. {more}", [KN, ON], joint()[0])[0] == WHICH
