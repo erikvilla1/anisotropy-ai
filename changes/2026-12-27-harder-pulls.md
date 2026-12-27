@@ -1,0 +1,1 @@
+Fixed: beside a coupon, a plate or an imported model, "does it hold when I pull it harder?", "is it safe to pull it widthwise?" and every other wording the page does not understand whole get no yes and no no: the answer gives the load solved and its margin and says the question may mean another case. "Does it hold with a force of 12 kN?" is answered again (ADR-0099 amendment 20).

@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { leftUnread } from "../lib/way-pulled";
+import { talk } from "./assistant-questions/harness";
+
+// A yes or a no only where the page understands the whole question (ADR-0099 amendment 20; register VR-625, VR-626)
+const asked = (words: string, page = "results") => talk({ ask: words, after: [], kind: "yes-no", style: "plain", route: "plan", page } as never, true);
+const ask = (words: string, page = "results") => asked(words, page).said;
+const VERDICT = /\b(?:holds|fails) (?:in tension )?at\b|^(?:Yes|No)\b|\bThe (?:coupon|plate) (?:holds|fails)\b/, UNSURE = "The question may mean another case";
+
+const ANOTHER = ["Does it hold when I pull it harder?", "Does it hold once it is pulled harder?", "Does it hold when it is pulled widthwise?", "Does it hold with the load at 45 degrees?", "Is it safe to pull it harder?",
+  "Is it ok to load it harder?", "Does it hold when the load is higher?", "Does it hold under a harder pull?", "Will it survive being pulled harder?", "Does it hold should I pull it harder?", "Does it hold with 12 kN across the width?",
+  "Does it hold if 12 kN is applied out of plane?", "If 12 kN is hung from the middle, does it hold?", "Does it hold with 12 kN overnight?", "Does it hold with 12 kN here?", "Does it hold at 0.5 times the load at an angle?",
+  "Does it hold if I pull it twice as hard?", "Does it hold with a load along y? What about along x?", "Does it hold with this load. And one along x?", "Does it hold if I pull it. And along x?", "Does it hold? I mean when it is pulled harder.",
+  "I will pull it harder. Does it hold?", "Does it hold after a ply fails?", "Does it hold at the load it fails at?", "Does it hold when I don't pull it?", "Does it hold with a crack in it?", "Does it hold my part?", "Does it hold if the load is negative?",
+  "Does it hold in the 90 direction?", "Does it fail when I pull it harder?", "Does it hold with the load in the 90 plies only?", "Does it hold when pulled to failure?"];
+for (const page of ["results", "plate-results"]) for (const words of ANOTHER) test(`${page}: no yes and no no: ${words}`, () => {
+  const said = ask(words, page);
+  for (const line of [said.heading, ...said.lines]) assert.doesNotMatch(line, VERDICT, line);
+});
+
+const OWN: [string, RegExp][] = [["Does it hold with a force of 12 kN?", /^Yes, .* at 12 kN$/], ["Does it hold if 12 kN is applied?", /^Yes, .* at 12 kN$/], ["Does it hold if I put 12 kN on it?", /^Yes, .* at 12 kN$/],
+  ["Does it hold if I pull it with a force of 12 kN?", /^Yes, .* at 12 kN$/], ["Does it hold if I pull it with about 12 kN?", /^Yes, .* at 12 kN$/], ["If I pull it with 20 kN, does it hold?", /^No, .* at 20 kN$/],
+  ["Is it safe with a safety factor of 1.5 in tension?", /^It fails .* 1\.5$/], ...["Does it hold if I pull it?", "Does it hold if I pull it along y?", "Does it hold when I pull it, and by how much?", "Does it hold under the load I set?",
+    "Does it hold under the load according to Tsai-Wu?", "Does it hold when pulled at both ends?", "Does it hold when I pull it or not?", "Will it break under the load, and if so where?", "Does it hold as it is?"]
+    .map((words): [string, RegExp] => [words, /^(?:Yes|No), the coupon holds in tension at 1 mm, 16,?220 N$/])];
+for (const [words, heading] of OWN) test(`the case solved or a load it is judged at: ${words}`, () => assert.match(ask(words).heading, heading));
+
+test("beside words it does not know the page gives the load solved and its margin, and names the words", () => {
+  const said = ask("Does it hold when I pull it harder?");
+  assert.equal(said.heading, UNSURE);
+  assert.match(said.lines[0], /^This page cannot tell what “harder” would change, so it gives no yes and no no\. It is solved in tension at 1 mm, 16,?220 N\. There the margin of safety is 1\.032 \/ 1 - 1 = 0\.032\d*, by /);
+  // which ply fails first is no yes or no: the ply stays the heading, and the words are named under it
+  const first = ask("Which ply fails first when I pull it widthwise?");
+  assert.match(first.heading, /^Ply 4 .* fails first$/);
+  assert.match(first.lines[0], /^The question may mean another case: this page cannot tell what “widthwise” would change\./);
+});
+
+test("a plate knows its own load, its axis and its way, and one that says none knows no pull", () => {
+  const along = { kinds: ["tension"], axis: "y", sign: 1 } as const;
+  for (const words of ["does it hold with a load along y and no load along x?", "does it hold when I pull it along +y?"]) assert.deepEqual(leftUnread(words, along), [], words);
+  for (const words of ["does it hold with a load along y and one along x?", "does it hold when I pull it along -y?", "does it hold when I push it?"]) assert.notDeepEqual(leftUnread(words, along), [], words);
+  assert.deepEqual(leftUnread("does it hold when I pull it?", { kinds: [] }), ["pull"]);
+  assert.deepEqual(leftUnread("does it hold when I pull it to 1.5 times the load?", { kinds: [] }), []); // a level of its load is compared
+  const pressed = { kinds: ["bending", "a pressure", "a load across it"], axis: "z", sign: -1 } as const;
+  assert.notDeepEqual(leftUnread("does it hold with no load along x and a pressure on it?", pressed), []); // which pressure is not said
+  assert.deepEqual(leftUnread("does it hold with the pressure on its face?", pressed), []);
+});
+
+test("a condition put first that names the case solved is left to the reader that answers it, and is told no other case", () => {
+  for (const words of ["If I pull it, does it hold?", "If I pull it along y, does it hold?"]) assert.notEqual(asked(words).route, "other-case", words);
+  for (const words of ["If I pull it harder, does it hold?", "If I pull it along x, does it hold?"]) assert.equal(asked(words).route, "other-case", words);
+});

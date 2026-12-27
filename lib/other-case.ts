@@ -6,13 +6,14 @@ import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, without
 import { alike, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { ownLoading, type OwnLoading } from "./plate-loading";
 import { leavesOut, noRunLine, otherDirection, otherLoading } from "./other-loading";
-import { asksAtLevel, asksFailure, loadingOf } from "./result-failure";
+import { asksAtLevel, asksFailure, asksVerdict, loadingOf } from "./result-failure";
 import { answerOf } from "./studio-answer";
 import { asksWhy } from "./result-why";
 import { asksWorking } from "./result-working";
 import type { Fields } from "./studio-api";
 import { libraryOptions, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 import { parseLayup, readMessage } from "./studio-chat";
+import { leftUnread } from "./way-pulled";
 
 /** What the result on the page was solved with, as far as the page holds it: a size by its row in `unit` (the coupon's own length unit where
  * none is given), each ply's angle, the material as the result names it (null where it names none), and the applied value and its
@@ -239,6 +240,10 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
         ...(counts ? [new RegExp(String.raw`\b(?:the|these|those|which|all|both|in|of|its)\s+(?:${counts})\s+(?:pl(?:y|ies)|layers?)\b`, "gi"), new RegExp(String.raw`\b${now.length}[\s-]*(?:pl(?:y|ies)|layers?)\b`, "gi")] : [])] },
   });
+  // a change said in words the page knows, "with a force of 12 kN", "if 12 kN is put on it", is the load it judges and no other case; on a page
+  // that says no loading of its own a pull with a load is left to the answer, which compares it or says it cannot tell
+  const unsure = found !== null && (fails || asksVerdict(text)) && /^(?:another case|[\d.,]+ (?:x|×|times))$/i.test(found.named.join());
+  if (unsure && !leftUnread(typed, kinds.length ? { kinds, axis: plate?.axis, sign: plate?.sign } : { kinds: namesLevel(level) ? ["tension"] : [] }).length) return null;
   return found && plate ? { ...found, plate: true } : found;
 }
 const plainName = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
