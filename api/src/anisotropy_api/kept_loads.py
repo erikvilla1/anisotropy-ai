@@ -6,10 +6,12 @@ put on it here, for the page and for an outside agent alike. No number of the an
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-SAYS = ("the break starts at one place, as at a hole, a notch, a corner or a grip, where the largest load may read high, by up to 29 % on "
+SAYS = ("the break starts at one place, as at a hole, a notch, a corner or a grip, where the largest load may read high, by up to 43 % on "
         "the plates checked, so it is not settled")
+FIRST_PERCENT, PERCENT = 29, 43  # the most measured when the warning was first given, and since (amendment 10, as raised)
 ULTIMATE_CHECK, HOLE_CHECK = "ultimate load", "stress at holes"  # `part_settle.PULL_CHECK` and `part_solve.HOLE_CHECK`
 
 
@@ -24,6 +26,17 @@ def unwarned(result: Any) -> bool:
     elements = (result.get("mesh") or {}).get("elements")
     return any(check.get("name") == HOLE_CHECK for check in result.get("checks") or []) \
         or elements is None or bool(found.get("events_not_listed")) or any((event.get("elements") or 0) < elements for event in found.get("events") or [])
+
+
+def with_todays_figure(result: Any) -> Any:
+    """A result that was kept with the warning's first figure, saying the figure measured since; any other result as it is."""
+    found = result.get("progressive") if isinstance(result, dict) else None
+    if not isinstance(found, dict) or not found.get("break_starts_at_one_place") or found.get("may_read_high_measured_percent") != FIRST_PERCENT:
+        return result
+    said = "by up to {} % on the plates checked"
+    raised = json.loads(json.dumps(result).replace(said.format(FIRST_PERCENT), said.format(PERCENT)))
+    raised["progressive"]["may_read_high_measured_percent"] = PERCENT
+    return raised
 
 
 def with_the_warning(result: dict[str, Any]) -> dict[str, Any]:
