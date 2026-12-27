@@ -110,7 +110,7 @@ test("the length a load needs leads, as the shortest on paper, with the bond's o
 
 test("the bond's peak is said with its place and its load; yielded from end to end, no peak is made up", () => {
   assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).lead, "The bond's shear stress peaks at 4.5 ksi, at the patch's thin edge");
-  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[5], "The repair gives out before that: at 7,920 lb/in the aluminium reaches its strength.");
+  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[6], "The repair gives out before that: at 7,920 lb/in the aluminium reaches its strength.");
   const s = scarfSaid("bond", SLOPE.report!, SLOPE.scarf);
   assert.equal(s.lead, "The bond is at its strength, 34 MPa, along the whole scarf");
   assert.match(s.second!, /the most the bond takes\.$/);
