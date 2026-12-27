@@ -243,6 +243,7 @@ BONDED = "\nThe adhesive is 0.2 mm, with a shear modulus of 0.5 GPa and a shear 
     "**Skin**\n- Thickness: 2.2 mm\n- Modulus: 54 GPa\n- Strength: 590 MPa\n\n**Patch**\n- Thickness: 2.7 mm\n- Modulus: 68 GPa\n- Strength: 640 MPa\n\n**Scarf**\n- Slope: 30:1",
     "Slope 30 to 1.\nThickness\n- skin 2.2 mm\n- patch 2.7 mm\nModulus\n- skin 54 GPa\n- patch 68 GPa\nStrength\n- skin 590 MPa\n- patch 640 MPa",
     "- skin thickness 2.2 mm - skin modulus 54 GPa - skin strength 590 MPa - patch thickness 2.7 mm - patch modulus 68 GPa - patch strength 640 MPa - slope 30 to 1.",
+    "Skin: thickness 2.2 mm - modulus 54 GPa - strength 590 MPa. Patch: thickness 2.7 mm - modulus 68 GPa - strength 640 MPa. Slope 30 to 1.",
     "A slope of 30 to 1 joins a skin of 2.2 mm, 54 GPa and\n590 MPa to a patch of 2.7 mm, 68 GPa and\n640 MPa."])
 def test_a_heading_names_what_is_under_it_and_a_line_with_a_number_stands_alone(message):
     def planned(skin, patch):
@@ -256,6 +257,7 @@ def test_a_heading_names_what_is_under_it_and_a_line_with_a_number_stands_alone(
     "{a} (fibre tension), {b} (fibre compression), {c} (matrix tension), {d} (matrix compression), {e} (shear)",
     "along the fibres {a} and {b}, across them {c} and {d}, in shear {e}",
     "{a}, {b}, {c}, {d} and {e} for Xt, Xc, Yt, Yc and S",
+    "2150, 1300, 58, 190 and {e} for Xt, Xc, Yt, Yc and S",
     "{a} and {b} along the fibres (tension, compression), {c} and {d} across them (tension, compression), and {e} in shear"])
 def test_a_plys_strengths_in_a_list_are_read_in_its_order(words):
     values = dict(zip("abcde", ("2150 MPa", "1300 MPa", "58 MPa", "190 MPa", "92 MPa")))

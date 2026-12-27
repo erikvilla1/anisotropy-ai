@@ -173,12 +173,12 @@ class _Reader:
         return any(s[0] < a < s[1] for s in self.spans) or bool(_GOES_ON.match(self.text, a, b) or _UNENDED.search(self.text[begun:a]) or opens(a) and not opens(begun))
 
     def dashed(self, start: int, stop: int) -> list[tuple[int, int]]:
-        """The same for a list whose line ends were lost, "skin 2 mm - patch 3 mm - slope 20 to 1": cut at its dashes where each stands between a number and a name with its own number."""
+        """The same for a list whose line ends were lost, "skin 2 mm - patch 3 mm - slope 20 to 1": cut at its dashes where each stands between a number and a name with its own number, and not where only the first names a thing: "Skin: 2 mm - modulus 60 GPa"."""
         cuts = [m.start() for m in _DASHED.finditer(self.text, start, stop)]
         pieces = list(zip([start, *cuts], [*cuts, stop]))
         own = [[s for s in self.spans if a <= s[0] < b] for a, b in pieces]
         whole = all(re.match(r"[^,;(\d]*(?<![\d.])\d" if n else r"[^,;(]*\s\d", self.text[a:b]) and (b == stop or not n or not self.text[n[-1][1]:b].strip()) for (a, b), n in list(zip(pieces, own))[1:])
-        return pieces if len(cuts) > 1 and whole and own[0] and not self.text[own[0][-1][1]:cuts[0]].strip() else [(start, stop)]
+        return pieces if len(cuts) > 1 and whole and own[0] and any(self.named(a, b) for a, b in pieces[1:]) and not self.text[own[0][-1][1]:cuts[0]].strip() else [(start, stop)]
 
     def heading(self, n: int) -> list[tuple[int, int, frozenset[str], bool]] | None:
         """What the lines above a line name for it: the heading they stand under for sure, and a thing on another line, which has a number of its own, perhaps."""
@@ -252,7 +252,7 @@ class _Reader:
     def names(self, span: tuple[int, int]) -> list[tuple[int, int]]:
         """The names that follow a list of one unit where there are as many as it has numbers, or none."""
         row = self.row(span)
-        if len(row) < 2 or len({self.unit(one) for one in row}) > 1:
+        if len(row) < 2 or len({self.unit(one) for one in row} - {""}) > 1:
             return []
         begin, stop = self.gaps(row[-1])[1]
         listed = _NAMES_OF_A_LIST.fullmatch(self.text[begin:stop]) or _NAMES_SHUT_IN.match(self.text[begin:stop])
