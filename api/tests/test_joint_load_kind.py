@@ -126,7 +126,8 @@ PULLED = [  # a pull shears its bond, and a shear said of the bond, or as the wa
     "What overlap keeps the lap from shearing at {n}?", "{n} has to go across the glue in shear. What overlap do I need?", "How long should the lap be if the glue must take {n} of shear?", "The bonded area must resist a shear force of {n}. What overlap do I need?",
     "The interface carries {n} of shear. What overlap do I need?", "The tension of {n} is passed on in shear. What overlap do I need?", "The lap is loaded in shear by a pull of {n}. What overlap do I need?", "It must not let go in shear below {n}. What overlap do I need?",
     "What overlap carries a pull of {n} in shear?", "What overlap lets the glue carry a shear of {n}?", "What overlap carries {n} of shear in the glue?", "The bond is loaded in shear. What overlap carries {n}?", "The glue is loaded in shear by 45 N/mm. What overlap carries {n}?",
-    "What overlap do I need for the paste to hold {n} in shear?", "The joint is not racked, it is pulled at {n}. What overlap do I need?", "It is only pulled, at {n}, with no shear in its plane. What overlap do I need?"]
+    "What overlap do I need for the paste to hold {n} in shear?", "The joint is not racked, it is pulled at {n}. What overlap do I need?", "It is only pulled, at {n}, with no shear in its plane. What overlap do I need?",
+    "The skin tension of {n} goes over in shear. What overlap do I need?", "The skins shear apart at {n}. What overlap do I need?", "The panel shears off at {n}. What overlap do I need?"]
 
 
 @pytest.mark.parametrize("words", PULLED)
@@ -139,6 +140,8 @@ def test_a_shear_of_the_bond_is_the_pull_that_gives_it(words):
 
 @pytest.mark.parametrize("words", ["What overlap carries 120 N/mm in shear?", "What overlap carries a shear load of 120 N/mm?", "The lap has to transfer 120 N/mm in shear. What overlap do I need?", "The lap is subjected to shear, 120 N/mm. What overlap do I need?",
                                    "Design shear: 120 N/mm. What overlap do I need?", "It is pulled with 60 N/mm and carries 120 N/mm in shear. What overlap do I need?", "The seam load is 120 N/mm, parallel to the seam. What overlap do I need?",
+                                   "The skin transfers 120 N/mm into the flange in shear. What overlap do I need?", "The panel strap carries 120 N/mm in shear. What overlap do I need?", "The skin joint takes 120 N/mm in shear. What overlap do I need?",
+                                   "The adhesive between skin and rib carries 120 N/mm in shear. What overlap do I need?", "What overlap carries 120 N/mm of shear from the skin?",
                                    "What overlap takes 120 N/mm both in tension and in shear?", "It takes 120 N/mm in tension and in shear. What overlap do I need?", "It sees an in-plane shear and a pull of 120 N/mm each. What overlap do I need?"])
 def test_a_shear_of_no_one_part_is_asked(words):
     out = laid(words, [], 120)

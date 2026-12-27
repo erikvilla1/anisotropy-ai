@@ -30,7 +30,7 @@ _GIVES_WAY = re.compile(r"\b(?:fail\w*|break\w*|broke|giv\w+\s+way|let\w*\s+go|y
                         r"|\b(?:not|n['’]t|never|cannot|can|could|will|would|may|might|must|should|they|sheets|plates|parts|straps|adherends|(?:start\w*|begin\w*|tr(?:y|ies|ying)|tend\w*|going|likely|about|able|allowed|is|are)\s+to)\s+shear\b(?!\s+(?:the|it|a|an|this|that|them|its)\b|[\s-]+(?:loads?|loading|forces?|flows?|webs?|capacity)\b|\s+(?:of|is|=)\b|\s*\d)"
                         r"|\b(?:it|and|joint|lap|sheet|plate|part|strap|adherend|specimen|coupon)\s+shears\b(?!\s+(?:the|it|a|an|this|that|them|its)\b)"
                         r"|\b(?:from|without|against|stop\w*|prevent\w*|avoid\w*|keep\w*|start\w*|begin\w*)\s+(?:[a-z-]+\s+){0,3}shearing\b(?!\s+(?:loads?|forces?|flows?)\b)", re.I)
-_PLAIN = r"(?:(?:in-?\s?plane\s+)?shear(?:ed|ing)?(?:[\s-]+(?:loads?|loading|flows?|forces?))?|N\s?_?xy)"
+_PLAIN = r"(?:(?:in-?\s?plane\s+)?shear(?:ed|ing)?(?:[\s-]+(?:loads?|loading|flows?|forces?))?|N\s?_?xy|rack(?:ing|ed)(?:\s+loads?)?)"
 _CLOSES = r"(?:\s+(?:or|and|nor)\s+(?:bending|peel|twist\w*|torsion))?(?:\s+(?:in|on|across|through)\s+(?:the\s+|its\s+|their\s+)?(?:own\s+)?(?:plane|joint|lap|sheets?|plates?|panels?|skins?)(?:\s+of\s+the\s+\w+)?)?(?=\s*(?:$|[.,;:!?()]|(?:acts?|is\s+(?:acting|applied|present|there)|on|at|here|and\s+no|or\s+(?:peel|bending)|but|only|just|anywhere)\b(?![^.,;:!?]*\b(?:except|beyond|above|over|other|apart|more)\b)(?!\s+(?:but\s+)?(?:a|an|of)\s+(?:in-?plane\s+)?shear)))"
 _NO_SHEAR = re.compile(rf"\b(?:no|not|n['’]t|never|without(?:\s+any)?|zero|nor)\s+(?:in\s+)?{_PLAIN}{_CLOSES}|\b(?:ignor|neglect|disregard)(?:e|es|ing)?\s+(?:any\s+|the\s+|all\s+)?{_PLAIN}{_CLOSES}|\b{_PLAIN}\s+(?:(?:is|=)\s*(?:zero|nil|none|absent|0(?![.,]?\d))|(?:is|can\s+be|may\s+be)\s+(?:no|not\s+an?|ignored|neglected|negligible|left\s+out)\b)", re.I)
 # a word of a direction that is not the load's: how a load is spread over the width, a value of a ply across its fibres, and a twist that is not there
@@ -42,13 +42,17 @@ _PULL = r"(?:pull\w*|push\w*|tensi(?:on|le)|compressi\w+|axial(?:ly)?|N\s?_?xx?\
 _NO_PULL = re.compile(rf"\b(?:tensile|compressive|tension|compression)\s+(?:strengths?|modul(?:us|i)|allowables?|stress(?:es)?|failures?|tests?)\b|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+)?(?:tension|compression)\b|\b(?:fail|break|yield)\w*\s+in\s+(?:tension|compression)\b|\b(?:strengths?|modul(?:us|i)|stiffness|allowables?)\s+(?:in\s+(?:tension|compression)|along\s+(?:the\s+)?\w+)\b"
                       rf"|\b(?:no|not|nothing|nobody|never|without(?:\s+any)?|zero|nor|rather\s+than|instead\s+of)\s+(?!only|just)(?:(?:in|an?|any|being|under|along)\s+)?{_PULL}(?:\s+(?:loads?|forces?))?|n['’]t\s+(?:being\s+)?{_PULL}", re.I)
 # a load in the plane of the sheets, and nothing else
-_IN_PLANE = re.compile(rf"\bin[\s-]?plane\s+(?:shear(?:ing|ed)?|loads?\s+in\s+shear)\b|\bshear(?:s|ed|ing)?\b(?:\s+(?:loads?|forces?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:it\s+|them\s+)?in\s+(?:the\s+|its\s+|their\s+)(?:own\s+)?plane\b|\bshear(?:ing)?[\s-]+flows?\b|\bN\s?_?xy\b|\brack(?:s|ed|ing)\b|\bshear\s+(?:web|panel)s?(?:['’]s)?\s+flows?\b"
-                       rf"|\b{_PANEL}(?:['’]s?)?\s+(?:(?:is|are|gets?|being|was|were)\s+)?(?:loaded\s+in\s+)?(?:sheared|shear(?!\s+(?:web|panel)))\b|\b{_PANEL}\s+(?:shears|racks?)\b|\bshear(?:s|ed|ing)\s+{_THE}(?:[a-z]+\s+)?{_PANEL}\b(?!\s+(?:off|apart|away|from))|\bshear(?:ed|ing)?(?:\s+(?:loads?|forces?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:from|of|in|through|by)\s+{_THE}(?:[a-z]+\s+)?{_PANEL}\b", re.I)
+_IN_PLANE = re.compile(rf"\bin[\s-]?plane\s+(?:shear(?:ing|ed)?|loads?\s+in\s+shear)\b|\bshear(?:s|ed|ing)?\b(?:\s+(?:loads?|forces?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:it\s+|them\s+|{_THE}{_PANEL}\s+)?in\s+(?:the\s+|its\s+|their\s+)(?:own\s+)?plane\b|\bshear(?:ing)?[\s-]+flows?\b"
+                       rf"|\bshear\s+(?:web|panel)s?(?:['’]s)?\s+flows?\b|\bN\s?_?xy\b|\brack(?:s|ed|ing)\b|\b{_PANEL}\s+racks?\b", re.I)
 _SHEAR = re.compile(r"\bshear\w*\b", re.I)
-_OF_A_PANEL = re.compile(rf"^\s*{_THE}(?:[a-z-]+\s+){{0,2}}{_PANEL}\b", re.I)
+# a shear said of a panel: of the panel itself, not of a strap or a joint named after it, and with no word that it is handed on, which a pulled lap does by its bond
+_ITSELF = r"(?=['’]s?\s|\s+(?:is|are|was|were|gets?|being|has|have|sees?|carries|carry|takes?|feels?|must|shears?|sheared|in|under|at|with|by)\b|\s*[,.]|\s*$)"
+_OF_A_PANEL = re.compile(rf"^\s*{_THE}(?:[a-z-]+\s+){{0,2}}(?:{_PANEL}\s+of\s+{_THE})?{_PANEL}{_ITSELF}", re.I)
+_IN_A_PANEL = re.compile(rf"(?:\s+(?:loads?|forces?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:of|in)\s+{_THE}(?:[a-z]+\s+)?{_PANEL}{_ITSELF}", re.I)
+_HANDED_ON = re.compile(r"(?<!has\s)(?<!have\s)\bto\b|\b(?:into|onto|off|apart|loose|between|over|through|across|from|other|another|away|out|giv\w+|hand\w*|pass\w*|transfer\w*|transmit\w*|shed\w*|spread\w*|straps?|doublers?|flanges?|stringers?|laps?|joints?|splices?|patch\w*|glued|bonded)\b", re.I)
 # the glue a shear goes through, told at once ("the paste shears", "shear in the bond", "by shear alone"), or somewhere in its clause
 _TIED = re.compile(rf"\b{_GLUE}\s+(?:\w+\s+){{0,2}}(?P<a>shear\w*)|\b{_GLUE}\s+(?:(?!in-?plane\b)[a-z-]+\s+){{1,6}}(?:in|by|through)\s+(?P<b>shear)\b|\b(?P<c>shear)\w*(?:\s+(?:flows?|forces?|loads?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:of|in|on|through|along|over|across)\s+{_THE}(?:[a-z]+\s+)?(?:{_GLUE}|overlap)\b"
-                   rf"|(?:^|\b(?:carr|transfer|transmit|pass|tak|held|hand)\w*(?:\s+[a-z0-9./-]+){{0,8}})\s*\b(?:by|through|via)\s+(?P<d>shear)\b|\bshear(?:s|ed|ing)\s+(?:the\s+|its\s+)?{_GLUE}\b", re.I)
+                   rf"|(?:^|\b(?:carr|transfer|transmit|pass|tak|held|hand)\w*(?:\s+[a-z0-9./-]+){{0,8}})\s*\b(?:by|through|via)\s+(?P<d>shear)\b|\bshear(?:s|ed|ing)\s+(?:the\s+|its\s+)?(?:[a-z]+\s+)?{_GLUE}\b", re.I)
 _A_GLUE = re.compile(rf"\b{_GLUE}\b", re.I)
 # a bond that is the thing to be sized, or a thickness of adhesive that the lap has, is no part a shear is said of
 _NO_PART = re.compile(rf"\bbond(?:ed|ing)?\s+(?:lengths?|overlaps?|sizes?|widths?|joints?|laps?)\b|\bhow\s+(?:long|wide|big|large)\s+(?:a\s+|an\s+)?(?:[a-z]+\s+){{0,3}}?bonds?\b|\b(?:what|which)\s+(?:(?:length|size|width)\s+of\s+)?{_THE}bonds?\b|\d\s*(?:mm|in|mils?|µm|um|inch(?:es)?)\s+(?:thick\s+)?(?:of\s+)?{_THE}(?:[a-z]+\s+){{0,2}}{_GLUE}\b", re.I)
@@ -124,7 +128,9 @@ def _read(text: str) -> list[Said]:
         if at_once or _part_in(whole[opens:closes]):
             found.append(Said(*m.span(), OPEN if panel and not any(at_once) else GLUE))
             continue
-        found.append(Said(*m.span(), SHEAR if _OF_A_PANEL.search(clause) and not re.match(r"\s+(?:web|panel)s?\b", rest[m.end():], re.I) and not re.search(rf"\bshear\s+{_PANEL}", clause, re.I) else OPEN))
+        whole_part = not re.search(r"\b(?:and|or|between[^,.;:]*)\s*$", rest[:opens], re.I)  # not the second of two parts: "the glue between skin and rib"
+        of_it = (_OF_A_PANEL.search(clause) and whole_part or _IN_A_PANEL.match(rest, m.end())) and not _HANDED_ON.search(clause) and not re.match(r"\s+(?:web|panel)s?\b", rest[m.end():], re.I)
+        found.append(Said(*m.span(), SHEAR if of_it else OPEN))
     aimed = _blank(_NOT_ITS_DIRECTION, _blank(_NO_PULL, whole))
     found += [Said(*m.span(), kind) for kind, of in ((ALONG, _ALONG), (OTHER, _NEITHER)) for m in of.finditer(_blank(_A_VALUE, aimed) if of is _NEITHER else aimed)]
     return sorted(found)
