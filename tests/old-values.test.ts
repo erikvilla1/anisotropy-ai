@@ -12,9 +12,10 @@ const withInner = (inner: Record<string, unknown>) => ({ ...bolted, members: { .
 test("a plate given another stiffness keeps its strengths, and the page says so until they are stated", () => {
   const after = withInner({ modulus: 68 });
   const kept = keptAfter(bolted, after, says([["members.inner.modulus", 68], ["members.inner.material", "metal"]]));
-  assert.deepEqual(kept.map((k) => [k.place, k.key, k.value]), [["members.inner", "tension_strength", 440], ["members.inner", "bearing_strength", 610]]);
-  const [line, ...more] = keptWarning(kept, after);
+  assert.deepEqual(kept.filter((k) => !k.also).map((k) => [k.place, k.key, k.value]), [["members.inner", "tension_strength", 440], ["members.inner", "bearing_strength", 610]]);
+  const [line, beside, ...more] = keptWarning(kept, after); // the other plate's stands beside it, in case the message meant both
   assert.equal(more.length, 0);
+  assert.match(beside, /^The outer or second plate still uses the tension strength/);
   assert.match(line, /tension strength \(440 MPa\) and bearing strength \(610 MPa\) from before are still used/);
   assert.deepEqual(bannedIn(line), []);
   // a later message about something else: still said
@@ -32,7 +33,7 @@ test("nothing is said where no material changed, where the strengths came with i
   assert.deepEqual(keptAfter(bolted, { ...bolted, bolt: { ...bolted.bolt, diameter: 8 } }, says([["bolt.diameter", 8]])), []);
   assert.deepEqual(keptAfter(bolted, bolted, says([["members.inner.modulus", 71]])), []);
   const other = withInner({ modulus: 68, tension_strength: 230, bearing_strength: 400 });
-  assert.deepEqual(keptAfter(bolted, other, says([["members.inner.modulus", 68], ["members.inner.tension_strength", 230], ["members.inner.bearing_strength", 400]])), []);
+  assert.deepEqual(keptAfter(bolted, other, says([["members.inner.modulus", 68], ["members.inner.tension_strength", 230], ["members.inner.bearing_strength", 400]])).filter((k) => !k.also), []);
   assert.deepEqual(keptAfter(bolted, withInner({ modulus: 68 }), says([["members.inner.modulus", 68]], true)), []);
   assert.deepEqual(keptAfter({}, bolted, says([["members.inner.modulus", 71]])), []);
 });
@@ -48,6 +49,25 @@ test("bolts, a bonded joint's adhesive and a repair's typed ply are held to the 
   assert.equal(lastKept([{ stage: "approved", kept: keptAfter(repair, glass, says([["parent.E1", 41]])) }, { stage: "proposed" }]).length, 2);
 });
 
+test("a design's named plates, and a plate beside one given a new material, are said to use the strengths from before", () => {
+  const design = (name: string | null, stated: [string, unknown][]) => [{ change: { action: "design", held: [], options: [{ name, stated: stated.map(([path, value]) => ({ path, value, unit: null })) }] } }];
+  const thin = { ...bolted, members: { ...bolted.members, outer: { ...bolted.members.outer, thickness: 1.4 } } };
+  const like = keptWarning(keptAfter(bolted, thin, design("covers of the plate's own material", [["members.outer.thickness", 1.4]])), thin);
+  assert.equal(like.length, 2);
+  assert.match(like[1], /^The outer or second plate still uses the tension strength \(440 MPa\) and stiffness \(71 MPa\) from before\. If the material there is another one too/);
+  assert.deepEqual(like.flatMap((line) => bannedIn(line)), []);
+  assert.deepEqual(keptAfter(bolted, thin, design(null, [["members.outer.thickness", 1.4]])), []); // no choice is named and no material stated
+  const outer: [string, unknown][] = [["members.outer.modulus", 104], ["members.outer.tension_strength", 310]];
+  const other = { ...bolted, members: { ...bolted.members, outer: { modulus: 104, tension_strength: 310 } } };
+  for (const steps of [design("bronze covers", outer), says(outer)]) {
+    const kept = keptAfter(bolted, other, steps);
+    assert.deepEqual(kept.map((k) => [k.place, k.key]), [["members.inner", "tension_strength"], ["members.inner", "bearing_strength"], ["members.inner", "modulus"]]);
+    assert.equal(keptWarning(kept, other).length, 1);
+    assert.deepEqual(keptAfter(other, { ...other, applied: { load: 90 } }, says([["applied.load", 90]]), kept), []); // said with its own answer only
+  }
+  assert.deepEqual(keptAfter(bolted, other, says([...outer, ["members.inner.tension_strength", 440], ["members.inner.bearing_strength", 610], ["members.inner.modulus", 71]])), []);
+});
+
 test("several materials compared by stiffness are said to share the strength the joint already had, unless each states its own", () => {
   const joint = { units: "mm-MPa", adhesives: [{ name: "film", shear_modulus: 800, thickness: 0.2, shear_strength: 33 }] };
   const [line, ...more] = comparedWarning(joint, [["adhesives.1.shear_modulus"], ["adhesives.1.shear_modulus"], ["adhesives.1.shear_modulus", "adhesives.1.name"]]);
@@ -59,6 +79,14 @@ test("several materials compared by stiffness are said to share the strength the
   assert.deepEqual(comparedWarning(joint, [["adhesives.1.thickness"], ["steps.1.length"]]), []);
   assert.equal(comparedWarning(bolted, [["members.all.modulus"]]).length, 2);
   assert.deepEqual(comparedWarning(bolted, [["bolt.diameter"]]), []);
+});
+
+test("a second joint told in the same message is said to use the first one's stiffness where it states none", () => {
+  const joint = { units: "mm-MPa", adherends: { load_in: { name: "steel plate", modulus: 205000, tension_strength: 620 }, load_out: { name: "steel strap", modulus: 205000, tension_strength: 620 } }, adhesives: [{ shear_modulus: 800, thickness: 0.2, shear_strength: 33 }] };
+  assert.deepEqual(comparedWarning(joint, [["adherends.load_out.tension_strength"]], true).map((line) => /uses the stiffness \(205000 MPa\) already in the joint/.test(line)), [true]);
+  assert.deepEqual(comparedWarning(joint, [["applied.load"], ["adherends.load_out.modulus", "adherends.load_out.tension_strength"]], true), []);
+  const told = [...says([["members.inner.modulus", 71]], true), { change: { action: "design", held: [], options: [{ name: "bronze covers", stated: [{ path: "members.outer.tension_strength", value: 310, unit: "MPa" }] }] } }];
+  assert.ok(keptWarning(keptAfter({}, bolted, told), bolted).some((line) => /^The outer or second plate still uses the stiffness \(71 MPa\)/.test(line)));
 });
 
 test("a coupon's row set in words that the run leaves out is named, and one it takes is not", () => {

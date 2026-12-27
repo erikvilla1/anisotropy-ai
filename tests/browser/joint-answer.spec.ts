@@ -95,6 +95,7 @@ test("a joint stated in the conversation: a value left out is asked for, then th
   expect(sent.asked[1].ask).toMatch(/0\.2 mm$/);
   await expect(chat.getByTestId("plan-approve")).toHaveCount(0);
   expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(TALK.stated)}, at both ends of the overlap`);
+  await expect(card).toContainText("A safety factor in your message is counted only where the answer names it");
   await expect(card).toContainText(`its elastic limit is ${shown(TALK.stated.approved.report.adhesives[0].elastic_limit_load)}`);
   await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
   await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);

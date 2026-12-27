@@ -683,8 +683,9 @@ A length that an answer hangs on is still asked for, and so is the length of tab
 **Decision.** `lib/old-values.ts` reads it from what the page holds, with no model.
 
 - After a plan's description, a strength (or a strain to failure) that was held before, whose material's name, kind or stiffness was stated anew and differs, and that the message did not state, is named above the message box with its value. It stays there through later messages until it is stated, the change is undone or the joint is stated anew.
+- A message may mean two parts and the plan state one, or make one plate like another. So where one plate's (or ply's) material is stated, or a design names a choice of plates, the strengths of the others that stay from before are named too, with that answer only.
 - A coupon's row set in words is compared with the values the page would send. One that is not among them is named, before the approval and after it.
 
-The warnings leave with the faults. Several materials compared by their stiffness are worked with the strength the joint already had, and the comparison says so above it unless each row states its own. A value changed in a form is not covered: there the strength is in view beside it.
+The warnings leave with the faults. Several materials compared by their stiffness are worked with the strength the joint already had, and the comparison says so above it unless each row states its own. So does a joint told beside the first with a strength of its own and no stiffness: the stiffness it uses is the first one's, and is named. A value changed in a form is not covered: there the strength is in view beside it.
 
 **Evidence.** `tests/old-values.test.ts`.
