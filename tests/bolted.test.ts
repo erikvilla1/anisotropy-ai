@@ -571,20 +571,6 @@ test("a shear-out load worked without the last holes says so beside the number, 
   for (const line of [...all(open), ...modeBars(open).flatMap((b) => [b.words, b.left])]) assert.deepEqual(bannedIn(line), [], line);
 });
 
-test("a shear-out load worked without the last holes says so beside the number, in the list, in the line of what is next and in the bars (ADR-0236 amendment 5)", () => {
-  const report = ROW.report!, out = report.checks.filter((c) => c.mode === "shear_out"), rest = report.checks.filter((c) => c.mode !== "shear_out"), left = (wants: string[], ...sides: ("inner" | "outer")[]) => sides.map((member) => ({ mode: "shear_out" as const, member, wants, kept: false }));
-  const all = (r: BoltedReport) => boltedSaid("modes", r, ROW.bolted).rest.filter((line) => /^Shear-out /.test(line)), open = { ...report, at_most: true, unchecked: left(["end"], "inner", "outer") };
-  assert.equal(out.length, 2);
-  assert.ok(all(open).length === 2 && all(open).every((line) => /, without the last holes: at most [\d,.]+ N\/mm$/.test(line)), all(open).join("\n"));
-  assert.ok(all(report).length === 2 && all(report).every((line) => !/without|at most/.test(line)));
-  assert.equal(all({ ...open, unchecked: left(["end"], "inner") }).filter((line) => /without the last holes/.test(line)).length, 1); // the other plate's own end is stated
-  assert.ok(all({ ...open, unchecked: left(["spacing"], "inner", "outer") }).every((line) => /, not in every row: at most /.test(line)));
-  assert.match(boltedSaid("failure", { ...open, checks: [rest[0], ...out] }, ROW.bolted).rest.join("\n"), /Next is shear-out behind the holes in [^,]+, without the last holes, at no more than [\d,.]+ N\/mm\./);
-  assert.deepEqual(modeBars(open).map((b) => b.left), modeBars(open).map((b) => (/^Shear-out /.test(b.words) ? "without the last holes" : "")));
-  assert.ok(modeBars(open).some((b) => b.left) && !modeBars(report).some((b) => b.left));
-  for (const line of [...all(open), ...modeBars(open).flatMap((b) => [b.words, b.left])]) assert.deepEqual(bannedIn(line), [], line);
-});
-
 test("a size found from the load is said first, with what decides it and the size beside it (ADR-0236 amendment 4)", () => {
   const report = ROW.report!, size = (over: Partial<BoltedSize>): BoltedSize => ({ kind: "size", path: "bolt.diameter", value: 9.874, unit: "mm", sense: "least", stated: null, first: "shear of the bolts", load: 250, load_unit: "N/mm",
     assumed_row: false, rows: [{ value: 7.9, failure: { load: 160, words: "shear of the bolts" } }, { value: 9.874, failure: { load: 250, words: "shear of the bolts" } }], rules_missed: [], ...over });
