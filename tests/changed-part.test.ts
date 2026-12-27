@@ -37,6 +37,7 @@ const CHANGED = [
   "What is the largest stress with looser grips?", "What is the largest stress with heavier plies?", "What is the largest stress with old material?", "What is the largest stress with aged resin?",
   "What is the largest stress with woven plies?", "What is the largest stress with clamped edges?", "What is the largest stress with no friction?", "What is the largest stress with a finer mesh?",
   "What is the largest stress with half the plies?", "What is the largest stress with the weaker material?", "What is the largest stress for weaker plies?", "What is the largest stress using weaker plies?",
+  "How can I see the largest stress with weaker plies?", "How do I get the largest stress with weaker plies?", "How should I read the largest stress with voids?", "How would we find the largest strain with a softer resin?",
   "What is the largest stress on weaker plies?", "Largest stress in a stiffer laminate?", "Largest stress in a laminate with weaker plies", "What is the tip displacement with weaker plies?",
   "Where is the largest stress with weaker plies?", "Which ply has the largest stress with softer plies?", "What is the reaction force with stiffer plies?", "What is the strain with lower modulus plies?",
   "What is the strain with a higher stiffness?", "What is the strain with a lower modulus?", "What is the largest stress with reduced stiffness?", "What is the largest stress with E1 reduced?",
