@@ -29,8 +29,8 @@ async function play(page: Page, on: boolean, direct: unknown[], plan: { proposed
 const say = async (page: Page, text: string) => { await page.getByLabel(/^Message the (?:bolted )?joint assistant$/).fill(text); await page.keyboard.press("Enter"); };
 const bolted = async (page: Page) => { await page.goto("/workspace/bolted"); await expect(page.getByTestId("bolted-start")).toBeVisible(); };
 const bonded = async (page: Page) => { await page.goto("/workspace/joint?view=chat"); await expect(page.getByTestId("joint-chat-start")).toBeVisible(); };
-const RIVETS = "A rivet lap joins a 0.080 in sheet to a 0.050 in sheet. How many rivets does it need for 7000 lb with a factor of safety of 1.5?";
-const STRAPS = "Two aluminium straps, each 30 mm wide and 2 mm thick, overlap by 25 mm and are bonded. What is the peak shear stress in the adhesive?";
+const RIVETS = "A rivet lap joins a 0.080 in sheet to a 0.050 in sheet. The rivets are 1/4 in in diameter and allowed 40 ksi in shear. The bearing strengths are 100 ksi for the 0.080 in sheet and 70 ksi for the 0.050 in one. How many rivets does it need for 7000 lb with a factor of safety of 1.5?";
+const STRAPS = "Two aluminium straps, each 30 mm wide and 2 mm thick, overlap by 25 mm and are bonded with a 0.2 mm film whose shear modulus is 900 MPa and strength 40 MPa; aluminium E = 70 GPa. They are pulled with 6 kN. What is the peak shear stress in the adhesive?";
 
 test("a bolted question is answered at once, with what was not checked in sight; a factor the joint would leave out keeps the joint from the next question", async ({ page }) => {
   const errors: string[] = [];
@@ -82,10 +82,10 @@ test("a value asked for is completed by the next message, in both conversations"
   }
 });
 
-test("where there is no direct answer the message is planned as before with nothing said, and with the switch off it is never asked for", async ({ page }) => {
-  const row = kept("bolted-row"), none = { ...kept("direct-asks"), answered: false, text: null, asks: [] };
-  for (const [on, direct, ways] of [[true, [none], ["direct-answers", "bolted-plans"]], [true, [], ["direct-answers", "bolted-plans"]], [false, [], ["bolted-plans"]]] as const) {
-    await page.unrouteAll();
+const row = kept("bolted-row"), none = { ...kept("direct-asks"), answered: false, text: null, asks: [] };
+for (const [when, on, direct, ways] of [["there is no direct answer", true, [none], ["direct-answers", "bolted-plans"]], ["the direct route fails", true, [], ["direct-answers", "bolted-plans"]],
+  ["the switch is off", false, [], ["bolted-plans"]]] as const) {
+  test(`where ${when} the message is planned as before, with nothing said of it`, async ({ page }) => {
     const asked = await play(page, on, [...direct], row);
     await bolted(page);
     await say(page, row.proposed.ask);
@@ -93,5 +93,5 @@ test("where there is no direct answer the message is planned as before with noth
     expect(asked.map((one) => one.at)).toEqual(ways);
     await expect(page.getByTestId("direct-card")).toHaveCount(0);
     await expect(page.getByTestId("bolted-chat-answer")).toHaveCount(1);
-  }
-});
+  });
+}
