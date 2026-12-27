@@ -327,7 +327,8 @@ _FACTOR_WORDS = {"two": 2.0, "three": 3.0, "four": 4.0, "five": 5.0, "six": 6.0,
 _PERCENT = r"\s*(?:%|per\s?cent\b)"
 _PUT_ON = re.compile(r"\b(?:more|higher|stronger|extra|greater|margin|overload|on\s+top|headroom|(?:over|above)\s+(?:that|this|it|the|its|our|limit)|(?:for|of|as)\s+(?:a\s+)?safety|safety)\b", re.I)  # after a percentage that is put on the load
 _PUT_ON_BEFORE = re.compile(r"(?:\bplus|\+|\b(?:safety|margin|factor)(?:\s+(?:of|is|at\s+least|allowance|margin|safety|should\s+be|must\s+be|=))*|\badd(?:ing)?|\ballow(?:\s+for)?)\s*$", re.I)
-_MARGIN = re.compile(r"(?<!edge )(?<!end )\b(?:(margin\s+of\s+safety)|margin|(reserve))\s*(?:(?:of|is|=|:|must\s+be|should\s+be|has\s+to\s+be|at\s+least|above|over)\s*)*$", re.I)
+_MARGIN = re.compile(r"(?<!edge )(?<!end )\b(?:(margin\s+of\s+safety|(?-i:MS|MoS))|margin|(reserve))\s*(?:(?:of|is|=|:|>|≥|>=|must\s+be|should\s+be|has\s+to\s+be|at\s+least|above|over)\s*)*$", re.I)
+_MARGIN_AFTER = re.compile(r"^\s+(?:(margin\s+of\s+safety)|(?:safety\s+)?margin|(reserve))\b", re.I)  # "a 1.0 margin of safety"
 _ADDED = re.compile(r"^\W*(?:more|higher|stronger|extra|greater|overload|margin|headroom|on\s+top)\b", re.I)
 _ADDED_BEFORE = re.compile(r"(?:\bplus|\+|\badd(?:ing)?)\s*$", re.I)
 _SPARE = re.compile(r"^\W*(?:in\s+(?:reserve|hand)|to\s+spare|spare|reserve|clear|(?:over|above)\b)", re.I)
@@ -370,7 +371,7 @@ def _as_factors(place: Written, sentence: str) -> list[float]:
     """What a number of the sentence comes to as a factor on the load: itself, "150 %", or 1 and what is put on the load or kept as a margin ("50 % more", "200 % more", a
     margin of safety of 0.5). 40 % off a strength is not 40 % on a load, so a percentage is added only where the words beside it say so, and never where they name what is held back."""
     before, after = sentence[:place.start], sentence[place.stop:]
-    margin = _MARGIN.search(before)
+    margin = _MARGIN.search(before) or _MARGIN_AFTER.match(after)
     if place.quantity == "share":
         plainly = margin or _ADDED.match(after) or _ADDED_BEFORE.search(before)
         if place.bare >= 100:
@@ -398,7 +399,7 @@ def factor_written(written: str, unit: str | None, sentence: str) -> float | Non
         return None
     given = [(w, f) for w in _numbers_said(sentence) for f in _as_factors(w, sentence)]
     if value in (0, 1) and not percent:
-        return 1.0 if _taken_off(sentence) or value == 1 and any(f == 1 for _, f in given) else None
+        return 1.0 if _taken_off(sentence) or value == 1 and any(f == 1 and re.search(r"\bfactors?\b|\bsafety\b|\bF\.?o?S\b|\bSF\b", _clause(sentence, w).text, re.I) and not re.search(r"\bmargins?\b|\breserves?\b", _clause(sentence, w).text, re.I) for w, f in given) else None
     if percent:
         return next((f for w, f in given if w.quantity == "share" and _alike(w.bare, value)), None)
     return value if any(_alike(value, f) for _, f in given) else None
@@ -521,11 +522,16 @@ _COUNTED = re.compile(rf"^[\s-]+(?:{_BOLT}|rows?|holes?|lines?|columns?)\b", re.
 _OF_SHEAR = re.compile(r"^[\s-]*(?:shear|lap|strap|cover|butt)", re.I)
 _KTE = re.compile(r"\bK\w{0,3}\s*(?:=|of|is)?\s*$")
 _WAS = re.compile(r"\b(?:instead\s+of|rather\s+than|from|not|was|were)\s+(?:the\s+)?$", re.I)
-_SAME = re.compile(r"\b(?:the|that|this|these|its|both|same|each)\s+(?:(?:same|whole|full|stated|given)\s+)?(?:(?:load|force|pull)\s+of\s+)?$", re.I)  # "the 20 kN"
-_HELD_UP = re.compile(r"\b(?:hold|carry|take|stand|withstand|bear|support|survive|at|under)\s+(?:up\s+to\s+)?(?:(?:a|the|that|this|its)\s+)?(?:(?:whole\s+)?(?:load|force|pull)\s+of\s+)?$", re.I)  # in a question: "does it hold 20 kN?"
+# A load is the first one said again only as the subject of what it is ("The 20 kN is the limit load"), or in the question right after what the joint is asked to do
+# ("does it hold 20 kN?"). Beside any other words another part may bring it, and it is left over.
+_THE_LOAD = re.compile(r"^\W*(?:and\s+)?(?:the|that|this)\s+$", re.I)
+_IS_KNOWN_AS = re.compile(r"^\s*(?:(?:load|force|pull)\s+)?(?:is|was)\s+(?:(?:a|an|the|our|its)\s+)?(?:limit|ultimate|design|working|service|operating|total|whole|maximum|peak|steady|static|applied)\b(?:\s+(?:load|force|pull|value|one))?\s*(?:$|,?\s*with\s+(?:a\s+|the\s+|no\s+)?(?:safety|factor|FoS|[\d.]))", re.I)
+_JOINT_NAMED = r"(?:it|they|(?:(?:the|this|these|those|both|my|our|and|bolted|lap|[\d.]+\s?(?:mm|in)|joint|bolts?|plates?|rivets?|fasteners?)\s+)*(?:joint|connection|splice|lap|bolts?|plates?|rivets?|fasteners?))"
+_HELD_UP = re.compile(rf"(?:.*\b(?:what|which)\s+(?:is|are)\s+(?:the|its)\s+(?:margins?|factors?)(?:\s+of\s+safety)?\s+(?:at|under|for)|^\W*(?:(?:so|and|then|now|ok|okay)\W+)*(?:does|do|will|can|could|would|is|are)\s+{_JOINT_NAMED}\s+(?:still\s+|safely\s+)?(?:hold|carry|take|withstand|support|bear|stand|survive|(?:hold|hold\s+up|ok|okay|safe|fail|break)\s+(?:at|under)))\s+(?:up\s+to\s+)?(?:(?:a|the|that|this)\s+)?(?:(?:load|force|pull)\s+of\s+)?$", re.I)
+_ASKED_OF = re.compile(r"^\s*(?:(?:load|force|pull|in\s+all|in\s+total)\s*)?(?:$|,?\s*with\s+(?:a\s+|the\s+|no\s+)?(?:safety|factor|FoS|[\d.]))", re.I)
+_FROM_ELSEWHERE = re.compile(r"\b(?:from|each|every|both|per|twice)\b", re.I)
 # words that make a second number one more, or a change of the first, and not the first said again
 _MORE = re.compile(r"\b(?:add(?:s|ed|ing)?|plus|further|another|additional(?:ly)?|extra|more(?!\s+than)|second|third|on\s+top|also|too|again|besides|other|together|as\s+well|both\s+loads|taken|takes?\s+(?:off|away)|off|away|lost|los(?:e|es|ing|s)|less|thinner|thinned|deeper|gone|worn|wear|corro\w+|remov\w+|cut|machined|ground|gap|shim|down|remains?|left)\b|\+", re.I)
-_ENDS = re.compile(r"^\s*(?:$|[.,;?!)]|(?:load|force|pull|is|was|in\s+all|in\s+total)\b)", re.I)
 _MENTION = re.compile(_NAMED.pattern + r"|(?i:(?<!margin of )(?<!margins of )\bsafety\b|(?<!concentration )(?<!relief )(?<!intensity )(?<!of )\bfactors?\b|\bknock-?downs?\b|(?<!edge )(?<!end )(?<!side )\b(?:margins?|reserves?)\b|\b(?:several|many|a\s+few)[\s-]*(?:times|fold)\b)")
 _POSITIVE = re.compile(r"^\W*(?:is|are|has|have|does\s+it\s+have)\b|\b(?:positive|any|no)\s+(?:margin|reserve)|\b(?:margin|reserve)s?\s+(?:is\s+|stays?\s+|be\s+)*positive", re.I)  # asked for, or met by an answer that holds
 _ASKED = re.compile(r"\b(?:what|which|how)\b|\b(?:give|find|get|show|tell|report|calculate|compute|determine|work\s+out)\b.*\b(?:the|its)\s+(?:\w+\s+)?(?:safety|factor|FoS|FS|SF|RF)\b", re.I)
@@ -634,10 +640,18 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     after = {w.start: sentence[w.stop:] for w in places}
     placed: dict[int, _Use] = {}
 
+    def shares(use: _Use, place: Written) -> bool:
+        """Whether a value has its place already, as one that another path is stated from too: "two 2 mm plates" is the thickness of both, and "packing of 2 mm" of neither."""
+        if use.worked or not use.quantity or not any(v is not use and v.places and not v.worked and v.quantity == use.quantity and _alike(v.value, use.value) for v in uses):
+            return False
+        words, key = sentence[max(0, place.start - 40):place.start] + " | " + after[place.start], use.path.rpartition(".")[2]
+        near = _clause(sentence, place)
+        return not place.quantity and not _LIST_ON.match(after[place.start]) or bool(place.quantity) and (key == "hole_diameter" and not re.search(r"\bholes?\b", near.text or words, re.I) or key == "thickness" and not (_PLATE_NAMED.search(near.text) or re.search(r"\bthick", near.text, re.I)))
+
     def take(match) -> None:
         for place in places:
             counts = not place.quantity and _is_count(sentence, place)
-            if place.start not in placed and (use := next((u for u in uses if not u.places and (counts or u.worked or u.path not in ("rows.count", "rows.all.bolts")) and match(u, place)), None)):
+            if place.start not in placed and (use := next((u for u in uses if not u.places and (counts or u.worked or u.path not in ("rows.count", "rows.all.bolts")) and match(u, place) and not shares(u, place)), None)):
                 use.places.append(place)
                 placed[place.start] = use
 
@@ -676,8 +690,9 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         part = next((m for m in _PARTS.finditer(sentence) if m.start() <= p.start < m.end()), None)
         if not again or part and _MORE.search(part[0]):
             return False
-        if p.quantity in ("force", "line"):  # the load of the question that is answered, or "the 20 kN"
-            return bool(_ENDS.match(tail)) and bool(_SAME.search(head) or part and sentence[part.end():part.end() + 1] == "?" and _HELD_UP.search(head))
+        if p.quantity in ("force", "line"):
+            said = sentence[part.start():p.start] if part else ""
+            return bool(part) and not _FROM_ELSEWHERE.search(part[0]) and bool(_THE_LOAD.match(said) and _IS_KNOWN_AS.match(sentence[p.stop:part.end()]) or sentence[part.end():part.end() + 1] == "?" and _HELD_UP.match(said) and _ASKED_OF.match(sentence[p.stop:part.end()]))
         for q in again:  # said again of the same thing
             if re.search(r"\bthe\s+$", head, re.I) and re.match(r"\s+one\b", tail, re.I) or _said_to_be(sentence, p) & _TAKES.get(placed[q.start].path.rpartition(".")[2], set()) \
                     or _things(sentence, q) & _things(sentence, p) or placed[q.start].path.startswith("members.all.") and _PLATE_NAMED.search(_clause(sentence, p).text):
@@ -705,7 +720,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     return out
 
 
-_SHARED_OUT = re.compile(r"^\s+(?:of\s+(?:the\s+|that\s+|its\s+)?(?:load|force|pull|that|it|\d)|(?!times\b)[a-z]+s\s+(?:share|carry|take|split)\b)", re.I)  # "half of the load", "two brackets share"
+_SHARED_OUT = re.compile(r"^\s+(?:of\s+(?:the\s+|that\s+|its\s+)?(?:(?:load|force|pull|that)\b(?!\s+(?:it|at|that|which|to|of)\b)|\d)|(?!times\b)[a-z]+s\s+(?:share|carry|take|split)\b)", re.I)  # "half of the load", "two brackets share"
 _ONE_MORE = re.compile(r"\b(?:second|another|further|additional|extra|plus(?:\s+an?)?)\s+(?:load\s+|force\s+|pull\s+)?(?:of\s+)?$", re.I)
 _COUNT_BEFORE = re.compile(rf"\b(?:rows?|lines?|columns?|files?|{_BOLT}|holes?)\s*(?:each\s+)?(?:of|:|=|is|are|has|have|with|x|×|by)?\s*$|\d\s*(?:x|×|by)\s*$|\b(?:how\s+many|count|number)\b[^.;?!]*$", re.I)
 _COUNT_AFTER = re.compile(rf"^[\s-]*(?:(?:{_JOINING}\s+)?(?:per|in|to|across|along|down|wide|deep)\s+(?:(?:a|an|the|each|every)\s+)?(?:rows?|lines?|width|plates?|joint|load|column)\b|across\b|abreast\b|(?:x|×|by)\s*\d)", re.I)
@@ -764,7 +779,7 @@ def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[s
             continue
         part = next((p[0].strip() for p in _PARTS.finditer(sentence) if p.start() <= place.start < p.end()), "")
         quote = part if reason == NO_FACTOR and 0 < len(part.split()) <= _SHOWN_WORDS else _quoted(sentence, place.start, place.stop)
-        if not any(quote == said["quote"] for said in out):
+        if {"quote": quote, "reason": reason} not in out:  # one part may leave out a factor and a value: each is settled in its own way
             out.append({"quote": quote, "reason": reason})
     return out
 

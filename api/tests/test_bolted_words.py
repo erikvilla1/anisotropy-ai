@@ -296,9 +296,33 @@ def test_a_number_is_left_out_of_the_count_only_where_it_names_what_the_joint_ha
     assert not out.reasons and out.unread, words
 
 
+@pytest.mark.parametrize("more, same", [
+    (". The strut brings the same 25 kN", False), (". On the right it has the same 25 kN", False), (". In a gust each strut pulls at the full 25 kN", False), (". The strut has this 25 kN", False), (". The gust brings its 25 kN", False),
+    (". The 25 kN pull from the strut comes later", False), (". The 25 kN is the total load from each strut", False), (". The 25 kN is the strut's", False), ("? 25 kN, the strut's?", False), ("?at the strut pulls at 25 kN?", False), ("?if the motor pulls at 25 kN?", False), ("?with the strut at 25 kN?", False),
+    (". The 25 kN is the limit load", True), (". The 25 kN is steady", True), ("? at 25 kN?", True), ("? up to 25 kN?", True), ("? a load of 25 kN?", True)])
+def test_a_load_is_the_first_said_again_only_where_the_words_say_that_it_is(more, same):
+    ask = ONE.format(more) if more[0] == "." else ONE.format("").replace("Does it hold?", f"Does it hold {more[1:].strip()}".replace("hold at the strut", "hold when the strut"))
+    left = left_over(read(ask), [*ONE_IS], [], None)
+    assert bool(left) is not same, (ask, left)
+
+
+def test_one_value_stated_of_two_parts_uses_no_second_number_up():
+    ask = "One 10 mm bolt laps two 2 mm plates in single shear, 60 mm wide. It carries 12 kN. {0}. Does it hold?"
+    parts = [said("bolt.diameter", "10", "mm"), said("bolt.hole_diameter", "10", "mm"), said("members.outer.thickness", "2", "mm"), said("members.inner.thickness", "2", "mm"), said("layout.width", "60", "mm"), said("applied.force", "12", "kN")]
+    for words in ("We want 2 on it", "Packing of 2 mm sits between them", "Packing of 10 mm sits under the head"):
+        assert len(left_over(read(ask.format(words)), parts, [])) == 1, words
+    for words in ("The hole is 10 mm", "The inner plate is 2 mm thick"):
+        assert left_over(read(ask.format(words)), parts, []) == [], words
+
+
+def test_a_factor_and_a_value_left_out_together_are_both_said():
+    out = checked(ONE.format(". Corrosion has taken 2 mm off the plates. We want 1.2 on it"), ONE_IS)
+    assert sorted(p["reason"] for p in out.unread) == [NO_FACTOR, NOT_USED]
+
+
 @pytest.mark.parametrize("words, value, unit, factor", [
     ("It must hold with 100 % more load", "100", "%", 2.0), ("It must hold with 200 % more load", "200", "%", 3.0), ("Keep a margin of 150 % on it", "150", "%", 2.5), ("Keep a margin of 1.0 on it", "2", None, 2.0),
-    ("It must hold 150 % of that", "150", "%", 1.5), ("Use a safety factor of 150 %", "150", "%", 1.5), ("Keep a margin of 1.0 on it", "1.0", None, None), ("Allow for 40 % scatter in strength", "40", "%", None), ("Keep 100 % in reserve", "100", "%", 2.0)])
+    ("It must hold 150 % of that", "150", "%", 1.5), ("Use a safety factor of 150 %", "150", "%", 1.5), ("Keep a margin of 1.0 on it", "1.0", None, None), ("Keep a 1.0 margin of safety", "1.0", None, None), ("Keep a 1.0 margin of safety", "2", None, 2.0), ("Use a safety factor of 1", "1", None, 1.0), ("Allow for 40 % scatter in strength", "40", "%", None), ("Keep 100 % in reserve", "100", "%", 2.0)])
 def test_what_is_put_on_the_load_is_added_to_it(words, value, unit, factor):
     assert factor_written(value, unit, ONE.format(f". {words}")) == factor
 

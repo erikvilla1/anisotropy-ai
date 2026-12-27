@@ -206,7 +206,7 @@ function failureAsked(said: BoltedSaid, report: BoltedReport, question: string, 
   const holding = HOLDS.test(question), breaking = BREAKS.test(question), number = MARGIN.test(question) && !PICKS.test(question);
   if (!holding && !breaking && !number) return said;
   if (number && !holding) return { lead: `The margin of safety is ${most}${margin} at your ${load}${by.held}${open}`, second: report.at_most && by.kept ? said.second : null, rest: [...bare, ...rest] };
-  if (by.kept && open) return { lead: `The margin of safety is ${most}${margin} at your ${load}${by.held}${open}`, second: report.at_most ? said.second : null, rest: [...bare, ...rest] };
+  if (by.kept && open) return { lead: `The margin of safety is ${most}${margin} at your ${load}${by.held}${open}`, second: report.at_most ? said.second : null, rest: [...(uncounted ? [SETTLES[uncounted]] : []), ...bare, ...rest] };
   if (report.at_most && by.kept) return { lead: `What is checked carries your ${load}${by.held}, but not everything is checked`, second: said.second, rest: [`The margin of safety is at most ${margin}${by.held}.`, ...bare, ...rest] };
   const second = `The margin of safety is ${most}${margin}${by.held}.`;
   if (!by.kept && (report.failure!.margin ?? -1) >= -NEARLY) // it carries the load, and not the factor on it: no plain yes to either question
@@ -372,18 +372,22 @@ export function matrixTables(report: BoltedReport): { matrix: CompareView["table
     moves: m.movement ? { caption: "How far each point moves along the load", head: ["Point", `Moves (${unit.length})`], rows: m.movement.map((v, k) => ({ own: false, cells: [names[k], shown(v)] })) } : null };
 }
 
-/** What of the message an answer does not count: "factor", a number that may be a factor on the load, or "value", another one. */
-export type Uncounted = false | "factor" | "value";
+/** What of the message an answer does not count: "factor", a number that may be a factor on the load, "value", another one, or "both". */
+export type Uncounted = false | "factor" | "value" | "both";
 /** What this answer leaves out, or an answer before it did (`before`). A factor stays left out until a later message states one other than the joint already
  * holds (`held`, the lower of two named may be the one it has). Another value stays left out until a new joint, which ends both: a width stated later settles no
- * thickness, and what the value was is not known. */
+ * thickness, and what the value was is not known. Each has its own end, so that a factor stated later never settles the value left beside it. */
 export function factorOpen(unread: readonly { reason: string; quote?: string }[], steps: readonly { tool: string; change?: unknown }[], before: Uncounted, held?: number): Uncounted {
-  if (unread.some((p) => p.reason === "no_factor")) return "factor";
   const change = steps.find((s) => s.tool === "describe")?.change as { whole?: unknown; stated?: { path?: unknown; value?: unknown }[] } | undefined;
-  const left = unread.some((p) => p.reason === "not_used" || p.reason === "held_already" || /\d/.test(p.quote ?? "")), now: Uncounted = left ? "value" : false;
-  if (change?.whole === true) return now;
-  return before === "factor" && change?.stated?.some((e) => e.path === "safety.factor" && e.value !== held) !== true ? "factor" : before === "value" ? "value" : now;
+  const anew = change?.whole === true, settled = anew || change?.stated?.some((e) => e.path === "safety.factor" && e.value !== held) === true;
+  const factor = unread.some((p) => p.reason === "no_factor") || (before === "factor" || before === "both") && !settled;
+  const value = unread.some((p) => p.reason === "not_used" || p.reason === "held_already" || p.reason !== "no_factor" && /\d/.test(p.quote ?? "")) || (before === "value" || before === "both") && !anew;
+  return factor && value ? "both" : factor ? "factor" : value ? "value" : false;
 }
+/** What the conversation was kept with, read back; a word not known here leaves both open. */
+export const keptUncounted = (kept: unknown): Uncounted => (!kept ? false : kept === "value" || kept === "factor" ? kept : "both");
+/** What ends what is left out, in words: an answer after it no longer shows the part of the message it was. */
+const SETTLES = { factor: "To settle it, state the factor of safety.", value: "To settle it, state the whole joint again with that part in it.", both: "To settle it, state the whole joint again with its factor of safety and that part in it." };
 
 /** The words of an answer: what was asked, first and large. `whole` answers with what the values stated can tell. */
 export function boltedSaid(asks: BoltedAsks, report: BoltedReport, table: BoltedTable, question = "", uncounted: Uncounted = false): BoltedSaid {
@@ -523,7 +527,9 @@ export function boltedSizeView(size: BoltedSize, report: BoltedReport, uncounted
   if (size.refused || !size.rows?.length) return null;
   const count = size.unit === "", name = comparedName(size.path, report.names), units = unitText(size.unit), total = size.path === "rows.all.bolts" && report.rows.length === 1;
   const at = (v: number) => (count ? shown(v) : withUnit(shown(v, 4), units)), load = `${withUnit(shown(size.load), unitText(size.load_unit))}${withFactor(size.factor)}${uncounted ? UNCOUNTED : ""}`;
-  const lead = size.path === "rows.count" ? `${plural(size.value, "row")} of bolts ${size.value === 1 ? "carries" : "carry"} the ${load}`
+  const comes = size.path === "rows.count" ? plural(size.value, "row") + " of bolts" : size.path === "rows.all.bolts" ? plural(size.value, "bolt") + (total ? "" : " in each row") : `${size.sense === "most" ? "at most" : "at least"} ${at(size.value)}`;
+  const lead = uncounted ? `The ${name} comes to ${comes} for the ${load}`
+    : size.path === "rows.count" ? `${plural(size.value, "row")} of bolts ${size.value === 1 ? "carries" : "carry"} the ${load}`
     : size.path === "rows.all.bolts" ? `${plural(size.value, "bolt")}${total ? "" : " in each row"} ${size.value === 1 ? "carries" : "carry"} the ${load}`
       : `The ${name} ${size.sense === "most" ? "may be at most" : "has to be at least"} ${at(size.value)} to carry the ${load}`;
   const now = size.stated === null ? null : size.until !== undefined && (size.sense === "most" ? size.stated < size.until : size.stated > size.until) ? false : size.sense === "most" ? size.stated <= size.value * (1 + 1e-9) : size.stated >= size.value * (1 - 1e-9);
