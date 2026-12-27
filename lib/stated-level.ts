@@ -11,7 +11,7 @@ const NOT_ONE = String.raw`(?!(?:one|an?)\b(?![\s-]+(?:and|point|hundred|half|th
 const NUMBER = String.raw`(?<![\w./,^#-])${NOT_ONE}(?:${RUN}|twice|double|triple|thrice)(?![\w])`;
 /** A number that counts, sizes or labels something, and so states no level. */
 const COUNTS = String.raw`(?!\s*-?\s*(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|cases?|elements?|ribs?|spars?|nodes?|coupons?|specimens?|parts?|criteri\w*|times\s+the\s+(?:width|length|thickness|diameter|span)|mm|cm|m|in(?!\s+[a-z])|inch(?:es)?|ft|deg\w*|°|k?n|lbf?|[kmg]?pa|psi|ksi|kg|g|radii|diameters?)\b)`;
-const SAID_OF = String.raw`\b(?:factors?|reserves?|margins?|safety|overload|strength\s+ratio|fos|sf)\b`;
+const SAID_OF = String.raw`\b(?:factors?|reserves?|margins?|safety|overload|knock-?\s?downs?|strength\s+ratio|fos|sf)\b`;
 const LABELLED = /\b(?:pl(?:y|ies)|steps?|layers?|holes?|cases?|figures?|pages?|tables?|sections?|tests?|runs?|elements?|nodes?|examples?|problems?)\s*$/i;
 const OTHER_FACTOR = /\b(?:concentration|correction|intensity|conversion|shear|scale|shape|stiffness|form|notch)\s+factors?\b/i;
 const TO_BREAKING = String.raw`(?:fail\w*|break\w*|ruptur\w*|collaps\w*|ultimate|strengths?|allowables?|capacity)\b`;
