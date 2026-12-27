@@ -5,8 +5,9 @@ import pytest
 from anisotropy_api import joint_planner as jp
 from anisotropy_api.bolted_words import NO_FACTOR, NOT_USED
 from anisotropy_api.joint_factor import FACTOR_ASKED
+from anisotropy_api.joint_planner import check_joint_plan
 from test_joint_factor import SF, reasons
-from test_joint_planner import PATCH_ASK, patch_plan
+from test_joint_planner import PATCH_ASK, patch_plan, plan, step
 from test_joint_words import planned, said, table_of
 
 LAP = ("Two aluminium plates, each 4 mm thick with E = 72 GPa, overlap by 30 mm and are glued with 0.25 mm of epoxy; its shear modulus is 1100 MPa and its shear strength "
@@ -87,10 +88,11 @@ def test_a_factor_held_is_never_replaced_by_one_for_a_cause_or_one_more(words, v
     assert not settled.ok and "strength" in settled.asking or table_of(settled, HELD)["safety"]["factor"] == 2.04
 
 
-@pytest.mark.parametrize("words", ["Use a factor of safety of 2.", "The factor of safety is now 2.", "Make the overlap 40 mm and the factor of safety 2.", "Raise the factor of safety from 1.7 to 2.", "Change the safety factor to 2 instead.", "Does it hold with a factor of safety of 2 on the load?"])
+@pytest.mark.parametrize("words", ["Use a factor of safety of 2 instead.", "The factor of safety is now 2.", "Make the overlap 40 mm. The factor of safety is 2.", "Raise the factor of safety from 1.7 to 2.", "Change the safety factor to 2 instead."])
 def test_a_number_said_to_be_the_factor_of_safety_takes_its_place(words):
     more = [said("steps.1.length", 40, "mm")] if "overlap" in words else []
-    out = planned(words if words.endswith("?") else f"{words} Does it hold?", [said(SF, "2"), *more], HELD, asks="limit")
+    hold = "Does it hold?"
+    out = check_joint_plan(plan(step("describe", words, stated=[said(SF, "2"), *more]), step("answer", hold, question=hold, asks="limit")), f"{words} {hold}", HELD)
     assert out.ok, out.reasons
     assert table_of(out, HELD)["safety"]["factor"] == 2 and reasons(out) == []
 

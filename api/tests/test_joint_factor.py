@@ -3,6 +3,7 @@ bolted joint's reviews found, said of a bond, by the same rule."""
 
 import pytest
 from anisotropy_api.bolted_words import NO_FACTOR, NOT_USED
+from anisotropy_api.joint_factor import FACTOR_ASKED
 from anisotropy_api.joint_planner import described, make_joint_plan
 from anisotropy_engine.joint import joint_from_dict, joint_report
 from test_joint_words import FAILS, LAP, lap, planned, said, table_of
@@ -102,7 +103,7 @@ def test_a_factor_worked_into_the_load_is_sent_back():
 def test_a_factor_stays_until_it_is_taken_off_or_changed():
     held = table_of(planned(LOADED.format(" with a safety factor of 1.6"), lap(LOAD, said(SF, "1.6")), asks="limit"))
     assert reasons(planned("Does it hold with the factor of safety of 1.6?", [], held, asks="limit")) == []  # the one it has
-    assert reasons(planned("Does it hold with a factor of safety of 2?", [], held, asks="limit")) == [NO_FACTOR]
+    assert planned("Does it hold with a factor of safety of 2?", [], held, asks="limit").asking == FACTOR_ASKED  # it may be tried, or meant to stay
     assert table_of(planned("Make the overlap 40 mm long. Does it hold?", [said("steps.1.length", 40, "mm")], held, asks="limit"), held)["safety"] == {"factor": 1.6}
     assert "safety" not in table_of(planned("Drop the safety factor. Does it hold?", [said(SF, "1")], held, asks="limit"), held)
     kept = planned("Don't drop the safety factor. Does it hold?", [said(SF, "1")], held, asks="limit")

@@ -29,6 +29,11 @@ test("a question of the result is the page's, model or not; a sentence that stat
   assert.equal(routeJointAsk("make the bondline 0.2 mm", false).route, "joint-help");
   assert.equal(routeJointAsk("is the peak shear under 30 MPa?", true).route, "joint-plan", "a number: the planner reads it");
   assert.equal(routeJointAsk("what's the weather?", false).route, "joint-help");
+  for (const ask of ["we want a factor of safety of two and a half, is it still elastic?", "We need a safety factor of two, does it hold?", "is it still elastic at a factor of safety of three?"]) {
+    assert.equal(routeJointAsk(ask, true).route, "joint-plan", "a factor in words is stated, as one in figures is");
+    assert.equal(routeJointAsk(ask, false).route, "joint-help", "never answered without it");
+  }
+  assert.equal(routeJointAsk("what is the factor of safety?", true).route, routeJointAsk("what is the margin of safety?", true).route, "one asked for states none");
   assert.equal(jointQuestion("what force does each adherend carry?"), "forces");
 });
 

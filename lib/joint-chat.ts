@@ -4,6 +4,7 @@
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { askedLevel, levelWords, quantitiesIn, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
+import { factorPhrases, readable } from "./factor-words";
 import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
 import { NEARLY, NO_FACTOR_SAID, settles, UNCOUNTED, withFactor, type Uncounted } from "./safety-factor";
@@ -313,7 +314,8 @@ export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
   if (ASKS_CHECK.test(text) || asksFormula(text) || (ASKS_BETTER.test(text) && !/\d/.test(text) && modelReads)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
   const asks = jointQuestion(text);
   if (asks === "place") return { route: "joint-place", text, asks }; // asked of the engine at that place, model or not
-  const bare = text.replace(/\bsteps?\s+\d+\b/gi, "step"); // "step 2" names a step, not a value
+  const inWords = factorPhrases(readable(text)).some((f) => f.value !== null); // "a factor of safety of two and a half" states a value as 2.5 does (amendment 50)
+  const bare = `${text.replace(/\bsteps?\s+\d+\b/gi, "step")}${inWords ? " 1" : ""}`; // "step 2" names a step, not a value
   // two questions in one message are the planner's where a model reads: one answer for each (amendment 15); the page's patterns
   // would answer the first they read and drop the other
   if (asks && QUESTION.test(text.trim()) && !/\d/.test(bare) && !(modelReads && asksSeveral(text))) return { route: "joint-answer", text, asks };

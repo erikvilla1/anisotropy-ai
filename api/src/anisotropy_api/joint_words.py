@@ -84,6 +84,11 @@ def told(about: re.Pattern[str] | str) -> str:
     return next((answer for question, answer in reversed(_ASKED.get()) if (question == about if isinstance(about, str) else about.search(question))), "")
 
 
+def told_all() -> tuple[tuple[str, str], ...]:
+    """Every question the page asked of this message, with its answer, in their order."""
+    return _ASKED.get()
+
+
 def answer_text(answer: str) -> str:
     """An answer as its forms are written: small letters, one apostrophe and one minus, single spaces, no stop at its end."""
     return re.sub(r"\s+", " ", answer.lower().replace("’", "'").replace("−", "-").replace("–", "-")).strip(" .!,;")
@@ -739,4 +744,4 @@ def unused(sentence: str, stated: list[Any], questions: list[str], table: dict[s
     return [*([opening[0]] if opening else []), *out]
 
 
-__all__ = ["NOT_USED", "PUSH_ASKED", "SENSE", "SENSE_ASKED", "answers_to", "bare_values", "factors_left", "misread", "not_worked", "push_unstated", "pushed", "rare_values", "sense_told", "told", "units_asked", "unused", "whose_width"]
+__all__ = ["NOT_USED", "PUSH_ASKED", "SENSE", "SENSE_ASKED", "answers_to", "bare_values", "factors_left", "misread", "not_worked", "push_unstated", "pushed", "rare_values", "sense_told", "told", "told_all", "units_asked", "unused", "whose_width"]

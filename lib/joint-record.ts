@@ -22,7 +22,7 @@ export type Turn =
     /** its last message answers "Which factor of safety?", asked of the messages it was sent with */ answers?: boolean };
 
 /** Something stated and not counted. `open`: no yes is given beside it, as nothing after it settled what the factor is. */
-type Item = { /** the message it is of, whole */ message: string; words: string; value: number | null; open: boolean; why: "other" | "unread" | "shared" | "again" | "unanswered" | "settled" | "within" };
+type Item = { /** the message it is of, whole */ message: string; words: string; value: number | null; open: boolean; why: "other" | "unread" | "shared" | "again" | "unanswered" | "settled" | "within" | "replaced" };
 export type FactorRecord = Item[];
 
 const NAMES = /\bfactors?\b|\bmargins?\b|\bsafety\b|\bf\.?o\.?s\b|\b(?:fs|sf|rf)\b|\breserves?\b|\bknock-?downs?\b|\b(?:multipl\w+|doubled?|tripled?|twice|thrice)\b|\btimes\b|%|\bper\s?cent\b/i;
@@ -87,6 +87,9 @@ export function recordOf(turns: readonly Turn[], counted: number | null): Factor
     const adds = stated.some((s) => s.shared || ADDS.test(s.words));
     // a factor stated later and by itself answers what was open before it: what was stated is still named, and may be left out
     if (turn.stated !== null) items = items.map((item) => ({ ...item, open: adds }));
+    // one factor in the place of another is said, wherever the first came from: it may have been stated in the page's own field, and stand in no message
+    if (!turn.whole && turn.before !== null && turn.left !== null && !alike(turn.before, turn.left))
+      items = [...items.filter((item) => item.why !== "replaced"), { message: turn.asks, words: `The factor of safety of ${shown(turn.left)} took the place of ${shown(turn.before)}.`, value: null, open: false, why: "replaced" }];
     items.push(...settled.flatMap((m) => statedIn(m.text).filter((s) => s.lowers).map((s): Item => ({ message: m.text, words: s.words, value: s.value, open: true, why: "unread" }))));
     let times = 0;
     for (const s of stated) {
@@ -98,7 +101,7 @@ export function recordOf(turns: readonly Turn[], counted: number | null): Factor
     if (turn.before !== null && turn.left !== null && !alike(turn.before, turn.left)) items = items.map((item) => (alike(item.value, turn.before) && item.why === "other" ? { ...item, open: adds } : item));
   }
   const onPage = !alike(counted, left) && counted !== null; // stated in the page's own field since: it answers what was open, as one stated in words does
-  const kept = items.filter((item) => !(alike(item.value, counted) && item.why === "other")).map((item) => (onPage ? { ...item, open: false } : item));
+  const kept = items.filter((item) => !(alike(item.value, counted) && item.why === "other") && !(item.why === "replaced" && !alike(counted, left))).map((item) => (onPage ? { ...item, open: false } : item));
   const lost = waiting.map((m): Item => { const [only, ...more] = statedIn(m.text); return { message: m.text, words: clip(m.text), value: only && !more.length ? only.value : null, open: mayHold(m.text) && !onPage, why: "unanswered" }; });
   const all = [...kept, ...lost];
   return all.filter((item, k) => all.findIndex((other) => other.why === item.why && other.words === item.words && other.value === item.value) === k);
@@ -110,6 +113,7 @@ export const recordOpen = (record: FactorRecord, left: Uncounted = false): Uncou
 /** One line of the record: `message` is the one it is of, for "Leave it out", or null. */
 export type RecordLine = { text: string; message: string | null };
 const said = (item: Item): string => {
+  if (item.why === "replaced") return item.words;
   if (item.why === "settled") return `Asked which one holds, you answered ${item.words}`;
   const words = `“${item.words}”`, number = item.value === null ? "" : `${shown(item.value)}, `;
   return item.why === "unanswered" ? `This message was not worked, so a factor of safety in it is not counted: ${words}`
@@ -125,7 +129,7 @@ export const recordSaid = (record: FactorRecord): string[] => record.map(said);
 export function recordLines(record: FactorRecord, counted: number | null, words: string, on: StandsOn): RecordLine[] {
   const named = counted === null ? /\bno factor of safety\b/i.test(words) : words.includes(`factor of safety of ${shown(counted)}`) || words.includes(`own factor of safety`);
   return [...(named ? [] : [{ text: counted === null ? NO_FACTOR : `The factor of safety of ${shown(counted)} is not in these numbers: they are at the load as stated.`, message: null }]),
-    ...record.map((item) => ({ text: said(item), message: item.why === "again" || item.why === "settled" || item.why === "within" ? null : item.message })),
+    ...record.map((item) => ({ text: said(item), message: item.why === "again" || item.why === "settled" || item.why === "replaced" || item.why === "within" ? null : item.message })),
     ...(record.some((item) => item.open) ? [{ text: "If one factor covers them, state it as “a factor of safety of 3” with your own number.", message: null }] : []),
     { text: standsOn(on, counted, counted !== null && named), message: null }];
 }

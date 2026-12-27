@@ -13,7 +13,7 @@ from typing import Any
 from . import bolted_words as words
 from .bolted_words import Written, _alike, factor_written
 from .factor_words import SAFETY_NAME, FactorPhrase, compiled, factor_phrases, read_run, readable, runs_of
-from .joint_words import answer_text, told
+from .joint_words import answer_text, told, told_all
 from .safety_words import _ASKED, _NONE, _SENTENCES, bare_number
 
 FACTOR_ASKED = "Which factor of safety? Write one number for the whole load."
@@ -78,25 +78,52 @@ def _ranged(sentence: str, held: float | None) -> bool:
 
 
 _CAUSE_AFTER = re.compile(r"^\W*(?:and\s+)?(?:for|on|against|due|because|when|if|in\s+case|per|over)\b(?!\s+(?:possible|needed|required|necessary|need\s+be)\b)(?!\s+(?:the\s+|its\s+|that\s+|this\s+|our\s+)?(?:whole\s+|total\s+|applied\s+|given\s+)?(?:load|joint|safety)\b)", re.I)
-_OPENS_ON = re.compile(r"^\W*(?:and|also|plus|then|on\s+top)\b", re.I)
-_CHANGES_IT = frozenset("make made change changed set raise raised lower lowered increase increased decrease decreased reduce reduced instead new to only just was from not but no time again up down let put rather than say ok okay sorry actually rework redo repeat try same".split())
+
+_SAID = rf"(?:(?:(?:the|our|my|its|this|that)\s+)?{SAFETY_NAME}|\b(?:the|our|my|its|this|that)\s+factor)"
+_OF_ONE = rf"(?:an?|the|our)\s+{SAFETY_NAME}\s+of"
+# the few whole sentences that put a factor in the place of the one held, its number written as §: any other asks, so that no list of causes has to be complete
+_REPLACES = (r"\s*(?:(?:please|now|ok|okay|so|then|(?:can|could)\s+you|let['’]s)\b,?\s*)*(?:"
+             rf"(?:change|set|make|raise|lower|increase|decrease|reduce|switch|update|bring|put)\s+{_SAID}\s+(?:(?:back|up|down)\s+){{0,2}}to\s+§"
+             rf"|(?:set|put)\s+{_SAID}\s+at\s+§|make\s+{_SAID}\s+§|(?:change|switch|go)\s+(?:(?:back|up|down)\s+){{0,2}}to\s+{_OF_ONE}\s+§"
+             rf"|{_SAID}\s*(?:\bis\b(?:\s+now\b)?|=|:)\s*§(?![^?]*\?\s*\Z)|(?:use|take|apply)\s+{_OF_ONE}\s+§,?\s+instead\b|instead,?\s+(?:use|take|apply)\s+{_OF_ONE}\s+§)"
+             r"(?:,?\s+(?:for|on)\s+the\s+(?:whole\s+)?(?:joint|load)\b)?(?:,?\s+(?:now|instead|please|thanks|thank\s+you))*"
+             r"(?:(?:\s*[,:]|\s+-|\s+and|\s+then)*\s+(?:does|do|will|would|is|are|what|how|can|which)\b(?!.*\b(?:for|when|if|due|because|against|per|over)\b)[^§?]*\?)?\s*[.;!?]?\s*")
+_FILLER = r"\W*(?:(?:ok|okay|thanks|thank\s+you|please|yes|right|great|good|sorry|hi|hello|now|then|so)\b\W*)+"
 
 
-def _takes_its_place(factor: float, sentence: str, held: float) -> bool:
-    """Whether a message says that a number is the joint's factor of safety, so that it takes the place of the one held: it is named as that and as nothing else. One for a
-    cause ("1.2 for heat") or one more ("also", "another") is not, whatever the plan makes of it; any word not known here asks."""
-    sentence = _named(sentence, held, False)
-    for place in words.named_factors(sentence):
-        if not any(_alike(factor, f) for f in words._as_factors(place, sentence)):
-            continue
-        part = next((p for p in words._PARTS.finditer(sentence) if p.start() <= place.start < p.end()), None)
-        clause = words._clause(sentence, place)
-        at = sentence.find(clause.text, part.start() if part else 0) if clause.text else -1
-        rest = sentence[at + len(clause.text):part.end()] if part and at >= 0 else ""
-        said = re.findall(r"[a-z]+", words._NAMED.sub(" ", clause.text).lower())
-        if all(word in words._OF_THE_JOINT or word in _CHANGES_IT for word in said) and not (_OPENS_ON.match(part[0]) if part else False) and not _CAUSE_AFTER.match(rest) and not _CAUSE_AFTER.search(sentence[place.stop:part.end()] if part else ""):
-            return True
-    return False
+def _sentences(sentence: str) -> tuple[list[str], str]:
+    """The sentences of a message, those of an answer after it on their own, and the answers in one text."""
+    answers = [answer.strip() for _, answer in told_all() if answer.strip()]
+    for answer in answers:
+        if (at := sentence.rfind(answer)) > 0:
+            sentence = f"{sentence[:at].rstrip()}\n{sentence[at:]}"
+    return [part.strip() for part in compiled(_SENTENCES).split(sentence) if part.strip()], "\n".join(answers)
+
+
+def _put_in_its_place(factor: float, steps: list[Any], sentence: str, held: float) -> bool:
+    """Whether a message says in one of a few whole sentences that this number is the joint's factor of safety, and nothing beside it says what else it is for. The sentence
+    on each side of it has to be a question, one that a step answers, or one of a value the plan states; and no other sentence may name the number as something else."""
+    parts, answers = _sentences(sentence)
+    values = {number for step in steps if isinstance(step, dict) and step.get("tool") == "describe" for entry in _entries(step) if entry.get("path") != "safety.factor"
+              for number in re.findall(r"\d+(?:\.\d+)?", str(entry.get("value") or ""))}
+    quotes = [quote for step in steps if isinstance(step, dict) and step.get("tool") != "describe" and (quote := str(step.get("quote") or "").strip())]
+
+    def replaces(part: str) -> bool:
+        text = readable(_named(part, held, True)).strip()
+        runs = runs_of(text)
+        return len(runs) == 1 and runs[0].value is not None and _alike(runs[0].value, factor) and bool(compiled(_REPLACES).fullmatch(f"{text[:runs[0].start]}§{text[runs[0].end:]}"))
+
+    def names_it(part: str) -> bool:
+        text = readable(_named(part, held, True))
+        return bool(compiled(rf"{SAFETY_NAME}|\bfactors?\b|\bmargins?\b").search(text)) and any(run.value is not None and _alike(run.value, factor) for run in runs_of(text))
+
+    def accounted(part: str) -> bool:
+        return (part.endswith("?") or bool(compiled(_FILLER).fullmatch(part)) or part in answers or any(part in quote or quote in part for quote in quotes)
+                or bool(values & set(re.findall(r"\d+(?:\.\d+)?", part))))
+
+    plain = [n for n, part in enumerate(parts) if replaces(part)]
+    return bool(plain) and all(n in plain or part.endswith("?") or not names_it(part) for n, part in enumerate(parts)) and all(
+        n in plain or accounted(parts[n]) for at in plain for n in (at - 1, at + 1) if 0 <= n < len(parts))
 
 
 def _one_of_two(value: float, sentence: str) -> bool:
@@ -121,6 +148,30 @@ def answered() -> float | str | None:
     alone = bare_number(answer)
     value = read_run(alone) if alone else named_factor(answer, bare=True)
     return value if isinstance(value, float) and value >= 1 else "unsettled"
+
+
+def _entries(step: dict[str, Any]) -> list[dict[str, Any]]:
+    """The values a step states itself."""
+    stated = (step["args"] if isinstance(step.get("args"), dict) else step).get("stated")
+    return [entry for entry in stated if isinstance(entry, dict)] if isinstance(stated, list) else []
+
+
+def _kept_from(steps: list[Any], sentence: str, held: float | None) -> bool:
+    """Whether a message on a joint held to a factor of safety may put another in its place and does not plainly say so: it is never replaced without a word, as a second
+    number may be for one cause, or on top of the first (amendment 50). A joint stated anew holds its own factor, and a comparison that tries one replaces none."""
+    if not held or held <= 1 or answered() is not None or any(isinstance(step, dict) and (step["args"] if isinstance(step.get("args"), dict) else step).get("whole") is True for step in steps):
+        return False
+    tried = [f for step in steps if isinstance(step, dict) and step.get("tool") == "compare" for e in _entries(step) if e.get("path") == "safety.factor" and (f := factor_written(str(e.get("value") or ""), None, sentence))]
+    own, cases = factors_of([step for step in steps if not (isinstance(step, dict) and step.get("tool") == "compare")])
+    found: list[float] = []
+    for value in own if several(steps) else [*own, *cases]:
+        if (factor := factor_written(value, None, sentence)) is not None:
+            found += [] if factor == 1 and words._taken_off(sentence) else [factor]
+        elif not (re.fullmatch(r"\d+(?:\.\d+)?", value) and _alike(float(value), held)) and compiled(rf"{SAFETY_NAME}|\bfactors?\b").search(_named(sentence, None, True)):
+            return True  # "raise it by 20 percent": no number of the message is the new factor
+    if not several(steps) and isinstance(named := named_factor(sentence, held, bare=True), float) and not any(_alike(named, t) for t in tried):
+        found.append(named)
+    return any(not _alike(f, held) and not _put_in_its_place(f, steps, sentence, held) for f in found)
 
 
 def factors_of(steps: Iterable[Any]) -> tuple[list[str], list[str]]:
@@ -148,6 +199,8 @@ def unsettled(steps: list[Any], sentence: str, held: float | None) -> tuple[str,
         if told_one != 1 and not any(_alike(told_one, f) for v in (*own, *cases) if (f := factor_written(v, None, sentence)) is not None):
             return f"asked, the engineer says that the factor of safety is {told_one:g}: a describe step states it, as safety.factor", False
         return None
+    if _kept_from(steps, sentence, held):
+        return UNSETTLED, True
     if several(steps):
         return (UNSETTLED, True) if _ranged(sentence, held) else None
     return (UNSETTLED, True) if named_factor(sentence, held) == "unsettled" else None
@@ -163,8 +216,6 @@ def stated_factor(written: str, unit: str | None, sentence: str, held: float | N
         return (factor if factor is not None and not isinstance(told_one, str) and _alike(factor, told_one) else None), told_one == "unsettled"
     if factor is None or factor == 1 and words._taken_off(sentence):
         return factor, False
-    if held and held > 1 and not apart and not _alike(factor, held) and not _takes_its_place(factor, sentence, held):
-        return None, True  # one held already is never replaced without a word: it may be on top of it (amendment 50)
     if apart:
         return (None, True) if _ranged(sentence, held) else (factor, False)
     named = named_factor(sentence, held, bare=True)

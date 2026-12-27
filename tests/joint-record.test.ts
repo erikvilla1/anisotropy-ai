@@ -83,6 +83,21 @@ test("a second factor, a range and a replaced factor are named, and a later one 
   assert.equal(under([JOINT, { say: "Take the factor of safety off.", left: null, stated: 1 }], null).lines, "No factor of safety is applied."); // the engineer's own word ends it
 });
 
+test("one factor in the place of another is said with both numbers, wherever the first came from", () => {
+  const change: Move = { say: "Change the factor of safety to 1.2.", left: 1.2, stated: 1.2 };
+  const both = under([JOINT, change], 1.2);
+  assert.match(both.lines, /Stated and not counted: 1\.5, “/); assert.match(both.lines, /^The factor of safety of 1\.2 took the place of 1\.5\.$/m); assert.equal(both.open, false);
+  assert.equal(both.record.length, 2);
+  // stated in the page's own field, so that it stands in no message
+  const typed = turnsOf([{ role: "user", text: change.say }, { role: "plan", said: change.say, flow: { stage: "approved", left: JSON.stringify({ safety: { factor: 1.2 } }), before: { safety: { factor: 1.7 } }, plan: { ask: change.say, steps: [{ tool: "describe", change: { whole: false, stated: [{ path: "safety.factor", value: 1.2 }] } }] } } }]);
+  assert.deepEqual(recordLines(recordOf(typed, 1.2), 1.2, "With the factor of safety of 1.2", ON).slice(0, -1), [{ text: "The factor of safety of 1.2 took the place of 1.7.", message: null }]);
+  assert.deepEqual(recordOf(typed, 3).filter((item) => item.why === "replaced"), [], "typed on the page since");
+  const again = under([JOINT, change, { say: "The factor of safety is 2.", left: 2, stated: 2 }], 2).lines;
+  assert.match(again, /The factor of safety of 2 took the place of 1\.2\./); assert.doesNotMatch(again, /took the place of 1\.5/);
+  assert.doesNotMatch(under([JOINT, change, JOINT], 1.5).lines, /took the place/, "a whole new joint ends it");
+  for (const same of [[JOINT], [JOINT, { say: "Make the overlap 30 mm.", left: 1.5 }], [JOINT, { say: "Take the factor of safety off.", left: null, stated: 1 }]] as Move[][]) assert.doesNotMatch(under(same, same.at(-1)!.left ?? null).lines, /took the place/);
+});
+
 test("whole numbers in words count, a case's own factor is not left out, and what the page answers itself is read too", () => {
   for (const [say, factor] of [["Use a factor of safety of two and a half.", 2.5], ["Use a safety factor of 3:1.", 3]] as const) assert.equal(under([{ say, left: factor, stated: factor }], factor).open, false, say);
   assert.equal(under([JOINT, { say: "And with a factor of safety of 2?", left: 1.5, beside: [2] }], 1.5).open, false);
