@@ -560,6 +560,10 @@
 .part-report ul, .part-report ol { margin: 0 0 10px; padding: 0 0 0 18px; }
 .part-report li { margin: 0 0 5px; }
 .part-report .part-report-asked { padding: 0; list-style: none; }
+/* the drawing's words and lines, drawn for the dark page, on paper */
+.part-report .part-damage-dims text { fill: #26282c; }
+.part-report .part-damage-dims line { stroke: #6d6f75; }
+.part-report .part-damage-section .wing-legend { color: #6d6f75; }
 .part-report-runs { color: #6d6f75; }
 .part-report .studio-alert { margin: 16px 0 0; color: #8a1f1f; background: #fbeaea; border-color: #e3b5b5; }
 .part-report .studio-alert p { margin: 0; }
