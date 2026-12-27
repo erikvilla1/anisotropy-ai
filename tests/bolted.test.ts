@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize, FACTOR_MISSED } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, takenAcross, type BoltedAsks, type BoltedTable, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize, FACTOR_MISSED } from "../lib/bolted";
 import { improveView } from "../lib/improve";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -431,6 +431,20 @@ test("every bolted card says once that a factor of safety in the message may be 
   }
   for (const view of [boltedDesignView(Object.values(DESIGN.compared)[0] as BoltedDesign, DESIGN.report!), boltedCompareView(Object.values(HOLES.compared)[0] as BoltedCompared, HOLES.report!)!]) assert.equal(view.rest[0], FACTOR_MISSED);
   assert.deepEqual(bannedIn(FACTOR_MISSED), []);
+});
+
+test("a width or a number of bolts that the solver takes by itself is said beside the answer and stands in its values", () => {
+  const { bolted, report } = approved("width"), r = report!, across = (layout: object, bolts?: number) => takenAcross({ ...bolted, layout, rows: [{ bolts }] } as BoltedTable, r);
+  assert.ok(Math.abs(r.failure!.force! / r.failure!.load - 120) < 1e-9, "the engine works with 2 x 60 mm");
+  const said = "No width was read from what you wrote, so 120 mm is used: 2 bolts at 60 mm. With 20 mm on both sides it is 100 mm: state the width for that joint.";
+  for (const asks of ["failure", "modes"] as const) assert.ok(boltedSaid(asks, r, bolted).rest.includes(said), asks);
+  assert.deepEqual(boltedValues(bolted, r).filter((v) => /^Width/.test(v.is)), [{ is: "Width of the joint", value: "120 mm, not stated: 2 bolts at 60 mm" }]);
+  assert.match(across({ pitch: 60 }, 2)!.said, /so 120 mm is used: 2 bolts at 60 mm\. A narrower joint is weaker\.$/);
+  assert.match(across({ pitch: 60, side_distance: 30 }, 2)!.said, /A narrower joint is weaker\.$/); // half a spacing to each side is that width
+  assert.equal(across({ pitch: 60, width: 100 })!.said, "No number of bolts across the 100 mm was read from what you wrote, so one every 60 mm is used.");
+  assert.match(across({ pitch: 60, side_distance: 20 }, 1)!.said, /so 60 mm is used: the bolt's own spacing\. With 20 mm on both sides it is 40 mm/);
+  for (const [layout, bolts] of [[{ pitch: 60, width: 100 }, 2], [{ pitch: 60 }, undefined], [{ pitch: 60 }, 1], [{ width: 100 }, 2]] as const) assert.equal(across(layout, bolts), null);
+  for (const line of [said, across({ pitch: 60, width: 100 })!.said, across({ pitch: 60 }, 2)!.value]) assert.deepEqual(bannedIn(line), [], line);
 });
 
 test("a size found from the load is said first, with what decides it and the size beside it (ADR-0236 amendment 4)", () => {
