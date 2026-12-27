@@ -290,6 +290,17 @@ def test_a_known_other_matter_is_not_asked_about(text):
     assert not asked_about_the_load(text)
 
 
+@pytest.mark.parametrize("text", ["All loads are per ply. @", "Per face, @", "@. Per ply.", "@. Loads are given per laminate.", "The loads below are for one ply. @", "@. The right edge is free below the hole.", "@, clamped above the hole",
+                                  "@. Starting at the hole.", "@. The line of load stops at the hole.", "@. Peak at the hole.", "@. Highest at the hole.", "@. At the hole."])
+def test_a_load_per_ply_or_one_that_ends_at_the_hole_is_asked_about(text):
+    assert asked_about_the_load(text.replace("@", "pull the right edge with 2 kN/cm"))
+
+
+@pytest.mark.parametrize("text", ["@. What is the peak stress at the hole?", "@. Find the stress in each ply.", "@. Report the stress 5 mm from the hole."])
+def test_a_result_at_the_hole_or_in_each_ply_is_not_asked_about(text):
+    assert not asked_about_the_load(text.replace("@", "pull the right edge with 2 kN/cm"))
+
+
 def test_a_load_per_length_goes_with_its_own_edge_after_the_plans_size_step():
     text = "make the plate 500 mm long and pull the right edge with 2 kN/cm over the 300 mm edge"
     size = {"tool": "size", "args": {"key": "length", "value": "500", "unit": "mm"}, "quote": "make the plate 500 mm long", "derived": None}

@@ -28,7 +28,7 @@ test("a suggested change is the heading, R before and after the bold line, the l
   assert.equal(card.heading, "Add two 0° plies");
   assert.equal(card.measure, `R = ${printed(held.forced.answer.lowest.factor)} → ${printed(held.forced.answer.suggestion.after.factor)}`);
   assert.equal(card.measure, "R = 0.8216 → 1.377");
-  assert.equal(card.labels, "Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section");
+  assert.equal(card.labels, "Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section · at the applied load, with no factor of safety");
   assert.deepEqual(card.lines, []);
   assert.equal(card.applies, true);
   assert.deepEqual(card.details.slice(0, 3), [
@@ -45,7 +45,7 @@ test("a suggested change is the heading, R before and after the bold line, the l
 test("a plate's lowest margin at a held corner says the number is the mesh's, and that both values are at the same mesh", () => {
   const card = suggestionLines(answer("plate"), printed);
   assert.equal(card.measure, "R = 1.429 → 2.411");
-  assert.match(card.labels!, /· whole model$/);
+  assert.match(card.labels!, /· whole model · at the applied load, with no factor of safety$/);
   assert.ok(card.details.some((d) => d.includes("where a held edge meets a free one") && d.endsWith("Both values are read at the same mesh.")));
 });
 
