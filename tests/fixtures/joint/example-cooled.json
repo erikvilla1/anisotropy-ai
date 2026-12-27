@@ -1741,6 +1741,10 @@
       250.0
      ]
     },
+    "bending": {
+     "worked": false,
+     "why": "temperature"
+    },
     "above_lowest": null
    }
   ]

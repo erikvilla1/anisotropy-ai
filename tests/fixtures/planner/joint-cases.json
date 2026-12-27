@@ -876,6 +876,47 @@
         392.66339124350884
        ]
       },
+      "bending": {
+       "worked": true,
+       "offset": 5.199999999999999,
+       "tensile_modulus": {
+        "value": 2700.0,
+        "stated": false
+       },
+       "elastic_limit": {
+        "load": 223.1141504761802,
+        "total": null,
+        "reserve": null
+       },
+       "peel": {
+        "checked": false
+       },
+       "adherends": {
+        "load_in": {
+         "checked": false
+        },
+        "load_out": {
+         "checked": false
+        }
+       },
+       "at_load": null,
+       "first": null,
+       "load": null,
+       "missing": [
+        "load_in",
+        "load_out"
+       ],
+       "free_length": {
+        "load_in": {
+         "stated": false,
+         "at_least": 114.33516992073044
+        },
+        "load_out": {
+         "stated": false,
+         "at_least": 114.33516992073044
+        }
+       }
+      },
       "above_lowest": null
      }
     ]
@@ -6573,6 +6614,10 @@
         291.90743164852586,
         523.827358893948
        ]
+      },
+      "bending": {
+       "worked": false,
+       "why": "steps"
       },
       "above_lowest": null
      }
