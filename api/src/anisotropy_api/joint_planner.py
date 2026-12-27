@@ -556,7 +556,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             continue
         path, (written, unit) = entry.get("path"), plain_value(str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None)
         found = stated_path(path)
-        if found is None:
+        if found is None or found[0] == "safety":  # the engine counts a factor of safety; this planner states none, so a plan that does goes back
             reasons.append(f"{path!r} is not a path a description states")
             continue
         kind = _kind(found)

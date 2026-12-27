@@ -1,14 +1,14 @@
 """Whether a plan puts each value of a message about a scarf on the side, and in the way, that its words name (ADR-0243 amendment 7). "The patch is 4 mm thick" put on the
 laminate too reads a third too strong, and so does a strength in compression taken as the one in tension: the number is the sentence's either way, so no other check sees it.
 
-What a number is said of is read from where it stands, not from a list of wordings: the thing it is written before ("a 4 mm patch", "4 mm for the patch"), else the things named
+What a number is said of is read from where it stands, not from a list of wordings: the thing it is written before ("a 4 mm patch", "4 mm for the patch", "4 mm (patch)"), else the things named
 since the number before it, else the nearest named before that in its sentence, else the one "its" stands for. The plan is asked back only where
 
 - the words name a side and the plan uses the value on another, or on one more, and
 - the scarf with the value put where the words say is another scarf: "a 3 mm skin with the same skin put back" is one scarf whichever of the two ways it is planned.
 
 Words that can mean either, "the plates", "the second plate", "the same", "both", name no one side, and words that only stand near, "bonded", "loaded in tension", never ask anything:
-they only keep a question from being asked. So a wording this cannot read passes, and the page names every value beside its side and its way on every answer (`usedLines`, lib/scarf.ts)."""
+they only keep a question from being asked. So a wording this cannot read passes, and the page names every value beside its side and its way on every answer (`scarfUsed`, lib/scarf.ts)."""
 
 from __future__ import annotations
 
@@ -29,12 +29,12 @@ _OF = {"laminate": frozenset({"laminate"}), "patch": frozenset({"patch"}), "both
 # ------------------------------------------------------------------------------------------- the things a sentence names
 _PATCH = r"(?:patch(?:es)?|plugs?|infill)"
 _LAMINATE = r"(?:laminate|skin|parent|panel|substrate)"
-_PLATE = r"(?:plate|sheet|adherend)"  # one of two in a joint, the laminate beside a patch
+_PLATE = r"(?:plate|(?<!data[\s-])(?<!spec[\s-])(?<!fact[\s-])sheet|adherend)"  # one of two in a joint, the laminate beside a patch
 _ADHESIVE = r"(?:adhesives?|glues?|films?|bond[\s-]?lines?|bond(?!\s+(?:to|the|it|on|a|an|them)\b)|epoxy|cement|paste)"
 _NOT_IT = r"(?![\s-]+(?:repairs?|joints?|jobs?|problems?|cases?|designs?|areas?|zones?|regions?|edges?|lengths?)\b)"  # "a patch repair" is no patch
 _MANY = r"(?:laminates|skins|panels|plates|sheets|adherends|substrates|sides|halves|pieces|parts)"
 _ALL_OF = r"(?:(?:both|each|either|every|all)(?!\s+(?:(?:of\s+)?(?:the|its|their)\s+)?(?:pl(?:y|ies)|layers?|fib(?:re|er)s?|strengths?|moduli|directions?|ways?|one)\b)|everything|throughout)"
-_THINGS = re.compile(rf"\b(?:(?P<patch>{_PATCH}(?:['’]s)?(?:\s+{_LAMINATE})?){_NOT_IT}|(?P<laminate>{_LAMINATE}){_NOT_IT}|(?P<plate>{_PLATE}){_NOT_IT}|(?P<adhesive>{_ADHESIVE}){_NOT_IT}|(?P<both>{_MANY}|{_ALL_OF}))\b", re.I)
+_THINGS = re.compile(rf"(?<![^\W_])(?:(?P<patch>{_PATCH}(?:['’]s)?(?:\s+{_LAMINATE})?){_NOT_IT}|(?P<laminate>{_LAMINATE}){_NOT_IT}|(?P<plate>{_PLATE}){_NOT_IT}|(?P<adhesive>{_ADHESIVE}){_NOT_IT}|(?P<both>{_MANY}|{_ALL_OF}))\b", re.I)
 _ONE_OF_TWO = re.compile(r"\b(?:first|second|third|other|one|another|new|top|bottom|upper|lower|left|right|inner|outer|repair)(?:\s+[\w-]+)?\s+$", re.I)
 _PLAIN_BEFORE = re.compile(r"(?:^|[^\w\s-]\s*|\b(?:the|a|an|our|my|your|its|this|that|of|in|on|with|and|to|for|thick|parent|original|existing|damaged|undamaged|base|mm|cm|m|in|inch|old|present|current)[\s-]+)$", re.I)
 _HANDS = re.compile(r"\b(?:glu|bond|cement|join|stuck|cur(?:e|ing)|resin)\w*|\b[A-Z]{2,}[\s-]?\d+", re.I)  # what may speak of the adhesive without naming it
@@ -46,6 +46,14 @@ _ONLY_PLAIN = re.compile(rf"(?:[\s,:=(’'-]*\b{_PLAIN}\b)*[\s,:=(’'-]*", re.I
 _BESIDE = re.compile(rf"(?:[\s-]+(?!{_FUNCTION}\b)[\w/%-]+){{0,3}}[\s-]+", re.I)  # "4 mm thick carbon patch"
 _SAID_OF = re.compile(rf"(?:[\s,(-]*\b(?!(?:to|has|have|had|takes?|holds?|out)\b){_PLAIN}\b)*?[\s,(-]*\b(?:for|on|in|of|at|is|as|under|when|if|once)\s+(?:(?:the|a|an|our|my|your|its|this|that)\s+)?(?!{_FUNCTION}\b)(?:[\w-]+\s+)?", re.I)  # "4 mm for the patch"
 _CALLED = re.compile(rf"\s+(?:(?!{_FUNCTION}\b)[\w-]+\s+)?", re.I)  # "the carbon patch", "the T800 fabric patch"
+_SHUT_IN = re.compile(r"\s*[(\[]\s*(?:(?:for|in|of|on|is|at)\s+)?(?:(?:the|a|its|our)\s+)?(?:[\w-]+\s+)?", re.I), re.compile(r"(?:['’]s)?(?:\s+(?:sides?|only|alone|one))?(?:\s*[,;][^()\[\]\d]*)?\s*[)\]]", re.I)  # "520 MPa (skin)"
+_LOOSE = re.compile(r"\s*[,:=/|–—-]+\s*(?:the\s+)?", re.I), re.compile(r"\s*(?:[,;/|\n–—-]|\band\b|\bor\b|[.]?\s*$)", re.I)  # "520 MPa - skin, 610 MPa - patch"
+_REMARK = re.compile(r"[(\[]([^()\[\]\d]*)[)\]]")
+_STANDS_FOR = re.compile(r"\b(?:it|its|itself|they|their|themselves)\b|(?:,|\band|\bbut)\s+(?:is|are|has|have|takes?|holds?|carr(?:y|ies))\b", re.I)  # what goes on with something named before
+_ON_THE_SAME = re.compile(r"\s*(?:[,;.]|\band\b|\bwhile\b|\bso\b)+\s*(?:(?:and|the|its|our)\s+)*", re.I), re.compile(r"\s+(?:[\w-]+\s+){0,4}(?:it|them|that|this|too|also|so|suit|likewise|same)\b", re.I)  # "and the patch goes with it"
+_WHERE = re.compile(r"\b(?:under|below|beneath|beside|near|around|outside|behind|above|over|next\s+to|away\s+from)\s+(?:(?:the|a|an|our|its)\s+)?$", re.I)  # "under the patch, the skin is"
+_JOINED = re.compile(r"(?:[\s,/;|&=()\[\]–—-]|\band\b|\bor\b)*", re.I)  # nothing but marks between two numbers of one list
+_AGAINST = re.compile(r"[\s,(]*\b(?:against|versus|vs\.?|where|compared\s+(?:to|with))\b\s*(?:the\s+)?", re.I)  # "3.8 mm against 3.4 mm": the second is the other thing's
 _AND = re.compile(r"\s*(?:,|/|&|\band\b|\bor\b|\bas\s+well\s+as\b)\s*(?:(?:the|its|our|in|for|on|of)\s+)*", re.I)
 _CONNECTS = re.compile(r"(?:[\s,]*\b(?:and|or|on|in|to|with|over|plus|then|while|but|a|an|the|for|of|by|is|goes)\b)*[\s,]*", re.I)
 _WITHIN = re.compile(r"['’]?s?\s+(?:on|in|over|into|under|against|to|between|around)\s+(?:(?:the|a|an|our|my|your|this|that|its)\s+)?(?:[\w-]+\s+)?", re.I)  # "the patch on this skin", "the bond between the patch and the skin"
@@ -56,7 +64,7 @@ _BESIDE_IT = re.compile(r"\b(?:than|unlike|versus|vs\.?|compared\s+(?:to|with)|i
 _ITS_OWN = re.compile(r"\s*(?:,?\s*(?:of|with|at|which|that|whose)\b.*|\(.*)?", re.I | re.S)  # but "stronger than the laminate, which is 500 MPa" does
 _ITS_VERY_OWN = re.compile(r"\s*(?:,?\s*(?:which|whose)\b.*|\(.*)", re.I | re.S)
 _IS_WHAT = re.compile(r"(?:,?\s*\b(?:that|this|which))?\s+(?:is|was|are|were|would\s+be)\b", re.I)
-_SO_IS = re.compile(r"\b(?:so\s+(?:is|does|do|are|has|have|will)|like(?:wise)?|as\s+(?:is|does|has|on|in|for|the)|the\s+same\s+(?:as|for|on|in|goes)|match(?:es|ing)?|equal\s+to|too|also|as\s+well)\b", re.I)
+_SO_IS = re.compile(r"\b(?:so\s+(?:is|does|do|are|has|have|will)|like(?:wise)?|as\s+(?:is|does|has|on|in|for|the)|the\s+same\s+(?:as|for|on|in|goes)|match(?:es|ing)?|follow(?:s|ing)?|equal\s+to|too|also|as\s+well)\b", re.I)
 _SAME = re.compile(r"(?P<rest>\b(?:otherwise|rest|else|apart|except)\b[^.;]*?)?\b(?:same|identical|equal|alike)\b(?P<of>(?:\s+(?!(?:as|for|in|on|to|of|put|goes|is)\b)[\w-]+){0,4})", re.I)
 _MATERIAL = re.compile(r"\b(?:material|pl(?:y|ies)|laminate|skin|plate|panel|stuff|properties|prepreg|fib(?:re|er)|layup|lay-up)s?\b", re.I)
 
@@ -106,7 +114,10 @@ class _Sides:
                 out.append((m.start(), m.end(), _PLATES, False))
             else:
                 out.append((m.start(), m.end(), frozenset({"laminate"}), True))
+        remarks = [m.span() for m in _REMARK.finditer(text) if not _alone(m[1])]  # "(from the panel tests)" need not name whose value it is
+        out = [(a, b, sides, sure and not any(c < a < d for c, d in remarks)) for a, b, sides, sure in out]
         out.sort()
+        out = [one for n, one in enumerate(out) if not (n + 1 < len(out) and _WHERE.search(text[:one[0]]) and re.match(r"\s*,", text[one[1]:]))]
         # "a laminate patch" is a patch, and "the patch on the skin", "the bond between patch and skin" the first of them, unless a value is given to the last: "the patch on a skin of 3 mm"
         out = [one for one in out if not _BESIDE_IT.search(text[:one[0]]) or len(out) == 1 or one is out[-1] and _ITS_OWN.fullmatch(text[one[1]:])]
         if len(out) > 1 and _BESIDE_IT.search(text[:out[-1][0]]) and _ITS_VERY_OWN.fullmatch(text[out[-1][1]:]):
@@ -152,32 +163,70 @@ class _Reader:
         if not found or "\n" in self.text[start:found[0][0]] and re.match(r"[ \t]*(?:[:\n]|$)", self.text[found[0][1]:]):  # nothing, or the heading of the next list
             return set(), start, False
         between = self.text[start:found[0][0]]
+        if _SHUT_IN[0].fullmatch(between) and (shut := _SHUT_IN[1].match(self.text, found[0][1], stop)):
+            return set(found[0][2]), shut.end(), False
+        if re.search(r"[(\[][^)\]]*$", between):  # a remark with more in it than the thing: "(as the laminate supplier says)"
+            return set(), start, False
         beside = _BESIDE.fullmatch(between) is not None
         if not beside and not _SAID_OF.fullmatch(between):
             return set(), start, False
         out, end = set(found[0][2]), found[0][1]
         for a, b, sides, _ in found[1:]:
-            if not _AND.fullmatch(self.text[end:a]):
+            if not _AND.fullmatch(self.text[end:a]) and not (out == {"laminate"} and sides == _PLATES and re.fullmatch(r"\s+(?:on|at|in|for)\s+", self.text[end:a])):  # "a 700 MPa laminate on both sides"
                 break
             out, end = out | sides, b
         return out, end, beside
 
+    def run(self, span: tuple[int, int]) -> tuple[set[str], bool]:
+        """The thing named after the last number of the list a number stands in, "2.7 mm, 72 GPa and 590 MPa for the patch", and whether it is of them all: of two in one unit it may be the last's alone."""
+        last, stop, units = span, self.part(span[0])[1], [self.unit(span)]
+        for one in (s for s in self.spans if span[1] <= s[0] and s[1] <= stop):
+            if not _JOINED.fullmatch(self.text[last[1]:one[0]]):
+                break
+            last = one
+            units.append(self.unit(one))
+        return (self.attached(*self.gaps(last)[1])[0] if last != span else set()), len(set(units)) == len(units)
+
+    def unit(self, span: tuple[int, int]) -> str:
+        return re.sub(r"[\d.,\s]+", "", self.text[slice(*span)])
+
+    def loose(self, start: int, stop: int) -> set[str]:
+        """The thing named between two marks after the number that ends at `start`: "520 MPa - skin, 610 MPa - patch". It may be of the number before it or of the one after."""
+        found = self.named(start, stop)
+        return set(found[0][2]) if found and _LOOSE[0].fullmatch(self.text[start:found[0][0]]) and _LOOSE[1].match(self.text, found[0][1], stop) else set()
+
     def said_of(self, span: tuple[int, int]) -> _Of:
         gaps, after = self.gaps(span)
         ahead, _, beside = self.attached(*after)
+        if not ahead and len(gaps) > 1 and _AGAINST.fullmatch(self.text[slice(*gaps[0])]):
+            return _Of(set(), set(_PLATES))
         near = self.named(*gaps[0])
         if near and not beside and len(gaps) > 1:  # "700 MPa for the patch and 500 MPa for the laminate": the first is of the number before
             taken, end, _ = self.attached(*gaps[0])
-            if taken and ahead and _CONNECTS.fullmatch(self.text[end:gaps[0][1]]):
+            if taken and self.text[end - 1] in ")]":
+                near = self.named(end, gaps[0][1])
+            elif taken and ahead and _CONNECTS.fullmatch(self.text[end:gaps[0][1]]):
                 near = []
+        if not ahead and (after_it := self.loose(*after)) and (len(gaps) == 1 and not near or len(gaps) > 1 and self.loose(*gaps[0])):
+            if not self.named(*gaps[-1]):  # no thing before the first number of the sentence: each stands after its own
+                return _Of(after_it, set(after_it), False)
+            return _Of(set(), set(_PLATES) | after_it, False)
         if ahead and (beside or not near):
             return _Of(ahead, set(ahead), True)
+        if not ahead:
+            of_all, whole = self.run(span)
+            if of_all and not any(self.named(*gap) for gap in gaps[:1]):
+                return _Of(of_all if whole else set(), set(of_all) if whole else set(_PLATES) | of_all, False)
         here = next((self.its_own(gap, found) for gap in gaps if (found := self.named(*gap))), None)
         plainly = bool(near) and _ONLY_PLAIN.fullmatch(self.text[near[-1][1]:span[0]]) is not None
         if here is None:
             here = self.carried(span)
         if not here and not ahead and (told := _IS_WHAT.match(self.text[slice(*after)])):  # "700 MPa is what the patch can take"
             here = [(a, b, sides, sure and "," not in self.text[after[0] + told.end():a]) for a, b, sides, sure in self.named(*after)]
+        if here and here[-1][1] <= span[0] and _STANDS_FOR.search(self.text[here[-1][1]:span[0]]):  # "it is let into a 2.6 mm skin and is itself 2.9 mm": which of the things named goes on is not known
+            said = self.named(self.part(here[-1][0])[0], here[-1][1])
+            if len({sides for _, _, sides, _ in said}) > 1:
+                here = [(a, b, sides, False) for a, b, sides, _ in said]
         out = _Of(set().union(*(sides for _, _, sides, sure in here if sure)), set().union(*(sides for _, _, sides, _ in here)), plainly)
         if ahead:
             out = _Of(out.names | ahead, out.may | ahead, False)
@@ -201,10 +250,29 @@ class _Reader:
         return []
 
 
+# a ply's values by the letters engineers write for them; "S" alone is a glass too, so it is none
+_LETTERS = {"F1t": r"F1t|F11t|S1t|X_?[tT]", "F1c": r"F1c|F11c|S1c|X_?[cC]", "F2t": r"F2t|F22t|S2t|Y_?[tT]", "F2c": r"F2c|F22c|S2c|Y_?[cC]", "F6": r"F6|F12|S6|S12", "E1": r"E1|E11", "E2": r"E2|E22", "G12": r"G12",
+            "nu12": r"nu_?12|v12|ν12"}
+_ANY_LETTERS = "|".join(_LETTERS.values())
+
+
 def _alone(text: str) -> bool:
-    """Whether a sentence is no more than the answer to which side or which way it is: "Both", "the patch only", "in compression"."""
-    words = re.sub(rf"{_THINGS.pattern}|\b(?:{_PLAIN}|only|alone|just|yes|no|it|it['’]s|that|sides?|of|them|and|too|please)\b", " ", text, flags=re.I)
-    return not re.search(r"\w", words) and len(text.split()) <= 8
+    """Whether a sentence is no more than the answer to which side or which way it is: "Both", "the patch only", "in compression", "the strength along the fibres in tension", "F1t"."""
+    words = re.sub(rf"{_THINGS.pattern}|\b(?:{_ANY_LETTERS})\b|\b(?:along|across)\s+the\s+fib(?:re|er)s?\b|\bPoisson(?:['’]s)?\s+ratio\b|\b(?:I|we|mean|meant|said|think|say|so|neither|here|side|{_PLAIN}|only|alone|just|yes|no|it|it['’]s|that|sides?|of|them|and|too|please)\b", " ", text, flags=re.I)
+    return not re.search(r"\w", words) and len(text.split()) <= 14
+
+
+def _picks(text: str, key: str) -> bool:
+    """Whether an answer names this very value: by its letters, or by every way its words say of it, "tension along the fibres" for F1t. The question offered it in such words, so it settles it."""
+    letters = {one for one, written in _LETTERS.items() if re.search(rf"\b(?:{written})\b", text)}
+    if letters:
+        return key in letters
+    text = re.sub(r"\bacross\s+(?:the\s+)?fib(?:re|er)s?\b", "across", text, flags=re.I)  # "fibres" there is not "along the fibres"
+    said = [[keys for words, keys in group.values() if re.search(rf"\b{words}\b", text, re.I)] for group in _GROUPS[:2]]
+    kinds = {kind for kind, words in _KINDS.items() if words.search(text)}
+    if kinds and _kind(f"both.{key}") not in kinds:
+        return False
+    return any(said) and all(any(key in keys for keys in one) for one in said if one) or not any(said) and re.search(rf"\b{re.escape(_of_key(key))}\b", text, re.I) is not None
 
 
 def _same_for_both(read: _Read, span: tuple[int, int], path: str, part: tuple[int, int]) -> bool:
@@ -226,7 +294,7 @@ _GROUPS: list[dict[str, tuple[str, frozenset[str]]]] = [
      "shear": (r"shear", frozenset({"shear_strength", "shear_modulus", "F6", "G12"}))},
     {"along": (r"(?:along(?:\s+(?:the\s+)?fib(?:re|er)s?)?|longitudinal|fib(?:re|er)(?:[\s-]direction)?s?(?!\s+(?:laminate|plate|skin|patch|pl(?:y|ies)|tape|fabric|reinforced|composite|volume)))", frozenset({"F1t", "F1c", "E1", "alpha1", "tension_strength", "compression_strength", "modulus"})),
      "across": (r"(?:across(?:\s+(?:the\s+)?fib(?:re|er)s?)?|transverse|matrix)", frozenset({"F2t", "F2c", "E2", "alpha2"}))},
-    {key: (key, frozenset({key})) for key in ("F1t", "F1c", "F2t", "F2c", "F6", "E1", "E2", "G12", "nu12")}]
+    {key: (rf"(?:{written})", frozenset({key})) for key, written in _LETTERS.items()}]
 _MADE_OF = re.compile(r"\b(?:carbon|glass|aramid|natural|basalt|boron)[\s-]+$", re.I)
 _LOADED = re.compile(r"\b(?:load(?:ed|s|ing)?|forces?|pull(?:s|ed|ing)?|push(?:ed|es|ing)?|carr(?:y|ies)|test(?:ed)?|joint|scarf|repair)\b", re.I)
 
@@ -243,6 +311,7 @@ class _Ways:
     def all(self, start: int, stop: int) -> list[tuple[int, int, frozenset[str], bool]]:
         text = self.sentence[start:stop]
         found = sorted((m.start(), m.end(), way) for way, words in self.words for m in words.finditer(text) if not _MADE_OF.search(text[:m.start()]))
+        found = [one for one in found if not any(other is not one and other[0] <= one[0] and one[1] <= other[1] for other in found)]  # the "fibres" of "across the fibres" are not "along" them
         return [(start + a, start + b, frozenset({way}), self.letters or self.of_a_strength(start, a, b, stop)) for a, b, way in found]
 
     def of_a_strength(self, start: int, a: int, b: int, stop: int) -> bool:
@@ -264,17 +333,20 @@ def _way_said(read: _Read, span: tuple[int, int], reader: _Reader, ways: _Ways) 
     near = ways.all(*gaps[0])
     if near and len(gaps) > 1:
         taken, end, _ = reader.attached(*gaps[0])
-        if taken and _CONNECTS.fullmatch(read.sentence[end:gaps[0][1]]):
-            near = []
-            if not ahead:  # "500 MPa in tension and 400 MPa": of the second nothing is said
+        shut = bool(taken) and read.sentence[end - 1] in ")]"
+        if taken and (shut or _CONNECTS.fullmatch(read.sentence[end:gaps[0][1]])):
+            near = ways.all(end, gaps[0][1]) if shut else []
+            if not ahead and not near:  # "500 MPa in tension and 400 MPa": of the second nothing is said
                 return _Of()
     if ahead:
         named = set(ahead) | {way for _, _, found, sure in near for way in found if sure}
         return _Of(named, named | {way for _, _, found, _ in near for way in found}, True)
+    if of_all := reader.run(span)[0]:
+        return _Of(set(), of_all | {way for _, _, found, _ in near for way in found})
     for n, gap in enumerate(gaps):
         found = ways.all(*gap)
         if found:
-            if n and reader.attached(*gap)[0]:
+            if n and (reader.attached(*gap)[0] or ways.letters and (len(found) <= n or not all(_JOINED.fullmatch(read.sentence[slice(*one)]) for one in gaps[:n]))):  # letters that have their number already say nothing of the next, but in a list whose letters all come first
                 return _Of()
             return _Of({way for _, _, one, sure in found if sure for way in one}, {way for _, _, one, _ in found for way in one}, not n)
         if re.search(rf"\b{_KIND_WORDS}\b|\b(?:F[126][tc]?|E[12]?|G(?:12)?)\b", read.sentence[slice(*gap)], re.I):
@@ -351,7 +423,7 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
             continue
         of = [reader.said_of(place) for place in places]
         # which way: each group of words by itself, the value's own letters first
-        for one, group, by in reversed(by_way):
+        for one, group, by in reversed(by_way) if not any(_picks(read.sentence[slice(*part)], key) for part in answer) else ():
             own_ways = {way for way, (_, keys) in group.items() if key in keys}
             found = [_way_said(read, place, by, one) for place in places]
             named, may = set().union(*(f.names for f in found)), set().union(*(f.may for f in found))
@@ -363,12 +435,16 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
             sheared = group is _GROUPS[1] and key in ("G12", "F6", "shear_modulus", "shear_strength") and "shear" not in set().union(*(_way_said(read, place, by_way[0][2], by_way[0][0]).may for place in places))
             if (own_ways or sheared) and named:  # a transverse modulus is no shear modulus, and "the shear strength across the fibres" is a shear strength
                 other = _other_key(key, named, group)
+                if one.letters and (_kind(f"both.{key}") == "nu") != (named == {"nu12"}):
+                    break  # a ratio beside a stress is another value, not this one by another name
                 words = _of_key(other) if other else f"value {'in' if group is _GROUPS[0] else ''} {' or '.join(sorted(named))}".replace("  ", " ")
                 return (f"the sentence gives {_value(entry)} as the {words}, and {entry['path']} is the {_of_key(key)}: state it where the sentence says{f', {side}.{other}' if other and scarf_path(f'{side}.{other}') else ''}, or leave it out",
                         f"Is {_value(entry)} the {words}, or the {_of_key(key)}?")
         named, may = set().union(*(o.names for o in of)), set().union(*(o.may for o in of)) | answered
         want = _OF[side]
         if not named or want <= may:
+            continue
+        if side == "patch" and named == {"laminate"} and any(_two_laminates(reader, places, at.get((own["path"], str(own["value"]), own.get("unit")), [])) for own in entries if own["path"] == f"laminate.{key}"):
             continue
         if side == "both" and may & _PLATES and _same_for_both(read, places[0], entry["path"], reader.part(places[0][0])):
             continue
@@ -411,6 +487,12 @@ def _other_key(key: str, named: set[str], group: dict[str, tuple[str, frozenset[
     return found[0] if len(found) == 1 else None
 
 
+def _two_laminates(reader: _Reader, places: list[tuple[int, int]], others: list[tuple[int, int]]) -> bool:
+    """Whether a message gives one kind of value twice, each to a thing that could be the laminate: "the skin is 2.6 mm; the replacement laminate is 2.9 mm". It speaks of two sides
+    then, and the word alone does not say which is which."""
+    return not set(places) & set(others) and all((of := reader.said_of(place)).may <= {"laminate"} and of.names for place in others)
+
+
 def _and_the_other(read: _Read, reader: _Reader, sides: _Sides, place: tuple[int, int], other: set[str]) -> bool:
     """Whether the words after a number say it of the other side too: "4 mm thick and so is the laminate", "4 mm, like the skin"."""
     _, stop = reader.part(place[0])
@@ -418,6 +500,11 @@ def _and_the_other(read: _Read, reader: _Reader, sides: _Sides, place: tuple[int
     tails = [(place[1], min([stop, *(s[0] for s in reader.spans if s[0] >= place[1])]))]
     if n + 1 < len(reader.parts) and not any(reader.parts[n + 1][0] <= s[0] < reader.parts[n + 1][1] for s in reader.spans):
         tails.append(reader.parts[n + 1])
+    first = next((one for one in sides.named(*tails[0]) if one[2] <= other), None)
+    if first and _ON_THE_SAME[0].fullmatch(read.sentence[tails[0][0]:first[0]]) and _ON_THE_SAME[1].match(read.sentence, first[1], tails[0][1]):
+        return True
+    if any(one[2] == _PLATES and one[3] and re.search(r"\b(?:for|on|in|of|to)\s+$", read.sentence[tails[0][0]:one[0]], re.I) for one in sides.named(*tails[0])):  # "use it for both sides"
+        return True
     return any(_SO_IS.search(read.sentence[a:b]) and other <= set().union(*(found for _, _, found, _ in sides.named(a, b))) for a, b in tails)
 
 

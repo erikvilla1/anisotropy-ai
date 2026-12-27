@@ -308,7 +308,7 @@ PLATE_700, F2T_90, PLATE_4 = (STRENGTH, "700", "MPa"), ("both.F2t", "90", "MPa")
     # the same told before the numbers
     ("At the pad-up the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("At high strain rates the strength is increased from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Next to the bolt the plate is 700 MPa, not 500 MPa.", PLATE_700, HOLDS),
     ("In thin plies F2t is 90 MPa instead of 62 MPa.", F2T_90, PLIED), ("Across the width the load drops from 1200 N/mm to 1100 N/mm.", ("applied.load", "1100", "N/mm"), LOADED),
-    ("By the doubler the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("For thick plates the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS), ("If the load is lowered the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS),
+    ("By the patch the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("By the doubler the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("For thick plates the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS), ("If the load is lowered the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS),
     ("The plate's strength is 700 MPa, not 500 MPa, which is at the rim.", PLATE_700, HOLDS), ("The plate is 700 MPa, not 500 MPa, but use the lower.", PLATE_700, HOLDS), ("Yesterday the plate was 500 MPa, now it is 700 MPa.", PLATE_700, HOLDS),
     ("Do not raise the plate's strength from 500 MPa to 700 MPa.", PLATE_700, HOLDS)])
 def test_the_lower_end_of_a_range_and_a_result_of_one_place_or_state_are_no_old_value(words, stated, held):

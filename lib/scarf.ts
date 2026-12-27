@@ -61,10 +61,11 @@ const UNITS: Record<string, Units> = { // the engine's systems (engine/src/aniso
 /** The units a scarf's report is in, as the page writes them. */
 export const unitsOf = (table: ScarfTable): Units => UNITS[String(table.units)] ?? UNITS["mm-MPa"];
 const row = (table: ScarfTable, name: string) => (table[name] && typeof table[name] === "object" ? table[name] : {}) as Record<string, unknown>;
-/** What a side is called: the name the engineer gave it, or what it is. */
+/** What a side is called: laminate or patch, always, with the engineer's own name beside it: "the patch (carbon)", "the titanium patch". A name alone says no side where both have it, or
+ * where the plan gave it to the wrong one (ADR-0243 amendment 7), so every line that names a side takes its words from here. */
 export function sideName(table: ScarfTable, side: ScarfSide): string {
-  const name = row(table, side).name;
-  return `the ${typeof name === "string" && name.trim() ? name.trim().replace(/^the\s+/i, "") : side}`;
+  const given = row(table, side).name, name = typeof given === "string" ? given.trim().replace(/^the\s+/i, "") : "", says = (word: ScarfSide) => new RegExp(`\\b${word}\\b`, "i").test(name);
+  return !name ? `the ${side}` : says(side) && !says(side === "patch" ? "laminate" : "patch") ? `the ${name}` : `the ${side} (${name})`;
 }
 const percent = (share: number): string => `${shown(share * 100, 3)} %`;
 const slopeWords = (slope: number): string => `${shown(slope, 3)} to 1`;
@@ -165,7 +166,7 @@ const LEFT_WORDS: [RegExp, string][] = [[/^plies that part from each other$/, "p
 /** What was not checked, of the engine's list: what this scarf's own values leave out, then what the method always does. */
 function leftOut(left: string[], table: ScarfTable): string[] {
   const always = LEFT_WORDS.filter(([is]) => left.some((line) => is.test(line))).map(([, words]) => words);
-  const here = left.filter((line) => /not stated|^stress in the bond from curing|though it is stated|yielding in the cure|bending of a repair|^buckling$/.test(line)).map((line) => line.replace(", though it is stated: that load is needed for it", ", which needs that load").replace(/^the laminate(?='s)/, sideName(table, "laminate")).replace(/^the patch(?='s)/, sideName(table, "patch")));
+  const here = left.filter((line) => /not stated|^stress in the bond from curing|though it is stated|yielding in the cure|bending of a repair|^buckling$/.test(line)).map((line) => line.replace(", though it is stated: that load is needed for it", ", which needs that load"));
   return [...here, ...always];
 }
 /** What was checked and what was not, said beside every load and length and not folded under it. The rest of the list is under Assumptions. */
@@ -338,10 +339,9 @@ const VALUE_ROWS: [string, string, string, keyof Units | "none" | "deg"][] = [["
 export function scarfValues(table: ScarfTable, report: ScarfReport | null): { is: string; value: string }[] {
   const units: Record<string, string> = { ...unitsOf(table), none: "", deg: "°" }, out: { is: string; value: string }[] = [];
   const add = (is: string, value: unknown, unit: string) => { if (typeof value === "number") out.push({ is, value: withUnit(shown(value, 6), unit) }); else if (typeof value === "string") out.push({ is, value }); else if (Array.isArray(value)) out.push({ is, value: `[${value.join("/")}]` }); };
-  const one = sideName(table, "laminate") === sideName(table, "patch"); // two sides of one name are told apart by what they are
   for (const side of ["laminate", "patch"] as const) for (const [key, words, kind] of PLY_ROWS) {
     const before = out.length;
-    add(`${cap(one ? `the ${side}` : sideName(table, side))}: ${words}`, row(table, side)[key], units[kind]);
+    add(`${cap(sideName(table, side))}: ${words}`, row(table, side)[key], units[kind]);
     if (out.length > before && report && (key === "tension_strength" || key === "compression_strength") && key !== `${report.direction}_strength`) out[before].value += `, not used in ${report.direction}`;
   }
   const patch = row(table, "patch"); // marked as the laminate, it is what was removed but for the values it lists
@@ -361,7 +361,6 @@ export function scarfUsed(table: ScarfTable, report: ScarfReport | null, compare
 const PLIED = ["layup", "library", "F1t", "F1c", "F2t", "F2c", "F6"], ownSide = (patch: Record<string, unknown>): boolean => Object.keys(patch).some((k) => k !== "name" && k !== "thickness" && k !== "as_laminate");
 function workedWith(table: ScarfTable, report: ScarfReport): string {
   const unit = unitsOf(table), way = report.direction, laminate = row(table, "laminate"), patch = row(table, "patch"), glue = row(table, "adhesive");
-  const names = sideName(table, "laminate") === sideName(table, "patch") ? { laminate: "the laminate", patch: "the patch" } : { laminate: sideName(table, "laminate"), patch: sideName(table, "patch") };
   const plied = (of: Record<string, unknown>) => PLIED.some((k) => of[k] !== undefined);
   const strength = (of: Record<string, unknown>): string => {
     if (plied(of)) return "its plies' own strengths";
@@ -372,7 +371,7 @@ function workedWith(table: ScarfTable, report: ScarfReport): string {
   const follows = !ownSide(patch) || patch.as_laminate === true, whose = !follows || patch[`${way}_strength`] !== undefined || plied(patch) ? patch : laminate;
   const side = (name: string, thick: number, of: Record<string, unknown>) => `${name}, ${withUnit(shown(thick, 6), unit.length)} thick, ${strength(of)}`;
   const bond = [...(typeof glue.thickness === "number" ? [`${withUnit(shown(glue.thickness, 6), unit.length)} thick`] : []), typeof glue.shear_strength === "number" ? `${withUnit(shown(glue.shear_strength, 6), unit.stress)} in shear` : glue.library ? "the library's strength in shear" : "no strength in shear stated"];
-  return `Worked with: ${side(names.laminate, report.shape.thickness, laminate)}; ${side(names.patch, report.shape.patch_thickness, whose)}; the adhesive, ${bond.join(", ")}.`;
+  return `Worked with: ${side(sideName(table, "laminate"), report.shape.thickness, laminate)}; ${side(sideName(table, "patch"), report.shape.patch_thickness, whose)}; the adhesive, ${bond.join(", ")}.`;
 }
 /** Of a comparison: what the values compared are, and whether the other side goes with them. */
 function comparedTaken(path: string, table: ScarfTable): string {
@@ -470,3 +469,10 @@ export function scarfNext(report: ScarfReport, asked: readonly ScarfAsks[]): { a
 }
 /** A question of why or of what a word means, which our own pages answer; one with a number in it, or of what this answer leaves out, is about this scarf. */
 export const asksWhy = (message: string): boolean => !/\d/.test(message) && /^\s*(?:why\b|explain\b|what (?:is|does|are) (?:a |an |the )?(?:scarf(?: (?:ratio|angle|repair|joint|slope))?|taper ratio|feather edge|cover pl(?:y|ies)|plastic strain|bond ?line|flush (?:scarf|repair))\b[^,]*\??\s*$)/i.test(message);
+
+/** An answer that only counts, "the second", as the one of the two things the question offered that it means: the planner reads the message with the answer after it and not the question
+ * (ADR-0243 amendment 7). Any other answer is as written. */
+export function picked(question: string, message: string): string {
+  const two = /^(?:Is|Are) .+? ((?:the|for)\b.+), or (.+)\?$/.exec(question.trim()), which = /^\W*(?:(?:it['’]?s|it is|i mean|use|take)\s+)?(?:the\s+)?(?:(first|former|1st|1)|(second|latter|last|2nd|2))(?:\s+(?:one|option|of (?:them|the two)))?\W*$/i.exec(message);
+  return two && which ? `${cap(which[1] ? two[1] : two[2])}.` : message;
+}

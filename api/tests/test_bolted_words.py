@@ -687,3 +687,11 @@ def test_a_change_left_out_of_one_strength_is_never_silent(words):
 @pytest.mark.parametrize("words", ["", "It is a double shear joint in a double strap.", "Keep a factor of safety of 2.", "The laminate is at 45 degrees.", "Does it carry the load?"])
 def test_words_that_change_no_strength_list_none(words):
     assert not change_of_strength(words)
+
+
+def test_the_verb_halve_is_no_factor_of_a_bolted_joint():
+    """The scarf's own reading adds "halve" to the numbers it knows (ADR-0243 amendment 7); the list this page shares stays as it was, or an invented 1.5 beside "the margin halves" would pass."""
+    from anisotropy_api.bolted_words import _numbers_said
+    from anisotropy_api.scarf_factor import _scarf_numbers
+    for words in ("The margin halves when hot.", "Halve the load.", "Halving it is enough."):
+        assert _numbers_said(words) == [] and [w.bare for w in _scarf_numbers(words)] == [.5]

@@ -2045,3 +2045,12 @@ def test_how_an_answer_is_set_out_is_no_result_left_out():
     ask = INDIRECT_ASK + " Put both in a small table with units, to three significant figures."
     assert checked(indirect(OVERLAP, STRESSED), ask, {}).reasons == []
     assert checked(indirect(OVERLAP, STRESSED), INDIRECT_ASK + " Report the elastic limit load too.", {}).reasons != []
+
+
+def test_a_factor_of_safety_the_engine_knows_and_this_planner_does_not_state_goes_back_with_a_reason():
+    """A path is free text, so a model can write one it was not shown. It raised a KeyError (VR-920)."""
+    raw = plan(step("describe", "A factor of safety of 2 on it", stated=[said("safety.factor", "2")]))
+    found = jp.check_joint_plan(raw, "A factor of safety of 2 on it.", held())
+    assert not found.ok and "safety.factor" in found.reasons[0]
+    out = jp.make_joint_plan(ClaudeAssistant("claude-opus-5-5", client=Scripted(raw, raw)), "A factor of safety of 2 on it.", held(), [])
+    assert out.state == "refused" and "safety.factor" not in jp.PATH_WORDS

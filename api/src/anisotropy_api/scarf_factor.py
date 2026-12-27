@@ -29,6 +29,7 @@ _A_NUMBER = rf"(?:\d+(?:\.\d+)?|\b(?:{'|'.join([*(w for w in _FACTOR_WORDS if ' 
 _OTHER = re.compile(rf"(?<![\d.]){_A_NUMBER}{SLOPE_TO}{SLOPE_ONE}|(?<![\d.]){SLOPE_ONE}{SLOPE_TO}{_A_NUMBER}(?![\d.]*\d)|{_A_NUMBER}\s*(?:times|x|×)\s+(?:the\s+|its\s+|as\s+)?(?:\w+\s+){{0,2}}?(?:thick|depth|deep)\w*"
                     rf"|{_A_NUMBER}\s*-?\s*(?:pl(?:y|ies)\b|layers?\b|deg\w*|°|º)", re.I)
 _CALLS_IT = re.compile(rf"(?:{_NAMED.pattern})\s*(?:(?:of|is|=|:|at\s+least|about)\s*)*$")
+_HALVE = re.compile(r"\bhalv(?:es?|ing)\b", re.I)
 _LOAD = r"(?:(?:the|that|this|its|our|design|limit|stated|working|service|applied|same|full)\s+){0,3}(?:loads?|forces?|pull|push|that|this|it)\b"
 _TIMES = re.compile(rf"^\s*(?:(?:times|x|×)\s*)?(?:as\s+much\s+as\s+)?{_LOAD}", re.I)  # "1.5 times the load", "twice that"
 _TIMES_NAMED = re.compile(r"^(?:twice|double[ds]?|triple[ds]?|thrice|half\s+again|\S+fold)$|\d\s*[x×]$", re.I)
@@ -66,6 +67,12 @@ _LOAD_SAID = re.compile(rf"([\d.,]*{_A_LOAD})(?!\s*(?:/|per\b)|[\^²2])", re.I)
 _SAID_LOOSELY = re.compile(rf"{_THE_LOAD}|\b{_OUR_STRENGTH}|\balready\s+(?:includ|contain|ha(?:s|ve|d)\b|in\b|been\b|applied|counted|multiplied|factored)|\b(?:has|have|had|includes?|contains?)\s+already\b", re.I)
 
 
+def _scarf_numbers(sentence: str) -> list[Written]:
+    """Every number of a sentence about a scarf: those the shared list reads, and "halve", "halves" and "halving", which a bolted joint reads with the strengths they are of."""
+    said = _numbers_said(sentence)
+    return sorted([*said, *(Written(m.start(), m.end(), "", .5, .5) for m in _HALVE.finditer(sentence) if not any(w.start < m.end() and m.start() < w.stop for w in said))], key=lambda w: w.start)
+
+
 def _scarf_blind(sentence: str) -> str:
     """The sentence with its slopes, counts of plies and angles blanked, each place kept: none of them is a factor, but for a "2 to 1" its own words call one."""
     return _OTHER.sub(lambda m: m[0] if _CALLS_IT.search(sentence[:m.start()]) else "~" * len(m[0]), sentence)
@@ -93,7 +100,7 @@ def _pieces(sentence: str) -> list[tuple[Written, int]]:
     """The numbers of a sentence that are not read whole: each is a piece of a longer number, and its own value is not what the sentence says. With each, where
     the words that go on with it end. Its slopes are no numbers here, but the words beside a number are read as they are written: "2 1/2" is no slope of 1 to 2."""
     out = []
-    for w in _numbers_said(_scarf_blind(sentence)):
+    for w in _scarf_numbers(_scarf_blind(sentence)):
         text, before, after = sentence[w.start:w.stop].strip(), sentence[:w.start], sentence[w.stop:]
         whole = w.quantity == "" and bool(re.fullmatch(r"\d+", text) or re.fullmatch(_WORD_NUMBER, text, re.I))
         words = bool(_IN_WORDS.match(text))
@@ -145,7 +152,7 @@ def _called(sentence: str) -> list[tuple[Written, bool]]:
     """The numbers a sentence calls a factor on the load, in order, and whether by its name or as a margin (true), or only as a share or a multiple of the
     load (false). Every number of a list is called what one of them is: "factors of safety of 1.5, 2 and 3"."""
     seen = _factor_blind(sentence)
-    said = [w for w in _numbers_said(seen) if w.quantity in ("", "share")]
+    said = [w for w in _scarf_numbers(seen) if w.quantity in ("", "share")]
     named = {w.start for w in named_factors(seen)} | {w.start for w in said if (_MARGIN.search(seen[:w.start]) or _MARGIN_AFTER.match(seen[w.stop:])) and any(f > 1 for f in _as_factors(w, seen))}
     for one, following in zip(said, said[1:], strict=False):
         if one.start in named and re.fullmatch(r"\s*(?:,\s*(?:and|or)?|and|or|to|vs\.?|versus|against|/)\s*(?:with\s+|of\s+)?", seen[one.stop:following.start], re.I):
@@ -212,7 +219,7 @@ def _unmet(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, An
     """The factors the sentence calls for that are not among those counted, and whether each may be left out without asking the model again, as it may be in the load already or on no load. One it gives only as so
     many times the load is met by a load worked out as that."""
     worked = " ".join(str(entry.get("worked") or "").split("=")[0] for entry in loads)
-    said = [w.bare for w in _numbers_said(worked)]
+    said = [w.bare for w in _scarf_numbers(worked)]
     seen = _factor_blind(sentence)
     return [(w, _may_be_in(sentence, w) or not named and _put_on_the_load(seen, w) is None) for w, named in _called(sentence)
             if not any(_alike(f, n) for f in _as_factors(w, sentence) for n in (*counted, 1.0)) and not (not named and any(_alike(w.bare, n) for n in said))]
@@ -315,7 +322,7 @@ def _more_than_once(sentence: str, place: Written, places: Sequence[Written]) ->
     if part is None:
         return None
     loads = [m.span() for m in _LOAD_SAID.finditer(sentence)]
-    numbers = [w for w in _numbers_said(sentence) if not any(a <= w.start < b for a, b in loads)]
+    numbers = [w for w in _scarf_numbers(sentence) if not any(a <= w.start < b for a, b in loads)]
     follows = min((w.start for w in numbers if w.start >= place.stop and not _A_COUNT.match(sentence[w.start:])), default=len(sentence))
     end = min(part.end(), follows)
     after, numbered = sentence[place.stop:end], follows < part.end()
@@ -371,7 +378,7 @@ def factors_said(sentence: str, stated: float | None = None, compared: Sequence[
     worked, table = worked or {}, table or {}
     seen, called = _factor_blind(sentence), _called(sentence)
     places = [w for w, _ in called]
-    places += [w for w in _numbers_said(seen) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in places)]  # "with 50 % in hand"
+    places += [w for w in _scarf_numbers(seen) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in places)]  # "with 50 % in hand"
     may_be = {w.start: _as_factors(w, sentence) for w in places}
     places = [w for w in places if not may_be[w.start] or any(f > 1 for f in may_be[w.start])]  # 1 takes the factor off, and what is below it is a number like any other
     named = {w.start for w, by_name in called if by_name}
@@ -384,7 +391,7 @@ def factors_said(sentence: str, stated: float | None = None, compared: Sequence[
     beside: set[int] = set()  # in a comparison, each in its own row
     for number, where in [*([(stated, "safety.factor")] if stated and stated > 1 else []), *((n, "") for n in compared if n > 1)]:
         w = take(number, places)
-        if w is None and (w := take(number, [n for n in _numbers_said(seen) if not any(n.start == p.start for p in places)])):  # "and with 2?"
+        if w is None and (w := take(number, [n for n in _scarf_numbers(seen) if not any(n.start == p.start for p in places)])):  # "and with 2?"
             places.append(w)
             may_be[w.start] = _as_factors(w, sentence)
         if w is None:

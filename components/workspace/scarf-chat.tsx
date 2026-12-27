@@ -7,7 +7,7 @@ import { takeHandoff } from "@/lib/handoff";
 import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
-import { asksOf, asksWhy, keptScarf, sameScarf, scarfEmpty, scarfNext, scarfTitle, SCARF_EXAMPLES, SCARF_START, type FactorNote, type ScarfAsks, type ScarfCompared, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { picked, asksOf, asksWhy, keptScarf, sameScarf, scarfEmpty, scarfNext, scarfTitle, SCARF_EXAMPLES, SCARF_START, type FactorNote, type ScarfAsks, type ScarfCompared, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
 import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, factorsNamed, keptRecord, later, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, unworkedSaid, whichOut, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord } from "@/lib/scarf-factors";
 import { approveScarfPlan, askScarfPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo, type UnreadPart } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
@@ -106,7 +106,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
       if (prose) { if (onlyAsks(message)) setRecord(answered(sent, [record.next])); add({ role: "said", title: "", lines: [...prose.lines, ...(prose.from ? [prose.from] : [])] }); return; }
     }
     if (!apiBaseUrl || !model?.proposes) { if (last?.role === "ask") setRecord(withUnworked(sent, last.factors ?? [])); add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true }); return; }
-    const whole = last?.role === "ask" ? answeredAsk(last.ask, last.missing, message) : message, fits = whole.length <= MAX_MESSAGE;
+    const whole = last?.role === "ask" ? answeredAsk(last.ask, last.missing, picked(last.text, message)) : message, fits = whole.length <= MAX_MESSAGE;
     await work(sent, fits ? whole : message, fits ? these : [record.next], last?.role === "ask" ? last.factors ?? [] : [], fits, last?.role !== "ask" && message === allCount(record) ? together(record) : null, last?.role !== "ask" && TAKES_OFF.test(message));
   }
 

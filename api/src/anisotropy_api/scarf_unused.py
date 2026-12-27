@@ -25,8 +25,8 @@ from anisotropy_engine.scarf import patch_row
 from anisotropy_engine.scarf_description import scarf_kind, scarf_path
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from .bolted_words import _LIST_ON, _NAMED, _PARTS, HELD_ALREADY, NO_FACTOR, NOT_USED, Written, _held_numbers, _measured, _numbers_said
-from .scarf_factor import _CALLS_IT, _ON_A_STRENGTH, _OTHER, _scarf_blind, number_pieces
+from .bolted_words import _LIST_ON, _NAMED, _PARTS, HELD_ALREADY, NO_FACTOR, NOT_USED, Written, _held_numbers, _measured
+from .scarf_factor import _CALLS_IT, _ON_A_STRENGTH, _OTHER, _scarf_blind, _scarf_numbers, number_pieces
 from .worked_values import layup_angles
 
 _SIDES = {"adhesive": re.compile(r"\b(?:adhesives?|glues?|films?|bond(?:line|s)?|epoxy|cement)\b", re.I), "laminate": re.compile(r"\b(?:laminates?|skins?|plates?|panels?|parent|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I),
@@ -36,7 +36,7 @@ _KINDS = {"strength": re.compile(r"\b(?:strengths?|allowables?|F[126][tc]?)\b", 
           "slope": re.compile(r"\b(?:slopes?|tapers?|scarfs?)\b", re.I), "length": re.compile(r"\b(?:lengths?|long)\b", re.I)}
 # the kinds a number with a unit can be of, by that unit: a slope is never in mm, and a thickness never in MPa
 _CAN_BE = {"stress": {"strength", "modulus", "load"}, "length": {"thickness", "length"}, "line": {"load"}, "force": {"load"}}
-_A_KEY = re.compile(r"\b(?:F[126][tc]?|E[12]|G12|nu12|v12)\b")  # a ply's value by its name, whose digit is no number
+_A_KEY = re.compile(r"\b(?:[FS](?:11?|22?|6|12)[tc]?|[EG]_?(?:11?|22?|12)|(?:nu|v|ν)_?12)\b")  # a ply's value by its name, whose digit is no number
 _ONE_WAY = re.compile(r"\b(?:fib(?:re|er)s?|matrix|transverse|longitudinal|along|across|shear|tens(?:ion|ile)|compress\w*|F[126][tc]?|E[12]|G12)\b", re.I)  # one of a side's strengths, not all of them
 # the words that name one of a side's strengths or moduli, with the ones they name: a direction, an axis, or the value itself
 _WAYS = [[(re.compile(r"\btens(?:ion|ile)\b", re.I), {"tension_strength", "F1t", "F2t"}), (re.compile(r"\bcompress\w*", re.I), {"compression_strength", "F1c", "F2c"}), (re.compile(r"\bshear\b", re.I), {"shear_strength", "shear_modulus", "F6", "G12"})],
@@ -87,14 +87,14 @@ class _Read:
             sentence = re.sub(rf"(?<![\d.]){re.escape(text)}(?!\d)", lambda m: "~" * len(m[0]), sentence, flags=re.I)
         sentence = re.sub(r"\bper\s?cent\b", lambda m: "%" + " " * (len(m[0]) - 1), sentence, flags=re.I)
         self.sentence, self.held = sentence, _held_numbers(held)
-        self.places = [p for p in _numbers_said(_A_KEY.sub(lambda m: "~" * len(m[0]), _scarf_blind(sentence))) if p.bare != 1 or p.quantity not in ("", "share")]
+        self.places = [p for p in _scarf_numbers(_A_KEY.sub(lambda m: "~" * len(m[0]), _scarf_blind(sentence))) if p.bare != 1 or p.quantity not in ("", "share")]
         self.names = {side: [str(e["value"]) for e in self.values if e["path"] in (f"{side}.name", "both.name")] for side in ("laminate", "patch", "adhesive")}
         self.own_patch = any(e["path"].startswith("patch.") and e["path"] != "patch.name" for e in self.values)
         for entry in self.values:
             value = entry.get("value")
             number = isinstance(value, (int, float)) and not isinstance(value, bool)
             entry["is"] = (_measured(str(entry["unit"]), float(value)) if entry.get("unit") else ("", float(value))) if number else None
-            entry["from"] = _numbers_said(str(entry.get("worked") or "").split("=")[0].replace("×", "*").replace("−", "-")) if number else []
+            entry["from"] = _scarf_numbers(str(entry.get("worked") or "").split("=")[0].replace("×", "*").replace("−", "-")) if number else []
 
     def words(self, place: Written) -> tuple[str, str, str]:
         """The part of the sentence a number is in: what is before it up to the number before, what is after it up to the next, and all of it."""
@@ -321,7 +321,7 @@ def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[s
     out += [(p, NOT_USED) for p in bare if p.start in pieces]
     bare = [p for p in bare if p.start not in pieces]
     # a value with no unit is one number of the message, and that number is no other value: the one its own words name first
-    slopes = [w.bare for m in _OTHER.finditer(read.sentence) for w in _numbers_said(m[0])]
+    slopes = [w.bare for m in _OTHER.finditer(read.sentence) for w in _scarf_numbers(m[0])]
     for entry in read.values:  # the factor on the load has its number among those counted: the same number written again is another one
         entry["placed"] = entry["path"] == "safety.factor" and bool(entry["is"]) and any(p.start in counted and _near(p.bare, entry["is"][1]) for p in read.places)
     for own_words in (True, False):
@@ -355,7 +355,7 @@ def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[s
     known = [abs(n) for _, n in (*stated, *read.held)] + plies
     known += [abs(float(n)) for layup in read.layups for n in re.findall(r"\d+(?:\.\d+)?", layup)]
     for m in _OTHER.finditer(read.sentence):
-        for w in _numbers_said(m[0]):
+        for w in _scarf_numbers(m[0]):
             if w.bare != 1 and not _CALLS_IT.search(read.sentence[:m.start()]) and not any(_near(n, w.bare) or n and _near(1 / n, w.bare) for n in known):
                 out.append((Written(m.start(), m.end(), w.quantity, w.value, w.bare), NOT_USED))
     return sorted(out, key=lambda one: one[0].start)

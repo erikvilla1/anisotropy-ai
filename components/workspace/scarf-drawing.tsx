@@ -22,6 +22,7 @@ export function ScarfDrawing({ report, table }: { report: ScarfReport; table: Sc
   const arrow = (x: number, way: 1 | -1) => { const out = report.direction === "tension" ? way : -way, from = report.direction === "tension" ? x : x + way * 24, y = (top + bottom) / 2; return <path d={`M${from} ${y}h${out * 24}m${out * -7} -4.5l${out * 7} 4.5l${out * -7} 4.5`} className="bd-load" />; };
   const at = strength ? Math.min(strength.x, whole) : null, atY = at === null ? 0 : top + Math.min(1, at / L) * (cut - top);
   const names = { laminate: sideName(table, "laminate").replace(/^the /, ""), patch: sideName(table, "patch").replace(/^the /, "") };
+  const long = names.laminate.length + names.patch.length > 34; // the two names stand on one line over the drawing, and the answer above gives them in full
   const says = `${names.patch} in ${names.laminate} on a slope of ${shown(shape.slope ?? 0, 3)} to 1, ${shown(L, 4)} ${unit} long and ${shown(shape.depth, 4)} ${unit} deep${shape.full ? ", through the whole thickness" : ""}`;
   return (
     <div className="ac-plot bd" ref={box}>
@@ -30,8 +31,8 @@ export function ScarfDrawing({ report, table }: { report: ScarfReport; table: Sc
         <polygon points={pts(patch)} fill={PATCH} className="bd-edge" data-part="patch" />
         <polyline points={pts([[X(0), top], [X(L), cut], ...(shape.full ? [] : [[end, cut]] as [number, number][])])} className="sf-bond" />
         {arrow(30, -1)}{arrow(W - 30, 1)}
-        <text x={34} y={Math.min(top, face) - 12} className="bd-name">{`${names.laminate}, ${shown(shape.thickness, 4)} ${unit}`}</text>
-        <text x={end} y={Math.min(top, face) - 12} textAnchor="end" className="bd-name">{`${names.patch}, ${shown(shape.patch_thickness, 4)} ${unit}`}</text>
+        <text x={34} y={Math.min(top, face) - 12} className="bd-name">{`${long ? "laminate" : names.laminate}, ${shown(shape.thickness, 4)} ${unit}`}</text>
+        <text x={end} y={Math.min(top, face) - 12} textAnchor="end" className="bd-name">{`${long ? "patch" : names.patch}, ${shown(shape.patch_thickness, 4)} ${unit}`}</text>
         {at === null ? null : <circle cx={X(at)} cy={atY} r={5} className="sf-at" data-testid="scarf-first" />}
         <path d={`M${X(0)} ${bottom + 10}v8M${X(L)} ${bottom + 10}v8M${X(0)} ${bottom + 14}H${X(L)}`} className="bd-size" />
         <text x={(X(0) + X(L)) / 2} y={bottom + 31} textAnchor="middle">{`${shown(L, 4)} ${unit}, ${shown(shape.slope ?? 0, 3)} to 1`}</text>

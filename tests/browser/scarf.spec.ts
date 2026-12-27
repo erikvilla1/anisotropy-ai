@@ -48,8 +48,8 @@ test("a scarf stated in the opening chat goes to its page and is worked at once:
   await expect(cards(page)).toContainText("counts only where this answer names it, so check the values it used");
   await expect(cards(page)).toContainText("plies coming apart");
   // which side and which way each value was used for, never folded (ADR-0243 amendment 7)
-  await expect(page.getByTestId("scarf-card-taken")).toHaveText(/^Worked with: the skin, 2\.08\smm thick, its plies' own strengths; the patch, 2\.08\smm thick, its plies' own strengths; the adhesive, 0\.2\smm thick, 34\sMPa in shear\.$/);
-  await expect(page.getByTestId("scarf-card-values")).toContainText("The skin: strength along the fibres, compression");
+  await expect(page.getByTestId("scarf-card-taken")).toHaveText(/^Worked with: the laminate \(skin\), 2\.08\smm thick, its plies' own strengths; the patch, 2\.08\smm thick, its plies' own strengths; the adhesive, 0\.2\smm thick, 34\sMPa in shear\.$/);
+  await expect(page.getByTestId("scarf-card-values")).toContainText("The laminate (skin): strength along the fibres, compression");
   await expect(page.getByTestId("scarf-card-values")).toContainText("The patchwhat was removed, put back");
   await expect(page.getByTestId("scarf-drawing")).toBeVisible();
   await expect(page.getByTestId("scarf-first")).toHaveCount(1);
@@ -68,7 +68,7 @@ test("the next question is answered from the same answer, and one of why from ou
   await expect(page.getByTestId("scarf-bond")).toBeVisible();
   await page.getByTestId("scarf-next").getByRole("button", { name: "What load does it carry?" }).click();
   await expect(cards(page)).toHaveCount(2);
-  await expect(cards(page).last().getByTestId("scarf-card-lead")).toHaveText(/before the aluminium reaches its strength$/);
+  await expect(cards(page).last().getByTestId("scarf-card-lead")).toHaveText(/before the laminate \(aluminium\) reaches its strength$/);
   await say(page, "Why does a longer scarf carry more?");
   await expect(page.getByText("A shallower slope spreads the load over more bond.")).toBeVisible();
   expect(sent.questions[0].about).toBe("scarf");
