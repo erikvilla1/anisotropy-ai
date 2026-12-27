@@ -1,31 +1,29 @@
 import type { ReactNode } from "react";
 import { keepUnits } from "@/lib/number-format";
-import type { RunCardShown } from "@/lib/plan-steps";
+import { CHECK_THESE, type RunCardShown } from "@/lib/plan-steps";
 
-function Values({ groups, alone = false }: { groups: RunCardShown["groups"]; /** under a line that is their heading */ alone?: boolean }) {
-  return groups.map((g) => (
-    <div key={g.how} className="run-values" data-how={g.how} data-testid={`run-values-${g.how}`}>
-      {alone ? null : <h6>{g.heading}</h6>}
-      <dl>{g.rows.map((r, i) => <div key={`${r.what}-${i}`}><dt>{r.what}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl>
-    </div>
-  ));
-}
+const Values = ({ rows }: { rows: { what: string; value: string }[] }) => (
+  <dl className="run-values">{rows.map((r) => <div key={r.what}><dt>{r.what}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl>
+);
 
-/** What the run is made of, before the approval (ADR-0251 amendment 2): the engineer's own message whole, with the words the run took a value
- * from marked and the reasons some were left (`children`), and every value the run is sent, under where it came from. What is the same as on the example, the
- * library's values and the software's settings are folded, each under a line with their count. */
-export function RunCard({ said, children }: { said: RunCardShown; children?: ReactNode }) {
+/** What an engineer checks before the approval (ADR-0251 amendment 2): their own message whole, what the plan changes with the value before it,
+ * what the plan says it cannot set (`children`), the loads and conditions the run is worked at, and everything else it uses under one closed line. */
+export function RunCard({ said, ask, children }: { said: RunCardShown; ask: string; children?: ReactNode }) {
   return (
-    <>
-      <section className="run-message" data-testid="run-message"><h5>Your message</h5>
-        <p>{said.pieces.map((p, i) => p.kind === "used" ? <mark key={i}>{p.text}</mark> : p.kind === "noted" ? <u key={i}>{p.text}</u> : <span key={i}>{p.text}</span>)}</p>
-        <p className="chat-note" data-testid="run-message-says">{said.says}</p>
-        {children}
+    <div className="run-card" data-testid="run-card">
+      <section><h5>Your message</h5><p className="run-message" data-testid="run-message">{ask}</p></section>
+      <section data-testid="run-changes"><h5>{said.changesHeading}</h5>
+        {said.none ? <p className="chat-note">{said.none}</p> : null}
+        {said.stops ? <p className="chat-problem">{said.stops}</p> : null}
+        {said.changes.map((c) => (
+          <dl key={`${c.what}-${c.now}`} className="run-change"><dt>{c.what}</dt>
+            <dd>{keepUnits(c.now ?? "none")}</dd>{c.was ? <dd className="run-was">was {keepUnits(c.was)}</dd> : null}</dl>
+        ))}
       </section>
-      <section className="run-uses" data-testid="run-uses"><h5>{said.usesHeading}</h5>
-        <Values groups={said.groups} />
-        {said.folded.map((f) => <details key={f.how} className="chat-details" data-testid={`run-folded-${f.how}`}><summary>{f.summary}</summary><Values groups={f.groups} alone={f.groups.length === 1} /></details>)}
-      </section>
-    </>
+      {children}
+      {said.workedAt.length ? <section data-testid="run-worked-at"><h5>The run is worked at</h5><Values rows={said.workedAt} /></section> : null}
+      {said.rest ? <details className="chat-details" data-testid="run-rest"><summary>{said.rest.summary}</summary><Values rows={said.rest.rows} /></details> : null}
+      <p className="run-check" data-testid="run-check">{CHECK_THESE}</p>
+    </div>
   );
 }

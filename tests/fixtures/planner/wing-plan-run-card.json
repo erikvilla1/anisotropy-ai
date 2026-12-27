@@ -59,184 +59,185 @@
  "cases": [],
  "case": null,
  "run_card": {
-  "message": [
+  "changes": [
    {
-    "kind": "used",
-    "text": "Add"
-   },
-   {
-    "kind": "plain",
-    "text": " "
-   },
-   {
-    "kind": "used",
-    "text": "2"
-   },
-   {
-    "kind": "plain",
-    "text": " "
-   },
-   {
-    "kind": "used",
-    "text": "0-degree"
-   },
-   {
-    "kind": "plain",
-    "text": " plies to the "
-   },
-   {
-    "kind": "used",
-    "text": "spar caps"
-   },
-   {
-    "kind": "plain",
-    "text": " "
-   },
-   {
-    "kind": "noted",
-    "text": "near the root"
-   },
-   {
-    "kind": "plain",
-    "text": " and run the "
-   },
-   {
-    "kind": "used",
-    "text": "check"
-   },
-   {
-    "kind": "plain",
-    "text": " at a gross weight of "
-   },
-   {
-    "kind": "noted",
-    "text": "3000"
-   },
-   {
-    "kind": "plain",
-    "text": " N"
+    "what": "Spar caps, all four",
+    "now": "[0/0/0/45/−45/0]s, 12 plies (6 on each side of the middle), along the whole half span",
+    "was": "[0/0/45/−45/0]s, 10 plies (5 on each side of the middle), along the whole half span"
    }
   ],
-  "uses": [
+  "stops": null,
+  "worked_at": [
    {
-    "how": "differs",
-    "what": "Step 1",
-    "value": "“near the root” changed nothing: this plan adds the plies from the root to the tip"
-   },
-   {
-    "how": "plan",
-    "what": "Step 1",
-    "value": "Put beside the plies of the same angle, or at the middle where there are none"
-   },
-   {
-    "how": "message",
-    "what": "Step 1",
-    "value": "Plies added, 2 plies in the whole laminate, 1 on each side of its middle, at 0°, in the spar caps"
-   },
-   {
-    "how": "message",
-    "what": "Step 2",
-    "value": "The finite element check, beside the hand calculation"
-   },
-   {
-    "how": "change",
-    "what": "Spar caps",
-    "value": "[0/0/0/45/−45/0]s"
-   },
-   {
-    "how": "before",
-    "what": "Spar caps",
-    "value": "No core, front width 0.045 m, rear width 0.045 m"
-   },
-   {
-    "how": "before",
     "what": "Flight loads",
-    "value": "Gross weight 2700 N, load factor up 3.8, load factor down −1.52, equivalent airspeeds, altitudes 0 and 3000 m"
+    "values": [
+     "Gross weight 2700 N",
+     "load factor up 3.8",
+     "load factor down −1.52",
+     "equivalent airspeeds",
+     "altitudes 0 and 3000 m"
+    ]
    },
    {
-    "how": "example",
-    "what": "Skins",
-    "value": "[0/45/−45/0]s, core 6 mm thick, density 48 kg/m³, core modulus 500 MPa, core shear modulus 300 MPa, core shear strength 1.5 MPa"
-   },
-   {
-    "how": "example",
-    "what": "Spar webs",
-    "value": "[45/−45/0/0]s, no core"
-   },
-   {
-    "how": "example",
-    "what": "Ribs",
-    "value": "[45/−45]s, no core"
-   },
-   {
-    "how": "example",
-    "what": "Shape",
-    "value": "Half span 2 m, chord 0.45 m, airfoil NACA 2412, front spar at 25 % of the chord, rear spar at 65 % of the chord, ribs every 0.5 m, so at 0, 0.5, 1, 1.5 and 2 m from the root"
-   },
-   {
-    "how": "example",
-    "what": "Airfoil data",
-    "value": "Aerodynamic center at 25 % of the chord, pitching moment coefficient −0.05, lift curve slope 6 per radian"
-   },
-   {
-    "how": "example",
-    "what": "Speeds",
-    "value": "Stall with flaps 20 m/s, stall clean 23 m/s, cruise 50 m/s, dive 70 m/s, flutter 84 m/s, positive maneuver 44.8 m/s, negative maneuver 28.4 m/s"
-   },
-   {
-    "how": "example",
     "what": "Strength check",
-    "value": "Ultimate factor 1.5, proof factor 1.25, maximum stress criterion, no strain limits set"
+    "values": [
+     "Ultimate factor 1.5",
+     "proof factor 1.25",
+     "maximum stress criterion",
+     "no strain limits set"
+    ]
    },
    {
-    "how": "example",
-    "what": "Gusts",
-    "value": "Gust at cruise 15.24 m/s, gust at dive 7.62 m/s, lift curve slope 5 per radian, wing area 1.8 m²"
-   },
-   {
-    "how": "example",
-    "what": "Aileron",
-    "value": "Starts at 1.2 m, ends at 1.9 m, lift change down 0.3, moment change down −0.06, lift change up −0.3, moment change up 0.06, rolling pull-up at 0.6667 of the load factor up"
-   },
-   {
-    "how": "example",
     "what": "Ply material",
-    "value": "IM7 / 8552, B-basis strengths, tested at 70 °F (21.1 °C), dry as fabricated"
+    "values": [
+     "IM7 / 8552",
+     "B-basis strengths",
+     "tested at 70 °F (21.1 °C), dry as fabricated"
+    ]
+   }
+  ],
+  "rest": [
+   {
+    "what": "Skins, upper and lower",
+    "values": [
+     "[0/45/−45/0]s, 8 plies (4 on each side of the middle), along the whole half span",
+     "core 6 mm thick",
+     "core density 48 kg/m³",
+     "core modulus 500 MPa",
+     "core shear modulus 300 MPa",
+     "core shear strength 1.5 MPa"
+    ]
    },
    {
-    "how": "library",
-    "what": "Ply material",
-    "value": "E1 158.51 GPa, E2 8.96318 GPa, G12 4.68843 GPa, nu12 0.316, F1t 2227.63 MPa, F1c 1504.44 MPa, F2t 52.3312 MPa, F2c 251.314 MPa, F6 79.0829 MPa, no thermal expansion, so no load from temperature, ply thickness 0.18288 mm, density 1580 kg/m³, strengths from NCAMP 2019 · B-basis"
+    "what": "Spar webs, front and rear",
+    "values": [
+     "[45/−45/0/0]s, 8 plies (4 on each side of the middle), along the whole half span",
+     "no core"
+    ]
    },
    {
-    "how": "software",
+    "what": "Spar caps, all four",
+    "values": [
+     "No core",
+     "front width 0.045 m",
+     "rear width 0.045 m"
+    ]
+   },
+   {
+    "what": "Ribs, all",
+    "values": [
+     "[45/−45]s, 4 plies (2 on each side of the middle), along the whole half span",
+     "no core"
+    ]
+   },
+   {
+    "what": "Shape",
+    "values": [
+     "Half span 2 m",
+     "chord 0.45 m",
+     "airfoil NACA 2412",
+     "front spar at 25 % of the chord",
+     "rear spar at 65 % of the chord",
+     "ribs every 0.5 m, so at 0, 0.5, 1, 1.5 and 2 m from the root"
+    ]
+   },
+   {
+    "what": "Airfoil data",
+    "values": [
+     "Aerodynamic center at 25 % of the chord",
+     "pitching moment coefficient −0.05",
+     "lift curve slope 6 per radian"
+    ]
+   },
+   {
     "what": "Design rules",
-    "value": "At least 10 % of each angle, at most 4 plies of one angle in a row, a run-out of 20 to 1 at a ply drop, at most 2 plies ending at one place"
+    "values": [
+     "At least 10 % of each angle",
+     "at most 4 plies of one angle in a row",
+     "a run-out of 20 to 1 at a ply drop",
+     "at most 2 plies ending at one place"
+    ]
    },
    {
-    "how": "software",
+    "what": "Speeds",
+    "values": [
+     "Stall with flaps 20 m/s",
+     "stall clean 23 m/s",
+     "cruise 50 m/s",
+     "dive 70 m/s",
+     "flutter 84 m/s",
+     "positive maneuver 44.8 m/s",
+     "negative maneuver 28.4 m/s"
+    ]
+   },
+   {
+    "what": "Gusts",
+    "values": [
+     "Gust at cruise 15.24 m/s",
+     "gust at dive 7.62 m/s",
+     "lift curve slope 5 per radian",
+     "wing area 1.8 m²"
+    ]
+   },
+   {
+    "what": "Aileron",
+    "values": [
+     "Starts at 1.2 m",
+     "ends at 1.9 m",
+     "lift change down 0.3",
+     "moment change down −0.06",
+     "lift change up −0.3",
+     "moment change up 0.06",
+     "rolling pull-up at 0.6667 of the load factor up"
+    ]
+   },
+   {
+    "what": "Ply material",
+    "values": [
+     "E1 158.51 GPa",
+     "E2 8.96318 GPa",
+     "G12 4.68843 GPa",
+     "nu12 0.316",
+     "F1t 2227.63 MPa",
+     "F1c 1504.44 MPa",
+     "F2t 52.3312 MPa",
+     "F2c 251.314 MPa",
+     "F6 79.0829 MPa",
+     "no thermal expansion, so no load from temperature",
+     "ply thickness 0.18288 mm",
+     "density 1580 kg/m³",
+     "strengths from NCAMP 2019 · B-basis"
+    ]
+   },
+   {
     "what": "Finite element model",
-    "value": "An element size of 40 mm"
+    "values": [
+     "An element size of 40 mm"
+    ]
    },
    {
-    "how": "software",
     "what": "Support",
-    "value": "The wing is clamped at its root"
+    "values": [
+     "The wing is clamped at its root"
+    ]
    },
    {
-    "how": "software",
     "what": "Air",
-    "value": "The standard atmosphere at each altitude"
+    "values": [
+     "The standard atmosphere at each altitude"
+    ]
    },
    {
-    "how": "software",
     "what": "Left out",
-    "value": "The wing's own weight, and any effect of temperature or moisture on the laminate"
+    "values": [
+     "The wing's own weight, and any effect of temperature or moisture on the laminate"
+    ]
    },
    {
-    "how": "software",
     "what": "Method",
-    "value": "Its own numerical settings, such as how many steps it takes, are fixed and not listed here"
+    "values": [
+     "Its own numerical settings, such as how many steps it takes, are fixed and not listed here"
+    ]
    }
   ]
  }

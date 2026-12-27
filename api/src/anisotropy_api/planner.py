@@ -1992,7 +1992,7 @@ class Planned:
     # what the run takes that the sentence did not say, and what the sentence says that it does not take (`run_lists`, ADR-0251)
     also_uses: list[dict[str, str]] = field(default_factory=list)
     not_used: list[str] = field(default_factory=list)
-    # the message in pieces and every value the run is sent (`run_card`, ADR-0251 amendment 2), in place of the two lists; a wing's plan so far
+    # what the plan changes and every value the run is sent (`run_card`, ADR-0251 amendment 2), in place of the two lists; a wing's plan so far
     run_card: dict[str, Any] | None = None
 
 

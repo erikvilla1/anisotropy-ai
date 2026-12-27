@@ -172,7 +172,7 @@ test.describe("pictured", () => {
     expect(errors).toEqual([]);
   });
 
-  test("a wing's card shows the message with the words its run took marked, and every value the run is sent (ADR-0251)", async ({ page }) => {
+  test("a wing's card shows the message whole, what the plan changes with the value before it, and what the run is worked at (ADR-0251)", async ({ page }) => {
     const proposed = planner("wing-plan-run-card");
     await page.setViewportSize({ width: 1440, height: 2000 }); // the whole card in its picture
     await playWingPlans(page, proposed);
@@ -184,23 +184,21 @@ test.describe("pictured", () => {
     await box.press("Enter");
     const card = chat.getByTestId("plan-card").last();
     await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
-    const message = card.getByTestId("run-message").locator("p").first();
-    await expect(message).toHaveText(proposed.ask);
-    await expect(message.locator("mark")).toHaveText(["Add", "2", "0-degree", "spar caps", "check"]);
-    await expect(message.locator("u")).toHaveText(["near the root", "3000"]);
-    await expect(card.getByTestId("run-values-differs")).toContainText("“near the root” changed nothing: this plan adds the plies from the root to the tip");
-    await expect(card.getByTestId("run-values-before")).toContainText("ross weight 2700 N"); // the message names a gross weight, so the wing's own is open
-    await expect(card.getByTestId("run-values-example")).toBeHidden();
-    await expect(card.getByTestId("run-values-library")).toBeHidden();
+    await expect(card.getByTestId("run-message")).toHaveText(proposed.ask);
+    const [changed] = proposed.run_card.changes;
+    await expect(card.getByTestId("run-changes")).toContainText(changed.what);
+    await expect(card.getByTestId("run-changes").locator("dd")).toHaveText([/0°?.*along the whole half span/, /^was .*along the whole half span/]);
+    await expect(card.getByTestId("run-worked-at")).toContainText("ross weight 2700 N"); // the message names another: the run's own stands open
+    await expect(card.getByTestId("run-rest").locator("dl")).toBeHidden();
+    await expect(card.getByTestId("run-check")).toHaveText("Check these against your message before you approve.");
     await expect(card.getByTestId("plan-also-uses")).toHaveCount(0);
     await expect(card.getByTestId("plan-check-message")).toHaveCount(0);
     expect(bannedIn(await card.innerText())).toEqual([]);
     await card.scrollIntoViewIfNeeded();
     await shoot(card, "wing-plan-run-card");
-    await card.getByTestId("run-folded-example").locator("summary").click();
-    await expect(card.getByTestId("run-values-example")).toContainText("Half span 2 m");
-    await card.getByTestId("run-folded-fixed").locator("summary").click();
-    await expect(card.getByTestId("run-values-library")).toContainText("E1 158.51 GPa");
+    await card.getByTestId("run-rest").locator("summary").click();
+    await expect(card.getByTestId("run-rest")).toContainText("Half span 2 m");
+    await expect(card.getByTestId("run-rest")).toContainText("E1 158.51 GPa");
   });
 
   test("a wing's change the engine cannot make is refused with its reason, and nothing changes (ADR-0144, step 5)", async ({ page }) => {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planCase, planCount, planDrawing, planPastJobs, runCard, runLists, stepsToReport, stepViews, unreadBeside, type PlanProgress } from "../lib/plan-steps";
+import { planCase, planCount, planDrawing, planPastJobs, runCard, runLists, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
 import { readPlanApproval, readPlanOutput, type JobStatus } from "../lib/studio-api";
 import type { QaReading } from "../lib/plan-qa";
 
@@ -124,16 +124,17 @@ test("a part's plan says what the run also uses and what the message says that i
   assert.deepEqual(runLists(readPlanOutput({ ...planner("part-plan-run-lists"), also_uses: [{ how: "a new way", says: "A value" }] }))?.uses, ["A value"]);
 });
 
-test("a wing's card holds the message whole, its values by where they came from, and none where the pieces are not the message (ADR-0251 amendment 2)", () => {
-  const kept = planner("wing-plan-run-card"), plan = readPlanOutput(kept), said = runCard(plan)!;
-  assert.equal(said.pieces.map((p) => p.text).join(""), plan.ask);
-  assert.deepEqual(said.groups.map((g) => g.how), ["differs", "plan", "message", "change", "before"]);
-  assert.deepEqual(said.folded.map((f) => f.groups.map((g) => g.how)), [["example"], ["library", "software"]]);
-  assert.equal(said.groups.concat(...said.folded.map((f) => f.groups)).reduce((n, g) => n + g.rows.length, 0), kept.run_card.uses.length);
-  assert.equal(readPlanOutput({ ...kept, ask: `${kept.ask} now` }).run_card, null);
-  assert.equal(readPlanOutput({ ...kept, run_card: { ...kept.run_card, uses: [{ how: "a new way", what: "A", value: "B" }] } }).run_card?.uses[0].how, "plan");
-  // words the run took a value from are not also said to be left out; words it took nothing from keep their reason
-  const unread = [{ quote: "Add 2 0-degree plies", reason: "not_offered" as const }, { quote: "a gross weight of 3000 N", reason: "not_offered" as const }];
-  assert.deepEqual(unreadBeside({ ...plan, unread }).map((u) => u.quote), ["a gross weight of 3000 N"]);
+test("a wing's card says what the plan changes with the value before it, what the run is worked at, and counts the rest (ADR-0251 amendment 2)", () => {
+  const kept = planner("wing-plan-run-card"), said = runCard(readPlanOutput(kept))!, card = kept.run_card;
+  assert.deepEqual(said.changes, card.changes);
+  assert.equal(said.none, null);
+  assert.deepEqual(said.workedAt.map((r) => r.what), ["Flight loads", "Strength check", "Ply material"]);
+  const n = card.rest.flatMap((r: { values: string[] }) => r.values).length;
+  assert.equal(said.rest?.summary, `Everything else this run uses (${n} values)`);
+  for (const r of [...card.worked_at, ...card.rest]) assert.ok([...said.workedAt, ...said.rest!.rows].some((row) => row.what === r.what && row.value === r.values.join(", ")));
+  // a row that cannot be read takes the whole card away, and never a line of it
+  assert.equal(readPlanOutput({ ...kept, run_card: { ...card, rest: [...card.rest, { what: "Air" }] } }).run_card, null);
+  assert.equal(readPlanOutput({ ...kept, run_card: { ...card, changes: [{ what: "Skins" }] } }).run_card, null);
+  assert.equal(runCard(readPlanOutput({ ...kept, run_card: { ...card, changes: [] } }))?.none, "Nothing. The wing stays as it is.");
   assert.equal(runCard(readPlanOutput(planner("part-plan-run-lists"))), null);
 });

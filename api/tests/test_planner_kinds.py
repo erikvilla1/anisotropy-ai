@@ -22,8 +22,9 @@ from sqlalchemy.exc import IntegrityError
 
 from anisotropy_engine.repair import RepairChange, RepairSweep, preview_change as preview_repair_change, repair_from_dict, sweep_repair
 from anisotropy_engine.repair.changes import STATED_PATHS, Stated
+from anisotropy_engine.wing import analyze_wing, wing_from_dict
 from anisotropy_engine.wing.changes import PlyChange, change_wing, preview_change
-from anisotropy_api import access
+from anisotropy_api import access, main
 from anisotropy_api import planner_kinds as kinds
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.planner import MAX_QUESTION
@@ -32,6 +33,7 @@ from anisotropy_api.main import ENQUEUE_HEADER, RUN_ID_HEADER, SOLVER_ABSENT, ST
 from anisotropy_api.records import STALE_REPAIR
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
+import wing_card_reader
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, service_token, token
 from conftest import TEST_URL, needs_test_database, instructions
 from memory_store import MemoryStore
@@ -637,7 +639,7 @@ def test_a_coupons_plan_is_kept_with_what_its_run_uses_and_leaves_out(kinds_api,
 
 
 @needs_test_database
-def test_a_wings_plan_is_kept_with_its_message_marked_and_every_value_its_run_is_sent(kinds_api, monkeypatch):
+def test_a_wings_plan_is_kept_with_the_values_its_run_is_sent_and_the_solver_is_sent_those(kinds_api, monkeypatch):
     """ADR-0251 amendment 2: the run card is on the plan the API answers and keeps, and the approval sends the check the changed wing alone."""
     ask = "Add 2 0-degree plies to the spar caps near the root and run the check at a gross weight of 3000 N"
     scripted(monkeypatch, plan(wing_step("add_plies", "Add 2 0-degree plies to the spar caps near the root", part="spar_caps", angle="0", count="2"),
@@ -646,15 +648,18 @@ def test_a_wings_plan_is_kept_with_its_message_marked_and_every_value_its_run_is
     pid = project(client, {"wing": capped()}, kind="wing")
     body = a_wing_plan(client, pid, ask).json()
     contract("wing-plan-run-card.json", body)
-    assert "".join(piece["text"] for piece in body["run_card"]["message"]) == ask
-    assert [piece["text"] for piece in body["run_card"]["message"] if piece["kind"] == "used"] == ["Add", "2", "0-degree", "spar caps", "check"]
     assert "also_uses" not in body and "not_used" not in body
-    assert any(u["how"] == "differs" and u["value"].endswith("from the root to the tip") for u in body["run_card"]["uses"])
+    [changed] = body["run_card"]["changes"]
+    assert changed["what"] == "Spar caps, all four" and changed["now"].endswith("along the whole half span")
     again = client.get(f"/v1/projects/{pid}/plans/{body['id']}").json()
     assert again["run_card"] == body["run_card"]
     approved = client.post(f"/v1/projects/{pid}/plans/{body['id']}/approve", json={"base": body["base"]})
     assert approved.status_code == 200, approved.text
     assert approved.json()["project"]["content"]["wing"] == kinds.changed_wing(capped(), body["steps"])
+    with kinds_api.engine.connect() as connection:
+        described = connection.execute(text("SELECT inputs FROM jobs ORDER BY started_at DESC LIMIT 1")).scalar_one()
+    wrong, n = wing_card_reader.wrong_in(body["run_card"], *wing_from_dict(described["description"]))
+    assert wrong == [] and n > 60, "the check's job holds the card's own values"
 
 
 @needs_test_database
@@ -718,8 +723,12 @@ def test_a_wing_worked_by_hand_answers_the_routes_own_answer_and_needs_no_solver
     client = kinds_api.client
     pid = project(client, {"wing": capped()}, kind="wing")
     body = a_wing_plan(client, pid, ask).json()
+    worked = []
+    monkeypatch.setattr(main, "analyze_wing", lambda stated, envelope: worked.append((stated, envelope)) or analyze_wing(stated, envelope))
     done = client.post(f"/v1/projects/{pid}/plans/{body['id']}/approve", json={"base": body["base"]})
     assert done.status_code == 200, done.text
+    wrong, n = wing_card_reader.wrong_in(body["run_card"], *worked[0])
+    assert wrong == [] and n > 60, "the hand calculation is given the card's own values"
     [run] = done.json()["runs"]
     wing = done.json()["project"]["content"]["wing"]
     direct = client.post("/v1/wings/analyze", json={"wing": wing}).json()

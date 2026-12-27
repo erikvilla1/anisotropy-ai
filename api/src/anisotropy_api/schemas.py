@@ -2519,27 +2519,29 @@ class PlanAlsoUses(Contract):
     says: str
 
 
-class PlanMessagePiece(Contract):
-    """A piece of the engineer's message as a plan's card shows it (ADR-0251 amendment 2): `used`, words the run took a value from; `noted`, a
-    number, a named condition or a word limiting a change it took nothing from; `plain`, any other words. The pieces put together are the message."""
+class PlanRunChange(Contract):
+    """A value of the run that a plan changes, as the wing it leaves has it (`now`) and as it was; none where one side has no such value."""
 
-    kind: Literal["used", "noted", "plain"]
-    text: str
-
-
-class PlanRunValue(Contract):
-    """Values a plan's run is sent, under what they are, and where they came from (`run_card.HOW`)."""
-
-    how: Literal["differs", "plan", "message", "change", "before", "example", "library", "software"]
     what: str
-    value: str
+    now: str | None
+    was: str | None
+
+
+class PlanRunValues(Contract):
+    """Values a plan's run is sent, under what they are."""
+
+    what: str
+    values: list[str]
 
 
 class PlanRunCard(Contract):
-    """What a plan's card says of its run before the approval: the message in pieces, and every value the run is sent."""
+    """What a plan's card says of its run before the approval (ADR-0251 amendment 2), read from what the run is sent: each value the plan changes,
+    why no run takes what it leaves (`stops`), the loads and conditions the run is worked at, and every other value."""
 
-    message: list[PlanMessagePiece]
-    uses: list[PlanRunValue]
+    changes: list[PlanRunChange]
+    stops: str | None = None
+    worked_at: list[PlanRunValues]
+    rest: list[PlanRunValues]
 
 
 class ReadingRequest(Contract):
