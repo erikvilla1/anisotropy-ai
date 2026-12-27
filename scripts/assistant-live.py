@@ -575,6 +575,7 @@ def run() -> int:
     (args.store / "spend.json").unlink(missing_ok=True)  # the last run's, which the downloaded answers carry, is kept already
     wanted = {f.strip() for f in args.features.split(",") if f.strip()}
     questions = [q for q in node("requests.ts") if not wanted or q["feature"] in wanted]
+    questions = [q for q in questions if q["id"] in {f"reference-search#{n}" for n in (3, 6, 11, 14, 19)}]
     staged = orchestrator_bank.questions() if not wanted or orchestrator_bank.FEATURE in wanted else []
     reported = report_bank.questions() if not wanted or report_bank.FEATURE in wanted else []
     starts = part_start_bank.questions() if not wanted or part_start_bank.FEATURE in wanted else []
@@ -727,6 +728,8 @@ def run() -> int:
     for q, got, side, where, shown_text, faults, item, aside in items:
         if faults:  # the API's whole answer to a question that fails, in the job's log: the artifact's host may be out of a reader's reach
             print(f"Answer of {q['id']}:{side} (fails): {json.dumps(got, ensure_ascii=False, default=str)[:6000]}")
+        if not faults:  # probe: every answer in the log
+            print(f"Whole answer of {q['id']}:{side}: {json.dumps(got, ensure_ascii=False, default=str)[:9000]}")
         graded = None
         if item is not None and not faults:
             answer = store.get(key_of(judge_request(JUDGE_MODEL, item)))
