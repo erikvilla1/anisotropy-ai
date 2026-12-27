@@ -142,8 +142,8 @@ def test_the_repairs_sections_are_read_but_kept_out_of_a_coupons_search():
     # ADR-0140: the bond followed until it lets go added Section 12, which names `repair_bond.py`; ADR-0141: the plies
     # damaged beside it added Section 13, which names `repair_plies.py`; ADR-0195: the strip gripped at its ends added 11.7;
     # ADR-0200: the patch's plies parting from each other added 13.5; ADR-0203: a ply whose shear yields and softens, 13.6;
-    # ADR-0141 amendment 3: the panel without its repair, 13.7
-    assert len(slice_sections) == 23 and all(name.startswith(("fea:11-the-repair-s-slice-in-calculix",
+    # ADR-0141 amendment 3: the panel without its repair, 13.7; its amendment 14: the load from its low to its high, 13.9
+    assert len(slice_sections) == 24 and all(name.startswith(("fea:11-the-repair-s-slice-in-calculix",
                                                               "fea:12-a-repair-s-bond-followed-to-failure",
                                                               "fea:13-a-repair-s-plies-damaged-beside-its-bond"))
                                              for name in slice_sections)
@@ -266,6 +266,7 @@ REPAIR_ASKS = {
     # the repair carried until it cannot hold the load (ADR-0141)
     "why do the 90 degree plies crack first": "repairs:how-the-plies-damage-and-what-the-load-a-repair-carries-means",
     "why does the largest load move with the mesh": "repairs:how-the-plies-damage-and-what-the-load-a-repair-carries-means",
+    "why is a low and a high load given for a value that was not measured": "fea:13-a-repair-s-plies-damaged-beside-its-bond-13-9-the-load-from-its-low-to-its-high-where-a-value-was-not-measured",
     "what is a matrix crack": "repairs:how-the-plies-damage-and-what-the-load-a-repair-carries-means",
     "why does it carry more than the first ply failure load": "repairs:how-the-plies-damage-and-what-the-load-a-repair-carries-means",
 }

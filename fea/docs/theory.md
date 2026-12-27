@@ -958,16 +958,6 @@ Four things keep the loads from being settled values, and the run counts them at
 
 Where the first softening, or a first in the order, is a break (the fibres' or a woven ply's weft's), the run says where it is and that the load it begins at is not known from this model: a break begins where its most strained point reaches the strength (Section 13.2), and at a corner or the end of a cut that strain grows as the mesh is refined, so the load falls with the mesh without a limit. The load the slice carries is still given; a break's place in the order only says it had begun by the load held at which it was first seen. The words are `BREAK_BEGINS_WORDS`, and a break's entries in the order (`failure_order`) carry `known` false.
 
-Where the repair states a low and a high for a value nobody measured, such as an adhesive's fracture energy, the load is worked at both (ADR-0141 amendment 14). Beside the repair as stated, $`P_s`$, the same repair is carried with every such value at its low, then with every one at its high, and, where two or more have a range, with each alone at its low. Every run is on elements no longer than the stated one's, so a load does not move because its mesh was coarser. The low load is the lowest any run held and the high load the highest, whichever values gave it, since a weaker value can hold more. The values decide the load where
-
-```math
-\frac{P_\text{high} - P_\text{low}}{P_s} > 0.05
-```
-
-and the low load is then the one to go by until the value is measured; of several values, the one whose own low moves the load most is named. The run at the low values counts even where its time ended it, as the least they are known to hold; without that run no low load is given. The earliest load at which the patch starts to come off, and the earliest first softening, are taken over every run. Two runs go at a time, within the one time the job is given. The ends are read by `at_ends`, and the loads are computed by `range_of` and said by `range_words`.
-
-<!-- code: at_ends, range_of, range_words -->
-
 ### 13.5 The patch's plies parting from each other
 
 Where the repair says the patch's plies may part (ADR-0200), the slice is cut along every line the engine gives for it (`engine/docs/theory.md`, Section 17): between every two of the patch's plies and cover plies that lie one on the other, or only between groups. Every node on such a line gets a twin; the elements above the line take the twins, the elements below keep the nodes, and each node and its twin are a pair as the bond's are (Section 12.2), with no gap between them and Simpson's weights along each element's edge. A line's last node, where it ends, is split as well and held by its own pair. The pairs of the plies follow the law the repair states, its stiffness in peel and in shear as stated or, left out, fifty times the plies' modulus through their thickness, and their shear modulus through it, over the thickness beside the line (`engine/docs/theory.md`, Section 17; ADR-0200 amendment 1); the bond's pairs follow the adhesive's. One model holds both, each pair on its own law: the six numbers of the law are kept as arrays, one value a pair, and the index, the tractions and the damage of Section 12.1 are worked pair by pair. The cut, the law and the laws for each pair are computed by `split_interfaces`, `interface_law` and `PairLaws`.
@@ -1033,6 +1023,18 @@ On a $`[0/90]_s`$ strip held flat and gripped with a gauge, the panel without it
 A push is refused, as in Section 12.5: the run follows a pull alone. So is a laminate that is not balanced (ADR-0141 amendment 12). Every slice of a repair keeps the laminate from shearing in its plane, which a balanced laminate does by itself (the hand calculation lets it shear); one with more plies at an angle than at its opposite would need a shear force along the panel's sides that nothing gives, and shears instead. Kept from it, plies all at 45° read 70 % stiffer and stronger than they are. A laminate counts as unbalanced where that keeps it more than 1 % stiffer, $`(A_{11} - A_{12}^2 / A_{22})\, a_{11} > 1.01`$ with $`\mathbf{a} = \mathbf{A}^{-1}`$; the elastic answers say it beside them. An unbalanced patch on a balanced laminate is carried: the laminate round it holds it.
 
 A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is stated, and the plies' counts leave it out. The laminate's own plies never part from each other, so a laminate that splits between its plies at a ledge is not seen, and the patch's plies part only where the repair says they may. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). A ply's shear yields and softens only where its repair says, and only in the run that follows the plies: the hand calculation, the elastic solve and the bond run keep it linear, and no ply's shear unloads along any line but its own. Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
+
+### 13.9 The load from its low to its high, where a value was not measured
+
+Where the repair states a low and a high for a value nobody measured, such as an adhesive's fracture energy, the load is worked at both (ADR-0141 amendment 14). Beside the repair as stated, $`P_s`$, the same repair is carried with every such value at its low, then with every one at its high, and, where two or more have a range, with each alone at its low. Every run is on elements no longer than the stated one's, so a load does not move because its mesh was coarser. The low load is the lowest any run held and the high load the highest, whichever values gave it, since a weaker value can hold more. The values decide the load where
+
+```math
+\frac{P_\text{high} - P_\text{low}}{P_s} > 0.05
+```
+
+and the low load is then the one to go by until the value is measured; of several values, the one whose own low moves the load most is named. The run at the low values counts even where its time ended it, as the least they are known to hold; without that run no low load is given. The earliest load at which the patch starts to come off, and the earliest first softening, are taken over every run. Two runs go at a time, within the one time the job is given. The ends, the loads and the words that say them are computed by `at_ends`, `range_of` and `range_words`.
+
+<!-- code: at_ends, range_of, range_words -->
 
 ## 14. A plate followed as its shape changes (`large_displacement.py`)
 
