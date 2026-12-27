@@ -15,9 +15,10 @@ test("a bolted joint's load is said with every bolt it is on, as the engineer st
   const rows = bolted("rows");
   assert.equal(boltedLoadTaken(rows.table, rows.report), "3,000 lb/in taken as the load on the whole joint, all its bolts and both outer plates together.");
   const half = bolted("half"); // stated whole, answered on half: 1,400 N and not the 700 N of the half
-  assert.equal(boltedLoadTaken(half.table, half.report), "1,400 N taken as the load on the whole joint, one line of 3 bolts and both outer plates together. The answer gives loads on half of it.");
+  assert.equal(boltedLoadTaken(half.table, half.report), "1,400 N taken as the load on the whole joint, one line of 3 bolts and both outer plates together: 466.667 N on each bolt on average, through both its shear planes. The answer gives loads on half of it.");
   const force = bolted("force"), of = (applied: object, more: Partial<BoltedReport> = {}) => boltedLoadTaken({ ...force.table, applied }, { ...force.report, ...more });
-  assert.equal(of({ force: 12000 }), "12,000 N taken as the load on the whole joint, all 5 bolts together.");
+  assert.equal(of({ force: 12000 }), "12,000 N taken as the load on the whole joint, all 5 bolts together: 2,400 N on each bolt on average.");
+  assert.equal(of({ force: 60000 }, { shear: "double" }), "60,000 N taken as the load on the whole joint, all 5 bolts and both outer plates together: 12,000 N on each bolt on average, through both its shear planes.");
   assert.equal(of({ load: 120 }), "120 N/mm taken as the load on the whole joint, all 5 bolts together.");
   assert.equal(of({ force: 3000, strip: 28 }, { strip: { width: 28, across: [1], whole: false } }), "3,000 N taken as the load on each 28 mm of the joint's width, all the bolts in it together.");
 });
@@ -29,9 +30,14 @@ test("one bolt: said where it has two shear planes, or where nobody said that it
   assert.equal(boltedLoadTaken({ ...table, rows: [{}], applied: { force: 10000 } }, { ...one, one_line: true }), "10,000 N taken as the load on the whole joint, taken as one bolt.");
 });
 
-test("nothing is said of a load nobody stated, nor of loads stated on each bolt, which are listed by name", () => {
+test("nothing is said of a load nobody stated; loads stated on each bolt are said with the whole load they make", () => {
   const loads = bolted("loads"), none = bolted("force");
-  assert.equal(boltedLoadTaken(loads.table, loads.report), null);
+  const at = (bolts: number[], shear: "single" | "double", count = 2) => boltedLoadTaken({ ...loads.table, rows: bolts.map((bolt_load) => ({ bolt_load, bolts: count })) },
+    { ...loads.report, shear, strip: { width: null, across: [], whole: false }, one_line: undefined, rows: bolts.map(() => ({ ...loads.report.rows[0], bolts: count })) });
+  assert.equal(at([12000, 12000, 12000], "single"), "12,000 N taken as the load on each bolt: 72,000 N on the whole joint, all 6 bolts together.");
+  assert.equal(at([12000, 12000, 12000], "double"), "12,000 N taken as the load on each bolt, through both its shear planes together: 72,000 N on the whole joint, all 6 bolts together.");
+  assert.equal(at([12000, 9000], "single"), "The loads stated on the bolts are taken as the load on each bolt of their row: 42,000 N on the whole joint, all 4 bolts together.");
+  assert.equal(at([12000], "single", 1), null);
   assert.equal(boltedLoadTaken(none.table, none.report), null);
   const values = boltedValues(loads.table, loads.report).map((r) => `${r.is}: ${r.value}`);
   assert.ok(values.includes("Row 1: load on each bolt: 4,600 N") && values.includes("Row 3: load on each bolt: 3,500 N") && values.includes("Bolts in each row: 1"), values.join("\n"));

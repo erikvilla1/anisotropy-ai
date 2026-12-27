@@ -20,7 +20,7 @@ const num = (value: unknown): number | null => (typeof value === "number" ? valu
  * answer goes through values of, which is then not said as one number. */
 export function boltedLoadTaken(table: BoltedTable, report: BoltedReport, varies: Varies = {}): string | null {
   const applied = (table.applied ?? {}) as Record<string, unknown>, load = num(applied.load), force = num(applied.force), strip = num(applied.strip);
-  if (load === null && force === null) return null;
+  if (load === null && force === null) return varies.load ? null : boltLoadsTaken(table, report, varies);
   const units = report.units, patch = report.kind === "patch", double = report.shear === "double", onStrip = load === null && strip !== null && report.strip.width !== null;
   const counted = report.strip.width === null || report.one_line || report.strip.whole; // else the bolts across the whole width are not told
   const count = !varies.bolts && counted ? report.rows.reduce((sum, r) => sum + r.bolts, 0) : null;
@@ -33,7 +33,23 @@ export function boltedLoadTaken(table: BoltedTable, report: BoltedReport, varies
     : report.one_line ? `one line of ${count} bolts${side}${plates}` : `all ${count} bolts${side}${plates}`;
   const together = count === 1 && !(double && !patch) ? "" : " together";
   const on = onStrip ? `each ${withUnit(shown(strip!, 6), unitText(units.length))} of the ${patch ? "patch" : "joint"}'s width` : `the whole ${patch ? "patch" : "joint"}`;
-  return `${said} taken as the load on ${on}, ${all}${together}.${report.half ? " The answer gives loads on half of it." : ""}`;
+  // what that makes on each bolt, however the load was worded: a load given for each bolt, row or plane and taken for another shows here
+  const whole = varies.load || onStrip ? null : load === null ? force : report.at?.what === "applied" && report.strip.whole ? report.at.force ?? null : null;
+  const each = count !== null && count > 1 && whole !== null ? `: ${withUnit(shown(whole / count, 6), unitText(units.force))} on each bolt on average${double ? ", through both its shear planes" : ""}` : "";
+  return `${said} taken as the load on ${on}, ${all}${together}${each}.${report.half ? " The answer gives loads on half of it." : ""}`;
+}
+
+/** Of a joint whose load is stated on its bolts: what each carries, through how many shear planes, and the whole load it makes. Null for one bolt in single shear. */
+function boltLoadsTaken(table: BoltedTable, report: BoltedReport, varies: Varies): string | null {
+  const loads = (Array.isArray(table.rows) ? table.rows as { bolt_load?: number }[] : []).map((r) => num(r.bolt_load)), stated = loads.filter((v) => v !== null);
+  if (!stated.length) return null;
+  const double = report.shear === "double", counted = !varies.bolts && (report.strip.width === null || report.one_line || report.strip.whole), every = stated.length === report.rows.length;
+  const count = counted ? report.rows.reduce((sum, r) => sum + r.bolts, 0) : null;
+  if (count === 1 && !double) return null;
+  const force = (v: number) => withUnit(shown(v, 6), unitText(report.units.force)), alike = every && stated.every((v) => v === stated[0]);
+  const planes = double ? ", through both its shear planes together" : "", on = `the whole ${report.kind === "patch" ? "patch" : "joint"}`;
+  const total = every && count !== null ? `: ${force(stated.reduce((sum, v, k) => sum + v * report.rows[k].bolts, 0))} on ${on}, ${count === 1 ? "its one bolt" : `all ${count} bolts together`}` : "";
+  return `${alike ? `${force(stated[0])} taken as the load on each bolt` : "The loads stated on the bolts are taken as the load on each bolt of their row"}${planes}${total}.`;
 }
 
 const OUTER = [/\b(strap)s?\b/i, /\b(doubler)s?\b/i, /\b(splice plate)s?\b/i, /\b(patch)(?:es)?\b/i, /\b(plate)s?\b/i, /\b(skin)s?\b/i];

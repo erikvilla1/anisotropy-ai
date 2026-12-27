@@ -181,7 +181,7 @@ def test_the_bolted_plan_goes_back_or_asks_and_the_answer_settles_it():
     assert "state it as rows.all.bolt_load" in " ".join(each.reasons) and each.asking == "Is 12 kN the load on the whole joint, all 6 bolts together, or on each bolt?"
     assert bolted("Each bolt carries 12 kN.", *joint, said("rows.all.bolt_load", "12", "kN")).ok
     unclear = bolted("The first row takes 12 kN.", *joint, said("applied.force", "12", "kN"))
-    assert unclear.ok and unclear.question == "Is 12 kN the load on the whole joint, all 6 bolts together, or on each row? If only some of them carry it, give the load on the whole joint." and not unclear.steps  # asked at once, with no second try
+    assert unclear.ok and unclear.question == "Is 12 kN the load on the whole joint, all 6 bolts together, on each row, or on each bolt? If only some of them carry it, give the load on the whole joint." and not unclear.steps  # asked at once, with no second try
     whole = bolted("The first row takes 12 kN.", *joint, said("applied.force", "12", "kN"), after=" The whole joint")
     assert whole.steps and whole.question is None
     one = bolted("The first row takes 12 kN.", *joint, said("applied.force", "12", "kN"), after=" On each bolt")
@@ -250,7 +250,8 @@ def then(words, table, load="12", after=""):
 
 @pytest.mark.parametrize(("words", "table", "load"), [
     ("Now each bolt carries 12 kN.", "single", 72000), ("Now every fastener takes 12 kN.", "single", 72000), ("Now the load is 12 kN per bolt.", "single", 72000), ("Raise the load to 12 kN per bolt.", "single", 72000),
-    ("Now each row carries 12 kN.", "single", 36000), ("Now the load is 12 kN per row.", "single", 36000), ("Now each bolt carries 12 kN.", "double", 72000), ("Now each row carries 12 kN.", "double", 36000),
+    ("Now each row carries 12 kN.", "single", 36000), ("Now the load is 12 kN per row.", "single", 36000), ("Now each bolt carries 12 kN through both its shear planes.", "double", 72000), ("Now each row carries 12 kN through both shear planes together.", "double", 36000),
+    ("Now each bolt carries 12 kN at each shear plane.", "double", 144000), ("Now the load is 12 kN per bolt per shear plane.", "double", 144000),
     ("Now the joint carries 12 kN.", "double", 12000), ("Now all the bolts carry 12 kN.", "single", 12000), ("Now the middle plate carries 12 kN.", "double", 12000),
     ("Now each strap carries 12 kN.", "half", 24000), ("Now each half of the joint carries 12 kN.", "half", 24000), ("Now the load is 12 kN.", "half", 24000)])
 def test_a_plain_whole_phrase_is_worked_to_the_right_load(words, table, load):
@@ -267,7 +268,7 @@ def test_a_plain_whole_phrase_is_worked_to_the_right_load(words, table, load):
         "Now the bolt nearest the end carries 12 kN.", "Now bolt A takes 12 kN.", "Now a fastener sees 12 kN.", "Now 12 kN goes through the corner fastener.", "Now the row takes 12 kN.", "Now the two end bolts carry 12 kN.",
         "Now two of the bolts carry 12 kN.", "Now the outer rows carry 12 kN.")),
     *((words, "double") for words in (
-        "Now each bolt carries 12 kN per shear plane.", "Now each bolt carries 12 kN on each side.", "Now each bolt passes 12 kN into each strap.", "Now each strap takes 12 kN from each bolt.", "Now each side of every bolt sees 12 kN.",
+        "Now each bolt carries 12 kN on each side.", "Now each bolt passes 12 kN into each strap.", "Now each strap takes 12 kN from each bolt.", "Now each side of every bolt sees 12 kN.",
         "Now each bolt carries 12 kN, and that is at each plane.", "Now the load on each strap is 12 kN per row.", "Now each shear plane carries 12 kN.", "Now the upper cover plate carries 12 kN.", "Now a strap takes 12 kN.",
         "Now 12 kN goes into the lower strap.", "Now the outer plate sees 12 kN.", "Now either strap carries 12 kN.")),
     ("Now each bolt carries 12 kN.", "half")])
@@ -286,13 +287,51 @@ def test_the_reply_settles_which_part_and_which_plane(words, table, reply, load)
     assert then(words, table, after=reply) == load
 
 
+@pytest.mark.parametrize(("words", "table"), [
+    *((words, "single") for words in (
+        "Now the load per row is 12 kN, per bolt.", "Now each row carries 12 kN (per bolt).", "Now each row carries 12 kN. Both bolts see that.", "Now each row carries 12 kN, bolt by bolt.", "Now each row takes 12 kN, on every hole.",
+        "Loads per bolt. Each row carries 12 kN.")),
+    *((words, "double") for words in (
+        "Now each bolt carries 12 kN.", "Now each row carries 12 kN.", "Now each strap carries 12 kN, per bolt.", "Now the load per strap is 12 kN, per bolt.", "Now each bolt carries 12 kN at each interface.", "Now each bolt carries 12 kN per interface.",
+        "Now each bolt carries 12 kN in single shear.", "Now each bolt carries 12 kN per cut.", "Now each bolt carries 12 kN per shear section.", "Now each bolt carries 12 kN, above and below the middle plate.", "Now each bolt carries 12 kN, top and bottom.",
+        "Now each bolt carries 12 kN. Check with that on each shear plane.", "Now each bolt carries 12 kN. Does the joint hold that per shear plane?", "I give loads per shear plane. The joint stays as it is. Each bolt now carries 12 kN.",
+        "Now each bolt carries 12 kN through both shear planes, 12 kN in each.", "Now the middle bolt carries 12 kN at each shear plane."))])
+def test_a_bolts_load_in_double_shear_and_a_bolt_beside_a_row_or_strap_are_asked_with_every_reading(words, table):
+    asked = bolted(words, said("applied.force", "12", "kN"), table=LATER[table])
+    assert asked.question and not asked.steps
+    assert "or on each bolt" in asked.question if table == "single" else "through both its shear planes" in asked.question and "at each shear plane" in asked.question
+
+
+@pytest.mark.parametrize("reply", ["Only one bolt.", "Just one bolt.", "One bolt.", "On one bolt only.", "On a single bolt.", "One.", "Just the one bolt.", "One of them.", "Only one of the six bolts.", "1 bolt.", "Only one row.", "One bolt, both shear planes.", "Only one strap."])
+def test_one_bolt_said_to_our_question_is_never_every_bolt(reply):
+    for table in LATER:
+        for words in ("Now the middle bolt carries 12 kN.", "Now the middle row carries 12 kN.", "Now one bolt carries 12 kN.", *(("Now each bolt carries 12 kN.", "Now the top strap carries 12 kN.") if table != "single" else ())):
+            assert then(words, table, after=reply) == "asked", (table, words)
+    assert loads([said("applied.load", 7, "kN")], f"Now the top strap carries 7 kN. {HOLD} {reply}", {"middle": "load_in", "applied": {"load": 1}}, bonded=True).open
+
+
+def test_a_load_worked_out_says_what_it_stands_on():
+    line = lambda words, table, load="12", after="": bolted(words, said("applied.force", load, "kN" if "=" not in load else None), table=LATER[table], after=after).steps[0]["line"]  # noqa: E731
+    assert "6 bolts, 12 kN on each: 6 × 12 kN = 72 kN" in line("Now each bolt carries 12 kN.", "single") and "3 rows, 12 kN on each: 3 × 12 kN = 36 kN" in line("Now each row carries 12 kN.", "single")
+    assert "6 bolts, 12 kN on each, through both shear planes together: 6 × 12 kN = 72 kN" in line("Now each bolt carries 12 kN.", "double", after=" On each bolt through both its shear planes")
+    assert "6 bolts, 12 kN on each, at each of its two shear planes: 12 × 12 kN = 144 kN" in line("Now each bolt carries 12 kN.", "double", after=" On each bolt at each shear plane")
+    assert "2 straps, 12 kN on each: 2 × 12 kN = 24 kN" in line("Now each strap carries 12 kN.", "double", "= 2 * 12 kN")
+
+
+def test_a_working_of_the_model_is_held_to_the_words():
+    asked = lambda words, load, table="double": bolted(words, said("applied.force", load), table=LATER[table])  # noqa: E731
+    assert asked("Now each strap carries 12 kN, per bolt.", "= 2 * 12 kN").question and asked("Now 3 rows of 2 bolts, 12 kN per row, per bolt.", "= 3 * 12 kN", "single").question
+    planes = "Now each of the 6 bolts carries 12 kN at each shear plane."
+    assert "= 12 * 12 kN" in " ".join(asked(planes, "= 6 * 12 kN").reasons) and asked(planes, "= 2 * 6 * 12 kN").steps
+
+
 def test_a_whole_load_given_as_the_reply_is_the_one_stated():
     words = "Now each bolt carries 12 kN per shear plane."
     assert all("the message ends with 144 kN" in then(words, "double", after=reply) and then(words, "double", "144", reply) == 144000 for reply in ("144 kN", "144 kN in all"))
 
 
 def test_the_question_names_the_readings_with_the_load_each_makes():
-    planes = bolted("Now each bolt carries 12 kN per shear plane.", said("applied.force", "12", "kN"), table=LATER["double"]).question
+    planes = bolted("Now each bolt carries 12 kN.", said("applied.force", "12", "kN"), table=LATER["double"]).question
     assert planes == "Is 12 kN the load on the whole joint, all 6 bolts together, on each bolt through both its shear planes (72 kN in all), or on each bolt at each shear plane (144 kN in all)?"
     mixed = bolted("Now the bolts of each row carry 12 kN each.", said("applied.force", "12", "kN"), table=LATER["single"]).question
     assert mixed == "Is 12 kN the load on the whole joint, all 6 bolts together, on each row, or on each bolt?"
@@ -303,7 +342,7 @@ def test_a_load_stated_for_each_bolt_at_one_shear_plane_is_not_taken_as_all_the_
     ask = lambda load, unit="kN", after="": bp.check_bolted_plan(  # noqa: E731
         plan(step("describe", "Three rows of 2 bolts of 10 mm lap two 5 mm plates in double shear, 60 mm wide", [*joint, said("rows.all.bolt_load", load, unit)], True), step("answer", HOLD, question=HOLD, asks="failure")),
         SIX.replace("single", "double") + f"Each bolt carries 12 kN per shear plane. {HOLD}{after}", {})
-    assert ask("12").question and "= 2 * 12 kN" in " ".join(ask("12", after=" at each shear plane").reasons)
+    assert "= 2 * 12 kN" in " ".join(ask("12").reasons) and "= 2 * 12 kN" in " ".join(ask("12", after=" at each shear plane").reasons)
     assert ask("= 2 * 12 kN", "", " at each shear plane").steps and ask("12", after=" On each bolt through both its shear planes").steps
 
 
