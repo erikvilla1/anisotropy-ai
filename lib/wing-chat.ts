@@ -10,13 +10,14 @@ import {
   type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingFeReport, type WingMemberName, type WingPart, type WingReport, type WingRule,
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
-import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
+import { askedLevel, askForNumber, levelWords, namesLevel, type AskedLevel } from "./asked-level";
 import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { wingWorking, type ShownWorking, type WingFactors } from "./model-working";
 import { asksWorking } from "./result-working";
+import { wingOtherCase, wingOtherCaseLines } from "./wing-other-case";
 
 /** Every way the wing's chat answers a message; `wing-plan` is a change of plies and a run or an answer in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -38,7 +39,11 @@ export type ResultTopic = "verdict" | "which" | WingCheckName | "skin" | "web" |
  * neither, and the load it names. "Does the skin buckle?" of a skin that does not is answered No. */
 export type AskedVerdict = { so: "holds" | "fails" | "first" | null; level: AskedLevel };
 
-export type WingAsk =
+export type WingAsk = WingRead & {
+  /** The message as typed, which a question of another case than the wing worked is told by (ADR-0128 amendment 5). */
+  text?: string;
+};
+type WingRead =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
   | { route: "wing-change"; change: PlyChange | null; whole: boolean; problem: string | null; asks: boolean }
   // `decides`: the message asks whether the wing is safe, airworthy or may be signed off, which the engineer decides (ADR-0139)
@@ -230,6 +235,34 @@ function rulePart(text: string): WingPart | null {
 /** How a message is answered on the wing's page: a change of plies previewed, a question of the results, the design rules or the strengths
  * answered from the report, a question of why, how or which test answered from the reference pages, a command, or "not read". */
 export function readWingAsk(message: string): WingAsk {
+  const read = readOf(message);
+  return FROM_RESULT.has(read.route) ? { ...read, text: message } : read;
+}
+
+/** The routes that answer from the wing on the page, or offer a change of it. */
+const FROM_RESULT = new Set<WingRoute>(["wing-result", "wing-rules", "wing-strengths", "wing-reference", "wing-suggest", "wing-search"]);
+
+/** What is said of a question that names another case than the wing on the page, whatever reader took it; null where it names none. */
+export function wingElsewhere(ask: WingAsk, wing: WingDescription | null): WingSaid | null {
+  if (!wing || !ask.text || (ask.route === "wing-reference" && !ask.topic)) return null;
+  const other = wingOtherCase(ask.text, wing, ask.route !== "wing-rules" && ask.route !== "wing-strengths",
+    ask.route === "wing-result" && !!ask.verdict && namesLevel(ask.verdict.level));
+  if (!other) return null;
+  const words = wingOtherCaseLines(other, wing);
+  // a question of why keeps our pages' answer, without this wing's numbers beside it
+  return ask.route === "wing-reference" ? said("reference", "Answered from our reference pages", [words.lines[0]], { topic: ask.topic })
+    : said("other-case", words.heading, words.lines, { named: other.named });
+}
+
+/** A question a plan asks of the wing its own steps have changed: the change of plies it speaks of is in that wing already ("the lowest
+ * margin after adding 2 plies"), so it is no other case there. */
+export function readPlannedAsk(question: string): WingAsk {
+  const plies = /\b(?:(?:after|with|by|once|when|if|now\s+that)\s+)?(?:(?:the|you|we|i)\s+)?(?:(?:add|remov)(?:e|ed|es|ing)?|added|extra|new)\b[^,;?.]*\b(?:pl(?:y|ies)|layers?|change)\b(?:[^,;?.]*\b(?:skins?|webs?|spars?|caps?|span|root|tip)\b)?/gi;
+  const ask = readWingAsk(question);
+  return ask.text ? { ...ask, text: question.replace(plies, " ") } : ask;
+}
+
+function readOf(message: string): WingRead {
   const text = plain(message);
   // "what should I change?", "how do I make the wing pass?" (ADR-0165); "where should I add plies?" names no change, so it asks for one
   const change = changeOf(text), toTry = asksChangeToTry(message);
@@ -497,7 +530,7 @@ export function workingAgain(ask: WingAsk, last: WingSaid | null): WingSaid | nu
  * margin is at ultimate load; a load the question names is judged by the check's strength ratio, which is on the limit load. "Twice the
  * load" names neither limit nor ultimate, so it is answered only where both give one answer. `yes` null: the words ask neither, or the
  * load named cannot be compared (`unlike`). */
-function wingVerdict(asked: AskedVerdict | undefined, check: WingCheck, wing: WingDescription | null): { yes: boolean | null; fails: boolean; at: string | null; unlike: boolean } {
+function wingVerdict(asked: AskedVerdict | undefined, check: WingCheck, wing: WingDescription | null): { yes: boolean | null; fails: boolean; at: string | null; unlike: boolean; ask?: string } {
   const level = asked?.level, at = level && namesLevel(level) ? levelWords(level) : null;
   let fails = (check.margin_ultimate ?? 0) < 0, unlike = false;
   if (level && at) {
@@ -506,11 +539,11 @@ function wingVerdict(asked: AskedVerdict | undefined, check: WingCheck, wing: Wi
       : level.of === "proof" ? [proof === null ? null : level.times * proof] : level.of === "ultimate" ? [ultimate === null ? null : level.times * ultimate]
       : [level.times, ultimate === null ? null : level.times * ultimate];
     const failing = multiple.map((m) => (m === null || ratio === null ? null : ratio < m));
-    if (level.quantities.length || failing.some((f) => f === null || f !== failing[0])) unlike = true;
+    if (level.unread !== null || level.quantities.length || failing.some((f) => f === null || f !== failing[0])) unlike = true;
     else fails = failing[0]!;
   }
   const so = asked?.so ?? null;
-  return { yes: unlike || so === null || so === "first" ? null : so === "fails" ? fails : !fails, fails, at, unlike };
+  return { yes: unlike || so === null || so === "first" ? null : so === "fails" ? fails : !fails, fails, at, unlike, ...(level && askForNumber(level) ? { ask: askForNumber(level)! } : {}) };
 }
 
 /** The heading of a verdict at a load the question names, and the line beside it: at what multiple of limit load the check goes. */
@@ -518,8 +551,8 @@ function atLevel(v: ReturnType<typeof wingVerdict>, check: WingCheck, name: Wing
   const lead = v.yes === null ? "" : v.yes ? "Yes: " : "No: ";
   const words = `it ${v.fails ? "fails" : "holds"} at ${v.at}`;
   return { heading: v.unlike ? `Not compared at ${v.at}` : lead ? lead + words : capital(words),
-    line: check.strength_ratio === null ? "Nothing loads it in the cases run."
-      : `${CHECK_WORDS[name]} ${name.endsWith("buckling") ? "buckles the panel" : "reaches the ply's strength"} at ${shown(check.strength_ratio)} × limit load.` };
+    line: v.ask ?? (check.strength_ratio === null ? "Nothing loads it in the cases run."
+      : `${CHECK_WORDS[name]} ${name.endsWith("buckling") ? "buckles the panel" : "reaches the ply's strength"} at ${shown(check.strength_ratio)} × limit load.`) };
 }
 
 /** Whether a wing's core holds, by its check: the core's lowest margin in shear, said to hold only where the check's own words do not say
@@ -890,6 +923,8 @@ function strengthsAnswer(ask: Extract<WingAsk, { route: "wing-strengths" }>, rep
 /** The page's own answer to a message, from the engine's report: nothing here asks the API. A change is shown as read, before the API
  * previews it; a question of why answers with the reference pages the component fetches (`kind` "reference"). */
 export function wingAnswer(ask: WingAsk, report: WingReport | null, wing: WingDescription | null = null): WingSaid {
+  const elsewhere = report ? wingElsewhere(ask, wing) : null; // a question of another wing is not answered from this one
+  if (elsewhere) return elsewhere;
   switch (ask.route) {
     case "wing-change":
       if (!ask.change) return said(ask.asks ? "ask" : "refused", ask.asks ? "One question" : "Not a change the chat makes", [ask.problem ?? ""]);

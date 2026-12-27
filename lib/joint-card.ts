@@ -89,6 +89,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
     const row = joint.adherends[side], who = cap(name[side]);
     add(`${who}: modulus`, row.modulus, unit.modulus); add(`${who}: in-plane shear modulus`, row.shear_modulus, unit.modulus);
     add(`${who}: strength in tension`, row.tension_strength, unit.stress); add(`${who}: strength in compression`, row.compression_strength, unit.stress);
+    add(`${who}: length outside the overlap`, row.free_length, unit.length);
     layup(`${who}: layup`, row.layup); add(`${who}: ply thickness`, row.ply_thickness, unit.length);
     for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
     if (row.library) rows.push({ is: `${who}: ply`, value: "from the material library" });
@@ -104,10 +105,12 @@ export function valueRows(joint: JointTable): ValueRow[] {
   joint.adhesives.forEach((a, k) => {
     const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive"));
     add(`${who}: shear modulus`, a.shear_modulus, unit.stress); add(`${who}: thickness`, a.thickness, unit.length);
-    add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain);
+    add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain); add(`${who}: peel strength`, a.peel_strength, unit.stress); add(`${who}: modulus in tension`, a.tensile_modulus, unit.stress);
     add(`${who}: shear strain its load is asked at`, a.design_strain); if (typeof a.design_share === "number") rows.push({ is: `${who}: share of its plastic strain its load is asked at`, value: `${shown(100 * a.design_share, 6)} %` });
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);
+  joint.held?.forEach((h) => { add("Load along the joint, held", h.load, unit.load); add("Shear load, held", h.shear, unit.load); add("Load along the joint, held at a share of its elastic limit", h.load_share); add("Shear load, held at a share of its elastic limit", h.shear_share); });
+  add("Share of each thickness that shears with the bond", joint.transverse?.share);
   add("Temperature change", joint.temperature?.change, degrees); add("Cure temperature", joint.temperature?.cure, degrees); add("Service temperature", joint.temperature?.service, degrees);
   if (joint.check?.criterion) rows.push({ is: "Plies checked by", value: JOINT_CRITERIA[joint.check.criterion] });
   add("Interaction term f12*", joint.check?.f12_star);

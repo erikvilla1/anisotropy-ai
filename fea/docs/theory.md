@@ -974,6 +974,16 @@ A crack held at one load spreads from pair to pair over turns, and a crack betwe
 
 A crack at the point of closing may open under one way and close under the other, turn after turn, while nothing grows. Where the ways come back to those of two turns before, the damage grows under neither and the movement under the load is the same in both within 1 % (`FLIP_TOLERANCE`), the hold ends held, in the state whose ways its answer was solved with; the run counts such holds and the page gives their number (ADR-0141 amendment 4). Where the two differ by more, the hold turns on, and runs out of turns as any hold that does not settle.
 
+Plies that slip over each other can relieve the bond, so a slice whose plies may part can hold more than one whose plies are whole. The method makes no load up: when a crack runs along a glued stack held flat, the energy it frees over a unit length is
+
+```math
+\mathcal{G} = \frac{N^2}{2} \left( \frac{1}{S_\text{stack}} - \frac{1}{S_\text{both}} \right)
+```
+
+with $`N`$ the pull per unit width and $`S`$ the stiffness along the pull of the stack alone and of the stack with the strip under it, and at the load held it is the glue's fracture energy where the layers are whole, and no more than the glue's and what the plane between the layers spends as the crack passes where they slip (`tests/test_ply_damage.py`). But the extra load rests on the law stated between the plies. So a repair whose patch's plies may part is carried twice (ADR-0200 amendment 2): with them whole, then with them free to part up to the load the first held, and the lower of the two loads is given, with the state of the slice it is of. The load at which the patch starts to come off is the lower of the two runs' as well, since neither run is always the lower for it. It is computed by `run_lower` and `patch_off`.
+
+<!-- code: run_lower, patch_off -->
+
 ### 13.6 A ply whose shear yields and softens
 
 A fabric's resin carries its in-plane shear on a curve, not a line: it yields, hardens and softens long before any crack runs, and a ply kept linear there carries more than it can. A ply may say so (ADR-0203), in the form of Johnson's model of fabrics (Johnson, 2001) that Abaqus offers as its ply fabric material. The ply's effective shear stress is the undamaged one,
@@ -1017,6 +1027,18 @@ On a $`[0/90]_s`$ strip held flat and gripped with a gauge, the panel without it
 A push is refused, as in Section 12.5: the run follows a pull alone. So is a laminate that is not balanced (ADR-0141 amendment 12). Every slice of a repair keeps the laminate from shearing in its plane, which a balanced laminate does by itself (the hand calculation lets it shear); one with more plies at an angle than at its opposite would need a shear force along the panel's sides that nothing gives, and shears instead. Kept from it, plies all at 45° read 70 % stiffer and stronger than they are. A laminate counts as unbalanced where that keeps it more than 1 % stiffer, $`(A_{11} - A_{12}^2 / A_{22})\, a_{11} > 1.01`$ with $`\mathbf{a} = \mathbf{A}^{-1}`$; the elastic answers say it beside them. An unbalanced patch on a balanced laminate is carried: the laminate round it holds it.
 
 A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is stated, and the plies' counts leave it out. The laminate's own plies never part from each other, so a laminate that splits between its plies at a ledge is not seen, and the patch's plies part only where the repair says they may. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). A ply's shear yields and softens only where its repair says, and only in the run that follows the plies: the hand calculation, the elastic solve and the bond run keep it linear, and no ply's shear unloads along any line but its own. Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
+
+### 13.9 The load from its low to its high, where a value was not measured
+
+Where the repair states a low and a high for a value nobody measured, such as an adhesive's fracture energy, the load is worked at both (ADR-0141 amendment 14). Beside the repair as stated, $`P_s`$, the same repair is carried with each such value alone at its low and alone at its high, which finds the end at which it holds less: a thicker bond can lower the load as a weaker one does, so that end is never assumed. Where two or more have a range, it is then carried at every combination of their ends, up to 16, since the end at which one value holds less can change with another: a weak adhesive holds less between strong fibres and a strong one between weak fibres. Those at the ends found to hold less go first. Every run is on elements no longer than the stated one's, so a load does not move because its mesh was coarser. The low load is the lowest of the runs made, not a bound on what the ranges allow, and the high load the highest, whichever values gave it, since a weaker value can hold more. The values decide the load where
+
+```math
+\frac{P_\text{high} - P_\text{low}}{P_s} > 0.05
+```
+
+and the low load is then the one to go by until the value is measured; of several values, the one that moves the load most on its own is named. A run at the ends that hold less counts even where its time ended it, as the least they are known to hold; unless every one of those runs was carried no low load is given. A combination of the ends that was not carried, or was cut below the low load, is counted and said to be one that may hold less. Only the lows and the highs are carried, and a value between them may hold less. The earliest load at which the patch starts to come off, and the earliest first softening, are taken over every run. Two runs go at a time, within the one time the job is given. The ends, the runs, the loads and the words that say them are computed by `at_ends`, `corners`, `together`, `range_of` and `range_words`.
+
+<!-- code: at_ends, corners, together, range_of, range_words -->
 
 ## 14. A plate followed as its shape changes (`large_displacement.py`)
 

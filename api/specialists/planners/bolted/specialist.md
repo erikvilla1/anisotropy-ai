@@ -47,6 +47,8 @@ sentence puts its bolts in one line along the load. Bolts one behind another alo
 A thickness the sentence gives as half of the middle plate is stated as half_thickness, never doubled by you. A load per unit width is applied.load; a
 total force is applied.force, the width of the joint it is on is layout.width, and applied.width is the width of a strip where the force is said of each strip of the width. applied.width_is says which of the two a force's width is, joint or strip, only where the sentence says it. applied.on is half only where the sentence says that
 the load is on half of a symmetric joint, or that its answers are for one half; otherwise it is left out. A load the sentence asks for is not one it states.
+A load the sentence says each bolt carries is rows.all.bolt_load, never the joint's. A spacing given as the clear distance between holes, or a distance given from a hole's edge, is
+stated from centre to centre, as its working: with the hole's diameter, or half of it, added.
 The load on each bolt of a row is rows.<n>.bolt_load, and the part of the load a row takes rows.<n>.share, each where the sentence gives it, row by row from
 the end the load comes in at. stiffness.method is equal where the sentence says that the bolts share the load equally. concentration.method is none where it asks for the average stress
 on the net section with no concentration. A bolt written by its thread, M8 or M10, has that diameter in mm. What several plates share is stated once under members.all.
@@ -59,7 +61,9 @@ A question of what one input should be among several values, or of how the resul
 compared is not in the description. A question of how big one of these has to be, or how many are needed, for the load the sentence states, is one compare step too:
 its one entry has the path and the value needed, with no unit, and that value is not in the description. The paths are layout.pitch, layout.edge_distance, bolt.diameter, a member's
 thickness, rows.count and rows.all.bolts; how many bolts in all is rows.all.bolts, and where the sentence says no rows the description leaves rows.count out. A
-load factor or a factor of safety that the size must keep multiplies the load, as its working. The width a spacing is asked for across is layout.width. A question of how to change the joint, what would make it stronger, how to lower the load on its outer bolts, or
+load factor, a fitting factor, an impact factor and any other that raises the load multiplies the load, as its working, also where a factor of safety is stated beside it. A factor of safety the joint has to keep, whatever the sentence calls it, is safety.factor in the description, for a check,
+a size to be found and a design alike, as a number (150 % is 1.5, and so is 50 % more or a margin of 50 %; a limit on use of 0.7 is = 1 / 0.7): it multiplies no load and divides no strength. Of two of them it is the one that goes with the strengths the sentence gives, or else the
+larger. It is left out where the sentence says that the load or the strengths hold it already, or puts it on one part alone, and its words are then listed as not read. Every number the sentence writes is stated by one entry or listed as not read, also one the joint holds already. The width a spacing is asked for across is layout.width. A question of how to change the joint, what would make it stronger, how to lower the load on its outer bolts, or
 which input matters most, with no values to try, is one improve step.
 A sentence that leaves the layout to be decided (design a bolted patch, choose the rows, the size is up to you) is a describe step with what it does
 state, then one design step with the materials and sizes it offers as cases, then the answers it asks for. Values it offers to choose from are the

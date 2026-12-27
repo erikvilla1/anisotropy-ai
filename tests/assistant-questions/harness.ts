@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading } from "../../lib/studio-api";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
 import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
+import { otherCaseLines } from "../../lib/other-case";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
@@ -68,15 +69,16 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-wide-hole", "repair-unbalanced", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
-  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new"] as const;
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-wide-hole", "repair-unbalanced", "repair-range", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
+  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its bond
  * cannot hold the load, on two meshes, ADR-0141, and "repair-settled" the same settled on three, ADR-0141 amendment 7, and
  * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a break over the middle of the hole, amendment 15, "repair-wide-hole" a hole so wide that the whole
- * panel sets the load, amendment 13, and "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
+ * panel sets the load, amendment 13, "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12, and "repair-range" a patch on top whose adhesive's
+ * fracture energy in shear is stated from a low to a high, amendment 14; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
  * "cad-plate" a flat plate, "cad-tabs" a coupon with bonded tabs and "cad-open-hole" an open-hole coupon (ADR-0089 amendment 9);
  * `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149), then the wing's CAD assistant (page "cad-wing", the example wing; `routeWingCadAsk` in
@@ -93,9 +95,11 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * (`routeJointAsk` in `lib/joint-chat.ts`, amendment 2). Page "joint-new" is the same page with no joint stated, as a conversation about
  * one opens (amendment 31), and page "repair-new" the repair's with no repair stated (ADR-0136 amendment 10). Page "bolted", the
  * bolted joint's conversation holding four rows of bolts, and "bolted-new" with none stated (ADR-0236), plan every sentence with the API where a
- * model reads (`bolted-plan`) but a question of why, which our pages answer; with no model they say that nothing is read (`bolted-unread`). */
+ * model reads (`bolted-plan`) but a question of why, which our pages answer; with no model they say that nothing is read (`bolted-unread`).
+ * Pages "scarf" and "scarf-new" are the flush scarf's, with one held and with none (ADR-0243 amendment 2): no page shows one yet, so these ask the API's
+ * planner alone (`scarf-plan`), and `scarf-unread` is what is said with no model. */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
-  ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES, "joint-view", "bolted-plan", "bolted-unread"] as const;
+  ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES, "joint-view", "bolted-plan", "bolted-unread", "scarf-plan", "scarf-unread"] as const;
 /** The orchestrator's two calls (ADR-0191 amendment 1): a sentence listed as stages of agents ("stages"), and what a stage that waited
  * on a result does once it is there ("next"). No page takes them until the stage card is in the workspace, so they are no route of
  * `ALL_ROUTES` yet and their bank waits; `api/tests/test_orchestrator_bank.py` and the real-model run read it meanwhile. */
@@ -318,11 +322,11 @@ const WING_ANSWERS: Record<string, { report: WingReport; wing: WingDescription }
  * bonded on top, the flush example with its bond followed until it lets go (ADR-0140), and the same carried until its plies and its
  * bond cannot hold the load, on its own mesh and a finer one (ADR-0141), as the page holds them when a message is answered. */
 const repairFile = (name: string) => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf8"));
-const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string, settled = false): RepairHeld => {
+const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string, settled = false, finer = true): RepairHeld => {
   const found = repairFile(answer);
   return { repair: found.repair, report: found.report, slice: solve ? repairFile(solve).report : null, sliceStale: false, needs: found.needs,
     bond: bond ? repairFile(bond).report : null, bondStale: false, bondNeeds: found.bond_needs ?? null,
-    plies: plies ? repairFile(plies).report : null, pliesFiner: plies ? repairFile(`${plies}-finer`).report : null,
+    plies: plies ? repairFile(plies).report : null, pliesFiner: plies && finer ? repairFile(`${plies}-finer`).report : null,
     pliesSettle: plies && settled ? repairFile(`${plies}-settle`).report : null, pliesStale: false, pliesNeeds: found.ply_needs ?? null };
 };
 /** The example's own answer with its crack in the bond given a share of its strength (ADR-0141 amendment 10): the words are what is tried. */
@@ -354,10 +358,14 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
   "repair-middle-break": breaksOverHole(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-wide-hole": panelSets(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-unbalanced": unbalanced(repairHeld("example-answer")),
+  "repair-range": repairHeld("external-range-answer", undefined, undefined, "external-range-plies", false, false),
 };
 type BoltedAsk = { route: "general" | "bolted-plan" | "bolted-unread" };
 /** The bolted joint's page (ADR-0236): the values its conversation holds, as the API left them. */
 const BOLTED_HELD: Record<string, BoltedTable> = { "bolted-new": {}, bolted: JSON.parse(readFileSync("tests/fixtures/planner/bolted-rows.json", "utf8")).approved.bolted };
+type ScarfAsk = { route: "scarf-plan" | "scarf-unread" };
+/** A flush scarf's conversation (ADR-0243 amendment 2): the values it holds, as the API left them. */
+const SCARF_HELD: Record<string, Record<string, unknown>> = { "scarf-new": {}, scarf: JSON.parse(readFileSync("tests/fixtures/planner/scarf-slope.json", "utf8")).approved.scarf };
 /** The bonded joint's page (ADR-0184): the engine's answer to the example joint, as the page holds it when a message is answered. */
 const JOINT_HELD: { joint: JointTable; report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8"));
 /** The engine's answers to the example with a place asked for (amendment 4, `scripts/joint-fixtures.py`): a question at one of these
@@ -627,6 +635,10 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       const answer = aboutAnswer(routed.topic, text, { form: s.form, results: !!s.fields, readOnly: s.state.readOnly });
       return said("about", answer.title, answer.lines, { topic: routed.topic });
     }
+    case "other-case": { // as answerOtherCase in coupon-chat.tsx: what the result is for, and the change to say
+      const answer = otherCaseLines(routed.other, s.state.readOnly);
+      return said("said", answer.title, answer.lines);
+    }
     case "pull": { // as answerPull in coupon-chat.tsx: the pull's own numbers, spoken of as a model
       const words = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
       if (!words) return said("refused", "This model was not followed to failure");
@@ -772,9 +784,9 @@ export function workspaceAnswer(routed: WorkspaceAsk): Said {
 
 /** A talk: the earlier messages, then the question, each routed and answered on the same scene; the chat's own memory of the last
  * question and the element last spoken of is kept as the component keeps it (`thread` and `about` in coupon-chat.tsx). */
-export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk } {
+export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk | ScarfAsk } {
   const s = scene(question, modelReads);
-  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk } | null = null;
+  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk | ScarfAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
   let worked: WingSaid | null = null; // the wing's last answer with a working, which "show me the working" shows again (wing-chat.tsx, ADR-0160)
@@ -825,6 +837,12 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
         : said("said", "Not read", ["Sentences can't be read here right now, so nothing was worked. Try again later."]) };
       continue;
     }
+    if (question.page in SCARF_HELD) { // a flush scarf's conversation (ADR-0243 amendment 2)
+      const routed: ScarfAsk = { route: modelReads ? "scarf-plan" : "scarf-unread" };
+      last = { route: routed.route, routed, said: modelReads ? said("plan", "Planned with the scarf of the conversation")
+        : said("said", "Not read", ["Sentences can't be read here right now, so nothing was worked. Try again later."]) };
+      continue;
+    }
     if (question.page === "joint-new") { // no joint is held: a sentence is planned on none, and a question of the result is told so
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with no joint on the page") : routed.route === "joint-help" ? jointHelp() : NO_JOINT;
@@ -836,7 +854,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       if (view) { last = { route: "joint-view", said: said("said", `Opens ${view === "chat" ? "the chat" : view.toUpperCase()}`), routed: routeJointAsk(text, modelReads) }; continue; }
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
-        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text)
+        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text, JOINT_HELD.joint)
           : routed.route === "joint-place" ? jointAtPlace(text) : jointHelp();
       last = { route: routed.route, said: said(shown.kind, shown.heading, shown.lines, { asks: (shown as { asks?: string }).asks }), routed };
       continue;
@@ -950,7 +968,7 @@ function rules(question: Question, answer: Said): string[] {
  * the setup's proposals, or the answer in words to a question of why; a plan on a kept project (`plans`), a first draft (`drafts`), or a
  * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171, with the `damaged` part it holds, ADR-0237), or on the repair the page holds
  * (`repair-plans`, repair-chat.tsx: `{ask, repair}`, ADR-0144 build step 5). */
-export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans" | "joint-plans" | "bolted-plans";
+export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans" | "joint-plans" | "bolted-plans" | "scarf-plans";
   body: Record<string, unknown> };
 
 /** What the page sends a model for a question, with a model reading as on the hosted site, in the order it sends them: a question of the
@@ -989,6 +1007,7 @@ export function modelRequests(question: Question): ModelRequest[] {
   if (route === "joint-plan") return [{ reader: "joint-plans", body: { ask: question.ask, joint: question.page === "joint-new" ? {} : JOINT_HELD.joint } }];
   // nor a bolted joint: the values its conversation holds go with the sentence (askBoltedPlan, bolted-chat.tsx)
   if (route === "bolted-plan") return [{ reader: "bolted-plans", body: { ask: question.ask, bolted: BOLTED_HELD[question.page] } }];
+  if (route === "scarf-plan") return [{ reader: "scarf-plans", body: { ask: question.ask, scarf: SCARF_HELD[question.page] } }];
   // a value at a place: the result's reader, with the hole on offer where the result has one (askPlace in coupon-chat.tsx)
   if (route === "place") return s.fields ? [{ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) }] : [];
   if (route !== "model") return [];
@@ -1015,7 +1034,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
   let dropped: ProposalAnswer["dropped"] = []; // what the model read and the guard refused: the page says it, each with why
   for (const r of readings) {
     // as planFor and the plan card show it (ADR-0144): the plan's steps, its question back, or why there is none; the repair's chat the same
-    if (r.reader === "plans" || r.reader === "repair-plans" || r.reader === "joint-plans" || r.reader === "bolted-plans") {
+    if (r.reader === "plans" || r.reader === "repair-plans" || r.reader === "joint-plans" || r.reader === "bolted-plans" || r.reader === "scarf-plans") {
       if (!r.response) return said("failed", "No plan right now", ["The plan could not be made. Try again."]);
       const plan = planSeen(r.response);
       if (plan.state === "unavailable") break; // no model: the page reads the sentence as before
@@ -1165,7 +1184,7 @@ export function liveFaults(question: Question, readings: Reading[], answer: Said
     const got = readings.find((r) => r.reader === "plans")?.response;
     out.push(...planFaults(live.plan, got ? planSeen(got) : null, scene(question, true).form));
   }
-  for (const reader of ["repair-plans", "joint-plans", "bolted-plans"] as const) { // the same on a repair, whose runs keep their own order, a joint and a bolted one
+  for (const reader of ["repair-plans", "joint-plans", "bolted-plans", "scarf-plans"] as const) { // the same on a repair, whose runs keep their own order, a joint and a bolted one
     if (!readings.some((r) => r.reader === reader)) continue;
     const got = readings.find((r) => r.reader === reader)?.response;
     out.push(...planFaults(live.plan, got ? planSeen(got) : null));

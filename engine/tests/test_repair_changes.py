@@ -4,6 +4,7 @@ words; the pick and the flat stretch against rows written out here; and the exam
 
 import re
 import copy
+import dataclasses
 import math
 import tomllib
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from anisotropy_engine.repair import RepairChange, RepairError, RepairSweep, change_repair, pick_check, preview_change, repair_from_dict, repair_report, sweep_repair
+from anisotropy_engine.repair import at_ends, repair_ends, RepairChange, RepairError, RepairSweep, change_repair, pick_check, preview_change, repair_from_dict, repair_report, sweep_repair
 from anisotropy_engine.repair.changes import shown, tidy
 from anisotropy_engine.repair.sweeps import _flat_from, round_increment, round_values
 from anisotropy_engine.units import INCH, LBF
@@ -447,6 +448,7 @@ def test_steps_of_their_own_lengths_take_one_length_set_and_no_change_in_their_n
 # ----------------------------------------------------------------------------------------- a repair described (ADR-0136 amendment 2)
 
 from anisotropy_engine.repair.changes import STATED_PATHS, Stated, in_units  # noqa: E402
+from anisotropy_engine.repair.repair_file import DELAMINATION_LAW, EVERY_ENERGY, SHEAR_LAW, STRENGTHS, THROUGH, TYPED_MATERIAL  # noqa: E402
 from anisotropy_engine.units import PSI  # noqa: E402
 
 
@@ -497,6 +499,112 @@ def test_units_stated_convert_every_value_kept_so_the_repair_and_its_answer_stay
     out = described(said("units", text="US"), said("cover.overlap", 0.5, "in"))
     assert out["cover"]["overlap"] == 0.5 and out["steps"]["length"] == tidy(12.5 / 25.4)
     assert described(said("units", text="US"), said("cover.overlap", 12.5, "mm"))["cover"]["overlap"] == tidy(12.5 / 25.4)
+
+
+def every_value_stated() -> dict:
+    """A made-up repair that states every number a repair file can hold, in mm-MPa, each unlike the others of its kind."""
+    ply = {"E1": 140000.0, "E2": 9500.0, "G12": 5100.0, "nu12": 0.31, "ply_thickness": 0.19, "E3": 9400.0, "G13": 5000.0, "G23": 3300.0,
+           "nu13": 0.32, "nu23": 0.44, "F1t": 2100.0, "F1c": 1300.0, "F2t": 61.0, "F2c": 210.0, "F6": 93.0, "matrix_shear_energy": 0.81,
+           "shear_yield": 41.0, "shear_hardening": 710.0, "shear_hardening_power": 0.42, "shear_damage_onset": 52.0, "shear_damage_rate": 0.21,
+           "shear_damage_most": 0.83}
+    tape = {**ply, "fibre_tension_energy": 82.0, "fibre_compression_energy": 79.0, "matrix_tension_energy": 0.24}
+    cloth = {**ply, "weave": "woven", "fibre_tension_energy": 45.0, "fibre_compression_energy": 41.0, "weft_tension_energy": 43.0, "weft_compression_energy": 39.0}
+    return {
+        "units": "mm-MPa", "damage": {"diameter": 26.0}, "steps": {"count": 4, "length": [11.0, 12.0, 13.0]},
+        "parent": {**tape, "name": "A tape", "layup": [45.0, 0.0, 90.0, 0.0, 90.0, 0.0, 45.0]}, "patch": {**cloth, "name": "A cloth", "shape": "strip"},
+        "cover": {**tape, "name": "Another tape", "layup": [0.0], "overlap": 14.0},
+        "adhesive": {"shear_modulus": 900.0, "thickness": 0.13, "shear_strength": 38.0, "poisson": 0.36, "peel_strength": 47.0, "peel_energy": 0.31,
+                     "shear_energy": 1.2},
+        "pocket": {"fill": "resin", "E": 3400.0, "nu": 0.37},
+        "delamination": {"between": "plies", "peel_stiffness": 1.1e6, "shear_stiffness": 1.3e6, "peel_strength": 26.0, "shear_strength": 55.0,
+                         "peel_energy": 0.27, "shear_energy": 0.92},
+        "panel": {"length": 300.0, "width": 100.0, "held": "ends", "gauge": 50.0}, "applied": {"load": 210.0},
+    }
+
+
+def _numbers(value) -> list[float]:
+    """Every number a repair holds as the engine reads it, in SI, in order."""
+    if dataclasses.is_dataclass(value):
+        return [n for field in dataclasses.fields(value) for n in _numbers(getattr(value, field.name))]
+    if isinstance(value, (list, tuple)):
+        return [n for item in value for n in _numbers(item)]
+    return [float(value)] if isinstance(value, (int, float)) and not isinstance(value, bool) else []
+
+
+@pytest.mark.parametrize("units", ["SI", "US", "psi"])
+def test_no_number_of_a_repair_keeps_its_old_figure_in_new_units(units):
+    """Every value the reader takes is stated, so a key added to it and not to the conversion fails here (ADR-0136 amendment 12)."""
+    data = every_value_stated()
+    ply = {*TYPED_MATERIAL, *THROUGH, *STRENGTHS, *EVERY_ENERGY, *SHEAR_LAW}
+    assert set(data["parent"]) | set(data["patch"]) >= ply and set(data["delamination"]) == {"between", *DELAMINATION_LAW}
+    (repair, load), (again, load_again) = repair_from_dict(data), repair_from_dict(in_units(data, units))
+    assert math.isclose(load, load_again, rel_tol=1e-9)
+    before, after = _numbers(repair), _numbers(again)
+    assert len(before) == len(after) > 60
+    assert all(math.isclose(a, b, rel_tol=1e-9) for a, b in zip(before, after))
+
+
+def test_the_strengths_between_the_plies_a_pockets_resin_and_a_plys_yield_are_converted_and_an_unknown_number_is_refused():
+    data = every_value_stated()
+    us = described(said("units", text="psi"), data=data)
+    assert us["delamination"]["shear_strength"] == tidy(55e6 / PSI) and us["pocket"]["E"] == tidy(3400e6 / PSI)
+    assert us["delamination"]["peel_stiffness"] == tidy(1.1e6 * 1e9 / (PSI / INCH)) and us["parent"]["shear_yield"] == tidy(41e6 / PSI)
+    assert us["pocket"]["nu"] == 0.37 and us["parent"]["shear_damage_rate"] == 0.21, "a number with no unit stays"
+    data["pocket"]["toughness"] = 3.0
+    with pytest.raises(RepairError, match=re.escape("[pocket]: toughness cannot be put in other units")):
+        in_units(data, "US")
+
+
+# ------------------------------------------------------------------------- values stated with a low and a high (ADR-0141 amendment 14)
+
+RANGES = {"adhesive.shear_energy": [0.8, 2.0], "patch.F1t": [1900.0, 2300.0], "delamination.shear_strength": [40.0, 70.0]}
+
+
+def ranged(ranges=RANGES) -> dict:
+    return {**every_value_stated(), "range": copy.deepcopy(ranges)}
+
+
+def test_a_repair_with_ranges_is_the_repair_as_stated_and_each_end_is_a_repair_of_its_own():
+    data = ranged()
+    assert repair_from_dict(data) == repair_from_dict(every_value_stated()), "a range moves nothing of the repair as stated"
+    low, high, one = at_ends(data, 0), at_ends(data, 1), at_ends(data, {"patch.F1t": 0})
+    assert "range" not in low and low["adhesive"]["shear_energy"] == 0.8 and high["adhesive"]["shear_energy"] == 2.0
+    assert one["patch"]["F1t"] == 1900.0 and one["adhesive"]["shear_energy"] == 1.2 and data["patch"]["F1t"] == 2100.0
+    assert repair_ends(data)[0] == {"path": "adhesive.shear_energy", "name": "the adhesive's fracture energy in shear", "low": 0.8, "stated": 1.2, "high": 2.0}
+
+
+@pytest.mark.parametrize("ranges, words", [
+    ({"adhesive.poisson": [0.3, 0.4]}, "adhesive.poisson takes no range"), ({"adhesive.shear_energy": [2.0, 0.8]}, "a low and a high"),
+    ({"adhesive.shear_energy": [0.8]}, "a low and a high"), ({"adhesive.shear_energy": [1.5, 2.0]}, "outside its own low and high"),
+    ({"delamination.shear_energy": [0.0001, 2.0]}, "with its low values the repair cannot be read"), ([1, 2], "table of values")])
+def test_a_range_the_run_could_not_carry_is_refused_in_words(ranges, words):
+    with pytest.raises(RepairError, match=re.escape(words)):
+        repair_from_dict(ranged(ranges))
+
+
+def test_a_range_is_converted_with_its_value_and_goes_when_a_change_leaves_it_behind():
+    us = in_units(ranged(), "psi")
+    assert us["range"]["delamination.shear_strength"] == [tidy(40e6 / PSI), tidy(70e6 / PSI)]
+    assert us["range"]["adhesive.shear_energy"] == [tidy(800.0 / (LBF / INCH)), tidy(2000.0 / (LBF / INCH))]
+    repair_from_dict(us)
+    assert set(described(said("patch.library", text="im7-8552"), data=ranged())["range"]) == set(RANGES) - {"patch.F1t"}, "a new ply"
+    thin = {**ranged({"adhesive.thickness": [0.1, 0.2]})}
+    assert "range" not in described(said("adhesive.thickness", 0.3, "mm"), data=thin) and "range" in described(said("adhesive.thickness", 0.15, "mm"), data=thin)
+    assert "range" in thin, "the repair changed is a copy"
+
+
+def test_a_range_of_one_adhesive_is_not_kept_for_another_though_its_value_falls_inside():
+    film = described(said("adhesive.library", text="af-126"), data=every_value_stated())
+    held = film["adhesive"]["shear_strength"]
+    film["range"] = {"adhesive.shear_strength": [0.1 * held, 10 * held]}
+    assert "range" in described(said("adhesive.shear_strength", 1.1 * held, "MPa"), data=film), "the same adhesive, its value measured"
+    other = described(said("adhesive.library", text="ea-9628"), data=film)
+    assert 0.1 * held < other["adhesive"]["shear_strength"] < 10 * held and "range" not in other
+
+
+def test_a_new_ply_does_not_keep_the_old_plys_yield_in_shear():
+    out = described(said("parent.library", text="im7-8552"), data=every_value_stated())
+    assert out["parent"] == {"layup": [45.0, 0.0, 90.0, 0.0, 90.0, 0.0, 45.0], "library": "im7-8552"}
 
 
 def test_a_library_material_a_layup_a_listed_cover_and_one_adhesive_value_set_in_place():

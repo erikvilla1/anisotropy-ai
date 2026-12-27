@@ -673,10 +673,12 @@ def coupon_record(kind: str, setup: dict[str, Any], facts: dict[str, Any], *, re
                     value(f"index_{criterion}", "results", f"Failure index at the applied loading, {other}", f"{criterion}_index")
                 else:
                     value(f"factor_{criterion}", "results", f"Load factor R at first-ply failure, {other}", f"{criterion}_factor")
+    # where these are read: a sheet without a criterion names it apart (`ext_basis`), and an older one without it does not say
+    place = facts.get("ext_basis") or (facts.get("basis") if criteria else None)
     for component, pick, words in EXTREMES:
         key_name = f"ext_{component}_{pick}"
         if facts.get(key_name) is not None:
-            value(key_name, "results", f"{words}, ply {facts.get(f'{key_name}_ply')} at {number(facts.get(f'{key_name}_angle') or 0)}°",
+            value(key_name, "results", f"{words}{f' in {place}' if place else ''}, ply {facts.get(f'{key_name}_ply')} at {number(facts.get(f'{key_name}_angle') or 0)}°",
                   key_name, stress)
     if facts.get("gauge_stand_off") is not None:
         value("gauge_stand_off", "results", "Distance inside each tab line the gauge section is read from", "gauge_stand_off", length)
