@@ -506,5 +506,5 @@ test("a statement beside a counted factor that nothing reads is quoted under the
   assert.match(factorLine(statedFactors(Q, [F, S, Q])), / Not read as a factor: “Knock the bond down for heat”\. Check your message for any other factor/);
   for (const plain of ["Keep that factor for all answers.", "Is it still elastic at 90 N/mm?", "Thanks.", "The bond line is 0.2 mm thick.", "Undo that change.", "Carry the repair until it fails.", "No other factor applies."])
     assert.equal(recordOf(statedFactors(Q, [F, plain, Q])).beside, undefined, plain);
-  for (const said of ["Do it to ultimate.", "Give the glue less credit.", "Do not trust the glue fully.", "Should be lower when hot."]) assert.equal(recordOf(statedFactors(Q, [F, said, Q])).beside?.length, 1, said);
+  for (const said of ["Do it to ultimate.", "Give the glue less credit.", "Do not trust the glue fully.", "Should be lower when hot.", "Heat too.", "Another for the bond.", "Keep 10 N/mm in hand.", "The glue is good for 30 MPa only.", "No trust in the glue.", "Run the bond lower."]) assert.equal(recordOf(statedFactors(Q, [F, said, Q])).beside?.length, 1, said);
 });

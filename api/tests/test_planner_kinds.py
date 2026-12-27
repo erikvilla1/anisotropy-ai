@@ -1188,5 +1188,5 @@ def test_every_steps_length_is_still_set(sentence):
 def test_a_planned_loads_unit_is_kept_and_a_factors_figure_is_no_load_in_any_unit(sentence, load, unit, stands):
     """ADR-0136 amendments 14 and 16 together: whether a number is a factor's is asked of it as written, before its unit is converted."""
     step = repair_step("set", sentence.split(" with ")[0].split(" and ")[0], quantity="load", value=load, **({"unit": unit} if unit else {}))
-    checked = kinds.check_repair_plan(plan(step, repair_step("solve_slice", "solve the slice")), sentence, repair())
+    checked = kinds.check_repair_plan(plan(step, repair_step("solve", "solve the slice")), sentence, repair())
     assert bool(checked.steps) == stands, (checked.reasons, checked.question)
