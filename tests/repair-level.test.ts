@@ -206,6 +206,20 @@ test("a change of the load is worked from the load held and never judged as the 
   for (const words of ["at 40 N/mm below the elastic limit", "at 40 N/mm less than 300 N/mm", "if we take 40 off the load", "with 40 more", "if we take 40 % off the load", "if we knock a third off the load"]) assert.doesNotMatch(heading(`Is it still elastic ${words}?`), /^(?:Yes|No)\b/, words);
 });
 
+test("a Yes or a No is of the thing asked, and of the elastic limit and another thing together both are said with neither", () => {
+  for (const [question, says] of [
+    ["Does the adhesive yield at 240 N/mm before the repair breaks?", "The elastic limit is reached and the bond has not let go at 240 N/mm"],
+    ["Does the adhesive stay elastic at 240 N/mm before the patch comes off?", "The elastic limit is reached and the bond has not let go at 240 N/mm"],
+    ["Is the adhesive past its elastic limit at 150 N/mm before failure?", "The elastic limit is not reached and the bond has not let go at 150 N/mm"],
+    ["Does the repair carry 240 N/mm elastically?", "The elastic limit is reached and the repair carries 240 N/mm"],
+    ["Does the bond let go or yield at 240 N/mm?", "The elastic limit is reached and the bond has not let go at 240 N/mm"],
+    ["Does the repair carry 900 N/mm before a ply breaks?", "Plies have cracked at 900 N/mm"],
+  ]) assert.equal(ask("repair-plies", question).heading, says, question);
+  assert.ok(whole(ask("repair-plies", "Does the adhesive yield at 240 N/mm before the repair breaks?")).includes("By hand, the adhesive reaches its elastic limit in shear at 237.1 N/mm."));
+  for (const [question, says] of [["Does the bond let go at 240 N/mm?", /^No: the bond has not let go/], ["Does the bond let go at 900 N/mm before the plies break?", /^No: the bond has not let go/], ["Does the bond soften at 240 N/mm before it lets go?", /^Yes: the bond has begun to soften/], ["Does the repair carry 240 N/mm?", /^Yes: the repair carries/]] as const)
+    assert.match(ask("repair-plies", question).heading, says, question);
+});
+
 test("a change of the load by an amount sets no load, on the page and in a sweep: the page asks for the value", () => {
   for (const words of ["And if we add 200 N/mm?", "increase the load 40 N/mm", "plus 40 N/mm", "Apply an extra 40 N/mm", "take 40 N/mm off the load"]) {
     const ask = readRepairAsk(words);

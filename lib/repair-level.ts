@@ -492,6 +492,24 @@ const asksWhether = (question: string): "fails" | "holds" | null => {
   const holds = HOLDS.test(question), fails = FAILS.test(question);
   return holds === fails ? null : fails ? "fails" : "holds";
 };
+/** What a question may ask of, in its words, and the topics judged as that thing. */
+const SUBJECTS: readonly (readonly [RegExp, ReadonlySet<string>])[] = [
+  [/\b(?:elastic\w*|plastic\w*|yield\w*)\b/i, new Set(["limit", "shear", "first"])],
+  [/\bsoften\w*/i, new Set(["onset"])],
+  [/\blet(?:s|ting)?\s+(?:go|loose)\b|\b(?:come|comes|coming|peels?|falls?)\s+(?:off|apart|loose)\b|\b(?:de|dis)bond\w*|\b(?:bond|adhesive|glue)\s+(?:line\s+)?(?:to\s+|still\s+)?(?:fail\w*|break\w*|part\w*|hold\w*|crack\w*|surviv\w*)/i, new Set(["bond"])],
+  [/\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix|skin|laminate|cover)\s+(?:[a-z]+\s+)?(?:fail\w*|break\w*|broke\w*|crack\w*|split\w*|damag\w*)/i, new Set(["ply", "failed"])],
+  [/\b(?:repair|joint|panel|it)\s+(?:[a-z]+\s+)?(?:fail\w*|break\w*|carr(?:y|ies)|holds?|takes?|surviv\w*|withstands?|supports?)\b/i, new Set(["carries"])],
+];
+/** Whether a Yes or a No of the thing judged answers the question. "Does the adhesive yield at 240 N/mm before the repair breaks?" may be held against
+ * the bond letting go, and a No of that is no answer: the thing judged has to be the one asked of first, with no other joined to it by "or". */
+function answersIt(question: string, judged: string, happened: boolean | null): boolean {
+  const from = YES_NO.exec(question)?.index ?? 0, text = question.slice(from);
+  const named = SUBJECTS.map(([words, topics]) => ({ at: words.exec(text)?.index ?? -1, topics })).filter((s) => s.at >= 0).sort((a, b) => a.at - b.at);
+  if (!named.length || (named.length === 1 && named[0].topics.has(judged))) return true;
+  if (!SUBJECTS[0][1].has(judged) && [SUBJECTS[0], SUBJECTS[1]].some(([words, topics]) => words.test(text) && !topics.has(judged))) return false;
+  if (named.length === 1) return named[0].topics !== SUBJECTS[3][1]; // a ply that breaks, held against the bond
+  return (named[0].topics.has(judged) && (happened === true || !/\bor\b/i.test(text)));
+}
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 /** Words that ask for more than the page compares: "is the bond ok?", "is it strong enough?". Told what has not happened, and never Yes. */
 const FOR_A_VERDICT = /\b(?:ok(?:ay)?|safe\w*|enough|fine|sound|good|strong|pass(?:es)?)\b/i;
@@ -556,12 +574,16 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   }
   const whole = size === at.words ? "" : `${capital(at.words)} is the load judged at.`;
   const pushed = over && found.happened !== true;
-  const head = pushed ? `the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}` : found.words;
+  const asked = result?.topic === "bond" && result.onset ? "onset" : result?.topic === "carries" && result.failed ? "failed" : ask.topic!, fits = answersIt(question, asked, found.happened);
+  // asked of the elastic limit and held against something else: both are said, with no Yes and no No
+  const elastic = !fits && !SUBJECTS[0][1].has(asked) && SUBJECTS[0][0].test(question) ? judge({ ...ask, topic: "limit" } as typeof ask, held, at.load) : null;
+  const both = elastic && !pushed ? `${elastic.words.replace(` at ${size}`, "")}${found.happened === null ? ` at ${size}` : ` and ${found.words}`}` : null;
+  const head = both ?? (pushed ? `the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}` : found.words);
   const failed = result?.topic === "carries" && result.failed; // its heading is of the largest load held, which is another load
   const leads = whether !== null || failed || YES_NO.test(question);
-  const yes = pushed || whether === null || found.happened === null || (!found.happened && FOR_A_VERDICT.test(question)) ? "" : (whether === "fails") === found.happened ? "Yes: " : "No: ";
+  const yes = !fits || pushed || whether === null || found.happened === null || (!found.happened && FOR_A_VERDICT.test(question)) ? "" : (whether === "fails") === found.happened ? "Yes: " : "No: ";
   const heading = !leads || answer.kind === "none" ? answer.heading : yes ? `${yes}${head}` : capital(head);
-  const lead = heading === answer.heading ? [...first, `${capital(found.words)}. ${found.rests[0] ?? ""}`.trim()] : [...first, ...(pushed ? [`${capital(found.words)}.`] : []), ...(whole && !first.length ? [whole] : []), ...found.rests.filter((r) => !over || r !== over.words)];
+  const lead = heading === answer.heading ? [...first, `${capital(found.words)}. ${found.rests[0] ?? ""}`.trim()] : [...first, ...(pushed ? [`${capital(found.words)}.`] : []), ...(whole && !first.length ? [whole] : []), ...(elastic ? [`${pushed ? `${capital(elastic.words)}. ` : ""}${elastic.rests[0]}`] : []), ...found.rests.filter((r) => !over || r !== over.words)];
   const loads = answer.heading.match(/\d[\d,.]*(?= (?:k?N|lbf?|kips?)\/)/g) ?? [], told = heading === answer.heading || (loads.length > 0 && loads.every((load) => lead.some((line) => line.includes(load))));
   // under a heading at the load asked for, "at that load" would be read as that one: it is the load the bond lets go at
   const rest = ask.topic === "bond" && heading !== answer.heading && loads.length ? answer.lines.map((line) => line.replace(/^(At|Before) that load\b/, `$1 ${loads[0]} ${force}`)) : answer.lines;
