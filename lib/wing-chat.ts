@@ -602,7 +602,7 @@ function coreSaid(said: WingSaid, asked: AskedVerdict | undefined, check: WingFe
  * Any other answer, and a check that finds nothing short, leave it as it was. */
 export function withCheck(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null, report: WingReport | null): WingSaid {
   const answer = checkSaid(said, ask, check, wing), hand = said.data.checked;
-  const at = factorsOf(wing)?.ultimate ?? null, checked = report && check ? wingChecked(report, check) : typeof hand === "string" ? hand : null;
+  const at = factorsOf(wing)?.ultimate ?? null, checked = report && check ? wingChecked(report, check, wing) : typeof hand === "string" ? hand : null;
   if (answer !== said) return judgedAt({ ...answer, lines: answer.lines.filter((line) => line !== JUDGED_AT(at) && line !== hand) }, ask.text ?? "", wing, [], checked, at);
   return checked && typeof hand === "string" ? { ...said, data: { ...said.data, checked }, lines: said.lines.map((line) => (line === hand ? checked : line)) } : said;
 }
@@ -960,10 +960,11 @@ function strengthsAnswer(ask: Extract<WingAsk, { route: "wing-strengths" }>, rep
  * previews it; a question of why answers with the reference pages the component fetches (`kind` "reference"). */
 export function wingAnswer(ask: WingAsk, report: WingReport | null, wing: WingDescription | null = null, before: readonly string[] = []): WingSaid {
   const answer = answerOf(ask, report, wing);
-  return ask.route === "wing-rules" || ask.route === "wing-strengths" ? answer : judgedAt(answer, ask.text ?? "", wing, before, report && wingChecked(report));
+  return ask.route === "wing-rules" || ask.route === "wing-strengths" ? answer : judgedAt(answer, ask.text ?? "", wing, before, report && wingChecked(report, null, wing));
 }
 
-const OF_A_JUDGMENT = /\bmargins?\b|^(?:Yes|No)\b/i;
+/** Words of a judgment, or a margin as `marginText` prints it: a sign and a number, which is no ply's angle and no value with a unit. */
+const OF_A_JUDGMENT = /\bmargins?\b|^(?:Yes|No)\b|(?:^|[\s(])[+−-]\d[\d.,]*(?![\d.,]*\s*(?:[°/\]%]|pl(?:y|ies)\b|deg|mm\b|m\b|in\b|ft\b|[kM]?N\b|lb|[kMG]?Pa\b|[km]si\b))/i;
 /** The one place every Yes, No and margin of a wing leaves by (ADR-0099 amendment 22): it says the factor of safety and the load it was
  * judged at, whatever words asked for it. A factor or a load named in an earlier message (`before`, the engineer's own, oldest first) that
  * is not that one is said to be left out, since the wing was not judged at it. `checked` is the line of what the wing's run checked of the
@@ -1037,9 +1038,10 @@ function answerOf(ask: WingAsk, report: WingReport | null, wing: WingDescription
  * its part ("skin" for a skin, "spar" for a web, "rib" for a rib; null for the skin outside the box). */
 export type WingSubject = { key: string; title: string; lines: string[]; mark: WingMark | null; part: WingPart | null };
 
-/** The chat's answer about the part picked: its title and its own values, as the model's words give them, and where it is. */
-export function subjectAnswer(subject: WingSubject, wing: WingDescription | null = null, before: readonly string[] = [], report: WingReport | null = null): WingSaid {
-  return judgedAt({ ...said("part", subject.title, subject.lines, { part: subject.key }), ...(subject.mark ? { mark: subject.mark } : {}) }, "", wing, before, report && wingChecked(report));
+/** The chat's answer about the part picked: its title and its own values, as the model's words give them, and where it is. `check` is the
+ * finite element check of this same wing, where the page holds one, so the line of what was checked is the chat's and the stage's. */
+export function subjectAnswer(subject: WingSubject, wing: WingDescription | null = null, before: readonly string[] = [], report: WingReport | null = null, check: WingFeReport | null = null): WingSaid {
+  return judgedAt({ ...said("part", subject.title, subject.lines, { part: subject.key }), ...(subject.mark ? { mark: subject.mark } : {}) }, "", wing, before, report && wingChecked(report, check, wing));
 }
 
 /** A question of the stresses that names no part takes the part picked on the model: "what is the highest stress?" with the front web picked
@@ -1106,7 +1108,7 @@ function moved(before: number | null, after: number | null, good: 1 | -1): boole
 /** What the preview's margins rest on, as the verdict says it: "Margins at ultimate load, on B-basis strengths.", and what they checked. */
 export function previewBasis(p: WingChangePreview): string {
   const basis = p.after.strength_basis ? strengthWords({ strength_basis: p.after.strength_basis } as Parameters<typeof strengthWords>[0]) : "";
-  return `Margins at ultimate load${basis ? `, on ${basis}` : ""}. ${changeChecked(p.after.lowest, hasSparCaps(p.wing))}`;
+  return `Margins at ultimate load${basis ? `, on ${basis}` : ""}. ${changeChecked(p.after.lowest, p.wing)}`;
 }
 
 /** The rules of the part changed that the change leaves unmet, in the page's sentence each. */

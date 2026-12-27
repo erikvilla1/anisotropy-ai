@@ -1835,6 +1835,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {from.summary.followed && typeof index === "number"
           ? <p data-testid="chat-working-where">{index >= 1 ? "The first ply to fail" : "The ply closest to failing"} in {found.basis}: {found.chain.where}, failure index {printed(index)} at the applied load{found.step ? `, by ${found.name}` : ""}. With nonlinear geometry it does not scale with the load.</p>
           : <p data-testid="chat-working-where">The first ply to fail in {found.basis}: {found.chain.where}, at {printed(found.chain.factor)} times the applied loading{found.step ? `, by ${found.name}` : ""}.</p>}
+        {answerOf(from)?.checked ? <p className="chat-note" data-testid="chat-checked">{answerOf(from)?.checked}</p> : null}
         {/* one step asked for: its title is the heading, so the step is not titled again */}
         <WorkingSteps chain={found.step ? { ...found.chain, steps: [found.step] } : found.chain} figures={figures} titled={!found.step} />
         <p className="chat-note" data-testid="chat-working-note">Inputs are shown to {figures} figures, results to 4.{preview ? ` ${previewSentence(from)}` : ""}</p>

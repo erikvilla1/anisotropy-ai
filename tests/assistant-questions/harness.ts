@@ -676,7 +676,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       if (!s.fields || !found) return said("none", "No working to show yet");
       if (found.kind === "not-worked") return said("refused", "No working for that criterion yet", [`The working of ${found.name} is not written yet. Ask for ${found.others.join(" or ")}.`]);
       // as workingMessage in coupon-chat.tsx: one step asked by its quantity is headed by its title (ADR-0103 amendment 1)
-      return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`], { criterion: found.criterion, step: found.step?.id ?? "all" });
+      return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`, ...(heldAnswerOf(s.fields)?.checked ? [heldAnswerOf(s.fields)!.checked] : [])], { criterion: found.criterion, step: found.step?.id ?? "all" });
     }
     // as askPlace in coupon-chat.tsx: the model reads the place first, and the API's reader answers it (ADR-0181 amendment 1)
     case "place": return said("place", "Read at the place by the model", [], { asksResults: true });

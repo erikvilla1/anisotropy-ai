@@ -302,10 +302,10 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
   };
 }
 
-/** The line of what the result checked, under an answer a model worded from it that speaks of failing, holding or a margin; null under any
- * other, and for a result with no verdict. */
-const OF_FAILING = /\b(?:fail\w*|holds?|safe\w*|strong|margins?|break\w*|crack\w*|buckl\w*|delaminat\w*|peel\w*|surviv\w*|strength\s+ratio)\b/i;
-export const checkedBeside = (fields: Fields, words: readonly string[]): string | null => (words.some((said) => OF_FAILING.test(said)) ? answerOf(fields)?.checked ?? null : null);
+/** The line of what the result checked, under every answer a model worded from it; null where the model wrote nothing, or the result has no
+ * verdict. No list of words says which of a model's sentences judge ("the laminate ruptures", "it can carry twice the load"), and the line is
+ * true of the result beside any of them. */
+export const checkedBeside = (fields: Fields, words: readonly string[]): string | null => (words.length ? answerOf(fields)?.checked ?? null : null);
 
 /** A plan's answer step answered from the run's own result when its answer in words does not come (ADR-0144 amendment 16): a question of
  * the whole result (the reaction, a displacement, the modulus, `summaryAsked`) by the page's own reading of it, as the chat gives it, a

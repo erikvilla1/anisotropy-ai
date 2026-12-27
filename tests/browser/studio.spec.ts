@@ -2320,6 +2320,7 @@ test("the working behind an answer is shown when asked: each formula with the so
   await expect(first).toHaveAttribute("data-criterion", "tsai_hill");
   await expect(first).toHaveAttribute("data-source", "run");
   const hill = working.criteria.tsai_hill;
+  await expect(first.getByTestId("chat-checked")).toHaveText(/^Checked: each ply's strength in the gauge section/); // it says which ply fails first and at what load (ADR-0099 amendment 23)
   await expect(first.getByTestId("chat-working-where")).toHaveText(`The first ply to fail in the gauge section: ply 4 (90°), element ${hill.element}, at ${printed(hill.factor)} times the applied loading.`);
   await expect(first.getByTestId("chat-working-step")).toHaveCount(4);
   await expect(first.getByTestId("chat-working-step").nth(0)).toHaveAttribute("data-step", "strain");

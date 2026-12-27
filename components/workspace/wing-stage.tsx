@@ -339,7 +339,7 @@ export function WingStage() {
 
 function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean; problem: string }) {
   const { report, views } = answer;
-  const { feCheck, feCheckStale, proposals } = useWing();
+  const { wing, feCheck, feCheckStale, proposals } = useWing();
   const governingIndex = useMemo(() => Math.max(0, report.cases.findIndex((c) => report.governing && c.number === report.governing.case && c.altitude === report.governing.altitude)), [report]);
   const [chosen, setChosen] = useState<number | null>(null);
   const [check, setCheck] = useState<CheckChoice>("lowest");
@@ -413,7 +413,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
       {canvas ? <p className="cv-eyebrow">Wing · margins at ultimate load</p> : null}
       <h2>{words.verdict}</h2>
       <p>{words.detail}</p>
-      {report.governing ? <p className="studio-muted" data-testid="wing-answer-checked">{wingChecked(report, fresh)}</p> : null}
+      {report.governing ? <p className="studio-muted" data-testid="wing-answer-checked">{wingChecked(report, fresh, wing)}</p> : null}
       <p className="studio-muted">{words.facts.join(" · ")}{stale ? " · updating for your last change" : ""}</p>
       {problem ? <p className="studio-alert" role="alert">{problem} The results below are for the last wing that could be worked.</p> : null}
       {more}
@@ -542,7 +542,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
           <section className="band-answer" data-testid="wing-card-answer" data-passes={report.passes ? "true" : "false"}>
             {problem ? <p className="studio-alert" role="alert">{problem} The results are for the last wing that could be worked.</p> : null}
             <CardVerdictLine verdict={wingVerdict(report, feCheckStale ? null : feCheck?.report ?? null)} stale={stale} />
-            {report.governing ? <p className="band-note" data-testid="wing-card-checked">{wingChecked(report, fresh)}</p> : null}
+            {report.governing ? <p className="band-note" data-testid="wing-card-checked">{wingChecked(report, fresh, wing)}</p> : null}
             <dl className="band-rows" data-testid="wing-rows">{rows.map(([is, value]) => <div key={is}><dt>{is}</dt><dd>{value}</dd></div>)}</dl>
             {/* the finite element check's headline beside the hand calculation's verdict; its tables are under Details (ADR-0119) */}
             {feCheck?.report ? <p className="band-note" data-testid="wing-fe-short">{feWords(feCheck.report).headline}{feCheckStale ? " For the wing as it was when the check started." : ""}</p> : null}

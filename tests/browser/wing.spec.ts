@@ -212,8 +212,8 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
   const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
   const part = page.getByTestId("wing-part");
   // the verdict beside the model and in the chat says what was checked (ADR-0099 amendment 23)
-  await expect(page.getByTestId("wing-card-checked")).toHaveText(/^Checked: the ply strength of the skins and spar webs and the buckling .* Not checked: any other way of failing, /);
-  await expect(await ask("does it hold?")).toContainText("Not checked: any other way of failing, such as a rib breaking");
+  await expect(page.getByTestId("wing-card-checked")).toHaveText(/^Checked: the ply strength of the skins between the spars and the spar webs and the buckling .* Not checked: the skin ahead of and behind the spars, and any other way of failing, /);
+  await expect(await ask("does it hold?")).toContainText("Not checked: the skin ahead of and behind the spars, and any other way of failing, such as the core of the skins in shear, a rib breaking");
 
   // the founder's question: the spar's ply stress nearest its strength, its steps, the web marked on the model with its numbers
   const spar = ANSWER.report.cases[5].checks["spar plies"];
@@ -645,7 +645,7 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   await expect.poll(() => sent.at(-1)?.wing?.spar_caps).toBeTruthy();
   const previewed = await ask("Add 2 0 plies to the spar caps from the root to 40% span");
   await expect(previewed.getByTestId("wing-preview-words")).toHaveText(PREVIEW.words);
-  await expect(previewed.getByTestId("wing-preview-basis")).toHaveText(/^Margins at ultimate load, on B-basis strengths\. Checked: the ply strength of the skins, spar caps and spar webs /);
+  await expect(previewed.getByTestId("wing-preview-basis")).toHaveText(/^Margins at ultimate load, on B-basis strengths\. Checked: the ply strength of the skins between the spars, the spar caps and the spar webs /);
   expect(changes.at(-1)?.change).toEqual({ action: "add_plies", part: "spar_caps", angle: 0, count: 2, start: 0, end: 0.4, placement: "beside" });
   const table = previewed.getByTestId("wing-preview-table");
   await expect(table.locator("tbody tr").first()).toContainText("Lowest margin");

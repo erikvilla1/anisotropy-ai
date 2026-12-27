@@ -214,7 +214,7 @@ test("the preview's table and warnings are the engine's numbers, which way each 
   const unmet = PREVIEW.rules.filter((r) => !r.met);
   assert.equal(previewWarnings(PREVIEW).length, unmet.length);
   previewWarnings(PREVIEW).forEach((w, i) => assert.ok(w.startsWith("Spar caps") && w.endsWith(unmet[i].words), w));
-  assert.equal(previewBasis(PREVIEW), `Margins at ultimate load, on B-basis strengths. ${changeChecked(PREVIEW.after.lowest, true)}`, "the basis the verdict names, under the sentence");
+  assert.equal(previewBasis(PREVIEW), `Margins at ultimate load, on B-basis strengths. ${changeChecked(PREVIEW.after.lowest, PREVIEW.wing)}`, "the basis the verdict names, under the sentence");
   assert.equal(PREVIEW.words, "Two 0° plies added to the spar caps from the root to 40 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there.");
 });
 
