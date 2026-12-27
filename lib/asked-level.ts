@@ -237,16 +237,33 @@ const OF_WHAT_IT_IS = new RegExp(String.raw`\b(?:it|this|that)\s+(?:\w+\s+){0,2}
 
 /** The multiple of a load in a text, by its place in it; `text` is what `changesInFigures` makes of the text typed. */
 type Multiple = { value: number; low?: number; at: number; end: number } | { unread: string } | null;
-/** The other end of a range, right before the multiple read: "1.5 to 2 times", "between half and twice", "from 1.2x to 1.8x"; "and" makes a
- * range after "between" alone. The part is asked to bear the whole of it, so the larger end is the level, in whatever order they stand. */
-const OTHER_END = new RegExp(String.raw`(?<![\w./,^-])(?:(?:from|(between))\s+)?(${NUMBER_SOURCE}|half|twice|double|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:times\b|[x×])?\s*(?:(?:the|its)\s+(?:applied\s+)?${LOAD}\s+)?\s*(?:to|(and))\s+$`, "i");
+/** Another multiple joined to the one read, on either side of it: "1.5 to 2 times", "between half and twice", "0.5 times the load to 3 times
+ * the load", "3 or 1.2 times". The part is asked to bear each, so the largest is the level, in whatever order they stand. */
+const A_MULTIPLE = String.raw`(${NUMBER_SOURCE}|half|twice|double|one|two|three|four|five|six|seven|eight|nine|ten)\s*(%|per\s?cent\b|times\b|[x×])?`;
+const ITS_LOAD = String.raw`(?:\s*(?:of\s+)?(?:(?:the|its|this|that)\s+)?(?:applied\s+|design\s+)?${LOAD}|\s*as\s+much)?`, JOINED = String.raw`\s*(?:,\s*)?(?:(?:up|down)\s+)?(?:to|and|or|,|[-–])\s+(?:(?:at|by|with|under|about|around|roughly)\s+)*`;
+const JOINED_BEFORE = new RegExp(String.raw`(?<![\w./,^-])${A_MULTIPLE}${ITS_LOAD}${JOINED}$`, "i");
+const JOINED_AFTER = new RegExp(String.raw`^${ITS_LOAD}${JOINED}${A_MULTIPLE}${OF_IT}`, "i"); // "twice the load and half the thickness" names one multiple of the load
+/** A number that counts or measures something else, so the multiple joined to it stands alone: "a width of 20 and 2 times", "ply 3 to 2 times". Any other number beside a multiple is read as one too, so the verdict is at the largest. */
+const COUNTS_ELSE = /\b(?:pl(?:y|ies)|layers?|elements?|nodes?|cases?|steps?|holes?|bolts?|widths?|lengths?|heights?|depths?|thickness(?:es)?|radius|radii|diameters?|angles?|spacings?|pitch|sizes?|numbers?|temperatures?)\s*(?:(?:of|is|at|to|=|:)\s*)?$/i;
+/** "If I lower the load from 3 to 1.2 times": a load that was changed is one load, the one it is changed to, and no range. */
+const CHANGED_FROM = /\b(?:lower|reduc|decreas|drop|fall|fell|cut|rais|increas|ris|rose|grow|grew|go(?:es|ing)?\b|went|chang|bring|brought|mov|ramp|scal)\w*\b[^.?!;]*\bfrom\s+$/i;
 function multipleIn(text: string): Multiple {
   const found = oneMultiple(text);
-  if (!found || "unread" in found || /%|cent/i.test(text.slice(found.at, found.end))) return found; // a range of percentages is not read as one
-  const other = OTHER_END.exec(text.slice(0, found.at));
-  if (!other || (other[3] && !other[1])) return found;
-  const said = other[2].toLowerCase(), end = /^(?:twice|double)$/.test(said) ? 2 : WORDS[said] ?? readNumber(other[2]);
-  return { value: Math.max(end, found.value), low: Math.min(end, found.value), at: other.index, end: found.end };
+  if (!found || "unread" in found) return found;
+  const said = text.slice(found.at, found.end), percent = /%|cent/i.test(said), side = percent ? /\b(more|higher|greater|extra|additional|over|above|less|lower|below|under)\w*\s*$/i.exec(said)?.[1].toLowerCase() : undefined;
+  const valueOf = (words: string, unit: string | undefined): number => {
+    const word = words.toLowerCase(), value = /^(?:twice|double)$/.test(word) ? 2 : WORDS[word] ?? readNumber(words);
+    const share = /^(?:%|per)/i.test(unit ?? "") || (percent && !unit && !WORDS[word] && !/^(?:twice|double)$/.test(word)) ? value / 100 : null;
+    return share === null ? value : !side ? share : /^(?:less|lower|below|under)$/.test(side) ? 1 - share : 1 + share;
+  };
+  const values = [found.value];
+  let { at, end } = found;
+  for (let other = JOINED_BEFORE.exec(text.slice(0, at)); other && (other[2] || /^(?:twice|double|half)$/i.test(other[1]) || !COUNTS_ELSE.test(text.slice(0, other.index))); other = JOINED_BEFORE.exec(text.slice(0, at))) { values.unshift(valueOf(other[1], other[2])); at = other.index; }
+  for (let other = JOINED_AFTER.exec(text.slice(end)); other && (other[2] || /^(?:twice|double|half)$/i.test(other[1])); other = JOINED_AFTER.exec(text.slice(end))) { values.push(valueOf(other[1], other[2])); end += other[0].length; }
+  if (values.length === 1) return found;
+  if (CHANGED_FROM.test(text.slice(0, at))) return { value: values[values.length - 1], at, end };
+  const high = Math.max(...values), low = Math.min(...values);
+  return { value: high, ...(low < high ? { low } : {}), at, end };
 }
 function oneMultiple(text: string): Multiple {
   const read = (value: number, found: { index: number; 0: string }): Multiple => ({ value, at: found.index, end: found.index + found[0].length });
