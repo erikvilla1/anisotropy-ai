@@ -445,32 +445,45 @@ def _of_the_material_before(stands: dict[str, Any], entries: list[dict[str, Any]
     return [(part, words, path, value) for (part, words), (path, value) in zip(bolted_left_words(stands, left), paths, strict=True)]
 
 
-_SAYS_WHAT = ("name", "material", "modulus")
+def _parts_changed(sentence: str, table: dict[str, Any]) -> tuple[dict[tuple[str, str | None], str], str | None]:
+    """The parts the sentence's own words give a material that the part is not known to have, each with that name; and a material it names of no part.
+    The parts of a plan that says so are found by the engine: this is for the plan that does not."""
+    out: dict[tuple[str, str | None], str] = {}
+    loose = None
+    rows = {"inner": (table.get("members") or {}).get("inner") or {}, "outer": (table.get("members") or {}).get("outer") or {}, "bolt": table.get("bolt") or {}}
+    for one in material_words.named(sentence):
+        held = [rows[part].get("name") for part in one.parts or rows]
+        if any(material_words.is_named(one.name, name) for name in held):  # "the plates" of which one is steel: that one is meant
+            continue
+        if not one.parts:
+            loose = loose or one.name
+        elif not one.which or all(name is not None for name in held):
+            out |= {("bolt", None) if part == "bolt" else ("members", part): one.name for part in one.parts}
+    return out, loose
 
 
 def _with_the_new_name(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
-    """The entries with the name of a material the sentence changes a part to, where the plan leaves it out and what it states of the part is what the
-    part held: 7075 to 5052 at 70 GPa, both aluminium, and nothing else would say that the old strengths are not the new one's."""
-    new = material_words.named_anew(sentence)
-    stated = {(path[0], path[1], path[2]) for entry in entries if (path := bolted_path(entry["path"]))}
-    out = list(entries)
-    for name, side in (("members", "inner"), ("members", "outer"), ("bolt", None)) if new else ():
-        held = (table.get("members") or {}).get(side) or {} if side else table.get("bolt") or {}
-        says = {key for table_, index, key in stated if table_ == name and index in (side, "all") and key in _SAYS_WHAT}
-        if says and "name" not in says and not any(material_words.is_named(one, held.get("name")) for one in new):
-            if (name, side) not in bolted_left_behind(table, describe_bolted(table, entries, keep=True), entries):
-                out.append({"path": f"members.{side}.name" if side else "bolt.name", "value": new[0] if len(new) == 1 else "another material", "unit": None})
-    return out
+    """The entries with the name of a material the sentence gives a part, where the plan says nothing that tells it from the one before: the middle
+    plate for a brass one, planned as its thickness alone, or the bolts beside it left out."""
+    changed, _ = _parts_changed(sentence, table)
+    if not changed:
+        return entries
+    seen = bolted_left_behind(table, describe_bolted(table, entries, keep=True), entries)
+    named = {(path[0], side) for entry in entries if (path := bolted_path(entry["path"])) and path[2] == "name" for side in (("inner", "outer") if path[1] == "all" else (path[1],))}
+    return [*entries, *({"path": f"members.{side}.name" if side else "bolt.name", "value": name, "unit": None} for (part, side), name in changed.items() if (part, side) not in seen and (part, side) not in named)]
 
 
-def _new_and_unstated(sentence: str, steps: list[Any], table: dict[str, Any]) -> str | None:
-    """A material the sentence changes a part to that no step states anything of."""
-    told = [entry.get("path") for step in steps if isinstance(step, dict) and isinstance(step.get("args"), dict) for args in (step["args"], *(case for case in step["args"].get("cases") or [] if isinstance(case, dict)))
-            for entry in args.get("stated") or [] if isinstance(entry, dict)]
-    if any((path := bolted_path(entry)) and path[2] in _SAYS_WHAT for entry in told):
+def _new_and_unstated(sentence: str, steps: list[Any], kept: list[dict[str, Any]], table: dict[str, Any]) -> str | None:
+    """A material the sentence names that no step carries: the plan answers for the joint without it. A comparison of moduli or an option of a design
+    that is named has it."""
+    args = [step["args"] for step in steps if isinstance(step, dict) and isinstance(step.get("args"), dict)]
+    if any(each.get("whole") is True for each in args) or any(step["change"].get("materials") for step in kept if step.get("change")):
         return None
-    rows = [*(table.get("members") or {}).values(), table.get("bolt") or {}]
-    return next((new for new in material_words.named_anew(sentence) if not any(material_words.is_named(new, row.get("name")) for row in rows)), None)
+    changed, loose = _parts_changed(sentence, table)
+    entries = [entry for step in kept if step["tool"] == "describe" for entry in step["change"]["stated"]]
+    carried = " ".join(str(case.get("name") or "") for each in args for case in each.get("cases") or [] if isinstance(case, dict)) + " " + " ".join(str(entry["value"]) for entry in entries if entry["path"].endswith(".name"))
+    new = [name for name in changed.values() if not entries] + ([loose] if loose and not any(entry["path"].endswith(("modulus", ".name", ".material")) for entry in entries) else [])
+    return next((name for name in new if not material_words.is_named(name, carried)), None)
 
 
 def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) -> Checked:
@@ -620,12 +633,12 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             stands = describe_bolted(table or None, entries, whole)
             if left := _of_the_material_before(stands, entries, table, whole):
                 wanted = [s["args"].get("asks") if s.get("tool") == "answer" else None for s in steps if isinstance(s, dict) and s.get("tool") != "describe" and isinstance(s.get("args"), dict)]
-                doubt = None if wanted and _OF_NO_STRENGTH.issuperset(wanted) else material_words.in_doubt(left, sentence)
+                doubt = None if wanted and _OF_NO_STRENGTH.issuperset(wanted) else material_words.in_doubt(left, sentence, entries)
                 if doubt:
                     out.reasons.append(f"step {index}: {doubt.reason}")
                     out.asking, out.ask_now = doubt.question, doubt.at_once
                     continue
-                entries, note = [*entries, *material_words.kept(left, sentence)], material_words.said(left, sentence)
+                entries, note = [*entries, *material_words.kept(left)], material_words.said(left)
                 stands = describe_bolted(table, entries, whole)
             if not bolted_missing(stands):
                 bolted_report(Bolted(stands))
@@ -644,7 +657,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
                                                     given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], comparing))
     if left:
         out.reasons.append(left)
-    if table and not out.reasons and (new := _new_and_unstated(sentence, steps, table)):
+    if table and not out.reasons and (new := _new_and_unstated(sentence, steps, kept, table)):
         out.reasons.append(f"the sentence changes a material to {new}, and no step states it")
         out.asking, out.ask_now = material_words.which_part(new), True
     if len(kept) > MAX_STEPS:
