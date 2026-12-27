@@ -776,4 +776,18 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 
 **Limits.** A change that ties one adherend to the other in words that are no likeness ("to the middle plate's spec", "from the middle plate's sheet", "7075 too") is not heard: the old strength stays, and the line of the change names it with its value. Plain wordings outside the forms cost a question. A strength stated alone is one value changed. A word that is not on the plain list and is no material costs a question. A joint and a design stated in one message, whose first option names its material with no values, may be asked for moduli the message gave. "Make the strap of the same material as the middle plate" planned with no change goes back to the model. A repair keeps the old strengths still: it is not covered here.
 
+**A second joint in the message that states the first** (`joint_second`). "What would the failure load be in brass?" after a joint told in full was answered with the first joint's load.
+
+- The first joint ends with the sentence by which every number of it is told. Past that, whatever words follow, a word that stands where a material's name does, and is not the first joint's, is asked about where no step gives it a stiffness of its own, also where no step was planned for it. Where the message turns to another joint earlier in words ("the same lap in"), it is read from there.
+- Not asked about: a sentence that only says what a part of the joint is ("The plates are 4130."), a place ("where would cracking initiate?"), a word in brackets, and a word that was told of the first joint as no material. A part of the first joint that has no material's name yet takes the first one named.
+- A load told as so many times the first ("At half the load, does it hold?") is asked for with its unit. "Does it carry twice the load?" asks for the joint's strength and is answered.
+- "Not known" does not bring the same question again: the page says that joint can't be worked without the values, and offers the first joint alone.
+- Rejected: going on adding turning words. Each list of them met a wording it did not know, and the joint was then worked with the first one's values.
+
+**Every value of each joint is listed** under the answer of joints side by side and of a bond chosen among materials (`lib/joint-each.ts`): those that differ in a column a joint, then those the same in all. The list is written from the joints the solver was given, never from the message, so it also shows what no reading of the words can catch.
+
+**Limits of the second joint's rule, which the list shows.** A third joint planned with the second one's values, all of them written in the message, is worked with them. One value stated for two materials named together ("one brass plate and one titanium plate, modulus 110 GPa") goes to both. An adhesive named late, where the first has no name, is taken as the first joint's own. "Strap B, steel." with no verb and no colon is not heard. A name of a firm, a person or a program may cost a needless question where it stands as a material would.
+
+**Evidence of both.** `api/tests/test_joint_second.py`: 60 cases with plans written by hand, most of them wordings on one made-up lap. The rule was built with most of them, so they are no proof on unseen wordings. `tests/browser/joint-answer.spec.ts` for the list. No check with a live model yet.
+
 **How we will know it was wrong.** Engineers are asked for strengths after a change that was no new material, or a joint answers with a strength that was another material's.
