@@ -2103,7 +2103,7 @@ export type PartPullMesh = { size_mm: number; rows?: number; elements: number; s
  * each moved support's curve, `stages` the curve's named points in the order they are reached, and `meshes` the three meshes the
  * largest force was read on. `says` is the answer's own account. */
 export type PartProgressive = { law: string; raised?: string; first_failure_factor: number | null; ultimate_factor: number | null;
-  ultimate_settled?: boolean; meshes_settled?: boolean; break_starts_at_one_place?: boolean; may_read_high_measured_percent?: number | null; stopped?: string; events: PartPlyEvent[]; events_not_listed?: number;
+  ultimate_settled?: boolean; meshes_settled?: boolean; break_starts_at_one_place?: boolean; may_read_high_measured_percent?: number | null; elements_along_fibres?: boolean; not_along_fibres_because?: string | null; stopped?: string; events: PartPlyEvent[]; events_not_listed?: number;
   moved?: PartPulled[]; stages?: { what: string; move_mm: number; force_n: number; when?: string }[];
   first_fibre_failure?: (PartPullPoint & { ply: number; angle_degrees: number; mode: string; when?: string }) | null;
   force_fell?: boolean; followed_down_to?: number | null; meshes?: PartPullMesh[]; elements_too_long?: number; element_needed_mm?: number | null;
