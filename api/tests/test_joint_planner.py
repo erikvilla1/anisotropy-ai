@@ -19,6 +19,7 @@ from anisotropy_engine.joint import describe_joint, described_words, joint_from_
 from anisotropy_api import access
 from anisotropy_api import joint_planner as jp
 from anisotropy_api.main import JOINT_PLANS, RUN_ID_HEADER, app
+from anisotropy_api.new_plies import one_angle_written
 from anisotropy_api.records import STALE_JOINT
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
@@ -2050,6 +2051,26 @@ def test_plies_along_the_load_need_no_more_than_their_own_modulus_and_a_rule_giv
     assert entries["applied.width"]["value"] == 45 and result.question is None
     table = jp.described({}, result.steps)
     assert table["steps"][0]["load_out_thickness"] == pytest.approx(3.0) and table["adhesives"][0]["thickness"] == pytest.approx(0.007 * 25.4) and table["applied"] == {"width": 45.0}
+
+
+@pytest.mark.parametrize("said_so, every", [
+    ("The patch has 8 plies, all along the load.", True), ("0.2 mm plies along the load", True), ("All of the plies lie along the load.", True), ("Its 12 plies run in the load direction", True),
+    ("Every fibre in the load direction", True), ("carbon plies with their fibres along the load", True),
+    ("A quarter of the plies lie along the load.", False), ("Two of the eight plies lie along the load.", False), ("Only the outer plies are parallel to the load.", False),
+    ("The surface ply is along the load.", False), ("The plies drop off along the load.", False), ("The plies step down 5 mm at a time in the load direction.", False),
+    ("The 45 degree plies carry little and the fibres along the load carry most.", False),
+])
+def test_plies_are_all_along_the_load_only_where_every_one_is_said_to_be(said_so, every):
+    assert one_angle_written(0, said_so) is every
+
+
+def test_a_layup_and_another_count_of_plies_are_left_for_the_engine_to_refuse():
+    ask = "The patch is [0/0] and 8 plies of 0.2 mm with E1 = 140 GPa."
+    stated = [said("adherends.load_out.layup", "[0/0]"), said("adherends.load_out.ply_thickness", "0.2", "mm"), said("adherends.load_out.E1", "140", "GPa"), said("steps.all.load_out_plies", "8")]
+    out, reasons = jp._stated(stated, ask)
+    assert not reasons and {entry["path"] for entry in out} >= {"adherends.load_out.layup", "adherends.load_out.E1"}
+    alike, _ = jp._stated([*stated[1:3], said("adherends.load_out.layup", "[0]8"), stated[3]], "The patch is [0]8, 8 plies of 0.2 mm with E1 = 140 GPa.")
+    assert "adherends.load_out.modulus" in {entry["path"] for entry in alike}
 
 
 @pytest.mark.parametrize("layup, more, kept", [

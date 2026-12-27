@@ -158,8 +158,10 @@ function strengthsLeft(report: BoltedReport, uncounted = false): string[] {
 function openWords(report: BoltedReport): string {
   const names = report.not_checked.filter((name) => (report.unchecked ?? []).some((u) => !u.kept && u.mode === "shear_out") || !name.startsWith("shear-out"));
   const short = (report.unchecked ?? []).some((u) => u.mode === "shear_out" && !u.kept) ? report.rules.find((r) => r.rule === "end_distance" && r.meets === false && r.value !== null) : undefined;
-  return `${listed(names)} ${isAre(names)} not checked${short ? `, and the holes are only ${ruleValue(short)} from the plate's end (${short.limit})` : ""}`;
+  return `${listed(names)} ${isAre(names)} not checked${short ? `, and the holes are only ${ruleValue(short)} from the plate's end (${short.limit})` : ""}${report.averaged?.length ? ", and tension across the holes is counted as in a metal" : ""}`;
 }
+/** Whether a way of failing is tension across the holes of a plate counted as a metal's with nothing said of what it is made of: a composite's is lower. */
+const asMetal = (check: BoltedCheck, report: BoltedReport): boolean => check.mode === "net_section" && !!check.member && !!report.averaged?.includes(report.names[check.member]);
 export const PATCH_NOT_TESTED = "This is not checked against a published test of a bolted patch, so test it before you rely on it.";
 
 /** What qualifies the answer enough to be said beside it, not folded under it. */
@@ -234,7 +236,7 @@ function failureSaid(report: BoltedReport, table: BoltedTable, uncounted = false
 function modesSaid(report: BoltedReport, table: BoltedTable, uncounted = false): BoltedSaid {
   if (!report.checks.length) return failureSaid(report, table, uncounted);
   const unit = unitOf(report), said = failureSaid(report, table, uncounted), total = (c: BoltedCheck) => (c.force === undefined || unit.load === unit.force ? "" : `, ${shown(c.force)} ${unit.force} in all`);
-  return { lead: said.lead, second: said.second, rest: [...(report.at_most ? strengthsLeft(report, uncounted) : []), ...said.rest.filter((line) => (/^(?:On (?:half of|the whole)|That is) /.test(line) && line !== said.second) || (report.safety || uncounted) && /^(?:At your |With(?:out)? the factor )/.test(line)), ...[...report.checks].sort((a, b) => a.load - b.load).slice(1).map((c) => `${cap(c.words)}: ${shown(c.load)} ${unit.load}${total(c)}`), ...(report.at_most ? [] : strengthsLeft(report, uncounted)), ...cautions(report, table)] };
+  return { lead: said.lead, second: said.second, rest: [...(report.at_most ? strengthsLeft(report, uncounted) : []), ...said.rest.filter((line) => (/^(?:On (?:half of|the whole)|That is) /.test(line) && line !== said.second) || (report.safety || uncounted) && /^(?:At your |With(?:out)? the factor )/.test(line)), ...[...report.checks].sort((a, b) => a.load - b.load).slice(1).map((c) => `${cap(c.words)}: ${asMetal(c, report) ? "at most " : ""}${shown(c.load)} ${unit.load}${total(c)}`), ...(report.at_most ? [] : strengthsLeft(report, uncounted)), ...cautions(report, table)] };
 }
 
 /** Strength over stress for every way of failing under the load stated, the lowest leading, each with its margin: with the factor of safety where the joint has one. */
@@ -246,7 +248,7 @@ function marginsSaid(report: BoltedReport, table: BoltedTable, uncounted: boolea
   return {
     lead: `The lowest reserve factor is ${most}${shown(reserve(first))}${held}, by ${first.words}${atRow(first, report)}${open}`,
     second: `That is a margin of safety of ${most}${shown(less(first), 3)} at your ${load}${held}.`,
-    rest: [...checks.map((c) => `${cap(c.words)}: reserve factor ${shown(reserve(c))}, margin ${shown(less(c), 3)}${c.stress === undefined ? "" : `, from ${shown(c.stress)} ${unit.stress} at your load against ${shown(c.strength)} ${unit.stress}`}`),
+    rest: [...checks.map((c) => `${cap(c.words)}: reserve factor ${asMetal(c, report) ? "at most " : ""}${shown(reserve(c))}, margin ${shown(less(c), 3)}${c.stress === undefined ? "" : `, from ${shown(c.stress)} ${unit.stress} at your load against ${shown(c.strength)} ${unit.stress}`}`),
       ...withoutSaid(report), ...(report.at_most ? [`It may be less: ${openWords(report)}.`] : []), ...strengthsLeft(report, uncounted), ...cautions(report, table)],
   };
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { askedOf, atThatLoad, asksBondlineRatio, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
+import { askedOf, atThatLoad, notThere, asksBondlineRatio, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
 import { type JointTable, forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
@@ -851,4 +851,41 @@ test("a question at that load is answered at the load the question before it fou
   const at = jointAnswer("stress", ductile, atThatLoad("What is the stress in the left laminate at that load?", ["failure"]));
   assert.ok(at.lines[0].includes("at the load it fails at"));
   assert.equal(at.heading, `${shown(ductile.adhesives[0].at_failure!.adherend_stress!.load_in.value)} MPa in the left laminate`);
+});
+
+test("a stress the adhesive is held to that is not its strength is answered at that stress, and never with the strength's load (ADR-0184 amendment 46)", () => {
+  const read = (name: string): JointReport => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8")).report;
+  for (const name of ["double-lap", "example-answer", "example-limit", "example-ductile"]) {
+    const report = read(name), limit = report.adhesives[0].elastic_limit_load!, at = shown((limit * 20) / 35);
+    for (const question of ["What is the largest load that keeps the adhesive within 20 MPa?", "What load brings the adhesive's largest shear stress to 20 MPa?", "What load can it take with the glue below 20 MPa?", "What pull keeps the shear in the bond of the patch under 20 MPa?"]) {
+      const said = jointAnswer("limit", report, question);
+      assert.equal(said.heading, `${at} N/mm, where the adhesive peaks at 20 MPa`, question);
+      assert.ok(said.lines.some((l) => l.includes(`reaches its own shear strength, 35 MPa, at ${shown(limit)} N/mm`)));
+    }
+    const own = report.adhesives[0].at_limit!.adherend_stress!.load_in, stressed = jointAnswer("limit", report, "What is the largest remote stress in the sheet with the adhesive below 20 MPa?");
+    assert.ok(stressed.lines[0].includes(`${shown((Math.abs(own.full ?? own.value) * 20) / 35)} MPa`), stressed.lines[0]);
+    // written as the strength itself it is the elastic limit, and past the strength the strength governs
+    assert.match(jointAnswer("limit", report, "What load keeps the adhesive within 35 MPa?").heading, /the elastic limit load$/);
+    const past = jointAnswer("limit", report, "What load keeps the adhesive below 60 MPa?");
+    assert.ok(past.heading.startsWith(`${shown(limit)} N/mm`) && past.lines[0].startsWith("60 MPa is more than the adhesive's shear strength, 35 MPa"));
+    // a stress of another part, or of none named, is not the one this load is found at, and that is said
+    for (const question of ["What load keeps the sheet below 75 MPa?", "What load keeps it below 20 MPa?"]) assert.ok(jointAnswer("limit", report, question).lines.some((l) => /^This is the load at the adhesive's own shear strength, not at /.test(l)), question);
+  }
+  const lap = read("double-lap");
+  assert.match(jointAnswer("limit", lap, "Does the adhesive stay below 20 MPa?").heading, /^No, it peaks at 29\.3 MPa at 600 N\/mm$/);
+  assert.match(jointAnswer("limit", lap, "Does the glue exceed 20 MPa?").heading, /^Yes, it peaks at /);
+  assert.match(jointAnswer("limit", lap, "Does the adhesive stay below 30 MPa?").heading, /^Yes, it peaks at /);
+  // with a temperature change the stress does not grow with the load alone, so it is not worked and says so first
+  const warm = jointAnswer("limit", { ...lap, temperature: { change: -100 } } as unknown as JointReport, "What load keeps the adhesive within 20 MPa?");
+  assert.match(warm.kind === "answer" ? warm.lines[0] : "", /^This is not worked at 20 MPa/);
+});
+
+test("that load is the bond's where the bond goes first, and a load the question states is kept (ADR-0184 amendment 46)", () => {
+  const ductile: JointReport = JSON.parse(readFileSync("tests/fixtures/joint/example-ductile.json", "utf8")).report, first = (which: string) => ({ ...ductile, adhesives: [{ ...ductile.adhesives[0], breaks: { direction: "tension", load: 800, first: which, missing: [] } }] }) as unknown as JointReport;
+  const asked = "And the strap's stress at that load?";
+  assert.match(atThatLoad(asked, ["breaks"], first("adhesive")), /\(at the load it fails at\)$/);
+  assert.equal(atThatLoad(asked, ["breaks"], first("load_in")), asked);
+  assert.match(notThere(asked, ["breaks"], first("load_in"))!, /^This is at the load stated, not at the load the joint breaks at/);
+  assert.equal(notThere(asked, ["breaks"], first("adhesive")), null);
+  assert.equal(atThatLoad("What is the peak shear at this load of 500 N/mm?", ["limit"]), "What is the peak shear at this load of 500 N/mm?");
 });

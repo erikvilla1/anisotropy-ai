@@ -440,3 +440,15 @@ test("margins and what one bolt carries are answered in the form asked for, with
   assert.equal(asksOf("margins"), "margins");
   assert.equal(asksOf("per_bolt"), "per_bolt");
 });
+
+test("a plate said to be of nothing, counted as a metal across its holes, says so beside every load and margin it decides (ADR-0236 amendment 8)", () => {
+  const { bolted, report } = JSON.parse(JSON.stringify(ROW)) as { bolted: typeof ROW.bolted; report: BoltedReport };
+  const shear = report.checks.find((c) => c.mode === "shear_out")!;
+  report.checks = report.checks.filter((c) => c.mode !== "shear_out").map((c) => ({ ...c, margin: c.load / 500 - 1 }));
+  Object.assign(report, { averaged: [report.names.inner, report.names.outer], at_most: true, at: { ...report.at!, load: 500, what: "applied" }, not_checked: ["shear-out behind the holes"], asks: ["the distance from the last row to the plate's end"],
+    unchecked: [{ mode: "shear_out", member: shear.member, kept: false }], failure: { ...report.failure!, margin: report.failure!.load / 500 - 1 } });
+  const said = (asks: BoltedAsks) => { const s = boltedSaid(asks, report, bolted); return [s.lead, s.second ?? "", ...s.rest]; };
+  assert.match(said("failure")[1], /^It may fail at less: shear-out behind the holes is not checked, and tension across the holes is counted as in a metal\.$/);
+  const margins = said("margins").filter((line) => /^Tension across the holes/i.test(line) && /reserve factor/.test(line));
+  assert.ok(margins.length && margins.every((line) => /reserve factor at most /.test(line)), margins.join("\n"));
+});
