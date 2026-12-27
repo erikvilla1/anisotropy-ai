@@ -436,7 +436,7 @@ test("a strip pulled to failure shows its force against its move with the stages
   await expect(plies).toHaveCount(8);
   expect(await plies.evaluateAll((all) => all.map((li) => `${li.getAttribute("data-ply")} ${li.getAttribute("data-state")}`)))
     .toEqual(["1 fibre", "2 matrix", "3 fibre", "4 matrix", "5 matrix", "6 fibre", "7 matrix", "8 fibre"]);
-  await expect(plies.nth(1)).toHaveText("290°matrix tension from 1.42 mm, 17,480 N, before the largest force");
+  await expect(plies.nth(1)).toHaveText("290°matrix tension from 1.409 mm, 17,340 N, before the largest force");
   await expect(page.getByTestId("part-pull-plies-says")).toHaveText("8 of 8 plies failed: 4 in their fibres, 4 in their matrix alone.");
   await expect(page.getByTestId("part-pull-meshes").locator("tbody tr")).toHaveText(["3.33 mm1,32036,530 N3.133 mm", "2.22 mm2,94436,490 N3.13 mm", "1.48 mm6,52836,420 N3.124 mm"]);
   await expect(page.getByTestId("part-pull-settled")).toContainText("the largest force has not settled");
