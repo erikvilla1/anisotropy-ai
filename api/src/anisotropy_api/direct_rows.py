@@ -456,17 +456,21 @@ def _plies(report: dict, rows: _Rows) -> None:
             for n in (1, 2):
                 if (report["stress"] or [None] * 3)[n]:
                     rows.add(f"section{_STRESSES[n][0]}", f"{_STRESSES[n][1].replace(' on the laminate', '')} {_STRESSES[n][2]}", report["stress"][n], stress, "stress")
-    if strain := report["strain"]:
+    unwarmed = bool(report["temperature_change"]) and not constants.get("expansion")  # a change stated with no expansions: its stress is in nothing the report holds
+    if (strain := report["strain"]) and not unwarmed:
         where = _beside_hole(report)
         for n, (axis, way) in enumerate(_ALONG):
             rows.add(f"strain_{axis}", f"Laminate strain {way}{where}", (strain["eps"] or [None] * 3)[n], None, "strain")
         rows.add("strain_shear", f"Laminate shear strain{where}", (strain["eps"] or [None] * 3)[2], None, "strain")
         rows.add("stretch", "How much the length stated stretches", strain["stretch"], units["length"], "length")
-    _ply_stresses(report, rows)
-    _plies_strength(report, rows)
+    if unwarmed:
+        rows.not_checked.append("the plies' own stresses and strains and the first ply's failure, as the temperature change stresses the plies and their expansion along and across the fibres is not stated")
+    else:
+        _ply_stresses(report, rows)
+    _plies_strength(report | {"strength": None} if unwarmed else report, rows)
     if hole := report["hole"]:
-        rows.add("hole_wide", "Peak stress at the hole's edge over the average stress, in a very wide plate", hole["wide"], None, "ratio")
-        rows.add("hole_strip", "Peak stress at the hole's edge over the average over the full width, corrected for the width", hole["strip"], None, "ratio")
+        rows.add("hole_wide", f"Peak stress at the hole's edge over the average stress, pulled {X}, in a very wide plate", hole["wide"], None, "ratio")
+        rows.add("hole_strip", f"Peak stress at the hole's edge over the average over the full width, pulled {X}, corrected for the width", hole["strip"], None, "ratio")
     rows.not_checked += report["not_checked"]
     rows.assumptions += report["assumptions"]
 

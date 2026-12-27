@@ -243,3 +243,24 @@ def test_a_hole_with_a_width_says_that_the_peak_at_its_edge_is_not_counted():
 
 def test_the_most_carried_says_where_nothing_more_is_carried_after_the_first_ply():
     assert "which is where the first ply fails" in rows("laminate", PLIES)["last_total"].name
+
+
+UNLOADED = "; ".join(one for one in ACROSS.split("; ") if not one.startswith("applied."))
+
+
+def test_a_temperature_change_with_no_expansions_stated_gives_no_stress_and_no_strength():
+    """[0/90]s cooled by 250 K: with expansions of -0.3 and 28e-6 the cooling alone cracks the 90° plies, so no strength may be shown as having it in it."""
+    text = UNLOADED.replace("[0]4", "[0/90]s") + "; applied.sx 100 MPa; temperature.change -250 K"
+    found = results("laminate", text)
+    keys = {row.id[3:] for row in found.rows}
+    assert "Ex" in keys and not [key for key in keys if key.startswith(("first", "ply", "strain", "index", "max_", "tsai_"))]
+    assert not any("with the stress of the temperature change in it" in row.name for row in found.rows)
+    assert any("expansion" in words for words in found.not_checked)
+    stated = rows("laminate", text.replace("-250 K", "-20 K") + "; laminate.alpha1 -0.3e-6 1/K; laminate.alpha2 28e-6 1/K")
+    assert "with the stress of the temperature change in it" in stated["first"].name
+
+
+def test_the_peak_at_a_hole_says_which_way_the_laminate_is_pulled():
+    found = rows("laminate", UNLOADED.replace("[0]4", "[90]4") + "; applied.sy 100 MPa; strip.width 60 mm; strip.hole 6 mm")
+    assert all("pulled along the 0° direction, x" in found[key].name for key in ("hole_wide", "hole_strip"))
+    assert found["hole_wide"].value == pytest.approx(1 + math.sqrt(2 * (math.sqrt(8 / 118) - 0.29 * 8 / 118) + 8 / 4.1))
