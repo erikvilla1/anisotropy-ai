@@ -199,6 +199,9 @@ test("a change of the load is worked from the load held and never judged as the 
   for (const words of ["at 240 N/mm down the span", "if the panel takes 240 N/mm from cabin pressure", "if we pull 240 N/mm from both ends", "at 240 N/mm lower skin load", "at 240 N/mm taken from the load table", "with 240 N/mm down each side", "if the wing skin takes 240 N/mm from bending"])
     assert.match(heading(`Is it still elastic ${words}?`), /^No, by hand: past its elastic limit at 240 N\/mm (?!.*stated and)/, words);
   assert.match(heading("Use a factor of safety of 1.5. Is it still elastic at 240 N/mm down the span?"), /^No, by hand: past its elastic limit at 360 N\/mm /);
+  for (const words of ["at the new lower 240 N/mm", "at a slightly reduced 240 N/mm", "at 240 N/mm drop-test load", "at 240 N/mm cut from the table", "if we cut it back to 240 N/mm", "at the reduced load: 240 N/mm"]) assert.match(heading(`Is it still elastic ${words}?`), /^No, by hand: past its elastic limit at 240 N\/mm (?!.*stated and)/, words);
+  // words that may be either: no Yes and no No, and the page asks which
+  for (const question of ["Is it still elastic at limit load – 240 N/mm?", "Is it still elastic at the by now reduced 240 N/mm?"]) assert.match(heading(question), /^(?!Yes|No\b).*may be the whole load, or a change of the load stated\./, question);
   // measured from another load, or a share or a number with no unit: no Yes and no No
   for (const words of ["at 40 N/mm below the elastic limit", "at 40 N/mm less than 300 N/mm", "if we take 40 off the load", "with 40 more", "if we take 40 % off the load", "if we knock a third off the load"]) assert.doesNotMatch(heading(`Is it still elastic ${words}?`), /^(?:Yes|No)\b/, words);
 });

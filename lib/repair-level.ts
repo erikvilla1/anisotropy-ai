@@ -178,6 +178,7 @@ function readAgainst(level: AskedLevel, text: string, held: RepairHeld): Read | 
   if (value === null) return none(notALoad(q.words));
   const amount = amountOnLoad(text);
   if (amount) { // "if the load rises by 200 N/mm": the load stated and that much more, never 200 N/mm
+    if (!amount.sure && amount.from === "load") return none(`“${amount.phrase.trim()}” may be the whole load, or a change of the load stated. Give the load asked for as one number, in ${unitText(unit)}.`);
     const said = `${shown(value)} ${unitText(unit)} ${amount.sign > 0 ? "more" : "less"}`;
     if (amount.from === "other" || own === undefined || level.times !== 1 || MULTIPLIED_FIGURE.test(text) || (own < 0 ? PULL : PUSH).test(text)) return none(`“${said}” than which load? Give the load asked for as one number, in ${unitText(unit)}.`);
     const size = Math.abs(own) + amount.sign * value;
@@ -256,6 +257,9 @@ const A_LOAD = "200 N/mm", SAID_TWICE = new RegExp(String.raw`(${LOAD_FIGURE})(?
 const TWO_TIMES = new RegExp(String.raw`(?<![\w.,/^#-])(?:between\s+)?(?:${NUMBER_SOURCE}|${MULTIPLE})\s*(?:-|–|and|or|to)\s*(?=${MULTIPLE})`, "gi");
 /** "If the skin takes 240 N/mm": the load, said of what it pulls. */
 const LOADED_WITH = new RegExp(String.raw`\b(?:if|when|once|while)\s+(?:(?:the|our|its|my|this)\s+)?(?:(?:wing|fuselage|tail|lower|upper|outer|inner|bottom|top|repaired|whole|flush)\s+)?(?:skin|panel|laminate|patch|repair|joint|part|plate|strip|structure|grips?|jaws?|clamps?|machine|actuator|jack|rig|ends?|we|i|you|it)\s+(?:(?:has|have)\s+to\s+|must\s+|only\s+|just\s+)?(?:takes?|sees?|gets?|carr(?:y|ies)|feels?|pulls?|puts?|holds?|bears?|is\s+(?:pulled|loaded)\s+(?:at|to|with|by))\s+(${LOAD_FIGURE})(?:\s+(?:away\s+from|out\s+of|from|off)\s+(?:the\s+)?(?:skin|spar|hole|wing|stringers?|frames?|ends?|sides?)\b)?(?!\s+back\b)`, "gi");
+/** "If we cut it back to roughly 240 N/mm", "at the new lower load: 240 N/mm": the load, said of where it goes or how it compares. */
+const BROUGHT_TO = new RegExp(String.raw`\b(?:if|when|once|after)\s+(?:(?:the|its|our)\s+)?(?:(?:applied|new|limit|design)\s+)?(?:load|pull|tension|it|we|i|you|they)\s+(?:comes?|drops?|cuts?|brings?|eases?|backs?|goes|go|settles?|is|falls?|lowers?|raises?|reduces?|rises?|gets?|turns?|dials?|(?:is|was|has|gets|got)\s+(?:relaxed|backed|dropped|cut|reduced|lowered|raised|brought|eased|taken|turned|come|gone|fallen|risen))(?:\s+(?:it|the\s+load|back|down|up|off|again|out))*\s+(?:to|at|on)\s+(?:(?:a|an|the|about|around|roughly|some|only|just|mere|new|lower|higher|smaller|larger|reduced|raised|slightly|much)\s+)*(${LOAD_FIGURE})`, "gi");
+const COMPARING = new RegExp(String.raw`\b(at|under|with|for)\s+(?:(?:the|an?|our|its)\s+)?(?:(?:new|slightly|much|somewhat|far|even|more|less|by|now|then),?\s+)*(?:lower(?:ed)?|higher|smaller|larger|greater|reduced|raised|increased|decreased|relaxed|eased|trimmed|cut|modest|severe)(?:\s+(?:load|pull|tension))?\s*(?:[:,(]\s*)?(?:(?:i\.?e\.?|that\s+is|of|now),?\s+)?(${LOAD_FIGURE})`, "gi");
 const TIMES_IT = new RegExp(String.raw`(?<![\w.,/^#-])${MULTIPLE}(?:\s+(?:of\s+)?(?:that|it|(?:(?:the|its|this|our|my)\s+)?(?:(?:applied|stated|present)\s+)?load))?(?![\w/])(?!\s+(?:of\s+)?(?:(?:the|its|our|my|this|that|each|every|an?)\s+)?(?!(?:load|pull|push|and|or|with|without|in|if|when|is|are|does|will|instead|then|now|on|under|at|for|applied|by)\b)[a-z])`, "gi");
 /** The words of a question the page answers at the load it names, with that load as one plain figure: its multiple, its sense and what the page
  * quotes as not read are the load reader's, and name no other repair (amendment 13). */
@@ -267,7 +271,7 @@ export function withoutLoadAsked(text: string, quoted: readonly string[], loads 
   if (quoted.length) out = out.replace(/\b(?:if|when)\s+(?:i|we|you)\s+multiply\s+(?:it|that|the\s+load)\s+by\b/i, " ");
   if (!loads) return out.replace(/ {2,}/g, " ");
   out = out.replace(new RegExp(MULTIPLE_BEHIND.source, "gi"), "$1").replace(new RegExp(TURNED_BEHIND.source, "gi"), "$1").replace(new RegExp(SIGNED_BEFORE.source, "gi"), "");
-  return multipliedOut(out).replace(SENSE, " ").replace(FROM_ONE, "").replace(/(?<![\w\d.,])[-−]\s*(?=\d[\d.,]*\s*(?:k?n\/m|lbf?\/in|pli))/gi, "").replace(TWO_TIMES, "").replace(TIMES_IT, A_LOAD).replace(BARE_LOAD, A_LOAD).replace(TWO_LOADS, "").replace(SAID_TWICE, "$1").replace(LOADED_WITH, "at $1").replace(/\s+(?=[?,.!;])/g, "").replace(/ {2,}/g, " ");
+  return multipliedOut(out).replace(SENSE, " ").replace(FROM_ONE, "").replace(/(?<![\w\d.,])[-−]\s*(?=\d[\d.,]*\s*(?:k?n\/m|lbf?\/in|pli))/gi, "").replace(TWO_TIMES, "").replace(TIMES_IT, A_LOAD).replace(BARE_LOAD, A_LOAD).replace(TWO_LOADS, "").replace(SAID_TWICE, "$1").replace(LOADED_WITH, "at $1").replace(BROUGHT_TO, "at $1").replace(COMPARING, "$1 $2").replace(/\s+(?=[?,.!;])/g, "").replace(/ {2,}/g, " ");
 }
 
 /** What the person said before that may state a level, message by message, with each sentence as the reader takes it and as it was written. */

@@ -3,8 +3,10 @@
  * every page that reads a load: the page works from the load it holds, or gives no Yes and no No. Pure: it reads words, and imports nothing. */
 
 /** What was said: the amount as written, whether it adds (1) or takes away (-1), and where it stands in the text; `phrase` is the whole that says so. `from` is "other" where the
- * amount is measured from something else than the load held, "40 N/mm below the elastic limit", "200 N/mm more than 300 N/mm": no load is known. */
-export interface LoadChange { words: string; sign: 1 | -1; from: "load" | "other"; start: number; end: number; phrase: string }
+ * amount is measured from something else than the load held, "40 N/mm below the elastic limit", "200 N/mm more than 300 N/mm": no load is known.
+ * `sure` is false where the words are none of the whole forms that can only be a change ("by 40", "40 off the load", "40 less than now", "the load drops
+ * 40", "a drop of 40"): the amount may as well be the load itself, and a page that works a changed load asks which is meant instead. */
+export interface LoadChange { words: string; sign: 1 | -1; from: "load" | "other"; sure: boolean; start: number; end: number; phrase: string }
 
 const LOADED = String.raw`(?:(?:line|running)\s+load|loads?|loading|pull|push|tension|compression|force|pressure|displacement|stretch|extension|moment|it|that|this|things)`;
 /** The load a change is of, between the verb and the amount: "raise the applied load by". */
@@ -22,8 +24,9 @@ const HELD = String.raw`(?:(?:(?:the|its|our|my|this|that)\s+)?(?:(?:stated|appl
 const LIMIT = String.raw`(?:(?:\d|what\b|it\b|yield)|(?:(?:the|its|our|my|an?|any|that|this)\s+)?(?:(?!(?:and|or|but|with|if|when|is|does|will|at|in|on|of|for|to|from|by)\b)[a-z]+\s+){0,3}?(?:limit|loads?|strength|capacity|yield\w*|allowable|maximum|figure|one)\b(?!\s+(?:tables?|cases?|reports?|sheets?|paths?|cells?|frames?|spectrum|factors?|calc\w*|analysis|models?|spec\w*|documents?|books?|points?|rig|lines?)\b))`;
 const THAN = String.raw`\s+(?:than|from|off|of|on|onto|to|above|over|below|under|beyond|past|compared\s+(?:with|to)|against)\s+(?:top\s+of\s+)?`;
 /** The clause ends here, or goes on with something else than what the word before may belong to ("lower skin load", "down the span"). */
-const CLOSED = String.raw`^\s*(?:$|[^\sa-z]|(?:and|or(?!\s+(?:less|more)\b)|but|with|without|if|when|while|where|whether|as|before|after|until|since|so|which|how|does|do|did|is|are|was|were|will|would|can|could|should|has|have|had|now|then|here|there|today|instead|still|please|again|anyway|only|overall|altogether|on\s+(?:it|this|that|the\s+(?:load|repair|panel|joint))|to\s+(?:it|that))\b)`;
+const CLOSED = String.raw`^\s*(?:$|(?![-‐-–][a-z])[^\sa-z]|(?:and|or(?!\s+(?:less|more)\b)|but|with|without|if|when|while|where|whether|as|before|after|until|since|so|which|how|does|do|did|is|are|was|were|will|would|can|could|should|has|have|had|now|then|here|there|today|instead|still|please|again|anyway|only|overall|altogether|on\s+(?:it|this|that|the\s+(?:load|repair|panel|joint))|to\s+(?:it|that))\b)`;
 /** A load is at, to or of its amount: it is then the load itself, whatever stands behind it but "more" and "less". */
+const NOT_OF_CHANGE = String.raw`(?<!(?:rise|increase|growth|gain|jump|raise|climb|step|increment|addition|overload|bump|surcharge|surplus|margin|saving|spare|reserve|share|part|drop|fall|decrease|reduction|cut|decline|loss|relief|cutback|dip|discount|lowering)\s+(?:in\s+(?:the\s+)?(?:[a-z]+\s+)?(?:load|pull|push|tension)\s+)?)`;
 export const FRAMED = new RegExp(String.raw`\b(?:at|to|under|onto|until|(?<!(?:rise|increase|growth|gain|jump|raise|climb|step|increment|addition|overload|bump|surcharge|surplus|margin|saving|spare|reserve|share|part|drop|fall|decrease|reduction|cut|decline|loss|relief|cutback|dip|discount|lowering)\s+)of)\s+${BEFORE}(?:(?:load|pull|push|force|tension)\s+of\s+)?$`, "i");
 /** Between the word of change and "by": no other clause, and no other thing done. */
 const GAP = String.raw`(?:(?!\b(?:and|or|then|but|to|loaded|pulled|pushed|stretched|driven|carried|applied)\b)[^.?!;,\d]){0,48}?`;
@@ -59,17 +62,44 @@ export function changesOfLoad(figure: string): (text: string) => LoadChange | nu
       const m = pattern.exec(text);
       if (!m) return [];
       const words = m.groups!.amount.trim(), start = m.index + m[0].indexOf(words), end = start + words.length, rest = text.slice(m.index + m[0].length);
+      const cue = text.slice(m.index, start);
+      if (!m.groups!.than && !/\bo(?:n|nto)\b/i.test(m[0].slice(m[0].indexOf(words) + words.length)) && ITSELF.test(text.slice(0, start)) && !(A_NOUN.test(text.slice(0, start)) && (CLOSED_NEXT.test(rest) || IN_THE_LOAD.test(rest)))) return []; // "at the new lower 240 N/mm", "at 240 N/mm drop-test load"
       const word = m.groups!.than?.trim().replace(/\s+/g, " ").toLowerCase(), led = /[a-z]/i.test(text.slice(m.index, start).replace(new RegExp(`^${BEFORE}$`, "i"), ""));
       const read = word === undefined ? measured(rest) : behind(word, rest, !led && FRAMED.test(text.slice(0, start)), led);
       const from = read === "load" && !led && word !== undefined && LOAD_OF.test(text.slice(0, end)) ? "other" : read; // "a load of 240 N/mm less than usual" may be either
       if (from === null || (from === "other" && COMPARED.test(text.slice(0, start)))) return []; // "is 5 kN more than it can take?": the load, held against another
-      return [{ words, sign, from, start, end, phrase: m[0] + (OF_IT.exec(rest)?.[0] ?? "") } as LoadChange];
+      return [{ words, sign, from, sure: from === "load" && whole(text.slice(0, m.index), cue, m[0].slice(m[0].indexOf(words) + words.length), rest, word), start, end, phrase: m[0] + (OF_IT.exec(rest)?.[0] ?? "") } as LoadChange];
     }).sort((a, b) => a.start - b.start || b.phrase.length - a.phrase.length); // the longest of one amount's readings holds its verb too
     // "lower the load to 40 N/mm more than ...": two readings of one amount that do not agree give no load
-    return found.length ? { ...found[0], from: found.some((f) => f.start === found[0].start && f.sign !== found[0].sign && !found[0].phrase.includes(f.phrase.trim())) ? "other" : found.filter((f) => f.start === found[0].start).some((f) => f.from === "other") ? "other" : "load" } : null;
+    return found.length ? { ...found[0], sure: found.some((f) => f.start === found[0].start && f.sure), from: found.some((f) => f.start === found[0].start && f.sign !== found[0].sign && !found[0].phrase.includes(f.phrase.trim())) ? "other" : found.filter((f) => f.start === found[0].start).some((f) => f.from === "other") ? "other" : "load" } : null;
   };
 }
 
+/** The amount is the load itself, with only words that describe it between: "at the new lower 240 N/mm", "with a much reduced load 240 N/mm". */
+const ITSELF = new RegExp(String.raw`\b(?:(?:at|under|onto|until|for|with|${NOT_OF_CHANGE}of)\s+|(?<!\bby\s+up\s+)to\s+(?=(?:the|an?|its|our|my|this|that|about|around|only|just|some|roughly)\s|$)|(?:is|was|are|were|be|sees?|takes?|carr(?:y|ies)|holds?|gets?|feels?)\s+(?=(?:the|an?|its|our|my|this|that)\s))(?:(?!(?:loads?|loading|pull|push|tension|force|it|we|i|you|they|by|and|or|if|with|when|while|is|are|was|were|be|been|has|have|had|plus|minus|less|more|add[a-z]*|extra|another|further|present(?=\s+(?:we|the))|(?:rise|increase|growth|gain|jump|raise|climb|step|increment|overload|bump|surcharge|drop|fall|decrease|reduction|decline|loss|relief|cutback|dip|discount)|[a-z]+ing|of),?\s)[a-z'’-]+,?\s+){0,5}(?:(?:load|pull|push|tension|force)(?:\s+case)?\s+(?:of\s+)?|(?:plus|minus)\s+)?$`, "i");
+/** "For a 40 N/mm reduction": the article is of the change behind the amount. */
+const IN_THE_LOAD = /^\s+(?:in|of|on|to|from)\s+(?:the\s+|its\s+)?(?:applied\s+|stated\s+)?(?:load|pull|tension)\b/i;
+const A_NOUN = /\ban?\s+(?:further\s+|extra\s+|sudden\s+|small\s+)?$/i;
+const SUBJECT = new RegExp(String.raw`(?:^|[,.;:?!]|\b(?:${LOADED}|we|i|you|they|he|she|and|then|to|could|can|would|will|should|might|may|must|does|do|did|let|let's|please|if|when)\b)\s*(?:(?:is|are|was|were|been|be|gets?|got|has|have|had|being|to|then|also|just|only|now|further)\s+)*$`, "i");
+const OF_LOAD = new RegExp(String.raw`^\s*(?:${ITS}\s*)?(?:(?:is|are|was|were|been|be|has|have|goes|go|up|down|back|off|further|again)\s+)*$`, "i");
+/** Whether the words are one of the whole forms that can only be a change of the load held. */
+function whole(before: string, cue: string, tail: string, rest: string, word: string | undefined): boolean {
+  if (word === "dropped" || word === "short" || word === "shy") return HELD_NEXT.test(rest.replace(THAN_NEXT, " ")) || /\b(?:the|its)\s+load\b/i.test(tail);
+  if (word !== undefined) return !/^(?:up|down|added|additional|further|gone|lost|shed)$/.test(word) || CLOSED_NEXT.test(rest) || HELD_NEXT.test(rest.replace(THAN_NEXT, " ")); // a comparison, "off" or a place, held to the load by `behind`
+  const by = /^([a-z]+(?:\s+(?:up|down|back|off))?)\b([^]*?)\bby\s+[^]*$/i.exec(cue);
+  if (by) return OF_LOAD.test(by[2]);
+  if (/^(?:loads?|pull|push|tension|that|it|this)\s+[-−–]/i.test(cue)) return false; // a minus or a pause
+  if (/\bo(?:n|nto)\b/i.test(tail)) return true; // "put 40 N/mm on the load"
+  if (/\b(?:minus|less|without|off|away|out|down)\s+[^\s]*\s*(?:(?:the|about|around|some)\s+)*$/i.test(cue) && !CLOSED_NEXT.test(rest) && !IN_THE_LOAD.test(rest)) return false; // "with the fairing taken away 240 N/mm acts"
+  // "at a load step of 240 N/mm", "at an overload of 240 N/mm": the load, or what it goes up by
+  if (/^(?:step|increment|overload)\b/i.test(cue) || (/^[a-z]+\s+(?:in\b[^]*)?of\s/i.test(cue) && /\b(?:at|under)\s+(?:[a-z]+\s+){0,4}$/i.test(before))) return false;
+  if (/[a-z]/i.test(tail) && !/[a-z]{3}/i.test(cue)) return CLOSED_NEXT.test(rest) || IN_THE_LOAD.test(rest); // "a 40 N/mm reduction"
+  if (/\b(?:of|plus|minus|less|add(?:s|ed|ing)?|extra|additional|another|further|more|on|off|away|remov\w+|subtract\w*|deduct\w*|shed\w*|without|\+)\s*(?:(?:an?|the|about|around|some|only|just)\s+)*$/i.test(cue) || /\s(?:and|with|as)\s+(?:an?\s+|the\s+)?$/i.test(cue) || /^(?:(?:over|under)sho|ris(?:e|es|en|ing)\b|climb)/i.test(cue)) return true;
+  // "lower load 240 N/mm", "the load step 240 N/mm", "Reduced 240 N/mm": a name of the load as well as what is done to it
+  if (new RegExp(String.raw`^[a-z]+\s+${LOADED}\s`, "i").test(cue) && !/^[a-z]+\s+(?:it|this|that|things)\s/i.test(cue)) return false;
+  if (/^(?:drop|step|cut|rise|fall|jump|increase|decrease|gain|climb|bump|lift|boost|raise|lower|reduced?|decreased|increased|raised|lowered|higher|smaller|larger|greater|bigger|heavier|lighter)\b/i.test(cue) && !/\b(?:we|i|you|they|he|she|to|could|can|would|will|should|might|may|must|is|are|was|were|be|been|gets?|got|has|have|had|let's|please|and|then|if\s+it|when\s+it)\s+(?:(?:then|also|just|only|now|further)\s+)*$/i.test(before) && !/^[a-z]+\s+(?:the|its|our|my|this|that|it)\b/i.test(cue)) return false;
+  return SUBJECT.test(before); // "the load drops 40 N/mm", "we lower the load 40 N/mm", and not "the new lower 240 N/mm"
+}
 const LOAD_OF = new RegExp(String.raw`\b(?:load|pull|push|force|tension)\s+of\s+${BEFORE}[^a-z]*[a-z/]*$`, "i");
 const HELD_NEXT = new RegExp(String.raw`^\s*${HELD}(?!-)(?!\s+(?:tables?|cases?|reports?|sheets?|paths?|cells?|frames?|spectrum|factors?|calc\w*|analysis|models?|spec\w*|documents?|books?|points?|rig|lines?)\b)`, "i"), LIMIT_NEXT = new RegExp(String.raw`^\s*${LIMIT}`, "i"), THAN_NEXT = new RegExp(`^${THAN}`, "i"), CLOSED_NEXT = new RegExp(CLOSED, "i");
 type From = LoadChange["from"];
@@ -82,7 +112,7 @@ function measured(rest: string): From {
  * word belongs to what follows: "240 N/mm down the span", "240 N/mm lower skin load", "240 N/mm from cabin pressure". `framed`: "at 240 N/mm". */
 function behind(word: string, rest: string, framed: boolean, led: boolean): From | null {
   if (word === "under" && !/^\s+(?:the|its|our|my|what|that|it|now|\d)/i.test(rest)) return null; // "5 kN under tension"
-  if (/^(?:over and above|above|over|beyond|past|in excess of|below|beneath|under|out of|from|(?:short|shy) of)$/.test(word)) return HELD_NEXT.test(rest) ? "load" : LIMIT_NEXT.test(rest) ? "other" : null;
+  if (/^(?:over and above|above|over|beyond|past|in excess of|below|beneath|under|out of|from|(?:short|shy) of)$/.test(word)) return HELD_NEXT.test(rest) ? "load" : LIMIT_NEXT.test(rest) || (!framed && /^\s*(?:$|[?.!,;])/.test(rest)) ? "other" : null; // "if it goes 200 N/mm over"
   const closed = CLOSED_NEXT.test(rest), than = THAN_NEXT.exec(rest), next = than ? rest.slice(than[0].length) : "";
   if (word === "off" && /^\s+of\b/i.test(rest)) rest = rest.replace(/^\s+of\b/i, "");
   if (word === "off") return HELD_NEXT.test(rest) ? "load" : framed ? null : LIMIT_NEXT.test(rest) ? "other" : closed ? "load" : led ? "other" : null;
@@ -94,6 +124,7 @@ function behind(word: string, rest: string, framed: boolean, led: boolean): From
     return !framed && /^\s+(?:on|in|at|for|by)\b/i.test(rest) && word !== "on top" ? "other" : null;
   }
   if (framed) return null;
+  if (closed && /^\s+on\b/i.test(rest)) return null; // "if 240 N/mm is dropped on it"
   if (closed || (than && HELD_NEXT.test(next))) return word === "taken" ? null : "load";
   return /^(?:removed|subtracted|deducted|shed|gone|lost|dropped)$/.test(word) ? "other" : null;
 }

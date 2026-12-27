@@ -107,3 +107,33 @@ for (const words of WHOLE) test(`the load itself: ${words}`, () => assert.equal(
 test("a word that may be either gives no load to work from", () => {
   for (const words of ["with a load of 240 N/mm lower than usual", "when it takes 240 N/mm off the wing", "if the load is 240 N/mm less rounding"]) assert.equal(amounts(`Is it still elastic ${words}?`)?.from, "other", words);
 });
+
+// Words that describe the load may stand between, and a noun of change behind it may be its name (register VR-872)
+const DESCRIBED = [
+  "at a slightly lower 240 N/mm", "at a much lower 240 N/mm", "at a slightly reduced 240 N/mm", "at a much reduced 240 N/mm", "at the slightly lower 240 N/mm",
+  "at a much reduced load, 240 N/mm", "at a somewhat smaller 240 N/mm", "at a far smaller 240 N/mm", "at only a reduced 240 N/mm", "at the new lower 240 N/mm",
+  "at the new reduced 240 N/mm", "at our new, lower 240 N/mm", "at the now lower 240 N/mm", "if the load is a lower 240 N/mm", "if the load is the smaller 240 N/mm",
+  "with a new lower load 240 N/mm", "for reduced load 240 N/mm", "for the reduced load case 240 N/mm", "at 240 N/mm cut-out edge load", "at 240 N/mm cut edge load",
+  "at 240 N/mm drop-test load", "at 240 N/mm drop test load", "at 240 N/mm cut from the table", "at 240 N/mm cut load", "at 240 N/mm fall-back load", "at 240 N/mm reduction load case",
+  "if the reduced section carries 240 N/mm", "if the lower skin carries 240 N/mm", "if a smaller load, 240 N/mm, acts", "if the load eases to 240 N/mm",
+  "if the load is relaxed to about 240 N/mm", "if the load is backed off to 240 N/mm", "when the load has dropped to about 240 N/mm", "when it has come down to 240 N/mm",
+  "at 240 N/mm, down from 280 N/mm", "at 240 N/mm, down from the load stated", "at 240 N/mm instead of the load stated", "at 240 N/mm rather than the full load",
+  "at 240 N/mm, less than the load stated", "at 240 N/mm, which is lower", "at 240 N/mm, lower than before", "at 240 N/mm (lower than before)", "at the recently lowered 240 N/mm",
+  "at a more modest 240 N/mm", "at an even smaller 240 N/mm", "under the freshly cut 240 N/mm", "at the dropped-down 240 N/mm", "at our trimmed 240 N/mm", "for the raised 240 N/mm",
+  "with the increased 240 N/mm", "with a relaxed 240 N/mm", "to the decreased 240 N/mm", "at the less severe 240 N/mm", "at the higher, 240 N/mm load", "at the lower of the two, 240 N/mm",
+  "at the reduced load of 240 N/mm", "at the reduced load (240 N/mm)", "at the lower load, i.e. 240 N/mm", "at the lower load: 240 N/mm", "when it carries the reduced 240 N/mm",
+  "when it sees a lower 240 N/mm", "once it takes the smaller 240 N/mm", "if it is down to a mere 240 N/mm", "if the load comes back to 240 N/mm", "if we drop it to roughly 240 N/mm",
+  "if we bring it back down to 240 N/mm", "if we cut it back to 240 N/mm", "if we settle on a lower 240 N/mm", "if the lowered load is 240 N/mm", "if the reduced load is 240 N/mm",
+  "if the drop load is 240 N/mm", "if the load after the cut is 240 N/mm", "at 240 N/mm drop load", "at 240 N/mm rise-and-hold load", "at 240 N/mm increase-rate load",
+  "at 240 N/mm jump-start load", "at 240 N/mm cut-off load", "at 240 N/mm dip load", "at 240 N/mm step load", "at 240 N/mm step down test load", "at 240 N/mm fall arrest load",
+  "at 240 N/mm cutback rating", "at 240 N/mm growth case", "at 240 N/mm raise case", "at 240 N/mm gone through twice", "at 240 N/mm lost in the noise", "at 240 N/mm shed from the flap",
+  "at 240 N/mm short of nothing", "at 240 N/mm off peak", "at 240 N/mm less peel", "at 240 N/mm smaller bay", "at 240 N/mm added over the bay", "at 240 N/mm extra-wide panel",
+  "at 240 N/mm more or less exactly", "at 240 N/mm further inboard", "at 240 N/mm under the lower cover", "with 240 N/mm past the last frame", "with 240 N/mm below the floor line",
+  "with 240 N/mm above the door",
+];
+for (const words of DESCRIBED) test(`the load itself, described: ${words}`, () => assert.equal(amounts(`Is it still elastic ${words}?`), null));
+// A change is worked only from a closed list of whole forms; any other reading as one is not sure, and the page asks which is meant
+test("only a whole form of a change is sure", () => {
+  for (const words of ["if we take 40 N/mm off the load", "if the load drops 40 N/mm", "if we lower the load 40 N/mm", "with 40 N/mm less than now", "with a drop of 40 N/mm", "for a 40 N/mm reduction in load", "with the load down by 40 N/mm", "at the load minus 40 N/mm", "with an extra 40 N/mm", "if a gust adds 40 N/mm"]) assert.equal(amounts(`Is it still elastic ${words}?`)?.sure, true, words);
+  for (const words of ["Is it still elastic at limit load – 240 N/mm?", "Lower load 240 N/mm. Is it still elastic?", "Cut load 240 N/mm. Is it still elastic?", "Is it still elastic at the by now reduced 240 N/mm?", "Is it still elastic at a load step of 240 N/mm?", "Is it still elastic with the fairing taken away 240 N/mm acts?"]) assert.equal(amounts(words)?.sure, false, words);
+});
