@@ -12,7 +12,7 @@ import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } 
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
-import { readDamagedPart, type DamagedStateName, type PartDamageAsk, type PartDamageJob } from "./part-damage";
+import { readDamagedPart, readKeptDamage, type DamagedStateName, type PartDamageAsk, type PartDamageJob , type KeptDamage } from "./part-damage";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
 import { readReading, type Reading } from "./reading";
@@ -2364,6 +2364,8 @@ export type ModelSources = Record<string, { source: "said" | "file" | "agent" | 
 export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null;
   /** the last solve that ended done, and the setup it was solved on: read again when the model is opened */
   solve: KeptSolve | null;
+  /** the damage the part has, with the run that works it, followed again when the model is opened (ADR-0237 amendment 2), or null */
+  damage: KeptDamage | null;
   /** the description the part is drawn from (`anisotropy.drawn-part.v1` or `.v2`), or null for a part known by its file alone */
   drawn: Record<string, unknown> | null;
   /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
@@ -2388,7 +2390,7 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
   const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
     ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
   const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
-  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved,
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved, damage: readKeptDamage(model.damage),
     drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
 }
 
@@ -2406,8 +2408,8 @@ export function readModelDesign(value: unknown): ModelDesign | null {
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
-export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
-  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null } };
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; damage?: KeptDamage | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null, damage: model.damage ?? null } };
   return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
 }
 

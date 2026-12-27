@@ -190,6 +190,15 @@ def test_a_model_is_a_project_of_its_own_kind_and_its_file_receipt_is_the_server
     assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content=solved)).json()["content"]["model"]["solve"] == solved["model"]["solve"]
     for bad in ({"job": 3, "setup": {}}, {"job": "x"}, "done"):
         assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "solve": bad}})).status_code == 422
+    # the damage its part has, with the run that works it (ADR-0237 amendment 2); anything else under `damage` is refused
+    asked = {"damage": {"wall": "W1", "at_mm": [1, 2, 0], "diameter_mm": 24, "depth": "through"}, "repaired": True}
+    run = {"job": str(uuid.uuid4()), "setup": MODEL["model"]["setup"], "reference": {"value": 1, "unit": "lbf", "per_length": False}}
+    for hurt in ({"asked": asked, "inches": True, "run": run}, {"asked": asked, "inches": False, "run": {**run, "reference": None}}, {"asked": asked, "inches": False, "run": None}, None):
+        kept = recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "damage": hurt}}))
+        assert kept.status_code == 200 and kept.json()["content"]["model"]["damage"] == hurt
+    for bad in ({"asked": asked}, {"asked": asked, "inches": "yes", "run": None}, {"asked": asked, "inches": True, "run": {"job": run["job"]}},
+                {"asked": asked, "inches": True, "run": {**run, "job": 3}}, {"asked": None, "inches": True, "run": None}, "a hole"):
+        assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "damage": bad}})).status_code == 422
     # the library design its part is, by id with its named sizes (ADR-0215); anything else under `design` is refused
     design = {"id": "plate-with-holes", "sizes": {"length_mm": 200, "hole_d_mm": 6.35, "hole_count": 2, "skew_degrees": 0.0}}
     named = recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "design": design}}))

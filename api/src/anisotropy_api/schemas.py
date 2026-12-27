@@ -1378,7 +1378,7 @@ class CouponSummary(Contract):
 
 PROJECT_KINDS = ("fea", "laminate")
 MODEL_SCHEMA = "anisotropy.model.v1"
-MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve")
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve", "damage")
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
 MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees", "_percent")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2; _percent ADR-0215 am. 4)
@@ -1442,6 +1442,15 @@ def model_problem(content: dict[str, Any]) -> None:
     solve = model.get("solve")
     if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
         raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
+    damage = model.get("damage")
+    if damage is not None:
+        run = damage.get("run") if isinstance(damage, dict) else None
+        if not (isinstance(damage, dict) and set(damage) == {"asked", "inches", "run"} and isinstance(damage["asked"], dict)
+                and isinstance(damage["inches"], bool) and (run is None or (
+                    isinstance(run, dict) and set(run) == {"job", "setup", "reference"} and isinstance(run["job"], str)
+                    and isinstance(run["setup"], dict) and isinstance(run["reference"], (dict, type(None)))))):
+            raise ValueError("a model's `damage` is the damage its part has: `asked` as the run takes it, whether its sentence was in `inches`, and the "
+                             "`run` that works it (its `job`, the `setup` it was started on and the `reference` load it was asked for, or null), or null (ADR-0237 amendment 2)")
 
 
 class ModelFileInput(Contract):

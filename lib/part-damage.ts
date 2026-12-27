@@ -49,6 +49,9 @@ export type DamagedPart = {
   loads: DamagedLoad[]; states: DamagedState[]; criterion: string | null; heldByMatrix: boolean; pointDistance: number | null; /** the plies' materials: the library's by name, the setup's own with none */ materials: { id: string; name: string | null }[];
   patch: DamagePatch | null; noPatch: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
 };
+/** The damage a kept part has (ADR-0237 amendment 2): what was asked, and the run that works it, with the setup it was started on and how
+ * its loads were written. `run` is null when the last thing run on the part left the damage out. The answer itself stays the run's. */
+export type KeptDamage = { asked: PartDamageAsk; inches: boolean; run: { job: string; setup: PartSetup; reference: ReferenceLoad | null } | null };
 /** A damaged part as it stands (`/v1/part-damages`): a job as a part's solve is, its result the answer once done. */
 export type PartDamageJob = Omit<PartSolve, "result"> & { result: DamagedPart | null };
 
@@ -71,6 +74,22 @@ export function readDamageAsk(raw: unknown): PartDamageAsk | null {
   if (!depth) return null;
   return { damage: { wall: d.wall, at_mm: at, diameter_mm: diameter, depth }, ...(isObject(raw.patch) ? { patch: raw.patch } : {}), repaired: raw.repaired !== false };
 }
+
+/** The damage of a kept model, or null for none or one that does not read. A run that does not read leaves the damage without its answer. */
+export function readKeptDamage(raw: unknown): KeptDamage | null {
+  const asked = isObject(raw) ? readDamageAsk(raw.asked) : null;
+  if (!isObject(raw) || !asked) return null;
+  const run = isObject(raw.run) && isText(raw.run.job) && isObject(raw.run.setup) ? raw.run : null;
+  const r = run && isObject(run.reference) ? run.reference : null;
+  const reference = r && num(r.value) !== null && isText(r.unit) && typeof r.per_length === "boolean"
+    ? { value: r.value as number, unit: r.unit, per_length: r.per_length, ...(num(r.count) !== null ? { count: r.count as number } : {}) } : null;
+  if (run && run.reference != null && !reference) return { asked, inches: raw.inches === true, run: null }; // its loads could be written wrong
+  return { asked, inches: raw.inches === true, run: run ? { job: run.job as string, setup: run.setup as unknown as PartSetup, reference } : null };
+}
+
+/** What stands in place of an answer that could not be read again: the damage stays, with no load beside it. */
+export const DAMAGE_NOT_READ = "The damaged part's answer could not be read again. Ask to work the damage again.";
+export const notReadAgain = (job: string): PartDamageJob => ({ job_id: job, state: "stopped", stage: null, stages_done: [], stages: [], message: DAMAGE_NOT_READ, result: null, problem: null });
 
 function readLoads(v: unknown): DamagedLoad[] {
   return (Array.isArray(v) ? v : []).filter(isObject).flatMap((l) => (isText(l.id) && isText(l.is) ? [{ id: l.id, is: l.is,
@@ -148,8 +167,8 @@ export function damageRefusedWords(job: Pick<PartDamageJob, "state" | "problem" 
   return customerText(job.message) ?? "The run stopped before it finished. Approve the plan again to start it again.";
 }
 
-/** Where the run stands, for the model's key: a refusal is said once, in the chat. */
-export const damageStands = (job: PartDamageJob): string => (job.state === "failed" || job.state === "stopped" ? "Not solved: the chat says why" : damageWords(job));
+/** Where the run stands, for the model's key: a refusal is said once, in the chat; an answer not read back is said here, the chat knows nothing of it. */
+export const damageStands = (job: PartDamageJob): string => (job.message === DAMAGE_NOT_READ ? DAMAGE_NOT_READ.slice(0, -1) : job.state === "failed" || job.state === "stopped" ? "Not solved: the chat says why" : damageWords(job));
 
 /** Where the run stands, in a few words. */
 export function damageWords(job: PartDamageJob): string {

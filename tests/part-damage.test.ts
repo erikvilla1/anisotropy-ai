@@ -9,7 +9,7 @@ import { partTree } from "../lib/one-tree";
 import { setupMarks } from "../lib/part-links";
 import { bucklingLoadWords } from "../lib/part-page";
 import { displays, markWords, probeLines, readField, scaleOf } from "../lib/part-field";
-import {
+import { notReadAgain, readKeptDamage,
   apartWords, changedSince,
   circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown,
   readDamageAsk, readDamagedPart, said, saysInches, stateOf, suggestedRows, type DamagedPart, type DamageSaid, type PartDamageAsk, type PartDamageJob,
@@ -236,4 +236,17 @@ test("damage left out of a run, or lost as the part was drawn again, is said wit
   // the patch was sized for the part as it was: the tree lists the damage alone, with why
   const rows = damageTree({ asked, result: null, inches: false, note: "Not in the answer shown" }, null, MAP);
   assert.deepEqual(rows.map((r) => [r.id, r.detail]), [["damage", "Not in the answer shown"]]);
+});
+
+test("a kept damage is read back whole, and one whose run or reference does not read keeps the damage with no answer beside it (ADR-0237 amendment 2)", () => {
+  const asked = { damage: { wall: "W1", at_mm: [1, 2, 0], diameter_mm: 24, depth: "through" as const }, patch: { across_mm: 300 }, repaired: true };
+  const run = { job: "j1", setup: { regions: [] }, reference: { value: 1, unit: "lbf", per_length: false } };
+  assert.deepEqual(readKeptDamage({ asked, inches: true, run }), { asked, inches: true, run });
+  assert.deepEqual(readKeptDamage({ asked, inches: false, run: { ...run, reference: null } }), { asked, inches: false, run: { ...run, reference: null } });
+  assert.deepEqual(readKeptDamage({ asked, inches: true, run: null }), { asked, inches: true, run: null });
+  // a reference that does not read would write the loads for the wrong load: the answer is left out
+  assert.equal(readKeptDamage({ asked, inches: true, run: { ...run, reference: { value: "1", unit: "lbf" } } })?.run, null);
+  assert.equal(readKeptDamage({ asked, inches: true, run: { job: 3, setup: {} } })?.run, null);
+  for (const none of [null, undefined, "a hole", {}, { asked: { damage: { wall: "W1" } }, inches: true, run }]) assert.equal(readKeptDamage(none), null);
+  assert.equal(notReadAgain("j1").result, null);
 });
