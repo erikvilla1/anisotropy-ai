@@ -133,6 +133,20 @@ test("two loads in one question are never multiplied, and one counted from the o
   assert.match(ask("Does it hold at half the load I gave?").heading, /^Yes, .* at 0\.5 × the load$/);
 });
 
+test("a load beside a multiple is one load only in a closed list of forms, wherever the load stands", () => {
+  const two = ["At 20 kN, does it hold? And at half that?", "The load is 20 kN. Does it hold? And at half that?", "We need 20 kN. Does it hold, or only at half that?", "Does it hold at 20 kN as well as half that?", "Does it hold when it goes from 20 kN to half that?",
+    "The load is 20 kN. Does it hold at that value or at half that?", "The load is 20 kN. Is it safe at half that? And at the full load?", "The load is 20 kN. Does it hold at half that or all of it?", "The load is 20 kN. Does it hold as it did at half the load?",
+    "Our load is 20 kN. Is the coupon safe today? It was safe at half the load.", "It took half the load. Now 20 kN. Does it hold?", "Does it hold at 20 kN with 50% less, and as is?", "Does it hold at 20 kN half the load?", "Is it safe at 20 kN with or without 50% less?",
+    "20 kN: does it hold? Half that: does it hold?"];
+  for (const page of ["results", "bend-settled"]) for (const words of two) assert.doesNotMatch(ask(words, page).heading, VERDICT, `${page} ${words}`);
+  // counted from the first multiple, not from the load solved
+  for (const words of ["Does it hold at twice the load? And if the load rises by 50%?", "Does it hold at twice the load and at a load twice as high?", "Does it hold at twice the load? And at 50% more load?", "Does it hold at twice the load? And at a load 50% higher?", "Does it hold at twice the load (and twice that)?"])
+    assert.match(ask(words, "bend-settled").heading, /^Not compared at /, words);
+  const one: [string, RegExp][] = [["Does it hold at 8 kN with 20% more?", /^Yes, .* at 8 kN with 1\.2 × the load$/], ["At 12 kN, does it hold at twice that?", /^No, .* at 12 kN with 2 × the load$/], ["We need 12 kN. Will it hold at half that?", /^Yes, .* at 12 kN with 0\.5 × the load$/],
+    ["The load on the coupon is 12 kN: will the coupon survive half of that load?", /^Yes, .* at 12 kN with 0\.5 × the load$/], ["The customer asks for 8 kN. Does it hold at 1.5 times that?", /^Yes, .* at 8 kN with 1\.5 × the load$/], ["The load is 12 kN, does it hold at twice the load or not?", /^No, .* at 12 kN with 2 × the load$/]];
+  for (const [words, heading] of one) assert.match(ask(words, "results").heading, heading, words);
+});
+
 test("the hole that was solved may stand first, with its own size, or be said to be open", () => {
   assert.match(ask("At the hole, does it hold at 2 kN?", "hole-results").heading, /^Yes, .* at 2 kN$/);
   assert.match(ask("Near the hole, does it fail?", "hole-results").heading, /^Yes, it fails in tension at 1 mm, /);
