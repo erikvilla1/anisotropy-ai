@@ -471,9 +471,13 @@
    "assumptions": [
     "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
     "The bolts in one row share its load equally.",
+    "No width is stated: it is worked from the bolts' spacing, their number and the distance to the sides.",
     "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
     "The net section is worked at its average stress, with no stress concentration, as you ask."
    ],
+   "settled": {
+    "width": 100.0
+   },
    "width": 100.0,
    "drawing": {
     "inner_thickness": 2.0,

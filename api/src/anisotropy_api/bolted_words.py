@@ -715,11 +715,26 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         if factor is not None and (_NAMED.search(part[0]) or re.search(r"\bsafety\b", part[0], re.I) or factor == 1):
             continue
         out.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), NO_FACTOR))
+    for m in _NEVER_WORKED.finditer(sentence):  # said once where its part is said already
+        part = next((p for p in _PARTS.finditer(sentence) if p.start() <= m.start() < p.end()), m)
+        breaks = [b for b in _CLAUSE.finditer(sentence, part.start(), part.end())]
+        clause = sentence[max((b.end() for b in breaks if b.end() <= m.start()), default=part.start()):min((b.start() for b in breaks if b.start() >= m.end()), default=part.end())]
+        said_not = len(_IS_NOT.findall(clause)) - (1 if m[0].lower().endswith("in line") else 0)  # "not outside the shear plane" is in it
+        if said_not % 2 == 0 and not any(part.start() <= o.start < part.end() for o, _ in out):
+            out.append((Written(m.start(), m.end(), "", 0.0, 0.0), NOT_USED))
     if tried and not any(u.path == "safety.factor" for u in uses) and not any(reason == NO_FACTOR for _, reason in out):
         out.append((_tried_at(sentence, tried), NO_FACTOR))
     return out
 
 
+# What makes a joint weaker and no answer here works, and writes no number (VR-230, VR-231): rows that are not in line, which leave less plate between the holes, a bolt that shears
+# through its thread, and the like. Naming one that does not matter costs a plain answer; missing one gives a strength that is not there.
+_NEVER_WORKED = re.compile(r"\bstagger\w*|\bzig-?\s?zag\w*|\b(?:diamond|triangular|diagonal|quincunx)\s+(?:bolt\s+)?(?:pattern|array|layout|arrangement)|\brows?\b[^.;?!]{0,40}\b(?:offset|shifted|out\s+of\s+line|not\s+in\s+line)\b"
+                           r"|\bfully[\s-]threaded|(?<!mail )(?<!message )(?<!chat )(?<!forum )(?<!discussion )(?<!this )(?<!our )(?<!last )(?<!previous )(?<!earlier )\bthreads?\b(?=[^,.;?!]{0,60}\b(?:shear|plane|plates?|joint|interface|lap|grip|bearing|holes?)\b)|\b(?:shear|plane|plates?|joint|interface|lap|grip|bearing)\b[^,.;?!]{0,40}\bthreads?\b|\bthreaded\s+(?:holes?|parts?|portions?|lengths?|sections?|ends?)\b"
+                           r"|\bcounter-?\s?s(?:u|i)nk\w*|\bcsk\b|\b(?:flush|flat)[\s-]?head\w*|\bslot(?:s|ted)?\b|\belongated\b|\boblong\b|\bover-?\s?sized?\b|\bloose[\s-](?:fit\w*|holes?)|\bhollow\b|\btubular\b"
+                           r"|\bfatigue\b|\bcyclic\w*|\bcycles\b|\brevers(?:es|ed|ing|als?)\b|\balternating\s+(?:load|force|pull|stress)|\bunloaded\b|\bvibrat\w*|\b(?:impact|shock|dynamic)\s+(?:load|force|pull)|\b(?:load|force|pull)\b[^.;?!]{0,30}\brepeated\w*|\brepeated\s+(?:load|force|pull)|\bprying\b|\bshim(?:s|med)?\b|\bgap\s+between\s+the\s+(?:two\s+)?(?:plates|sheets|parts|members)"
+                           r"|\b(?:bolts?|rivets?|fasteners?)\s+(?:also|as\s+well)\s+(?:carr\w+|takes?|sees?|has|have)\s+(?:a\s+|some\s+)?(?:tension|torque|pull)", re.I)
+_IS_NOT = re.compile(r"\b(?:not|no|never|without|neither|nor|none|isn['’]t|aren['’]t|outside|excluded?|unthreaded|clear\s+of|out\s+of\s+the\s+(?:shear|joint|plates?|grip|holes?|bearing))\b", re.I)
 _SHARED_OUT = re.compile(r"^\s+(?:of\s+(?:the\s+|that\s+|its\s+)?(?:(?:load|force|pull|that)\b(?!\s+(?:it|at|that|which|to|of)\b)|\d)|(?!times\b)[a-z]+s\s+(?:share|carry|take|split)\b)", re.I)  # "half of the load", "two brackets share"
 _ONE_MORE = re.compile(r"\b(?:second|another|further|additional|extra|plus(?:\s+an?)?)\s+(?:load\s+|force\s+|pull\s+)?(?:of\s+)?$", re.I)
 _COUNT_BEFORE = re.compile(rf"\b(?:rows?|lines?|columns?|files?|{_BOLT}|holes?)\s*(?:each\s+)?(?:of|:|=|is|are|has|have|with|x|×|by)?\s*$|\d\s*(?:x|×|by)\s*$|\b(?:how\s+many|count|number)\b[^.;?!]*$", re.I)

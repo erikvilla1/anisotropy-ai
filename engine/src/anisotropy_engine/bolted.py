@@ -207,6 +207,7 @@ class Bolted:
         if data["units"] not in UNIT_SYSTEMS:
             raise ValueError(f"The units are one of {', '.join(UNIT_SYSTEMS)}, got {data['units']!r}")
         missing = bolted_missing(data)
+        self.settled = Across() if missing else _across(data)
         data = data if missing else across_filled(data)
         if missing:
             raise MissingValues(f"The {'patch' if data.get('kind') == 'patch' else 'joint'} is missing: {'; '.join(missing)}", missing)
@@ -222,7 +223,6 @@ class Bolted:
         self.hole = self.bolt.get("hole_diameter", self.bolt["diameter"])
         if self.hole < self.bolt["diameter"]:
             raise ValueError("The bolt's hole is smaller than the bolt")
-        self.settled = _across(data)
         self.layout = self._row(_layout_taken(data), "The layout", LAYOUT_KEYS)
         covers = self._row(data.get("patch") or {}, "The patch", PATCH_KEYS)
         if covers and self.kind != "patch":
@@ -316,6 +316,7 @@ class Bolted:
         if self.layout.get("side_distance", math.inf) <= self.hole / 2:
             raise ValueError("The holes run out of the plate: the distance to its side is no more than half a hole's diameter")
         self.open = pitch is None and not (self.counted and width is not None)  # no width is stated and none is needed: every load is then a force, not one per unit width
+        self.width_taken = None
         if self.open:
             self.strip, self.across, self.width = 1.0, [count or 1 for count in counts], None
             return
@@ -324,6 +325,7 @@ class Bolted:
         else:  # one pitch of rows that are all alike
             self.strip, self.across = pitch, [1] * len(self.rows)
         self.width = width if width is not None else pitch * counts[0] if self.counted else None
+        self.width_taken = self.width if width is None and self.counted and counts[0] > 1 else None  # one spacing for each bolt, as nothing says how far the outer ones are from the sides
         for number, count in enumerate(self.across, 1):
             if self.strip / count <= self.hole:
                 raise ValueError(f"The holes of row {number} are wider than the width each bolt has: {self._length(self.strip / count)} for a hole of {self._length(self.hole)}")
@@ -1022,6 +1024,8 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
         report["half"] = True
     if joint.one_line:
         report["one_line"] = True
+    if joint.width_taken is not None or joint.settled.width is not None or joint.settled.bolts is not None:
+        report["settled"] = {"taken": joint.width_taken / length, "total": joint.load is not None and "load" not in (joint.data.get("applied") or {}) and not joint.on_strip} if joint.width_taken is not None else {"width": _tidy(joint.settled.width)} if joint.settled.width is not None else {"bolts": joint.settled.bolts}
     evened = [check | {"load": check["load"] * (check["concentration"] if check["mode"] == "net_section" and joint.members[check["member"]].get("material") == "metal"
                                                 and joint.concentrations(check["member"])[1] in CONCENTRATIONS else 1.0)} for check in checks if check["load"] is not None]
     if first is not None and worst(evened)["load"] > first["load"] * (1 + _CLOSE):
