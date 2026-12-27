@@ -13,6 +13,8 @@ export type HeldSize = {
   bare?: RegExp; /** The change as a request, "#" for the value. */ say?: string | null;
   /** A number with one of its units is this size with no word beside it ("at 6 g"). */
   alone?: boolean;
+  /** Whether the result has a value that is not in `now`, in the base unit: an element size the mesh solved stands for. */
+  fits?: (value: number) => boolean;
 };
 export type Put = (name: string, now: string | null, ask: string | null) => void;
 /** What a page's result was worked with, as far as the page holds it. What is not held is never taken as the same. */
@@ -37,7 +39,8 @@ export type HeldCase = {
 };
 /** `named`: what the question names and the result does not have; `held`: the same of the result, where known; `ask`: the change as a
  * request with a run, where the page can word it. */
-export type OtherCase = { named: string[]; held: string[]; ask: string | null };
+export type OtherCase = { named: string[]; held: string[]; ask: string | null;
+  /** What the setup on the page says that was not run; the same list as `named` where the question asks only of that ("does it hold now?"). */ waiting?: string[] };
 
 export const LENGTH_MM: Record<string, number> = { mm: 1, millimeters: 1, millimetres: 1, cm: 10, m: 1000, in: 25.4, inch: 25.4, inches: 25.4 };
 export const NUMBER_UNIT = (units: Record<string, number>): string =>
@@ -46,6 +49,9 @@ export const IS = String.raw`(?:\s+(?:of|is|was|were|are|be|being|becomes?|equal
 export const same = (a: number, b: number): boolean => Math.abs(a - b) <= 0.005 * Math.max(Math.abs(a), Math.abs(b));
 export const alike = (a: number[], b: number[]): boolean => a.length === b.length && a.every((v, i) => ((v - b[i]) % 180 + 180) % 180 === 0);
 export const listed = (parts: string[]): string => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+/** Words that ask of the setup as it stands after a change: "does it hold now?", "with the new width", "does it still hold?". */
+const NOW_ASKED = /\b(?:now|still|new|changed?|changes|updated?|modified|modifications?|edit(?:ed)?|current(?:ly)?|latest|any\s?more|this\s+time|then|(?:with|like|after|for)\s+(?:that|this|it|those|these)|as\s+(?:typed|set(?:\s+up)?|it\s+(?:is|stands)))\b(?!\s+(?:result|run|answer|solve)\b)/i;
+export const asksOfNow = (text: string): boolean => NOW_ASKED.test(text);
 /** A comparison of the answer with a number ("is it above 10 kN?") names no load of its own. */
 const COMPARED = /\b(?:above|over|more\s+than|greater\s+than|higher\s+than|exceed\w*|beyond|below|less\s+than|lower\s+than|reach\w*)\s+[-−]?\d/i;
 /** "if" as "whether" ("tell me if it holds"), and a condition that is only the answer's own verdict ("if it fails, where?"). */
@@ -112,7 +118,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     read++;
     blank(m[0]);
     const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? size.units[size.own] ?? 1);
-    if (size.now.some((now) => same(now, said))) continue;
+    if (size.now.some((now) => same(now, said)) || size.fits?.(said)) continue;
     const unit = m[2] ? (m[2].toLowerCase() in LENGTH_MM ? m[2].toLowerCase() : m[2]) : size.own, words = `${m[1].trim()}${unit ? ` ${unit}` : ""}`;
     put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words) ?? null);
   }
