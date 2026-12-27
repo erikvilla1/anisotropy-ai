@@ -17,6 +17,7 @@ from typing import Any
 from .bolted_words import _BOLT, _BOLTS_COUNTED, _IN_ALL, Written, _alike, _clause, _numbers_said, factor_written
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Row
 from .worked_values import NONE, SAID, NotWorked, _read, unit_of
+from .direct_loads import whole
 
 _dim = lambda force, length: (Fraction(force), Fraction(length), Fraction(0))  # noqa: E731
 Known = Callable[[float, Any], frozenset[str]]  # the entries of the solvers called that hold a number of the message
@@ -96,22 +97,16 @@ def on_what(places: list[Written], sentence: str, dims: Any) -> str | None:
         if _EACH_BOLT.search(clause.text) or _ANY_BOLT.search(clause.text) and re.match(r"\s*(?:each|apiece)\b", clause.after, re.I):
             said.add(None if re.search(r"\bhalf\b", clause.text, re.I) else BOLT)
         elif dims == LINE:
-            said.add(None if re.search(r"\bhalf\b|\b(?:each|every|either)\s+(?!(?:unit|mm|cm|m|in|inch|millimet\w+|met\w+)\b)", clause.text, re.I) else WIDTH)
+            said.add(None if not whole(place, sentence, False, True) or re.search(r"\bhalf\b|\b(?:each|every|either)\s+(?!(?:unit|mm|cm|m|in|inch|millimet\w+|met\w+)\b)", clause.text, re.I) else WIDTH)
         elif _EACH.search(clause.text):
             said.add(EACH_ONE)
         elif _IN_PART.search(clause.text):
             said.add(None)
         elif not _ANY_BOLT.search(sentence) or _IN_ALL.search(clause.text) or _HOW_MANY.search(clause.text) or _JOINT.search(clause.text) and not _ANY_BOLT.search(clause.text):
-            said.add(WHOLE)
+            said.add(WHOLE if whole(place, sentence, bool(_ANY_BOLT.search(sentence)), True) else None)
         else:
             said.add(None)
     return said.pop() if len(said) == 1 else None
-
-
-def of_a_part(places: list[Written], sentence: str) -> bool:
-    """Whether a load's own words put it on one bolt, one hole, one side or one of several, so that it is not the whole joint's."""
-    clauses = [_clause(sentence, place) for place in places]
-    return bool(clauses) and all((_EACH_BOLT.search(one.text) or _EACH.search(one.text) or _IN_PART.search(one.text)) and not _IN_ALL.search(one.text) for one in clauses)
 
 
 def of_message(text: str, sentence: str, known: Known = lambda value, dims: frozenset()) -> Amount:
@@ -200,7 +195,8 @@ def _count(what: dict[str, Any], sid: str) -> list[Row]:
     counted = f"with the factor of {factor:g} counted" if factor else "with the factor counted as named" if needed.factored or each.factored else "with no factor of safety counted"
     some = each.row is not None and ("could be checked" in each.row.name or "not checked" in each.row.name)  # what is not checked can only make it more
     plain = each.said if each.row is None else f"{shown(each.row.value, each.row.unit)} each ({each.row.name[0].lower()}{each.row.name[1:].split(', ')[0]})"
-    return [Row(f"{sid}.count", f"{'Number needed, at least' if some else 'Least whole number needed'}, {counted}: {needed.said} over {plain}, rounded up", float(math.ceil(ratio * (1 - 1e-9))), None, "count")]
+    alike = "the bolts taken as sharing it alike, " if needed.dims == FORCE and each.of == BOLT else ""
+    return [Row(f"{sid}.count", f"{'Number needed, at least' if some else 'Least whole number needed'}, {counted}: {needed.said} over {plain}, {alike}rounded up", float(math.ceil(ratio * (1 - 1e-9))), None, "count")]
 
 
 def _allowed(what: dict[str, Any], sid: str) -> list[Row]:
@@ -388,4 +384,4 @@ def take(name: str, given: dict[str, str], rows: dict[str, Row], sentence: str, 
     return made, what
 
 
-__all__ = ["Amount", "Refused", "STEPS", "Step", "counts_factor", "is_capacity", "moves", "of_a_part", "shown", "take"]
+__all__ = ["Amount", "Refused", "STEPS", "Step", "counts_factor", "is_capacity", "moves", "shown", "take"]

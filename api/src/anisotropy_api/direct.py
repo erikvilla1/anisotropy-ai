@@ -18,9 +18,10 @@ from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, desc
 from anisotropy_engine.joint import Joint, MissingValues, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
-from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _numbers_said, _places, left_over, said_left, sets_a_factor
+from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
 from .direct_rows import BOLT, Results, Row, results_of
-from .direct_steps import STEPS, Refused, counts_factor, is_capacity, moves, of_a_part, shown, take
+from .direct_loads import one_bolts, whole
+from .direct_steps import STEPS, Refused, counts_factor, is_capacity, moves, shown, take
 from .joint_planner import check_joint_plan, described
 from .planner import asked_unplanned, asks_for, decimal_points, only_set_out, quotes
 from .proposals import MAX_QUOTE
@@ -103,7 +104,12 @@ class Direct:
         call.kept, call.line = step["change"]["stated"], step.get("text") or step.get("summary") or step.get("line") or ""
         if kind == "bonded_joint" and (wrong := _factored(call.kept, self.text)):
             return {"refused": wrong + ["state the value as the message writes it; a factor of safety goes into a step afterwards"]}
-        if kind == "bolted_joint" and (wrong := self._not_the_wholes(call.kept)):
+        wrong, call.asks = self._load_unsaid(kind, call.kept)
+        if wrong and call.asks:  # the engineer can say it, so the reply may ask
+            call.left = left_over(self.text, raw, call.kept)
+            self.calls[call.id] = call
+            return {"id": call.id, "refused": wrong, "needs": call.asks}
+        if wrong:
             return {"refused": wrong}
         call.factor = next((float(entry["value"]) for entry in call.kept if entry["path"] == "safety.factor"), None)
         try:
@@ -210,14 +216,34 @@ class Direct:
 
     # ---------------------------------------------------------------------------------------------------------------- the solvers
 
-    def _not_the_wholes(self, kept: list[dict[str, Any]]) -> list[str]:
-        """A load the message puts on one bolt, one hole or one of several, stated as the whole joint's, where the joint is not stated to have one bolt alone."""
+    def _load_unsaid(self, kind: str, kept: list[dict[str, Any]]) -> tuple[list[str], str]:
+        """Every load that goes into a solver is on what its entry says by the message's own words: the whole joint, or one bolt. With the reasons, what the engineer is
+        asked where the words say neither. A load the words may put on one bolt, one row or one strap never goes in as the whole joint's."""
         given, written = {entry["path"]: entry["value"] for entry in kept}, _numbers_said(self.text)
         counts = [value for path, value in given.items() if path.startswith("rows.") and path.endswith(".bolts")]
-        if counts and all(value == 1 for value in counts) and given.get("rows.count", 1) == 1:
-            return []
-        return [f"{shown(entry['value'], entry.get('unit'))} is not written as the load on the whole joint: state it as rows.all.bolt_load where it is one bolt's, or state one bolt in the joint where it has one"
-                for entry in kept if entry["path"] == "applied.force" and of_a_part(_places(entry, written), self.text)]
+        one = bool(counts) and all(value == 1 for value in counts) and given.get("rows.count", 1) == 1
+        bolts = kind == "bolted_joint" and not one
+        sides = given.get("applied.on") != "half" and (given.get("shear") != "single" if kind == "bolted_joint" else "middle" in given)
+        wrong, asks = [], []
+        for entry in kept:
+            path = entry["path"]
+            if path not in ("applied.force", "applied.load", "applied.shear") and not path.endswith(".bolt_load") or not entry["value"]:
+                continue
+            found = _places(entry, written)
+            if entry.get("worked"):  # "2 times 5 kN" is on what the 5 kN is on
+                found = [place for place in written for own in _numbers_said(str(entry["worked"])) if own.quantity in ("force", "line") and own.quantity == place.quantity and _alike(own.value, place.value)]
+            places = [place for place in found if place.quantity] or found  # "4 bolts" is no place of "4 kN"
+            said, line = shown(entry["value"], entry.get("unit")), path != "applied.force"
+            each = [one_bolts(place, self.text) for place in places]
+            if path.endswith(".bolt_load"):
+                if bolts and places and not all(each):
+                    wrong.append(f"{said} is not written as the load on one bolt")
+                    asks.append(f"whether the {said} is the load on the whole joint or on each bolt")
+            elif places and not all(whole(place, self.text, bolts and not line, sides) for place in places) or bolts and line and any(each):
+                wrong.append(f"{said} is not written as the load on the whole joint" + (": state it as rows.all.bolt_load where it is one bolt's" if bolts else ""))
+                if not (bolts and all(each)):
+                    asks.append(f"whether the {said} is the load on the whole joint or on {'each bolt' if bolts else 'one side of it'}")
+        return wrong, "; ".join(dict.fromkeys(asks))
 
     def _opening(self) -> str:
         """Words of the message for a description's quote: the whole of it, or as much as a quote holds."""
@@ -300,6 +326,8 @@ class Direct:
         solved = [{one for row in self._from(given[key].strip()) if self.calls[one := row.split(".")[0]].kind in SOLVERS} for key in ("strength", "stress")]
         if solved[0] and solved[1] and solved[0] != solved[1]:
             raise Refused("strength and stress are of two joints: use two results of the same call")
+        if any(self.calls[row.split(".")[0]].kind == "share" for row in self._from(given["stress"].strip())) and any(self._rows_apart(one) for one in solved[0]):
+            raise Refused(f"a load shared alike is not what each bolt of {', '.join(solved[0])} carries, as its rows need not carry alike: call the solver with the load on the whole joint, and use its own results")
         strength, stress = what["strength"], what["stress"]
         if not solved[0] or solved[1] or strength.row.kind == "stress":
             return
@@ -310,6 +338,10 @@ class Direct:
             raise Refused(f"{stress.said} is not the load that {', '.join(solved[0])} was worked under ({', '.join(row.id for row in there)}): call the solver with the load that is meant")
         if not there and strength.row.of != BOLT:
             raise Refused(f"{', '.join(solved[0])} was not worked under {stress.said}: call the solver with that load, as what the message says it is on")
+
+    def _rows_apart(self, sid: str) -> bool:
+        """Whether a joint has rows that need not carry alike: more than one of them."""
+        return any(entry["path"] == "rows.count" and entry["value"] != 1 for entry in self.calls[sid].kept)
 
     def _factor_in(self, row_id: str, step: str) -> float:
         """The factor of safety that steps of one name put into a result."""
@@ -322,6 +354,8 @@ class Direct:
         if name != "count" or each is None or each.of != BOLT:
             return
         solved = {one.split(".")[0] for one in self._from(each.id)}
+        if shares := [entry["value"] for one in solved for entry in self.calls[one].kept if entry["path"].startswith("rows.") and entry["path"].endswith(".share")]:
+            raise Refused(f"the message gives a row's own share of the load ({', '.join(f'{one:g}' for one in shares)}), and a count takes the bolts as sharing it alike: call the solver with the load on the whole joint")
         rivals = [row for row in self.rows.values() if row.id.split(".")[0] in solved and self.calls[row.id.split(".")[0]].kind in SOLVERS and row.of == BOLT and is_capacity(row)]
         least = min(rivals, key=lambda row: row.value * unit_of(row.unit)[0], default=None)
         if least is not None and least.value * unit_of(least.unit)[0] < what["each"].value * self._factor_in(each.id, "allowed") * (1 - 1e-9):

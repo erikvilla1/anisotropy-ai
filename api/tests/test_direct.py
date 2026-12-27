@@ -129,7 +129,7 @@ def test_a_number_of_rivets_is_found_from_the_weakest_way_of_failing_with_the_fa
 
 
 def test_a_counted_joint_takes_its_factor_in_the_solver_and_no_step_adds_it_again():
-    message = RIVET.replace("How many rivets does it need for 7000 lb", "12 rivets stand in one row across a 15 in width and carry 7000 lb. What is the margin of safety")
+    message = RIVET.replace("How many rivets does it need for 7000 lb", "12 rivets stand in one row across a 15 in width, and the joint carries 7000 lb. What is the margin of safety")
     direct = solved(message, "bolted_joint", RIVETED + "; layout.width 15 in; rows.count 1; rows.all.bolts 12")
     margin = next(row for row in direct.rows if row.startswith("s1.bearing_outer") and row.endswith("margin"))
     assert "already" in direct.step("margin", {"reserve_factor": margin.replace("margin", "reserve_factor"), "factor": "1.5"})["refused"][0]
