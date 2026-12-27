@@ -110,16 +110,20 @@ test("a solve, a suggestion, a search and a sweep say they are of the load state
   assert.equal(notAtAsked("what should I change?", ["make each step 20 mm", "the load is 100 N/mm"], held), null);
 });
 
-test("a multiple on either side of the load, in every question, is judged at the product (VR-485)", () => {
-  for (const at of ["3 times 100 N/mm", "three times 100 N/mm", "3 x 100 N/mm", "3 * 100 N/mm", "100 N/mm times 3", "100 N/mm times three", "100 N/mm x 3", "100 N/mm x3", "100 N/mm * 3", "100 N/mm multiplied by 3", "100 N/mm, times 3", "100 N/mm (times 3)", "100 N/mm tripled"])
+test("a multiple before the load is judged at the product, and a number multiplied behind it is asked about, in every question (VR-485)", () => {
+  for (const at of ["3 times 100 N/mm", "three times 100 N/mm", "3 x 100 N/mm", "3 * 100 N/mm", "100 N/mm tripled"])
     assert.equal(ask("repair-solved", `Is it still elastic at ${at}?`).heading, "No, by hand: past its elastic limit at 300 N/mm", at);
+  // "2 N/mm times 10" may as well be a pressure times a width: one rule for every such load, whichever page answers (amendment 16)
+  for (const at of ["100 N/mm times 3", "100 N/mm times three", "100 N/mm x 3", "100 N/mm x3", "100 N/mm * 3", "100 N/mm multiplied by 3", "100 N/mm, times 3", "100 N/mm (times 3)", "2 N/mm times 10"])
+    for (const [page, question] of [["repair-solved", "is it still elastic at"], ["repair-plies", "does it carry"], ["repair-plies", "will the repair take"], ["repair-bond", "does the bond let go at"]] as [Page, string][]) {
+      const said = ask(page, `${question} ${at}?`);
+      assert.doesNotMatch(said.heading, /^(?:Yes|No)\b|still elastic/i, `${question} ${at}`);
+      assert.ok(said.lines.some((line) => line.includes(`“${at}” is not read as a load.`)), `${question} ${at}: ${whole(said)}`);
+    }
   assert.equal(ask("repair-solved", "is it still elastic at 200 N/mm doubled?").heading, "No, by hand: past its elastic limit at 400 N/mm");
-  assert.equal(ask("repair-plies", "does it carry 400 N/mm times 3?").heading, "No: the repair does not carry 1,200 N/mm");
-  assert.equal(ask("repair-plies", "will the repair take 400 N/mm times 3?").heading, "No: the repair does not carry 1,200 N/mm");
-  assert.equal(ask("repair-bond", "does the bond let go at 500 N/mm times 3?").heading, "Yes: the bond has let go at 1,500 N/mm");
   const before = ask("repair-solved", "the load is 100 N/mm times 3", "is it still elastic?");
-  assert.equal(before.heading, "No, by hand: past its elastic limit at 300 N/mm");
-  assert.match(before.lines[0], /^You said before: “the load is 100 N\/mm times 3”\./);
+  assert.doesNotMatch(before.heading, /^(?:Yes|No)\b/);
+  assert.match(before.lines[0], /^You said before: “the load is 100 N\/mm times 3”\. “100 N\/mm times 3” is not read as a load\./);
 });
 
 test("a number beside the load that was not used is named, and there is no Yes and no No", () => {
@@ -127,7 +131,7 @@ test("a number beside the load that was not used is named, and there is no Yes a
     for (const [page, question] of [["repair-solved", "is it still elastic at"], ["repair-solved", "does the peel reach its strength at"], ["repair-plies", "does it carry"], ["repair-plies", "does the bond let go at"]] as [Page, string][]) {
       const said = ask(page, `${question} ${at}?`);
       assert.doesNotMatch(said.heading, /^(?:Yes|No)\b|still elastic/i, `${question} ${at}`);
-      assert.ok(said.lines.some((line) => line.includes(`“${left}” beside the load is not used.`) || line.includes(`“${left}” is not read as a load.`)), `${question} ${at}: ${whole(said)}`);
+      assert.ok(said.lines.some((line) => line.includes(`“${left}” beside the load is not used.`) || line.includes(`“${left}” is not read as a load.`) || line.includes(`“${at}” is not read as a load.`)), `${question} ${at}: ${whole(said)}`);
       if (left === "1.5") continue; // stated before, the load is multiplied out, 450 N/mm
       const before = ask(page, `the load is ${at}`, `${question.replace(/ at$/, "")}${/carry$/.test(question) ? " it" : ""}?`);
       assert.doesNotMatch(before.heading, /^(?:Yes|No)\b|still elastic/i, `earlier: ${at} / ${question}: ${whole(before)}`);
@@ -140,7 +144,7 @@ test("a load added to, a range up to its own multiple and a multiple said after 
     const said = ask("repair-solved", `Is it still elastic at ${at}?`);
     assert.ok(!/^(?:Yes|No)\b/.test(said.heading) && said.lines.some((l) => /^You name .* Ask at one load at a time\./.test(l)), `${at}: ${said.heading} ${said.lines[0]}`);
   }
-  assert.match(ask("repair-solved", "The load must be 200 N/mm. Times 2, I mean.", "is it still elastic?").heading, /^No, by hand: .* 400 N\/mm$/);
+  assert.doesNotMatch(ask("repair-solved", "The load must be 200 N/mm. Times 2, I mean.", "is it still elastic?").heading, /^(?:Yes|No)\b/);
   assert.match(ask("repair-solved", "the load must be 3 * 100 N/mm", "is it still elastic?").heading, /^No, by hand: .* 300 N\/mm$/);
   assert.match(ask("repair-solved", "the load is 200 N/mm and it must take twice that", "is it still elastic?").heading, /^No, by hand: .* 400 N\/mm$/);
 });

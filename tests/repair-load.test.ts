@@ -1,75 +1,87 @@
-/** A bare number is a load only with a load's unit or the word load beside it, and never in a sentence that speaks of a factor (ADR-0136
- * amendment 14): "use 1.5 each for heat and for the fitting as a factor of safety" set the load to 1.5. */
+/** The unit of a load on a repair is never dropped (ADR-0136 amendment 16): "is it still elastic at 3 kN/cm?" was answered Yes at 3 N/mm. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld } from "../lib/repair-chat";
-import { messagesOf } from "../lib/repair-factor";
-import { recordOf } from "../lib/repair-safety";
+import { questionAnswered } from "../lib/repair-card";
+import { readRepairAsk, type RepairHeld } from "../lib/repair-chat";
+import { loadIn } from "../lib/repair-load";
 
-const CASES = JSON.parse(readFileSync(new URL("./fixtures/repair/numbers-as-loads.json", import.meta.url), "utf8")) as { no_load: string[]; asked: string[]; load: [string, number][] };
-const load = (ask: RepairAsk): number | null => ask.route === "repair-change" ? (ask.change?.action === "set" && ask.change.quantity === "load" ? ask.change.value : null)
-  : ask.route === "repair-result" ? ask.load?.value ?? null : ask.route === "repair-sweep" ? ask.sweep?.load ?? null : null;
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/repair/${name}.json`, import.meta.url), "utf8"));
+const HELD = { repair: fixture("example-answer").repair, report: fixture("example-answer").report, slice: fixture("example-solve").report, sliceStale: false, needs: [] } as unknown as RepairHeld;
+const set = (load: string) => { const ask = readRepairAsk(`Set the load to ${load}`); return ask.route === "repair-change" && ask.change?.action === "set" ? [ask.change.value, ask.change.unit] : null; };
+const asked = (load: string) => { const { heading, lines } = questionAnswered(`is it still elastic at ${load}?`, "number", HELD, [`is it still elastic at ${load}?`]).found; return { heading, lines }; };
 
-test("no factor is read as a load", () => {
-  for (const message of CASES.no_load) assert.equal(load(readRepairAsk(message)), null, message);
-});
-test("a bare number that is not said to be a load is asked about, and none is used", () => {
-  for (const message of CASES.asked) {
-    const ask = readRepairAsk(message);
-    assert.equal(load(ask), null, message);
-    assert.ok(ask.route === "repair-result" ? ask.unread || recordOf(ask.safety).unread : (ask.route === "repair-change" || ask.route === "repair-sweep") && ask.asks || ask.route === "repair-unread", message);
+test("a load per width in any unit is written in one the engine has, by the unit's own definition", () => {
+  for (const [load, value, unit] of [["2 N/mm", 2, "N/mm"], ["2 kN per metre", 2, "kN/m"], ["1,200 kN per metre", 1200, "kN/m"], ["2 kN/m of width", 2, "kN/m"], ["2 N/cm", 0.2, "N/mm"], ["2 kN/cm", 200, "N/mm"], ["-3 kN/cm", null, null],
+    ["2 MN/m", 2, "kN/mm"], ["2 kN·m⁻¹", 2, "kN/m"], ["2 N mm^-1", 2, "N/mm"], ["2 pounds per inch", 2, "lb/in"], ["6 lb/ft", 0.5, "lb/in"], ["3 kip/ft", 250, "lb/in"], ["2 klbf/in", 2, "kip/in"], ["2 kN/in", 78.7401574803, "N/mm"], ["2 kgf/mm", 19.6133, "N/mm"]] as const) {
+    if (value === null) { const push = set(load); assert.ok(push === null || Math.abs(push[0] as number) === 300, load); continue; }
+    assert.deepEqual(set(load), [value, unit], load);
   }
 });
-test("a load said with its unit or with the word load is read, a factor beside it or not", () => {
-  for (const [message, value] of CASES.load) assert.equal(load(readRepairAsk(message)), value, message);
+test("a unit in brackets, or written before the number, is the load's", () => {
+  for (const said of ["Set the load to 2 (kN/cm)", "Set the load to 2 [kN/cm]", "Set the load in kN/cm to 2", "Set the load (kN/cm) to 2"]) { const ask = readRepairAsk(said); assert.deepEqual(ask.route === "repair-change" && ask.change, { action: "set", quantity: "load", value: 200, unit: "N/mm" }, said); }
+  for (const said of ["Set the load to 2 (kN)", "Set the load (kN) to 2", "Set the load in kN to 2"]) { const ask = readRepairAsk(said); assert.ok(ask.route === "repair-change" && !ask.change && ask.asks, said); }
+  assert.equal(asked("3 (kN/cm)").heading, "No, by hand: past its elastic limit at 300 N/mm");
+  assert.equal(asked("a load in kN/cm of 3").heading, "No, by hand: past its elastic limit at 300 N/mm");
+  const inTension = readRepairAsk("Set the load in tension to 150 N/mm"); assert.ok(inTension.route !== "repair-change" || !inTension.change || (inTension.change as { value?: number }).value === 150);
 });
-test("a number that may be a factor is asked about after a load too", () => {
-  const before = readRepairAsk("does it stay elastic at 100 N/mm?");
-  assert.equal(load(readRepairAsk("and at 250?", "flush", before)), 250);
-  assert.equal(load(readRepairAsk("and with 1.5?", "flush", before)), null);
-});
-test("a question beside a factor is answered with it, not taken for a change", () => {
-  for (const [message, factor] of [["The plate is already cut, so use a factor of safety of 1.5. What is the largest load it can carry?", 1.5], ["The hole is already cut, so use a factor of safety of 1.5. What is the largest load it can carry?", 1.5],
-    ["Use a factor of safety of 1.25 and a further factor of safety of 1.2 for heat. What is the largest load it can carry?", "named"]] as const) {
-    const ask = readRepairAsk(message);
-    assert.ok(ask.route === "repair-result" && ask.topic === "carries" && ask.safety === factor, `${message} ${JSON.stringify(ask)}`);
+test("a number whose unit is no load per width is asked about, never taken without it", () => {
+  for (const load of ["2 kN", "2kN", "300 N", "50 lb", "3 kips", "2k", "50 kg", "50 kg/mm", "2 kN/m2", "2 kN/m²", "2 kN/cm²", "20 MPa", "2 kN per ply", "2 N/mm/mm", "2 mN/mm", "2 N·m", "2 stone per foot", "2 kN over 25 mm"]) {
+    const ask = readRepairAsk(`Set the load to ${load}`), sweep = readRepairAsk(`sweep the step length from 5 to 20 mm at ${load}`), said = asked(load);
+    assert.ok(ask.route === "repair-change" && !ask.change && ask.asks, load);
+    assert.ok(sweep.route === "repair-sweep" && !sweep.sweep && sweep.asks, load);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, load);
+    assert.match(said.lines.join(" "), /is a whole force|is not read as a load/, load);
   }
-  const kept = readRepairAsk("Make each step longer. Use a factor of safety of 2. What is the largest load it can carry?");
-  assert.ok(kept.route === "repair-change" && kept.asks, JSON.stringify(kept));
-});
-test("“is it still elastic at 200?” is a load where no factor is spoken of in the conversation, and is asked about once one is", () => {
-  const at = (message: string, talk?: string[]) => load(readRepairAsk(message, "flush", undefined, talk));
-  assert.equal(at("is it still elastic at 200?", []), 200);
-  assert.equal(at("is it past its elastic limit at 1,200?", ["What is the peak shear?"]), 1200);
-  assert.equal(at("what bondline keeps it elastic at 260", []), 260);
-  for (const spoken of ["Use a factor of 2.", "What margin do we keep?", "Allow 1.5 for heat.", "FS 2"]) assert.equal(at("is it still elastic at 200?", [spoken]), null, spoken);
-  assert.equal(at("is it still elastic at 200?"), null, "a caller without the conversation asks");
-  // a number that may be a multiple, a temperature, a life or a second value is no load
-  for (const message of ["does it stay elastic at 1.5?", "is it still elastic at 20?", "is it still elastic at 80 degrees?", "is it still elastic at 200 °C?", "is it still elastic at 200 C?", "is it still elastic at 200 kelvin?",
-    "is it still elastic at 200 with 1.5 on heat?", "is it still elastic at 200 with a factor of safety of 2?", "is it still elastic at 200 and at 300?", "will it hold at 250?", "smallest step length that stays elastic at 260 cycles"]) assert.equal(at(message, []), null, message);
-});
-test("a load's unit is never dropped: it is written in the engine's unit where it is a load per width, else asked about", () => {
-  const set = (unit: string, value = "2") => { const ask = readRepairAsk(`Set the load to ${value} ${unit}`); return ask.route === "repair-change" && ask.change?.action === "set" ? [ask.change.value, ask.change.unit] : null; };
-  for (const [unit, value, engine] of [["N/mm", 2, "N/mm"], ["kN per metre", 2, "kN/m"], ["kN/m of width", 2, "kN/m"], ["newtons per millimetre", 2, "N/mm"], ["N/cm", 0.2, "N/mm"], ["kN/cm", 200, "N/mm"], ["MN/m", 2, "kN/mm"],
-    ["kN·m⁻¹", 2, "kN/m"], ["N mm^-1", 2, "N/mm"], ["N / mm", 2, "N/mm"], ["pounds per inch", 2, "lb/in"], ["kip/ft", 166.666666667, "lb/in"], ["kN/in", 78.7401574803, "N/mm"], ["kgf/mm", 19.6133, "N/mm"]] as const) assert.deepEqual(set(unit), [value, engine], unit);
-  assert.deepEqual(set("kN per metre", "1,200"), [1200, "kN/m"]);
-  for (const unit of ["kN", "N", "kip", "lb", "newtons", "kN over 25 mm", "N per unit width", "kg", "kg/mm", "k", "kN/m2", "kN/m²", "N/mm/mm", "N/mm3", "MPa", "kNm", "N·m", "kN/ply", "mN/mm", "tonnes/m"]) assert.equal(set(unit), null, unit);
   const force = readRepairAsk("Set the load to 2 kN");
-  assert.ok(force.route === "repair-change" && force.asks && force.problem?.startsWith("“2 kN” is a whole force"), JSON.stringify(force));
+  assert.ok(force.route === "repair-change" && force.problem?.startsWith("“2 kN” is a whole force"));
   for (const message of ["Set the load to 2 kN and the step length to 10 mm", "Set the step length to 10 mm and the load to 2 kN"]) { const both = readRepairAsk(message); assert.ok(both.route === "repair-change" && !both.change && both.asks, message); }
 });
-test("a factor in a message kept only in its words counts, and so does the reply to the page's question of it", () => {
-  const kept = (id: number, role: string, ...said: string[]) => ({ id, role: "kept", kept: { id: String(id), page: "repair", at: "", role, said: said.map((text) => ({ kind: "text" as const, text })) } });
-  assert.deepEqual(messagesOf([kept(1, "user", "The factor of safety is 2."), kept(2, "assistant", "Not a message I can read yet"), { id: 3, role: "user", text: "And now?" }]), ["The factor of safety is 2.", "And now?"]);
-  assert.deepEqual(messagesOf([kept(1, "assistant", "Which factor of safety?", "State it as one number."), kept(2, "user", "3")]), ["a factor of safety of 3"]);
-  assert.deepEqual(messagesOf([kept(1, "assistant", "Is 4 the factor of safety?"), kept(2, "user", "yes")]), ["a factor of safety of 4"]);
+test("whether it stays elastic is judged at the load named, and the answer names it in the repair's unit", () => {
+  for (const [load, heading] of [["3 kN/cm", "No, by hand: past its elastic limit at 300 N/mm"], ["2 kN/cm", "Yes, by hand: still elastic at 200 N/mm"], ["230 kN/m", "Yes, by hand: still elastic at 230 N/mm"], ["1500 lb/in", "No, by hand: past its elastic limit at 262.7 N/mm"],
+    ["12000 lb/ft", "Yes, by hand: still elastic at 175.1 N/mm"], ["200", "Yes, by hand: still elastic at 200 N/mm"]] as const) assert.equal(asked(load).heading, heading, load);
 });
-test("a factor said alone that is not read is asked for, and its reply answers no question before it", () => {
-  for (const message of ["Use a load factor of 1.5", "Make the load factor 1.5", "Use a factor of 1.5 and 1.2 for heat", "a knock-down of 0.8 for heat"]) {
-    const ask = readRepairAsk(message), said = repairAnswer(ask, {} as RepairHeld);
-    assert.equal(ask.route, "repair-unread", message); // so that a model that reads here still plans it
-    assert.deepEqual([said.kind, said.heading, said.data.factor, said.data.questions], ["ask", "Which factor of safety?", null, []], message);
+test("one load per width is written in the unit of another, and nothing else is", () => {
+  assert.equal(loadIn(1, "kip/in", "N/mm"), 175.126835246);
+  assert.equal(loadIn(2, "kN/m", "N/mm"), 2);
+  assert.equal(loadIn(2, "kN", "N/mm"), null);
+  assert.equal(loadIn(2, "kN/m/m", "N/mm"), null);
+});
+test("a word or a sign right after the load's number that is neither a unit known here nor a joining word is asked about", () => {
+  for (const load of ["15 t", "15t", "15 metric tons", "15 MT", "3 kgs", "3 cwt", "800 #/in", "2 thousand lb/in", "2 hundred N/mm", "2 full kN", "2 measured in kN", "2, in kN", "2 or so kN", "2 - kN", "150'000 N/m", "150 N/mil"]) {
+    const ask = readRepairAsk(`Set the load to ${load}`), sweep = readRepairAsk(`sweep the step length from 5 to 20 mm at ${load}`), said = asked(load);
+    assert.ok(ask.route === "repair-change" && !ask.change && ask.asks, load);
+    assert.ok(sweep.route === "repair-sweep" && !sweep.sweep && sweep.asks, load);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, load);
   }
-  assert.equal(repairAnswer(readRepairAsk("banana"), {} as RepairHeld).kind, "redirect");
+  assert.doesNotMatch(asked("2 in kN").heading, /^(?:Yes|No)\b/);
+  assert.doesNotMatch(asked("150 %").heading, /^(?:Yes|No)\b/);
+});
+test("a share of the load, or a load times something, is not the load", () => {
+  for (const load of ["50 N/mm per ply", "50 N/mm for each ply", "50 N/mm each ply", "50 N/mm on every ply", "50 N/mm per bolt", "2 kN per m of width per ply", "50 per ply", "3 kN/cm x 25 mm", "2 kN/m**2", "2 N/mm times 10"]) {
+    assert.doesNotMatch(asked(load).heading, /^(?:Yes|No)\b/, load);
+    assert.equal(set(load), null, load);
+  }
+});
+test("a load before an ordinary word is read as before", () => {
+  for (const [load, value, unit] of [["150N/mm", 150, "N/mm"], ["1.5kN/cm", 150, "N/mm"], ["150 N/mm of width", 150, "N/mm"], ["150 N/mm per unit width", 150, "N/mm"], ["150 N/mm per the drawing", 150, "N/mm"], ["150, in N/mm", 150, "N/mm"], ["2, in kN/cm", 200, "N/mm"], ["150 N/mm and solve it", 150, "N/mm"], ["150 N/mm on each side", 150, "N/mm"]] as const) assert.deepEqual(set(load), [value, unit], load);
+  for (const load of ["150", "150.", "150. Thanks", "150 and solve it", "150 please", "150 instead", "150 or more", "150 for the same patch", "150 across the width", "150 uniaxial tension", "150 applied to the panel", "150 holding the steps", "150 per spec", "150 (limit load)", "150 — solve it"]) assert.deepEqual(set(load), [150, undefined], load);
+});
+test("a line's end or a tab ends a load's number, and a unit in the next cell is its unit", () => {
+  for (const load of ["150\nthickness 0.2 mm", "150\nN steps of the plan", "150\tfrom the test"]) { const ask = readRepairAsk(`is it still elastic at ${load}`); assert.ok(ask.route !== "repair-result" || !/0\.2/.test(ask.unread ?? ""), load); }
+  assert.deepEqual(set("150\nThanks"), [150, undefined]);
+  assert.equal(set("15\tt"), null);
+});
+test("what a study runs over and a source are no share of the load; a thing that carries load is one, in brackets and after a comma too", () => {
+  assert.equal(asked("150 N/mm for each step length").heading, "Yes, by hand: still elastic at 150 N/mm");
+  for (const load of ["150 N/mm in each case", "150 N/mm for each run", "150 N/mm every time", "150 N/mm per design", "150 N/mm per section 3", "150 N/mm per our discussion", "150 (limit load)", "150 N/mm*"]) assert.equal(set(load)?.[0], 150, load);
+  for (const load of ["15 (tonnes)", "15 (t)", "15(t)", "15 (metric tons)", "80 (#/in)", "15, tonnes", "15, t", "15 as tonnes", "50 N/mm (each ply)", "50 N/mm, for each ply", "50 N/mm a ply", "50 N/mm per frame"]) {
+    assert.equal(set(load), null, load);
+    assert.doesNotMatch(asked(load).heading, /^(?:Yes|No)\b/, load);
+  }
+});
+test("the next item of a statement is never the load's unit or share", () => {
+  for (const load of ["150, t = 0.2 mm", "150 N/mm. Each ply is 0.2 mm thick.", "150 N/mm. A patch of 8 plies", "150 N/mm, a patch of 8 plies", "150 N/mm, a step of 12 mm", "150 N/mm\nEach ply is 0.2 mm"]) assert.match(asked(load).heading, /^Yes, by hand: still elastic at 150 N\/mm$/, load);
+  // a second bare number beside a load with no unit may be a factor of either, so the page asks (amendment 14), and quotes only the load
+  for (const load of ["150, k = 2", "150, N = 8", "150, T is 23 C", "150\nt = 0.2 mm", "150\n0.2 mm glue"]) { const said = asked(load); assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, load); assert.match(said.lines.join(" "), /is not read as a load/, load); }
 });

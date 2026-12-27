@@ -77,7 +77,7 @@ function loadsIn(sentence: string): Quantity[] {
   if (GRAMS.test(sentence)) return loads;
   for (const m of sentence.matchAll(ACCELERATION)) {
     const value = Number(m[1].replace(",", ".")), [unit, dimension, size] = unitOf("g")!;
-    if (Number.isFinite(value)) loads.push({ value, unit, dimension, base: value * size, words: `${m[1]} ${unit}`, at: m.index });
+    if (Number.isFinite(value)) loads.push({ value, unit, dimension, base: value * size, words: `${m[1]} ${unit}`, at: m.index, end: m.index + m[0].length });
   }
   return loads;
 }

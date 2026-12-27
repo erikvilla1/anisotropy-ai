@@ -41,6 +41,7 @@ from . import new_plies, safety_words, setup_tools, specialists, tool_list, typi
 from .planner import (ASK_WORDS, MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
+from .repair_load import LoadRead, LoadReason, load_read
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
 REFUSALS = (ValueError, TypeError, KeyError, ArithmeticError)
@@ -747,6 +748,14 @@ def _factor_as_load(value: Decimal, unit: str | None, message: str) -> str | Non
             "load beside it in a sentence of its own. A factor is never a load: leave the load as it is, or ask which load is meant")
 
 
+def _load_read(value: Decimal, unit: str | None, sentence: str, message: str | None = None) -> LoadRead:
+    """A step's load held to the unit the sentence writes with it (`load_read`), and refused where its number may be a factor's figure: that is asked
+    of the number and the unit as written, before the unit is converted. `message` is the sentence with its factor's words still in it."""
+    load = load_read(value, unit, sentence)
+    factor = None if load.reason else _factor_as_load(value, unit, message or sentence)
+    return load._replace(unit=None, reason=LoadReason(factor)) if factor else load
+
+
 # one step or ledge named by its number or its place, as the repair page's chat reads it (`namesOneStep` in lib/repair-chat.ts)
 _ONE_STEP = re.compile(r"\b(?:step|ledge)\s*(?:no\.?\s*|number\s+|#\s*)?(?:\d+(?![\d./]|\s*(?:mm|cm|m|in|inch|inches)\b|\s*\")|one|two|three|four|five|six)\b|"
                        r"\b(?:steps|ledges)\s+\d+\s*(?:,|and|&)\s*\d+\b|"
@@ -952,8 +961,13 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
             else:
                 stated.append({"path": path, "value": float(value)})
             continue
+        if path == "applied.load":  # its unit is never dropped (ADR-0136 amendment 16)
+            load = _load_read(value, unit, sentence)
+            reasons += [load.reason] if load.reason else []
+            stated.append({"path": path, "value": float(load.value), "unit": load.unit})
+            continue
         converted, unit_reason = _unit(unit, sentence)
-        missing = None if unit_reason else _no_unit(value, converted, sentence) or (_factor_as_load(value, converted, sentence) if path == "applied.load" else None)
+        missing = None if unit_reason else _no_unit(value, converted, sentence)
         if unit_reason or missing:
             reasons.append(unit_reason or missing)
             continue
@@ -1009,10 +1023,14 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
         if quantity not in SET_QUANTITIES:
             return None, [f"{quantity or 'no quantity'} is not a quantity a change sets; they are {', '.join(SET_QUANTITIES)}"]
         value, reason = _number(args.get("value"), sentence, "value")
-        unit, unit_reason = _unit(args.get("unit"), sentence)
-        reasons += [r for r in (reason, unit_reason) if r]
-        if not reasons:
-            reasons += [r for r in (_no_unit(value, unit, sentence) or (_factor_as_load(value, unit, sentence) if quantity == "load" else None),) if r]
+        if quantity == "load" and reason is None:  # its unit is never dropped (ADR-0136 amendment 16)
+            value, unit, reason = _load_read(value, args.get("unit"), sentence)
+            reasons += [reason] if reason else []
+        else:
+            unit, unit_reason = _unit(args.get("unit"), sentence)
+            reasons += [r for r in (reason, unit_reason) if r]
+            if not reasons:
+                reasons += [r for r in (_no_unit(value, unit, sentence),) if r]
         if reasons:
             return None, reasons
         fields: dict[str, Any] = {"action": "set", "quantity": quantity, "value": float(value), "unit": unit}
@@ -1050,6 +1068,12 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
         if args.get(name) is None:
             continue
         value, reason = _number(args.get(name), sentence, name)
+        if reason is None and name == "load":  # its unit is never dropped (ADR-0136 amendment 16)
+            value, unit, reason = _load_read(value, args.get("load_unit"), sentence, whole)
+            fields.update({} if unit is None else {"load_unit": unit})
+        elif name == "load" and (unwritten := _unit(args.get("load_unit"), sentence)[1]):
+            reasons += [reason, unwritten]
+            continue
         if reason:
             reasons.append(reason)
         else:
@@ -1059,19 +1083,17 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
         reasons += [reason for _, reason in listed if reason]
         if not any(reason for _, reason in listed):
             fields["values"] = tuple(float(value) for value, _ in listed)
-    for name, of in (("unit", "values" if "values" in fields else "start"), ("load_unit", "load")):
-        unit, reason = _unit(args.get(name), sentence)
-        if reason:
-            reasons.append(reason)
-        elif unit is not None:
-            fields[name] = unit
-        elif of in fields:
-            last = fields[of][-1] if of == "values" else fields[of]  # the unit stands beside the last of a list: "8, 10 and 15 mm"
-            missing = _no_unit(Decimal(str(last)), None, sentence)
-            if missing:
-                reasons.append(missing)
-    if "load" in fields and not reasons and (missing := _factor_as_load(Decimal(str(fields["load"])), fields.get("load_unit"), whole)):
-        reasons.append(missing)
+    of = "values" if "values" in fields else "start"
+    unit, reason = _unit(args.get("unit"), sentence)
+    if reason:
+        reasons.append(reason)
+    elif unit is not None:
+        fields["unit"] = unit
+    elif of in fields:
+        last = fields[of][-1] if of == "values" else fields[of]  # the unit stands beside the last of a list: "8, 10 and 15 mm"
+        missing = _no_unit(Decimal(str(last)), None, sentence)
+        if missing:
+            reasons.append(missing)
     if isinstance(factor, float):
         fields["factor"] = factor
     if reasons:
@@ -1212,6 +1234,10 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
 
+        def ask_load(reason: str) -> None:  # a load whose unit cannot be taken is asked for (ADR-0136 amendment 16)
+            if isinstance(reason, LoadReason) and reason.asking:
+                out.asking, out.ask_now = reason.asking, out.ask_now or reason.now
+
         if not isinstance(step, dict):
             refuse("it is not a step")
             continue
@@ -1287,6 +1313,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             sweep, reasons = _sweep(args, own)
             for reason in reasons:
                 refuse(reason)
+                ask_load(reason)
             if sweep is not None:
                 planned.append((index, tool, sweep, quote, None))
                 if sweep.factor is not None:  # counted in the sweep, so the words that state it alone are read
@@ -1300,6 +1327,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             change, reasons = None, [reason]
         for reason in reasons:
             refuse(reason)
+            ask_load(reason)
         if change is not None:
             said[index] = named_tables(args.get("stated"), plies) + typical_notes(change, own) if tool == "describe" else []
             planned.append((index, tool, change, quote, None))
