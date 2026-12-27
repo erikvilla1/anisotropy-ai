@@ -23,7 +23,7 @@ test("each inch value times 25.4 is the printed millimetres, to the digits print
   for (let tenths = 5; tenths < 40000; tenths += 7) {
     const mm = `${tenths / 10}`, said = inchesFirst(`Damage ${mm} mm across`, true).match(/^Damage ([\d.,]+) in \(([\d.]+) mm\) across$/)!;
     assert.equal(said[2], mm);
-    assert.equal((Number(said[1].replaceAll(",", "")) * 25.4).toFixed(1), Number(mm).toFixed(1), `${mm} mm said as ${said[1]} in`);
+    assert.equal((Number(said[1].replaceAll(",", "")) * 25.4).toFixed(mm.includes(".") ? 1 : 0), mm, `${mm} mm said as ${said[1]} in`);
   }
 });
 

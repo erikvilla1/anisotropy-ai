@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { Stage } from "../lib/agent-requests";
+import { damageWorked, worksAgain } from "../lib/damage-again";
+import type { RunRead } from "../lib/part-changes";
+import type { Plan } from "../lib/studio-api";
+
+// Whether a change of the plies also works the damaged part again (ADR-0237 amendment 8).
+const plan = (...tools: string[]) => ({ steps: tools.map((tool, i) => ({ n: i + 1, tool })) }) as unknown as Plan;
+const stage = (n: number, agents: string[], held: Plan | null = null) => ({ n, agents, plan: held }) as unknown as Stage;
+const run = (state: string, result: unknown) => ({ now: { state, result } }) as unknown as RunRead;
+
+test("a plan that only changes the plies works the damage again, and any other plan is left as it is", () => {
+  for (const tools of [["layup"], ["material"], ["add_plies"], ["change_material"], ["add_plies", "change_material", "check"]]) assert.equal(worksAgain(plan(...tools), null, null, true), "last", tools.join());
+  for (const tools of [[], ["check"], ["layup", "check", "damage"], ["layup", "solve"], ["layup", "design"], ["layup", "force"], ["hold"], ["probe"], ["answer"], ["layup", "answer"], ["coupon"], ["change_size"]]) {
+    assert.equal(worksAgain(plan(...tools), null, null, true), null, tools.join() || "no step");
+  }
+  assert.equal(worksAgain(plan("layup"), null, null, false), null, "no damage was solved");
+});
+
+test("in a request of several stages it is worked once, after the last, and never where a later stage runs something itself", () => {
+  const two = [stage(1, ["layup"]), stage(2, ["composite"])];
+  assert.equal(worksAgain(plan("add_plies"), two, 1, true), "later");
+  assert.equal(worksAgain(plan("change_material"), two, 2, true), "last");
+  assert.equal(worksAgain(plan("add_plies"), [...two, stage(3, ["repair"])], 1, true), null);
+  assert.equal(worksAgain(plan("add_plies"), [stage(1, ["layup", "composite", "repair"])], 1, true), null);
+  assert.equal(worksAgain(plan("add_plies"), [stage(1, ["layup"]), stage(2, ["composite"], plan("change_material", "damage"))], 1, true), null);
+  assert.equal(worksAgain(plan("add_plies"), [stage(1, [])], 1, true), null);
+});
+
+test("the damage counts as worked only while its last run was solved and nothing left it out since", () => {
+  const solved = run("done", {}), asked = {} as never;
+  assert.equal(damageWorked([solved], null), true);
+  assert.equal(damageWorked([solved], { is: "changed", what: "material" }), true, "an earlier change not solved is in the new run too");
+  assert.equal(damageWorked([solved], { is: "left_out", asked, inches: true }), false);
+  assert.equal(damageWorked([solved], { is: "lost", asked, inches: true }), false);
+  for (const last of [run("failed", null), run("running", null), run("done", null)]) assert.equal(damageWorked([solved, last], null), false);
+  assert.equal(damageWorked([], null), false);
+});
