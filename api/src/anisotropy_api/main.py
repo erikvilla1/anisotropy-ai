@@ -3288,7 +3288,7 @@ def _plan_on_project(request: Request, actor: str, engine, row, content: dict[st
         raise HTTPException(status_code=422, detail=f"a {row.kind} project has no model to plan on; the planner reads a model's setup")
     return _plan_and_keep(request, actor, engine, ask, kind=planner.kind_of(content), project_id=row.id,
                           base=setup_tools.content_digest(content),
-                          make=lambda assistant: planner.make_plan(assistant, ask, content, calls, cases_done), calls=calls,
+                          make=lambda assistant: planner.make_plan(assistant, ask, content, calls, cases_done, _every_test(request)), calls=calls,
                           specialist=planner.SPECIALIST)
 
 
