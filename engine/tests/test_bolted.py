@@ -554,11 +554,25 @@ def test_the_shear_out_of_several_rows_is_the_one_with_the_least_plate_behind_it
     assert forces(one_bolt(uneven))[("shear_out", "inner")] == pytest.approx(250 * 2 * 4 * (24 - 4))
 
 
-def test_shear_out_is_not_told_where_the_rows_or_their_spacing_are_not():
-    for rows in ({"rows": [{}, {}]}, {"rows": []}):
-        found = one_bolt(one_row(layout={"edge_distance": 24.0}) | rows)
-        assert set(forces(found)) == {("bolt_shear", None), ("bearing", "inner"), ("bearing", "outer")}
-        assert found["at_most"] and found["not_checked"] == ["shear-out behind the holes of both plates"]
+def test_shear_out_that_could_be_worked_counts_where_the_rows_or_their_spacing_are_not_stated():
+    for end in (24.0, 9.0):  # the last row is there however many rows there are, and it may be the weakest place
+        for rows in ({"rows": [{}, {}]}, {"rows": []}):
+            found = one_bolt(one_row(layout={"edge_distance": end}) | rows)
+            assert forces(found)[("shear_out", "inner")] == pytest.approx(250 * 2 * 4 * (end - 4))
+            assert found["at_most"] and found["not_checked"] == ["shear-out behind the holes of both plates"]
+            assert {check["mode"] for check in found["checks"] if check.get("some")} == {"shear_out"}
+        assert found["least"]["force"] == min(forces(found).values())
+    assert found["least"]["words"].startswith("shear-out behind the holes that could be checked in ")
+    close = one_bolt(one_row(layout={}, rows=[{"spacing": 11.0}, {}]))  # no end distance, and little plate between the rows
+    assert forces(close)[("shear_out", "inner")] == pytest.approx(250 * 2 * 4 * (11 - 8))
+    assert close["least"]["mode"] == "shear_out" and close["least"]["force"] == min(forces(close).values()) and close["at_most"]
+
+
+def test_one_bolt_says_that_tension_across_the_holes_is_not_in_it():
+    settled = one_bolt(one_row(layout={"edge_distance": 24.0, "pitch": 9.0}))
+    assert not settled["at_most"] and settled["not_checked"] == []
+    assert settled["joint_only"] == ["tension across the holes in both plates, which turns on how many bolts there are across the width"]
+    assert one_bolt({"units": "mm-MPa", "shear": "double", "bolt": {"diameter": 5.0, "shear_strength": 400.0}})["joint_only"]
 
 
 def test_one_bolt_of_half_a_joint_and_of_a_metal_with_no_bearing_strength():

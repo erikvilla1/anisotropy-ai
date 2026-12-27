@@ -236,8 +236,9 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 **Decision.** `one_bolt` gives the force on one bolt at which it shears, at which each plate bears its strength at its hole, and at which it shears out of a plate, with the lowest of them.
 
 - It gives no net section, no failing load, no margin and nothing of which part of the joint fails first. The joint itself is still refused until the number is stated, and `missing` says so.
-- The shear-out of several rows is the one with the least plate behind its hole. Where the number of rows or the spacing of two of them is not stated, it is named as not checked.
+- The shear-out of several rows is the one with the least plate behind its hole. Where the number of rows, the spacing of two of them or the end distance is not stated, the shear-out behind the holes that can be worked is still among the forces and may be the lowest, and the rest is named as not checked.
 - A way of failing that is not checked is named, and the lowest force is then "at most". A factor of safety is told beside the forces and is in none of them.
+- Tension across the holes turns on the number of bolts, so the result names it as the joint's own check (`joint_only`): a number of bolts found from the lowest force has not been checked for it.
 - How the joint's numbers are worked is unchanged.
 
 **Evidence.** `engine/tests/test_bolted.py`: closed forms, and the same forces as a counted joint of 1, 2, 5 and 9 bolts gives for each of them. 3,975 joints made at random agree with the closed forms to the last digits, with each value left out named.
