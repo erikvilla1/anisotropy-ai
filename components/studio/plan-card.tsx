@@ -7,6 +7,7 @@ import { asksPlace, placeAsked, placeShown, placeStepAnswer } from "@/lib/place-
 import { failureStepAnswer } from "@/lib/result-failure";
 import { asksTrust, trustAnswer, trustOf } from "@/lib/trust-answer";
 import { resultOffer } from "@/lib/result-question";
+import { solvedForFields } from "@/lib/solved-for";
 import { answersDue, CHECK_YOUR_MESSAGE, planCase, planCount, planDrawing, planPastJobs, runLists, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, olderNote, readAt, whyLines } from "@/lib/result-why";
@@ -40,7 +41,8 @@ export type PlanFlow = {
   opened: boolean;
 };
 /** An answer step as the card shows it: under way, given (its heading first, the rest under Details) or not given. */
-export type PlanAnswerShown = { state: "running" | "done" | "failed"; heading: string | null; more: string[]; note: string | null };
+export type PlanAnswerShown = { state: "running" | "done" | "failed"; heading: string | null; more: string[]; note: string | null;
+  /** The case the run answered from was solved for, said under the answer by code (ADR-0099 amendment 19). */ solvedFor?: string | null };
 
 export const newFlow = (plan: Plan): PlanFlow => ({ plan, stage: "proposed", job: null, problem: null, blocked: [], qa: null, answers: {}, reported: {}, opened: false });
 
@@ -109,7 +111,8 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       if (answerStep.tool !== "answer" || !now.includes(answerStep.n) || asked.current.has(answerStep.n)) continue;
       const n = answerStep.n;
       asked.current.add(n);
-      const given = (answer: PlanAnswerShown) => onFlow((f) => ({ ...f, answers: { ...f.answers, [n]: answer } }));
+      const solvedFor = solvedForFields(results);
+      const given = (answer: PlanAnswerShown) => onFlow((f) => ({ ...f, answers: { ...f.answers, [n]: answer.state === "running" ? answer : { ...answer, solvedFor } } }));
       given({ state: "running", heading: null, more: [], note: null });
       const facts = factsOf(run.explanation);
       const question = answerStep.question ?? plan.ask;
@@ -233,6 +236,7 @@ export function PlanAnswerBlock({ answer, n, children }: { answer: PlanAnswerSho
           {children}
         </details>
       ) : null}
+      {answer.solvedFor ? <p className="chat-note" data-testid="plan-solved-for">{answer.solvedFor}</p> : null}
     </div>
   );
 }
