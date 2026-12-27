@@ -17,7 +17,7 @@ import { bytesOf, DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
 import { gapChange, type GapChange } from "@/lib/part-bond-gap";
 import { REBUILT_DESIGN, REBUILT_NAME, sizeRole, sizeUnit } from "@/lib/rebuilt-part";
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
-import type { DamageSaid, PartDamageAsk, PartDamageJob } from "@/lib/part-damage";
+import { changedSince, type DamageApart, type DamageSaid, type PartDamageAsk, type PartDamageJob } from "@/lib/part-damage";
 import { heldBack, type SizeLimits } from "@/lib/size-limits";
 
 /** How often a solve under way is read again. */
@@ -77,10 +77,15 @@ export type PartState = {
   /** a repair on one of the part's walls as last read (ADR-0172 amendment 3): the part solved as it is set up, the load found at the
    * repair and the repair worked by hand; a solve, a design or a repair started replaces the one before */
   repair: PartRepairJob | null;
+  /** the setup the repair was started on, as `designedOn` is a design's */
+  repairedOn: string | null;
   /** a damaged part as last read (ADR-0237): the load it carries undamaged, damaged and with a step patch; a run started replaces the one
    * before, as the others do. `asked` is what it was started with, kept for as long as the part is: a later sentence changes it */
   damage: { job: PartDamageJob; asked: PartDamageAsk; said: DamageSaid; setup: string } | null;
   damaged: PartDamageAsk | null;
+  /** what stands between that damage and what the page shows (ADR-0237 amendment 1); null when the answer shown is the damaged part's as
+   * it is set up now, or the part has no damage */
+  damageApart: DamageApart | null;
   /** the result the walls are coloured by: the solve's once done, or the verifying solve of a design applied */
   shownResult: PartResult | null;
   /** `stated`: the library design the file was drawn as from the engineer's words (ADR-0215), named on the model as it is read */
@@ -184,7 +189,11 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [kept, setKept] = useState<string | null>(null);
   const [repair, setRepair] = useState<PartRepairJob | null>(null);
   const [damage, setDamage] = useState<PartState["damage"]>(null);
-  const [damaged, setDamaged] = useState<PartDamageAsk | null>(null); // the damage the part has, sent with every later sentence
+  // the damage the part has, sent with every later sentence, and the one it had before it was drawn again (ADR-0237 amendment 1)
+  const [held, setHeld] = useState<{ asked: PartDamageAsk; inches: boolean } | null>(null);
+  const [lost, setLost] = useState<{ asked: PartDamageAsk; inches: boolean } | null>(null);
+  const damaged = held?.asked ?? null;
+  const [repairedOn, setRepairedOn] = useState<string | null>(null);
   // what each move of the model's description became (ADR-0213), by the description it was drawn from and the map it names
   const [drawnFeatures, setDrawnFeatures] = useState<{ drawn: string; map: PartMap | null; features: PartFeatures | null } | null>(null);
   const featuresAsked = useRef<string | null>(null);
@@ -204,7 +213,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null); setSolve(null); setSolvedSetup(null);
-    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null); setDamaged(null); setMatch(null); setNamed(null); setNotCarried([]);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null); setHeld(null); setLost(null); setMatch(null); setNamed(null); setNotCarried([]);
     setLimitsNow(null);
     setReading(true);
     try {
@@ -270,13 +279,16 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
 
   const keptNow = useRef<string | null>(null);
   keptNow.current = keptAs;
+  const heldNow = useRef(held);
+  heldNow.current = held;
   const redraw = useCallback(async (next: File, again: PartDrawnAgain, said: Sources = {}) => {
     const n = ++opened.current;
     if (!apiBaseUrl) return;
     if (polling.current !== null) window.clearTimeout(polling.current);
     // the model stays: its id, its sources and the design it names. What was worked out on the old shape is put away
     setProblem(null); setFile(next); setRead(null); setCheck(null); setTouched(null); setProposals([]); setSolve(null); setSolvedSetup(null);
-    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null); setDamaged(null); setMatch(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null); setMatch(null);
+    setLost((before) => heldNow.current ?? before); setHeld(null);
     setReading(true);
     try {
       const found = await readPartFile(apiBaseUrl, next);
@@ -430,7 +442,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     opened.current += 1;
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(null); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null);
-    setSolve(null); setSolvedSetup(null); setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null); setDamaged(null); setProblem(null);
+    setSolve(null); setSolvedSetup(null); setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null); setHeld(null); setLost(null); setProblem(null);
     setMatch(null); setNamed(null); setNotCarried([]); setLimitsNow(null);
     showProject(null);
     return null;
@@ -501,7 +513,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     const n = opened.current;
     const started = await startPartRepair(apiBaseUrl, held, part.map, now, asked);
     if (n !== opened.current) return started;
-    setRepair(started);
+    setRepair(started); setRepairedOn(JSON.stringify(now));
     setSolve(null); setSolvedSetup(null); setDamage(null);
     setDesign(null); setDesignedOn(null); setApplied(null); setKept(null);
     follow(started, n, (job) => readPartRepairState(apiBaseUrl, job), setRepair);
@@ -516,7 +528,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (n !== opened.current) return started;
     const about = { asked, said, setup: JSON.stringify(now) };
     setDamage({ job: started, ...about });
-    setDamaged(asked);
+    setHeld({ asked, inches: said.inches }); setLost(null);
     setSolve(null); setSolvedSetup(null); setRepair(null);
     setDesign(null); setDesignedOn(null); setApplied(null); setKept(null);
     follow(started, n, (job) => readPartDamageState(apiBaseUrl, job), (job) => setDamage({ job, ...about }));
@@ -532,6 +544,12 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     setApplied(job.job_id);
   }, []);
   const keepDesign = useCallback((job: PartDesignJob) => setKept(job.job_id), []);
+
+  const damagedOn = damage?.setup ?? null;
+  const damageApart = useMemo<DamageApart | null>(() => {
+    if (damagedOn !== null) { const what = changedSince(JSON.parse(damagedOn) as PartSetup, setup); return what ? { is: "changed", what } : null; }
+    return held && (solve || design || repair) ? { is: "left_out", ...held } : lost ? { is: "lost", ...lost } : null;
+  }, [damagedOn, setup, held, lost, solve, design, repair]);
 
   // a solve's answer shows as soon as the solve has it, while its second solver's check still runs (ADR-0170 amendment 3)
   const shownResult = solve?.state === "done" ? solve.result : solve?.state === "running" && solve.early ? solve.early
@@ -559,9 +577,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
 
   const value = useMemo<PartState>(() => ({
     apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup, solvedIn,
-    design, designedOn, applied, kept, repair, damage, damaged, shownResult, open, adopt, startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign,
+    design, designedOn, applied, kept, repair, repairedOn, damage, damaged, damageApart, shownResult, open, adopt, startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign,
     features, featuresRead, designSizes, readFeatures,
-  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, damage, damaged, shownResult, open, adopt,
+  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, repairedOn, damage, damaged, damageApart, shownResult, open, adopt,
     startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

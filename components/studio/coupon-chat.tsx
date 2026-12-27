@@ -20,6 +20,7 @@ import dynamic from "next/dynamic";
 import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { rowsOf, statedUnset, stillUnset, unsetName } from "@/lib/stated-unset";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
+import { strengthsKeptWarning } from "@/lib/ply-strengths";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
@@ -2094,6 +2095,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const latestCheck = [...entries].reverse().find((e) => e.role === "assistant" && e.kind === "check")?.id;
   const plateNow = (allTests || plates) && form.test === PLATE_TEST; // the page reads a plain sentence itself (ADR-0101 amendment 4)
   const onPlateNow = plateNow && !!model?.proposes; // looser words are read by a model only
+  // strengths of an earlier ply that an own ply still holds, on the setup and on the one a waiting plan would leave (lib/ply-strengths.ts)
+  const waitingRows = Object.fromEntries(entries.flatMap((e) => (e.role !== "assistant" ? [] : e.kind === "plan" ? [e.flow] : e.kind === "request" ? Object.values(e.flows) : []))
+    .filter((f) => f.stage === "proposed" || f.stage === "approving")
+    .flatMap((f) => f.plan.steps.flatMap(({ change: c }) => (c?.action === "row" && typeof c.key === "string" && (typeof c.value === "string" || typeof c.value === "number") ? [[c.key, String(c.value)]] : []))));
+  const plyWarning = strengthsKeptWarning(versions.list, form, waitingRows);
   const hereNow = plateNow ? here() : [];
   return (
     <section className="chat-pane" aria-label="FEA assistant" data-testid="coupon-chat" ref={talk}>
@@ -2113,6 +2119,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {/* on the tension screen the rail says an outage, once (audit fea-run-48); every other problem is said here */}
         {problem && (allTests || problem !== ANALYSIS_UNAVAILABLE) ? <p className="studio-alert" role="alert">{problem}</p> : null}
       </div>
+      {plyWarning ? <div className="studio-alert" role="alert" data-testid="ply-strengths-warning"><p>{plyWarning}</p></div> : null}
       {plateNow && picked !== null && hereNow.length ? (
         <p className="chat-note chat-here" data-testid="chat-here">“Here” is the element you clicked: {hereNow.map((r) => r.name).join(", ")}.</p>
       ) : null}

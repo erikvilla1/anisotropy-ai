@@ -1,0 +1,2 @@
+Fixed: A damaged part whose layup, material, supports or loads change no longer shows the loads worked before the change as its own; the page says what changed and to ask for the damage again (ADR-0237 amendment 1, proposed).
+Fixed: A solve, a design or a repair of a part that has damage says that the damage is left out of it, in place of answering for the undamaged part without a word (ADR-0237 amendment 1, proposed).
