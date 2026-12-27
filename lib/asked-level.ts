@@ -10,6 +10,8 @@ export type Quantity = { value: number; unit: string; dimension: Dimension; /** 
 export type AskedLevel = {
   /** The multiple of a load the question names, its factor of safety in it; 1 where it names none. */
   times: number;
+  /** The smaller end of a range of multiples ("1.5 to 2 times the load"), whose larger end `times` holds, whichever is written first. */
+  low?: number;
   /** The load the multiple is of, where the question says: a wing's limit, proof or ultimate load. */
   of: "limit" | "proof" | "ultimate" | null;
   /** Every load, or movement, the question states with a unit. */
@@ -137,6 +139,8 @@ function shareAt(text: string, at: number, end: number): "share" | "unread" | "n
 }
 
 /** The words of a number that is not read, with what they are of: "a couple and a half times the load". */
+/** A range of multiples written with a dash, "1.5-2 times". */
+const DASHED = /(?<![\w./,^-])(\d+(?:\.\d+)?)\s*[-–]\s*(?=\d+(?:\.\d+)?\s*(?:times\b|[x×](?!\s*\d)))/gi;
 const unreadWords = (text: string, at: number, end: number): string => ((/(?:[^\s.,;:?!]+[\s-]+){0,3}$/.exec(text.slice(0, at))?.[0] ?? "") + text.slice(at, end)).trim();
 
 /** A text with the numbers of a level in figures, "two and a half" as "2.5", and "half again as much" as "1.5 times as much", so that no
@@ -146,6 +150,8 @@ function inFigures(text: string): { text: string; mixed: number[]; unread: strin
   let read = text.replace(HALVES, (_, count: string) => `${print((WORDS[count.toLowerCase()] ?? Number(count)) / 2)} times`)
     .replace(FRACTION_BESIDE, (_, share: string) => `${print(readNumber(share))} times the `).replace(MIXED_WORDS, (said) => { mixed.push(Number(figure(said))); return figure(said); });
   for (const words of WORDED_LEVELS) read = read.replace(words, figure);
+  // "between twice and half the load" is the same range as the other way round, and its "half" is no part of a number before it
+  read = read.replace(DASHED, "$1 to ").replace(/\b(between|from)\s+(twice|double)\s+(and|to)\s+half\b/gi, "$1 half $3 twice");
   for (const more of HALF_MORE) {
     const found = more.exec(read);
     if (!found) continue;
@@ -230,8 +236,19 @@ const changesInFigures = (text: string): string => text
 const OF_WHAT_IT_IS = new RegExp(String.raw`\b(?:it|this|that)\s+(?:\w+\s+){0,2}?${DOWN}\s+(?:by|in)\s+$|${DOWN}\s+(?:it|this|that)\s+(?:by|in)\s+$`, "i");
 
 /** The multiple of a load in a text, by its place in it; `text` is what `changesInFigures` makes of the text typed. */
-type Multiple = { value: number; at: number; end: number } | { unread: string } | null;
+type Multiple = { value: number; low?: number; at: number; end: number } | { unread: string } | null;
+/** The other end of a range, right before the multiple read: "1.5 to 2 times", "between half and twice", "from 1.2x to 1.8x"; "and" makes a
+ * range after "between" alone. The part is asked to bear the whole of it, so the larger end is the level, in whatever order they stand. */
+const OTHER_END = new RegExp(String.raw`(?<![\w./,^-])(?:(?:from|(between))\s+)?(${NUMBER_SOURCE}|half|twice|double|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:times\b|[x×])?\s*(?:(?:the|its)\s+(?:applied\s+)?${LOAD}\s+)?\s*(?:to|(and))\s+$`, "i");
 function multipleIn(text: string): Multiple {
+  const found = oneMultiple(text);
+  if (!found || "unread" in found || /%|cent/i.test(text.slice(found.at, found.end))) return found; // a range of percentages is not read as one
+  const other = OTHER_END.exec(text.slice(0, found.at));
+  if (!other || (other[3] && !other[1])) return found;
+  const said = other[2].toLowerCase(), end = /^(?:twice|double)$/.test(said) ? 2 : WORDS[said] ?? readNumber(other[2]);
+  return { value: Math.max(end, found.value), low: Math.min(end, found.value), at: other.index, end: found.end };
+}
+function oneMultiple(text: string): Multiple {
   const read = (value: number, found: { index: number; 0: string }): Multiple => ({ value, at: found.index, end: found.index + found[0].length });
   const times = TIMES.exec(text);
   if (times) {
@@ -287,7 +304,8 @@ export function askedLevel(question: string): AskedLevel {
   const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
   if (unread !== null) return { times: held ?? 1, of, quantities, safety: held, words: `“${unread}”`, unread };
-  return { times: (times ?? 1) * (held ?? 1), of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
+  const low = found && "value" in found && found.low !== undefined ? { low: found.low * (held ?? 1) } : {};
+  return { times: (times ?? 1) * (held ?? 1), ...low, of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
 }
 
 /** Whether a question names a level of its own: a multiple, a factor of safety or a load with its unit. */

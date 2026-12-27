@@ -4,7 +4,7 @@
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
 import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, withoutFactors, withoutLevel } from "./asked-level";
 import { alike, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
-import { noRunLine, otherLoading } from "./other-loading";
+import { leftOut, noRunLine, otherLoading } from "./other-loading";
 import { asksAtLevel, asksFailure, loadingOf } from "./result-failure";
 import { answerOf } from "./studio-answer";
 import { asksWhy } from "./result-why";
@@ -184,6 +184,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
   const angles = [...new Set(now.map(Math.abs))], counts = Array.from({ length: now.length }, (_, i) => i + 1).join("|"), angle = String.raw`[-+−±]?(?:\+\/-)?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?`;
   // a factor of safety in a question of failure is judged, or asked again, where that question is answered (amendment 22): its number names no case
   const loading = solved?.loading !== undefined ? solved.loading : alone ? null : /\b(tension|compression|bending|shear)$/i.exec(form.test ?? "")?.[1] ?? null;
+  const flat = now.length > 0 && now.every((a, i) => a === now[now.length - 1 - i]); // symmetric: a pull along it bends nothing
   // "half the pressure" of a coupon that is pulled is half its load: a multiple of the load as it stands names no other loading
   const said = level.words !== null && !level.quantities.length ? text.replace(/\b(the|this|that|its)\s+pressure\b/gi, "$1 load") : text;
   // and the words of the one level it was read at are that answer's too, so only what the reader left is looked through for another case
@@ -199,7 +200,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     },
     materialWords: material,
     also: (rest, put) => {
-      const other = loading && otherLoading(said, loading.toLowerCase());
+      const other = loading && otherLoading(said, loading.toLowerCase(), flat);
       if (other) put(other, loading, null);
       const test = other || loading ? null : OTHER_TEST.exec(rest)?.[1].toLowerCase(); // a result that says no loading of its own
       if (test && (/\b(?:modulus|stiffness)\b/i.test(rest) || (fails && /\b(?:load|strength|carry|force)\b/i.test(rest))) && !TEST_WORD[test].test(form.test ?? "")) put(test, form.test?.trim() || null, null);
@@ -214,7 +215,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     // case. One of why it fails may say the load its first ply fails at
     fails, own: about && level.quantities.every((q) => [...loads, ...(/\b(?:fail|break|broke)/i.test(text) ? solved?.failsAt ?? [] : [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
-      plain: [...PLAIN, ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), PULLING] : []),
+      plain: [...PLAIN, ...(loading ? leftOut(loading.toLowerCase(), flat) : []), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), PULLING] : []),
         ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
           new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),

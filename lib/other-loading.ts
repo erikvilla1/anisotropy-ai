@@ -36,16 +36,26 @@ const OF_A_VALUE = /\b(?:stress(?:es)?|strains?|ind(?:ex|ices))\b/i;
 /** The words of a setup or of a test, not of what this result bears. */
 const OF_A_SETUP = /\b(?:to|and|i|we|you)\s+(?:run|solve|test|model|set\s+up)\b|\ba\s+(?:good|better|valid|suitable)\s+(?:test|check|choice|way)\b|\bsetup\b/i;
 
-/** The loading a question names that the result was not solved in, or null: `own` is the result's ("tension", "bending"). */
-export function otherLoading(text: string, own: string): string | null {
+/** Ways a ply fails in its own plane named together: "does it fail in tension or shear?" asks of each as "in shear" does. */
+const PAIRED = /\bin\s+(?:either\s+)?(?:tension|compression|shear)\s+or\s+$/i;
+/** "Without the bending", "with bending excluded": the case solved, where the result holds none of it. "Without bending" may ask whether it
+ * bends, and is not read. */
+const LEFT_OUT = /^\s+(?:is\s+|being\s+)?(?:excluded|ignored|left\s+out|taken\s+out)\b/i;
+
+/** The words of a loading left out that the result holds none of, for the reader of any other case, to which "without" names one. */
+export const leftOut = (own: string, flat: boolean): RegExp[] => ["bending", "compression", "tension"].filter((name) => outOfIt(name, own, flat) && name !== own).map((name) => new RegExp(String.raw`\bwithout\s+the\s+${name}\b${OF_A_STRESS}`, "gi"));
+/** The loading a question names that the result was not solved in, or null: `own` is the result's ("tension", "bending"). `flat` says its
+ * laminate is symmetric, so that a pull or a push along it bends nothing. */
+export function otherLoading(text: string, own: string, flat = false): string | null {
   if (OF_A_SETUP.test(text)) return null;
   for (const kind of KINDS) {
     const said = kind.own.includes(own) ? null : kind.said.exec(text);
     if (!said) continue;
     const before = text.slice(0, said.index), under = /\b(?:under|if|when|while|once|with|during|after)\s+(?:[\w-]+\s+){0,3}$/i.test(before);
     if (kind.name === "buckling") return kind.name;
+    if (outOfIt(kind.name, own, flat) && (/\bwithout\s+the\s+$/i.test(before) || LEFT_OUT.test(text.slice(said.index + said[0].length)))) continue;
     // "does it fail in shear?" asks the way it fails, "does ply 3 hold in shear?" too; "at 16 kN in compression" says the load's own way
-    const way = kind.mode && /\bin\s+(?:pure\s+)?(?:[\w-]+\s+)?$/i.test(before);
+    const way = kind.mode && (/\bin\s+(?:pure\s+)?(?:[\w-]+\s+)?$/i.test(before) || PAIRED.test(before));
     if (way && (FAILS.test(text) || ONE_PLY.test(text)) && !/\d\s*[a-z]+\s+in\s+(?:pure\s+)?$/i.test(before) && !/\bfailure\s+(?:load|force)\b/i.test(text)) continue;
     if (HOLDS.test(text) || under && FAILS.test(text)) return kind.name;
     if (OF_A_VALUE.test(text) || OF_A_PLACE.test(text)) { if (kind.mode ? under && !OF_A_PLACE.test(text) : under || FAILS.test(text) || /\bin\s+(?:[\w-]+\s+)?$/i.test(before)) return kind.name; continue; }
@@ -53,6 +63,9 @@ export function otherLoading(text: string, own: string): string | null {
   }
   return null;
 }
+
+/** A loading a pull or a push along a symmetric laminate holds nothing of: bending, and the other of the two. */
+const outOfIt = (name: string, own: string, flat: boolean): boolean => flat && (own === "tension" || own === "compression") && (name === "bending" || name === "tension" || name === "compression");
 
 /** What is said of a loading named that no run of the coupon page is of; null where each has one. */
 export function noRunLine(named: readonly string[]): string | null {
