@@ -47,6 +47,7 @@ from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN
                         _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, LENGTH_IN_MM, line_load_unit, listed_angles, listed_thicknesses, lost_sign, numbers_written, turned_from_x, unit_named,
                         x_along_length)
 from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
+from .units_kept import unit_question, unit_reason
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
@@ -628,6 +629,20 @@ def _value_reasons(change: dict[str, Any], sentence: str, quote: str = "") -> li
         if beside and all(beside):
             reasons.append(f"the sentence writes {setup_tools._written(abs(number))} {beside[0]}, and the step gives it with no unit")
     return reasons
+
+
+def _unit_kept(change: dict[str, Any], sentence: str, quote: str, content: dict[str, Any]) -> list[str]:
+    """Why a coupon's row that takes a length, a stress or a load is not given in the unit the sentence writes with its number (units_kept.py): one
+    that `_value_reasons` does not know, such as ft, tonnes or MN/m, was read as no unit."""
+    field = next((f for f in setup_tools._fields() if f["key"] == change.get("key")), {})
+    kind = field.get("unit")
+    if kind not in ("length", "stress", "force", "amount") or change.get("value") is None:
+        return []
+    labels = setup_tools.form_definition()["unit_systems"][setup_tools.units_of(setup_tools.form_of(content))]["labels"]
+    unit = str(change.get("unit") or "").strip()
+    found = (unit_reason(number, unit_named(unit) or unit or None, sentence, quote=quote, takes=kind, read_in=(labels["length"], labels["force"], labels["stress"]))
+             for number in numbers_written(str(change["value"])))
+    return [reason for reason in found if reason]
 
 
 def _letters(text: str) -> str:
@@ -1511,7 +1526,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             refuse(f"{named} is not a region of this model; it has {', '.join(sorted(regions)) or 'none'}")
             continue
         material = tool in ROW_TOOLS and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
-        value_reasons = [] if material or worked else _value_reasons(change, *((each_along(own), each_along(quote)) if plate and tool in ("force", "pressure") else (own, quote)))
+        value_reasons = [] if material or worked else _value_reasons(change, *((each_along(own), each_along(quote)) if plate and tool in ("force", "pressure") else (own, quote))) or ([] if plate else _unit_kept(change, own, quote, content))
         if plate and not value_reasons and not worked and tool in ("force", "pressure", "move") and not (tool == "move" and change.get("dof") in (4, 5, 6)):
             # a load's unit is held whole: "2 kN/cm" is no 2 kN and no 2 N (ADR-0101 amendment 20)
             number = _decimal(str(change.get("value")))
@@ -2075,7 +2090,7 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
             tried.insert(0, again)
         if not retried.ok:
             stands = next((found for one in tried if (found := _without_results(check, one)) is not None), None)
-            asking = retried.asking or load_question(retried.reasons)  # a unit the plan did not keep twice is the engineer's to say
+            asking = retried.asking or load_question(retried.reasons) or unit_question(retried.reasons)  # a unit the plan did not keep twice is the engineer's to say
             if asking and (stands is None or stands[1].question is not None):  # the server's own question names what the answers still need, and only that
                 return Planned("question", question=asking, unread=retried.unread, writer=reading.writer, model=reading.model)
             if stands is None:
