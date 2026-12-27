@@ -318,22 +318,22 @@
     "force": "N"
    },
    "strip": {
-    "width": 60.0,
+    "width": 100.0,
     "across": [
-     1
+     2
     ],
-    "whole": false
+    "whole": true
    },
    "failure": {
     "mode": "net_section",
     "member": "inner",
     "row": 1,
     "words": "tension across the holes in the plate the load comes in through",
-    "load": 166.66666666666666,
+    "load": 160.0,
     "strength": 100.0,
-    "force": 19999.999999999996,
-    "stress": 90.0,
-    "margin": 0.11111111111111094
+    "force": 16000.0,
+    "stress": 112.5,
+    "margin": -0.11111111111111116
    },
    "checks": [
     {
@@ -341,53 +341,53 @@
      "member": "inner",
      "row": 1,
      "words": "tension across the holes in the plate the load comes in through",
-     "load": 166.66666666666666,
+     "load": 160.0,
      "strength": 100.0,
-     "force": 19999.999999999996,
-     "stress": 90.0,
-     "margin": 0.11111111111111094
+     "force": 16000.0,
+     "stress": 112.5,
+     "margin": -0.11111111111111116
     },
     {
      "mode": "net_section",
      "member": "outer",
      "row": 1,
      "words": "tension across the holes in the plate the load leaves through",
-     "load": 166.66666666666666,
+     "load": 160.0,
      "strength": 100.0,
-     "force": 19999.999999999996,
-     "stress": 90.0,
-     "margin": 0.11111111111111094
+     "force": 16000.0,
+     "stress": 112.5,
+     "margin": -0.11111111111111116
     },
     {
      "mode": "bearing",
      "member": "inner",
      "row": 1,
      "words": "bearing in the plate the load comes in through",
-     "load": 300.00000000000006,
+     "load": 360.0,
      "strength": 900.0,
-     "force": 36000.00000000001,
-     "stress": 449.99999999999994,
-     "margin": 1.0000000000000004
+     "force": 36000.0,
+     "stress": 450.0,
+     "margin": 1.0
     },
     {
      "mode": "bearing",
      "member": "outer",
      "row": 1,
      "words": "bearing in the plate the load leaves through",
-     "load": 300.00000000000006,
+     "load": 360.0,
      "strength": 900.0,
-     "force": 36000.00000000001,
-     "stress": 449.99999999999994,
-     "margin": 1.0000000000000004
+     "force": 36000.0,
+     "stress": 450.0,
+     "margin": 1.0
     },
     {
      "mode": "shear_out",
      "member": "inner",
      "row": 1,
      "words": "shear-out behind the holes in the plate the load comes in through",
-     "load": 606.6666666666667,
+     "load": 728.0000000000001,
      "strength": 260.0,
-     "force": 72800.0,
+     "force": 72800.00000000001,
      "stress": 64.28571428571428,
      "margin": 3.044444444444445
     },
@@ -396,9 +396,9 @@
      "member": "outer",
      "row": 1,
      "words": "shear-out behind the holes in the plate the load leaves through",
-     "load": 606.6666666666667,
+     "load": 728.0000000000001,
      "strength": 260.0,
-     "force": 72800.0,
+     "force": 72800.00000000001,
      "stress": 64.28571428571428,
      "margin": 3.044444444444445
     },
@@ -407,38 +407,38 @@
      "member": null,
      "row": 1,
      "words": "shear of the bolts",
-     "load": 785.3981633974483,
+     "load": 942.4777960769379,
      "strength": 600.0,
      "force": 94247.7796076938,
-     "stress": 114.59155902616463,
+     "stress": 114.59155902616465,
      "margin": 4.235987755982989
     }
    ],
    "not_checked": [],
    "asks": [],
    "at": {
-    "load": 150.0,
+    "load": 180.0,
     "what": "applied",
     "force": 18000.0,
-    "strip_force": 9000.0,
+    "strip_force": 18000.0,
     "stated": "force"
    },
    "rows": [
     {
      "row": 1,
-     "bolts": 1,
+     "bolts": 2,
      "share": 1.0,
      "bolt_load": 9000.0,
      "bolt_shear": 114.59155902616465,
      "inner": {
-      "load": 150.0,
-      "bearing": 449.99999999999994,
-      "average": 90.0
+      "load": 180.0,
+      "bearing": 450.0,
+      "average": 112.5
      },
      "outer": {
-      "load": 150.0,
-      "bearing": 449.99999999999994,
-      "average": 90.0
+      "load": 180.0,
+      "bearing": 450.0,
+      "average": 112.5
      }
     }
    ],
@@ -471,10 +471,21 @@
    "assumptions": [
     "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
     "The bolts in one row share its load equally.",
+    "No width is stated: it is worked from the bolts' spacing, their number and the distance to the sides.",
     "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
     "The net section is worked at its average stress, with no stress concentration, as you ask."
    ],
-   "width": 120.0,
+   "settled": {
+    "width": 100.0,
+    "side": 20.0
+   },
+   "wide": {
+    "width": 100.0,
+    "bolts": [
+     2
+    ]
+   },
+   "width": 100.0,
    "drawing": {
     "inner_thickness": 2.0,
     "outer_thickness": 2.0,
@@ -483,9 +494,9 @@
     "rows": [
      0.0
     ],
-    "strip": 60.0,
+    "strip": 100.0,
     "across": [
-     1
+     2
     ],
     "pitch": 60.0,
     "end": 40.0,

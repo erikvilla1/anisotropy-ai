@@ -85,7 +85,7 @@ const said = (words: string | null) => { const shown = customerText(words); retu
 /** The card the chat shows for an answer: no number but the API's, each printed as the page prints numbers. */
 export function suggestionLines(answer: Suggestion, print: (value: number) => string): SuggestionLines {
   const low = answer.lowest;
-  const labels = low ? marginLabels(low, print) : null;
+  const labels = low ? `${marginLabels(low, print)} · at the applied load, with no factor of safety` : null; // no margin without its load (ADR-0099 amendment 22)
   const basis = `From quick solves of this setup${answer.previews > 1 ? " and of each change" : ""}, at the same mesh, in ${answer.seconds.toFixed(1)} s.`;
   const tried = (skip: string | null) => answer.tried.filter((t) => t.title !== skip).map((t) => {
     if (t.after && low) return `${t.title}: ${measureName(low)} = ${measured(t.after, print)}${t.state === "no_rise" ? ", no real rise" : ""}.`;

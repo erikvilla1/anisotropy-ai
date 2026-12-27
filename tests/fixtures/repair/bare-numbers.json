@@ -1,0 +1,23 @@
+[
+ {"message":"make it 3","number":"3"},
+ {"message":"and with 3?","number":"3"},
+ {"message":"no, two and a half","number":"two and a half"},
+ {"message":"no, one and a half","number":"one and a half"},
+ {"message":"Sorry, 2.5 instead","number":"2.5"},
+ {"message":"the factor should be 3","number":"3"},
+ {"message":"that one with 3","number":"3"},
+ {"message":"set it to =3","number":"3"},
+ {"message":"3, not 2","number":"3"},
+ {"message":"3:1","number":"3:1"},
+ {"message":"what about 2 or 3?","number":null},
+ {"message":"make it 15","number":"15"},
+ {"message":"make it 100","number":null},
+ {"message":"make it 0.5","number":null},
+ {"message":"make it 3 mm","number":null},
+ {"message":"3 steps","number":null},
+ {"message":"make it 8 plies","number":null},
+ {"message":"another one","number":null},
+ {"message":"make the patch 3 longer","number":null},
+ {"message":"150 %","number":"150 %"},
+ {"message":"double it","number":"double"}
+]

@@ -1,0 +1,1 @@
+Fixed: a wing asked to pass at a factor of safety or a multiple of the load is judged at that one, however it is said, no longer at the factor it was worked at; a number not worked at the load asked for is not given (ADR-0099 amendment 22).
