@@ -177,6 +177,19 @@ export function takenAcross(table: BoltedTable, report: BoltedReport): { is: str
   return { is: "Width of the joint", value: `${size(taken)}, not stated: ${by}`, said: `No width was read from what you wrote, so ${size(taken)} is used: ${by}.${other || " A narrower joint is weaker."}` };
 }
 /** What qualifies the answer enough to be said beside it, not folded under it. */
+/** What of the joint's width the solver took by itself, as `Bolted._rows` does (engine/src/anisotropy_engine/bolted.py): with the bolts counted and no width stated, one spacing for each bolt;
+ * with a width, a spacing and no number of bolts, one bolt at every spacing. A real width that is less leaves less plate beside the holes, so the answer says it. */
+export function takenAcross(table: BoltedTable, report: BoltedReport): { is: string; value: string; said: string } | null {
+  const { pitch, width, side_distance: side } = (table.layout ?? {}) as { pitch?: number; width?: number; side_distance?: number }, rows = Array.isArray(table.rows) ? table.rows as { bolts?: number }[] : [];
+  const unit = unitsOf(report, table).length, size = (v: number) => withUnit(shown(v, 6), unit), counts = rows.map((r) => r.bolts), many = counts.filter((n): n is number => typeof n === "number"), first = many[0];
+  if (typeof pitch !== "number") return null;
+  if (typeof width === "number") return many.length === counts.length ? null : { is: "Bolts across the width", value: `one every ${size(pitch)}, not stated`, said: `No number of bolts across the ${size(width)} was read from what you wrote, so one every ${size(pitch)} is used.` };
+  if (!first || many.length !== counts.length || many.some((n) => n !== first)) return null; // rows that are not alike need a width
+  const taken = pitch * first, by = first > 1 ? `${first} bolts at ${size(pitch)}` : "the bolt's own spacing", real = typeof side === "number" ? (first - 1) * pitch + 2 * side : null;
+  if (first === 1 && (real === null || Math.abs(real - taken) <= 1e-3 * taken)) return null; // one bolt and the width it is given with
+  const other = real !== null && Math.abs(real - taken) > 1e-3 * taken ? ` With ${size(side!)} on both sides it is ${size(real)}: state the width for that joint.` : "";
+  return { is: "Width of the joint", value: `${size(taken)}, not stated: ${by}`, said: `No width was read from what you wrote, so ${size(taken)} is used: ${by}.${other || " A narrower joint is weaker."}` };
+}
 function cautions(report: BoltedReport, table: BoltedTable): string[] {
   const { failure } = report, members = table.members as Record<string, { material?: string; concentration?: number }> | undefined, relief = (table.concentration as { relief?: number } | undefined)?.relief;
   const holed = failure?.mode === "net_section" && failure.member && failure.concentration && failure.concentration > 1 + 1e-9 ? members?.[failure.member] : undefined, metal = holed?.material === "metal";
