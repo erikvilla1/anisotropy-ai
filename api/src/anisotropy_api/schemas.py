@@ -2506,6 +2506,14 @@ class PlanPastJob(Contract):
                 for entry in kept or [] if isinstance(entry, dict) and text(entry.get("job"))]
 
 
+class PlanAlsoUses(Contract):
+    """A value or a setting a plan's run takes that the sentence did not say (ADR-0251), in one line, and how it got there: kept from
+    before, an example's, a default standing in, a place other than the one picked, the library's or a standard setting."""
+
+    how: Literal["kept", "example", "stand-in", "place", "library", "standard"]
+    says: str
+
+
 class ReadingRequest(Contract):
     """A stated problem to read into fields before anything is set up (ADR-0233), with the words the engineer added after seeing a
     reading of it, oldest first."""
@@ -2589,17 +2597,23 @@ class PlanOutput(Contract):
     # the asker's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name. A plan shown
     # none is answered without the key, so every plan made while memory at the start is off is answered as it always was.
     past_jobs: list[PlanPastJob] = []
+    # what the run takes that the sentence did not say, and what the sentence says that the run does not take, in its own words
+    # (ADR-0251), both worked out by code before the approval. Each key is left out when its list is empty.
+    also_uses: list[PlanAlsoUses] = []
+    not_used: list[str] = []
 
     @model_serializer(mode="wrap")
-    def _names_past_jobs_only_when_shown(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def _says_only_what_there_is(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         answered = handler(self)
-        if not answered.get("past_jobs"):
-            answered.pop("past_jobs", None)
+        for key in ("past_jobs", "also_uses", "not_used"):
+            if not answered.get(key):
+                answered.pop(key, None)
         return answered
 
     @classmethod
     def of(cls, row, version=None, requests_left: int | None = None) -> "PlanOutput":
         steps = [PlanStep(**step) for step in row.steps]
+        lists = getattr(row, "run_lists", None) or {}
         return cls(id=str(row.id), kind=row.kind, project=None if row.project_id is None else str(row.project_id), ask=row.ask, state=row.state,
                    steps=steps, done=[step.line for step in steps if step.change is not None and step.tool in CHANGING_TOOLS], base=row.base,
                    question=row.question,
@@ -2607,7 +2621,8 @@ class PlanOutput(Contract):
                    version=None if version is None else ModelVersionOutput.of(version), requests_left=requests_left,
                    created_at=row.created_at.isoformat(), approved_at=None if row.approved_at is None else row.approved_at.isoformat(),
                    withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None),
-                   past_jobs=PlanPastJob.read(getattr(row, "past_jobs", None)))
+                   past_jobs=PlanPastJob.read(getattr(row, "past_jobs", None)),
+                   also_uses=[PlanAlsoUses(**entry) for entry in lists.get("also_uses") or []], not_used=list(lists.get("not_used") or []))
 
 
 class ApproveRequest(Contract):

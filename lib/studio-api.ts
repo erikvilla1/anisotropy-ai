@@ -1628,7 +1628,13 @@ export type Plan = {
   cases: string[]; case: string | null;
   /** the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name; [] for none */
   past_jobs: PlanPastJob[];
+  /** what the run takes that the sentence did not say, and what the sentence says that the run does not take, in its own words
+   * (ADR-0251), both worked out by the service; [] for none */
+  also_uses: PlanAlsoUses[]; not_used: string[];
 };
+/** A value or a setting a run takes that the sentence did not say: the whole line, and how it got there. */
+export const PLAN_HOWS = ["kept", "example", "stand-in", "place", "library", "standard"] as const;
+export type PlanAlsoUses = { how: (typeof PLAN_HOWS)[number]; says: string };
 /** A past job a plan was read beside: its project, its name and the day it was closed (`YYYY-MM-DD`), as the service kept them. */
 export type PlanPastJob = { job: string; name: string | null; closed: string | null };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
@@ -1685,6 +1691,10 @@ export function readPlanOutput(payload: unknown): Plan {
     cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
     past_jobs: (Array.isArray(payload.past_jobs) ? payload.past_jobs : []).filter((j): j is Record<string, unknown> => isObject(j) && isText(j.job) && !!j.job)
       .map((j) => ({ job: j.job as string, name: textOr(j.name), closed: textOr(j.closed) })),
+    // a way the page does not know yet still shows, as a value kept does: never dropped, never folded
+    also_uses: (Array.isArray(payload.also_uses) ? payload.also_uses : []).filter((u): u is Record<string, unknown> => isObject(u) && isText(u.says) && !!u.says)
+      .map((u) => ({ how: (PLAN_HOWS as readonly unknown[]).includes(u.how) ? u.how as PlanAlsoUses["how"] : "kept", says: u.says as string })),
+    not_used: Array.isArray(payload.not_used) ? payload.not_used.filter(isText) : [],
   };
 }
 

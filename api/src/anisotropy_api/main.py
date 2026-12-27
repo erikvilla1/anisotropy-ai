@@ -3253,6 +3253,7 @@ def _make_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
     words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
+    lists = {"also_uses": made.also_uses, "not_used": made.not_used} if made.also_uses or made.not_used else {}  # ADR-0251
     beside = [{"job": job["job"], "name": job.get("name"), "closed": job.get("closed")} for job in past_jobs or []] if calls else []
     trace = _trace(request)
     if trace is not None:  # a stage's plan names the request it is part of and its stage (ADR-0191)
@@ -3260,7 +3261,7 @@ def _make_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
-                        cases=list(made.cases), case_words=made.case, past_jobs=beside, created_at=now, updated_at=now, **words)
+                        cases=list(made.cases), case_words=made.case, past_jobs=beside, run_lists=lists, created_at=now, updated_at=now, **words)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     counted = planner.counted(made.state, made.writer)

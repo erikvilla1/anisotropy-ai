@@ -1,0 +1,109 @@
+{
+ "id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "kind": "part",
+ "project": null,
+ "ask": "Add 10 kPa on the top, wet, with a safety factor of 1.5, and solve it",
+ "state": "proposed",
+ "steps": [
+  {
+   "n": 1,
+   "role": "Setup",
+   "tool": "pressure",
+   "line": "A pressure of 10 kPa on W1, pushing on its side A (facing +z) toward side B",
+   "quote": "Add 10 kPa on the top",
+   "regions": [
+    "W1"
+   ],
+   "change": {
+    "action": "pressure",
+    "on": [
+     "W1"
+    ],
+    "pressure_kPa": 10.0,
+    "pushes_on": "side_a",
+    "effect": {
+     "made": [
+      "L2"
+     ],
+     "emptied": [],
+     "changed": []
+    }
+   },
+   "question": null,
+   "state": "planned",
+   "note": null
+  },
+  {
+   "n": 2,
+   "role": "Solver",
+   "tool": "check",
+   "line": "Check the setup before the solve",
+   "quote": null,
+   "regions": [],
+   "change": null,
+   "question": null,
+   "state": "planned",
+   "note": null
+  },
+  {
+   "n": 3,
+   "role": "Solver",
+   "tool": "solve",
+   "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study",
+   "quote": "solve it",
+   "regions": [],
+   "change": null,
+   "question": null,
+   "state": "planned",
+   "note": null
+  }
+ ],
+ "done": [
+  "A pressure of 10 kPa on W1, pushing on its side A (facing +z) toward side B"
+ ],
+ "base": "1618092c6af65c450204c8e113285cc23c6dd3388a8fd0273792145a4df3c9b7",
+ "question": null,
+ "unread": [],
+ "reason": null,
+ "writer": "anthropic",
+ "model": "the-model",
+ "job": null,
+ "version": null,
+ "requests_left": 28,
+ "created_at": "2026-11-26T09:00:00+00:00",
+ "approved_at": null,
+ "withheld": false,
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+ "cases": [],
+ "case": null,
+ "also_uses": [
+  {
+   "how": "kept",
+   "says": "A 2 kN pull (+x) on the end at x = 200 mm, kept from before"
+  },
+  {
+   "how": "kept",
+   "says": "Clamped on the end at x = 0 mm, kept from before"
+  },
+  {
+   "how": "kept",
+   "says": "The layup of W1: IM7 / 8552 [0/90]2s, 0.18288 mm a ply, 0 degrees along x, kept from before"
+  },
+  {
+   "how": "library",
+   "says": "The stiffness and strengths of IM7 / 8552, the library's"
+  },
+  {
+   "how": "standard",
+   "says": "The maximum stress criterion, as none was named"
+  },
+  {
+   "how": "standard",
+   "says": "The mesh sizes the software sets"
+  }
+ ],
+ "not_used": [
+  "wet",
+  "safety factor of 1.5"
+ ]
+}

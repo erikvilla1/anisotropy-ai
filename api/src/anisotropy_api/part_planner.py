@@ -5760,7 +5760,17 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
 
     made = plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused, past_jobs), schema=part_schema(offer),
                      check=check, system=specialist.instructions)
-    return beside_past_jobs(made, sentence, jobs)
+    return with_run_lists(beside_past_jobs(made, sentence, jobs), sentence, offer)
+
+
+def with_run_lists(made: Planned, sentence: str, offer: Offer) -> Planned:
+    """A proposed plan with what its card says of the run (ADR-0251): what the run takes that the sentence did not say, and what the
+    sentence says that the run does not take. Both are read from the plan's own steps; nothing of the plan changes."""
+    from . import part_run_lists  # it reads this module's words
+    if made.state != "proposed":
+        return made
+    unused = part_run_lists.not_used(sentence, made.steps, [part["quote"] for part in made.unread], offer)
+    return dataclasses.replace(made, not_used=unused, also_uses=part_run_lists.also_uses(sentence, made.steps, unused, offer))
 
 
 def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:

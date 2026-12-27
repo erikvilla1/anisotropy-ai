@@ -219,6 +219,41 @@ def test_a_pull_to_failure_is_planned_and_approved_as_the_pages_contract_and_lea
     assert done["setup"] | solve["progressive"]["setup"] == solved, "the page's fixture was solved from this setup"
 
 
+OLD_LOAD_ASK = "Add 10 kPa on the top, wet, with a safety factor of 1.5, and solve it"
+
+
+@needs_test_database
+def test_the_card_names_the_old_load_and_the_words_left_out_and_the_run_is_sent_the_same_with_and_without_them(parts_api, monkeypatch):
+    """The brief's own example of ADR-0251, end to end: a panel that holds a 2 kN pull from before is given a pressure. The plan's answer
+    names the pull and the two things said that no run takes, a later read and the approval answer the same lists, and the setup the
+    approval makes is the same, byte for byte, as one approved with the lists taken off the plan's row."""
+    client = parts_api.client
+    scripted(monkeypatch, PANEL_PLAN)
+    first = asked(client, PANEL_ASK, "skin-panel-surface").json()
+    held = approve(client, first, "skin-panel-surface").json()["setup"]
+    steps = plan(step("pressure", "Add 10 kPa on the top", walls=["W1"], value="10", unit="kPa", side="side_a"), step("solve", "solve it"))
+    scripted(monkeypatch, steps)
+    body = asked(client, OLD_LOAD_ASK, "skin-panel-surface", held).json()
+    contract("part-plan-run-lists.json", body)
+    assert body["state"] == "proposed", body["reason"]
+    kept = [entry["says"] for entry in body["also_uses"] if entry["how"] == "kept"]
+    assert kept[0] == "A 2 kN pull (+x) on the end at x = 200 mm, kept from before" and len(kept) == 3, kept
+    assert body["not_used"] == ["wet", "safety factor of 1.5"]
+    again = client.get(f"{PART_PLANS}/{body['id']}").json()
+    assert (again["also_uses"], again["not_used"]) == (body["also_uses"], body["not_used"])
+    done = contract("part-approve-run-lists.json", approve(client, body, "skin-panel-surface", held).json())
+    assert done["plan"]["also_uses"] == body["also_uses"]
+    assert [load["is"] for load in done["setup"]["loads"]] == ["edge force", "pressure"], "the old pull is in what is run, as the card said"
+
+    scripted(monkeypatch, steps)
+    bare = asked(client, OLD_LOAD_ASK, "skin-panel-surface", held).json()
+    with parts_api.engine.begin() as connection:
+        connection.execute(text("UPDATE agent_plans SET run_lists = '{}'::jsonb WHERE id = :id"), {"id": bare["id"]})
+    without = approve(client, bare, "skin-panel-surface", held).json()
+    assert "also_uses" not in without["plan"] and "not_used" not in without["plan"]
+    assert json.dumps(without["setup"]) == json.dumps(done["setup"]) and bare["base"] == body["base"] and bare["steps"] == body["steps"]
+
+
 @needs_test_database
 def test_a_solve_that_fails_stops_the_plan_and_skips_the_answers(parts_api, monkeypatch):
     ask = PANEL_ASK + " and tell me if it holds"

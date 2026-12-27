@@ -1933,6 +1933,9 @@ class Planned:
     model: str | None = None
     cases: list[str] = field(default_factory=list)
     case: str | None = None
+    # what the run takes that the sentence did not say, and what the sentence says that it does not take (`run_lists`, ADR-0251)
+    also_uses: list[dict[str, str]] = field(default_factory=list)
+    not_used: list[str] = field(default_factory=list)
 
 
 def _billed(calls: list, reading: Any) -> Any:

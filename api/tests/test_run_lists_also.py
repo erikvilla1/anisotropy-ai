@@ -111,3 +111,14 @@ def test_a_plan_that_runs_nothing_has_no_list_and_the_setup_given_is_never_chang
     assert part_run_lists.also_uses("clamp it", [{"tool": "answer", "line": "", "quote": ""}], [], offer(PANEL, setup)) == []
     part_run_lists.also_uses("solve", [{"tool": "solve", "line": "", "quote": "solve"}], [], offer(PANEL, setup))
     assert setup == before
+
+
+@pytest.mark.parametrize("before", [True, False])
+def test_a_design_keeps_its_ply_material_only_from_a_layup_that_was_there_before(before):
+    """The page's design contract first said "of the layup there before" of a layup the same sentence states."""
+    find = "design W1 to a strength ratio of at least 1.5 with at most 16 plies"
+    steps = [step("design", find, walls=["W1"], target="1.5", most_plies="16")]
+    ask = find if before else f"{PANEL_ASK.removesuffix(' and solve')}, {find}"
+    _, uses = both(plan(*([] if before else PANEL_PLAN["steps"][:3]), *steps), ask, as_set_up() if before else None)
+    assert ("The ply material IM7 / 8552, of the layup there before" in of(uses, "kept")) is before
+    assert bool(of(uses, "kept")) is before

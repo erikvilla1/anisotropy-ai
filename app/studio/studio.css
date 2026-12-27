@@ -337,6 +337,12 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .plan-role-report { color: #d1d5db; border-color: #4b5058; }
 .plan-line { min-width: 0; overflow-wrap: anywhere; }
 .plan-note { display: block; font-size: 12px; color: var(--muted); }
+/* what the run also uses, and what the message says that it does not (ADR-0251) */
+.plan-list { display: grid; gap: 6px; padding: 10px 12px; border-radius: 8px; background: rgb(147 197 253 / 0.1); min-width: 0; }
+.plan-list h5 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.plan-list ul, .plan-card [data-testid="plan-also-folded"] ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; line-height: 1.5; color: #d9d9d9; overflow-wrap: anywhere; }
+.plan-card [data-testid="plan-also-folded"] { margin: 0; }
+.plan-card [data-testid="plan-also-folded"] ul { margin-top: 4px; }
 .plan-qa { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; color: #d1d1d1; }
 .plan-qa li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; align-items: start; }
 .plan-qa li svg { margin-top: 3px; }

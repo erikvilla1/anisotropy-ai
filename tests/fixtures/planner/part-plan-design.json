@@ -61,5 +61,39 @@
  "withheld": false,
  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
  "cases": [],
- "case": null
+ "case": null,
+ "also_uses": [
+  {
+   "how": "kept",
+   "says": "A pressure of 0.5 kPa on side A of W2, kept from before"
+  },
+  {
+   "how": "kept",
+   "says": "Clamped on the end at y = 0 mm, an end of the span, kept from before"
+  },
+  {
+   "how": "kept",
+   "says": "The layup of W5 to W9: IM7 / 8552 [45/-45/0/90]s, 0.18288 mm a ply, 0 degrees along x, kept from before"
+  },
+  {
+   "how": "kept",
+   "says": "The ply material IM7 / 8552, of the layup there before"
+  },
+  {
+   "how": "library",
+   "says": "A ply thickness of 0.18288 mm for IM7 / 8552, the library's"
+  },
+  {
+   "how": "library",
+   "says": "The stiffness and strengths of IM7 / 8552, the library's"
+  },
+  {
+   "how": "standard",
+   "says": "The maximum stress criterion, as none was named"
+  },
+  {
+   "how": "standard",
+   "says": "The mesh sizes the software sets"
+  }
+ ]
 }

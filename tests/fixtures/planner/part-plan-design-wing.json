@@ -226,5 +226,23 @@
  "withheld": false,
  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
  "cases": [],
- "case": null
+ "case": null,
+ "also_uses": [
+  {
+   "how": "library",
+   "says": "A ply thickness of 0.18288 mm for IM7 / 8552, the library's"
+  },
+  {
+   "how": "library",
+   "says": "The stiffness and strengths of IM7 / 8552, the library's"
+  },
+  {
+   "how": "standard",
+   "says": "The maximum stress criterion, as none was named"
+  },
+  {
+   "how": "standard",
+   "says": "The mesh sizes the software sets"
+  }
+ ]
 }

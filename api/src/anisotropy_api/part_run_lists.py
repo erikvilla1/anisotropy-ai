@@ -280,7 +280,8 @@ def also_uses(sentence: str, steps: list[dict[str, Any]], unused: Iterable[str],
         if walls:
             layups.setdefault(_layup_words(region, after, offer, sweep), []).extend(walls)
     kept += [f"The layup of {part_planner._id_words(walls)}: {words}{KEPT}" for words, walls in layups.items()]
-    if designed and "the layup's material now" in str(run.get("line")):
+    # the material a design takes from the layup is said to be kept only where a layup stood there before: one this plan lays up was stated
+    if "the layup's material now" in str(run.get("line")) and any(designed & set(region.get("walls") or []) for region in held("regions")):
         kept.append(f"The ply material {_named((run.get('design') or {}).get('material'), after, offer)}, of the layup there before")
     for bond in held("connections"):
         glue = bond.get("adhesive") if isinstance(bond.get("adhesive"), dict) else None

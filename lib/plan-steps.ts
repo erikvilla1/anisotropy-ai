@@ -136,6 +136,25 @@ export function planPastJobs(plan: Pick<Plan, "past_jobs">): string | null {
   return `Read beside your past ${jobs.length === 1 ? "job" : "jobs"} ${list}. No value is taken from them.`;
 }
 
+/** What a plan's card says of the run before the approval (ADR-0251): the values it takes that the sentence did not say, the library's
+ * and the standard settings folded under one line that counts them, and what the sentence says that is left out. Null with nothing to say. */
+export type RunListsShown = { uses: string[]; folded: { summary: string; lines: string[] } | null; unusedHeading: string; unused: string[] };
+const FOLDED: readonly string[] = ["library", "standard"];
+export function runLists(plan: Pick<Plan, "also_uses" | "not_used" | "steps">): RunListsShown | null {
+  const also = plan.also_uses ?? [], unused = plan.not_used ?? [];
+  if (!also.length && !unused.length) return null;
+  const uses = also.filter((u) => !FOLDED.includes(u.how)).map((u) => u.says);
+  const counted = (how: string, one: string, many: string) => {
+    const n = also.filter((u) => u.how === how).length;
+    return n ? [`${n} ${n === 1 ? one : many}`] : [];
+  };
+  const counts = [...counted("library", "library value", "library values"), ...counted("standard", "standard setting", "standard settings")].join(" and ");
+  const runs = plan.steps.some((s) => s.role === "Solver" && s.tool !== "check");
+  return { uses, folded: counts ? { summary: uses.length ? `And ${counts}` : `The run also uses ${counts}`, lines: also.filter((u) => FOLDED.includes(u.how)).map((u) => u.says) } : null,
+    unusedHeading: `You said, and the ${runs ? "run" : "plan"} does not use`,
+    unused: unused.map((words) => words.replace(/^[a-z]+\b/, (first) => first[0].toUpperCase() + first.slice(1))) };
+}
+
 /** Which case of a sentence's several a plan sets up (ADR-0144 amendment 5), as its card says it: its place among them, its words, the
  * cases done once it has run (those up to it, in the sentence's order, as the next request names them) and the case after it. Null for a
  * plan of one case. */
