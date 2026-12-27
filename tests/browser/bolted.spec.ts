@@ -55,13 +55,14 @@ test("several rows show the load on each bolt, the half-joint method beside it; 
   await open(page);
   await say(page, fixture("rows").proposed.ask);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^Rows 1 and 4 carry the most/);
-  await expect(page.getByTestId("bolted-card").locator(".ac-method")).toContainText("Taken for granted: straight rows, not staggered");
+  await expect(page.getByTestId("bolted-card").locator(".ac-method")).toContainText("Taken for granted: one steady pull");
   await expect(page.getByTestId("bolted-card-taken")).toHaveText(/^3,000\slb\/in taken as the load on the whole joint, all its bolts and both outer plates together\.$/);
   await expect(page.getByTestId("bolted-card-values")).toBeVisible(); // the values by name, with nothing pressed
   const graph = page.getByTestId("bolt-loads");
   await expect(graph.locator("g[data-row]")).toHaveCount(4);
   await expect(graph.locator("g[data-strong=true]")).toHaveCount(2);
   await expect(page.getByTestId("bolt-loads-key")).toContainText("The half-joint method");
+  await graph.evaluate((el) => el.scrollIntoView({ block: "center" })); // the words above it may leave it under the message box
   const box = (await graph.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.35, box.y + 80);
   await expect(page.getByTestId("bolt-loads-key")).toContainText(/Row 2: [\d,.]+ lb on/);
@@ -195,7 +196,7 @@ test("holes near a plate's end with no shear strength stated: the load is the mo
 
 for (const [what, quote, ends, then] of [
   ["a factor of safety an answer does not count leaves no plain yes, nor do the button and the message after it, until one is stated", "the safety factor should be 2", { settled_by: 2 }, /^With the factor of safety of 2, it carries your /],
-  ["a strength the message lowers stays not counted when a factor of safety is stated after it", "the strengths are reduced by 20 %", {}, /^The margin of safety is .* with the factor of safety of 2, but part of what you wrote is not counted$/]] as const) test(what, async ({ page }) => {
+  ["a strength the message lowers stays not counted when a factor of safety is stated after it", "the strengths are reduced by 20 %", {}, /^The margin of safety is .* with the factor of safety of 2 if .*(?:wide with|of the width has) \d+ bolts?.*, but part of what you wrote is not counted$/]] as const) test(what, async ({ page }) => {
   await play(page, []);
   const loads = JSON.parse(readFileSync("tests/fixtures/planner/bolted-loads.json", "utf-8"));
   const of = loads.proposed.steps.find((s: { tool: string }) => s.tool === "describe"), last = loads.proposed.steps.at(-1), asks = { ...last, change: { ...last.change, asks: "failure", question: "Does it hold?" }, quote: "Does it hold?" };
@@ -212,11 +213,11 @@ for (const [what, quote, ends, then] of [
   await open(page);
   const leads = page.getByTestId("bolted-card-lead");
   await say(page, `${loads.proposed.ask} And ${quote}. Does it hold?`);
-  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied if .*(?:wide with|of the width has) \d+ bolts?.*, but part of what you wrote is not counted$/);
   await expect(page.getByTestId("not-answered")).toContainText(quote);
   await say(page, "Does it hold?");
   await expect(leads).toHaveCount(2);
-  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied if .*(?:wide with|of the width has) \d+ bolts?.*, but part of what you wrote is not counted$/);
   await say(page, "The safety factor is 2. Does it hold?");
   await expect(leads).toHaveCount(3);
   await expect(leads.last()).toHaveText(then);
