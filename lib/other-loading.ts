@@ -36,8 +36,12 @@ const OF_A_VALUE = /\b(?:stress(?:es)?|strains?|ind(?:ex|ices))\b/i;
 /** The words of a setup or of a test, not of what this result bears. */
 const OF_A_SETUP = /\b(?:to|and|i|we|you)\s+(?:run|solve|test|model|set\s+up)\b|\ba\s+(?:good|better|valid|suitable)\s+(?:test|check|choice|way)\b|\bsetup\b/i;
 
-/** Ways a ply fails in its own plane named together: "does it fail in tension or shear?" asks of each as "in shear" does. */
-const PAIRED = /\bin\s+(?:either\s+)?(?:tension|compression|shear)\s+or\s+$/i;
+/** Ways a ply fails in its own plane named together: "does it fail in tension, compression or shear?" asks of each as "in shear" does. */
+const PAIRED = /\bin\s+(?:either\s+)?(?:(?:tension|compression|shear)(?:\s*,\s*(?:or\s+)?|\s+or\s+))+$/i;
+/** "What load does the bottom edge carry in x?", "does the support push in x?", "why does it carry load in x?": a reaction of the case solved. */
+const OF_A_REACTION = /\b(?:edges?|clamps?|supports?|grips?|fixtures?|held\s+ends?)\s+(?:(?:also|still|then|to)\s+)?(?:carr(?:y|ies)|push(?:es)?|pulls?|press(?:es)?|takes?|reacts?)\b|\b(?:what|how\s+much)\s+(?:load|force)\s+(?:does|do|will)\s+the\s+(?:\w+\s+)?(?:edge|clamp|support|grip|fixture)s?\s+(?:hold|bear|resist)\b|^\s*why\s+(?:does|do)\s+(?:it|this|the\s+plate)\s+carry\b/i;
+const CASE_NAMED = /\b(?:if|when|while|once|under|with|during|after)\b/i;
+const ofAReaction = (text: string): boolean => OF_A_REACTION.test(text) && !CASE_NAMED.test(text);
 /** "Does it hold without the bending?", "does it hold with bending excluded?": the case solved, where the result holds none of it. Read only
  * where it is the whole question, so that no other case beside it is lost; "without bending" may ask whether it bends, and is not read. */
 const LEFT_OUT = /^\s*(?:(?:and|so|but|then)\s+)?(?:does|do|will|would|is|can|could)\s+(?:it|this|that|the\s+\w+)\s+(?:still\s+)?(?:hold|fail|break|survive|(?:be\s+)?(?:safe|ok|okay|fine|strong\s+enough))\s+(?:without\s+the\s+(bending|compression|tension)|with\s+(?:the\s+)?(bending|compression|tension)\s+(?:excluded|ignored|left\s+out|taken\s+out))\s*[?.!]*\s*$/i;
@@ -46,7 +50,7 @@ export const leavesOut = (text: string, own: readonly string[], flat: boolean): 
 /** The loading a question names that the result was not solved in, or null: `own` are the result's: a coupon's one ("tension", "bending"),
  * or each a plate holds. `flat` says its laminate is symmetric, so that a pull or a push along it bends nothing. */
 export function otherLoading(text: string, own: readonly string[], flat = false): string | null {
-  if (OF_A_SETUP.test(text) || leavesOut(text, own, flat)) return null;
+  if (ofAReaction(text) || OF_A_SETUP.test(text) || leavesOut(text, own, flat)) return null;
   for (const kind of KINDS) {
     const said = own.includes(kind.name) || kind.own.some((name) => own.includes(name)) ? null : kind.said.exec(text);
     if (!said) continue;
@@ -71,12 +75,14 @@ const outOfIt = (name: string, own: readonly string[], flat: boolean): boolean =
 const LOADED = String.raw`(?:\b(?:(?:pull|push|stretch|press|squeez|compress|carr)\w*|loaded|loading|load(?=\s+(?:it|this|the)\b))(?<!\b(?:no|not|nothing)\s+\w+)|\b(?:holds?|bears?)|\b(?:with|under|if|when|once|by|for|reverse|at|times|half|twice)\s+(?:(?:a|an|the|this|that|its|same)\s+)*(?:loads?|pull|force|pressure))`;
 const BETWEEN = String.raw`(?:\s+(?:it|this|that|the\s+(?:plate|part|coupon|panel|laminate|model|load|force|pull)|is|was|were|goes|acts|acting|applied|carried|only|instead|with|to|at|by|of|a|load|force|pull|times|twice|half|\d[\d.,]*(?:\s*[kM]?N\b)?))*`;
 const TURNED = new RegExp(String.raw`\b(?:load|loading|pull|push|force|pressure|it)\s+(?:is\s+|was\s+|were\s+|gets?\s+)?reversed\b|\brevers(?:e|ed|ing)\s+(?:(?:the|this|that|a)\s+)?(?:load|loading|pull|push|force|pressure|direction)\b|${LOADED}${BETWEEN}\s+(?:(?:in|from)\s+)?(?:the\s+)?(?:other\s+way|opposite\s+(?:way|direction|sense))\b`, "i");
-const ALONG = new RegExp(String.raw`${LOADED}${BETWEEN}\s+(?:along|in)\s+(?:the\s+)?[-+−]?([xyz])\b(?!\s*=)((?:[\s-]+direction)?(?:\s*(?:,|and|or|then)\s*(?:(?:along|in)\s+)?(?:the\s+)?[-+−]?[xyz]\b)*)`, "gi");
-export function otherDirection(text: string, axis: "x" | "y" | "z" | null): string | null {
-  if (OF_A_SETUP.test(text) || OF_A_VALUE.test(text) || OF_A_PLACE.test(text) || !(HOLDS.test(text) || FAILS.test(text) || WHOLE.test(text))) return null;
+const ALONG = new RegExp(String.raw`${LOADED}${BETWEEN}\s+(?:along|in)\s+(?:the\s+)?([-+−]?[xyz])\b(?!\s*=)((?:[\s-]+direction)?(?:\s*(?:,|and|or|then)\s*(?:(?:along|in)\s+)?(?:the\s+)?[-+−]?[xyz]\b)*)`, "gi");
+export function otherDirection(text: string, axis: "x" | "y" | "z" | null, sign: 1 | -1 | 0 = 0): string | null {
+  if (ofAReaction(text) || OF_A_SETUP.test(text) || OF_A_VALUE.test(text) || OF_A_PLACE.test(text) || !(HOLDS.test(text) || FAILS.test(text) || WHOLE.test(text))) return null;
   if (TURNED.test(text)) return "the load the other way";
-  const other = axis && [...text.matchAll(ALONG)].flatMap((said) => [said[1], ...(said[2].replace(/direction/gi, "").match(/\b[xyz]\b/gi) ?? [])]).map((said) => said.toLowerCase()).find((said) => said !== axis);
-  return other ? `a load along ${other}` : null;
+  const said = [...text.matchAll(ALONG)].flatMap((found) => [found[1], ...(found[2].replace(/direction/gi, "").match(/[-+−]?\b[xyz]\b/gi) ?? [])]).map((written) => written.toLowerCase().replace("−", "-"));
+  // the other axis, or its own with the other sign where one is written
+  const other = axis && said.find((written) => !written.endsWith(axis) || (sign !== 0 && written.length > 1 && (written[0] === "-") !== (sign < 0)));
+  return other ? `a load along ${other.replace("+", "")}` : null;
 }
 
 /** What is said of a loading named that no run of the page is of; null where each has one. A plate is loaded as the engineer sets it. */

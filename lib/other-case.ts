@@ -139,10 +139,14 @@ const LEVELS = [
 /** "If I pull it", "if it is loaded to ¤": the case solved, where nothing is left after it but the load or the level that was read. "If I pull
  * it harder", "with a notch", "off centre" is another case, and so is any word left there that this page does not know. */
 const PULLING = /\bif\s+(?:(?:i|we|you|it|it['’]?s|it\s+is|it\s+was|this\s+is|the\s+(?:nose|ends?|grips?|coupon|specimen|strip)\s+(?:is|are|was|were))\s+)?(?:pull(?:ed)?|load(?:ed)?|appl(?:y|ied)|stretch(?:ed)?|push(?:ed)?|(?:the\s+)?(?:applied\s+)?(?:load|pull|force)\s+(?:is|was|were|goes(?:\s+up)?|gets?|reaches|becomes|rises))(?:\s+(?:it|this|up|to|at|with|by|on|the\s+coupon|the\s+load))*(?=(?:[\s¤]|\d[\d.,]*\s*(?:[kM]?N|lbf?|kips?|mm|cm|in)\b(?!\/))*(?:$|[?.!]|[,;:]?\s*(?:then\s+)?(?:do|does|did|will|would|can|could|is|are|what|which|where|why|how)\b))/gi;
-/** Beside a plate whose loads are known, with the axis of the pull too, which `otherDirection` compares with its own. */
-const PULLING_ALONG = new RegExp(PULLING.source.replace(String.raw`(?=(?:[\s¤]|`, String.raw`(?=(?:[\s¤]|\b(?:along|in)\s+(?:the\s+)?[-+−]?[xyz]\b(?:[\s-]+direction\b)?|`), "gi");
-/** "With a load along y" beside a plate loaded along y, and "with no load along x": the case solved. */
-const OWN_AXIS = (axis: string): RegExp => new RegExp(String.raw`\b(?:with|under)\s+(?:an?\s+(?:load|pull|force)\s+(?:along|in)\s+(?:the\s+)?${axis}\b|no\s+(?:load|pull|force)\s+(?:along|in)\s+(?:the\s+)?(?!${axis})[xyz]\b)`, "gi");
+/** Beside a plate of one load, or one moved edge, with its own axis too, and its own sign where one is written: "if I pull it along y". */
+const ownAxis = (own: OwnLoading): string => String.raw`(?:along|in)\s+(?:the\s+)?${own.sign < 0 ? "[-−]" : String.raw`\+`}?${own.axis}\b(?:[\s-]+direction\b)?`;
+const pullingAlong = (own: OwnLoading): RegExp => new RegExp(PULLING.source.replace(String.raw`(?=(?:[\s¤]|`, () => String.raw`(?:\s+${ownAxis(own)})?(?=(?:[\s¤]|`), "gi");
+/** "With a load along y" beside a plate loaded along y, and "with no load along x": the case solved, where nothing is left behind it. */
+const withOwnAxis = (own: OwnLoading): RegExp => {
+  const load = String.raw`(?:load|force${own.kinds.includes("tension") ? "|pull" : ""})`, is = String.raw`(?:an?\s+${load}\s+${ownAxis(own)}|no\s+(?:load|pull|force)\s+(?:along|in)\s+(?:the\s+)?(?!${own.axis})[xyz]\b(?:[\s-]+direction\b)?)`;
+  return new RegExp(String.raw`\b(?:with|under)\s+${is}(?:\s*,?\s*(?:and|but)\s+(?:with\s+)?${is})*(?=\s*(?:$|[?.!]|[,;:]?\s*(?:then\s+)?(?:do|does|did|will|would|can|could|is|are|what|which|where|why|how)\b))`, "gi");
+};
 
 /** A length beside a word of movement is the pull itself, before it ("the end moves 1 mm") or after it ("for 1 mm of pull"). */
 const MOVES = String.raw`(?:pull(?:ed)?|stretch(?:ed)?|displacement|displaced|extension|extended|elongation|elongated|applied|(?:ends?|grips?|jaws?|crosshead)\s+(?:is\s+|are\s+)?mov(?:es?|ed|ing)|(?:force|load|reaction)\s+(?:gives?|causes?|produces?|(?:to|does\s+it\s+take\s+to)\s+(?:give|get|reach)))(?:\s+(?:it|this))?(?:\s+by)?`;
@@ -213,7 +217,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     materialWords: material,
     also: (rest, put) => {
       const asked = said.replace(/,?\s*\bnot\s+(?:in|under)\s+(?:bending|tension|compression|shear|torsion)\b/gi, ""); // "in tension, not in bending"
-      const other = kinds.length ? otherLoading(asked, kinds, flat) ?? (plate ? otherDirection(said, plate.axis) : null) : null;
+      const other = kinds.length ? otherLoading(asked, kinds, flat) ?? (plate ? otherDirection(said, plate.axis, plate.sign) : null) : null;
       if (other) put(other, loading ?? plate?.words ?? null, null);
       const test = other || kinds.length ? null : OTHER_TEST.exec(rest)?.[1].toLowerCase(); // a result that says no loading of its own
       if (test && (/\b(?:modulus|stiffness)\b/i.test(rest) || (fails && /\b(?:load|strength|carry|force)\b/i.test(rest))) && !TEST_WORD[test].test(form.test ?? "")) put(test, form.test?.trim() || null, null);
@@ -229,7 +233,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     fails, own: about && level.quantities.every((q) => [...loads, ...(/\b(?:fail|break|broke)/i.test(text) ? solved?.failsAt ?? [] : [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
       // the level first, then what stands around it, before any other plain word is taken out and could hide what was left
-      plain: [...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [plate ? PULLING_ALONG : PULLING] : [])] : []), ...(plate?.axis ? [OWN_AXIS(plate.axis)] : []), ...PLAIN, ...(leavesOut(text, kinds, flat) ? [/\bwithout\s+the\s+\w+/gi] : []), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
+      plain: [...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [plate?.axis ? pullingAlong(plate) : PULLING] : [])] : []), ...(plate?.axis ? [withOwnAxis(plate)] : []), ...PLAIN, ...(leavesOut(text, kinds, flat) ? [/\bwithout\s+the\s+\w+/gi] : []), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
         ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
           new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
