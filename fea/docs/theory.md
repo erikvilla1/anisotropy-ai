@@ -956,6 +956,10 @@ Four things keep the loads from being settled values, and the run counts them at
 
 <!-- code: unsettled, unsettled_words -->
 
+The slice is half of the repair, cut at its middle. A break on that cut is one with its mirror image, and each half charges it the whole fracture energy, so where the repair breaks over the middle of the hole its load reads high. Where a break has begun in the elements on the cut, at the largest load held or the smallest not held, the run says beside the load that it may be too high (ADR-0141 amendment 15). They are computed by `breaks_middle` and `middle_break_words`.
+
+<!-- code: breaks_middle, middle_break_words -->
+
 Where the first softening, or a first in the order, is a break (the fibres' or a woven ply's weft's), the run says where it is and that the load it begins at is not known from this model: a break begins where its most strained point reaches the strength (Section 13.2), and at a corner or the end of a cut that strain grows as the mesh is refined, so the load falls with the mesh without a limit. The load the slice carries is still given; a break's place in the order only says it had begun by the load held at which it was first seen. The words are `BREAK_BEGINS_WORDS`, and a break's entries in the order (`failure_order`) carry `known` false.
 
 ### 13.5 The patch's plies parting from each other
@@ -969,6 +973,16 @@ A law stiff enough leaves the two sides as one until they soften: on a small rep
 A crack held at one load spreads from pair to pair over turns, and a crack between plies may run a long way before it stops. A hold cut off before it stops reads a load the slice holds as one it does not: on the example repair with lines between every two plies and a law made up for it, holds of 400 turns gave at least 1,067 N/mm where holds of 1,200 found 1,122 N/mm held and 1,127 not, the slice coming apart (loads from before ADR-0141 amendment 8, which moves them a little). So the repair's run holds each load for one turn a pair, and never fewer than 1,000 (400 before ADR-0141 amendment 4, when plies that yield in shear slowed some holds past it; the page's time still bounds the whole run): the example's 1,477 pairs give 1,477 turns, and its run then holds 1,122 N/mm and not 1,127, the slice coming apart, in 1,362 solves; without lines the example's run is unchanged, solve for solve. A hold that still runs out of turns with its damage growing is no finding about its load: the run then says the slice carries at least the load held.
 
 A crack at the point of closing may open under one way and close under the other, turn after turn, while nothing grows. Where the ways come back to those of two turns before, the damage grows under neither and the movement under the load is the same in both within 1 % (`FLIP_TOLERANCE`), the hold ends held, in the state whose ways its answer was solved with; the run counts such holds and the page gives their number (ADR-0141 amendment 4). Where the two differ by more, the hold turns on, and runs out of turns as any hold that does not settle.
+
+Plies that slip over each other can relieve the bond, so a slice whose plies may part can hold more than one whose plies are whole. The method makes no load up: when a crack runs along a glued stack held flat, the energy it frees over a unit length is
+
+```math
+\mathcal{G} = \frac{N^2}{2} \left( \frac{1}{S_\text{stack}} - \frac{1}{S_\text{both}} \right)
+```
+
+with $`N`$ the pull per unit width and $`S`$ the stiffness along the pull of the stack alone and of the stack with the strip under it, and at the load held it is the glue's fracture energy where the layers are whole, and no more than the glue's and what the plane between the layers spends as the crack passes where they slip (`tests/test_ply_damage.py`). But the extra load rests on the law stated between the plies. So a repair whose patch's plies may part is carried twice (ADR-0200 amendment 2): with them whole, then with them free to part up to the load the first held, and the lower of the two loads is given, with the state of the slice it is of. The load at which the patch starts to come off is the lower of the two runs' as well, since neither run is always the lower for it. It is computed by `run_lower` and `patch_off`.
+
+<!-- code: run_lower, patch_off -->
 
 ### 13.6 A ply whose shear yields and softens
 
