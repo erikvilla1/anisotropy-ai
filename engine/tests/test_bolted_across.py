@@ -42,9 +42,9 @@ def test_the_width_worked_from_the_sides_is_the_one_the_plates_part_at():
 
 def test_a_width_nobody_can_know_is_taken_and_the_report_says_that_the_load_turns_on_it():
     report = bolted_report(Bolted(joint({"pitch": 60})))
-    assert report["settled"] == {"taken": 120, "total": True} and report["failure"]["margin"] == pytest.approx(20 / 18 - 1)
-    assert bolted_report(Bolted(joint({"pitch": 60}, load=150)))["settled"] == {"taken": 120, "total": False}  # so much per unit width: each spacing carries its own
-    assert bolted_report(Bolted(joint({"pitch": 60}, force=18000, strip=120)))["settled"] == {"taken": 120, "total": False}
+    assert report["settled"] == {"taken": 120} and report["failure"]["margin"] == pytest.approx(20 / 18 - 1)
+    for applied in ({"load": 150}, {"force": 18000, "strip": 120}):  # a load per unit width turns on it too: at 100 mm wide the two holes leave 80 % of the plate, not 83
+        assert bolted_report(Bolted(joint({"pitch": 60}, **applied)))["settled"] == {"taken": 120}
     for layout, bolts in (({"pitch": 60}, 1), ({"pitch": 60, "width": 120}, 2), ({"width": 120}, 2)):
         assert "settled" not in bolted_report(Bolted(joint(layout, bolts)))
     size = size_bolted(joint({"pitch": 60}), "members.all.thickness")

@@ -31,7 +31,7 @@ export type BoltedReport = {
   /** a total force put on one line of bolts, as neither a width nor the bolts across it are stated */
   one_line?: boolean;
   /** what nobody stated of the bolts across the width (amendment 14): `width` or `bolts` worked from the other three values, or `taken`, one spacing for each bolt, where nothing says how far the outer ones are from the sides */
-  settled?: { width?: number; bolts?: number; taken?: number; /** the load is a total and not one per unit width, so whether it is carried turns on that width */ total?: boolean };
+  settled?: { width?: number; bolts?: number; taken?: number };
   holes?: BoltedHoles;
   /** a stress concentration of the engineer's own that a composite's relief lowers, with the value used */
   relieved?: { member: string; side: BoltedSide; stated: number; used: number }[];
@@ -67,7 +67,7 @@ export type BoltedDesign = { kind: "design"; refused?: string; chosen: BoltedDes
   taken: string[]; longest: number | null; width: number; row_more: number | null; layout: { words: string; value: number; limit: string }[] };
 /** What a plan's steps worked beside the answer. */
 export type BoltedSize = { kind: "size"; path: string; refused?: string; value: number; unit: string; sense: "least" | "most"; stated: number | null; /** the factor of safety on the load it is for */ factor?: number; first: string; load: number; load_unit: string;
-  /** where, past the size found, the joint fails again */ until?: number; one_line?: boolean; /** the load is a total, on a width nobody stated */ width_taken?: number;
+  /** where, past the size found, the joint fails again */ until?: number; one_line?: boolean; /** on a width nobody stated */ width_taken?: number;
   assumed_row: boolean; rows: { value: number; failure?: { load: number; words: string; margin?: number }; at_most?: boolean; refused?: string }[]; rules_missed: string[];
   over?: number; /** null: no whole number of bolts across `over` carries the load */ bolts?: number | null; not_checked?: string[]; asks?: string[]; assumptions?: string[];
   holes?: BoltedHoles; /** the bolt found, in the holes there are, where it goes in them */ in_old?: { hole: number; load: number; enough: boolean } };
@@ -206,10 +206,10 @@ function judged(report: BoltedReport): { margin: number; kept: boolean; held: st
   if (safety && safety.margin !== undefined) return { margin: safety.margin, kept: safety.kept === true, held: withFactor(safety.factor), factored: true };
   return { margin: Math.abs(alone) < NEARLY ? 0 : alone, kept: alone >= -NEARLY, held: NO_FACTOR_SAID, factored: false };
 }
-/** The width a number stands on where the load is a total and nobody stated one (amendment 14): `wide` is that width, or null. */
-const wideSaid = (report: BoltedReport, wide: number | null = report.settled?.total ? report.settled.taken ?? null : null): string[] => (wide === null ? [] : [`the joint is ${withUnit(shown(wide, 6), unitOf(report).length)} wide`]);
+/** The width a number stands on where nobody stated one (amendment 14): `wide` is that width, or null. A load per unit width turns on it too, as fewer or more bolts are then in each. */
+const wideSaid = (report: BoltedReport, wide: number | null = report.settled?.taken ?? null): string[] => (wide === null ? [] : [`the joint is ${withUnit(shown(wide, 6), unitOf(report).length)} wide`]);
 const ifWide = (report: BoltedReport, wide?: number | null): string => wideSaid(report, wide).map((said) => ` if ${said}`).join("");
-/** What a yes stands under, in the yes itself (amendment 14): the width where the load is a total and nobody stated one, and what every answer here takes for granted. A word of the message
+/** What a yes stands under, in the yes itself (amendment 14): the width where nobody stated one, and what every answer here takes for granted. A word of the message
  * that was missed then never leaves a bare yes. */
 function onlyIf(report: BoltedReport, wide?: number | null): string {
   const rows = report.rows.length > 1 ? ["the rows are straight"] : report.rows[0]?.bolts === 1 && report.strip.whole ? [] : ["the row is straight"];
@@ -459,7 +459,7 @@ export function rowsTable(report: BoltedReport): { caption: string; head: string
 
 /** What the calculation is, in the small line under the answer. */
 /** What every bolted answer takes for granted, said under each of them: a message that says otherwise in words the reading misses still finds it here. */
-export const TAKEN_FOR_GRANTED = "Taken for granted: straight rows, not staggered; the bolts' plain shank, not their thread, where they are sheared; round holes that fit the bolts closely; plates that touch; one steady load in the plane of the plates. Where your joint is not like that, it can be weaker than this.";
+export const TAKEN_FOR_GRANTED = "Taken for granted: straight rows, not staggered; every bolt whole and carrying its part; the bolts' plain shank, not their thread, where they are sheared; round holes that fit the bolts closely; each plate of one thickness, and plates that touch; one steady load, applied once, in the plane of the plates and through the middle of the bolts; strengths at room temperature. Where your joint is not like that, it can be weaker than this.";
 export const boltedMethod = (report: BoltedReport): string => ["Hand calculation", ...(report.shared === "equal" ? ["bolts sharing the load alike"] : []), ...(report.stiffness ? [`each bolt a spring, ${report.stiffness.words}`] : []), "static load in tension"].join(" · ") + `. ${TAKEN_FOR_GRANTED}`;
 
 const PLATE_VALUES: [string, string, keyof ReturnType<typeof unitsOf>][] = [["thickness", "thickness", "length"], ["edge_distance", "last holes to its own end", "length"], ["modulus", "modulus", "modulus"], ["tension_strength", "strength in tension", "stress"],
