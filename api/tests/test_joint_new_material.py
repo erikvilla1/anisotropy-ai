@@ -258,10 +258,25 @@ def test_the_value_that_is_changed_told_as_it_was_is_no_material(change, stated,
     ("Make the plates from 301 and the load 350 N/mm.", a_load(350), 301.0), ("What if the plates were 301 and the load 350 N/mm?", a_load(350), 301.0), ("The plates are to be 301, load 350 N/mm.", a_load(350), 301.0),
     ("Plates (301), load 350 N/mm.", a_load(350), 301.0), ("Use 301 with a load of 350 N/mm.", a_load(350), 301.0), ("The load is 350 N/mm, not 301 plates.", a_load(350), 301.0),
     ("The load goes from 200 to 250 N/mm with 2024 plates.", a_load(250), 200.0), ("Change the plates from 7075 to 6061, load 250 N/mm.", a_load(250), 200.0), ("The load is 250 N/mm, not 200, and the plates are 7075.", a_load(250), 200.0),
+    ("Sorry, the plates were 304. The load is 350 N/mm.", a_load(350), 304.0), ("The load is 350 N/mm, the alloy was 304.", a_load(350), 304.0), ("The load is 350 N/mm, all from 304.", a_load(350), 304.0), ("The load is 350 N/mm on plates from 304.", a_load(350), 304.0),
+    ("The load is 350 N/mm. We machine it from 304.", a_load(350), 304.0), ("The load is 350 N/mm over 304.", a_load(350), 304.0), ("Replacing: 304. The load is 350 N/mm.", a_load(350), 304.0), ("The load is 350 N/mm. 304 is what we use.", a_load(350), 304.0),
+    ("The load is 350 N/mm and the plates were 304.", a_load(350), 304.0), ("The load is 350 N/mm, plates not 304.", a_load(350), 304.0),
     ("The overlap is 30 mm, not 200.", a_lap(30), 200.0), ("The load goes from 180 to 250 N/mm.", a_load(250), 200.0)])
 def test_an_alloys_number_is_asked_about_even_where_the_load_had_that_value(change, stated, held):
     """Only the value that is changed, told as the old one, passes: the load held here is often the alloy's own number."""
     out = moved(change, [stated], loaded(held))
+    assert not out.ok and "tension strength of 300 MPa" in out.asking
+
+
+@pytest.mark.parametrize("change", ["The load on the plate was 200, now 250 N/mm.", "Raise the load on the plates to 250 N/mm from 200.", "Make the load on the plate 250 N/mm, up from 200.", "The plate load was 200, make it 250 N/mm."])
+def test_the_old_load_of_a_plate_is_no_material(change):
+    out = moved(change, [a_load(250)], loaded(200.0))
+    assert out.ok, out.asking
+
+
+@pytest.mark.parametrize("change", ["Make the plates 304,316, 3 mm thick.", "The plates are 304,316 respectively, 3 mm thick.", "3 mm plates in 355,275."])
+def test_two_steels_with_a_comma_are_no_number_of_thousands(change):
+    out = changed(change, [THREE])
     assert not out.ok and "tension strength of 300 MPa" in out.asking
 
 
