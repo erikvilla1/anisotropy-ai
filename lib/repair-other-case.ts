@@ -37,7 +37,7 @@ const LOADS_IT = new Set(("someone somebody anyone if when once even suppose wit
 const AFTER_LOAD = /^(?:\s+(?:of\s+)?(?:(?:the|its|that|this)\s+)?(?:applied\s+|stated\s+)?(?:loads?|pull|tension|force)\b|\s+(?:is\s+)?(?:on|to)\s+(?:it|the\s+(?:repair|panel|strip))\b|\s+applied\b|\s+instead\b)+/i;
 /** What is joined to a load in the same condition: "if the load is 200 N/mm and there is no cover ply" states two things, and the load is
  * only the first. A question asked next ("and what is the peel?") is no part of it, nor is a word that nothing else changes. */
-const JOINED = /^\s*,?\s*(?:and|but|while|plus)\s+(?:also\s+)?(?!(?:if|when|with|what|where|why|(?:by\s+)?how|which|is|are|does|do|will|would|can|could|has|have|show|tell|give|explain)\b|nothing\s+(?:else\s+)?(?:is\s+)?chang|(?:[a-z]+\s+){1,4}(?:stays?|remains?|(?:is|are)\s+(?:kept|left))\s+(?:the\s+same|as\s+(?:it|they)\s+(?:is|are)|unchanged)\b|(?:hold|keep|leave)\s+it(?:\s+there)?\s*(?:[,?.!;]|$)|stays?\s+there\b|(?:(?:i|we|you)\s+)?leave\s+everything\s+else\b|(?:not?|nothing)\s+(?:more|further|higher)\b)/i;
+const JOINED = /^\s*,?\s*(?:and|but|while|plus|or)\s+(?:also\s+)?(?!(?:so|thereabouts|if|when|with|what|where|why|(?:by\s+)?how|which|is|are|does|do|will|would|can|could|has|have|show|tell|give|explain)\b|nothing\s+(?:else\s+)?(?:is\s+)?chang|(?:[a-z]+\s+){1,4}(?:stays?|remains?|(?:is|are)\s+(?:kept|left))\s+(?:the\s+same|as\s+(?:it|they)\s+(?:is|are)|unchanged)\b|(?:hold|keep|leave)\s+it(?:\s+there)?\s*(?:[,?.!;]|$)|stays?\s+there\b(?!\s+for\b)|(?:(?:i|we|you)\s+)?leave\s+everything\s+else\b(?!(?:\s+\w+){0,3}\s+(?:but|except|save)\b)|(?:not?|nothing)\s+(?:more|further|higher)\b)/i;
 /** The text without the load it names, where the answer is given at that load or is one itself: the load, or the multiple of it, with the
  * whole phrase that names it. What else stands there is still read. */
 function withoutLoad(text: string): string {
@@ -81,6 +81,7 @@ function withoutLimits(text: string): string {
     if (/\b(?:modulus|strength|stiffness|allowable|pressure|preload|g|e\d*|g\d+)\s*(?:(?:of|is|was|were|at|to|equals?|about|=|:)\s*)*$/i.test(before)) return words;
     const property = OF_PROPERTY.exec(before);
     if (property && (/^(?:modulus|stiffness|e\d*|g\d*)$/i.test(property[1]) || MOVES.test(property[2]))) return words; // what a property is, or moves to, is no limit
+    if (/^\s*as\s+(?:the|an?|its)\s+(?:\w+\s+)?(?:allowable|strength|limit)\b/i.test(after)) return words;
     if (/^\s*-?\s*(?:stiff|strong|adhesive|glue|film|resin|epoxy|(?:\w+\s+)?(?:modulus|strength|stiffness)|(?:of\s+)?(?:pressure|preload|tension|pull|load))\b/i.test(after)) return words;
     const held = /\b(?:close|closer|near|nearer|nearly|far|from|margin|reserve|short|below|above|over|within|than|exceed\w*|compared?|against|reach\w*|pass(?:es|ed)?|past|versus|vs)\b[^,;?.]*$/i.test(before);
     return (held || yesNo) && !conditioned(before) ? "¤".repeat(words.length) : words;
@@ -95,6 +96,11 @@ const BARE_LAYUP = /(?<![\w[/.])((?:[-+−±]?\d{1,2}\/){2,}[-+−±]?\d{1,2})(s
 /** The word that says how a size lies, after the size of a thing already named ("the steps are 12.5 mm long"): the thing says it. */
 const LIES = /\b((?:steps?(?:\s+\d+)?|ledges?|damage|hole|cut|glue|adhesive|film|bond\s?line|pl(?:y|ies)|overlap)\s+(?:is|are|was|were|of|=)\s+(?:only\s+|just\s+|about\s+)?\d[\d.]*\s*(?:mm|cm|in(?:ch(?:es)?)?|mils?))\s+(?:long|across|thick|deep|wide|each|in\s+diameter)\b/gi;
 const AIR = /\b(?:hot|cold|wet|humid(?:ity)?|moist(?:ure)?|soaked|cryogenic|frozen|freezing|aged)\b(?!\s*(?:spot|zone))|\b(?:elevated|service|sub-?zero|different)\s+temperatures?\b/i;
+/** A part or a property of the repair said to change, with no value: "with the overlap reduced", "when the modulus drops"; not one
+ * that changes from place to place, "as the thickness drops off". */
+const PART_CHANGES = /\b(?:if|when|as|once|with|after)\s+(?:(?:the|its|a|each|every|all|adhesive|glue|bond|patch|laminate|shear)\s+)*(?:overlaps?|steps?|ledges?|step\s+lengths?|(?:bond|glue)\s?lines?|cover(?:\s+pl(?:y|ies))?|pl(?:y|ies)|patch|laminate|modulus|stiffness|strength|thickness|width|diameter|hole|damage)\s+(?:(?:is|are|was|were|gets?|got|being|been)\s+)*(?:reduced?|lowered|increased?s?|raised|shorten(?:s|ed)|lengthen(?:s|ed)|thinn(?:s|ed)|thicken(?:s|ed)|halve[sd]|double[sd]|trimmed|drops?|dropped|falls?|fallen|rises?|risen|grows?|grown|shrinks?|shrunk|widen(?:s|ed)|enlarge[sd]?|left\s+(?:off|out)|removed|changes?|changed)\b(?!\s+(?:to\s+\d|along\b|across\b|through\b|over\s+the\b|off\b))/i;
+/** A part of the repair left out in a clause of its own: "at 200 N/mm, no cover ply"; not a word more of the question, "no bond failure". */
+const LEFT_OUT = /(?:[,;]\s*(?:but\s+)?no|\bminus)\s+(?:(?:the|a|one)\s+)?(?:cover(?:\s+pl(?:y|ies))?|adhesive|glue|bond|steps?|patch)(?=\s*(?:[,?.!;]|$))/i;
 /** A fault or a shape the repair worked does not have. */
 const FAULTY = /\b(?:missing|unbonded|dis-?bonded|misaligned|tapered|sideways|upside\s+down)\b/i;
 const ALIKE = /\ball\s+(?:the\s+)?(?:pl(?:ies|y)\s+)?(?:(?:at|are)\s+)?(?:zeros?|0s|nineties|90s|45s|forty-?fives)\b/i;
@@ -166,7 +172,7 @@ export function repairOtherCase(text: string, repair: RepairDescription, { compa
       const air = AIR.exec(rest);
       if (air) put(/temperature/i.test(air[0]) ? "another temperature" : "hot, cold or wet air", null, null);
       const covers = /\b(two|three|four|second|third|another|extra|more|[2-9])\s+cover\b/i.exec(rest);
-      if (FAULTY.test(rest) || covers) put("another case", null, null);
+      if (FAULTY.test(rest) || PART_CHANGES.test(text) || LEFT_OUT.test(text) || covers) put("another case", null, null);
       const run = ALIKE.exec(rest);
       if (run) put(`plies ${run[0].trim()}`, null, null);
       const push = /\b(?:in|under|with)\s+(?:a\s+)?compression\b|\bcompress(?:ed|ing)\b|\bcompressive\s+load|\bpush\w*\b|\bcrush\w*\b|(?<![\w\d.])[-−]\s*\d[\d.,]*\s*(?:k?n\/m|lbf?\/in|pli)/i.test(rest);
