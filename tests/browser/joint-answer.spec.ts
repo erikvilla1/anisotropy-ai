@@ -568,3 +568,40 @@ test("a load worked out from a message is said on every later card for as long a
   await expect(said).toHaveCount(count);
   expect(await next(DOUBLE.longer.plan.ask, count + 1, "joint-card"), "after a reload").toBe(1);
 });
+
+test("a load worked out from a message is said on a button's answer, and no longer once a new load is told or typed on the joint; the line under every answer names the load it was worked at", async ({ page }) => {
+  const words = "2 straps, 12 kN on each: 2 × 12 kN / 40 mm = 600 N/mm", SAID = `From your message: ${words}.`;
+  type Told = { ask: string; steps: { tool: string; line: string; change: { stated: { path: string; value?: unknown; worked?: string }[] } }[] };
+  type Double = { plan: Told; approved: { plan: Told } };
+  const worked = structuredClone(DOUBLE.stated) as unknown as Double, described = worked.plan.steps.find((s) => s.tool === "describe")!;
+  described.line += `. Worked out from your message: ${words}`;
+  described.change.stated.find((e) => e.path === "applied.load")!.worked = words;
+  worked.approved.plan.steps.find((s) => s.tool === "describe")!.line = described.line;
+  const LOADS = JSON.parse(readFileSync("tests/fixtures/planner/joint-double-loads.json", "utf-8")) as Record<"500" | "450", { joint: unknown; report: unknown }>;
+  const fresh = structuredClone(DOUBLE.stated) as unknown as Double;
+  for (const plan of [fresh.plan, fresh.approved.plan]) plan.steps.find((s) => s.tool === "describe")!.line = "Change the joint: the load 500 N/mm";
+  Object.assign(fresh.approved, LOADS["500"]);
+  await play(page, [worked, fresh, DOUBLE.longer] as never);
+  await page.route("**/v1/joints/analyze", (route) => { // the table's own answer, at the load it was sent with
+    const { joint } = route.request().postDataJSON() as { joint: { applied: { load: number } } };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...LOADED, ...(LOADS[String(joint.applied.load) as "500"] ?? DOUBLE.stated.approved), joint }) });
+  });
+  await open(page);
+  const said = page.getByTestId("joint-chat-answer"), last = async () => space(await said.last().innerText());
+  const line = (load: string, each: string) => `Check that this load is yours: ${load} on the whole joint, both outer plates together (${each} on each).`;
+  await say(page, worked.plan.ask);
+  await expect(page.getByTestId("joint-card")).toBeVisible();
+  expect(await last()).toContain(SAID);
+  expect(await last()).toContain(line("600 N/mm", "300 N/mm"));
+  await page.getByTestId("joint-next-overlap").click();
+  await expect(said.last().getByTestId("joint-compare")).toBeVisible();
+  expect(await last(), "a button").toContain(SAID);
+  expect(await last(), "a button").toContain("Check that this load is yours: 600 N/mm on the whole joint, both outer plates together.");
+  await say(page, "Now the joint carries 500 N/mm.");
+  await expect(page.getByTestId("joint-card")).toHaveCount(2);
+  expect(await last(), "a new load").not.toContain("From your message");
+  expect(await last(), "a new load").toContain(line("500 N/mm", "250 N/mm"));
+  await page.getByTestId("joint-next-fea").click();
+  await page.getByTestId("joint-applied-load").fill("450");
+  await expect(page.getByTestId("joint-headline-check")).toHaveText(line("450 N/mm", "225 N/mm").replace(/ N/g, "\u00a0N"));
+});
