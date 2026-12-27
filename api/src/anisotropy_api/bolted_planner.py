@@ -24,7 +24,7 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor, which_strength
+from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
@@ -554,10 +554,6 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
             for reason in reasons:
                 refuse(reason)
             continue
-        if two := which_strength(entries, sentence):
-            refuse("a list of strengths in the sentence can be read in two ways, so ask")
-            out.asking = two
-            continue
         against = misread(entries, sentence)  # a value the sentence writes, under a path its own words speak against (amendment 7)
         if against:
             for reason in against:
@@ -618,10 +614,8 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
     held = None if told["whole"] else (table.get("safety") or {}).get("factor")
     factor = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), held)
     quoted = {step["quote"] for step in kept}
-    raw_steps = [(n, step) for n, step in enumerate(steps) if isinstance(step, dict) and isinstance(step.get("args"), dict) and str(step.get("quote") or "").strip() in quoted]
-    listed = [((n, 0) if step.get("tool") == "compare" else None, step["args"].get("stated")) for n, step in raw_steps]
-    listed += [((n, m), case.get("stated")) for n, step in raw_steps for m, case in enumerate(step["args"].get("cases") or [], start=1) if isinstance(case, dict)]
-    written = [entry | {"group": group} for group, stated in listed for entry in stated or [] if isinstance(entry, dict)]
+    raw_steps = [step["args"] for step in steps if isinstance(step, dict) and isinstance(step.get("args"), dict) and str(step.get("quote") or "").strip() in quoted]
+    written = [entry for args in raw_steps for stated in (args.get("stated"), *(case.get("stated") for case in args.get("cases") or [] if isinstance(case, dict))) for entry in stated or [] if isinstance(entry, dict)]
     left = left_over(sentence, written, told["stated"], _held(table), factor, tried)
     factors = [place.start for place, reason in left if reason == NO_FACTOR]
     out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= start < at + len(part["quote"]) for start in factors)]
