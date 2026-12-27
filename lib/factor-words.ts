@@ -146,13 +146,13 @@ export function factorPhrases(text: string): FactorPhrase[] {
 /** Put behind a number that a change or a plan carried out took: `messagesOf` writes it, `readable` takes it away, and only `numbersLeft` sees it. */
 export const TAKEN = "\u2063";
 const SIZED = String.raw`(?:lengths?|widths?|thickness(?:es)?|overlaps?|spacing|diameters?|radius|size|bond\s?lines?|number)\b`;
-const COUNTS = String.raw`(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|fasteners?|rows?|patch(?:es)?|elements?|mesh(?:es)?|cycles?|coupons?|specimens?|sheets?|adhesives|materials|repairs|sides)\b`;
-const LENGTHS = String.raw`(?:mm|cm|m|µm|um|in(?=\s*(?:$|[.,;:?!)x×]|(?:thick|wide|long|deep|steps?|overlaps?|pl(?:y|ies)|patch|hole|and|or|by|to|each|per|for|with|bond\s?line|instead|then|now|is|at|past|beyond|apart|away|above|below)\b))|inch(?:es)?|ft|feet|mils?|thou)(?![a-z0-9µ])|["”](?=\s|[.,;?!)]|$)`;
+const COUNTS = String.raw`(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|fasteners?|rows?|patch(?:es)?|elements?|mesh(?:es)?|cycles?|coupons?|specimens?|sheets?|adhesives|materials|repairs|sides|ways|ends)\b`;
+const LENGTHS = String.raw`(?:mm|cm|m|µm|um|in(?=\s*(?:$|[.,;:?!)x×]|(?:thick|wide|long|deep|steps?|overlaps?|pl(?:y|ies)|patch|hole|and|or|by|to|each|per|for|with|bond\s?line|instead|then|now|is|at|past|beyond|apart|away|above|below|square|of\s+(?:taper|scarf|overlap)|taper|diameter|from\s+the\s+(?:widest|edge|end|hole|middle|cent(?:re|er)))\b))|inch(?:es)?|ft|feet|mils?|thou)(?![a-z0-9µ])|["”](?=\s|[.,;?!)]|$)`;
 const FORCES = String.raw`(?:k?n|mn|newtons?|kilonewtons?|lbf|lbs?|kips?|pounds?|kgf|pli)(?![a-zµ])`;
 const OTHERS = String.raw`(?:[kmg]?pa|[pkm]si|deg\w*|°\s?[cfk]?|º|k?j|kg|gsm|g|hours?|hrs?|minutes?|days?)(?![a-z])`;
 const ANGLES = new Set(["0", "15", "22.5", "30", "45", "60", "67.5", "75", "90"]);
 /** What may stand before the first number of a list whose last one has the unit; after "for the bond" the first may be a factor. */
-const HEAD = String.raw`(?:^|[(=:]|\b(?:of|is|are|from|between|at|to|with|and|be|use|using|try|sweep|load|loads|lengths?|widths?|thickness(?:es)?|steps?|overlaps?|spacing|diameters?|pull|under))\s*$`;
+const HEAD = String.raw`(?:^|[(=:]|\b(?:of|is|are|from|between|at|to|with|and|be|use|using|try|sweep|compare|either|(?:better|best)\s*[,:]?|ledges?|load|loads|lengths?|widths?|thickness(?:es)?|steps?|overlaps?|spacing|diameters?|pull|under))\s*$`;
 /** Words that change a factor with no figure of their own, and a factor put on beside it with none. */
 const SCALES = String.raw`\bdoubl(?:e|es|ed|ing)\b|\b(?:tripl|trebl|quadrupl)(?:e|es|ed|ing)\b|\b(?:twice|thrice|[a-z]+fold)\b|\bhal(?:f|ve|ves|ved|ving)\b|\b(?:third|quarter|fourth|fifth|tenth)s?\s+(?:as\s+much|more|extra|again|higher|lower|less|over|on\s+top)\b`
   + String.raw`|\b(?:another|by\s+an?|plus\s+an?|an?\s+extra|add\s+an?)\s+(?:third|quarter|fourth|fifth|tenth)\b|\b(?:same|once|half|as\s+much)\s+(?:again|more|over)\b|\bon\s+top\s+of\s+(?:that|it|this|the\s+factor)\b|\banother\s+(?:one\s+)?(?:for|on)\b|\bone\s+more\s+(?:for|on)\b`
@@ -173,7 +173,7 @@ function hasReader(run: Run, text: string): boolean {
   if (/^[²³]$/.test(word) && /[a-z]$/i.test(before)) return true; // "N/mm²"
   const range = /^([0-9.]+)\s*(?:to|-|–|[x×])\s*([0-9.]+)(?:\s*[x×]\s*[0-9.]+)?$/i.exec(word), whole = run.value !== null || (!/[0-9]/.test(word) && !/\b(?:times|x|to)\b/i.test(word));
   const percent = /(?:%|per\s?cent)$/i.test(word), behind = (rest: string): "length" | "force" | "other" | "count" | null =>
-    at(String.raw`\s*-?\s*(?:of\s+)?(?:(?:more|extra|additional|equal|further|new|bonded|bolted|cover|patch|outer|inner|overlap|cut|broken|damaged|carbon|glass|woven|fabric|equal)\s+){0,2}${COUNTS}`, rest) ? "count"
+    at(String.raw`\s*-?\s*(?:of\s+)?(?:(?:more|extra|additional|equal|further|new|bonded|bolted|cover|patch|outer|inner|overlap|cut|broken|damaged|(?:carbon|glass)(?:[-/ ]epoxy)?|unidirectional|woven|fabric|equal)\s+){0,2}${COUNTS}`, rest) ? "count"
       : at(String.raw`\s*-?\s*${LENGTHS}`, rest) ? "length" : at(String.raw`\s*-?\s*${FORCES}`, rest) ? "force" : at(String.raw`\s*-?\s*${OTHERS}`, rest) || /^\s?[CFK]\b/.test(rest) ? "other" : null;
   if (percent) return !!at(String.raw`\s*(?:rh|relative|humidity|strain|elongation|moisture|fib(?:re|er))\b`, after) || (!!at(MULTIPLE, `% ${after}`) && new RegExp(YES_NO, "i").test(text));
   const unit = behind(after);
@@ -184,19 +184,20 @@ function hasReader(run: Run, text: string): boolean {
     const rest = at(String.raw`(?:\s*,\s*[0-9.]+)*\s*,?\s*(?:and|or|to|by)\s*[0-9.]+|(?:\s*,\s*[0-9.]+){2,}`, after), end = rest ? behind(after.slice(rest[0].length)) : null;
     if (end) return end !== "force" || (run.value ?? 0) > 20;
   }
-  const listed = /^([^]*[^0-9.,\s])\s*(?:[0-9.]+\s*,\s*)+[0-9.]*\s*$/.exec(before); // a middle number of such a list
+  const listed = /^([^]*[^0-9.,\s])\s*,?\s*(?:[0-9.]+\s*,\s*)+[0-9.]*\s*$/.exec(before); // a middle number of such a list
   if (whole && listed && new RegExp(HEAD, "i").test(listed[1])) {
     const rest = at(String.raw`(?:\s*,\s*[0-9.]+)*\s*,?\s*(?:(?:and|or|to)\s*)?[0-9.]+`, after), end = rest ? behind(after.slice(rest[0].length)) : null;
     if (end) return end !== "force" || (run.value ?? 0) > 20;
   }
   const angles = word.split(/\s*[/,]\s*/).map((a) => a.replace(/^[±+-]/, ""));
   if (angles.every((a) => ANGLES.has(a)) && (angles.length > 1 || /±\s*$/.test(before))) return true; // "0/90", "±45"
-  if (/^\s*-?t[0-9]/i.test(after) || /\b(?:FM|EA|AF|IM|AS|HTS|MTM|RTM|Hysol|Redux|Araldite|Toray|Hexply|Cytec|AC|CR|TM|AR)[\s-]?$/.test(before) && Number(/^[0-9]+/.exec(word)?.[0]) > 20) return true;
+  if (/^\s*-?t[0-9]/i.test(after) || /\b(?:FM|EA|AF|IM|AS|HTS|MTM|RTM|Hysol|Redux|Araldite|Toray|Hexply|Cytec|Metlbond|AC|CR|TM|AR)[\s-]?$/.test(before) && Number(/^[0-9]+/.exec(word)?.[0]) > 20) return true;
   if (/(?:\bpoisson(?:['’]?s)?(?:\s+ratios?)?|\bnu(?:12|21|23)?|ν\w*|\bv(?:12|21|23)|\b[EG](?:1|2|3|x|y|12|13|23|xy)?|\bmodulus|\bmoduli)(?:\s*(?:of|is|=|:|about|to))*\s*$/.test(before.replace(/\bPoisson/g, "poisson"))) return true;
   if (/\b(?:in|at|of|on|from|under|over)\s+(?:step|ply|layer)\s+$/i.test(before) && /^[0-9]+$/.test(word)) return true; // the place asked of, "the shear in step 3"
   if (/\b(?:number|count)\s+of\s+(?:steps|plies|layers|holes)\s*(?:(?:is|of|to|=|:|from)\s*)?$/i.test(before) || (range && /\b(?:steps|plies|layers)\s+from\s+$/i.test(before))) return true;
   if ((run.value ?? 0) > 20 && /\b(?:load|pull|tension)(?:\s+(?:of|is|at|to|applied|stated|level))*\s*[=:]?\s*$/i.test(before)) return true;
   if ((run.value ?? 0) > 20 && /^\W*(?:(?:and|now|then|so|try|(?:what|how)\s+about)\s+)*(?:at|under)\s+$/i.test(before) && /^\s*(?:[?.!,]|$|with\b)/i.test(after)) return true; // "and at 250?"
+  if ((run.value ?? 0) > 20 && /\b(?:elastic|holds?|carr(?:y|ies)|survives?|withstands?|safe)\s+(?:(?:at|under)\s+)?$/i.test(before) && /^\s*(?:[?.!,]|$|with\b)/i.test(after)) return true; // "is it elastic at 250?"
   return !!at(String.raw`\s*(?:times|x|×)?${MULTIPLE}`, after) && new RegExp(YES_NO, "i").test(text); // "does it hold 1.5 times the load": the load judged
 }
 

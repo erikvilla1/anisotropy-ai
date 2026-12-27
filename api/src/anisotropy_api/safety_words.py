@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from .factor_words import _UNIT as UNIT, SAFETY_NAME, compiled, factor_phrases, readable, runs_of
+from .numbers_left import numbers_left
 
 _NAMED = (rf"\b{SAFETY_NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|"
           r"\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactors?\s+(?:is|are|=|:)\s*\d|\bfactored\b|\bknock-?downs?\b[^.;?!]*\d|\d\s*%?\s+knock-?downs?\b")
@@ -84,9 +85,30 @@ def _settled(text: str) -> tuple[float | None] | None:
     return (float(found[-1][1]) if found[-1][1] else None,)
 
 
+# words beside a number that is the factor's own again, which put it on once more or change it
+_AGAIN = r"\b(?:multipl\w+|times|again|another|also|too|each|more|extra|plus|add|both|top|well|then)\b|[x×*+]"
+
+
+def _left_in(message: str, counts: float) -> bool:
+    """Whether a number, or a word that scales, stands unread from the sentence that states the factor `counts` to the end of the message."""
+    counting = False
+    for sentence in sentences_of(message):
+        phrases = [phrase for phrase in factor_phrases(sentence) if phrase.value is not None]
+        counting = counting or any(phrase.value == counts for phrase in phrases)
+        if not counting:
+            continue
+        beside = sentence
+        for phrase in reversed(phrases):
+            beside = f"{beside[:phrase.start]} {beside[phrase.end:]}"
+        if any(run.value != counts or compiled(_AGAIN).search(beside) for run in numbers_left(sentence, [(p.start, p.end) for p in phrases])):
+            return True
+    return False
+
+
 def said_factor(message: str) -> float | str | None:
     """The factor of safety a message states, as a number; "named" where it names one, or more than one, that is not read; None where it
-    names none, or only asks for one. A sentence that settles it (`_SETTLED`) decides over every other."""
+    names none, or only asks for one. A sentence that settles it (`_SETTLED`) decides over every other. A number after the one counted that
+    nothing reads may be a second factor ("for the bond 3"), so it leaves the factor "named" too."""
     settled = _settled(readable(message))
     if settled:
         return settled[0]
@@ -100,7 +122,9 @@ def said_factor(message: str) -> float | str | None:
     beside = f"{text[:own.start]} {text[own.end:]}"
     if compiled(_NAMED).search(beside) or compiled(r"\b(?:factors?|knock-?downs?)\b").search(beside):
         return "named"
-    return "named" if any(bare_number(sentence) for sentence in compiled(_SENTENCES).split(beside)) else own.value  # "of 2... I mean 3"
+    if any(bare_number(sentence) for sentence in compiled(_SENTENCES).split(beside)):  # "of 2... I mean 3"
+        return "named"
+    return "named" if _left_in(message, own.value) else own.value
 
 
 def without_factor(message: str) -> str:
