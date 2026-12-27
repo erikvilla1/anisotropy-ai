@@ -319,21 +319,38 @@ _WEIGHTED = re.compile(rf"\s+(?!{_ORDINARY}\b)([A-Za-z]+)[\s-]+(?=(?:tonnes?|ton
 _COINED = re.compile(r"\s*-?(?!\d)([^\s\d,;:.()\[\]|¦/]{1,12})\s*(?:/|\bper\b)\s*(?=[A-Za-z])", re.I)  # "te/m", "#/in": a unit by its form, whatever its name
 # A fraction or a multiplier between a number and its unit belongs to the number: "6 hundredths of an inch", "1 1/2 in", "6½ kN/cm", "6 and a half kN".
 _PARTLY = re.compile(
-    r"\s*[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚]|\s+\d+\s*/\s*(?:2|3|4|8|16|32|64|128)(?![\d.])|\s+and\s+(?:an?|one|three|two)[\s-]+(?:half|halves|third|quarter|eighth)s?\b"
+    r"\s*[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚]|(?:\s+|-)\d+\s*/\s*(?:2|3|4|8|16|32|64|128)(?!\.?\d)|\s+and\s+(?:an?|one|three|two)[\s-]+(?:half|halves|third|quarter|eighth)s?\b"
     r"|[\s-]+(?:half|halves|(?:(?:twenty|thirty|sixty)[\s-])?(?:third|quarter|four?th|fifth|sixth|seventh|eighth|ninth|tenth|hundredth|sixteenth|second)s)\b"
     r"|[\s-]+(?:half|third|quarter|tenth|hundredth)\s+(?:of\s+)?an?\b|[\s-]+(?:thousandths?|millionths?)\s+of\s+an?\s+(?!in(?:ch)?\b)", re.I)
 
 
 _LOADS = ("N", "load", "force")
-_UNKNOWN_WORD = re.compile(  # after a load's number, any word but one a sentence goes on with
-    rf"\s+(?!{_ORDINARY}\b|(?:tension|tensile|compress\w*|shear\w*|bearing|bending|axial\w*|pure|total\w*|load\w*|pull\w*|push\w*|per|when|where|while|which|that|what|how|will|does|do|can|"
-    r"if|or|not|only|now|again|instead|please|applied|acting|along|across|through|between|per|before|after|until|at|via|using|under|give|find|tell|show|run|check|work)\b)([A-Za-z]+)", re.I)
+_UNKNOWN_WORD = re.compile(  # after a load's number, a word as short as a unit's and none a sentence goes on with
+    rf"\s+(?!(?i:{_ORDINARY}|per|via|how|who|why|if|or|not|now|max|min|net|due|say|can|may|has|had|will|we|it|my|our|its|per|run|set|get|use|ply|end|top|one|two|up|down|out|off|x|y|z)\b)"
+    r"([A-Za-z]{1,3}(?![A-Za-z])|[A-Za-z]+[A-Z]\w*)")
+
+
+_GIVEN = re.compile(rf"\s*[=:]\s*{_NUM}")
+
+
+def _known(text: str, at: int) -> bool:
+    """Whether what stands at a place is a force, a length, a load per width or a stress as a whole: "N/mm", and no "t / mm"."""
+    found = _unit_at(text, at)
+    return bool(found) and found[0].dims in (_FORCE, _LENGTH, _LINE, _STRESS)
+
+
+_TENTH = re.compile(r"[-+]?((?:\d+(?:\.\d*)?|\.\d+))\s*[x×*·]\s*10")
 
 
 def _is_name(text: str, at: int, end: int, apart: bool) -> bool:
     """Whether the letter at a place is the name of a value and no unit. `apart`: a line's end, a tab, a dash or a bracket stands between it and the number."""
-    if not _A_NAME_OF.fullmatch(text[at:end]):
+    whole = text[at:end]
+    if apart and _GIVEN.match(text, end) or re.match(r"[A-Za-z]\d?\s*/", whole) and _GIVEN.match(text, end) and not _known(text, at):
+        return True  # "0.15⏎G / MPa: 1100", "0.15⏎N/mm: 250": the head of the next value
+    if not _A_NAME_OF.fullmatch(whole):
         return False
+    if _HEADS_NEXT.match(text, end) or re.match(rf"\s*[(\[][^)\]]*[)\]]\s*[=:|]\s*{_NUM}", text[end:]):  # "0.15 G (MPa): 1100"
+        return True
     if given := _VALUE_NEXT.match(text, end):
         if apart:
             return True
@@ -352,6 +369,8 @@ def _unit_beside(text: str, end: int) -> tuple[Unit, int] | None:
         at = crossed.end()
         found = _unit_at(text, at)
         if found is None or _is_name(text, at, found[1], True):
+            return None
+        if crossed[1] == "¦" and re.compile(rf"\s*\|\s*{_NUM}").match(text, found[1]):  # "0.15⏎G / MPa | 1100"
             return None
         if crossed[1] == "¦" and _A_NAME_OF.fullmatch(text[at:found[1]]) and not re.compile(r"\s*(?:$|¦|[.;])").match(text, found[1]):
             return None  # "0.15⏎G | MPa | 1100"
@@ -379,12 +398,19 @@ def _unit_beside(text: str, end: int) -> tuple[Unit, int] | None:
     return None
 
 
+_NAME_OVER = re.compile(r"(?<![\w/])[A-Za-z]\w*\s*/\s*")
+
+
 def _headed(text: str, start: int) -> Unit | None:
     """The unit a heading gives the number at a place: "load (kN/cm): 2", "the load in kN/cm is 2", the head of its own column, or the cell before it."""
     before = text[:start]
     line = before.rfind("¦") + 1
     if line and "|" in text[line:(text + "¦").index("¦", line)] and (row := _in_column(text, start, line)):
         return row
+    for named in _NAME_OVER.finditer(before, max(0, start - 60)):  # "t / mm: 0.15"
+        over = _unit_at(before, named.end())
+        if over and not over[0].soft and re.fullmatch(r"\s*[=:|]\s*", before[over[1]:]) and not _known(before, named.start()):
+            return over[0]
     for head in _HEAD.finditer(before, max(0, start - 60)):
         if _A_NUMBER_BEFORE.search(before[:head.start()]):  # "10 (mm) 20": the bracket is the 10's
             continue
@@ -432,6 +458,10 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
     found: list[tuple[int, Place]] = []
     for match in _NUMBER.finditer(text):
         number, start = number_of(match.group()), match.end()
+        if number is not None and abs(number) != abs(value) and takes in _KINDS and (ten := _TENTH.match(match.group())) and Decimal(ten[1]) == abs(value):
+            beside = _unit_beside(text, start)  # "6×10³ psi" given as 6
+            found.append((match.start(), Place(Unit((("a part", 1),), 1.0, ((("a part", 1),), 1.0), "a part"), text[match.start():beside[1] if beside else start])))
+            continue
         if number is None or abs(number) != abs(value):
             continue
         digits = match.group().lstrip("+-")
@@ -443,7 +473,7 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
                 continue
         if not count and takes in _KINDS and (part := _PARTLY.match(text, start)):  # the plan's number is a part of what is written, whatever its unit
             beside = _unit_beside(text, part.end()) or _unit_beside(text, re.compile(r"\s*(?:of\s+)?(?:an?\s+)?").match(text, part.end()).end() - 1)  # type: ignore[union-attr]
-            found.append((match.start(), Place(Unit((("a part", 1),), 1.0, ((("a part", 1),), 1.0), ""), text[match.start():beside[1] if beside else part.end()].strip())))
+            found.append((match.start(), Place(Unit((("a part", 1),), 1.0, ((("a part", 1),), 1.0), "a part"), text[match.start():beside[1] if beside else part.end()].strip())))
             continue
         beside = _unit_beside(text, start)
         said = match.group() + text[start:beside[1]] if beside else digits

@@ -183,7 +183,7 @@ PLIES = "add 2 0-degree plies to the spar caps"
 
 
 @pytest.mark.parametrize("words, to, percent", [
-    ("out to 40%", "40", 40), ("out to 40", "40", 40), ("out to 0.4", "0.4", 40), ("out to 0.4 of the half span", "0.4", 40), ("out to 0.5 m", "0.5", 100 * 0.5 / HALF_SPAN),
+    ("out to 40%", "40", 40), ("out to 40", "40", 40), ("out to 0.4", "0.4", 40), ("out to 0.4 of the half span", "0.4", 40), ("out to 0.35 of the way to the tip", "0.35", 35), ("out to station 0.35", "0.35", 35), ("out to 0.5 m", "0.5", 100 * 0.5 / HALF_SPAN),
     ("out to 50 cm", "50", 100 * 0.5 / HALF_SPAN), ("out to 500 millimetres", "500", 100 * 0.5 / HALF_SPAN), ("out to 30, past rib 30", "30", 30), ("out to 45 with the plies at 45 degrees", "45", 45),
     ("out to 2", "2", 2), ("for the first 3 ribs, to 30", "30", 30),
 ])

@@ -249,7 +249,7 @@ _PLACE_ENDS = re.compile(
     r"inclusive|measured|counted|outward|(?:out|in)board(?=\s*(?:$|[.,;]|(?:of|from|and|on)\b))|spanwise|span|half[\s-]span|semi[\s-]?span|b/2|run|check)\b)")
 _LEADS = (r"to|from|first|last|inner|outer|inboard|outboard|outermost|innermost|and|or|between|until|till|through|about|around|approximately|roughly|nearly|some|at|is|be|are|as|up|within|over|past|beyond|"
           r"of|near|by|the|its|than|only|just|exactly|not|out|then|for|plus|minus|span|eta|x|y|z|location|percent|percentage|place|range|end|ends|start|starts|stop|stops")
-_SPAN_SAID = re.compile(r"\s*(?:of|times|x)\s+(?:the\s+|its\s+)?(?:(?:wing|half|semi)(?:'s)?[\s-]*)*span\b|\s*(?:out|outboard)\s+from\s+the\s+root\b")
+_SPAN_SAID = re.compile(r"\s*(?:of|times|x)\s+(?:the\s+|its\s+)?(?:(?:(?:wing|half|semi)(?:'s)?[\s-]*)*span|way)\b|\s*(?:out|outboard)\s+from\s+the\s+root\b")
 _PART_NAMED = re.compile(  # what stands before the number, where that is a name ("rib 3", "zone 3", "rib no. 3", "ribs 2 to 5") or the top of a fraction
     rf"(?:\d\s*[/:]\s*|\b(?!(?:{_LEADS})\b)[a-z]+(?:\s+(?:station|position|location|number|no|nr)\b)*\.?\s*[-(#]*\s*(?:\d+\s*(?:to|and|through|-|,)\s*)?|\b(?:rib|bay|frame|panel|station|zone)s?\s*[:=(]\s*)$")
 # A share of something else than the half span the wing is stated by ("20 % of the chord", "20 % of the full span")
@@ -265,7 +265,7 @@ def _no_place(number: Decimal, words: str) -> str | None:
             continue
         if _PLIES_AFTER.match(plain, m.end()):  # "add 2 0-degree plies"
             continue
-        before = _PART_NAMED.search(plain[:m.start()])
+        before = _PART_NAMED.search(plain[:m.start()]) if not 0 < number < 1 else None  # no rib and no count is a share
         if _SPAN_SAID.match(plain, m.end()) or not before and _PLACE_ENDS.match(plain, m.end()):
             return None
         after = re.compile(r"\s*[^\s.,;!?]+(?:\s+(?!and\b|to\b|run\b)[^\s.,;!?]+)?").match(plain, m.end())
