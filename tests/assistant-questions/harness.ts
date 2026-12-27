@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading } from "../../lib/studio-api";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
 import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
+import { otherCaseLines } from "../../lib/other-case";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
@@ -628,6 +629,10 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     case "about": {
       const answer = aboutAnswer(routed.topic, text, { form: s.form, results: !!s.fields, readOnly: s.state.readOnly });
       return said("about", answer.title, answer.lines, { topic: routed.topic });
+    }
+    case "other-case": { // as answerOtherCase in coupon-chat.tsx: what the result is for, and the change to say
+      const answer = otherCaseLines(routed.other, s.state.readOnly);
+      return said("said", answer.title, answer.lines);
     }
     case "pull": { // as answerPull in coupon-chat.tsx: the pull's own numbers, spoken of as a model
       const words = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
