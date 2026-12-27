@@ -9,6 +9,7 @@ import pytest
 from anisotropy_engine.joint import MissingValues
 from anisotropy_engine.laminate import abd_matrices
 from anisotropy_engine.repair.ply_failure import ply_limits
+from anisotropy_engine.repair.taper_lap import State, first_largest
 from anisotropy_engine.scarf import Scarf, scarf_from_dict, scarf_missing, scarf_report
 
 PLY = dict(E1=160e3, E2=9e3, G12=5e3, nu12=0.32, ply_thickness=0.125, F1t=2500, F1c=1500, F2t=64, F2c=280, F6=90)
@@ -203,3 +204,32 @@ def test_strengths_that_go_unused_are_named():
 def test_a_value_out_of_its_scale_or_said_two_ways_is_refused(change, words):
     with pytest.raises(ValueError, match=words):
         Scarf(_plate(**change))
+
+
+# Two sides alike share the load evenly, so the bond's two ends, every place along a plate, and the laminate and the patch reach what they take
+# together. Rounding picked one of them, and another processor's rounding another: the first is named, and the size stays the largest.
+def test_the_first_of_equal_places_is_named_whatever_the_rounding():
+    for tiny in (0.0, 3e-9, -3e-9):
+        assert first_largest(np.array([[0.1, 1.0], [0.2, 1.0 + tiny]])) == 1 and first_largest(-np.array([2.0, 2.0 + tiny])) == 0
+        strain = np.array([-1.0, 0.2, 1.0 + tiny])
+        peak = State(1.0, np.array([0.0, 0.5, 1.0]), strain, *[None] * 7).peak
+        assert peak == (-max(1.0, 1.0 + tiny), 0.0)
+    assert first_largest(np.array([1.0, 1.0 + 1e-5])) == 1  # another load is another place
+
+
+def test_a_scarf_the_same_both_ways_names_its_first_places():
+    r = scarf_report(Scarf(_plate()))
+    assert r["strength"]["first"] == "laminate" and r["strength"]["also"] == ["patch"] and r["strength"]["x"] == 0
+    plied = scarf_report(Scarf(_plied("[45/0/-45/90]s", scarf={"slope": 20.8})))
+    assert plied["bond"]["x"] < plied["shape"]["length"] / 2 and plied["along"]["peak"]["x"] == plied["bond"]["x"]
+
+
+def test_shear_through_the_plies_is_named_as_left_out_where_a_side_has_plies():
+    left_out = "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent"
+    assert left_out in scarf_report(Scarf(_plied()))["not_checked"] and left_out not in scarf_report(Scarf(_plate()))["not_checked"]
+
+
+def test_each_side_contracting_on_its_own_is_said_where_a_bond_of_plies_yields():
+    said = lambda table: any("contract across the width on their own" in line for line in scarf_report(Scarf(table))["assumptions"])  # noqa: E731
+    elastic = _plied(adhesive={key: value for key, value in GLUE.items() if key != "plastic_strain"})
+    assert said(_plied()) and not said(elastic) and not said(_plate())
