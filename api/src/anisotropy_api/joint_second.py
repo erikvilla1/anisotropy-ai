@@ -13,7 +13,7 @@ from typing import Any
 
 from . import material_words
 from .bolted_words import written_in
-from .joint_materials import _A_GLUE, _GLUE, _LAYUP, JOINT, SIDES, _part_of, as_a_material, vocabulary
+from .joint_materials import _A_GLUE, _AGAINST, _BEARS, _ENDED, _GLUE, _LAYUP, _PLATE, JOINT, SIDES, _part_of, as_a_material, vocabulary
 from .joint_words import answer_text, told
 from .material_words import ONE, Doubt
 
@@ -53,6 +53,15 @@ _ASKED = "another joint than the first"
 _SAME = re.compile(r"(?:yes\W+)?(?:(?:it is|it's|they are|they're|all|all of it is|everything is|its values are)\s+)?(?:the\s+)?(?:same|unchanged)(?:\s+(?:values?|as\s+(?:the\s+)?(?:first|before|in\s+the\s+first)(?:\s+(?:one|joint|lap))?))?")
 
 
+_NOT_KNOWN = re.compile(r"(?:(?:it is|it's|that is|that's|they are|they're)\s+)?(?:not\s+known|unknown)|(?:i\s+)?(?:do\s+not|don['’]?t)\s+(?:know|have)(?:\s+(?:it|them|that|those|the\s+values?))?|(?:i\s+have\s+)?no\s+idea|not\s+sure")
+_FIRST_ALONE = re.compile(r"(?:(?:only|just|work)\s+)*(?:the\s+)?first(?:\s+(?:one|joint|lap))?(?:\s+(?:alone|only))?(?:\s+please)?|(?:leave|skip|drop|ignore)\s+(?:it|that|them|the\s+(?:other|second)(?:\s+(?:one|joint|lap))?)(?:\s+out)?")
+
+
+def _reply(one: str) -> str:
+    """What the engineer answered where these words were asked about."""
+    return answer_text(told(re.compile(rf"“{re.escape(one)}”.*{_ASKED}", re.S)))
+
+
 def _region(message: str, described: list[dict[str, Any]]) -> tuple[int, bool]:
     """Where the words turn to another joint, and whether the joint described is told before that, all its numbers with it."""
     numbers = {float(entry["value"]) for entry in described if isinstance(entry["value"], (int, float)) and not isinstance(entry["value"], bool) and not entry.get("worked")}
@@ -62,6 +71,61 @@ def _region(message: str, described: list[dict[str, Any]]) -> tuple[int, bool]:
         if numbers <= {one.bare for one in written_in(message[:match.start()])}:
             return match.start(), True
     return (len(message) if first is None else first), False
+
+
+_ENDS = re.compile(r"[.?!;](?=\s|$)|\n")
+# Past the joint's own statement no turning word is needed: what leads to a material there, and a sentence that only says what a part of the joint itself is
+_ITS_OWN = re.compile(rf"\W*(?:(?:the|both|all|each|its|their|this|these|it|they|here)\b|(?:{_PLATE}|adhesive|glue|paste|film|material|surface)s?\b)", re.I)
+_NO_LONGER = re.compile(rf"\b(?:now|instead|also|too|as\s+well|other|another)\b|\b(?:{JOINT})\s+(?:[A-Z]|\d+)\b", re.I)
+_BY_A_VERB = re.compile(r"\b(?:in|with|using|uses?|used|from|into|(?<!according )to|by|for|is|are|was|were|be|do|try|take|make|made|say|than|versus|vs)\s+(?:(?:now|then|just|instead)\s+)?$|\b(?:i|we|you)\s+\w+\s+$|:\s*$", re.I)
+_OF_A_PART = re.compile(rf"\b(?:{JOINT}|{_PLATE}s?|made|out|instead)\s+(?:out\s+)?of\s+$", re.I)
+_OPENS_A_QUESTION = re.compile(r"(?:\b(?:do|does|did|would|could|should|will|can|might)|^\W*(?:is|are|and|or|but|then)?)\s*$", re.I)  # "would brass carry", "Brass instead?"
+_A_PLACE = re.compile(r"\b(?:where|when|why)\b", re.I)  # "where would cracking initiate?"
+_LEFT = re.compile(r"\s+(?:too|also|again|please|rather|like|plus)\b|\s+[\w-]+\s*$", re.I)  # "carbon fibre?"
+
+
+def _told(message: str, described: list[dict[str, Any]]) -> int:
+    """The end of the sentence by which every number of the joint described is told; the message's own end where one is not found in it."""
+    numbers = {float(entry["value"]) for entry in described if isinstance(entry["value"], (int, float)) and not isinstance(entry["value"], bool) and not entry.get("worked")}
+    for match in _ENDS.finditer(message) if numbers else ():
+        if numbers <= {one.bare for one in written_in(message[:match.end()])}:
+            return match.end()
+    return len(message)
+
+
+def _of_another(message: str, at: int, name: str) -> bool:
+    """Whether a word past the joint's own statement names the material of another joint, whatever words lead to it: it stands as a material does, and its sentence is not
+    one that only says what a part of the joint is ("The plates are 4130.")."""
+    start = max((match.end() for match in _ENDS.finditer(message, 0, at)), default=0)
+    end = match.start() if (match := _ENDS.search(message, at)) else len(message)
+    ahead, sentence, stop = message[start:at], message[start:end], at - start + len(name)
+    question, ended = message[end:end + 1] == "?", _ENDED.match(sentence, stop) or _LEFT.match(sentence, stop)
+    if ahead.count("(") > ahead.count(")") or _AGAINST.search(ahead):
+        return False
+    if not (_BEARS.match(sentence, stop) or (_BY_A_VERB.search(ahead) or _OF_A_PART.search(ahead)) and ended
+            or question and _OPENS_A_QUESTION.search(ahead) and not _A_PLACE.search(ahead)):
+        return False
+    return question or _NO_LONGER.search(sentence) is not None or re.match(rf"\s+(?:{JOINT})\b", sentence[stop:], re.I) is not None or not _ITS_OWN.match(sentence)
+
+
+_MANY = (r"(?:half|twice|double|triple|treble|(?:a\s+)?quarter(?:\s+of)?|(?:a|one|two)[\s-]+thirds?(?:\s+of)?|(?:\d+(?:\.\d+)?|two|three|four|five|six|eight|ten)\s*(?:times|x|×)"
+         r"|\d+(?:\.\d+)?\s*(?:%|percent|per\s+cent)(?:\s+(?:of|more|less|higher|lower))?)")
+_A_LOAD = r"(?:applied\s+|same\s+|given\s+|stated\s+)?(?:load|force|pull)\b"
+_OTHER_LOAD = re.compile(rf"\b{_MANY}\s+(?:(?:the|its|that|this|as\s+much)\s+)?{_A_LOAD}(?!\s+(?:it|that|which|at|to|is|has|goes|passes|transfer\w*)\b)"
+                         rf"|\b{_A_LOAD}\s+(?:(?:is|was|were|be|gets?|becomes?|goes|rises|drops|falls)\s+)?(?:(?:then|now|by|to)\s+)*(?:{_MANY}(?:\s+as\s+\w+)?|doubled|halved|tripled|trebled|doubles|halves|triples)(?![\w-])", re.I)
+_CARRIES_IT = re.compile(r"\W*(?:(?:and|so|but)\s+)?(?:does|do|will|would|can|could)\b.*\b(?:carry|hold|take|bear|stand|withstand|support|resist)\s+(?:up\s+to\s+)?$", re.I | re.S)  # "does it carry twice the load?": of its strength
+
+
+def _other_loads(message: str, start: int, joints: list[tuple[str, list[dict[str, Any]]]]) -> list[str]:
+    """The loads said past the joint's own statement as so many times its load, where no step states one."""
+    if any(str(entry["path"]).startswith("applied.") for _, entries in joints for entry in entries):
+        return []
+    out = []
+    for match in _OTHER_LOAD.finditer(message, start):
+        opens = max((end.end() for end in _ENDS.finditer(message, 0, match.start())), default=0)
+        if not _CARRIES_IT.match(message[opens:match.start()]):
+            out.append(match.group())
+    return out
 
 
 def _stated(steps: list[tuple[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -82,9 +146,6 @@ def _parts(one: material_words.Named) -> tuple[str, ...]:
     if _GLUE.fullmatch(one.name):  # "0.2 mm of paste" beside a plate
         return ("adhesive",)
     return one.parts or (("adhesive",) if _A_GLUE.search(one.name) and "/" not in one.name else SIDES)
-
-
-_ENDS = re.compile(r"[.?!;](?=\s|$)|\n")
 
 
 def _turned(message: str, at: int) -> bool:
@@ -108,19 +169,21 @@ def _is_the_firsts(one: material_words.Named, own: list[material_words.Named], m
     return bool(said) and any(said <= set(first.parts) for first in alike)
 
 
-def _materials(message: str, start: int, before: bool, described: list[dict[str, Any]], joints: list[tuple[str, list[dict[str, Any]]]], table: dict[str, Any]) -> list[str]:
+def _materials(message: str, start: int, before: bool, told_by: int, described: list[dict[str, Any]], joints: list[tuple[str, list[dict[str, Any]]]], table: dict[str, Any]) -> list[str]:
     """The materials the message names of another joint and no step gives a stiffness of its own, for every part they are said of."""
     of = vocabulary(table)
     used = frozenset(float(entry["value"]) for _, entries in [("", described), *joints] for entry in entries if isinstance(entry.get("value"), (int, float)))
     held = tuple(entry["value"] for entry in described if entry["path"].endswith(".name"))
     told_first, later, at = [], [], 0
     for one in material_words.named(message, held, used, of):
-        if len(one.name) < 2:
+        if len(one.name) < 2 or one.name.lower() == "another":
             continue
         found = message.find(one.name, at)
         found = found if found >= 0 else message.find(one.name)
         at = max(at, found)
-        if found < start:
+        if found >= told_by and _of_another(message, found, one.name):
+            later.append(one)
+        elif found < start:
             told_first.append(one)
         elif as_a_material(message[max(0, found - 80):found + len(one.name) + 40], one.name) and (before or _turned(message, found)):
             later.append(one)
@@ -139,6 +202,9 @@ def _materials(message: str, start: int, before: bool, described: list[dict[str,
     seen: set[str] = set()
     for one in later:
         parts, glue = _parts(one), "adhesive" in _parts(one)
+        alike = [first for first in told_first if _alike(one.name, first.name)]
+        if alike and not any(as_a_material(message[:told_by], first.name, True) for first in alike):  # told of the first joint already, and as no material: "torn"
+            continue
         if one.name.lower() in seen or one.lost or _is_the_firsts(one, own[glue], message):
             continue
         seen.add(one.name.lower())
@@ -186,16 +252,22 @@ def unheard(message: str, described: list[dict[str, Any]], table: dict[str, Any]
     engineer, asked, has said that it is as in the first. `unused` are the values the message writes that no step uses."""
     joints = _stated([(tool, change) for tool, change in steps if tool in ("cases", "compare", "design")])
     start, before = _region(message, described)
-    if not joints and not (before and _ANOTHER.search(message, start)):
-        return None
-    words = [*_materials(message, start, before, described, joints, table)]
-    if before:
+    told_by = _told(message, described)
+    words = _materials(message, start, before, told_by, described, joints, table)
+    if before and (joints or _ANOTHER.search(message, start)):
         compared = _compared(message[start:], joints)
         words = [word for word in words if not any(word in one for one in compared)] + compared  # "a different adhesive", not "different"
         words += [one for one in unused if message.find(one) >= start and not any(one in word or word in one for word in words)]
-    words = [one for one in dict.fromkeys(words) if not _SAME.fullmatch(answer_text(told(re.compile(rf"“{re.escape(one)}”.*{_ASKED}", re.S))))]
+    loads = [one for one in _other_loads(message, told_by, joints) if not any(one in word for word in words)]
+    words = [one for one in dict.fromkeys([*words, *loads]) if not _SAME.fullmatch(_reply(one))]
     if not words:
         return None
     said = " and ".join(f"“{one}”" for one in words[:4])
-    return Doubt(f"the message says {said} of {_ASKED}, and no step states a value for it: state each value the message writes of that joint in its case, or ask for it",
-                 f"You wrote {said} of {_ASKED}. What are its values there, such as the modulus and the strength of a material? Answer \"the same\" if they are the first joint's.", False)
+    reason = f"the message says {said} of {_ASKED}, and no step states a value for it: state each value the message writes of that joint in its case, or ask for it"
+    if all(_FIRST_ALONE.fullmatch(_reply(one)) for one in words):
+        return Doubt(f"the engineer wants the first joint alone: leave out each step of {said}", f"You wrote {said} of {_ASKED}. Should the first joint be worked alone?", False) if joints else None
+    if any(_NOT_KNOWN.fullmatch(_reply(one)) for one in words):
+        return Doubt(reason, f"You wrote {said} of {_ASKED}, and that joint can't be worked without its values. Give them, or answer \"the first alone\" to have only the first joint worked.", False)
+    if all(one in loads for one in words):
+        return Doubt(reason, f"You wrote {said} of {_ASKED}. What is the load there, with its unit?", False)
+    return Doubt(reason, f"You wrote {said} of {_ASKED}. What are its values there, such as the modulus and the strength of a material? Answer \"the same\" if they are the first joint's.", False)

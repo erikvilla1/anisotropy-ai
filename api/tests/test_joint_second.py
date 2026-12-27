@@ -1,6 +1,8 @@
 """A joint stated in full and another one in the same message (ADR-0184 amendment 49): asked about where the words say that something differs and give no value, and never
 because a word of a long statement is unknown. Statements, plans and values are made up."""
 
+import re
+
 import pytest
 from test_joint_new_material import planned, said, step
 
@@ -58,6 +60,58 @@ def test_a_second_joint_that_no_step_works_is_asked_about():
 def test_a_word_is_not_asked_about_because_it_is_unknown(words):
     out = beside(words, ("80 mm", [L80]))
     assert out.ok, (out.reasons, out.asking)
+
+
+def after(words, *cases, asked=None):
+    """The joint in full, then words with only an answer step for them, or with cases as well."""
+    question = next((part for part in reversed(re.split(r"(?<=[.?;])\s+", words)) if part.endswith("?")), FAILS)
+    sent = f"{LAP} {words if '?' in words else f'{words} {FAILS}'}"
+    last = step("cases", words, question=words, asks="failure", cases=[{"name": None, "stated": []}, *({"name": name, "stated": stated} for name, stated in cases)]) if cases else step("answer", question, question=question, asks="failure")
+    return planned(f"{sent} {asked[1]}" if asked else sent, step("describe", LAP, stated=BASE, whole=True), last, table={}, **({"asked": asked} if asked else {}))
+
+
+FAILS = "What load does it fail at?"
+
+
+@pytest.mark.parametrize("words, said_of", [
+    ("What would the failure load be in brass?", "brass"), ("Now swap the steel for brass.", "brass"), ("And for brass plates?", "brass"), ("What load does it fail at? Then do brass.", "brass"),
+    ("What load does it fail at? A colleague made theirs in brass; what does theirs carry?", "brass"), ("Joint B is brass. What load does each fail at?", "brass"), ("Joint B: brass, 80 mm. What load does each fail at?", "brass"),
+    ("Would brass do better?", "brass"), ("Brass instead?", "Brass"), ("Lap 2 uses brass.", "brass"), ("The plates are now brass.", "brass"), ("We could also use bronze.", "bronze"), ("Option 2: titanium.", "titanium"),
+    ("Is titanium stronger here?", "titanium"), ("How strong is it if the plates are replaced with carbon fibre?", "carbon"), ("Sorry, I meant magnesium for the plates.", "magnesium")])
+def test_a_material_named_past_the_joints_own_statement_is_asked_about_whatever_words_lead_to_it(words, said_of):
+    out = after(words)
+    assert not out.ok and not out.steps and f"“{said_of}" in (out.asking or ""), (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("words, name", [("Joint B: brass, 80 mm. What load does each fail at?", "Joint B"), ("Brass version: 80 mm overlap. What load does each fail at?", None)])
+def test_a_case_that_leaves_out_the_material_its_words_name_is_asked_about(words, name):
+    out = after(words, (name, [L80]))
+    assert not out.ok and "rass”" in (out.asking or ""), (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("words", [
+    "The plates are 4130. What load does it fail at?", "Both plates are normalized 4130 steel.", "The adhesive is FM 300.", "It is for the wing of a Cessna.", "What load does it fail at by Volkersen's theory?", "Does it carry twice the load?",
+    "Will it hold three times the load?", "What load does it fail at? Thanks, Maria.", "The steel is hot rolled.", "Is the steel strong enough? What load does it fail at?", "What load does the steel lap fail at?", "We will test it on an Instron machine.",
+    "Room temperature, dry.", "The lap was made by Boeing in Seattle.", "What load does it fail at, and where would cracking initiate?", "What load does it fail at according to MIL-HDBK-17?"])
+def test_words_past_the_joints_own_statement_that_name_no_other_joint_are_not_asked_about(words):
+    out = after(words)
+    assert out.ok, (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("words, load", [("What if the load is three times as high?", "load is three times as high"), ("At half the load, does it hold?", "half the load"), ("Double the load. Is it still fine?", "Double the load"),
+                                         ("A second lap carries twice the load. What load does each fail at?", "twice the load")])
+def test_another_load_said_as_so_many_times_the_first_is_asked_for_with_its_unit(words, load):
+    out = after(words)
+    assert not out.ok and f"“{load}”" in (out.asking or "") and out.asking.endswith("What is the load there, with its unit?"), (out.reasons, out.asking)
+
+
+def test_a_material_the_engineer_does_not_know_is_not_asked_for_again_in_the_same_words():
+    words = "What would the failure load be in brass?"
+    first = after(words).asking
+    unknown = after(words, asked=(first, "I don't know."))
+    assert not unknown.ok and unknown.asking != first and "the first alone" in unknown.asking
+    alone = after(words, asked=(unknown.asking, "The first alone."))
+    assert alone.ok, (alone.reasons, alone.asking)
 
 
 # Long statements told as engineers write them: headings, symbols, places of a drawing, each value in the message. Each stands with the plan that states it, with no question.
