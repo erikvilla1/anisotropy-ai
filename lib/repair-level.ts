@@ -325,7 +325,7 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   if (unread && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `Which load do you mean by “${unread[0]}”? Give it in figures, such as 2.5 times the load.` }, null, []);
   const loose = topic !== null && saidFactor(question) !== "named" && !quantitiesIn(asked).length ? numbersLeft(levelInFigures(asked), [], "load").map((n) => n.text).filter((n) => YES_NO.test(asked) || (SCALED.test(n) && PULLED.test(asked))) : [];
   if (loose.length && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `${loose.map((n) => `“${n}”`).join(" and ")} ${loose.length > 1 ? "are" : "is"} not used. Give a load as one number with its unit, such as “200 ${force}”.` }, null, []);
-  const said = sayings(before, held, counts), found = statedLevels(asked, said.map((message) => message.map((s) => s.read).join(" ")).filter(Boolean), ownLoads(held, counts)).filter((s) => s.earlier);
+  const said = sayings(before, held, counts), found = statedLevels(asked, said.map((message) => message.map((s) => s.read).join(" ")).filter(Boolean), ownLoads(held, counts), true).filter((s) => s.earlier);
   // the newest load said, with a number beside it that was not used, is no load known: said so, whatever load is solved
   const newest = said.flat().findLast(({ read }) => loadsOf(levelNamed(read), read).some((q) => q.dimension === "running load")), left = newest ? besideLoad(newest.read) : [];
   const shared = newest ? shareOfLoad(newest.written) : null;
