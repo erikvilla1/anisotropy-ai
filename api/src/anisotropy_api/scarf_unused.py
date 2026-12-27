@@ -202,6 +202,8 @@ def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[s
             bare.remove(p)
     # a value with no unit is one number of the message, and that number is no other value: the one its own words name first
     slopes = [w.bare for m in _OTHER.finditer(read.sentence) for w in _numbers_said(m[0])]
+    for entry in read.values:  # the factor on the load has its number among those counted: the same number written again is another one
+        entry["placed"] = entry["path"] == "safety.factor" and bool(entry["is"]) and any(p.start in counted and _near(p.bare, entry["is"][1]) for p in read.places)
     for own_words in (True, False):
         for entry in read.values:
             if not entry["is"] or entry["from"] or entry.get("placed"):

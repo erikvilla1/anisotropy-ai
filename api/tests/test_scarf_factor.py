@@ -266,3 +266,21 @@ def test_a_strength_written_out_with_its_safety_factor_in_it_is_used():
     assert stands and not any("1.25" in part["quote"] for part in unread)
     unread, stands = later(words)
     assert not stands and any("1.25" in part["quote"] for part in unread)
+
+
+@pytest.mark.parametrize("words, factor", [("Use an FS of 1.25 on the load and 1.25 on the plate's strength.", "1.25"), ("Use an FS of 1.5 and 1.5 for the fitting.", "1.5"),
+                                           ("Use a factor of safety of 1.5 on the load and another 1.5 for heat.", "1.5"), ("Use a factor of safety of 1.5 and a second safety factor of 1.5 for heat.", "1.5"),
+                                           ("Use an FS of 1.25 on the load and derate by 1.25 for heat.", "1.25")])
+def test_a_number_written_twice_and_counted_once_is_named(words, factor):
+    """The solver review's fault F: the same number a second time took the place of the counted one, and nobody was told."""
+    _, _, checked = asked(f"{words} What load does it carry?", said("safety.factor", factor))
+    assert checked.ok, checked.reasons
+    assert [part["reason"] for part in checked.unread] == ["not_used"], checked.unread
+
+
+@pytest.mark.parametrize("words", ["Halve the laminate's strength for heat.", "Halving the laminate's strength covers heat."])
+def test_a_strength_halved_by_a_verb_is_named_where_the_plan_misses_it(words):
+    """The solver review's fault G."""
+    _, _, checked = asked(f"{words} What load does it carry?")
+    assert checked.ok, checked.reasons
+    assert [part["reason"] for part in checked.unread] == ["not_used"], checked.unread

@@ -504,7 +504,7 @@ _TENS = {"eleven": 11, "twelve": 12, "a dozen": 12, "fifteen": 15, "twenty": 20,
 _WORDS = {**_FACTOR_WORDS, **_TENS, "half again": 1.5, "half as much again": 1.5, "as much again": 2.0, "the same again": 2.0, "that much again": 2.0,
           **{f"{count} {part}{ending}": n / of for count, n in (("a", 1), ("one", 1), ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("seven", 7), ("nine", 9))
              for part, of in (("third", 3), ("quarter", 4), ("fifth", 5), ("sixth", 6), ("eighth", 8), ("tenth", 10)) for ending in ("", "s")},
-          "half": .5, "halved": .5, "double": 2.0, "doubled": 2.0, "doubles": 2.0, "doubling": 2.0, "twice": 2.0, "triple": 3.0, "tripled": 3.0, "tripling": 3.0, "thrice": 3.0, "treble": 3.0, "trebled": 3.0, "trebling": 3.0,
+          "half": .5, "halve": .5, "halves": .5, "halving": .5, "halved": .5, "double": 2.0, "doubled": 2.0, "doubles": 2.0, "doubling": 2.0, "twice": 2.0, "triple": 3.0, "tripled": 3.0, "tripling": 3.0, "thrice": 3.0, "treble": 3.0, "trebled": 3.0, "trebling": 3.0,
           "quadruple": 4.0, "quadrupled": 4.0, "quadrupling": 4.0, "quintuple": 5.0, **{f"{word}fold": n for word, n in {**_FACTOR_WORDS, **_TENS}.items() if " " not in word}}
 _WORDED = re.compile(rf"\b({'|'.join(re.sub(' ', r'[\\s-]+', w) for w in sorted(_WORDS, key=len, reverse=True))})\b(?:{_PERCENT})?", re.I)
 _ONE_SAID = re.compile(r"\b(?:of|is|be|least|above|over|to|by|at|than)\s+(one)\b(?=\s*(?:$|[.,;?!)]|on\s+(?:it|the\s+load|that)\b|and\b|in\s+(?:hand|reserve)\b))", re.I)  # "a margin of one", and no "one row"

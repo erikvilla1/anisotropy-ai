@@ -197,6 +197,9 @@ def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[
     # one put on a strength is not in the values where the plan counts that number on the load: the next factor on the load would take its place
     left += [(w, False) for w, named in _called(sentence) if named and w.start not in worked and (_ON_A_STRENGTH.match(sentence[w.stop:]) or _STRENGTH_BY.search(_part(sentence, w)[:w.start - _start(sentence, w)]))
              and not any(w.start == one.start for one, _ in left)]
+    # the number that is counted, called a factor a second time by more than "keep that factor of safety": one on the load is counted once
+    again = [w for w in called if any(_alike(f, n) for f in _as_factors(w, sentence) for n in counted if n > 1) and w.start not in worked and not any(w.start == one.start for one, _ in left)]
+    left += [(w, False) for k, w in enumerate(again) if any(_alike(w.bare, other.bare) for other in again[:k]) and not _same_again(_part(sentence, w))]
     # "with 50 % in hand" may be half more than the load or half of the strength: it is no factor here, and it is said
     called += (spare := [w for w in _numbers_said(sentence) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in called)])
     left += [(w, False) for w in spare]
