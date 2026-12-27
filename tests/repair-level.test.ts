@@ -36,7 +36,7 @@ test("a pull's slice and a pull's runs answer no push, and a push's slice no pul
   for (const words of [["does it carry a push of 500 N/mm?"], ["does a ply break at -500 N/mm?"], ["it must take a push of 500 N/mm", "does the bond let go?"], ["it must take 200 N/mm in compression", "does it carry it?"]]) {
     const said = ask("repair-plies", ...words);
     assert.equal(said.heading, "Not worked under a push", words.join(" / "));
-    assert.doesNotMatch(whole(said), /1,164|1,169|1,321/, words.join(" / "));
+    assert.doesNotMatch(whole(said), /1,159|1,164|1,321/, words.join(" / "));
   }
 });
 

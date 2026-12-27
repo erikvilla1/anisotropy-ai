@@ -47,6 +47,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "repair-settled": "settling a repair's load on three meshes is three jobs of minutes that count against a sign-in's jobs for the day: the check starts none",
   "repair-thin-bond": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
   "repair-middle-break": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
+  "repair-middle-whole": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
   "repair-wide-hole": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
   "repair-range": "carrying a repair at a low and a high is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
   "repair-unbalanced": "the check opens our own example, whose laminate is balanced: the words for one that is not are held by the page's own tests",

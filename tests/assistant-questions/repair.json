@@ -1086,12 +1086,12 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,164 N/mm in this model",
+    "heading": "This mesh gives 1,159 N/mm in this model",
     "says": [
-     "It holds 1,164 N/mm and does not hold 1,169 N/mm.",
+     "It holds 1,159 N/mm and does not hold 1,164 N/mm.",
      "The first softening is at 208 N/mm: the bond.",
      "What gives is not settled by this run",
-     "that mesh gives 1,178 N/mm: the load moves 1.2 % between the two meshes",
+     "that mesh gives 1,162 N/mm: the load moves 0.31 % between the two meshes",
      "Not the repair's strength"
     ],
     "never": [
@@ -1108,7 +1108,7 @@
      "job_id": "00000000-0000-4000-8000-000000000007"
     },
     "says": [
-     "This mesh gives 1164 N/mm in this model and not 1169",
+     "This mesh gives 1159 N/mm in this model and not 1164",
      "not the repair's strength"
     ]
    }
@@ -1121,7 +1121,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,164 N/mm in this model",
+    "heading": "This mesh gives 1,159 N/mm in this model",
     "says": [
      "Some elements are too long for a crack in the bond to run through",
      "to 40 % of its own at the least",
@@ -1144,10 +1144,11 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,164 N/mm in this model",
+    "heading": "This mesh gives 1,159 N/mm in this model",
     "says": [
-     "This load may be too high, by about 11 % in the worst case found so far and possibly by more",
+     "This load may be too high, by about 16 % in the worst case found so far and possibly by more",
      "the repair breaks over the middle of the hole",
+     "Carry the repair again for a corrected load",
      "Not the repair's strength"
     ],
     "never": [
@@ -1157,6 +1158,25 @@
    "source": "ADR-0141 amendment 15, 2026-12-27: a load the repair breaks at over the middle of the hole says that it may be too high"
   },
   {
+   "ask": "how much load can the repair carry before it breaks?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair-middle-whole",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "This mesh gives 1,159 N/mm in this model",
+    "says": [
+     "Not the repair's strength"
+    ],
+    "never": [
+     "may be too high",
+     "the repair's strength is"
+    ]
+   },
+   "source": "ADR-0141 amendment 16, 2026-12-27: a run that carried the whole slice from a break over the middle of the hole owes no warning on its load"
+  },
+  {
    "ask": "max load?",
    "kind": "value",
    "style": "terse",
@@ -1164,7 +1184,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,164 N/mm in this model",
+    "heading": "This mesh gives 1,159 N/mm in this model",
     "says": [
      "Not the repair's strength"
     ],
@@ -1182,9 +1202,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,164 N/mm in this model",
+    "heading": "The slice carries 1,159 N/mm in this model",
     "says": [
-     "does not hold 1,169 N/mm: the whole panel, 91 mm wide with its hole, holds no more",
+     "does not hold 1,164 N/mm: the whole panel, 91 mm wide with its hole, holds no more",
      "at 45° to the load, through the hole from side to side",
      "the panel may hold less",
      "What gives is the whole panel across its width, not the slice.",
@@ -1204,11 +1224,11 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,164 N/mm in this model",
+    "heading": "This mesh gives 1,159 N/mm in this model",
     "says": [
-     "that mesh gives 1,178 N/mm: the load moves 1.2 % between the two meshes",
-     "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,164, 1,178 and 1,189 N/mm",
-     "about 11 % of the load on the finest may still move with the mesh",
+     "that mesh gives 1,162 N/mm: the load moves 0.31 % between the two meshes",
+     "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,159, 1,162 and 1,184 N/mm",
+     "the meshes do not close one way, so how far the load may still move is not known from them",
      "Not the repair's strength"
     ],
     "never": [
@@ -1227,7 +1247,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,164 N/mm in this model",
+    "heading": "This mesh gives 1,159 N/mm in this model",
     "says": [
      "Not the repair's strength"
     ]
@@ -1241,9 +1261,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,164 N/mm in this model",
+    "heading": "This mesh gives 1,159 N/mm in this model",
     "says": [
-     "does not hold 1,169 N/mm",
+     "does not hold 1,164 N/mm",
      "Not the repair's strength"
     ],
     "never": [
@@ -1259,7 +1279,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,164 N/mm in this model"
+    "heading": "This mesh gives 1,159 N/mm in this model"
    }
   },
   {
@@ -1273,7 +1293,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "At 1,164 N/mm plies have cracked and the bond is softening",
+    "heading": "At 1,159 N/mm plies have cracked and the bond is softening",
     "says": [
      "none has parted",
      "the worst is in patch ply 4 (45°), 37.41 mm from the middle",
@@ -1291,9 +1311,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "At 1,164 N/mm plies have cracked and the bond is softening",
+    "heading": "At 1,159 N/mm plies have cracked and the bond is softening",
     "says": [
-     "4,555 of the 6,322 elements of ply are cracked along the fibres, 41 of them through",
+     "4,556 of the 6,322 elements of ply are cracked along the fibres, 39 of them through",
      "laminate ply 4 (90°)"
     ]
    }
@@ -1307,7 +1327,7 @@
    "answer": {
     "kind": "result",
     "opens": "Yes",
-    "heading": "Yes: fibres are broken in 13 elements at 1,164 N/mm",
+    "heading": "Yes: fibres are broken in 13 elements at 1,159 N/mm",
     "says": [
      "0 of them through",
      "patch ply 4 (45°)"
@@ -1324,7 +1344,7 @@
     "kind": "result",
     "heading": "This run does not settle which gives first",
     "says": [
-     "It holds 1,164 N/mm and does not hold 1,169 N/mm.",
+     "It holds 1,159 N/mm and does not hold 1,164 N/mm.",
      "15.12 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
      "Not the repair's strength"
     ]
@@ -1341,7 +1361,7 @@
     "heading": "This page gives no strength or verdict",
     "says": [
      "With the bond followed, it lets go at 1,321 N/mm in this model.",
-     "With the plies damaging as well, this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high.",
+     "With the plies damaging as well, this mesh gives 1,159 N/mm in this model and not 1,164 N/mm; a break had begun by then, so it may read high.",
      "None of these is the repair's strength: plies parting from each other are not followed"
     ],
     "never": [
@@ -1377,7 +1397,7 @@
    "answer": {
     "kind": "reference",
     "says": [
-     "this mesh gives 1,164 N/mm in this model and not 1,169 N/mm"
+     "this mesh gives 1,159 N/mm in this model and not 1,164 N/mm"
     ]
    },
    "sections": [
@@ -2135,7 +2155,7 @@
     {"ask": "does the bond let go at twice the load?", "kind": "yes-no", "style": "plain", "page": "repair-bond", "route": "repair-result", "answer": {"kind": "result", "heading": "No: the bond has not let go at 200 N/mm", "says": ["200 N/mm (2 times 100 N/mm) is the load judged at", "lets go at 1,321 N/mm"]}, "source": "the repair at a load asked for, 2026-12-27 (ADR-0136 amendment 15)"},
     {"ask": "will the bond hold at 1400 N/mm?", "kind": "yes-no", "style": "plain", "page": "repair-bond", "route": "repair-reference", "answer": {"kind": "result", "heading": "No: the bond has let go at 1,400 N/mm", "says": ["lets go at 1,321 N/mm"], "never": ["At that load"]}, "source": "the repair at a load asked for, 2026-12-27 (ADR-0136 amendment 15)"},
     {"ask": "does the bond let go?", "after": ["it must take 1400 N/mm"], "kind": "yes-no", "style": "plain", "page": "repair-bond", "route": "repair-result", "answer": {"kind": "result", "heading": "Yes: the bond has let go at 1,400 N/mm", "says": ["You said before: “it must take 1400 N/mm”"]}, "source": "the repair at a load asked for, 2026-12-27 (ADR-0136 amendment 15)"},
-    {"ask": "will the repair take 1300 N/mm?", "kind": "yes-no", "style": "plain", "page": "repair-plies", "route": "repair-reference", "answer": {"kind": "result", "heading": "No: the repair does not carry 1,300 N/mm", "says": ["holds 1,164 N/mm and does not hold 1,169 N/mm"], "never": ["Yes"]}, "source": "the repair at a load asked for, 2026-12-27 (ADR-0136 amendment 15)"},
+    {"ask": "will the repair take 1300 N/mm?", "kind": "yes-no", "style": "plain", "page": "repair-plies", "route": "repair-reference", "answer": {"kind": "result", "heading": "No: the repair does not carry 1,300 N/mm", "says": ["holds 1,159 N/mm and does not hold 1,164 N/mm"], "never": ["Yes"]}, "source": "the repair at a load asked for, 2026-12-27 (ADR-0136 amendment 15)"},
     {"ask": "does it carry the load at 700 N/mm?", "kind": "yes-no", "style": "plain", "page": "repair-range", "route": "repair-result", "answer": {"kind": "result", "heading": "No: the repair does not carry 700 N/mm", "says": ["with the values stated at their low"]}, "source": "the repair at a load asked for, 2026-12-27 (ADR-0136 amendment 15)"},
     {"ask": "what is the largest shear at twice the load?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "other-case", "heading": "This result is for a load of 100 N/mm", "says": ["Nothing here is worked for a load of 200 N/mm"], "never": ["12.65"]}, "source": "the repair at a load asked for, 2026-12-27 (ADR-0136 amendment 15)"},
     {"ask": "is it still elastic at 300 and 200 N/mm?", "kind": "yes-no", "style": "loose", "page": "repair-solved", "route": "repair-result", "answer": {"kind": "result", "heading": "The adhesive reaches its elastic limit at 237.1 N/mm by hand", "says": ["You name 300 and 200 N/mm. Ask at one load at a time."], "never": ["Yes"]}, "source": "the repair at a load asked for, 2026-12-27 (ADR-0136 amendment 15)"},

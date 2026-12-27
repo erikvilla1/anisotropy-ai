@@ -202,9 +202,9 @@ const worked = (held: RepairHeld, factor: number): RepairHeld => {
 test("the load asked for leads as the factor allows it, with the load reached and the factor under it", () => {
   const held = worked(CARRIED, 2), most = questionAnswered("What is the largest load it can carry?", "number", held, "The factor of safety is 2. What is the largest load it can carry?").found;
   assert.ok(isCard(most) && most.counted);
-  assert.equal(most.heading, "582 N/mm allowed with a factor of safety of 2");
-  assert.equal(most.lines[0], "The factor of safety of 2 is in the 582 N/mm: 1,164 N/mm, the largest load held, over 2. It is kept at the 100 N/mm stated. The other loads are given without it. Only this one factor is counted. Check your message for any other factor, margin or reduction: it is not in these loads.");
-  assert.match(most.lines[1], /^Without the factor: .*1,164 N\/mm/);
+  assert.equal(most.heading, "579.4 N/mm allowed with a factor of safety of 2");
+  assert.equal(most.lines[0], "The factor of safety of 2 is in the 579.4 N/mm: 1,159 N/mm, the largest load held, over 2. It is kept at the 100 N/mm stated. The other loads are given without it. Only this one factor is counted. Check your message for any other factor, margin or reduction: it is not in these loads.");
+  assert.match(most.lines[1], /^Without the factor: .*1,159 N\/mm/);
   for (const [question, load] of [["At what load does the adhesive yield", "hand"], ["When does the bond let go", "let_go"], ["When does the bond start to soften", "soften"], ["What fails first", "first"]]) {
     const { found } = questionAnswered(`${question} with a factor of safety of 2?`, "number", held);
     assert.ok(isCard(found) && found.counted, question);
@@ -223,7 +223,7 @@ test("an answer of several loads lists what the factor allows of each, and says 
   assert.match(said.lines[0], /^The factor of safety of 3 is in these loads: .*N\/mm for .*; .* It is not kept at the 100 N\/mm stated for .* The other loads are given without it\. Only this one factor is counted\. Check your message for any other factor, margin or reduction: it is not in these loads\.$/);
   const shear = questionAnswered("What is the largest shear stress with a factor of safety of 2?", "number", worked(HAND, 2)).found;
   assert.ok(isCard(shear) && /^The factor of safety of 2 is in these loads: 118\.\d+ N\/mm for the adhesive's elastic limit by hand\./.test(shear.lines[0]), JSON.stringify(shear));
-  assert.match(runFactorLine(2, worked(CARRIED, 2), "The repair carries 1,164 N/mm"), /is in these loads: 582 N\/mm for the largest load held/);
+  assert.match(runFactorLine(2, worked(CARRIED, 2), "The repair carries 1,159 N/mm"), /is in these loads: 579.4 N\/mm for the largest load held/);
 });
 
 test("loads the engine has not worked for this factor and this repair are never shown as allowed", () => {
