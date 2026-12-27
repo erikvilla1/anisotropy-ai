@@ -17,6 +17,7 @@ import { askedLevel, askForNumber } from "./asked-level";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
+import { loadIn, loadsSpelled, MORE_BEHIND, notALoad, OTHER_UNIT } from "./repair-load";
 import { asksChangeToTry } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { repairWorking, type ShownWorking } from "./model-working";
@@ -131,7 +132,8 @@ function written(text: string): Written[] {
     if (!Number.isFinite(value)) continue;
     const word = m[2];
     const unit = word === undefined ? undefined : ENGINE_UNIT[word] ?? word;
-    const kind = unit === undefined ? null : unit === "%" || unit === "percent" ? "relative" : LENGTH_UNITS.has(unit) ? "length" : LOAD_UNITS.has(unit) ? "load" : "other";
+    const more = word !== undefined && LOAD_UNITS.has(unit!) && MORE_BEHIND.test(text.slice((m.index ?? 0) + m[0].length)); // "2 kN/m2", "2 N/mm/mm": no load per width
+    const kind = more ? "other" : unit === undefined ? null : unit === "%" || unit === "percent" ? "relative" : LENGTH_UNITS.has(unit) ? "length" : LOAD_UNITS.has(unit) ? "load" : "other";
     found.push({ value, ...(unit === undefined ? {} : { unit }), kind, at: m.index ?? 0, end: (m.index ?? 0) + m[0].length });
   }
   return found;
@@ -456,8 +458,46 @@ function following(text: string, before: RepairAsk | undefined): RepairAsk | nul
   return null;
 }
 
-/** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. */
-export function readRepairAsk(message: string, kind: RepairKind = "flush", before?: RepairAsk): RepairAsk {
+/** The number a reading takes as a load, to set, to sweep at or to judge at; null where it takes none. */
+function loadTaken(ask: RepairAsk): { value: number; unit?: string } | null {
+  if (ask.route === "repair-change") return ask.change?.action === "set" && ask.change.quantity === "load" ? ask.change : null;
+  if (ask.route === "repair-result") return ask.load ?? null;
+  return ask.route === "repair-sweep" && ask.sweep?.load !== undefined ? { value: ask.sweep.load, unit: ask.sweep.load_unit } : null;
+}
+/** The load as the message writes it, "2 kN", where its unit is not one of a load per width; null where it is, or where none is written. */
+function unitLost(message: string, { value, unit }: { value: number; unit?: string }): string | null {
+  const text = message.replace(/\s+/g, " "), low = text.toLowerCase();
+  if (low.length !== text.length) return null;
+  for (const v of written(low)) {
+    if (v.value !== Math.abs(value) || v.unit !== unit) continue;
+    if (v.kind === "load") return null;
+    const other = v.kind === null ? OTHER_UNIT.exec(low.slice(v.end))?.[0] : ""; // a unit the reader has no name for, right after the number
+    if (other !== undefined) return `${text.slice(v.at, v.end)}${/^\s*[^\s,;:?!]*/.exec(text.slice(v.end))![0].replace(/\.$/, "")}`.trim();
+  }
+  return null;
+}
+/** A number a sweep or a question is asked at whose unit is no load per width, "at 2 N/mm/mm", which the reading left out; null where none is. */
+function leftOut(message: string, ask: RepairAsk): string | null {
+  if (!(ask.route === "repair-sweep" && ask.sweep) && !(ask.route === "repair-result" && (ask.topic === "elastic" || ask.topic === "verdict") && !ask.times && !ask.unread)) return null;
+  const low = message.replace(/\s+/g, " ").toLowerCase(), v = written(low).find((w) => w.kind === "other" && /\b(?:at|under|carry|hold|take)\s*$/.test(low.slice(0, w.at)));
+  return v ? unitLost(message, v) : null;
+}
+const LOAD_SET = /\b(?:load|loading|pull|tension)\s*(?:to|=)\s*-?\d/;
+
+/** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. A load per width is
+ * read in any unit, and one whose unit is another is asked for, never read without it (ADR-0136 amendment 16). */
+export function readRepairAsk(said: string, kind: RepairKind = "flush", before?: RepairAsk): RepairAsk {
+  const message = loadsSpelled(said), ask = readAsk(message, kind, before), load = loadTaken(ask);
+  // a load set beside another value is never dropped for it: "set the load to 2 kN and the step length to 10 mm"
+  if (!load && ask.route === "repair-change" && ask.change && LOAD_SET.test(plain(message))) return change("One value at a time: send each change as its own message, for example “set the load to 150 N/mm”.", true, "repair-loads");
+  const lost = load && !(ask.route === "repair-result" && load.unit !== undefined) ? unitLost(message, load) : load ? null : leftOut(message, ask); // a question's load keeps its own unit
+  if (lost === null) return ask;
+  if (ask.route === "repair-change") return change(notALoad(lost), true, "repair-loads");
+  if (ask.route === "repair-sweep") return { route: "repair-sweep", sweep: null, problem: notALoad(lost), asks: true };
+  const { load: _load, times: _times, ...rest } = ask as Extract<RepairAsk, { route: "repair-result" }>;
+  return { ...rest, unread: notALoad(lost) };
+}
+function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairAsk {
   const text = plain(message).replace(/[?!.]+$/, "").trim();
   const follows = following(text, before);
   if (follows) return follows;
@@ -792,6 +832,10 @@ function bondOrPlies(asked: "yes-no" | "which", bond: BondReport, held: RepairHe
   ], { ...data, first_ply: ply.load }, "repair-solve");
 }
 
+/** The load a question names, in the report's own unit: undefined where it names none, null where its unit is no load per width. */
+const loadNamed = (ask: Extract<RepairAsk, { route: "repair-result" }>, force: string): number | null | undefined =>
+  ask.load && (ask.load.unit ? loadIn(ask.load.value, ask.load.unit, force) : ask.load.value);
+
 function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: RepairHeld, report: RepairReport): RepairSaid {
   const u = report.units, stress = unitText(u.stress), force = unitText(u.force), length = unitText(u.length);
   const lap = report.lap, answer = lap.answer, slice = held.slice, sizes = report.sizes;
@@ -874,11 +918,12 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       const limit = limitLoad;
       if (limit === null) return said("none", "No elastic limit load: the adhesive states no shear strength", ["State it on the Adhesive step: the stress at the adhesive's elastic limit."], {}, "repair-adhesive");
       const reaches = `The adhesive reaches its elastic limit in shear at ${shown(limit)} ${force}${answer ? `, ${peakPlace(report)}` : ""}.`;
-      if (ask.load?.unit && ask.load.unit !== u.force) {
-        return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [`Give the load in ${force} to compare it: the page converts no number.`, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
+      const named = loadNamed(ask, u.force);
+      if (named === null) {
+        return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [notALoad(`${ask.load!.value} ${ask.load!.unit}`), NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       }
       if (ask.unread) return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [ask.unread, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
-      const at = (ask.load?.value ?? lap.load ?? 0) * (ask.times ?? 1), elastic = Math.abs(at) <= limit; // a push is below zero, a limit a size
+      const at = (named ?? lap.load ?? 0) * (ask.times ?? 1), elastic = Math.abs(at) <= limit; // a push is below zero, a limit a size
       return said("result", `${elastic === !ask.past ? "Yes" : "No"}, by hand: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
         reaches,
         ...(slice?.first ? [`In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.`] : []),
@@ -939,9 +984,9 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       const lines: string[] = ask.unread ? [ask.unread] : [];
       if (limit === undefined) lines.push(`By hand, the largest bondline shear is ${shown(Math.abs(answer.peak_shear.value))} ${stress} under ${shown(lap.load)} ${force}. The adhesive states no shear strength, so no elastic limit load is given.`);
       else {
-        const sameUnit = (ask.load || ask.times) && (!ask.load?.unit || ask.load.unit === u.force);
-        const at = (ask.load?.value ?? lap.load) * (ask.times ?? 1);
-        lines.push(sameUnit
+        const named = loadNamed(ask, u.force), at = (named ?? lap.load) * (ask.times ?? 1);
+        if (named === null) lines.push(notALoad(`${ask.load!.value} ${ask.load!.unit}`));
+        lines.push(named !== null && (ask.load || ask.times)
           ? `By hand, the adhesive is ${Math.abs(at) <= Math.abs(limit) ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}: it reaches that limit at ${shown(limit)} ${force}.`
           : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limit)} ${force}; the load stated is ${shown(lap.load)} ${force}.`);
       }
