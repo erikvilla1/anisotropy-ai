@@ -98,5 +98,5 @@ test("a unit that stands with another number or quantity never makes or converts
   // two numbers in a change are one question, and only the load's own number is ever the load
   for (const load of ["150 as in table 3. Units: N/mm.", "150 for case 2, units: N/mm", "150, ref 7, units kN/m", "150, peel strength 4, unit: N/cm", "150, step 12, units: kN/cm", "100, 150 and 200, units: N/cm"]) assert.equal(set(load), null, load);
   for (const load of ["150, units: N, MPa, mm", "150, units: newtons and millimetres", "150, units: N; MPa; mm", "150, units: N (per mm of width)", "150, stiffness units: kN/cm"]) assert.equal(set(load)?.[0], 150, load);
-  for (const message of ["set the adhesive G to 4, units: N/cm", "set the peel to 4, units: N/cm", "is it still elastic at step 3, units: N/mm?"]) assert.deepEqual(readRepairAsk(message), readRepairAsk(message.replace(/,? units.*(?=\?)|, units.*/, "")), message);
+  for (const message of ["set the adhesive G to 4, units: N/cm", "set the peel to 4, units: N/cm", "is it still elastic at step 3, units: N/mm?"]) assert.deepEqual({ ...readRepairAsk(message), text: null }, { ...readRepairAsk(message.replace(/,? units.*(?=\?)|, units.*/, "")), text: null }, message); // but for the words the reading carries
 });
