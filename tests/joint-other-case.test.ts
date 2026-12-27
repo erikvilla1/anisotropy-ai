@@ -1,0 +1,408 @@
+/** A question of another joint than the one worked is never answered from it (ADR-0184 amendment 55). */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { compareAsked } from "../lib/joint-compare";
+import { withSolved } from "../lib/joint-other-case";
+import { jointAnswer, jointElsewhere, jointQuestion, plannedElsewhere } from "../lib/joint-chat";
+import type { JointReport, JointTable } from "../lib/joint";
+
+const held = (name: string): { joint: JointTable; report: JointReport } => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8"));
+const LAP = held("example-answer");
+const said = (question: string, { joint } = LAP) => { const compares = !!compareAsked(question, joint); return jointElsewhere(compares ? undefined : jointQuestion(question), joint, question, compares); };
+
+const ANOTHER = [
+  "What is the elastic limit load if the overlap is 64 mm?",
+  "What is the peak shear stress if the overlap is doubled?",
+  "What is the peak shear stress if the overlap is half as long?",
+  "What is the peak shear stress with a thicker bondline?",
+  "What is the peak shear stress if the adhesive is twice as thick?",
+  "What is the peak shear stress if the adherends are steel?",
+  "What is the elastic limit load if the adherends are aluminium?",
+  "What load does it fail at with a ductile adhesive?",
+  "What is the peak shear stress with an epoxy paste instead?",
+  "What is the elastic limit load if the joint is twice as wide?",
+  "What is the peak shear stress if the load is doubled?",
+  "What is the peak shear stress at twice the load?",
+  "What is the elastic limit load at minus fifty degrees?",
+  "What is the elastic limit load if it is hot and wet?",
+  "What is the elastic limit load with only one step?",
+  "What is the elastic limit load with six steps?",
+  "What is the elastic limit load if it is a double lap joint?",
+  "What is the peak shear stress if the adherends are half as thick?",
+  "What is the peak shear stress at 500 N/mm?",
+  "What is the peak shear with a 0.3 mm bondline?",
+  "How far does the shear stress drop at the middle if the overlap is halved?",
+  "What force does each adherend carry if the load is 400 N/mm?",
+  "What is the largest shear stress if it is pushed instead?",
+  "What is the peak shear in compression?",
+  "What load does it fail at with titanium plates?",
+  "What is the elastic limit load with a stiffer adhesive?",
+  "What is the largest shear stress with FM 300 film?",
+  "What would the peak be for a 2 in overlap?",
+  "What is the elastic limit load if the bond is thinner?",
+  "How much can it carry without the third step?",
+  "What is the peak shear stress for a single step?",
+  "What is the largest shear stress when it is cold?",
+  "What load can it take after hot wet ageing at 82 °C?",
+  "What is the limit load for a scarf joint?",
+  "How much load can it carry if it is bolted too?",
+  "What is the peak if the adhesive modulus is 1000 MPa?",
+  "What is the elastic limit load if the shear strength is 50 MPa?",
+  "What is the largest shear stress with twelve millimetre steps?",
+  "How long should the overlap be if the adherends are steel?",
+  "How thick should the bondline be if the load is doubled?",
+  "What is the largest shear stress with 3 mm thick adherends?",
+  "What is the shear stress at the middle at twice the load?",
+  "What load does the step 2 transfer if the steps are longer?",
+  "What is the peak shear stress of a wider joint?",
+  "What is the peak for [0/90]s laminates?",
+  "What is the peak shear stress if both laminates were glass?",
+  "What is the elastic limit load at half the bond thickness?",
+  "What is the peak shear if there were no steps?",
+  "What is the peak with double the steps?",
+];
+/** The same said in words alone, with no digit and no word of change the reader knows (amendment 56). */
+const DESCRIBED = [
+  "What is the elastic limit load once the glue has been squeezed nearly to nothing?",
+  "What is the elastic limit load with a starved bondline?",
+  "What is the elastic limit load if the paste went on generously?",
+  "How much load does it carry elastically with a fat glue line?",
+  "What is the elastic limit load when the adhesive layer is paper thin?",
+  "What is the elastic limit load for a bondline full of voids?",
+  "At what load does the adhesive start to yield if we bond it with a skim of paste?",
+  "What is the elastic limit load for a strap joint?",
+  "What is the elastic limit load of a tubular joint?",
+  "What is the elastic limit load for a T-joint of the same plates?",
+  "What is the elastic limit load when the plates are joined end to end?",
+  "What is the elastic limit load if a third plate is sandwiched in?",
+  "What is the elastic limit load with a cover plate on either side?",
+  "What is the elastic limit load as a tongue-and-groove joint?",
+  "What load can it carry before yielding with the steps smoothed into a ramp?",
+  "What is the elastic limit load at cruise altitude?",
+  "What is the elastic limit load on a desert runway?",
+  "What is the elastic limit load after a winter outdoors?",
+  "What is the elastic limit load in a freezer?",
+  "What is the elastic limit load near the exhaust?",
+  "What is the elastic limit load after years in seawater?",
+  "What is the elastic limit load once the joint has soaked up humidity?",
+  "What is the elastic limit load under repeated loading?",
+  "What load does the joint fail at if it is pulled quickly?",
+  "What load does it fail at with poor surface preparation?",
+  "What is the breaking load for a joint the length of my hand?",
+  "How much can it carry with a corner of the bond missing?",
+  "What is the elastic limit load with the load off centre?",
+  "What is the elastic limit load with a brittle glue?",
+  "What is the elastic limit load of a narrow one?",
+  "What is the peak shear stress in a sloppy bond?",
+  "What is the peak shear stress with rounded overlap ends?",
+  "Where is the shear stress highest on a curved part?",
+  "What force does each adherend carry when it is overloaded sideways?",
+  "What is the elastic limit load at room temperature after postcuring?",
+  "What is the elastic limit load when the adherends are bent beforehand?",
+  "What is the elastic limit load with the plates edge to edge?",
+  "What is the elastic limit load with only the first step bonded?",
+  "What is the elastic limit load with hardly any glue?",
+  "What is the elastic limit load with little adhesive in the bondline?",
+  "What is the elastic limit load when the load is on one side only?",
+  "What is the elastic limit load of a small joint?",
+  "What is the elastic limit load when some of the steps are not bonded?",
+  "What is the elastic limit load with much adhesive?",
+  "What is the elastic limit load once the surface is not good?",
+  "What is the elastic limit load with the glue smeared on by a trainee?",
+  "What is the elastic limit load for a flanged version?",
+  "What is the elastic limit load when the bond is as deep as a coin?",
+  "What is the elastic limit load in a joggled lap?",
+  "What is the elastic limit load on Mars?",
+  "What is the elastic limit load with moisture in the glue?",
+  "What is the elastic limit load for a pipe coupling?",
+  "What load will it hold elastically after lightning?",
+  "What is the elastic limit load at the end of its life?",
+  "What is the elastic limit load with the plates crossed?",
+  "What is the elastic limit load if nobody clamps it during cure?",
+  "What is the elastic limit load when the adhesive is not there at the middle?",
+  "What is the elastic limit load for the same joint in a hot engine bay?",
+  "What is the elastic limit load with the overlap ends free of adhesive?",
+  "What is the elastic limit load with the load in the transverse direction?",
+  "What is the elastic limit load as a lap joint with equal steps?",
+  "What is the elastic limit load with the adhesive's thickness varying along the bond?",
+  "What is the elastic limit load when the load is in the other direction?",
+  "What is the elastic limit load when the bond is loaded near one end?",
+  "What is the elastic limit load with bubbles trapped in the film?",
+  "What is the elastic limit load if the glue pools at one end?",
+  "What is the elastic limit load with a wedge shaped bondline?",
+  "What elastic limit load would a cylindrical version have?",
+  "What is the elastic limit load when the plates sit at right angles?",
+  "What is the elastic limit load with both plates folded back on themselves?",
+  "What is the elastic limit load at the bottom of the ocean?",
+  "What is the elastic limit load after a long soak?",
+  "What load does a contaminated bond take elastically?",
+  "What is the elastic limit load for a patch on a hole?",
+  "What is the elastic limit load midwinter in Alaska?",
+  "What is the elastic limit load when cooled by liquid nitrogen?",
+  "What is the elastic limit load of the joint made by hand in a garage?",
+  "The glue came out twice as runny. What is the elastic limit load?",
+  "The joint now lives in a steam room. What load does it fail at?",
+  "What is the elastic limit load with a gap between the plates?",
+  "What is the elastic limit load as a mortise joint?",
+  "What is the elastic limit load with the load applied suddenly?",
+  "What is the elastic limit load with the overlap cut down?",
+  "What is the elastic limit load with the adhesive applied in dots?",
+  "What is the elastic limit load if the sheets were mirror polished?",
+  "What load would an oily bond take before yielding?",
+  "What is the elastic limit load with the plates hinged?",
+  "What is the elastic limit load for a joint like that on a ship's hull?",
+  "What is the elastic limit load with a cavity halfway along the bond?",
+  "What is the elastic limit load when the joint sits in jet fuel?",
+  "What is the elastic limit load once the resin ages?",
+  "What is the elastic limit load for a finger joint?",
+  "What is the elastic limit load with the glue spread like butter?",
+  "What is the elastic limit load in a joint with staggered ends?",
+  "How much could it carry elastically with an extra strap underneath?",
+  "What is the elastic limit load at dawn in the Arctic?",
+  "What is the elastic limit load with the plates twisted?",
+  "What is the elastic limit load when the glue is barely there?",
+  "What is the elastic limit load with the adhesive in two layers?",
+  "What is the elastic limit load of a ring joint?",
+  "What is the elastic limit load at sea level versus orbit?",
+  "Pretend the overlap shrank. What is the elastic limit load?",
+  "What is the elastic limit load with the skins crimped?",
+];
+/** Questions of the joint worked as people put them, and its own statement said again with the question. */
+const ASKED = [
+  "What's the elastic limit load, please?",
+  "Can you tell me the elastic limit load again?",
+  "I need the elastic limit load for my report.",
+  "How much can the joint take before the adhesive goes plastic?",
+  "At what load does the glue begin to yield?",
+  "What load makes the adhesive yield first?",
+  "Is the joint safe at this load?",
+  "How close are we to the elastic limit?",
+  "What is the maximum shear stress in the adhesive and where does it occur?",
+  "How big is the peak adhesive shear?",
+  "Give me the highest shear stress in the bond.",
+  "Which end of the overlap is the most stressed?",
+  "What is the breaking load of this joint?",
+  "How many newtons per millimetre can it carry?",
+  "How far below the limit are we?",
+  "Could it carry more?",
+  "Does any part of the bond yield?",
+  "What would you say is the weakest place in the joint?",
+  "What is the ratio of the peak to the average shear stress?",
+  "How much of the load has moved to the other plate by the middle?",
+  "What is the shear stress halfway along?",
+  "Show me the results.",
+  "Summarise the result in one sentence.",
+  "What failure load do you predict for the joint shown?",
+  "What are the assumptions?",
+  "What does the elastic limit mean here?",
+  "Remind me what the peak was.",
+  "Thanks, and what is the failure load?",
+  "Hi, what's the maximum load per unit width that keeps the adhesive elastic?",
+  "What is the reserve factor?",
+  "What's the elastic limit load for this stepped joint as solved?",
+  "Is the shear stress uniform along the bond?",
+  "Why is the shear higher at the ends?",
+  "Explain the elastic limit load to me.",
+  "What is the elastic limit load in pounds per inch?",
+  "How strong is it?",
+  "What will fail first, the adhesive or the plates?",
+  "What tension per millimetre of width will start the glue yielding?",
+  "How heavily can I load this joint before it stops being elastic?",
+  "What is the biggest pull it can take without permanent deformation?",
+  "At which location is the adhesive under the most shear?",
+  "Where should I expect failure to begin?",
+  "Is there any reserve left at the present load?",
+  "By how much could I raise the load before yielding?",
+  "Tell me the largest adhesive stress and which step it is in.",
+  "Does the bond stay elastic all the way along?",
+  "What fraction of the elastic limit is the applied load?",
+  "How is the load shared between the steps?",
+  "Which of the four steps is most heavily loaded?",
+  "What does the shear look like in the middle of the overlap?",
+  "What is the lowest shear stress in the bond?",
+  "Would you trust this joint at the stated load?",
+  "Give the elastic limit load and the margin of safety.",
+  "What is the ultimate load of the bond?",
+  "How much force is left in the left laminate after the second step?",
+  "What is the shear stress in the film adhesive at the end of the overlap?",
+  "Our stress engineer asks for the elastic limit load of the joint.",
+  "Roughly how much load can it carry?",
+  "What's the limiting load, and what limits it?",
+  "What load corresponds to first yield of the adhesive?",
+  "How does the peak shear compare with the adhesive's strength?",
+  "is it ok at this load",
+  "whats the max shear and where",
+  "wats the elastic limt load",
+  "max load before the glue yeilds?",
+  "Could you double-check the elastic limit load?",
+  "Please report the joint's elastic limit as a load per unit width.",
+  "How hard can we pull on it before the glue gives up?",
+  "What's the most load the bond tolerates elastically?",
+  "Which end is more critical and why?",
+  "What load would put the adhesive right at its limit?",
+  "What is the governing load of the joint?",
+  "Does the adhesive survive 250 N/mm?",
+  "How many times the applied load is the elastic limit?",
+  "Can I quote 386 N/mm as the elastic limit?",
+  "Where does the highest shear show up along the overlap?",
+  "What does the bond see at the end of step 1?",
+  "What's the difference between the elastic limit and the failure load?",
+  "Is the elastic limit load higher than the applied load?",
+  "What is the shear in the glue where the overlap begins?",
+  "Which adherend carries most of the load in the middle?",
+  "How comfortable is the margin at this load?",
+  "I'm writing the stress report, what elastic limit load do I put in?",
+  "For the joint above, what is the elastic limit load?",
+  "With the numbers I gave you, what load does it fail at?",
+  "At what running load does plasticity set in?",
+  "What is the elastic limit load of the joint I described?",
+  "In plain words, how strong is this bond?",
+  "Based on the results, what load is allowed?",
+  "What load can the joint sustain while staying elastic?",
+  "What's the critical load for the adhesive in this configuration?",
+  "How is the elastic limit load worked out?",
+  "Which load brings the adhesive to its yield stress?",
+  "How far can I go with the load?",
+  "What is the allowable running load if I want no yielding?",
+  "What does the calculation say about the elastic limit?",
+  "Where does the adhesive work hardest, and how hard?",
+  "What load level triggers yielding in the bond?",
+  "Is the glue anywhere near its strength?",
+  "How evenly is the shear spread along the bond?",
+  "What is the safety margin against yielding?",
+  "What is the peak shear stress for the current inputs?",
+  "How many N/mm until the bond yields?",
+  "What would make it fail?",
+  "Just give me the number: elastic limit load.",
+  "What is the largest load for which the adhesive behaves linearly?",
+  "What's the shear at the free end of the overlap?",
+  "Elastic limit load?",
+  "Remember the joint from before? What was its elastic limit load?",
+  "In MPa, what is the highest adhesive shear?",
+  "What percentage of its strength is the adhesive using at the peak?",
+  "Two laminates of 60 GPa are bonded over 4 steps of 8 mm with a film adhesive 0.15 mm thick, G = 700 MPa, shear strength 35 MPa. The load is 250 N/mm. What is the elastic limit load?",
+  "The left laminate and the right laminate, E = 60 GPa, are joined by a stepped lap of 4 steps. The film adhesive is 0.15 mm thick and its shear modulus is 700 MPa. What is the elastic limit load?",
+  "I have a stepped lap joint with a 32 mm overlap, a bondline of 0.15 mm and a load of 250 N/mm. What is the peak shear stress?",
+  "A 32 mm stepped lap joint carries 250 N/mm. What load would make the adhesive yield?",
+  "What is the peak shear stress at 250 N/mm with a 0.15 mm bondline and a 32 mm overlap?",
+];
+const THIS = [
+  "What is the peak shear stress?",
+  "What is the elastic limit load?",
+  "Is it still elastic at this load?",
+  "Where is the shear stress highest?",
+  "What is the shear stress at the end of step 2?",
+  "What force does each adherend carry?",
+  "What is the peak shear stress at 250 N/mm?",
+  "What is the peak shear stress with a bondline of 0.15 mm?",
+  "What is the elastic limit load with 4 steps?",
+  "What is the largest shear stress with an 8 mm step?",
+  "What is the peak shear stress with the film adhesive?",
+  "What is the largest shear stress with a film adhesive?",
+  "What is the elastic limit load with a 32 mm overlap?",
+  "What is the shear stress at 12 mm from the start?",
+  "What is the shear at x = 4 mm?",
+  "What is the shear stress at the middle of step 3?",
+  "How much load can it carry before the adhesive yields?",
+  "How much load can it carry without failing?",
+  "What load can it carry without exceeding its elastic limit?",
+  "Is the peak below 35 MPa?",
+  "What happens if the adhesive yields?",
+  "Which step carries more load?",
+  "What is the margin at 250 N/mm?",
+  "How much compression can it take?",
+  "What is the load in each adherend at the end of the second step?",
+  "How does the peak shear change with a thicker bondline?",
+  "Why is the peak shear lower with a thicker bondline?",
+  "How long should the overlap be?",
+  "What is the average shear stress?",
+  "What is the peak shear stress if the shear strength is 35 MPa?",
+  "What does it leave out?",
+  "What is the peak shear stress at the elastic limit load?",
+  "Will it break at this load?",
+  "What share of the load does each step pass?",
+  "How thick should the glue be?",
+  "Does the joint hold?",
+  "What is the shear stress with G = 700 MPa?",
+  "How much would it carry in tension?",
+  "Where along the bond is it lowest?",
+  "What is the peak shear at 0.25 kN/mm?",
+  "What is the peak shear at 1428 lb/in?",
+  "Does it stay elastic at 500 N/mm?",
+];
+/** A load named where the answer is a load, or compares it: answered at that load, not read as another joint. */
+const COMPARED = /\b(?:limit|elastic)\b.*(?:500 N|twice the load)/;
+
+test("a question of another joint is told which joint was worked, with no number of its answer", () => {
+  for (const question of ANOTHER) {
+    if (COMPARED.test(question)) continue;
+    const found = said(question);
+    assert.ok(found, question);
+    assert.equal(found.kind, "help", question);
+    assert.match(found.lines.join(" "), /The joint worked: a single lap of 4 steps, overlap 32 mm, bondline 0\.15 mm, load 250 N\/mm\./, question);
+    assert.doesNotMatch(`${found.heading} ${found.lines.join(" ")}`, /22\.66|386\.1/, question);
+  }
+});
+
+test("a question of this joint, or one that states its own values back, is answered as before", () => {
+  for (const question of THIS) assert.equal(said(question), null, question);
+});
+
+test("the page's answer is the refusal where it is given the joint, and the case is named with what was worked", () => {
+  const answer = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", LAP.joint);
+  assert.equal(answer.heading, "This result is for an overlap of 32 mm");
+  assert.equal(answer.lines[0], "Nothing here is worked for an overlap of 64 mm, so no number on the page answers that.");
+  assert.equal(jointAnswer("limit", LAP.report, "What is the elastic limit load with six steps?", LAP.joint).heading, "This result is for 4 steps");
+  assert.match(jointAnswer("peak", LAP.report, "What is the peak shear stress?", LAP.joint).heading, /^22\.66 MPa/);
+});
+
+test("a double lap and a doubler know their own kind", () => {
+  const double = held("double-lap"), doubler = held("doubler");
+  assert.equal(said("What is the peak shear stress of the double lap?", double), null);
+  assert.ok(said("What is the peak shear stress if it is a single lap?", double));
+  assert.ok(said("What is the peak shear stress if it is a double lap?", doubler));
+});
+
+test("a plan that only answers is held to the message; one that changes the joint has read the case itself", () => {
+  const answer = [{ tool: "answer" }], ask = "What is the peak shear stress if the overlap is 64 mm?", short = "What is the peak shear stress?";
+  assert.ok(plannedElsewhere(answer, "peak", LAP.joint, short, ask)); // the plan's step left the case out
+  assert.equal(plannedElsewhere([{ tool: "describe" }, ...answer], "peak", LAP.joint, short, ask), null);
+  assert.equal(plannedElsewhere(answer, "limit", LAP.joint, "Does it stay elastic at 500 N/mm?", "Does it stay elastic at 500 N/mm?"), null);
+  assert.equal(plannedElsewhere([...answer, ...answer], "peak", LAP.joint, short, "What is the peak shear stress, and does it stay elastic at 500 N/mm?"), null);
+});
+
+test("every answer read from the result says which joint was solved; a refusal and what is left out say nothing of it", () => {
+  const line = "Solved for: a single lap of 4 steps, overlap 32 mm, bondline 0.15 mm, load 250 N/mm.", answer = jointAnswer("limit", LAP.report, "What is the elastic limit load?", LAP.joint);
+  assert.equal(withSolved(answer, LAP.joint).lines.at(-1), line);
+  const refused = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", LAP.joint), outside = jointAnswer("outside", LAP.report, "What is the peel stress?", LAP.joint);
+  assert.equal(withSolved(refused, LAP.joint), refused);
+  assert.equal(withSolved(outside, LAP.joint), outside);
+  assert.equal(withSolved(answer, undefined), answer);
+});
+
+test("a joint described in words alone is not answered from the one worked, and the words not read are said (amendment 56)", () => {
+  for (const question of DESCRIBED) {
+    const found = said(question);
+    assert.ok(found, question);
+    assert.equal(found.kind, "help", question);
+    assert.doesNotMatch(`${found.heading} ${found.lines.join(" ")}`, /22\.66|386\.1/, question);
+  }
+  const lines = said("What is the elastic limit load of a tubular joint?")!.lines;
+  assert.equal(lines[0], "“tubular” could not be read as part of a question about the joint worked, so no number is given: it may describe another joint.");
+  assert.match(lines[2], /^If you mean this joint, ask again without that word\./);
+});
+
+test("a question of the joint worked keeps its answer however it is put, with its own values said back", () => {
+  for (const question of ASKED) assert.equal(said(question), null, question);
+});
+
+test("a value said back beside another size's name is another joint", () => {
+  for (const question of ["What is the peak shear stress with a 32 mm bondline?", "What is the peak shear stress with a 0.15 mm overlap?", "What is the elastic limit load with 8 steps of 8 mm?"]) assert.ok(said(question), question);
+});
+
+test("the joint's own kind is no other: a doubler is a patch, a double lap has straps", () => {
+  assert.equal(said("What load does the patch take?", held("doubler")), null);
+  assert.equal(said("What is the peak shear stress under each strap?", held("double-lap")), null);
+  assert.ok(said("What is the elastic limit load for a strap joint?"));
+});

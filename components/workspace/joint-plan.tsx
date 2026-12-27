@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { analyzeJoint, casesJoint, checkJoint, compareJoint, readJointCheckAsk, reportJointPlanStep, StudioError } from "@/lib/studio-api";
 import { planCount, type StepView } from "@/lib/plan-steps";
-import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, withMiddle, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, plannedElsewhere, withMiddle, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { besideOf, cardMethod, formOf, jointWorked, stillWorked, type JointWorked } from "@/lib/joint-card";
 import { comparedMethod, jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCasesView, readCasesAsk, sameCases, togetherView, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
@@ -94,6 +94,8 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       const form = formOf(step.change?.form), kept = talk ? { worked: jointWorked(answer) } : {};
       const ended = (found: JointSaid, prose: PlanAnswer["prose"] = null, said = talk ? found : withUsed(found, joint, answer.report)) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: talk || said.kind !== "answer" || said.asks === "outside" ? said.lines : [FACTOR_NOT_COUNTED, ...said.lines], note: null,
         ...(talk ? { question, asks, form, prose } : {}) }, kept);
+      const elsewhere = plannedElsewhere(plan.steps, asks, joint, question, plan.ask); // a case the message names and the plan left out (amendment 55)
+      if (elsewhere) { ended(elsewhere); continue; }
       if (asks === "place") { // asked of the engine at that place, on the joint the plan left
         answered(onFlow, step.n, RUNNING);
         void askAtPlace(apiBaseUrl, joint, question).then(ended);

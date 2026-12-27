@@ -5,8 +5,9 @@
 import { askedLevel, levelWords, quantitiesIn, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
+import { jointOtherCase, jointOtherCaseLines } from "./joint-other-case";
 import { shown, unitText } from "./repair";
-import { bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
+import { bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointTable, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -851,10 +852,29 @@ function otherStress(message: string, report: JointReport, twoLoads: boolean): s
   return chosen;
 }
 
+/** What is said of a question that names another case than the joint its answer would be read from (`joint`, amendment 55); null where it names
+ * none, or asks what the calculation leaves out. `sweep`: it asks how the answer goes with a length or a thickness. */
+export function jointElsewhere(asks: JointQuestion | undefined, joint: JointTable, question: string, sweep = false): JointSaid | null {
+  if (asks === "outside" || !question.trim()) return null;
+  const other = jointOtherCase(question, joint, { asks, sweep: sweep || /^\s*(?:so\s+|and\s+|but\s+)?(?:why|how come|explain)\b|\bexplain (?:why|how)\b/i.test(question) });
+  return other ? { kind: "help", ...jointOtherCaseLines(other, joint) } : null;
+}
+
+/** The same of a plan that only answers, whose question states a case its steps never made (`plan.ask` and each step's own question). A plan that
+ * changes, compares or checks the joint has read the case itself. */
+export function plannedElsewhere(steps: readonly { tool: string }[], asks: JointQuestion | undefined, joint: JointTable, question: string, ask: string): JointSaid | null {
+  if (!steps.every((s) => s.tool === "answer")) return null;
+  // among several answers the message's own load may belong to another of them, so only this step's words hold a load against it
+  return jointElsewhere(asks, joint, question) ?? (ask === question ? null : jointElsewhere(steps.length > 1 ? "limit" : asks, joint, ask));
+}
+
 /** A stress the question chooses is not worked here yet: every load of the answer is the one at the joint's own strengths, and given in its
  * place it reads too high, and a Yes says it of another limit (ADR-0184 amendment 51). When the joint fails is answered as before, with a
  * line of what it is not where the question names a part's stress too. */
-export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
+export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = "", joint?: JointTable): JointSaid {
+  // a question of another joint is not answered from this one; one of the adherends' own stress is answered with no number of it
+  const elsewhere = report && joint && !(asks === "peak" && asksAdherendStress(question, report)) ? jointElsewhere(asks, joint, question) : null;
+  if (elsewhere) return elsewhere;
   const loads = asks === "limit" || asks === "combined" || asks === "design" || ((asks === "failure" || asks === "breaks" || asks === "yielded" || asks === "whole") && /\bloads?\b|\bforce\b|\bcarr(?:y|ies)\b|\btake\b|\bhold\b|\bhow\s+much\b/i.test(question));
   const named = report && loads ? otherStress(question, report, asks === "combined") : null;
   if (!report || !named) return workedAnswer(asks, report, question);
