@@ -1,0 +1,1 @@
+Fixed: on the plate's page, a pressure, a move, a turn or a hold said of only a part of a face or an edge ("clamp the lower third of the left edge") is asked about; it was put on the whole of it with no word of it (ADR-0101 amendment 20).
