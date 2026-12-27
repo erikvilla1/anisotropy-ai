@@ -333,7 +333,7 @@ def test_a_row_that_takes_no_load_fails_nothing_and_a_hole_out_of_the_plate_is_r
 
 
 def test_little_plate_beside_the_holes_is_said_and_none_is_refused():
-    table = one_row(layout={"width": 160.0, "pitch": 40.0, "edge_distance": 24.0, "side_distance": 9.0}, rows=[{"bolts": 4}])
+    table = one_row(layout={"width": 138.0, "pitch": 40.0, "edge_distance": 24.0, "side_distance": 9.0}, rows=[{"bolts": 4}])
     report = answer(table)
     assert report["at_most"] and [entry["mode"] for entry in report["unchecked"]] == ["side"] and report["not_checked"] == ["the plate breaking out at its side"]
     assert "unchecked" not in answer(one_row(layout={"width": 160.0, "pitch": 40.0, "edge_distance": 24.0, "side_distance": 20.0}, rows=[{"bolts": 4}]))

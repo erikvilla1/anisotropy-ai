@@ -93,7 +93,7 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
     count = len(joint.rows)
     if count > 1:
         add("rows.count", "number of rows", count, [count - 1, count + 1])
-    if joint.counted and len(set(joint.across)) == 1 and joint.strip == joint.layout.get("width"):
+    if joint.counted and len(set(joint.across)) == 1 and joint.strip == joint.layout.get("width") and joint.settled.width is None:  # else another bolt makes the joint wider
         across = joint.across[0]
         add("rows.all.bolts", "bolts across", across, [value for value in (across - 1, across + 1) if 1 <= value <= MAX_ACROSS])
 
@@ -240,6 +240,8 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         out["until"] = until
     if report.get("one_line"):
         out["one_line"] = True
+    if "taken" in report.get("settled", {}):
+        out["width_taken"] = report["settled"]["taken"]
     if path == "layout.pitch":
         over = (table.get("layout") or {}).get("width") or loads.get("width")
         if over:

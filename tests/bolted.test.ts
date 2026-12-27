@@ -1,13 +1,16 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize, FACTOR_MISSED } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, takenAcross, type BoltedAsks, type BoltedTable, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize, FACTOR_MISSED, boltedMethod, TAKEN_FOR_GRANTED } from "../lib/bolted";
 import { improveView } from "../lib/improve";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
 import { bannedIn } from "../lib/studio-copy";
 import { readBoltedApproval, readPlanOutput } from "../lib/studio-api";
+
+/** What stands in every yes (ADR-0236 amendment 14), for one row. */
+const ONLY_IF = " if the row is straight, the bolts' plain shank is sheared, the holes are round and close and the load is steady";
 
 // ADR-0236: a bolted joint's answer in words, bars and rows, from the engine's own reports (api/tests/test_bolted_planner.py writes them)
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/planner/bolted-${name}.json`, import.meta.url), "utf-8"));
@@ -219,7 +222,7 @@ test("a failure load with shear-out not checked is only the most the joint can c
   // a yes is never given on what is not checked, and a no always is
   const loaded = (load: number): BoltedReport => ({ ...report, at: { load, what: "applied" }, failure: { ...failure, margin: failure.load / load - 1 }, unchecked: report.unchecked!.map((u) => ({ ...u, needed: 100 })) });
   const holds = boltedSaid("failure", loaded(failure.load / 2), ENDS.bolted, "Does it hold?"), breaks = boltedSaid("failure", loaded(failure.load / 2), ENDS.bolted, "Will it fail?"), margin = boltedSaid("failure", loaded(failure.load / 2), ENDS.bolted, "What is the margin of safety?");
-  assert.match(holds.lead, /^What is checked carries your [\d,.]+ N\/mm with no factor of safety applied, but not everything is checked$/);
+  assert.match(holds.lead, /^What is checked carries your [\d,.]+ N\/mm with no factor of safety applied if the row is straight, .*, but not everything is checked$/);
   assert.equal(breaks.lead, holds.lead);
   assert.ok(holds.rest.includes("It carries your load with no factor of safety applied only if the shear strength of the plate the load comes in through is at least 100 MPa."));
   assert.match(margin.lead, /^The margin of safety is at most 1 at your /);
@@ -246,8 +249,8 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   assert.equal(short.rest[0], "Without the factor of safety it is 0.2.");
   assert.equal(says(0.2, "Does it keep a safety factor of 1.5?").lead, short.lead);
   assert.equal(says(0.2, "Will it fail?").lead, "It does not keep the factor of safety of 1.5 at your 200 N/mm");
-  assert.equal(says(2, "Does it hold?").lead, "With the factor of safety of 1.5, it carries your 200 N/mm");
-  assert.equal(says(2, "Will it fail?").lead, "With the factor of safety of 1.5, it carries your 200 N/mm");
+  assert.equal(says(2, "Does it hold?").lead, "With the factor of safety of 1.5, it carries your 200 N/mm" + ONLY_IF);
+  assert.equal(says(2, "Will it fail?").lead, "With the factor of safety of 1.5, it carries your 200 N/mm" + ONLY_IF);
   assert.equal(says(-0.5, "Does it hold?").lead, "No, it fails before your 200 N/mm");
   assert.equal(says(2, "What is the margin of safety?").lead, "The margin of safety is 1 at your 200 N/mm with the factor of safety of 1.5");
   // a factor kept exactly is kept, and so is a load carried exactly: the last digit of a sum decides nothing
@@ -259,7 +262,7 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   for (const said of boltedAnswers(["failure", "modes"], at(0.2), ENDS.bolted, ["What load does it fail at?", "What fails first?"])) assert.match(all(said), /does not keep it/);
   // where something is not checked there is no yes, a no stands, and what the load needs is said with its factor
   const open = says(2, "Does it hold?", 1.5, true), no = says(0.2, "Does it hold?", 1.5, true);
-  assert.equal(open.lead, "What is checked carries your 200 N/mm with the factor of safety of 1.5, but not everything is checked");
+  assert.equal(open.lead, "What is checked carries your 200 N/mm with the factor of safety of 1.5" + ONLY_IF + ", but not everything is checked");
   assert.ok(open.rest.includes("The margin of safety is at most 1 with the factor of safety of 1.5.") && open.rest.includes("Without the factor of safety it is at most 2."));
   assert.match(all(open), /It carries your load with the factor of safety of 1\.5 only if/);
   assert.doesNotMatch(all(no), /only if/);
@@ -272,11 +275,11 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   assert.ok(all(boltedSaid("failure", { ...at(2), at: null, failure: { ...failure, load: 600, margin: undefined }, safety: { factor: 1.5, allows: 400 } }, ENDS.bolted, "What load can it take?")).includes("With the factor of safety of 1.5 that allows 400 N/mm."));
   assert.match(all(boltedSaid("failure", { ...at(2, 1), at: null, failure: { ...failure, load: 600, margin: undefined } }, ENDS.bolted, "What load can it take?", "factor")), /Part of what you wrote is not counted in this load\./);
   // no factor: that there is none stands first, so one that was named and missed shows; there is never a plain yes, whatever was read
-  assert.equal(says(0.2, "Does it hold?", 1).lead, "With no factor of safety applied, it carries your 200 N/mm");
+  assert.equal(says(0.2, "Does it hold?", 1).lead, "With no factor of safety applied, it carries your 200 N/mm" + ONLY_IF);
   for (const uncounted of [false, "factor", "value", "both"] as const) for (const open of [false, true]) for (const factor of [1, 1.5]) for (const margin of [-0.5, 0.2, 2]) for (const question of ["Does it hold?", "Is it safe?", "Will it fail?", "Can it carry this load?", "What is the margin of safety?", ""])
     for (const asks of ["failure", "modes", "whole"] as const) for (const line of all(boltedSaid(asks, at(margin, factor, open), ENDS.bolted, question, uncounted)).split("\n")) {
       assert.doesNotMatch(line, /^(?:Yes|No), it (?:carries|holds)/);
-      if (/\bcarries your\b/.test(line)) assert.ok(!uncounted && /with (?:the|no) factor of safety/i.test(line), line);
+      if (/\bcarries your\b/.test(line)) assert.ok(!uncounted && /with (?:the|no) factor of safety/i.test(line) && / if /.test(line), line);
     }
   // part of the message not counted: the margin, what it was worked with, and no word on whether it holds
   const nothing = "The margin of safety is 0.6 at your 200 N/mm with no factor of safety applied, but part of what you wrote is not counted";
@@ -311,7 +314,7 @@ test("a factor of safety is part of the answer, and one the answer does not coun
 
 test("a size and a design found for a load say the factor of safety on it, or that none is counted, and loads compared say it is not in them", () => {
   const report = ENDS.report!, size: BoltedSize = { kind: "size", path: "bolt.diameter", unit: "mm", load: 25000, load_unit: "N", value: 10.93, sense: "least", stated: 12, first: "shear of the bolts", assumed_row: false, rows: [{ value: 10.93, failure: { load: 37500, words: "shear of the bolts" } }], rules_missed: [] };
-  assert.equal(boltedSizeView({ ...size, factor: 1.5 }, report)!.lead, "The bolt diameter has to be at least 10.93 mm to carry the 25,000 N with the factor of safety of 1.5");
+  assert.equal(boltedSizeView({ ...size, factor: 1.5 }, report)!.lead, "The bolt diameter has to be at least 10.93 mm to carry the 25,000 N with the factor of safety of 1.5" + ONLY_IF);
   const none = boltedSizeView(size, report, "factor")!;
   assert.equal(none.lead, "The bolt diameter comes to at least 10.93 mm for the 25,000 N with no factor of safety applied, but part of what you wrote is not counted");
   assert.ok(none.rest.includes("You gave 12 mm. Part of what you wrote is not counted, so whether that is enough is not said."));
@@ -393,9 +396,9 @@ test("under a total force joints are compared by the force they fail at, and a s
   const size: BoltedSize = { kind: "size", path: "layout.pitch", value: 36.125, unit: "mm", sense: "least", stated: 40, first: "tension across the holes", load: 15000, load_unit: "N", assumed_row: false, one_line: true, until: 300, rules_missed: [],
     rows: [{ value: 28.9, failure: { load: 11146, words: "tension across the holes" } }, { value: 36.125, failure: { load: 15000, words: "tension across the holes" }, at_most: true }] };
   const said = boltedSizeView(size, report)!;
-  assert.match(said.lead, /has to be at least 36\.13 mm to carry the 15,000 N with no factor of safety applied$/);
+  assert.match(said.lead, /has to be at least 36\.13 mm to carry the 15,000 N with no factor of safety applied if the row is straight, /);
   assert.ok(said.rest.includes("Above 300 mm it fails again.") && said.rest.some((line) => line.includes("one line of bolts")));
-  assert.ok(said.rest.includes("The 40 mm you gave is enough with no factor of safety applied.") && boltedSizeView({ ...size, stated: 310 }, report)!.rest.includes("The 310 mm you gave is not enough."));
+  assert.ok(said.rest.includes("The 40 mm you gave is enough with no factor of safety applied, if that holds.") && boltedSizeView({ ...size, stated: 310 }, report)!.rest.includes("The 310 mm you gave is not enough."));
   assert.equal(said.table.rows[1].cells[1], "≤ 15,000");
 });
 
@@ -406,9 +409,9 @@ test("the question's own words choose the stress that leads, and a yes or a no c
   assert.match(of("What is the shear stress in the bolts?").lead, /^The shear stress in each bolt is [\d.]+ MPa$/);
   assert.match(of("What are the stresses?").lead, /^The largest stress at a hole is /);
   const loaded = { ...report, at: { load: 100, what: "applied" as const }, failure: { ...report.failure!, margin: 0.4 } }, said = (question: string, margin = 0.4) => boltedSaid("failure", { ...loaded, failure: { ...loaded.failure, margin } }, ROW.bolted, question).lead;
-  assert.equal(said("Can it carry this load?"), "With no factor of safety applied, it carries your 100 N/mm");
+  assert.equal(said("Can it carry this load?"), "With no factor of safety applied, it carries your 100 N/mm" + ONLY_IF);
   assert.equal(said("Can it carry this load?", -0.2), "No, it fails before your 100 N/mm");
-  assert.equal(said("Does it fail at this load?"), "With no factor of safety applied, it carries your 100 N/mm");
+  assert.equal(said("Does it fail at this load?"), "With no factor of safety applied, it carries your 100 N/mm" + ONLY_IF);
   assert.equal(said("Does it fail at this load?", -0.2), "Yes, it fails before your 100 N/mm");
   assert.match(said("Which hole is critical and what is its margin?"), /^The joint fails at /);
 });
@@ -447,24 +450,60 @@ test("a shear-out load worked without the last holes says so beside the number, 
   for (const line of [...all(open), ...modeBars(open).flatMap((b) => [b.words, b.left])]) assert.deepEqual(bannedIn(line), [], line);
 });
 
+test("a width or a number of bolts nobody stated is said beside the answer, worked from the spacing and the sides where they are known", () => {
+  const { bolted, report } = approved("width"), r = report!, across = (settled: BoltedReport["settled"], layout: object, bolts?: number) => takenAcross({ ...bolted, layout, rows: [{ bolts }] } as BoltedTable, { ...r, settled });
+  assert.ok(Math.abs(r.failure!.force! / r.failure!.load - 100) < 1e-9 && r.settled!.width === 100, "60 mm and twice 20 mm");
+  assert.ok(Math.abs(r.failure!.margin! + 1 / 9) < 1e-9, "two 10 mm holes in 100 x 2 mm of 100 MPa carry 16 kN of the 18 kN");
+  assert.equal(boltedSaid("failure", r, bolted, "Does it hold?").lead, "No, it fails before your 180 N/mm (18,000 N in all)");
+  const said = "The joint is 100 mm wide: 2 bolts at 60 mm, with 20 mm on both sides.";
+  for (const asks of ["failure", "modes"] as const) assert.ok(boltedSaid(asks, r, bolted).rest.includes(said), asks);
+  assert.deepEqual(boltedValues(bolted, r).filter((v) => /^Width/.test(v.is)), [{ is: "Width of the joint", value: "100 mm, from the spacing and the sides" }]);
+  assert.equal(across({ bolts: 2 }, { pitch: 60, width: 100, side_distance: 20 })!.said, "Each row has 2 bolts: one every 60 mm across the 100 mm, with 20 mm on both sides.");
+  assert.match(across({ taken: 120 }, { pitch: 60 }, 2)!.said, /so 120 mm is used: 2 bolts at 60 mm\. A narrower joint is weaker\.$/);
+  assert.equal(across(undefined, { pitch: 60, width: 100 })!.said, "No number of bolts across the 100 mm was read from what you wrote, so one every 60 mm is used.");
+  // an answer kept from before the width was worked: what it used, and what it should have been
+  assert.match(across(undefined, { pitch: 60, side_distance: 20 }, 2)!.said, /so 120 mm is used: 2 bolts at 60 mm\. With 20 mm on both sides it is 100 mm: state the width for that joint\.$/);
+  for (const [layout, bolts] of [[{ pitch: 60, width: 100 }, 2], [{ pitch: 60 }, undefined], [{ pitch: 60 }, 1], [{ width: 100 }, 2]] as const) assert.equal(across(undefined, layout, bolts), null);
+  for (const line of [said, across({ bolts: 2 }, { pitch: 60, width: 100, side_distance: 20 })!.said, across({ taken: 120 }, { pitch: 60 }, 2)!.value]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("a width nobody stated is never a sure yes, and every yes says what it stands on (ADR-0236 amendment 14)", () => {
+  const { bolted, report } = approved("width"), r = { ...report!, settled: { taken: 120 }, failure: { ...report!.failure!, margin: 0.111 } }, all = (s: { lead: string; second: string | null; rest: string[] }) => [s.lead, s.second ?? "", ...s.rest].join("\n");
+  const asked = (question: string, over: Partial<BoltedReport> = {}, uncounted: Parameters<typeof boltedSaid>[4] = false) => boltedSaid("failure", { ...r, ...over }, bolted, question, uncounted);
+  assert.equal(asked("Does it hold?").lead, "With no factor of safety applied, it carries your 180 N/mm (18,000 N in all) if the joint is 120 mm wide, the row is straight, the bolts' plain shank is sheared, the holes are round and close and the load is steady");
+  assert.match(asked("What is the margin of safety?").lead, /^The margin of safety is 0\.111 at your .* with no factor of safety applied if the joint is 120 mm wide$/);
+  assert.match(asked("Does it hold?", {}, "value").lead, / if the joint is 120 mm wide, but part of what you wrote is not counted$/);
+  assert.match(all(asked("")), /the margin of safety is 0\.111 with no factor of safety applied if the joint is 120 mm wide\./);
+  const open = asked("Does it hold?", { at_most: true, unchecked: [{ mode: "bolt_shear", member: null, wants: [], kept: false, needed: 100 }], not_checked: ["shear of the bolts"], asks: ["the bolts' shear strength"] });
+  assert.match(open.lead, /^What is checked carries .* if the joint is 120 mm wide, .*, but not everything is checked$/);
+  assert.match(all(open), /It carries your load with no factor of safety applied only if the joint is 120 mm wide and the bolts' shear strength is at least 100 MPa\./);
+  assert.doesNotMatch(asked("Does it hold?", { settled: { width: 120 } }).lead, /mm wide/);
+  assert.doesNotMatch(asked("Does it hold?", { failure: { ...r.failure, margin: -0.2 } }).lead, / if /);
+  const size: BoltedSize = { kind: "size", path: "bolt.diameter", unit: "mm", load: 18000, load_unit: "N", value: 9, sense: "least", stated: 10, first: "shear of the bolts", assumed_row: false, rows: [{ value: 9, failure: { load: 18000, words: "shear of the bolts" } }], rules_missed: [], width_taken: 120 };
+  assert.match(boltedSizeView(size, r)!.lead, /at least 9 mm to carry the 18,000 N with no factor of safety applied if the joint is 120 mm wide, the row is straight, /);
+  // several rows are straight one by one; a joint of one bolt has none to be out of line
+  assert.match(asked("Does it hold?", { rows: [r.rows[0], r.rows[0]] }).lead, /the rows are straight/);
+  assert.doesNotMatch(asked("Does it hold?", { rows: [{ ...r.rows[0], bolts: 1 }], strip: { ...r.strip, whole: true } }).lead, /straight/);
+});
+
 test("a size found from the load is said first, with what decides it and the size beside it (ADR-0236 amendment 4)", () => {
   const report = ROW.report!, size = (over: Partial<BoltedSize>): BoltedSize => ({ kind: "size", path: "bolt.diameter", value: 9.874, unit: "mm", sense: "least", stated: null, first: "shear of the bolts", load: 250, load_unit: "N/mm",
     assumed_row: false, rows: [{ value: 7.9, failure: { load: 160, words: "shear of the bolts" } }, { value: 9.874, failure: { load: 250, words: "shear of the bolts" } }], rules_missed: [], ...over });
   const pin = boltedSizeView(size({}), report)!;
-  assert.equal(pin.lead, "The bolt diameter has to be at least 9.874 mm to carry the 250 N/mm with no factor of safety applied");
+  assert.equal(pin.lead, "The bolt diameter has to be at least 9.874 mm to carry the 250 N/mm with no factor of safety applied" + ONLY_IF);
   assert.equal(pin.second, "What decides it is shear of the bolts.");
   assert.match(boltedSizeView(size({ stated: 8 }), report)!.rest[1], /^The 8 mm you gave is not enough\.$/);
   const pitch = boltedSizeView(size({ path: "layout.pitch", sense: "most", value: 45, over: 500, bolts: 12 }), report)!;
-  assert.equal(pitch.lead, "The spacing across the load may be at most 45 mm to carry the 250 N/mm with no factor of safety applied");
+  assert.equal(pitch.lead, "The spacing across the load may be at most 45 mm to carry the 250 N/mm with no factor of safety applied" + ONLY_IF);
   assert.match(pitch.rest[1], /12 bolts in each row/);
   const count = boltedSizeView(size({ path: "rows.all.bolts", unit: "", value: 6, assumed_row: true, rows: [{ value: 5, failure: { load: 72000, words: "bearing" } }, { value: 6, failure: { load: 86400, words: "bearing" } }], load: 80000, load_unit: "N" }), report)!;
-  assert.match(count.lead, /^6 bolts (?:in each row )?carry the 80,000 N with no factor of safety applied$/);
+  assert.match(count.lead, /^6 bolts (?:in each row )?carry the 80,000 N with no factor of safety applied if the row is straight, /);
   assert.match(count.second!, /5 would fail at 72,000 N\.$/);
   assert.equal(boltedSizeView(size({ refused: "No value carries that load" }), report), null);
   // past the size found the plate parts between the holes: a stated size beyond that is not enough, and what was not checked is said
   const wide = boltedSizeView(size({ stated: 20, until: 14.5, not_checked: ["each outer plate"], asks: ["the outer plates' thickness"] }), report)!;
   assert.deepEqual(wide.rest, [FACTOR_MISSED, "Each outer plate is not checked. That needs the outer plates' thickness. It may need more than this.", "The 20 mm you gave is not enough.", "Above 14.5 mm it fails again."]);
-  assert.match(boltedSizeView(size({ stated: 12, until: 14.5, not_checked: ["each outer plate"], asks: [] }), report)!.rest[2], /^The 12 mm you gave is enough for what is checked with no factor of safety applied\.$/);
+  assert.match(boltedSizeView(size({ stated: 12, until: 14.5, not_checked: ["each outer plate"], asks: [] }), report)!.rest[2], /^The 12 mm you gave is enough for what is checked with no factor of safety applied, if that holds\.$/);
   const close = boltedSizeView(size({ path: "layout.pitch", sense: "most", value: 40, stated: 13, until: 15.2, over: 50, bolts: null }), report)!;
   assert.deepEqual(close.rest, [FACTOR_MISSED, "The 13 mm you gave is not enough.", "Across 50 mm no whole number of bolts carries it: fewer are too far apart, and more leave too little plate between the holes.", "Below 15.2 mm it fails again."]);
   assert.deepEqual(boltedSizeView(size({ assumptions: ["No width is stated, so every load is a total force and the net section is not worked.", "The bolts in one row share its load equally."] }), report)!.rest,
@@ -480,4 +519,10 @@ test("each modulus is listed in its own unit, and a strength in the strengths', 
   }
   assert.equal(listed("US")["Bolts: modulus"], "29 Msi"); // was "29 ksi", a thousandth of it
   assert.equal(listed("US")["Bolts: shear strength"], "95 ksi");
+});
+
+test("every bolted answer says what it takes for granted, so a wording that is missed is never silent", () => {
+  const views = [DESIGN.report!, FORCE.report!].map(boltedMethod);
+  for (const said of views) for (const words of ["straight rows, not staggered", "plain shank, not their thread", "round holes", "plates that touch", "one steady load", "every bolt whole", "each plate of one thickness", "applied once", "through the middle of the bolts", "room temperature"]) assert.ok(said.includes(words), words);
+  assert.equal(bannedIn(TAKEN_FOR_GRANTED).length, 0);
 });

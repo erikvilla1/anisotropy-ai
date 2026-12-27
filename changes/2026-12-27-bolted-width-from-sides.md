@@ -1,0 +1,3 @@
+Fixed: The width of a bolted joint nobody stated is worked from the bolts' spacing, their number and the distance to the sides (two bolts 60 mm apart with 20 mm to each side are in 100 mm, not 120), numbers that cannot all hold are asked about, and so is a number of bolts that nothing settles (ADR-0236 amendment 14).
+Changed: A bolted joint's yes says what it stands on: the width where nobody stated one, straight rows, the bolts' plain shank in shear, round close holes and a steady load (ADR-0236 amendment 14).
+Changed: What a bolted answer takes for granted also names whole bolts that all carry, plates of one thickness, a load applied once through the middle of the bolts, and strengths at room temperature.
