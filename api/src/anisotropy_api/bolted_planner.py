@@ -517,6 +517,15 @@ def _only_what_it_goes_on(sentence: str, start: int, stop: int, part: str) -> bo
     return re.search(_GOES_ON, before[:last.start()], re.I) is not None or _STAYS.match(before, last.end()) is not None
 
 
+def _of_a_part_not_known(sentence: str, name: str) -> bool:
+    """Whether a material is said of a word for a part that this joint has for neither plate, in a piece of the message that names no other: "each strap
+    carries 15 kN, the bracket is titanium now". Which plate that is nobody has said, and the strap beside it is no answer."""
+    for piece in re.split(r"[,;:()]|[.?!](?=\s|$)|\b(?:and|but|while|whereas|then|with)\b", sentence, flags=re.I):
+        if name.lower() in piece.lower() and re.search(rf"(?<![\w-]){material_words._PART_WORDS}(?![\w/-])", piece, re.I) and not material_words.parts_of(piece):
+            return True
+    return False
+
+
 def _parts_changed(sentence: str, table: dict[str, Any], entries: list[dict[str, Any]], carried: Carried = ()) -> dict[str, str]:
     """The parts whose material the sentence's words may change, each with those words: every word that is no plain one (`material_words.named`) is set
     beside each part it is said of and what that part is known to be, and one said of no part beside them all. `carried` are the names that a
@@ -531,6 +540,8 @@ def _parts_changed(sentence: str, table: dict[str, Any], entries: list[dict[str,
         if one.which and any(material_words.is_named(one.name, name) for name in held.values()):
             continue  # "the steel plate", of which there is one: that one is meant
         parts = one.parts
+        if {*held} >= {"inner", "outer"} and _of_a_part_not_known(sentence, one.name):
+            parts = ("inner", "outer")
         if has := [of for name, of in carried if material_words.is_named(one.name, name)]:
             parts = () if one.lost else _beyond(sentence, one, set().union(*has), tuple(held))
             if not parts:
@@ -1136,6 +1147,9 @@ def _one_of(word: str) -> str:
     return word if word == "clevis" else word.removesuffix("s")
 
 
+_SUBJECT = re.compile(r"\s+(?:(?:plates?|parts?)\s+)?(?:is|are|was|were|becomes?|gets?|goes|has|should|will|changes?|stays?|takes?)\b", re.I)  # "the straps stay, the 7050 aluminium is titanium now": of itself, not of the straps
+
+
 def _by_place(sentence: str, table: dict[str, Any]) -> ByPlace:
     """The message by place. A word for what a plate is a part of ("lug") is that plate wherever the joint's own name for it holds the word. Any other name, which
     may be a material's ("7075 aluminium"), is the part only where the message points at it as there already ("the 7075 aluminium", and not "use the 7075
@@ -1163,7 +1177,7 @@ def _by_place(sentence: str, table: dict[str, Any]) -> ByPlace:
     for start, stop in material_words._unplaced(sentence, frozenset()):
         ahead, after = sentence[:start], sentence[stop:]
         own = f"{material_words._SENTENCE.split(ahead)[-1]} {material_words._SENTENCE.split(after, maxsplit=1)[0]}"
-        if re.search(r"\b(?:the|our|this|that)\s+$", ahead, re.I) and not material_words._TAKES.search(ahead) and not material_words.parts_of(own):
+        if re.search(r"\b(?:the|our|this|that)\s+$", ahead, re.I) and not material_words._TAKES.search(ahead) and (not material_words.parts_of(own) or _SUBJECT.match(after) and re.search(r"(?:^|[,;:.?!]|\band|\bbut|\bwhile)\s*(?:the|our|this|that)\s+$", ahead, re.I)):
             take(start, stop, tuple(part for part, held in names.items() if material_words.is_named(sentence[start:stop], held)))
     text, at, spans, swaps = "", 0, [], []
     for start, stop, of in sorted(found):
@@ -1192,6 +1206,7 @@ _IT_NUMBERS = (r"(?:rows?|bolts?|holes?|columns?|cases?|options?|numbers?|no\.?|
                r"loads?|forces?|pitch|spacing|width|length|thickness|diameter|distance|modulus|strength|times|by|x|kte?|[=×*/:+-])\s*(?:is\s+|of\s+|to\s+|=\s*)?$")
 _IS_COUNTED = re.compile(r"\s*-?\s*(?:x\b|×|by\b|times\b|of\s+(?:the|them|our|these|those)\b|rows?\b|columns?\b|(?:\w+[\s-]+){0,2}(?:bolts?|fasteners?|rivets?|screws?|pins?|holes?|cases?|options?|steps?|ways?|loads?|hours?|days?|weeks?|years?|cycles?)\b|(?<=\b[1-9])(?!\d)\s+(?:\w+\s+)?(?:plates|sheets|straps|sides)\b|%|percent\b|degrees?\b|°|\))", re.I)
 _CODE_WITH_A_SPACE = re.compile(r"(?<![\w.])(?:\d{1,4}\s+\d{1,4}(?![\w.]*\s*(?:mm|in\b|N\b|kN|lbf?|[kMG]?Pa|[kM]?si))|(?!M\b)[A-Z]{1,2}\s\d{1,4})(?![\w/]|\.\d)")  # "17 4", "A 36"
+_A_GRADE = re.compile(rf"(?<![\w.,/-])(?P<n>\d+(?:\.\d+)?)\s*(?:MPa|ksi)\s+(?:{_PLATES}|steels?|aluminiums?|aluminums?|alloys?|materials?|metals?)\b", re.I)
 _CODE_OF_A_PAIR = re.compile(r"(?<![\w.,/=±+-])(?:(\d{1,2})-(\d{1,2})|([1-9]\d?)/([1-9]\d?)(?!\s+of\b))(?![\w/=-]|[.,]\d|\s*-?\s*(?:mm|cm|in\b|inch|k?N\b|lbf?|[kMG]?Pa|[kM]?si|\"|″|%))")  # "17-4", "18/8"
 _A_SIZE_THEN_A_SLASH = re.compile(r"(?<=\d)(\s*(?:mm|cm|in|inch(?:es)?)(?:\s+(?:thick|wide|long))?\s+)/(?=\s+\w)")  # "3 mm / 4130": the slash parts them as a comma does
 
@@ -1269,6 +1284,9 @@ def _bare_number(text: str, used: frozenset[float]) -> str | None:
     code, whatever the part beside it is called. `used` are the numbers that the plan reads as values."""
     blank = lambda match: " " * (len(match.group()) - 1) + "," if len(match.group()) > 1 else ","  # noqa: E731
     left = _one_of_several(text)
+    for match in _A_GRADE.finditer(left):
+        if float(match["n"]) not in used:
+            return match.group()  # "36 ksi plate" is a grade, where the plan reads no strength of 36
     for pattern in (_SAFETY, _VALUE, material_words._SIZED, _LENGTH_OR_LOAD, _A_COUNT):
         left = pattern.sub(blank, left)
     for match in _CODE_WITH_A_SPACE.finditer(left):

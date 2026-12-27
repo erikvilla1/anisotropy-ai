@@ -174,7 +174,7 @@ Rows = tuple[tuple[re.Pattern[str], tuple[str, ...]], ...]
 
 _ASKED = re.compile(r"\bgiven for the material (?:it|they) had\b")
 _IT = r"(?:(?:it|they|that|those)(?:'s| is| are|'re) )?"
-_KEPT = re.compile(rf"yes(?:\W+(?:it is|they are))?|(?:yes\W+)?(?:{_IT}(?:all )?(?:still )?(?:right|correct|the same|same|unchanged|hold)|(?:they|it) (?:still )?holds?|(?:leave|keep) (?:it|them|the strengths?)(?: as (?:it|they) (?:was|is|were|are))?|no change)")
+_KEPT = re.compile(rf"(?:(?:yes|ok|okay)\W+)?(?:{_IT}(?:all )?(?:still )?(?:the )?same (?:as before|(?:values|numbers|strengths|ones)(?: as before)?)|(?:they|those|these|it|the (?:values|strengths)) (?:all )?(?:stay|stays|remain|remains)(?: (?:the same|unchanged|as (?:they|it) (?:are|is|were|was)))?|(?:they|those|these) are (?:still )?(?:fine|good|ok|okay|valid)|(?:as|like) before|use the (?:same|old) (?:ones|values|strengths))(?:\W+(?:thanks|thank you|please))?|yes(?:\W+(?:it is|they are))?|(?:yes\W+)?(?:{_IT}(?:all )?(?:still )?(?:right|correct|the same|same|unchanged|hold)|(?:they|it) (?:still )?holds?|(?:leave|keep) (?:it|them|the strengths?)(?: as (?:it|they) (?:was|is|were|are))?|no change)")
 _GONE = re.compile(rf"no|not|nope|no\W+(?:it|they) (?:is not|isn't|are not|aren't|do not|don't)|(?:no\W+)?(?:{_IT}(?:not (?:still )?(?:right|known|correct)|no longer (?:known|right|correct)|unknown)(?: any ?more)?|(?:i )?(?:do not|don't) (?:know|have)(?: it| them)?|(?:drop|skip) (?:it|them)|leave (?:it|them) out)")
 
 
