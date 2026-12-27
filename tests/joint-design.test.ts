@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { improveView } from "../lib/improve";
-import { bondDesignView, bondStepsTable, improvedUnder, readBondDesign, readImproved } from "../lib/joint-design";
+import { bondStepsTable, improvedUnder, readBondDesign, readImproved } from "../lib/joint-design";
 import { drawnLetter, readFormula } from "../lib/joint-formula";
 import { comparedMethod } from "../lib/joint-compare";
 import { shown } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
+import { bondDesignView } from "./without-factor";
 
 const kept = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/planner/${name}.json`, import.meta.url), "utf8"));
 const DESIGN = kept("joint-design");

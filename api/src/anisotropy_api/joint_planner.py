@@ -1468,6 +1468,8 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
                 continue
         if tool == "design":
             found = {key: value for key, value in (chosen or {}).items() if key not in ("table", "report", "stated")}
+            if factor := ((chosen or {}).get("table", {}).get("safety") or {}).get("factor"):
+                found["factor"] = factor  # said with the load of the bond chosen, also where no load is asked of it (ADR-0184 amendment 50)
             kept.append(_step(0, "Solver", tool, _design_line(typed[1], typed[2]) + workings_said([*(entry for option in typed[1] for entry in option["stated"]), *typed[2]]), quote=quote, question=typed[0], change={"action": "design", "found": found}))
             continue
         if tool == "improve":  # worked as the plan is made and kept in its step, as a formula is

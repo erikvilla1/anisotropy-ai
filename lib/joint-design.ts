@@ -11,6 +11,7 @@ type Bond = { name: string; plies: number | null; lengths: number[]; overlap: nu
 export type BondDesign = {
   chosen: Bond; options: Bond[]; worked: number; steps: { length: number; plies: number | null; thickness: number }[]; by_plies: { name: string; points: { plies: number; load: number }[] }[];
   need: { load: number; met: boolean; any: boolean; /** the factor of safety stated, and the load times it (ADR-0184 amendment 50) */ factor?: number; needs?: number } | null; aim: "strongest" | "lightest"; damage: number | null; longest: number | null; width: number | null; ledge: number | null; drop: number | null;
+  /** the factor of safety the joint holds, also where no load is asked of the bond */ factor?: number;
   /** what a lap fails at with the bending of its overlap in it, or why that can't be worked: it is chosen with its bond held flat; null for a joint this does not concern, none in one kept from before */
   bends?: { load: number | null; first: string | null; fails: boolean; why: string | null; /** whether that carries the load asked for, with its factor of safety */ met?: boolean; peel?: "checked" | "soft" | "unstated" } | null;
   by_transfer: string[]; most: number; stiffness: number; /** the ply's own values stated beside a laminate's, and not used */ ply_aside?: boolean;
@@ -39,9 +40,10 @@ export function improvedUnder(found: Improved): string[] {
   const why = new Map<string, string[]>();
   for (const r of found.rows ?? []) for (const o of r.options) if (o.no_load) why.set(o.no_load, [...(why.get(o.no_load) ?? []), `the ${r.name} at ${valueOf(r, o.value)}`]);
   const number = found.goal === "peak" ? "stress" : "load", bends = (w: string) => (WHY_NOT_BENT[w] ? `the bending can't be worked there: ${WHY_NOT_BENT[w]}` : (NOT_GIVEN[w] ?? "the bending can't be worked there"));
-  return ["The numbers here have no factor of safety in them. The order of the changes is the same with any.", ...Array.from(why, ([w, at]) => `No ${number} is given for ${listed(at)}, as ${bends(w)}.`),
+  return [...Array.from(why, ([w, at]) => `No ${number} is given for ${listed(at)}, as ${bends(w)}.`),
     ...(found.steps_not_tried ? ["An overlap cut into steps is not tried: the bending of a stepped one can't be worked here."] : []),
-    ...(found.bending ? comparedLeavesOut(found.bending, unitText(found.length_unit ?? "mm"), (side) => partSaid(found, side), () => "the adhesive") : found.goal === "peak" ? [] : [NOT_COMPARED])];
+    ...(found.bending ? comparedLeavesOut(found.bending, unitText(found.length_unit ?? "mm"), (side) => partSaid(found, side), () => "the adhesive") : found.goal === "peak" ? [] : [NOT_COMPARED]),
+    "The numbers here have no factor of safety in them. The order of the changes is the same with any."];
 }
 
 /** The load a bond has to carry: the one asked for, times the factor of safety stated. */
@@ -49,7 +51,7 @@ const needed = (need: NonNullable<BondDesign["need"]>): number => need.needs ?? 
 const neededSaid = (need: NonNullable<BondDesign["need"]>, force: string): string => (need.factor ? `the ${shown(needed(need))} ${force} needed, the ${shown(need.load)} ${force} asked for${withFactor(need.factor)}` : `the ${shown(need.load)} ${force} asked for`);
 /** The factor of safety under a bond laid out: what its load allows with it, or that none is applied; and what of the message is not counted, which stands first. */
 function withNeed(view: CompareView, d: BondDesign, force: string, uncounted: Uncounted): CompareView {
-  const load = typeof d.bends?.load === "number" ? Math.min(d.bends.load, d.chosen.load) : d.chosen.load, unworked = d.bends?.load === null ? ", with the bond held flat" : "", factor = d.need?.factor;
+  const load = typeof d.bends?.load === "number" ? Math.min(d.bends.load, d.chosen.load) : d.chosen.load, unworked = d.bends?.load === null ? ", with the bond held flat" : "", factor = d.need?.factor ?? (d.factor === 1 ? undefined : d.factor);
   const line = factor ? `With the factor of safety of ${shown(factor)} it allows ${shown(load / factor)} ${force}${unworked}. Every other load here is given without the factor.` : "No factor of safety is applied.";
   return { ...view, ...(uncounted ? { second: `Part of what you wrote is not counted in this. ${SETTLES[uncounted]}`, rest: [...(view.second ? [view.second] : []), line, ...view.rest] } : { rest: [line, ...view.rest] }) };
 }

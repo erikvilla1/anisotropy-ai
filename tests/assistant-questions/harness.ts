@@ -898,7 +898,8 @@ function expected(e: Expected, answer: Said): string[] {
   if (e.heading !== undefined && answer.heading !== e.heading) out.push(`heading “${answer.heading}”, expected “${e.heading}”`);
   if (e.opens !== undefined && !new RegExp(`^${e.opens}\\b`).test(answer.heading)) out.push(`heading “${answer.heading}” does not open with “${e.opens}”`);
   for (const words of e.says ?? []) if (!text.includes(words)) out.push(`does not say “${words}”`);
-  for (const words of e.never ?? []) if (text.toLowerCase().includes(words.toLowerCase())) out.push(`says “${words}”`);
+  const judged = text.replace(/factors? of safety/gi, ""); // a factor of safety named is not a joint called safe
+  for (const words of e.never ?? []) if (judged.toLowerCase().includes(words.toLowerCase())) out.push(`says “${words}”`);
   if (e.term !== undefined && data.term !== e.term) out.push(`term ${String(data.term)}, expected ${e.term}`);
   if (e.criterion !== undefined && data.criterion !== e.criterion) out.push(`criterion ${String(data.criterion)}, expected ${e.criterion}`);
   if (e.step !== undefined && data.step !== e.step) out.push(`step ${String(data.step)}, expected ${e.step}`);

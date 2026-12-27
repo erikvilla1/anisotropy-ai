@@ -859,7 +859,7 @@ export function withFactorSaid(given: JointSaid, report: JointReport | null, que
     const heading = !holds ? noVerdict(said.heading) ?? "Part of what you wrote is not counted" : margin !== undefined && stated !== undefined ? `At your ${loadSaid(turnedTo, stated)} the margin of safety is ${shown(margin, 3)} against ${heldBy(by, a)}${withFactor(safety?.factor)}${UNCOUNTED}` : "Not judged, as part of what you wrote is not counted";
     return { ...said, heading, lines: [`Part of what you wrote is not counted in these loads. ${SETTLES[open]}`, ...told, ...said.lines.flatMap((line) => noVerdict(line) ?? [])] };
   }
-  if (holds) return { ...said, heading: safety || /factor of safety/.test(said.heading) ? said.heading : `${said.heading}${/[,;]/.test(said.heading) ? "," : ""}${NO_FACTOR_SAID}`, lines: [...said.lines.slice(0, 1), ...(safety ? told : []), ...said.lines.slice(1)] };
+  if (holds) return { ...said, heading: safety || /factor of safety/.test(said.heading) ? said.heading : `${said.heading},${NO_FACTOR_SAID.replace(" applied", "")}`, lines: [...said.lines.slice(0, 1), ...(safety ? told : []), ...said.lines.slice(1)] };
   const isLoad = said.heading.includes(force(report)), verdict = YES_NO.test(question.trim()) && loadAsked(question, turnedTo).load !== undefined;
   const lines = !loads || !safety ? [...said.lines, ...told] : [...told, ...said.lines];
   if (safety && verdict && !level.quantities.length && level.of === null && (level.words === null || level.times === safety.factor && level.safety === safety.factor)) {

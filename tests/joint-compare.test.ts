@@ -5,9 +5,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runsWords } from "../lib/compare-view";
 import { EXAMPLE_JOINT, type JointTable } from "../lib/joint";
-import { compareAsked, jointCompareView, offersOverlap, readCompareAsk, type JointCompareAsk, type JointCompared, type JointComparison } from "../lib/joint-compare";
+import { compareAsked, offersOverlap, readCompareAsk, type JointCompareAsk, type JointCompared, type JointComparison } from "../lib/joint-compare";
 import { shown } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
+import { jointCompareView } from "./without-factor";
 
 type Kept = { joint: JointTable; comparison: JointComparison; engine_version: string };
 const TALK = JSON.parse(readFileSync("tests/fixtures/planner/joint-talk.json", "utf-8")) as { about: { comparison: Kept }; compared: { plan: { steps: { change: unknown }[] }; comparison: Kept } };
@@ -81,7 +82,7 @@ test("a value that can't be worked keeps its row and its reason, and two adhesiv
     for (const p of c.line) p.adhesives = [p.adhesives[0], p.adhesives[0]];
   }));
   assert.equal(two.graph?.series.length, 2);
-  assert.ok(two.rest.some((line) => line.startsWith("Film: past 30 mm")) && two.rest.some((line) => line.startsWith("Paste: the largest shear stress falls from")), two.rest.join("|"));
+  assert.ok([two.second, ...two.rest].some((line) => line?.startsWith("Film: past 30 mm")) && two.rest.some((line) => line.startsWith("Paste: the largest shear stress falls from")), two.rest.join("|"));
   assert.equal(two.table.rows.length, 8);
 });
 

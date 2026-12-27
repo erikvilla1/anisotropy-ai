@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 
-from anisotropy_api.joint_planner import described
+from anisotropy_api.joint_planner import check_joint_plan, described
 from anisotropy_engine.joint import joint_from_dict, joint_report
 from anisotropy_engine.joint_cases import joint_cases
 from anisotropy_engine.joint_compare import compare_joint
@@ -56,7 +56,7 @@ def beside():
     return {"compared": compare_joint(STATED, "steps.all.length", lengths), "compared double": compare_joint(DOUBLE, "steps.all.length", lengths), "compared with none": compare_joint({k: v for k, v in DOUBLE.items() if k != "safety"}, "steps.all.length", lengths),
             "cases": joint_cases(STATED, [{"name": None, "stated": []}, {"name": "thicker film", "stated": [{"path": "adhesives.1.thickness", "value": 0.4, "unit": "mm"}]}]),
             "cases, own factors": joint_cases(DOUBLE, [{"name": None, "stated": []}, {"name": "at 2", "stated": factor}]),
-            "designed": {k: v for k, v in design_joint(None, stated).items() if k not in ("stated", "joint", "report")}}
+            "designed": {k: v for k, v in design_joint(None, stated).items() if k not in ("stated", "table", "report")} | {"factor": 1.5}, "designed to carry": {k: v for k, v in design_joint(None, stated, limits=[{"path": "design.load", "value": 120.0, "unit": "N/mm"}]).items() if k not in ("stated", "table", "report")}}
 
 
 def small(value, key=""):
@@ -99,3 +99,14 @@ def test_the_page_is_given_the_factor_or_what_is_left_out():
     if os.environ.get("ANISOTROPY_WRITE_PLANNER_FIXTURES"):
         FILE.write_text(json.dumps(now, separators=(",", ":")) + "\n")
     assert json.loads(FILE.read_text())["asked"] == now["asked"]
+
+
+def test_a_bond_laid_out_keeps_the_factor_also_where_no_load_is_asked_of_it():
+    ask = (STRAPS.replace("overlap by 25 mm and are bonded", "are bonded") + "The straps break at 300 MPa in tension. The factor of safety is 1.5. What overlap should I use?")
+    stated = [*(v for v in VALUES if v["path"] != "steps.1.length"), *(said(f"adherends.{side}.tension_strength", 300, "MPa") for side in ("load_in", "load_out")), said("safety.factor", 1.5)]
+    step = lambda tool, quote, **args: {"tool": tool, "quote": quote, "args": {"stated": [], "whole": None, "question": None, "asks": None, "form": None, "between": None, "cases": None} | args}  # noqa: E731
+    question = "What overlap should I use?"
+    plan = check_joint_plan({"steps": [step("describe", "Two aluminium straps", stated=stated, whole=True), step("design", question, question=question)], "question": None, "unread": []}, ask, {})
+    assert plan.ok and not plan.unread, plan.reasons
+    found = next(part["change"]["found"] for part in plan.steps if part["tool"] == "design")
+    assert found["factor"] == 1.5 and found["need"] is None and described({}, plan.steps)["safety"] == {"factor": 1.5}

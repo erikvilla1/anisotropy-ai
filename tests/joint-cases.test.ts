@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { cardWords, equationsShown, figuresOf, jointFigures } from "../lib/joint-card";
-import { caseName, casesKept, caseSaid, jointCasesView, readCasesAsk, sameCases, togetherView, type JointCase, type JointCasesFound } from "../lib/joint-cases";
-import { basisOf, jointAnswer } from "../lib/joint-chat";
+import { equationsShown, figuresOf, jointFigures } from "../lib/joint-card";
+import { caseName, casesKept, caseSaid, readCasesAsk, sameCases, togetherView, type JointCase, type JointCasesFound } from "../lib/joint-cases";
+import { basisOf } from "../lib/joint-chat";
 import { lettered } from "../lib/joint-formula";
 import type { JointReport, JointTable } from "../lib/joint";
 import { shown } from "../lib/repair";
+import { cardWords, jointAnswer, jointCasesView } from "./without-factor";
 
 // Several joints side by side, a stepped joint's equations and the load at a strain asked for (ADR-0238). Every number is the engine's, read from the
 // answers the API gave to a message that asks for each (tests/fixtures/planner/joint-cases.json, written by the planner's own test).

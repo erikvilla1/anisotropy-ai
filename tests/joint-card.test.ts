@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { besideOf, cardMethod, cardWords, cardAnswers, workedOut, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
-import { jointAnswer } from "../lib/joint-chat";
+import { besideOf, cardMethod, workedOut, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
 import { EMPTY_JOINT, jointEmpty, jointSent, type JointAnswer, type JointCheck, type JointTable } from "../lib/joint";
 import { shown } from "../lib/repair";
+import { cardAnswers, cardWords, jointAnswer } from "./without-factor";
 
 // A bonded joint's answer in its conversation (ADR-0184 amendment 31): every number of the card is the engine's, read from the answers the
 // API gave (tests/fixtures/joint and tests/fixtures/planner/joint-talk.json).
