@@ -129,16 +129,16 @@ const withFactor = (safety?: ScarfSafety | null): string => (safety ? ` with the
 /** The margin with the factor in it: one that is nothing is 0, not the last figure of a search. */
 const marginWords = (margin: number): string => shown(Math.abs(margin) < 1e-5 ? 0 : margin, 3).replace(/^-/, "−");
 /** The one line of the record under every answer (amendment 6): which factors of safety are in the load, and which were stated and are not. `rows` is what a
- * comparison of factors says of its own rows, in place of what is counted on the load. */
+ * comparison of factors says of its own rows, in place of what is counted on the load. No "every factor" beside a number left out: that number may be one ("and 1.25 for the fitting"). */
 export function factorLine(note: FactorNote, table: ScarfTable, safety: ScarfSafety | undefined, worked: boolean, rows?: string): string {
-  const { factors = [], ended = [] } = note, factor = safety?.factor ?? valueAt(table, "safety.factor"), has = factor !== null && factor > 1, out = outSaid(factors);
+  const { factors = [], left = [], ended = [] } = note, factor = safety?.factor ?? valueAt(table, "safety.factor"), has = factor !== null && factor > 1, out = outSaid(factors);
   const within = factors.filter((f) => f.at.length && !counted(f)), now = factors.filter((f) => f.compared === "now");
   const own = rows ?? (!has ? within.length ? "" : out.length || now.length ? "No factor of safety is counted here." : FACTOR
     : safety && worked ? `The factor of safety of ${shown(factor)} is counted on the load. The loads that parts give out at, and the bond's stress, are without it.`
     : `The factor of safety of ${shown(factor)} is not counted: that needs the load the repair carries, and so the adhesive's shear strength.`);
   return [...(ended.length ? [`Stated for the scarf before this one, and not carried over: ${factorsNamed(ended)}.`] : []), ...(own ? [own] : []),
     ...within.map((f) => `The factor of safety ${f.value === null ? "" : "of "}${factorsNamed([f])} is ${f.already ? "already " : ""}in ${listed(f.at.map((path) => (/^applied/.test(path) ? "the load" : comparedName(path, table).replace(/^(?!the )/, "the "))))}${f.already ? ", as you said" : ""}.`),
-    ...(now.length && !rows ? [`Compared, and not in this load: ${factorsNamed(now)}.`] : []), ...out, ...(!out.length && !now.length && factors.length && (!has || safety && worked) ? ["Every factor of safety read in your messages is counted."] : [])].join(" ");
+    ...(now.length && !rows ? [`Compared, and not in this load: ${factorsNamed(now)}.`] : []), ...out, ...(!out.length && !left.length && !now.length && factors.length && (!has || safety && worked) ? ["Every factor of safety read in your messages is counted."] : [])].join(" ");
 }
 /** What this method was held against and how it came out (ADR-0243 amendment 3): the limits of its use, said wherever a load or a length is. */
 const COMPARED_WITH = "This method was compared with only two published scarf repairs, a thin and a thick one from one report, both cut right across and tested hot and wet. The load worked was above the tested load every time, by enough to matter";

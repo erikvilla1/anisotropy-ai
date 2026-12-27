@@ -527,3 +527,10 @@ test("in 4,000 conversations made by lot, every factor stated and not counted at
     for (const f of inside) assert.ok(!line.includes(`("${f.quote}")`), `${k}: ${f.quote} is counted`);
   }
 });
+
+test("no answer says that every factor of safety is counted while a number of the messages is left out of its values: that number may be one", () => {
+  const { report, scarf } = approved("factor"), record = { factors: [{ n: 1, quote: "a factor of safety of 2", value: 2, at: ["safety.factor"], is: [2] }], left: [] };
+  const every = /Every factor of safety read in your messages is counted\./;
+  assert.match(said(scarfSaid("strength", report!, scarf, record)), every);
+  for (const asks of ALL) assert.doesNotMatch(said(scarfSaid(asks, report!, scarf, { ...record, left: [{ quote: "And 1.25 for the fitting" }] })), every, asks);
+});
