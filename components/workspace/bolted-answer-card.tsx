@@ -28,9 +28,9 @@ function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedRepo
   return <CardFigure title="Load on each bolt" note={loads ? `${unitText(report.units.force)}, ${report.at?.what === "failure" ? "at the load it fails at" : "at your load"}` : "% of the load"}><BoltLoads report={report} /></CardFigure>;
 }
 
-/** `asked` is what each question asks for, in the order asked, and `questions` its own words where they are kept. */
-export function BoltedAnswerCard({ worked, asked, questions, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
-  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
+/** `asked` is what each question asks for, in the order asked, `questions` its own words where they are kept, and `factor` a factor of safety on the load. */
+export function BoltedAnswerCard({ worked, asked, questions, factor, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; factor?: number | null; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
+  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions, factor).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
   const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside"), matrix = asked.includes("movement") ? matrixTables(report) : null;
   return (
     <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions}

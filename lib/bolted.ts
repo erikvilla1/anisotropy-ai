@@ -133,11 +133,12 @@ function comesFirst(report: BoltedReport, found: BoltedUnchecked[], key: "below"
   });
 }
 const anyOf = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`);
-/** What a failure load leaves out, said beside it and never folded: each way of failing that is not checked, when it would come first, and what settles it (amendment 5). */
-function strengthsLeft(report: BoltedReport): string[] {
+/** What a failure load leaves out, said beside it and never folded: each way of failing that is not checked, when it would come first, and what settles it (amendment 5). `factored`: the
+ * answer is judged with a factor of safety, so what carries the bare load is not said. */
+function strengthsLeft(report: BoltedReport, factored = false): string[] {
   const all = report.unchecked ?? [], open = all.filter((u) => !u.kept), kept = all.filter((u) => u.kept), out: string[] = [];
   if (open.length) {
-    const carries = report.at?.what === "applied" && (report.failure?.margin ?? -1) >= 0, met = carries ? comesFirst(report, open, "needed", "at least") : [], lower = comesFirst(report, open, "below", "under");
+    const carries = !factored && report.at?.what === "applied" && (report.failure?.margin ?? -1) >= 0, met = carries ? comesFirst(report, open, "needed", "at least") : [], lower = comesFirst(report, open, "below", "under");
     if (carries && met.length) out.push(`It carries your load only if ${listed(met)}.`);
     else if (lower.length) out.push(`It fails at less if ${anyOf(lower)}.`);
     if (report.asks.length) out.push(`State ${listed(report.asks)} for the real load.`);
@@ -174,22 +175,46 @@ function cautions(report: BoltedReport, table: BoltedTable): string[] {
 const MARGIN = /\bmargins?\b/i, PICKS = /\b(?:which|where|what\s+fails)\b/i;
 const HOLDS = /^\s*(?:is|are|does|do|can|could|will|would)\b(?!.*\b(?:fail|break|too)\b).*\b(?:hold|carry|carries|take|stand|withstand|bear|ok(?:ay)?|all\s+right|safe|enough|strong|survive|sufficient|adequate|pass)\b/i;
 const BREAKS = /^\s*(?:is|are|does|do|will|would)\b.*\b(?:fail|break|overloaded)\b/i;
-/** The failure's words with a yes or a no, or the margin, in front where that is what was asked. */
-function failureAsked(said: BoltedSaid, report: BoltedReport, question: string): BoltedSaid {
+/** The factor of safety a message states and its plan did not use, from the values the server lists as unused (a plan that put it into the load lists
+ * none, so it is never counted twice). Null where two are stated, or where the words say the strengths hold it already. */
+const FACTOR = /\bfactors?\s+of\s+safety\b|\bsafety\s+factors?\b|\b(?:FoS|FS|SF)\b/i, HELD_ALREADY = /\b(?:includ\w*|already|contain\w*|built\s+in|reduced|divided|allow\s+for|taken\s+(?:out|off))\b/i;
+const factorOf = (quote: string): number | null => {
+  const numbers = quote.match(/\d+(?:\.\d+)?/g) ?? [], value = Number(numbers[0]);
+  return numbers.length === 1 && FACTOR.test(quote) && !HELD_ALREADY.test(quote) && value > 1 ? value : null;
+};
+export function factorLeft(unread: readonly { quote: string; reason: string }[]): number | null {
+  const found = [...new Set(unread.filter((p) => p.reason === "not_used" && FACTOR.test(p.quote)).map((p) => factorOf(p.quote)))];
+  return found.length === 1 ? found[0] : null;
+}
+/** Whether these answers judge the stated load, and so the factor of safety on it. */
+export const judgesFactor = (asked: readonly BoltedAsks[], report: BoltedReport): boolean => asked.some((a) => a === "failure" || a === "whole") && report.at?.what === "applied" && typeof report.failure?.margin === "number";
+/** What is still said to be unused once an answer has judged the factor. */
+export const withoutFactor = <T extends { quote: string; reason: string }>(unread: readonly T[]): T[] => unread.filter((p) => p.reason !== "not_used" || factorOf(p.quote) === null);
+
+/** The failure's words with a yes or a no, or the margin, in front where that is what was asked. A factor of safety the message states is on the load: the
+ * load stays as stated, and the answer is judged with it, as on the other pages (ADR-0099 amendment 12). */
+function failureAsked(said: BoltedSaid, report: BoltedReport, question: string, factor: number | null): BoltedSaid {
   const { failure, at } = report;
   if (!failure || at?.what !== "applied" || typeof failure.margin !== "number") return said;
-  const unit = unitOf(report), load = loadSaid(report), margin = shown(failure.margin, 3), rest = [`${said.lead}.`, ...said.rest];
-  if (report.at_most && failure.margin >= 0 && (HOLDS.test(question) || BREAKS.test(question) || MARGIN.test(question) && !PICKS.test(question)))
-    return MARGIN.test(question) && !HOLDS.test(question) ? { lead: `The margin of safety is at most ${margin} at your ${load}`, second: said.second, rest: rest.filter((line) => !line.startsWith("At your ")) }
-      : { lead: `What is checked carries your ${load}, but not everything is checked`, second: said.second, rest: [`The margin of safety is at most ${margin}.`, ...rest.filter((line) => !line.startsWith("At your "))] };
-  if (HOLDS.test(question) || BREAKS.test(question)) {
-    const holds = failure.margin >= 0, yes = holds === HOLDS.test(question);
-    return { lead: `${yes ? "Yes" : "No"}, it ${holds ? "carries" : "fails before"} your ${load}`, second: `The margin of safety is ${margin}.`, rest };
+  const load = loadSaid(report), alone = shown(failure.margin, 3), counted = factor === null ? failure.margin : (failure.margin + 1) / factor - 1, margin = shown(counted, 3);
+  const most = report.at_most ? "at most " : "", held = factor === null ? "" : ` with the factor of safety of ${shown(factor)}`;
+  const lines = factor === null ? said.rest : said.rest.filter((line) => !line.startsWith("At your ")), rest = [`${said.lead}.`, ...lines];
+  const bare = factor === null ? [] : [`Without that factor it is ${most}${alone}.`], open = report.at_most && counted >= 0;
+  const holding = HOLDS.test(question), breaking = BREAKS.test(question), number = MARGIN.test(question) && !PICKS.test(question);
+  if (open && (holding || breaking || number))
+    return number && !holding ? { lead: `The margin of safety is at most ${margin} at your ${load}${held}`, second: said.second, rest: [...bare, ...rest.filter((line) => !line.startsWith("At your "))] }
+      : { lead: `What is checked carries your ${load}${held}, but not everything is checked`, second: said.second, rest: [`The margin of safety is at most ${margin}${factor === null ? "" : " with that factor"}.`, ...bare, ...rest.filter((line) => !line.startsWith("At your "))] };
+  if (holding || breaking) {
+    const holds = counted >= 0, yes = holds === holding, second = `The margin of safety is ${factor !== null && !holds ? most : ""}${margin}${factor === null ? "" : " with that factor"}.`;
+    // it carries the load, and not the factor on it: no plain yes to either question
+    if (!holds && failure.margin >= 0) return { lead: `${holding ? "No, it" : "It"} does not keep the factor of safety of ${shown(factor!)} at your ${load}`, second, rest: [...bare, ...rest] };
+    return { lead: `${yes ? "Yes" : "No"}, it ${holds ? "carries" : "fails before"} your ${load}${holds ? held : ""}`, second, rest: [...bare, ...rest] };
   }
-  return MARGIN.test(question) && !PICKS.test(question) ? { lead: `The margin of safety is ${margin} at your ${load}`, second: null, rest } : said;
+  if (number) return { lead: `The margin of safety is ${factor !== null ? most : ""}${margin} at your ${load}${held}`, second: bare[0] ?? null, rest };
+  return factor === null ? said : { ...said, rest: [`The margin of safety is ${most}${margin} at your ${load}${held}${counted < 0 ? ", so it does not keep it" : ""}.`, ...said.rest] };
 }
 
-function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
+function failureSaid(report: BoltedReport, table: BoltedTable, factored = false): BoltedSaid {
   const { failure, checks, at } = report, unit = unitOf(report);
   const what = report.kind === "patch" ? "The bolted patch" : "The joint";
   if (!failure) return { lead: "A failure load needs a strength", second: `State ${listed(report.asks)}.`, rest: [...cautions(report, table)] };
@@ -205,7 +230,7 @@ function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   return {
     lead: `${what} fails at ${report.at_most ? "no more than " : ""}${shown(failure.load)} ${unit.load}${onHalf(report)}, by ${twin ? failure.words.replace(report.names[failure.member!], "either plate") : `${failure.words}${atRow(failure, report)}`}`,
     second: open ?? beside[0] ?? null,
-    rest: [...(open ? [...strengthsLeft(report), ...beside] : beside.slice(1)), ...(next ? [`Next is ${next.words}, at ${shown(next.load)} ${unit.load}.`] : []), ...(open ? [] : strengthsLeft(report)), ...cautions(report, table)],
+    rest: [...(open ? [...strengthsLeft(report, factored), ...beside] : beside.slice(1)), ...(next ? [`Next is ${next.words}, at ${shown(next.load)} ${unit.load}.`] : []), ...(open ? [] : strengthsLeft(report, factored)), ...cautions(report, table)],
   };
 }
 
@@ -318,13 +343,13 @@ export function matrixTables(report: BoltedReport): { matrix: CompareView["table
 }
 
 /** The words of an answer: what was asked, first and large. `whole` answers with what the values stated can tell. */
-export function boltedSaid(asks: BoltedAsks, report: BoltedReport, table: BoltedTable, question = ""): BoltedSaid {
-  const said = saidOf(asks, report, table, question), loads = asks === "failure" || asks === "modes" || asks === "whole" || asks === "stress";
+export function boltedSaid(asks: BoltedAsks, report: BoltedReport, table: BoltedTable, question = "", factor: number | null = null): BoltedSaid {
+  const said = saidOf(asks, report, table, question, factor), loads = asks === "failure" || asks === "modes" || asks === "whole" || asks === "stress";
   return loads ? { ...said, rest: [...holesSaid(report), ...relievedSaid(report), ...said.rest] } : asks === "bolts" && report.at?.what === "failure" ? { ...said, rest: [...holesSaid(report), ...said.rest] } : said;
 }
-function saidOf(asks: BoltedAsks, report: BoltedReport, table: BoltedTable, question: string): BoltedSaid {
+function saidOf(asks: BoltedAsks, report: BoltedReport, table: BoltedTable, question: string, factor: number | null): BoltedSaid {
   switch (asks) {
-    case "failure": return failureAsked(failureSaid(report, table), report, question);
+    case "failure": return failureAsked(failureSaid(report, table, factor !== null), report, question, factor);
     case "modes": return modesSaid(report, table);
     case "bolts": return boltsSaid(report, table, question);
     case "stress": return stressSaid(report, table, question);
@@ -332,8 +357,8 @@ function saidOf(asks: BoltedAsks, report: BoltedReport, table: BoltedTable, ques
     case "movement": return movementSaid(report, table);
     case "outside": return { lead: "What this assumes and leaves out", second: null, rest: [...report.assumptions, ...(report.not_checked.length ? [`Not checked: ${listed(report.not_checked)}.`] : [])] };
     case "whole": {
-      if (report.failure && several(report)) { const said = failureSaid(report, table), bolts = boltsSaid(report, table); return { ...said, rest: [`${bolts.lead}.`, ...said.rest] }; }
-      return report.failure ? failureSaid(report, table) : several(report) ? boltsSaid(report, table) : failureSaid(report, table);
+      if (report.failure && several(report)) { const said = failureAsked(failureSaid(report, table, factor !== null), report, "", factor), bolts = boltsSaid(report, table); return { ...said, rest: [`${bolts.lead}.`, ...said.rest] }; }
+      return report.failure ? failureAsked(failureSaid(report, table, factor !== null), report, "", factor) : several(report) ? boltsSaid(report, table) : failureSaid(report, table);
     }
   }
 }
@@ -361,9 +386,9 @@ export function boltBars(report: BoltedReport): { bars: BoltBar[]; unit: string;
 export const modeBars = (report: BoltedReport) => [...report.checks].sort((a, b) => a.load - b.load).slice(0, 8).map((c, k) => ({ words: `${cap(c.words)}${several(report) ? `, row ${c.row}` : ""}`, load: c.load, strong: k === 0 }));
 
 /** What each question asks for, answered in turn, each led by what its own words name: two that lead with the same words are one answer, with the fuller of their lines. */
-export function boltedAnswers(asked: readonly BoltedAsks[], report: BoltedReport, table: BoltedTable, questions: readonly string[] = []): BoltedSaid[] {
+export function boltedAnswers(asked: readonly BoltedAsks[], report: BoltedReport, table: BoltedTable, questions: readonly string[] = [], factor: number | null = null): BoltedSaid[] {
   const out: BoltedSaid[] = [], told = new Set<string>();
-  for (const said of asked.map((a, k) => boltedSaid(a, report, table, questions[k]))) {
+  for (const said of asked.map((a, k) => boltedSaid(a, report, table, questions[k], factor))) {
     const at = out.findIndex((s) => s.lead === said.lead);
     if (at < 0) out.push(said); else if (said.rest.length > out[at].rest.length) out[at] = said;
   }

@@ -446,6 +446,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
     offers_own = any(str(entry.get("path") if isinstance(entry, dict) else "").startswith("members.outer.") and str(entry["path"]).rpartition(".")[2] in _OF_A_MATERIAL[:4]
                      for step in steps if isinstance(step, dict) and step.get("tool") == "design" and isinstance(step.get("args"), dict)
                      for case in step["args"].get("cases") or [] if isinstance(case, dict) for entry in case.get("stated") or [])
+    sizing = any(isinstance(step, dict) and (step.get("tool") == "design" or step.get("tool") == "compare" and isinstance(step.get("args"), dict) and _sized(step["args"].get("stated"))) for step in steps)
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -545,7 +546,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
             for reason in reasons:
                 refuse(reason)
             continue
-        against = misread(entries, sentence)  # a value the sentence writes, under a path its own words speak against (amendment 7)
+        against = misread(entries, sentence, sizing)  # a value the sentence writes, under a path its own words speak against (amendment 7)
         if against:
             for reason in against:
                 refuse(reason)

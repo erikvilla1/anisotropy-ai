@@ -320,12 +320,31 @@ def _shape_said(entries: list[dict[str, Any]], sentence: str, written: list[Writ
     return reasons
 
 
-def misread(entries: list[dict[str, Any]], sentence: str) -> list[str]:
+_SAFETY = re.compile(r"\b(?:factors?\s+of\s+safety|safety\s+factors?|FoS|FS|SF)\b", re.I)
+# words that may ask for the factor in the load itself: nothing is judged beside them
+_FACTOR_ASKED = re.compile(r"\b(?:multipl\w+|times|appl(?:y|ied|ies|ying)\s+(?:a|the|to|it|on)|factored|unfactored|ultimate\s+load|design\s+load|limit\s+load|proof\s+load|includ\w+|increas\w+|load\s+factors?)\b", re.I)
+
+
+def _factored(entries: list[dict[str, Any]], sentence: str) -> list[str]:
+    """A load worked as the one stated times the factor of safety beside it, where nothing asks for that: the load is then not the one stated. The page
+    judges the answer with the factor, as the other pages do."""
+    stated = {float(m[1]) for pattern in (_FACTOR, _FACTOR_AFTER) for m in pattern.finditer(sentence) if _SAFETY.search(m[0])}
+    # a number written elsewhere too, as a figure or a word, may be a count: "two bolts of 5 kN each, a safety factor of 2"
+    words = {_COUNTS[word] for word in re.findall(r"[a-z]+", sentence.lower()) if word in _COUNTS} | ({2} if re.search(r"\b(?:both|pair|double)\b", sentence, re.I) else set())
+    numbers = [float(m[1].replace(",", "")) for m in _NUMBER.finditer(sentence)]
+    stated = {value for value in stated if numbers.count(value) == 1 and value not in words}
+    if not stated or _FACTOR_ASKED.search(sentence):
+        return []
+    return [f"{entry['path']}: {entry['worked']} puts the factor of safety into the load: state the load as the sentence writes it, and leave the factor out" for entry in entries
+            if entry["path"].endswith(("applied.load", "applied.force", ".bolt_load")) and any(not w.quantity and w.bare in stated for w in written_in(str(entry.get("worked") or "").split("=")[0]))]
+
+
+def misread(entries: list[dict[str, Any]], sentence: str, sizing: bool = False) -> list[str]:
     """Why the values of a description are not what the sentence says they are, each in words for the model's one more try; empty where nothing speaks
-    against them."""
+    against them. `sizing`: the plan finds a size or a layout, which a factor of safety on the load is part of."""
     written = written_in(sentence)
     clear = _clear_as_spacing(entries, sentence, written)
-    return [*_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
+    return [*([] if sizing else _factored(entries, sentence)), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
             *([] if clear else _exchanged(entries, sentence, written)), *_wrong_owner(entries, sentence, written), *_shape_said(entries, sentence, written)]
 
 

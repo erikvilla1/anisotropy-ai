@@ -163,6 +163,38 @@ def test_a_value_nothing_used_is_listed(more, listed):
     assert out.unread == ([] if listed is None else [{"quote": listed, "reason": NOT_USED}])
 
 
+FACTORED = ("Three rows of 7 mm bolts lap two 4 mm plates, 3 bolts across each row, single shear. Each bolt carries 6 kN. The bolts take 610 MPa in shear and the plates 700 MPa in bearing{0}. "
+            "Does it hold?")
+LAPPED = [said("shear", "single"), said("members.all.thickness", "4", "mm"), said("rows.count", "3"), said("rows.all.bolts", "3"), said("bolt.diameter", "7", "mm"),
+          said("members.all.bearing_strength", "700", "MPa"), said("bolt.shear_strength", "610", "MPa")]
+
+
+def test_a_factor_of_safety_is_not_put_into_the_load():
+    """The page judges the answer with the factor; the load stays the one stated (the paid check of 2026-12-27, in numbers of our own)."""
+    ask = FACTORED.format(", with a safety factor of 1.6")
+    times = checked(ask, [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN", "")])
+    assert len(times.reasons) == 1 and "leave the factor out" in times.reasons[0]
+    plain = checked(ask, [*LAPPED, said("rows.all.bolt_load", "6", "kN")])
+    assert plain.reasons == [] and [p["reason"] for p in plain.unread] == [NOT_USED] and "safety factor of 1.6" in plain.unread[0]["quote"]
+
+
+@pytest.mark.parametrize("said_so", [", and the load is to be multiplied by a safety factor of 1.6", ", applying a safety factor of 1.6 to the load", ", with a load factor of 1.6"])
+def test_a_factor_the_sentence_puts_on_the_load_is_worked_into_it(said_so):
+    assert checked(FACTORED.format(said_so), [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN", "")]).reasons == []
+
+
+def test_a_count_that_equals_the_factor_is_no_factor():
+    ask = "Two 5 mm bolts, 600 MPa in shear, side by side in one row, single shear. Each side takes 4 kN, with a safety factor of 2. Does it hold?"
+    entries = [{"path": "applied.force", "value": 8.0, "unit": "kN", "worked": "2 × 4 kN = 8 kN"}]
+    assert misread(entries, ask) == []
+
+
+def test_a_size_keeps_the_factor_of_safety_in_the_load():
+    entries = [{"path": "applied.force", "value": 24.0, "unit": "kN", "worked": "1.6 × 15 kN = 24 kN"}]
+    ask = "How many 6 mm rivets carry 15 kN with a factor of safety of 1.6?"
+    assert misread(entries, ask, sizing=True) == [] and len(misread(entries, ask)) == 1
+
+
 def test_what_the_joint_holds_or_the_plan_lists_is_not_listed_again():
     held = bp._held({"units": "mm-MPa", "bolt": {"diameter": 8.0}, "applied": {"force": 90000.0}})
     sentence = "Change the bolts from 8 mm to 10 mm at 90 kN, at 80 °C"
