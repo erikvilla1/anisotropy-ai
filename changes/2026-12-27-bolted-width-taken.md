@@ -1,0 +1,1 @@
+Fixed: Where a message gives the bolts and their spacing but no width, or a width and a spacing but no number of bolts, the bolted joint answer says which width or how many bolts it used, beside the answer and in its values (ADR-0236).

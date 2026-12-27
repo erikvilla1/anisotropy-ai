@@ -109,7 +109,7 @@ from .schemas import (
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
-from .records import delete_project, fetch_projectless_request, stage_question
+from .records import delete_project, fetch_projectless_request, questions_answered, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, scarf_planner, size_study, specialists, tool_list
@@ -4828,6 +4828,8 @@ def _joint_headline(report: dict[str, Any]) -> list[dict[str, Any]]:
     largest shear stress under the load stated, at its failure when that load is past it, or at its elastic limit with no load."""
     return [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"], **({"elastic_limit_shear": a["elastic_limit_shear"]} if "elastic_limit_shear" in a else {}), **({"failure_load": a["failure_load"]} if "failure_load" in a else {}),
              **({"breaks": {key: a["breaks"][key] for key in ("first", "load", "missing")}} if "breaks" in a else {}),
+             **({"bent": {**{key: a["bent"][key] for key in ("elastic_limit_load", "failure_load") if key in a["bent"]},
+                          **({"breaks": {key: a["bent"]["breaks"][key] for key in ("first", "load", "missing")}} if "breaks" in a["bent"] else {})}} if "bent" in a else {}),
              "peak_shear": (a["at_load"] or (a["at_failure"] if a.get("past_failure") is not None else a["at_limit"]))["peak_shear"]} for a in report["adhesives"]]
 
 
@@ -5881,6 +5883,15 @@ def a_reports_pdf(project_id: uuid.UUID, report_id: uuid.UUID, actor: Actor, req
 JOINT_PLANS = "/v1/workspace/joint-plans"
 
 
+def _joint_answers(request: Request, engine, actor: str, ask: str) -> list[tuple[str, str]]:
+    """The questions asked back of this sentence, each with what the engineer sent after it (ADR-0184 amendment 48). None where they cannot be read:
+    nothing is then taken for an answer, and what is in doubt is asked again."""
+    try:
+        return questions_answered(engine, "joint", _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, ask)
+    except SQLAlchemyError:
+        return []
+
+
 def _requesters_joint_plan(request: Request, actor: str, plan_id: uuid.UUID):
     """A joint's plan when it is the requester's (`owns_plan`); 404 otherwise, in the same words for another's as for none."""
     engine = _records_engine(request)
@@ -5908,7 +5919,7 @@ def plan_a_joint(problem: JointPlanRequest, actor: Actor, request: Request, resp
     def compute() -> PlanOutput:
         _read_joint(joint)
         return _plan_and_keep(request, actor, engine, problem.ask, kind="joint", project_id=None, base=joint_planner.joint_digest(joint),
-                              make=lambda assistant: joint_planner.make_joint_plan(assistant, problem.ask, joint, calls), calls=calls,
+                              make=lambda assistant: joint_planner.make_joint_plan(assistant, problem.ask, joint, calls, _joint_answers(request, engine, actor, problem.ask)), calls=calls,
                               specialist=joint_planner.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=JOINT_PLANS)
@@ -6174,7 +6185,7 @@ def _plan_joint_stage(request: Request, actor: str, engine, joint: dict[str, Any
     def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
         _read_joint(joint)
         return _plan_and_keep(request, actor, engine, sentence, kind="joint", project_id=None, base=joint_planner.joint_digest(joint),
-                              make=lambda assistant: joint_planner.make_joint_plan(assistant, sentence, joint, calls), calls=calls,
+                              make=lambda assistant: joint_planner.make_joint_plan(assistant, sentence, joint, calls, _joint_answers(request, engine, actor, sentence)), calls=calls,
                               specialist=joint_planner.SPECIALIST)
 
     return plan
