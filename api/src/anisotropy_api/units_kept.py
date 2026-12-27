@@ -17,7 +17,7 @@ from typing import NamedTuple
 from anisotropy_engine.units import INCH, LBF
 
 from .proposals import _NUMBER, number_of
-from .repair_load import _A_COUNT, _A_NAME, _clean
+from .repair_load import _A_COUNT, _A_NAME, _DOT
 
 _NEAR = 1e-9
 _IN, _LB, _KGF = INCH * 1000, LBF, 9.80665  # an inch in mm, a pound force and a kilogram force in N
@@ -249,7 +249,8 @@ def _tidy(text: str) -> str:
     for marks, plain in (("“”„″", '"'), ("‘’′", "'"), ("∕⁄", "/"), ("µμ", "u"), ("º", "°"), ("‑", "-")):
         text = re.sub(f"[{marks}]", plain, text)
     text = re.sub(r"[⁻¹²³⁴]+", lambda m: "^" + m[0].translate(str.maketrans("⁻¹²³⁴", "-1234")), text)
-    return _clean(text)
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", re.sub(r"[−–]", "-", text))
+    return _DOT.sub("", re.sub(r"\s+", " ", text)).strip()
 
 
 def read_unit(text: str) -> Unit | None:
