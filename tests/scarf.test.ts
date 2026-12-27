@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { asksOf, asksWhy, keptScarf, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, LEAST, UPPER, FACTOR, UNCOUNTED, type ScarfAsks, type ScarfReport } from "../lib/scarf";
+import { asksOf, asksWhy, keptLeft, keptScarf, leavesOut, leftOpen, leftOutSaid, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, LEAST, UPPER, FACTOR, UNCOUNTED, type ScarfAsks, type ScarfReport } from "../lib/scarf";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -322,4 +322,67 @@ test("a flush scarf goes to its own page from every start; steps, bolts and outs
 test("a question of why or of a word goes to our pages; one about this scarf is worked", () => {
   for (const text of ["Why does a longer scarf carry more?", "what is a scarf ratio?", "explain the feather edge"]) assert.ok(asksWhy(text), text);
   for (const text of ["What does this calculation leave out for a real repair?", "Which ply goes first, and is it in the skin or the patch?", "why not 30 to 1?"]) assert.ok(!asksWhy(text), text);
+});
+
+// ADR-0243 amendment 6: a number an answer left out stays said until the scarf's values have it in them, the scarf is stated anew, or the engineer leaves it out
+const LOWERED = { quote: "The laminate's strength is factored by 0.8", reason: "not_used", needs: { "laminate.tension_strength": [400] } };
+const TABLE = { units: "mm-MPa", laminate: { thickness: 3, modulus: 60000, tension_strength: 500 }, adhesive: { shear_strength: 35 } };
+const describes = (stated: object[], whole = false) => [{ tool: "describe", change: { stated, whole } }];
+
+test("a number left out stays open through a factor of safety and a change of the slope, and ends when the value has it, on a scarf stated anew, or at the engineer's word", () => {
+  const first = leftOpen([LOWERED], describes([], true), [], TABLE), open = [{ quote: LOWERED.quote, needs: LOWERED.needs }];
+  assert.deepEqual(first, open);
+  const second = leftOpen([], describes([{ path: "safety.factor", value: 1.5 }]), first, { ...TABLE, safety: { factor: 1.5 } });
+  assert.deepEqual(second, open); // the fault: 1,000 N/mm where 800 is right, with nothing said
+  assert.deepEqual(leftOpen([], describes([{ path: "scarf.slope", value: 25 }]), second, { ...TABLE, scarf: { slope: 25 } }), open);
+  assert.deepEqual(leftOpen([], [{ tool: "answer", change: { asks: "strength" } }], second, TABLE), open);
+  const lowered = { ...TABLE, laminate: { ...TABLE.laminate, tension_strength: 400 } };
+  assert.deepEqual(leftOpen([], describes([{ path: "both.tension_strength", value: 400 }]), second, lowered), []);
+  assert.deepEqual(leftOpen([], describes([{ path: "both.tension_strength", value: 450 }]), second, { ...TABLE, laminate: { ...TABLE.laminate, tension_strength: 450 } }), open);
+  assert.deepEqual(leftOpen([], describes([], true), second, TABLE), []);
+  assert.deepEqual(leftOpen([LOWERED], [], second, TABLE), open); // said again, it is one
+  const unknown = { quote: "Factored by 0.8", reason: "not_used" };
+  assert.deepEqual(leftOpen([], describes([]), leftOpen([unknown], [], [], TABLE), lowered), [{ quote: unknown.quote }]);
+  assert.deepEqual(leftOpen([{ quote: "an SF of 1.5", reason: "no_factor" }, { quote: "It is 3 mm", reason: "held_already", needs: {} }, { quote: "a picture", reason: "not_offered" }], [], [], TABLE), []);
+  const share = { quote: "1.5 on it", reason: "not_used", needs: { "safety.factor": [1.5] } };
+  assert.equal(leftOpen([], [], leftOpen([share], [], [], TABLE), { ...TABLE, safety: { factor: 2 } }).length, 1);
+  assert.equal(leftOpen([], [], leftOpen([share], [], [], TABLE), { ...TABLE, safety: { factor: 1.5 } }).length, 0);
+  const patch = { quote: "The patch by 0.8", reason: "not_used", needs: { "patch.tension_strength": [400] } };
+  assert.equal(leftOpen([patch], [], [], lowered).length, 0);
+  assert.equal(leftOpen([patch], [], [], { ...lowered, patch: { tension_strength: 500 } }).length, 1);
+  assert.deepEqual(keptLeft({ scarf: TABLE, left: open }), open);
+  assert.deepEqual(keptLeft({ left: [{ quote: "x", needs: 3 }, null, "y"] }), [{ quote: "x" }]);
+  assert.deepEqual(keptLeft(null), []);
+});
+
+test("while a number is left out every answer and comparison says so first and leads without a yes", () => {
+  const note = { left: [{ quote: LOWERED.quote, needs: LOWERED.needs }] }, yes = /carries your|keeps the factor|What is checked|times yours|margin of safety/;
+  const loads = change(SLOPE.report!, (r) => { r.load = 300; r.strength!.holds = true; r.strength!.reserve = 2.6; });
+  const held = change(loads, (r) => { r.safety = { factor: 1.5, load: 450, needs: 450 }; Object.assign(r.strength!, { allows: 521.3, margin: 0.74, kept: true }); });
+  const unknown = change(loads, (r) => { r.strength!.holds = null; }), unkept = change(held, (r) => { r.strength!.holds = null; r.strength!.kept = null; });
+  for (const report of [SLOPE.report!, LENGTH.report!, loads, held, unknown, unkept]) for (const asks of ALL) {
+    const s = scarfSaid(asks, report, SLOPE.scarf, note);
+    assert.match(s.rest[0], /^Not in these values: "The laminate's strength is factored by 0\.8"\. If it lowers a strength, the load can read too high, and a length too short\. State the value with it counted, or say "leave it out"\.$/);
+    if (asks !== "outside" && !/^The length depends on/.test(s.lead)) assert.match(s.lead, /^Without part of what you wrote, /, s.lead); // a lead with no result holds nothing back
+    assert.doesNotMatch(said(s), yes);
+  }
+  assert.match(scarfSaid("strength", loads, SLOPE.scarf).lead, /^What is checked carries your 300/); // with nothing open it says it
+  assert.match(scarfSaid("strength", held, SLOPE.scarf).lead, /^What is checked keeps the factor/);
+  const any = change(LENGTH.report!, (r) => { r.lengths.whole!.any = true; });
+  assert.doesNotMatch(said(scarfSaid("length", any, LENGTH.scarf, note)), /carries|keeps/);
+  const view = scarfCompareView(Object.values(COMPARE.compared)[0], COMPARE.scarf, null, note)!;
+  assert.match(view.lead, /^Without part of what you wrote, by hand calculation/);
+  assert.match(view.rest[0], /^Not in these values: /);
+  assert.match(scarfSaid("strength", SLOPE.report!, SLOPE.scarf, { left: [{ quote: "Factored by 0.8" }] }).rest[0], /State the scarf again with it counted, or say "leave it out"\.$/);
+  assert.match(scarfSaid("strength", SLOPE.report!, SLOPE.scarf, { left: [{ quote: "1.5 on it", needs: { "safety.factor": [1.5] } }] }).rest[0], /If it is a factor of safety, state it as one\.$/);
+});
+
+test("only a whole message that leaves a number out ends it, and with a number in the words only the part that has it", () => {
+  const left = [{ quote: "The laminate's strength is factored by 0.8" }, { quote: "reduced by 20 % when wet" }];
+  for (const say of ["leave it out", "Leave it out.", "Please leave them out", "ok, leave that out", "ignore it", "Leave these out, thanks"]) assert.equal(leavesOut(say, left)?.length, 2, say);
+  for (const say of ["leave out the 0.8", "leave the 0.8 out", "ignore the 0.8", "Leave out the 0.8 factor."]) assert.deepEqual(leavesOut(say, left), [left[0]], say);
+  assert.deepEqual(leavesOut("leave out the 20 % reduction", left), [left[1]]);
+  for (const say of ["leave out the patch", "leave it out and make the slope 25 to 1", "leave out the 0.8 and use 400 MPa", "leave out the 0.7", "What load does it carry?", "leave the slope", "do not leave it out", "do not ignore it"]) assert.equal(leavesOut(say, left), null, say);
+  assert.equal(leavesOut("leave it out", []), null);
+  assert.equal(leftOutSaid([left[0]]), 'Left out, as you said: "The laminate\'s strength is factored by 0.8".');
 });
