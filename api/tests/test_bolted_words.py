@@ -6,7 +6,7 @@ import pytest
 
 from anisotropy_api import account
 from anisotropy_api import bolted_planner as bp
-from anisotropy_api.bolted_words import NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, factor_left, misread, not_worked, unused, written_in
+from anisotropy_api.bolted_words import HELD_ALREADY, NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, left_over, misread, not_worked, said_left, written_in
 from anisotropy_api.numbers_read import fastener_sizes, inch_marks, metric_threads
 from anisotropy_api.planner import decimal_points
 
@@ -212,7 +212,7 @@ def test_a_factor_of_safety_is_read_however_it_is_written_and_missed_never_in_si
 
 
 @pytest.mark.parametrize("words, stated, left", [
-    (", with a safety factor of 1.5 on yield and 2 on ultimate", "1.5", True), (", with a safety factor of 1.5 on yield and 2 on ultimate", "2", False),
+    (", with a safety factor of 1.5 on yield and 2 on ultimate", "1.5", True), (", with a safety factor of 1.5 on yield and 2 on ultimate", "2", True),
     (". The strengths have a safety factor of 1.5 in them", None, True)])
 def test_a_factor_left_out_in_part_is_said_too(words, stated, left):
     out = checked(ONE.format(words), [*ONE_IS, *([said(SF, stated)] if stated else [])])
@@ -223,7 +223,7 @@ def test_a_factor_left_out_in_part_is_said_too(words, stated, left):
     (" and must take 1.5 times that load", True), (" and must take twice that", True), (" and has to stand double the load", True), (" with 50 % in hand", True), (" with a 50% margin", True), (", factor = 1.5", True),
     ("; a margin of safety of at least 0.5 is required", True), (" with a service factor of 2", True), (" with a safety factor of 1 1/2", True), (" with a safety factor of six", True), (" with a safety coefficient of 1.5", True), (" and the coefficient of safety is 1.5", True), (" and the safety margin should be at least 0.5", True),
     (" with a load factor of 1.15", True), (" with a fitting factor of 1.15", True),
-    (", with a hole 4 times the thickness from the end", False), (" and an edge margin of 20 mm", False), (", 20 % more than last year", False)])
+    (", with a hole 4 times the thickness from the end", True), (" and an edge margin of 20 mm", False), (", 20 % more than last year", True)])
 def test_what_may_be_a_factor_of_safety_is_said_to_be_left_out(words, listed):
     """No list of names is complete, so words that raise what the joint must carry are doubted too."""
     assert any(p["reason"] == NO_FACTOR for p in checked(ONE.format(words), ONE_IS).unread) is listed
@@ -246,11 +246,11 @@ def test_a_factor_the_model_stated_once_is_not_lost_when_it_leaves_it_out():
     from anisotropy_api.assistant import ClaudeAssistant
     from test_planner import Scripted
 
-    ask, question = ONE.format(" with a good seventy percent on top"), step("answer", "Does it hold?", question="Does it hold?", asks="failure")
+    ask, question = ONE.format(" with something to spare, as in our trade"), step("answer", "Does it hold?", question="Does it hold?", asks="failure")
     tries = [plan(step("describe", "One 10 mm bolt laps two 5 mm plates", [*ONE_IS, *more], True), question) for more in ([said(SF, "1.7")], [])]
     out = bp.make_bolted_plan(ClaudeAssistant("claude-opus-5-5", client=Scripted(*tries)), ask, {}, [])
     assert out.state == "proposed" and [p["reason"] for p in out.unread] == [NO_FACTOR]
-    assert checked(ask, ONE_IS).unread == []
+    assert checked(ask, ONE_IS).unread == []  # no number and no name of a factor in it: only the first try told
 
 
 @pytest.mark.parametrize("ask", ["Ignore the safety factor. Does it hold?", "Take the safety factor off. Does it hold?", "Drop the factor. Does it hold?", "Does it hold without the factor of safety?"])
@@ -263,6 +263,64 @@ def test_a_factor_of_safety_is_taken_off_in_plain_words(ask):
         assert bp.factor_written("1", None, keeps) is None
 
 
+@pytest.mark.parametrize("words", [
+    # each got a plain yes in the third look of 2026-12-27: a number is judged by whether the plan used it, and never by what it may mean
+    "with a safety factor of 1.5 and an impact factor of 1.3", "with a safety factor of 1.5 and 1.2 for vibration", "with a safety factor of 1.5 and a 20 % overload", "with a safety factor of 1.5 and a special factor of 1.15",
+    ". Keep the utilisation under 0.7", ". Use no more than two thirds of its strength", ". Do not load it beyond 2/3 of ultimate", ". We want 2 on it", ". It must hold two times over", ". It must hold double", ". It must hold twice over",
+    ". Derate it by 40 %", ". The joint must be 1.5P proof", ". It has to survive x1.5", ". Proof test is 37.5 kN", ". It sees another 25 kN from the lug", ". Without the washers, a factor of safety of 2 applies",
+    ". No bearing test was done, but keep our standard safety factor", ". The plates may not slip without our usual safety factor", ". Every bolt sees 5 g", ". It loses fifty percent when hot"])
+def test_a_yes_needs_every_number_of_the_message_used(words):
+    stated = [said(SF, "1.5")] if "safety factor of 1.5" in words else []
+    out = checked(ONE.format(f" {words}"), [*ONE_IS, *stated])
+    assert out.reasons == [] and len(out.unread) == 1 and out.unread[0]["reason"] in (NO_FACTOR, NOT_USED), out.unread
+
+
+@pytest.mark.parametrize("ask, more", [
+    (ONE.format(""), []), (ONE.format("").replace("Does it hold?", "Does it hold at 25 kN?"), []), (ONE.format("").replace("two 5 mm plates", "two 5 mm plates of 7075-T6"), []),
+    (ONE.format("").replace("One 10 mm bolt", "One M10 bolt, grade 8.8,"), []), (ONE.format(". The 10 mm bolt is steel, and each plate is 5 mm thick"), []), (ONE.format("").replace("two 5 mm plates", "a 5 mm plate and a 5 mm strap"), []),
+    (ONE.format(" with a safety factor of 2:1"), [said(SF, "2")]), (ONE.format(" and must take 1.5 times that"), [said(SF, "1.5")]), (ONE.format(". We need it 50 % stronger than that"), [said(SF, "1.5")])])
+def test_a_right_plan_leaves_no_number_over(ask, more):
+    out = checked(ask, [*ONE_IS, *more])
+    assert out.reasons == [] and out.unread == []
+
+
+def test_a_number_the_joint_holds_accounts_for_nothing():
+    """1.5 mm plates at 10 kN, then "Now with 1.5 on it": the plates' 1.5 hid the factor, and a held factor hid a second one."""
+    thin = [said("members.all.thickness", "1.5", "mm") if e["path"] == "members.all.thickness" else e for e in ONE_IS]
+    held = worked(checked(ONE.format(" with a safety factor of 1.1").replace("two 5 mm", "two 1.5 mm"), [*thin, said(SF, "1.1")]))["table"]
+    then = lambda ask: bp.check_bolted_plan(plan(step("answer", "Does it hold?", question="Does it hold?", asks="failure")), f"{ask} Does it hold?", held)  # noqa: E731
+    for ask, reason in (("Now with 1.5 on it.", NO_FACTOR), ("We want 2 on it now.", NO_FACTOR), ("And with an impact factor of 1.05.", NO_FACTOR), ("And 25 kN from the lug too.", HELD_ALREADY)):
+        assert [p["reason"] for p in then(ask).unread] == [reason], ask
+    assert then("").unread == []
+
+
+def test_a_percentage_taken_off_a_strength_is_not_put_on_the_load():
+    for words in ("Derate the strengths by 40 %", "Keep 40 % clear below failure", "Apply a 40 % knockdown to the strengths", "Use only 60 % of the strength"):
+        for value in ("40", "60"):
+            assert bp.factor_written(value, "%", words) is None, words
+    assert bp.factor_written("40", "%", "Keep a margin of safety of 40 %") == pytest.approx(1.4)
+
+
+def test_factors_that_go_together_are_a_working():
+    for words, value, factor in ((" with a safety factor of 1.5 and an impact factor of 1.3", "= 1.5 * 1.3", 1.95), (". Keep the utilisation under 0.7", "= 1 / 0.7", 1 / .7)):
+        out = checked(ONE.format(words), [*ONE_IS, said(SF, value)])
+        assert worked(out)["report"]["safety"]["factor"] == pytest.approx(factor) and out.unread == []
+    both = [*ONE_IS[:-1], said("applied.force", "= 1.3 * 25 kN"), said(SF, "1.5")]
+    assert worked(checked(ONE.format(" with a safety factor of 1.5 and an impact factor of 1.3"), both))["report"]["safety"]["factor"] == 1.5
+
+
+def test_one_is_no_factor_beside_a_real_one():
+    for words in ("It must hold without yielding with a safety factor of 2", "No slip, safety factor 2", "Without the washers, a factor of safety of 2 applies"):
+        assert bp.factor_written("1", None, words) is None, words
+
+
+def test_a_request_beside_a_factor_is_not_lost():
+    for request in ("Then find the end distance for 1.5 times that load.", "Then make the bolt 12 mm for a safety factor of 1.5."):
+        ask = ONE.format("") + f" {request}"
+        out = bp.check_bolted_plan(plan(step("describe", "One 10 mm bolt laps two 5 mm plates", [*ONE_IS, said(SF, "1.5")], True), step("answer", "Does it hold?", question="Does it hold?", asks="failure")), ask, {})
+        assert out.reasons and "leaves out words that ask for a step" in out.reasons[0]
+
+
 def test_a_bare_number_the_joint_uses_is_no_factor():
     ask = "Two 5 mm plates, one row of 8 mm bolts 40 mm apart in single shear, Kte 3.4, the edges 1.5 bolt diameters away. The plates take 500 MPa in tension. What load does it fail at?"
     out = checked(ask, [*BARE[:5], said("members.all.concentration", "3.4"), said("members.all.tension_strength", "500", "MPa"), said("layout.edge_distance", "1.5", "D")])
@@ -273,14 +331,14 @@ def test_a_bare_number_the_joint_uses_is_no_factor():
 def test_a_factor_written_as_a_fraction_is_read_whole():
     for words, stated in (("1 1/2", "1 1/2"), ("3/2", "3/2"), ("1 1/2", "1.5"), ("3/2", "1.5")):
         assert worked(checked(ONE.format(f" with a safety factor of {words}"), [*ONE_IS, said(SF, stated)]))["report"]["safety"]["factor"] == 1.5
-    assert checked(ONE.format(" with a safety factor of 1 1/2"), [*ONE_IS, said(SF, "1")]).unread != []
+    assert checked(ONE.format(" with a safety factor of 1 1/2"), [*ONE_IS, said(SF, "1")]).reasons != []
 
 
 def test_a_question_for_the_factor_names_none():
     ask = ONE.format("").replace("Does it hold?", "What factor of safety does it have?")
     assert checked(ask, ONE_IS).unread == []
     for asked in ("What load does it fail at, and what is its safety factor?", "What load does it fail at? Give the factor of safety.", "What load does it fail at and what is the margin of safety at 25 kN?"):
-        assert factor_left(read(ONE.format("").replace("Does it hold?", asked)), None, None) == [], asked
+        assert [reason for _, reason in left_over(read(ONE.format("").replace("Does it hold?", asked)), ONE_IS, [])] == [], asked
 
 
 def test_a_factor_that_equals_a_count_is_not_taken_for_the_count():
@@ -341,15 +399,16 @@ def test_a_size_is_found_for_the_load_times_the_factor():
 def test_what_the_joint_holds_or_the_plan_lists_is_not_listed_again():
     held = bp._held({"units": "mm-MPa", "bolt": {"diameter": 8.0}, "applied": {"force": 90000.0}})
     sentence = "Change the bolts from 8 mm to 10 mm at 90 kN, at 80 °C"
-    steps = [{"change": {"stated": [{"path": "bolt.diameter", "value": 10.0, "unit": "mm"}]}}]
-    assert unused(sentence, steps, held, []) == ["at 80 °C"]
-    assert unused(sentence, steps, held, ["at 80 °C"]) == []
+    left = left_over(sentence, [said("bolt.diameter", "10", "mm"), said("applied.force", "90", "kN")], [], held)
+    assert said_left(sentence, left, []) == [{"quote": "at 80 °C", "reason": NOT_USED}] and said_left(sentence, left, ["at 80 °C"]) == []
+    # a value the joint holds accounts for nothing: the message may give it anew, for something else
+    assert [reason for _, reason in left_over(sentence, [said("bolt.diameter", "10", "mm")], [], held)] == [HELD_ALREADY, NOT_USED]
 
 
 def test_a_value_used_in_a_working_is_used():
     sentence = read("Middle plate 10 mm, stressed to 60 MPa, 1/64 in oversize, a load factor of 1.5")
-    steps = [{"change": {"stated": [{"path": "applied.load", "value": 900.0, "unit": "N/mm", "worked": "1.5 × 60 MPa × 10 mm = 900 N/mm"}]}}]
-    assert unused(sentence, steps, {}, []) == ["0.015625 in oversize"]
+    left = left_over(sentence, [said("applied.load", "= 1.5 * 60 MPa * 10 mm", "N/mm")], [])
+    assert said_left(sentence, left, []) == [{"quote": "0.015625 in oversize", "reason": NOT_USED}]
 
 
 def test_numbers_are_read_with_their_units():

@@ -24,7 +24,7 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, NOT_USED, factor_left, factor_written, misread, not_worked, sets_a_factor, speaks_of_factor, unused, written_in
+from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
@@ -592,7 +592,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
     questions = [step["question"] for step in kept if step.get("question")]
     comparing = any(step["tool"] in ("compare", "design", "improve") for step in kept) or sum(step["tool"] == "answer" for step in kept) > 1
     left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True,
-                                                    given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], comparing) or sets_a_factor(sentence[start:stop + 1]))
+                                                    given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], comparing) or sets_a_factor(sentence, start, stop + 1))
     if left:
         out.reasons.append(left)
     if len(kept) > MAX_STEPS:
@@ -611,20 +611,16 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
         step["n"] = n
     out.steps = kept
     told = next((step["change"] for step in kept if step["tool"] == "describe"), {"stated": [], "whole": False})
-    stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None)
-    if unkept := factor_left(sentence, stated, None if told["whole"] else (table.get("safety") or {}).get("factor"), told["stated"], _numbers([table, *([entry for step in kept for entry in step["change"].values()])]), tried):  # said by the server, whatever the plan said of it
-        out.unread = [part for part in out.unread if not speaks_of_factor(part["quote"])] + [{"quote": quote, "reason": NO_FACTOR} for quote in unkept]
-    out.unread += [{"quote": quote, "reason": NOT_USED} for quote in unused(sentence, kept, [_held(table), _held(stands)], [part["quote"] for part in out.unread])]
+    held = None if told["whole"] else (table.get("safety") or {}).get("factor")
+    factor = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), held)
+    quoted = {step["quote"] for step in kept}
+    raw_steps = [step["args"] for step in steps if isinstance(step, dict) and isinstance(step.get("args"), dict) and str(step.get("quote") or "").strip() in quoted]
+    written = [entry for args in raw_steps for stated in (args.get("stated"), *(case.get("stated") for case in args.get("cases") or [] if isinstance(case, dict))) for entry in stated or [] if isinstance(entry, dict)]
+    left = left_over(sentence, written, told["stated"], _held(table), factor, tried)
+    said = said_left(sentence, left, [part["quote"] for part in out.unread])
+    factors = [place.start for place, reason in left if reason == NO_FACTOR]
+    out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= start < at + len(part["quote"]) for start in factors)] + said
     return out
-
-
-def _numbers(held: Any) -> list[float]:
-    """Every number a joint's table or a plan's values hold, those of a working too; the words of a question hold none."""
-    if isinstance(held, dict):
-        return [n for key, value in held.items() for n in (_numbers(value) if key != "worked" else [w.bare for w in written_in(str(value or ""))])]
-    if isinstance(held, (list, tuple)):
-        return [n for value in held for n in _numbers(value)]
-    return [float(held)] if isinstance(held, (int, float)) and not isinstance(held, bool) else []
 
 
 def _factor_tried(raw: Any) -> str | None:
