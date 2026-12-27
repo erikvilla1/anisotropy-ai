@@ -1,6 +1,7 @@
 /** A factor of safety counted in a repair's answers (ADR-0136 amendment 14): the loads the repair reaches, sent to the engine to be held
  * against the factor stated, and the answer worded with what it allows of them. Every allowed load is the engine's (ADR-0001). Pure. */
 import { carriedData, elasticLimit, shown, unitText } from "./repair";
+import type { KeptEntry } from "./conversation";
 import { answersGiven, type KindFlow } from "./plan-kinds";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
 import { countedLine, factorLine, factorReply, recordOf, WHICH_FACTOR, type FactorSaid } from "./repair-safety";
@@ -11,9 +12,20 @@ export type RepairSafety = { factor: number; stated: number | null; loads: Recor
 type Reached = { name: string; load: number; at: string };
 
 /** An entry of a repair's talk, as far as the factor of safety goes by it. */
-type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown };
+type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown; kept?: unknown };
+/** An entry kept in the words it had (an older form, or another page's): who said it, and what it said. */
+function keptWords(entry: TalkEntry | undefined): { role: string; text: string } | null {
+  if (entry?.role !== "kept") return null;
+  const { role, said } = entry.kept as KeptEntry;
+  return { role, text: said.map((b) => (b.kind === "row" ? b.cells.join(" ") : b.text)).join("\n") };
+}
 /** What an entry asks of the factor: the number it may be, null where it asks which one, undefined where it does not ask for it. */
 export function factorAsked(entry: TalkEntry | undefined): number | null | undefined {
+  const kept = keptWords(entry);
+  if (kept) {
+    const is = /^Is (\d+(?:\.\d+)?) the factor of safety\?/m.exec(kept.text);
+    return kept.role === "user" ? undefined : is ? Number(is[1]) : kept.text.includes(WHICH_FACTOR) ? null : undefined;
+  }
   if (entry?.role === "assistant") {
     const { kind, data } = entry.said as RepairSaid;
     return kind !== "ask" || data.factor === undefined ? undefined : typeof data.factor === "number" ? data.factor : null;
@@ -29,13 +41,15 @@ export function planAsksFactor(entry: TalkEntry | undefined): boolean {
 /** The entry a message replies to: the last one before it that is no warning of the page's own checks. */
 export const repliedTo = <E extends TalkEntry>(entries: readonly E[]): E | undefined => entries.findLast((e) => !(e.role === "assistant" && (e.said as RepairSaid).kind === "checks"));
 /** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.
- * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. */
+ * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. A message that got no
+ * answer counts too, and so does one kept only in its words. */
 export function messagesOf(entries: readonly TalkEntry[], id?: number): string[] {
   const at = id === undefined ? -1 : entries.findIndex((e) => e.id === id), upTo = at < 0 ? entries : entries.slice(0, at);
   return upTo.flatMap((e, i) => {
-    if (e.role !== "user" || !e.text) return [];
+    const kept = keptWords(e), text = kept ? (kept.role === "user" ? kept.text : "") : e.role === "user" ? e.text : "";
+    if (!text) return [];
     const asked = factorAsked(repliedTo(upTo.slice(0, i)));
-    return [asked === undefined ? e.text : factorReply(asked, e.text) ?? e.text];
+    return [asked === undefined ? text : factorReply(asked, text) ?? text];
   });
 }
 

@@ -46,7 +46,7 @@ export function withStated(ask: RepairAsk, question: string, talk: readonly stri
   const { times: named, ...plain } = read, times = own === (counts ?? 1) ? named ?? own : ((named ?? own) / own) * (counts ?? 1);
   return times === 1 && counts === undefined ? plain : { ...plain, times };
 }
-export const askWithin = (question: string, talk: readonly string[], held: RepairHeld): RepairAsk => withStated(readRepairAsk(question, kindOf(held.repair)), question, talk);
+export const askWithin = (question: string, talk: readonly string[], held: RepairHeld): RepairAsk => withStated(readRepairAsk(question, kindOf(held.repair), undefined, talk.length ? talk : undefined), question, talk);
 export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCardAnswer => "asks" in found;
 
 /** A question as a card answers it: of the result, or why a value of it is so (`explains`, whose words our pages give); with no question, the

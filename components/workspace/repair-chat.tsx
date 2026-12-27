@@ -284,7 +284,7 @@ export function RepairChat() {
     if (changing) { void changeFor(message, changing); return; }
     const planner = !!apiBaseUrl && !!model?.proposes && !plannerOff.current;
     if (planAsking.current === null && sayFactor(message)) return;
-    if (subject && (pointsAtPick(message) || !(planner && talking()) && readRepairAsk(message, kindOf(repair), last.current).route === "repair-unread")) { // "the shear here": the part picked
+    if (subject && (pointsAtPick(message) || !(planner && talking()) && readRepairAsk(message, kindOf(repair), last.current, messagesOf(live.current.entries)).route === "repair-unread")) { // "the shear here": the part picked
       next.current += 2;
       const id = next.current;
       setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said: subjectAnswer(subject, statedFactors(message, messagesOf([...list, { id: id - 1, role: "user", text: message }]))) }]);
@@ -293,11 +293,11 @@ export function RepairChat() {
     // a plan's question back is answered by this message; another question instead of the values a check needs is answered as itself
     // a plan that asked for the factor of safety goes on with the one the reply states, in a sentence the planner reads as the last word on it
     const factorDue = planAsking.current !== null && planAsksFactor(repliedTo(live.current.entries)), settled = factorDue ? settledAsk(planAsking.current!, message) : null;
-    const instead = (planAsking.current === SLICE_ASK || (factorDue && settled === null)) && ["repair-result", "repair-reference", "repair-sweep", "repair-suggest", "repair-search"].includes(readRepairAsk(message, kindOf(repair)).route);
+    const instead = (planAsking.current === SLICE_ASK || (factorDue && settled === null)) && ["repair-result", "repair-reference", "repair-sweep", "repair-suggest", "repair-search"].includes(readRepairAsk(message, kindOf(repair), undefined, messagesOf(live.current.entries)).route);
     const asking = instead ? null : planAsking.current;
     planAsking.current = null;
     if (planner && asking) { last.current = undefined; void planFor(message, settled ?? `${asking.replace(/[.\s]+$/, "")}. ${message}`); return; }
-    const ask: RepairAsk = routeRepairAsk(message, kindOf(repair), last.current, planner, empty); // a fragment leans on the message before it
+    const ask: RepairAsk = routeRepairAsk(message, kindOf(repair), last.current, planner, empty, messagesOf(live.current.entries)); // a fragment leans on the message before it
     // in the conversation, words the page cannot read are planned too
     if (ask.route === "repair-plan" || (planner && talking() && ask.route === "repair-unread")) { last.current = undefined; void planFor(message, message); return; }
     answerUsual(message, ask);
@@ -385,7 +385,7 @@ export function RepairChat() {
 
   /** A message read by the page's own patterns, as before the planner. `typed` is what the person wrote where that answers `message`, a
    * question before, again: the factor of safety it waited for. */
-  function answerUsual(message: string, ask: RepairAsk = readRepairAsk(message, kindOf(repair), last.current), typed = message) {
+  function answerUsual(message: string, ask: RepairAsk = readRepairAsk(message, kindOf(repair), last.current, messagesOf(live.current.entries)), typed = message) {
     last.current = ask;
     if (empty && ask.route !== "repair-reference") { say({ id: nextId(), role: "user", text: typed }, { id: nextId(), role: "assistant", message, said: NO_REPAIR }); return; }
     if (talking() && answerInTalk(message, ask, typed)) return;
