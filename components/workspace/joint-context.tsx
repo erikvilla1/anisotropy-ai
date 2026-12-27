@@ -6,6 +6,7 @@ import {
   EMPTY_JOINT, EXAMPLE_JOINT, JOINT_STORAGE_KEY, jointEmpty, keptJoint, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
   type CheckedWidth, type JointAnswer, type JointCheck, type JointTable, type JointValue,
 } from "@/lib/joint";
+import type { LoadStands } from "@/lib/load-stands";
 import { exampleJointSaid, unchangedSaid } from "@/lib/worked-with";
 import { browserStorage } from "@/components/studio/project-context";
 import { useConversation } from "./conversation";
@@ -49,8 +50,10 @@ export type JointContextValue = {
   removeAdhesive(index: number): void;
   /** The example joint again, in place of this one. */
   restart(): void;
-  /** A whole joint in place of this one: the joint a plan's approval leaves (ADR-0184 amendment 2). */
-  replace(joint: JointTable): void;
+  /** A whole joint in place of this one: the joint a plan's approval leaves (ADR-0184 amendment 2), with what its load was worked out from, left as it is where not given. */
+  replace(joint: JointTable, stands?: LoadStands | null): void;
+  /** What the joint's load was worked out from in the conversation, kept with it. */
+  stands: LoadStands | null;
   /** The engine's answer to the table as it stands, or to the last table it could work. */
   answer: JointAnswer | null;
   /** The answer is for an earlier table: the newest one is being worked, or was refused. */
@@ -82,6 +85,7 @@ export const JointContext = createContext<JointContextValue | null>(null);
  * older table than the newest is dropped. */
 export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseUrl: string; here?: "cad" | "fea"; children: ReactNode }) {
   const [joint, setJointState] = useState<JointTable>(EMPTY_JOINT);
+  const [stands, setStands] = useState<LoadStands | null>(null);
   const [title, setTitleState] = useState("");
   const [example, setExample] = useState(false); // the example was put in
   const [keep, setKeep] = useState(false); // kept once found in the conversation or changed
@@ -106,14 +110,14 @@ export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseU
     if (!opened) return;
     const kept = keptJoint(opened.values);
     if (kept) { if (lastChecked?.on === JSON.stringify(kept.joint)) setCheckedState(lastChecked);
-      setJointState(kept.joint); setTitleState(kept.title); setKeep(true); setWidth(kept.width ?? null);
+      setJointState(kept.joint); setStands(kept.stands ?? null); setTitleState(kept.title); setKeep(true); setWidth(kept.width ?? null);
       setExample(kept.example ?? !jointEmpty(kept.joint)); } // one kept before a joint could start empty started from the example
     setRevision((r) => r + 1);
     setReady(true);
     loaded.current = true;
   }, [opened]);
   // a talk before any value is stated is one about a joint too: it is kept with the empty one
-  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint, example, ...(width ? { width } : {}) }, title); }, [joint, title, example, width, ready, keep, begun, keepValues]);
+  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint, example, ...(width ? { width } : {}), ...(stands ? { stands } : {}) }, title); }, [joint, title, example, width, stands, ready, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -149,8 +153,8 @@ export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseU
     removeStep: (index) => change((j) => withStepRemoved(j, index), true),
     addAdhesive: () => change(withAdhesiveAdded, true),
     removeAdhesive: (index) => change((j) => withAdhesiveRemoved(j, index), true),
-    restart: () => { change(() => EXAMPLE_JOINT, true); setTitleState(""); setExample(true); setWidth(null); },
-    replace: (next) => change(() => next, true),
+    restart: () => { change(() => EXAMPLE_JOINT, true); setStands(null); setTitleState(""); setExample(true); setWidth(null); },
+    replace: (next, on) => { change(() => next, true); if (on !== undefined) setStands(on); }, stands,
     setInCad, saidFromCad,
     applyFromCad: (next, text) => { change(() => next, true); setSetInCad({ text, before: joint }); },
   };

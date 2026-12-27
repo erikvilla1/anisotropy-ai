@@ -6,6 +6,7 @@
 import type { ReactNode } from "react";
 import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
 import { boltedLoadTaken, variesBy, type ValuesUsed } from "@/lib/load-taken";
+import { keepUnits } from "@/lib/number-format";
 import { unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
 import { BoltedDrawing } from "./bolted-drawing";
@@ -25,6 +26,13 @@ const valuesFold = ({ table, report, engine_version }: BoltedWorked, read: strin
 
 /** How the load was taken, what the message's numbers were worked out to (`from`), and the values where this card is the only one that lists them. */
 const usedOf = ({ table, report }: BoltedWorked, from: string[], open: boolean, paths: string[] = [], before = paths.length > 0): ValuesUsed => ({ taken: boltedLoadTaken(table, report, variesBy(paths)), from, values: open ? boltedValues(table, report) : [], before });
+
+/** A size or a comparison that could not be worked: why, how the load it was tried at was taken where this card stands alone, and what that load was worked out from. */
+const NotWorked = ({ title, why, worked, from, alone, paths }: { title: string; why?: string | null; worked: BoltedWorked; from: string[]; alone: boolean; paths: string[] }) => {
+  const taken = alone ? usedOf(worked, from, false, paths).taken : null;
+  return <div className="ac-gap" data-testid="bolted-gap"><p><strong>{title}</strong></p>{why ? <p>{why}</p> : null}{taken ? <p data-testid="bolted-gap-taken">{keepUnits(taken)}</p> : null}
+    {from.map((line) => <p key={line} data-testid="bolted-gap-from">{keepUnits(line)}</p>)}</div>;
+};
 
 const assumedFold = (lines: string[]) => ({ title: "Assumptions", testId: "bolted-assumptions", body: <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul> });
 
@@ -61,7 +69,7 @@ export function BoltedExtraCard({ out, worked, old, uncounted = false, from, alo
     const view = boltedSizeView(out, worked.report, uncounted);
     return view ? <CompareCard testId="bolted-size" view={view} old={old}
       used={usedOf(worked, from, alone, [out.path])} folds={[valuesFold(worked, [], alone), ...(out.assumptions?.length ? [assumedFold(out.assumptions)] : [])]} />
-      : <div className="ac-gap" data-testid="bolted-gap"><p><strong>That size could not be worked out</strong></p>{out.refused ? <p>{out.refused}</p> : null}</div>;
+      : <NotWorked title="That size could not be worked out" why={out.refused} worked={worked} from={from} alone={alone} paths={[out.path]} />;
   }
   if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report, uncounted)} old={old} used={usedOf(worked, from, alone, ["rows"], false)} />;
   return <BoltedCompareCard compared={out} worked={worked} old={old} alone={alone} from={from} />;
@@ -69,6 +77,6 @@ export function BoltedExtraCard({ out, worked, old, uncounted = false, from, alo
 
 export function BoltedCompareCard({ compared, worked, old, from, alone = false }: { from: string[]; alone?: boolean; compared: BoltedCompared; worked: BoltedWorked; old?: ReactNode }) {
   const view = boltedCompareView(compared, worked.report);
-  if (!view) return <div className="ac-gap" data-testid="bolted-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}</div>;
+  if (!view) return <NotWorked title="These values could not be compared" why={compared.refused ?? compared.rows?.[0]?.refused} worked={worked} from={from} alone={alone} paths={[compared.path]} />;
   return <><StandingWarning lines={comparedWarning(worked.table, [[compared.path]])} /><CompareCard testId="bolted-compare" view={view} old={old} used={usedOf(worked, from, alone, [compared.path])} folds={[valuesFold(worked, [], alone)]} /></>;
 }

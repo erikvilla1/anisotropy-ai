@@ -87,7 +87,7 @@ export function variesBy(paths: readonly string[]): { load: boolean; bolts: bool
 /** The same as lines, for an answer shown as text and not on a card. */
 export const usedLines = ({ taken, from, values }: ValuesUsed): string[] => [...(taken ? [taken] : []), ...from, ...(values.length ? [`Values used. ${values.map((v) => `${v.is}: ${v.value}`).join("; ")}.`] : [])];
 
-/** A bonded joint's answer given as text, with how its load was taken and its values after it. */
-export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null): JointSaid {
-  return said.kind !== "answer" || said.asks === "outside" ? said : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), from: [], values: valueRows(joint) })] };
+/** A bonded joint's answer given as text, with how its load was taken, what that load was worked out from (`from`, empty only where the card around it says it) and its values after it. */
+export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null, from: readonly string[]): JointSaid {
+  return said.kind !== "answer" || said.asks === "outside" ? said : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), from, values: valueRows(joint) })] };
 }

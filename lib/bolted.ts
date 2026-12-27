@@ -81,6 +81,9 @@ export type BoltedSaid = { lead: string; second: string | null; rest: string[] }
 export const boltedEmpty = (table: BoltedTable): boolean => Object.keys(table).length === 0;
 export const sameBolted = (a: BoltedTable, b: BoltedTable): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** Its rows and, where they are counted over the whole width, its bolts: null on one line of them. */
+export const boltedParts = ({ rows, strip, one_line }: BoltedReport): { row: number; bolt: number | null } => ({ row: rows.length, bolt: !one_line && (strip.width === null || strip.whole) ? rows.reduce((sum, r) => sum + r.bolts, 0) : null });
+
 /** The joint a conversation holds, or an empty one. */
 export function keptBolted(values: unknown): BoltedTable {
   const held = values && typeof values === "object" ? (values as { bolted?: unknown }).bolted : null;

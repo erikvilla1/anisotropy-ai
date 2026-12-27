@@ -72,10 +72,11 @@ test("a load that varies is not said as one number, and joints of several kinds 
 });
 
 test("an answer in text ends with how the load was taken and every modulus and strength under its name", () => {
-  const { joint, report } = read("joint-double").stated.approved, said = withUsed(jointAnswer("peak", report, "What is the peak shear?"), joint, report);
+  const { joint, report } = read("joint-double").stated.approved, said = withUsed(jointAnswer("peak", report, "What is the peak shear?"), joint, report, ["From your message: 2 straps."]);
   assert.ok(said.lines.some((l) => /taken as the load on the whole joint, both .+ together/.test(l)));
+  assert.ok(said.lines.includes("From your message: 2 straps."));
   const values = said.lines.find((l) => l.startsWith("Values used. "))!;
   for (const each of ["Inner plate: modulus: 70,000 MPa", "Adhesive: shear modulus: 800 MPa", "Adhesive: thickness: 0.2 mm", "Adhesive: shear strength: 35 MPa", "Load along the joint: 600 N/mm"]) assert.ok(values.includes(each), values);
   const outside = jointAnswer("outside", report, "What does it leave out?");
-  assert.equal(withUsed(outside, joint, report), outside);
+  assert.equal(withUsed(outside, joint, report, []), outside);
 });
