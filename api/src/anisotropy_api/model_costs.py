@@ -28,6 +28,7 @@ FEATURES = (
     "plan_steps",  # an engineer's sentence read into a plan of typed tool steps (ADR-0144)
     "plan_stages",  # the orchestrator's choice of who works on a sentence, stage by stage (ADR-0191)
     "write_report",  # the Report agent's words for a report of a project's runs (ADR-0192)
+    "direct_answer",  # one turn of a simple question answered from the solvers (ADR-0248)
     "check_reader",  # a reader's answer to a question of a bank, asked by an answer-check run (ADR-0121; source `check`, ADR-0120 amendment 3)
     "check_judge",  # the small judge's verdict on such an answer
     "check_mcp",  # a turn of the MCP client in such a run

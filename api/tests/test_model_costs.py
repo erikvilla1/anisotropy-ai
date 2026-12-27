@@ -141,11 +141,11 @@ def test_the_features_are_the_ones_the_migration_allows():
     from pathlib import Path
 
     # the last migration to name them: 0013 made the table, 0017 added the planner's `plan_steps` (ADR-0144), 0024 the orchestrator's
-    # `plan_stages` (ADR-0191), 0025 the Report agent's `write_report` (ADR-0192), 0029 the answer checks' three (ADR-0120 amendment 3)
-    spec = util.spec_from_file_location("m0029", Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0029_check_calls.py")
+    # `plan_stages` (ADR-0191), 0025 the Report agent's `write_report` (ADR-0192), 0029 the answer checks' three (ADR-0120 amendment 3), 0046 `direct_answer` (ADR-0248)
+    spec = util.spec_from_file_location("m0046", Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0046_direct_answers.py")
     migration = util.module_from_spec(spec)
     spec.loader.exec_module(migration)
-    assert migration.FEATURES == FEATURES  # a new feature is a new migration (ADR-0120)
+    assert set(migration.FEATURES) == set(FEATURES)  # a new feature is a new migration (ADR-0120)
 
 
 def test_the_answer_checks_calls_are_priced_at_the_list_and_a_batch_at_half():

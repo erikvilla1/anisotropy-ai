@@ -571,34 +571,15 @@ class ClaudeAssistant:
              max_tokens: int = MAX_TOKENS) -> tuple[str | None, str | None, ModelCall | None]:
         """The model's text, or None with the reason it gave none; with a schema, the text is JSON in that schema (structured outputs).
         Third, what the call was billed for (ADR-0120), whatever became of its answer; None when no answer came back to bill."""
-        import anthropic
-
         output_config: dict[str, Any] = {"effort": EFFORT}
         if schema is not None:
             output_config["format"] = {"type": "json_schema", "schema": schema}
         request = dict(model=self.model_for(feature), max_tokens=max_tokens, system=self.marked(system), output_config=output_config,
                        betas=[FALLBACK_BETA], fallbacks="default", messages=[{"role": "user", "content": user}])
         started = time.monotonic()
-        try:
-            if feature in self.fast:
-                try:  # fast mode has a rate limit of its own: past it, the call is asked at standard speed at once (ADR-0225)
-                    response = self._once().beta.messages.create(**request, speed="fast")
-                except anthropic.RateLimitError:
-                    response = self.client.beta.messages.create(**request)
-            else:
-                response = self.client.beta.messages.create(**request)
-        except anthropic.AuthenticationError as exc:
-            return None, f"the model's credential was refused: {exc.message}", None
-        except anthropic.RateLimitError as exc:
-            if spending_limit(exc.message):
-                self._limit_refused_at = time.monotonic()
-            return None, "the model is rate limited; the template's prose stands", None
-        except anthropic.APIStatusError as exc:
-            if spending_limit(exc.message):
-                self._limit_refused_at = time.monotonic()
-            return None, f"the model answered with an error ({exc.status_code}): {exc.message}", None
-        except anthropic.APIConnectionError:
-            return None, "the model could not be reached; the template's prose stands", None
+        response, refused = self._sent(request, fast=feature in self.fast)
+        if response is None:
+            return None, refused, None
         answer = "".join(block.text for block in response.content or [] if getattr(block, "type", "") == "text")
         call = measure(feature, self.model_for(feature), EFFORT, response, answer, time.monotonic() - started)
         if response.stop_reason == "refusal":
@@ -612,6 +593,45 @@ class ClaudeAssistant:
             return None, "the model answered with no text; the template's prose stands", call
         self._limit_refused_at = None
         return text, None, call
+
+    def _sent(self, request: dict[str, Any], fast: bool = False) -> tuple[Any | None, str | None]:
+        """The provider's response to one request, or None with why there is none."""
+        import anthropic
+
+        try:
+            if fast:
+                try:  # fast mode has a rate limit of its own: past it, the call is asked at standard speed at once (ADR-0225)
+                    return self._once().beta.messages.create(**request, speed="fast"), None
+                except anthropic.RateLimitError:
+                    return self.client.beta.messages.create(**request), None
+            return self.client.beta.messages.create(**request), None
+        except anthropic.AuthenticationError as exc:
+            return None, f"the model's credential was refused: {exc.message}"
+        except anthropic.RateLimitError as exc:
+            if spending_limit(exc.message):
+                self._limit_refused_at = time.monotonic()
+            return None, "the model is rate limited; the template's prose stands"
+        except anthropic.APIStatusError as exc:
+            if spending_limit(exc.message):
+                self._limit_refused_at = time.monotonic()
+            return None, f"the model answered with an error ({exc.status_code}): {exc.message}"
+        except anthropic.APIConnectionError:
+            return None, "the model could not be reached; the template's prose stands"
+
+    def turn(self, feature: str, model: str, effort: str, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]],
+             max_tokens: int) -> tuple[Any | None, str | None, ModelCall | None]:
+        """One turn of a call with tools: the response whole, for the caller to append unchanged, or None with why there is none, and what
+        it was billed for. The feature's own model where the deployment names one, else `model`; always at standard speed (ADR-0248). The
+        tools and the instructions are kept by the provider for the next question, and the conversation so far for the next turn."""
+        asked = self.models.get(feature, model)
+        started = time.monotonic()
+        response, refused = self._sent(dict(model=asked, max_tokens=max_tokens, system=self.marked(system), tools=tools, messages=messages, cache_control=dict(CACHE_MARK),
+                                            output_config={"effort": effort}, betas=[FALLBACK_BETA], fallbacks="default"))
+        if response is None:
+            return None, (refused or "").replace("; the template's prose stands", ""), None
+        self._limit_refused_at = None
+        written = "".join(block.text for block in response.content or [] if getattr(block, "type", "") == "text")
+        return response, None, measure(feature, asked, effort, response, written, time.monotonic() - started)
 
     def asked_sha256(self, kind: str, seen: dict[str, Any], template: list[str]) -> str:
         """The digest of what an explanation of `seen` would ask, the model, the effort, the instructions and every word sent: two
