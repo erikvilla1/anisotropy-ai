@@ -719,3 +719,20 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - Under every answer read from the result, one line made by code says which joint was solved: its kind, overlap, bondline and load. An answer the reader wrongly lets through can then still be told from the one asked for.
 
 **What it leaves.** Some wordings still pass. On 20 questions of another joint that the builder had not seen, 17 were refused and 3 were answered with the present joint's elastic limit: a changed bondline, a changed kind of joint and changed conditions, each said in words. They carry the line above and nothing else, and are the next change. All 10 questions of the joint itself kept their answer. A plan that makes one change and leaves out another named with it is not caught here.
+
+## Amendment 56, 2026-12-27 (a word the page cannot read in a question of the joint is said, not passed over; the mend of amendment 55)
+
+**Context.** Three of 20 unseen questions of another joint were answered with the present joint's elastic limit: a bondline, a kind of joint and conditions, each changed in words. The builder's own wordings showed the cause: 26 of 36 passed ("once the glue has been squeezed nearly to nothing", "a tubular joint", "in a freezer"). The reader looked for words of change it knew, and there is no end to the words that describe another joint. It also refused some questions that state the joint's own values back, two in one sentence.
+
+**Options.** (1) Add the words found. Rejected: the next question brings new ones. (2) Refuse every word not known. Tried and rejected: 6 of 30 plain questions of the joint itself were refused over words such as "heavily". (3) Chosen: hold the words a question of this joint is made of, and look for others only where a joint can be described.
+
+**Decision.**
+
+- `lib/joint-words.ts` holds the words of a question of a worked joint: how people ask, what the page answers with, and the parts every joint has. The joint's own materials and kind add theirs.
+- A word outside that list counts where it can describe a joint: after "with", "of", "in", "if", "when", "after" and their like, beside a part's name ("a tubular joint"), after "a", and in a sentence that sets the scene before the question. Elsewhere, as in "how heavily can I load it", it does not.
+- Known words count too where they set a scene beside a part: "with only the first step bonded".
+- The page then gives no number. It says which words it could not read, which joint was worked, and how to ask again, for this joint or another.
+- A slip of the keyboard is read as the word meant.
+- A size said back as the joint has it is taken out first, each time it is said. Beside another size's name it stays: "a 32 mm bondline" is another joint where 32 mm is the overlap.
+
+**What it leaves.** On wordings the builder wrote after each round, before looking: 2 of the last 40 of another joint passed the first time, one of them to an answer with no number, and 2 of the last 20 of the joint itself were refused over a word. These are the builder's own, not a proof; an unseen set follows. "With the plates in line" still passes, as all its words are a joint's own. A question of the joint in a rare word is refused and can be asked again; that is the price chosen, against a number for the wrong joint.
