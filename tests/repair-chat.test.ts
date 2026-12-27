@@ -389,14 +389,14 @@ test("a question that asks for a verdict is told the page gives none, with what 
   // with a load named in the repair's unit, the page compares it with the engine's limit load: still not a verdict
   assert.equal(say("can it carry 200 N/mm?").lines[0], "By hand, the adhesive is still elastic at 200 N/mm: it reaches that limit at 237.1 N/mm.");
   assert.equal(say("will it fail at 300 N/mm").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
-  assert.equal(say("can it carry 1500 lb/in?").lines[0], "By hand, the adhesive reaches its elastic limit in shear at 237.1 N/mm; the load stated is 100 N/mm.", "another unit is not converted on the page");
+  assert.equal(say("can it carry 1500 lb/in?").lines[0], "By hand, the adhesive is past its elastic limit at 262.7 N/mm: it reaches that limit at 237.1 N/mm.", "a load per width is compared in the repair's own unit (amendment 16)");
   assert.equal(say("is it strong enough?").offer, "solve");
   // a yes or no about the elastic limit opens with it
   assert.equal(say("is the adhesive still elastic at 200 N/mm?").heading, "Yes, by hand: still elastic at 200 N/mm");
   assert.equal(say("is the adhesive still elastic at 200 N/mm?").lines[0], "The adhesive reaches its elastic limit in shear at 237.1 N/mm, at the inner end of the ledge of step 1.");
   assert.equal(say("does it stay elastic at 250").heading, "No, by hand: past its elastic limit at 250 N/mm");
   assert.equal(say("is the adhesive still elastic?").heading, "Yes, by hand: still elastic at 100 N/mm");
-  assert.equal(say("is the adhesive still elastic at 1500 lb/in").heading, "The adhesive reaches its elastic limit at 237.1 N/mm by hand");
+  assert.equal(say("is the adhesive still elastic at 1500 lb/in").heading, "No, by hand: past its elastic limit at 262.7 N/mm");
 });
 
 test("a question of why, how or what a thing is goes to the reference pages, beside the repair's own number", () => {
@@ -836,12 +836,12 @@ test("what is joined to a load in one condition is another case, and so is a pro
   for (const question of [
     "Does it stay elastic if the load is 200 N/mm and there is no cover ply?", "Does it stay elastic when the load is 200 N/mm and the adhesive is brittle?", "Is it safe if I pull it to 200 N/mm and the surface was not cleaned?",
     "Does it stay elastic if the load doubles and the adhesive is a paste?", "Does it stay elastic if the load is 200 N/mm, and the panel is curved?", "Will it hold with a load of 200 N/mm and a brittle adhesive?",
-    "Does it hold if the load is 200 N/mm and the repair is bolted too?", "Does it stay elastic if the load is 200 N/mm but there is a void?", "Does it stay elastic once the load is 200 N/mm and the bondline is 0.3 mm?",
+    "Does it hold if the load is 200 N/mm and the repair is bolted too?", "Does it stay elastic if the load drops to 50 N/mm and the glue is thinner?", "Does it stay elastic at 200 N/mm if the modulus drops?", "Does it stay elastic at 200 N/mm with a cut from 30 to 40 mm?", "Does it stay elastic if the cut grows from 25 to 40 mm at 200 N/mm?", "Does it stay elastic if the load is 200 N/mm but there is a void?", "Does it stay elastic once the load is 200 N/mm and the bondline is 0.3 mm?",
     "Is the shear still below the strength after the strength drops to 10 MPa?", "Does the shear stay under 30 MPa as the modulus goes to 2000 MPa?", "Would a modulus nearer 2000 MPa take the shear over 30 MPa?",
     "Is the shear under 30 MPa while the adhesive modulus is up at 2000 MPa?", "Will the shear stay below an allowable reduced to 10 MPa?", "Does the shear stay under 30 MPa in an adhesive that is 2000 MPa stiff?",
   ]) assert.ok(refused(question), question);
   for (const question of [
-    "Is it safe if I pull it to 200 N/mm and hold it there?", "Is it safe if I pull it to 200 N/mm and nothing else changes?", "Does it stay elastic if the load is 200 N/mm and the steps stay the same?",
+    "Is it safe if I pull it to 200 N/mm and hold it there?", "Is it safe if I pull it to 200 N/mm and nothing else changes?", "Is it still elastic if I lower the load from 3 to 1.2 times the load?", "Does it stay elastic if I lower the load from 300 to 200 N/mm?", "Does it stay elastic if the pull is cut to 50 N/mm?", "Does it hold if the load is 200 N/mm and by how much?", "Is it safe if the load is 200 N/mm and stays there?", "Does it stay elastic if the load is 200 N/mm and the steps stay the same?",
     "Does it hold if the load is 200 N/mm and what is the margin?", "Will it hold with a load of 200 N/mm and the same steps?", "Does it stay elastic if the load is 200 N/mm and the bondline is 0.1 mm?",
     "Is the shear below the strength and under 30 MPa?", "Is the shear below the strength by at least 5 MPa?", "Is the shear in the adhesive over 30 MPa?",
   ]) assert.ok(!refused(question), question);
@@ -863,4 +863,12 @@ test("a search or a change to try is told apart from a goal and from another rep
   const other = say("What should I change if the hole is 60 mm?", HAND);
   assert.equal(other.kind, "other-case");
   assert.ok(other.lines.some((line) => line.startsWith("The repair worked: a flush repair, deepest cut 25 mm")), other.lines.join(" "));
+});
+
+test("a load in a unit the engine has no name for is read in one it has before the question is held to the repair (ADR-0136 amendments 13 and 16)", () => {
+  assert.ok(refused("What is the largest shear stress at 3 kN/cm?"), "another load");
+  assert.ok(!refused("What is the largest shear stress at 1 kN/cm?"), "the load worked, 100 N/mm");
+  assert.ok(!refused("Is it still elastic at 3 kN/cm?"), "judged at the load named");
+  assert.ok(refused("Is it still elastic at 3 kN/cm with 8 steps?"));
+  assert.ok(!refused("Is it still elastic at 2 kN?"), "the page asks for the load with its unit");
 });
