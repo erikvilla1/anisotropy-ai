@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from anisotropy_api.units_kept import places, read_unit, unit_question, unit_reason
+from anisotropy_api.units_kept import asked_as, places, read_unit, unit_question, unit_reason
 
 
 def why(value, unit, sentence, **more):
@@ -125,9 +125,10 @@ def test_the_steps_own_words_say_which_place_and_the_unit_is_read_past_them():
 def test_a_count_takes_no_unit():
     words = {"two": 2, "an": 1}
     assert "2 mm" in why("2", None, "add 2 mm of 0-degree plies", takes="count", words=words)
+    assert "2 mm" in why("2", None, "add 2 mm of 0-degree plies to 2 spars", takes="count", words=words)
     assert "two mm" in why("2", None, "add two mm of plies", takes="count", words=words)
     assert "an inch" in why("1", None, "add an inch of plies", takes="count", words=words)
-    for sentence in ("add 2 0-degree plies out to 2 m", "add two plies out to 2 m", "add 2 plies", "add 2 x 0.13 mm plies", "add 2 more"):
+    for sentence in ("add 2 0-degree plies out to 2 m", "add two plies out to 2 m", "add 2 plies", "add 2 x 0.13 mm plies", "add 2 more", "add 2 plies to the first 2 m of the span"):
         assert why("2", None, sentence, takes="count", words=words) is None, sentence
 
 
@@ -135,6 +136,21 @@ def test_a_share_an_angle_or_a_temperature_is_left_to_its_own_check_and_is_never
     for written in ("30%", "30 percent", "30 deg", "30°", "30 °C", "30 F", "30 diameters", "30D"):
         assert why("30", None, f"take {written}") is None, written
         assert why("30", "mm", f"take {written} and 5 mm"), written
+
+
+@pytest.mark.parametrize(("written", "number", "takes"), [("45 t/cm2", "45", "modulus"), ("45 million psi", "45", "modulus"), ("45 t", "45", "force"), ("45 kg", "45", "force"),
+                                                           ("45k", "45", "force"), ("45 kN/foo", "45", "N")])
+def test_the_number_standing_bare_elsewhere_hides_no_unit(written, number, takes):
+    sentence = f"a [45/0/-45/90]2s laminate; take {written} for it"
+    for unit in (None, {"modulus": "MPa", "force": "kN", "N": "N/mm"}[takes]):
+        assert written in why(number, unit, sentence, takes=takes), unit
+    assert why("45", None, "a [45/0/-45/90]2s laminate 45 ft long", takes="modulus") is None
+
+
+def test_a_length_in_inches_each_is_in_inches():
+    for sentence in ("make the steps 2 in each", "make the steps 2 in each and run it", "2 in each, please", "the sides are 2 in both, then run it"):
+        assert "2 in" in why("2", "mm", sentence, takes="length"), sentence
+    assert why("450", None, "450 in each direction") is None and why("450", None, "450 in both directions") is None
 
 
 def test_a_force_beside_a_place_is_no_load_per_width():
@@ -153,6 +169,34 @@ def test_an_in_that_is_no_inch():
     assert why("5", "in", "5 in-lb") and why("5", None, "5 in-plane") is None
 
 
+@pytest.mark.parametrize("after", ["opposite directions", "tension", "the first row", "2 rows", "pure shear", "x", "turn", "directions along the plate", "both load cases", "line with the holes",
+                                   "a fixture", "steps", "equal and opposite directions", "whatever way you like"])
+def test_each_in_goes_on_to_what_the_load_is_in_and_is_no_inch(after):
+    for each in ("each", "on each", "for each"):
+        sentence = f"pull the two straps with 2 kN {each} in {after}, then run it"
+        assert why("2", "kN", sentence, takes="force") is None, sentence
+        assert "2 kN" in why("2", None, sentence, takes="force"), sentence
+        assert why("2", "kN/in", sentence, takes="force"), sentence
+
+
+@pytest.mark.parametrize("written", ["2 kN each in", "2 kN each in.", "2 kN each in of width", "2 kN each in, in tension", "2 kN each in along the edge", "2 kN for each in of overlap", "2 kN every in",
+                                     "2 kN an in", "2 kN per each in", "2 kN each inch in tension", "2 kN/in tension", "2 kN per in in tension", "2 kN/in in opposite directions", "2 kN per in total",
+                                     "2 kN each in width"])
+def test_an_inch_a_load_is_given_for_stays(written):
+    assert why("2", "kN/in", f"pull it with {written}", takes="N") is None
+    assert "2 kN" in why("2", "kN", f"pull it with {written}", takes="N")
+
+
+@pytest.mark.parametrize("after", ["opposite directions", "both in-plane directions", "the warp direction", "fibre direction", "pure tension", "axial compression", "equal parts", "x-y plane", "+x"])
+def test_a_bare_number_in_a_direction_is_no_length(after):
+    assert why("450", None, f"set the load to 450 in {after}", takes="force") is None
+
+
+@pytest.mark.parametrize("after", ["overlap", "lap shear specimen", "wide", "wide in the x direction", "bolts", "long axis", "from the edge in the x direction", "single lap", "thick plate", ""])
+def test_an_inch_before_what_it_measures_stays(after):
+    assert "2 in" in why("2", None, f"take 2 in {after}", takes="length")
+
+
 def test_an_unknown_unit_a_nought_and_a_number_not_written_say_nothing():
     assert why("5", "furlongs", "5 furlongs") is None
     assert why("0", None, "0 kN") is None
@@ -163,4 +207,6 @@ def test_an_unknown_unit_a_nought_and_a_number_not_written_say_nothing():
 def test_the_question_names_the_value_and_is_asked_only_where_the_unit_is_all_that_is_wrong():
     reason = why("2", "kN", "a load of 2 kN/cm")
     assert unit_question([reason]) == "Your message writes “2 kN/cm”, and its unit was not kept in the plan. What is the value in N/mm or in lb/in?"
+    assert unit_question([asked_as(why("2", None, "2 mm of plies", takes="count"), "How many plies is that?")]) == "Your message writes “2 mm”. How many plies is that?"
+    assert unit_question([f"step 1: {reason}", "step 2: " + why("10", None, "10 mil")]).startswith("Your message writes “2 kN/cm” and “10 mil”, and these units")
     assert unit_question([reason, "it names no part"]) is None and unit_question([]) is None
