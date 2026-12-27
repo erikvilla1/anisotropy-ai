@@ -218,6 +218,8 @@ export function judged(text: string, found: FailureAnswer, print: (value: number
   let margin = marginNote(text, found, print);
   if (level.asked.unread !== null || (margin !== null && level.other)) { first.push(margin!); margin = null; }
   else if (level.other && !headed && !CONFIRMS.test(text)) first.push(level.times !== null && comparable ? at(level.times, `At ${levelWords(level.asked)}`) : `Not compared at ${levelWords(level.asked)}: the answer here is at ${load}.`);
+  // of several loads the verdict is the largest one's, and the smallest one, or the load it was changed from, has its own
+  if (level.asked.also !== undefined && level.times !== null && comparable) first.push(at(level.times * level.asked.also / level.asked.times, `At ${print(level.asked.also)} × the load`));
   const solvedAt = appliedLoading(answer, print), kept = `${load}${solvedAt ? `, ${solvedAt}` : ""}`;
   for (const stated of statedLevels(text, before, ownLoads(answer))) {
     const read = stated.level === null || stated.level.unread !== null ? null : failureLevelOf(stated.level, answer);

@@ -9,6 +9,8 @@ import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type Ag
 import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
 import { JOINT_OPENED, jointAnswer, jointElsewhere, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { jointNotWorked } from "@/lib/joint-other-case";
+import { asksOfNow } from "@/lib/named-case";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
@@ -192,20 +194,24 @@ export function JointChat() {
   /** A message answered by the page's own patterns; a question at a place, by the engine at that place. */
   function answerHere(message: string) {
     const ask = routeJointAsk(message, false);
-    const elsewhere = ask.route === "joint-place" && !empty ? jointElsewhere(ask.asks, live.current.joint, message) : null; // a place on another joint (amendment 55)
+    // the joint every answer here is of: the one last worked, never the one on the page, which may hold a change that was not (amendment 61)
+    const held = live.current.answer, of = held?.joint ?? live.current.joint, onPage = () => stillWorked({ joint: of }, live.current.joint);
+    const solvedFor = (said: JointSaid) => withUsed(said, of, held?.report ?? null, onPage()); // with every value it was worked with (amendment 49)
+    if ((ask.route === "joint-place" || ask.route === "joint-answer") && held && !empty && !onPage() && asksOfNow(message)) { // "does it hold now?" asks of the change
+      setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: jointNotWorked(of) }]);
+      return;
+    }
+    const elsewhere = ask.route === "joint-place" && !empty ? jointElsewhere(ask.asks, of, message) : null; // a place on another joint (amendment 55)
     if (elsewhere) { setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: elsewhere }]); return; }
     if (ask.route === "joint-place" && !empty) {
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
       setPlacing("Working the joint out at that place");
-      const asked = live.current.joint; // the joint it is worked on, which may be changed while it is
-      void askAtPlace(apiBaseUrl, asked, message).then((said) => {
+      void askAtPlace(apiBaseUrl, of, message).then((said) => {
         setPlacing(null);
-        const now = live.current.answer, held = now && stillWorked(now, asked) ? now : null;
-        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held) } : { id: nextId(), role: "assistant", said: withUsed(said, asked, held?.report ?? null) }]);
+        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held) } : { id: nextId(), role: "assistant", said: solvedFor(said) }]);
       });
       return;
     }
-    const held = live.current.answer;
     const said: JointSaid = ask.route !== "joint-help" && !held && empty ? NO_JOINT
       : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message, held?.joint) : jointHelp(plannerOff.current && !!apiBaseUrl && !!model?.proposes);
     if (talking() && said.kind === "answer" && held && !stale) {
@@ -214,7 +220,7 @@ export function JointChat() {
       const card = (prose: PlanAnswer["prose"]) => setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked, prose }]);
       if (ask.route === "joint-answer" && middleToo(ask.asks, message)) {
         setPlacing("Working the joint out at its middle");
-        void answerWithMiddle(apiBaseUrl, live.current.joint, said, ask.asks, message).then((both) => {
+        void answerWithMiddle(apiBaseUrl, of, said, ask.asks, message).then((both) => {
           setPlacing(null);
           setEntries((list) => [...list, { id: nextId(), role: "card", answers: [{ said: both, form, question: message }], worked, prose: null }]);
         });
@@ -225,7 +231,7 @@ export function JointChat() {
       void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
       return;
     }
-    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: held ? withUsed(said, held.joint, held.report) : said }]);
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: held ? solvedFor(said) : said }]);
   }
 
   /** A sentence planned by the API on the joint the page holds. With no planner here the sentence is read by the page's patterns, and the

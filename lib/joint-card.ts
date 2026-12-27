@@ -27,7 +27,7 @@ export function jointWorked(answer: Pick<JointAnswer, "joint" | "report" | "engi
 }
 
 /** Whether the joint is still the one an answer was worked with. */
-export const stillWorked = (worked: JointWorked, joint: JointTable): boolean => JSON.stringify(worked.joint) === JSON.stringify(joint);
+export const stillWorked = (worked: Pick<JointWorked, "joint">, joint: JointTable): boolean => JSON.stringify(worked.joint) === JSON.stringify(joint);
 
 /** Whether the bond's largest shear stress is at its two ends alike, at the load the answer is given at. */
 function sameAtBothEnds(report: JointReport): boolean {

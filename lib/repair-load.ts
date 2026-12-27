@@ -14,7 +14,9 @@ const ENDS = new RegExp(String.raw`^(?:\s*$|\s*[.,;:?!)\]”’|…](?!\d)|\s+(?
 /** A share of the load, "per ply", "for each bolt", "a ply", "of width per ply": the number before it is not the whole load. What a study runs over
  * ("each step length", "every time") and a source ("per the drawing") are none; a word on neither list is asked about. */
 const STUDY = String.raw`(?:of\s+)?(?:(?:the|these|those|this|that|our|my|your|a)\s+)?(?:(?:(?:(?:step|ply|overlap|bond\s*line|adhesive|patch|hole|damage|load)\s+)?(?:lengths?|thickness(?:es)?|sizes?|values?|diameters?|cases?|angles?)|(?:(?:test|design|stress|project|material|customer|client)\s+)?(?:runs?|times?|one|stud(?:y|ies)|sweeps?|solves?|checks?|designs?|iterations?|mesh(?:es)?|variants?|options?|materials?|angles?|directions?|sections?|drawings?|spec(?:s|ification)?|reports?|standards?|plan|sheet|figure|table|notes?|manual|request|procedure|test|number|way|discussion|advice|email|astm|iso|din|sacma))\b|(?:unit\s+)?(?:of\s+)?width\b)`;
-const SHARE = new RegExp(String.raw`^(?:\s+(?:of\s+(?:(?:the|its|patch|panel|joint|laminate|repair)\s+)*(?:width|edge)|wide|of\s+run|run)\b)?(?:\s*\(?\s*per\b(?!\s+${STUDY})|\s*[,|]\s*per\b(?!\s+${STUDY})(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|(?:\s+|\s*\(\s*)(?:(?:for|in|on)\s+(?:each|every)\b|(?:each|every)\b(?!\s+[^\s,;:?!.)|=]+(?:\s+[^\s,;:?!.)|=]+)?\s*(?:=|:|\s(?:is(?!\s+it\b)|are|has|have)\b)))(?!\s+(?:${STUDY}|(?:side|end|edge|repair)\b))|\s*,\s*(?:for|in|on)\s+(?:each|every)\b(?!\s+(?:${STUDY}|(?:side|end|edge|repair)\b))(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|\s*[,(]?\s+an?\s+(?:ply|plies|layers?|laminas?|bolts?|fasteners?|rivets?|patch|sides?|faces?|steps?|ledges?|rows?)\b(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))(?:\s+[^\s,;:?!.)|]+)?`);
+/** "150 N/mm, each ply": the words end there, or give only the ply's own thickness. "150 N/mm, each ply is 0.2 mm" starts the next item. */
+const EACH_THING = String.raw`\s*[,|]\s*(?:(?:for|in|on)\s+)?(?:each|every)\s+(?:(?:ply|plies|layers?|laminas?|bolts?|fasteners?|rivets?|patch|steps?|ledges?)(?=\s*(?:$|[.;)?!](?!\d)|\|(?!\s*\d)))|(?:ply|layer|lamina)(?=\s+of\s+[\d.]))`;
+const SHARE = new RegExp(String.raw`^(?:\s+(?:of\s+(?:(?:the|its|patch|panel|joint|laminate|repair)\s+)*(?:width|edge)|wide|of\s+run|run)\b)?(?:${EACH_THING}|\s*\(?\s*per\b(?!\s+${STUDY})|\s*[,|]\s*per\b(?!\s+${STUDY})(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|(?:\s+|\s*\(\s*)(?:(?:for|in|on)\s+(?:each|every)\b|(?:each|every)\b(?!\s+[^\s,;:?!.)|=]+(?:\s+[^\s,;:?!.)|=]+)?\s*(?:=|:|\s(?:is(?!\s+it\b)|are|has|have)\b)))(?!\s+(?:${STUDY}|(?:side|end|edge|repair)\b))|\s*,\s*(?:for|in|on)\s+(?:each|every)\b(?!\s+(?:${STUDY}|(?:side|end|edge|repair)\b))(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|\s*[,(]?\s+an?\s+(?:ply|plies|layers?|laminas?|bolts?|fasteners?|rivets?|patch|sides?|faces?|steps?|ledges?|rows?)\b(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))(?:\s+[^\s,;:?!.)|]+)?`);
 /** "the load per ply is 50 N/mm": the share is said before the number. */
 const SHARED = /\bloads?\s+(?:per|(?:for|in|on)\s+(?:each|every))\s+(?:ply|plies|layers?|laminas?|bolts?|fasteners?|rivets?|patch|sides?|faces?|steps?|ledges?|rows?)\b[^\d.;]*$/;
 /** After a comma only a unit is looked for: "15, tonnes". */
@@ -40,6 +42,41 @@ export function unfinished(before: string, rest: string): string | null | undefi
   if (/^\s*,/.test(rest) && OTHER_UNIT.test(rest.replace(/^\s*,/, "")) && !/^\s*,\s*(?:[a-z]+(?:[ -]force)?\s+per\b|[a-zµμ/·]+(?:\s*(?:=|:|\d)|\s+(?:is|are|of)\b)|[nkgcf]\s+[a-z(])/.test(rest)) return /^\s*,\s*[^\s,;:?!]*/.exec(rest)![0];
   if (apart !== undefined) { const unit = `0 ${rest.slice(apart.length)}`; if (OTHER_UNIT.test(unit.slice(1)) && !PER_WIDTH_AT.test(unit)) return apart + /^[^\s,;:?!]*/.exec(rest.slice(apart.length))![0]; if (PER_WIDTH_AT.test(unit)) return null; }
   return ENDS.test(rest) ? null : /^\s*(?:\([^)]*\)|[^\s,;:?!]*(?:\s+(?:tons?|tonnes?)\b)?)/.exec(rest)![0];
+}
+
+/** A unit in words of its own, "units: kN", "the unit of the load is kN/cm", and after it, "kN is the unit", ", kN total". */
+const UNIT_IS = /\b(?:load\s+(?:(?:is|being)\s+)?in\s+|(?:load\s+)?units?(?:\s+(?:of|for)\s+(?:the\s+)?(?:load|force))?\b\s*(?:[:=|]|[-–]>?|→|(?:is|are|in|of|being)\b)?\s*(?:total\s+)?)[(\['‘“"*]*/gi;
+const IS_UNIT = /(?:^|(?<=[\s(]))([^\s,;|()]+(?:\s+per\s+[a-z]+)?)\s+(?:(?:is|are|as|being)\s+(?:(?:the|its|my|our)\s+)?(?:load\s+)?units?\b|units?\b|(?:is|are)\s+meant\b|(?:(?:in\s+)?total|altogether|overall|in\s+all|all\s+told)\b(?=\s*(?:$|[.,;)|?!])))/gi;
+/** Words that name no quantity; the marks a clause ends at; another unit behind a force, which names a system of units ("N, MPa, mm"); a share
+ * ("N/ply"); a unit or a count a number has of its own; "table 3" and "step 12". */
+const ONLY = /^(?:[\s.,;:|()\[\]>→–-]|(?:and|with|in|the|its|where|all|measured|given|stated|expressed|are|is|my|our|it|load|force)\b)*$/i, MARK = /[.,](?!\d)|[;:|()]/g;
+const LISTED = /^\s*(?:[,;\/&|·.-]|and\b)?\s*(?:and\s+)?(?:mm|cm|m|in(?!\s+(?:all|total))|inch(?:es)?|ft|feet|(?:milli|centi)?met(?:re|er)s?|s|ms|sec(?:onds?)?|[kmg]?pa|(?:mega|giga|kilo)?pascals?|[km]?si|psi|kg|g|tonnes?|t|[km]?n|newtons?)(?![\w\/²³^]|\s*(?:=|:|\d))/i;
+const FOR_A_PART = /^\s*(?:\/\s*(?:mm|cm|m|in)\s*)?(?:\/|per\b|for\s+each\b)\s*(?:ply|plies|layer|lamina|bolt|fastener|rivet|side|face|step|ledge|row)\b/i;
+const HAS_UNIT = /^\s*-?\s*(?:(?:mm|cm|m|in|inch(?:es)?|ft|mils?|µm|um|s|kg|°\s*[cf]?|c|f|k|deg\w*|[kmg]?pa|[km]?si|psi|[km]?n|lbf?|kips?|steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)(?![a-z])|[%"°])/i;
+const A_PLACE = /\b(?:steps?|ledges?|ply|plies|layers?|cases?|fig(?:ure)?|tables?|problem|example|part|rows?|no|number|ref(?:erence)?|page|sheet|section|run)\.?\s*#?\s*$/i;
+const FORCE_ALONE = /^(?:(?:da|[kmµμ])?n(?:ewtons?)?|(?:kilo|mega|deca)newtons?|k?lbf?s?|(?:kilo)?pounds?|poundals?|kips?|k|kgf?|kilos?|kilograms?|tons?|tonnes?|tf|grams?|dyn|dynes?|ozf?|ounces?|stones?)(?![\wµμ²³^])/i;
+/** A unit in words of its own that may be the load's, whose number ends at `end`: "units: kN". It is only ever asked about and sets nothing. Null where it
+ * is N or N/mm, where the message writes N/mm at all, where it names a system of units, and where another quantity stands with it. The same rule is
+ * `_apart` in the API's repair_load.py. */
+export function unitApart(message: string, end: number): string | null {
+  if (/\bn(?:ewtons?)?\s*(?:\/|per|an?|(?:for\s+)?(?:each|every))\s*(?:mm|millimet\w*)(?![\w²³^/⁻])/i.test(message)) return null;
+  const list = new RegExp(String.raw`^(?:\s*(?:,\s*(?:and|or)?|to|and|or|through|-)\s*${NUMBER_SOURCE})+`, "i").exec(message.slice(end))?.[0].length ?? 0;
+  const places = [...[...message.matchAll(UNIT_IS)].map((m) => ({ m, at: m.index + m[0].length, after: true })), ...[...message.matchAll(IS_UNIT)].map((m) => ({ m, at: m.index, after: false }))];
+  for (const { m, at, after } of places) {
+    if (!after && /\d\s*-?\s*$/.test(message.slice(0, at))) continue; // "2 kg in total"
+    const rest = message.slice(at), line = PER_WIDTH_AT.exec(`0 ${rest}`)?.[0].slice(2).trim(), force = FORCE_ALONE.exec(rest)?.[0];
+    if (!line) {
+      if (!force || /^(?:n|newtons?)$/i.test(force)) continue;
+      const more = rest.slice(force.length);
+      if (!FOR_A_PART.test(more) && (/^\s*(?:[=:/^²³]|\d)/.test(more) || (LISTED.test(more) && !/^(?:kn|kilonewtons?|kips?)$/i.test(force)))) continue; // "kN, mm" is a system too, and no N/mm
+    }
+    const since = end <= m.index ? end + (end + list <= m.index ? list : 0) : 0, between = message.slice(since, m.index);
+    if (!ONLY.test(between.slice(Math.max(0, ...[...between.matchAll(MARK)].map((x) => x.index + 1))))) continue; // "toughness units: lbf/in"
+    const numbers = [...message.matchAll(new RegExp(String.raw`(?<![\w.])${NUMBER_SOURCE}`, "gi"))].filter((n) => n.index >= since && n.index < m.index);
+    if (numbers.some((n) => !HAS_UNIT.test(message.slice(n.index + n[0].trimEnd().length)) && !A_PLACE.test(message.slice(0, n.index)))) continue; // "peel strength 4, unit: N/cm"
+    return line ?? force!;
+  }
+  return null;
 }
 
 type Side = "N" | "lb";
@@ -88,7 +125,11 @@ export function loadIn(value: number, unit: string, to: string): number | null {
 }
 
 const A_FORCE = /\d\s*-?(?:(?:da|[kM])?n|(?:kilo|mega|deca)?newtons?|k?lbf?s?|(?:kilo)?pounds?|kips?|kgf)$/i;
-/** What the page says of a number whose unit is no load per width. */
-export const notALoad = (said: string): string => A_FORCE.test(said)
+const WHICH = "Is the load ";
+/** The question of a load whose unit stands in words of its own: a whole force as it reads after its number, a load per width as one of two. */
+export const askApart = (value: number, unit: string): string => A_FORCE.test(`${value} ${unit}`) || !PER_WIDTH_AT.test(`${value} ${unit}`) ? `${value} ${unit}`
+  : `${WHICH}“${value} ${unit}” or “${value} N/mm”? Write the unit right after the number.`;
+/** What the page says of a number whose unit is no load per width; a question of `askApart` stands as it is. */
+export const notALoad = (said: string): string => said.startsWith(WHICH) ? said : A_FORCE.test(said)
   ? `“${said}” is a whole force, and the load here is a force for each unit of width. Divide it by the width it acts across and write it with its unit, “100 N/mm”.`
   : `“${said}” is not read as a load. Write a load with its unit, “100 N/mm”.`;

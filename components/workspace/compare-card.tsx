@@ -25,7 +25,7 @@ export function CompareTable({ table }: { table: CompareView["table"] }) {
 export function CompareCard({ view, folds = [], old, actions, used, testId = "compare-card" }: { view: CompareView; folds?: CardFold[]; used?: ValuesUsed; old?: ReactNode; actions?: ReactNode; testId?: string }) {
   const { graph } = view;
   return (
-    <AnswerCard testId={testId} answers={[{ lead: view.lead, second: view.second, rest: view.rest }]} method={view.method} old={old} actions={actions} folds={folds} used={used}
+    <AnswerCard testId={testId} answers={[{ lead: view.lead, second: view.second, rest: view.rest, check: view.check }]} method={view.method} old={old} actions={actions} folds={folds} used={used}
       figures={<>{graph ? <CardFigure title={graph.title} note={graph.note}><CardPlot testId="compare-plot" series={graph.series} bounds={graph.bounds} unit={graph.unit} across={graph.across} limit={graph.limit} marks={graph.marks} alt={graph.alt} /></CardFigure> : null}
         {graph ? <CompareTable table={view.table} /> : <div className="ac-table-wide"><CompareTable table={view.table} /></div>}
         {view.more?.map((table) => <div key={table.head[0]} className="ac-table-wide"><CompareTable table={{ ...table, rows: table.rows.map((cells) => ({ cells, own: false })) }} /></div>)}</>} />
