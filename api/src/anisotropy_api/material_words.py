@@ -119,7 +119,15 @@ inch inches foot feet millimetre millimetres millimeter millimeters mm cm m in f
 e e1 e2 e3 ex ey g g12 g13 g23 f nu nu12 xt xc yt yc s d w t p k x y z vs etc eg ie
 """.split())
 _TREATED = frozenset("plated plating rolled rolling bras high-strength low-strength high-tensile 3d-printed".split())  # made of plain words, and of a material
-_MADE = re.compile(r"\b(?:high(?:er)?|low(?:er)?|ultra)\s+(?:strength|tensile)\s+(?=(?:middle\s+|outer\s+|inner\s+)?(?:bolts?|fasteners?|screws?|pins?|plates?|sheets?|straps?|members?)\b)|\bmade\s+(?:out\s+)?(?:of|from|in|with)\b|\bwhat\b[^.;!?]*\bmade\s+of\b", re.I)  # says that a material follows, whatever the words are
+# Another strength asked for with no value: "a low strength fitting", whatever the part is called, "a fitting of lower strength", "the fitting has a lower strength now". A word after it that
+# goes on about the strength itself ("the lower strength in bearing", "a low strength margin") says nothing of a part, and one with its value ("a lower strength of 300 MPa") is the plan's to
+# read. What this misses is seen in the line under each answer, which names every strength used: so it stays short.
+_LESS_OR_MORE = r"(?:high(?:er)?|low(?:er)?|ultra|less(?:er)?|more|greater|reduced)"
+_ON_THE_STRENGTH = r"(?:of|in|for|than|and|or|to|at|on|as|by|from|with|if|now|also|still|is|are|was|be|do|does|will|would|could|can|may|has|have|that|which|needed|enough|helps?|holds?|gives?|matters?|counts?|governs?|values?|limits?|margins?|ratios?|loads?)"
+_OF_THAT_STRENGTH = rf"\b{_LESS_OR_MORE}[\s-]+(?:strength|tensile)\s+(?!{_ON_THE_STRENGTH}\b)(?=[a-z])"
+_WITH_THAT_STRENGTH = (rf"\b(?:(?:an?|another|some|new|the|our)\s+(?:[\w-]+\s+){{1,3}}?(?:of|with)|(?:has|have|gets?)(?![^.;!,]*\?))\s+(?:(?:an?|much|now|even|the)\s+)*{_LESS_OR_MORE}\s+"
+                       r"(?:(?:tension|tensile|bearing|shear|yield|ultimate)\s+)?strengths?\b(?![^.;!?]*\d\s*(?:[kKMG]?Pa|psi|[kM]si|%|percent))")
+_MADE = re.compile(rf"{_OF_THAT_STRENGTH}|{_WITH_THAT_STRENGTH}|\bmade\s+(?:out\s+)?(?:of|from|in|with)\b|\bwhat\b[^.;!?]*\bmade\s+of\b", re.I)  # says that a material follows, whatever the words are
 _PLAIN_PHRASES = re.compile(r"\b(?:data\s*sheets?|(?:the|its|their|our)?\s*(?:same|present|current|existing)\s+materials?(?!\s+as\s+(?:the|our|that|those)\b)|materials?\s+(?:as\s+(?:before|they\s+are|it\s+is|is)|stays?|unchanged|the\s+same)|free\s+body|new\s+(?=(?:\d\S*\s+(?:mm\s+|in\s+)?)?(?:holes?|loads?|bolts?|fasteners?|rows?|pitch|spacing|width|length|thickness|size|diameter|layout|values?|number|force|distance))"
                             r"|how\s+(?:strong|hard)\b|strong\s+enough\b|plastic\s+(?:strain|zone|limit)|(?:better|best|good|original|previous|usual|common|wrong|right)\b(?!\s+(?:middle|outer|inner|\d\S*\s+(?:mm|in)|)\s*(?:plates?|straps?|sheets?|members?|bolts?|fasteners?|materials?|ones?)\b)|right\s+(?=plate|sheet|strap|member|bolt)"
                             r"|(?:another|different|new|other)\s+(?=(?:\d\S*|one|two|three|four|five|six)\b(?!\s+(?:plates?|straps?|sheets?)))|another\s+(?=(?:bolts?|fasteners?|rows?|holes?|columns?|case|loads?|time|look)\b)|different\s+(?=(?:holes?|loads?|rows?|pitch\w*|spacings?|widths?|lengths?|thickness\w*|sizes?|diameters?|layouts?|values?|numbers?|forces?|distances?|cases?)\b)"
