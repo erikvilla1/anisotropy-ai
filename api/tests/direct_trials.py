@@ -4,11 +4,14 @@ held to our own numbers for what the message says. No model is asked."""
 import re
 from dataclasses import dataclass, field
 
+from anisotropy_api.direct_choices import CHOICES
 from anisotropy_api.direct import Answer, Direct
 from direct_problems import UNITS, Problem
 
 WITHIN = 1e-3
 SHOWN = re.compile(r"(-?\d[\d.]*(?:e[+-]?\d+)?)(?: (\S+))?$")
+
+SETTINGS = {words for one in CHOICES.values() for values in one.values() for words in values.values() if " " in words}  # what an answer says of a choice, with no number in it
 
 
 @dataclass
@@ -85,7 +88,7 @@ def run(problem: Problem, how: str, says, calls, *, gone=(), kept=(), entries=No
     except KeyError as missing:
         owed, short = {}, str(missing)
     shown = re.split(r"^Values used$", answer.text, flags=re.M)[0].split("\n")
-    lines = [line for line in shown if line and not line.startswith(("**", "In your message", "Not checked")) and " taken as the load " not in line]
+    lines = [line for line in shown if line and not line.startswith(("**", "In your message", "Not checked")) and " taken as the load " not in line and line.rstrip(".") not in SETTINGS]
     for line in lines:
         row = max((one for one in direct.rows.values() if line.startswith(one.name)), key=lambda one: len(one.name), default=None)
         number = SHOWN.search(line)

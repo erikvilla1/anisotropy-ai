@@ -20,6 +20,7 @@ from anisotropy_engine.joint import Joint, MissingValues, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
+from .direct_choices import NO_CONCENTRATION, told, unsaid
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Results, Row, results_of
 from .direct_loads import one_bolts, whole
 from .direct_names import counted_only, factor_said, misnamed, owed, stated_twice, worked_with
@@ -114,6 +115,8 @@ class Direct:
         if factor := next((entry for entry in raw if entry["path"] == "safety.factor"), None):
             if counted_only(next((float(entry["value"]) for entry in call.kept if entry["path"] == "safety.factor"), 0.0), self.text):
                 return {"refused": [f"{factor['value']} only counts parts in the message, and is no factor of safety it states: leave it out"]}
+        if wrong := unsaid(kind, call.kept, self.text):
+            return {"refused": wrong}
         wrong, call.asks = self._load_unsaid(kind, call.kept)
         if wrong and call.asks:  # the engineer can say it, so the reply may ask
             call.left = left_over(self.text, raw, call.kept)
@@ -133,7 +136,7 @@ class Direct:
             return {"refused": [str(exc)]}
         counted = [entry for entry in raw if entry["path"] != "safety.factor"] if call.factor is None else raw
         call.left = left_over(self.text, counted, call.kept, None, call.factor)
-        call.given, call.taken = call.kept, self._taken(kind, call.kept)
+        call.given, call.taken = call.kept, [*self._taken(kind, call.kept), *told(kind, call.kept)]
         self.calls[call.id] = call
         return self._told(call, [self._load_named(row, call) for row in rows])
 
@@ -149,6 +152,7 @@ class Direct:
             self._least(name, what)
             self._one_joint(name, given, what)
             made, sources = self._step_beside(name, given, made, sid)
+            made = [self._still_open(row, sources[row.id]) for row in made]
         except Refused as why:
             return {"refused": [str(why)]}
         call = Call(f"s{len(self.calls) + 1}", name, line=made[0].name + f" = {shown(made[0].value, made[0].unit)}", factor=what.get("factor"))
@@ -263,6 +267,8 @@ class Direct:
         n = sum(counts) if counts and all(isinstance(one, (int, float)) for one in counts) and len(counts) == given.get("rows.count", 1) else None
         half, out = given.get("applied.on") == "half", []
         together = [f"all {n:g} bolts together" if n else "all its bolts together"] if kind == "bolted_joint" and n != 1 else []
+        shares = [entry for entry in kept if entry["path"].startswith("rows.") and entry["path"].endswith(".share")]
+        together += ["each bolt taken to carry the same"] if kind == "bolted_joint" and given.get("stiffness.method") == "equal" and n != 1 else ["each row taken to carry the share stated for it"] if shares else []
         together += ["both bonds together"] if kind == "bonded_joint" and "middle" in given else ["both shear planes together"] if given.get("shear") == "double" and not together else []
         for entry in kept:
             path = entry["path"]
@@ -273,6 +279,8 @@ class Direct:
                 out.append(f"{said} taken as the load on each bolt{' of one half of the joint' if half else ''}")
             elif half:
                 out.append(f"{said} taken as the load on one half of the joint")
+            elif path == "applied.force" and given.get("applied.width_is") in ("strip", "unclear") and (strip := next((one for one in kept if one["path"] == "applied.width"), None)):
+                out.append(f"{said} taken as the load on each {strip['value']:g} {strip['unit']} of the joint's width")
             else:
                 out.append(f"{said} taken as the load on the whole joint{''.join(f', {one}' for one in together)}")
         return out
@@ -291,9 +299,19 @@ class Direct:
                 call.line = call.line.replace("; 1 row of bolts", "")
             found = one_bolt(table)
             call.asks, call.factor = asks_for(missing), None  # one bolt's loads have no factor in them, so it is still to be counted
-            call.kept = [entry for entry in call.kept if entry["path"] != "safety.factor"]
+            call.kept = [entry for entry in call.kept if entry["path"] != "safety.factor" and not entry["path"].startswith(("stiffness.", "concentration."))]  # nor any sharing or tension across the holes
             return self._read(call, results_of("one_bolt", found, call.id))
-        return self._read(call, results_of("bolted_joint", bolted_report(Bolted(table)), call.id))
+        joint = Bolted(table)
+        even = [side for side in joint.sides if joint.concentrations(side)[1] in ("average", "yielded") and "tension_strength" in joint.members[side]]
+        return [self._at_average(row, even) for row in self._read(call, results_of("bolted_joint", bolted_report(joint), call.id))]
+
+    @staticmethod
+    def _at_average(row: Row, even: list[str]) -> Row:
+        """A result that would be lower with the stress concentration at the holes counted, and is worked without it, says so."""
+        key = row.id.partition(".")[2]
+        if even and (key.startswith(("first", "allowed_")) or any(key.startswith(f"net_section_{side}") or key.endswith(f"{side}_peak") for side in even)):
+            return replace(row, name=f"{row.name}, {NO_CONCENTRATION}")
+        return row
 
     def _bonded(self, call: Call, steps: list[dict[str, Any]]) -> list[Row]:
         for step in steps:
@@ -494,6 +512,11 @@ class Direct:
             if unit and (measure := unit_of(unit[1])):
                 return unit[1], measure
         return None
+
+    def _still_open(self, row: Row, came: tuple[str, ...]) -> Row:
+        """A step's result made from a load that a strength left out could lower says so itself."""
+        opens = "; ".join(dict.fromkeys(self.rows[one].open for one in came if self.rows[one].open))
+        return replace(row, name=f"{row.name}; {opens}", open=opens) if opens else row
 
     def _line(self, row: Row, quote: str) -> str:
         """One result as the reader sees it: its name, its value and its unit, in the unit the question asks for."""
