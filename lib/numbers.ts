@@ -40,7 +40,7 @@ const ONES: Record<string, number> = Object.fromEntries(["one", "two", "three", 
   "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"].map((word, i) => [word, i + 1]));
 const TENS: Record<string, number> = Object.fromEntries(["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"].map((word, i) => [word, 10 * i + 20]));
 const SCALES: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6 };
-const PARTS: Record<string, number> = { half: 2, third: 3, quarter: 4, fourth: 4, fifth: 5, sixth: 6, eighth: 8, tenth: 10 };
+const PARTS: Record<string, number> = { half: 2, third: 3, quarter: 4, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
 const DIGIT = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)";
 const UNDER_HUNDRED = `(?:(?:${Object.keys(TENS).join("|")})(?:[\\s-]+(?:${Object.keys(ONES).slice(0, 9).join("|")}))?|${Object.keys(ONES).sort((a, b) => b.length - a.length).join("|")})`;
 const WHOLE = `(?:(?:an?|${Object.keys(ONES).slice(0, 9).join("|")})\\s+hundred\\s+(?:and\\s+)?${UNDER_HUNDRED}|${UNDER_HUNDRED}|an?(?=\\s+(?:hundred|thousand|million)\\b))`;
@@ -53,10 +53,15 @@ const SCALE = "(?:\\s+(?:hundred|thousand|million))?(?![\\w/])(?!\\s+(?:hundred|
 export const MIXED_WORDS_SOURCE = `${OPENS}(?:${WHOLE}|\\d{1,3})(?:\\s*-\\s*and\\s*-\\s*|\\s+and\\s+|\\s*&\\s*)${PART}${SCALE}`;
 /** The source of a pattern for any number said in words: `MIXED_WORDS_SOURCE`, "two point five", "two", "fifty thousand". */
 export const WORDED_SOURCE = `(?:${MIXED_WORDS_SOURCE}|${OPENS}(?:(?:zero|${WHOLE}|\\d+)\\s+)?point\\s+${DIGIT}(?:[\\s-]+${DIGIT})*${SCALE}|${OPENS}${WHOLE}${SCALE})`;
+/** The source of a pattern for a share said in words alone: "three quarters", "a third", "half". */
+export const SHARE_WORDS_SOURCE = `(?<![\\w./-])(?:(?:an?|one|two|three|four|five|six|seven|eight|nine)[\\s-]+(?:${Object.keys(PARTS).join("|")})s?|half)(?![\\w/])`;
+const SHARE_ALONE = new RegExp(`^(?:(\\w+)[\\s-]+)?(${Object.keys(PARTS).join("|")})s?$`);
 
-/** The value of a number matched by `MIXED_WORDS_SOURCE` or `WORDED_SOURCE`; NaN where it is not one. */
+/** The value of a number matched by `MIXED_WORDS_SOURCE`, `WORDED_SOURCE` or `SHARE_WORDS_SOURCE`; NaN where it is not one. */
 export function readWorded(written: string): number {
   let text = written.trim().toLowerCase(), scale = 1;
+  const share = SHARE_ALONE.exec(text);
+  if (share) return (share[1] && !/^an?$/.test(share[1]) ? ONES[share[1]] ?? NaN : 1) / PARTS[share[2]];
   const scaled = /\s+(hundred|thousand|million)$/.exec(text);
   if (scaled) { scale = SCALES[scaled[1]]; text = text.slice(0, scaled.index); }
   const whole = (words: string): number => {
