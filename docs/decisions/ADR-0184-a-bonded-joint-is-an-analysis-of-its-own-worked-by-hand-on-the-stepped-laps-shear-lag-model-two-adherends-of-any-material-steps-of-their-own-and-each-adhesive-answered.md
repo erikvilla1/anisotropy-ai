@@ -713,3 +713,38 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 **Consequence.** The engineer can see a wrong reading, and still has to look. A check that refuses one comes next. Answers are longer by the list.
 
 **Evidence.** `tests/load-taken.test.ts`, `tests/browser/bolted.spec.ts` and `tests/browser/joint-answer.spec.ts`. No number of the engine changes.
+
+## Amendment 55, 2026-12-27 (a question of another joint than the one worked is not answered from it; asked for by the founder's rule that a serious fault is fixed before anything else)
+
+**Context.** After a joint was worked, "what is the peak shear stress if the overlap is doubled?" was answered with the peak of the joint on the page, with no word that it was of another overlap. The page read the quantity asked and not the case.
+
+**Options.** (1) A reader of its own for the joint. Rejected for the reason in ADR-0128 amendment 5: they would drift apart. (2) Send such a question to the planner, which would work the other case at once. Left for later: it costs a model call for each and rests on the planner keeping the case, which is not tested yet. (3) Chosen: the shared reader, given what the joint holds.
+
+**Decision.**
+
+- `lib/joint-other-case.ts` gives the shared reader (`lib/named-case.ts`) what the joint was worked with: lengths, steps, thicknesses, moduli, strengths, strains, loads, temperatures, layups, materials and the kind of lap. It reads strictly: any number or word of change it cannot place in the joint is another case. A value stated back as the joint has it is not.
+- The page then gives no number. It says which joint was worked, what the question named, and how to ask for that change.
+- `jointAnswer` checks this first when it is given the joint. So do a question at a place and a comparison ("how long should the overlap be if the adherends are steel?"). A plan with only answers in it is held to the whole message, as a case the plan left out would be answered from the present joint. A plan that changes the joint has read the case, and a question answered again after a change is asked of the joint as changed; neither is checked.
+- A load named passes where the answer is itself a load or compares the one named: the elastic limit, the load it fails at, what breaks first. The peak at another load does not pass.
+- A question of how the answer goes with a length or a thickness, or why, may speak of a thicker or a longer one.
+
+- Under every answer read from the result, code says which joint was solved, so an answer the reader wrongly lets through can still be told from the one asked for. Where the answer lists the values used (amendment 54), that list says it. An answer without the list, at a place or on a joint changed since, ends with one line: its kind, overlap, bondline and load.
+
+**What it leaves.** Some wordings still pass. On 20 questions of another joint that the builder had not seen, 17 were refused and 3 were answered with the present joint's elastic limit: a changed bondline, a changed kind of joint and changed conditions, each said in words. They say which joint was solved and nothing else, and are the next change. All 10 questions of the joint itself kept their answer. A plan that makes one change and leaves out another named with it is not caught here.
+
+## Amendment 56, 2026-12-27 (a word the page cannot read in a question of the joint is said, not passed over; the mend of amendment 55)
+
+**Context.** Three of 20 unseen questions of another joint were answered with the present joint's elastic limit: a bondline, a kind of joint and conditions, each changed in words. The builder's own wordings showed the cause: 26 of 36 passed ("once the glue has been squeezed nearly to nothing", "a tubular joint", "in a freezer"). The reader looked for words of change it knew, and there is no end to the words that describe another joint. It also refused some questions that state the joint's own values back, two in one sentence.
+
+**Options.** (1) Add the words found. Rejected: the next question brings new ones. (2) Refuse every word not known. Tried and rejected: 6 of 30 plain questions of the joint itself were refused over words such as "heavily". (3) Chosen: hold the words a question of this joint is made of, and look for others only where a joint can be described.
+
+**Decision.**
+
+- `lib/joint-words.ts` holds the words of a question of a worked joint: how people ask, what the page answers with, and the parts every joint has. The joint's own materials and kind add theirs.
+- A word outside that list counts where it can describe a joint: after "with", "of", "in", "if", "when", "after" and their like, beside a part's name ("a tubular joint"), after "a", and in a sentence that sets the scene before the question. Elsewhere, as in "how heavily can I load it", it does not.
+- Known words count too where they set a scene beside a part: "with only the first step bonded".
+- The page then gives no number. It says which words it could not read, which joint was worked, and how to ask again, for this joint or another.
+- A slip of the keyboard is read as the word meant.
+- A size said back as the joint has it is taken out first, each time it is said. Beside another size's name it stays: "a 32 mm bondline" is another joint where 32 mm is the overlap.
+
+**What it leaves.** On wordings the builder wrote after each round, before looking: 2 of the last 40 of another joint passed the first time, one of them to an answer with no number, and 2 of the last 20 of the joint itself were refused over a word. These are the builder's own, not a proof. On a set the builder never saw, marked by another thread, none of 20 questions of another joint showed a number of the joint worked, and 19 of 20 questions of the joint itself kept their answer. Without a model to read the question, 2 of the answers given before are now refused, both over an everyday word the page does not know. "With the plates in line" still passes, as all its words are a joint's own. A question of the joint in a rare word is refused and can be asked again; that is the price chosen, against a number for the wrong joint.
