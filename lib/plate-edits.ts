@@ -10,7 +10,7 @@
  * Also here: a tension coupon's own grips and pull written as a plate's lists (`plateFromCoupon`), so an engineer who asks for a boundary
  * condition of their own starts from the test's, not from nothing.
  */
-import { eachIn, notPlainlyTotal, notWholeEdge, partOfRegion, perLengthSaid, unitAfter, wholeUnits, type UnitRead } from "./load-units";
+import { eachIn, notPlainlyTotal, notWholeEdge, partHeldOrPressed, partOfRegion, perLengthSaid, unitAfter, wholeUnits, type UnitRead } from "./load-units";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import type { Preview } from "./studio-api";
 import { heldWords } from "./studio-copy";
@@ -70,12 +70,20 @@ function oneSlip(word: string, side: string): boolean {
   return [...long].some((_, i) => long.slice(0, i) + long.slice(i + 1) === short);
 }
 
+const OWN_REGION = /^(?:Edge-(?:Left|Right|Top|Bottom)|Tab-(?:Top|Bottom)|Hole|Face)$/;
+const boxName = (name: string): RegExp => new RegExp(String.raw`(?<![a-z0-9_-])${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}(?![a-z0-9_]|-[a-z0-9]|\s+(?:edges?|sides?|tabs?|ends?)\b)`);
+/** The boxes drawn on the plate that a clause names, the longest name first. */
+const boxesNamed = (clause: string, options: Option[]): string[] => options.map((o) => o.name).filter((name) => name && !OWN_REGION.test(name) && boxName(name).test(clause)).sort((a, b) => b.length - a.length);
+const withoutBoxes = (words: string, options: Option[]): string => boxesNamed(words, options).reduce((text, name) => text.replace(boxName(name), " "), words);
+
 /** The regions a clause names, among those the plate has; `missing` names what it asks for and the plate has not (a hole, a tab). None
  * named: an empty list. "here" and "this edge" mean the regions of the element clicked, when exactly one of them fits the words. */
 function regionsIn(clause: string, options: Option[], here: string[]): { regions: string[]; missing: string | null } {
   const has = (name: string) => options.some((o) => o.name === name);
   const found: string[] = [];
   let missing: string | null = null;
+  // a box the engineer drew is named by its own name, and the words of that name name nothing else ("the middle strip")
+  for (const box of boxesNamed(clause, options)) { found.push(box); clause = clause.replace(boxName(box), " "); }
   const take = (name: string, what: string) => { if (has(name)) found.push(name); else missing = missing ?? what; };
   const tabs = /\btabs?\b/.test(clause);
   // a side is named by its word, or by its word with one slip when "edge", "side" or "tab" follows it
@@ -335,6 +343,15 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
     }
     if (bare.length && !kind) return null;
 
+    // a pressure, a move, a turn or a hold said of a part of a region, or changing along it, is asked about: each acts on the whole (VR-558)
+    const partial = kind === "force" || kind === "moment" ? null : partHeldOrPressed(withoutBoxes(clause, options), kind === "stress" && says(/\bsin(?:e|es|usoid|usoidal|usoidally)?\b/));
+    if (partial && (regions.length ? kind ? (quantity?.number ?? alone?.number) && (kind === "stress" || regions.every((region) => directionIn(clause, region, kind === "angle") !== null)) : regions.every((region) => heldIn(clause, region, kindOf(region)) !== null) : kind === "stress")) {
+      const region = regions[0] ?? "Face", whole = kindOf(region) === "edge" ? "edge" : "area";
+      const does = kind === "stress" ? "a pressure here acts on" : kind === "angle" ? "a turn here is given to" : kind ? "a move here is given to" : "a hold here is on";
+      notes.push(`Is that on the whole of ${regions.join(" and ") || region}? "${partial}" may mean a part of it, or a value that changes along it, and ${does} the whole ${whole}. If it is, say it again without "${partial}". For a part, draw a box on the plate and name it.`);
+      continue;
+    }
+
     if (kind) {
       const amount = quantity ? quantity.value : null; // SI; a bare number is in the row's own unit
       // ---- a pressure on an area
@@ -381,7 +398,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
             notes.push(`Is ${said} each in the total on each edge, or a load for each inch? Say "${said} on each edge" or "${said} per inch".`);
             break;
           }
-          const part = line ? null : partOfRegion(rest);
+          const part = line ? null : partOfRegion(withoutBoxes(rest, options));
           if (part) {
             notes.push(`Is ${said} the total on the whole of ${region}? "${part}" may mean a part of it, or a load that changes along it, and a force here is spread evenly over the whole ${kindOf(region) === "edge" ? "edge" : "area"}. If it is, say "a total force of ${said}${quantity ? "" : ` ${labels.force}`} on the whole ${kindOf(region) === "edge" ? "edge" : "area"}".`);
             continue;

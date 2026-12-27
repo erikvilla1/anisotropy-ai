@@ -269,3 +269,65 @@ def _not_plain(text: str, pieces: list[_Piece], spot: _Spot, region: str, line: 
         elif not _OTHER_MATTER.search(part) and not loads and _OF_THE_LOAD.search(part) and (not _names(part) or region in _names(part)) and (hint := _hinted(rest, others, line)):
             return reasons[hint]
     return None
+
+
+# ---- a pressure, a move, a turn or a hold, which a plate also puts on the whole of its region (VR-558)
+_OWN_REGION = re.compile(r"(?:Edge-(?:Left|Right|Top|Bottom)|Tab-(?:Top|Bottom)|Hole|Face)$")
+_SINE = re.compile(r"\bsin(?:e|es|usoid|usoidal|usoidally)?\b", re.I)
+_SINE_SHAPE = re.compile(r"\b(?:double\s+)?(?:half[- ])?sin(?:e|es|usoid|usoidal|usoidally)?\b|\b(?:at|in)\s+(?:the|its)\s+(?:very\s+)?(?:middle|cent(?:re|er))\b|\bpeak(?:s|ing)?\b", re.I)
+_HALF_A_UNIT = re.compile(r"\b(?:half|quarter)\s+(?:an?|of\s+an?)\s+(?:mm|millimet(?:re|er)|cm|centimet(?:re|er)|inch|degree|turn)\b", re.I)
+_STRETCH = re.compile(  # a stretch of the region given by its size or its ends
+    r"\bfrom\s+(?:[xyz]\s*=?\s*)?[-+]?\d[^;]*?\bto\b|\bbetween\s+(?:[xyz]\s*=?\s*)?[-+]?\d|\b(?:over|along|for|within)\s+(?:(?:the|its|a)\s+)?(?:(?:first|last|top|bottom|upper|lower|outer|inner|left|right)\s+)?\d[\d.,]*\s*(?:mm|cm|m|in|inch(?:es)?)\b"
+    r"|\b(?:first|last|top|bottom|upper|lower|outer|inner|leftmost|rightmost)\s+\d[\d.,]*\s*(?:mm|cm|m|in|inch(?:es)?|%|percent)(?!\w)|\bstarting\s+at\b|\b[xyz]\s*[<>]=?\s*\d", re.I)
+# any word that stands before "of the left edge" and is not the whole, the edge's length or the load itself ("a sliver of the left edge"); the page's
+# `partHeldOrPressed` (lib/load-units.ts) holds the same three
+_PART_OF = re.compile(r"(?<![\w-])(?!(?:whole|entire|all|full|both|each|every|any|one|length|width|height|extent|surface|area|perimeter|boundary|edges?|sides?|faces?|tabs?|pressure|suction|load|loads|force|value|move|movement|displacement|travel|rotation|turn|angle|hold|support|clamp|clamping|fixing|restraint|condition|conditions|instead|because|out|top|normal|direction|inside|outside)\s+of\b)[\w%-]+\s+of\s+(?:(?:the|its|this|that|each|both)\s+)?(?:(?:left|right|top|bottom|upper|lower|loaded|same|plate's|whole)(?:[- ]hand)?\s+)*(?:edges?|sides?|faces?|surface|tabs?)\b", re.I)
+_SOME_OF = re.compile(r"\b(?:\d[\d.,]*\s*(?:%|percent|mm|cm|m|in|inch(?:es)?)|(?:one|either|a|an|central|centre|center|outer|inner|small|short|upper|lower|top|bottom))\s+(?:(?:small|short|long|central|inner|outer|round|square)\s+)*(?:length|width|height|area|surface|end|side|extent|top|normal|inside|outside)?\s*of\s+(?:(?:the|its|this|that)\s+)?(?:(?:left|right|top|bottom|upper|lower)(?:[- ]hand)?\s+)*(?:edges?|sides?|faces?|surface|tabs?|holes?)\b", re.I)
+_A_PLACE = re.compile(r"\b(?:at|on|onto|over|in|to|along|across|within|of|through)\s+(?:an?|one|two|three|some|several|few|the|its|only)\s+(?:(?!whole\b|entire\b|full\b|edges?\b|sides?\b|face\b|plate\b|and\b|with\b)[\w-]+\s+){0,2}?(?:points?|spots?|places?|dots?|islands?|blobs?|footprints?|circles?|discs?|disks?|rings?|squares?|rectangles?|bands?|stripes?|strips?|patch(?:es)?|zones?|regions?|areas?)\b(?!\s+of\s+(?:its|the)\s+(?:move|force|load|pressure|hold)\b)|\b(?:locally|localised|localized|central(?:ly)?(?!\s+(?:hole|cut|opening|deflection))|hydrostatic\w*|non-?uniform\w*|uneven\w*|gradient|graded|wedge\w*|bilinear\w*)\b|\b(?:around|round)\s+(?:the|its)\s+(?:rim|holes?|corners?)\b|\b(?:at|in|by|on)\s+(?:one|two|three|its\s+two|both\s+its|some|several|a\s+few)\s+(?:(?:upper|lower|top|bottom|far|near)\s+)?(?:ends?|sides?)\b(?!\s+of\s+the\s+(?:plate|panel|laminate|coupon|specimen))|\b(?:to|at|is|and)\s+(?:zero|nothing|nil|none|0)\s+(?:at|on|near|by|along)\b|\b(?:zero|nothing|nil)\s+(?:at|on|near|along)\s+(?:the|its|one)\b|\bto\s+(?:zero|nothing|nil)\b", re.I)
+_RESULT = re.compile(r"\b(?:cent(?:re|er)|central|middle|mid-?span|mid-?point|corner|local)\s+(?:of\s+\w+\s+)?(?:deflections?|displacements?|stress(?:es)?|strains?|moves?|movement|bends?|margins?|fail(?:s|ure)?|sag(?:s|ging)?|factors?)\b|\b(?:deflections?|displacements?|stress(?:es)?|strains?|moves?|movement|bends?|margins?|fail(?:s|ure)?|sag(?:s|ging)?|factors?)\s+(?:(?:at|in|of|near|beside|next\s+to)\s+)+(?:(?:the|its|a)\s+)?(?:(?!and\b|with\b)[\w'-]+\s+){0,2}?(?:cent(?:re|er)|middle|corners?|mid-?\w+)\b", re.I)  # what is asked of the result says no place of the load
+_CUTOUT = re.compile(r"\b(?:cent(?:re|er)|central|middle)\s+(?:cut-?outs?|openings?|notch(?:es)?)\b|\b(?:cut-?outs?|openings?)\s+(?:is\s+)?(?:at|in)\s+(?:its|the)\s+(?:cent(?:re|er)|middle)\b", re.I)
+_ASKED = re.compile(r"(?::\s|\?|\b(?:find|finds|how|what|which|where|report|tell|tells|plot|calculate|compute|show|give\s+me|check)\b)", re.I)
+_SINE_FALLS = re.compile(r"\b(?:falling|varying|varies|falls|dying(?:\s+away)?|dies|drops?|dropping|vanish(?:es|ing))\b|\bto\s+(?:zero|nothing)\b", re.I)
+_LOADED = re.compile(r"\b(?:pressure|suction|loads?|force|pull(?:s|ed)?|push(?:es|ed)?|press(?:ed|es)?)\b", re.I)
+_THE_LOADS = re.compile(r"\b(?:with|under|carr\w+|bears?|bearing)\s+(?:(?:an?|the|its)\s+)?(?:[\w-]+\s+){0,3}?(?:loads?|pressure|force|weight|\d)", re.I)  # where a hold's words end and a load's begin
+_SAYS_MORE = re.compile(r"^\s*(?:(?:but|and)\s+)?(?:only|just|it|this|that|these|those|not|on|over|near|except|excluding|from|for|at|with|rising|falling|leaving|the\s+(?:rest|other|remaining))\b", re.I)
+
+
+def part_reason(sentence: str, quote: str, region: str, kind: str) -> str | None:
+    """Why a pressure, a move, a turn or a hold cannot be put on the whole of its region: the words said of it name a part of it, or a change
+    along it. `kind` is pressure, move, turn or hold. A box the engineer drew is a part already, and its own name says none."""
+    own_name = None if _OWN_REGION.match(region) else re.compile(rf"(?<![\w-]){re.escape(region)}(?![\w-])", re.I)
+    clean = (lambda words: own_name.sub(" ", words)) if own_name else (lambda words: words)
+    text, said = _told(clean(sentence)), _told(clean(quote)).strip(" ;")
+    pieces = _pieces(text)
+    within = [m.span() for m in re.finditer(re.escape(said), text, re.I)] if said else []
+    quoted = [i for i, p in enumerate(pieces) if any(p.start < b and a < p.end for a, b in within)] or list(range(len(pieces)))
+    names = [_names(text[p.start:p.end]) for p in pieces]
+    chosen = [i for i in quoted if region in names[i]] or [i for i in quoted if not names[i]] or quoted
+    spread = kind == "pressure" and bool(_SINE.search(text))
+    for i in chosen:
+        # the piece itself, and what goes on from it with no other region or matter of its own
+        run = [i]
+        for j in range(i + 1, len(pieces)):
+            words = text[pieces[j].start:pieces[j].end]
+            if kind == "hold" and _LOADED.search(words) or _ASKED.match(words.strip()) or (names[j] and region not in names[j]) or _OTHER_MATTER.search(words) and not re.match(r"\s*(?:it|this|that|only)\b", words, re.I):
+                break
+            if pieces[j].sentence != pieces[i].sentence and not (_SAYS_MORE.match(words) or _OF_THE_LOAD.match(words.strip())):
+                break
+            run.append(j)
+        for j in run:
+            words = text[pieces[j].start:pieces[j].end]
+            words = _SINE_SHAPE.sub(" ", _SINE_FALLS.sub(" ", words)) if spread else words
+            words = _ASKED.split(_CUTOUT.sub(" ", _RESULT.sub(" ", _HALF_A_UNIT.sub(" ", words))))[0]
+            if load := _THE_LOADS.search(words):  # "clamped on all edges under 5 kPa in the middle": each its own half
+                if kind == "hold" and re.search(r"\w", words[:load.start()]):
+                    words = words[:load.start()]
+                elif kind == "pressure" and not re.search(r"\bpress|\bsuction", words[:load.start()], re.I):
+                    words = words[load.start():]
+            words = re.sub(r"\bin\s+place\s+of\b", " ", words, flags=re.I)
+            rest = _around(words, 0, len(words), region, False)[0]
+            rest = re.sub(r"\b(?:strips?|patch)\b", " ", rest, flags=re.I)
+            found = _PLACE.search(rest) or next((m for m in (p.search(words) for p in (_PART_OF, _SOME_OF, _A_PLACE, _STRETCH)) if m), None)
+            if found:
+                return f"the sentence says “{found.group().strip()}” of the {kind} on {region}, which may be a part of it or a change along it, and a {kind} here is on the whole of it"
+    return None

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from .plate_words import part_reason
 from .plate_loads import in_unit, load_reason, per_length, total_of
 from .proposals import MAX_QUOTE, _decimal, _plain, _row_value, _squash, _written, x_along_length
 
@@ -321,6 +322,8 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             reason = "a roller holds one direction: say which, x, y or z"
         if reason is None and written is None and (not isinstance(names, list) or not names or any(n not in DIRECTIONS for n in names)):
             reason = "it names no direction a plate holds"
+        if reason is None:  # a hold said of a part of a region is never put on all of it (VR-558)
+            reason = part_reason(message, quote, region, "hold")
         if reason is not None:
             kept.dropped.append({"key": f"support on {region}" if region in kinds else "support", "reason": reason})
             continue
