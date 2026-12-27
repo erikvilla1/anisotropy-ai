@@ -215,7 +215,7 @@ test("a file that states damage and a moved boundary is followed to failure: the
   await expect(said).not.toContainText("the part");
   await say(page, "where is the stress highest?");
   await expect(page.getByTestId("chat-extremes")).toBeVisible();
-  await expect(page.getByTestId("chat-first-solve")).toContainText("From the model’s first solve, at the whole move stated with no ply failed. Followed to failure, its largest force is 19,760 N at a move of 1.751 mm.");
+  await expect(page.getByTestId("chat-first-solve")).toContainText("From the model’s first solve, at the whole move stated with no ply failed. Followed to failure, its largest force is 19,760 N at a move of 1.751 mm, not settled. It may read high, as the break starts at one place.");
   expect(others.filter((o) => !o.endsWith("/live") && !o.endsWith("/v1/wake") && !o.includes("/v1/conversations"))).toEqual([]);
   expect(bannedInAbaqusCard(await rail.innerText())).toEqual([]);
   expect(bannedInAbaqusCard(await page.getByTestId("import-banner").innerText())).toEqual([]);

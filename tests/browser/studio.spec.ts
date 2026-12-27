@@ -724,6 +724,47 @@ test("a question of another size, load, layup or material is told which case the
   await expect(page.getByTestId("chat-other-case")).toHaveCount(told);
 });
 
+test("every answer read from the result says under it which case was solved, whoever read the question or worded the answer (ADR-0099 amendment 19)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls);
+  const by = { writer: "anthropic", model: "claude-stand-in", reason: null };
+  await page.route(API, async (route) => { // a model that takes every question for one of the result shown, and words an answer that names no case
+    const request = route.request(), path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (request.method() !== "POST") return route.fallback();
+    if (path === "/v1/workspace/proposals") return json({ ...by, run_id: "run-p", proposals: [], conditions: [], question: null, dropped: [] });
+    if (path === "/v1/workspace/result-questions") return json({ ...by, run_id: "run-q", question: null, dropped: [],
+      request: { kind: "extreme", quantities: ["S11"], plies: [], element: null, here: false, sense: "magnitude", region: "default" } });
+    if (path === "/v1/workspace/result-answers") return json({ ...by, run_id: "run-w", covered: false, withheld: false, sources: [], prose: ["Ply 4 (90 degrees) fails first, across its fibres."] });
+    return route.fallback();
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  const box = page.getByLabel("Message the coupon assistant", { exact: true });
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  await page.getByRole("button", { name: "Start from the IM7/8552 example" }).click();
+  await say("A. Engineer");
+  await expect(page.getByTestId("chat-check").last()).toHaveAttribute("data-state", "ready");
+  await page.getByTestId("chat-run").click();
+  await expect(page.getByTestId("chat-result")).toBeVisible({ timeout: 30_000 });
+  const line = page.getByTestId("chat-solved-for"), solved = "Solved for: IM7 / 8552 [45/0/-45/90]s, coupled grips on 56 mm tabs, 1 mm pull, 25 mm wide, 250 mm long.";
+  let said = 1;
+  await expect(line).toHaveCount(said); // the run's own card
+  for (const [text, card] of [["what is the largest stress in ply 2?", "chat-extremes"], ["which ply carries the most load?", "chat-extremes"], ["which ply fails first?", "chat-failure"],
+    ["what is the reaction force?", "chat-summary"], ["can I trust this result?", "chat-trust"], ["show me the working", "chat-working"], ["why does ply 4 fail first?", "chat-why"]]) {
+    await say(text);
+    const answer = page.locator(".chat-assistant").last();
+    await expect(answer.getByTestId(card)).toBeVisible();
+    await expect(answer.getByTestId("chat-solved-for")).toHaveText(solved);
+    await expect(line).toHaveCount(++said);
+    if (text.startsWith("which ply carries")) await expect(answer.getByTestId(card)).toHaveAttribute("data-reader", "model");
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/solved-for-${said}.png` });
+  }
+  await say("what is encastre?"); // the glossary's answer holds nothing of the result, so no case is said under it
+  await expect(page.locator(".chat-assistant").last().getByTestId("chat-term")).toBeVisible();
+  await expect(line).toHaveCount(said);
+});
+
 /** A model behind the API that reads of each message the rows given for it; anything else it reads nothing in. */
 type Read = [key: string, value: string, quote: string, unit?: string | null, written?: string];
 async function readsPly(page: Page, reads: (said: string) => Read[], question: (said: string) => string | null = () => null) {
