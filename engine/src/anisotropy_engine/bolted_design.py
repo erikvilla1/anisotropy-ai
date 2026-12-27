@@ -19,7 +19,7 @@ import copy
 import itertools
 import math
 
-from .bolted import FORCE_UNITS, FORCES, MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, as_shares, bolted_kind, bolted_missing, bolted_report, describe_bolted, in_all, keeps, rule_distances
+from .bolted import _across, FORCE_UNITS, FORCES, MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, as_shares, bolted_kind, bolted_missing, bolted_report, describe_bolted, in_all, keeps, rule_distances, spread, width_unsaid
 from .improve import ranked, tried
 from .units import UNIT_SYSTEMS, to_si, units_of
 
@@ -165,6 +165,10 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
     if path == "rows.count" and base.get("rows"):
         base["rows"] = [dict(base["rows"][0])]  # every row like the first
         base["rows"][0].pop("share", None)
+    if path == "rows.all.bolts":
+        base = spread(base)
+    if path == "layout.pitch" and _across(base).width is not None:  # what is looked for is then the width too, with the sides as they were told
+        also = [*also, {"path": "layout.side_distance", "value": base["layout"]["side_distance"], "unit": None}]
     if path == "rows.all.bolts" and "width" in (base.get("layout") or {}):
         base["layout"].pop("pitch", None)
 
@@ -240,8 +244,8 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         out["until"] = until
     if report.get("one_line"):
         out["one_line"] = True
-    if "taken" in report.get("settled", {}):
-        out["width_taken"] = report["settled"]["taken"]
+    if wide := width_unsaid(report) or (report.get("settled", {}).get("width") if path == "layout.pitch" else None):
+        out["width_taken"] = wide
     if path == "layout.pitch":
         over = (table.get("layout") or {}).get("width") or loads.get("width")
         if over:

@@ -18,13 +18,13 @@ import re
 from typing import Any
 
 from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, FORCES, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_path,
-                                      bolted_report, bolted_words, bolts_open, compare_bolted, describe_bolted, force_unclear)
+                                      bolted_report, bolted_words, bolts_open, compare_bolted, describe_bolted, force_unclear, side_settles)
 from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, design_bolted, design_limits, improve_bolted, size_bolted
 from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
+from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
@@ -578,6 +578,10 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
             continue
         try:
             stands = describe_bolted(table or None, entries, whole)
+            if rim := rim_open(entries, sentence) if side_settles(stands) else None:
+                out.reasons.append(f"step {index}: how wide the joint is hangs on layout.side_distance, and the sentence does not say that this distance is to the sides: state it as the distance to the end where it is one, or ask")
+                out.asking = rim
+                continue
             if not bolted_missing(stands):
                 bolted_report(Bolted(stands))
         except MissingValues as exc:

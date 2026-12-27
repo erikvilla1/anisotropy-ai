@@ -580,3 +580,82 @@ def test_what_weakens_a_joint_and_is_not_worked_is_named_and_leaves_no_plain_yes
     ". The bolt is not countersunk", ". Nobody has drawn the thread yet", ", with the threads excluded from the shear plane", ". This follows our email thread about the joint"])
 def test_words_that_say_it_is_not_so_leave_nothing_open(words):
     assert checked(ONE.format(words), ONE_IS).unread == []
+
+
+TWO = "One row of 2 bolts laps two plates, 40 mm apart, {}. Each plate is 2 mm thick, 300 MPa in tension and 1200 MPa in bearing, in single shear, with 10 mm bolts of 600 MPa in shear and no stress concentration. The load is 40 kN.{} Does it carry the load?"
+
+
+def two(**distances):
+    return [said("shear", "single"), said("rows.count", "1"), said("rows.all.bolts", "2"), said("bolt.diameter", "10", "mm"), said("members.all.thickness", "2", "mm"), said("bolt.shear_strength", "600", "MPa"),
+            said("members.all.bearing_strength", "1200", "MPa"), said("members.all.tension_strength", "300", "MPa"), said("concentration.method", "none"), said("layout.pitch", "40", "mm"), said("applied.force", "40", "kN"),
+            *(said({"side": "layout.side_distance", "end": "members.all.edge_distance"}[key], value, "mm") for key, value in distances.items())]
+
+
+@pytest.mark.parametrize("words", ["30 mm from the end of the plates", "30 mm from the plate ends", "with an end distance of 30 mm", "with a 30 mm edge distance in the load direction", "30 mm behind the holes to the free end", "e = 30 mm"])
+def test_a_distance_to_the_end_never_widens_the_joint(words):
+    """Stated as the one to the sides it made the joint 100 mm wide: 48 kN and a yes, where 36 and a no is right."""
+    out = checked(TWO.format(words, ""), two(side="30"))
+    assert out.reasons and "to the plates' end" in out.reasons[0]
+    right = checked(TWO.format(words, ""), two(end="30"))
+    assert not right.reasons and worked(right)["report"]["settled"] == {"taken": 80} and worked(right)["report"]["failure"]["margin"] == pytest.approx(-0.1)
+
+
+@pytest.mark.parametrize("words", ["30 mm from the edge", "30 mm from the edges", "with an edge distance of 30 mm"])
+def test_an_edge_that_may_be_either_is_asked_about_and_the_answer_settles_it(words):
+    asked = checked(TWO.format(words, ""), two(side="30"))
+    assert asked.reasons and asked.asking == "Is the 30 mm from the holes to the sides of the plates, across the load, or to their end, along the load?"
+    told = checked(TWO.format(words, " To the sides."), two(side="30"))
+    assert not told.reasons and worked(told)["report"]["settled"] == {"width": 100}
+    assert "to the plates' end" in checked(TWO.format(words, " To their end, along the load."), two(side="30")).reasons[0]
+
+
+@pytest.mark.parametrize("words", ["20 mm from the sides and 30 mm from the ends", "with an end distance of 30 mm and a side distance of 20 mm", "30 mm from the end and 20 mm from the side", "20 mm to the edges across the load and 30 mm to the plates' end"])
+def test_the_two_distances_are_not_exchanged(words):
+    right = checked(TWO.format(words, ""), two(side="20", end="30"))
+    assert not right.reasons and worked(right)["report"]["settled"] == {"width": 80}
+    assert checked(TWO.format(words, ""), two(side="30", end="20")).reasons
+
+
+ALL_OF = "One 10 mm bolt laps two 5 mm plates 60 mm wide in single shear, 400 MPa in shear, the plates 500 MPa in tension and 800 MPa in bearing, no stress concentration, 25 kN. {} What is the margin?"
+
+
+def three(bolt="400", tension="500", bearing="800"):
+    of = lambda value: (value, None) if value.startswith("=") else (value, "MPa")  # noqa: E731
+    return [said("shear", "single"), said("rows.count", "1"), said("rows.all.bolts", "1"), said("bolt.diameter", "10", "mm"), said("members.all.thickness", "5", "mm"), said("layout.width", "60", "mm"), said("bolt.shear_strength", *of(bolt)),
+            said("members.all.tension_strength", *of(tension)), said("members.all.bearing_strength", *of(bearing)), said("concentration.method", "none"), said("applied.force", "25", "kN")]
+
+
+HALF = {"bolt": "= 400 MPa / 2", "tension": "= 500 MPa / 2", "bearing": "= 800 MPa / 2"}
+
+
+@pytest.mark.parametrize("words, needs", [("Halve the strengths.", ("bolt", "tension", "bearing")), ("Heat halves the strengths.", ("bolt", "tension", "bearing")), ("Heat halves what the bolt takes.", ("bolt",)), ("Halve the bearing strength.", ("bearing",)),
+                                          ("The halving of the bolt's strength by heat counts.", ("bolt",)), ("Halve the plates' strengths.", ("tension", "bearing"))])
+def test_a_halving_is_counted_only_where_every_strength_it_names_is_halved(words, needs):
+    """"Halve the strengths", with the plates' alone halved, gave a margin of 0.257 where -0.372 is right."""
+    out = checked(ALL_OF.format(words), three(**{key: HALF[key] for key in needs}))
+    assert not out.reasons and out.unread == []
+    for left in needs:
+        out = checked(ALL_OF.format(words), three(**{key: HALF[key] for key in needs if key != left}))
+        assert not out.reasons and out.unread, (words, left)
+
+
+def test_a_percentage_of_strengths_has_to_be_in_each_of_them_and_two_halvings_in_each_twice():
+    less = {"bolt": "= 400 MPa * (1 - 20 %)", "tension": "= 500 MPa * (1 - 20 %)", "bearing": "= 800 MPa * (1 - 20 %)"}
+    ask = ALL_OF.format("Heat lowers the strengths by 20 %.")
+    assert left_over(ask, three(**less), [{"path": e["path"], "value": 1.0, "unit": "MPa", "worked": e["value"][2:]} for e in three(**less) if "strength" in e["path"]] +
+                     [{"path": e["path"], "value": e["value"], "unit": e.get("unit")} for e in three() if "strength" not in e["path"] and not str(e["value"]).replace(".", "").isdigit()], {}) == []
+    assert checked(ask, three(tension=less["tension"])).unread
+    twice = ALL_OF.format("Water halves the strengths. Heat halves the strengths again.")
+    assert checked(twice, three(**HALF)).unread
+    assert checked(twice, three(**{key: f"{work} / 2" for key, work in HALF.items()})).unread == []
+
+
+@pytest.mark.parametrize("words", ["The bolt is cut from threaded rod", "The bolt is a length of M10 studding", "The bolt has been drilled through to save weight", "We hollowed the bolt out", "The load comes on ten thousand times", "It is loaded 5000 times", "The pull goes on and off",
+                                   "One bolt is missing", "The bolt has snapped", "It has lost one bolt", "The plate steps down to a thinner part at the holes", "The plate tapers towards the end"])
+def test_what_weakens_a_joint_is_named_in_other_words_too(words):
+    assert checked(ALL_OF.format(words + "."), three()).unread
+
+
+@pytest.mark.parametrize("words", ["The holes are drilled to fit the bolt", "How many times stronger is the bolt than the plate", "The bolt fails in shear", "Neither plate is stepped"])
+def test_plain_words_beside_them_name_nothing_new(words):
+    assert not [p for p in checked(ALL_OF.format(words + "."), three()).unread if p["reason"] == NOT_USED]

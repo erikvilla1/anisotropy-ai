@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, bolts_open, describe_bolted
+from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, bolts_open, compare_bolted, describe_bolted
 from anisotropy_engine.bolted_across import Across, settle
 from anisotropy_engine.bolted_design import size_bolted
 
@@ -71,9 +71,9 @@ def test_a_value_told_later_is_worked_with_those_told_before_that_still_hold():
         ("shear", "single", None), ("members.all.thickness", 2, "mm"), ("members.all.tension_strength", 100, "MPa"), ("members.all.concentration", 1, None), ("bolt.diameter", 10, "mm"), ("rows.count", 1, None), ("rows.all.bolts", 2, None),
         ("layout.pitch", 60, "mm"), ("layout.side_distance", 20, "mm"), ("layout.edge_distance", 60, "mm"), ("applied.force", 18000, "N"))])
     widths = {path: bolted_report(Bolted(describe_bolted(first, [{"path": path, "value": value, "unit": unit}])))["width"]
-              for path, value, unit in (("layout.pitch", 50, "mm"), ("rows.all.bolts", 3, None), ("layout.side_distance", 25, "mm"), ("layout.width", 150, "mm"))}
+              for path, value, unit in (("layout.pitch", 50, "mm"), ("rows.all.bolts", 1, None), ("layout.side_distance", 25, "mm"), ("layout.width", 150, "mm"))}
     assert bolted_report(Bolted(first))["width"] == pytest.approx(100)
-    assert widths == {"layout.pitch": pytest.approx(90), "rows.all.bolts": pytest.approx(160), "layout.side_distance": pytest.approx(110), "layout.width": pytest.approx(150)}
+    assert widths == {"layout.pitch": pytest.approx(100), "rows.all.bolts": pytest.approx(100), "layout.side_distance": pytest.approx(110), "layout.width": pytest.approx(150)}
 
 
 @pytest.mark.parametrize("seed", range(40))
@@ -82,3 +82,46 @@ def test_the_width_told_and_the_width_worked_give_the_same_joint(seed):
     width = (bolts - 1) * pitch + 2 * side
     told, worked = (bolted_report(Bolted(joint({"pitch": pitch, **more}, bolts))) for more in ({"width": width}, {"side_distance": side}))
     assert math.isclose(told["failure"]["load"], worked["failure"]["load"], rel_tol=1e-9) and told["failure"]["mode"] == worked["failure"]["mode"]
+
+
+def described(*stated, thickness=2):
+    return describe_bolted({"units": "mm-MPa"}, [{"path": path, "value": value, "unit": None} for path, value in (
+        ("shear", "single"), ("members.all.thickness", thickness), ("members.all.tension_strength", 100), ("members.all.concentration", 1), ("bolt.diameter", 10), ("rows.count", 1), *stated)] +
+        [{"path": "applied.force", "value": 18000, "unit": "N"}])
+
+
+def changed(table, path, value):
+    return describe_bolted(table, [{"path": path, "value": value, "unit": None}])
+
+
+def test_a_joint_keeps_its_width_where_its_bolts_change_and_the_report_says_that_nobody_stated_it():
+    """Two bolts 60 mm apart with 15 mm to each side, then one: the plates are still 90 mm wide, and were taken as 60 with nothing said."""
+    first = described(("rows.all.bolts", 2), ("layout.pitch", 60), ("layout.side_distance", 15))
+    assert bolted_report(Bolted(first))["settled"] == {"width": 90}
+    one = changed(first, "rows.all.bolts", 1)
+    report = bolted_report(Bolted(one))
+    assert report["settled"] == {"kept": 90} and report["failure"]["force"] == pytest.approx((90 - 10) * 200) and "side_distance" not in one["layout"]
+    for table in (changed(one, "members.all.thickness", 2), changed(one, "rows.all.bolts", 2), changed(first, "layout.pitch", 40)):
+        assert bolted_report(Bolted(table))["settled"] == {"kept": 90}
+    assert bolted_missing(changed(first, "rows.all.bolts", 3)) == ["the joint's width with 3 bolts 60 mm apart, as they do not fit in the 90 mm it had"]
+    for path, value, width in (("layout.width", 30, 30), ("layout.width", 90, 90)):
+        report = bolted_report(Bolted(changed(one, path, value)))
+        assert report["width"] == width and "settled" not in report  # now it is stated
+    sides = changed(changed(first, "layout.pitch", 40), "layout.side_distance", 25)
+    assert bolted_report(Bolted(sides))["settled"] == {"width": 90} and "width_from" not in sides["layout"]
+
+
+def test_one_bolt_left_of_a_row_with_sides_nobody_told_has_one_spacing_and_the_report_says_so():
+    first = described(("rows.all.bolts", 2), ("layout.pitch", 60))
+    one = changed(first, "rows.all.bolts", 1)
+    assert bolted_report(Bolted(first))["settled"] == {"taken": 120} and bolted_report(Bolted(one))["settled"] == {"taken": 60}
+    assert bolted_report(Bolted(changed(one, "rows.all.bolts", 2)))["settled"] == {"taken": 120}
+    assert "settled" not in bolted_report(Bolted(changed(one, "layout.width", 60)))
+
+
+def test_a_number_of_bolts_looked_for_is_spread_over_the_width_there_is_and_says_it():
+    first = described(("rows.all.bolts", 2), ("layout.pitch", 60), ("layout.side_distance", 15), ("bolt.shear_strength", 100), thickness=4)
+    size = size_bolted(first, "rows.all.bolts")
+    assert size["value"] == 3 and size["width_taken"] == 90  # each bolt takes 7.85 kN, so three carry the 18; the plates with three holes take 24 kN
+    rows = compare_bolted(first, "rows.all.bolts", [1, 2, 3])["rows"]
+    assert [row["width"] for row in rows] == [90] * 3 and [row["in_all"] for row in rows] == pytest.approx([100 * math.pi * 25 * n for n in (1, 2, 3)])
