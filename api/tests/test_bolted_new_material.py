@@ -1,10 +1,11 @@
 """A plate or a bolt of another material: what was given for the one before is dropped, and the new values are asked for (ADR-0236)."""
 
 import json
+import re
 
 import pytest
 
-from anisotropy_api import material_words
+from anisotropy_api import bolted_planner, material_words
 from anisotropy_api.bolted_planner import _of_another_material, check_bolted_plan, worked
 from anisotropy_engine.bolted import MissingValues, bolted_report, compare_bolted, describe_bolted, Bolted
 from anisotropy_engine.bolted_design import design_bolted, design_limits
@@ -305,6 +306,343 @@ def test_an_answer_after_new_strengths_does_not_say_that_they_were_given_before(
 def test_a_material_swapped_in_is_the_new_one(change):
     out = planned(change, THICK, table=of("aluminium 7075", "steel", "titanium"))
     assert not out.ok and "“brass”" in out.asking and "outer" not in out.asking
+
+
+@pytest.mark.parametrize("words, parts", [
+    ("Make the middle and the outer plates brass.", {"inner", "outer"}), ("Make brass middle and outer plates.", {"inner", "outer"}), ("The middle and outer brass plates are thicker.", {"inner", "outer"}),
+    ("The middle plate and the outer plates are brass sheets.", {"inner", "outer"}), ("Use brass for the outer plates and the bolts.", {"outer", "bolt"}),
+    ("The bolts, the middle plate and the outer plates are now brass.", {"inner", "outer", "bolt"}),
+    ("Thin the outer plates and make the middle plate brass.", {"inner"}), ("Make the middle plate brass and the outer plates 2 mm thick.", {"inner"})])
+def test_a_material_is_of_every_part_joined_to_the_one_it_stands_beside(words, parts):
+    assert [set(one.parts) for one in material_words.named(words)] == [parts]
+
+
+def test_a_plate_named_with_another_is_asked_for_too():
+    change = "Make the middle and the outer plates brass, with a modulus of 100 GPa, a tension strength of 300 MPa and a bearing strength of 500 MPa."
+    out = planned(change, [said("members.outer.modulus", 100, "GPa"), said("members.outer.tension_strength", 300, "MPa"), said("members.outer.bearing_strength", 500, "MPa")])
+    assert not out.ok and "The middle plate's modulus of 70000 MPa, tension strength of 450 MPa and bearing strength of 600 MPa were given for the material it had" in out.asking
+
+
+STEEL_OUT = of("aluminium 7075", "steel", "steel")
+STEEL_OUT["layout"]["width"], STEEL_OUT["applied"]["load"] = 200.0, 250.0
+THIN, THIN_MIDDLE = said("members.outer.thickness", 1.5, "mm"), said("members.inner.thickness", 2, "mm")
+BRASS_VALUES = "a modulus of 100 GPa, a tension strength of 300 MPa and a bearing strength of 500 MPa"
+ALL_OF = lambda side, thickness, values: [said(f"members.{side}.{key}", value, unit) for key, value, unit in zip(("thickness", "modulus", "tension_strength", "bearing_strength"), (thickness, *values), ("mm", "GPa", "MPa", "MPa"))]  # noqa: E731
+
+
+def designed(words, *cases, answer="", asked=None, table=STEEL_OUT):
+    sentence = f"Design the splice for 250 N/mm: {words}"
+    raw = {"steps": [step("design", sentence, question=sentence, cases=[{"name": name, "stated": stated} for name, stated in cases])], "question": None, "unread": []}
+    return check_bolted_plan(raw, f"{sentence} {answer}".strip(), table, [(asked, answer)] if asked else None)
+
+
+def load(out, table=STEEL_OUT):
+    found = after(out, table)
+    assert found["missing"] == []
+    return found["report"]["failure"]["load"]
+
+
+SHEET = "1.5 mm thick with a modulus of 70 GPa, a tension strength of 450 MPa and a bearing strength of 600 MPa"
+
+
+def test_outer_plates_of_the_middle_plates_material_carry_what_they_carry_with_its_values_written_out():
+    stated = load(designed(f"aluminium 7075 outer plates {SHEET}.", ("aluminium 7075 outer plates", ALL_OF("outer", 1.5, (70, 450, 600)))))
+    assert stated == pytest.approx(216.0)
+    for name in ("outer plates of the same material as the middle plate", "outer plates in the same alloy as the middle plate", "outer plates made of the middle plate's material", "the middle plate's material", "outer plates in the material of the middle plate"):
+        assert load(designed(f"{name}, 1.5 mm thick.", (name, [THIN]))) == pytest.approx(stated), name
+    assert load(designed("outer plates 1.5 mm thick, of the same material as the middle plate.", ("outer plates", [THIN]))) == pytest.approx(stated)  # the option's name leaves it out
+    for change in ("Make the outer plates of the same material as the middle plate, 1.5 mm thick.", "Use the middle plate's material for the outer plates, 1.5 mm thick."):
+        assert load(planned(change, [THIN], table=STEEL_OUT)) < 0.76 * load(planned("Make the outer plates 1.5 mm thick.", [THIN], table=STEEL_OUT)), change
+
+
+def test_the_middle_plate_of_the_outer_plates_material_has_theirs():
+    name = "a middle plate of the same material as the outer plates"
+    plate = after(designed(f"{name}, 2 mm thick.", (name, [THIN_MIDDLE])), STEEL_OUT)["table"]["members"]["inner"]
+    assert (plate["modulus"], plate["tension_strength"], plate["bearing_strength"], plate["name"]) == (200000.0, 900.0, 1200.0, "steel")
+
+
+def test_a_value_stated_beside_the_likeness_is_asked_about_for_the_others():
+    name = "the same material as the middle plate with a bearing strength of 500 MPa"
+    asks = designed(f"{name}, 1.5 mm thick.", (name, [THIN, said("members.outer.bearing_strength", 500, "MPa")])).asking
+    assert "modulus of 200000 MPa and tension strength of 900 MPa were given for the material it had" in asks and "1200" not in asks
+
+
+def test_what_the_other_plate_lacks_is_not_kept_from_before():
+    table = json.loads(json.dumps(STEEL_OUT))
+    del table["members"]["inner"]["bearing_strength"]
+    name = "outer plates of the same material as the middle plate"
+    plate = after(designed(f"{name}, 1.5 mm thick.", (name, [THIN]), table=table), table)["table"]["members"]["outer"]
+    assert plate["tension_strength"] == 450.0 and "bearing_strength" not in plate  # a metal's is then taken as its strength in tension, and said to be
+    asks = planned("Make the outer plates of the same material as the middle plate, 1.5 mm thick.", [THIN], table=table)
+    assert not asks.ok and "bearing strength of 1200 MPa" in asks.asking and "900" not in asks.asking
+
+
+@pytest.mark.parametrize("name", ["outer plates like the middle plate", "outer plates matching the middle plate", "outer plates in the bolts' material", "outer plates of nearly the same material as the middle plate", "outer plates not of the same material as the middle plate",
+                                  "outer plates taken from the middle plate", "outer plates that follow the middle plate", "outer plates of the same material as the middle plate but stronger", "outer plates of the same steel as the middle plate",
+                                  "outer plates of the same material as the middle plate in a harder temper"])
+def test_an_option_that_speaks_of_another_plate_otherwise_is_asked_about(name):
+    asks = designed(f"{name}, 1.5 mm thick.", (name, [THIN]))
+    if asks.ok:  # or it has none of the old values, and what is missing is named
+        assert after(asks, STEEL_OUT)["missing"]
+        return
+    assert "ach outer plate's modulus of 200000 MPa, tension strength of 900 MPa and bearing strength of 1200 MPa were given for the material it had" in asks.asking
+
+
+@pytest.mark.parametrize("answer, right", [("the same", 288.0), ("The same as the middle plate.", 216.0), ("not known", None)])
+def test_the_answer_to_a_likeness_is_followed(answer, right):
+    name = "outer plates like the middle plate"
+    asked = designed(f"{name}, 1.5 mm thick.", (name, [THIN])).asking
+    out = designed(f"{name}, 1.5 mm thick.", (name, [THIN]), answer=answer, asked=asked)
+    assert load(out) == pytest.approx(right) if right else after(out, STEEL_OUT)["missing"]
+    change = "Outer plates like the middle plate, 1.5 mm thick."
+    asked = planned(change, [THIN], table=STEEL_OUT).asking
+    plate = after(planned(change, [THIN], answer=answer, asked=asked, table=STEEL_OUT), STEEL_OUT)["table"]["members"]["outer"]
+    assert plate.get("tension_strength") == {288.0: 900.0, 216.0: 450.0, None: None}[right]
+
+
+@pytest.mark.parametrize("name", ["outer plates thinner than the middle plate", "outer plates half as thick as the middle plate", "outer plates on each side of the middle plate", "outer plates of the same thickness as the middle plate", "outer plates over the middle plate",
+                                  "outer plates half the thickness of the middle plate", "outer plates of the same steel", "steel outer plates", "thin plates", "", "outer plates with the middle plate 4 mm thick"])
+def test_a_size_or_a_place_by_another_plate_asks_nothing(name):
+    assert load(designed(f"{name}, 1.5 mm thick.", (name, [THIN]))) == pytest.approx(288.0)
+
+
+@pytest.mark.parametrize("change", ["Make the outer plates half as thick as the middle plate, 1.5 mm.", "Make the outer plates thinner than the middle plate, 1.5 mm.", "The same material but 1.5 mm in the outer plates.", "Put 1.5 mm outer plates on each side of the middle plate.",
+                                    "Keep the plates of the same material but make the outer plates 1.5 mm."])
+def test_a_plain_change_of_size_by_another_plate_asks_nothing(change):
+    assert planned(change, [THIN], table=STEEL_OUT).ok
+
+
+@pytest.mark.parametrize("words, name", [(f"brass outer plates 3 mm thick with {BRASS_VALUES}, and a brass middle plate.", "brass outer plates"), (f"the splice in brass throughout, 3 mm thick with {BRASS_VALUES}.", "brass"),
+                                         (f"brass, 3 mm thick with {BRASS_VALUES}, for the outer plates and the middle plate.", "brass"), (f"all in brass, 3 mm thick with {BRASS_VALUES}.", "brass"), (f"everything in brass, 3 mm thick with {BRASS_VALUES}.", "brass"),
+                                         (f"brass outer plates 3 mm thick with {BRASS_VALUES}, and the middle plate also, in brass.", "brass outer plates"), (f"a middle plate and outer plates of brass, 3 mm thick with {BRASS_VALUES}.", "brass")])
+def test_a_material_said_of_two_plates_and_planned_for_one_is_asked_about(words, name):
+    asks = designed(words, (name, ALL_OF("outer", 3, (100, 300, 500))))
+    assert not asks.ok and "he middle plate's modulus of 70000 MPa, tension strength of 450 MPa and bearing strength of 600 MPa" in asks.asking and "outer" not in asks.asking
+
+
+def test_a_material_planned_for_both_plates_is_worked_with_both():
+    words = f"brass outer plates 3 mm thick with {BRASS_VALUES}, and a brass middle plate."
+    assert load(designed(words, ("brass outer plates", [*ALL_OF("outer", 3, (100, 300, 500)), *ALL_OF("inner", 3, (100, 300, 500))[1:]]))) == pytest.approx(192.0)
+
+
+@pytest.mark.parametrize("words", [f"choose from brass 3 mm thick with {BRASS_VALUES}, or steel 1.5 mm thick, for the outer plates.", f"outer plates for the aluminium middle plate: brass 3 mm thick with {BRASS_VALUES}, or steel 1.5 mm thick.",
+                                   f"with the middle plate as it is, brass 3 mm thick with {BRASS_VALUES}, or steel 1.5 mm thick.", f"brass 3 mm thick with {BRASS_VALUES}, or steel 1.5 mm thick, both on offer."])
+def test_materials_on_offer_for_one_plate_ask_nothing_of_the_other(words):
+    assert load(designed(words, ("brass", ALL_OF("outer", 3, (100, 300, 500))), ("steel", [THIN]))) == pytest.approx(288.0)
+
+
+def test_the_same_material_for_all_the_plates_or_as_the_new_one_is_asked_about():
+    assert not planned("Make all the plates of the same material, outer plates 1.5 mm thick.", [THIN], table=STEEL_OUT).ok
+    words = f"a brass middle plate 3 mm thick with {BRASS_VALUES}, and outer plates of the same material."
+    asks = designed(words, ("brass middle plate", ALL_OF("inner", 3, (100, 300, 500))))
+    assert not asks.ok and "outer plate's modulus of 200000 MPa" in asks.asking
+
+
+def test_a_question_whether_the_plates_are_alike_changes_nothing():
+    asks = "Are the outer plates of the same material as the middle plate?"
+    raw = {"steps": [step("answer", asks, question=asks, asks="failure")], "question": None, "unread": []}
+    out = check_bolted_plan(raw, asks, STEEL_OUT)
+    assert not out.ok or all(each["tool"] != "describe" for each in out.steps)
+
+
+STRONG_MIDDLE = of("steel", "aluminium 7075", "steel")
+STRONG_MIDDLE["layout"]["width"], STRONG_MIDDLE["applied"]["load"] = 200.0, 250.0
+for _side, _values in (("inner", (200000.0, 900.0, 1200.0)), ("outer", (70000.0, 450.0, 600.0))):
+    STRONG_MIDDLE["members"][_side].update(zip(("modulus", "tension_strength", "bearing_strength"), _values, strict=True))
+
+
+@pytest.mark.parametrize("turned", [", annealed", ", softened", ", welded", ", heat treated", ", clad", " had before", " used to be", " of the last joint", " in joint 2", " of joint B", " on the other wing", ", 2024", " in T3", " when new", " as delivered"])
+def test_a_word_after_the_likeness_that_may_turn_it_is_asked_about(turned):
+    name = f"outer plates of the same alloy as the middle plate{turned}"
+    for written in (name, "outer plates of the same alloy as the middle plate", "outer plates"):  # however much of it the plan's name has
+        asks = designed(f"{name}, 1.5 mm thick.", (written, [THIN]), table=STRONG_MIDDLE)
+        assert not asks.ok and "ach outer plate's modulus of 70000 MPa, tension strength of 450 MPa and bearing strength of 600 MPa were given for the material it had" in asks.asking, written
+    assert planned(f"Make the outer plates 1.5 mm thick, of the same alloy as the middle plate{turned}.", [THIN], table=STRONG_MIDDLE).asking
+
+
+def test_a_word_of_another_sentence_that_may_turn_the_likeness_is_asked_about():
+    name = "outer plates of the same alloy as the middle plate"
+    assert designed(f"{name}, 1.5 mm thick. Both are annealed.", (name, [THIN]), table=STRONG_MIDDLE).asking
+    assert planned("Make the outer plates 1.5 mm thick, of the same alloy as the middle plate. They are annealed.", [THIN], table=STRONG_MIDDLE).asking
+
+
+@pytest.mark.parametrize("rest", [", 1.5 mm thick, with a safety factor of 1.5.", " and 1.5 mm thick.", ", each 1.5 mm thick."])
+def test_a_size_or_a_load_after_the_likeness_leaves_it_sure(rest):
+    name = "outer plates of the same alloy as the middle plate"
+    assert load(designed(f"{name}{rest}", (name, [THIN]))) == pytest.approx(216.0)
+    assert load(planned(f"Make the {name}{rest}", [THIN], table=STEEL_OUT)) == pytest.approx(216.0)
+
+
+@pytest.mark.parametrize("words", ["outer plates, same stuff as the middle plate", "outer plates, matched to the middle plate", "outer plates, made as the middle plate is", "outer plates (as the middle plate)", "outer plates; middle plate spec",
+                                   "outer plates on the middle plate's data", "outer plates fitted to the middle plate's spec", "outer plates, thickness and alloy as the middle plate", "outer plates, half the thickness of the middle plate and otherwise the same",
+                                   "outer plates over the middle plate, same alloy as it", "outer plates bolted to the middle plate, of the same alloy", "outer plates on each side of the middle plate, both of its material", "all three plates alike", "straps of the base metal"])
+def test_a_tie_after_a_comma_or_beside_a_size_or_a_place_is_asked_about(words):
+    for written in (words, re.split(r"[,;(]", words)[0].strip()):
+        assert designed(f"{words}, 1.5 mm thick.", (written, [THIN])).asking, written
+
+
+def test_a_plate_on_the_others_data_is_asked_about_in_a_change_too():
+    assert planned("Make the outer plates 2 mm thick, on the middle plate's data.", [said("members.outer.thickness", 2, "mm")], table=STEEL_OUT).asking
+
+
+@pytest.mark.parametrize("name", ["outer plates", "outer plates bolted to the middle plate", "outer plates of the same steel, on each side of the middle plate"])
+@pytest.mark.parametrize("rest", ["and keep the middle plate at 4 mm", "with the middle plate as it is"])
+def test_the_other_plate_kept_as_it_is_asks_nothing(name, rest):
+    assert load(designed(f"{name}, 1.5 mm thick, {rest}.", (name, [THIN]))) == pytest.approx(288.0)
+
+
+@pytest.mark.parametrize("too", [", the middle one likewise.", ". Same for the middle plate.", ", the middle plate too.", ", and the middle plate.", ". Do the middle plate the same way.", ". The middle plate follows.", ", for all three.",
+                                 ". The same goes for the middle.", ". The other plate is the same.", ". All three plates are like that."])
+def test_the_like_said_of_the_other_plate_and_left_out_of_the_plan_is_asked_about(too):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    for asks in (designed(f"brass outer plates 3 mm thick with {BRASS_VALUES}{too}", ("brass outer plates", values)), planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}{too}", values, table=STEEL_OUT)):
+        assert not asks.ok and "he middle plate's modulus of 70000 MPa, tension strength of 450 MPa and bearing strength of 600 MPa were given for the material it had" in asks.asking
+
+
+def test_brass_for_all_three_planned_for_the_outer_plates_is_asked_about():
+    assert "he middle plate's modulus" in designed(f"brass for all three, outer 3 mm thick with {BRASS_VALUES}.", ("brass", ALL_OF("outer", 3, (100, 300, 500)))).asking
+
+
+@pytest.mark.parametrize("rest", [", with the middle plate as it is.", ". Keep the middle plate the same.", ". The middle plate stays the same.", ". Also make the middle plate 5 mm thick.", ", on each side of the middle plate.", ". The middle plate is 4 mm thick.",
+                                  ", as wide as the middle plate.", ", with the same middle plate.", ", for the wing skin.", ". Both plates are 200 mm wide.", ". Keep all the bolts the same."])
+def test_the_other_plates_size_place_or_staying_as_it_is_asks_nothing_of_it(rest):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    assert designed(f"brass outer plates 3 mm thick with {BRASS_VALUES}{rest}", ("brass outer plates", values)).ok
+    assert planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}{rest}", values, table=STEEL_OUT).ok
+
+
+@pytest.mark.parametrize("turned", ["Both come from the last joint.", "It was softened.", "They had it before."])
+def test_a_plain_sentence_that_turns_the_likeness_is_asked_about(turned):
+    name = "outer plates of the same alloy as the middle plate"
+    assert designed(f"{name}, 1.5 mm thick. {turned}", (name, [THIN])).asking
+
+
+def test_the_same_metal_with_nothing_said_of_which_is_asked_about():
+    assert designed("outer plates in the same metal, 1.5 mm thick.", ("outer plates in the same metal", [THIN])).asking
+
+
+@pytest.mark.parametrize("added", [" at 80 % strength", ", with a strength factor of 0.8", ", at 0.8 of the strength", " but with 300 MPa of strength", ". Their strength is 80 % of it", ". Take half the strength", ". Take 80 % of the strength", ". The strength is 300 MPa", ". No", "? Or not", ", for stiffness",
+                                   ", at 0.8", ". My boss wants it hot"])
+def test_a_strength_is_copied_only_where_nothing_is_added(added):
+    name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
+    for written in (name, "outer plates"):
+        assert designed(f"{name}{added}.", (written, [THIN]), table=STRONG_MIDDLE).asking, written
+    assert planned(f"Make the {name}{added}.", [THIN], table=STRONG_MIDDLE).asking
+
+
+@pytest.mark.parametrize("tie", ["The outer plates are of the same alloy as the middle plate.", "Use the middle plate's alloy for the outer plates.", "They are of the same alloy as the middle plate."])
+def test_a_likeness_in_a_sentence_of_its_own_after_two_options_is_asked_about(tie):
+    for sizes in ("1.5 mm thick or 2 mm thick", "1.5 mm thick, 2 mm thick"):
+        assert designed(f"outer plates {sizes}. {tie}", ("outer plates 1.5 mm thick", [THIN]), ("outer plates 2 mm thick" if sizes[10] == "," else "2 mm thick", [said("members.outer.thickness", 2, "mm")])).asking
+
+
+@pytest.mark.parametrize("too", [", ditto for the middle plate.", ". The middle plate changes the same way.", ", and so is the middle plate.", ", as is the middle plate.", ", the middle one follows suit.", ". Do the same with the middle plate.", ". Use it for the middle plate.", ", the middle plate in sympathy.",
+                                 ", similarly the centre.", ". The rest is brass-like.", ", for the lot.", ", across the board.", ". The middle plate is 4 mm thick, same alloy.", ", the middle plate, 4 mm thick, likewise.", ", and the others.", ". Upgrade the middle plate accordingly.", ". The middle plate gets those strengths.", ", and the middle plate, bolts 8 mm.", ". The bolts stay the same and the middle plate follows."])
+def test_any_other_word_of_the_other_plate_beside_a_new_material_is_asked_about(too):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    for asks in (designed(f"brass outer plates 3 mm thick with {BRASS_VALUES}{too}", ("brass outer plates", values)), planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}{too}", values, table=STEEL_OUT)):
+        assert not asks.ok and "he middle plate's modulus of 70000 MPa" in asks.asking
+
+
+@pytest.mark.parametrize("rest", [". What load does the middle plate carry?", ". Does the middle plate fail first?", ". Keep everything else the same.", ", both 3 mm thick.", ", the middle plate, 4 mm thick.", ". The middle plate is aluminium 7075.", ". The middle plate does not change.", ", with 4 bolts in each row.",
+                                  ". The middle plate and the bolts stay the same.", ". Does it fail in the outer plates or the middle plate?", ". All other dimensions stay.", ". The load per bolt matters most.", ", on the same 8 mm bolts."])
+def test_a_plain_word_of_the_other_plate_beside_a_new_material_asks_nothing(rest):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    asks = planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}{rest}", values, table=STEEL_OUT)
+    assert not asks.asking, asks.asking
+
+
+def test_the_answers_to_the_like_said_of_the_other_plate_are_followed():
+    values, change = ALL_OF("outer", 3, (100, 300, 500)), f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}. Same for the middle plate."
+    asked = planned(change, values, table=STEEL_OUT).asking
+    for answer, right in (("The same as the outer plates.", 300.0), ("the same", 450.0), ("not known", None)):
+        plate = after(planned(change, values, answer=answer, asked=asked, table=STEEL_OUT), STEEL_OUT)["table"]["members"]["inner"]
+        assert plate.get("tension_strength") == right, answer
+
+
+@pytest.mark.parametrize("tie", ["in keeping with the middle plate", "taken from the middle plate", "cut from the middle plate's sheet", "as the middle plate", "in the same metal throughout", "after the middle plate"])
+def test_a_plain_change_that_ties_a_plate_to_the_other_in_any_words_is_asked_about(tie):
+    assert "ach outer plate's modulus" in planned(f"Make the outer plates 1.5 mm thick, {tie}.", [THIN], table=STEEL_OUT).asking
+
+
+@pytest.mark.parametrize("which", ["the outer plates", "both outer plates", "either outer plate", "the two outer plates", "the straps", "the cover plates"])
+def test_the_outer_plates_are_one_part_however_they_are_counted(which):
+    five = [said("members.inner.thickness", 5, "mm")]
+    out = planned(f"Make the middle plate 5 mm thick, of the same alloy as {which}.", five, table=STEEL_OUT)
+    assert out.asking or after(out, STEEL_OUT)["table"]["members"]["inner"]["tension_strength"] == 900.0
+    assert not out.asking or "middle plate's modulus of 70000 MPa" in out.asking and "outer" not in out.asking.split("material. ")[-1]
+
+
+@pytest.mark.parametrize("words, part", [("middle plates", "inner"), ("inner plates", "inner"), ("inner sheets", "inner"), ("main plates", "inner"), ("the plates in the middle", "inner"), ("patch plates", "outer"), ("outer plates", "outer"), ("cover sheets", "outer"), ("doubler plates", "outer")])
+def test_a_plural_after_the_word_of_a_side_is_of_that_side_alone(words, part):
+    assert material_words.parts_of(words) == {part}
+
+
+@pytest.mark.parametrize("more", ["Halve the strength at the bolts.", "The strength at the bolts is reduced by a fifth.", "Bearing at the bolts is half of that.", "Corroded at the bolts.", "The bolt holes are damaged.", "Fasteners reduce the strength by a fifth.", "Bolts take 0.7 of it.", "For bolts, use 60 %.",
+                                  "They fail at 43500 lbf/in^2 in tension.", "They fail at 43.5 kips/in^2.", "They fail at 300 MN/m^2 in tension.", "They hold 300 N/ mm ^ 2.", "They fail at 300 N/mm**2.", "They fail at 300 N mm^-2.", "They fail at 43500 lbf per in 2.", "They fail at 300 N per mm per mm.", "They fail at 300 N/mm².",
+                                  "Tension 43.", "They hold 43.", "They hold 43 in tension.", "They fail at 43 and 60.", "Tension 65 to 70.", "Tension 43, 200 mm wide.", "Tension 43 and 2 rows of bolts.", "Bolts 43.", "Tension nine."])
+def test_a_strength_said_with_the_bolts_or_in_any_unit_of_stress_is_asked_about(more):
+    name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
+    assert designed(f"{name}. {more}", (name, [THIN]), table=STRONG_MIDDLE).asking
+    assert planned(f"Make the outer plates 1.5 mm thick, of the same alloy as the middle plate. {more}", [THIN], table=STRONG_MIDDLE).asking
+
+
+@pytest.mark.parametrize("more", ["Keep the bolts.", "The bolts stay the same.", "Same bolts.", "Two rows of bolts.", "2 rows of 3.", "Rows: 2.", "2 or 3 rows.", "The bolts are 0.25 in.", "The width is 200 mm and the pitch is 30 mm.", "The bolts are M8.", "The load is 250 N/mm."])
+def test_the_bolts_staying_or_a_size_or_load_of_theirs_leaves_the_likeness_plain(more):
+    name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
+    assert not designed(f"{name}. {more}", (name, [THIN]), table=STRONG_MIDDLE).asking
+
+
+@pytest.mark.parametrize("more", ["The plates are the same.", "The plates match.", "Make the middle plate 4 mm thick from it.", "A 4 mm middle plate of it."])
+def test_the_other_plate_tied_to_a_new_material_beside_its_size_is_asked_about(more):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    sized = [said("members.inner.thickness", 4, "mm")] if "4 mm" in more else []
+    assert planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}. {more}", [*values, *sized], table=STEEL_OUT).asking
+
+
+@pytest.mark.parametrize("more", ["The middle plate gives the metal for them.", "The middle plate was cut to make them.", "The plates are the same."])
+def test_a_plate_that_is_the_source_of_the_other_is_asked_about_in_a_design_and_a_change(more):
+    assert planned(f"Make the outer plates 2 mm thick. {more}", [said("members.outer.thickness", 2, "mm")], table=STEEL_OUT).asking
+    assert designed(f"outer plates 1.5 mm thick. {more}", ("outer plates 1.5 mm thick", [THIN])).asking
+
+
+@pytest.mark.parametrize("more", ["The middle plate cracked.", "Both plates are 200 mm wide.", "The middle plate is 4 mm thick and it stays."])
+def test_a_plain_word_of_the_other_plate_after_a_size_asks_nothing(more):
+    assert not planned(f"Make the outer plates 2 mm thick. {more}", [said("members.outer.thickness", 2, "mm")], table=STEEL_OUT).asking
+
+
+def test_a_bare_number_between_any_two_listed_words_is_never_let_by():
+    """Every pair of the words that may stand beside a likeness, with a number between them: it is a size, an inch at the end (which is named as not used), or it asks."""
+    listed = ["", *sorted(bolted_planner._BESIDE)]
+    for number in ("43", "43.5", "43 and 60", "43 or 60"):
+        assert {f"{a} {number} {b}".strip() for a in listed for b in listed if b != "in" and bolted_planner._only_beside(f"{a} {number} {b}")} == set()
+
+
+@pytest.mark.parametrize("more", [".\nTension 43\nBolts 8 mm", ".\nTension: 43\nPlates 200 mm wide", ". Tension 43 outer plates, 65 middle plate.", ". Two outer plates of 43.", ". Outer plates 43, 200 mm wide.", ". Tension 43 or 200 mm wide.", ". Tension M43."])
+def test_a_bare_strength_before_words_of_something_else_is_asked_about(more):
+    name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
+    assert designed(f"{name}{more}", (name, [THIN]), table=STRONG_MIDDLE).asking
+    assert planned(f"Make the outer plates 1.5 mm thick, of the same alloy as the middle plate{more}", [THIN], table=STRONG_MIDDLE).asking
+
+
+def test_a_number_that_may_be_a_strength_or_inches_is_named_where_it_is_taken_for_inches():
+    name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
+    out = designed(f"{name}. They hold 43 in: tension.", (name, [THIN]), table=STRONG_MIDDLE)
+    assert out.asking or any("43 in" in part["quote"] for part in out.unread)
+
+
+@pytest.mark.parametrize("joiner", ["/", " / ", ",", ", ", " ,", " and ", " or ", " to ", " x ", " by ", " - ", " + ", " ; ", ": ", "\n", " \" ", " & "])
+def test_a_bare_number_joined_to_a_size_in_any_way_is_never_part_of_it(joiner):
+    for size in ("8 mm bolts", "200 mm wide", "0.25 in bolts"):
+        assert not bolted_planner._only_beside(f"tension 43.5{joiner}{size}"), (joiner, size)
+    assert bolted_planner._only_beside("1/4 in bolts") and bolted_planner._only_beside("200 mm wide") and bolted_planner._only_beside('3/8" bolts')
+
+
+@pytest.mark.parametrize("more", ["The middle plate follows whatever the workshop has decided for the parts it sent us at the end of the last long week.", "The plates are the same ones that the workshop sent us at the end of the last long week for the other half of the splice."])
+def test_a_long_clause_of_another_part_is_asked_about_and_does_not_send_the_plan_back(more):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    out = planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}. {more}", values, table=STEEL_OUT)
+    assert out.asking and not any("80 characters" in reason for reason in out.reasons)
 
 
 # A part the joint has no name of its own for may be of another material: the word asks wherever the message is more than the load that comes in there.
