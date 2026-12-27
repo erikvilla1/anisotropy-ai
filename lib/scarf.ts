@@ -81,6 +81,10 @@ export const UPPER = `Treat the load as an upper estimate, and do not use it as 
 export const LEAST = `Treat this length as the least it needs, and do not build to it. ${COMPARED_WITH}, so a length worked from it can be too short.`;
 export const FIRST = "What gives out first is not proven either: in both tests it was the bond or plies coming apart, where this method had named a ply.";
 export const HOT_WET = "An adhesive's values from dry tests at room temperature read too high for hot, wet service.";
+/** The engine's own lines of the same two cautions, which every reader of its report gets: `trust` says them here, first and in full. */
+const IN_TRUST = /^a factor of safety: |^the load against more than two published scarf repairs/;
+/** The engine's whole list of what was not checked, but for what every answer has said already. */
+export const notChecked = (report: ScarfReport): string[] => report.not_checked.filter((line) => !IN_TRUST.test(line));
 const LEFT_WORDS: [RegExp, string][] = [[/^plies that part from each other$/, "plies coming apart"], [/^the plies' shear through their own thickness/, "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent"], [/^moisture and heat in service/, "moisture and heat, beyond the values you state"], [/^cover plies$/, "cover plies"]];
 /** What was not checked, of the engine's list: what this scarf's own values leave out, then what the method always does. */
 function leftOut(left: string[], table: ScarfTable): string[] {
@@ -195,7 +199,7 @@ function saidOf(asks: ScarfAsks, report: ScarfReport, table: ScarfTable): ScarfS
     case "length": return lengthSaid(report, table);
     case "bond": return bondSaid(report, table);
     case "plies": return pliesSaid(report, table);
-    case "outside": return { lead: "What this assumes and leaves out", second: null, rest: [...trust(report), ...report.assumptions, ...report.not_checked.map((line) => `Not checked: ${line}.`), "A scarf cut steeper in places than its average is not covered."] };
+    case "outside": return { lead: "What this assumes and leaves out", second: null, rest: [...trust(report), ...report.assumptions, ...notChecked(report).map((line) => `Not checked: ${line}.`), "A scarf cut steeper in places than its average is not covered."] };
     case "strength": case "whole": return report.strength || !report.along ? strengthSaid(report, table) : bondSaid(report, table);
   }
 }

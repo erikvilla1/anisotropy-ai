@@ -78,3 +78,13 @@ The predicted load of a scarf without cover plies, tested to failure in the cond
 **How a sentence is read, tightened with it** (`scarf_said.py`). A temperature change's sign is read with what it is said of: "cured 60 °C hotter than it is used" is cooling, which the first form refused while it took the opposite sign, and a wrong sign can make a bond look far stronger. Where the sentence does not say plainly which way, the server asks whether it is colder or warmer in use. A repair said to be pushed is not worked as pulled. A new load with no unit is asked about, since the one it replaces may have been stated as a force on a width.
 
 **Evidence.** `tests/scarf.test.ts`, on the engine's own reports, and `tests/browser/scarf.spec.ts`. The bolted joint's browser tests were in no run list, so they ran nowhere; both are listed now. No real model has read the planner's instructions yet.
+
+## Amendment 4, 2026-12-27 (the cautions of the page are in the calculation's own answer too; not yet confirmed by the founder)
+
+**Context.** The page of amendment 3 says beside every load that no factor of safety is applied and that the load is an upper estimate. The engine's report did not: a program that reads the answer from the API, or a row of a comparison, got a load with neither said.
+
+**Options.** Leave it to each reader: rejected, since the reader who most needs it is the one with no page. A field of its own for the two: rejected, since a reader who does not know the field misses it, and every reader of the report has the list of what was not checked. The first two lines of that list: chosen.
+
+**Decision.** `not_checked` opens with the factor of safety, and, wherever a load is worked, with how the load read against the two published repairs. The page says both already, first and in full, so it leaves these two lines out of its own lists (`notChecked` in `lib/scarf.ts`). No number moves.
+
+**Evidence.** `engine/tests/test_scarf.py` (a report, a searched length, a comparison's rows and an answer with no strength), and `tests/scarf.test.ts` (each is said once on the page).

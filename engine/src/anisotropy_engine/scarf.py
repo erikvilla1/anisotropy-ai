@@ -83,6 +83,9 @@ CLOSE = 1e-6  # how closely a needed length is closed in on
 POINTS = 100  # the parts the curves along the lap are given in
 ELASTIC_WORDS = {"E1": "modulus along the fibres", "E2": "modulus across the fibres", "G12": "in-plane shear modulus", "nu12": "Poisson's ratio"}
 SIDE_WORDS = {"laminate": "the laminate", "patch": "the patch"}
+NO_FACTOR = "a factor of safety: none is applied to the load or to the length"
+ABOVE_TESTS = ("the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an "
+               "upper estimate, a length worked from it can be too short, and what fails first was not what this method names")
 KEY_WORDS = {"nu12": "Poisson's ratio", "E1": "modulus along the fibres", "E2": "modulus across the fibres", "G12": "shear modulus", "F1t": "strength along the fibres in tension",
              "F1c": "strength along the fibres in compression", "F2t": "strength across the fibres in tension", "F2c": "strength across the fibres in compression", "F6": "shear strength",
              "alpha1": "expansion along the fibres", "alpha2": "expansion across the fibres", "library": "library material"}
@@ -639,7 +642,7 @@ def _unheld(scarf: Scarf) -> list[str]:
 
 
 def _not_checked(scarf: Scarf) -> list[str]:
-    out = ["the pull across the bond, whose average is given"]
+    out = [NO_FACTOR] + ([ABOVE_TESTS] if scarf.strong else []) + ["the pull across the bond, whose average is given"]
     out += [f"{SIDE_WORDS[side]}'s own strength, which is not stated" for side in _unheld(scarf)]
     if not scarf.strong:
         out.append("the load the repair carries: the adhesive's shear strength is not stated")
