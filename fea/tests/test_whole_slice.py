@@ -8,9 +8,10 @@ import dataclasses
 import numpy as np
 import pytest
 from anisotropy_engine.repair.repair_file import repair_from_dict
-from anisotropy_fea.ply_damage import Holder
-from anisotropy_fea.repair_plies import build_plies_model
-from anisotropy_fea.whole_slice import whole_slice
+from anisotropy_fea import repair_plies
+from anisotropy_fea.ply_damage import Held, Holder, largest_load
+from anisotropy_fea.repair_plies import build_plies_model, gauge_chord, headline, plies_report, run_plies, with_earlier
+from anisotropy_fea.whole_slice import STRENGTHS, whole_slice
 from test_repair_plies import SMALL
 
 GRIPPED = {**SMALL, "patch": {"shape": "strip"}, "panel": {"length": 80.0, "width": 26.0, "held": "ends"}}
@@ -111,3 +112,122 @@ def test_a_model_not_held_along_the_load_on_the_cut_is_refused(pair) -> None:
     loose = dataclasses.replace(built.model, fixed=built.model.fixed[1:])
     with pytest.raises(ValueError, match="only where it is held along the load on the cut"):
         whole_slice(loose, built.end)
+
+
+def _case(**changes) -> dict:
+    return {**SMALL, **{table: {**SMALL.get(table, {}), **values} for table, values in changes.items()}}
+
+
+# a small hole through plies at 45 degrees: its fibres break at both of the hole's edges
+EDGES = _case(damage={"diameter": 2.5}, parent={"layup": [0, 45, -45, 0]})
+
+
+def _whole_from_the_first_load(case: dict, seed: int) -> float:
+    """The load a whole slice holds that is carried whole from its first load, its elements' strengths at random within 0.1 %: nobody
+    says which side is the weaker, and nothing is taken from a half."""
+    built = build_plies_model(repair_from_dict(copy.deepcopy(case))[0])
+    model, tied = (whole := whole_slice(built.model, built.end, weaker=0)).model, whole.end
+    share = 1 + 1e-3 * np.random.default_rng(seed).uniform(-1, 1, len(model.elements))
+    for name in STRENGTHS:
+        setattr(model.plies, name, getattr(model.plies, name) * share)
+    model.plies.setup(model.nodes, model.elements)
+    held, _, _ = largest_load(model, solves=max(1000, len(model.weight)), tied=tied)
+    return held[-1].load
+
+
+class _Unwatched(Holder):
+    """The half carried on after its break, as every run was before amendment 16."""
+
+    def __init__(self, *args, watched=None, **options) -> None:
+        super().__init__(*args, **options)
+
+
+def test_a_repair_that_breaks_at_the_holes_edges_holds_what_its_whole_slice_does(monkeypatch) -> None:
+    """The fault this record's amendment 16 mends, on a small case. The half breaks the fibres at both edges of the hole at once and holds
+    more than the whole slice, whose two sides are not exactly alike; the run holds what the whole does. No number is written here: each
+    of the three loads is worked out."""
+    repair = repair_from_dict(copy.deepcopy(EDGES))[0]
+    run = run_plies(repair)
+    whole = _whole_from_the_first_load(EDGES, seed=1)
+    monkeypatch.setattr(repair_plies, "Holder", _Unwatched)
+    half = run_plies(repair)
+    assert run.whole_slice and not half.whole_slice
+    assert half.load > 1.01 * whole  # 1.8 % high here; the worst found on larger repairs is about 11 %
+    assert run.load == pytest.approx(whole, rel=0.01)
+
+
+def test_the_gauges_chord_goes_on_in_the_whole_slice_after_a_break(monkeypatch) -> None:
+    """A gripped strip with a weak spot in its patch's top ply over the hole's middle, whose fibres break there before the gauge reads the
+    chord's second strain: the load of that strain is the whole slice's, held whole from no damage, its gauge read here by hand."""
+    case = copy.deepcopy({**GRIPPED, "panel": {**GRIPPED["panel"], "gauge": 25.0}})
+    built = build_plies_model(repair_from_dict(case)[0])
+    plies, cell = built.model.plies, built.built.mesh.cell
+    middle = np.flatnonzero((cell[:, 0] == 0) & (plies.angle_deg == 0))
+    strength = np.array(plies.fibre_tension)
+    strength[middle[np.argmax(cell[middle, 1])]] *= 0.05
+    plies.fibre_tension = strength
+    plies.setup(built.model.nodes, built.model.elements)
+    joins = []
+    monkeypatch.setattr(repair_plies, "whole_slice", lambda *args: joins.append(whole_slice(*args)) or joins[-1])
+    holder = Holder(built.model, tied=built.end, watched=np.arange(len(built.model.elements)))
+    chord = gauge_chord(built, holder, 2000)
+    assert len(joins) == 1 and chord is not None
+    low, high = chord["loads"]
+    before = Holder(built.model, tied=built.end)
+    first = before.hold(low, before.begin(), 2000)
+    assert first.held and not (first.damage.plies[0] > 0).any()
+    whole = whole_slice(built.model, built.end)
+    held = Holder(whole.model, tied=whole.end)
+    now = held.hold(high, held.begin(), 2000)
+    assert now.held and (now.damage.plies[0] > 0).any()
+    # the gauge by hand: what its two ends, at the same place each side of the cut, move apart, over its length
+    gauge, nodes = built.built.gauge, whole.model.nodes
+    ends = np.flatnonzero(gauge)
+    assert (ends % 2 == 0).all()  # it reads movements along the load alone
+    stretch = 0.0
+    for at in ends:
+        x, z = built.model.nodes[at // 2]
+        (right,), (left,) = (np.flatnonzero(np.hypot(nodes[:, 0] - side * x, nodes[:, 1] - z) < 1e-12) for side in (1, -1))
+        stretch += 0.5 * gauge[at] * (now.displacement[2 * right] - now.displacement[2 * left])
+    assert stretch / built.repair.gauge_length_m == pytest.approx(chord["to"], rel=1e-6)
+    assert chord["modulus"] == pytest.approx((high - low) / chord["thickness"] / (chord["to"] - chord["from"]), rel=1e-12)
+
+
+def test_a_run_out_of_its_time_in_the_whole_slice_answers_with_the_largest_load_it_held(monkeypatch) -> None:
+    """The time comes while the whole slice is carried, before any load it does not hold was found: the answer is the load it held, "at
+    least", and is never its mesh's load in a study."""
+    done = []
+
+    class Timed(Holder):
+        def hold(self, load, damage, solves=200, until=None):
+            if "whole" in done:
+                return Held(load, False, damage, self.unit, 0.0, 1, "time")
+            now = super().hold(load, damage, solves, until)
+            if not len(self.watched) and now.held:
+                done.append("whole")
+            return now
+
+    monkeypatch.setattr(repair_plies, "Holder", Timed)
+    stopped = run_plies(repair_from_dict(copy.deepcopy(EDGES))[0], seconds=3600.0)
+    assert done == ["whole"]
+    assert stopped.ended == "time" and stopped.not_held is None and stopped.whole_slice
+    report = plies_report(stopped, "mm-MPa")
+    assert report["load"]["whole_slice"] is True and report["load"]["not_held"] is None
+    assert headline(report).startswith(f"This mesh gives at least {report['load']['held']:.4g} N/mm in this model: the run's time came before")
+    others = [{**copy.deepcopy(report), "ended": "closed", "load": {**report["load"], "not_held": report["load"]["held"] * 1.004}} for _ in range(2)]
+    for one, size in zip(others, (3.0, 2.0)):  # two coarser meshes that ended, each with this very load
+        one["model"]["element_size"] *= size
+    study = with_earlier(report, others)["study"]
+    assert study["estimate"]["unfinished"] is True and study["estimate"]["settled"] is False and study["estimate"]["left"] is None
+
+
+def test_a_repair_with_no_break_across_its_fibres_is_carried_as_the_half_to_the_end(monkeypatch) -> None:
+    """A weak bond through the panel's whole thickness, which gives way before any fibre breaks: the run is the half's, to the last digit."""
+    case = _case(adhesive={"shear_strength": 12.0, "peel_strength": 12.0, "peel_energy": 0.1, "shear_energy": 0.4}, steps={"count": 4, "length": 4.0},
+                 parent={"layup": [0, 45, -45, 0]}, panel={"length": 120.0})
+    repair = repair_from_dict(copy.deepcopy(case))[0]
+    run = run_plies(repair)
+    monkeypatch.setattr(repair_plies, "Holder", _Unwatched)
+    half = run_plies(repair)
+    assert run.whole_slice is False
+    assert (run.load, run.not_held, run.onset, run.solves, run.held.end_movement_m) == (half.load, half.not_held, half.onset, half.solves, half.held.end_movement_m)

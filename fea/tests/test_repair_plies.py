@@ -10,7 +10,6 @@ import dataclasses
 import json
 import tomllib
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -731,10 +730,9 @@ def yielding():
 def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(yielding, angled) -> None:
     """A low shear law in the 45 degree plies: the first softening is their shear's, at the load and place the run says, the
     order has their shear yielding later, what had failed counts them, and the slice stretches more under the same load than
-    with linear plies. The fibres along the load set the load both carry, so it moves by a few percent only. Both break over the
-    hole, and with these plies the slice carried whole from its first load, by a script of its own, holds 629.8 and 630.6 N/mm at
-    steps of 15 and 5 %, as the run does; its half held 641.1 and 640.6, the break on the cut counted twice (ADR-0141 amendment
-    16). With linear plies the whole holds 645.9 and 651.6."""
+    with linear plies. The fibres along the load set the load both carry, so it moves by a few percent only. How
+    large the load is, at the steps every run takes, is held to `WHOLE_YIELDING` within 1.5 %, what the size of the load steps moves
+    this small repair's load by: at steps of 10 to 20 % the run reads 624 to 642 N/mm, and 624.1 at its own 15 %."""
     assert yielding.onset_event == "shear_softening" and yielding.onset_crack == "shear_softening"
     assert yielding.onset_words.startswith("the shear softening of ") and abs(yielding.onset_place["angle"]) == 45.0
     assert yielding.onset < angled.onset
@@ -747,9 +745,24 @@ def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(
     load = 0.95 * min(yielding.load, angled.load)
     moved, linear = (float(np.interp(load, [one.load for one in run.levels], [one.end_movement_m for one in run.levels])) for run in (yielding, angled))
     assert moved > 1.005 * linear
-    assert yielding.whole_slice and yielding.load == pytest.approx(629.8e3, rel=0.005)
+    assert yielding.whole_slice and yielding.load == pytest.approx(WHOLE_YIELDING, rel=0.015)
     assert 0.96 * angled.load < yielding.load <= angled.load and yielding.equilibrium_error < 1e-3
     json.dumps(plies_report(yielding, "mm-MPa"))
+
+
+# the load (N/m) the repair above holds when its slice is carried whole from the first load, by a script of its own on the code before
+# amendment 16 of ADR-0141, no two elements exactly as strong as each other (within 0.1 %): the mean of three draws at load steps of 5 %
+# and one at 2 %, 630.3 to 633.5 N/mm
+WHOLE_YIELDING = 632.0e3
+
+
+def test_the_slice_whose_shear_softens_holds_what_it_holds_carried_whole_from_the_first_load(monkeypatch) -> None:
+    """The same repair at load steps small enough that they do not set the load: within 1 % of `WHOLE_YIELDING`. The half held 640.6
+    at these steps, 1.4 % high."""
+    monkeypatch.setattr(repair_plies, "RISE", 1.05)
+    monkeypatch.setattr(repair_plies, "WITHIN", 0.001)
+    run = run_plies(repair_from_dict(small(parent={"layup": [0, 45, -45, 0], **SOFT}))[0])
+    assert run.ended == "closed" and run.whole_slice and run.load == pytest.approx(WHOLE_YIELDING, rel=0.01)
 
 
 def _laminate(repair):
