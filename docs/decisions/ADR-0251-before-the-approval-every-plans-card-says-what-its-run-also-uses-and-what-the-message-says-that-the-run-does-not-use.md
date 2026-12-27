@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-27 ("Go", on the brief that puts both lists on every plan's card, the part page first). The rules by which a value is listed, the two wordings named under "As built" and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) (a part's plan), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the sentence states and the checks of it), [ADR-0237](ADR-0237-a-damaged-part-is-solved-undamaged-damaged-and-with-a-round-stepped-patch-in-the-part-itself-and-each-state-says-where-damage-starts-and-the-load-its-fibres-or-its-walls-stop-carrying.md) (a damaged part), `api/src/anisotropy_api/run_lists.py`, `api/src/anisotropy_api/part_run_lists.py`, `components/studio/plan-card.tsx`
 - Area: api, assistant, website
-- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part, the wing, the repair and the first draft pages first (proposed; numbers and named choices only, and the line on what a list can miss, amendment 1)
+- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part, the wing, the repair, the first draft, the coupon and the plate pages first (proposed; numbers and named choices only, and the line on what a list can miss, amendment 1)
 
 ## Context
 
@@ -43,7 +43,7 @@ The part page, end to end.
 
 Known limits:
 
-- A word with no number, inside the quote of a step that changes the setup, is taken as read by that step ("pull it cyclically with 2 kN").
+- A word with no number, inside the quote of a step that changes the setup, is taken as read by that step ("pull it with 2 kN in the wet"). It is judged all the same where it stands before a noun beside the number the step takes ("a cyclic 2 kN load", "a wet 30 mm strip") or says how a thing is done ("cyclically").
 - What the software chose on a step's own line stays on that line and is not repeated in a list.
 - A support or a load kept on more than four separate edges is given by their count and their walls, not one by one.
 - In a request worked as stages, each card speaks of its own stage's words, so a load an earlier stage set reads "kept from before".
@@ -74,7 +74,23 @@ Known limits:
 - What the message says that the draft does not use stands first, as on the wing and the repair page.
 - Known limit: a word FEA is given is not listed here, whether or not FEA can use it. FEA's own card says that.
 
+### The coupon and plate page (2026-12-27)
+
+- `coupon_run_lists` makes both lists for a coupon's and a plate's plan (`planner.with_setup_lists`). The first is read from the rows the run is sent (`planner.run_values`, ADR-0144 amendment 43) as the plan's changes leave them: test and sizes, layup, ply thickness, material, load, and each hold and load of a plate. A row the setup holds and the run is not sent is never named as the run's.
+- A row takes one value, so on this page a word in a step's quote is no proof that the step took it. It counts only where the step's line, what the step does or the setup holds it.
+- A size inside a worked-out force sets the force and not the coupon: a strip said to be 20 mm wide on a coupon 25 mm wide is shown.
+- A blank row the software fills and that can change the answer stands open and not folded: no load given, or an own ply without all five strengths, for which no failure is judged.
+- A setup whose test is not on offer (four-point bending) is sent as an unnotched tension coupon. The card says so as a stand-in, with the sizes the run leaves out.
+- A layup, a material or a total thickness the message repeats and the run has is not listed, however it is written.
+- The message's words stand first on the card, as on the wing's and the repair's: what the run keeps is a whole description of the coupon and would push them down.
+- What the run chooses for a blank row is worked out in the server (`coupon_chosen`), each with its number: ASTM D3039's sizes, the grip and gauge lengths, the travel with no load given, the overhang, the element size, G13 and G23, and the criteria that judge it. The run's own choice is made in the fea package, whose packages are not the server's; `test_run_lists_coupon.py` holds every number to it.
+- A row that holds what the blank form starts with is said to be the form's starting value, never "as the setup has it".
+- A pull and a push on a plate's edge never answer for each other: the direction and the edge say which it is.
+- Known limits: a number that says how often to run ("50 times") is listed, since no run takes it. The element size of a plate is larger where nonlinear geometry is switched on, which the plan does not know; the line says so.
+
 ## Why (evidence)
+
+- `api/tests/test_run_lists_coupon.py` holds both lists on coupons' and plates' plans, and `tests/browser/workspace.spec.ts` the coupon's card.
 
 - `api/tests/test_run_lists_draft.py` holds both lists on drafts, and `tests/browser/draft.spec.ts` the card.
 
@@ -107,9 +123,10 @@ Known limits:
 - The second list names a value with a number, or a named choice of these kinds: material, layup, load kind, end condition, test condition, failure criterion, kind of analysis (`run_lists.CHOICES`). It names one only when the run holds nothing equal to it, after units are converted. Every other word is left out.
 - The run holds what its steps, its own values and the first list say. A quote still proves nothing.
 - A temperature keeps its sign. A factor and an element size are held only by a line of the run that speaks of one, because an equal number for something else is common.
+- A layup in brackets is held only by the same layup, never by a longer one that holds its angles ("[0/90]" where the run has [0/90]s). "In compression" is a load, except after a strength, a stress or a failure; "the shear in the lower ply" asks for a result.
 - Every value the software sets is written with its number: a library material's constants and strengths with the dataset they come from (`library_lines`), the estimated shear stiffnesses, the element size by the solver's own rule. Where the size is settled only as the run starts, the line says so.
 - Every plan's card says, under its lists and also where it has none, that a condition written without a number may not be shown, and that a number equal to another one the plan uses may not be either. A list that can be incomplete must not look complete.
 
 **What it gives up.** A stated condition that is no number and none of the named kinds ("after long storage", "interlaminar stress") is not listed. The fixed line is there for that.
 
-**Evidence.** `api/tests/test_run_lists.py` and `api/tests/test_run_lists_also.py`; the element size is held to the solver's own rule there. No evidence yet on requests no builder has seen.
+**Evidence.** `api/tests/test_run_lists.py`, `api/tests/test_run_lists_also.py` and `api/tests/test_run_lists_coupon.py`; the element size is held to the solver's own rule there. No evidence yet on requests no builder has seen.

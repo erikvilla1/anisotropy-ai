@@ -142,7 +142,11 @@
   },
   {
    "how": "standard",
-   "says": "Elements about 0.015 mm long beside the edges of the bond, 1/8 of the bondline's thickness, which the software sets; they grow away from the edges, and are kept short enough for a crack of the fracture energies used"
+   "says": "Elements about 0.015 mm long beside the edges of the bond, 1/8 of the bondline's thickness, which the software sets; they grow away from the edges"
+  },
+  {
+   "how": "standard",
+   "says": "In the run to failure, elements about 0.03 mm long beside the edges of the bond, 1/4 of the bondline's thickness, which the software sets; they grow away from the edges, and are kept short enough for a crack of the fracture energies used"
   },
   {
    "how": "standard",

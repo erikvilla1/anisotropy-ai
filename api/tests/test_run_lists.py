@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from anisotropy_api import part_run_lists, run_lists
@@ -108,6 +110,13 @@ def test_a_phrase_ends_at_its_last_unused_word():
     (" and solve in three-point bending", ["bending"]),
     (" and solve with 3 load cases", ["3 load cases"]),
     (" and solve with 4 plies of E-glass on top", ["4 plies", "E-glass"]),
+    # how the part is loaded, where the run pulls it, and never a strength or a failure "in compression"
+    (". The panel works in tension. Solve", []),
+    (". It must not fail in compression. Solve", []),
+    # a result asked for by the name of a load, and the same word for a load
+    (" and solve. The shear in the lower ply matters.", []),
+    (" and solve. The shear on the top edge is left out.", ["shear"]),
+    (" and solve. Axis 3 runs through the thickness.", []),
     # families of materials: IM7 is carbon
     (". The panel is a carbon laminate. Solve", []),
     (". The panel is a glass laminate. Solve", ["glass"]),
@@ -134,3 +143,12 @@ def test_what_the_other_list_says_the_run_takes_is_held():
     held = "A pull of 3 kN (+x) on the end at x = 200 mm, kept from before"
     assert run_lists.not_used("With the 3 kN pull, solve", []) == ["3 kN pull"]
     assert run_lists.not_used("With the 3 kN pull, solve", [], holds=[held]) == []
+
+
+@pytest.mark.parametrize("beside,listed", [("at -55 °C", "-55 °C"), ("at −55 °C and dry", "−55 °C"), ("±5 %", "±5 %"), ("± 5 %", "± 5 %"), ("every 2 s", "2 s"), ("at 82 °C", "82 °C")])
+def test_a_condition_after_a_load_keeps_its_sign_and_is_no_number_of_the_layup(beside, listed):
+    """The panel is laid up [0/90]2s and pulled with 2 kN: neither is the 2 of "every 2 s"."""
+    steps = copy.deepcopy(PANEL_PLAN["steps"][:3])
+    steps[2]["quote"] = "with 2 kN"
+    ask = HEAD.replace("with 2 kN", f"with 2 kN {beside}") + "solve"
+    assert left(plan(*steps, step("solve", "solve")), ask) == [listed]

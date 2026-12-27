@@ -581,6 +581,37 @@ test.describe("the planner (ADR-0144)", () => {
       expect(browserErrors).toEqual([]);
     });
   });
+  test("a coupon's card says which layup and sizes its run keeps and which words of the message it does not use (ADR-0251)", async ({ page }) => {
+    await quietApi(page);
+    const proposed = JSON.parse(readFileSync("tests/fixtures/planner/coupon-plan-run-lists.json", "utf8"));
+    await page.route(API, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path === "/v1/wake") return json({ waking: false }, 202);
+      const plans = /^\/v1\/projects\/([^/]+)\/plans(?:\/[^/]+)?$/.exec(path);
+      return plans ? json({ ...proposed, project: plans[1] }) : route.fallback();
+    });
+    await page.setViewportSize({ width: 1440, height: 1500 }); // the whole card in its picture
+    await page.goto("/workspace/fea?for=coupon");
+    await expect(page.getByTestId("tension-screen")).toBeVisible();
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill(proposed.ask);
+    await message.press("Enter");
+    const card = page.getByTestId("plan-card").last();
+    await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+    // the message's words first: what the run keeps is a whole description of the coupon, and would push them down
+    await expect(card.locator(".plan-list h5")).toHaveText(["You said, and the run does not use", "The run also uses"]);
+    await expect(card.getByTestId("plan-not-used").locator("li")).toHaveText(["Wet", "[0/45/-45/90]s", "82 °C"]);
+    await expect(card.getByTestId("plan-also-uses").locator(":scope > ul > li")).toHaveText([/^The unnotched tension coupon: length 250\smm, as the setup has it$/,
+      /^Layup, bottom ply first: \[0\/90\]s, as the setup has it$/, /^Ply material IM7 \/ 8552, as the setup has it$/]);
+    await expect(card.getByTestId("plan-also-folded").locator("li").first()).toBeHidden();
+    expect((await card.innerText()).toLowerCase()).not.toMatch(/calculix|anthropic|claude|\bapi\b/); // the product's own words (ADR-0091)
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({ path: `${SHOTS}/coupon-run-lists.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+  });
   test("a bending problem stated whole on a blank coupon takes its test first, then the plan is asked on that test's rows (ADR-0144 amendment 11)", async ({ page }) => {
     const store: Record<string, Record<string, unknown>> = {};
     await quietApi(page, store);

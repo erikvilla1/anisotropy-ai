@@ -35,7 +35,7 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, service_token, token
 from conftest import TEST_URL, needs_test_database, instructions
 from memory_store import MemoryStore
-from test_planner import GOOD, PLATE, calls, has_keys, project, scripted, whole
+from test_planner import COUPON, GOOD, PLATE, calls, has_keys, plan as setup_plan, project, scripted, step, whole
 from test_repairs_api import close
 from test_repairs_api import example as repair_example
 from test_wings_api import capped
@@ -614,6 +614,26 @@ def a_repair_plan(client, stated: dict | None = None, ask: str = REPAIR_ASK, **h
     asked = client.post(PLANS, json={"ask": ask, "repair": repair() if stated is None else stated}, headers=headers)
     assert asked.status_code == 200, asked.text
     return asked
+
+
+@needs_test_database
+def test_a_coupons_plan_is_kept_with_what_its_run_uses_and_leaves_out(kinds_api, monkeypatch):
+    """ADR-0251: both lists are on the plan the API answers and keeps, and what the approval sends to the run is the changed setup alone."""
+    ask = "Pull a wet [0/45/-45/90]s strip 20 mm wide with 5 kN at 82 °C and run it"
+    scripted(monkeypatch, setup_plan(step("size", "20 mm wide", key="width", value="20", unit="mm"),
+                                     step("setting", "Pull a wet [0/45/-45/90]s strip 20 mm wide with 5 kN", key="control", value="force"),
+                                     step("setting", "with 5 kN", key="value", value="5", unit="kN"), step("run", "run it")))
+    client = kinds_api.client
+    pid = project(client, COUPON)
+    body = client.post(f"/v1/projects/{pid}/plans", json={"ask": ask}).json()
+    contract("coupon-plan-run-lists.json", body)
+    assert body["state"] == "proposed", body["reason"]
+    assert body["not_used"] == ["wet", "[0/45/-45/90]s", "82 °C"]
+    assert [u["says"] for u in body["also_uses"] if u["how"] == "kept"] == [
+        "The unnotched tension coupon: length 250 mm, as the setup has it", "Layup, bottom ply first: [0/90]s, as the setup has it",
+        "Ply material IM7 / 8552, as the setup has it"]
+    again = client.get(f"/v1/projects/{pid}/plans/{body['id']}").json()
+    assert (again["also_uses"], again["not_used"]) == (body["also_uses"], body["not_used"])
 
 
 @needs_test_database

@@ -116,6 +116,9 @@ test("a part's plan says what the run also uses and what the message says that i
   // only folded lines: one line alone; nothing at all: no list, as every plan kept before the lists reads
   assert.equal(runLists({ ...plan, also_uses: plan.also_uses.slice(3), not_used: [] })?.folded?.summary, "The run also uses the library's values and standard settings (3)");
   assert.equal(runLists(readPlanOutput(planner("plan-proposed"))), null);
+  // the message's words stand first where what the run keeps is a whole description, and last on a part's card
+  assert.equal(said.unusedFirst, false);
+  assert.equal(runLists(readPlanOutput(planner("coupon-plan-run-lists")))?.unusedFirst, true);
   // a plan with no run says so of itself, and a way the page does not know stands open
   assert.equal(runLists({ ...plan, steps: plan.steps.filter((s) => s.role !== "Solver") })?.unusedHeading, "You said, and the plan does not use");
   assert.deepEqual(runLists(readPlanOutput({ ...planner("part-plan-run-lists"), also_uses: [{ how: "a new way", says: "A value" }] }))?.uses, ["A value"]);

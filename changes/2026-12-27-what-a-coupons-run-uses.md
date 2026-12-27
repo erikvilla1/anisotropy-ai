@@ -1,0 +1,1 @@
+Added: before you approve a coupon's or a plate's plan, its card says what the run also takes of the setup (sizes, layup, material, load, holds), what the software sets with its numbers (the sizes of ASTM D3039, the element size, the criteria), and which numbers and named choices of your message the run does not use, such as "wet" or a load the plan left out (ADR-0251).

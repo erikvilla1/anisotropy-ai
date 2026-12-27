@@ -89,7 +89,7 @@ _NEWTON_METRES = {"nm": Decimal(1000), "knm": Decimal(1000000), "nmm": Decimal(1
 # the unit a list's heading gives every number after it: "Strengths in MPa: 1080 fibre tension, 640 fibre compression"
 _HEADED = re.compile(r"\bin\s+([^\s:;,]+(?:\s?/\s?[a-z]+\d?)?)\s*:(?:(?![.;:](?:\s|$)).)*$")
 # after "in", which then is the word and no inch: "10 in all", "71 in-plane shear"
-_ALONE = re.compile(r"\s+(?:the|a|an|its|this|that|each|every|all|total)\b|-(?!lb|pound|kip|thick|wide|long|deep|dia)[a-z]")
+_ALONE = re.compile(r"\s+(?:the|a|an|its|this|that|each|every|all|total|front|series|parallel|order)\b|-(?!lb|pound|kip|thick|wide|long|deep|dia)[a-z]")
 
 
 @dataclass(frozen=True)
@@ -334,7 +334,9 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
     skip = [m.span() for found in (account._DESIGNATION, account._BRACKETS, _WOVEN_PAIR) for m in found.finditer(said)]
     skip = [at for at in skip if not any(at != whole and whole[0] <= at[0] and at[1] <= whole[1] for whole in skip)]  # "0/90" within "[0/90]s"
     written = [_marks_off(text) for text in (*lines, *map(_affirmed, holds))]
-    loose += [at for at in skip if not _in(at, listed) and not _in(at, changing) and not any(_marks_off(said[slice(*at)]) in text for text in written)
+    layups = {_layup_marks(m.group()) for text in (*lines, *map(_affirmed, holds)) for m in account._BRACKETS.finditer(text)}
+    loose += [at for at in skip if not _in(at, listed) and not _in(at, changing)
+              and not (_layup_marks(said[slice(*at)]) in layups if said[at[0]] == "[" else any(_marks_off(said[slice(*at)]) in text for text in written))
               and not same(said[slice(*at)]) and not _set_aside(said, at)]
 
     # a value with a number
@@ -387,7 +389,18 @@ def _choice(said: str, held: str | None = None, open: str | None = None, other: 
 
 # A word for a load before one of these names a property, a side or a stress of the part and no load
 _NO_LOAD = r"(?![\s-]+(?:modul\w+|strengths?|stiffness\w*|stress\w*|strains?|allowables?|energy|energies|side|skin|face|flange|cap|fail\w*|limit|properties)\b)"
-_PROPERTY = r"(?<!fibre )(?<!fiber )(?<!matrix )(?<!transverse )(?<!longitudinal )(?<!in-plane )(?<!interlaminar )(?<!ply )(?<!in )"
+_PROPERTY = r"(?<!fibre )(?<!fiber )(?<!matrix )(?<!transverse )(?<!longitudinal )(?<!in-plane )(?<!interlaminar )(?<!ply )"
+# "1500 MPa in compression", "fails in tension": of a strength, a stress or a failure, and not of how the part is loaded
+_PROPERTY += "".join(f"(?<!{word} in )" for word in "strength strengths modulus moduli stiffness stiffnesses strong stronger weak weaker allowable allowables stress stresses "
+                     "strain strains fail fails failed failing failure break breaks broken limit limits mpa gpa ksi msi psi pa".split())
+
+
+def _kind_of_load(words: str) -> str:
+    """The words for a kind of load, and not for a result of the run: "report the shear in the lower ply" asks for one, where "loaded in shear"
+    and "the shear on the top edge" say how the part is loaded."""
+    return rf"{_PROPERTY}(?:(?<!\bthe )(?:{words})|(?<=\bthe )(?:{words})(?!\s+(?:in|at|across|between)\b)){_NO_LOAD}"
+
+
 _A_LOAD = r"forces?|loads?|loaded|moved?|moves|displacement|travel|swept|sweep"
 _PULLS, _PUSHES = r"tension|tensile|pull\w*|stretch\w*", r"compress\w*|push\w*|buckl\w*"
 _BENDS, _TWISTS = r"bend\w*|bent|flexur\w*|moments?|point bending", r"torsion\w*|torque\w*|twist\w*|moments?"
@@ -403,10 +416,10 @@ CHOICES: tuple[Choice, ...] = (
     _choice(rf"(?:fib(?:re|er) ?)?glass{_OF_THE_PART}|(?:(?<=ply of )|(?<=plies of )|(?<=made of ))(?:[es][- ])?glass", _GLASS, r"\w+", f"{_CARBON}|{_ARAMID}|{_METAL}"),
     _choice(rf"(?:aramid|kevlar){_OF_THE_PART}", _ARAMID, r"\w+", f"{_CARBON}|{_GLASS}|{_METAL}"),
     *(_choice(f"{metal}{_OF_THE_PART}", metal, r"\w+", f"{_CARBON}|{_GLASS}|{_ARAMID}") for metal in _METAL.split("|")),
-    _choice(rf"{_PROPERTY}(?:tension|tensile){_NO_LOAD}", _PULLS, _A_LOAD, _PUSHES),
-    _choice(rf"{_PROPERTY}compress(?:ion|ive){_NO_LOAD}", _PUSHES, _A_LOAD, _PULLS),
-    _choice(rf"{_PROPERTY}shear(?:ed|ing)?{_NO_LOAD}", r"shear\w*", _A_LOAD, f"{_PULLS}|{_PUSHES}|{_BENDS}"),
-    _choice(rf"{_PROPERTY}(?:bending|flexure|flexural){_NO_LOAD}", f"{_BENDS}|pressure", _A_LOAD, f"{_PULLS}|{_PUSHES}"),
+    _choice(_kind_of_load("tension|tensile"), _PULLS, _A_LOAD, _PUSHES),
+    _choice(_kind_of_load("compress(?:ion|ive)"), _PUSHES, _A_LOAD, _PULLS),
+    _choice(_kind_of_load("shear(?:ed|ing)?"), r"shear\w*", _A_LOAD, f"{_PULLS}|{_PUSHES}|{_BENDS}"),
+    _choice(_kind_of_load("bending|flexure|flexural"), f"{_BENDS}|pressure", _A_LOAD, f"{_PULLS}|{_PUSHES}"),
     _choice(rf"torsion|torsional|torque{_NO_LOAD}", _TWISTS),
     _choice(r"pressure(?![\s-]+(?:coefficient|side|centre|center)\b)|suction", r"pressures?|suction|aerodynamic\w*"),
     _choice(r"impact(?:ed)?", r"impact\w*|dropped|struck|damage\w*", asked=True),
@@ -441,10 +454,10 @@ def choices_in(text: str) -> list[Choice]:
 
 
 # a number that says which one is meant and is no value: "problem 4", "figure 3.2", "case 2"
-_LABEL = re.compile(r"\b(?:problem|exercise|question|example|figure|fig|table|case|step|part|section|chapter|page|equation|eq|item|number|no|version|revision|rev)\b\.?\s*#?$")
+_LABEL = re.compile(r"\b(?:axis|direction|problem|exercise|question|example|figure|fig|table|case|step|part|section|chapter|page|equation|eq|item|number|no|version|revision|rev)\b\.?\s*#?$")
 _THE_ONES = re.compile(r"\b(?:the|these|those|both|its|their|all|of|other|last|first|next)\s+$")  # "the two ends": those there, and no count stated
-_NAME_BEFORE = re.compile(r"((?:factor of safety|(?:[a-z][a-z0-9*'-]*\s+){0,2}?[a-z][a-z0-9*'-]*)\s+)(?:of|to|is|=|:)\s+(?:about\s+|only\s+|just\s+)?$")
-_WORDS_BEFORE = re.compile(r"((?:[a-z][a-z0-9*'-]*[ -]){1,3})$")
+_NAME_BEFORE = re.compile(r"(?<![\w\]*'-])((?:factor of safety|(?:[a-z][a-z0-9*'-]*\s+){0,2}?[a-z][a-z0-9*'-]*)\s+)(?:of|to|is|=|:)\s+(?:about\s+|only\s+|just\s+)?$")
+_WORDS_BEFORE = re.compile(r"(?<![\w\]*'-])((?:[a-z][a-z0-9*'-]*[ -]){1,3})$")
 
 
 def _counts(said: str, known: set[str]) -> list[_Number]:
@@ -530,6 +543,11 @@ def _asked(said: str, at: int) -> bool:
     """Whether the words here are of a question: the next stop after them is a question mark."""
     stop = re.compile(r"[.;:!?](?=\s|$)").search(said, at)
     return stop is not None and stop.group() == "?"
+
+
+def _layup_marks(written: str) -> str:
+    """A layup in brackets as one text, whatever its spaces and commas: "[0/90]" is never "[0/90]s", nor a part of a longer one."""
+    return re.sub(r"[^a-z0-9/\[\]±-]+", "", _plain(written).replace(",", "/"))
 
 
 def _marks_off(text: str) -> str:
