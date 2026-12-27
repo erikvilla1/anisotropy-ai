@@ -1263,7 +1263,8 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
   const ofResult = ask.route === "repair-result" || ask.route === "repair-reference";
   const elsewhere = held.report || ask.route !== "repair-result" ? repairElsewhere(ask, ofResult ? held.repair : held.steps ?? held.repair) : null;
   if (elsewhere) return ofResult && held.steps ? { ...elsewhere, lines: [...elsewhere.lines.filter((line) => !line.startsWith("To find out")), STEPS_NOT_WORKED] } : elsewhere;
-  const answer = answerOf(ask, held), read = ask.route === "repair-result" || (ask.route === "repair-reference" && answer.lines.length > 0) || (ask.route === "repair-command" && ["solve", "bond", "plies"].includes(answer.kind));
+  // a run asked for here is of the steps as they stand, and its numbers are read from the run the page keeps: the page says there what it was solved for
+  const answer = answerOf(ask, held), read = ask.route === "repair-result" || (ask.route === "repair-reference" && answer.lines.length > 0);
   const solvedFor = read && answer.kind !== "none" ? repairSolvedFor(held.repair) : null;
   return solvedFor ? { ...answer, ...(held.steps ? { lines: [STEPS_NOT_WORKED, ...answer.lines] } : {}), solvedFor } : answer;
 }

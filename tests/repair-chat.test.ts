@@ -831,3 +831,29 @@ test("a result is said of the repair it was worked from, not of the one the step
   assert.ok(asked.lines.includes(STEPS_NOT_WORKED) && !asked.lines.some((line) => line.startsWith("To find out")), "the change is in the steps already");
   assert.ok(!say("What is the largest shear stress?", HAND).lines.includes(STEPS_NOT_WORKED));
 });
+
+test("what is joined to a load in one condition is another case, and so is a property that moves to a stress (ADR-0136 amendment 13)", () => {
+  for (const question of [
+    "Does it stay elastic if the load is 200 N/mm and there is no cover ply?", "Does it stay elastic when the load is 200 N/mm and the adhesive is brittle?", "Is it safe if I pull it to 200 N/mm and the surface was not cleaned?",
+    "Does it stay elastic if the load doubles and the adhesive is a paste?", "Does it stay elastic if the load is 200 N/mm, and the panel is curved?", "Will it hold with a load of 200 N/mm and a brittle adhesive?",
+    "Does it hold if the load is 200 N/mm and the repair is bolted too?", "Does it stay elastic if the load is 200 N/mm but there is a void?", "Does it stay elastic once the load is 200 N/mm and the bondline is 0.3 mm?",
+    "Is the shear still below the strength after the strength drops to 10 MPa?", "Does the shear stay under 30 MPa as the modulus goes to 2000 MPa?", "Would a modulus nearer 2000 MPa take the shear over 30 MPa?",
+    "Is the shear under 30 MPa while the adhesive modulus is up at 2000 MPa?", "Will the shear stay below an allowable reduced to 10 MPa?", "Does the shear stay under 30 MPa in an adhesive that is 2000 MPa stiff?",
+  ]) assert.ok(refused(question), question);
+  for (const question of [
+    "Is it safe if I pull it to 200 N/mm and hold it there?", "Is it safe if I pull it to 200 N/mm and nothing else changes?", "Does it stay elastic if the load is 200 N/mm and the steps stay the same?",
+    "Does it hold if the load is 200 N/mm and what is the margin?", "Will it hold with a load of 200 N/mm and the same steps?", "Does it stay elastic if the load is 200 N/mm and the bondline is 0.1 mm?",
+    "Is the shear below the strength and under 30 MPa?", "Is the shear below the strength by at least 5 MPa?", "Is the shear in the adhesive over 30 MPa?",
+  ]) assert.ok(!refused(question), question);
+});
+
+test("a run asked for says nothing of what it is solved for before it is run: the page says it beside the run's own numbers (ADR-0136 amendment 13)", () => {
+  const steps = structuredClone(EXAMPLE_REPAIR) as typeof EXAMPLE_REPAIR & { applied: { load: number } };
+  steps.applied.load = 300;
+  for (const held of [HAND, { ...HAND, steps }]) {
+    const run = say("solve the slice", held);
+    assert.equal(run.kind, "solve");
+    assert.equal(run.solvedFor, undefined);
+    assert.ok(!run.lines.includes(STEPS_NOT_WORKED));
+  }
+});

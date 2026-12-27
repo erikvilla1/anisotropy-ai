@@ -113,6 +113,8 @@ export type RepairContextValue = {
   cutFaces: CutFaces;
   setCutFaces(choice: CutFaces): void;
   solveSlice(): Promise<void>;
+  /** The repair each kept run was worked for: the slice (which follows the load), the followed bond and the run with the plies damaging. */
+  solveOf: RepairDescription | null; bondOf: RepairDescription | null; pliesOf: RepairDescription | null;
   /** The last followed bond (ADR-0140), and whether the repair has changed since it was followed. */
   bond: RepairBond | null;
   bondStale: boolean;
@@ -407,7 +409,7 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
 
   const value = useMemo<RepairContextValue>(() => ({
     apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, answered, stale: !repairEmpty(repair) && answered !== repair, working, problem,
-    solve: kept?.solve ?? null, solveStale, solveFollows: solveFrom !== null, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
+    solve: kept?.solve ?? null, solveOf: kept?.repair ?? null, bondOf: keptBond?.repair ?? null, pliesOf: keptPlies?.repair ?? null, solveStale, solveFollows: solveFrom !== null, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
     bond: keptBond?.bond ?? null, bondStale, following, bondProblem, bondNeeds, followBond,
     plies: keptPlies?.run ?? null, pliesFiner: keptPlies?.finer ?? null, pliesSettle: keptPlies?.settle ?? null, pliesSettleAsked: keptPlies?.settleAsked === true,
     pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, example ? exampleRepairSaid(repair) : null], setUnchanged,

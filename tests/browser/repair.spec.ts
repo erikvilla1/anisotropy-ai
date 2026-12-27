@@ -1438,3 +1438,32 @@ test("where the newest steps cannot be worked, an answer is said of the repair i
   await expect(asked).toContainText("Nothing here is worked for a load of 300 N/mm");
   await expect(asked).not.toContainText("12.65");
 });
+
+test("a run asked for in the chat is said of the repair it was solved for, also when it follows a new load or the hand calculation refused that load (ADR-0136 amendment 13)", async ({ page }) => {
+  const load = (body: Sent) => (body.repair?.applied as Record<string, number>).load;
+  const solved = (at: number) => ({ status: 200, body: at === 100 ? SOLVE : atLoad(at) });
+  let refused = false;
+  await playRepairs(page, (body) => (refused && load(body) === 200 ? { status: 503, body: { detail: "busy" } } : { status: 200, body: ANSWER }), (body) => solved(load(body)));
+  await page.route("**/v1/repairs/scale", (route) => {
+    const { status, body } = solved(load(route.request().postDataJSON()));
+    return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  await openExample(page);
+  const field = page.getByTestId("repair-applied-load");
+  const set = async (to: string) => { await field.fill(to); await field.blur(); };
+  await set("200");
+  const slice = await ask(page, "solve the slice");
+  await expect(slice).toContainText("Largest shear 23.1 MPa");
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 200 N\/mm\.$/);
+  await set("100"); // the slice follows the load, and its line with it
+  await expect(slice).toContainText("Largest shear 11.55 MPa");
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 100 N\/mm\.$/);
+  // the bond, followed for the repair as it stands; after a change it shows no number, so no line
+  const bond = await ask(page, "follow the bond until it lets go");
+  await expect(bond).toContainText("lets go at");
+  await expect(bond.getByTestId("chat-solved-for")).toHaveText(/load 100 N\/mm\.$/);
+  refused = true;
+  await set("200");
+  await expect(slice).toContainText("Largest shear 23.1 MPa");
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 200 N\/mm\.$/);
+});

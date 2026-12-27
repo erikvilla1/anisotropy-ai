@@ -35,6 +35,9 @@ const LOADS_IT = new Set(("someone somebody anyone if when once even suppose wit
   + "design limit proof ultimate working service is are was were be been goes go went rises rise raise raises raised increase increases increased take takes taken took put puts apply applies "
   + "reaches reach gets get becomes became repair panel strip just only about around now").split(" "));
 const AFTER_LOAD = /^(?:\s+(?:of\s+)?(?:(?:the|its|that|this)\s+)?(?:applied\s+|stated\s+)?(?:loads?|pull|tension|force)\b|\s+(?:is\s+)?(?:on|to)\s+(?:it|the\s+(?:repair|panel|strip))\b|\s+applied\b|\s+instead\b)+/i;
+/** What is joined to a load in the same condition: "if the load is 200 N/mm and there is no cover ply" states two things, and the load is
+ * only the first. A question asked next ("and what is the peel?") is no part of it, nor is a word that nothing else changes. */
+const JOINED = /^\s*,?\s*(?:and|but|while|plus)\s+(?:also\s+)?(?!(?:if|when|with|what|where|when|why|how|which|is|are|does|do|will|would|can|could|has|have|show|tell|give|explain)\b|nothing\s+(?:else\s+)?(?:is\s+)?chang|(?:[a-z]+\s+){1,4}(?:stays?|remains?|(?:is|are)\s+(?:kept|left))\s+(?:the\s+same|as\s+(?:it|they)\s+(?:is|are)|unchanged)\b|(?:hold|keep|leave)\s+it(?:\s+there)?\s*(?:[,?.!;]|$)|(?:not?|nothing)\s+(?:more|further|higher)\b)/i;
 /** The text without the load it names, where the answer is given at that load or is one itself: the load, or the multiple of it, with the
  * whole phrase that names it. What else stands there is still read. */
 function withoutLoad(text: string): string {
@@ -44,7 +47,9 @@ function withoutLoad(text: string): string {
     let at = found.index, end = at + found[0].length;
     for (let word = /([a-z]+)\s*$/i.exec(out.slice(0, at)); word && LOADS_IT.has(word[1].toLowerCase()); word = /([a-z]+)\s*$/i.exec(out.slice(0, at))) at = word.index;
     end += AFTER_LOAD.exec(out.slice(end))?.[0].length ?? 0;
-    out = `${out.slice(0, at)}${"¤".repeat(end - at)}${out.slice(end)}`;
+    const opens = /^\s*(?:if|when|once|with|suppose)\b/i.exec(out.slice(at, end))?.[0].trim(), joined = opens ? JOINED.exec(out.slice(end)) : null;
+    const left = out.slice(end + (joined?.[0].length ?? 0));
+    out = `${out.slice(0, at)}${"¤".repeat(end - at)}${joined ? `, ${/^with/i.test(opens ?? "") ? "with" : "if"} ` : ""}${left}`; // the condition still holds what is joined to the load
   }
   return out.replace(/\b(?:at|carry|take|hold|under|for)\s+\d[\d.,]*(?=\s*[?.!]*\s*$)/gi, (words) => "¤".repeat(words.length));
 }
@@ -55,6 +60,10 @@ const GROWS = new RegExp(String.raw`\b(?:if|when|as|once)\s+(?:(?:i|we|you)\s+(?
 
 const SHARE_OF_LOAD = /\b(?:(?:more|less|greater|higher|lower)\s+than|over|under|above|below|about|at\s+least|at\s+most|nearly|only)\s+(?:half|(?:a|one|two|three)\s+(?:third|quarter)s?(?:\s+of)?|\d[\d.]*\s*(?:%|percent|per\s+cent)(?:\s+of)?)\s+(?:of\s+)?(?:the\s+|its\s+)?(?:(?:applied|stated)\s+)?(?:load|pull|force)\b/gi;
 const STRESS_SAID = /(?<![\w./])\d[\d.,]*\s*-?\s*(?:mpa|kpa|psi|ksi|n\/mm(?:2|²))(?![\w/])/gi;
+/** The last property of a material named before a stress, with what is said between the two and no stress of the repair there: "the modulus
+ * goes to", "a modulus nearer", "the strength drops to". */
+const OF_PROPERTY = /\b(modulus|stiffness|strength|allowable|e\d*|g\d*)\b((?:(?!\b(?:modulus|stiffness|strength|allowable|shear|peel|stress(?:es)?|and|but)\b)[^,;?.])*)$/i;
+const MOVES = /\b(?:to|from|by|becom\w*|became|be|is|was|were|goes|went|ris\w*|rose|fall\w*|fell|drop\w*|reduc\w*|rais\w*|lower\w*|increas\w*|decreas\w*|chang\w*|set)\b/i;
 /** A stress in a question of a stress is what the answer is held against ("under 30 MPa", "close to 30 MPa"), unless it is named as a property
  * of a material, as a load or a pressure, or in a condition of its own. */
 function withoutLimits(text: string): string {
@@ -65,7 +74,9 @@ function withoutLimits(text: string): string {
   return out.replace(STRESS_SAID, (words, at: number) => {
     const before = out.slice(0, at), after = out.slice(at + words.length);
     if (/\b(?:modulus|strength|stiffness|allowable|pressure|preload|g|e\d*|g\d+)\s*(?:(?:of|is|was|were|at|to|equals?|about|=|:)\s*)*$/i.test(before)) return words;
-    if (/^\s*-?\s*(?:adhesive|glue|film|resin|epoxy|(?:\w+\s+)?(?:modulus|strength|stiffness)|(?:of\s+)?(?:pressure|preload|tension|pull|load))\b/i.test(after)) return words;
+    const property = OF_PROPERTY.exec(before);
+    if (property && (/^(?:modulus|stiffness|e\d*|g\d*)$/i.test(property[1]) || MOVES.test(property[2]))) return words; // what a property is, or moves to, is no limit
+    if (/^\s*-?\s*(?:stiff|strong|adhesive|glue|film|resin|epoxy|(?:\w+\s+)?(?:modulus|strength|stiffness)|(?:of\s+)?(?:pressure|preload|tension|pull|load))\b/i.test(after)) return words;
     const held = /\b(?:close|closer|near|nearer|nearly|far|from|margin|reserve|short|below|above|over|within|than|exceed\w*|compared?|against|reach\w*|pass(?:es|ed)?|past|versus|vs)\b[^,;?.]*$/i.test(before);
     return (held || yesNo) && !conditioned(before) ? "¤".repeat(words.length) : words;
   });

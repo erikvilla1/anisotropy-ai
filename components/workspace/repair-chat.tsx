@@ -25,6 +25,7 @@ import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
 import { planCase } from "@/lib/plan-steps";
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, repairEmpty, sameRepair, sliceWords,
   type RepairDescription, type RepairReport } from "@/lib/repair";
+import { repairSolvedFor } from "@/lib/repair-other-case";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import { REPAIR_HREF } from "@/lib/workspaces";
 import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
@@ -802,14 +803,20 @@ function Answer({ entry, talk, stale, current, onAgain, onApply, onDismiss, onUn
   );
 }
 
+/** What a run is of, from the repair kept with it, so that the line goes with the numbers above it when the run is worked again. */
+function RunOf({ repair }: { repair: RepairDescription | null }) {
+  const line = repair ? repairSolvedFor(repair) : null;
+  return line ? <p className="chat-note" data-testid="chat-solved-for">{keepUnits(line)}</p> : null;
+}
+
 /** A solve started from the chat: said while it runs, then worded from the solved slice the page holds, or the reason it has none. */
 function Solved({ entry, talk }: { entry: Said; talk: boolean }) {
-  const { solve, solveStale, solving, solveProblem, answer, stale } = useRepair();
+  const { solve, solveOf, solveStale, solving, solveProblem, answer, stale } = useRepair();
   if (talk && (!entry.solved || solving)) return <Doing what="repair" done={[]} now="Solving the slice with finite elements, a few seconds" />;
   if (!entry.solved || solving) return <><h4>{entry.said.heading}</h4><p className="chat-typing">{entry.said.lines[0]}</p></>;
   if (solveProblem) return <><h4>Not solved</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{solveProblem}</p></>;
   if (!solve || solveStale) return <><h4>The repair changed since</h4><p>Solve the slice again for the repair as it stands.</p></>;
-  if (talk) return <SliceCard solve={solve} worked={answer && !stale ? repairWorked(answer) : null} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} />;
+  if (talk) return <SliceCard solve={solve} of={solveOf} worked={answer && !stale ? repairWorked(answer) : null} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} />;
   const words = sliceWords(solve.report);
   return (
     <div data-testid="repair-chat-solved">
@@ -817,6 +824,7 @@ function Solved({ entry, talk }: { entry: Said; talk: boolean }) {
       <p>{keepUnits(words.shear)}</p>
       <p>{keepUnits(words.peel)}</p>
       <p className="chat-note">{NOT_THE_STRENGTH}</p>
+      <RunOf repair={solveOf} />
     </div>
   );
 }
@@ -824,7 +832,7 @@ function Solved({ entry, talk }: { entry: Said; talk: boolean }) {
 /** A run of the bond started from the chat: said while it runs, then worded from the followed bond the page holds, or the reason it
  * has none. */
 function Followed({ entry }: { entry: Said }) {
-  const { bond, bondStale, following, bondProblem } = useRepair();
+  const { bond, bondOf, bondStale, following, bondProblem } = useRepair();
   if (!entry.solved || following) return <><h4>{entry.said.heading}</h4><p className="chat-typing">{entry.said.lines[0]}</p></>;
   if (bondProblem) return <><h4>Not followed</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{bondProblem}</p></>;
   if (!bond || bondStale) return <><h4>The repair changed since</h4><p>Follow the bond again for the repair as it stands.</p></>;
@@ -835,6 +843,7 @@ function Followed({ entry }: { entry: Said }) {
       <p>{keepUnits(words.softens)}</p>
       {words.extent ? <p>{keepUnits(words.extent)}</p> : <p>{keepUnits(words.short)}</p>}
       {bond.report.let_go ? <p className="chat-note">{LET_GO_IS_NOT_THE_STRENGTH}</p> : null}
+      <RunOf repair={bondOf} />
     </div>
   );
 }
@@ -842,7 +851,7 @@ function Followed({ entry }: { entry: Said }) {
 /** A run with the plies damaging started from the chat: a job, so the answer follows it as the page does, says what it is doing while
  * it is under way, and is then worded from the run the page holds, or gives the reason it has none. */
 function Carried({ entry }: { entry: Said }) {
-  const { plies, pliesStale, carrying, pliesProblem } = useRepair();
+  const { plies, pliesOf, pliesStale, carrying, pliesProblem } = useRepair();
   if (pliesProblem) return <><h4>Not carried</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{pliesProblem}</p></>;
   if (!entry.solved || carrying || !plies) return <><h4>{entry.said.heading}</h4><p className="chat-typing">{entry.said.lines[0]}</p></>;
   if (pliesStale) return <><h4>The repair changed since</h4><p>Carry it again for the repair as it stands.</p></>;
@@ -858,6 +867,7 @@ function Carried({ entry }: { entry: Said }) {
       {words.gives ? <p>{keepUnits(words.gives)}</p> : null}
       {words.unsettled ? <p data-testid="repair-chat-unsettled">{keepUnits(words.unsettled)}</p> : null}
       <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
+      <RunOf repair={pliesOf} />
     </div>
   );
 }
