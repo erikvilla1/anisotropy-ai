@@ -14,7 +14,7 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel } from "./asked-level";
-import { factorInFigures, saidFactor, withFactorLine, type SaidFactor } from "./repair-safety";
+import { factorInFigures, saidFactor, withFactorLine, withoutFactor, type SaidFactor } from "./repair-safety";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
@@ -461,8 +461,10 @@ function following(text: string, before: RepairAsk | undefined): RepairAsk | nul
 
 /** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. */
 export function readRepairAsk(message: string, kind: RepairKind = "flush", before?: RepairAsk): RepairAsk {
-  const ask = readAsk(factorInFigures(message), kind, before), safety = saidFactor(message);
-  if (safety === undefined) return ask;
+  const safety = saidFactor(message), read = readAsk(factorInFigures(message), kind, before);
+  if (safety === undefined) return read;
+  // a change takes its value from what is left: "at what load does it yield with a factor of safety of 2" sets no load of 2
+  const ask = read.route === "repair-change" ? readAsk(withoutFactor(message), kind, before) : read;
   if (ask.route === "repair-result" || ask.route === "repair-reference") return { ...ask, safety };
   // a sweep holds its rows to the load as named, so a factor beside it would be left out of the pick
   if (ask.route === "repair-sweep" && ask.sweep) return { route: "repair-sweep", sweep: null, problem: SWEEP_FACTOR, asks: true };

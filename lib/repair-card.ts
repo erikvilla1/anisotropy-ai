@@ -4,7 +4,7 @@
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
 import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
-import { NO_FACTOR, saidFactor, type SaidFactor } from "./repair-safety";
+import { NO_FACTOR, saidFactor, saysStated, type SaidFactor } from "./repair-safety";
 import { quantitiesIn, unitOf } from "./asked-level";
 import type { JointForm } from "./joint-card";
 
@@ -92,8 +92,9 @@ export function repairCardWords(said: RepairCardAnswer, report: RepairReport, al
     return { lead: `The largest shear stress is ${shown(Math.abs(lap.peak_shear.value))} ${stress}, ${peakPlace(report)}`, second: yields, rest: [...own, ...was, ...(yields && !own.some((line) => /factor of safety/i.test(line)) ? [NO_FACTOR] : [])] };
   }
   if (said.asks === "limit" && elasticLimit(report) !== null) {
-    return { lead: `The adhesive yields at ${shown(elasticLimit(report))} ${force}`, second: lap ? `It reaches its elastic limit in shear ${peakPlace(report)}.` : "The load at which it reaches its elastic limit in shear.",
-      rest: rest.slice(1) };
+    // the card words the load itself, so the line on a factor the message states goes right under it (amendment 14)
+    const stated = rest.find(saysStated), place = lap ? `It reaches its elastic limit in shear ${peakPlace(report)}.` : "The load at which it reaches its elastic limit in shear.";
+    return { lead: `The adhesive yields at ${shown(elasticLimit(report))} ${force}`, second: stated ?? place, rest: [...(stated ? [place] : []), ...rest.filter((line) => line !== stated).slice(1)] };
   }
   const [second, ...more] = rest;
   return { lead: said.heading, second: second ?? null, rest: more };
