@@ -29,7 +29,9 @@ Option 3. Built in steps, behind a setting that is off by default:
 - The AI's own words hold no number that the message does not.
 
 - A simple step is one of a short fixed list in code (`direct_steps.py`): a number needed, an allowable, a margin, a load with its factor, a total, a share, a ratio. The AI writes no formula, and each input is a result or one number of the message with its unit.
-- A factor of safety the message states is counted in every margin, load carried and number needed that is shown, or the reply is refused. Each call is held to this by itself: a factor counted for the bolts does not stand for the bond.
+- A factor of safety the message states is counted in every margin, load carried and number needed that is shown, or the reply is refused. Each result is held to this by itself: a factor counted for the bolts does not stand for the bond, and one put on the load alone does not stand for a margin shown beside it.
+- What can be carried over what is there is a margin and never a plain ratio, and the two are of the same joint and on the same thing: the whole of it, half of it, one bolt or a unit of width.
+- Where nothing here works a part, the answer says "This is not calculated here." and no words of the AI's: no list of forbidden words can tell a verdict on the part from a remark.
 - Each thing asked has a part of the reply that quotes it. What a quote asks for (a margin, a number, a load on one bolt, an average, a unit) has to be what one of its results is. Values of the message that nothing used, and ways of failing that were not checked, are said under the answer.
 
 As built so far: the rows, the calls of the bonded and the bolted solver, the steps and the reply's check (`direct.py`), with no model in them. The laminate waits for PR 1011's fix. The AI's loop with its limits, the setting and the chat follow in pull requests of their own.

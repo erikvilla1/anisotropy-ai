@@ -14,11 +14,12 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Any
 
-from .bolted_words import factor_written
+from .bolted_words import _BOLT, _alike, _clause, _numbers_said, factor_written
 from .direct_rows import BOLT, HALF_BOLT, WHOLE, WIDTH, Row
 from .worked_values import NONE, SAID, NotWorked, _read, unit_of
 
 _dim = lambda force, length: (Fraction(force), Fraction(length), Fraction(0))  # noqa: E731
+Known = Callable[[float, Any], frozenset[str]]  # the entries of the solvers called that hold a number of the message
 FORCE, LINE, STRESS, LENGTH = _dim(1, 0), _dim(1, -1), _dim(1, -2), _dim(0, 1)
 KIND_OF = {FORCE: "force", LINE: "load per width", STRESS: "stress", LENGTH: "length", NONE: "ratio"}
 
@@ -36,6 +37,9 @@ class Amount:
     unit: str | None
     said: str
     row: Row | None = None
+    of: str | None = None  # what a load is on: a row's own, or for a number of the message what its words or a solver's entry say
+    strong: bool = False  # a strength, or a result that can be carried: it takes the factor
+    entry: frozenset[str] = frozenset()  # for a number of the message, the solver's entries it went into
 
     @property
     def factored(self) -> bool:
@@ -52,6 +56,11 @@ def is_capacity(row: Row) -> bool:
     return row.carries
 
 
+def moves(row: Row) -> bool:
+    """Whether a result has to be shown with the factor of safety: what can be carried, or a number that is needed."""
+    return row.carries or row.kind == "count"
+
+
 def shown(value: float, unit: str | None) -> str:
     return f"{value:.4g}{f' {unit}' if unit else ''}" if abs(value) < 1000 else f"{value:.0f}{f' {unit}' if unit else ''}"
 
@@ -62,11 +71,16 @@ def of_row(row: Row) -> Amount:
     unit = unit_of(row.unit) if row.unit else (1.0, NONE)
     if unit is None:
         raise Refused(f"{row.id} is in {row.unit}, which no step takes")
-    return Amount(row.value * unit[0], unit[1], row.unit, f"{row.name[0].lower()}{row.name[1:]}, {shown(row.value, row.unit)}", row)
+    return Amount(row.value * unit[0], unit[1], row.unit, f"{row.name[0].lower()}{row.name[1:]}, {shown(row.value, row.unit)}", row, row.of, moves(row))
 
 
-def of_message(text: str, sentence: str) -> Amount:
-    """One number of the message with its unit as written: no working, and nothing the message does not write."""
+_STRENGTH = re.compile(r"\b(?:strengths?|allowables?|allowed|yields?|ultimate)\b", re.I)
+_EACH_BOLT = re.compile(rf"\b(?:each|per|one|a|an|every|single|any)\s+(?:of\s+(?:the|these|its)\s+)?(?:[\w-]+\s+)?{_BOLT}\b|\b{_BOLT}\s+(?:each|apiece)\b", re.I)
+
+
+def of_message(text: str, sentence: str, known: Known = lambda value, dims: frozenset()) -> Amount:
+    """One number of the message with its unit as written: no working, and nothing the message does not write. The words round it, and the entries of a solver it
+    went into, say whether it is a strength and whether it is of one bolt."""
     written = str(text).strip()
     try:
         reader, value, dims = _read(written, sentence, None)
@@ -75,7 +89,12 @@ def of_message(text: str, sentence: str) -> Amount:
     if reader.steps or not reader.sourced:
         raise Refused(f"{written!r} is not one number of the message: a step works it, so give each number under its own name")
     unit = reader.units[0] if reader.units else None
-    return Amount(value, dims, unit, written)
+    entry = known(value, dims)
+    places = [_clause(sentence, place) for place in _numbers_said(sentence) if any(_alike(place.bare, own.bare) for own in _numbers_said(written))]
+    strong = any("strength" in path for path in entry) or not entry and dims == STRESS and any(_STRENGTH.search(place.text) for place in places)
+    each = bool(places) and all(_EACH_BOLT.search(place.text) or re.match(r"\s*(?:each|apiece)\b", place.after, re.I) for place in places)
+    of = BOLT if dims == FORCE and each else WHOLE if "applied.force" in entry else None
+    return Amount(value, dims, unit, written, None, of, strong, entry)
 
 
 def factor_of(text: str, sentence: str) -> float:
@@ -148,6 +167,12 @@ def _allowed(what: dict[str, Any], sid: str) -> list[Row]:
     return [Row(f"{sid}.allowed", f"Allowed {_with(factor)}: {of.row.name[0].lower()}{of.row.name[1:].replace(', with no factor of safety counted', '')}, divided by {factor:g}", _out(of.value / factor, of.unit), of.unit, of.row.kind, of.row.of, True)]
 
 
+def _alike_of(one: Amount, other: Amount) -> None:
+    """Two loads that are set against each other are on the same thing: the whole joint, half of it, one bolt, or a unit of width."""
+    if one.of != other.of and (one.of and other.of or BOLT in (one.of, other.of)):
+        raise Refused(f"{one.said} is on {one.of or 'nothing named'}, and {other.said} on {other.of or 'nothing named'}: use two that are on the same")
+
+
 def _margin(what: dict[str, Any], sid: str) -> list[Row]:
     factor = what.get("factor")
     if "reserve_factor" in what:
@@ -161,12 +186,18 @@ def _margin(what: dict[str, Any], sid: str) -> list[Row]:
     elif {"strength", "stress"} <= set(what):
         strength, stress = what["strength"], what["stress"]
         _hold(what, "strength", "stress")
+        _is(what, "strength", FORCE, LINE, STRESS)
         for one in (strength, stress):
             _once(one, factor)
+        if strength.factored and stress.factored:
+            raise Refused("both have a factor of safety in them already: it is counted once")
         if stress.value <= 0 or strength.value <= 0:
             raise Refused("both have to be more than nothing")
-        if strength.row and not is_capacity(strength.row) or stress.row and is_capacity(stress.row):
+        if strength.row and not is_capacity(strength.row) or stress.strong or stress.row and stress.row.kind not in ("force", "load per width", "stress"):
             raise Refused("strength is what can be carried, and stress is what is there under the load")
+        if strength.row is None and stress.row and strength.strong and strength.entry:
+            raise Refused(f"{strength.said} went into a solver, which works its own reserve factor for it: give that one as reserve_factor")
+        _alike_of(strength, stress)
         ratio, said = strength.value / stress.value, f"{strength.said} over {stress.said}"
     else:
         raise Refused("a margin needs reserve_factor, or strength and stress")
@@ -183,6 +214,8 @@ def _design_load(what: dict[str, Any], sid: str) -> list[Row]:
     _once(load, factor)
     if load.row and is_capacity(load.row):
         raise Refused(f"{load.row.id} is what can be carried: a factor divides it, in the step allowed")
+    if load.strong:
+        raise Refused(f"{load.said} is a strength: a factor divides it, and is given to the step margin")
     return [Row(f"{sid}.load", f"Load with the factor of {factor:g} on it: {load.said}, times {factor:g}", _out(load.value * factor, load.unit), load.unit, KIND_OF[load.dims], load.row.of if load.row else None)]
 
 
@@ -239,8 +272,19 @@ def _ratio(what: dict[str, Any], sid: str) -> list[Row]:
     _hold(what, "of", "over")
     if not over.value:
         raise Refused("over is nothing")
-    both = f"{of.said}, over {over.said}"
-    return [Row(f"{sid}.ratio", f"Ratio: {both}", of.value / over.value, None, "ratio"), Row(f"{sid}.percent", f"Change in percent from {over.said}, to {of.said}", 100 * (of.value / over.value - 1), "%", "change")]
+    if of.row and over.row and of.row.kind != over.row.kind:
+        raise Refused(f"of and over have to be the same kind of value; they are a {of.row.kind} and a {over.row.kind}")
+    if of.strong != over.strong:
+        raise Refused("one is what can be carried and the other is not: that is a reserve factor, which the step margin works, with the factor of safety")
+    if of.strong:
+        if of.factored != over.factored:
+            raise Refused("one has a factor of safety in it and the other has none: set two alike against each other")
+        _alike_of(of, over)
+    # a number of the message that nothing says the kind of may be an allowable: its ratio is held to the factor as a margin is
+    unnamed = any(one.row is None and not one.strong and not any("modulus" in path for path in one.entry) for one in (of, over)) and of.dims in (FORCE, LINE, STRESS)
+    tail, both = ", with no factor of safety counted" if unnamed else "", f"{of.said}, over {over.said}"
+    return [Row(f"{sid}.ratio", f"Ratio{tail}: {both}", of.value / over.value, None, "ratio", None, unnamed),
+            Row(f"{sid}.percent", f"Change in percent{tail}, from {over.said}, to {of.said}", 100 * (of.value / over.value - 1), "%", "change", None, unnamed)]
 
 
 FACTOR = "the factor of safety, as the message writes it (1.5, or 50 %)"
@@ -263,11 +307,11 @@ STEPS: dict[str, Step] = {
                       _product("stiffness", "modulus", "thickness", STRESS, LENGTH, LINE, False, "stiffness", WIDTH, "Modulus times thickness")),
     "share": Step("the load on each of several, where they share it alike", {"total": "the load on the whole joint", "count": "how many"}, _share),
     "shear_modulus": Step("the shear modulus of a material alike in every direction", {"modulus": "its modulus", "poisson": "its Poisson's ratio"}, _shear_modulus),
-    "ratio": Step("one value over another of the same kind, and the change between them in percent", {"of": "the value", "over": "the value it is set against"}, _ratio),
+    "ratio": Step("one value over another of the same kind, and the change between them in percent; never what can be carried over what is there, which is a margin", {"of": "the value", "over": "the value it is set against"}, _ratio),
 }
 
 
-def take(name: str, given: dict[str, str], rows: dict[str, Row], sentence: str, sid: str) -> tuple[list[Row], dict[str, Any]]:
+def take(name: str, given: dict[str, str], rows: dict[str, Row], sentence: str, sid: str, known: Known = lambda value, dims: frozenset()) -> tuple[list[Row], dict[str, Any]]:
     """A step worked: its rows, and what went into it by name. Raises `Refused`."""
     step = STEPS.get(name)
     if step is None:
@@ -283,13 +327,13 @@ def take(name: str, given: dict[str, str], rows: dict[str, Row], sentence: str, 
         elif str(text).strip() in rows:
             what[key] = of_row(rows[str(text).strip()])
         else:
-            what[key] = of_message(text, sentence)
+            what[key] = of_message(text, sentence, known)
     made = step.work(what, sid)
     if any(isinstance(row.value, float) and not math.isfinite(row.value) for row in made):
         raise Refused("it gives no number")
-    if name in ("total", "per_width", "stress_load", "load_stress", "share") and any(isinstance(one, Amount) and one.row and one.row.carries for one in what.values()):
+    if name in ("total", "per_width", "stress_load", "load_stress", "share") and any(isinstance(one, Amount) and one.strong for one in what.values()):
         made = [replace(row, carries=True) for row in made]  # a load that can be carried, in another form, still takes the factor
     return made, what
 
 
-__all__ = ["Amount", "Refused", "STEPS", "Step", "counts_factor", "is_capacity", "shown", "take"]
+__all__ = ["Amount", "Refused", "STEPS", "Step", "counts_factor", "is_capacity", "moves", "shown", "take"]

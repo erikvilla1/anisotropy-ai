@@ -147,16 +147,6 @@ def test_a_result_is_shown_in_the_unit_asked_for():
     assert "in kN" in direct.reply([PEAK_ASK, {"quote": ask, "rows": ["s1.peak_shear"]}])["refused"][0]
 
 
-def test_what_nothing_here_works_is_said_in_words_without_a_number_or_a_verdict():
-    direct = solved(BOND.format(ask="How many load cycles does it last?"), "bonded_joint", BONDED)
-    ask = {"quote": "How many load cycles does it last"}
-    assert "a number" in direct.reply([PEAK_ASK, ask | {"cannot": "It lasts about 10000 cycles."}])["refused"][0]
-    assert "a number" in direct.reply([PEAK_ASK, ask | {"cannot": "It lasts a hundred cycles."}])["refused"][0]
-    assert "a verdict" in direct.reply([PEAK_ASK, ask | {"cannot": "It is safe for any number of cycles."}])["refused"][0]
-    answer = direct.reply([PEAK_ASK, ask | {"cannot": "it takes a fatigue curve of the adhesive, measured at the joint's stress ratio"}])
-    assert isinstance(answer, Answer) and "This is not calculated here. It takes a fatigue curve" in answer.text
-
-
 def test_a_value_nothing_used_is_said():
     direct = solved(BOND.format(ask="").replace("aluminium E = 70 GPa", "aluminium E = 70 GPa, nu = 0.33"), "bonded_joint", BONDED)
     answer = direct.reply([PEAK_ASK])
@@ -229,3 +219,163 @@ def test_a_load_carried_in_another_form_still_takes_the_factor():
     answer = direct.reply([PEAK_ASK, {"quote": "What load on the whole joint does the adhesive hold, with a factor of 1.5", "rows": ["s3.allowed"]}])
     assert isinstance(answer, Answer), answer
     assert f"{40 / PEAK * 6000 / 1.5:.0f} N" in answer.text
+
+
+# ------------------------------------------------------------------------------------------------ what a reply may never pass off as something else
+
+TWO = "Give the margin of safety with a factor of 2"
+LAP = ("Two plates 3.4 mm thick and 120 mm wide are joined by 4 bolts of 7 mm in one row in single shear, with holes of 7 mm. The bolts hold 290 MPa in shear. "
+       "Both plates hold 510 MPa in bearing. The joint carries 22 kN. {ask}")
+LAPPED = ("units mm-MPa; shear single; members.inner.thickness 3.4 mm; members.inner.bearing_strength 510 MPa; members.outer.thickness 3.4 mm; members.outer.bearing_strength 510 MPa; "
+          "bolt.diameter 7 mm; bolt.hole_diameter 7 mm; bolt.shear_strength 290 MPa; rows.count 1; rows.1.bolts 4; layout.width 120 mm; applied.force 22 kN")
+
+
+def bonded(ask: str) -> Direct:
+    return solved(BOND.format(ask=ask), "bonded_joint", BONDED)
+
+
+def bolted(ask: str, more: str = "") -> Direct:
+    return solved(LAP.format(ask=ask), "bolted_joint", LAPPED + more)
+
+
+def refused(found) -> str:
+    assert isinstance(found, dict) and "refused" in found, found
+    return " ".join(found["refused"])
+
+
+def test_a_factor_equal_to_a_thickness_stated_for_two_parts_is_not_dropped():
+    """The 2 mm is one number of the message and two of the joint: the second one is not the factor of 2."""
+    direct = bonded(TWO + ".")
+    assert "s1.limit_margin" in refused(direct.reply([PEAK_ASK, {"quote": TWO, "rows": ["s1.limit_margin"]}]))
+    assert any("factor of 2" in words for words in direct.reply([PEAK_ASK, {"quote": TWO, "cannot": "x"}]).not_used)
+
+
+def test_a_step_that_counts_the_factor_on_one_result_does_not_stand_for_another():
+    direct = bonded(TWO + ".")
+    direct.step("design_load", {"load": "s1.load_total", "factor": "2"})
+    assert "s1.limit_margin" in refused(direct.reply([PEAK_ASK, {"quote": TWO, "rows": ["s1.limit_margin", "s2.load"]}]))
+    direct.step("allowed", {"of": "s1.bent_limit_total", "factor": "2"})
+    assert "s1.limit_margin" in refused(direct.reply([PEAK_ASK, {"quote": TWO, "rows": ["s1.limit_margin", "s3.allowed"]}]))
+    direct.step("margin", {"reserve_factor": "s1.limit_reserve_factor", "factor": "2"})
+    answer = direct.reply([PEAK_ASK, {"quote": TWO, "rows": ["s1.limit_margin", "s4.margin"]}])  # the same result with and without it, each saying which
+    assert isinstance(answer, Answer), answer
+    assert f"{40 / PEAK / 2 - 1:.4g}" in answer.text
+
+
+def test_a_design_load_counts_the_factor_for_the_margin_worked_from_it():
+    direct = bonded(TWO + ".")
+    direct.step("design_load", {"load": "s1.load_total", "factor": "2"})
+    direct.step("margin", {"strength": "s1.limit_total", "stress": "s2.load"})
+    answer = direct.reply([PEAK_ASK, {"quote": TWO, "rows": ["s3.margin", "s1.limit_margin"]}])
+    assert isinstance(answer, Answer), answer
+    assert direct.rows["s3.margin"].value == pytest.approx(40 / PEAK / 2 - 1)
+
+
+def test_a_result_without_the_factor_is_not_shown_alone_where_the_solver_counted_it():
+    ask = "What load can the joint carry with a factor of safety of 2"
+    direct = bolted(ask + "?", "; safety.factor 2")
+    assert "s1.first_total" in refused(direct.reply([{"quote": ask, "rows": ["s1.first_total"]}]))
+    direct.step("margin", {"strength": "s1.first_total", "stress": "s1.load_total"})
+    assert "s2.reserve_factor" in refused(direct.reply([{"quote": ask, "rows": ["s1.allowed_total", "s2.reserve_factor"]}]))
+    answer = direct.reply([{"quote": ask, "rows": ["s1.first_total", "s1.allowed_total"]}])
+    assert isinstance(answer, Answer) and f"{4 * 290 * math.pi * 49 / 4 / 2:.0f} N" in answer.text
+
+
+def test_a_margin_of_the_messages_own_numbers_takes_the_factor_too():
+    message = "A strap has a strength of 80 MPa and is stressed to 30 MPa. What is its margin of safety with a factor of safety of 2?"
+    direct = Direct(message)
+    ask = "What is its margin of safety with a factor of safety of 2"
+    direct.step("margin", {"strength": "80 MPa", "stress": "30 MPa"})
+    assert "s1.margin" in refused(direct.reply([{"quote": ask, "rows": ["s1.margin"]}]))
+    direct.step("margin", {"strength": "80 MPa", "stress": "30 MPa", "factor": "2"})
+    answer = direct.reply([{"quote": ask, "rows": ["s2.margin"]}])
+    assert isinstance(answer, Answer) and f"{80 / 30 / 2 - 1:.4g}" in answer.text
+
+
+def test_poissons_ratio_is_no_factor_of_safety():
+    direct = solved(BOND.format(ask="What is the margin of safety of the adhesive?").replace("aluminium E = 70 GPa", "aluminium E = 70 GPa, nu = 0.33"), "bonded_joint", BONDED)
+    answer = direct.reply([PEAK_ASK, {"quote": "What is the margin of safety of the adhesive", "rows": ["s1.limit_margin"]}])
+    assert isinstance(answer, Answer) and any("0.33" in words for words in answer.not_used)
+
+
+@pytest.mark.parametrize("of, over", [("s1.limit_total", "s1.load_total"), ("s1.load_total", "s1.limit_total"), ("s1.limit_total", "6 kN"), ("6 kN", "s1.limit_total"), ("40 MPa", "s1.peak_shear"),
+                                      ("s1.peak_shear", "40 MPa"), ("s1.limit_reserve_factor", "0.2 mm")])
+def test_a_ratio_is_no_reserve_factor_by_another_name(of, over):
+    """What can be carried over what is there takes the factor, and says what was not checked: that is the step margin."""
+    found = bonded("How far is it from failing, with a factor of 2?").step("ratio", {"of": of, "over": over})
+    assert "margin" in refused(found) or "same kind" in refused(found)
+
+
+def test_a_ratio_of_two_results_alike_is_worked():
+    message = BOND.format(ask="How much more does it carry with the thicker film, with a factor of 2?").replace("0.2 mm film", "0.2 mm or a 0.4 mm film")
+    direct = solved(message, "bonded_joint", BONDED)
+    direct.solve("bonded_joint", stated(BONDED.replace("0.2 mm", "0.4 mm")))
+    direct.step("ratio", {"of": "s2.limit_total", "over": "s1.limit_total"})
+    assert direct.rows["s3.ratio"].value == pytest.approx(direct.rows["s2.limit_total"].value / direct.rows["s1.limit_total"].value)
+    direct.step("allowed", {"of": "s1.limit_total", "factor": "2"})
+    assert "refused" in direct.step("ratio", {"of": "s2.limit_total", "over": "s4.allowed"})  # one with the factor, one without
+    direct.step("ratio", {"of": "s1.peak_shear", "over": "s1.average_shear"})
+    assert direct.rows["s5.ratio"].value == pytest.approx(PEAK / 8)
+
+
+def test_a_ratio_with_an_unnamed_number_of_the_message_still_takes_the_factor():
+    """35 MPa may be an allowable the plan never stated: the ratio is held to the factor as a margin is."""
+    message = BOND.format(ask="How does that compare with 35 MPa, with a factor of 2?")
+    direct = solved(message, "bonded_joint", BONDED)
+    direct.step("ratio", {"of": "35 MPa", "over": "s1.peak_shear"})
+    assert "s2.ratio" in refused(direct.reply([PEAK_ASK, {"quote": "How does that compare with 35 MPa, with a factor of 2", "rows": ["s2.ratio"]}]))
+
+
+@pytest.mark.parametrize("name, given", [
+    ("margin", {"strength": "s1.first_total", "stress": "s1.bolt_load"}),  # the whole joint over one bolt
+    ("margin", {"strength": "s1.first_total", "stress": "5.5 kN"}),  # the same with the message's number
+    ("margin", {"strength": "s1.first_load", "stress": "s1.first_total"}),
+    ("margin", {"strength": "s1.bearing_inner_reserve_factor", "stress": "0.5"}),  # a plain number is no stress
+    ("margin", {"strength": "510 MPa", "stress": "s1.bolt_shear"}),  # a bearing strength over a shear stress
+    ("ratio", {"of": "s1.first_total", "over": "s1.bolt_load"}),
+    ("ratio", {"of": "s1.first_total", "over": "s1.bolt_shear_per_bolt"}),
+    ("design_load", {"load": "290 MPa", "factor": "2"}),  # a strength is not raised by the factor
+])
+def test_a_margin_sets_like_against_like(name, given):
+    direct = bolted("Each bolt then takes 5.5 kN. What is the margin of safety with a factor of 2 or 0.5?")
+    refused(direct.step(name, given))
+
+
+def test_a_margin_of_a_joint_under_its_own_load_is_worked():
+    direct = bolted("What is the margin of safety?")
+    whole = 4 * 290 * math.pi * 49 / 4 / 22000
+    for n, given in enumerate(({"strength": "s1.first_total", "stress": "s1.load_total"}, {"strength": "s1.first_total", "stress": "22 kN"}, {"strength": "s1.bolt_shear_per_bolt", "stress": "s1.bolt_load"}), start=2):
+        direct.step("margin", given)
+        assert direct.rows[f"s{n}.reserve_factor"].value == pytest.approx(whole)
+
+
+def test_a_margin_is_of_one_joint():
+    direct = solved(BOND.format(ask="And at 9 kN?"), "bonded_joint", BONDED)
+    direct.solve("bonded_joint", stated(BONDED.replace("6 kN", "9 kN")))
+    assert "refused" in direct.step("margin", {"strength": "s2.limit_total", "stress": "s1.load_total"})
+    assert "refused" in direct.step("margin", {"strength": "s1.limit_total", "stress": "9 kN"})
+
+
+def test_the_factor_is_not_counted_on_both_sides():
+    direct = bolted("What is the margin of safety with a factor of 2?")
+    direct.step("allowed", {"of": "s1.first_total", "factor": "2"})
+    direct.step("design_load", {"load": "s1.load_total", "factor": "2"})
+    assert "once" in refused(direct.step("margin", {"strength": "s2.allowed", "stress": "s3.load"}))
+
+
+def test_a_strength_of_the_message_in_another_form_still_takes_the_factor():
+    ask = "What load for each mm of width does a strap carry with a factor of 2"
+    direct = Direct(f"A strap 3 mm thick has a strength of 80 MPa. {ask}?")
+    direct.step("stress_load", {"stress": "80 MPa", "thickness": "3 mm"})
+    assert "s1.load" in refused(direct.reply([{"quote": ask, "rows": ["s1.load"]}]))
+    direct.step("allowed", {"of": "s1.load", "factor": "2"})
+    assert isinstance(direct.reply([{"quote": ask, "rows": ["s2.allowed"]}]), Answer)
+
+
+@pytest.mark.parametrize("words", ["The bond is strong and will survive this load", "Peel would not be a problem for this joint", "The plates are far stronger than the glue, so they never break",
+                                   "It carries double what is needed", "it takes a fatigue curve of the adhesive"])
+def test_the_ais_own_words_are_never_shown(words):
+    direct = bonded("How many load cycles does it last?")
+    answer = direct.reply([PEAK_ASK, {"quote": "How many load cycles does it last", "cannot": words}])
+    assert isinstance(answer, Answer) and answer.text.count("This is not calculated here.") == 1
+    assert words.lower() not in answer.text.lower() and not any(words.lower() in line.lower() for line in [*answer.working, *answer.assumptions, *answer.not_used, *answer.asks])

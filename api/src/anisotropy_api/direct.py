@@ -9,6 +9,7 @@ A laminate is not offered yet: its solver's fix for a value left out (PR 1011) h
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -17,16 +18,16 @@ from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, desc
 from anisotropy_engine.joint import Joint, MissingValues, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
-from .bolted_words import NO_FACTOR, Written, _factored, left_over, said_left, sets_a_factor
+from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, left_over, said_left, sets_a_factor
 from .direct_rows import BOLT, Results, Row, results_of
-from .direct_steps import STEPS, Refused, counts_factor, is_capacity, shown, take
+from .direct_steps import STEPS, Refused, counts_factor, is_capacity, moves, shown, take
 from .joint_planner import check_joint_plan, described
-from .planner import _plain, asked_unplanned, asks_for, decimal_points, only_set_out, quotes, verdict_stated
+from .planner import asked_unplanned, asks_for, decimal_points, only_set_out, quotes
 from .proposals import MAX_QUOTE
-from .worked_values import _UNIT, _WRITTEN, unit_of
+from .worked_values import _UNIT, unit_of
 
 SOLVERS = {"bonded_joint": "a bonded joint", "bolted_joint": "a bolted, riveted or pinned joint"}
-MAX_CANNOT = 240
+NOT_WORKED = "This is not calculated here."
 
 
 def as_read(message: str) -> str:
@@ -69,7 +70,8 @@ _ASKS = (  # what a quote asks for, and what one of its results then has to be
     (re.compile(r"\bstress(?:es)?\b", re.I), "a stress", lambda row: "stress" in row.name.lower()),
 )
 _IN_UNIT = re.compile(r"(?<!\d)(?<!\d\s)\bin\s+(?=[A-Za-zµμ%])", re.I)
-_VERDICT = re.compile(r"\b(?:safe|unsafe|holds?|passes|fails?|ok(?:ay)?|adequate|sufficient|enough)\b", re.I)
+_POISSON = re.compile(r"(?:\bnu(?:[_\s]?\w{1,2})?|[νυ]\w{0,2}|\bPoisson(?:['’]?s)?(?:\s+ratios?)?)\s*(?:of|is|=|:)?\s*$", re.I)
+_FORM = re.compile(r"(?:^|_)(?:load|total|reserve_factor|margin|per_bolt|ratio|percent)(?:_half)?$")  # the forms one result is given in
 
 
 class Direct:
@@ -77,6 +79,7 @@ class Direct:
         self.message, self.text = message, as_read(message)
         self.rows: dict[str, Row] = {}
         self.calls: dict[str, Call] = {}
+        self.sources: dict[str, tuple[str, ...]] = {}  # the results each step's own was made from
 
     # ---------------------------------------------------------------------------------------------------------------- what the AI calls
 
@@ -117,9 +120,10 @@ class Direct:
         given = {str(key): str(value) for key, value in (given or {}).items() if value not in (None, "")}
         try:
             sid = f"s{len(self.calls) + 1}"
-            made, what = take(name, given, self.rows, self.text, sid)
+            made, what = take(name, given, self.rows, self.text, sid, self._entries)
             self._least(name, what)
-            made = self._step_beside(name, given, made, sid)
+            self._one_joint(name, given, what)
+            made, sources = self._step_beside(name, given, made, sid)
         except Refused as why:
             return {"refused": [str(why)]}
         call = Call(f"s{len(self.calls) + 1}", name, line=made[0].name + f" = {shown(made[0].value, made[0].unit)}", factor=what.get("factor"))
@@ -129,11 +133,12 @@ class Direct:
         call.kept = [{"path": "safety.factor", "value": call.factor, "unit": None}] if call.factor else []
         call.left = left_over(self.text, own, call.kept, None, call.factor)
         self.calls[call.id] = call
+        self.sources |= sources
         return self._told(call, made)
 
     def reply(self, parts: list[dict[str, Any]]) -> Answer | dict[str, Any]:
         """The answer, or why it is not given yet. A part: `quote`, the message's words that ask it, with `rows`, the ids that answer it; or `needs`, the call that still
-        waits for a value; or `cannot`, how it would be worked, in words, where nothing here works it."""
+        waits for a value; or `cannot`, where nothing here works it: whatever stands there is never shown, as no check can tell that it says nothing of the part."""
         wrong: list[str] = []
         out: list[str] = []
         asked: list[str] = []
@@ -171,10 +176,7 @@ class Direct:
                     continue
                 lines, asks = [f"Still needed: {call.asks}"], [*asks, call.asks]
             else:
-                if reason := self._words(cannot):
-                    wrong.append(f"part {n}: {reason}")
-                    continue
-                lines = [f"This is not calculated here. {cannot[0].upper()}{cannot[1:]}"]
+                lines = [NOT_WORKED]
             out.append("\n".join([f"**{quote[0].upper()}{quote[1:]}**", *lines]))
         wrong += self._factor_kept(used)
         if not wrong and (left := asked_unplanned(self.text, asked, [], parts=True, given=lambda start, stop: only_set_out(self.text[start:stop], True) or sets_a_factor(self.text, start, stop + 1))):
@@ -238,9 +240,11 @@ class Direct:
         left = self._said(call.left) if call.kind in SOLVERS else []
         return {"id": call.id, "rows": [row.shown() for row in rows], **({"needs_for_the_rest": call.asks} if call.asks else {}), **({"not_used": left} if left else {})}
 
-    def _step_beside(self, name: str, given: dict[str, str], made: list[Row], sid: str) -> list[Row]:
-        """A step on a result that reads too strong alone is worked on the lower ones too, and its own result names them."""
+    def _step_beside(self, name: str, given: dict[str, str], made: list[Row], sid: str) -> tuple[list[Row], dict[str, tuple[str, ...]]]:
+        """A step on a result that reads too strong alone is worked on the lower ones too, and its own result names them. With the rows, the results each was made from."""
         more: list[Row] = []
+        came = lambda inputs: tuple(one for value in inputs.values() if (one := value.strip()) in self.rows)  # noqa: E731
+        sources = {row.id: came(given) for row in made}
         lower: dict[str, list[str]] = {row.id: [] for row in made}
         for key, value in given.items():
             of = self.rows.get(value.strip())
@@ -248,10 +252,33 @@ class Direct:
                 if self.rows[one].kind != of.kind:  # a word, such as what fails first, is shown as it is
                     lower = {row_id: [*held, one] for row_id, held in lower.items()}
                     continue
-                for row, its in zip(made, take(name, given | {key: one}, self.rows, self.text, sid)[0]):
+                for row, its in zip(made, take(name, given | {key: one}, self.rows, self.text, sid, self._entries)[0]):
                     more.append(replace(its, id=f"{its.id}_of_{one.replace('.', '_')}"))
                     lower[row.id].append(more[-1].id)
-        return [*(replace(row, beside=tuple(lower[row.id])) for row in made), *more]
+                    sources[more[-1].id] = came(given | {key: one})
+        return [*(replace(row, beside=tuple(lower[row.id])) for row in made), *more], sources
+
+    def _entries(self, value: float, dims: Any) -> frozenset[str]:
+        """The solvers' entries that hold a number of the message, by its value in SI."""
+        out = set()
+        for call in self.calls.values():
+            for entry in call.kept if call.kind in SOLVERS else ():
+                if isinstance(entry["value"], (int, float)) and entry.get("unit") and (unit := unit_of(str(entry["unit"]))) and unit[1] == dims and math.isclose(entry["value"] * unit[0], value, rel_tol=1e-6):
+                    out.add(entry["path"])
+        return frozenset(out)
+
+    def _one_joint(self, name: str, given: dict[str, str], what: dict[str, Any]) -> None:
+        """A margin sets what a joint can carry against the load on that joint: not another call's, and not a load of the message it was not worked under."""
+        if name != "margin" or "strength" not in given:
+            return
+        solved = [{one for row in self._from(given[key].strip()) if self.calls[one := row.split(".")[0]].kind in SOLVERS} for key in ("strength", "stress")]
+        if solved[0] and solved[1] and solved[0] != solved[1]:
+            raise Refused("strength and stress are of two joints: use two results of the same call")
+        strength, stress = what["strength"], what["stress"]
+        if stress.row is None and strength.row:
+            there = [row for row in self.rows.values() if row.id.split(".")[0] in solved[0] and row.kind == strength.row.kind != "stress" and row.of == strength.row.of and not moves(row)]
+            if there and not any(math.isclose(row.value * (unit_of(row.unit) or (1.0,))[0], stress.value, rel_tol=1e-6) for row in there):
+                raise Refused(f"{stress.said} is not the load that {', '.join(solved[0])} was worked under ({', '.join(row.id for row in there)}): call the solver with the load that is meant")
 
     def _least(self, name: str, what: dict[str, Any]) -> None:
         """A number of bolts is found from the weakest way of failing, and never from one of the others."""
@@ -276,22 +303,42 @@ class Direct:
                 ahead += self.calls[one].of
         return [one for one in self.calls if one in found]
 
-    def _factor_kept(self, used: list[str]) -> list[str]:
-        """A factor of safety the message states is in every margin and every load carried that is shown from a call, or beside it from a step that counts it: a call's own
-        factor does not stand for another's."""
-        out = []
-        covered = {one for row_id in used if (step := self.calls[row_id.split(".")[0]]).factor and step.kind in STEPS for one in self._behind([row_id])}
-        for call in (self.calls[one] for one in self._behind(used)):
-            if call.kind not in SOLVERS:
-                continue
-            factors = [(place, reason) for place, reason in call.left if reason == NO_FACTOR and place.bare]
-            bare = [row_id for row_id in used if call.id in self._behind([row_id]) and self._moves(row_id) and not self._counts(row_id)]
-            if factors and bare and call.id not in covered:
-                out.append(f"{', '.join(self._said(factors))} is in the message and not counted in {', '.join(bare)}: count it in a step (allowed, margin or count) on {call.id}'s result and give that one too")
+    def _from(self, row_id: str) -> set[str]:
+        """A result, and the results its steps made it from."""
+        out = {row_id} if row_id in self.rows else set()
+        for one in self.sources.get(row_id, ()):
+            out |= self._from(one)
         return out
 
-    def _moves(self, row_id: str) -> bool:
-        return is_capacity(self.rows[row_id]) or self.rows[row_id].kind == "count"
+    @staticmethod
+    def _result(row_id: str) -> str:
+        """The result a row is a form of: its load, its total, its reserve factor and its margin are one. A bolted joint's allowed load is its first failure's."""
+        sid, key = row_id.split(".", 1)
+        head, of, tail = key.partition("_of_s")
+        return f"{sid}.{_FORM.sub('', head).replace('allowed', 'first')}{of}{_FORM.sub('', tail)}"
+
+    def _factors(self, call: Call) -> list[tuple[Written, str]]:
+        """What the message writes that may be a factor of safety and a call did not count."""
+        return [(place, reason) for place, reason in call.left if reason == NO_FACTOR and place.bare and not _POISSON.search(self.text[:place.start])]
+
+    def _factor_kept(self, used: list[str]) -> list[str]:
+        """A factor of safety the message states is in every margin and every load carried that is shown, or beside it in a result that counts it on that very one: a
+        factor counted on another result, on the load alone or in another call does not stand for it."""
+        out = []
+        covered = {self._result(one) for row_id in used if moves(self.rows[row_id]) and self._counts(row_id) for one in self._from(row_id) if moves(self.rows[one])}
+        bare = [row_id for row_id in used if moves(self.rows[row_id]) and not self._counts(row_id) and self._result(row_id) not in covered]
+        for call in (self.calls[one] for one in self._behind(bare)):
+            of = [row_id for row_id in bare if call.id in self._behind([row_id])]
+            if call.kind not in SOLVERS:
+                if any(self.calls[one].kind in SOLVERS for one in self._behind(of)):
+                    continue  # the solver's own call says it
+                factors = [(place, reason) for place, reason in self._factors(call) if any(one > 1 for one in _as_factors(place, self.text)) and not _COUNTED.match(self.text[place.stop:]) and not _BOLTS_COUNTED.match(self.text[place.stop:])]
+            else:
+                factors = self._factors(call)
+            said = self._said(factors) or ([f"the factor of {call.factor:g}"] if call.factor and call.factor != 1 else [])
+            if said:
+                out.append(f"{', '.join(said)} is in the message and not counted in {', '.join(of)}: count it in a step (allowed, margin or count) on that result and give that one too")
+        return out
 
     def _counts(self, row_id: str) -> bool:
         return counts_factor(self.rows[row_id]) or bool(self.calls[row_id.split(".")[0]].factor and self.calls[row_id.split(".")[0]].kind in STEPS)
@@ -344,18 +391,6 @@ class Direct:
             differ = ", ".join(f"{path.replace('.', ' ').replace('_', ' ')} {value}" for path, value in sorted(own - same)) if len({one.kind for one in solved}) == 1 else ""
             out.append(f"{letters[call.id]}: {SOLVERS[call.kind]}{f' with {differ}' if differ else ''}")
         return ["\n".join(out)], letters
-
-    @staticmethod
-    def _words(text: str) -> str | None:
-        """Why the AI's own words are not shown: they may say how something is worked, and no number, no verdict and no more than a line or two."""
-        if len(text) > MAX_CANNOT:
-            return f"cannot is longer than {MAX_CANNOT} characters"
-        numbers = re.search(r"\d", text) or next((word for word in re.findall(r"[a-z]+", text.lower()) if word in _WRITTEN and word not in ("one",)), None)
-        if numbers:
-            return "cannot holds a number: say how it is worked, in words alone"
-        if verdict_stated(text) or _VERDICT.search(_plain(text)):
-            return "cannot holds a verdict on the part: say how it is worked, and nothing of the result"
-        return None
 
 
 __all__ = ["Answer", "Direct", "SOLVERS", "as_read"]

@@ -644,7 +644,9 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     take(lambda u, p: _is_said(u, p, sentence))
     # a list with its unit at the end, "440, 800 and 260 MPa", and values whose unit is said once for all of them
     take(lambda u, p: not p.quantity and bool(u.quantity) and u.path != "safety.factor" and bool(_LIST_ON.match(after[p.start])) and _alike(u.bare, p.bare))
-    take(lambda u, p: (not p.quantity or not u.quantity) and u.path != "safety.factor" and _alike(u.bare, p.bare) and not (p.quantity == "share"))
+    # one value stated for two parts is one number of the message: the second "2 mm" does not use up a factor of 2
+    again = lambda u: bool(u.quantity) and any(o is not u and o.places and o.quantity == u.quantity and _alike(o.value, u.value) for o in uses)  # noqa: E731
+    take(lambda u, p: (not p.quantity or not u.quantity) and u.path != "safety.factor" and _alike(u.bare, p.bare) and not (p.quantity == "share") and not again(u))
     take(lambda u, p: u.worked and not u.quantity and not p.quantity and 0 < p.bare < 1 and _alike(u.bare * p.bare, 1))  # "a quarter of 128 mm" as 128 mm / 4
 
     for start, use in list(placed.items()):  # a bare number of the message may raise a load and never lower it: "40 kN / 1.5" is no 40 kN with 1.5 on it
