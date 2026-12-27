@@ -177,9 +177,7 @@ def tools_for(content: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in tool_names(content)]
 
 
-def library() -> dict[str, str]:
-    """The library's materials a coupon or a plate may take, by id with the name the page shows (`libraryOptions`, lib/studio-form.ts)."""
-    return {str(entry["Id"]): str(entry.get("Name") or entry["Id"]) for entry in setup_tools.form_definition().get("library", [])}
+library = setup_tools.library
 
 
 # What a row takes beyond one value of its kind, said to the model with the row: plies that differ in thickness (ADR-0046 amendment 10),
@@ -1377,9 +1375,7 @@ def _never_run(after: dict[str, Any], changes: list[tuple[int, dict[str, Any]]],
     material = library().get((form.get("library") or "").strip())
     own = [n for n in found if material and n.key.startswith("own_")]
     reasons = [f"step {step_by_key[n.key]}: "
-               + (f"the coupon's material is {material} from the library, and a run takes the library's own values for it, so {n.label} would not be in it: "
-                  "it is used only with a whole ply of the engineer's own, its E1, E2, G12 and nu12; ask for those" if n in own else
-                  f"a run of this coupon does not take {n.label}, so the change would be shown and never used: leave it out and list its words as not_offered")
+               + run_rows.why_not(n, form) + ("; ask for those" if n in own else ": leave it out and list its words as not_offered")
                for n in found]
     if not own:
         return reasons, None

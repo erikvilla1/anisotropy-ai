@@ -3,7 +3,8 @@
 A setup keeps every row of the form, and a run is sent only some of them: the coupon workspace sends its own few rows and leaves the rest
 to the software, and a library material goes without the constants of an own one. A row outside those is shown on the page and never used,
 so a changed strength of 1,800 MPa stood on the card while the run took the library's. `not_used` compares the two, row by row, and is the
-one place that does: the planner refuses a change it names, and anything that shows what a run uses reads it.
+one place that does: the planner, an approval and the setup-changes routes refuse a change it names (`refusals`), each with the reason in
+the same words (`why_not`), and anything that shows what a run uses reads it.
 
     values = planner.run_values(content, every)
     not_used(setup_tools.form_of(content), values, ["own_F1t"])   # [NotUsed(key="own_F1t", label="Own material: F1t (MPa)", held="1800", sent=None)]
@@ -77,3 +78,26 @@ def not_used(form: dict[str, str], values: dict[str, Any], keys: Iterable[str] |
         label = (f.get("labels") or {}).get(setup_tools.units_of(form), f["label"])
         out.append(NotUsed(key, label, held, sent))
     return out
+
+
+def why_not(row: NotUsed, form: dict[str, str]) -> str:
+    """Why a run does not take a row a change sets, in the words every door says it with: an own constant beside a library material, whose
+    own values the run takes, or a row this coupon's run leaves to the software."""
+    material = setup_tools.library().get(str(form.get("library") or "").strip())
+    if material and row.key.startswith("own_"):
+        return (f"the coupon's material is {material} from the library, and a run takes the library's own values for it, so {row.label} would not be in it: "
+                "it is used only with a whole ply of the engineer's own, its E1, E2, G12 and nu12, in place of the library material")
+    return f"a run of this coupon does not take {row.label}, so the change would be shown and never used"
+
+
+def refusals(form: dict[str, str], values: dict[str, Any], changes: list[Any]) -> list[dict[str, Any]]:
+    """The changes, by their place in the list from 1, whose rows a run of the setup they made (`form`, sent as `values`) would not take as
+    set: a row by its key, a layup by its plies and Symmetric. As `change_setup` lists the changes it refuses; empty when a run takes all."""
+    place: dict[str, int] = {}
+    for index, change in enumerate(changes, start=1):
+        if change.get("action") == "row":
+            place[str(change.get("key"))] = index
+        elif change.get("action") == "layup":
+            place.update(dict.fromkeys((*setup_tools._ply_keys(), "symmetric"), index))
+    found = not_used(form, values, place)
+    return [{"change": place[n.key], "reason": why_not(n, form)} for n in sorted(found, key=lambda n: place[n.key])]

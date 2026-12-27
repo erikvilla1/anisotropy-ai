@@ -1,9 +1,12 @@
 """What a setup holds that its run does not take (ADR-0144 amendment 43): `run_rows.not_used` against the values the page sends."""
 
 import pytest
+from fastapi.testclient import TestClient
 
 from anisotropy_api import planner, setup_tools
-from anisotropy_api.run_rows import not_used
+from anisotropy_api.main import app
+from anisotropy_api.run_rows import not_used, refusals
+from anisotropy_api.settings import ALL_TESTS_VARIABLE, RECORDING_VARIABLE
 
 FORM = {"test": "unnotched tension", "units": "mm-MPa", "length": "250", "width": "25", "library": "im7-8552", "ply_1": "0", "ply_2": "90",
         "symmetric": "yes", "control": "displacement", "value": "1", "filled_by": "A. Engineer", "notes": "for the north site"}
@@ -95,3 +98,68 @@ def test_a_row_the_run_leaves_to_the_software_is_not_offered_and_is_stopped():
     change = step("size", "Set the narrow width to 12 mm", key="narrow_width", value="12", unit="mm")
     assert not checked(ask, change, step("run", "run it")).ok
     assert checked(ask, change, step("run", "run it"), every=True).ok  # there the run takes it
+
+
+# ------------------------------------------------------------------------ the same stop where typed changes come in with no planner
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv(RECORDING_VARIABLE, "off")
+    monkeypatch.delenv(ALL_TESTS_VARIABLE, raising=False)
+    with TestClient(app, headers={"X-Anisotropy-Actor": "assistant"}) as made:
+        yield made
+
+
+def previewed(client, *changes, form=FORM):
+    answered = client.post("/v1/workspace/setup-changes", json={"content": {"form": form, "plate": {}}, "changes": list(changes)})
+    assert answered.status_code == 200, answered.text
+    return answered.json()
+
+
+def row(key, value, **more):
+    return {"action": "row", "key": key, "value": value, **more}
+
+
+def test_an_outside_tool_is_told_that_an_own_strength_would_not_be_run(client):
+    """The evidence case through the other door: the preview answered "1,800 MPa set", and the run took the library's F1t."""
+    body = previewed(client, row("width", "30"), row("own_F1t", "1800", unit="MPa"))
+    assert not body["ok"] and body["done"] == [] and [r["change"] for r in body["refused"]] == [2]
+    assert "a run takes the library's own values for it, so Own material: F1t (MPa) would not be in it" in body["refused"][0]["reason"]
+    assert "own_F1t" not in body["content"]["form"] and body["content"]["form"]["width"] == "25", "every change, or none"
+    assert not previewed(client, row("own_F1t", "1800"), form={**FORM, "own_F1t": "1800"})["ok"], "set to what it holds, it is still not run"
+    assert previewed(client, row("own_F1t", "1800"), form=OWN)["ok"]  # an own ply takes it
+
+
+def test_a_row_left_to_the_software_is_refused_and_what_the_run_takes_is_not(client):
+    body = previewed(client, row("narrow_width", "12"))
+    assert not body["ok"]
+    assert "the change would be shown and never used" in previewed(client, row("criteria", "tsai-wu"))["refused"][0]["reason"]
+    assert previewed(client, row("width", "30"), row("element_size", "1.5"), row("library", ""))["ok"]
+    for layup in ("[45/0/-45/90]s", "[45/0/-45/90/0]"):  # a plan's layup, in the approval's comparison: its plies and Symmetric are sent
+        made = setup_tools.change_setup({"form": FORM, "plate": None}, [{"action": "layup", "value": layup}])
+        assert made.ok and refusals(made.content["form"], planner.run_values(made.content, False), [{"action": "layup", "value": layup}]) == []
+
+
+def test_a_whole_own_ply_is_taken_once_the_library_material_is_left_blank(client):
+    ply = [row("own_E1", "140000"), row("own_E2", "8000"), row("own_G12", "4000"), row("own_nu12", "0.31")]
+    assert [r["change"] for r in previewed(client, *ply)["refused"]] == [1, 2, 3, 4]
+    body = previewed(client, row("library", ""), *ply)
+    assert body["ok"] and planner.run_values(body["content"], False)["own_E1"] == 140000
+
+
+def test_with_every_test_on_the_run_takes_each_row_shown(client, monkeypatch):
+    monkeypatch.setattr("anisotropy_api.main._every_test", lambda request: True)
+    assert previewed(client, row("criteria", "tsai-wu"))["ok"]
+
+
+def test_a_plates_rows_reach_its_run():
+    """Every row a plate shows and a change sets is sent as set, so this stop refuses no plate its change."""
+    form = {"test": "plate", "units": "mm-MPa", "length": "250", "width": "100", "library": "im7-8552", "ply_1": "0", "ply_2": "90", "symmetric": "yes"}
+    content = {"form": form, "plate": {"supports": [], "loads": [], "regions": []}}
+    for offer in planner.offered_rows(content):
+        if offer["key"].startswith("own_"):
+            continue  # beside a library material the package's check refuses the two together, in words
+        value = {"number": "2", "choice": (offer.get("choices") or [""])[-1]}.get(offer["kind"], "2")
+        made = setup_tools.change_setup(content, [row(offer["key"], value)])
+        if made.ok:
+            assert refusals(made.content["form"], planner.run_values(made.content, False), [row(offer["key"], value)]) == [], offer["key"]
