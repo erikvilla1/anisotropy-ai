@@ -493,7 +493,7 @@ Decided by: Founder, 2026-12-27 (chose "Show a warning" on the card asking what 
 
 **Decision.** Where a break, of the fibres or of a woven ply's weft, has begun in the elements on the cut at the largest load held or at the smallest not held, the report's load carries `middle_break` and every place that gives the load says: "This load may be too high, by up to about 6 % in our checks so far: the repair breaks over the middle of the hole, where this model gives a break more energy than it has." That is the headline, the page's lines, card, report and plan, the chat, the finer mesh's line, the study on three meshes and the share of the panel's load. Where the break shows only at the load not held, the load held is not raised by the fault, and the warning is said there too: it asks for care in a case that may be right. The panel without its repair breaks there at once and spends no energy, so it is not touched. No load changes.
 
-Of a repair carried more than once, any of the runs that is read high may be the one that holds least, so the warning does not wait for the run its load is of. Where the patch's plies may part and the lower of two loads is given (ADR-0200 amendment 2), it is said where either run breaks over the middle. Where a value is stated from a low to a high (amendment 14), the report's `range` carries `middle_break` where any run does, and the words are of both loads: "The low and the high load may be too high, by about 10 % in the worst case found so far and possibly by more: in at least one of these runs the repair breaks over the middle of the hole, where this model gives a break more energy than it has." Loads near each other are then not said to show that the value does not decide them. Where the stated load is given alone and another run breaks there, the card says that it may carry less with that value.
+Of a repair carried more than once, any of the runs that is read high may be the one that holds least, so the warning does not wait for the run its load is of. Where the patch's plies may part and the lower of two loads is given (ADR-0200 amendment 2), it is said where either run breaks over the middle. Where a value is stated from a low to a high (amendment 14), the report's `range` carries `middle_break` where any run does, and the words are of both loads: "The low and the high load may be too high, by about 11 % in the worst case found so far and possibly by more: in at least one of these runs the repair breaks over the middle of the hole, where this model gives a break more energy than it has." Loads near each other are then not said to show that the value does not decide them. Where the stated load is given alone and another run breaks there, the card says that it may carry less with that value.
 
 A report stored before has no `middle_break` and keeps only the place of its worst break. Where that is within half an element of the middle the page gives the same warning. Where its plies break and the worst is elsewhere, as at the hole's edge in the two round patches below, the page says that the load may be too high if the repair breaks over the middle of the hole, and to carry the repair again to see.
 
@@ -511,14 +511,19 @@ The largest is not known: thicker patches over wider holes had not been tried wh
 
 **Consequences.** The warning is taken off only with the correction. If a case reads more than about 6 % high, its words change.
 
-**Corrected, 2026-12-27 (the figure; the founder, told of it, chose "Keep the warning").** Thicker patches were tried, on a [0/45/-45/0/0/-45/45/0] panel laid twice, with 40 to 50 mm of overlap and the same comparison:
+**Corrected, 2026-12-27 (the figures; the founder, told of a worst case of 9.8 %, chose "Keep the warning").** The whole slices in the table above were a check's own, and left out the slip that a turn of the bondline gives (ADR-0195), which the half has, so two different models were compared. With it, and with thicker patches tried too, on a [0/45/-45/0/0/-45/45/0] panel laid twice with 40 to 50 mm of overlap:
 
-| Patch | Hole, mm | Bond's fracture energies | Half | Whole | Half reads |
-| --- | --- | --- | --- | --- | --- |
-| [0/45/-45/90]s, strip | 4 | as above | 1,333.3 | 1,214.4 | +9.8 % |
-| [45/90/-45/0]s, round | 6 | as above | 1,377.9 | 1,344.1 | +2.5 % |
-| [45/0/0]s, round | 5 | 5 times as large | 1,943.5 | 1,932.3 | +0.6 % |
+| Patch | Hole, mm | Half | Whole | Half reads |
+| --- | --- | --- | --- | --- |
+| [45/0/0/-45], round | 3 | 1,131.4 | 1,069.4 | +5.8 % |
+| [45/0/0/-45], round | 1 | 1,137.3 | 1,084.0 | +4.9 % |
+| [0/45/-45/0], strip | 2 | 955.1 | 917.3 | +4.1 % |
+| [0/45/-45/0], strip | 3 | 944.1 | 924.8 | +2.1 % |
+| [45/0/0/-45], strip | 1 | 998.4 | 992.4 | +0.6 % |
+| [45/0/0/-45], strip | 3 | 975.9 | 972.2 | +0.4 % |
+| [0/45/-45/90]s, strip, thicker panel | 4 | 1,333.3 | 1,197.2 | +11.4 % |
+| [45/90/-45/0]s, round, thicker panel | 6 | 1,377.9 | 1,343.5 | +2.6 % |
 
-So the words are now: "This load may be too high, by about 10 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, where this model gives a break more energy than it has." They say what was found and set no limit: three more patches are not a search, and a larger case may exist. Where the warning shows and every load stay as they were.
+So the words are now: "This load may be too high, by about 11 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, where this model gives a break more energy than it has." They say what was found and set no limit: a few patches are not a search, and a larger case may exist. Where the warning shows, and every load, stay as they were.
 
-**How we will know it was wrong.** A repair that breaks over the middle of the hole reads more than about 10 % above its whole slice (about 6 % until the correction above), or one that reads high has no warning.
+**How we will know it was wrong.** A repair that breaks over the middle of the hole reads more than about 11 % above its whole slice (about 6 % until the correction above), or one that reads high has no warning.
