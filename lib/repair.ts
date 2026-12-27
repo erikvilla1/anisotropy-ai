@@ -684,10 +684,11 @@ export type RangeEnd = { held: number; which: "stated" | "low" | "high" | "toget
 /** What those runs give (anisotropy_fea.repair_range.range_of): the lowest and the highest load any run held, with the run each is of;
  * their spread over the stated load (`moves`); the values that move it on their own, the most first (`decides`); and the earliest load
  * of all the runs at which the bond first parts and at which anything first softens. `runs` is empty on a finer mesh, which carries the
- * values as stated alone; `low` is null unless every run at the ends that hold less was carried. */
+ * values as stated alone; `low` is null unless every run at the ends found to hold less was carried. It is the lowest of the runs made
+ * and no more: `missed` counts the combinations of the ends whose run was not made, or was cut below it, and which may hold less. */
 export type PliesRange = {
   values: { path: string; name: string; low: number; stated: number; high: number; unit: string }[]; runs: RangeRun[];
-  low: RangeEnd | null; high: RangeEnd | null; moves: number | null; decides: string[];
+  low: RangeEnd | null; high: RangeEnd | null; moves: number | null; missed: number; decides: string[];
   patch_off: { load: number; after: number | null } | null; onset: number | null };
 /** A ply run as the analysis service has it (ADR-0141 amendment 1): a job, queued or running with its stage, then done with its
  * report, refused with the reason, or stopped with what to do. `finer` is how many steps finer than its own mesh it was made on. */
@@ -1045,11 +1046,24 @@ function restsOn(range: PliesRange): string {
 const measured = (range: PliesRange): string => (range.values.length === 1 || range.decides.length ? "it is measured" : "they are measured");
 const spanText = (range: PliesRange): string => `${range.low?.open ? "at least " : ""}${shown(range.low?.held)} to ${range.high?.open ? "at least " : ""}${shown(range.high?.held)}`;
 
-/** The ends a run took: "the adhesive's thickness at its high, 0.8 mm, and the laminate's ... at its low, 200 MPa,". */
-const rangeEnds = (range: PliesRange, ends: RangeEnds): string => {
+/** The ends a run took: "the adhesive's thickness at its high, 0.8 mm, and the laminate's ... at its low, 200 MPa". */
+const rangeEndsBare = (range: PliesRange, ends: RangeEnds): string => {
   const said = range.values.flatMap((value) => (ends[value.path] ? [`${value.name} at its ${ends[value.path]}, ${shown(value[ends[value.path]])} ${unitText(value.unit)}`] : []));
-  return `${[...(said.length > 1 ? [said.slice(0, -1).join(", ")] : []), ...said.slice(-1)].join(", and ")},`;
+  return `${[...(said.length > 1 ? [said.slice(0, -1).join(", ")] : []), ...said.slice(-1)].join(", and ")}`;
 };
+const rangeEnds = (range: PliesRange, ends: RangeEnds): string => `${rangeEndsBare(range, ends)},`;
+/** The values the low load was carried with, since it is the lowest of the runs made and of nothing else. */
+function lowOf(range: PliesRange): string {
+  const low = range.low;
+  if (!low || low.which === "stated") return `with the ${range.values.length === 1 ? "value" : "values"} as stated`;
+  const ends = low.ends ?? (range.values.length === 1 ? { [range.values[0].path]: low.which as "low" | "high" } : {});
+  return `with ${rangeEndsBare(range, ends)}${low.path !== null ? ", the rest as stated" : ""}`;
+}
+/** Said beside the load to go by where some combination of the ends is not known to hold it (`missed`); empty otherwise. */
+function missedWords(range: PliesRange): string {
+  const of = 2 ** range.values.length;
+  return range.missed ? ` ${range.missed} of the ${of} combinations of the lows and the highs ${range.missed === 1 ? "was" : "were"} not carried that far, and may hold less.` : "";
+}
 
 /** What the values stated with a low and a high do to the load (ADR-0141 amendment 14, the fea report's `range_words`), in the page's
  * numbers: what each end carries, the value the load rests on and the low load as the one to go by; that they do not decide it; or that
@@ -1070,21 +1084,21 @@ export function rangeWords(report: PliesReport): string {
     const together = range.runs.filter((run) => run.which === "together");
     const held = together.flatMap((run) => ("refused" in run ? [] : [run])).sort((a, b) => a.held - b.held), missed = low ? undefined : together.find((run) => "refused" in run);
     const told: RangeRun[] = [...(missed ? [missed] : []), ...held.slice(0, 1), ...held.slice(1).slice(-1)];
-    line = `${names[0].toUpperCase()}${names.slice(1)} were each moved to their low and their high alone, then all together to the ends that hold less and the ends that hold more.`
+    line = `${names[0].toUpperCase()}${names.slice(1)} were each moved to their low and their high alone, then all together: ${held.length} of the ${2 ** range.values.length} combinations of those ends ${held.length === 1 ? "was" : "were"} carried.`
       + told.map((run) => ` With ${rangeEnds(range, run.ends ?? {})} ${carries(run)}.`).join("")
       + (together.length ? "" : " Too many of them did not show which of their ends holds less, so they were not carried together.");
   }
   if (!low) return `${line} Not every run the low load needs was made: no low load is given, and the repair may carry less.`;
   const cut = range.runs.some((run) => !("refused" in run) && runOpen(run) && run.held < low.held)
     ? " A run whose time came below that load does not say whether its values would lower it." : "";
-  const only = one ? " Only the low and the high were carried, no value between them."
-    : " Only the lows and the highs were carried, no value between them, and which end of each holds less was found with the others as stated.";
+  const only = (one ? " Only the low and the high were carried: a value between them was not, and may hold less."
+    : " Only the lows and the highs were carried: values between them were not, and may hold less.") + missedWords(range);
   if (!rangeDecides(report)) {
-    return `${line}${cut} The highest load of these runs is ${shown(100 * (range.moves ?? 0), 2)} % of the load above the lowest${high?.open ? "" : `, so ${one ? "that value does" : "those values do"} not decide it`}.${only}`;
+    return `${line}${cut} The highest load of these runs is ${shown(100 * (range.moves ?? 0), 2)} % of the load above the lowest${high?.open || range.missed ? "" : `, so in them ${one ? "that value does" : "those values do"} not decide it`}.${only}`;
   }
   const of = low.which === "stated" ? " The lowest is with the values as stated."
     : low.path !== null && low.ends ? ` The lowest is with ${rangeEnds(range, low.ends)} the rest as stated.` : "";
-  return `${line}${cut}${of} The load rests on ${restsOn(range)}: until ${measured(range)}, go by the low load, ${low.open ? "at least " : ""}${shown(low.held)} ${force}.${only}`;
+  return `${line}${cut}${of} The load rests on ${restsOn(range)}: until ${measured(range)}, go by the low load, ${low.open ? "at least " : ""}${shown(low.held)} ${force}, the lowest of the runs made.${only}`;
 }
 
 /** What gives, by a run's own counts at the largest load it held (`gives_of` in anisotropy_fea.repair_range). With none of the bond
@@ -1240,7 +1254,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   // or the bond's crack ran through elements too long for it (amendment 10)
   const range = report.range, decides = rangeDecides(report);
   const breakSet = report.unsettled?.break_set === true, ofMesh = meshGives(report) || (decides && !!(range?.low?.of_mesh || range?.high?.of_mesh));
-  const stated = range && (!range.runs.length || !range.low) ? ", with its values as stated" : "";
+  const stated = range && (!range.runs.length || !range.low || (!decides && range.missed)) ? ", with its values as stated" : "";
   const headline = `${ofMesh ? "This mesh gives" : "The slice carries"} ${decides && range ? spanText(range) : `${open || cutOff ? "at least " : ""}${shown(load.held)}`} ${force} in this model${stated}`;
   const asStated = (text: string) => (range ? `With its values as stated, ${lowerFirst(text)}` : text); // what is of the stated run alone
   const cut = report.ended === "time" ? " The run reached the time it is given before the two were brought nearer."
@@ -1326,9 +1340,9 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   };
 }
 
-/** What a load between a low and a high rests on, in one sentence, with the load to go by. */
+/** What a load between a low and a high rests on, with the load to go by, what it was carried with, and what may hold less. */
 function restingWords(range: PliesRange, force: string): string {
-  return `It rests on ${restsOn(range)}: until ${measured(range)}, go by the low load, ${range.low?.open ? "at least " : ""}${shown(range.low?.held)} ${force}.`;
+  return `It rests on ${restsOn(range)}: until ${measured(range)}, go by the low load, ${range.low?.open ? "at least " : ""}${shown(range.low?.held)} ${force}, the lowest of the runs made, ${lowOf(range)}.${missedWords(range)}`;
 }
 
 /** The card's line for a run whose largest load is only what its mesh gives (`meshGives`), never the answer, and why. */

@@ -948,12 +948,12 @@ test("a value nobody measured takes a low and a high, which are sent with the re
   const end = { path: null, open: false, of_mesh: false };
   const range = { values: [{ path: "adhesive.shear_energy", name: "the adhesive's fracture energy in shear", low: value / 2, stated: value, high: value * 2, unit: "N/mm" }],
     runs: [{ ...run, which: "low", held: 700, not_held: 710 }, { ...run, which: "high", held: 1300, not_held: 1310, gives: "plies" }],
-    low: { ...end, which: "low", held: 700 }, high: { ...end, which: "high", held: 1300 }, moves: 0.52, decides: ["adhesive.shear_energy"], patch_off: { load: 600, after: 590 }, onset: 80 };
+    low: { ...end, which: "low", held: 700 }, high: { ...end, which: "high", held: 1300 }, moves: 0.52, missed: 0, decides: ["adhesive.shear_energy"], patch_off: { load: 600, after: 590 }, onset: 80 };
   if (process.env.SHOTS) await page.locator("#panel-repair-adhesive").screenshot({ path: `${process.env.SHOTS}/0-fields.png` });
   carry.looks = 0;
   carry.done = () => ({ ...PLIES, report: { ...PLIES.report, range } });
   await page.getByTestId("repair-plies-here").click();
-  await expect(page.getByTestId("repair-plies-short")).toContainText("this mesh gives 700 to 1,300 N/mm in this model. It rests on the adhesive's fracture energy in shear: until it is measured, go by the low load, 700 N/mm.");
+  await expect(page.getByTestId("repair-plies-short")).toContainText("this mesh gives 700 to 1,300 N/mm in this model. It rests on the adhesive's fracture energy in shear: until it is measured, go by the low load, 700 N/mm, the lowest of the runs made, with the adhesive's fracture energy in shear at its low");
   await expect(page.getByTestId("card-verdict")).toContainText("Past its first limit at 100 N/mm.");
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/1-page.png` });
   await page.getByTestId("details-toggle").click();

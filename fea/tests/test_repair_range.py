@@ -11,7 +11,7 @@ import time
 import pytest
 from anisotropy_fea import repair_plies, repair_range
 from anisotropy_fea.repair_plies import main, plies_report
-from anisotropy_fea.repair_range import Beside, carry, corners, ends_words, gives_of, is_open, range_of, range_words, run_words, tasks_of, typical_words, values_of
+from anisotropy_fea.repair_range import Beside, carry, corners, ends_words, gives_of, is_open, range_of, range_words, run_words, tasks_of, together, typical_words, values_of
 from test_repair_plies import SMALL, answer  # noqa: F401 - the small repair and its one run, made once
 
 ENERGY, STRENGTH = "adhesive.shear_energy", "adhesive.shear_strength"
@@ -34,10 +34,10 @@ def beside(which: str, held: float | None = None, path: str | None = None, **mor
     return {"which": which, "path": path, "ends": {path or ENERGY: which}, **({"refused": "the panel is too short"} if held is None else run(held, **more))}
 
 
-def two(energy: tuple, strength: tuple, together: dict) -> list[dict]:
+def two(energy: tuple, strength: tuple, both: dict) -> list[dict]:
     """The runs of two ranged values: each one's loads at its low and its high (None: refused), and those of both moved, by their ends."""
     out = [beside(end, held, path) for path, pair in ((ENERGY, energy), (STRENGTH, strength)) for end, held in zip(("low", "high"), pair)]
-    for ends, held in together.items():
+    for ends, held in both.items():
         out.append({"which": "together", "path": None, "ends": dict(zip((ENERGY, STRENGTH), ends)), **({"refused": "no time was left for it"} if held is None else run(held))})
     return out
 
@@ -46,7 +46,7 @@ def words(case: dict, stated: dict, runs: list[dict]) -> str:
     return range_words({"units": {"force": "N/mm"}, "range": range_of(case, stated, runs)})
 
 
-def test_each_value_is_moved_alone_first_and_then_all_to_the_ends_found_to_hold_less() -> None:
+def test_each_value_is_moved_alone_first_which_finds_the_ends_that_hold_less() -> None:
     assert tasks_of(ranged()) == [((ENERGY, "low"),), ((ENERGY, "high"),)]
     case = ranged(**TWO)
     assert tasks_of(case) == [((path, end),) for path in (ENERGY, STRENGTH) for end in ("low", "high")]
@@ -60,6 +60,52 @@ def test_each_value_is_moved_alone_first_and_then_all_to_the_ends_found_to_hold_
     assert after((80, 120), (None, 90)) == [("low", "low"), ("low", "high")]
     many = ranged(**{f"adhesive.{key}": [0.1, 4.0] for key in ("shear_energy", "peel_energy", "shear_modulus", "thickness")}, **{"parent.F1t": [1.0, 9.0]})
     assert corners(many, {}, less=True) == []  # 32 runs are not made in any job's time, and no low load is then given
+    assert together(many, {}) == []
+
+
+def test_every_combination_of_the_ends_is_carried_the_likeliest_lowest_first() -> None:
+    case = ranged(**TWO)
+    done = dict(zip(tasks_of(case), two((80, 120), (110, 90), {})))
+    assert [tuple(end for _, end in task) for task in together(case, done)] == [("low", "high"), ("high", "low"), ("low", "low"), ("high", "high")]
+    three = ranged(**TWO, **{"parent.F1t": [1.0, 9.0]})
+    assert len(together(three, {})) == 8 and together(ranged(), dict(zip(tasks_of(ranged()), [run(1.0), run(2.0)]))) == []
+    # more than can be carried: only those at the ends found, and the others are counted as not carried
+    five = ranged(**TWO, **{f"parent.{key}": [1.0, 9.0] for key in ("F1t", "F1c", "F6")})
+    alone = {task: run(80.0 if task[0][1] == "low" else 120.0) for task in tasks_of(five)}
+    assert [{end for _, end in task} for task in together(five, alone)] == [{"low"}, {"high"}]
+    runs = [{"which": task[0][1], "path": task[0][0], "ends": dict(task), **words} for task, words in alone.items()]
+    runs += [{"which": "together", "path": None, "ends": dict(task), **run(60.0)} for task in together(five, alone)]
+    found = range_of(five, run(100.0), runs)
+    assert (found["low"]["held"], found["missed"], found["high"]["open"]) == (60.0, 30, True)
+
+
+GLUE = {STRENGTH: [8.0, 48.0], "parent.F1t": [200.0, 300.0]}
+
+
+def test_the_end_that_holds_less_may_turn_with_the_other_value_so_no_end_found_alone_is_trusted() -> None:
+    """The second review's strip: between fibres of 250 MPa a weak glue holds less (114.0 against 134.4 N/mm), between fibres of 200 MPa
+    a strong one does (103.9 against 114.5). The ends found alone gave 114 as the load to go by, 9.7 % too high."""
+    held = {("low", None): 113.97, ("high", None): 134.4, (None, "low"): 116.5, (None, "high"): 150.0,
+            ("low", "low"): 114.5, ("high", "low"): 103.89, ("low", "high"): 114.0, ("high", "high"): 170.0}
+    case = ranged(**GLUE)
+
+    def one(task):
+        ends = dict(task)
+        return run(held[(ends.get(STRENGTH), ends.get("parent.F1t"))])
+
+    beside_it = Beside(case, None, {"units": "mm-MPa"}, one)
+    beside_it.start()
+    runs = beside_it.finish()
+    found = range_of(case, run(138.1), runs)
+    assert (found["low"]["held"], found["low"]["ends"], found["missed"]) == (103.89, {STRENGTH: "high", "parent.F1t": "low"}, 0)
+    said = words(case, run(138.1), runs)
+    assert "4 of the 4 combinations of those ends were carried" in said and "go by the low load, 103.9 N/mm, the lowest of the runs made" in said
+    # that run not made, or cut below the rest: the load is given, and is said not to be known as the lowest of the ends
+    for ends in ({"refused": "no time was left for it"}, run(60.0, None)):
+        short = [item if item["ends"] != {STRENGTH: "high", "parent.F1t": "low"} else {"which": "together", "path": None, "ends": item["ends"], **ends} for item in runs]
+        found = range_of(case, run(138.1), short)
+        assert (found["low"]["held"], found["missed"]) == (113.97, 1)
+        assert "1 of the 4 combinations of the lows and the highs was not carried that far, and may hold less" in words(case, run(138.1), short)
 
 
 def test_a_value_that_weakens_as_it_rises_beside_one_that_weakens_as_it_falls_is_carried_at_both_worse_ends() -> None:
@@ -70,7 +116,7 @@ def test_a_value_that_weakens_as_it_rises_beside_one_that_weakens_as_it_falls_is
     assert (found["low"]["held"], found["low"]["ends"], found["high"]["held"]) == (94, {ENERGY: "low", STRENGTH: "high"}, 150)
     said = words(case, run(134.0), runs)
     assert "fracture energy in shear at its low, 1 N/mm, and the adhesive's shear strength at its high, 40 MPa, the slice carries 94 N/mm" in said
-    assert "go by the low load, 94 N/mm" in said and "no value between them" in said
+    assert "go by the low load, 94 N/mm" in said and "values between them were not, and may hold less" in said
     # without that run there is no low load, whatever the others held
     unmade = two((104, 140), (140, 114), {("low", "high"): None, ("high", "low"): 150})
     assert range_of(case, run(134.0), unmade)["low"] is None
@@ -222,7 +268,7 @@ def test_the_ends_together_are_known_only_once_every_value_has_been_moved_alone(
 
     runs = Beside(ranged(**TWO), None, {"units": "mm-MPa"}, one)
     runs.start()
-    assert [tuple(item["ends"].values()) for item in runs.finish()[4:]] == [("low", "high"), ("high", "low")]
+    assert {tuple(item["ends"].values()) for item in runs.finish()[4:]} == {(one, other) for one in ("low", "high") for other in ("low", "high")}
     alone = Beside(ranged(), None, {"units": "mm-MPa"}, lambda task: run(100.0))
     assert len(alone.finish()) == 2  # one value: its two ends are all there is
 
@@ -265,7 +311,7 @@ def test_an_earlier_parting_is_said_even_where_the_loads_hardly_move() -> None:
     early = {"load": 60.0, "after": 55.0}
     said = words(ranged(), run(100.0), [beside("low", 99.0, patch_off=early), beside("high", 101.0)])
     assert "do not decide it" in said or "does not decide it" in said
-    assert "no value between them" in said and said.endswith("The earliest the patch starts to come off in any of these runs is between 55 and 60 N/mm.")
+    assert "a value between them was not, and may hold less" in said and said.endswith("The earliest the patch starts to come off in any of these runs is between 55 and 60 N/mm.")
     said = words(ranged(), run(100.0, patch_off=early), [beside("low"), beside("high", 101.0)])  # the low refused
     assert "no low load is given" in said and "between 55 and 60 N/mm" in said
 

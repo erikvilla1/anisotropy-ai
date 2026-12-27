@@ -3,10 +3,12 @@
 The repair as stated is carried as ever (`repair_plies.run_lower`). Beside it the same repair is carried with each ranged value alone at
 its low and alone at its high, the others as stated, which finds the end at which it holds less: that end is found and never assumed,
 since a thicker or a stiffer bond, or a stronger plane between plies (ADR-0200 amendment 2), can lower the load. Where two or more
-values have a range, it is then carried with every one at the end that held less, and with every one at the end that held more. A value
-whose two ends did not tell them apart, or were not both carried, is tried at both. Each run is a repair of its own, on elements no
-longer than the stated repair's, so a load does not move because its mesh was coarser. The low load is the lowest any run held, and
-there is none unless every run at the ends that hold less was carried.
+values have a range, it is then carried at every combination of their ends: which end of one value holds less can change with the
+others (a weak glue holds less between strong fibres, a strong one between weak fibres). The combination of the ends that held less
+goes first, then that of the ends that held more, then the rest. Each run is a repair of its own, on elements no longer than the
+stated repair's, so a load does not move because its mesh was coarser. The low load is the lowest of the runs made, and is called no
+more than that: a value between its ends may hold less still. There is none unless every run at the ends found to hold less was
+carried, and where another combination of the ends was not, the words say so.
 
 Two runs go at a time, each in a process of its own, within the one time the job is given. A run cut by that time holds at least its
 load. The low load counts the stated run and those at the ends that hold less even when cut, since what they held is all that is known
@@ -37,7 +39,7 @@ MOVES = 0.05  # of the stated load: a spread of the loads past this is one the r
 BENDS = ("shear_yield", "shear_softening")  # a ply's shear yielding and softening (ADR-0203): no crack, and no failure
 LEAST_SECONDS = 5.0  # a run given less than this is not started: it would not reach its first softening
 ONE_THREAD = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")  # the solver has two cores, and two runs go at a time
-MOST_CORNERS = 16  # of the ends that hold less: with more values undecided, the runs would not be made in any job's time
+MOST_CORNERS = 16  # combinations of the ends: more would not be made in any job's time
 ENDS = ("low", "high")
 Task = tuple[tuple[str, str], ...]  # the ranged values a run moves, each (path, "low" or "high"); the others are as stated
 
@@ -66,6 +68,15 @@ def corners(case: dict, done: dict[Task, dict], *, less: bool) -> list[Task]:
             return []
     paths = [item["path"] for item in repair_ends(case)]
     return [tuple(zip(paths, chosen)) for chosen in itertools.product(*takes)]
+
+
+def together(case: dict, done: dict[Task, dict]) -> list[Task]:
+    """The runs with every ranged value moved at once, once each has been moved alone: the ends found to hold less, then those found to
+    hold more, then every other combination of the ends where they are not more than `MOST_CORNERS`."""
+    paths = [item["path"] for item in repair_ends(case)]
+    every = [tuple(zip(paths, chosen)) for chosen in itertools.product(ENDS, repeat=len(paths))] if 2 ** len(paths) <= MOST_CORNERS else []
+    ahead = corners(case, done, less=True) + corners(case, done, less=False) + every
+    return [task for task in dict.fromkeys(ahead) if task not in done]
 
 
 def run_of(case: dict, task: Task, words: dict) -> dict:
@@ -186,8 +197,7 @@ class Beside:
                     self.lock.wait()  # which end holds less is known once every value has been moved alone
                 if not self.stopped and not self.left and not self.planned:
                     self.planned = True
-                    ahead = corners(self.case, self.done, less=True) + corners(self.case, self.done, less=False)
-                    self.left.extend(task for task in dict.fromkeys(ahead) if task not in self.done)
+                    self.left.extend(together(self.case, self.done))
                     self.lock.notify_all()
                 if self.stopped or not self.left:
                     return
@@ -230,18 +240,17 @@ def is_open(run: dict) -> bool:
 
 def range_of(case: dict, stated: dict, runs: list[dict]) -> dict:
     """The report's `range`: the ranged `values`; the `runs`; the `low` and the `high` load with the run each is of; `moves`, their
-    spread over the stated load; `decides`, the values that on their own move the load by more than `MOVES`, the most first; the lowest load at which
+    spread over the stated load; `missed`, how many combinations of the ends are not known to hold the low load, their run not made or cut
+    below it; `decides`, the values that on their own move the load by more than `MOVES`, the most first; the lowest load at which
     any run's bond first parts (`patch_off`) and at which any first softens (`onset`). `stated` is the stated run's words. With no
     `runs` (a finer mesh) it lists the values alone; unless every run at the ends that hold less was carried there is no `low`."""
-    out = {"values": values_of(case), "runs": runs, "low": None, "high": None, "moves": None, "decides": [], "patch_off": None, "onset": None}
+    out = {"values": values_of(case), "runs": runs, "low": None, "high": None, "moves": None, "missed": 0, "decides": [], "patch_off": None, "onset": None}
     if not runs:
         return out
     done = {tuple(run["ends"].items()): run for run in runs}
-    worst, best = (corners(case, done, less=less) for less in (True, False))
-
-    def made(tasks: list[Task]) -> bool:
-        return bool(tasks) and all("refused" not in done.get(task, {"refused": ""}) for task in tasks)
-
+    worst = corners(case, done, less=True)
+    at_ends_all = [run for run in runs if len(run["ends"]) == len(out["values"]) and "refused" not in run]
+    combinations = 2 ** len(out["values"])
     carried = [{"which": "stated", "path": None, "ends": {}, **stated}] + [run for run in runs if "refused" not in run]
 
     def of(run: dict) -> dict:
@@ -249,11 +258,12 @@ def range_of(case: dict, stated: dict, runs: list[dict]) -> dict:
 
     high = max(carried, key=lambda run: run["held"])
     beyond = [run for run in carried if is_open(run) and (run["not_held"] is None or run["why"] == "solves" or run["not_held"] > high["held"])]
-    out["high"] = {**of(high), "open": bool(beyond) or not made(best)}  # a run cut, or not made, may hold more than the most any was seen to
-    if made(worst):
+    out["high"] = {**of(high), "open": bool(beyond) or len(at_ends_all) < combinations}  # a run cut, or not made, may hold more than the most any was seen to
+    if worst and all("refused" not in done.get(task, {"refused": ""}) for task in worst):
         lowest = min((run for run in carried if run["which"] == "stated" or tuple(run["ends"].items()) in worst or not is_open(run)), key=lambda run: run["held"])
         out["low"] = of(lowest)
         out["moves"] = (high["held"] - lowest["held"]) / stated["held"]
+        out["missed"] = combinations - sum(run["held"] >= lowest["held"] for run in at_ends_all)
     if len(out["values"]) == 1:
         out["decides"] = [out["values"][0]["path"]] if (out["moves"] or 0) > MOVES else []
     elif not is_open(stated):
@@ -288,6 +298,12 @@ def ends_words(values: list[dict], ends: dict[str, str]) -> str:
     return ", and ".join(([", ".join(said[:-1])] if len(said) > 1 else []) + said[-1:]) + ","
 
 
+def missed_words(found: dict) -> str:
+    """Said wherever a load to go by is, when some combination of the ends is not known to hold it: `missed`."""
+    count, of = found["missed"], 2 ** len(found["values"])
+    return "" if not count else f" {count} of the {of} combinations of the lows and the highs {'was' if count == 1 else 'were'} not carried that far, and may hold less."
+
+
 def range_words(report: dict) -> str:
     """The low and the high load in words, before the stated run's: what each is of, and, where they differ by more than `MOVES`, the
     low one as the load to go by until the value it rests on is measured. The typical values' words for a repair that states no range."""
@@ -311,13 +327,14 @@ def range_words(report: dict) -> str:
         value, runs = values[0], {run["which"]: run for run in found["runs"]}
         line = f"With {names[0]} " + ", and ".join(f"at its {end} value, {value[end]:.4g} {value['unit']}, {carries(runs[end])}" for end in ENDS) + "."
     else:
-        together = [run for run in found["runs"] if run["which"] == "together"]
-        kept = sorted((run for run in together if "refused" not in run), key=lambda run: run["held"])
-        line = f"{listed(names)} were each moved to their low and their high alone, then all together to the ends that hold less and the ends that hold more."
+        moved = [run for run in found["runs"] if run["which"] == "together"]
+        kept = sorted((run for run in moved if "refused" not in run), key=lambda run: run["held"])
+        line = f"{listed(names)} were each moved to their low and their high alone, then all together: "
+        line += f"{len(kept)} of the {2 ** len(values)} combinations of those ends {'was' if len(kept) == 1 else 'were'} carried."
         line = line[0].upper() + line[1:]
-        said = ([next(run for run in together if "refused" in run)] if low is None and len(kept) < len(together) else []) + kept[:1] + kept[1:][-1:]
+        said = ([next(run for run in moved if "refused" in run)] if low is None and len(kept) < len(moved) else []) + kept[:1] + kept[1:][-1:]
         line += "".join(f" With {ends_words(values, run['ends'])} {carries(run)}." for run in said)
-        if not together:
+        if not moved:
             line += " Too many of them did not show which of their ends holds less, so they were not carried together."
     off, early = found["patch_off"], ""
     if off is not None:  # said however little the loads move: the patch may start to come off earlier than with the values as stated
@@ -328,13 +345,13 @@ def range_words(report: dict) -> str:
     moves = found["moves"]
     if any("refused" not in run and is_open(run) and run["held"] < low["held"] for run in found["runs"]):
         line += " A run whose time came below that load does not say whether its values would lower it."
-    only = (" Only the low and the high were carried, no value between them." if one else
-            " Only the lows and the highs were carried, no value between them, and which end of each holds less was found with the others as stated.")
+    only = " Only the low and the high were" if one else " Only the lows and the highs were"
+    only += f" carried: {'a value' if one else 'values'} between them {'was' if one else 'were'} not, and may hold less." + missed_words(found)
     if low["of_mesh"]:
         only = " The low load is what its mesh gives, not a settled value, and may read high." + only
-    if moves <= MOVES:
+    if moves <= MOVES:  # and with every combination of the ends carried: said of these runs, which are all that is known
         return (f"{line} The highest load of these runs is {moves:.1%} of the load above the lowest"
-                + (f", so {'that value does' if one else 'those values do'} not decide it." if not high["open"] else ".") + only + early)
+                + (f", so in them {'that value does' if one else 'those values do'} not decide it." if not high["open"] and not found["missed"] else ".") + only + early)
     least = "at least " if low["open"] else ""
     of = ", the lowest with the values as stated" if low["which"] == "stated" else ""
     if low["path"] is not None:
@@ -342,11 +359,11 @@ def range_words(report: dict) -> str:
     line += f" The loads run from {least}{low['held']:.4g} to {'at least ' if high['open'] else ''}{high['held']:.4g} {force}{of}."
     by_path = {item["path"]: item["name"] for item in values}
     if one:
-        line += f" The load rests on {names[0]}: until it is measured, go by the low load, {least}{low['held']:.4g} {force}."
+        line += f" The load rests on {names[0]}: until it is measured, go by the low load, {least}{low['held']:.4g} {force}, the lowest of the runs made."
     elif found["decides"]:
-        line += f" It rests most on {by_path[found['decides'][0]]}: until that is measured, go by the low load, {least}{low['held']:.4g} {force}."
+        line += f" It rests most on {by_path[found['decides'][0]]}: until that is measured, go by the low load, {least}{low['held']:.4g} {force}, the lowest of the runs made."
     else:
-        line += f" No one of them was seen to decide it alone: until they are measured, go by the low load, {least}{low['held']:.4g} {force}."
+        line += f" No one of them was seen to decide it alone: until they are measured, go by the low load, {least}{low['held']:.4g} {force}, the lowest of the runs made."
     return line + only + early
 
 
