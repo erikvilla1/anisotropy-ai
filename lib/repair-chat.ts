@@ -16,7 +16,7 @@ import {
 import { askedLevel, askForNumber } from "./asked-level";
 import { factorPhrases, spaced } from "./factor-words";
 import { numbersLeft } from "./numbers-left";
-import { askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
+import { askedAgain, askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { atLevel, levelOf, PULL, PUSH, putIn, type LevelSaid } from "./repair-level";
 import { CHANGES_IT, ELASTIC_AT, loadIn, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, shareAfter, sharedBefore, SPEAKS_OF_FACTOR, unfinished } from "./repair-load";
@@ -577,7 +577,8 @@ function leftOut(message: string, ask: RepairAsk): string | null {
 /** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. A bare number is a
  * load only where the message says so (lib/repair-load.ts): else what the message asks beside it is answered, or the page asks what it is.
  * `talk` is the person's messages of the conversation, where the caller has them: with none that speaks of a factor, "elastic at 200" is a load. */
-export function readRepairAsk(said: string, kind: RepairKind = "flush", before?: RepairAsk, talk?: readonly string[]): RepairAsk {
+export function readRepairAsk(typed: string, kind: RepairKind = "flush", before?: RepairAsk, talk?: readonly string[]): RepairAsk {
+  const said = (talk && askedAgain(typed, talk)) ?? typed; // "with a factor of safety of 2?" goes on from the question before it
   const ask = readUnsigned(said, kind, before, talk);
   // "set the load to −150 N/mm": the sign is no part of a number the patterns read
   const read = ask.route === "repair-change" && !ask.change && MINUS_LOAD.test(said) ? readUnsigned(said.replace(MINUS_LOAD, "$1"), kind, before, talk) : ask;

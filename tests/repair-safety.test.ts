@@ -6,7 +6,7 @@ import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, t
 import { readRepairAsk, repairAnswer, sweepTable, sweepTold, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, proseUnder, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
-import { bareNumber, factorLine, factorReply, factorUnsure, NO_FACTOR, NO_OTHER, pickFactorLine, recordOf, saidFactor, saysFactor, settledAsk, statedFactors, WHICH_FACTOR, withFactorSaid, withoutFactor } from "../lib/repair-safety";
+import { bareNumber, factorLine, factorReply, factorUnsure, NO_FACTOR, NOR_ANY, ONLY_ONE, pickFactorLine, recordOf, saidFactor, saysFactor, settledAsk, statedFactors, WHICH_FACTOR, withFactorSaid, withoutFactor } from "../lib/repair-safety";
 import { readRun } from "../lib/factor-words";
 import { readWorded } from "../lib/numbers";
 import { subjectAnswer } from "../lib/repair-chat";
@@ -65,9 +65,9 @@ test("a factor stated is said first under every such load, never beside the line
     assert.ok(!said.lines.slice(1).some((l) => l.includes(NO_FACTOR)), message);
   }
   const most = say("What is the largest load it can carry with a factor of safety of 2?", CARRIED);
-  assert.equal(most.lines[0], "The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows. No other factor is counted.");
+  assert.equal(most.lines[0], "The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows. Check your message for any other factor, margin or reduction: it is not in these loads either.");
   const elastic = say("Is the adhesive still elastic with a safety factor of 2?", SOLVED);
-  assert.equal(elastic.lines[0], "The factor of safety of 2 is in the 200 N/mm (2 times 100 N/mm) judged here. The loads the repair reaches are given without it. No other factor is counted.");
+  assert.equal(elastic.lines[0], "The factor of safety of 2 is in the 200 N/mm (2 times 100 N/mm) judged here. The loads the repair reaches are given without it. Only this one factor is counted. Check your message for any other factor, margin or reduction: it is not in these loads.");
 });
 
 test("a factor stated in another sentence of the message is the question's, in the conversation's cards and a plan's answers", () => {
@@ -132,7 +132,7 @@ test("a sweep the engine counted a factor in says so, with the load each value a
   for (const factor of [2, undefined, "named"] as const) {
     const view = repairCompareView(counted, false, factor);
     assert.equal(view.rest[0], "The factor of safety of 2 is counted: the pick is held to 230 N/mm, the load named times the factor. The elastic limit loads are given without it."
-      + (factor === "named" ? " Another factor or margin you name is not in it." : "") + " No other factor is counted.");
+      + (factor === "named" ? " Another factor or margin you name is not in it." : "") + " Only this one factor is counted. Check your message for any other factor, margin or reduction: it is not in these loads.");
     assert.ok(!view.rest.includes(NO_FACTOR) && !view.rest.some((line) => /not counted/.test(line)));
   }
   const table = sweepTable(counted), at = table.head.indexOf("Allowed at a factor of 2 (N/mm)"), limit = table.head.indexOf("Elastic limit load (N/mm)");
@@ -154,7 +154,7 @@ test("a sweep, a change to try and a search say which factor their loads count: 
   const sweep = read<RepairSweepAnswer>("example-sweep");
   assert.equal(repairCompareView(sweep).rest.filter((line) => line === NO_FACTOR).length, 1);
   const planned = repairCompareView(sweep, false, 2);
-  assert.equal(planned.rest[0], `The factor of safety of 2 is not counted: the pick is held to ${sweep.target} N/mm itself. No other factor is counted.`);
+  assert.equal(planned.rest[0], `The factor of safety of 2 is not counted: the pick is held to ${sweep.target} N/mm itself. Check your message for any other factor, margin or reduction: it is not in these loads either.`);
   assert.ok(!planned.rest.includes(NO_FACTOR));
   const suggestion = readRepairSuggestion(read("example-suggestion"));
   assert.deepEqual([repairSuggestionLines(suggestion).factor, repairSuggestionLines(suggestion, 2).factor], [NO_FACTOR, factorLine(2)]);
@@ -203,7 +203,7 @@ test("the load asked for leads as the factor allows it, with the load reached an
   const held = worked(CARRIED, 2), most = questionAnswered("What is the largest load it can carry?", "number", held, "The factor of safety is 2. What is the largest load it can carry?").found;
   assert.ok(isCard(most) && most.counted);
   assert.equal(most.heading, "582 N/mm allowed with a factor of safety of 2");
-  assert.equal(most.lines[0], "The factor of safety of 2 is in the 582 N/mm: 1,164 N/mm, the largest load held, over 2. It is kept at the 100 N/mm stated. The other loads are given without it. No other factor is counted.");
+  assert.equal(most.lines[0], "The factor of safety of 2 is in the 582 N/mm: 1,164 N/mm, the largest load held, over 2. It is kept at the 100 N/mm stated. The other loads are given without it. Only this one factor is counted. Check your message for any other factor, margin or reduction: it is not in these loads.");
   assert.match(most.lines[1], /^Without the factor: .*1,164 N\/mm/);
   for (const [question, load] of [["At what load does the adhesive yield", "hand"], ["When does the bond let go", "let_go"], ["When does the bond start to soften", "soften"], ["What fails first", "first"]]) {
     const { found } = questionAnswered(`${question} with a factor of safety of 2?`, "number", held);
@@ -220,7 +220,7 @@ test("the load asked for leads as the factor allows it, with the load reached an
 test("an answer of several loads lists what the factor allows of each, and says where it is not kept", () => {
   const said = questionAnswered("Give me the patch analysis with a factor of safety of 3", "number", worked(CARRIED, 3)).found;
   assert.ok(isCard(said) && !said.counted);
-  assert.match(said.lines[0], /^The factor of safety of 3 is in these loads: .*N\/mm for .*; .* It is not kept at the 100 N\/mm stated for .* The other loads are given without it\. No other factor is counted\.$/);
+  assert.match(said.lines[0], /^The factor of safety of 3 is in these loads: .*N\/mm for .*; .* It is not kept at the 100 N\/mm stated for .* The other loads are given without it\. Only this one factor is counted\. Check your message for any other factor, margin or reduction: it is not in these loads\.$/);
   const shear = questionAnswered("What is the largest shear stress with a factor of safety of 2?", "number", worked(HAND, 2)).found;
   assert.ok(isCard(shear) && /^The factor of safety of 2 is in these loads: 118\.\d+ N\/mm for the adhesive's elastic limit by hand\./.test(shear.lines[0]), JSON.stringify(shear));
   assert.match(runFactorLine(2, worked(CARRIED, 2), "The repair carries 1,164 N/mm"), /is in these loads: 582 N\/mm for the largest load held/);
@@ -242,7 +242,7 @@ test("every answer to a stated factor has one line that says what is in the load
     const words = repairCardWords(found, held.report!, true), all = [words.second ?? "", ...words.rest].filter((l) => /factors? of safety/i.test(l));
     assert.equal(all.length, 1, `${ask}: ${all.join(" | ")}`);
     assert.match(all[0], /^The factor of safety of 2 is /);
-    assert.equal(/of 1\.5 also stated is not in it\. No other factor is counted\.$/.test(all[0]), talk.length === 2, all[0]);
+    assert.equal(/of 1\.5 also stated is not in it\. (?:Only this one factor is counted\. )?Check your message for any other factor, margin or reduction: it is not in these loads(?: either)?\.$/.test(all[0]), talk.length === 2, all[0]);
   }
 });
 
@@ -264,7 +264,7 @@ test("the record of the factors stated is kept message by message, and none is d
   assert.deepEqual(statedFactors(own, [own, "Make each step 15 mm, with no factor of safety."]), { others: [2] });
   assert.deepEqual(statedFactors(own, ["The factor of safety is 3.", own, "Make each step 15 mm."]), { counts: 2, others: [3] });
   assert.deepEqual(statedFactors(own, [own, "Use a 50 % margin."]), { others: [2, "named"], words: ["50 % margin"], unread: true });
-  assert.match(factorLine({ counts: 1.5, others: [1.5] }), /It is counted once: 1\.5 is stated more than once\. No other factor is counted\.$/);
+  assert.match(factorLine({ counts: 1.5, others: [1.5] }, "150 N/mm"), /It is counted once: 1\.5 is stated more than once\. Only this one factor is counted\. Check your message for any other factor, margin or reduction: it is not in these loads\.$/);
   assert.match(factorLine({ others: [2, 3] }), /^No factor of safety is applied\. The factors of safety of 2 and 3 also stated are not in it\.$/);
 });
 
@@ -400,7 +400,7 @@ test("a line on the factor names the one counted, each stated and not counted, a
     const factor = statedFactors("", talk);
     for (const line of [factorLine(factor), factorLine(factor, "200 N/mm"), pickFactorLine(factor, "230 N/mm"), pickFactorLine(factor, "230 N/mm", 2), withFactorSaid(NOT_STRENGTH_SHORT, factor)]) {
       const engine = counts === undefined && /^The factor of safety of 2 is counted/.test(line);
-      assert.ok(counts === undefined && !engine ? line.includes(NO_FACTOR) : /The factor of safety of 2 is /.test(line) && line.endsWith(NO_OTHER), line);
+      assert.ok(counts === undefined && !engine ? line.includes(NO_FACTOR) : /The factor of safety of 2 is /.test(line) && (line.endsWith(ONLY_ONE) || line.endsWith(NOR_ANY)), line);
       for (const said of numbers) assert.match(line, new RegExp(`factors? of safety of ${said.replace(".", "\\.")}[^.]* also stated (?:is|are) not in it`), line);
       for (const said of quotes) assert.ok(line.includes(`“${said}”`), `${said}: ${line}`);
       assert.doesNotMatch(line, /\b(?:every|all) factors?\b/i);

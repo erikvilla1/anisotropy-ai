@@ -5,7 +5,7 @@
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
 import { NOT_MADE, readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
 import { runsAsked } from "./repair-level";
-import { NO_FACTOR, recordOf, saysFactor, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
+import { askedAgain, NO_FACTOR, recordOf, saysFactor, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
 import type { JointForm } from "./joint-card";
 
 /** The solved slice's stresses along the bond, as an answer read from it keeps them. */
@@ -39,10 +39,11 @@ export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid, before: reado
 /** A question read, with the record of the factors of safety the person stated: the question's own, else the last one of `talk`, their messages up
  * to it (amendment 14). One judged at a load is judged at that load times the factor counted; a load that already had it is not guessed at, and
  * the line under the answer says which load the factor multiplies. */
-export function withStated(ask: RepairAsk, question: string, talk: readonly string[]): RepairAsk {
-  if (ask.route === "repair-command") return { ...ask, level: { question, before: talk.at(-1) === question ? talk.slice(0, -1) : talk } };
+export function withStated(ask: RepairAsk, message: string, talk: readonly string[]): RepairAsk {
+  const question = askedAgain(message, talk) ?? message, before = talk.at(-1) === message ? talk.slice(0, -1) : talk; // "with a factor of safety of 2?" goes on from the question before it
+  if (ask.route === "repair-command") return { ...ask, level: { question, before } };
   if (ask.route !== "repair-result" && ask.route !== "repair-reference") return ask;
-  return { ...withFactors(ask, question, talk), level: { question, before: talk.at(-1) === question ? talk.slice(0, -1) : talk } };
+  return { ...withFactors(ask, message, talk), level: { question, before } };
 }
 function withFactors(ask: Extract<RepairAsk, { route: "repair-result" | "repair-reference" }>, question: string, talk: readonly string[]): Extract<RepairAsk, { route: "repair-result" | "repair-reference" }> {
   const safety = statedFactors(question, talk), { counts } = recordOf(safety), own = recordOf(ask.safety).counts ?? 1; // `times` holds the factor the question itself states

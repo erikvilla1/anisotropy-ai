@@ -3,7 +3,7 @@
  * seen. Pure: it reads words and says them, and computes nothing. */
 import { factorPhrases, readable, runsOf, SAFETY_NAME, spaced, TAKEN } from "./factor-words";
 import { multiplesOfLoad } from "./load-multiple";
-import { numbersLeft } from "./numbers-left";
+import { namesFactor, numbersLeft, saidWithoutFigure } from "./numbers-left";
 
 export const NO_FACTOR = "No factor of safety is applied.";
 /** How the line on the library's typical values opens (`typicalLine`, ADR-0240). */
@@ -42,17 +42,19 @@ export function saidFactor(message: string): SaidFactor {
 function namedIn(message: string): SaidFactor {
   const settled = settledIn(readable(message));
   if (settled !== undefined) return settled ?? undefined;
-  const text = readable(message).replace(NONE, " ").replace(ASKED, " ");
+  const text = readable(message).replace(NONE, " ").replace(ASKED, " ~ "); // a mark, so that no number before what is asked joins one behind it
   if (!NAMED.test(text)) return undefined;
   const [own, ...more] = counted(text);
   if (!own || more.length) return "named";
   const beside = `${text.slice(0, own.start)} ${text.slice(own.end)}`;
-  if (NAMED.test(beside) || /\b(?:factors?|knock-?downs?)\b/i.test(beside)) return "named";
+  if (NAMED.test(beside) || beside.split(SENTENCES).some(namesFactor)) return "named";
   return beside.split(SENTENCES).some((sentence) => bareNumber(sentence) !== null) ? "named" : own.value!; // "a factor of safety of 2... I mean 3"
 }
 
 /** Words beside a number that is the factor's own again, which put it on once more or change it. */
 const AGAIN = /\b(?:multipl\w+|times|again|another|also|too|each|more|extra|plus|add|both|top|well|then)\b|[x×*+]/i;
+/** A sentence of the load, whose multiple or percentage is the load's and not the factor's. */
+const OF_LOAD = /\b(?:loads?|pull|tension)\b/i;
 /** Every number, and every word that scales, that nothing reads from the sentence that states the factor `counts` to the end of `messages`, in
  * the person's own words: that sentence, or the part of it that holds the number where it states the factor or is long. A sentence that
  * settles the factor, or a message that states it and nothing else, ends what stands before it. */
@@ -62,11 +64,13 @@ function leftIn(messages: readonly string[], counts: number): string[] {
   let counting = false;
   for (const message of messages.slice(from)) {
     if (settles(message)) { counting = true; continue; }
+    // a factor or a reduction named with no figure before the one counted is none of the message's other numbers: it is looked for from its start
+    const countsHere = spaced(message).split(SENTENCES).some((sentence) => factorPhrases(sentence).some((phrase) => phrase.value === counts));
     for (const sentence of spaced(message).split(SENTENCES)) {
       const phrases = factorPhrases(sentence).filter((phrase) => phrase.value !== null);
       counting ||= phrases.some((phrase) => phrase.value === counts);
-      if (!counting) continue;
-      for (const run of numbersLeft(sentence, [...phrases, ...multiplesOfLoad(sentence)])) {
+      if (!counting && !countsHere) continue;
+      for (const run of numbersLeft(sentence, [...phrases, ...multiplesOfLoad(sentence)]).filter((r) => counting || saidWithoutFigure(r) || (!OF_LOAD.test(sentence) && (/%|per\s?cent/i.test(r.text) || (r.value === null && !/[0-9]/.test(r.text)))))) {
         if (run.value === counts && !AGAIN.test(phrases.reduceRight((text, p) => `${text.slice(0, p.start)} ${text.slice(p.end)}`, sentence))) continue; // the factor itself, said again
         const starts = [0, ...[...sentence.slice(0, run.start).matchAll(/[,;]\s|\s[-–—]\s/g)].map((m) => m.index + m[0].length), ...phrases.filter((p) => p.end <= run.start).map((p) => p.end)];
         const ends = [sentence.length, ...[...sentence.slice(run.end).matchAll(/[,;](?=\s)|\s[-–—]\s/g)].map((m) => run.end + m.index), ...phrases.filter((p) => p.start >= run.end).map((p) => p.start)];
@@ -100,7 +104,7 @@ export function askedBeforeFactor(message: string): string {
 /** The words beside a factor in a sentence that states it and nothing else, as `_ONLY` in the API's `safety_words.py` lists them. */
 const ONLY = new Set(("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "
   + "there throughout to us use used using want we with").split(" "));
-export const SENTENCES = /(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)\s+|\n+/i;
+export const SENTENCES = /(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)(?<!\b[fs]\.[fs]\.)\s+|\n+/i;
 /** The message as it asks for something: a sentence that only states the factor is no request ("Use a factor of safety of 2."), so it is left
  * out whole, and the factor's words are taken out of the others. */
 export function askedWithoutFactor(text: string): string {
@@ -110,6 +114,28 @@ export function askedWithoutFactor(text: string): string {
     return /[0-9]/.test(left) || !(left.match(/\w+/g) ?? []).every((word) => ONLY.has(word));
   });
   return withoutFactor(asks.length ? asks.join(" ") : text);
+}
+
+const FOLLOWS = new Set("a about adhesive again also an and another apply at be bond but can could do does for glue how i if instead is it just keep let me my now of ok okay on our please repair same say set should so still suppose take the then there this that to under use used using was we well were what when with would you".split(" "));
+/** A message that states or changes the load, which ends the question asked at another one before it. */
+const OF_A_LOAD = /\b(?:loads?|loaded|loading|pull\w*|push\w*|tension|force|gusts?)\b|\b(?:[km]?n|lbs?|lbf|kips?)\s*(?:\/|per\b)/i;
+const OPENS_A_QUESTION = /^\W*(?:(?:and|so|then|but|ok(?:ay)?|now|please|so\s+then)\W+)*(?:what|which|how|does|do|did|is|are|will|would|can|could|has|have|had|should|at\s+(?:what|which)|under\s+(?:what|which)|find|give|show|tell|compute|calculate|work\s+out|check|judge|estimate|see\s+(?:if|whether)|search)\b/i;
+/** The question a message goes on from, where it says nothing but the factor of safety, or repeats that question with it: "With a factor of safety of
+ * 2?" after "Is it still elastic at 120 N/mm?" asks that again with the factor in it, at the 120 N/mm asked at and never at the load stated.
+ * Null where it says more, or where no question stands before it: other factors said alone, and words with no number and no question, stand
+ * between them, and so do changes of anything but the load; a load or another question ends the search. `talk` is the person's messages, with or without this one as the last. */
+export function askedAgain(message: string, talk: readonly string[]): string | null {
+  const factor = saidFactor(message), none = factor === undefined && message.search(NONE) >= 0;
+  if (typeof factor !== "number" && !none) return null;
+  const wordsOf = (text: string) => text.toLowerCase().match(/[a-z]+/g) ?? [], bare = (text: string) => withoutFactor(withoutNone(text));
+  const asks = (text: string) => /\?\s*$/.test(text) || OPENS_A_QUESTION.test(text);
+  const only = (text: string) => (typeof saidFactor(text) === "number" || text.search(NONE) >= 0) && !/[0-9]/.test(bare(text)) && wordsOf(bare(text)).every((word) => FOLLOWS.has(word) || ONLY.has(word));
+  const said = talk.at(-1) === message ? talk.slice(0, -1) : talk, before = said.findLast((text) => !only(text) && ((/[0-9]/.test(bare(text)) && OF_A_LOAD.test(text)) || readable(text).split(SENTENCES).some((s) => asks(s.trim()))));
+  const asked = before === undefined ? undefined : readable(before).split(SENTENCES).map((s) => s.trim()).filter(Boolean).at(-1);
+  if (asked === undefined || !asks(asked)) return null;
+  const question = bare(asked).replace(/[\s?.!,;]+$/, ""), known = new Set(wordsOf(question)), rest = bare(message);
+  if (!question || /[0-9]/.test(rest) || !wordsOf(rest).every((word) => FOLLOWS.has(word) || ONLY.has(word) || known.has(word))) return null;
+  return `${none ? "Use no factor of safety" : `Use a factor of safety of ${print(factor as number)}`}. ${question}?`;
 }
 
 /** A message, or a sentence, that is a number with no unit and nothing that says what it numbers: "make it 3", "and with 3?", "no, two and a
@@ -238,8 +264,11 @@ export function statedFactors(own: string, talk: readonly string[]): FactorSaid 
 const print = (value: number): string => String(Number(value.toPrecision(6)));
 const NOT_READ = "You name a factor or a margin that is not counted here", NAMED_TOO = "Another factor or margin you name is not in it";
 const STATE_ONE = "State one as “a factor of safety of 2”.";
-/** The end of every line on a factor counted: what the reader does not see in a message is never listed, so the line says that nothing else is in it. */
-export const NO_OTHER = "No other factor is counted.";
+/** The end of every line on a factor stated: a wording the reader does not know is never listed, so the line never says that there is no other. It
+ * says that only the one is counted, and that the person has to look for another. */
+export const ONLY_ONE = "Only this one factor is counted. Check your message for any other factor, margin or reduction: it is not in these loads.";
+/** The same where the factor stated is not in the loads given. */
+export const NOR_ANY = "Check your message for any other factor, margin or reduction: it is not in these loads either.";
 /** The question in place of an answer that would judge or give a load while the factor named is not read, a sweep's in the same words. */
 export const WHICH_FACTOR = "Which factor of safety?";
 export const NOT_ONE_FACTOR = "The factor or the margin you name is not read as one factor of safety.";
@@ -252,16 +281,16 @@ export function whichFactor(factor: FactorSaid): string[] {
     ...(read.length ? [`You also stated ${read.length > 1 ? `${read.slice(0, -1).join(", ")} and ` : ""}${read.at(-1)}, which ${read.length > 1 ? "are" : "is"} not counted until you say.`] : [])];
 }
 /** The sentences on what was stated and is not counted, or counted once; empty where there is nothing of it. */
-function othersSaid({ counts, others, words = [] }: FactorRecord): string {
+function othersSaid({ counts, others, words = [] }: FactorRecord, counted: boolean): string {
   const apart = [...new Set(others.filter((f): f is number => typeof f === "number" && f !== counts))].map(print);
-  return [...(others.some((f) => f === counts) ? [`It is counted once: ${print(counts!)} is stated more than once.`] : []),
+  return [...(counted && others.some((f) => f === counts) ? [`It is counted once: ${print(counts!)} is stated more than once.`] : []),
     ...(apart.length ? [`The ${apart.length > 1 ? "factors" : "factor"} of safety of ${apart.length > 1 ? `${apart.slice(0, -1).join(", ")} and ` : ""}${apart.at(-1)} also stated ${apart.length > 1 ? "are" : "is"} not in it.`] : []),
     ...(!others.includes("named") ? [] : [words.length ? `Stated and not counted: ${words.map((w) => `“${w}”`).join("; ")}.` : `${counts === undefined ? NOT_READ : NAMED_TOO}.`, ...(counts === undefined ? [STATE_ONE] : [])]),
-    ...(counts === undefined ? [] : [NO_OTHER])].map((line) => ` ${line}`).join("");
+    ...(counts === undefined ? [] : [counted ? ONLY_ONE : NOR_ANY])].map((line) => ` ${line}`).join("");
 }
 /** The one way a line on the factor of safety leaves (amendment 14): `said`, what became of the factor counted, then each other factor stated
- * by its number, or in the person's own words where it is not read, and that no other is counted. Every line below ends here. */
-export const countedLine = (said: string, factor: FactorSaid): string => said + othersSaid(recordOf(factor));
+ * by its number, or in the person's own words where it is not read, and that any other has to be looked for. Every line below ends here. */
+export const countedLine = (said: string, factor: FactorSaid): string => said + othersSaid(recordOf(factor), !/^The factor of safety of \S+ is not (?:counted|in this)\b/.test(said));
 
 /** The line under a repair's loads: that none is counted, or what the one stated did. `judged` is the load an answer judged with the factor
  * in it; `plain` words an answer that gives no load the repair reaches: the repair "as stated", or its stresses "at the load". */

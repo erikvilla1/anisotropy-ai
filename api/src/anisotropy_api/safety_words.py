@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import re
 
-from .factor_words import _UNIT as UNIT, SAFETY_NAME, compiled, factor_phrases, readable, runs_of
-from .numbers_left import numbers_left
+from .factor_words import _UNIT as UNIT, SAFETY_NAME, Run, compiled, factor_phrases, readable, runs_of
+from .numbers_left import names_factor, numbers_left, said_without_figure
 
 _NAMED = (rf"\b{SAFETY_NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|"
           r"\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactors?\s+(?:is|are|=|:)\s*\d|\bfactored\b|\bknock-?downs?\b[^.;?!]*\d|\d\s*%?\s+knock-?downs?\b")
@@ -19,7 +19,7 @@ _NONE = rf"\b(?:no|without(?:\s+(?:a|any|the))?)\s+(?:{SAFETY_NAME}|safety\s+mar
 _ASKED = (r"\b(?:what(?:'s|s)?|which|how\s+(?:much|big|large|high))\s+(?:(?:is|are|the|its|our|my|a|of)\s+)*"
           rf"(?:{SAFETY_NAME}|(?:safety\s+)?margins?(?:\s+of\s+safety)?|reserve\s+factor)")
 _LEAD = r"(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?\Z"
-_SENTENCES = r"(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)\s+|\n+"
+_SENTENCES = r"(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)(?<!\b[fs]\.[fs]\.)\s+|\n+"
 _BARE = (r"^\W*(?:(?:and|or|but|no|not|now|then|so|ok|okay|yes|sorry|actually|oh|wait|hm+|maybe|perhaps|better|rather|please|also|i\s+(?:mean|meant|want|need)|let['’]?s|(?:what|how)\s+about|what\s+if|try|use|using|take|make|keep|set|change|put|go|raise|lower|increase|decrease|reduce|bump|"
          r'''it|that|this|them|the|a|an|our|my|factors?|value|number|one|with|for|to|at|of|by|up|down|from|is|was|are|be|should|must|shall|would|could|can|say|only|just|about|least|same|again|instead|=|:|,|;|-|–|\.)(?!\w)\s*)*§\s*(?:(?:instead|then|now|please|rather|is|for|it|this|time|again|though|or\s+(?:more|so)|ok|okay|thanks)\b\s*|not\s+§\s*|[.,;:!?)"”]\s*)*\Z''')
 
@@ -89,18 +89,29 @@ def _settled(text: str) -> tuple[float | None] | None:
 _AGAIN = r"\b(?:multipl\w+|times|again|another|also|too|each|more|extra|plus|add|both|top|well|then)\b|[x×*+]"
 
 
+# a sentence of the load, whose multiple or percentage is the load's and not the factor's
+_OF_LOAD = r"\b(?:loads?|pull|tension)\b"
+
+
+def _changes(run: Run) -> bool:
+    """Whether a run is a percentage or a word that scales, and no plain number."""
+    share = bool(compiled(r"%|per\s?cent").search(run.text))
+    return share or (run.value is None and not re.search("[0-9]", run.text))
+
+
 def _left_in(message: str, counts: float) -> bool:
-    """Whether a number, or a word that scales, stands unread from the sentence that states the factor `counts` to the end of the message."""
+    """Whether a number, or a word that scales, stands unread from the sentence that states the factor `counts` to the end of the message, or a
+    factor, a reduction or a share named with no figure anywhere in it."""
     counting = False
     for sentence in sentences_of(message):
         phrases = [phrase for phrase in factor_phrases(sentence) if phrase.value is not None]
         counting = counting or any(phrase.value == counts for phrase in phrases)
-        if not counting:
-            continue
         beside = sentence
         for phrase in reversed(phrases):
             beside = f"{beside[:phrase.start]} {beside[phrase.end:]}"
-        if any(run.value != counts or compiled(_AGAIN).search(beside) for run in numbers_left(sentence, [(p.start, p.end) for p in phrases])):
+        left = [run for run in numbers_left(sentence, [(p.start, p.end) for p in phrases])
+                if counting or said_without_figure(run) or (not compiled(_OF_LOAD).search(sentence) and _changes(run))]
+        if any(run.value != counts or compiled(_AGAIN).search(beside) for run in left):
             return True
     return False
 
@@ -112,7 +123,7 @@ def said_factor(message: str) -> float | str | None:
     settled = _settled(readable(message))
     if settled:
         return settled[0]
-    text = compiled(_ASKED).sub(" ", compiled(_NONE).sub(" ", readable(message)))
+    text = compiled(_ASKED).sub(" ~ ", compiled(_NONE).sub(" ", readable(message)))
     if not compiled(_NAMED).search(text):
         return None
     counted = [phrase for phrase in factor_phrases(text) if phrase.value is not None]
@@ -120,7 +131,7 @@ def said_factor(message: str) -> float | str | None:
         return "named"
     own = counted[0]
     beside = f"{text[:own.start]} {text[own.end:]}"
-    if compiled(_NAMED).search(beside) or compiled(r"\b(?:factors?|knock-?downs?)\b").search(beside):
+    if compiled(_NAMED).search(beside) or any(names_factor(sentence) for sentence in compiled(_SENTENCES).split(beside)):
         return "named"
     if any(bare_number(sentence) for sentence in compiled(_SENTENCES).split(beside)):  # "of 2... I mean 3"
         return "named"

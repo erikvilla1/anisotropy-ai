@@ -4,7 +4,7 @@
  * never given for another load without saying so. Pure, so `tests/repair-level.test.ts` holds it. */
 import { readable } from "./factor-words";
 import { askedLevel, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
-import { LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
+import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
 import { carriedData, elasticLimit, shown, unitText, type PliesReport } from "./repair";
@@ -23,6 +23,8 @@ export type RepairAt = {
   plain: number | null;
   /** The multiple of the load solved, and the load named, that `plain` was read from. */
   times: number; named: number | null;
+  /** How `plain` was put together, where an amount was put on the load stated: "the 100 N/mm stated and 200 N/mm more". */
+  sum?: string;
   /** `load` in words, with what it is made of: "400 N/mm (2 times 200 N/mm)". */
   words: string;
   /** What to say where the load can't be compared. */
@@ -107,7 +109,7 @@ function twoLevels(text: string, own: number | undefined): [string, string] | nu
 }
 
 const TWO_NAMED = "You name ";
-type Read = Pick<RepairAt, "plain" | "times" | "named" | "problem">;
+type Read = Pick<RepairAt, "plain" | "times" | "named" | "problem" | "sum">;
 /** A level read against the repair: null where the text names none. A number beside the load that the reading did not use is named, and the
  * load is then not known: no Yes or No is given at a part of what was asked. */
 function against(level: AskedLevel, text: string, held: RepairHeld, settled: readonly string[] = []): Read | null {
@@ -134,9 +136,18 @@ function readAgainst(level: AskedLevel, text: string, held: RepairHeld): Read | 
   if (!loads.length) return own === undefined ? none("No load is stated, so a multiple of it is no load yet.") : { plain: signed(own * level.times), times: level.times, named: null, problem: null };
   if (loads.length > 1 && !loads.every((q) => same(q.base, loads[0].base))) return none(`${TWO_NAMED}${loads.map((q) => q.words).join(" and ")}. Ask at one load at a time.`);
   const q = loads[0], base = own === undefined ? undefined : quantitiesIn(`${Math.abs(own)} ${unit}`)[0]?.base;
-  if (own !== undefined && level.times === 1 && !MULTIPLIED_FIGURE.test(text) && q.dimension === "running load" && base !== undefined && same(q.base, base)) return { plain: signed(own), times: 1, named: null, problem: null };
+  if (own !== undefined && level.times === 1 && !MULTIPLIED_FIGURE.test(text) && !amountOnLoad(text) && q.dimension === "running load" && base !== undefined && same(q.base, base)) return { plain: signed(own), times: 1, named: null, problem: null };
   const value = q.dimension === "running load" ? loadIn(q.value, q.unit, unit) : null; // by the units' own definitions (amendment 16)
   if (value === null) return none(notALoad(q.words));
+  const amount = amountOnLoad(text);
+  if (amount) { // "if the load rises by 200 N/mm": the load stated and that much more, never 200 N/mm
+    const said = `${shown(value)} ${unitText(unit)} ${amount.sign > 0 ? "more" : "less"}`;
+    if (own === undefined || level.times !== 1 || MULTIPLIED_FIGURE.test(text) || (own < 0 ? PULL : PUSH).test(text)) return none(`“${said}” than which load? Give the load asked for as one number, in ${unitText(unit)}.`);
+    const size = Math.abs(own) + amount.sign * value;
+    if (size <= 0) return none(`${said} than the ${shown(own)} ${unitText(unit)} stated leaves no load. Give the load asked for as one number, in ${unitText(unit)}.`);
+    const plain = own < 0 ? -size : size;
+    return { plain, times: 1, named: plain, problem: null, sum: `the ${shown(own)} ${unitText(unit)} stated and ${said}` };
+  }
   const before = MULTIPLIED_FIGURE.exec(text), times = before ? multipleOf(before[1]) : own !== undefined && same(value, Math.abs(own) * level.times) ? 1 : level.times; // "at 200 N/mm, twice the load" says one load twice
   return { plain: signed(value * times), times, named: signed(value), problem: null };
 }
@@ -152,6 +163,11 @@ function shareOfLoad(text: string): string | null {
   }
   return null;
 }
+
+/** A load per width whose number is in words no reader takes, "three hundred N/mm", "a quarter kN/mm". */
+const IN_WORDS = /\b(?:(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|third|quarter|and|point|zero)[\s-]+)+(?:k|m)?(?:n|lbs?|lbf|kips?)\s*(?:\/|per\b)\s*(?:mm|m|in\w*|cm)\b/i;
+/** "What is the shear stress if I pull twice as hard?": the load is asked for as a multiple in words, whatever the question. */
+const SCALED = /^(?:twice|thrice|doubl\w+|tripl\w+|trebl\w+|quadrupl\w+|[a-z]+fold)$/i, PULLED = /\b(?:loads?|loaded|loading|pull\w*|push\w*|tension|gusts?|force)\b/i;
 
 /** The numbers a factor of safety that is not read as one number is said with, "2 against yield and 3 against failure": the page asks which factor
  * counts (amendment 14), so they are not named again as numbers beside the load. */
@@ -222,17 +238,24 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   const worded = (found: Read, stated: Stated | null, others: Stated[]): RepairAt => {
     const load = found.plain === null ? null : found.plain * (counts ?? 1), over = [counts, found.times === 1 ? undefined : found.times].filter((n) => n !== undefined);
     const words = load === null ? "" : `${shown(load)} ${force}${over.length ? ` (${over.map((n) => `${shown(n)} times `).join("")}${shown(found.named ?? report.lap.load!)} ${force})` : ""}`;
-    return { ...found, load, words, stated, others };
+    return { ...found, load, words: found.sum && load !== null ? `${shown(load)} ${force} (${counts === undefined ? found.sum : `${shown(counts)} times ${shown(found.plain!)} ${force}, ${found.sum}`})` : words, stated, others };
   };
   const asked = withUnits(withoutFactor(question), report.units.force);
   const topic = ask.route === "repair-command" ? null : ask.topic;
   const share = shareOfLoad(question);
   if (share !== null) return worded({ plain: null, times: 1, named: null, problem: notALoad(share) }, null, []);
+  const spelled = IN_WORDS.exec(asked);
+  if (spelled) return worded({ plain: null, times: 1, named: null, problem: notALoad(spelled[0].trim()) }, null, []);
   const own = against(askedLevel(asked), asked, held, ofTheFactor(question)) ?? (topic === "plystress" ? null : bareAt(asked, held, "load" in ask && ask.load !== undefined));
+  if (own?.sum) { // of the load stated, unless the talk has named another since
+    const others = before.flatMap((message) => loadsOf(askedLevel(withUnits(withoutFactor(message), report.units.force)), message)), told = others.at(-1);
+    if (told && (told.dimension !== "running load" || !same(loadIn(told.value, told.unit, report.units.force) ?? NaN, Math.abs(report.lap.load!))))
+      return worded({ plain: null, times: 1, named: null, problem: `More or less than which load: the ${shown(report.lap.load!)} ${force} stated, or ${told.words}? Give the load asked for as one number, in ${force}.` }, null, []);
+  }
   if (own) return worded(own, null, []);
   const unread = topic === null && ask.route === "repair-reference" ? null : UNREAD_MULTIPLE.exec(asked);
   if (unread && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `Which load do you mean by “${unread[0]}”? Give it in figures, such as 2.5 times the load.` }, null, []);
-  const loose = topic !== null && saidFactor(question) !== "named" && YES_NO.test(asked) && !quantitiesIn(asked).length ? numbersLeft(levelInFigures(asked), [], "load").map((n) => n.text) : [];
+  const loose = topic !== null && saidFactor(question) !== "named" && !quantitiesIn(asked).length ? numbersLeft(levelInFigures(asked), [], "load").map((n) => n.text).filter((n) => YES_NO.test(asked) || (SCALED.test(n) && PULLED.test(asked))) : [];
   if (loose.length && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `${loose.map((n) => `“${n}”`).join(" and ")} ${loose.length > 1 ? "are" : "is"} not used. Give a load as one number with its unit, such as “200 ${force}”.` }, null, []);
   const said = sayings(before, held, counts), found = statedLevels(asked, said.map((message) => message.map((s) => s.read).join(" ")).filter(Boolean), ownLoads(held, counts)).filter((s) => s.earlier);
   // the newest load said, with a number beside it that was not used, is no load known: said so, whatever load is solved
@@ -305,7 +328,7 @@ export function putIn(asked: RepairAsk, at: RepairAt | null, held: RepairHeld): 
   const left = !ask.load && ask.times === undefined && !ask.unread, turned = at.plain !== null && at.plain < 0 && (ask.load?.value ?? -1) > 0; // a load the question names and its reader left, or took without its sense
   const unsaid = at.problem !== null && !ask.unread && (!at.stated || at.stated.level === null); // of an earlier message, a number beside its load that was not used
   const named = ask.load && (ask.load.unit ? loadIn(ask.load.value, ask.load.unit, held.report!.units.force) ?? NaN : ask.load.value), read = (named ?? held.report!.lap.load ?? NaN) * (ask.times ?? 1), other = !at.stated && at.named !== null && at.times !== 1 && at.load !== null && !same(Math.abs(read), Math.abs(at.load)); // "1.5 x 200 N/mm", of which its reader takes the 200
-  if (!alone && !(judges && (other || unsaid || at.stated || left || turned || (counts !== undefined && at.load !== null)))) return ask; // with a factor its multiple is read apart: half the load times 2 is no level left out
+  if (!alone && !(judges && (other || unsaid || at.sum !== undefined || at.stated || left || turned || (counts !== undefined && at.load !== null)))) return ask; // with a factor its multiple is read apart: half the load times 2 is no level left out
   const { load: _, times: _t, unread: _u, ...rest } = ask, times = at.times * (counts ?? 1);
   if (judges && unsaid) return { ...rest, unread: at.stated ? `${saidBefore(at.stated)} ${at.problem!}` : at.problem! }; // of two loads its own reader takes the last, and of a multiple not read none
   if (at.plain === null) return alone ? { ...ask, topic: "verdict", ...(at.stated || !at.problem ? {} : { unread: at.problem }) } : ask;
@@ -438,7 +461,8 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   }
   const size = `${shown(at.load)} ${force}`, runs = held.plies && !held.pliesStale && held.plies.units.force === report.units.force ? held.plies : null;
   const carry = runs && at.load > 0 ? carriedAt(at.load, runs) : null, over = carry && carry.carried !== true ? carry : null;
-  const first = over ? [`The repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${at.words}. ${over.words}`] : []; // said before anything else
+  const summed = at.sum !== undefined && (ask.topic === "elastic" || ask.topic === "verdict") ? [`${shown(at.plain)} ${force} is ${at.sum}.`] : [];
+  const first = [...(over ? [`The repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${at.words}. ${over.words}`] : []), ...summed]; // said before anything else
   const judged = { ...answer.data, judged: at.words, level: true };
   if (ask.topic === "elastic" || ask.topic === "verdict") {
     const heading = over && answer.data.elastic === true ? capital(`the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}`) : answer.heading;

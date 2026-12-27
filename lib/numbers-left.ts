@@ -1,13 +1,14 @@
 /** The one rule that no number is dropped without a word (ADR-0136 amendments 14 and 15): given a text and the places in it that were read, every
  * other number of it, and every word that scales, that is not plainly another thing's. Whoever reads a factor of safety or a load from a text
  * gives an answer only where none is left, and names what is. What makes a number another thing's depends on what was read (`Beside`):
- * - beside a factor of safety, strict: a unit behind it, a thing it counts, a value it names, the load judged, or a change that took it. The API
- *   reads this setting alike (`numbers_left.py`);
+ * - beside a factor of safety, strict: a unit behind it, a thing it counts, a value it names, the load judged, or a change that took it. There a
+ *   factor or a reduction by any name ("the bond has its own factor"), a share in words ("a quarter weaker") and a "one" put on it ("add one for
+ *   the glue") count as numbers too, though they give no figure. The API reads this setting alike (`numbers_left.py`);
  * - beside a load, kinder to names and labels ("step 2", "3 patch plies", "a third of the bond"), which are the place or the part asked of, and
  *   stricter to a second load ("100 N/mm plus 200") and to cycles, which change what is judged.
  * Pure, so `tests/numbers-left.test.ts` holds it. */
 import { NUMBER_SOURCE, WORDED_SOURCE } from "./numbers";
-import { at, LABEL, NEAR, readRun, runsOf, SMALL, spaced, TAKEN, WORD, type Run } from "./factor-words";
+import { at, LABEL, NEAR, readRun, runsOf, SAFETY_NAME, SMALL, spaced, TAKEN, WORD, type Run } from "./factor-words";
 
 export type Span = { start: number; end: number };
 export type Beside = "factor" | "load";
@@ -23,7 +24,7 @@ const HEAD = String.raw`(?:^|[(=:]|\b(?:of|is|are|from|between|at|to|with|and|be
 /** Words that change a factor with no figure of their own, and a factor put on beside it with none. */
 const SCALES = String.raw`\bdoubl(?:e|es|ed|ing)\b|\b(?:tripl|trebl|quadrupl)(?:e|es|ed|ing)\b|\b(?:twice|thrice|[a-z]+fold)\b|\bhal(?:f|ve|ves|ved|ving)\b|\b(?:third|quarter|fourth|fifth|tenth)s?\s+(?:as\s+much|more|extra|again|higher|lower|less|over|on\s+top)\b`
   + String.raw`|\b(?:another|by\s+an?|plus\s+an?|an?\s+extra|add\s+an?)\s+(?:third|quarter|fourth|fifth|tenth)\b|\b(?:same|once|half|as\s+much)\s+(?:again|more|over)\b|\bon\s+top\s+of\s+(?:that|it|this|the\s+factor)\b|\banother\s+(?:one\s+)?(?:for|on)\b|\bone\s+more\s+(?:for|on)\b`
-  + String.raw`|\bknock(?:ed|s|ing)?[\s-]*downs?\b|\bderat(?:e|ed|es|ing)\b|\b(?:margins?|allowances?|contingency|uplift|surcharge)\b|\b(?:extra|more|something|additional|higher)\s+(?:for|on)\s+(?:the\s+)?[a-z]+`;
+  + String.raw`|\b(?:extra|more|something|additional|higher)\s+(?:for|on)\s+(?:the\s+)?[a-z]+`;
 /** After a word of `SCALES`: it is a kind of joint, a half of the model, or changes a size. */
 const NO_SCALE = String.raw`[\s-]*(?:(?:lap|strap|shear|sided?|scarf|vacuum|curved|bag)s?\b|(?:model|symmetry|section|circle)\b|(?:(?:of|the|its|our|my|this|that|each|every|step|patch|ply|hole)\s+)*${SIZED})`;
 const MULTIPLE = String.raw`\s*(?:times|x|×|%\s*of|per\s?cent\s+of)?\s*(?:of\s+)?(?:(?:the|this|that|its|our|my|stated|applied|design)\s+)+(?:load|pull|tension)\b`;
@@ -31,12 +32,65 @@ const MULTIPLE = String.raw`\s*(?:times|x|×|%\s*of|per\s?cent\s+of)?\s*(?:of\s+
 const LESS_LOAD = String.raw`\s+(?:of\s+)?(?:the|this|our|its)\s+(?:[a-z]+(?:['’]s)?\s+)?(?:load|pull)\b`;
 const YES_NO = String.raw`\b(?:is|does|do|will|can|could|would)\s+(?:it|the|this|that|we|our|my)\b`;
 
+// A factor or a reduction said with no figure, a share in words and a "one" put on the factor: each is what a number would be there
+const WEAKENS = String.raw`(?:reduc|lower|decreas|cut|drop|discount|downgrad|scal|adjust|correct|limit|cap)[a-z]*`, HOLDS = String.raw`(?:strengths?|allowables?|capacit(?:y|ies)|propert(?:y|ies)|resistance|toughness)`;
+/** Any name of a factor, a margin or a reduction, and strength taken away. */
+const NAMES = String.raw`${SAFETY_NAME}|\bfactor(?:s|ed|ing)?\b|\bknock(?:ed|s|ing)?[\s-]*downs?\b|\bde-?rat(?:e|es|ed|ing|ings)\b|\bdegrad(?:e|es|ed|ing|ation)\b|\bpenali[sz](?:e|es|ed|ing)\b|\bpenalt(?:y|ies)\b|\breductions?\b|\bdiscount(?:s|ed|ing)?\b`
+  + String.raw`|\b(?:margins?(?:\s+of\s+safety)?|allowances?|contingency|uplift|surcharge)\b|\bweaken(?:s|ed|ing)?\b|\breserves?\b|\b(?:its|their)\s+own\b(?=\s*(?:[.,;!)]|$|(?:for|on)\b))|\b${WEAKENS}\s+(?:(?:the|its|our|my|this|that|each|every|all)\s+)*(?:[a-z]+(?:['’]s)?\s+){0,2}${HOLDS}\b|\b${HOLDS}\s+(?:(?:is|are|was|were|be|been|being|gets?|has|have|must|should|to|needs?|then|also|only)\s+){0,4}(?:${WEAKENS}|falls?|fell|goes\s+down|sinks?|suffers?|los(?:es?|t))\b`;
+/** What may stand before a name that is none: "no other factor", "without a knock-down", "ignore the fitting factor". */
+const NAMES_NONE = String.raw`\b(?:no|without|zero|ignor(?:e|es|ing)|neglect(?:s|ing)?|exclud(?:e|es|ing)|(?:do\s+not|don['’]?t|never)\s+(?:use|apply|include|count|add|take|put|need|want|have))\s+(?:(?!and\b|but\b|on\b|for\b|with\b|than\b|forget)[a-z-]+\s+){0,3}$`;
+/** What may stand before a name that is asked for: "what is the margin", "show me the reserve". */
+const NAMES_ASKED = String.raw`\b(?:(?:what|which|how)(?:['’]?s)?\s+(?:(?!(?:with|under|including|and|after|before|if|when|given|using|at|hold|holds|carry|load|loads|for|on|has|have|needs?|allowed?)\b)[a-z]+\s+){0,5}|(?:show|give|tell|list|report|print)\s+(?:me|us)\s+(?:(?:the|its|all|each|every|this|that|what|is)\s+)*|any\s+)$`;
+/** The factor counted, named again: "that factor", "with the same factor of safety". Any word that may make it another one leaves it unread. */
+const SAME_ONE = String.raw`\b(?:the|that|this|same|my|our)\s+(?:same\s+)?$`, FOR_ANOTHER = String.raw`\s+(?:on|for|against|to|at|in|of)\s+(?!(?:it|this|that|all|any|every[a-z]*|each\s+answer|the\s+(?:loads?|repair|whole|answers?|questions?))\b)`;
+const ANOTHER_ONE = String.raw`\b(?:higher|bigger|larger|greater|lower|smaller|more|less|own|also|too|separate|different|another|other|others|rais\w+|increas\w+|chang\w+|differ\w*|as\s+well|again|besides|grow\w*|doubl\w+|twice|half|not)\b`;
+/** A reduction or a margin of a size, which is no factor: "a reduction in step length", "a margin of 5 mm". */
+const OF_A_SIZE = String.raw`\s+(?:in|of|to)\s+(?:(?:the|its|our|my|each|every|an?)\s+)*(?:[a-z]+\s+){0,2}(?:${SIZED}|${COUNTS}|(?:load|pull|tension|stress(?:es)?|weight|cost|time)\b)|\s+of\s+[0-9.]+\s*(?:${LENGTHS})`;
+/** Whether a name of a factor or a reduction needs no question. */
+function nameRead(name: string, before: string, after: string, text: string): boolean {
+  if (at(OF_A_SIZE, after) || new RegExp(NAMES_NONE, "i").test(before) || new RegExp(NAMES_ASKED, "i").test(before)) return true;
+  if (new RegExp(`^(?:${WEAKENS}|${HOLDS})\\s`, "i").test(name)) return ASKS.test(text); // "would a longer step reduce the strength?" asks
+  return new RegExp(`^(?:${SAFETY_NAME}|factor)$`, "i").test(name) && new RegExp(SAME_ONE, "i").test(before) && !at(FOR_ANOTHER, after) && !new RegExp(ANOTHER_ONE, "i").test(text);
+}
+/** Whether a sentence names a factor or a knock-down that needs a question: "no other factor applies" and "keep that factor" name none. */
+export const namesFactor = (sentence: string): boolean => [...sentence.matchAll(/\b(?:factors?|knock-?downs?)\b/gi)].some((m) =>
+  !nameRead(m[0], sentence.slice(Math.max(0, m.index - NEAR), m.index), sentence.slice(m.index + m[0].length, m.index + m[0].length + NEAR), sentence));
+const ASKS = /\?\s*$|^\W*(?:(?:and|so|then|but|ok(?:ay)?|now)\W+)*(?:what|which|how|why|when|where|does|do|did|is|are|will|would|can|could|should)\b/i;
+/** A share in words, alone: "a quarter", "two thirds", "a tenth". "Half" is one of `SCALES`. */
+const SHARE_WORDS = /^(?:(?:an?|one|two|three|four|five|seven|nine)[\s-]+)?(?:thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)$/i;
+const OF_IT = String.raw`(?:(?:the|its|our|my|this|that|each|every|all|an?)\s+)*`, SHARED_THING = String.raw`(?:${SIZED}|(?:loads?|pull)\b(?!\s+(?:it|the)\b))`;
+/** What a share is one of: a size, a length's unit, or the load; and a place on the repair, where a word of place stands before it. */
+const SHARE_OF = String.raw`\s+of\s+${OF_IT}(?:(?!strength|capacity|allowable)[a-z]+(?:['’]s)?\s+){0,2}${SHARED_THING}|[\s-]+${OF_IT}${SHARED_THING}|[\s-]*(?:of\s+an?\s+|an?\s+)?(?:${LENGTHS})`;
+const PLACED = String.raw`\b(?:in|at|over|along|within|across|through)\s+(?:(?:the|its)\s+)?(?:(?:first|last|outer|inner|middle|upper|lower|other)\s+)?$`, OF_A_PLACE = String.raw`\s+of\s+${OF_IT}(?:way|distance|overlap|bond(?:\s?line)?|ledges?|steps?|patch|plate|panel|repair|hole|laminate|joint|edge|span|width)\b(?!\s*(?:['’]s)?\s*(?:strength|capacity|allowable))`;
+/** Whether a share has a reader: what it is a share of, or its order, "the third step". */
+function shareRead(word: string, before: string, after: string): boolean {
+  if (at(SHARE_OF, after) || (new RegExp(PLACED, "i").test(before) && at(OF_A_PLACE, after))) return true;
+  return !/s$|^(?:an?|one)[\s-]+quarter/i.test(word) && !!at(String.raw`\s+(?:[a-z]+\s+)?(?:${COUNTS}|(?:rows?|times?|days?|years?|cases?|runs?|tries|try|bay|zone|stage|point|item|part|line|column|question)\b)`, after);
+}
+const PUT_ON = String.raw`(?:\b(?:add(?:s|ed|ing)?|plus|by|another|extra|further|additional)\s+(?:an?\s+|on\s+|another\s+)?|\+\s*)$`, ONE_ON = String.raw`\s+(?:more|extra|higher|further|additional|on\s+top|up|again|too|as\s+well|also|of\s+(?:its|their)\s+own|apiece|each)\b`;
+/** "A separate one for the glue", "the bond gets a bigger one": a factor said without its name. */
+const OWN_ONE = String.raw`\b(?:separate|second|higher|bigger|larger|greater|stricter|own)\s+$`, OTHER_ONE = String.raw`\b(?:separate|second|third|different|other|higher|bigger|larger|greater|similar|smaller|lower|own)\s+$`, GETS = /\b(?:has|have|needs?|gets?|takes?|wants?|carr(?:y|ies)|use|uses|apply|applies|with|include|add|is|requires?|gives?)\s+(?:(?:an?|the|its|their|also|even)\s+)*[a-z]+\s+$/i;
+/** Whether a "one" is not put on the factor: it counts a ply or a step, a question, a repair, or stands for a thing. */
+function oneRead(before: string, after: string, text: string): boolean {
+  const put = new RegExp(PUT_ON, "i").test(before) && !/\bone\s+by\s+$/i.test(before);
+  if (!put && !at(ONE_ON, after) && !(new RegExp(OWN_ONE, "i").test(before) && !ASKS.test(text)) && !(new RegExp(OTHER_ONE, "i").test(before) && (at(String.raw`\s+(?:for|on|against)\b`, after) || GETS.test(before)))) return true;
+  return !!at(String.raw`\s+(?:(?:more|extra|further|additional|other|cover|patch|outer|inner|whole|single|last|small|short|quick)\s+){0,2}(?:${COUNTS}|${SIZED}|${LENGTHS}|(?:question|thing|time|try|go|point|check|look|run|case|note|request|answer|sentence|side|repair|patch|day|week|decimal|place|of\s+(?:the|these|those|them|our|my))\b)`, after)
+    || new RegExp(String.raw`\b(?:${COUNTS}|${SIZED})[^.,;]*$`, "i").test(before);
+}
+/** Whether what is left of a text is a factor, a reduction, a share or a "one" that gives no figure. */
+export function saidWithoutFigure(run: Run): boolean {
+  const word = run.text.trim();
+  return !/[0-9]/.test(word) && (SHARE_WORDS.test(word) || /^(?:one|half)$/i.test(word) || new RegExp(`^(?:${NAMES})$`, "i").test(word));
+}
+
 /** Whether a number has a reader: a unit behind it or behind its list, a thing it counts, the name of the value it gives, a layup, a trade
  * name, the load judged, or a change or a plan that took it. A label ("case 3") is none, and neither is being large. */
 function hasReader(run: Run, text: string): boolean {
   const before = text.slice(Math.max(0, run.start - NEAR), run.start), after = text.slice(run.end, run.end + NEAR), word = run.text.trim();
   if (after.startsWith(TAKEN)) return true;
-  if (/^one$/i.test(word) || (!/[0-9]/.test(word) && !new RegExp(`${WORD}|hundred|thousand|zero|nought|dozen|couple`, "i").test(word))) return true; // words of a share alone: `SCALES`
+  if (/^one$/i.test(word)) return oneRead(before, after, text);
+  if (SHARE_WORDS.test(word)) return shareRead(word, before, after) || !!at(MULTIPLE, after);
+  if ((!/[0-9]/.test(word) && !new RegExp(`${WORD}|hundred|thousand|zero|nought|dozen|couple`, "i").test(word))) return true; // "half", "double": `SCALES`
   if (/^[²³]$/.test(word) && /[a-z]$/i.test(before)) return true; // "N/mm²"
   const range = /^([0-9.]+)\s*(?:to|-|–|[x×])\s*([0-9.]+)(?:\s*[x×]\s*[0-9.]+)?$/i.exec(word), whole = run.value !== null || (!/[0-9]/.test(word) && !/\b(?:times|x|to)\b/i.test(word));
   const percent = /(?:%|per\s?cent)$/i.test(word), behind = (rest: string): "length" | "force" | "other" | "count" | null =>
@@ -129,11 +183,14 @@ export function numbersLeft(text: string, used: readonly Span[] = [], beside: Be
   const figures = found.filter((run) => /[0-9]/.test(run.text) || new RegExp(WORD, "i").test(run.text));
   for (const m of text.matchAll(new RegExp(SCALES, "gi"))) {
     const run = { start: m.index, end: m.index + m[0].length, text: m[0], value: null }, after = text.slice(run.end, run.end + NEAR), before = text.slice(Math.max(0, run.start - NEAR), run.start);
-    if (!free(run) || after.startsWith(TAKEN) || [...left, ...figures].some((r) => r.start < run.end && r.end > run.start) || at(NO_SCALE, after) || (/^half$/i.test(m[0]) && at(LESS_LOAD, after))) continue;
+    if (!free(run) || after.startsWith(TAKEN) || [...left, ...figures].some((r) => r.start < run.end && r.end > run.start) || at(NO_SCALE, after) || (/^half$/i.test(m[0]) && (at(LESS_LOAD, after) || shareRead(m[0], before, after)))) continue;
     if (/^(?:twice|half|double|triple)$/i.test(m[0]) && at(MULTIPLE, after) && new RegExp(YES_NO, "i").test(text)) continue; // the load judged
-    if (/^(?:margin|allowance)/i.test(m[0]) && /\b(?:what|which|how\s+(?:much|big|large))\b[^,.;]*$/i.test(before)) continue; // asked for, and none stated
     if (/^more/i.test(m[0]) && /\b(?:tell|say|know|see|learn|read)\b[^,.;]*$/i.test(before)) continue;
     left.push(run);
+  }
+  for (const m of text.matchAll(new RegExp(NAMES, "gi"))) {
+    const run = { start: m.index, end: m.index + m[0].length, text: m[0], value: null };
+    if (free(run) && !left.some((r) => r.start < run.end && r.end > run.start) && !nameRead(m[0], text.slice(Math.max(0, run.start - NEAR), run.start), text.slice(run.end, run.end + NEAR), text)) left.push(run);
   }
   return left.sort((a, b) => a.start - b.start);
 }

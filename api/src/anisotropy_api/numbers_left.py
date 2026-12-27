@@ -1,5 +1,6 @@
 """Every number after a counted factor of safety is accounted for (ADR-0136 amendment 14): the API's twin of `numbersLeft` on the repair's page.
-A number is let go only where it has a reader, never because it is not known; so is a word that scales ("double it for the bond"). Both are held
+A number is let go only where it has a reader, never because it is not known; so is a word that scales ("double it for the bond"), a factor or a
+reduction by any name ("the bond has its own factor"), a share in words ("a quarter weaker") and a "one" put on the factor. Both are held
 to tests/fixtures/repair/factor-phrases.json. Pure: it reads words, and computes no load.
 """
 
@@ -8,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from .factor_words import _NEAR, _SMALL, _WORD, Run, _at, compiled, read_run, runs_of
+from .factor_words import _NEAR, _SMALL, _WORD, SAFETY_NAME, Run, _at, compiled, read_run, runs_of
 
 _SIZED = r"(?:lengths?|widths?|thickness(?:es)?|overlaps?|spacing|diameters?|radius|size|bond\s?lines?|number)\b"
 _COUNTS = (r"(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|fasteners?|rows?|patch(?:es)?|elements?|mesh(?:es)?|cycles?|coupons?|specimens?|sheets?|adhesives|materials|"
@@ -27,8 +28,7 @@ _SCALES = (r"\bdoubl(?:e|es|ed|ing)\b|\b(?:tripl|trebl|quadrupl)(?:e|es|ed|ing)\
            r"\b(?:third|quarter|fourth|fifth|tenth)s?\s+(?:as\s+much|more|extra|again|higher|lower|less|over|on\s+top)\b"
            r"|\b(?:another|by\s+an?|plus\s+an?|an?\s+extra|add\s+an?)\s+(?:third|quarter|fourth|fifth|tenth)\b|\b(?:same|once|half|as\s+much)\s+(?:again|more|over)\b|"
            r"\bon\s+top\s+of\s+(?:that|it|this|the\s+factor)\b|\banother\s+(?:one\s+)?(?:for|on)\b|\bone\s+more\s+(?:for|on)\b"
-           r"|\bknock(?:ed|s|ing)?[\s-]*downs?\b|\bderat(?:e|ed|es|ing)\b|\b(?:margins?|allowances?|contingency|uplift|surcharge)\b|"
-           r"\b(?:extra|more|something|additional|higher)\s+(?:for|on)\s+(?:the\s+)?[a-z]+")
+           r"|\b(?:extra|more|something|additional|higher)\s+(?:for|on)\s+(?:the\s+)?[a-z]+")
 # after a word of `_SCALES`: it is a kind of joint, a half of the model, or changes a size
 _NO_SCALE = (r"[\s-]*(?:(?:lap|strap|shear|sided?|scarf|vacuum|curved|bag)s?\b|(?:model|symmetry|section|circle)\b|"
              rf"(?:(?:of|the|its|our|my|this|that|each|every|step|patch|ply|hole)\s+)*{_SIZED})")
@@ -42,6 +42,80 @@ _BESIDE = (r"\s*-?\s*(?:of\s+)?(?:(?:more|extra|additional|equal|further|new|bon
 _VALUE_OF = (r"(?:\bpoisson(?:['’]?s)?(?:\s+ratios?)?|\bnu(?:12|21|23)?|ν\w*|\bv(?:12|21|23)|\b[EG](?:1|2|3|x|y|12|13|23|xy)?|\bmodulus|\bmoduli)"
              r"(?:\s*(?:of|is|=|:|about|to))*\s*\Z")
 _TRADE = r"\b(?:FM|EA|AF|IM|AS|HTS|MTM|RTM|Hysol|Redux|Araldite|Toray|Hexply|Cytec|Metlbond|AC|CR|TM|AR)[\s-]?\Z"
+
+
+# A factor or a reduction said with no figure, a share in words and a "one" put on the factor: each is what a number would be there. The rules are
+# those of `lib/numbers-left.ts`, where each is told.
+_WEAKENS = r"(?:reduc|lower|decreas|cut|drop|discount|downgrad|scal|adjust|correct|limit|cap)[a-z]*"
+_HOLDS = r"(?:strengths?|allowables?|capacit(?:y|ies)|propert(?:y|ies)|resistance|toughness)"
+_NAMES = (rf"{SAFETY_NAME}|\bfactor(?:s|ed|ing)?\b|\bknock(?:ed|s|ing)?[\s-]*downs?\b|\bde-?rat(?:e|es|ed|ing|ings)\b|\bdegrad(?:e|es|ed|ing|"
+    r"ation)\b|\bpenali[sz](?:e|es|ed|ing)\b|\bpenalt(?:y|ies)\b|\breductions?\b|\bdiscount(?:s|ed|ing)?\b|\b(?:margins?(?:\s+of\s+safety)?|"
+    r"allowances?|contingency|uplift|surcharge)\b|\bweaken(?:s|ed|ing)?\b|\breserves?\b|\b(?:its|their)\s+own\b(?=\s*(?:[.,;!)]|\Z|(?:for|"
+    rf"on)\b))|\b{_WEAKENS}\s+(?:(?:the|its|our|my|this|that|each|every|all)\s+)*(?:[a-z]+(?:['’]s)?\s+){{0,2}}{_HOLDS}\b|"
+    rf"\b{_HOLDS}\s+(?:(?:is|are|was|were|be|been|being|gets?|has|have|must|should|to|needs?|then|also|only)\s+){{0,4}}(?:{_WEAKENS}|falls?|fell|goes\s+down|sinks?|suffers?|los(?:es?|t))\b")
+_NAMES_NONE = (r"\b(?:no|without|zero|ignor(?:e|es|ing)|neglect(?:s|ing)?|exclud(?:e|es|ing)|(?:do\s+not|don['’]?t|never)\s+(?:use|apply|include|count|"
+    r"add|take|put|need|want|have))\s+(?:(?!and\b|but\b|on\b|for\b|with\b|than\b|forget)[a-z-]+\s+){0,3}\Z")
+_NAMES_ASKED = (r"\b(?:(?:what|which|how)(?:['’]?s)?\s+(?:(?!(?:with|under|including|and|after|before|if|when|given|using|at|hold|holds|carry|load|loads|"
+    r"for|on|has|have|needs?|allowed?)\b)[a-z]+\s+){0,5}|(?:show|give|tell|list|report|print)\s+(?:me|us)\s+(?:(?:the|its|all|each|every|"
+    r"this|that|what|is)\s+)*|any\s+)\Z")
+_SAME_ONE = r"\b(?:the|that|this|same|my|our)\s+(?:same\s+)?\Z"
+_FOR_ANOTHER = (r"\s+(?:on|for|against|to|at|in|of)\s+(?!(?:it|this|that|all|any|every[a-z]*|each\s+answer|the\s+(?:loads?|repair|whole|answers?|"
+    r"questions?))\b)")
+_ANOTHER_ONE = (r"\b(?:higher|bigger|larger|greater|lower|smaller|more|less|own|also|too|separate|different|another|other|others|rais\w+|increas\w+|"
+    r"chang\w+|differ\w*|as\s+well|again|besides|grow\w*|doubl\w+|twice|half|not)\b")
+_OF_A_SIZE = (rf"\s+(?:in|of|to)\s+(?:(?:the|its|our|my|each|every|an?)\s+)*(?:[a-z]+\s+){{0,2}}(?:{_SIZED}|{_COUNTS}|(?:load|pull|tension|"
+    rf"stress(?:es)?|weight|cost|time)\b)|\s+of\s+[0-9.]+\s*(?:{_LENGTHS})")
+_OF_IT = r"(?:(?:the|its|our|my|this|that|each|every|all|an?)\s+)*"
+_SHARED_THING = rf"(?:{_SIZED}|(?:loads?|pull)\b(?!\s+(?:it|the)\b))"
+_SHARE_OF = (rf"\s+of\s+{_OF_IT}(?:(?!strength|capacity|allowable)[a-z]+(?:['’]s)?\s+){{0,2}}{_SHARED_THING}|[\s-]+{_OF_IT}{_SHARED_THING}|"
+    rf"[\s-]*(?:of\s+an?\s+|an?\s+)?(?:{_LENGTHS})")
+_PLACED = r"\b(?:in|at|over|along|within|across|through)\s+(?:(?:the|its)\s+)?(?:(?:first|last|outer|inner|middle|upper|lower|other)\s+)?\Z"
+_OF_A_PLACE = (rf"\s+of\s+{_OF_IT}(?:way|distance|overlap|bond(?:\s?line)?|ledges?|steps?|patch|plate|panel|repair|hole|laminate|joint|edge|span|"
+    r"width)\b(?!\s*(?:['’]s)?\s*(?:strength|capacity|allowable))")
+_PUT_ON = r"(?:\b(?:add(?:s|ed|ing)?|plus|by|another|extra|further|additional)\s+(?:an?\s+|on\s+|another\s+)?|\+\s*)\Z"
+_ONE_ON = r"\s+(?:more|extra|higher|further|additional|on\s+top|up|again|too|as\s+well|also|of\s+(?:its|their)\s+own|apiece|each)\b"
+_OWN_ONE = r"\b(?:separate|second|higher|bigger|larger|greater|stricter|own)\s+\Z"
+_OTHER_ONE = r"\b(?:separate|second|third|different|other|higher|bigger|larger|greater|similar|smaller|lower|own)\s+\Z"
+_ASKS = r"\?\s*\Z|\A\W*(?:(?:and|so|then|but|ok(?:ay)?|now)\W+)*(?:what|which|how|why|when|where|does|do|did|is|are|will|would|can|could|should)\b"
+_SHARE_WORDS = r"(?:(?:an?|one|two|three|four|five|seven|nine)[\s-]+)?(?:thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)"
+_GETS = (r"\b(?:has|have|needs?|gets?|takes?|wants?|carr(?:y|ies)|use|uses|apply|applies|with|include|add|is|requires?|gives?)\s+"
+         r"(?:(?:an?|the|its|their|also|even)\s+)*[a-z]+\s+\Z")
+_ORDERED = (rf"\s+(?:[a-z]+\s+)?(?:{_COUNTS}|(?:rows?|times?|days?|years?|cases?|runs?|tries|try|bay|zone|stage|point|item|part|line|column|question)\b)")
+_ONE_THING = (rf"\s+(?:(?:more|extra|further|additional|other|cover|patch|outer|inner|whole|single|last|small|short|quick)\s+){{0,2}}(?:{_COUNTS}|{_SIZED}|{_LENGTHS}|"
+              r"(?:question|thing|time|try|go|point|check|look|run|case|note|request|answer|sentence|side|repair|patch|day|week|decimal|place|of\s+(?:the|these|those|them|our|my))\b)")
+
+
+def _name_read(name: str, before: str, after: str, text: str) -> bool:
+    """Whether a name of a factor or a reduction needs no question: none is said, it is asked for, it is a size's, or it is the factor counted again."""
+    if _at(_OF_A_SIZE, after) or compiled(_NAMES_NONE).search(before) or compiled(_NAMES_ASKED).search(before):
+        return True
+    if _at(rf"(?:{_WEAKENS}|{_HOLDS})\s", name):
+        return bool(compiled(_ASKS).search(text))  # "would a longer step reduce the strength?" asks
+    return bool(compiled(rf"{SAFETY_NAME}|factor").fullmatch(name) and compiled(_SAME_ONE).search(before) and not _at(_FOR_ANOTHER, after)
+                and not compiled(_ANOTHER_ONE).search(text))
+
+
+def names_factor(sentence: str) -> bool:
+    """Whether a sentence names a factor or a knock-down that needs a question: "no other factor applies" and "keep that factor" name none."""
+    return any(not _name_read(m[0], sentence[max(0, m.start() - _NEAR):m.start()], sentence[m.end():m.end() + _NEAR], sentence)
+               for m in compiled(r"\b(?:factors?|knock-?downs?)\b").finditer(sentence))
+
+
+def _share_read(word: str, before: str, after: str) -> bool:
+    """Whether a share in words has a reader: what it is a share of, or its order, "the third step"."""
+    if _at(_SHARE_OF, after) or (compiled(_PLACED).search(before) and _at(_OF_A_PLACE, after)):
+        return True
+    return not compiled(r"s\Z|\A(?:an?|one)[\s-]+quarter").search(word) and bool(_at(_ORDERED, after))
+
+
+def _one_read(before: str, after: str, text: str) -> bool:
+    """Whether a "one" is not put on the factor: it counts a ply or a step, a question, a repair, or stands for a thing."""
+    put = compiled(_PUT_ON).search(before) and not compiled(r"\bone\s+by\s+\Z").search(before)
+    other = compiled(_OTHER_ONE).search(before) and (_at(r"\s+(?:for|on|against)\b", after) or compiled(_GETS).search(before))
+    own = compiled(_OWN_ONE).search(before) and not compiled(_ASKS).search(text)
+    if not put and not _at(_ONE_ON, after) and not own and not other:
+        return True
+    return bool(_at(_ONE_THING, after) or compiled(rf"\b(?:{_COUNTS}|{_SIZED})[^.,;]*\Z").search(before))
 
 
 def _behind(rest: str) -> str | None:
@@ -59,8 +133,12 @@ def _has_reader(run: Run, text: str) -> bool:
     name, or the load judged. A label ("case 3") is none, and neither is being large."""
     before, after, word = text[max(0, run.start - _NEAR):run.start], text[run.end:run.end + _NEAR], run.text.strip()
     figure, value = bool(re.search("[0-9]", word)), run.value or 0
-    if word.lower() == "one" or (not figure and not compiled(rf"{_WORD}|hundred|thousand|zero|nought|dozen|couple").search(word)):
-        return True  # words of a share alone: `_SCALES`
+    if word.lower() == "one":
+        return _one_read(before, after, text)
+    if compiled(_SHARE_WORDS).fullmatch(word):
+        return _share_read(word, before, after) or bool(_at(_MULTIPLE, after))
+    if not figure and not compiled(rf"{_WORD}|hundred|thousand|zero|nought|dozen|couple").search(word):
+        return True  # "half", "double": `_SCALES`
     if word in ("²", "³") and compiled(r"[a-z]\Z").search(before):  # "N/mm²"
         return True
     span = compiled(r"([0-9.]+)\s*(?:to|-|–|[x×])\s*([0-9.]+)(?:\s*[x×]\s*[0-9.]+)?").fullmatch(word)
@@ -135,13 +213,21 @@ def numbers_left(text: str, used: Sequence[tuple[int, int]] = ()) -> list[Run]:
     for m in compiled(_SCALES).finditer(text):
         after, before = text[m.end():m.end() + _NEAR], text[max(0, m.start() - _NEAR):m.start()]
         if (not free(*m.span()) or any(r.start < m.end() and r.end > m.start() for r in (*left, *figures)) or _at(_NO_SCALE, after)
-                or (m[0].lower() == "half" and _at(_LESS_LOAD, after))):
+                or (m[0].lower() == "half" and (_at(_LESS_LOAD, after) or _share_read(m[0], before, after)))):
             continue
         if compiled("twice|half|double|triple").fullmatch(m[0]) and _at(_MULTIPLE, after) and compiled(_YES_NO).search(text):  # the load judged
-            continue
-        if _at("margin|allowance", m[0]) and compiled(r"\b(?:what|which|how\s+(?:much|big|large))\b[^,.;]*\Z").search(before):  # asked for, and none stated
             continue
         if _at("more", m[0]) and compiled(r"\b(?:tell|say|know|see|learn|read)\b[^,.;]*\Z").search(before):
             continue
         left.append(Run(m.start(), m.end(), m[0], None))
+    for m in compiled(_NAMES).finditer(text):
+        before, after = text[max(0, m.start() - _NEAR):m.start()], text[m.end():m.end() + _NEAR]
+        if free(*m.span()) and not any(r.start < m.end() and r.end > m.start() for r in left) and not _name_read(m[0], before, after, text):
+            left.append(Run(m.start(), m.end(), m[0], None))
     return sorted(left, key=lambda run: run.start)
+
+
+def said_without_figure(run: Run) -> bool:
+    """Whether what is left of a text is a factor, a reduction, a share or a "one" that gives no figure."""
+    word = run.text.strip()
+    return not re.search("[0-9]", word) and bool(compiled(rf"{_SHARE_WORDS}|one|half|{_NAMES}").fullmatch(word))

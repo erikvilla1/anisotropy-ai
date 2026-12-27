@@ -118,7 +118,7 @@ export const spaced = (text: string): string => text.replace(/[\u00a0\u1680\u200
 
 /** Every place a readable text names a factor or a margin with a number beside it. Only a factor of safety is given a value. */
 export function factorPhrases(text: string): FactorPhrase[] {
-  const runs = runsOf(text), found: FactorPhrase[] = [], stops = [...text.matchAll(SENTENCE_END)].map((s) => s.index + 1);
+  const runs = runsOf(text).filter((run) => !(/^one$/i.test(run.text) && /\bthe\s+$/i.test(text.slice(Math.max(0, run.start - 6), run.start)))), found: FactorPhrase[] = [], stops = [...text.matchAll(SENTENCE_END)].map((s) => s.index + 1);
   for (const m of text.matchAll(new RegExp(ANY, "gi"))) {
     const from = m.index, to = from + m[0].length, rest = text.slice(to, to + NEAR);
     const lead = at(AFTER, rest)![0].length, loose = at(String.raw`${AFTER}(?:(?:between|from|less\s+than|below|under|up\s+to|not)\s+)?${AFTER}`, rest)![0].length;
