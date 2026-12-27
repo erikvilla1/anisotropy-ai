@@ -31,6 +31,7 @@ from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _que
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factors_said, numbers_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
+from .scarf_sides import misplaced
 from .scarf_unused import numbers_unused, unused_needs, worked_at
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
@@ -464,7 +465,11 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
     told = next((step["change"] for step in kept if step["tool"] == "describe"), {"stated": [], "whole": False})
     now = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None if told["whole"] else held)
     counted = [n for n in (now, *(value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"])) if n]
+    compared_with = loads
     values = [*told["stated"], *loads]  # as the plan states them and compares them, with what each was worked from
+    if not out.reasons and (elsewhere := misplaced(sentence, told["stated"], compared_with, {} if told["whole"] else table, bool(told["whole"]))):  # a value on a side, or in a way, that its words do not name (amendment 7)
+        out.reasons.append(elsewhere[0])
+        out.asking = elsewhere[1]
     loads = [entry for entry in values if entry["path"].startswith("applied.")]
     worked_into = worked_at(sentence, values, _held(table)) if not out.reasons else {}
     if not out.reasons and not settling() and (unmet := factor_unmet(sentence, counted, held, loads, worked_into)):

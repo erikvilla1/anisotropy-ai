@@ -265,7 +265,8 @@ STRENGTH, FILM = "both.tension_strength", ("adhesive.shear_strength", "45", "MPa
     ("Can a slope of 25 to 1 carry 1200 N/mm?", [SLOPE_25], LOADED), ("Can a slope of 25 to 1 carry 400 MPa?", [SLOPE_25], STRESSED), ("How long must the scarf be to carry 1200 N/mm?", [("scarf.find", "length", None)], LOADED),
     ("Change the adhesive strength from 35 MPa to 45 MPa.", [FILM], HOLDS), ("Raise the strength from 500 MPa to 700 MPa.", [(STRENGTH, "700", "MPa")], HOLDS), ("The strength is 700 MPa, not 500 MPa.", [(STRENGTH, "700", "MPa")], HOLDS),
     ("Make the plate 4 mm instead of 3 mm.", [("both.thickness", "4", "mm")], HOLDS), ("The 3 mm plate becomes 4 mm thick.", [("both.thickness", "4", "mm")], HOLDS), ("Increase the 35 MPa of the adhesive to 45 MPa.", [FILM], HOLDS),
-    ("The load goes from 1200 N/mm to 1100 N/mm.", [("applied.load", "1100", "N/mm")], LOADED), ("Change F2t from 62 MPa to 90 MPa.", [("both.F2t", "90", "MPa")], PLIED)])
+    ("The load goes from 1200 N/mm to 1100 N/mm.", [("applied.load", "1100", "N/mm")], LOADED), ("Change F2t from 62 MPa to 90 MPa.", [("both.F2t", "90", "MPa")], PLIED),
+    ("The patch is 700 MPa, not the 500 MPa of the laminate.", [("patch.tension_strength", "700", "MPa")], HOLDS)])
 def test_a_value_said_again_of_the_thing_that_has_it_and_an_old_value_being_changed_are_not_left_out(words, stated, held):
     assert left(words, *stated, held=held) == []
 
@@ -298,16 +299,16 @@ PLATE_700, F2T_90, PLATE_4 = (STRENGTH, "700", "MPa"), ("both.F2t", "90", "MPa")
     # a value that is another one at another place, in another state or of another part
     ("The strengths change from 500 MPa to 700 MPa along the plate.", PLATE_700, HOLDS), ("The plate's strength increases from 500 MPa to 700 MPa away from the edge.", PLATE_700, HOLDS), ("Increase in strength of the plate from 500 MPa to 700 MPa.", PLATE_700, HOLDS),
     ("The plate's strength is increased from 500 MPa to 700 MPa at the edges.", PLATE_700, HOLDS), ("The 500 MPa of the plate becomes 700 MPa in the thick region.", PLATE_700, HOLDS), ("We go from 500 MPa at one end to 700 MPa at the other.", PLATE_700, HOLDS),
-    ("The plate's strength is 700 MPa, not 500 MPa near the hole.", PLATE_700, HOLDS), ("The patch is 700 MPa, not the 500 MPa of the laminate.", PLATE_700, HOLDS), ("Change the adhesive from 35 MPa hot to 45 MPa cold.", FILM, HOLDS),
+    ("The plate's strength is 700 MPa, not 500 MPa near the hole.", PLATE_700, HOLDS), ("Change the adhesive from 35 MPa hot to 45 MPa cold.", FILM, HOLDS),
     ("The left half was 500 MPa, use 700 MPa.", PLATE_700, HOLDS), ("The plate was 500 MPa near the hole, now 700 MPa.", PLATE_700, HOLDS), ("The plate tapers from 3 mm to 4 mm.", PLATE_4, HOLDS),
     ("The plate's strength is 700 MPa instead of 500 MPa with the grain.", PLATE_700, HOLDS), ("The strength is 700 MPa, not 500 MPa, except at the edge.", PLATE_700, HOLDS), ("You go from 500 MPa to 700 MPa across the plate.", PLATE_700, HOLDS),
     ("The plate's strength is 700 MPa instead of 500 MPa where it is thick.", PLATE_700, HOLDS), ("The plate's strength is 700 MPa rather than 500 MPa as delivered.", PLATE_700, HOLDS), ("We take from 500 MPa to 700 MPa.", PLATE_700, HOLDS),
-    ("The plate's strength is 700 MPa, not 500 MPa, unless it is worn.", PLATE_700, HOLDS), ("The rim was 500 MPa, the rest is now 700 MPa.", PLATE_700, HOLDS), ("The patch was 500 MPa and the plate is now 700 MPa.", PLATE_700, HOLDS),
+    ("The plate's strength is 700 MPa, not 500 MPa, unless it is worn.", PLATE_700, HOLDS), ("The rim was 500 MPa, the rest is now 700 MPa.", PLATE_700, HOLDS), ("The patch was 500 MPa and the plate is now 700 MPa.", ("laminate.tension_strength", "700", "MPa"), HOLDS),
     ("Reduce the load where the plate changes from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Raise the strength, which runs from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Update the plate: 500 MPa to 700 MPa.", PLATE_700, HOLDS),
     # the same told before the numbers
     ("At the pad-up the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("At high strain rates the strength is increased from 500 MPa to 700 MPa.", PLATE_700, HOLDS), ("Next to the bolt the plate is 700 MPa, not 500 MPa.", PLATE_700, HOLDS),
     ("In thin plies F2t is 90 MPa instead of 62 MPa.", F2T_90, PLIED), ("Across the width the load drops from 1200 N/mm to 1100 N/mm.", ("applied.load", "1100", "N/mm"), LOADED),
-    ("By the patch the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("For thick plates the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS), ("If the load is lowered the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS),
+    ("By the doubler the plate is 4 mm instead of 3 mm.", PLATE_4, HOLDS), ("For thick plates the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS), ("If the load is lowered the strength is 700 MPa instead of 500 MPa.", PLATE_700, HOLDS),
     ("The plate's strength is 700 MPa, not 500 MPa, which is at the rim.", PLATE_700, HOLDS), ("The plate is 700 MPa, not 500 MPa, but use the lower.", PLATE_700, HOLDS), ("Yesterday the plate was 500 MPa, now it is 700 MPa.", PLATE_700, HOLDS),
     ("Do not raise the plate's strength from 500 MPa to 700 MPa.", PLATE_700, HOLDS)])
 def test_the_lower_end_of_a_range_and_a_result_of_one_place_or_state_are_no_old_value(words, stated, held):
