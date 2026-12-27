@@ -113,3 +113,29 @@ def test_a_design_is_held_to_what_is_stated():
         design_bolted(skin(layout={}), [{"name": "aluminium", "stated": SHEET}])
     with pytest.raises(ValueError, match="one of its units"):
         design_limits([stated("design.longest", 9, "MPa")], "mm-MPa")
+
+
+def lap(**changes) -> dict:
+    """A lap with its rows left open."""
+    plate = {"thickness": 5.0, "modulus": 70000.0, "tension_strength": 430.0, "bearing_strength": 760.0, "material": "metal"}
+    return {"units": "mm-MPa", "shear": "single", "members": {"inner": dict(plate), "outer": dict(plate)}, "bolt": {"diameter": 6.0, "modulus": 200000.0, "shear_strength": 580.0}, "layout": {"width": 140.0}, "concentration": {"method": "none"}} | changes
+
+
+def test_a_design_carries_a_total_force_wherever_it_is_told():
+    """Bolts of 6 mm at 580 MPa take 16.4 kN each in shear: 38 kN takes three of them, in one row."""
+    limits = design_limits([stated("design.force", 38, "kN")], "mm-MPa")
+    assert limits == {"force": pytest.approx(38000)}
+    asked = design_bolted(lap(), None, limits)
+    assert asked["need"] == {"load": pytest.approx(38000 / 140), "met": True, "any": True, "force": pytest.approx(38000)} and asked["aim"] == "lightest"
+    assert (asked["chosen"]["rows"], asked["chosen"]["across"]) == (1, 3) and asked["chosen"]["load"] * 140 >= 38000
+    told = design_bolted(lap(applied={"force": 38000.0}))
+    per_width = design_bolted(lap(), None, {"load": 38000 / 140})
+    assert told["chosen"] == asked["chosen"] == per_width["chosen"] and told["need"] == {**asked["need"], "load": pytest.approx(38000 / 140)}
+    assert design_bolted(lap())["need"] is None and design_bolted(lap())["aim"] == "strongest"
+    # that the loads are counted on half says no load: the design is still the strongest, on half of the joint
+    double = {"shear": "double", "members": {"inner": lap()["members"]["inner"] | {"thickness": 10.0}, "outer": lap()["members"]["outer"]}}
+    halves, whole = design_bolted(lap(**double, applied={"on": "half"}, stiffness={"method": "whole_joint"})), design_bolted(lap(**double))
+    assert halves["need"] is None and halves["aim"] == "strongest" and halves["chosen"]["load"] == pytest.approx(whole["chosen"]["load"] / 2) and halves["chosen"]["bolts"] == whole["chosen"]["bolts"]
+    assert design_limits([stated("design.force", 10, "kip")], "US") == {"force": pytest.approx(10000)}
+    with pytest.raises(ValueError, match="with its unit"):
+        design_limits([stated("design.force", 10)], "mm-MPa")
