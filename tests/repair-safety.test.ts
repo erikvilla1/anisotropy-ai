@@ -6,7 +6,7 @@ import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, t
 import { readRepairAsk, repairAnswer, sweepTable, sweepTold, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, proseUnder, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
-import { bareNumber, factorLine, factorReply, factorUnsure, NO_FACTOR, NO_OTHER, pickFactorLine, saidFactor, saysFactor, settledAsk, statedFactors, WHICH_FACTOR, withFactorSaid, withoutFactor } from "../lib/repair-safety";
+import { bareNumber, factorLine, factorReply, factorUnsure, NO_FACTOR, NO_OTHER, pickFactorLine, recordOf, saidFactor, saysFactor, settledAsk, statedFactors, WHICH_FACTOR, withFactorSaid, withoutFactor } from "../lib/repair-safety";
 import { readRun } from "../lib/factor-words";
 import { readWorded } from "../lib/numbers";
 import { subjectAnswer } from "../lib/repair-chat";
@@ -339,6 +339,35 @@ test("the messages an answer goes by are the person's own, up to its entry and n
   assert.deepEqual(messagesOf(talk, 4), ["The factor of safety is 2.", "Which load?"]);
   assert.deepEqual(messagesOf(talk).length, 3);
   assert.deepEqual(messagesOf(talk, 9).length, 3);
+});
+
+test("a number that a change or a plan carried out took does not make a later question ask, and one only offered still does", () => {
+  const left = (...entries: object[]) => { // what the page would ask about after a factor of safety of 2, and nothing shown holds the sign
+    const messages = messagesOf([{ id: 1, role: "user", text: "Use a factor of safety of 2." }, ...entries.map((e, i) => ({ id: i + 2, ...e } as { id: number; role: string }))]);
+    const { others, words = [] } = recordOf(statedFactors("", messages));
+    assert.ok(!words.some((w) => w.includes("\u2063")) && !factorLine(statedFactors("", messages)).includes("\u2063"));
+    return others.length ? words : null;
+  };
+  const user = (text: string) => ({ role: "user", text }), change = { action: "set", quantity: "step_length", value: 15 };
+  const preview = (outcome?: string) => ({ role: "assistant", outcome, said: { kind: "preview", heading: "", lines: [], data: { change } } });
+  const size = "Make the step length 15";
+  assert.equal(left(user(size), preview("applied")), null);
+  assert.equal(left(user(size), { role: "card", answers: [], change }), null);
+  for (const outcome of [undefined, "dismissed", "undone"]) assert.deepEqual(left(user(size), preview(outcome)), [size]);
+  assert.deepEqual(left(user(size), { role: "card", answers: [] }), [size]); // a card that follows no change
+  // the number not taken still asks, and one said twice may be meant for two things
+  assert.deepEqual(left(user(`${size}. The bond needs 3.`), preview("applied")), ["The bond needs 3"]);
+  assert.equal(left(user(`${size}. For the bond 15.`), preview("applied"))?.length, 2);
+  assert.ok(left(user("Make it 3 steps, and 3 for the bond."), { role: "card", answers: [], change: { action: "set_steps", count: 3 } }));
+  // a plan takes what its steps state once it is approved, and never what a step only quotes
+  const plan = (ask: string, stage: string, stated: object[]) => ({ role: "plan", flow: { stage, answers: {}, plan: { ask, state: "ready", steps: [{ n: 1, tool: "describe", state: "planned", quote: ask, change: { action: "describe", stated } },
+    { n: 2, tool: "answer", state: "planned", quote: ask, change: { form: "number" } }] } } });
+  const sizes = "The bondline is 0.2, and the damage is 25 across.", stated = [{ path: "adhesive.thickness", value: 0.2 }, { path: "damage.diameter", value: 25 }];
+  assert.equal(left(user(sizes), plan(sizes, "approved", stated)), null);
+  assert.ok(left(user(sizes), plan(sizes, "proposed", stated)));
+  assert.equal(left(user("The bondline is 0.2."), { role: "ask", ask: "", text: "The damage?" }, user("25"), plan("The bondline is 0.2. 25", "approved", stated)), null);
+  assert.deepEqual(left(user("The customer wants 3 on the bond, what is the load?"), plan("The customer wants 3 on the bond, what is the load?", "approved", [])), ["The customer wants 3 on the bond, what is the load"]);
+  assert.ok(left(user("A couple of steps and 2.5 on the bond."), plan("A couple of steps and 2.5 on the bond.", "approved", [{ path: "steps.count", value: 2.5 }])));
 });
 
 test("a question that says no factor of safety is wanted is read as the question it is", () => {

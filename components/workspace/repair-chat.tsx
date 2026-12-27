@@ -14,9 +14,10 @@ import { repairFoundPreview, repairSearchLines, type RepairFound, type RepairSea
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, sweepTold, routeRepairAsk, subjectAnswer,
-  type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
+  type RepairAsk, type RepairChange, type RepairChangePreview, type RepairHeld, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
 } from "@/lib/repair-chat";
 import { askUnsure, factorReply, factorUnsure, recordOf, saidFactor, saysNotFactor, settledAsk, statedFactors, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
+import { readable } from "@/lib/factor-words";
 import { factorAsked, messagesOf, planAsksFactor, repliedTo } from "@/lib/repair-factor";
 import { RunNote, withFactorWorked } from "./repair-run-factor";
 import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, withStated, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
@@ -73,8 +74,8 @@ type Entry =
    * conversation, where it is worked at once and answered as part of the talk (ADR-0136 amendment 10) */
   | { id: number; role: "plan"; said: string; flow: KindFlow; talk?: boolean }
   /** answers given in the conversation with what they were worked with (amendment 10), drawn from that whatever the repair is now; `read`,
-   * the change it follows, and `was`, the repair before it, for Undo */
-  | { id: number; role: "card"; answers: RepairCardAnswer[]; worked: RepairWorked; prose?: PlanAnswer["prose"]; read?: string[]; was?: RepairDescription }
+   * the change it follows, `was`, the repair before it, for Undo, and `change`, what the message was read as */
+  | { id: number; role: "card"; answers: RepairCardAnswer[]; worked: RepairWorked; prose?: PlanAnswer["prose"]; read?: string[]; was?: RepairDescription; change?: RepairChange }
   /** a question our own pages answer, with no value of this repair in it */
   | { id: number; role: "explained"; question: string; prose: NonNullable<PlanAnswer["prose"]> }
   /** values asked for by the page itself, for the sentence `ask` the next message completes */
@@ -129,7 +130,7 @@ function questionsBefore(entries: Entry[]): string[] {
 /** Whether the page shows its conversation now, as its address says. */
 const talking = (): boolean => typeof window !== "undefined" && showsChat(window.location.search);
 /** Questions to answer on the repair as it is, once it is worked; after a change, what was changed and the repair before it. */
-type Due = { questions: { question: string; form: RepairForm }[]; read?: string[]; was?: { repair: RepairDescription; report: RepairReport | null } };
+type Due = { questions: { question: string; form: RepairForm }[]; read?: string[]; was?: { repair: RepairDescription; report: RepairReport | null }; change?: RepairChange };
 
 /** What is under way while the engine works what a factor of safety allows. */
 const WITH_FACTOR = "Working the loads with the factor of safety";
@@ -323,7 +324,7 @@ export function RepairChat() {
       return true;
     }
     // a value the page asked for, or one that follows a change of a size with no factor in it, is that value
-    const messages = messagesOf(entries), prior = messages.at(-1) ?? "", values = (to?.role === "ask" || to?.role === "assistant" && to.said.kind === "ask") && asked === undefined
+    const messages = messagesOf(entries), prior = readable(messages.at(-1) ?? ""), values = (to?.role === "ask" || to?.role === "assistant" && to.said.kind === "ask") && asked === undefined
       || saidFactor(prior) === undefined && readRepairAsk(prior, kindOf(repair)).route === "repair-change";
     const unsure = values ? null : factorUnsure(message, messages);
     if (!unsure) return false;
@@ -345,10 +346,10 @@ export function RepairChat() {
       return true;
     }
     if (ask.route === "repair-change" && ask.change && apiBaseUrl) {
-      const was = { repair: live.current.repair, report: live.current.held.report };
+      const was = { repair: live.current.repair, report: live.current.held.report }, { change } = ask;
       say({ id: nextId(), role: "user", text: message });
       setFinding("Working the repair as changed");
-      previewRepairChange(apiBaseUrl, was.repair, ask.change).then((preview) => { replace(preview.repair); dueAgain({ read: [preview.words], was }); })
+      previewRepairChange(apiBaseUrl, was.repair, change).then((preview) => { replace(preview.repair); dueAgain({ read: [preview.words], was, change }); })
         .catch((error) => say({ id: nextId(), role: "problem", title: "Not changed", text: error instanceof StudioError ? error.message : "The change could not be worked. Try again." }))
         .finally(() => setFinding(null));
       return true;
@@ -626,7 +627,7 @@ export function RepairChat() {
       const found = due.questions.map((d, k) => questionAnswered(d.question, d.form, counted[k], messages)), answers = saidOnce(found.flatMap((f) => (isCard(f.found) ? [f.found] : [])), (a) => a.heading);
       const said = found.map((f) => f.found).find((f) => !isCard(f)), was = due.was && answers.length ? beforeSaid(due.was.report, answer.report, answers[0].asks, answers[0].counted) : null;
       if (was) answers[0] = { ...answers[0], lines: [...answers[0].lines, was] };
-      const card = (prose?: PlanAnswer["prose"]) => { setFinding(null); say(answers.length ? { id: nextId(), role: "card", answers, worked: repairWorked(answer, held.slice), prose, read: due.read, was: due.was?.repair }
+      const card = (prose?: PlanAnswer["prose"]) => { setFinding(null); say(answers.length ? { id: nextId(), role: "card", answers, worked: repairWorked(answer, held.slice), prose, read: due.read, was: due.was?.repair, change: due.change }
         : { id: nextId(), role: "assistant", message: due.questions[0]?.question ?? "", said: said as RepairSaid }); };
       const why = due.questions.find((_, k) => found[k].explains);
       if (!why) { card(); return; }

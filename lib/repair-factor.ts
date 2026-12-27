@@ -4,7 +4,7 @@ import { carriedData, elasticLimit, shown, unitText } from "./repair";
 import type { KeptEntry } from "./conversation";
 import { answersGiven, type KindFlow } from "./plan-kinds";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
-import { markTaken } from "./factor-words";
+import { markTaken, numbersLeft, readable, runsOf, spaced } from "./factor-words";
 import { countedLine, factorLine, factorReply, recordOf, saysNotFactor, WHICH_FACTOR, type FactorSaid } from "./repair-safety";
 
 /** A load held against the factor, as `POST /v1/repairs/safety` answers it. */
@@ -13,7 +13,8 @@ export type RepairSafety = { factor: number; stated: number | null; loads: Recor
 type Reached = { name: string; load: number; at: string };
 
 /** An entry of a repair's talk, as far as the factor of safety goes by it. */
-type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown; kept?: unknown };
+type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown; kept?: unknown;
+  outcome?: string; change?: unknown; flows?: unknown };
 /** An entry kept in the words it had (an older form, or another page's): who said it, and what it said. */
 function keptWords(entry: TalkEntry | undefined): { role: string; text: string } | null {
   if (entry?.role !== "kept") return null;
@@ -41,20 +42,57 @@ export function planAsksFactor(entry: TalkEntry | undefined): boolean {
 }
 /** The entry a message replies to: the last one before it that is no warning of the page's own checks. */
 export const repliedTo = <E extends TalkEntry>(entries: readonly E[]): E | undefined => entries.findLast((e) => !(e.role === "assistant" && (e.said as RepairSaid).kind === "checks"));
+/** The numbers a change or a plan that was carried out took, as the page holds what it did and never from a step's quote: the values, and the
+ * counts of steps or plies, which are looked for only beside a word of one. A preview not applied, or undone on its card, took none. */
+type Took = { values: number[]; counts: number[]; /** the sentence worked, where it joins more than one message */ of?: string };
+function tookOf(entry: TalkEntry): Took {
+  const took: Took = { values: [], counts: [] }, number = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+  const add = (change: unknown) => {
+    const { value, count, stated } = (change ?? {}) as { value?: unknown; count?: unknown; stated?: { path?: string; value?: unknown }[] };
+    if (number(value)) took.values.push(value);
+    if (number(count)) took.counts.push(count);
+    for (const s of stated ?? []) if (number(s.value) && !s.path?.endsWith(".layup")) (/^steps\.(?:count|plies)$/.test(s.path ?? "") ? took.counts : took.values).push(s.value);
+  };
+  const flow = (f: KindFlow) => { if (f.stage === "approved") for (const step of f.plan.steps) if (CHANGES.has(step.tool) && step.state !== "failed" && step.state !== "skipped") add(step.change); };
+  if (entry.role === "assistant" && entry.outcome === "applied") add((entry.said as RepairSaid).data.change);
+  if (entry.role === "card") add(entry.change);
+  if (entry.role === "plan") { flow(entry.flow as KindFlow); took.of = (entry.flow as Partial<KindFlow>).plan?.ask; }
+  if (entry.role === "request") { for (const f of Object.values((entry.flows ?? {}) as Record<number, KindFlow>)) flow(f); took.of = (entry.request as { ask?: string }).ask; }
+  return took;
+}
+/** The steps of a plan that change the repair by a number the sentence states. */
+const CHANGES: ReadonlySet<string> = new Set(["describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps"]);
+const COUNTED_BY = /\b(?:steps?|pl(?:y|ies)|layers?|stages?|of\s+them)\b/i;
+/** The messages with each number a change took marked as taken (`markTaken`). A number the messages hold twice may be meant for two things, so
+ * neither is marked, and the page asks. */
+function markTook(messages: string[], at: readonly number[], { values, counts }: Took): void {
+  if (!values.length && !counts.length) return;
+  const held = at.map((n) => { const text = spaced(messages[n]), runs = [...runsOf(text)]; for (const r of numbersLeft(text)) if (!runs.some((o) => o.start < r.end && o.end > r.start)) runs.push(r); return runs; });
+  const once = (value: number) => held.flat().filter((run) => run.value === value).length === 1;
+  for (const n of at) {
+    const text = spaced(messages[n]);
+    messages[n] = markTaken(text, (run) => run.value !== null && once(run.value) && (values.includes(run.value)
+      || (counts.includes(run.value) && COUNTED_BY.test(`${/(?:[^,.;\n](?!\band\b))*$/i.exec(text.slice(0, run.start))![0]}${/^(?:(?!\band\b)[^,.;\n])*/i.exec(text.slice(run.end))![0]}`))));
+  }
+}
 /** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.
  * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. A message that got no
- * answer counts too, and so does one kept only in its words. "No" to "Is 3 the factor of safety?" settles that 3: it is marked as taken, so
- * that no later question asks about it again. */
+ * answer counts too, and so does one kept only in its words. "No" to "Is 3 the factor of safety?" settles that 3, and a change or a plan
+ * carried out has read the numbers it took: each is marked as taken, so that no later question asks about it again. */
 export function messagesOf(entries: readonly TalkEntry[], id?: number): string[] {
   const at = id === undefined ? -1 : entries.findIndex((e) => e.id === id), upTo = at < 0 ? entries : entries.slice(0, at);
-  const messages: string[] = [];
+  const messages: string[] = [], own: boolean[] = []; // whether each is in the person's words, and no reply said in full
   upTo.forEach((e, i) => {
     const kept = keptWords(e), text = kept ? (kept.role === "user" ? kept.text : "") : e.role === "user" ? e.text : "";
-    if (!text) return;
+    if (!text) {
+      const took = tookOf(e), last = messages.length - 1, of = took.of === undefined ? "" : spaced(took.of);
+      markTook(messages, messages.flatMap((m, n) => (own[n] && (n === last || (of && of.includes(readable(m).trim()))) ? [n] : [])), took);
+      return;
+    }
     const asked = factorAsked(repliedTo(upTo.slice(0, i)));
     const said = asked === undefined ? null : factorReply(asked, text), before = messages.length - 1;
     if (typeof asked === "number" && said === null && before >= 0 && saysNotFactor(text)) messages[before] = markTaken(messages[before], (run) => run.value === asked);
-    messages.push(said ?? text);
+    messages.push(said ?? text); own.push(said === null);
   });
   return messages;
 }
