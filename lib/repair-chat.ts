@@ -1331,7 +1331,8 @@ function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): Repai
   const text = [answer.heading, ...answer.lines], load = text.some((line) => /\bat -?\d/.test(line) || (ask.route === "repair-reference" && /\d (?:k?N|lbf|kips?)\/(?:mm|m|in)\b/.test(line)));
   const gives = ask.route === "repair-reference" || answer.kind === "none" || ask.topic === "peel" ? load && ask.topic !== null && REACHES.has(ask.topic) : REACHES.has(ask.topic);
   const stated = ask.safety !== undefined && answer.kind !== "none" && ask.route === "repair-result";
-  if (!gives && !stated) return answer;
+  const stress = ask.route === "repair-result" && ask.topic === "shear" && answer.kind === "result"; // a stress at the load stated is held against a strength too
+  if (!gives && !stated && !stress) return answer;
   if (ask.safety === undefined) return { ...answer, lines: withFactorLine(answer.lines, null) };
   if (gives && ask.route === "repair-result" && LOADS.has(ask.topic) && recordOf(ask.safety).unread) return said("ask", WHICH_FACTOR, whichFactor(ask.safety), { factor: null });
   const judged = typeof answer.data.judged === "string" && recordOf(ask.safety).counts !== undefined ? answer.data.judged : null;

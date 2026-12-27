@@ -1,7 +1,7 @@
 /** The factor of safety under a repair's loads (ADR-0136 amendment 14): which one an answer counts, or that it counts none. Every load the
  * repair's page gives is the load itself, so each stands beside `NO_FACTOR` until a factor is counted, and a wording not read here is still
  * seen. Pure: it reads words and says them, and computes nothing. */
-import { factorPhrases, numberApart, readable, runsOf, SAFETY_NAME } from "./factor-words";
+import { factorPhrases, numbersLeft, readable, runsOf, SAFETY_NAME, spaced, TAKEN } from "./factor-words";
 
 export const NO_FACTOR = "No factor of safety is applied.";
 /** The factor a message states, as a number; "named" where it names one, or more than one, that is not read; undefined where it names none. */
@@ -31,6 +31,11 @@ export function factorInFigures(message: string): string {
 
 /** The factor a message states (`factorPhrases` holds the rule): named, and not counted, where it names more than one factor or margin. */
 export function saidFactor(message: string): SaidFactor {
+  const read = namedIn(message);
+  return typeof read === "number" && settledIn(readable(message)) === undefined && leftIn([message], read).length ? "named" : read;
+}
+/** The factor a message names in its own words, before the numbers beside it are accounted for (`leftIn`). */
+function namedIn(message: string): SaidFactor {
   const settled = settledIn(readable(message));
   if (settled !== undefined) return settled ?? undefined;
   const text = readable(message).replace(NONE, " ").replace(ASKED, " ");
@@ -41,6 +46,36 @@ export function saidFactor(message: string): SaidFactor {
   if (NAMED.test(beside) || /\b(?:factors?|knock-?downs?)\b/i.test(beside)) return "named";
   return beside.split(SENTENCES).some((sentence) => bareNumber(sentence) !== null) ? "named" : own.value!; // "a factor of safety of 2... I mean 3"
 }
+
+/** Words beside a number that is the factor's own again, which put it on once more or change it. */
+const AGAIN = /\b(?:multipl\w+|times|again|another|also|too|each|more|extra|plus|add|both|top|well|then)\b|[x×*+]/i;
+/** Every number, and every word that scales, that nothing reads from the sentence that states the factor `counts` to the end of `messages`, in
+ * the person's own words: that sentence, or the part of it that holds the number where it states the factor or is long. A sentence that
+ * settles the factor, or a message that states it and nothing else, ends what stands before it. */
+function leftIn(messages: readonly string[], counts: number): string[] {
+  const settles = (message: string) => settledIn(readable(message)) !== undefined, alone = (message: string) => /[0-9]/.test(message) && stated(message).length > 0 && !askedWords(message);
+  const from = Math.max(0, messages.findLastIndex((message) => settles(message) || alone(message))), found: string[] = [];
+  let counting = false;
+  for (const message of messages.slice(from)) {
+    if (settles(message)) { counting = true; continue; }
+    for (const sentence of spaced(message).split(SENTENCES)) {
+      const phrases = factorPhrases(sentence).filter((phrase) => phrase.value !== null);
+      counting ||= phrases.some((phrase) => phrase.value === counts);
+      if (!counting) continue;
+      for (const run of numbersLeft(sentence, phrases)) {
+        if (run.value === counts && !AGAIN.test(phrases.reduceRight((text, p) => `${text.slice(0, p.start)} ${text.slice(p.end)}`, sentence))) continue; // the factor itself, said again
+        const starts = [0, ...[...sentence.slice(0, run.start).matchAll(/[,;]\s|\s[-–—]\s/g)].map((m) => m.index + m[0].length), ...phrases.filter((p) => p.end <= run.start).map((p) => p.end)];
+        const ends = [sentence.length, ...[...sentence.slice(run.end).matchAll(/[,;](?=\s)|\s[-–—]\s/g)].map((m) => run.end + m.index), ...phrases.filter((p) => p.start >= run.end).map((p) => p.start)];
+        const end = Math.min(...ends), part = sentence.slice(Math.max(...starts), end), words = phrases.length || sentence.length > QUOTED ? (phrases.some((p) => p.start === end) ? part.replace(LEAD, "") : part) : sentence;
+        found.push(words.split(TAKEN).join("").replace(/^[\s.,;:!?]+|[\s.,;:?!]+$/g, ""));
+      }
+    }
+  }
+  return [...new Set(found.map((said) => (said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`)))];
+}
+/** The factors a message states with their number, and whether it says anything beside them. */
+const stated = (message: string) => counted(readable(message));
+const askedWords = (message: string): boolean => /[0-9]/.test(withoutFactor(message)) || !(withoutFactor(message).toLowerCase().match(/\w+/g) ?? []).every((word) => ONLY.has(word));
 
 const LEAD = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?$`, "i");
 /** The message without its factors and margins, so that no figure or word of theirs is read as a load, a size, a count or a multiple. */
@@ -144,18 +179,18 @@ const QUOTED = 90;
 /** Every factor or margin a message names that is not read, in its own words: from its number or its name to the end of the sentence. */
 export function unreadWords(message: string): string[] {
   if (settledIn(readable(message)) !== undefined) return [];
-  const sentences = readable(message).split(SENTENCES), each = sentences.filter((s) => saidFactor(s) === "named");
-  return (sentences.some((s) => saidFactor(s) !== undefined) || saidFactor(message) !== "named" ? each : [readable(message)]).map((sentence) => {
+  const sentences = readable(message).split(SENTENCES), each = sentences.filter((s) => namedIn(s) === "named");
+  return (sentences.some((s) => namedIn(s) !== undefined) || namedIn(message) !== "named" ? each : [readable(message)]).map((sentence) => {
     const text = sentence.replace(ASKED, (all) => " ".repeat(all.length)), names = [text.search(NAMED), text.search(/\b(?:factors?|knock-?downs?)\b/i), ...factorPhrases(text).map((p) => p.start)].filter((at) => at >= 0);
     const said = sentence.slice(Math.min(sentence.length, ...names)).replace(/[\s.,;:?!]+$/, "");
     return said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`;
-  }).filter((said) => said !== "");
+  }).concat(stated(message).length ? leftIn([message], stated(message)[0].value!) : []).filter((said, i, all) => said !== "" && !all.some((other, j) => j !== i && other.includes(said) && (other !== said || j < i)));
 }
 /** The one factor a message states, said once or more; null where it states none, or more than one. */
 function factorOf(message: string): number | null {
   const whole = saidFactor(message), each = factorsIn(message);
   // a sentence that is a bare number may change it: "a factor of safety of 2. No, 3."; so may a number beside no factor of its own: "of 2; for the bond 3"
-  return typeof whole === "number" ? whole : whole === "named" && typeof each[0] === "number" && each.every((f) => f === each[0]) && !message.split(SENTENCES).some((s) => bareNumber(s) || (saidFactor(s) === undefined && numberApart(readable(s)))) ? each[0] : null;
+  return typeof whole === "number" ? whole : whole === "named" && typeof each[0] === "number" && each.every((f) => f === each[0]) && !message.split(SENTENCES).some((s) => bareNumber(s)) && !leftIn([message], each[0]).length ? each[0] : null;
 }
 /** What a message says of the factor that counts: one, "named" where it is not read, null where none applies, undefined where it says nothing. */
 function saysOf(message: string): number | "named" | null | undefined {
@@ -175,6 +210,8 @@ export function statedFactors(own: string, talk: readonly string[]): FactorSaid 
   for (const message of messages.slice(from)) { const says = saysOf(message); if (says !== undefined) last = says; }
   const words = [...new Set(messages.flatMap(unreadWords))], quoted = words.length ? { words } : {};
   if (last === "named") return { others: all.length ? all : ["named"], ...quoted, unread: true };
+  const left = typeof last === "number" ? leftIn(messages, last) : [];
+  if (left.length) return { others: all.includes("named") ? all : [...all, "named"], words: [...new Set([...words, ...left])], unread: true };
   if (typeof last === "number") { const at = all.lastIndexOf(last); return { counts: last, others: all.filter((_, i) => i !== at), ...quoted }; }
   return all.length ? { others: all, ...quoted } : undefined;
 }
@@ -188,8 +225,9 @@ export const NO_OTHER = "No other factor is counted.";
 export const WHICH_FACTOR = "Which factor of safety?";
 export const NOT_ONE_FACTOR = "The factor or the margin you name is not read as one factor of safety.";
 export function whichFactor(factor: FactorSaid): string[] {
-  const read = [...new Set(recordOf(factor).others.filter((f): f is number => typeof f === "number"))].map(print);
+  const { words = [] } = recordOf(factor), read = [...new Set(recordOf(factor).others.filter((f): f is number => typeof f === "number"))].map(print);
   return [`${NOT_ONE_FACTOR} State it as one number, “a factor of safety of 2”, or write “no factor of safety”.`,
+    ...(words.length ? [`Stated and not counted: ${words.map((w) => `“${w}”`).join("; ")}.`] : []),
     ...(read.length ? [`You also stated ${read.length > 1 ? `${read.slice(0, -1).join(", ")} and ` : ""}${read.at(-1)}, which ${read.length > 1 ? "are" : "is"} not counted until you say.`] : [])];
 }
 /** The sentences on what was stated and is not counted, or counted once; empty where there is nothing of it. */
