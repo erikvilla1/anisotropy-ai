@@ -9,7 +9,6 @@ import { EXAMPLE_PART, SECOND_RUNNING, partPeakSpot, partSpot, partVerdict, resu
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
-import { keepUnits } from "@/lib/number-format";
 import { inchesFirst } from "@/lib/part-inches";
 import { apartWords, damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, notSince, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
 import { changesOf, loadsBefore } from "@/lib/part-changes";
@@ -311,7 +310,7 @@ export function PartStage() {
           : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} asks stale={applied === design?.job_id ? stale : designedOn !== null && designedOn !== JSON.stringify(setup)} />
           : result ? <CardVerdictLine verdict={partVerdict(result, map, units)} asks stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
-            <span>{keepUnits(inchesFirst(capital(map.kind.says), inches))}.</span></p>}
+            <span>{inchesFirst(capital(map.kind.says), inches)}.</span></p>}
         {answered && damage ? <DamageCard result={answered} said={damage.said} before={loadsBefore(changesOf(runs), damage.job.job_id)} />
           : repaired ? <RepairCard repair={repaired} map={map} />
           : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />

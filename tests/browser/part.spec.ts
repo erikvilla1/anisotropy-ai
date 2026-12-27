@@ -1399,7 +1399,9 @@ const relaid = (solves: boolean) => {
     steps: steps.map((s) => ({ ...s, state: s.tool === "solve" ? "planned" : "done" })) } } };
 };
 const DAMAGED_KN = kN(DAMAGE_STATES[1].carries.factor);
-async function damagedThen(page: Page, next: { plan: { ask: string }; approval: Record<string, unknown> }, last?: { plan: unknown; approval: Record<string, unknown> }, keep?: (page: Page) => Promise<unknown>) {
+const REFUSED = "The patch does not fit on the wall.";
+/** The damage worked, then a second plan approved. `refused`: the run that a change of the plies starts by itself (amendment 8) is refused, so the change stays unsolved. */
+async function damagedThen(page: Page, next: { plan: { ask: string }; approval: Record<string, unknown>; refused?: boolean }, last?: { plan: unknown; approval: Record<string, unknown> }, keep?: (page: Page) => Promise<unknown>) {
   const asked = await api(page, DAMAGED_PANEL, [DAMAGE_PLAN, next.plan, ...(last ? [last.plan] : [])], [DAMAGE_APPROVAL, next.approval, ...(last ? [last.approval] : [])],
     PANEL.polls, undefined, undefined, { polls: DAMAGE.polls, fields: DAMAGE.fields });
   if (keep) await keep(page);
@@ -1409,14 +1411,17 @@ async function damagedThen(page: Page, next: { plan: { ask: string }; approval: 
   await page.getByTestId("plan-approve").click();
   await expect(page.getByTestId("part-damage-answer")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN);
+  if (next.refused) await page.route("**/v1/part-damages", (route) => route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: { state: "refused", problem: REFUSED, check: null } }) }));
   await say(page, next.plan.ask);
+  if (next.refused) await expect(page.getByTestId("part-damage-again")).toBeVisible();
   await page.getByTestId("plan-approve").click();
   await expect.poll(() => asked.approvals.length).toBe(2);
+  if (next.refused) { await expect(page.getByTestId("part-damage-refused")).toContainText(REFUSED); await page.unroute("**/v1/part-damages"); }
   return asked;
 }
 
 test("a damaged part whose layup changed shows none of the old loads as its own: the card, the model, the tree and the details wait for a new solve, and the old answer says it is old (ADR-0237 amendment 1)", async ({ page }) => {
-  const next = relaid(false);
+  const next = { ...relaid(false), refused: true };
   const again = { plan: { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000004", ask: "Work the damage again" }, approval: { ...DAMAGE_APPROVAL, setup: RELAID } };
   const asked = await damagedThen(page, next, again);
   if (process.env.PART_SHOTS) await page.screenshot({ path: `${process.env.PART_SHOTS}/damage-layup-changed.png` });
@@ -1447,6 +1452,18 @@ test("a damaged part whose layup changed shows none of the old loads as its own:
   await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
   await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);
   await expect(page.getByTestId("part-damage-views")).toBeVisible();
+});
+
+test("a new material works the damaged part again by itself, once, as the plan said before it was approved (ADR-0237 amendment 8)", async ({ page }) => {
+  const asked = await damagedThen(page, relaid(false));
+  await expect.poll(() => asked.damages.length).toBe(2);
+  expect(asked.damages[1]).toEqual({ ...asked.damages[0], setup: RELAID }); // the same damage and patch on the new plies, no value added
+  await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);
+  await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
+  await expect(page.getByTestId("part-damage-answer")).toHaveCount(2);
+  await expect(page.getByTestId("part-damage-again")).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  expect(asked.damages).toHaveLength(2);
 });
 
 test("a reload brings back the damage, the patch and their answer, and a sentence then changes them (ADR-0237 amendment 2)", async ({ page }) => {
@@ -1516,7 +1533,7 @@ test("a reload brings back the damage, the patch and their answer, and a sentenc
 for (const solves of [false, true]) {
   test(`a reload after ${solves ? "a plain solve of" : "a new material on"} a damaged part still says what the page said before it (ADR-0237 amendment 2)`, async ({ page }) => {
     let kept!: Awaited<ReturnType<typeof keeping>>;
-    await damagedThen(page, relaid(solves), undefined, async (on) => { kept = await keeping(on); });
+    await damagedThen(page, { ...relaid(solves), refused: !solves }, undefined, async (on) => { kept = await keeping(on); });
     const id = new URL(page.url()).searchParams.get("project")!;
     const said = page.getByTestId("part-damage-stands");
     await expect(said).toBeVisible({ timeout: 30_000 });

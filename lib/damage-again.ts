@@ -3,9 +3,9 @@
  * with the approval that made the change. The plan says so before it is approved. Pure, so `tests/damage-again.test.ts` holds it.
  */
 import type { Stage } from "./agent-requests";
-import type { DamageApart } from "./part-damage";
+import { changedSince, type DamageApart, type DamageSaid } from "./part-damage";
 import type { RunRead } from "./part-changes";
-import type { Plan } from "./studio-api";
+import type { PartSetup, Plan } from "./studio-api";
 
 /** The steps that only change the plies, and the check of the setup they leave. A plan with any other step is left as it is. */
 const PLIES: ReadonlySet<string> = new Set(["layup", "material", "add_plies", "change_material"]);
@@ -27,4 +27,12 @@ export function worksAgain(plan: Plan, stages: readonly Stage[] | null, n: numbe
   // a later stage already planned with a step of another kind holds what is run after it
   if (stages.some((s) => s.plan && s.plan.steps.some((step) => !PLIES.has(step.tool) && step.tool !== "check"))) return null;
   return stages.at(-1)!.n === n ? "last" : "later";
+}
+
+/** How the loads of a new run are said where no sentence of this conversation gives a unit or a load, as after a reload: as the last run's
+ * were, its reference load only while the part is still loaded as that run was; the unit of the part's own words where nothing ran. */
+export function saidBefore(runs: readonly Pick<RunRead, "inches" | "reference" | "setup">[], setup: PartSetup, inches: boolean): DamageSaid {
+  const last = runs.at(-1);
+  if (!last) return { reference: null, inches };
+  return { reference: (changedSince(last.setup, setup) ?? "").includes("loads") ? null : last.reference, inches: last.inches };
 }

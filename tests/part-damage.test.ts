@@ -82,6 +82,9 @@ test("the loads are said in the engineer's own units: the sentence's inches and 
   for (const not of ["a 24 mm hole in the middle", "put 2 in the wall", "4 plies in from side A", "clamped at x = 0 in the plan"]) assert.equal(saysInches(not), false, not);
   const follow = readPlanOutput({ ...fixture("planner/part-plan-damage"), ask: "Use 3 steps of 0.25 in", steps: fixture("planner/part-plan-damage").steps.slice(3) });
   assert.deepEqual(damageSaidIn([PROPOSED, follow]), { reference: SAID.reference, inches: true }, "a follow-up keeps the load of the plan before and takes the units it writes");
+  const again = { ask: "Work the damaged panel and its patch again", steps: [{ change: null }] };
+  assert.deepEqual(damageSaidIn([again], IN_POUNDS), IN_POUNDS, "after a reload a sentence with no unit is said as the last run was");
+  assert.equal(damageSaidIn([{ ...again, ask: "Make the patch 300 mm across" }], IN_POUNDS).inches, false);
 });
 
 test("the three states stand side by side, each number the answer's own", () => {
@@ -246,7 +249,8 @@ test("what changed since a damaged part was worked is named by what of the setup
   assert.equal(changedSince(HELD, { ...HELD, probes: [{ id: "P1", wall: "W1", at_mm: [1, 2, 0] }] }), null);
   assert.equal(changedSince(HELD, plied({ material: "as4-8552" })), "material");
   assert.equal(changedSince(HELD, plied({ thickness_mm: 0.2 })), "layup");
-  assert.equal(changedSince(HELD, { ...HELD, regions: HELD.regions.map((r) => ({ ...r, plies: [...r.plies, r.plies[0]] })) }), "material and layup");
+  assert.equal(changedSince(HELD, { ...HELD, regions: HELD.regions.map((r) => ({ ...r, plies: [...r.plies, r.plies[0]] })) }), "layup", "a ply more of the same material is no other material");
+  assert.equal(changedSince(HELD, { ...HELD, regions: HELD.regions.map((r) => ({ ...r, plies: [...r.plies, { ...r.plies[0], material: "as4-8552" }] })) }), "material and layup");
   assert.equal(changedSince(HELD, { ...HELD, supports: [], loads: [] }), "supports and loads");
   assert.equal(changedSince(HELD, { ...HELD, criterion: "tsai_wu" }), "failure criterion");
   assert.equal(changedSince(HELD, { ...HELD, temperature_C: 80 }), "setup", "a value nobody named here still counts");

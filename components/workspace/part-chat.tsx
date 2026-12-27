@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { inchesFirst } from "@/lib/part-inches";
-import { keepUnits } from "@/lib/number-format";
-import { damageWorked, worksAgain } from "@/lib/damage-again";
+import { damageWorked, saidBefore, worksAgain } from "@/lib/damage-again";
 import { changedSince, damageSaidIn, readDamageAsk } from "@/lib/part-damage";
 import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, unreadWords, type AgentRequest, type OpenedPage } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
@@ -121,9 +120,9 @@ export function PartChat() {
   }, [openFile]);
   // the request whose shape stage was just drawn: its conversation is kept as the drawn part's map arrives, and it goes on from there
   const drawnFor = useRef<{ id: number; request: AgentRequest } | null>(null);
-  const live = useRef({ entries, map, setup, kept_as, modelDesign, file, damaged, worked: false });
+  const live = useRef({ entries, map, setup, kept_as, modelDesign, file, damaged, worked: false, runs, inches });
   const worked = damageWorked(runs, damageApart);
-  live.current = { entries, map, setup, kept_as, modelDesign, file, damaged, worked };
+  live.current = { entries, map, setup, kept_as, modelDesign, file, damaged, worked, runs, inches };
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
@@ -388,7 +387,7 @@ export function PartChat() {
         const before = live.current.entries.flatMap((e) => (e.id === id && stageN === undefined ? []
           : (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.entries(e.flows).filter(([n]) => e.id !== id || Number(n) !== stageN).map(([, f]) => f) : []))
           .filter((f) => f.stage === "approved").map((f) => f.plan));
-        const job = await startDamage(approved.setup, asked, damageSaidIn([...before, { ...approved.plan, ask: `${entry?.role === "request" ? entry.request.ask : ""} ${plan.ask}` }]), entry?.role === "request" ? entry.request.ask : plan.ask);
+        const job = await startDamage(approved.setup, asked, damageSaidIn([...before, { ...approved.plan, ask: `${entry?.role === "request" ? entry.request.ask : ""} ${plan.ask}` }], saidBefore(live.current.runs, approved.setup, live.current.inches)), entry?.role === "request" ? entry.request.ask : plan.ask);
         updateFlow(id, (f) => ({ ...f, damage: job }));
       } catch (error) {
         updateFlow(id, (f) => ({ ...f, damageProblem: error instanceof StudioError ? error.message : "The damaged part could not be started. Try again." }));
@@ -591,7 +590,7 @@ export function PartChat() {
               <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
               <div>
                 <h4>{capital(map.kind.is)}, {map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}</h4>
-                <p>{keepUnits(inchesFirst(capital(map.kind.says), inches))}.</p>
+                <p>{inchesFirst(capital(map.kind.says), inches)}.</p>
                 {libraryDesign ? (
                   // the library design the file was matched to (ADR-0215), said where the engineer talks as the tree shows it: a
                   // proposal until taken, then the part's own named sizes, which a sentence can change

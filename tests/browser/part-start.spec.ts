@@ -150,16 +150,24 @@ test("with stages on, a statement with no file goes whole to the part's page, wh
   expect(drawn).toEqual([]); // nothing is drawn before the engineer says so
   await expect(page.getByTestId("part-drop")).toBeVisible();
 
+  await page.getByTestId("view-chat").click();
+  await expect(page.getByTestId("workspace-shell")).toHaveAttribute("data-view", "chat");
   await card.getByTestId("plan-approve").click();
   // the drawn file is opened as one brought in, and the conversation stays: it is this request's part
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
   expect(drawn).toHaveLength(1);
   expect(sent.maps).toEqual([{ file_base64: FILE.toString("base64") }]);
   await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([statement]);
+  // the drawing is what was asked for, so the model shows it at once, with the chat beside it (ADR-0237 amendment 8)
+  await expect(page.getByTestId("workspace-shell")).toHaveAttribute("data-view", "model");
+  await expect(page).not.toHaveURL(/view=chat/);
+  await expect(page.getByTestId("ws-stage")).toBeInViewport();
+  await expect(card).toBeInViewport();
   // the later stage is asked for on the drawn part's map, and its plan arrives on the same card
   await expect.poll(() => advanced.length).toBeGreaterThanOrEqual(3);
   for (const step of advanced.slice(1)) expect(step.part_map).toEqual(PANEL.read.map);
   await expect(card.getByTestId("plan-steps")).toHaveCount(2);
+  await expect(page.getByTestId("workspace-shell")).toHaveAttribute("data-view", "model");
   expect(sent.plans).toEqual([]);
 });
 

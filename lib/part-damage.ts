@@ -208,9 +208,10 @@ const METRIC = /\d\s*(?:mm|cm|m|N|kN|MN|kPa|MPa|Pa|bar)\b/;
 const LOADING: ReadonlySet<unknown> = new Set(["force", "point force", "moment", "pressure", "acceleration", "unload"]);
 
 /** How the loads the part holds were written, from the conversation's plans in their order, the last the one being approved: the reference
- * load of the last plan that stated a load, if it stated one, and the units of the last sentence that gave any. */
-export function damageSaidIn(plans: readonly { ask: string; steps: readonly { change: Record<string, unknown> | null }[] }[]): DamageSaid {
-  let out = NO_WORDS;
+ * load of the last plan that stated a load, if it stated one, and the units of the last sentence that gave any. `before` is what holds
+ * where no plan here says: a part opened again has its conversation no more, and its last run still says how it was asked. */
+export function damageSaidIn(plans: readonly { ask: string; steps: readonly { change: Record<string, unknown> | null }[] }[], before: DamageSaid = NO_WORDS): DamageSaid {
+  let out = before;
   for (const plan of plans) {
     if (plan.steps.some((s) => LOADING.has(s.change?.action))) out = { ...out, reference: referenceLoad(plan.steps) };
     if (saysInches(plan.ask)) out = { ...out, inches: true };
@@ -294,12 +295,17 @@ export function damageSaid(ask: PartDamageAsk["damage"], map: PartMap | null, in
 /** What of a setup changed since a damaged part was worked on it, in the page's words, or null when nothing its loads hang on did
  * (amendment 1). A point where a displacement is read moves no load, so it does not count; anything not named here does, as the setup. */
 export function changedSince(before: PartSetup, now: PartSetup): string | null {
-  const materials = (s: PartSetup) => [s.regions.map((r) => r.plies.map((p) => p.material)), s.materials ?? []];
   const layup = (s: PartSetup) => s.regions.map((r) => ({ ...r, plies: r.plies.map(({ material: _material, ...ply }) => ply) }));
   const rest = ({ regions: _regions, materials: _materials, supports: _supports, loads: _loads, criterion: _criterion, probes: _probes, ...others }: PartSetup) => others;
   const same = (a: unknown, b: unknown) => ordered(a) === ordered(b);
+  // plies added or taken out of the same materials change the layup and no material
+  const kinds = (r: PartSetup["regions"][number]) => [...new Set(r.plies.map((p) => p.material))].sort();
+  const sameMaterials = same(before.materials ?? [], now.materials ?? []) && before.regions.length === now.regions.length && before.regions.every((r, i) => {
+    const other = now.regions[i];
+    return r.plies.length === other.plies.length ? same(r.plies.map((p) => p.material), other.plies.map((p) => p.material)) : same(kinds(r), kinds(other));
+  });
   const names = [
-    ...(same(materials(before), materials(now)) ? [] : ["material"]), ...(same(layup(before), layup(now)) ? [] : ["layup"]),
+    ...(sameMaterials ? [] : ["material"]), ...(same(layup(before), layup(now)) ? [] : ["layup"]),
     ...(same(before.supports, now.supports) ? [] : ["supports"]), ...(same(before.loads, now.loads) ? [] : ["loads"]),
     ...(same(before.criterion ?? null, now.criterion ?? null) ? [] : ["failure criterion"]), ...(same(rest(before), rest(now)) ? [] : ["setup"])];
   return names.length ? (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`) : null;

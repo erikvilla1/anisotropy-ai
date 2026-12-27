@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Stage } from "../lib/agent-requests";
-import { damageWorked, worksAgain } from "../lib/damage-again";
+import { damageWorked, saidBefore, worksAgain } from "../lib/damage-again";
 import type { RunRead } from "../lib/part-changes";
-import type { Plan } from "../lib/studio-api";
+import type { PartSetup, Plan } from "../lib/studio-api";
 
 // Whether a change of the plies also works the damaged part again (ADR-0237 amendment 8).
 const plan = (...tools: string[]) => ({ steps: tools.map((tool, i) => ({ n: i + 1, tool })) }) as unknown as Plan;
@@ -36,4 +36,12 @@ test("the damage counts as worked only while its last run was solved and nothing
   assert.equal(damageWorked([solved], { is: "lost", asked, inches: true }), false);
   for (const last of [run("failed", null), run("running", null), run("done", null)]) assert.equal(damageWorked([solved, last], null), false);
   assert.equal(damageWorked([], null), false);
+});
+
+test("a run asked with no unit and no load is said as the last run was, its reference load only on the loads it was given for", () => {
+  const setup = { regions: [], supports: [], loads: [{ id: "L1", value: 1 }] } as unknown as PartSetup, reference = { value: 1, unit: "lbf", per_length: false };
+  const last = [{ inches: true, reference, setup }];
+  assert.deepEqual(saidBefore(last, setup, false), { reference, inches: true });
+  assert.deepEqual(saidBefore(last, { ...setup, loads: [] }, false), { reference: null, inches: true });
+  assert.deepEqual(saidBefore([], setup, true), { reference: null, inches: true });
 });
