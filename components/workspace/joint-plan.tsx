@@ -131,7 +131,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       void checkJoint(apiBaseUrl, joint, ask).then((check) => {
         const said = jointCheckSaid(check);
         setChecked(check, joint); // the stage draws the solid model and sets the two answers side by side
-        answered(onFlow, step.n, { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: said.lines, note: null, ...(talk ? { beside: besideOf(check, answer.report) } : {}) });
+        answered(onFlow, step.n, { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: talk ? said.lines : [FACTOR_NOT_COUNTED, ...said.lines], note: null, ...(talk ? { beside: besideOf(check, answer.report) } : {}) });
       }).catch((error: unknown) => failed(error instanceof StudioError ? error.message : "The check could not be run. Try again in a minute."));
     }
   }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint, setChecked, talk]);
@@ -261,7 +261,7 @@ export function JointCasesCard({ cased, also = [], onAgain, open = true }: { ope
 function CheckedCard({ given, held, used }: { given: PlanAnswer; held: boolean; used?: ReturnType<typeof jointUsed> }) {
   const { beside } = given, [first, ...rest] = given.more, show = useJointViews();
   return (
-    <AnswerCard testId="joint-check-card" answers={[{ lead: given.heading ?? "", second: null, rest: first ? [first] : [] }]} method="3D solid model · linear elastic · checked against the hand calculation" used={used}
+    <AnswerCard testId="joint-check-card" answers={[{ lead: given.heading ?? "", second: null, rest: [FACTOR_NOT_COUNTED, ...(first ? [first] : [])] }]} method="3D solid model · linear elastic · checked against the hand calculation" used={used}
       figures={beside ? <CardFigure title="Shear in the bond" note={beside.unit} wide><Beside beside={beside} /></CardFigure> : null}
       folds={rest.length ? [{ title: "What the check found", body: <ul>{rest.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul> }] : []}
       actions={held ? <button type="button" onClick={() => show("fea")} data-testid="joint-check-show">Show the 3D model in FEA</button> : null} />
