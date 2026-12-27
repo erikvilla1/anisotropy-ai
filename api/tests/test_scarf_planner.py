@@ -150,7 +150,7 @@ def test_each_way_of_giving_the_length_takes_the_place_of_the_slope(words, entry
     ("Check it at 200 N/mm", said("applied.direction", "compression"), "does not say that the repair is pushed"),
     ("Make the laminate [0/90]4s", said("laminate.layup", "[0/45]4s"), "not a layup the sentence writes"),
     ("Make the bond line 0.3 mm thick", said("adhesive.thickness", "0.3"), "with no unit"),
-    ("Cool it by 150 °C", said("temperature.change", "150", "°C"), "negative"),
+    ("Cool it by 150 °C", said("temperature.change", "150", "°C"), "colder or warmer"),
 ])
 def test_a_value_that_is_not_the_sentences_is_refused(words, entry, reason):
     checked = sp.check_scarf_plan(plan(step("describe", words, [entry], False)), words, the_slope()["table"])
