@@ -29,7 +29,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from . import account
 from .planner import decimal_points
@@ -46,7 +46,7 @@ _AXIS = re.compile(r"\b[xyz]\s*(?:=|at)\s*-?\s*$")
 # the words that join others and say nothing of the part: articles, pronouns, conjunctions, prepositions, the auxiliary verbs, and the
 # words of asking. A closed class of English, not a list of engineering words.
 _JOINS = frozenset("""a an the that this these those it its it's i i'm i'd i've me my we we'd our us you your they them their he she his her here there
-and or but so then than as if when while also too both either each every all any some such only just first next now after before again finally
+and or nor but so then than as if when while also too both either each every all any some such only just first next now after before again finally thought
 of in on at to from by with within into onto over under for per about between along across around up down off out through via without
 is are was were be been being am do does did done doing has have had having can could will would shall should may might must let lets let's
 theres there's whats what's try go goes going went gone gave given instead rather other else yet still near don't doesn't isn't won't can't
@@ -121,6 +121,8 @@ class _Number:
 def _stem(word: str) -> str:
     word = word.strip("'’-")
     word = re.sub(r"['’]s$", "", word)
+    if len(word) > 4 and word.endswith(("ies", "ied")):
+        word = word[:-3] + "y"  # "plies" is "ply" and "applied" is "apply"
     cut = _STEM.sub("", word) if len(word) > 4 else word
     return cut.rstrip("e")[:7] if len(cut) > 3 else cut
 
@@ -276,14 +278,16 @@ def _in(at: tuple[int, int], spans: Iterable[tuple[int, int]]) -> bool:
 
 def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[str], unread: Iterable[str] = (), sent: Any = None,
              lengths_mm: Iterable[Decimal] = (), run_words: Iterable[str] = (), names: Iterable[str] = (),
-             asks: str = "", phrases: Iterable[str] = (), by_name: bool = False) -> list[str]:
+             asks: str = "", phrases: Iterable[str] = (), by_name: bool = False,
+             same: Callable[[str], bool] = lambda written: False) -> list[str]:
     """What the sentence says that the run does not take, in its own words and order (see the module). `runs` names the tools that run,
     `sent` is what the run is sent beside the setup, `lengths_mm` the part's own lengths, `run_words` the descriptions of the run tools
     this plan holds (never of the others: a plan that only solves does not answer a buckling asked) and `names` the words the page itself
     writes for the part and for what this plan's steps do. `asks` holds the words that count in a question alone ("will it break?" is
     answered by a strength ratio, "solve it until it breaks" is not), and `phrases` what the run does under words that alone would ask for
     more ("first ply failure"). With `by_name` a word counts only where `names` or a line holds it, never for standing beside a number that
-    is taken or for being a word of any part's sides: a first draft's sizes take a number and nothing of what is said around it."""
+    is taken or for being a word of any part's sides: a first draft's sizes take a number and nothing of what is said around it. `same` tells whether a layup or a material's
+    designation written in the sentence is the run's own, however it is written ("[0/90/90/0]" where the run holds [0/90]s)."""
     sentence = decimal_points(sentence)
     said = _plain(sentence)
     runs = set(runs)
@@ -304,8 +308,10 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
 
     # a material's designation or a layup in brackets, read whole and never number by number
     skip = [m.span() for found in (account._DESIGNATION, account._BRACKETS, _WOVEN_PAIR) for m in found.finditer(said)]
+    skip = [at for at in skip if not any(at != whole and whole[0] <= at[0] and at[1] <= whole[1] for whole in skip)]  # "0/90" within "[0/90]s"
     received = [_marks_off(line) for line in lines]
-    loose += [at for at in skip if not _in(at, listed) and not _in(at, changing) and not any(_marks_off(said[slice(*at)]) in line for line in received)]
+    loose += [at for at in skip if not _in(at, listed) and not _in(at, changing) and not any(_marks_off(said[slice(*at)]) in line for line in received)
+              and not same(said[slice(*at)])]
 
     used: list[tuple[int, int]] = list(listed) + [m.span() for m in _NOTHING_ELSE.finditer(said)]
     used += [m.span() for phrase in phrases for m in re.finditer(r"\b" + re.sub(r"[ -]", "[ -]", phrase) + r"\b", said)]

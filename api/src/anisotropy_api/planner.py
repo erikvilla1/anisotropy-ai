@@ -2193,7 +2193,8 @@ def with_setup_lists(made: Planned, sentence: str, content: dict[str, Any], ever
     from . import coupon_run_lists  # it reads this module's words
     if made.state != "proposed":
         return made
-    also, unused = coupon_run_lists.lists(own_words(sentence, made.cases, made.case), made.steps, [part["quote"] for part in made.unread], content, every)
+    also, unused = coupon_run_lists.lists(own_words(sentence, made.cases, made.case), made.steps, [part["quote"] for part in made.unread], content, every,
+                                           len(made.cases))
     return replace(made, also_uses=also, not_used=unused)
 
 
