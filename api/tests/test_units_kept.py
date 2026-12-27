@@ -319,3 +319,13 @@ def test_a_force_before_the_letter_of_the_next_value_keeps_its_own_unit(name, af
     ("t = 6 mm - N = 250 N/mm", "6", "mm", "in", "length")])
 def test_a_stop_or_a_dash_with_a_space_at_it_joins_no_two_units(said, number, unit, other, takes):
     assert why(number, unit, said, takes=takes) is None and why(number, other, said, takes=takes)
+
+
+@pytest.mark.parametrize("sentence", ["The middle plate is 5 mm / D 2.", "The middle plate is 5 mm/D2.", "5 mm / D-2 plate", "t = 5 mm / S355", "5 mm / Q 235", "5 mm / AL 7075"])
+def test_a_materials_code_after_a_thickness_is_no_part_of_its_unit(sentence):
+    assert why("5", "mm", sentence, takes="length") is None
+    assert why("5", "in", sentence, takes="length") and why("5", None, sentence, takes="length")
+
+
+def test_a_length_over_a_diameter_is_still_no_length():
+    assert why("5", "mm", "a pitch of 5 mm / D", takes="length") and why("5", "mm", "5 mm / m 2", takes="length")

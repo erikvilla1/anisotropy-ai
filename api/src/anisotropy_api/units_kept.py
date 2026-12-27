@@ -121,6 +121,7 @@ _WORD = re.compile(r"[A-Za-z]+")
 _POWER = re.compile(r"\s?(?:\^|\*\*)\s?\(?\s?([-+]?\s?[1-4])(?:\s?\))?(?!\.?\d)|(-?[1-4])(?![\d.]*\d|\w)")
 _SQUARE = re.compile(r"sq(?:uare)?\.?\s*", re.I)
 _FORCE_WORD = re.compile(r"[\s-]?force\b", re.I)
+_CODE = re.compile(r"(?:[A-Z]{1,3}|Al|Ti)[\s-]?\d")  # a material's name: "D 2", "S355", "AL 7075"
 _FILLER = r"(?:(?:one|each|every|linear|lineal|running|unit(?:\s+of)?|an?)\s+)*"
 _OVER = re.compile(rf"(?P<slash>\s*/\s*)\(?\s*{_FILLER}|[\s-]+(?:per|for\s+(?:each|every))[\s-]+{_FILLER}", re.I)
 _EACH = re.compile(r"[\s-]+(?:an?|each|every|for\s+an?|(?:to|on|over)\s+(?:the|each|every))[\s-]+(?:(?:linear|running)\s+)?", re.I)
@@ -216,7 +217,7 @@ def _unit_at(text: str, at: int) -> tuple[Unit, int] | None:
     if name[0][0][0] in _MANY and (more := re.compile(r"\s+").match(text, end)) and (of := _unit_at(text, more.end())):  # "3 million psi" is no 3 psi
         return Unit(((text[at:of[1]].lower(), 1),), 1.0, first, text[at:of[1]]), of[1]
     while True:
-        if over := _OVER.match(text, end):
+        if (over := _OVER.match(text, end)) and not (total[0] == _LENGTH and _CODE.match(text, over.end())):  # "5 mm / D 2" is 5 mm, of that steel
             if (below_line := _name_at(text, over.end(), over=True)) and not _each_in(text, over.end()):
                 total, end = _product(total, _powered(*below_line[0], -1)), below_line[1]
                 continue
