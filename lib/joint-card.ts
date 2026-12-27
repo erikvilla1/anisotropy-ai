@@ -1,7 +1,7 @@
 /** What a bonded joint's answer in the conversation shows beside its words (ADR-0184 amendment 31): the values it was worked with, the
  * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
-import { JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
+import { FACTOR_NOT_COUNTED, JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
 import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
 import { libraryPly } from "./library-ply";
 import { shown, unitText } from "./repair";
@@ -61,6 +61,9 @@ export function cardAnswers(said: JointSaid[], report: JointReport | null): { le
     return { lead: words.lead, second: fresh(words.second) ? words.second : null, rest: words.rest.filter(fresh) };
   });
 }
+
+/** A card's answers with the line on a factor of safety under the first, before the rest: no load that holds stands without it. */
+export const withFactorSaid = <A extends { rest: string[] }>(answers: A[]): A[] => answers.map((a, k) => (k ? a : { ...a, rest: [FACTOR_NOT_COUNTED, ...a.rest.filter((line) => line !== FACTOR_NOT_COUNTED)] }));
 
 /** The sizes the message gave indirectly, each with the working it was found by ("150 mm + 150 mm − 275 mm = 25 mm"), out of what was read (ADR-0207
  * amendment 3): said beside the answer, as nobody typed them. */

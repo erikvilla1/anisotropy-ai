@@ -1,7 +1,7 @@
 /** One value of a bonded joint compared at several, in its conversation (ADR-0184 amendment 32): what is asked of the engine, and its answer in
  * words, a graph and a table. Every number is the engine's (ADR-0001). Pure, so `tests/joint-compare.test.ts` holds it. */
 import { asksWhatItShouldBe, cap, listed, runsWords, withUnit, type CompareView } from "./compare-view";
-import { adhesiveName, comparedLeavesOut, WHY_NOT_BENT, type JointTable, type LoadsOf } from "./joint";
+import { adhesiveName, comparedLeavesOut, FACTOR_NOT_COUNTED, WHY_NOT_BENT, type JointTable, type LoadsOf } from "./joint";
 import { asksSeveral } from "./joint-chat";
 import { CATEGORICAL } from "./studio-colors";
 import { shown, unitText } from "./repair";
@@ -114,7 +114,7 @@ export function jointCompareView({ ask, joint, comparison: c }: JointCompared): 
     limit: typeof strength === "number" ? { value: strength, label: `adhesive yields, ${shown(strength, 6)} ${stress}` } : null,
     alt: `The ${MEASURES[measure].what} in ${is} against the ${c.name}, from ${withUnit(at(worked[0]), unit)} to ${withUnit(at(last), unit)}`,
   };
-  return { lead, second, rest, method: comparedMethod(c.bending, "each value worked on its own"), graph, table };
+  return { lead, second, rest: [FACTOR_NOT_COUNTED, ...rest], method: comparedMethod(c.bending, "each value worked on its own"), graph, table };
 }
 
 const partSaid = (joint: JointTable, side: "load_in" | "load_out"): string => (joint.adherends[side].name ? `the ${joint.adherends[side].name}`.replace(/^the the /i, "the ") : `the part the load ${side === "load_out" ? "leaves" : "comes in"} through`);

@@ -11,7 +11,7 @@ import {
   type JointBasis, type JointReport, type JointState, type JointTable,
 } from "@/lib/joint";
 import { asksBondlineRatio, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
-import { cardMethod, cardAnswers, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, workedOut, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { cardMethod, cardAnswers, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, withFactorSaid, workedOut, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { keepUnits } from "@/lib/number-format";
 import { cardTellsLoad, jointLoadTaken, type ValuesUsed } from "@/lib/load-taken";
 import { shown, unitText } from "@/lib/repair";
@@ -230,7 +230,7 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
   if (said[0]) said[0] = { ...said[0], rest: [...said[0].rest, ...workedOut(read)] };
   if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
   return (
-    <AnswerCard testId="joint-card" answers={said} used={lists ? jointUsed(joint, report) : undefined} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
+    <AnswerCard testId="joint-card" answers={lists ? withFactorSaid(said) : said} used={lists ? jointUsed(joint, report) : undefined} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
       jointValuesFold(joint, worked.engine_version, read, lists),
       ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
       ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),

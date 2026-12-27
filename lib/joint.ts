@@ -527,6 +527,11 @@ function bentNotChecked(report: JointReport, pushed = false): string {
   if (!each.length) return `The bending of the overlap, its peel, the adhesive${unknown ? " up to its elastic limit" : ""} and both parts are checked; the stress a hole or a cut raises in a part is not.${push}`;
   return `Not checked: ${each.length > 1 ? `${each.slice(0, -1).join("; ")}; and ${each[each.length - 1]}` : each[0]}. ${each.length > 2 ? "Any of them" : each.length > 1 ? "Either" : "It"} can make the joint fail at less.${push}`;
 }
+/** On every card of a bonded joint's result, whatever the message says and however it words a factor: the joint has no place for a factor of safety yet.
+ * Only a yes or no whose own question names one counts it, and says so. It goes on the load applied: a load the joint can take is lowered by it, never raised. */
+export const FACTOR_NOT_COUNTED = "No factor of safety is in these numbers unless the answer names one. To count yours, multiply the load you apply by it and ask again.";
+/** The same under the page's own values, which come from no message: none of them ever counts one. */
+export const NO_FACTOR_HERE = "No factor of safety is in these numbers. To count yours, multiply the load you apply by it.";
 /** The same under loads set side by side, one value or one joint against another, where each may leave out something else (amendment 45). */
 export const NOT_COMPARED = "Not checked, and any of them can make a joint fail at less: bending of a lap with one bond, peel, a part whose strength is not stated, and buckling where the joint is pushed.";
 /** What loads set side by side are of (`loads_of`, amendment 47), as a comparison and joints side by side give it; an answer kept from before has none. */

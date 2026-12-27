@@ -12,7 +12,7 @@ import { besideOf, cardMethod, formOf, jointWorked, stillWorked, type JointWorke
 import { comparedMethod, jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCasesView, readCasesAsk, sameCases, togetherView, type CasesTable, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
 import { eachCase, eachJointTables, eachOption } from "@/lib/joint-each";
-import { jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
+import { FACTOR_NOT_COUNTED, jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
 import { answersGiven, JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, saidOnce, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
@@ -29,7 +29,8 @@ import { readFormula } from "@/lib/joint-formula";
 import { bondDesignView, bondStepsTable, improvedUnder, readBondDesign, readImproved } from "@/lib/joint-design";
 import { ImproveCard } from "./improve-card";
 import { useJoint } from "./joint-context";
-import { Doing, explained, NotAnswered, OldAnswer } from "./talk-parts";
+import { Doing, explained, NotAnswered, OldAnswer, StandingWarning } from "./talk-parts";
+import { comparedWarning } from "@/lib/old-values";
 
 /** A question at a place the stations do not hold (ADR-0184 amendment 4): the engine is asked for the joint the page holds with that
  * place reported, and the answer is worded from its reply. Nothing the page holds changes. */
@@ -92,7 +93,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       const question = step.question ?? plan.ask;
       const asks = askedOf(question, step.change?.asks); // what the plan's reader said it asks, however it is worded (amendment 15)
       const form = formOf(step.change?.form), kept = talk ? { worked: jointWorked(answer) } : {};
-      const ended = (said: JointSaid, prose: PlanAnswer["prose"] = null) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: said.lines, note: null,
+      const ended = (said: JointSaid, prose: PlanAnswer["prose"] = null) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: talk || said.kind !== "answer" || !tellsLoad(said, answer.report) ? said.lines : [FACTOR_NOT_COUNTED, ...said.lines], note: null,
         ...(talk ? { question, asks, form, prose } : {}) }, kept);
       if (asks === "place") { // asked of the engine at that place, on the joint the plan left
         answered(onFlow, step.n, RUNNING);
@@ -131,7 +132,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       void checkJoint(apiBaseUrl, joint, ask).then((check) => {
         const said = jointCheckSaid(check);
         setChecked(check, joint); // the stage draws the solid model and sets the two answers side by side
-        answered(onFlow, step.n, { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: said.lines, note: null, ...(talk ? { beside: besideOf(check, answer.report) } : {}) });
+        answered(onFlow, step.n, { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: talk ? said.lines : [FACTOR_NOT_COUNTED, ...said.lines], note: null, ...(talk ? { beside: besideOf(check, answer.report) } : {}) });
       }).catch((error: unknown) => failed(error instanceof StudioError ? error.message : "The check could not be run. Try again in a minute."));
     }
   }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint, setChecked, talk]);
@@ -232,6 +233,7 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
       {plan.steps.filter((s) => s.tool === "answer" || s.tool === "compare" || s.tool === "cases" || s.tool === "check").map((s) => {
         const given = flow.answers[s.n];
         return given && given.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={{ ...given, heading: given.heading && keepUnits(given.heading) }}>
+          <StandingWarning lines={comparedLines(given)} />
           {given.compared ? <CompareTable table={jointCompareView(given.compared).table} /> : null}
           {given.cased ? <CasesTableShown table={jointCasesView(given.cased).tables[0]} /> : null}</PlanAnswerBlock> : null;
       })}
@@ -244,11 +246,16 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
   );
 }
 
+/** What a comparison's rows keep of the material the joint already had (ADR-0144 amendment 42). */
+const comparedLines = ({ compared, cased }: { compared?: JointCompared | null; cased?: JointCased | null }): string[] => [
+  ...(compared ? comparedWarning(compared.joint, [[compared.ask.path]]) : []),
+  ...(cased ? comparedWarning(cased.joint, cased.ask.cases.map((c) => c.stated.map((v) => v.path)), true) : [])];
+
 /** A joint worked at several values of one of its inputs, drawn from what was kept with the answer: old once the joint has changed. */
 export function JointCompareCard({ compared, onAgain, open = true }: { /** no other card of the reply lists the values */ open?: boolean; compared: JointCompared; onAgain: (ask: JointCompareAsk) => void }) {
   const { joint } = useJoint();
-  return <CompareCard testId="joint-compare" view={jointCompareView(compared)} used={jointUsed(compared.joint, null, open, variesBy([compared.ask.path]), true)} folds={[jointValuesFold(compared.joint, compared.engine_version, [], open)]}
-    old={JSON.stringify(compared.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(compared.ask)} />} />;
+  return <><StandingWarning lines={comparedLines({ compared })} /><CompareCard testId="joint-compare" view={jointCompareView(compared)} used={jointUsed(compared.joint, null, open, variesBy([compared.ask.path]), true)} folds={[jointValuesFold(compared.joint, compared.engine_version, [], open)]}
+    old={JSON.stringify(compared.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(compared.ask)} />} /></>;
 }
 
 /** The answer on several joints with every value each of them was worked with, beside its own tables and never folded (ADR-0184 amendment 49). */
@@ -257,16 +264,16 @@ const withEach = <T extends { tables: CasesTable[] }>(view: T, { found }: JointC
 /** Several joints side by side, drawn from what was kept with the answer: old once the joint they are cases of has changed. */
 export function JointCasesCard({ cased, also = [], onAgain, open = true }: { open?: boolean; cased: JointCased; /** the same joints, asked for more */ also?: JointCased[]; onAgain: (ask: JointCasesAsk) => void }) {
   const { joint } = useJoint();
-  return <CasesCard view={withEach(togetherView([cased, ...also].map(jointCasesView)), cased)} used={jointUsed(cased.joint, null, false, variesBy([...cased.ask.cases.flatMap((c) => c.stated.map((v) => v.path)), ...(cased.ask.against ? [cased.ask.against.path] : [])]))}
+  return <><StandingWarning lines={[...new Set([cased, ...also].flatMap((each) => comparedLines({ cased: each })))]} /><CasesCard view={withEach(togetherView([cased, ...also].map(jointCasesView)), cased)} used={jointUsed(cased.joint, null, false, variesBy([...cased.ask.cases.flatMap((c) => c.stated.map((v) => v.path)), ...(cased.ask.against ? [cased.ask.against.path] : [])]))}
     folds={[jointValuesFold(cased.joint, cased.engine_version, [], true)]}
-    old={JSON.stringify(cased.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(cased.ask)} />} />;
+    old={JSON.stringify(cased.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(cased.ask)} />} /></>;
 }
 
 /** A 3D check's answer: how near the hand answer it came, the two drawn together, and the way to the model itself. */
 function CheckedCard({ given, held, used }: { given: PlanAnswer; held: boolean; used?: ReturnType<typeof jointUsed> }) {
   const { beside } = given, [first, ...rest] = given.more, show = useJointViews();
   return (
-    <AnswerCard testId="joint-check-card" answers={[{ lead: given.heading ?? "", second: null, rest: first ? [first] : [] }]} method="3D solid model · linear elastic · checked against the hand calculation" used={used}
+    <AnswerCard testId="joint-check-card" answers={[{ lead: given.heading ?? "", second: null, rest: [FACTOR_NOT_COUNTED, ...(first ? [first] : [])] }]} method="3D solid model · linear elastic · checked against the hand calculation" used={used}
       figures={beside ? <CardFigure title="Shear in the bond" note={beside.unit} wide><Beside beside={beside} /></CardFigure> : null}
       folds={rest.length ? [{ title: "What the check found", body: <ul>{rest.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul> }] : []}
       actions={held ? <button type="button" onClick={() => show("fea")} data-testid="joint-check-show">Show the 3D model in FEA</button> : null} />
