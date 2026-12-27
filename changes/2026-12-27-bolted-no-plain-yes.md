@@ -1,1 +1,1 @@
-Fixed: a bolted joint that carries its load is answered with its margin and that no factor of safety is counted beyond that load, and not with a plain yes, as a factor in the message is not read yet (ADR-0236).
+Fixed: every bolted joint answer says that a safety factor in the message may be missed and the margin has to be checked against it, and a joint that carries its load gets no plain yes, until the factor is a value of the joint (ADR-0236).

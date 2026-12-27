@@ -174,19 +174,21 @@ function cautions(report: BoltedReport, table: BoltedTable): string[] {
 const MARGIN = /\bmargins?\b/i, PICKS = /\b(?:which|where|what\s+fails)\b/i;
 const HOLDS = /^\s*(?:is|are|does|do|can|could|will|would)\b(?!.*\b(?:fail|break|too)\b).*\b(?:hold|carry|carries|take|stand|withstand|bear|ok(?:ay)?|all\s+right|safe|enough|strong|survive|sufficient|adequate|pass)\b/i;
 const BREAKS = /^\s*(?:is|are|does|do|will|would)\b.*\b(?:fail|break|overloaded)\b/i;
-/** Beside every margin that is met: a factor of safety is not read yet, so a load that is carried is never a plain yes. */
-const NO_FACTOR = "No factor of safety is counted beyond that load, so hold the margin against the one you need.";
-/** The failure's words with a no, or the margin, in front where that is what was asked. */
+/** On every bolted card (Erik, 2026-12-27): a factor of safety in the message has no place in the joint yet, and nothing tells when it was missed. */
+export const FACTOR_MISSED = "A safety factor in your message may be missed here, so check the margin against it yourself.";
+/** The failure's words with a no, or the margin, in front where that is what was asked. A load that is carried gets no plain yes, for the same reason. */
 function failureAsked(said: BoltedSaid, report: BoltedReport, question: string): BoltedSaid {
   const { failure, at } = report;
   if (!failure || at?.what !== "applied" || typeof failure.margin !== "number") return said;
-  const unit = unitOf(report), load = loadSaid(report), margin = shown(failure.margin, 3), rest = [`${said.lead}.`, ...said.rest.filter((line) => line !== NO_FACTOR)], holds = failure.margin >= 0, told = holds ? [NO_FACTOR] : [];
+  const unit = unitOf(report), load = loadSaid(report), margin = shown(failure.margin, 3), rest = [`${said.lead}.`, ...said.rest];
   if (report.at_most && failure.margin >= 0 && (HOLDS.test(question) || BREAKS.test(question) || MARGIN.test(question) && !PICKS.test(question)))
-    return MARGIN.test(question) && !HOLDS.test(question) ? { lead: `The margin of safety is at most ${margin} at your ${load}`, second: said.second, rest: [...told, ...rest.filter((line) => !line.startsWith("At your "))] }
-      : { lead: `What is checked carries your ${load}, but not everything is checked`, second: said.second, rest: [`The margin of safety is at most ${margin}.`, ...told, ...rest.filter((line) => !line.startsWith("At your "))] };
-  if (HOLDS.test(question) || BREAKS.test(question))
-    return holds ? { lead: `It carries your ${load} with a margin of safety of ${margin}`, second: NO_FACTOR, rest } : { lead: `${HOLDS.test(question) ? "No" : "Yes"}, it fails before your ${load}`, second: `The margin of safety is ${margin}.`, rest };
-  return MARGIN.test(question) && !PICKS.test(question) ? { lead: `The margin of safety is ${margin} at your ${load}`, second: told[0] ?? null, rest } : said;
+    return MARGIN.test(question) && !HOLDS.test(question) ? { lead: `The margin of safety is at most ${margin} at your ${load}`, second: said.second, rest: rest.filter((line) => !line.startsWith("At your ")) }
+      : { lead: `What is checked carries your ${load}, but not everything is checked`, second: said.second, rest: [`The margin of safety is at most ${margin}.`, ...rest.filter((line) => !line.startsWith("At your "))] };
+  if (HOLDS.test(question) || BREAKS.test(question)) {
+    const lead = failure.margin >= 0 ? `It carries your ${load}` : `${HOLDS.test(question) ? "No" : "Yes"}, it fails before your ${load}`;
+    return { lead, second: `The margin of safety is ${margin}.`, rest };
+  }
+  return MARGIN.test(question) && !PICKS.test(question) ? { lead: `The margin of safety is ${margin} at your ${load}`, second: null, rest } : said;
 }
 
 function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
@@ -201,7 +203,7 @@ function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
       ? `At your ${loadSaid(report)} the margin of safety is ${report.at_most && failure.margin >= 0 ? "at most " : ""}${shown(failure.margin, 3)}${failure.margin < 0 ? ", so it fails" : ""}.`
       : typeof failure.force === "number" ? `That is ${shown(failure.force)} ${unit.force} over its whole width.`
       : report.patch?.of_whole_skin ? `That is ${percent(report.patch.of_whole_skin)} of what the skin carries with no hole in it.` : null;
-  const open = report.at_most ? `It may fail at less: ${openWords(report)}.` : null, beside = [second, at?.what === "applied" && failure.margin! >= 0 ? NO_FACTOR : null, half].filter((line) => line !== null);
+  const open = report.at_most ? `It may fail at less: ${openWords(report)}.` : null, beside = [second, half].filter((line) => line !== null);
   return {
     lead: `${what} fails at ${report.at_most ? "no more than " : ""}${shown(failure.load)} ${unit.load}${onHalf(report)}, by ${twin ? failure.words.replace(report.names[failure.member!], "either plate") : `${failure.words}${atRow(failure, report)}`}`,
     second: open ?? beside[0] ?? null,
@@ -367,7 +369,7 @@ export function boltedAnswers(asked: readonly BoltedAsks[], report: BoltedReport
     const at = out.findIndex((s) => s.lead === said.lead);
     if (at < 0) out.push(said); else if (said.rest.length > out[at].rest.length) out[at] = said;
   }
-  return out.map((s) => ({ ...s, rest: s.rest.filter((line) => !told.has(line) && !out.some((other) => other !== s && `${other.lead}.` === line) && !!told.add(line)) })); // a caution is said once
+  return out.map((s, k) => ({ ...s, rest: [...(k ? [] : [FACTOR_MISSED]), ...s.rest].filter((line) => !told.has(line) && !out.some((other) => other !== s && `${other.lead}.` === line) && !!told.add(line)) })); // a caution is said once
 }
 
 /** Every row of bolts as the engine works it. */
@@ -437,7 +439,7 @@ export function boltedCompareView(compared: BoltedCompared, report: BoltedReport
   return {
     lead: flat ? `The ${name} changes nothing ${open.length ? "in what is checked" : "here"}: ${withUnit(shown(is(best)), isUnit)} at every value` : fails ? `${cap(at(best))} carries the most${open.length ? " in what is checked" : ""}: it fails at ${most(best)}${withUnit(shown(is(best)), isUnit)}` : `${cap(at(best))} loads the bolts most evenly: at most ${shown(is(best), 3)} % on one`,
     second: flat || rows.length < 2 ? left[0] ?? null : `The least is ${withUnit(shown(is(least), fails ? undefined : 3), isUnit)}, at ${at(least)}.`,
-    rest: [...(flat ? [] : left), ...holes, ...(missed.length ? [`At ${listed(missed.map(at))} a design rule is missed: ${listed([...new Set(missed.flatMap((r) => r.rules_missed!))])}.`] : [])],
+    rest: [FACTOR_MISSED, ...(flat ? [] : left), ...holes, ...(missed.length ? [`At ${listed(missed.map(at))} a design rule is missed: ${listed([...new Set(missed.flatMap((r) => r.rules_missed!))])}.`] : [])],
     method: boltedMethod(report),
     graph: numeric && rows.length > 2 && !flat ? { title: fails ? "Load it fails at" : "Most on one bolt", note: isUnit, unit: isUnit, across: withUnit(name, of ? `(${of})` : ""), limit: null, marks: [{ x: Number(best.value), y: is(best), text: shown(is(best)) }],
       series: [{ name: cap(name), color: "#3987e5", points: sorted.map((r) => ({ x: Number(r.value), y: is(r) })) }], bounds: sorted.map((r) => ({ x: Number(r.value), label: shown(Number(r.value), 6) })), alt: `${fails ? "The load it fails at" : "The most one bolt carries"} against the ${name}` } : null,
@@ -460,12 +462,13 @@ export function boltedSizeView(size: BoltedSize, report: BoltedReport): CompareV
   return {
     lead, second: `What decides it is ${size.first}.${fewer ? ` ${fewer}` : ""}`,
     rest: [
+      FACTOR_MISSED,
       ...(size.not_checked?.length ? [`${leftOut(size.not_checked, size.asks ?? [])} It may need ${size.sense === "most" ? "less" : "more"} than this.`] : []),
-      ...(now === null ? [] : [`The ${at(size.stated!)} you gave ${now ? `is enough${size.not_checked?.length ? " for what is checked" : ""}` : "is not enough"}.`]),
+      ...(now === null ? [] : [`The ${at(size.stated!)} you gave ${now ? `is enough for that load${size.not_checked?.length ? ", in what is checked" : ""}` : "is not enough"}.`]),
       ...(size.over !== undefined && size.bolts ? [`Across ${withUnit(shown(size.over, 4), unitText(report.units.length))} that is ${plural(size.bolts, "bolt")} in each row.`] : []),
       ...(size.over !== undefined && size.bolts === null ? [`Across ${withUnit(shown(size.over, 4), unitText(report.units.length))} no whole number of bolts carries it: fewer are too far apart, and more leave too little plate between the holes.`] : []),
       ...(size.holes ? [`${size.holes.is === "kept" ? "It goes in" : "It has"} ${size.holes.is === "kept" ? `the ${withUnit(shown(size.holes.hole, 4), unitText(report.units.length))} holes there are` : `new holes of ${withUnit(shown(size.holes.hole, 4), unitText(report.units.length))}, with the clearance as before`}.${size.holes.said ? "" : " It is not clear from your message whether the holes stay, so the weaker case counts."}`] : []),
-      ...(size.in_old ? [`In the ${withUnit(shown(size.in_old.hole, 4), unitText(report.units.length))} holes there are it fails at ${withUnit(shown(size.in_old.load), unitText(size.load_unit))}, which is ${size.in_old.enough ? "enough too" : "not enough"}.`] : []),
+      ...(size.in_old ? [`In the ${withUnit(shown(size.in_old.hole, 4), unitText(report.units.length))} holes there are it fails at ${withUnit(shown(size.in_old.load), unitText(size.load_unit))}, which is ${size.in_old.enough ? "enough for that load too" : "not enough"}.`] : []),
       ...(size.until === undefined ? [] : [`${size.sense === "most" ? "Below" : "Above"} ${at(size.until)} it fails again.`]),
       ...(size.one_line ? ["No width and no number of bolts across it is stated, so the whole force is put on one line of bolts."] : []),
       ...(size.assumptions ?? []).filter((said) => /\bnot worked\b/.test(said)),
@@ -485,6 +488,7 @@ export function boltedDesignView(design: BoltedDesign, report: BoltedReport): Co
     lead: `Use a ${size(chosen.thickness)} ${what}${chosen.name ? ` of ${chosen.name}` : ""} with ${plural(chosen.rows, "row")} of ${chosen.across === 1 ? "one bolt" : `${chosen.across} bolts`}${patch ? " on each side of the hole" : ""}: it fails at ${shown(chosen.load)} ${unit.load}`.replace("it fails at ", chosen.at_most ? "it fails at no more than " : "it fails at ") + onHalf(report),
     second: `The ${patch ? "patch" : "overlap"} is ${size(chosen.length)} long and ${size(design.width)} wide, with ${chosen.bolts} bolts of ${size(chosen.diameter)}${chosen.hole && chosen.hole > chosen.diameter ? ` in holes of ${size(chosen.hole)}` : ""}. It fails by ${chosen.first}.`,
     rest: [
+      FACTOR_MISSED,
       ...(need ? [`That is ${need.met ? "above" : "below"} the ${shown(need.load)} ${unit.load}${need.force === undefined ? "" : ` (${withUnit(shown(need.force), unit.force)} in all)`} you asked for${need.met ? `${chosen.at_most ? ", in what is checked" : ""}.` : ": nothing on offer carries it."}`] : []),
       ...strengthsLeft(report),
       `By the design rules: ${listed(design.layout.map((r) => `${r.words} ${shown(r.value, 3)} D (${r.limit})`))}. D is the bolt's diameter.`,
