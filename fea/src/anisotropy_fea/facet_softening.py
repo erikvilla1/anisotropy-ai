@@ -247,6 +247,17 @@ def same_work(load: np.ndarray, given: np.ndarray, rise: np.ndarray, begin: int,
     return min(float(np.sqrt(2 * given[begin:end].sum() / softer)), most) if softer > 0 else most
 
 
+def split_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, point: int, cracks: np.ndarray | None) -> float:
+    """The load a part holds at a curve point where its fibre breaks rest and its plies split: the load that does the work of the split's
+    next step, over the breaking energy of the matrix cracks that began last (`cracks`, J at each point), and never more than the point's
+    own. Nothing where the run ends inside that step."""
+    begun = np.flatnonzero(cracks[: point + 1]) if cracks is not None else ()
+    if not len(begun):
+        return float(load[point])
+    end = point + int(np.searchsorted(np.cumsum(given[point:]), cracks[begun[-1]])) + 1
+    return min(float(load[point]), same_work(load, given, rise, point, end)) if end <= len(given) else 0.0
+
+
 def energy_begun(starts: Sequence[Start]) -> dict[int, float]:
     """The breaking energy (J) of all the fibre modes that began at each curve point, by point: a laminate's plies break through one
     element together, and a plate's even ends run together, so a step of the break takes the energy of them all."""
@@ -305,7 +316,7 @@ def steps_over(given: np.ndarray, starts: Sequence[Start], centre: np.ndarray) -
 
 
 def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts: Sequence[Start], centre: np.ndarray,
-                  at_rest: np.ndarray | None = None) -> tuple[int, float]:
+                  at_rest: np.ndarray | None = None, cracks: np.ndarray | None = None) -> tuple[int, float]:
     """The load a part breaks at, from its curve of teeth: the curve point it is read at and the load over that point's (ADR-0205
     amendment 12). `load` is each point's load (or force), `given` the energy its damage gave up (J) and `rise` the compliance it added.
 
@@ -318,7 +329,9 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     an element. The next need not begin beside it: where matrix cracks and crushing spread, the break goes on at another place, and the
     step is over with the energy of one element of each end that ran in it, whether or not they began together (`steps_over`): over one
     end's alone it would be read at half a step, near its peak. Where the plies split along their fibres while the breaks begun are `at_rest`
-    (`AT_REST`) the load is one the part holds, as before any fibre broke, and is read as it stands. A step the run ends inside is not read, but where the last fibre break to begin stops
+    (`AT_REST`) the load is one the part holds, as before any fibre broke. It is a peak of the split's own teeth, so it is read by its work too,
+    from that point until the cracks have taken the energy of the matrix cracks that began last (`cracks`, J at each curve point), and as it
+    stands where none has begun. A step the run ends inside is not read, but where the last fibre break to begin stops
     and the load rises past the one it began at, that later peak is read over as much of the cracks' work before it, again that of every
     end still running. The largest of these, and of the loads before any fibre broke, is the load."""
     count = len(load)
@@ -332,8 +345,8 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     before = load[: min(start.point for start in starts) + 1]
     best = (float(before.max()), int(np.argmax(before)))
     if at_rest is not None and at_rest.any():
-        held = np.where(at_rest, load, 0.0)
-        best = max(best, (float(held.max()), int(np.argmax(held))))
+        for point in np.flatnonzero(at_rest):
+            best = max(best, (split_load(load, given, rise, int(point), cracks), int(point)))
     took = np.concatenate([[0.0], np.cumsum(given)])
     ends, running = steps_over(given, starts, centre)
     for start, end in zip(starts, ends, strict=True):
@@ -609,6 +622,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     starts: list[Start] = []
     given: list[float] = []  # each step's energy, and the compliance it added
     rise: list[float] = []
+    cracks: list[float] = []  # the breaking energy, J, of the matrix cracks that began at each curve point
     resting: list[bool] = []  # whether every fibre crack begun is at rest at each curve point (`AT_REST`)
     taken: list[tuple] = []  # the teeth each step took: what makes the damage at any curve point again
     # under moves: the largest move reached, the largest force and the move it was at, and a crack of the last step still opening
@@ -671,6 +685,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         # the state just before this step's teeth, at the load that reaches them
         state = scaled(unit, factor)
         begun = trigger[:, :, :2][tooth[:, :, :2] > 0]
+        cracks.append(0.0)
         resting.append(not begun.size or float(begun.min()) >= AT_REST * factor)
         out.curve.append((factor, float(np.linalg.norm(state.displacement[:, :3], axis=1).max()), before))
         out.reactions.append(state.reaction.copy())
@@ -730,6 +745,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             # under loads a mode first reached on a dip, as cracks run on at the load the part holds, is reached at that load
             onset[new] = trigger[new] if loads_moves else np.maximum(trigger[new], largest)
             step[new] = len(out.curve) - 1
+            cracks[-1] += float((new[:, :, 2:] * g[:, :, 2:] * (area[:, None] / length[:, :, 2] * thickness)[:, :, None]).sum())
             reach[new] = 1.0
             rotation, middles = unit.frames.rotation, unit.frames.centre
             for e, k, m in zip(*np.nonzero(new[:, :, :2]), strict=True):
@@ -784,7 +800,8 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             reach[idx] = np.maximum(wanted_reach, at[going])  # never back below where the last tooth was taken
     if out.curve:
         load = np.array(out.pull if loads_moves else [point[0] for point in out.curve])
-        out.top, out.of_top = breaking_load(load, np.array(given), np.array(rise), starts, unit.frames.centre, np.array(resting))
+        out.top, out.of_top = breaking_load(load, np.array(given), np.array(rise), starts, unit.frames.centre, np.array(resting),
+                                              np.array(cracks))
         at_top = np.zeros_like(tooth)
         for elements, layers, modes, reached in taken[: out.top]:
             at_top[elements, layers, modes] = reached
@@ -792,7 +809,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         if loads_moves or out.stopped in ("gave way", "free to move", "every ply failed"):
             out.ultimate_factor = out.curve[out.top][0] * out.of_top  # under moves, the move at which the part, so damaged, carries it
         if not loads_moves:
-            damage, later = out.at_ultimate, step >= out.top
+            damage, later = out.at_ultimate, (step >= out.top) | (step < 0)  # begun after that load, or never
             onset = np.where(later, np.inf, np.minimum(onset, out.curve[out.top][0] * out.of_top))
             too_long, longest = too_long & ~later, np.where(later, np.inf, longest)
     out.damage = damage

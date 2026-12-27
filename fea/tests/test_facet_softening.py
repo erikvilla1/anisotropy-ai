@@ -234,6 +234,21 @@ def begun(point, element, next_ones=(), energy=1.0):
     return Start(point=point, element=element, ply=0, energy=energy, near=1.0, next_ones=np.array(next_ones, dtype=int))
 
 
+def test_a_load_held_while_a_ply_splits_is_read_by_the_splits_work_and_not_at_its_peak():
+    """A fibre break begun at 1.0 rests while the plies split under loads up to 1.8: read over the energy of the split's last element to
+    begin, and as it stands where no split has begun. Not read where the run ends inside that step."""
+    load = np.array([1.0, 0.9, 1.8, 1.2, 1.5, 1.1])
+    given = np.full(6, 0.5)
+    rise = 2 * given / load**2
+    rest, cracks = np.array([0, 0, 1, 0, 0, 0], dtype=bool), np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0])
+    point, over = breaking_load(load, given, rise, [begun(0, 0, [1])], np.zeros((3, 3)), rest, cracks)
+    assert point == 2 and over * load[2] == pytest.approx(np.sqrt(2 * 1.0 / rise[2:4].sum())) and 1.2 < over * load[2] < 1.8
+    point, over = breaking_load(load, given, rise, [begun(0, 0, [1])], np.zeros((3, 3)), rest, np.zeros(6))
+    assert (point, over) == (2, 1.0)
+    point, over = breaking_load(load, given, rise, [begun(0, 0, [1])], np.zeros((3, 3)), rest, 5 * cracks)
+    assert over * load[point] < 1.2
+
+
 def test_a_step_of_a_break_whose_next_element_begins_elsewhere_is_read_over_its_own_energy():
     """Element 0 begins on its own at 1.0, 1 beside it at 1.2, and 2, near them and beside neither, at 2.0: the step from 2 takes the
     energy of all that began with it, and its load is the one that does the same work, not its first peak nor the load of the steps

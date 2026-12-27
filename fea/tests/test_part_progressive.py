@@ -176,6 +176,7 @@ def test_a_pressed_laminate_breaks_at_the_load_its_plies_split_along_the_fibres_
     found = part_solve.solve(path, mapped, made, element_size_mm=1.2).answer["progressive"]
     assert found["stopped"] == "gave way" and 0.87 * 100.6 < 100 * found["ultimate_factor"] < 1.03 * 100.6
     assert found["elements_along_fibres"] and found["not_along_fibres_because"] is None and found["may_read_high_measured_percent"] == 3
+    assert {e["mode"] for e in found["events"]} == {"fibre compression", "matrix compression"}  # and no mode that never began is listed
 
 
 def test_three_meshes_that_agree_settle_nothing_where_the_break_starts_at_one_place():
