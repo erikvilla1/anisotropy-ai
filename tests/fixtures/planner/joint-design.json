@@ -343,6 +343,162 @@
         }
        ],
        "worked": 112,
+       "each": [
+        {
+         "name": "all 0°",
+         "joint": {
+          "units": "mm-MPa",
+          "adherends": {
+           "load_in": {
+            "name": "carbon panel",
+            "modulus": 60000.0,
+            "tension_strength": 500.0
+           },
+           "load_out": {
+            "name": "patch",
+            "modulus": 24000.0,
+            "tension_strength": 380.0
+           }
+          },
+          "steps": [
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 0.25
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 0.5
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 0.75
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 1.0
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 1.25
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 1.5
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 1.75
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 2.0
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 36.0,
+            "load_out_thickness": 2.25
+           }
+          ],
+          "adhesives": [
+           {
+            "thickness": 0.2,
+            "shear_modulus": 800.0,
+            "shear_strength": 35.0
+           }
+          ]
+         }
+        },
+        {
+         "name": "half at 45°",
+         "joint": {
+          "units": "mm-MPa",
+          "adherends": {
+           "load_in": {
+            "name": "carbon panel",
+            "modulus": 60000.0,
+            "tension_strength": 500.0
+           },
+           "load_out": {
+            "name": "patch",
+            "modulus": 19000.0,
+            "tension_strength": 260.0
+           }
+          },
+          "steps": [
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 0.25
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 0.5
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 0.75
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 1.0
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 1.25
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 1.5
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 1.75
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 2.0
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 2.25
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 8.8,
+            "load_out_thickness": 2.5
+           },
+           {
+            "load_in_thickness": 2.4,
+            "length": 36.0,
+            "load_out_thickness": 2.75
+           }
+          ],
+          "adhesives": [
+           {
+            "thickness": 0.2,
+            "shear_modulus": 800.0,
+            "shear_strength": 35.0
+           }
+          ]
+         }
+        }
+       ],
        "steps": [
         {
          "length": 8.8,
@@ -738,6 +894,162 @@
        "found": {
         "aim": "lightest",
         "drop": 8.0,
+        "each": [
+         {
+          "name": "all 0°",
+          "joint": {
+           "steps": [
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 0.25
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 0.5
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 0.75
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 1.0
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 1.25
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 1.5
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 1.75
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 2.0
+            },
+            {
+             "length": 36.0,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 2.25
+            }
+           ],
+           "units": "mm-MPa",
+           "adherends": {
+            "load_in": {
+             "name": "carbon panel",
+             "modulus": 60000.0,
+             "tension_strength": 500.0
+            },
+            "load_out": {
+             "name": "patch",
+             "modulus": 24000.0,
+             "tension_strength": 380.0
+            }
+           },
+           "adhesives": [
+            {
+             "thickness": 0.2,
+             "shear_modulus": 800.0,
+             "shear_strength": 35.0
+            }
+           ]
+          }
+         },
+         {
+          "name": "half at 45°",
+          "joint": {
+           "steps": [
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 0.25
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 0.5
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 0.75
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 1.0
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 1.25
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 1.5
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 1.75
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 2.0
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 2.25
+            },
+            {
+             "length": 8.8,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 2.5
+            },
+            {
+             "length": 36.0,
+             "load_in_thickness": 2.4,
+             "load_out_thickness": 2.75
+            }
+           ],
+           "units": "mm-MPa",
+           "adherends": {
+            "load_in": {
+             "name": "carbon panel",
+             "modulus": 60000.0,
+             "tension_strength": 500.0
+            },
+            "load_out": {
+             "name": "patch",
+             "modulus": 19000.0,
+             "tension_strength": 260.0
+            }
+           },
+           "adhesives": [
+            {
+             "thickness": 0.2,
+             "shear_modulus": 800.0,
+             "shear_strength": 35.0
+            }
+           ]
+          }
+         }
+        ],
         "most": 171.6872732448602,
         "need": {
          "any": true,

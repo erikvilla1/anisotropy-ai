@@ -7,6 +7,8 @@ export type CompareView = {
   lead: string; second: string | null; rest: string[]; method: string;
   graph: { title: string; note: string; series: PlotSeries[]; bounds: { x: number; label: string }[]; unit: string; across: string; limit: { value: number; label: string } | null; marks: PlotMark[]; alt: string } | null;
   table: { caption: string; head: string[]; rows: { cells: string[]; own: boolean }[] };
+  /** tables that stand under it, never folded */
+  more?: { caption: string; head: string[]; rows: string[][] }[];
 };
 
 /** "20, 30 and 60" */

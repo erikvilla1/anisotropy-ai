@@ -10,7 +10,8 @@ import { planCount, type StepView } from "@/lib/plan-steps";
 import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, withMiddle, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { besideOf, cardMethod, formOf, jointWorked, stillWorked } from "@/lib/joint-card";
 import { comparedMethod, jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
-import { jointCasesView, readCasesAsk, sameCases, togetherView, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
+import { jointCasesView, readCasesAsk, sameCases, togetherView, type CasesTable, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
+import { eachCase, eachJointTables, eachOption } from "@/lib/joint-each";
 import { jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
 import { answersGiven, JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, saidOnce, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
@@ -198,7 +199,7 @@ function MadeWithPlan({ plan, only }: { plan: KindFlow["plan"]; only?: "design" 
   return <>{plan.steps.map((s) => {
     if (only && s.tool !== only) return null;
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
-    return design ? <CompareCard key={s.n} testId="joint-design" view={bondDesignView(design, report)} folds={design.steps.length > 1 ? [{ title: "The patch step by step", testId: "joint-design-steps", body: <CompareTable table={bondStepsTable(design)} /> }] : []} />
+    return design ? <CompareCard key={s.n} testId="joint-design" view={{ ...bondDesignView(design, report), more: eachJointTables(eachOption(s.change)) }} folds={design.steps.length > 1 ? [{ title: "The patch step by step", testId: "joint-design-steps", body: <CompareTable table={bondStepsTable(design)} /> }] : []} />
       : improved ? <ImproveCard key={s.n} found={improved} under={improvedUnder(improved)} method={improved.bending === null && report ? cardMethod(report) : comparedMethod(improved.bending, "each input tried by itself")} /> : null;
   })}</>;
 }
@@ -226,7 +227,7 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
         const given = flow.answers[s.n];
         return given && given.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={{ ...given, heading: given.heading && keepUnits(given.heading) }}>
           {given.compared ? <CompareTable table={jointCompareView(given.compared).table} /> : null}
-          {given.cased ? <CasesTableShown table={jointCasesView(given.cased).tables[0]} /> : null}</PlanAnswerBlock> : null;
+          {given.cased ? withEach({ tables: jointCasesView(given.cased).tables.slice(0, 1) }, given.cased).tables.map((table) => <CasesTableShown key={table.head[0]} table={table} />) : null}</PlanAnswerBlock> : null;
       })}
       {stage === "approved" ? formulasOf(plan).map((f) => <JointFormulaCard key={f.n} formula={f.formula} />) : null}
       {stage === "approved" ? <MadeWithPlan plan={plan} /> : null}
@@ -241,10 +242,13 @@ export function JointCompareCard({ compared, onAgain }: { compared: JointCompare
     old={JSON.stringify(compared.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(compared.ask)} />} />;
 }
 
+/** The answer on several joints with every value each of them was worked with, beside its own tables and never folded (ADR-0184 amendment 49). */
+const withEach = <T extends { tables: CasesTable[] }>(view: T, { found }: JointCased): T => ({ ...view, tables: [...view.tables, ...eachJointTables(eachCase(found.cases))] });
+
 /** Several joints side by side, drawn from what was kept with the answer: old once the joint they are cases of has changed. */
 export function JointCasesCard({ cased, also = [], onAgain }: { cased: JointCased; /** the same joints, asked for more */ also?: JointCased[]; onAgain: (ask: JointCasesAsk) => void }) {
   const { joint } = useJoint();
-  return <CasesCard view={togetherView([cased, ...also].map(jointCasesView))} folds={[jointValuesFold(cased.joint, cased.engine_version)]}
+  return <CasesCard view={withEach(togetherView([cased, ...also].map(jointCasesView)), cased)} folds={[jointValuesFold(cased.joint, cased.engine_version)]}
     old={JSON.stringify(cased.joint) === JSON.stringify(joint) ? undefined : <OldAnswer what="joint" onAgain={() => onAgain(cased.ask)} />} />;
 }
 

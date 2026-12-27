@@ -400,6 +400,13 @@ test("two joints told in one message are answered side by side: their loads, the
   await expect(cards.first().getByTestId("cases-shear").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("cases-forces").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("compare-table").first()).toContainText("Joint Q");
+  // every value each joint was worked with stands open under the answer, by name (ADR-0184 amendment 49)
+  for (const card of [cards.first(), cards.last()]) {
+    const own = card.getByTestId("compare-table").filter({ hasText: "Values each joint was worked with" }), same = card.getByTestId("compare-table").filter({ hasText: "The same in every joint" });
+    await expect(own).toBeVisible();
+    await expect(own.locator("thead")).toContainText("Joint Q");
+    await expect(same).toContainText("shear strength");
+  }
   await expect(cards.last().getByTestId("cases-against").locator("polyline")).toHaveCount(2);
   for (const row of over.against!.rows.filter((r) => r.round)) await expect(cards.last().getByTestId("compare-table").first()).toContainText(shown(row.cases[1][0].elastic_limit_load));
   // each is asked of the engine once, on the joint the plan left, with what differs in it

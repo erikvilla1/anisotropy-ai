@@ -165,6 +165,16 @@ def test_a_patch_keeps_its_rules_and_is_the_least_material_near_the_strongest():
         design_joint(None, PANEL, GLASS, [*RULES[:3], state("design.longest", 60, "mm")])
 
 
+def test_a_choice_among_materials_keeps_the_whole_table_of_each_ones_best():
+    found = design_joint(None, PANEL, GLASS, RULES)
+    assert [one["name"] for one in found["each"]] == ["all 0", "half at 45"] and found["each"][0]["joint"] == found["table"]
+    own, other = (one["joint"]["adherends"]["load_out"] for one in found["each"])
+    assert (own["modulus"], own["tension_strength"], other["modulus"], other["tension_strength"]) == (24000, 380, 19000, 260)
+    best = next(row for row in found["options"] if row["name"] == "half at 45")
+    assert joint_report(joint_from_dict(found["each"][1]["joint"]))["adhesives"][0]["elastic_limit_load"] == pytest.approx(best["load"])
+    assert "each" not in design_joint(None, [*PANEL, *GLASS[0]["stated"]], None, RULES)
+
+
 def test_the_lightest_that_carries_a_load_and_one_nothing_carries():
     light = design_joint(None, PANEL, GLASS, [*RULES, state("design.load", 100, "N/mm"), state("design.aim", "lightest")])
     assert light["need"] == {"load": 100, "met": True, "any": True} and light["chosen"]["load"] >= 100 and light["chosen"]["plies"] < 11

@@ -275,7 +275,7 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     """The bond of a joint whose materials are stated and whose lengths, and plies where it is a patch, are open: see the module's own words.
     `stated`: a description's entries, but for what is open; the repaired part is the load-in adherend and the patch the load-out one. `options`: the materials on offer, each
     a name and entries of its own. `limits`: entries under `DESIGN_PATHS`. Returns the entries of the whole joint chosen (`stated`), its table and
-    report, the layout, and the joints it was chosen from."""
+    report, the layout, the joints it was chosen from, and the whole table of each material's best (`each`) where there is more than one."""
     base = [entry if not str(entry["path"]).startswith("steps.") else entry | {"path": "steps.all." + str(entry["path"]).rpartition(".")[2]} for entry in stated if entry["path"] != "steps.count"]
     ladder, lengths_open = _open(stated)
     if not lengths_open:
@@ -389,6 +389,7 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     line = lambda row: {key: row[key] for key in ("name", "plies", "lengths", "overlap", "long", "load", "first", "fails", "area")} | {"chosen": row is chosen}  # noqa: E731
     steps = chosen["table"]["steps"]
     return {"stated": chosen["entries"], "table": chosen["table"], "report": chosen["report"], "chosen": line(chosen), "options": [line(row) for row in (*own, *others)], "worked": taken,
+            **({} if len(choices) < 2 else {"each": [{"name": row["name"], "joint": row["table"]} for row in (chosen, *others)]}),  # every value each material's best was worked with
             "steps": [{"length": step["length"], "plies": None if chosen["plies"] is None else k, "thickness": step["load_out_thickness"]} for k, step in enumerate(steps, 1)],
             "bends": None if ladder or "damage" in held else _bends(chosen["table"]),
             "need": None if need is None else {"load": need, "met": chosen["load"] >= need, "any": bool(carries)}, "aim": aim,
