@@ -80,11 +80,12 @@ from ..units import UNIT_SYSTEMS
 from .description import DELAMINATION_PLACES, PATCH_SHAPES, POCKET_FILLS, REPAIR_KINDS, WEAVES, Delamination, PlyEnergies, PlyShear, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
 from .lap_file import lap_report
 from .patch_lap import lap_steps, repair_lap
+from .ranges import at_ends, check_ranges
 from .section import areas, bond_lengths, check_regions, interfaces, regions, volumes
 from .solid import shear_held
 from .step_lap import Adhesive
 
-TABLES = ("parent", "damage", "steps", "patch", "pocket", "cover", "adhesive", "delamination", "panel", "applied")
+TABLES = ("parent", "damage", "steps", "patch", "pocket", "cover", "adhesive", "delamination", "panel", "applied", "range")
 DELAMINATION_LAW = ("peel_stiffness", "shear_stiffness", "peel_strength", "shear_strength", "peel_energy", "shear_energy")
 TYPED_MATERIAL = ("name", "E1", "E2", "G12", "nu12", "ply_thickness")
 THROUGH = ("E3", "G13", "G23", "nu13", "nu23")  # a ply's constants through the thickness, for the solve of the slice (ADR-0132)
@@ -96,6 +97,10 @@ WOVEN_ENERGIES = ("fibre_tension_energy", "fibre_compression_energy", "weft_tens
 EVERY_ENERGY = tuple(dict.fromkeys(ENERGIES + WOVEN_ENERGIES))
 # how a ply's shear yields and softens, for following the plies as they damage (ADR-0203): three stresses and three numbers
 SHEAR_LAW = ("shear_yield", "shear_hardening", "shear_hardening_power", "shear_damage_onset", "shear_damage_rate", "shear_damage_most")
+# the values that may be stated with a low and a high (ADR-0141 amendment 14): what a test measures with scatter, or nobody measured
+RANGED = frozenset(f"{table}.{key}" for tables, keys in (
+    (("adhesive",), ("shear_modulus", "thickness", "shear_strength", "peel_strength", "peel_energy", "shear_energy")),
+    (("parent", "patch", "cover"), STRENGTHS + EVERY_ENERGY), (("delamination",), DELAMINATION_LAW[2:])) for table in tables for key in keys)
 
 
 def _keys(table: object, where: str, required: set[str], optional: set[str] = frozenset()) -> dict:
@@ -235,6 +240,13 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
     unknown = sorted(set(data) - set(TABLES) - {"units", "title", "source", "kind"})
     if unknown:
         raise RepairError(f"The repair has tables it does not read: {', '.join(unknown)}")
+    if "range" in data:
+        check_ranges(data["range"], data, RANGED)
+        for which, end in enumerate(("low", "high")):
+            try:
+                repair_from_dict(at_ends(data, which))
+            except RepairError as error:
+                raise RepairError(f"[range]: with its {end} values the repair cannot be read: {error}") from error
     system = UNIT_SYSTEMS[units]
 
     def si(value, quantity, called=None):
