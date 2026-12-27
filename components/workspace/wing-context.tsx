@@ -41,6 +41,8 @@ export type WingContextValue = {
   openFile(text: string): Promise<string | null>;
   /** The engine's answer to the description as it stands, or to the last description it could work. */
   answer: WingAnswer | null;
+  /** The wing `answer` was worked from, which the steps may no longer state. */
+  answered: WingDescription | null;
   /** The answer is for an earlier description: the newest one is being worked, or was refused. */
   stale: boolean;
   working: boolean;
@@ -265,7 +267,7 @@ export function WingProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   }, [wing, markChecked]);
 
   const value = useMemo<WingContextValue>(() => ({
-    apiBaseUrl, project, versions, kept: keep, keepProject, wing, revision, setValue, replace, openFile, answer, stale: answered !== wing, working, problem,
+    apiBaseUrl, project, versions, kept: keep, keepProject, wing, revision, setValue, replace, openFile, answer, answered, stale: answered !== wing, working, problem,
     feCheck, feCheckStale, feProblem, startFeCheck, adoptPlan, wakeChecks, proposals, setProposals,
   }), [apiBaseUrl, project, versions, keep, wing, revision, setValue, replace, openFile, answer, answered, working, problem, feCheck, feCheckStale, feProblem,
     startFeCheck, adoptPlan, wakeChecks, proposals, setProposals]);

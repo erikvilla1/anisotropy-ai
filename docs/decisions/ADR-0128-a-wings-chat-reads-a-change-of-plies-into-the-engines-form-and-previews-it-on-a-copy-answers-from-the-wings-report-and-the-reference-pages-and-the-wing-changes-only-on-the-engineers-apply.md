@@ -116,6 +116,7 @@
 - `wingAnswer` then says which wing the result is for and gives no number of it. A question of why keeps our pages' answer, without this wing's numbers beside it. A change to try and a search are held to the same.
 - A yes or no at a load named is still compared at that load (amendment 2). A question in a plan is read on the wing the plan's steps left, so a case the steps dropped is told there too.
 - The coupon's answers do not change: `lib/other-case.ts` gives the shared reader what it read before.
+- The wing a question is held against, and the one "Solved for" names, is the one the result was worked from. Where the steps state another since, refused or still being worked, the answer says so.
 
 **Limits.** It errs towards saying "another case": a number the page cannot place is not answered over. A case named by a word the rule does not know, with no number, no "if" and no change beside it, can still be answered from the wing shown.
 
