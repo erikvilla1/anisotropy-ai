@@ -1390,7 +1390,8 @@ function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): Repai
   const stress = ask.route === "repair-result" && ask.topic === "shear" && answer.kind === "result"; // a stress at the load stated is held against a strength too
   if (!gives && !stated && !stress) return answer;
   if (ask.safety === undefined) return { ...answer, lines: withFactorLine(answer.lines, null) };
-  if (gives && ask.route === "repair-result" && LOADS.has(ask.topic) && recordOf(ask.safety).unread) return said("ask", WHICH_FACTOR, whichFactor(ask.safety), { factor: null });
+  // nor is a load asked for judged, of whatever it is asked: "does the peel reach its strength at 600 N/mm"
+  if (recordOf(ask.safety).unread && (typeof answer.data.judged === "string" || (gives && ask.route === "repair-result" && LOADS.has(ask.topic)))) return said("ask", WHICH_FACTOR, whichFactor(ask.safety), { factor: null });
   const judged = typeof answer.data.judged === "string" && recordOf(ask.safety).counts !== undefined ? answer.data.judged : null;
   if (judged) return { ...answer, lines: withFactorLine(answer.lines, factorLine(ask.safety, judged)) };
   const counted = countedAnswer(ask, answer, held);

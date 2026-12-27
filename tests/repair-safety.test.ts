@@ -487,3 +487,14 @@ test("a number before the factor's name, or past the end of a long sentence's qu
   assert.ok(!isCard(asked) && asked.heading === WHICH_FACTOR && asked.lines.some((l) => l.includes("“The bond wants at least 3”")));
   assert.ok(isCard(after) && /^Yes, .* 200 N\/mm$/.test(after.heading), after.heading);
 });
+
+test("a multiple of the load a yes or no question asks at is read beside a factor of safety, and no load is judged with a factor that is not", () => {
+  const found = (message: string, held = SOLVED) => questionAnswered(message, "number", held, [message]).found;
+  for (const [message, heading] of [["Is it still elastic at 1.5 times 100 N/mm with a factor of safety of 2?", /^No, .* 300 N\/mm$/], ["Is it still elastic at half the load with a factor of safety of 2?", /^Yes, .* 100 N\/mm$/],
+    ["Does the peel reach its strength at twice 300 N/mm with a factor of safety of 2?", /^Yes: .* 1,200 N\/mm$/]] as const) assert.match(found(message).heading, heading, message);
+  for (const message of ["Is it still elastic at 100 N/mm times 3 with a factor of safety of 2?", "Is it still elastic at 100 N/mm times 3 for the bond with a factor of safety of 2?", "Does the peel reach its strength at 600 N/mm with a factor of safety of 2 and 3 for the bond?"]) for (const held of [HAND, SOLVED, CARRIED]) {
+    const answer = found(message, held);
+    if (answer.lines.length && !isCard(answer) && answer.kind === "none") continue; // nothing solved yet, and no load given
+    assert.equal(answer.heading, WHICH_FACTOR, message);
+  }
+});

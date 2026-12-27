@@ -4,6 +4,7 @@
  * never given for another load without saying so. Pure, so `tests/repair-level.test.ts` holds it. */
 import { readable } from "./factor-words";
 import { askedLevel, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
+import { LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
 import { carriedData, elasticLimit, shown, unitText, type PliesReport } from "./repair";
@@ -48,7 +49,7 @@ const BELOW_ZERO = new RegExp(String.raw`(^|[\s(])[-−]\s?(?=${NUMBER_SOURCE}\s
 function withUnits(text: string, unit: string): string {
   const spelled = loadsSpelled(text.replace(BELOW_ZERO, (_, before = "", load = "") => `${before}${load}a push of `)).replace(TIMES_AS_MUCH, (all: string, number: string) => (/\bloads?\b/i.test(text) ? `${number} times the load` : all)), found = [...spelled.matchAll(BARE)].filter((m) => {
     const end = m.index + m[0].length;
-    return !/[\w./,^#-]/.test(spelled[m.index - 1] ?? " ") && /^(?:$|[\s?!,;.)])/.test(spelled.slice(end)) && !/^\s*(?:times|x\b|×|%|percent|per cent|[kmg]?n\b|[kmg]?pa\b|(?:k|m)?n\/|lb|kip|psi|ksi|mm\b|in\b|cm\b|m\b|of\b|loads?\s+(?:cases?|steps?|paths?)\b)/i.test(spelled.slice(end)) && saidAsLoad(spelled.toLowerCase(), m.index, end);
+    return !/[\w./,^#-]/.test(spelled[m.index - 1] ?? " ") && /^(?:$|[\s?!,;.)])/.test(spelled.slice(end)) && !/^\s*(?:\*|times|x\b|×|%|percent|per cent|[kmg]?n\b|[kmg]?pa\b|(?:k|m)?n\/|lb|kip|psi|ksi|mm\b|in\b|cm\b|m\b|of\b|loads?\s+(?:cases?|steps?|paths?)\b)/i.test(spelled.slice(end)) && saidAsLoad(spelled.toLowerCase(), m.index, end);
   });
   return multipleFirst(found.reduceRight((out, m) => `${out.slice(0, m.index + m[0].length)} ${unit}${out.slice(m.index + m[0].length)}`, spelled));
 }
@@ -59,8 +60,6 @@ const loadsOf = (level: AskedLevel, text: string): Quantity[] => level.quantitie
 /** Two levels named together: "between 200 and 1400 N/mm", "twice or 3 times the load", "at twice the load and at 1400 N/mm", "at 1400 N/mm and at
  * half the load". The readers give one of them, or their product, so the page asks for one. A load and what multiplies it, "the load is 200 N/mm
  * and it must take twice the load", is one level. */
-const MULTIPLE = String.raw`(?:twice|thrice|double|triple|half|(?:${NUMBER_SOURCE}|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*(?:(?:times|x|×)(?![\w])|%|per\s?cent\b))`;
-const LOAD_FIGURE = String.raw`(?:a\s+(?:load|push|pull)\s+of\s+)?${NUMBER_SOURCE}\s*(?:k|m)?(?:n|lbs?|lbf|kips?)\s*(?:/|per\b)\s*(?:mm|m|in\w*|cm)\b`;
 const TOGETHER = String.raw`\s*(?:,\s+(?:(?:and|or|then)\s+)?|(?:and|or|to|then|versus|vs\.?|through)\s+(?:then\s+|also\s+)?)(?:(?:at|under|for|with|to)\s+)?`;
 const TWO_LEVELS = [
   new RegExp(String.raw`(?<![\w.,/^#-])(?<!\b(?:steps?|pl(?:y|ies)|layers?|cases?)\s+)(${NUMBER_SOURCE})(?:${TOGETHER}|\s*[-–]\s*)(${LOAD_FIGURE})`, "i"),
@@ -68,14 +67,6 @@ const TWO_LEVELS = [
   new RegExp(String.raw`(?<![\w.,/^#-])(${MULTIPLE}(?:\s+(?:of\s+)?(?:the|its|this)\s+(?:\w+\s+)?loads?)?)${TOGETHER}(${MULTIPLE}(?!\s*(?:it|that)\b)|${LOAD_FIGURE})`, "i"),
   new RegExp(String.raw`(?<![\w.,/^#-])(${LOAD_FIGURE})${TOGETHER}(${MULTIPLE})(?!\s*(?:it|that)\b)`, "i"),
 ];
-/** A figure with its multiple straight before it, "twice 200 N/mm": the figure is what is multiplied. */
-const MULTIPLIED_FIGURE = new RegExp(String.raw`(?<![\w.,/^#-])(${MULTIPLE})\s+(?:of\s+)?(?:(?:the|its|a)\s+(?:(?:present\s+)?load\s+of\s+)?)?${LOAD_FIGURE}`, "i");
-/** A load with its multiple behind it, "100 N/mm times 3", "100 N/mm x3", "100 N/mm (tripled)", or before it with a sign no reader takes, "3 * 100
- * N/mm": the one level as "3 times 100 N/mm", which is read whole. A size, a count or a second multiple behind the number leaves it as it is. */
-const COUNT_WORD = "two|three|four|five|six|seven|eight|nine|ten|twelve";
-const MULTIPLE_BEHIND = new RegExp(String.raw`(${LOAD_FIGURE})\s*,?\s*\(?\s*(?:(?:multiplied\s+by|times)\s+|[x×*]\s*)(${NUMBER_SOURCE}|(?:${COUNT_WORD})\b)(?:\s*\))?(?=\s*(?:[?!,;:)]|\.(?!\d)|$|(?:and|or|now|then|please|too|instead|with|under|in|by|on|for|as|before|is|does|do|will|without|the|it|still)\b(?!\s+(?:a\s+)?(?:half|third|quarter|\d))))`, "gi");
-const TURNED_BEHIND = new RegExp(String.raw`(${LOAD_FIGURE})\s*,?\s*\(?\s*(doubled|tripled|quadrupled|halved)\b(?:\s*\))?`, "gi");
-const SIGNED_BEFORE = new RegExp(String.raw`(?<![\w.,/^#-])(${NUMBER_SOURCE})\s*(?:\*|[x×](?=\d))\s*(?=${LOAD_FIGURE})`, "gi");
 const TURNED_TO: Record<string, string> = { doubled: "2", tripled: "3", quadrupled: "4", halved: "0.5" };
 const multipleFirst = (text: string): string => text.replace(MULTIPLE_BEHIND, "$2 times $1").replace(TURNED_BEHIND, (_, load: string, turned: string) => `${TURNED_TO[turned.toLowerCase()]} times ${load}`).replace(SIGNED_BEFORE, "$1 times ");
 /** A multiple said of a load the sentence names in figures beside it, "at 200 N/mm, twice the load": one load said twice, where they agree. */
@@ -100,9 +91,14 @@ const UNREAD_MULTIPLE = new RegExp(String.raw`(?:\b(?:twice|thrice|doubl\w+|trip
 const SAID: Record<string, number> = { twice: 2, double: 2, thrice: 3, triple: 3, half: 0.5, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
 const figureOf = (words: string): number => { const m = new RegExp(NUMBER_SOURCE, "i").exec(words); return m ? readNumber(m[0]) : NaN; };
 const multipleOf = (words: string): number => (SAID[/^[a-z]+/i.exec(words.trim())?.[0].toLowerCase() ?? ""] ?? figureOf(words)) * (/^[^a-z]*(?:%|per\s?cent)/i.test(words) ? 0.01 : 1);
+/** A load with another added to it or taken from it, whether or not they are alike, and a range up to a multiple of its own start. */
+const SUMMED = new RegExp(String.raw`(?<![\w.,/^#-])(${LOAD_FIGURE})\s*(?:\+|−|-|plus|minus|and\s+another|on\s+top\s+of)\s*(${LOAD_FIGURE})`, "i");
+const UP_TO_ITS_MULTIPLE = new RegExp(String.raw`\b(?:between|from)\s+(${LOAD_FIGURE})\s+(?:and|to|up\s+to)\s+(${MULTIPLE}\s+(?:of\s+)?(?:that|it|this))\b`, "i");
 /** The two levels a text names together, as written; null where it names one, or one of them twice ("at 200 N/mm, twice the load"). */
 function twoLevels(text: string, own: number | undefined): [string, string] | null {
   const size = (words: string): number => (new RegExp(`^${MULTIPLE}`, "i").test(words) && own !== undefined ? multipleOf(words) * Math.abs(own) : figureOf(words));
+  const parted = SUMMED.exec(text) ?? UP_TO_ITS_MULTIPLE.exec(text);
+  if (parted) return [parted[1].trim(), parted[2].trim()];
   for (const pattern of TWO_LEVELS) {
     const m = pattern.exec(text);
     if (m && !same(size(m[1]), size(m[2]))) return [m[1].trim(), m[2].trim()];
@@ -186,7 +182,7 @@ function besideLoad(read: string): string[] {
 /** What the person said before that may state a level, message by message, with each sentence as the reader takes it and as it was written. */
 function sayings(before: readonly string[], held: RepairHeld, counts?: number): { read: string; written: string }[][] {
   const unit = held.report!.units.force;
-  const all = before.map((message) => readable(message).split(SENTENCES).flatMap((written) => {
+  const all = before.map((message) => readable(message).replace(MEANT_BEHIND, ", ").split(SENTENCES).flatMap((written) => {
     const text = written.trim();
     if (!text || ((/\?$/.test(text) || ASKS.test(text)) && !SUPPOSES.test(text))) return [];
     const read = multipliedOut(withUnits(withoutFactor(text), unit)), level = askedLevel(read);
@@ -197,6 +193,8 @@ function sayings(before: readonly string[], held: RepairHeld, counts?: number): 
   const own = ownLoads(held, counts), last = all.findLastIndex((message) => message.some(({ read }) => { const loads = loadsOf(askedLevel(read), read); return loads.length > 0 && own(loads) === true; }));
   return all.map((message, i) => (i >= last ? message : message.filter(({ read }) => REQUIRES.test(read) || !loadsOf(askedLevel(read), read).length)));
 }
+/** "The load must be 200 N/mm. Times 3, I mean": the multiple belongs to the sentence before it. */
+const MEANT_BEHIND = /[?.!]\s+(?=(?:times|multiplied\s+by|doubled|tripled|quadrupled|halved)\b)/gi;
 /** Whether loads stated are the load solved; or are it once the factor of safety is in it ("the load is 50 N/mm and the factor is 2", solved at
  * 100 N/mm), which may be how it was set: it is not guessed at, and the answer says which load the factor multiplies (amendment 14). */
 const ownLoads = (held: RepairHeld, counts = 1) => (loads: readonly Quantity[]): boolean | null => {
@@ -416,7 +414,8 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
     return { ...answer, ...more, heading, lines: withBuckling([...(lead ? [lead] : []), ...others, ...rest, ...at.others.map(notJudgedAt)]) };
   };
   if (answer.kind === "none" && at.stated && at.load !== null && at.load < 0 && ask.route === "repair-result" && ask.pushed) return wrap(answer.heading, [], answer.lines);
-  if (!given && answer.kind !== "result" && answer.kind !== "verdict") return answer; // it gives no value, so none is of another load
+  // it gives no value, so none is of another load; a load asked at that is not read whole is still named
+  if (!given && answer.kind !== "result" && answer.kind !== "verdict") return at.problem && ask.route === "repair-reference" && YES_NO.test(ask.level?.question ?? "") ? wrap(answer.heading, [at.problem], answer.lines) : answer;
   if (at.load === null || at.plain === null) {
     if (at.problem && answer.lines.some((line) => line.endsWith(at.problem!))) return answer; // the elastic and the verdict answers say it themselves
     if (ask.route === "repair-result" && ask.topic === "elastic" && !at.stated) return answer;

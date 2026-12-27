@@ -2,6 +2,7 @@
  * repair's page gives is the load itself, so each stands beside `NO_FACTOR` until a factor is counted, and a wording not read here is still
  * seen. Pure: it reads words and says them, and computes nothing. */
 import { factorPhrases, readable, runsOf, SAFETY_NAME, spaced, TAKEN } from "./factor-words";
+import { multiplesOfLoad } from "./load-multiple";
 import { numbersLeft } from "./numbers-left";
 
 export const NO_FACTOR = "No factor of safety is applied.";
@@ -65,7 +66,7 @@ function leftIn(messages: readonly string[], counts: number): string[] {
       const phrases = factorPhrases(sentence).filter((phrase) => phrase.value !== null);
       counting ||= phrases.some((phrase) => phrase.value === counts);
       if (!counting) continue;
-      for (const run of numbersLeft(sentence, phrases)) {
+      for (const run of numbersLeft(sentence, [...phrases, ...multiplesOfLoad(sentence)])) {
         if (run.value === counts && !AGAIN.test(phrases.reduceRight((text, p) => `${text.slice(0, p.start)} ${text.slice(p.end)}`, sentence))) continue; // the factor itself, said again
         const starts = [0, ...[...sentence.slice(0, run.start).matchAll(/[,;]\s|\s[-–—]\s/g)].map((m) => m.index + m[0].length), ...phrases.filter((p) => p.end <= run.start).map((p) => p.end)];
         const ends = [sentence.length, ...[...sentence.slice(run.end).matchAll(/[,;](?=\s)|\s[-–—]\s/g)].map((m) => run.end + m.index), ...phrases.filter((p) => p.start >= run.end).map((p) => p.start)];

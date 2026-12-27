@@ -134,3 +134,13 @@ test("a number beside the load that was not used is named, and there is no Yes a
     }
   for (const question of ["does the 45 degree ply stay elastic at 100 N/mm?", "is it still elastic at 100 N/mm for 3 load cases?", "is step 2 still elastic at 100 N/mm?"]) assert.match(ask("repair-solved", question).heading, /^Yes, by hand: still elastic at 100 N\/mm$/, question);
 });
+
+test("a load added to, a range up to its own multiple and a multiple said after the full stop get no Yes and no No (VR-488)", () => {
+  for (const at of ["200 N/mm + 200 N/mm", "200 N/mm plus 200 N/mm", "between 100 N/mm and 2 times that", "from 100 N/mm to twice that"]) {
+    const said = ask("repair-solved", `Is it still elastic at ${at}?`);
+    assert.ok(!/^(?:Yes|No)\b/.test(said.heading) && said.lines.some((l) => /^You name .* Ask at one load at a time\./.test(l)), `${at}: ${said.heading} ${said.lines[0]}`);
+  }
+  assert.ok(!/^(?:Yes|No)\b/.test(ask("repair-solved", "The load must be 200 N/mm. Times 2, I mean.", "is it still elastic?").heading));
+  assert.match(ask("repair-solved", "the load must be 3 * 100 N/mm", "is it still elastic?").heading, /^No, by hand: .* 300 N\/mm$/);
+  assert.match(ask("repair-solved", "the load is 200 N/mm and it must take twice that", "is it still elastic?").heading, /400 N\/mm|300|^No/);
+});
