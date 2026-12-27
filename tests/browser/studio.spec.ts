@@ -724,6 +724,48 @@ test("a question of another size, load, layup or material is told which case the
   await expect(page.getByTestId("chat-other-case")).toHaveCount(told);
 });
 
+test("every answer read from the result says under it which case was solved, whoever read the question or worded the answer (ADR-0099 amendment 19)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls);
+  const by = { writer: "anthropic", model: "claude-stand-in", reason: null };
+  await page.route(API, async (route) => { // a model that takes every question for one of the result shown, and words an answer that names no case
+    const request = route.request(), path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (request.method() !== "POST") return route.fallback();
+    if (path === "/v1/workspace/proposals") return json({ ...by, run_id: "run-p", proposals: [], conditions: [], question: null, dropped: [] });
+    if (path === "/v1/workspace/result-questions") return json({ ...by, run_id: "run-q", question: null, dropped: [],
+      request: { kind: "extreme", quantities: ["S11"], plies: [], element: null, here: false, sense: "magnitude", region: "default" } });
+    if (path === "/v1/workspace/result-answers") return json({ ...by, run_id: "run-w", covered: false, withheld: false, sources: [], prose: ["Ply 4 (90 degrees) fails first, across its fibres."] });
+    return route.fallback();
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  const box = page.getByLabel("Message the coupon assistant", { exact: true });
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  await page.getByRole("button", { name: "Start from the IM7/8552 example" }).click();
+  await say("A. Engineer");
+  await expect(page.getByTestId("chat-check").last()).toHaveAttribute("data-state", "ready");
+  await page.getByTestId("chat-run").click();
+  await expect(page.getByTestId("chat-result")).toBeVisible({ timeout: 30_000 });
+  const line = page.getByTestId("chat-solved-for"), solved = "Solved for: IM7 / 8552 [45/0/-45/90]s, coupled grips on 56 mm tabs, 1 mm pull, 25 mm wide, 250 mm long.";
+  let said = 1;
+  await expect(line).toHaveCount(said); // the run's own card
+  for (const [text, card] of [["what is the largest stress in ply 2?", "chat-extremes"], ["which ply carries the most load?", "chat-extremes"], ["which ply fails first?", "chat-failure"],
+    ["what is the reaction force?", "chat-summary"], ["can I trust this result?", "chat-trust"], ["show me the working", "chat-working"], ["why does ply 4 fail first?", "chat-why"]]) {
+    await say(text);
+    const answer = page.locator(".chat-assistant").last();
+    await expect(answer.getByTestId(card)).toBeVisible();
+    await expect(answer.getByTestId("chat-solved-for")).toHaveText(solved);
+    await expect(answer.getByTestId("chat-case")).toHaveText(/^In tension at 1 mm, [\d,]+ N\.$/); // its first sentence
+    await expect(line).toHaveCount(++said);
+    if (text.startsWith("which ply carries")) await expect(answer.getByTestId(card)).toHaveAttribute("data-reader", "model");
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/solved-for-${said}.png` });
+  }
+  await say("what is encastre?"); // the glossary's answer holds nothing of the result, so no case is said under it
+  await expect(page.locator(".chat-assistant").last().getByTestId("chat-term")).toBeVisible();
+  await expect(line).toHaveCount(said);
+});
+
 test("an own ply's E1 changed in words keeps its strengths, and the page says so until they are stated, after a reload too", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   await mockApi(page, calls, { allTests: false });
@@ -1824,6 +1866,17 @@ test("the guided chat asks one thing at a time, checks the setup itself, reads t
   const changed = (calls.checks[1] as { values: Record<string, unknown> }).values;
   expect([changed.ply_1, changed.ply_2, changed.ply_3, changed.ply_4, changed.ply_5]).toEqual([0, 90, 0, 90, undefined]);
   await expect(page.getByTestId("chat-spec")).toContainText("[0/90/0/90]s, 8 plies");
+
+  // a check asked at another load says it judged nothing there, and is not called ready (ADR-0099 amendment 20)
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("check it at twice the load");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
+  await expect(page.getByTestId("chat-check")).toHaveCount(3);
+  await expect(page.getByTestId("chat-check").last().locator("h4")).toHaveText("The setup is checked as it stands");
+  await expect(page.getByTestId("chat-check-unused")).toContainText("Nothing is judged at 2 × the load");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("check it");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
+  await expect(page.getByTestId("chat-check")).toHaveCount(4);
+  await expect(page.getByTestId("chat-check").last().locator("h4")).toHaveText("Ready to run");
 
   await page.getByTestId("chat-run").click();
   await expect(page.getByTestId("chat-result")).toBeVisible({ timeout: 30_000 }) // the first results render compiles the shaders, slow on CI's software GL, and the missed read adds a poll interval;
@@ -2952,7 +3005,7 @@ test("a question is answered and changes nothing: the units, inches, who it is, 
   await expect(heading()).toHaveText(`Reaction: ${printed(16222.038876522856)} N`);
   await expect(page.getByTestId("chat-summary").last()).toContainText("the top grip, in tension");
   await say("does it fail?");
-  await expect(page.getByTestId("chat-failure-verdict").last()).toHaveText("No, the coupon holds");
+  await expect(page.getByTestId("chat-failure-verdict").last()).toHaveText(/^No, the coupon holds in tension at 1 mm, [\d,. ]+ N$/);
   await say("what is the margin of safety");
   await expect(page.getByTestId("chat-failure-margin").last()).toContainText("No margin of safety is worked out here");
   await say("is ply 2 above 1000 MPa in σ₁ at element 125?");
@@ -3918,7 +3971,7 @@ test("after a result one change to try is offered: R before and after from the p
   const card = page.getByTestId("suggestion-card").first(); // under the result, unasked
   await expect(card.getByTestId("suggestion-title")).toHaveText("Add two 0° plies");
   await expect(card.getByTestId("suggestion-measure")).toHaveText(`R = ${printed(held.lowest.factor)} → ${printed(held.suggestion.after.factor)}`);
-  await expect(card.getByTestId("suggestion-labels")).toHaveText("Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section");
+  await expect(card.getByTestId("suggestion-labels")).toHaveText("Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section · at the applied load, with no factor of safety");
   await expect(card.getByTestId("suggestion-details").locator("li").first()).toBeHidden(); // the reason, the rows and what else was tried are folded
   await card.getByText("Details", { exact: true }).click();
   await expect(card.getByTestId("suggestion-details")).toContainText("Ply 5: blank → 0 · Layup: [45/0/−45/90]s → [45/0/−45/90/0]s");

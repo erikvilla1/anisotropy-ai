@@ -1,11 +1,12 @@
 /** The level a question of a verdict names: "does it hold at 50 kN?", "at twice the load?", "with a safety factor of 1.5?", "at limit
  * load?". A result is solved at one load, and its Yes or No is that load's; a question that names another level is answered at that
  * level or gets no Yes and no No. The page compares what the result already holds and computes no result. */
-import { NUMBER_SOURCE, readNumber } from "./numbers";
+import { factorPhrases, readable, RUN, SAFETY_NAME, type FactorPhrase } from "./factor-words";
+import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, SHARE_WORDS_SOURCE, WORDED_SOURCE } from "./numbers";
 
 /** What a unit measures, as far as a load or a movement is stated in one. */
 export type Dimension = "force" | "running load" | "pressure" | "moment" | "running moment" | "acceleration" | "length" | "mass";
-export type Quantity = { value: number; unit: string; dimension: Dimension; /** The value in N, N/mm, kPa, N·mm, N, m/s², mm or kg. */ base: number; words: string; /** Where in the text it is written. */ at: number };
+export type Quantity = { value: number; unit: string; dimension: Dimension; /** The value in N, N/mm, kPa, N·mm, N, m/s², mm or kg. */ base: number; words: string; /** Where in the text it is written, and where that ends. */ at: number; end: number };
 export type AskedLevel = {
   /** The multiple of a load the question names, its factor of safety in it; 1 where it names none. */
   times: number;
@@ -17,6 +18,10 @@ export type AskedLevel = {
   safety: number | null;
   /** The multiple as said back: "2 × the load", or "a factor of safety of 1.5"; null where none is named. */
   words: string | null;
+  /** The words of a multiple or a factor of safety that cannot be read as one number ("a couple and a half times the load", "a factor of safety
+   * between 1.5 and 2"), or null: the page then answers at
+   * no level and asks for the number (`askForNumber`); `words` holds them too. */
+  unread: string | null;
 };
 
 const LBF = 4.4482216152605;
@@ -25,24 +30,26 @@ const G = 9.80665;
 const UNITS: Record<string, [string, Dimension, number]> = {
   n: ["N", "force", 1], newton: ["N", "force", 1], newtons: ["N", "force", 1], kn: ["kN", "force", 1e3], mn: ["MN", "force", 1e6],
   lbf: ["lbf", "force", LBF], lb: ["lbf", "force", LBF], lbs: ["lbf", "force", LBF], pounds: ["lbf", "force", LBF],
-  kip: ["kip", "force", LBF * 1e3], kips: ["kip", "force", LBF * 1e3], kgf: ["kgf", "force", G],
+  kip: ["kip", "force", LBF * 1e3], kips: ["kip", "force", LBF * 1e3], kgf: ["kgf", "force", G], dan: ["daN", "force", 10],
   "n/mm": ["N/mm", "running load", 1], "n/m": ["N/m", "running load", 1e-3], "kn/m": ["kN/m", "running load", 1], "kn/mm": ["kN/mm", "running load", 1e3],
   "lbf/in": ["lbf/in", "running load", LBF / 25.4], "lb/in": ["lbf/in", "running load", LBF / 25.4], "lbs/in": ["lbf/in", "running load", LBF / 25.4],
+  "n/cm": ["N/cm", "running load", 0.1], "kn/cm": ["kN/cm", "running load", 100], "lbf/ft": ["lbf/ft", "running load", LBF / 304.8], "lb/ft": ["lbf/ft", "running load", LBF / 304.8], "lbs/ft": ["lbf/ft", "running load", LBF / 304.8],
   pli: ["lbf/in", "running load", LBF / 25.4], "kip/in": ["kip/in", "running load", LBF * 1e3 / 25.4], "kips/in": ["kip/in", "running load", LBF * 1e3 / 25.4],
   pa: ["Pa", "pressure", 1e-3], kpa: ["kPa", "pressure", 1], mpa: ["MPa", "pressure", 1e3], gpa: ["GPa", "pressure", 1e6], psi: ["psi", "pressure", 6.894757293168361],
   ksi: ["ksi", "pressure", 6894.757293168361], bar: ["bar", "pressure", 100], mbar: ["mbar", "pressure", 0.1], atm: ["atm", "pressure", 101.325],
-  "n/mm2": ["N/mm²", "pressure", 1e3], "kn/m2": ["kN/m²", "pressure", 1], "n/m2": ["N/m²", "pressure", 1e-3], "kn/mm2": ["kN/mm²", "pressure", 1e6], psf: ["psf", "pressure", 0.04788025898],
+  "n/mm2": ["N/mm²", "pressure", 1e3], "kn/m2": ["kN/m²", "pressure", 1], "n/cm2": ["N/cm²", "pressure", 10], "kn/cm2": ["kN/cm²", "pressure", 1e4], "n/m2": ["N/m²", "pressure", 1e-3], "kn/mm2": ["kN/mm²", "pressure", 1e6], psf: ["psf", "pressure", 0.04788025898],
   nm: ["N·m", "moment", 1e3], nmm: ["N·mm", "moment", 1], knm: ["kN·m", "moment", 1e6], knmm: ["kN·mm", "moment", 1e3],
   lbfin: ["lbf·in", "moment", LBF * 25.4], lbin: ["lbf·in", "moment", LBF * 25.4], inlbf: ["lbf·in", "moment", LBF * 25.4], inlb: ["lbf·in", "moment", LBF * 25.4],
   lbfft: ["lbf·ft", "moment", LBF * 304.8], lbft: ["lbf·ft", "moment", LBF * 304.8], ftlbf: ["lbf·ft", "moment", LBF * 304.8], ftlb: ["lbf·ft", "moment", LBF * 304.8],
   "nmm/mm": ["N·mm/mm", "running moment", 1], "nm/m": ["N·m/m", "running moment", 1],
   g: ["g", "acceleration", G], gs: ["g", "acceleration", G], "m/s2": ["m/s²", "acceleration", 1],
   mm: ["mm", "length", 1], cm: ["cm", "length", 10], m: ["m", "length", 1e3], in: ["in", "length", 25.4], inch: ["in", "length", 25.4], inches: ["in", "length", 25.4],
-  kg: ["kg", "mass", 1],
+  kg: ["kg", "mass", 1], kgs: ["kg", "mass", 1], kilo: ["kg", "mass", 1], kilos: ["kg", "mass", 1], kilogram: ["kg", "mass", 1], kilograms: ["kg", "mass", 1],
+  tonne: ["tonnes", "mass", 1e3], tonnes: ["tonnes", "mass", 1e3], metricton: ["tonnes", "mass", 1e3], metrictons: ["tonnes", "mass", 1e3], // a bare "ton" is one of three
 };
 const J = "[\\s·.*-]?"; // what joins the two units of a moment
-const UNIT_SOURCE = String.raw`(?:k?n${J}mm\/mm|n${J}m\/m|k?n\/mm(?:\^?2|²)|k?n\/m(?:\^?2|²)|m\/s(?:\^?2|²)|k?n\/m{1,2}|(?:kips?|lbf?s?|lbs)\/in(?:ch)?|k?n[·.*-]?mm?|lbf?${J}(?:in|ft)|(?:in|ft)${J}lbf?|`
-  + String.raw`k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|kg|pli|[kmg]?pa|psi|ksi|psf|m?bar|atm|g['’]?s?|mm|cm|m|inch(?:es)?|in)(?![\w/²·^])`;
+const UNIT_SOURCE = String.raw`(?:k?n${J}mm\/mm|n${J}m\/m|k?n\/mm(?:\^?2|²)|k?n\/c?m(?:\^?2|²)|m\/s(?:\^?2|²)|k?n\/(?:cm|m{1,2})|lb(?:f|s)?\/ft|(?:kips?|lbf?s?|lbs)\/in(?:ch)?|k?n[·.*-]?mm?|lbf?${J}(?:in|ft)|(?:in|ft)${J}lbf?|`
+  + String.raw`k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|kgs?|dan|kilo(?:gram)?s?|tonnes?|metric\s+tons?|pli|[kmg]?pa|psi|ksi|psf|m?bar|atm|g['’]?s?|mm|cm|m|inch(?:es)?|in)(?![\w/²·^])`;
 const QUANTITY = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s*-?(${UNIT_SOURCE})`, "gi");
 
 /** A unit as written, by `UNITS`; undefined where it is not one of a load or a movement. */
@@ -52,61 +59,245 @@ export function unitOf(written: string): [string, Dimension, number] | undefined
 }
 
 // a length is a level only as a movement: "at 2 mm", "pulled 2 mm", never a place or a size ("50 mm from the root", "a 10 mm hole")
-const MOVED = /(?:\b(?:at|to|under|pull(?:ed)?(?:\s+by)?|stretch(?:ed)?(?:\s+by)?|displace(?:d)?(?:\s+by)?|displacement\s+of|travel\s+of|extension\s+of)\s+(?:an?\s+)?)$/i;
+const MOVED = /(?:\b(?:at|to|under|(?:pull|push|stretch|displac|elongat|extend)(?:e?d|ing|e)?(?:\s+(?:it|this|(?:the|its|one)\s+(?:coupon|specimen|strip|sample|laminate|part|ends?|grips?|nose)))?(?:\s+by)?|(?:ends?|grips?|jaws?|crosshead)\s+(?:is\s+|are\s+)?mov(?:es?|ed|ing)(?:\s+by)?|displacement\s+of|travel\s+of|extension\s+of)\s+(?:an?\s+)?)$/i;
+const MOVES = /^\s*(?:of\s+)?(?:pull|stretch|displacement|extension|elongation|travel)\b/i;
 const PLACED = /^\s*(?:from|off|away|above|below|along|across|in(?:to|side)?|out|outboard|inboard|deep|thick|wide|long|tall|high|diameter|radius|hole|plate|ply|plies|steps?|mesh|elements?)\b/i;
 // a mass is a level only as a weight borne: "hold 50 kg"
-const BORNE = /\b(?:hold|carry|take|bear|support|withstand|at|under|with)\s+(?:an?\s+)?$/i;
+const BORNE = /\b(?:hold|carry|take|bear|support|withstand|survive|resist|at|under|with|hang|put)\s+(?:an?\s+)?$|^\s*(?:will|would|does|do|can|could)\s+$/i;
+const HUNG = /^\s*(?:loads?|on\s+it|hanging|hung)\b/i;
+
+const print = (value: number): string => String(Number(value.toPrecision(4)));
+const figure = (said: string): string => { const value = readWorded(said); return Number.isFinite(value) ? print(value) : said; };
+const UNIT_WORDS: [RegExp, string][] = [[/^millimet(?:er|re)s?$/i, "mm"], [/^centimet(?:er|re)s?$/i, "cm"], [/^kilonewtons?$/i, "kN"]];
+const IN_WORDS = new RegExp(String.raw`(?:(${WORDED_SOURCE}|${SHARE_WORDS_SOURCE})[\s-]+(?:of\s+)?(?:an?\s+)?)?\b(millimet(?:er|re)s?|centimet(?:er|re)s?|kilonewtons?|newtons?|mm|cm|kn|kips?|inch(?:es)?)\b(?!\s*\/)`, "gi");
+/** A force said of each length or area, "2 kN per cm of width", is the unit written with a stroke: it is never the force alone. */
+const PER = /\b(k?n|(?:kilo)?newtons?|lbf|lbs?|pounds|kips?)\s+(?:per|(?:for|on|over)\s+(?:each|every))\s+(square\s+)?(mm|cm|m|in|ft|millimet(?:er|re)|centimet(?:er|re)|met(?:er|re)|inch|foot)\b(\s*(?:²|\^2|2\b|squared\b))?(?:\s+of\s+(?:the\s+|its\s+)?(?:coupon\s+)?width\b)?/gi;
+const LENGTHS: [RegExp, string][] = [[/^milli/i, "mm"], [/^centi/i, "cm"], [/^met/i, "m"], [/^inch/i, "in"], [/^foot/i, "ft"]];
+const stroked = (text: string): string => text.replace(PER, (whole, force: string, square: string, length: string, squared: string) =>
+  `${/^kilo/i.test(force) ? "kN" : /^newton/i.test(force) ? "N" : /^(?:pound|lb)/i.test(force) ? "lbf" : force}/${LENGTHS.find(([word]) => word.test(length))?.[1] ?? length}${square || squared ? "²" : ""}`.padEnd(whole.length));
+/** The text with a load or a movement written in words put in figures ("half a millimetre" is "0.5 mm"), as long as before, so a place in
+ * it is the same place in the text as typed. */
+export const unitsInFigures = (text: string): string => stroked(text).replace(IN_WORDS, (whole, said: string | undefined, unit: string) =>
+  `${said ? `${figure(said)} ` : ""}${UNIT_WORDS.find(([word]) => word.test(unit))?.[1] ?? unit}`.padEnd(whole.length));
 
 /** Every load, or movement, a text states with a unit, in the order written. */
-export function quantitiesIn(text: string): Quantity[] {
-  const found: Quantity[] = [];
+export function quantitiesIn(typed: string): Quantity[] {
+  const text = unitsInFigures(typed), found: Quantity[] = [];
   for (const m of text.matchAll(QUANTITY)) {
     const value = readNumber(m[1]), unit = unitOf(m[2]);
     if (!unit || !Number.isFinite(value)) continue;
     const before = text.slice(0, m.index), after = text.slice(m.index + m[0].length);
-    if (unit[1] === "length" && !(MOVED.test(before) && !PLACED.test(after))) continue;
-    if ((unit[1] === "mass" || unit[0] === "g") && !BORNE.test(before)) continue;
-    found.push({ value, unit: unit[0], dimension: unit[1], base: value * unit[2], words: `${m[1].trim()} ${unit[0]}`, at: m.index });
+    if (unit[1] === "length" && !((MOVED.test(before) || MOVES.test(after)) && !PLACED.test(after))) continue;
+    if ((unit[1] === "mass" || unit[0] === "g") && !BORNE.test(before) && !(unit[1] === "mass" && HUNG.test(after))) continue;
+    found.push({ value, unit: unit[0], dimension: unit[1], base: value * unit[2], words: `${m[1].trim()} ${unit[0]}`, at: m.index, end: m.index + m[0].trimEnd().length });
   }
   return found;
 }
 
 const WORDS: Record<string, number> = { half: 0.5, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const LOAD = String.raw`(?:(?:applied|stated|present|current|design|given|same|limit|proof|ultimate|total|service|working|operating)\s+)*(?:loads?|loading|pressure|force|pull|push|tension|compression|displacement|moment|limit|ultimate|proof)\b`;
-const OF_IT = String.raw`(?=\s*(?:(?:as\s+much|as\s+high|as\s+big|the|this|that|its|my|our|of\s+the|of\s+this|of\s+that|of)\s+)*(?:${LOAD}|as\s+much\b|(?:that|this|it|now)\s*(?:[?.!,;]|$)|[?.!,;]|$))`;
-const TIMES = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE}|half|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:times\b|[x×](?!\s*\d))${OF_IT}`, "i");
+const PRESENT_ONE = String.raw`(?:applied|stated|present|current|given|same)\s+one\b`;
+const OF_IT = String.raw`(?=\s*(?:(?:as\s+much|as\s+high|as\s+big|as\s+hard|the|this|that|its|my|our|of\s+the|of\s+this|of\s+that|of)\s+)*(?:${LOAD}|${PRESENT_ONE}|as\s+much\b|(?:that|this|it|now)\s*(?:[?.!,;]|$)|[?.!,;]|$))`;
+const TIMES = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE}|half|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:times\b|[x×](?!\s*\d))(?:\s+(?:more|higher|greater|larger|bigger)(?=\s+(?:the\s+)?${LOAD}))?${OF_IT}`, "i");
 const ONCE_WORD = new RegExp(String.raw`\b(twice|thrice|half|a\s+quarter(?:\s+of)?|doubl(?:e|ed|es|ing)|tripl(?:e|ed|es|ing)|quadrupl(?:e|ed|es|ing)|halv(?:e|ed|es|ing))\b${OF_IT}`, "i");
 const TURNED = new RegExp(String.raw`\b${LOAD}\s+(?:(?:is|was|were|are|gets?|goes|be)\s+)?(doubled|tripled|quadrupled|halved|doubles|triples)\b`, "i");
-const SHARE = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s*(?:%|per\s?cent\b)\s*(?:of\s+(?:the\s+|this\s+|that\s+|its\s+)?${LOAD}|(more|higher|greater|extra|additional|over(?:load)?|above|less|lower|below|under)\b)`, "i");
-const SAFETY = new RegExp(String.raw`\b(?:factors?\s+of\s+safety|safety\s+factors?|f\.?o\.?s\.?|fs|sf)\s*(?:of|=|is|:|at)?\s*(${NUMBER_SOURCE})(?![\w%])|(?<![\w./,^-])(${NUMBER_SOURCE})\s+(?:as\s+)?(?:the\s+|a\s+)?(?:factor\s+of\s+safety|safety\s+factor)\b`, "i");
+const SHARE = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s*(?:%|per\s?cent\b)\s*(?:of\s+(?:the\s+|this\s+|that\s+|its\s+)?${LOAD}|${LOAD}(?!\s+(?:margin|reserve|increase|reduction|drop|rise|decrease|factor|change|step|sharing))|(more|higher|greater|extra|additional|over(?:load)?|above|less|lower|below|under)\b)`, "i");
+const MIXED_WORDS = new RegExp(MIXED_WORDS_SOURCE, "gi");
+/** "Three halves of the load" is 1.5 times it: "halves" after a number is no verb that halves the load. */
+const HALVES = /\b(three|five|seven|nine|[3579])[\s-]+halves\b(?:\s+of\b)?/gi;
+/** "At 3/4 load": a fraction in figures beside the load is a share of it, never a load whose unit is left out. "1 1/2 load" is asked
+ * about, as "1.5 load" is (amendment 21). */
+const FRACTION_BESIDE = new RegExp(String.raw`(?<![\w./,[(+±−-]|\d\s)([1-9]\d?\/(?:[2-9]|1[026]))\s+(?=${LOAD}(?!\s+(?:cases?|steps?|factors?|paths?|cells?)\b))`, "gi");
+/** A number in words where it is a level's: before times, percent or a unit of load. A factor of safety's is read by its own reader. */
+const WORDED_LEVELS = [
+  new RegExp(String.raw`${WORDED_SOURCE}(?=\s*-?(?:times(?=\s+\w)|per\s?cent|%|k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|kgs?|dan|kilo(?:gram)?s?|tonnes?|metric\s+tons?|pli|[kmg]?pa|psi|ksi)(?![\w/]))`, "gi"),
+];
+/** Half as much more: "half again as much", "half as much again", "half as much load again", "a load and a half". */
+const HALF_MORE = [
+  new RegExp(String.raw`(?:\b(?:an?|one)[\s-]+)?\bhalf\s+(?:as\s+(?:much|high|big|large|great)\s+(?:${LOAD}\s+)?)?(?:again|more)\b(?:\s+(?:as\s+(?:much|high|big|large|great)|the))?`, "i"),
+  new RegExp(String.raw`(?<=\b(?:at|with|under|to|for|take|carry|hold|bear)\s+)(?:an?|one|the)\s+${LOAD}\s+and\s+(?:an?\s+|one[\s-]+)?half\b`, "i"),
+  new RegExp(String.raw`\b(?:increas\w*|rais\w*|rises?|risen|grows?|grown|goes\s+up|up)\b[^.?!;]*?\bby\s+(?:an?\s+|one[\s-]+)?half\b`, "i"),
+];
+const LESS_BY_HALF = /\b(?:reduc\w*|cut|lower\w*|drop\w*|decreas\w*|falls?|fallen|fell|shrinks?|down|less|split)\b[^.?!;]*\b(?:by|in)\s+(?:an?\s+|one[\s-]+)?$/i;
+const ANOTHER_MULTIPLE = /\b(?:twice|thrice|times|doubl\w*|tripl\w*|quadrupl\w*|per\s?cent)\b|[%×]/i;
+const A_NUMBER_BEFORE = new RegExp(String.raw`(?:[\d½¼¾⅓⅔⅛⅜⅝⅞%]|\b(?:${Object.keys(WORDS).join("|")}|eleven|twelve|\w+teen|\w+ty|hundred|thousand|million|point|couple|few|several|twice|thrice)|[^\s.,;:?!]\s+(?:and|plus)|[^\s.,;:?!]\s*[&+])[\s-]*$`, "i");
+// "half" with no load after it is a share of the load only after a word that puts the part at it: "at half?", never "the top half?"
+const PUT_AT = /(?:^|[,;:.?!]|\b(?:at|to|about|around|only|just|with|under|for|or|than|is|was|were|are|be|it|hold|take|carry|bear|times|roughly|nearly|over|load|loads))\s*$/i;
 
-function timesOf(text: string): number | null {
-  const times = TIMES.exec(text);
-  if (times) return WORDS[times[1].toLowerCase()] ?? readNumber(times[1]);
-  const once = (ONCE_WORD.exec(text)?.[1] ?? TURNED.exec(text)?.[1])?.toLowerCase();
-  if (once) return /^(?:twice|doubl)/.test(once) ? 2 : /^(?:thrice|tripl)/.test(once) ? 3 : /^quadr/.test(once) ? 4 : /quarter/.test(once) ? 0.25 : 0.5;
-  const share = SHARE.exec(text);
-  if (!share) return null;
-  const part = readNumber(share[1]) / 100, side = share[2]?.toLowerCase();
-  return !side ? part : /^(?:less|lower|below|under)$/.test(side) ? 1 - part : 1 + part;
+// "half the load again", "half the load more": half as much on top, or the same thing twice; the page asks
+const MORE_AFTER = new RegExp(String.raw`^\s*(?:(?:of|the|this|that|its|my|our)\s+)*(?:${LOAD}|it)\s+(?:again|more|extra|on\s+top|added)\b`, "i");
+
+/** What "half" (or "a quarter") says where it is written: a share of the load standing alone, part of a number that is not read, or no level. */
+function shareAt(text: string, at: number, end: number): "share" | "unread" | "none" {
+  const before = text.slice(0, at).replace(/\b(?:an?|one)[\s-]+$/i, ""), after = text.slice(end);
+  if (A_NUMBER_BEFORE.test(before) || MORE_AFTER.test(after)) return "unread";
+  if (LESS_BY_HALF.test(before)) return SAYS_LOAD.test(text) || OF_WHAT_IT_IS.test(before) ? "share" : "none";
+  if (/\bby\s+$/i.test(before)) return "unread";
+  return /^\s*(?:[?.!,;]|$)/.test(after) && !PUT_AT.test(before) ? "none" : "share";
 }
 
-const print = (value: number): string => String(Number(value.toPrecision(4)));
+/** The words of a number that is not read, with what they are of: "a couple and a half times the load". */
+const unreadWords = (text: string, at: number, end: number): string => ((/(?:[^\s.,;:?!]+[\s-]+){0,3}$/.exec(text.slice(0, at))?.[0] ?? "") + text.slice(at, end)).trim();
+
+/** A text with the numbers of a level in figures, "two and a half" as "2.5", and "half again as much" as "1.5 times as much", so that no
+ * "half" that belongs to a number is left to be read as half the load; `unread`, where one is said of the load and cannot be read. */
+function inFigures(text: string): { text: string; mixed: number[]; unread: string | null } {
+  const mixed: number[] = [];
+  let read = text.replace(HALVES, (_, count: string) => `${print((WORDS[count.toLowerCase()] ?? Number(count)) / 2)} times`)
+    .replace(FRACTION_BESIDE, (_, share: string) => `${print(readNumber(share))} times the `).replace(MIXED_WORDS, (said) => { mixed.push(Number(figure(said))); return figure(said); });
+  for (const words of WORDED_LEVELS) read = read.replace(words, figure);
+  for (const more of HALF_MORE) {
+    const found = more.exec(read);
+    if (!found) continue;
+    const said = found[0], rest = read.slice(0, found.index) + " " + read.slice(found.index + said.length);
+    if (ANOTHER_MULTIPLE.test(rest) || A_NUMBER_BEFORE.test(read.slice(0, found.index)) && !/\band\s*$/i.test(read.slice(0, found.index))) return { text: rest, mixed, unread: unreadWords(read, found.index, found.index + said.length) };
+    if (more === HALF_MORE[2] && !new RegExp(String.raw`\b${LOAD}`, "i").test(read)) continue;
+    read = read.replace(said, () => (/\bthe$/i.test(said) ? "1.5 times the" : /\bas\s+\w+$/i.test(said) ? "1.5 times as much" : "1.5 times the load"));
+  }
+  return { text: read, mixed, unread: null };
+}
+const A_SAFETY_FACTOR = new RegExp(`^(?:${SAFETY_NAME})$`, "i");
+/** The unit or the noun that makes a number beside the name a load, a size or a count; "in" before a word is no inch ("2 in tension"). */
+const COUNT_OR_UNIT = new RegExp(String.raw`^(?!\s+in\s+[a-z])(?:\s*-?\s*(?:${UNIT_SOURCE}|°|deg)|\s*-?\s*(?:plies|ply|steps?|layers?|holes?|bolts?|cases?|elements?)\b)`, "i");
+/** "The margin of safety with a factor of 1.5": a factor stated beside a margin of safety is the factor of safety, and is read as one. */
+const OF_A_MARGIN = /\bmargins?\s+of\s+safety\b|\bsafety\s+margins?\b/i;
+const HOLDING = /\b(?:holds?|survives?|pass(?:es)?|fails?|strong\s+enough|ok|okay|fine|adequate|acceptable|safe)\b/i;
+const factorsNamed = (question: string): string => { const text = readable(question); return OF_A_MARGIN.test(text) || HOLDING.test(text) ? text.replace(/\b(with|at|for|under|using)\s+a\s+factor\s+of\s+(?=\d|one\b|two\b|three\b|four\b)/i, "$1 a safety factor of ") : text; };
+/** Where a readable text states a factor of safety, by the one reader of a factor (`lib/factor-words.ts`). A number beside the name that is a
+ * load, a size or a count is none of it: "what is the safety factor at 50 kN?" states no factor. */
+const factorsIn = (text: string): FactorPhrase[] => factorPhrases(text).filter((phrase) => A_SAFETY_FACTOR.test(phrase.name)
+  && (phrase.value !== null || phrase.before || !COUNT_OR_UNIT.test(text.slice(phrase.end)) && !quantitiesIn(text).some((q) => q.at >= phrase.start && q.at < phrase.end)));
+/** Another number put in the place of the factor in a sentence of its own: "a safety factor of 2. No, 3." */
+const PUT_RIGHT = new RegExp(String.raw`(?:^|[.;?!,]\s*)(?:no|sorry|actually|i\s+mean|rather|or\s+rather|make\s+(?:it|that))\b[\s,:]*(?:${RUN})\s*(?:[.;?!,]|$)`, "i");
+/** The text without its factors of safety; the factor stated, where it is read as one number; and its words where it is not: a range, two
+ * factors, a factor below one. */
+function factorOf(question: string): { rest: string; safety: number | null; unread: string | null } {
+  const text = factorsNamed(question), found = factorsIn(text);
+  let rest = text;
+  for (const { start, end } of [...found].reverse()) rest = `${rest.slice(0, start)} ${rest.slice(end)}`;
+  const values = [...new Set(found.map((phrase) => phrase.value))], sure = values.length === 1 && values[0] !== null && !PUT_RIGHT.test(rest);
+  return { rest, safety: sure ? values[0] : null, unread: found.length && !sure ? found.filter((p) => p.value === null || values.length > 1 || found.length === 1).map((p) => text.slice(p.start, p.end).trim()).join("” and “") : null };
+}
+/** A fraction in figures said of a load or before its unit, "3/4 of the load", "3/4 mm": a number, never two plies of a layup. */
+const FRACTION_OF = new RegExp(String.raw`(?<![\w./,[(+±−-]|\d\s)(?:\d{1,3}[\s-]+)?[1-9]\d?\/(?:[2-9]|1[026])(?=\s*-?\s*(?:times\b|[x×]|(?:of\s+)?(?:(?:the|this|that|its)\s+)?${LOAD}|${UNIT_SOURCE}))`, "gi");
+/** A text with every level it names written in figures, for a reader that looks for another case by its digits: "a safety factor of three
+ * and a half" and "a safety factor of 3.5" are then the same question (ADR-0099 amendment 22). */
+export function levelInFigures(question: string): string {
+  let text = factorsNamed(question);
+  for (const { start, end, value, name } of factorsIn(text).reverse()) if (value !== null) text = `${text.slice(0, start)}${name} of ${print(value)}${text.slice(end)}`;
+  const read = inFigures(text);
+  return (read.unread === null ? read.text : text).replace(FRACTION_OF, (written) => print(readNumber(written)));
+}
+/** What a factor of safety is brought in with and what it is said to be on: "if I use a", "on the load", "against first ply failure". */
+const BROUGHT_IN = /(?:\b(?:if|when|once|and)\s+(?:i|we|you)\s+(?:were\s+to\s+)?(?:use|used|apply|applied|add|added|take|took|want|wanted|need|needed|assume|assumed|include|included|put|ask\s+for)\s+)(?:an?\s+|the\s+)?$/i;
+const SAID_ON = new RegExp(String.raw`^\s+(?:on|over|against|applied\s+to)\s+(?:(?:the|its|that|this)\s+)?(?:first[- ]ply\s+)?(?:${LOAD}|failure\b)`, "i");
+/** A text without the words of its factors of safety, for a reader that leaves them to the answer. */
+export function withoutFactors(question: string): string {
+  let text = factorsNamed(question);
+  for (const { start, end } of factorsIn(text).reverse()) text = `${text.slice(0, start).replace(BROUGHT_IN, "")} ${text.slice(end).replace(SAID_ON, "")}`;
+  return text;
+}
+// a mixed number said of the load with nothing that ties it: "at two and a half?", "two and a half the load", or times something that is no size;
+// one a ratio is held to is the ratio's
+const OF_A_SIZE = String.raw`\s+(?:(?:as|the|its|a|their|of|hole|bolt|ply|bond|total)\s+)*(?:thick\w*|diamet\w*|wid\w*|leng\w*|long\w*|deep\w*|depth|tall\w*|height|radius|span|chord|overlap|stiff\w*|size|spacing|pitch)\b`;
+const LEFT_OF_LOAD = (value: number): RegExp => new RegExp(String.raw`(?<![\w./,^-])${print(value).replace(".", "\\.")}(?![\w.])(?:${OF_IT}|\s*times\b(?!${OF_A_SIZE}))`, "i");
+const OF_A_RATIO = /\b(?:ratio|ind(?:ex|ices)|(?:margins?|reserve)\b[^.?!;]*\b(?:above|over|below|under|than|exceed\w*|reach\w*))\b[^.?!;]*$/i;
+
+// a number with no unit right before the load: "at 1.5 limit load" and "at 0.9 of the load" are that multiple; "at 1.5 load" may be one or a load whose unit is left out,
+// so the page asks. "2 loads", "2 load cases" and "1.5 kN load" are none of these
+const BESIDE_LOAD = new RegExp(String.raw`(?<=\b(?:at|to|under|with|for|by|hold|carry|take|bear|survive|withstand|of)\s+(?:an?\s+|the\s+|about\s+|only\s+)?)(${NUMBER_SOURCE})\s+(of\s+)?(?:(?:the|this|that|its|my|our)\s+)?(?=${LOAD})(?!(?:\w+\s+){0,2}(?:loads|forces|moments|pressures)\b|(?:\w+\s+){0,2}loads?\s+(?:cases?|steps?|factors?|paths?|combinations?|cells?)\b)(?:(?:applied|stated|total|design)\s+)*(limit|ultimate|proof)?`, "i");
+
+// a change of the load by a share or a percentage, "goes up by a third", "a third more load"; the same said of a width is no level
+const AMOUNT = String.raw`(?:${SHARE_WORDS_SOURCE}|${NUMBER_SOURCE}\s*(?:%|per\s?cent\b))`, UP = String.raw`(?:up|increas\w+|rais\w+|grow\w*|ris\w+|higher|greater|bigger|larger|more)`, DOWN = String.raw`(?:down|decreas\w+|reduc\w+|lower\w*|cut|drop\w*|fall\w*|less|smaller)`;
+const percentOf = (amount: string): string => /%|cent/i.test(amount) ? amount.replace(/\s*(?:%|per\s?cent)/i, "%") : `${print(100 * readWorded(amount))}%`;
+const BY = new RegExp(String.raw`(\b${LOAD}\s+(?:\w+\s+){0,3}?|\b)(${UP}|${DOWN})\s+((?:the\s+|this\s+|that\s+|its\s+)?${LOAD}\s+)?by\s+(${AMOUNT})(?!\s*(?:mm|k?n)\b)`, "gi"), RISES = new RegExp(`^${UP}$`, "i");
+const AGAIN = new RegExp(String.raw`(?<![\w./-])(${SHARE_WORDS_SOURCE})\s+(?:as\s+(?:much|big|high|hard)(?:\s+${LOAD})?\s+again|again\s+as\s+(?:much|big|high|hard))\b`, "gi");
+const MORE = new RegExp(String.raw`(?<![\w./-])(${SHARE_WORDS_SOURCE})\s+(?:of\s+)?(?=(?:more|higher|greater|extra|additional|less|lower)\s*(?:${LOAD}|than\b|[?.!,;]|$))`, "gi");
+const SAYS_LOAD = new RegExp(String.raw`\b${LOAD}`, "i"), SHARE_OF = new RegExp(String.raw`(?<![\w./-]|\bby\s)(${SHARE_WORDS_SOURCE})(?:\s+(?:times|of))?${OF_IT}`, "i");
+const FIGURE_OF = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s+of\s+(?:(?:the|this|that|its)\s+)?(?=${LOAD})`, "i");
+/** A change of the load said as a noun: "an overload of 10%", "a 20% increase in load", "a load reduction of a fifth", "pull 20% harder". */
+const RISE = "(?:increase|rise|overload|growth)", FALL = "(?:reduction|decrease|drop|cut)";
+const CHANGE_OF = new RegExp(String.raw`\b(?:an?\s+|the\s+)?(?:(${LOAD})\s+)?(?:(overload(?:ed|ing)?)(?:\s+(?:it|this))?|(?:(${RISE})|${FALL})(?:\s+(?:in|of)\s+(?:the\s+)?(${LOAD}))?)\s+(?:of|by)\s+(${AMOUNT})`, "gi");
+const CHANGE_BY = new RegExp(String.raw`(${AMOUNT})\s+(?:(${LOAD})\s+)?(?:(${RISE})|${FALL})\b(?:\s+(?:in|of)\s+(?:the\s+)?(${LOAD}))?`, "gi");
+const HARDER = new RegExp(String.raw`\b((?:pull|load|stretch|push)\w*\s+(?:(?:it|this)\s+)?)(${AMOUNT})\s+(?:harder|further)\b`, "gi");
+const changesInFigures = (text: string): string => text
+  .replace(CHANGE_OF, (whole, load: string, over: string, up: string, of: string, amount: string) => over || load || of ? `${percentOf(amount)} ${over || up ? "more" : "less"} load` : whole)
+  .replace(CHANGE_BY, (whole, amount: string, load: string, up: string, of: string) => load || of || /over/i.test(up ?? "") ? `${percentOf(amount)} ${up ? "more" : "less"} load` : whole)
+  .replace(HARDER, (_, pull: string, amount: string) => `${pull}${percentOf(amount)} more`)
+  .replace(BY, (whole, before: string, way: string, after: string | undefined, amount: string) => before || after ? `${before}${percentOf(amount)} ${RISES.test(way) ? "more" : "less"}` : whole)
+  .replace(AGAIN, (_, amount: string) => `${percentOf(amount)} more`).replace(MORE, (_, amount: string) => `${percentOf(amount)} `);
+// "cut by half" is the load's where a load is named, or "it" is what is cut; "the width is cut by half" is no level
+const OF_WHAT_IT_IS = new RegExp(String.raw`\b(?:it|this|that)\s+(?:\w+\s+){0,2}?${DOWN}\s+(?:by|in)\s+$|${DOWN}\s+(?:it|this|that)\s+(?:by|in)\s+$`, "i");
+
+/** The multiple of a load in a text, by its place in it; `text` is what `changesInFigures` makes of the text typed. */
+type Multiple = { value: number; at: number; end: number } | { unread: string } | null;
+function multipleIn(text: string): Multiple {
+  const read = (value: number, found: { index: number; 0: string }): Multiple => ({ value, at: found.index, end: found.index + found[0].length });
+  const times = TIMES.exec(text);
+  if (times) {
+    if (times[1].toLowerCase() === "half" && shareAt(text, times.index, times.index + times[0].length) === "unread") return { unread: unreadWords(text, times.index, times.index + times[0].length) };
+    return read(WORDS[times[1].toLowerCase()] ?? readNumber(times[1]), times);
+  }
+  const said = ONCE_WORD.exec(text), end = said ? said.index + said[0].length : 0;
+  const share = said && /half|quarter/i.test(said[1]) ? shareAt(text, said.index, end) : "share";
+  if (said && share === "unread") return { unread: unreadWords(text, said.index, end) };
+  const by = share === "none" || !said ? TURNED.exec(text) : said, once = by?.[1].toLowerCase();
+  if (by && once) return read(/^(?:twice|doubl)/.test(once) ? 2 : /^(?:thrice|tripl)/.test(once) ? 3 : /^quadr/.test(once) ? 4 : /quarter/.test(once) ? 0.25 : 0.5, by);
+  const percent = SHARE.exec(text);
+  if (!percent) {
+    const part = SHARE_OF.exec(text), stop = part ? part.index + part[0].length : 0;
+    if (part && (SAYS_LOAD.test(text) || /\b(?:as|this|that|it|now)\b/i.test(text.slice(stop)))) {
+      const says = shareAt(text, part.index, stop);
+      if (says !== "none") return says === "share" ? read(readWorded(part[1]), part) : { unread: unreadWords(text, part.index, stop) };
+    }
+    const of = FIGURE_OF.exec(text);
+    if (of && readNumber(of[1]) <= 1) return read(readNumber(of[1]), of);
+    const beside = BESIDE_LOAD.exec(text);
+    return !beside ? null : beside[3] || (beside[2] && readNumber(beside[1]) <= 1) ? read(readNumber(beside[1]), beside) : { unread: `${beside[1].trim()} ${/^\w+/.exec(text.slice(beside.index + beside[0].length))?.[0] ?? "load"}` };
+  }
+  const part = readNumber(percent[1]) / 100, side = percent[2]?.toLowerCase();
+  return read(!side ? part : /^(?:less|lower|below|under)$/.test(side) ? 1 - part : 1 + part, percent);
+}
+
+/** The load a multiple is said of, right after it or before it in the same clause; never a width that is doubled. */
+const LOAD_AFTER = new RegExp(String.raw`^\s*(?:(?:as|the|this|that|its|of|same)\s+)*(?:${LOAD}|${PRESENT_ONE}|much\b)`, "i"), LOAD_BEFORE = new RegExp(String.raw`\b(?:(?:if|when|with)\s+)?(?:(?:the|this|that|its)\s+)?${LOAD}\s+(?:(?!and\b|or\b|with\b|but\b)[a-z]+\s+){0,3}$`, "i");
+/** A text without the words of the level read in it, the loads stated and the multiple, for a reader that leaves the level to the answer:
+ * whatever else stands there, a number not read too, is still read. A multiple not said of a load, as a width doubled, is left. */
+export function withoutLevel(question: string): string {
+  let text = changesInFigures(inFigures(question).text);
+  const blank = (at: number, end: number): void => { text = `${text.slice(0, at)}${"¤".repeat(end - at)}${text.slice(end)}`; };
+  const found = multipleIn(text), quantities = quantitiesIn(text);
+  if (found && "unread" in found || !found && !quantities.length) return question;
+  text = unitsInFigures(text);
+  if (found) {
+    const after = LOAD_AFTER.exec(text.slice(found.end)), before = LOAD_BEFORE.exec(text.slice(0, found.at));
+    if (after || before || SAYS_LOAD.test(text.slice(found.at, found.end))) blank(before ? before.index : found.at, found.end + (after?.[0].length ?? 0));
+  }
+  for (const q of quantities) blank(q.at, q.end);
+  return text;
+}
 
 /** The level a question names; `times` 1, no quantity and no words where it names none. */
-export function askedLevel(text: string): AskedLevel {
-  const safe = SAFETY.exec(text);
-  const safety = safe ? readNumber(safe[1] ?? safe[2]) : null;
-  const rest = safe ? text.replace(safe[0], " ") : text;
-  const times = timesOf(rest);
+export function askedLevel(question: string): AskedLevel {
+  const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
+  const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, quantities = quantitiesIn(rest);
+  const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !quantities.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
+  const unread = factor.unread ?? figures.unread ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : null);
   const of = /\bultimate\b(?!\s+(?:strength|stress|tensile))/i.test(rest) ? "ultimate" : /\bproof\b/i.test(rest) ? "proof" : /\blimit\s+loads?\b|\bthe\s+limit\b/i.test(rest) ? "limit" : null;
-  const held = safety !== null && safety > 0 ? safety : null;
+  const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
-  return { times: (times ?? 1) * (held ?? 1), of, quantities: quantitiesIn(rest), safety: held, words: words.length ? words.join(" and ") : null };
+  if (unread !== null) return { times: held ?? 1, of, quantities, safety: held, words: `“${unread}”`, unread };
+  return { times: (times ?? 1) * (held ?? 1), of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
 }
 
 /** Whether a question names a level of its own: a multiple, a factor of safety or a load with its unit. */
 export const namesLevel = (level: AskedLevel): boolean => level.words !== null || level.quantities.length > 0;
+
+const NAMES_A_FACTOR = new RegExp(SAFETY_NAME, "i");
+/** What a page asks where the multiple of a question is not read as one number, or null where it is. */
+export const askForNumber = (level: AskedLevel): string | null => (level.unread === null ? null
+  : NAMES_A_FACTOR.test(level.unread) ? `Which factor of safety do you mean by “${level.unread}”? Give one number, such as a factor of safety of 2.`
+  : `Which load do you mean by “${level.unread}”? Give it in figures, such as 2.5 times the load or a factor of safety of 2.5.`);
 
 /** Two values one as good as the other, as an engineer types them back: within half a percent. */
 const same = (a: number, b: number): boolean => Math.abs(a - b) <= 0.005 * Math.max(Math.abs(a), Math.abs(b));
@@ -116,6 +307,7 @@ const same = (a: number, b: number): boolean => Math.abs(a - b) <= 0.005 * Math.
  * kind, one load named of several, or two. Every load of the result stated back is the result's own level. `together` says the values are
  * one state's, which grow together (a displacement and its reaction); separate loads are not, so one of them named is no level. */
 export function multipleOf(level: AskedLevel, applied: readonly { dimension: Dimension; base: number }[], together = true): number | null {
+  if (level.unread !== null) return null;
   if (!level.quantities.length) return level.times;
   const matches = (q: Quantity) => applied.some((a) => a.dimension === q.dimension && same(a.base, q.base));
   if (level.quantities.every(matches)) return level.times;
