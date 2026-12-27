@@ -49,12 +49,14 @@ from anisotropy_engine.wing.suggestion import suggest as suggest_wing
 from anisotropy_engine.repair.design_search import search_repair
 from anisotropy_engine.shape_standing import drawn_standing, map_standing
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
-from anisotropy_engine.wing.wing_file import core_withheld, wing_from_dict, wing_report, wing_views
+from anisotropy_engine.wing.wing_file import core_withheld, panels_withheld, wing_from_dict, wing_report, wing_views
 
 from .abaqus_coupon import NotABuildScript, coupon_data
 from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware, is_batch_person
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
+from .kept_loads import SAYS as KEPT_LOAD_SAYS
+from .kept_loads import unwarned, with_the_warning
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
@@ -2007,6 +2009,8 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
         except (KeyError, OSError, ValueError, PermissionError) as exc:
             print(f"{job.inputs.get('kind')} {job.id}: its result could not be read: {exc}", flush=True)
             message, result = unread, None
+        if unwarned(result):  # kept from before its breaking load said that it may read high (ADR-0205 amendment 10)
+            result, message = with_the_warning(result), "; ".join(said for said in (message, KEPT_LOAD_SAYS) if said)
         standing = result.get("standing") if isinstance(result, dict) else None
         if isinstance(standing, dict):  # the FEA agent's rules for the situations its own checks found (ADR-0186 amendment 2)
             result = {**result, "standing": {**standing, "skills": _skills_on(standing.get("situations"))}}
@@ -4693,7 +4697,8 @@ def _wing_check_output(jobs: CouponJobs, job: Job) -> WingCheckOutput:
         message = CHECK_STOPPED
     elif state == "done":
         try:
-            report = core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")), (job.inputs or {}).get("description"))
+            described = (job.inputs or {}).get("description")
+            report = panels_withheld(core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")), described), described)
         except (AttributeError, KeyError, OSError, TypeError, ValueError, PermissionError) as exc:
             print(f"wing check {job.id}: its report could not be read: {exc}", flush=True)
             message = CHECK_UNREAD

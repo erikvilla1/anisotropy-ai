@@ -18,14 +18,14 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from anisotropy_engine.joint import _keys, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
 from . import bolted_words as words
-from .bolted_words import NOT_USED, Written, _clause, _places, _shown, written_in
+from .bolted_words import NOT_USED, Written, _alike, _clause, _of, _places, _quoted, _shown, _spans, written_in
 
 # ------------------------------------------------------------------------------------------------------------- what a value is said to be
 
@@ -604,6 +604,55 @@ def _ends(steps: Any) -> list[float]:
     return out
 
 
+# as the bolted joint's first reading had it (ADR-0236 amendment 7), before `left_over` took its place there
+_FACTOR = re.compile(r"\b(?:factors?\s+of\s+safety|safety\s+factors?|load\s+factors?|fitting\s+factors?|knock-?down(?:\s+factors?)?|scatter\s+factors?|FoS|FS|SF)\b(?:\s*(?:of|is|=|:|at\s+least|against|on|to|must|be|a|minimum)\b){0,4}\s*(\d+(?:\.\d+)?)", re.I)
+_FACTOR_AFTER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s+(?:as\s+(?:a|the)\s+)?(?:factor\s+of\s+safety|safety\s+factor|load\s+factor|fitting\s+factor)\b", re.I)
+
+
+def _values_unused(sentence: str, steps: list[dict[str, Any]], held: Any, listed: Iterable[str]) -> list[str]:
+    """The values the sentence writes that no step uses, each as the words round it, in order and once: a number with a unit, or a factor of safety. A
+    value the joint already holds (`held`, as the model is shown it) is used; one in `listed`, the words already said to be unread, is said."""
+    used: list[Written] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            if "value" in value and (given := _of(value)):
+                used.append(Written(0, 0, given[0], given[1], float(value["value"])))
+            for inner in value.values():
+                if isinstance(inner, (dict, list, str)):
+                    walk(inner)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner)
+        elif isinstance(value, str):
+            used.extend(written_in(value))
+
+    for step in steps:
+        walk(step.get("change"))
+    walk(held)
+    spans, out, seen = _spans(sentence, listed), [], []
+
+    def is_used(place: Written) -> bool:
+        # a share is held as a part of one; a bare number takes whatever unit the step gave it
+        return any(u.quantity == place.quantity and _alike(u.value, place.value) or not u.quantity and _alike(u.bare, place.bare)
+                   or place.quantity == "share" and _alike(u.bare, place.bare / 100) for u in used)
+
+    found = [w for w in written_in(sentence) if w.quantity]
+    factors = [Written(m.start(1), m.end(1), "factor", float(m[1]), float(m[1])) for pattern in (_FACTOR, _FACTOR_AFTER) for m in pattern.finditer(sentence)]
+    for place in sorted([*found, *factors], key=lambda w: w.start):
+        if place.quantity == "factor" and any(w.start == place.start for w in found):  # "a safety factor of 2 mm" is none
+            continue
+        if any(a <= place.start < b for a, b in spans) or any(q == place.quantity and _alike(v, place.value) for q, v in seen):
+            continue
+        if place.quantity == "factor" and any(not u.quantity and _alike(u.bare, place.bare) for u in used) or place.quantity != "factor" and is_used(place):
+            continue
+        seen.append((place.quantity, place.value))
+        quote = _quoted(sentence, place.start, place.stop)
+        if quote not in out:
+            out.append(quote)
+    return out
+
+
 def unused(sentence: str, stated: list[Any], questions: list[str], table: dict[str, Any], held: Any, listed: list[str]) -> list[str]:
     """The values the sentence writes that no step uses, each as the words round it. A question's own lengths and loads say where it is asked, and are
     used; a factor of safety, a strength or a temperature in it is not. A peeling load or a moment left out on the engineer's word is said too."""
@@ -613,7 +662,7 @@ def unused(sentence: str, stated: list[Any], questions: list[str], table: dict[s
     asked += [{"value": end, "unit": unit} for end in _ends(table.get("steps"))]
     listed = [*listed, *(found.group() for found in _INTERVAL.finditer(sentence))]
     opening = _opening(sentence)
-    out = words.unused(sentence, [{"change": stated}, {"change": asked}], held, [*listed, *([opening[0]] if opening else [])])
+    out = _values_unused(sentence, [{"change": stated}, {"change": asked}], held, [*listed, *([opening[0]] if opening else [])])
     return [*([opening[0]] if opening else []), *out]
 
 

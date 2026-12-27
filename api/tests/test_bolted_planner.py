@@ -105,6 +105,12 @@ DESIGN_PLAN = plan(step("describe", "a carbon/epoxy skin 3.2 mm thick and 160 mm
 
 
 # a composite with its relief beside a stated Kte, and bolts compared in holes with a clearance (amendment 6)
+WIDTH_ASK = ("Two 2 mm plates are lapped in single shear with one row of two 10 mm bolts, 60 mm apart across the load and 20 mm from each side of the plates, 40 mm to the end. The plates take 100 MPa in tension, "
+             "900 MPa in bearing and 260 MPa in shear, the bolts 600 MPa in shear, and there is no stress concentration. It carries 18 kN in all. Does it hold?")  # no width: the engine takes 120 mm, and 60 + 2 x 20 is 100
+WIDTH = [said("shear", "single"), said("rows.count", "one"), said("rows.all.bolts", "two"), said("members.all.thickness", "2", "mm"), said("bolt.diameter", "10", "mm"), said("layout.pitch", "60", "mm"), said("layout.side_distance", "20", "mm"),
+         said("layout.edge_distance", "40", "mm"), said("members.all.tension_strength", "100", "MPa"), said("members.all.bearing_strength", "900", "MPa"), said("members.all.shear_strength", "260", "MPa"), said("bolt.shear_strength", "600", "MPa"),
+         said("concentration.method", "none"), said("applied.force", "18", "kN")]
+WIDTH_PLAN = plan(step("describe", "Two 2 mm plates are lapped in single shear with one row of two 10 mm bolts", WIDTH, True), step("answer", "Does it hold?", question="Does it hold?", asks="failure"))
 HOLES_ASK = ("A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates, one row of 8 mm bolts in 8.3 mm holes, 42 mm apart, 48 mm to the ends. The carbon bar takes 410 MPa in tension and "
              "820 MPa in bearing, with Kte = 3.8 and C = 0.3; the steel takes 520 MPa in tension and 900 MPa in bearing, Kte = 3.8 too. The bolts take 690 MPa in shear. Which is best, 6, 8 or 10 mm bolts?")
 HOLES = [said("shear", "double"), said("members.inner.name", "carbon/epoxy bar"), said("members.inner.material", "composite"), said("members.outer.name", "steel cover plates"), said("members.outer.material", "metal"),
@@ -633,7 +639,7 @@ def a_plan(client, ask: str, bolted: dict | None = None, **headers):
 
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("row", ROW_PLAN, ROW_ASK), ("rows", ROWS_PLAN, ROWS_ASK), ("patch", PATCH_PLAN, PATCH_ASK),
-                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK), ("holes", HOLES_PLAN, HOLES_ASK), ("force", FORCE_PLAN, FORCE_ASK)])
+                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK), ("holes", HOLES_PLAN, HOLES_ASK), ("force", FORCE_PLAN, FORCE_ASK), ("width", WIDTH_PLAN, WIDTH_ASK)])
 def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client

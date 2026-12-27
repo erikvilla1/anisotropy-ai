@@ -9,6 +9,7 @@ import { drawnLetter, readFormula } from "../lib/joint-formula";
 import { comparedMethod } from "../lib/joint-compare";
 import { shown } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
+import { FACTOR_NOT_COUNTED } from "../lib/joint";
 
 const kept = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/planner/${name}.json`, import.meta.url), "utf8"));
 const DESIGN = kept("joint-design");
@@ -25,7 +26,8 @@ test("a patch designed from its rules says the plies, the steps, the size, the l
   assert.equal(view.graph!.series.length, 2, "a line for each material offered");
   assert.equal(bondStepsTable(found).rows.length, found.steps.length);
   const short = bondDesignView({ ...found, need: { load: 999, met: false, any: false } });
-  assert.match(short.rest[0], /^That is below the 999 N\/mm asked for: nothing tried carries it\.$/);
+  assert.equal(short.rest[0], FACTOR_NOT_COUNTED);
+  assert.match(short.rest[1], /^That is below the 999 N\/mm asked for: nothing tried carries it\.$/);
   assert.ok(!view.rest.some((line) => line.includes("its ply's")) && bondDesignView({ ...found, ply_aside: true }).rest.some((line) => line.includes("not by its ply's")));
   assert.equal(readBondDesign({ action: "design", found: { chosen: {} } }), null);
   assert.equal(readBondDesign(null), null);
@@ -67,7 +69,8 @@ test("a lap designed says that its length is chosen with the bond held flat, and
     by_transfer: [], most: 900, stiffness: 1, units: { length: "mm", force: "N/mm" }, bends: { load: 340, first: "the plate breaking", fails: true, why: null, peel: "unstated" } } })!, view = bondDesignView(found);
   assert.equal(view.lead, "Overlap the parts by 40 mm: it fails at 900 N/mm, with the bond held flat");
   assert.equal(view.second, "It bends as it is pulled, and with that it fails at 340 N/mm, first by the plate breaking. That is below the 500 N/mm asked for: the length is chosen with the bond held flat. Its peel is not checked.");
-  assert.match(view.rest[0], /^That is above the 500 N\/mm asked for, with the bond held flat\.$/);
+  assert.equal(view.rest[0], FACTOR_NOT_COUNTED);
+  assert.match(view.rest[1], /^That is above the 500 N\/mm asked for, with the bond held flat\.$/);
   assert.match(bondDesignView({ ...found, bends: { load: null, first: null, fails: false, why: "short" } }).second!, /fails at less, and that can't be worked here: the overlap is too short/);
   assert.ok(!bondDesignView({ ...found, bends: undefined }).lead.includes("held flat"));
 });
@@ -86,10 +89,10 @@ test("a bond sized by the rule its message gives says its shortest length first,
     by_transfer: [], most: 640, stiffness: 0.6, units: { length: "mm", force: "N/mm" }, rule } })!, view = bondDesignView(found);
   assert.equal(view.lead, `The doubler needs ${shown(29.2545, 4)} mm from its middle to its edge, ${shown(58.509, 4)} mm in all`);
   assert.match(view.second!, /^The plastic zone takes 8\.205 mm and the elastic zone, 3\/λ, takes 21\.05 mm\.$/);
-  assert.match(view.rest[0], /^The most the bond has to pass into the doubler is 246\.\d N\/mm, the doubler's share of the joint's 640 N\/mm, set by steel sheet breaking\.$/);
-  assert.equal(view.rest[1], `A bond long enough can pass ${shown(1052.5)} N/mm before its adhesive fails, ${shown(1052.5 / 246.154, 3)} times that.`);
+  assert.match(view.rest[1], /^The most the bond has to pass into the doubler is 246\.\d N\/mm, the doubler's share of the joint's 640 N\/mm, set by steel sheet breaking\.$/);
+  assert.equal(view.rest[2], `A bond long enough can pass ${shown(1052.5)} N/mm before its adhesive fails, ${shown(1052.5 / 246.154, 3)} times that.`);
   assert.equal(view.table.rows.at(-1)!.cells[1], shown(29.2545, 4));
   const lap = bondDesignView({ ...found, chosen: { ...chosen, overlap: 40 }, rule: { ...rule, doubler: false, first: null, passes: 300, plastic: 10, each: 31.05 } });
   assert.equal(lap.lead, "The overlap needs to be 40 mm");
-  assert.ok(lap.second!.includes("longer than their sum") && lap.rest[0] === "It has to pass 300 N/mm, the load asked for.");
+  assert.ok(lap.second!.includes("longer than their sum") && lap.rest[1] === "It has to pass 300 N/mm, the load asked for.");
 });

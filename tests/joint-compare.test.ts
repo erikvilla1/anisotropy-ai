@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runsWords } from "../lib/compare-view";
-import { EXAMPLE_JOINT, type JointTable } from "../lib/joint";
+import { EXAMPLE_JOINT, FACTOR_NOT_COUNTED, type JointTable } from "../lib/joint";
 import { compareAsked, jointCompareView, offersOverlap, readCompareAsk, type JointCompareAsk, type JointCompared, type JointComparison } from "../lib/joint-compare";
 import { shown } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
@@ -24,7 +24,7 @@ const about: Kept = BENT.pushed, listedOnes = TALK.compared.comparison;
 test("the answer says where a longer overlap stops mattering, in the engine's own numbers", () => {
   const view = jointCompareView(kept(about)), rows = about.comparison.rows;
   assert.equal(view.lead, "Past 30 mm, a longer overlap hardly lowers the largest shear stress");
-  assert.equal(view.rest[0], "The adhesive stays elastic under your load at every value compared.");
+  assert.equal(view.rest[1], "The adhesive stays elastic under your load at every value compared.");
   assert.ok(view.second!.includes(`${shown(rows[1].adhesives[0].peak_shear!)} MPa at 30 mm and ${shown(rows[3].adhesives[0].peak_shear!)} MPa at 60 mm`), view.second!);
   assert.ok(view.rest.some((line) => line.includes("creep")));
   assert.ok(view.rest.at(-1)!.startsWith("You named no values, so these are round ones about yours, 40 mm."));
@@ -57,7 +57,7 @@ test("values the engineer listed are not said to be ours, and a load asked about
 
 test("a load that takes the adhesive past its limit is said at the values it does", () => {
   const view = jointCompareView(kept(about, {}, (c) => { c.rows[0].adhesives[0].elastic = false; c.rows[1].adhesives[0].elastic = false; }));
-  assert.equal(view.rest[0], "The adhesive stays elastic under your load at 40 and 60 mm, and not at 20 and 30 mm.");
+  assert.equal(view.rest[1], "The adhesive stays elastic under your load at 40 and 60 mm, and not at 20 and 30 mm.");
 });
 
 test("with an adherend's strength stated, what fails first is said, and that strength is compared by the load it fails at", () => {
@@ -146,4 +146,8 @@ test("where only some of the values have a lap that bends, the first line says t
 
 test("a load past the one the joint fails at is said not to be carried", () => {
   assert.ok(jointCompareView(BENT.load).rest.includes("The joint fails at 221.9 N/mm, before 300 N/mm."));
+});
+
+test("values compared say that a factor of safety in the message is not counted", () => {
+  assert.equal(jointCompareView(kept(about)).rest.filter((line) => line === FACTOR_NOT_COUNTED).length, 1);
 });

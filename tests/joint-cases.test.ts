@@ -6,6 +6,7 @@ import { caseName, casesKept, caseSaid, jointCasesView, readCasesAsk, sameCases,
 import { basisOf, jointAnswer } from "../lib/joint-chat";
 import { lettered } from "../lib/joint-formula";
 import type { JointReport, JointTable } from "../lib/joint";
+import { FACTOR_NOT_COUNTED } from "../lib/joint";
 import { shown } from "../lib/repair";
 
 // Several joints side by side, a stepped joint's equations and the load at a strain asked for (ADR-0238). Every number is the engine's, read from the
@@ -35,6 +36,7 @@ test("a plan's cases step is read whole or not at all", () => {
 
 test("two joints are answered with the larger load first, how many times the other's it is, and one graph for both", () => {
   const view = jointCasesView(EACH), [p, q] = EACH.found.cases.map((c) => c.adhesives[0]);
+  assert.equal(view.rest.filter((line) => line === FACTOR_NOT_COUNTED).length, 1);
   assert.ok(p.elastic_limit_load! > q.elastic_limit_load!);
   assert.equal(view.lead, `The adhesive yields at ${shown(p.elastic_limit_load!)} N/mm in Joint P, ${shown(EACH.found.beside[0].elastic_limit_load![0]!, 3)} times the ${shown(q.elastic_limit_load!)} N/mm in Joint Q`);
   assert.match(words(view), /Joint P yields first at both ends/);

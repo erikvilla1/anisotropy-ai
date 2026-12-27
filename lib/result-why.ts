@@ -10,8 +10,10 @@ const ENDS = /\bwhy\b[^.?!]*\?\s*$/i; // "ply 4 is in compression, why?"
 export const asksWhy = (text: string): boolean => OPENS.test(text) || ENDS.test(text);
 
 /** The fact sheet a question is answered from: the shown result's, when it holds any fact. An older result carries none. */
-/** Where a result's fact sheet says its answer is read ("the gauge section", "the whole model"), or null. */
-export const readAt = (facts: Record<string, unknown> | null): string | null => (typeof facts?.basis === "string" && facts.basis.trim() ? facts.basis.trim() : null);
+/** Where a result's fact sheet says its answer is read ("the gauge section", "the whole model"), or null. A sheet without a failure
+ * criterion has no answer read at one place: it holds the gauge section's stresses and the whole model's, so no one place is named. */
+export const readAt = (facts: Record<string, unknown> | null): string | null => (Array.isArray(facts?.criteria) && !facts.criteria.length ? null
+  : typeof facts?.basis === "string" && facts.basis.trim() ? facts.basis.trim() : null);
 
 export function factsOf(explanation: { facts: Record<string, unknown> } | null | undefined): Record<string, unknown> | null {
   const facts = explanation?.facts;

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { besideOf, cardMethod, cardWords, cardAnswers, workedOut, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
+import { besideOf, cardMethod, cardWords, cardAnswers, workedOut, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows, withFactorSaid } from "../lib/joint-card";
 import { jointAnswer } from "../lib/joint-chat";
-import { EMPTY_JOINT, jointEmpty, jointSent, type JointAnswer, type JointCheck, type JointTable } from "../lib/joint";
+import { EMPTY_JOINT, FACTOR_NOT_COUNTED, jointEmpty, jointSent, type JointAnswer, type JointCheck, type JointTable } from "../lib/joint";
 import { shown } from "../lib/repair";
 
 // A bonded joint's answer in its conversation (ADR-0184 amendment 31): every number of the card is the engine's, read from the answers the
@@ -129,4 +129,15 @@ test("a card says a line once over all its answers, and the sizes worked out of 
   assert.ok(lines.some((l) => /^The margin of safety against the elastic limit is [-−]?[\d.]+\.$/.test(l)));
   assert.deepEqual(workedOut(["State the joint: 30 mm long. Worked out from your message: 2 × 15 mm = 30 mm; 3 × 1 mm = 3 mm", "no working"]), ["From your message: 2 × 15 mm = 30 mm; 3 × 1 mm = 3 mm."]);
   assert.deepEqual(workedOut(["State the joint: 30 mm long"]), []);
+});
+
+test("every bonded card says once, before the rest, that a factor of safety in the message may not be counted, whatever was asked and whether the load holds or not", () => {
+  const asks = ["peak", "limit", "failure", "breaks", "whole"] as const;
+  for (const asked of [...asks.map((a) => [a]), ["limit", "failure"], ["peak", "limit"]] as (typeof asks)[number][][]) for (const question of ["Will the bond hold?", "What is the margin of safety with a factor of safety of 1.5?", "What is the largest load it can carry with a factor of safety of 2?", ""]) {
+    const cards = withFactorSaid(cardAnswers(asked.map((a) => jointAnswer(a, LAP.report, question)), LAP.report)), lines = cards.flatMap((c) => [c.lead, c.second, ...c.rest]);
+    assert.equal(lines.filter((line) => line === FACTOR_NOT_COUNTED).length, 1, `${asked} ${question}`);
+    assert.equal(cards[0].rest[0], FACTOR_NOT_COUNTED);
+  }
+  const twice = withFactorSaid(withFactorSaid(cardAnswers([jointAnswer("limit", LAP.report, "Will the bond hold?")], LAP.report)));
+  assert.equal(twice[0].rest.filter((line) => line === FACTOR_NOT_COUNTED).length, 1);
 });

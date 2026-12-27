@@ -1,11 +1,11 @@
 # ADR-0205: A part's plies may be followed to failure as its loads rise, each failing by Hashin's modes and discounted where it failed, to the ultimate load
 
-- Status: Proposed; slice F7a of the FEA agent (damage). A new kind of solve: it merges on the founder's word. How a fibre crack starts, and how a pull by a moving support ends, since amendment 2; a setup that pulls a part by a support that moves, answered in moves and forces, since amendment 3; a pull's largest force read on three meshes, since amendment 4; a pull's own default element size, since amendment 6.; a mode reached with no opening of its own fails at once, since amendment 7; a part that bends away, held by plies still whole, is no longer said to be in two, since amendment 8
+- Status: Proposed; slice F7a of the FEA agent (damage). A new kind of solve: it merges on the founder's word. How a fibre crack starts, and how a pull by a moving support ends, since amendment 2; a setup that pulls a part by a support that moves, answered in moves and forces, since amendment 3; a pull's largest force read on three meshes, since amendment 4; a pull's own default element size, since amendment 6.; a mode reached with no opening of its own fails at once, since amendment 7; a part that bends away, held by plies still whole, is no longer said to be in two, since amendment 8; no breaking load by fracture energies on a part cut at a symmetry plane, since amendment 9; one whose break starts at one place says it may read high and never that it settled, since amendment 10
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 (the FEA agent must do what an analyst does in Abaqus or Ansys; order F4, F8, F3, F6, F5, F7) | Drafted by: Claude Code
 - Related: ADR-0182 (our shell), ADR-0202 (frequencies and buckling, the other analysis kinds), ADR-0203 (a ply's shear may yield), ADR-0204 (bonded walls), ADR-0186 (standing), ADR-0189 (mesh study)
 - Area: fea, api, assistant
-- Index: A part's plies may be followed to failure as its loads rise, each failing by Hashin's modes and discounted where it failed, to the ultimate load (proposed; slice F7a of the FEA agent; amendment 1, slice F7b: plies softened by their fracture energies, a crack band, on request; amendment 2: a fibre crack starts along one line, a softening mode stays under its strength, and a pull by a moving support ends when the part has broken; amendment 3: a setup with no load and a support that moves pulls the part to failure, answered as the force on each moved support against its move, with its stages; amendment 4: a pull's largest force is read on three meshes and said settled or not, with where its fibres first break; amendment 5: a ply may state its transverse shear strength and its fracture energies by Hashin's modes, as a file read in states them; amendment 6: a pull with no size stated is meshed by its fibres' snap-back length, solved step by step from the last, and says where its first crack has spread; amendment 7: a mode reached with no opening of its own fails at once; amendment 8: a part that bends away once some of its plies crack, held by the plies still whole, is not said to be in two)
+- Index: A part's plies may be followed to failure as its loads rise, each failing by Hashin's modes and discounted where it failed, to the ultimate load (proposed; slice F7a of the FEA agent; amendment 1, slice F7b: plies softened by their fracture energies, a crack band, on request; amendment 2: a fibre crack starts along one line, a softening mode stays under its strength, and a pull by a moving support ends when the part has broken; amendment 3: a setup with no load and a support that moves pulls the part to failure, answered as the force on each moved support against its move, with its stages; amendment 4: a pull's largest force is read on three meshes and said settled or not, with where its fibres first break; amendment 5: a ply may state its transverse shear strength and its fracture energies by Hashin's modes, as a file read in states them; amendment 6: a pull with no size stated is meshed by its fibres' snap-back length, solved step by step from the last, and says where its first crack has spread; amendment 7: a mode reached with no opening of its own fails at once; amendment 8: a part that bends away once some of its plies crack, held by the plies still whole, is not said to be in two; amendment 9: a breaking load by fracture energies is not answered on a part cut at a symmetry plane, where it read too strong; amendment 10: a breaking load whose break starts at one place, as at a hole or a notch, says that it may read high and never that it settled)
 
 ## Context
 
@@ -241,3 +241,48 @@ Decided by: Claude Code, on the founder's "Go" to fix the answers that read wron
 **Consequences.** Some pulls that were said to be followed to the end are now said not to be. The force shown was on the safe side of what gripped ends give, and still is.
 
 **How we will know it was wrong.** A part that has parted is said to have bent, or the other way round.
+
+## Amendment 9, 2026-12-27 (a breaking load by fracture energies is not answered on a part cut at a symmetry plane)
+
+- Status: Accepted by the founder, 2026-12-27.
+
+Decided by: Founder, 2026-12-27 ("Fix it, refuse the case until then") | Drafted by: Claude Code
+
+**Context.** A person may model a half or a quarter of a symmetric part and state the cut as a symmetry plane. A break that runs along the cut lies half in the model and half in its mirror image. The crack band charges the row of elements on the cut the crack's whole energy, and the mirror image's row is charged it again, so the crack costs twice what it should. On made-up sheets with a hole, cut across the pull through the hole, the cut model broke at 1.7 to 14.7 % more load than the same mesh joined to its mirror image and solved whole. Nothing in the answer warned of it.
+
+**Options.**
+- Answer with a warning: rejected. The number is on the unsafe side, and by how much is not known for a new part.
+- Decline only where the break did run along the cut: rejected for now. It is known only after the solve, and the fix answers the case itself.
+- Charge half the energy on the cut: the fix, to come in an amendment of its own once it is checked against whole models.
+- Chosen until then: decline, before any solve, and say to model the whole part.
+
+**Decision.** The setup's check (`part_setup.cut_by`) names a support that is a symmetry plane as a problem of a progressive analysis by the crack band, and so does the solve. An edge held still in exactly the freedoms a symmetry plane holds is the same cut under another name, and is declined with it. A model read from a file (`imported_pull.cut_at`) is declined in the same way where it states XSYMM or YSYMM, by name or by number: it is read and drawn, and not followed to failure. ZSYMM is the plate's own plane and cuts nothing of it.
+
+A cut that the break crosses reads right, and is declined too for now: which way a part breaks is not known before it is solved. Not changed: whole parts, the ply discount, which uses no fracture energy, the first ply failure of a static answer, stiffness, stresses, frequencies and buckling.
+
+**Evidence.** `fea/tests/test_part_progressive.py`: a strip with a symmetry plane, by either name, under a load or pulled by its end, is declined by the check and by the solve; the ply discount, a static answer and an edge held in other freedoms are not. `fea/tests/test_imported_pull.py`: a file cut at XSYMM or YSYMM is declined. The tests of pulls that stated a symmetry plane along the pull now hold that edge on rollers, and read the same forces.
+
+**Consequences.** Until the fix, such a part is modelled whole, which takes two or four times the elements. An edge held along one direction alone is taken for a real roller or grip, since nothing in the setup says it is a cut: a person who cuts a part and states it so is still answered too strong, where the break runs along that edge.
+
+**How we will know it was wrong.** A part held by real grips, and no cut, is declined for its freedoms.
+
+## Amendment 10, 2026-12-27 (a breaking load whose break starts at one place says it may read high)
+
+- Status: Accepted by the founder, 2026-12-27.
+
+Decided by: Founder, 2026-12-27 ("Warn now, then fix", then "Warn on these parts too") | Drafted by: Claude Code
+
+**Context.** The crack band spreads a crack's energy over the element's length, taken as the square root of its area. Where a break starts at one place, the elements there can be longer across the crack than that, so the break is charged more than its energy. Every mesh carries the same excess, so three meshes agree and the answer said that the largest force "had settled". A made-up 60 by 40 mm ply with a 10 mm hole was held against an independent calculation of the break along one line. It read 10 to 17.5 % high for a ply alike both ways, and 12 to 29 % high for a ply 14 times stiffer along its fibres. The same plate with a half-round notch in each long edge, and no hole, read 1 to 5 % high for the first ply and 4 to 9 % for the second. A strip loaded evenly reads its strength.
+
+**Options.**
+- Withdraw the answer until the fix: rejected by the founder.
+- Warn only on parts with a hole: the founder's first choice, widened once notched parts were measured.
+- Chosen: warn wherever the break starts at one place, and never say there that the load has settled.
+
+**Decision.** A wall that broke and was not loaded evenly before any ply failed (`part_damage.starts_at_one_place`: its elements' forces and bending differ by more than a thousandth of the largest) makes `break_starts_at_one_place` true. Then `ultimate_settled`, `mesh_settled` and `meshes_settled` are false, no error left is given, and the answer's sentence, its check, its headline and its standing each say that the load may read high, by up to 29 % on the plates checked. This holds under loads and under moves, and for a model read from a file. An answer kept from before is given the same words as it is read, by the API (`kept_loads`) and by the page, and a remembered job that rests on one is pulled back (`library/solver-faults`). A kept answer does not say how its walls were loaded, so an even strip kept from before may be warned of too, which errs on the safe side. 29 % is the most measured, not a bound. No number of any answer changes.
+
+**Evidence.** `fea/tests/test_part_progressive.py`: a plate with a hole pulled by a move and one with notches under a load say it everywhere, three meshes that agree settle nothing there, and an even strip still settles. `fea/tests/test_imported_pull.py`: a file's model with a hole or a notch. `tests/part-progressive.test.ts`: the page, and an answer kept from before.
+
+**Consequences.** Almost every breaking load of a real part now carries the warning. The first ply failure and the ply discount are not touched. The warning goes once the fix has met its mark.
+
+**How we will know it was wrong.** An evenly loaded part is warned of, or a break that starts at one place is said to have settled.

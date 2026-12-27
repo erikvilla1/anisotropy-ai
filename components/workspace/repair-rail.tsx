@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
   ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, SHEAR_FIELDS, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
-  DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesSettleLine, SETTLE_OFFER, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
+  DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, rangeAt, RANGED_PATHS, rangeProblem, pliesFinerLine, pliesLine, pliesSettleLine, SETTLE_OFFER, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue, loadSpan, meshGives,
 } from "@/lib/repair";
@@ -27,6 +27,49 @@ function textOf(value: RepairValue | undefined): string {
   if (value === undefined) return "";
   if (Array.isArray(value)) return value.map((v) => String(v)).join(", ");
   return String(value);
+}
+
+/** The low and the high of a value nobody measured (ADR-0141 amendment 14), folded behind one line until asked for or stated. The range is
+ * written once both read as numbers and is out of the description while either does not; a pair the engine would refuse is said here. */
+function RangeInputs({ field, value, unit }: { field: RepairField; value: RepairValue | undefined; unit: string }) {
+  const { repair, revision, setRange } = useRepair();
+  const stated = rangeAt(repair, field.path), id = idOf(field.path);
+  const [texts, setTexts] = useState<[string, string]>([textOf(stated?.[0]), textOf(stated?.[1])]);
+  const [open, setOpen] = useState(stated !== null);
+  const shownRevision = useRef(revision);
+  useEffect(() => { // a replaced description shows its own low and high
+    if (shownRevision.current === revision) return;
+    shownRevision.current = revision;
+    const ends = rangeAt(repair, field.path);
+    setTexts([textOf(ends?.[0]), textOf(ends?.[1])]); setOpen(ends !== null);
+  }, [revision, repair, field.path]);
+  const low = readNumber(texts[0]), high = readNumber(texts[1]);
+  function typed(end: 0 | 1, next: string) {
+    const now: [string, string] = end === 0 ? [next, texts[1]] : [texts[0], next];
+    setTexts(now);
+    const [a, b] = [readNumber(now[0]), readNumber(now[1])];
+    setRange(field.path, a === null || b === null ? null : [a, b]);
+  }
+  if (!open) return typeof value === "number" ? (
+    <button type="button" className="studio-text-button repair-range-open" title="For a value nobody measured: state the least and the most it may be" onClick={() => setOpen(true)} data-testid={`${id}-range`}>+ low and high</button>
+  ) : null;
+  const empty = !texts[0].trim() && !texts[1].trim();
+  const wrong = empty ? "" : low === null || high === null ? "Give both, as numbers. Until then no low and high is used." : rangeProblem(low, high, value);
+  return (
+    <div className="repair-range" role="group" aria-label={`Low and high of ${field.label}`} data-testid={`${id}-range`}>
+      {(["Low", "High"] as const).map((name, end) => (
+        <label key={name}><span>{name}</span>
+          <span className="wing-input">
+            <input type="text" inputMode="decimal" autoComplete="off" value={texts[end]} placeholder="not given" onChange={(e) => typed(end as 0 | 1, e.target.value)}
+              aria-invalid={wrong ? true : undefined} aria-label={`${field.label}, ${name.toLowerCase()}`} data-testid={`${id}-${name.toLowerCase()}`} />
+            {unit ? <span className="wing-unit">{unit}</span> : null}
+          </span>
+        </label>
+      ))}
+      {wrong ? <span className="studio-hint wing-bad" role="alert">{wrong}</span>
+        : <span className="studio-hint">Carrying the repair then gives its load at the low and at the high too.</span>}
+    </div>
+  );
 }
 
 /** One value of the description: typed as text, written to the description as soon as it reads as a number (a whole one for a count,
@@ -70,6 +113,7 @@ function RepairNumber({ field }: { field: RepairField }) {
         {unit ? <span className="wing-unit">{unit}</span> : null}
       </span>
       {bad ? <span className="studio-hint wing-bad" role="alert">{bad}</span> : field.hint ? <span className="studio-hint">{field.hint}</span> : null}
+      {RANGED_PATHS.has(field.path) ? <RangeInputs field={field} value={value} unit={unit} /> : null}
     </div>
   );
 }
