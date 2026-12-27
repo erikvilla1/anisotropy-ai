@@ -55,7 +55,7 @@ test("several rows show the load on each bolt, the half-joint method beside it; 
   await say(page, fixture("rows").proposed.ask);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^Rows 1 and 4 carry the most/);
   await expect(page.getByTestId("bolted-card").locator(".ac-method")).toContainText("Taken for granted: straight rows, not staggered");
-  await expect(page.getByTestId("bolted-card-taken")).toHaveText(/^3,000\slb\/in taken as the load on the whole joint, all its bolts and both outer plates together\.$/);
+  await expect(page.getByTestId("bolted-card-check")).toHaveText(/^Check that this load is yours: 3,000\slb\/in on the whole joint, all its bolts and both outer plates together\.$/);
   await expect(page.getByTestId("bolted-card-values")).toBeVisible(); // the values by name, with nothing pressed
   const graph = page.getByTestId("bolt-loads");
   await expect(graph.locator("g[data-row]")).toHaveCount(4);

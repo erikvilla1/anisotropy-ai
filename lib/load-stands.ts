@@ -73,3 +73,15 @@ export function keptStands(values: unknown): LoadStands | null {
   const said = held.said.filter((w): w is Working => isRow(w) && typeof w.of === "string" && typeof w.worked === "string");
   return said.length ? { load: held.load, said } : null;
 }
+
+/** What an answer was worked with that nobody but the engineer can check: `load` is the stated load with what it is on, "12 kN on the whole joint, all 4 bolts together", `width`
+ * whether the lead stands on one, `strengths` each strength used. `every`: no one load is stated, or the answer goes through several, so this is what each of them is on. Written
+ * from the values the solver was given and never from the message, so it is there however the message was worded. */
+export type Checks = { load?: string; every?: string; width?: boolean; strengths?: readonly string[] };
+
+/** The one line right under an answer's lead that asks the engineer to look at them: load, width, strengths, with one request for all (ADR-0236 amendment 12). Null where there is none. */
+export function checkYours({ load, every, width, strengths = [] }: Checks): string | null {
+  const names = [...(load ? ["this load"] : []), ...(width ? ["this width"] : []), ...(strengths.length ? ["these strengths"] : [])], said = [...(load ? [load] : []), ...strengths];
+  const all = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return [...(every ? [`Every load here is on ${every}.`] : []), ...(names.length ? [`Check that ${all} ${names.length > 1 || strengths.length ? "are" : "is"} yours${said.length ? `: ${said.join("; ")}` : ""}.`] : [])].join(" ") || null;
+}

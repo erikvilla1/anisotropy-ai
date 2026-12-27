@@ -199,7 +199,7 @@ export function JointChat() {
       void askAtPlace(apiBaseUrl, live.current.joint, message).then((said) => {
         setPlacing(null);
         const held = live.current.answer;
-        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held), from: stoodOn(held.joint) } : { id: nextId(), role: "assistant", said: said.kind === "answer" && held ? { ...said, lines: [...said.lines, ...stoodOn(held.joint)] } : said }]);
+        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held), from: stoodOn(held.joint) } : { id: nextId(), role: "assistant", said: held ? withUsed(said, held.joint, held.report, stoodOn(held.joint)) : said }]);
       });
       return;
     }

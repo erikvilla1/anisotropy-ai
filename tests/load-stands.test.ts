@@ -72,7 +72,7 @@ test("a size or a comparison that could not be worked says it, and how the load 
   for (const out of [{ kind: "size", path: "rows.count", refused, value: 0, unit: "", sense: "least", stated: null }, { path: "layout.width", refused, rows: [] }]) {
     const card = (alone: boolean, from: string[]) => open(createElement(BoltedExtraCard, { out: out as never, worked, from, alone }));
     const text = card(true, [SAID]);
-    for (const words of [refused, SAID, "taken as the load on the whole joint"]) assert.equal(text.split(words).length, 2, `${words}: ${text}`);
-    assert.ok(!card(false, []).includes("taken as")); // beside the answer, which says both
+    for (const words of [refused, SAID, "on the whole joint, "]) assert.equal(text.split(words).length, 2, `${words}: ${text}`);
+    assert.ok(!card(false, []).includes("on the whole joint")); // beside the answer, which says both
   }
 });

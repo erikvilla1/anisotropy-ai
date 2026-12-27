@@ -101,7 +101,7 @@ test("a joint stated in the conversation: a value left out is asked for, then th
   await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
   await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);
   await expect(card.getByTestId("joint-card-shear-limit")).toContainText("adhesive yields, 35 MPa");
-  await expect(card.getByTestId("joint-card-taken")).toHaveCount(0); // one bond: nothing to mistake
+  await expect(card.getByTestId("joint-card-check")).toHaveText(/^Check that this load is yours: .+ on the whole joint, its one bond\.$/); // there every time (amendment 53)
   await expect(card.getByTestId("joint-card-values")).toBeVisible(); // open, with nothing pressed
   await expect(card.getByTestId("joint-card-values")).toContainText("0.2 mm");
   await card.getByTestId("joint-card-fold-values").locator("summary").click();
@@ -267,7 +267,7 @@ test("a double lap told in one message is drawn and answered whole, checked in 3
   await expect(sketch.locator('[data-part="middle"]')).toHaveCount(1);
   await expect(sketch.locator('[data-part="outer"]')).toHaveCount(2);
   for (const words of ["Inner plate 6 mm", "outer plates 3 mm", "600", "300 each", "overlap 40 mm"]) await expect(sketch).toContainText(words);
-  expect(space(await card.getByTestId("joint-card-taken").innerText())).toBe("600 N/mm taken as the load on the whole joint, both outer plates together: 300 N/mm on each.");
+  expect(space(await card.getByTestId("joint-card-check").innerText())).toBe("Check that this load is yours: 600 N/mm on the whole joint, both outer plates together (300 N/mm on each).");
   await expect(card.getByTestId("joint-card-values")).toBeVisible();
   await expect(card.getByTestId("joint-card-values")).toContainText("Double lap, in the middle");
 
@@ -522,10 +522,10 @@ test("what would help keeps to its own joint's values, called the joint's own, a
   await expect(values).toBeVisible();
   await expect(card.getByLabel("Your joint's values, before the ones tried here")).toBeVisible();
   await say(page, "Now a double lap instead, both straps of steel.");
-  await expect(page.getByTestId("joint-card-taken")).toBeVisible();
+  await expect(page.getByTestId("joint-card-check")).toBeVisible();
   await expect(card).toBeVisible();
   await expect(values).toHaveCount(0); // never the new joint's values under the old answer
-  await expect(card.getByTestId("improve-card-taken")).toHaveCount(0);
+  await expect(card.getByTestId("improve-card-check")).toHaveText("Every load here is on the whole of its joint, every bond together.");
 });
 
 test("a bonded comparison asked alone says what a load worked out from the message stands on", async ({ page }) => {

@@ -46,7 +46,7 @@ test("an answer says what a load worked out from the message stands on, a questi
 test("a comparison of widths says it, which else gives 80 mm as carrying the load", () => {
   const card = BOLTED.compare();
   assert.match(card, /80 mm carries the most: it fails at 36,590 N/);
-  assert.match(card, /36,000 N taken as the load on the whole joint/);
+  assert.match(card, /Check that this load is yours: 36,000 N on the whole joint, all its bolts together\./);
   assert.ok(card.includes(ROWS), card.slice(0, 600));
 });
 test("a comparison of bolt diameters says it", () => assert.ok(extra(CARDS.diameter).includes(ROWS)));

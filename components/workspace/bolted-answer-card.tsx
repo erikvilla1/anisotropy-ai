@@ -5,6 +5,7 @@
 
 import type { ReactNode } from "react";
 import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
+import { checkYours } from "@/lib/load-stands";
 import { boltedLoadTaken, variesBy, type ValuesUsed } from "@/lib/load-taken";
 import { keepUnits } from "@/lib/number-format";
 import { unitText } from "@/lib/repair";
@@ -30,7 +31,7 @@ const usedOf = ({ table, report }: BoltedWorked, from: string[], open: boolean, 
 /** A size or a comparison that could not be worked: why, how the load it was tried at was taken where this card stands alone, and what that load was worked out from. */
 const NotWorked = ({ title, why, worked, from, alone, paths }: { title: string; why?: string | null; worked: BoltedWorked; from: string[]; alone: boolean; paths: string[] }) => {
   const taken = alone ? usedOf(worked, from, false, paths).taken : null;
-  return <div className="ac-gap" data-testid="bolted-gap"><p><strong>{title}</strong></p>{why ? <p>{why}</p> : null}{taken ? <p data-testid="bolted-gap-taken">{keepUnits(taken)}</p> : null}
+  return <div className="ac-gap" data-testid="bolted-gap"><p><strong>{title}</strong></p>{why ? <p>{why}</p> : null}{taken ? <p data-testid="bolted-gap-taken">{keepUnits(checkYours(taken) ?? "")}</p> : null}
     {from.map((line) => <p key={line} data-testid="bolted-gap-from">{keepUnits(line)}</p>)}</div>;
 };
 
