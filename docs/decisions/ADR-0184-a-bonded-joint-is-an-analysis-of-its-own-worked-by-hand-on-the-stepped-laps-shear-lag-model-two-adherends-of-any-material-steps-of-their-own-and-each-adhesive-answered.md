@@ -856,3 +856,15 @@ Of 20 wordings the builder wrote after the code and tried once, 14 were read, an
 **Rejected.** A second line beside the main sentence: it is what was read past. "Peel" on every card: wrong of a lap whose peel is checked.
 
 **What it leaves.** Plans written on the server, before anything is worked, keep their words. `tests/joint-lead-peel.test.ts` holds the kept comparisons, designs and trials, and every kind of answer of the kept joints turned round.
+
+## Amendment 61, 2026-12-27 (a value at a place is the joint's last worked, and says so where the page's joint has changed since; follows the founder's rule that a serious fault is fixed before anything else)
+
+**Context.** A value at a place is worked by a call of its own. The page read its joint again when the call came back, so a bondline changed from 0.15 to 0.03 mm in between got "22.66 MPa ... Solved for: ... bondline 0.03 mm". The right value there is 49.32 MPa, above the adhesive's 35 MPa. In the conversation, after a load of 3,000 N/mm could not be worked, a value at 3,000 N/mm stood on a card whose drawing and values were the 250 N/mm joint's.
+
+**Options.** (1) Work the place on the joint the page holds and name that one. Rejected: beside a joint that was not worked, the card would hold two joints. (2) Chosen: one joint for the whole answer, the one last worked.
+
+**Decision.** `answerHere` (`components/workspace/joint-chat.tsx`) takes the joint once, when the question is asked: the one the page's answer was worked for. The place, the middle, the check of another joint, the card and the line "Solved for" all use it. Where the page's joint is another one by then, the answer says "The joint on the page has been changed since, and this is not an answer for it." A question of the joint "now", or "with the change", while the change is not worked gets no number (`asksOfNow`, ADR-0099 amendment 25). With no joint worked yet, the place is worked on the joint the page holds and names that one.
+
+**Limits.** A comparison at several values is still worked on the joint the page holds, and shows its own.
+
+**Evidence.** `tests/browser/joint.spec.ts`: the bondline changed while a place is worked, a load the service cannot work, then a place, a place "now", a place at that load, and the peak.
