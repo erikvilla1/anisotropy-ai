@@ -282,6 +282,7 @@ function RepairPlanRuns({ runs, plies, factor }: { runs: RepairRuns; plies: Repa
       {carried ? (
         <div className="plan-run" data-testid="plan-run-plies">
           <h4>{carried.headline}</h4>
+          {carried.range ? <p>{carried.range}</p> : null}
           <p>{carried.bracket}</p>
           <p>{carried.softens}</p>
           <details className="chat-details"><summary>Details</summary>

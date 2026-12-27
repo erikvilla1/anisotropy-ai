@@ -69,7 +69,7 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-wide-hole", "repair-unbalanced", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-wide-hole", "repair-unbalanced", "repair-range", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
@@ -77,7 +77,8 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its bond
  * cannot hold the load, on two meshes, ADR-0141, and "repair-settled" the same settled on three, ADR-0141 amendment 7, and
  * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a break over the middle of the hole, amendment 15, "repair-wide-hole" a hole so wide that the whole
- * panel sets the load, amendment 13, and "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
+ * panel sets the load, amendment 13, "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12, and "repair-range" a patch on top whose adhesive's
+ * fracture energy in shear is stated from a low to a high, amendment 14; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
  * "cad-plate" a flat plate, "cad-tabs" a coupon with bonded tabs and "cad-open-hole" an open-hole coupon (ADR-0089 amendment 9);
  * `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149), then the wing's CAD assistant (page "cad-wing", the example wing; `routeWingCadAsk` in
@@ -319,11 +320,11 @@ const WING_ANSWERS: Record<string, { report: WingReport; wing: WingDescription }
  * bonded on top, the flush example with its bond followed until it lets go (ADR-0140), and the same carried until its plies and its
  * bond cannot hold the load, on its own mesh and a finer one (ADR-0141), as the page holds them when a message is answered. */
 const repairFile = (name: string) => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf8"));
-const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string, settled = false): RepairHeld => {
+const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string, settled = false, finer = true): RepairHeld => {
   const found = repairFile(answer);
   return { repair: found.repair, report: found.report, slice: solve ? repairFile(solve).report : null, sliceStale: false, needs: found.needs,
     bond: bond ? repairFile(bond).report : null, bondStale: false, bondNeeds: found.bond_needs ?? null,
-    plies: plies ? repairFile(plies).report : null, pliesFiner: plies ? repairFile(`${plies}-finer`).report : null,
+    plies: plies ? repairFile(plies).report : null, pliesFiner: plies && finer ? repairFile(`${plies}-finer`).report : null,
     pliesSettle: plies && settled ? repairFile(`${plies}-settle`).report : null, pliesStale: false, pliesNeeds: found.ply_needs ?? null };
 };
 /** The example's own answer with its crack in the bond given a share of its strength (ADR-0141 amendment 10): the words are what is tried. */
@@ -355,6 +356,7 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
   "repair-middle-break": breaksOverHole(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-wide-hole": panelSets(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-unbalanced": unbalanced(repairHeld("example-answer")),
+  "repair-range": repairHeld("external-range-answer", undefined, undefined, "external-range-plies", false, false),
 };
 type BoltedAsk = { route: "general" | "bolted-plan" | "bolted-unread" };
 /** The bolted joint's page (ADR-0236): the values its conversation holds, as the API left them. */

@@ -102,7 +102,7 @@ function GraphTitle({ answer, values, shows, ply }: { answer: RepairAnswer; valu
 
 function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boolean; problem: string }) {
   const { report, views, needs } = answer;
-  const { solve, solveStale: solveOld, solveFollows, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
+  const { repair, solve, solveStale: solveOld, solveFollows, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
     plies, pliesFiner, pliesSettle, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, basis } = useRepair();
   const sized = panelStated(answer.repair); // the 3D view draws the whole panel, so it needs its size; the hand calculation does not
   const slots = useCanvasSlots();
@@ -135,7 +135,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const marks = useModelMarks<RepairMark, RepairSubject, RepairPart>();
   const { picked, pick, hover } = marks;
   const fresh = solveStale ? null : slice;
-  const verdict = repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried });
+  const verdict = repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried, repair });
   const larger = useMemo(() => repairFrame(report, views, answer.repair), [report, views, answer.repair]);
   const frame = useMemo(() => (thick ? { ...larger, k: 1 } : larger), [larger, thick]);
   const values = useMemo(() => bondValues(report, views, fresh), [report, views, fresh]);
@@ -367,7 +367,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
             <h3>The repair carried until it cannot hold the load</h3>
             <PliesResults plies={carried} finer={carriedFiner} third={carriedSettle} stale={pliesStale} />
             <figure className="wing-figure">
-              <h4>{carried.model.gauge ? "The loads held against the strain the gauge reads" : <>The loads held against the movement of the panel&apos;s end</>}</h4>
+              <h4>{carried.model.gauge ? "The loads held against the strain the gauge reads" : <>The loads held against the movement of the panel&apos;s end</>}{carried.range ? ", with the values as stated" : ""}</h4>
               <HeldCurve plies={carried} />
             </figure>
           </section>

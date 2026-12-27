@@ -17,6 +17,9 @@ const HAND: RepairHeld = { repair: EXAMPLE_REPAIR, report, slice: null, sliceSta
 const SOLVED: RepairHeld = { ...HAND, slice: read<RepairSolve>("example-solve").report };
 const FOLLOWED: RepairHeld = { ...SOLVED, bond: read<RepairBond>("example-bond").report };
 const CARRIED: RepairHeld = { ...FOLLOWED, plies: read<RepairPliesJob>("example-plies").report! };
+/** A repair with a low and a high stated for a value nobody measured (ADR-0141 amendment 14), carried at both. */
+const RANGED: RepairHeld = { ...HAND, repair: read<{ repair: RepairHeld["repair"] }>("external-range-answer").repair, report: read<RepairAnswer>("external-range-answer").report,
+  slice: read<RepairSolve>("external-solve").report, bond: read<RepairBond>("external-bond").report, plies: read<RepairPliesJob>("external-range-plies").report! };
 const say = (message: string, held: RepairHeld) => repairAnswer(readRepairAsk(message), held);
 
 test("a factor of safety is read as an engineer writes it, and one that is not sure is named and not counted", () => {
@@ -36,7 +39,7 @@ const ASKS = ["What is the largest load it can carry", "What is the elastic limi
   "What is the peel stress", "How was the elastic limit calculated", "Why does the bond let go", "What is the failure load", "How much load does it carry"];
 
 test("every answer that gives a load the repair reaches says once that no factor is applied, whatever has been run", () => {
-  for (const held of [HAND, SOLVED, FOLLOWED, CARRIED]) for (const ask of ASKS) {
+  for (const held of [HAND, SOLVED, FOLLOWED, CARRIED, RANGED]) for (const ask of ASKS) {
     const said = say(`${ask}?`, held), text = [said.heading, ...said.lines].join(" ");
     if (!/\bat (?:\d|−\d)|\d N\/mm/.test(text)) continue; // nothing run yet: no load is given
     assert.equal(text.split(NO_FACTOR).length - 1, 1, `${ask}: ${text}`);
@@ -44,7 +47,7 @@ test("every answer that gives a load the repair reaches says once that no factor
 });
 
 test("a factor stated is said first under every such load, never beside the line that none is applied", () => {
-  for (const held of [SOLVED, FOLLOWED, CARRIED]) for (const ask of ASKS) for (const [message, line] of [[`${ask} with a factor of safety of 2?`, /The factor of safety of 2 is /],
+  for (const held of [SOLVED, FOLLOWED, CARRIED, RANGED]) for (const ask of ASKS) for (const [message, line] of [[`${ask} with a factor of safety of 2?`, /The factor of safety of 2 is /],
     [`${ask} with a 50 % margin?`, /^No factor of safety is applied\. You name a factor/]] as const) {
     const plain = say(`${ask}?`, held), said = say(message, held);
     if (plain.kind === "none" || !plain.lines.some((l) => l.includes(NO_FACTOR))) continue;
@@ -132,7 +135,7 @@ test("a factor of safety is never read as the value of a change: the question is
 test("the card shows the line on the factor whatever it sets anew: the load the adhesive yields at, and every other question", () => {
   const asked = ["At what load does the adhesive yield", "Is the adhesive still elastic", "When does the bond let go", "What load does the repair carry", "What is the largest peel stress", "Where does it fail first", "What is the largest shear stress"];
   const line = factorLine(2);
-  for (const held of [HAND, SOLVED, FOLLOWED, CARRIED]) for (const text of asked) {
+  for (const held of [HAND, SOLVED, FOLLOWED, CARRIED, RANGED]) for (const text of asked) {
     const { found } = questionAnswered(`${text} with a factor of safety of 2?`, "number", held);
     if (!isCard(found)) continue;
     const words = repairCardWords(found, held.report!, true), all = [words.lead, words.second ?? "", ...words.rest];
