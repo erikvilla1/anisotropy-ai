@@ -642,6 +642,13 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 160.0,
+    "bolts": [
+     6,
+     6
+    ]
+   },
    "width": 160.0,
    "spread": 1.0161210502401814,
    "shared": "stiffness",
