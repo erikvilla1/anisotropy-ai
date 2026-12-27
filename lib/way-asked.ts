@@ -31,7 +31,7 @@ const KNOWN: Known[] = [
   { name: "crippling", said: /\bcripp?l\w*/i },
   { name: "bearing", said: /(?<!\b(?:load|it|part|coupon|plate|laminate|wing|pl(?:y|ies)|skins?|webs?)[\s-])\bbearing\b(?!\s+(?:capacity|load\s+capacity|in\s+mind|up|the\s+(?:load|weight|force|pull)|this|that|\d))|\b(?:tear|shear|pull)\w*[\s-]?(?:out|through)\b/i },
   { name: "a bond letting go", said: /\b(?:de|dis|un)[\s-]?bond\w*|\bunglu\w*|\bbonds?\b|\bbond[\s-]?lines?\b|\badhesives?\b|\bglued?\b|\bepoxy\s+joints?\b|\bcom(?:e|es|ing)\s+(?:unstuck|undone|unglued)\b|\b(?:com|peel|pull|pop|fall|lift|separat)\w*\s+(?:off|away\s+from|from|free\s+of)\s+(?:of\s+)?(?:the\s+|its\s+|their\s+)?(?:upper\s+|lower\s+|front\s+|rear\s+)?(?:spars?|ribs?|skins?|webs?|cores?|caps?|stringers?)\b/i },
-  { name: "the bolts", many: true, said: /\bbolt\w*|\bfasteners?\b|\brivet\w*|\bscrews?\b/i },
+  { name: "the bolts", many: true, said: /(?<!\bthrough\s+(?:an?|the)\s+)\bbolt\w*|\bfasteners?\b|\brivet\w*|\bscrews?\b/i },
   { name: "the core crushing", said: /\bcrush\w*[^,.;?]*\bcores?\b|\bcores?\b[^,.;?]*\bcrush\w*/i },
   { name: "the core in shear", only: "plies", said: /\bcores?\b[^,.;?]*\bshear\w*|\bshear\w*[^,.;?]*\bcores?\b/i },
   { name: "crushing", said: /\bcrush\w*/i, but: /\bcores?\b/i },
