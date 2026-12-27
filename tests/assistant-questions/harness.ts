@@ -9,6 +9,7 @@ import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
 import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
 import { otherCaseLines } from "../../lib/other-case";
+import { solvedForFields } from "../../lib/solved-for";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
@@ -613,6 +614,13 @@ function firstSolved(answer: Said, s: Scene): Said {
 
 /** The page's own answer to a message on a scene, and the route it took: no model writes any of it. */
 export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
+  const answer = answerOf(text, s, routed), line = s.fields && OF_A_RESULT.has(answer.kind) ? solvedForFields(s.fields) : null;
+  return line ? { ...answer, lines: [...answer.lines, line] } : answer; // as render in coupon-chat.tsx (ADR-0099 amendment 19)
+}
+/** The answers that hold the result they were read from, under which the chat says the case it was solved for. */
+const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place"]);
+
+function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
   switch (routed.route) {
     case "start-over": return said("said", "A new coupon");
     case "model-file": { // as answerModelFile in coupon-chat.tsx: fixed words, and one button per file offered
