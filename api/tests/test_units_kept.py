@@ -1,0 +1,154 @@
+"""A number a plan takes from the message keeps the message's unit (units_kept.py): read by what a unit measures, never from a list of whole units."""
+
+from decimal import Decimal
+
+import pytest
+
+from anisotropy_api.units_kept import places, read_unit, unit_question, unit_reason
+
+
+def why(value, unit, sentence, **more):
+    return unit_reason(Decimal(value), unit, sentence, **more)
+
+
+@pytest.mark.parametrize(("one", "other"), [
+    ("N/mm2", "MPa"), ("N/mm²", "N per square mm"), ("lbf/in^2", "psi"), ("kip/in2", "ksi"), ("kN/mm", "MN/m"), ("N/mm", "kN/m"), ("kN.cm^-1", "kN per cm"),
+    ("kN·cm⁻¹", "kN a cm"), ("pli", "lbf/in"), ("plf", "lb per foot"), ("klf", "kip/ft"), ("klbf/ft", "kips per linear foot"), ("µm", "microns"),
+    ("thou", "mil"), ('"', "inches"), ("'", "feet"), ("yd", "yards"), ("kPa", "kilopascals"), ("mpa", "MPa"), ("KN", "kilonewtons"), ("pounds-force", "lbf"),
+    ("kg-force", "kgf"), ("lb/sq in", "psi"), ("pounds per square inch", "psi"), ("kJ/m2", "N/mm"), ("ft-lb", "foot pounds"), ("N m", "Nm"), ("N/mm of width", "N/mm"),
+    ("lb/in.", "lb/in"), ("μm", "um"),
+])
+def test_one_unit_written_two_ways_is_one_unit(one, other):
+    a, b = read_unit(one), read_unit(other)
+    assert a and b and a.same(b), (a, b)
+
+
+@pytest.mark.parametrize(("one", "other"), [
+    ("MN", "mN"), ("mPa", "MPa"), ("mN/m", "MN/m"), ("kgf", "kg"), ("t", "tonnes"), ("ton", "tonne"), ("k", "kN"), ("kN", "kN/cm"), ("Nm", "nm"), ("ksi", "psi"),
+    ("bar", "MPa"), ("ft", "in"), ("mil", "mm"), ("lb/ft", "lb/in"), ("daN/mm", "N/mm"), ("dyn/cm", "N/cm"), ("kN/foo", "kN"), ("mn", "MN"),
+])
+def test_units_that_differ_are_not_one(one, other):
+    a, b = read_unit(one), read_unit(other)
+    assert a and b and not a.same(b), (a, b)
+
+
+def test_sizes_by_definition():
+    def size(unit, base):
+        a, b = read_unit(unit), read_unit(base)
+        assert a.dims == b.dims
+        return a.size / b.size
+    for unit, base, by in [("daN/mm", "N/mm", 10), ("kgf/mm", "N/mm", 9.80665), ("dyn/cm", "N/m", 1e-3), ("bar", "MPa", 0.1), ("ft", "mm", 304.8), ("yd", "mm", 914.4),
+                           ("thou", "mm", 0.0254), ("klbf/ft", "lb/in", 1000 / 12), ("atm", "kPa", 101.325), ("kPa", "MPa", 1e-3), ("lb/ft", "N/m", 14.593902937206)]:
+        assert size(unit, base) == pytest.approx(by, rel=1e-9), unit
+
+
+# as the message writes it, the number, and what a plan may cut it to
+CASES = [
+    ("2 kN/cm", "2", ["kN"], "N"), ("3 kN.cm^-1", "3", ["kN"], "N"), ("0.3 MN/m", "0.3", ["N/m", "MN"], "N"), ("30 kgf/mm", "30", ["kgf", "N/mm"], "N"),
+    ("5 daN/mm", "5", ["N/mm"], "N"), ("120 N per metre", "120", ["N", "N/mm"], "N"), ("2 kN a cm", "2", ["kN"], "N"), ("4 klbf/ft", "4", ["klbf", "lb/in"], "N"),
+    ("700 plf", "700", ["lb/in"], "N"), ("900 dyn/cm", "900", ["N/mm"], "N"), ("3 t", "3", ["kN"], "force"), ("20 tonnes", "20", ["kN"], "force"), ("2 klbs", "2", ["lb"], "force"),
+    ("30k", "30", ["N"], "force"), ("20 kN", "20", ["N/mm"], "N"), ("800 kgf", "800", ["kg", "N"], "force"), ("3 million psi", "3", ["psi"], "modulus"),
+    ("1.5 ft", "1.5", ["mm", "in"], "length"), ("2'", "2", ["mm"], "length"), ('20"', "20", ["mm"], "length"), ("3/8 in", "3", ["in"], "length"), ("3/8 in", "8", ["in"], "length"),
+    ("500 thou", "500", ["mm"], "length"), ("0.13 millimetres", "0.13", ["m"], "length"), ("1 yd", "1", ["mm"], "length"), ("250 µm", "250", ["m"], "length"),
+    ("10 mil", "10", ["mm"], "length"), ("2-mm", "2", ["m"], "length"), ("2 feet 6 in", "2", ["feet"], "length"), ("2 feet 6 in", "6", ["feet"], "length"), ("two mm", "2", [], "count"),
+    ("450 mPa", "450", ["MPa"], "stress"), ("65 kip/in2", "65", ["kip"], "stress"), ("4.5 t/cm2", "4.5", ["MPa", "t"], "stress"), ("0.45 kN/mm2", "0.45", ["kN"], "stress"),
+    ("7000 bar", "7000", ["MPa"], "modulus"), ("700000 kPa", "700000", ["MPa"], "modulus"),
+]
+
+
+@pytest.mark.parametrize(("written", "number", "cuts", "takes"), CASES)
+def test_a_unit_dropped_or_changed_is_refused(written, number, cuts, takes):
+    sentence = f"Take {written} for it and tell me what happens."
+    words = {"two": 2} if takes == "count" else None
+    for unit in [None, *cuts]:
+        for kind in {takes, None} if words is None else {takes}:
+            reason = why(number, unit, sentence, takes=kind, words=words)
+            assert reason and written.split()[-1].strip("\"'") in reason, (unit, kind, reason)
+            assert unit_question([f"applied.load: {reason}"]).endswith("?")
+
+
+@pytest.mark.parametrize(("written", "number", "unit"), [
+    ("2 kN/cm", "2", "kN/cm"), ("2 kN per cm of width", "2", "kN/cm"), ("0.3 MN/m", "0.3", "kN/mm"), ("30 kgf/mm", "30", "kgf/mm"), ("20\"", "20", "in"), ("1,200 N", "1200", "N"),
+    ("350 bar", "350", "bar"), ("35 N/mm²", "35", "MPa"), ("20 kN/bolt", "20", "kN"), ("20 kN per bolt", "20", "kN"), ("8 mm (0.315 in)", "8", "mm"), ("8 mm (0.315 in)", "0.315", "in"),
+    ("2'", "2", "ft"), ("2 in.", "2", "in"), ("-40 kN", "40", "kN"), ("5000 pounds", "5000", "lb"), ("0.13mm", "0.13", "mm"),
+])
+def test_a_unit_kept_is_taken(written, number, unit):
+    assert why(number, unit, f"Take {written}, please.") is None
+
+
+@pytest.mark.parametrize("sentence", ["Set the load to 450 and run it", "2 in the middle", "450 in tension", "a load of 450 in the fibre direction", "2 each side", "450 a bolt",
+                                      "450 and 2 specimens", "He said 'set it to 2' and '450'", 'type "2" or "450"', "450/2", "at 450 in-plane", "2 more", "2 at 450"])
+def test_a_message_with_no_unit_is_as_before(sentence):
+    for number in ("2", "450"):
+        for kind in (None, "N", "length", "stress"):
+            assert why(number, None, sentence, takes=kind) is None
+
+
+def test_a_number_in_a_list_or_a_size_has_the_unit_after_the_last():
+    assert "0.3 MN/m" in why("0.3", None, "loads of 0.3 and 0.4 MN/m")
+    assert "0.3 MN/m" in why("0.3", "N/m", "loads of 0.3, 0.35 or 0.4 MN/m")
+    assert why("0.3", "kN/mm", "loads of 0.3 and 0.4 MN/m") is None
+    assert "25 cm" in why("25", None, "a plate of 25 x 300 cm")
+    assert why("25", "mm", "a plate of 25 x 300 x 4 mm") is None
+    assert why("10", "mm", "from 10 to 20 mm") is None
+    assert "10 ft" in why("10", "mm", "between 10-20 ft")
+    assert why("5", None, "a load of 5, 30 mm wide", takes="N") is None and why("0.3", None, "moduli 70 GPa and 0.3, 25 mm wide", takes="modulus") is None
+    assert why("45", None, "plies at 0, 45 and 90, 0.13 mm thick") is None
+
+
+def test_what_a_heading_says_counts():
+    assert "kN/cm" in why("2", None, "load (kN/cm): 2", takes="N")
+    assert "kN/cm" in why("2", "kN", "the load in kN/cm is 2", takes="N")
+    assert why("2", "kN/cm", "load (kN/cm): 2", takes="N") is None
+    assert "GPa" in why("161", None, "E11 (GPa) | 161 | E22 (GPa) | 11", takes="modulus")
+    assert why("120", "N/mm", "in N/mm: 120 and 150") is None
+    assert why("150", "N/mm", "in N/mm: 120 and 150") is None
+    assert why("20", "mm", "all lengths in mm. Overlap 20, width 25, bolt 2 in") is None
+
+
+def test_a_count_a_name_and_a_factor_are_no_place_of_a_load():
+    assert "2 kN/cm" in why("2", None, "2 rows of bolts at 2 kN/cm", takes="N")
+    assert "2 kN/cm" in why("2", "kN", "on step 2 put 2 kN/cm")
+    assert "3 kN/cm" in why("3", None, "3 kN/cm with a factor of 3", takes="N")
+    assert "3 kN/cm" in why("3", None, "3 kN/cm on the 3 specimens", takes="N")
+    assert why("3", None, "3 kN/cm on the 3 specimens") is None  # what the value is was not said: today's checks
+
+
+def test_the_steps_own_words_say_which_place_and_the_unit_is_read_past_them():
+    sentence = "clamp 2 in the jaws, then pull it with 2 kN/cm"
+    assert "2 kN/cm" in why("2", "kN", sentence, quote="pull it with 2 kN")
+    assert "2 kN/cm" in why("2", None, sentence, quote="pull it with 2")
+    assert why("2", None, sentence, quote="clamp 2 in the jaws") is None
+
+
+def test_a_count_takes_no_unit():
+    words = {"two": 2, "an": 1}
+    assert "2 mm" in why("2", None, "add 2 mm of 0-degree plies", takes="count", words=words)
+    assert "two mm" in why("2", None, "add two mm of plies", takes="count", words=words)
+    assert "an inch" in why("1", None, "add an inch of plies", takes="count", words=words)
+    for sentence in ("add 2 0-degree plies out to 2 m", "add two plies out to 2 m", "add 2 plies", "add 2 x 0.13 mm plies", "add 2 more"):
+        assert why("2", None, sentence, takes="count", words=words) is None, sentence
+
+
+def test_a_share_an_angle_or_a_temperature_is_left_to_its_own_check_and_is_never_a_length():
+    for written in ("30%", "30 percent", "30 deg", "30°", "30 °C", "30 F", "30 diameters", "30D"):
+        assert why("30", None, f"take {written}") is None, written
+        assert why("30", "mm", f"take {written} and 5 mm"), written
+
+
+def test_a_force_beside_a_place_is_no_load_per_width():
+    assert why("2", "kN", "put 2 kN a metre from the end") is None
+    assert why("2", "kN/m", "put 2 kN a metre on it") is None
+
+
+def test_an_unknown_unit_a_nought_and_a_number_not_written_say_nothing():
+    assert why("5", "furlongs", "5 furlongs") is None
+    assert why("0", None, "0 kN") is None
+    assert why("7", None, "8 kN") is None
+    assert [place.unit for place in places(Decimal(8), "8 and 8 kN")][0] is not None  # a list
+
+
+def test_the_question_names_the_value_and_is_asked_only_where_the_unit_is_all_that_is_wrong():
+    reason = why("2", "kN", "a load of 2 kN/cm")
+    assert unit_question([reason]) == "Your message writes “2 kN/cm”, and its unit was not kept in the plan. What is the value in N/mm or in lb/in?"
+    assert unit_question([reason, "it names no part"]) is None and unit_question([]) is None
