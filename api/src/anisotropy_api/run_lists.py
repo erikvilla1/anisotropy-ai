@@ -21,8 +21,8 @@ the plan is changed, asked or refused on them. There is no list of engineering w
 - A number the sentence itself sets aside ("8 steps instead of 12", "from 12 steps to 8", "not 6 mm") is not listed.
 - What the plan lists as not read is on the card already, so it is not said twice.
 
-The limit of this: a word with no number inside the quote of a step that changes the setup ("pull it cyclically with 2 kN") is taken as
-read by that step."""
+The limit of this: a word with no number inside the quote of a step that changes the setup ("pull it with 2 kN in the wet") is taken as
+read by that step, unless it stands beside the number the step takes or says how a thing is done (`_naming`, `_HOW`)."""
 
 from __future__ import annotations
 
@@ -67,6 +67,12 @@ _DENIED = re.compile(r"\b(?:no|not|never|without|neither)\b(?:(?![.;:](?:\s|$)|,
 _COUNTED = {word: Decimal(n) for n, word in enumerate("two three four five six seven eight nine ten eleven twelve".split(), 2)}
 # the words that say which size of the part a length is ("its 80 mm ends", "through its 18 mm holes")
 _SIZES = "edge edges end ends side sides wall walls hole holes face faces corner rim long wide deep high across apart length width diameter radius"
+
+_OPENS = re.compile(r"\b(?:an?|the|this|that|these|those|its|our|my|your|their|each|every|another|one)\s+$")  # what opens a noun and its adjectives
+_HOW = re.compile(r"\b\w{3,}ly\b(?<!only)(?<!apply)(?<!supply)(?<!assembly)")  # how a thing is done ("pulled cyclically"): never the name of a number
+_VERB = re.compile(r"[^su]s$")  # by its ending: "acts", "hangs", never "wet", "porous" or "glass"
+_ARTICLE = re.compile(r"\b(?:an?|the)\s+$")
+_WHICH = frozenset("outer inner upper lower top bottom left right first second last other same new full whole total single further additional extra remaining only".split())
 
 # The quantities a number is compared in, each unit by its size in the quantity's own base unit. Two units of one quantity are one value
 # ("3 in-lb" is the line's "3 lbf·in", "4 N/mm" its "4 N per mm of width"); a number of one quantity is never one of another.
@@ -316,13 +322,16 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
     used: list[tuple[int, int]] = list(listed) + [m.span() for m in _NOTHING_ELSE.finditer(said)]
     used += [m.span() for phrase in phrases for m in re.finditer(r"\b" + re.sub(r"[ -]", "[ -]", phrase) + r"\b", said)]
     dropped: list[_Number] = []
+    apart: set[tuple[int, int]] = {m.span() for m in _HOW.finditer(said)}  # words that say something of their own, a step's quote or not
     for number in _numbers(said, skip, account.list_markers(sentence, said)):
         if _in((number.start, number.start), listed) or _in((number.start, number.end), listed):
             continue
         holders = [values for _, spans, values in receiving if _in((number.start, number.start + 1), spans)]
         if _set_aside(said, number) or any(_received(replace(number, value=v), said, holders, every, lengths, known, placed)
                                            for v in (number.value, *number.others)):
-            used += [(number.start, number.end if by_name else number.reach), *([] if by_name else _beside(said, number, set()))]
+            naming, own = _naming(said, number, known)
+            apart |= own
+            used += [(number.start, number.end if by_name else number.reach), *([] if by_name else naming)]
         else:
             dropped.append(number)
 
@@ -335,7 +344,7 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
     loose += [(axis.start() if (axis := _AXIS.search(said, 0, n.start)) else n.start, n.end) for n in dropped]
     for word in _WORD.finditer(said):
         at = word.span()
-        if word.group() in _JOINS or _in(at, used) or _in(at, changing) or any(a <= at[0] < b for a, b in skip) or any(
+        if word.group() in _JOINS or _in(at, used) or _in(at, changing) and at not in apart or any(a <= at[0] < b for a, b in skip) or any(
                 n.start <= at[0] < n.end for n in dropped) or (at[0] and said[at[0] - 1].isdigit()) or at[1] <= unit_ends:
             continue
         if (unit := _unit_at(said, at[0])) is not None and unit[2] >= at[1]:  # "what load in kN": a unit with no number asks, and sets nothing
@@ -344,7 +353,7 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
         if word.group() in _COUNTED:
             held = any(v.written == _COUNTED[word.group()] for v in every)
         else:
-            held = all(_stem(piece) in (known if _in(at, running) else quoted) or _stem(piece) in asked and _asked(said, at[1]) for piece in word.group().split("-") if piece not in _JOINS)
+            held = all(_stem(piece) in (known if _in(at, running) or at in apart else quoted) or _stem(piece) in asked and _asked(said, at[1]) for piece in word.group().split("-") if piece not in _JOINS)
         if held:
             weak.append(at)
             if _in(at, running):
@@ -460,6 +469,33 @@ def _beside(said: str, number: _Number, known: set[str]) -> list[tuple[int, int]
     return out
 
 
+def _naming(said: str, number: _Number, known: set[str]) -> tuple[list[tuple[int, int]], set[tuple[int, int]]]:
+    """The words beside a number the run receives that only name it ("a width of 30 mm", "6 mm holes"), so they are used with it, and those
+    that say something of their own: a word before a noun beside the number, which the number does not carry ("a wet 30 mm strip", "a 2 kN
+    cyclic load"), and how a thing is done ("2 kN cyclically"). Those are judged as any other word, inside a step's quote too, but for the
+    ones that say which of several is meant ("the outer 30 %")."""
+    beside = _beside(said, number, set())
+    own: set[tuple[int, int]] = set()
+    before = sorted((at for at in beside if at[0] < number.start), reverse=True)
+    edge, run = number.start, []
+    for at in before:  # the words straight before the number, back to the article that opens the noun
+        if not re.fullmatch(r"[\s-]+", said[at[1]:edge]):
+            break
+        run.append(at)
+        edge = at[0]
+    noun = _WORD.match(said, number.reach + 1) if said[number.reach:number.reach + 1] in (" ", "-") else None  # none after "a burn 1 inch wide": the burn is the noun
+    if run and noun and noun.group() not in _JOINS and _OPENS.search(said, 0, edge):
+        own |= {at for at in run if said[slice(*at)] not in _WHICH}
+    for at in beside:
+        if at[0] > number.start and (after := _WORD.match(said, at[1] + 1)) and said[at[1]] in " -" and after.group() not in _JOINS and said[slice(*at)] not in _WHICH:
+            # "a 2 kg bag hangs", "12 g acts normal to it": a word before its verb is the noun, and a verb says nothing of the noun
+            if not _VERB.search(said[slice(*at)]) and (_stem(after.group()) in known or not _VERB.search(after.group())):
+                own.add(at)
+        elif at[0] > number.start and _HOW.fullmatch(said[slice(*at)]):
+            own.add(at)
+    return [at for at in beside if at not in own], own
+
+
 _BARE = re.compile(rf"(?:[\s-]+(?!(?:{'|'.join(sorted(map(re.escape, _JOINS), key=len, reverse=True))})(?![\w'’]))[^\s-]+)*")
 
 
@@ -485,6 +521,9 @@ def _phrases(said: str, loose: list[tuple[int, int]], weak: list[tuple[int, int]
         # "0.0075 in plies on all walls": what follows the last unused word over a joining word is used, and is no part of the phrase
         last = max(b for a, b in strong if start <= a and b <= end)
         end = last + (_BARE.match(said[last:end]).end() if last < end else 0)
+        first = min(a for a, b in strong if start <= a and b <= end)
+        if article := _ARTICLE.search(said, start, first):  # "set a wet 30 mm width": what stands before the article is used
+            start = article.end()
         text = said[start:end].strip(" ,.;:-")
         if text and text not in out:
             out.append(text)

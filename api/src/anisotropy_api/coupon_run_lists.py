@@ -21,8 +21,8 @@ RUNS = ("check", "run", "qa")
 HELD = ", as the setup has it"  # this page's own words for a value no change moved
 # What each step does in the words engineers use for it (as `part_run_lists.MEANS`): only words the step really takes, or its purpose
 MEANS: dict[str, str] = {
-    "coupon": "coupon specimen strip sample made test tested tensile set setup laminate composite flat straight rectangular layup",
-    "plate": "plate panel made set setup laminate composite flat rectangular layup",
+    "coupon": "coupon specimen strip sample made test tested tensile set setup laminate composite flat straight rectangular layup stack thick thickness total",
+    "plate": "plate panel made set setup laminate composite flat rectangular layup stack thick thickness total",
     "unnotched tension": "tension tensile pull pulled pulling unnotched stretch stretched grip grips gripped clamped load loaded",
     "open-hole tension": "tension tensile pull pulled pulling open hole centre center central grip grips gripped clamped load loaded",
     "three-point bending": "bend bending bent flexure flexural three point three-point supports support rests nose pushed push mid-span middle halfway load loaded",
@@ -37,7 +37,7 @@ MEANS: dict[str, str] = {
                 "fibre fiber fibres matrix tension compression tensile compressive own xt xc yt yc e1 e2 g12 v12 nu12 s made "
                 "swap prepreg softer stiffer stronger weaker one",
     "control": "force load loaded displacement travel stroke controlled control grip grips moved moves move pull pulled push pushed apply applied top",
-    "value": "force load loaded displacement travel stroke pull pulled push pushed mean average stress nominal apply applied top grip grips total gives giving",
+    "value": "force load loaded displacement travel stroke moved moves move pull pulled push pushed mean average stress nominal apply applied top grip grips total gives giving",
     "element_size": "mesh element elements size",
     "criteria": "criterion criteria failure judge judged",
     "hold": "hold held kept keep fix fixed cannot support supported supports rest rests slide sliding slip slipping edge edges side sides end ends own line same itself",
@@ -73,6 +73,20 @@ def _form(content: dict[str, Any]) -> dict[str, str]:
 
 def _after(content: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
     return setup_tools.change_setup(content, planner.changes_of(steps)).content
+
+
+def _as_run(after: dict[str, Any], every: bool) -> tuple[dict[str, Any], list[str]]:
+    """The setup as the run takes it, and what stands in where its test is one this run does not take: such a setup is sent as the tension
+    strip the values leave unsaid, without the rows only its own test reads."""
+    form = _form(after)
+    left_out = {row.key: row for row in run_rows.not_used(form, planner.run_values(after, every))}
+    if "test" not in left_out:
+        return after, []
+    taken = str(run_rows.UNSAID["test"])
+    sizes = [f"{words} {_with_unit(key, form)}" for key, words in SIZES.items() if key in left_out]
+    kept = {key: value for key, value in form.items() if key == "test" or key not in left_out}
+    return {**after, "form": {**kept, "test": taken}}, [f"The setup's test is {form['test']}, and this run does not take it: it is run as an {taken} coupon"
+                                                       + (f", without the {' and the '.join([', '.join(sizes[:-1]), sizes[-1]] if sizes[1:] else sizes)}" if sizes else "")]
 
 
 def _set_by(steps: Iterable[dict[str, Any]]) -> set[str]:
@@ -256,12 +270,13 @@ def held_by(content: dict[str, Any], after: dict[str, Any], steps: list[dict[str
     left_out = {row.key for row in run_rows.not_used(form, values)}
     taken = {key for key in form if key not in said and key not in left_out and key not in run_rows.SAYS_ONLY and key not in _NOT_LISTED and not key.startswith("name_")}
     plate = form.get("test") == setup_tools.plate_test()
+    own_test = "test" in form and "test" not in said and form["test"] == _form(content).get("test")  # not one the run puts in its place
     out: list[str] = []
     sizes = [f"{words} {_with_unit(key, form)}" for key, words in SIZES.items() if key in taken and not (key == "overhang" and _is_default(key, form))]
-    kind = "The plate" if plate else f"The {form['test']} coupon" if form.get("test") and "test" not in said else "The coupon"
+    kind = "The plate" if plate else f"The {form['test']} coupon" if own_test else "The coupon"
     if sizes:
         out.append(f"{kind}: {', '.join(sizes)}")
-    elif not plate and "test" in form and "test" not in said:
+    elif not plate and own_test:
         out.append(f"Test: {form['test']}")
     plies = set(setup_tools._ply_keys()) | {"symmetric"}
     if _angles(form) and not plies <= said and plies & taken:
@@ -339,12 +354,12 @@ def _folded(after: dict[str, Any], every: bool) -> list[dict[str, str]]:
 def lists(sentence: str, steps: list[dict[str, Any]], unread: Iterable[str], content: dict[str, Any], every: bool,
           cases: int = 0) -> tuple[list[dict[str, str]], list[str]]:
     """Both lists of a plan on a coupon or a plate: what its run also uses, and what its sentence says that the run does not use."""
-    after = _after(content, steps)
+    after, instead = _as_run(_after(content, steps), every)
     held = held_by(content, after, steps, every)
     unused = not_used(sentence, steps, unread, after, every, held, cases)
     if not any(s.get("tool") == "run" for s in steps):  # a plan that runs nothing sends nothing
         return [], unused
-    also = [{"how": "stand-in", "says": says} for says in _open(after, every, steps)]
+    also = [{"how": "stand-in", "says": says} for says in [*instead, *_open(after, every, steps)]]
     for step in steps:
         region = (step.get("change") or {}).get("region")
         also += [{"how": "place", "says": says} for says in run_lists.pointed_at(sentence, step.get("quote"), _PLACES, str(region or ""))]

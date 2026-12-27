@@ -17,7 +17,7 @@ MEANS: dict[str, str] = {
     "material": "tape ply lamina laminate properties constants modulus moduli stiffness longitudinal transverse poisson ratio strengths fibre matrix "
                 "tension compression in-plane shear density",
     "layup": "lay laid layup laminate stack ply plies walls all over allowables",
-    "hold": "hold held fixed clamped encastre pinned support supported bolted solidly root",
+    "hold": "hold held fixed clamped encastre pinned support supported bolted solidly rigid firm root",
     "move": "stroke displacement control controlled grip gripped pull pulled move moved load",
     "force": "load loaded pull pulled push pushed tension compression compress fitting actuator",
     "point_force": "load loaded weight actuator pull push",

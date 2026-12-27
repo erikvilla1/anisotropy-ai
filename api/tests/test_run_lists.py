@@ -94,3 +94,20 @@ def test_a_phrase_ends_at_its_last_unused_word():
     out = checked(raw, ask)
     assert out.ok, out.reasons
     assert part_run_lists.not_used(ask, out.steps, [], offer("skin-panel-surface")) == ["0.0075 in plies"]
+
+
+@pytest.mark.parametrize("load, said", [("a cyclic 2 kN load", ["cyclic"]), ("a 2 kN fatigue load", ["fatigue"]), ("2 kN cyclically", ["cyclically"]),
+                                        ("a total 2 kN load", []), ("a load of 2 kN", [])])
+@pytest.mark.parametrize("quoted", ["whole", "short"])
+def test_a_word_of_the_load_that_its_number_does_not_carry_is_listed_even_inside_the_steps_quote(load, said, quoted):
+    ask = HEAD.replace("2 kN", load) + "solve"
+    pull = step("force", f"pull the end at x = 200 with {load}" if quoted == "whole" else "2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x")
+    found = left(plan(*PANEL_PLAN["steps"][:2], pull, step("solve", "solve")), ask)
+    assert len(found) == len(said) and all(words in shown for words, shown in zip(said, found)), found
+
+
+@pytest.mark.parametrize("tail", ["a shock of 12 g acts normal to the panel, solve", "a 2 kg bag hangs from the corner at x = 200 mm, y = 80 mm, solve"])
+def test_the_noun_or_the_verb_after_a_number_the_run_takes_is_not_listed(tail):
+    from anisotropy_api.run_lists import _naming, _numbers
+    number = next(n for n in _numbers(tail) if tail[n.start:].startswith(("2 kg", "12 g")))
+    assert _naming(tail, number, set())[1] == set()

@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-27 ("Go", on the brief that puts both lists on every plan's card, the part page first). The rules by which a value is listed, the two wordings named under "As built" and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) (a part's plan), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the sentence states and the checks of it), [ADR-0237](ADR-0237-a-damaged-part-is-solved-undamaged-damaged-and-with-a-round-stepped-patch-in-the-part-itself-and-each-state-says-where-damage-starts-and-the-load-its-fibres-or-its-walls-stop-carrying.md) (a damaged part), `api/src/anisotropy_api/run_lists.py`, `api/src/anisotropy_api/part_run_lists.py`, `components/studio/plan-card.tsx`
 - Area: api, assistant, website
-- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part, the wing, the repair page and the first draft first (proposed)
+- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part, the wing, the repair page, the first draft, the coupon and the plate first (proposed)
 
 ## Context
 
@@ -43,7 +43,7 @@ The part page, end to end.
 
 Known limits:
 
-- A word with no number, inside the quote of a step that changes the setup, is taken as read by that step ("pull it cyclically with 2 kN").
+- A word with no number, inside the quote of a step that changes the setup, is taken as read by that step ("pull it with 2 kN in the wet"). It is judged all the same where it stands before a noun beside the number the step takes ("a cyclic 2 kN load", "a wet 30 mm strip") or says how a thing is done ("cyclically").
 - What the software chose on a step's own line stays on that line and is not repeated in a list.
 - A support or a load kept on more than four separate edges is given by their count and their walls, not one by one.
 - In a request worked as stages, each card speaks of its own stage's words, so a load an earlier stage set reads "kept from before".
@@ -74,7 +74,19 @@ Known limits:
 - What the message says that the draft does not use stands first, as on the wing and the repair page.
 - Known limit: a word FEA is given is not listed here, whether or not FEA can use it. FEA's own card says that.
 
+### The coupon and plate page (2026-12-27)
+
+- `coupon_run_lists` makes both lists for a coupon's and a plate's plan (`planner.with_setup_lists`). The first is read from the rows the run is sent (`planner.run_values`, ADR-0144 amendment 43) as the plan's changes leave them: test and sizes, layup, ply thickness, material, load, and each hold and load of a plate. A row the setup holds and the run is not sent is never named as the run's.
+- A row takes one value, so on this page a word in a step's quote is no proof that the step took it. It counts only where the step's line, what the step does or the setup holds it.
+- A size inside a worked-out force sets the force and not the coupon: a strip said to be 20 mm wide on a coupon 25 mm wide is shown.
+- A blank row the software fills and that can change the answer stands open and not folded: no load given, or an own ply without all five strengths, for which no failure is judged.
+- A setup whose test is not on offer (four-point bending) is sent as an unnotched tension coupon. The card says so as a stand-in, with the sizes the run leaves out.
+- A layup, a material or a total thickness the message repeats and the run has is not listed, however it is written.
+- Known limits: words that only say how the work is asked for ("skip", "50 times") may be listed, and so may a name given to a load the run takes ("the 8 kN service load").
+
 ## Why (evidence)
+
+- `api/tests/test_run_lists_coupon.py` holds both lists on coupons' and plates' plans.
 
 - `api/tests/test_run_lists_draft.py` holds both lists on drafts, and `tests/browser/draft.spec.ts` the card.
 

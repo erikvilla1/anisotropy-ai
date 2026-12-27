@@ -132,3 +132,39 @@ def test_a_bending_coupon_says_its_span_and_no_overhang_the_blank_form_holds():
 def test_a_hole_kept_from_the_setup_is_listed():
     said = lists(WIDER, WIDTH, RUN, content=of(COUPON, test="open-hole tension", hole_diameter="6"))
     assert any("hole diameter 6 mm" in line for line in says(said, "kept"))
+
+
+def test_a_test_the_run_does_not_take_is_never_named_as_the_runs():
+    """A setup whose test is not on offer is sent as a tension strip: the card says so, and what the message says of the bending is not used."""
+    four = of(COUPON, test="four-point bending", span="80", load_span="40", overhang="8", length="96", value="200", control="force")
+    ask = "It rests on two supports 80 mm apart and two noses push it with 300 N. Run it"
+    steps = (step("setting", "push it with 300 N", key="value", value="300", unit="N"), step("run", "Run it"))
+    said = lists(ask, *steps, content=four)
+    assert says(said, "stand-in") == ["The setup's test is four-point bending, and this run does not take it: it is run as an unnotched tension coupon, "
+                                      "without the support span 80 mm, overhang 8 mm and the loading span 40 mm"]
+    assert "The coupon: length 96 mm, width 25 mm, as the setup has it" in says(said, "kept") and any("supports 80 mm apart" in words for words in said.not_used)
+    offered = lists(ask, *steps, content=four, every=True)  # with every test offered the run takes it
+    assert says(offered, "stand-in") == [] and any(line.startswith("The four-point bending coupon") for line in says(offered, "kept"))
+
+
+@pytest.mark.parametrize("ply,total,listed", [("0.125", "1", False), ("0.125", "0.5", True), ("0.15, 0.3, 0.15, 0.15", "1.5", False), ("0.15, 0.3, 0.15, 0.15", "0.75", True)])
+def test_a_stated_total_thickness_is_listed_only_where_the_stack_is_another(ply, total, listed):
+    said = lists(f"The stack is {total} mm thick in total. {WIDER}", WIDTH, RUN, content=of(PULLED, ply_thickness=ply))
+    assert any(f"{total} mm" in words for words in said.not_used) is listed, said.not_used
+
+
+@pytest.mark.parametrize("said,quote,listed", [
+    ("Use a wet 30 mm wide strip and run it", "Use a wet 30 mm wide strip", ["wet"]),
+    ("Use a 30 mm wet strip and run it", "Use a 30 mm wet strip", ["wet strip"]),
+    ("Set a hot wet 30 mm width and run it", "Set a hot wet 30 mm width", ["hot wet"]),
+    ("Make it a 30 mm wide strip and run it", "Make it a 30 mm wide strip", []),
+    ("The new 30 mm width please. run it", "new 30 mm width", []),
+])
+def test_a_word_beside_a_size_the_run_takes_is_shown_where_it_says_something_of_its_own(said, quote, listed):
+    assert lists(said, step("size", quote, key="width", value="30", unit="mm"), RUN).not_used == listed
+
+
+@pytest.mark.parametrize("how,listed", [("by a cyclic 2 mm stroke", ["cyclic"]), ("2 mm cyclically", ["cyclically"]), ("2 mm", [])])
+def test_how_a_load_is_put_on_is_shown_where_the_run_does_not_take_it(how, listed):
+    said = f"Move the top grip {how}. run it"
+    assert lists(said, step("setting", f"Move the top grip {how}", key="value", value="2", unit="mm"), RUN).not_used == listed

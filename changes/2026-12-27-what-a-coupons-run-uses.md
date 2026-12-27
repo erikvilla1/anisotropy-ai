@@ -1,0 +1,1 @@
+Added: the plan of a coupon or a plate says, before you approve it, what its run also takes of the setup (sizes, layup, material, load, holds) and what your message says that the run does not use, such as "wet" or a load the plan left out. On every page a word beside a value the run takes, as in "a cyclic 2 kN load", is now shown when the run does not take it (ADR-0251).
