@@ -1,10 +1,11 @@
 # ADR-0237: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself, and each state says where damage starts and the load its fibres or its walls stop carrying
 
-- Status: Proposed
+- Status: Proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, since amendment 1
 - Date: 2026-12-25
 - Decided by: Founder, 2026-12-25 ("Go", on the brief that asks for damage on a part in words, the load it can still carry, a step patch whose steps, step length, plies and size are suggested and can be changed, and one answer with the three loads side by side). The rules, their constants and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0175](ADR-0175-a-repair-on-any-wall-of-a-part-is-cut-from-that-walls-own-layup-along-the-largest-principal-running-load-within-its-reach-clear-of-the-walls-edges-and-joints-and-worked-by-hand-from-one-solve-without-it.md) and [ADR-0176](ADR-0176-a-repair-on-one-wall-of-a-part-runs-as-a-job-like-its-design-read-with-the-setup-by-the-fea-packages-own-reader-and-the-planner-plans-it-only-on-values-the-sentences-words-tie-to-what-they-are.md) (a repair on one wall by hand, from one solve without it), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) (the stepped lap), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) (what an elastic limit may be called), [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) (our own shell), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) and [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) (the part's planner and page), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (stages)
 - Area: engine, fea, api, assistant, website
+- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1)
 
 ## Context
 
@@ -93,3 +94,24 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 - **Page:** the damage drawn in the plan; the three loads as bars with what fails first; the patch drawn over the part with its steps in a table; each state's stress in the FEA view, and the adhesive's use on the patch.
 - **Found while building:** the adhesive was drawn at the mean of an element's corners, 13 % under the answer's own peak; it is now drawn at its most. A part's 0 degree direction turned with a hole off its middle (ADR-0167 amendment 19).
 - **A file that draws the part as a solid**, as most CAD programs write a flat panel, is still not solved as it is. Asked to, the chat now says so beside a tap that takes the sizes rebuilt from the file (ADR-0226), which draw the panel at its mid-surface, and puts the message back in the box to be checked and sent: that drawing has its own axes, x across the part and y along it. The published panel sent as a solid came to the same loads within 0.1 %.
+
+## Amendment 1, 2026-12-27 (an answer worked before a change is not the part's, and damage left out of a run is said; not yet confirmed by the founder)
+
+**Found.** On the part's page, two ways to a wrong load with nothing to warn of it:
+
+- A new layup or material approved without a run left the loads worked before it on the card, on the model, in the tree and in the details, under "Solved". Beside them stood "Updating for your last change", though nothing was being worked.
+- A plain solve asked for after the damage put the damage away and showed the undamaged part, "Holds." included. A change approved together with a solve does this in one tap.
+
+**Decision.**
+
+- A damaged part's answer is the part's only while the setup is the one it was worked on. The material, the layup, the supports, the loads, the failure criterion and anything else in the setup count; a point where a displacement is only read does not, nor does the order the setup is written in (`changedSince`, `lib/part-damage.ts`).
+- Once it is not, no load, view, patch or table of that answer is shown on the card, the model, the tree or in the details. The damage stays drawn, and the card and the status say what changed and to ask for the damage again. The project is "Ready to solve", not "Solved".
+- The answer in the chat stays, as what was said then, and says above its loads that they are not those of the part as it is now.
+- A solve, a design or a repair started while the part has damage says that the damage is not in it: on the card above the verdict, in the tree, in the status or the details, and in the chat, where it is kept with the plan. Damage lost as the part is drawn again at another size is said the same way.
+- The verdict of a solve, a design or a repair worked before a change now says "From before your last change: ask to work it again." on this page, which works nothing until it is asked. A repair's and a design's said nothing before.
+
+**Rejected.** Keeping the old loads on the card, marked as old: the 3D view, its label and its colours would each need the mark, and one missed is the same fault again. Working the damage again without being asked: a run takes the engineer's word (Decision, above).
+
+**Not in it.** The page opened again still does not know of the damage; that is its own change.
+
+**Evidence.** `npx tsx --test tests/part-damage.test.ts` holds the rule and its words. Two scenarios of `tests/browser/part.spec.ts` failed on the page as it was and pass now: a new material approved alone, then the damage worked again; and a new material approved with a plain solve. The runs in them are the API's recorded answers, played; no assistant's reading of a sentence is tested by them.

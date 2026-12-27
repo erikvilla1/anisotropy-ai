@@ -771,7 +771,36 @@ def _tried_at(sentence: str, tried: str) -> Written:
     return Written(part.start() + len(part[0]) - len(part[0].lstrip()), part.end(), "", 0.0, 0.0)
 
 
-def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[str]) -> list[dict[str, str]]:
+_PUT_OFF = re.compile(r"\b(?:reduc\w*|lower\w*|los(?:es?|t|ing)|derat\w*|divid\w*|knock\w*|weak\w*|degrad\w*|cut|keeps?|kept|remain\w*|down|off|left)\b", re.I)
+
+
+# The words a factor of safety of the whole joint is asked for in. Any other beside its name ("material", "fitting", "heat", "on top", "another", "the bolts have") may make it one of a part or a second one.
+_OF_THE_JOINT = frozenset("""a an the our your my this that it its of with to for and or at by on against as so then now still if is are be have must should shall can could would will may does do what which how much we i you us me
+    please include use using used want need needs apply take keep hold holds carry carries give find show check calculate say ask asks company rules policy minimum min maximum max least required desired design overall total global usual standard normal general
+    load loads force pull joint connection whole given applied working limit ultimate first failure fail fails safely safe safety margin margins reserve reserves n kn lb lbf kip kips per percent cent one two three four five half quarter quarters point""".split())
+
+
+def _of_the_joint(part: str) -> bool:
+    """Whether the words name a factor of safety, or a margin, and nothing but the joint or its load that it could be of."""
+    words = re.findall(r"[a-z]+", _NAMED.sub(" ", part).lower())
+    return bool(_NAMED.search(part) or re.search(r"\bsafety\b|\bmargins?\b|\breserves?\b", part, re.I)) and all(word in _OF_THE_JOINT for word in words)
+
+
+def _settled_by(sentence: str, place: Written, part: str, counted: bool) -> str | float | None:
+    """What a later message may state that settles a number no step uses: that very factor of safety, where the words name one for the joint or may mean one ("we want 1.5 on it") and no factor
+    is named or `counted` beside it; "factor", any one, for a margin with no number; None, only the whole joint anew, for all else. Another factor settles neither, as the words that say what
+    this one is of may stand in another sentence, and "reduced by 20 %" is no factor on the load: the strength would stay as high as it was."""
+    comes_to, named = _as_factors(place, sentence) if place.stop > place.start and place.bare else [], _of_safety(sentence)
+    if not place.bare:
+        return "factor" if not counted and not named and _of_the_joint(part) else None
+    if not comes_to or min(comes_to) < 1:
+        return None
+    if any(place.start == w.start for w in named):
+        return round(comes_to[0], 9) if not counted and len({w.bare for w in named}) == 1 and _of_the_joint(part) else None
+    return None if counted or named or len(comes_to) > 1 or _OF_STRENGTH.search(part) or _PUT_OFF.search(part) else round(comes_to[0], 9)
+
+
+def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[str], counted: bool = False) -> list[dict[str, Any]]:
     """The words shown for what is left over, once each; what the plan has already said to be unread is not said again, but for a factor, which is always the server's to say."""
     spans, out = _spans(sentence, listed), []
     for place, reason in left:
@@ -779,8 +808,9 @@ def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[s
             continue
         part = next((p[0].strip() for p in _PARTS.finditer(sentence) if p.start() <= place.start < p.end()), "")
         quote = part if reason == NO_FACTOR and 0 < len(part.split()) <= _SHOWN_WORDS else _quoted(sentence, place.start, place.stop)
-        if {"quote": quote, "reason": reason} not in out:  # one part may leave out a factor and a value: each is settled in its own way
-            out.append({"quote": quote, "reason": reason})
+        said = {"quote": quote, "reason": reason} | ({"settled_by": by} if reason == NO_FACTOR and (by := _settled_by(sentence, place, part, counted)) else {})
+        if said not in out:  # one part may leave out a factor and a value: each is settled in its own way
+            out.append(said)
     return out
 
 

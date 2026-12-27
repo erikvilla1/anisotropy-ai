@@ -5,6 +5,7 @@
 
 import type { ReactNode } from "react";
 import type { CompareView } from "@/lib/compare-view";
+import type { ValuesUsed } from "@/lib/load-taken";
 import { keepUnits } from "@/lib/number-format";
 import { AnswerCard, type CardFold } from "./answer-card";
 import { CardFigure, CardPlot } from "./card-plot";
@@ -21,10 +22,10 @@ export function CompareTable({ table }: { table: CompareView["table"] }) {
   );
 }
 
-export function CompareCard({ view, folds = [], old, actions, testId = "compare-card" }: { view: CompareView; folds?: CardFold[]; old?: ReactNode; actions?: ReactNode; testId?: string }) {
+export function CompareCard({ view, folds = [], old, actions, used, testId = "compare-card" }: { view: CompareView; folds?: CardFold[]; used?: ValuesUsed; old?: ReactNode; actions?: ReactNode; testId?: string }) {
   const { graph } = view;
   return (
-    <AnswerCard testId={testId} answers={[{ lead: view.lead, second: view.second, rest: view.rest }]} method={view.method} old={old} actions={actions} folds={folds}
+    <AnswerCard testId={testId} answers={[{ lead: view.lead, second: view.second, rest: view.rest }]} method={view.method} old={old} actions={actions} folds={folds} used={used}
       figures={<>{graph ? <CardFigure title={graph.title} note={graph.note}><CardPlot testId="compare-plot" series={graph.series} bounds={graph.bounds} unit={graph.unit} across={graph.across} limit={graph.limit} marks={graph.marks} alt={graph.alt} /></CardFigure> : null}
         {graph ? <CompareTable table={view.table} /> : <div className="ac-table-wide"><CompareTable table={view.table} /></div>}</>} />
   );

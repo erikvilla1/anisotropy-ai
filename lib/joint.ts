@@ -527,6 +527,9 @@ function bentNotChecked(report: JointReport, pushed = false): string {
   if (!each.length) return `The bending of the overlap, its peel, the adhesive${unknown ? " up to its elastic limit" : ""} and both parts are checked; the stress a hole or a cut raises in a part is not.${push}`;
   return `Not checked: ${each.length > 1 ? `${each.slice(0, -1).join("; ")}; and ${each[each.length - 1]}` : each[0]}. ${each.length > 2 ? "Any of them" : each.length > 1 ? "Either" : "It"} can make the joint fail at less.${push}`;
 }
+/** On every card of a bonded joint's result, as on a bolted one's: the joint has no place for a factor of safety yet. Only a yes or no whose own question
+ * names one counts it, and says so; a factor in another sentence, and every margin, reserve and load, leaves it out. */
+export const FACTOR_NOT_COUNTED = "A safety factor in your message is counted only where the answer names it, so check the margin and the loads against it yourself.";
 /** The same under loads set side by side, one value or one joint against another, where each may leave out something else (amendment 45). */
 export const NOT_COMPARED = "Not checked, and any of them can make a joint fail at less: bending of a lap with one bond, peel, a part whose strength is not stated, and buckling where the joint is pushed.";
 /** What loads set side by side are of (`loads_of`, amendment 47), as a comparison and joints side by side give it; an answer kept from before has none. */
