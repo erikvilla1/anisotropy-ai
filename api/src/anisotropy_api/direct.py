@@ -2,7 +2,8 @@
 
 `Direct` holds one message. An AI calls `solve` (a solver, with values of the message) and `step` (a simple step of `direct_steps`), sees the named results or why
 there are none, and ends with `reply`: for each thing asked, the words that ask it and the ids of the results that answer it. The reply is refused, with why, until it
-answers every part, and until a factor of safety the message states is in every margin and allowable it shows. The text is then made here: name, value and unit of each result.
+answers every part, and until a factor of safety the message states is in every margin and allowable it shows. The text is then made here: name, value and unit of each result,
+what each load was taken to be on, and every value used under the name it was used as. A value the message's own words give another name is refused (`direct_names`).
 
 A laminate is not offered yet: its solver's fix for a value left out (PR 1011) has to be in first.
 """
@@ -19,9 +20,10 @@ from anisotropy_engine.joint import Joint, MissingValues, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
-from .direct_rows import BOLT, Results, Row, results_of
+from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Results, Row, results_of
 from .direct_loads import one_bolts, whole
-from .direct_steps import STEPS, Refused, counts_factor, is_capacity, moves, shown, take
+from .direct_names import counted_only, factor_said, misnamed, owed, stated_twice, worked_with
+from .direct_steps import FORCE, LINE, STEPS, Amount, Refused, counts_factor, is_capacity, moves, shown, take
 from .joint_planner import check_joint_plan, described
 from .planner import asked_unplanned, asks_for, decimal_points, only_set_out, quotes
 from .proposals import MAX_QUOTE
@@ -51,6 +53,9 @@ class Call:
     of: tuple[str, ...] = ()  # the calls a step's inputs came from
     factor: float | None = None
     table: dict[str, Any] | None = None  # the joint a solver worked, as its page holds one
+    taken: list[str] = field(default_factory=list)  # each load that went in, and what it was taken to be on
+    given: list[dict[str, Any]] = field(default_factory=list)  # every value of the message that went in, for the values said in the answer
+    twice: tuple[str, Written] | None = None  # two values the message gives for one thing, and the one not used
 
 
 @dataclass(frozen=True)
@@ -73,6 +78,9 @@ _ASKS = (  # what a quote asks for, and what one of its results then has to be
     (re.compile(r"\bstrains?\b", re.I), "a strain", lambda row: row.kind == "strain"),
     (re.compile(r"\bstress(?:es)?\b", re.I), "a stress", lambda row: "stress" in row.name.lower()),
 )
+_AT_FAILURE = re.compile(r"\b(?:fail\w*|break\w*|strength|limit|max\w*|most|carried|allow\w*|when|hold)\b", re.I)
+_ON = {WHOLE: "the load on the whole joint", WIDTH: "the load for each unit of the whole joint's width", BOLT: "the load on each bolt", HALF: "the load on one half of the joint",
+       HALF_BOLT: "the load on each bolt of one half of the joint", HALF_WIDTH: "the load for each unit of width of one half of the joint"}
 _IN_UNIT = re.compile(r"(?<!\d)(?<!\d\s)\bin\s+(?=[A-Za-zµμ%])", re.I)
 _POISSON = re.compile(r"(?:\bnu(?:[_\s]?\w{1,2})?|[νυ]\w{0,2}|\bPoisson(?:['’]?s)?(?:\s+ratios?)?)\s*(?:of|is|=|:)?\s*$", re.I)
 _FORM = re.compile(r"(?:^|_)(?:load|total|reserve_factor|margin|per_bolt|ratio|percent)(?:_half)?$")  # the forms one result is given in
@@ -104,6 +112,11 @@ class Direct:
         call.kept, call.line = step["change"]["stated"], step.get("text") or step.get("summary") or step.get("line") or ""
         if kind == "bonded_joint" and (wrong := _factored(call.kept, self.text)):
             return {"refused": wrong + ["state the value as the message writes it; a factor of safety goes into a step afterwards"]}
+        if wrong := misnamed(call.kept, self.text):
+            return {"refused": wrong + ["state each value as what the message says it is, and leave out what it does not give"]}
+        if factor := next((entry for entry in raw if entry["path"] == "safety.factor"), None):
+            if counted_only(next((float(entry["value"]) for entry in call.kept if entry["path"] == "safety.factor"), 0.0), self.text):
+                return {"refused": [f"{factor['value']} only counts parts in the message, and is no factor of safety it states: leave it out"]}
         wrong, call.asks = self._load_unsaid(kind, call.kept)
         if wrong and call.asks:  # the engineer can say it, so the reply may ask
             call.left = left_over(self.text, raw, call.kept)
@@ -123,6 +136,7 @@ class Direct:
             return {"refused": [str(exc)]}
         counted = [entry for entry in raw if entry["path"] != "safety.factor"] if call.factor is None else raw
         call.left = left_over(self.text, counted, call.kept, None, call.factor)
+        call.given, call.taken = call.kept, self._taken(kind, call.kept)
         self.calls[call.id] = call
         return self._told(call, [self._load_named(row, call) for row in rows])
 
@@ -132,6 +146,9 @@ class Direct:
         try:
             sid = f"s{len(self.calls) + 1}"
             made, what = take(name, given, self.rows, self.text, sid, self._entries)
+            stated = [{"path": f"step.{key}", "value": one.value / unit_of(one.unit)[0] if one.unit else one.value, "unit": one.unit} for key, one in what.items() if isinstance(one, Amount) and one.row is None]
+            if wrong := misnamed(stated, self.text, strong=name != "margin"):
+                raise Refused("; ".join(wrong))
             self._least(name, what)
             self._one_joint(name, given, what)
             made, sources = self._step_beside(name, given, made, sid)
@@ -143,6 +160,8 @@ class Direct:
         own = [{"path": "safety.factor" if key == "factor" else f"step.{key}", "value": value, "unit": None} for key, value in given.items() if value.strip() not in self.rows]
         call.kept = [{"path": "safety.factor", "value": call.factor, "unit": None}] if call.factor else []
         call.left = left_over(self.text, own, call.kept, None, call.factor)
+        call.given = stated + ([{"path": "step.factor", "value": call.factor, "unit": None}] if call.factor else [])
+        call.taken = [f"{one.said} taken as {_ON[one.of]}" for one in what.values() if isinstance(one, Amount) and one.row is None and one.dims in (FORCE, LINE) and one.of in _ON]
         self.calls[call.id] = call
         self.sources |= sources
         return self._told(call, made)
@@ -177,19 +196,20 @@ class Direct:
                 rows += [self.rows[one] for one in dict.fromkeys(one for row in rows for one in row.beside) if one not in ids]  # what a result reads too strong without
                 lines = [self._line(row, quote) for row in rows]
                 shown_rows.append((len(out), rows))
+                lines += [f"{load}." for load in dict.fromkeys(load for one in self._behind(ids) for load in self.calls[one].taken)]
             elif needs:
                 call = self.calls.get(str(needs))
                 if call is None or not call.asks:
                     wrong.append(f"part {n}: {needs} waits for no value")
                     continue
-                if over := self._said(call.left):
+                if over := self._said([one for one in call.left if not (call.twice and one[0].start == call.twice[1].start) and not (call.kind == "bonded_joint" and factor_said(self.text, one[0]))]):
                     wrong.append(f"part {n}: {needs} did not use {', '.join(over)}, which the message writes: state it there first")
                     continue
                 lines, asks = [f"Still needed: {call.asks}"], [*asks, call.asks]
             else:
                 lines = [NOT_WORKED]
             out.append("\n".join([f"**{quote[0].upper()}{quote[1:]}**", *lines]))
-        wrong += self._factor_kept(used)
+        wrong += self._factor_kept(used) + self._passed_over(used)
         if not wrong and (left := asked_unplanned(self.text, asked, [], parts=True, given=lambda start, stop: only_set_out(self.text[start:stop], True) or sets_a_factor(self.text, start, stop + 1))):
             wrong.append(left.replace("the plan leaves out words that ask for a step", "the reply leaves out words that ask for something").split(": plan each")[0] + ": give each a part")
         if not out and not wrong:
@@ -204,6 +224,8 @@ class Direct:
             out[at] = "\n".join([head, *(f"{'and '.join(letters[one] for one in self._behind([row.id]) if one in letters)}. {line}" for row, line in zip(rows, lines))])
         notes = list(dict.fromkeys(note for one in behind if any(row_id.split(".")[0] == one and (is_capacity(self.rows[row_id]) or self.rows[row_id].kind in ("count", "failure")) for row_id in used) for note in self.calls[one].notes))
         tail = [*([f"Not checked: {'; '.join(notes)}."] if notes else []), *([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}."] if unused else [])]
+        values = [f"{letters[one]}. {line}" if one in letters else line for one in behind for line in worked_with(self.calls[one].given)] if letters else worked_with([entry for one in behind for entry in self.calls[one].given])
+        tail += ["\n".join(["Values used", *dict.fromkeys(values)])] if values else []
         return Answer("\n\n".join([*several, *out, *tail]), [self.calls[one].line for one in behind if self.calls[one].line], list(dict.fromkeys(said for one in behind for said in self.calls[one].assumed)), unused, asks, *self._goes_on(behind, asks))
 
     def _goes_on(self, behind: list[str], asks: list[str]) -> tuple[str | None, dict[str, Any] | None]:
@@ -244,6 +266,27 @@ class Direct:
                 if not (bolts and all(each)):
                     asks.append(f"whether the {said} is the load on the whole joint or on {'each bolt' if bolts else 'one side of it'}")
         return wrong, "; ".join(dict.fromkeys(asks))
+
+    def _taken(self, kind: str, kept: list[dict[str, Any]]) -> list[str]:
+        """How each load of the message went in, worked from the entries and not from the words, so that it is said whatever the words were."""
+        given = {entry["path"]: entry["value"] for entry in kept}
+        counts = [value for path, value in given.items() if re.fullmatch(r"rows\.\d+\.bolts", path)] or [given.get("rows.all.bolts")] * int(given.get("rows.count") or 1)
+        n = sum(counts) if counts and all(isinstance(one, (int, float)) for one in counts) and len(counts) == given.get("rows.count", 1) else None
+        half, out = given.get("applied.on") == "half", []
+        together = [f"all {n:g} bolts together" if n else "all its bolts together"] if kind == "bolted_joint" and n != 1 else []
+        together += ["both bonds together"] if kind == "bonded_joint" and "middle" in given else ["both shear planes together"] if given.get("shear") == "double" and not together else []
+        for entry in kept:
+            path = entry["path"]
+            if not entry["value"] or path not in ("applied.force", "applied.load", "applied.shear") and not path.endswith(".bolt_load"):
+                continue
+            said = f"{entry['value']:g} {entry['unit']}" if entry.get("unit") else f"{entry['value']:g}"
+            if path.endswith(".bolt_load"):
+                out.append(f"{said} taken as the load on each bolt{' of one half of the joint' if half else ''}")
+            elif half:
+                out.append(f"{said} taken as the load on one half of the joint")
+            else:
+                out.append(f"{said} taken as the load on the whole joint{''.join(f', {one}' for one in together)}")
+        return out
 
     def _opening(self) -> str:
         """Words of the message for a description's quote: the whole of it, or as much as a quote holds."""
@@ -416,6 +459,25 @@ class Direct:
                 out.append(f"{', '.join(said)} is in the message and not counted in {', '.join(of)}: count it in a step (allowed, margin or count) on that result and give that one too")
         return out
 
+    def _passed_over(self, used: list[str]) -> list[str]:
+        """The message's values that no call behind the answer used, where they are a second value of one that was used, or one a solver takes and an answer may read
+        too strong without. The engineer is asked which of the two holds; the other has to be stated."""
+        behind = self._behind(used)
+        if not behind:
+            return []
+        lefts = [{place.start: place for place, _ in self.calls[one].left if place.value} for one in behind]
+        left = [lefts[0][start] for start in sorted(set.intersection(*(set(one) for one in lefts)))]
+        for one in behind:
+            if found := stated_twice(self.calls[one].given, left, self.text):
+                self.calls[one].twice, self.calls[one].asks = found, found[0]
+                return [f"the message does not say {found[0]}: do not choose, give needs {one} for what rests on it"]
+        if not any(self.calls[one].kind in SOLVERS for one in behind):
+            return []
+        used_at = [place for one in behind for entry in self.calls[one].given for place in _places(entry, _numbers_said(self.text))]
+        if over := self._said([(place, "") for place in owed(left, used_at, self.text)]):
+            return [f"{', '.join(over)} is in the message and in no call behind the answer: state it as what the message says it is"]
+        return []
+
     def _counts(self, row_id: str) -> bool:
         return counts_factor(self.rows[row_id]) or bool(self.calls[row_id.split(".")[0]].factor and self.calls[row_id.split(".")[0]].kind in STEPS)
 
@@ -433,6 +495,8 @@ class Direct:
     def _answers(self, quote: str, rows: list[Row]) -> list[str]:
         """What a part's words ask for that none of its results is."""
         out = [f"“{quote}” asks for {what}, and none of its rows is one" for asks, what, is_it in _ASKS if asks.search(quote) and not any(is_it(row) for row in rows)]
+        if (at := [row.id for row in rows if "at the load the first check fails at" in row.name]) and not _AT_FAILURE.search(quote):
+            out.append(f"{', '.join(at)} is at the load the first check fails at, which “{quote}” does not ask for: call the solver with the load that is there, or give needs where the message states none")
         if (unit := self._unit_asked(quote)) and not any(row.unit and (own := unit_of(row.unit)) and own[1] == unit[1][1] for row in rows):
             out.append(f"“{quote}” asks for a value in {unit[0]}, and none of its rows is that kind of value")
         return out

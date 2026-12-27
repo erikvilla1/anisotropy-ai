@@ -22,7 +22,8 @@ What is the file's and what is ours:
   file holds it (`shell.needs_shell`).
 
 Refused, each in a sentence: a file whose damage is to be followed under forces or pressures, a boundary turned through an
-angle, a material without energies beside one with them, and a coupling whose reference node is left free in some direction.
+angle, a material without energies beside one with them, a coupling whose reference node is left free in some direction, and a
+model cut at a symmetry plane, where a break along the cut would take twice its energy (ADR-0205 amendment 9).
 
 SI inside; the answer's moves in mm and forces in N, as a part's.
 """
@@ -40,12 +41,14 @@ from anisotropy_engine.laminate import Ply
 from .facet_shell import FacetShell, Laminate, solve_facet
 from .facet_softening import Energies, soften_to_failure
 from .mesh import KernelError, Mesh, mesh_from_deck
-from .model import Deck, ShellSection, all_boundaries, coupled_nodes, expanded_layers, reference_node, resolve_nodes
+from .model import Boundary, Deck, ShellSection, all_boundaries, coupled_nodes, expanded_layers, reference_node, resolve_nodes
 from .part_damage import NOT_ENDED, crack_band_answer, pulled_check, pulled_words, pulls_of
 from .part_pressed import pressed
+from .part_setup import CUT_READS_HIGH
 from .shell import needs_shell
 
 OUT_OF_PLANE = (2, 3, 4)  # u_z and the turns about x and y, as the facet shell counts a node's dofs from 0
+SYMMETRY_DOFS = ({1, 5, 6}, {2, 4, 6})  # what XSYMM and YSYMM hold; ZSYMM is the plate's own plane and cuts nothing of it
 ONE_MESH = "the largest force is read on the file's own mesh alone and is not checked on finer ones, so it is not settled"
 
 
@@ -189,6 +192,17 @@ def holds_of(deck: Deck, mesh: Mesh, row: np.ndarray) -> tuple[dict[tuple[int, i
     return held, moved, owned
 
 
+def cut_at(deck: Deck) -> Boundary | None:
+    """The boundary that cuts the model at a symmetry plane, or None: a set or node held still in exactly the freedoms XSYMM or YSYMM
+    holds, by that name on one line or by their numbers on several."""
+    held: dict[Any, dict[int, Boundary]] = {}
+    for boundary in all_boundaries(deck):
+        if boundary.value == 0.0:
+            for key in (boundary.target, (boundary.target, boundary.line)):
+                held.setdefault(key, {}).update({dof: boundary for dof in range(boundary.dof_first, boundary.dof_last + 1)})
+    return next((by_dof[min(by_dof)] for by_dof in held.values() if set(by_dof) in SYMMETRY_DOFS), None)
+
+
 def _model(words: str) -> str:
     """A part's account of its pull (`part_damage.pulled_words`) as a file's model is spoken of."""
     return words.replace("the part", "the model").replace("The part", "The model")
@@ -212,6 +226,10 @@ def follow(deck: Deck) -> dict[str, Any]:
     if step is not None and (step.cloads or step.dloads):
         raise KernelError("the file's plies soften by their fracture energies, and it loads the model by forces or pressures: a model is "
                           "followed to failure here as a boundary moves it, so state the pull as a boundary that moves")
+    cut = cut_at(deck)
+    if cut is not None:
+        raise KernelError(f"line {cut.line}: the file cuts the model at a symmetry plane, and a breaking load by fracture energies is not "
+                          f"answered on part of a symmetric model yet: {CUT_READS_HIGH}. Bring in the whole model")
     mesh = mesh_from_deck(deck, shell=True)
     plies, energies, across, regions, used = stacks_of(deck, mesh)
     shell, row = shell_of(mesh)

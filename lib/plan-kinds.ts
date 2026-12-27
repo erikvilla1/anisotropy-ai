@@ -105,6 +105,8 @@ export type KindFlow = {
   runs: PlanRun[];
   check: WingFeCheck | null;
   left: string | null;
+  /** the run started for the plan left out the damage the part had (ADR-0237 amendment 1) */
+  withoutDamage?: boolean;
   answers: Record<number, PlanAnswer>;
   reported: Record<number, StepState>;
   /** a part's solve the page started for the plan, as last read, or the words of one it could not start (ADR-0172) */
