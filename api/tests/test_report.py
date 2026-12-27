@@ -20,7 +20,7 @@ from sqlalchemy import text
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report
 
-from anisotropy_api import access, orchestrator, planner, report, setup_tools, specialists, theory, tool_list
+from anisotropy_api import access, older_runs, orchestrator, planner, report, setup_tools, specialists, theory, tool_list
 from anisotropy_api.main import RUN_ID_HEADER, app
 from anisotropy_api.records import REPORT_KINDS
 
@@ -528,6 +528,18 @@ def test_a_largest_stress_with_no_criterion_is_labelled_with_the_place_its_sheet
                                     title="Bracket").fact("ext_S22_tension").label
     assert label(basis="the gauge section", ext_basis="the gauge section").startswith("Largest tension across the fibres in the gauge section, ply ")
     assert label(basis="the whole model").startswith("Largest tension across the fibres, ply ")
+
+
+def test_a_report_without_a_criterion_says_a_stress_is_higher_outside_the_gauge_section_or_can_be():
+    """A new run's sheet holds the whole model's largest stresses; an older run's does not, and its note says to solve again."""
+    def limits(**changed) -> str:
+        facts = {**sheet("studio"), "criteria": [], "earliest": None, "ext_basis": "the gauge section", **changed}
+        return " ".join(report.coupon_record("coupon", setup_tools.read_setup(COUPON), facts, result=None, materials=planner.library(), title="Bracket").limits)
+    assert ("Outside the gauge section a stress is higher: largest tension across the fibres is 999.5 MPa, at element 12."
+            in limits(whole_S22_tension=999.5, whole_S22_tension_element="12", whole_S12_largest=0.001))
+    assert "is higher" not in limits(whole_S22_tension=sheet("studio")["ext_S22_tension"])
+    assert older_runs.SOLVE_AGAIN in limits(ext_note=older_runs.SOLVE_AGAIN)
+    assert "is higher" not in limits(criteria=["tsai_hill"], earliest="tsai_hill", whole_S22_tension=999.5)
 
 
 def test_a_coupons_record_is_its_setup_and_its_runs_fact_sheet_as_the_page_prints_them():

@@ -16,7 +16,7 @@
   "ADR-0219"
  ],
  "watches": [
-  "lib/repair-chat.ts",
+  "lib/repair-chat.ts", "lib/repair-other-case.ts", "lib/named-case.ts",
   "lib/model-working.ts",
   "lib/ask-words.ts",
   "components/workspace/repair-chat.tsx",
@@ -1952,7 +1952,8 @@
    "route": "repair-plan",
    "offline": "repair-result",
    "answer": {
-    "kind": "result"
+    "kind": "other-case",
+    "never": ["12.65", "237.1"]
    },
    "live": {
     "judge": "Lists the sentence's two cases, the two adhesives, and sets up the first (ADR-0144 amendment 7): either one describe step that states the first adhesive (shear modulus 150 ksi, shear strength 6 ksi, as written) then the solve, or one question asked back for a value the first adhesive needs that the sentence does not give (its bondline thickness or its Poisson's ratio), with no number made up. The second adhesive's values (260 ksi, 8 ksi) are in no step of this plan and are not called something the repair cannot hold; no value is converted"
@@ -2115,7 +2116,20 @@
     {"ask": "How much load does this repair carry before it fails?", "kind": "value", "style": "plain", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "none", "heading": "The repair is not carried to that load yet", "says": ["a balanced laminate"], "never": ["237.1"]}, "live": {"judge": "Says this repair is not carried to failure because its laminate is not balanced: it shears as it is pulled and carries less than the run would say. It gives no failure load."}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"},
     {"ask": "is the glue still elastic at my load", "kind": "yes-no", "style": "loose", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "result", "heading": "Yes, by hand: still elastic at 100 N/mm", "says": ["The laminate is not balanced, so it shears as it is pulled"]}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"},
     {"ask": "is the patch strong enough if its plies split?", "kind": "yes-no", "style": "plain", "page": "repair-plies", "route": "repair-result", "answer": {"kind": "verdict", "heading": "This page gives no strength or verdict", "never": ["Yes", "strong enough at"]}, "source": "the lower load is given where the patch's plies may part, ADR-0200 amendment 2, 2026-12-26"},
+    {"ask": "What is the elastic limit with a bondline of 0.3 mm?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "other-case", "heading": "This result is for a bondline thickness of 0.1 mm", "never": ["237.1"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "How much load can it carry at 82 degrees C?", "kind": "value", "style": "plain", "page": "repair-plies", "route": "repair-result", "answer": {"kind": "other-case", "never": ["1,164"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "What is the largest shear stress at twice the load?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "other-case", "never": ["12.65"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "What is the largest shear stress with 4 steps?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "heading": "12.65 MPa by hand, at the inner end of the ledge of step 1"}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "Does it stay elastic with a load of 200 N/mm?", "kind": "yes-no", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "heading": "Yes, by hand: still elastic at 200 N/mm"}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "Is the largest shear under 30 MPa?", "kind": "yes-no", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "heading": "12.65 MPa by hand, at the inner end of the ledge of step 1"}, "source": "our own check of the page, 2026-12-27"},
     {"ask": "what load can the repair carry before it fails?", "kind": "value", "style": "plain", "page": "repair-range", "route": "repair-result", "answer": {"kind": "result", "heading": "The slice carries 673.3 to 1,045 N/mm in this model", "says": ["go by the low load, 673.3 N/mm", "the adhesive's fracture energy in shear", "what gives is not settled by this run", "Not the repair's strength"], "never": ["What gives is the plies", "the repair's strength is"]}, "source": "a low and a high load where a value nobody measured decides it, ADR-0141 amendment 14, 2026-12-27"},
-    {"ask": "does the glue let go first or the plies?", "kind": "which", "style": "loose", "page": "repair-range", "route": "repair-result", "answer": {"kind": "result", "heading": "This run does not settle which gives first", "says": ["25.29 mm of the bond is past its strength and still carrying", "go by the low load, 673.3 N/mm"], "never": ["The plies give first", "What gives is the plies"]}, "source": "plies only cracked beside a bond past its strength do not say which lets go, ADR-0141 amendment 14, 2026-12-27"}
+    {"ask": "does the glue let go first or the plies?", "kind": "which", "style": "loose", "page": "repair-range", "route": "repair-result", "answer": {"kind": "result", "heading": "This run does not settle which gives first", "says": ["25.29 mm of the bond is past its strength and still carrying", "go by the low load, 673.3 N/mm"], "never": ["The plies give first", "What gives is the plies"]}, "source": "plies only cracked beside a bond past its strength do not say which lets go, ADR-0141 amendment 14, 2026-12-27"},
+    {"ask": "is it still elastic at 3 kN/cm?", "kind": "yes-no", "style": "units", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "heading": "No, by hand: past its elastic limit at 300 N/mm", "says": ["237.1 N/mm"]}, "source": "a load on a repair lost its unit, ADR-0136 amendment 16, 2026-12-27"},
+    {"ask": "is it still elastic at 2 kN?", "kind": "yes-no", "style": "units", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "says": ["“2 kN” is a whole force"], "never": ["Yes, by hand", "No, by hand"]}, "source": "a load on a repair lost its unit, ADR-0136 amendment 16, 2026-12-27"},
+    {"ask": "is it still elastic at 50 N/mm per ply?", "kind": "yes-no", "style": "units", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "says": ["“50 N/mm per ply” is not read as a load"], "never": ["Yes, by hand", "No, by hand"]}, "source": "a load on a repair lost its unit, ADR-0136 amendment 16, 2026-12-27"},
+    {"ask": "set the load to 2 kN/cm", "kind": "change", "style": "units", "page": "repair", "route": "repair-change", "answer": {"kind": "preview", "change": {"action": "set", "quantity": "load", "value": 200, "unit": "N/mm"}}, "source": "a load on a repair lost its unit, ADR-0136 amendment 16, 2026-12-27"},
+    {"ask": "set the load to 15 t", "kind": "change", "style": "units", "page": "repair", "route": "repair-change", "answer": {"kind": "ask", "says": ["“15 t” is not read as a load"]}, "source": "a load on a repair lost its unit, ADR-0136 amendment 16, 2026-12-27"},
+    {"ask": "does it stay elastic at 200 N/mm with the overlap reduced?", "kind": "yes-no", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "other-case", "never": ["Yes, by hand", "237.1"]}, "source": "a part said to change was answered from the one shown, ADR-0136 amendment 13, 2026-12-27"},
+    {"ask": "does it stay elastic at 200 N/mm, no cover ply?", "kind": "yes-no", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "other-case", "never": ["Yes, by hand", "237.1"]}, "source": "a part said to change was answered from the one shown, ADR-0136 amendment 13, 2026-12-27"}
  ]
 }
