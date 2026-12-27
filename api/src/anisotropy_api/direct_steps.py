@@ -8,13 +8,14 @@ says what went into it, so that it cannot be shown as something else.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Any
 
 from .bolted_words import factor_written
-from .direct_rows import BOLT, WHOLE, WIDTH, Row
+from .direct_rows import BOLT, HALF_BOLT, WHOLE, WIDTH, Row
 from .worked_values import NONE, SAID, NotWorked, _read, unit_of
 
 _dim = lambda force, length: (Fraction(force), Fraction(length), Fraction(0))  # noqa: E731
@@ -48,13 +49,7 @@ def counts_factor(row: Row) -> bool:
 
 def is_capacity(row: Row) -> bool:
     """Whether a result is what something can carry, or how much is left of it, and so moves with a factor of safety: not a load or a stress that is there."""
-    key = row.id.split(".", 1)[1]
-    if row.kind == "margin" or key.endswith("reserve_factor") or "allowed" in key:
-        return True
-    if row.kind not in ("force", "load per width", "stress"):
-        return False
-    return row.name.startswith(("Load that causes", "Load one bolt can carry", "Least load one bolt can carry", "Load at which", "Load for each unit of width at which", "Load allowed", "Most load carried",
-                                "The load at which", "Average stress on the laminate when", "Average stress on the laminate at which", "Average stress over the width left beside the hole when"))
+    return row.carries
 
 
 def shown(value: float, unit: str | None) -> str:
@@ -136,6 +131,8 @@ def _count(what: dict[str, Any], sid: str) -> list[Row]:
         raise Refused("both have to be more than nothing")
     if needed.row and needed.row.of == BOLT or each.row and each.row.of == WHOLE:
         raise Refused("needed is the whole, and each is what one of them carries")
+    if needed.row and each.row and ("half" in (needed.row.of or "")) != ("half" in (each.row.of or "")) or each.row and each.row.of == HALF_BOLT and not needed.row:
+        raise Refused("one of them is of half of the joint and the other of the whole: use the results of the whole joint")
     ratio = needed.value * (factor or 1.0) / each.value
     counted = f"with the factor of {factor:g} counted" if factor else "with the factor counted as named" if needed.factored or each.factored else "with no factor of safety counted"
     some = each.row is not None and ("could be checked" in each.row.name or "not checked" in each.row.name)  # what is not checked can only make it more
@@ -148,7 +145,7 @@ def _allowed(what: dict[str, Any], sid: str) -> list[Row]:
     _once(of, factor)
     if of.row is None or not is_capacity(of.row) or of.dims == NONE:
         raise Refused("of is a load or a stress a result says can be carried; a load that is there takes the factor in design_load, a reserve factor in margin")
-    return [Row(f"{sid}.allowed", f"Allowed {_with(factor)}: {of.row.name[0].lower()}{of.row.name[1:].replace(', with no factor of safety counted', '')}, divided by {factor:g}", _out(of.value / factor, of.unit), of.unit, of.row.kind, of.row.of)]
+    return [Row(f"{sid}.allowed", f"Allowed {_with(factor)}: {of.row.name[0].lower()}{of.row.name[1:].replace(', with no factor of safety counted', '')}, divided by {factor:g}", _out(of.value / factor, of.unit), of.unit, of.row.kind, of.row.of, True)]
 
 
 def _margin(what: dict[str, Any], sid: str) -> list[Row]:
@@ -160,7 +157,7 @@ def _margin(what: dict[str, Any], sid: str) -> list[Row]:
         _once(of, factor)
         if of.row is None or not of.row.id.endswith("reserve_factor"):
             raise Refused("reserve_factor is a result whose id ends in reserve_factor")
-        ratio, said = of.value, of.row.name.split(": ", 1)[-1].replace("Reserve factor for ", "").split(", with ")[0]
+        ratio, said = of.value, re.sub(r"^Reserve factor(?:: | for | on |, )|, with no factor of safety counted$", "", of.row.name)
     elif {"strength", "stress"} <= set(what):
         strength, stress = what["strength"], what["stress"]
         _hold(what, "strength", "stress")
@@ -177,7 +174,7 @@ def _margin(what: dict[str, Any], sid: str) -> list[Row]:
     if not factor and any(isinstance(one, Amount) and one.factored for one in what.values()):
         counted = "with the factor counted as named"
     ratio /= factor or 1.0
-    return [Row(f"{sid}.reserve_factor", f"Reserve factor, {counted}: {said}", ratio, None, "ratio"), Row(f"{sid}.margin", f"Margin of safety, {counted}: {said}", ratio - 1, None, "margin")]
+    return [Row(f"{sid}.reserve_factor", f"Reserve factor, {counted}: {said}", ratio, None, "ratio", None, True), Row(f"{sid}.margin", f"Margin of safety, {counted}: {said}", ratio - 1, None, "margin", None, True)]
 
 
 def _design_load(what: dict[str, Any], sid: str) -> list[Row]:
@@ -290,6 +287,8 @@ def take(name: str, given: dict[str, str], rows: dict[str, Row], sentence: str, 
     made = step.work(what, sid)
     if any(isinstance(row.value, float) and not math.isfinite(row.value) for row in made):
         raise Refused("it gives no number")
+    if name in ("total", "per_width", "stress_load", "load_stress", "share") and any(isinstance(one, Amount) and one.row and one.row.carries for one in what.values()):
+        made = [replace(row, carries=True) for row in made]  # a load that can be carried, in another form, still takes the factor
     return made, what
 
 

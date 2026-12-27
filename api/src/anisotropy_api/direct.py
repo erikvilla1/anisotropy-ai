@@ -10,7 +10,7 @@ A laminate is not offered yet: its solver's fix for a value left out (PR 1011) h
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, describe_bolted, one_bolt
@@ -18,7 +18,7 @@ from anisotropy_engine.joint import Joint, MissingValues, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import NO_FACTOR, Written, _factored, left_over, said_left, sets_a_factor
-from .direct_rows import BOLT, Row, rows_of
+from .direct_rows import BOLT, Results, Row, results_of
 from .direct_steps import STEPS, Refused, counts_factor, is_capacity, shown, take
 from .joint_planner import check_joint_plan, described
 from .planner import _plain, asked_unplanned, asks_for, decimal_points, only_set_out, quotes, verdict_stated
@@ -116,8 +116,10 @@ class Direct:
         """A simple step on results and on numbers of the message: its named result, or why there is none."""
         given = {str(key): str(value) for key, value in (given or {}).items() if value not in (None, "")}
         try:
-            made, what = take(name, given, self.rows, self.text, f"s{len(self.calls) + 1}")
+            sid = f"s{len(self.calls) + 1}"
+            made, what = take(name, given, self.rows, self.text, sid)
             self._least(name, what)
+            made = self._step_beside(name, given, made, sid)
         except Refused as why:
             return {"refused": [str(why)]}
         call = Call(f"s{len(self.calls) + 1}", name, line=made[0].name + f" = {shown(made[0].value, made[0].unit)}", factor=what.get("factor"))
@@ -156,6 +158,7 @@ class Direct:
                 rows = [self.rows[one] for one in dict.fromkeys(ids)]
                 used += [row.id for row in rows]
                 wrong += [f"part {n}: {reason}" for reason in self._answers(quote, rows)]
+                rows += [self.rows[one] for one in dict.fromkeys(one for row in rows for one in row.beside) if one not in ids]  # what a result reads too strong without
                 lines = [self._line(row, quote) for row in rows]
                 shown_rows.append((len(out), rows))
             elif needs:
@@ -207,16 +210,19 @@ class Direct:
             found = one_bolt(table)
             call.asks, call.factor = asks_for(missing), None  # one bolt's loads have no factor in them, so it is still to be counted
             call.kept = [entry for entry in call.kept if entry["path"] != "safety.factor"]
-            call.notes, call.assumed = [*found["not_checked"], *found["joint_only"]], found["assumptions"]
-            return rows_of("one_bolt", found, call.id)
-        report = bolted_report(Bolted(table))
-        call.notes, call.assumed = list(report["not_checked"]), list(report["assumptions"])
-        return rows_of("bolted_joint", report, call.id)
+            return self._read(call, results_of("one_bolt", found, call.id))
+        return self._read(call, results_of("bolted_joint", bolted_report(Bolted(table)), call.id))
 
     def _bonded(self, call: Call, steps: list[dict[str, Any]]) -> list[Row]:
         for step in steps:
             step.setdefault("state", "planned")
-        return rows_of("bonded_joint", joint_report(Joint(described({}, steps))), call.id)
+        return self._read(call, results_of("bonded_joint", joint_report(Joint(described({}, steps))), call.id))
+
+    @staticmethod
+    def _read(call: Call, found: Results) -> list[Row]:
+        """A report's rows, with what it does not check and what it assumes kept for the reply."""
+        call.notes, call.assumed = found.not_checked, found.assumptions
+        return found.rows
 
     def _load_named(self, row: Row, call: Call) -> Row:
         """A result under a load that was worked out from the message, and not stated in it, says from what."""
@@ -224,13 +230,28 @@ class Direct:
         if not worked:
             return row
         name = row.name.replace(", as stated", f", worked out as {worked}").replace("the load stated", f"the load worked out as {worked}")
-        return Row(row.id, name, row.value, row.unit, row.kind, row.of)
+        return replace(row, name=name)
 
     def _told(self, call: Call, rows: list[Row]) -> dict[str, Any]:
         """What the AI sees of a call: its results, what it still needs for the rest, and the message's values it did not use."""
         self.rows |= {row.id: row for row in rows}
         left = self._said(call.left) if call.kind in SOLVERS else []
         return {"id": call.id, "rows": [row.shown() for row in rows], **({"needs_for_the_rest": call.asks} if call.asks else {}), **({"not_used": left} if left else {})}
+
+    def _step_beside(self, name: str, given: dict[str, str], made: list[Row], sid: str) -> list[Row]:
+        """A step on a result that reads too strong alone is worked on the lower ones too, and its own result names them."""
+        more: list[Row] = []
+        lower: dict[str, list[str]] = {row.id: [] for row in made}
+        for key, value in given.items():
+            of = self.rows.get(value.strip())
+            for one in of.beside if of else ():
+                if self.rows[one].kind != of.kind:  # a word, such as what fails first, is shown as it is
+                    lower = {row_id: [*held, one] for row_id, held in lower.items()}
+                    continue
+                for row, its in zip(made, take(name, given | {key: one}, self.rows, self.text, sid)[0]):
+                    more.append(replace(its, id=f"{its.id}_of_{one.replace('.', '_')}"))
+                    lower[row.id].append(more[-1].id)
+        return [*(replace(row, beside=tuple(lower[row.id])) for row in made), *more]
 
     def _least(self, name: str, what: dict[str, Any]) -> None:
         """A number of bolts is found from the weakest way of failing, and never from one of the others."""

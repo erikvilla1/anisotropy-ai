@@ -24,6 +24,8 @@ Option 3. Built in steps, behind a setting that is off by default:
 - Each solver takes a list of path, value and unit, held to the message by code as a plan's values are. A refusal or a missing value goes back to the AI, which may try again, up to a limit of tries and cost held in code.
 - A report comes back as rows (`rows_of`): each an id, a name, a value, a unit and what a load is on (the whole joint, one bolt, each unit of width). A value with no row is not on offer.
 - Where a factor of safety is stated, only the margin with the factor counted is on offer; else the name says that none is counted. Where a strength was not stated and could govern, the name of the failure load says that only what was stated is counted.
+- What was not checked and what was assumed come back with the rows (`results_of`), and code prints them with every load that can be carried and every margin. A row that reads too strong alone (a bond held flat, where the report also works its bending) names the lower ones, and code shows those with it (`beside`).
+- A name says what the value holds true for: which direction of a laminate, two loads that grow together, half of a joint or the whole, a bond held flat or with its bending counted. Two rows of one name are an error.
 - The AI's own words hold no number that the message does not.
 
 - A simple step is one of a short fixed list in code (`direct_steps.py`): a number needed, an allowable, a margin, a load with its factor, a total, a share, a ratio. The AI writes no formula, and each input is a result or one number of the message with its unit.

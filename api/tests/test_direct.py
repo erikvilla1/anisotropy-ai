@@ -48,7 +48,7 @@ def test_a_factor_stated_for_a_bond_is_never_dropped():
     direct.step("margin", {"reserve_factor": "s1.limit_reserve_factor", "factor": "1.5"})
     answer = direct.reply([PEAK_ASK, {"quote": ask, "rows": ["s2.margin"]}])
     assert isinstance(answer, Answer), answer
-    assert f"with the factor of 1.5 counted: the load at which the adhesive reaches its shear strength over the load stated: {40 / PEAK / 1.5 - 1:.4g}" in answer.text
+    assert f"with the factor of 1.5 counted: the load at which the adhesive reaches its shear strength, with the bond held flat: {40 / PEAK / 1.5 - 1:.4g}" in answer.text
     assert answer.not_used == []
 
 
@@ -196,3 +196,36 @@ def test_two_joints_are_told_apart():
     assert isinstance(answer, Answer), answer
     assert "A: a bonded joint with adhesives 1 thickness 0.2 mm" in answer.text and "\nB. Largest shear stress" in answer.text
     assert answer.not_used == []
+
+
+def test_a_result_that_reads_too_strong_alone_is_shown_with_the_lower_ones():
+    """The lap held flat has a positive margin; with the bending counted its peel comes first, below the load stated."""
+    message = BOND.format(ask="What is the margin of safety of the adhesive in shear?").replace("strength 40 MPa", "strength 40 MPa and peel strength 30 MPa")
+    direct = solved(message, "bonded_joint", BONDED + "; adhesives.1.peel_strength 30 MPa")
+    flat, first = direct.rows["s1.limit_margin"], direct.rows["s1.first_margin"]
+    assert first.value < flat.value
+    answer = direct.reply([PEAK_ASK, {"quote": "What is the margin of safety of the adhesive in shear", "rows": ["s1.limit_margin"]}])
+    assert isinstance(answer, Answer), answer
+    assert f"{first.name}: {first.value:.4g}" in answer.text and "the adhesive in peel" in answer.text
+    assert f"{direct.rows['s1.bent_peak_shear'].value:.4g} MPa" in answer.text
+    assert "Not checked: " in answer.text and "breaking, as no strength is stated for them" in answer.text and answer.assumptions
+
+
+def test_a_step_on_such_a_result_is_worked_on_the_lower_ones_too():
+    direct = solved(BOND.format(ask="Give the margin of safety with a factor of 1.5."), "bonded_joint", BONDED)
+    direct.step("margin", {"reserve_factor": "s1.limit_reserve_factor", "factor": "1.5"})
+    answer = direct.reply([PEAK_ASK, {"quote": "Give the margin of safety with a factor of 1.5", "rows": ["s2.margin"]}])
+    assert isinstance(answer, Answer), answer
+    lower = direct.rows["s1.bent_limit_reserve_factor"].value / 1.5 - 1
+    assert lower < 40 / PEAK / 1.5 - 1 and f"{lower:.4g}" in answer.text
+
+
+def test_a_load_carried_in_another_form_still_takes_the_factor():
+    message = BOND.format(ask="What load on the whole joint does the adhesive hold, with a factor of 1.5?")
+    direct = solved(message, "bonded_joint", BONDED)
+    direct.step("total", {"per_width": "s1.limit_load", "width": "30 mm"})
+    assert "1.5" in direct.reply([PEAK_ASK, {"quote": "What load on the whole joint does the adhesive hold, with a factor of 1.5", "rows": ["s2.total"]}])["refused"][0]
+    direct.step("allowed", {"of": "s2.total", "factor": "1.5"})
+    answer = direct.reply([PEAK_ASK, {"quote": "What load on the whole joint does the adhesive hold, with a factor of 1.5", "rows": ["s3.allowed"]}])
+    assert isinstance(answer, Answer), answer
+    assert f"{40 / PEAK * 6000 / 1.5:.0f} N" in answer.text
