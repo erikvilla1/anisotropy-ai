@@ -74,7 +74,7 @@ function setupOf(setup: PartSetup, now: PartSetup, sources: Sources): ReportSetu
   const row = <R extends { id: string }>(rows: readonly R[], current: readonly R[], name: (r: R) => string, is: (r: R) => string): ReportSetupRow[] => rows.map((r) => ({
     id: r.id, name: name(r), is: is(r), from: fromWords(r.id, sources, JSON.stringify(current.find((c) => c.id === r.id)) === JSON.stringify(r)) }));
   return [
-    ...row(then.regions, today.regions, (r) => `Layup of ${r.walls}`, (r) => `${r.layup}, ${r.detail}, listed from side A${zero.get(r.id) ?? ""}`),
+    ...row(then.regions, today.regions, (r) => `Layup of ${r.walls}`, (r) => `${r.layup}, ${r.detail}, read as listed from side A${zero.get(r.id) ?? ""}`),
     ...row(then.materials, today.materials, (r) => `Material ${r.name}`, (r) => r.constants),
     ...row(then.supports, today.supports, (r) => `Support ${r.id}`, (r) => `${capital(r.holds)}, on ${r.on}`),
     ...row(then.loads, today.loads, (r) => `Load ${r.id}`, (r) => `${r.is}, on ${r.on}`),
@@ -96,7 +96,7 @@ function placeOf(run: DamageRun, result: DamagedPart, map: PartMap | null, sizes
   const way = same || !run.sizes ? outOf(map, result.damage.wall, "side_a") : null, out = way && alongWords(way);
   return [...(map && (same || !run.sizes) ? [{ id: "part", name: "Part", is: capital(map.kind.says), from: "The file" }] : []),
     { id: "place", name: "Damage", is: `On ${result.damage.wall}, centred at x ${x}, y ${y}, z ${z} mm in the file's axes`, from: "Your words, listed with the runs" },
-    ...(out ? [{ id: "side", name: "Side A", is: `The side of ${result.damage.wall} that faces ${out} in the file's axes`, from: "The file" }] : [])];
+    ...(out ? [{ id: "side", name: "Side A", is: `The side of ${result.damage.wall} that faces ${out} in the file's axes`, from: "Our rule: a file names no side" }] : [])];
 }
 
 /** What stands between the reported run and the part as it is now. */

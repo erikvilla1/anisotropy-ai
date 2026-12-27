@@ -1200,7 +1200,8 @@ def materials_said(plies: tuple[Ply, ...]) -> list[dict]:
     """The plies' materials the answer rests on: each id, for one of the library's its name (the setup's own has none), and the values
     every state was solved and judged with, MPa and Poisson's ratio: the elastic constants, G13 and G23 as the solve took them (`assumed`
     names those no one stated and no record gives, `out_of_plane`), and the strengths, compressive ones as positive sizes. A library
-    material also says its `source` and what its strengths are there (`strength_basis`: a mean, an allowable)."""
+    material also says its `source` and what each strength is there (`strength_basis`: a mean, an allowable, and for a shear strength
+    read at a strain, that strain)."""
     from anisotropy_engine.library import library_material
 
     from .part_setup import MATERIAL_ID
@@ -1213,11 +1214,12 @@ def materials_said(plies: tuple[Ply, ...]) -> list[dict]:
         values = {"E1": mine.E1, "E2": mine.E2, "G12": mine.G12, "G13": G13, "G23": G23,
                   **({} if strong is None else {key: getattr(strong, key) for key in ("F1t", "F1c", "F2t", "F2c", "F6")})}
         held = None if MATERIAL_ID.fullmatch(ident) else library_material(*ident.split("/", 1))
-        bases = [] if held is None or strong is None else [v.basis for v in held.values if v.role in ("F1t", "F1c", "F2t", "F2c", "F6")]
+        bases = [] if held is None or strong is None else [v for v in held.values if v.role in ("F1t", "F1c", "F2t", "F2c", "F6")]
+        read_at = {"F12-5pct": ", at 5 % strain", "F12-max": ", the largest before 5 % strain"}
         out.append({"id": ident, "name": None if held is None else held.name, "source": None if held is None else held.citation,
                     "nu12": _round(mine.nu12), "values_MPa": {key: _round(value / 1e6) for key, value in values.items()},
                     "assumed": [key for key, own in zip(("G13", "G23"), ply.shear_moduli, strict=True) if own is None],
-                    "strength_basis": list(dict.fromkeys(basis for basis in bases if basis))})
+                    "strength_basis": {v.role: f"{v.basis}{read_at.get(v.key, '')}" for v in bases if v.basis}})
     return out
 
 
