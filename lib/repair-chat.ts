@@ -1519,7 +1519,10 @@ function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): Repai
   // nor is a load asked for judged, of whatever it is asked: "does the peel reach its strength at 600 N/mm"
   if (recordOf(ask.safety).unread && (typeof answer.data.judged === "string" || (gives && ask.route === "repair-result" && LOADS.has(ask.topic)))) return said("ask", WHICH_FACTOR, whichFactor(ask.safety), { factor: null });
   const judged = typeof answer.data.judged === "string" && recordOf(ask.safety).counts !== undefined ? answer.data.judged : null;
-  if (judged) return { ...answer, lines: withFactorLine(answer.lines, factorLine(ask.safety, judged)) };
+  if (judged) { // a warning of the load carried stays first
+    const warned = answer.data.doubt ? answer.lines.slice(0, 1) : [];
+    return { ...answer, lines: [...warned, ...withFactorLine(answer.lines.slice(warned.length), factorLine(ask.safety, judged))] };
+  }
   const counted = countedAnswer(ask, answer, held);
   if (counted) return { ...answer, heading: counted.heading, lines: withFactorLine([...(counted.reached ? [counted.reached] : []), ...answer.lines], counted.line), ...(counted.reached ? { data: { ...answer.data, counted: true } } : {}) };
   const topic = ask.route === "repair-result" ? ask.topic : null;

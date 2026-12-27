@@ -1,6 +1,6 @@
 /** A factor of safety counted in a repair's answers (ADR-0136 amendment 14): the loads the repair reaches, sent to the engine to be held
  * against the factor stated, and the answer worded with what it allows of them. Every allowed load is the engine's (ADR-0001). Pure. */
-import { carriedData, elasticLimit, shown, unitText } from "./repair";
+import { carriedData, elasticLimit, loadWarned, shown, unitText } from "./repair";
 import type { KeptEntry } from "./conversation";
 import { answersGiven, type KindFlow } from "./plan-kinds";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
@@ -145,14 +145,18 @@ export function countedAnswer(ask: Extract<RepairAsk, { route: "repair-result" |
   const worked = reachedLoads(held).flatMap((r) => { const s = safety.loads[r.name]; return s && s.load === r.load ? [{ ...r, kept: s.kept, allows: size(r.load < 0 ? -s.allows : s.allows) }] : []; });
   const at = safety.stated === null ? "" : `at the ${size(safety.stated)} stated`, name = `The factor of safety of ${counts}`, rest = " The other loads are given without it.";
   const asked = ask.route === "repair-result" ? askedLoad(ask, answer, held) : null, lead = worked.find((w) => w.name === asked);
+  // of a load carried that may be too high, "kept" is not said: "not kept" is, which a lower load leaves as it is
+  const unsure = (w: (typeof worked)[number]): boolean => w.name === "held" && w.kept === true && loadWarned(held.plies!, held.pliesFiner, held.pliesSettle) !== "";
+  const notShown = (w: (typeof worked)[number]): string => ` Whether ${w.at} keeps it ${at} is not shown: that load may be too high.`;
   if (lead) {
-    const kept = lead.kept === null ? "" : ` It is ${lead.kept ? "kept" : "not kept"} ${at}.`;
+    const kept = lead.kept === null ? "" : unsure(lead) ? notShown(lead) : ` It is ${lead.kept ? "kept" : "not kept"} ${at}.`;
     return { heading: `${lead.allows} allowed with a factor of safety of ${counts}`, line: countedLine(`${name} is in the ${lead.allows}: ${size(lead.load)}, ${lead.at}, over ${counts}.${kept}${rest}`, ask.safety), reached: `Without the factor: ${answer.heading}.` };
   }
   const text = [answer.heading, ...answer.lines].join(" "), seen = new Set<string>();
   const given = worked.filter((w) => (gives(text, size(w.load)) || (w.name === "hand" && ask.topic === "shear")) && !seen.has(size(w.load)) && !!seen.add(size(w.load)));
   if (!given.length) return null;
-  const broken = given.filter((w) => w.kept === false), kept = !at ? "" : broken.length ? ` It is not kept ${at} for ${broken.map((w) => w.at).join(", nor for ")}.` : ` They keep it ${at}.`;
+  const broken = given.filter((w) => w.kept === false), doubt = given.find(unsure);
+  const kept = !at ? "" : `${broken.length ? ` It is not kept ${at} for ${broken.map((w) => w.at).join(", nor for ")}.` : doubt ? "" : ` They keep it ${at}.`}${doubt ? notShown(doubt) : ""}`;
   return { heading: answer.heading, line: countedLine(`${name} is in these loads: ${given.map((w) => `${w.allows} for ${w.at}`).join("; ")}.${kept}${rest}`, ask.safety), reached: null };
 }
 

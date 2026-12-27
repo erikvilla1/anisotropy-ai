@@ -1239,6 +1239,23 @@ function rangeBreaks(report: PliesReport): "middle" | "elsewhere" | null {
   return breaks || range.patch_break || middleBreakWords(report) ? "elsewhere" : null;
 }
 
+/** The warning of the load to go by (`carriedData`), as it is said beside it, or nothing: of the stated load, of a range's low and high, or of another run of
+ * the range that may hold less. A stored run with none of its own takes that of its finer meshes, named as theirs. While one stands, no answer says that the
+ * repair carries a load or keeps a factor (ADR-0136 amendment 15). */
+export function loadWarned(report: PliesReport, finer: PliesReport | null = null, settled: PliesReport | null = null): string {
+  const others = rangeBreaks(report), high = middleBreakWords(report);
+  if (rangeDecides(report) && others) return others === "middle" ? RANGE_MIDDLE_BREAK : OLD_RANGE_BREAK;
+  if (high) return high;
+  if (others) return others === "middle" ? RANGE_MIDDLE_BREAK_ELSEWHERE : OLD_RANGE_BREAK_ELSEWHERE;
+  if (!beforeWhole(report)) return ""; // carried since the correction: an older mesh beside it says nothing of its load
+  const mesh = [settled, finer].find((run) => run && (middleBreakWords(run) || run.study?.meshes.some((one) => one.middle_break)));
+  return mesh ? `On a finer mesh it gives ${shown(mesh.load.held)} ${unitText(mesh.units.force)}. ${middleBreakWords(mesh) || MIDDLE_BREAK}` : "";
+}
+
+/** A line without those warnings, for an answer that has said the one that counts before anything else. */
+export const withoutLoadWarned = (line: string): string => [MIDDLE_BREAK, OLD_BREAK, OLD_BREAK_OTHER, RANGE_MIDDLE_BREAK, OLD_RANGE_BREAK, RANGE_MIDDLE_BREAK_ELSEWHERE, OLD_RANGE_BREAK_ELSEWHERE]
+  .reduce((text, words) => text.split(` ${words}`).join(""), line);
+
 /** What keeps a ply run's loads from being settled values, in words (the fea report's `unsettled_words`, ADR-0141 amendment 6): matrix
  * cracks softening side by side, each spending the crack's energy, and a break run into elements large enough to hold it back. Empty
  * when neither holds, or for a run that predates the check. */

@@ -9,7 +9,7 @@ import { FRAMED } from "./load-change";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
-import { carriedData, elasticLimit, shown, unitText, type PliesReport } from "./repair";
+import { carriedData, elasticLimit, loadWarned, shown, unitText, withoutLoadWarned, type PliesReport } from "./repair";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
 import { ELASTIC_AT, loadIn, loadsSpelled, notALoad, saidAsLoad, shareAfter, sharedBefore, SPEAKS_OF_FACTOR } from "./repair-load";
 import { recordOf, saidFactor, SENTENCES, withoutFactor } from "./repair-safety";
@@ -408,12 +408,15 @@ export function putIn(asked: RepairAsk, at: RepairAt | null, held: RepairHeld): 
 /** What a comparison gives: whether what was asked about has happened at the load (null where it is not known), in words, and what it rests on. */
 type Judged = { happened: boolean | null; words: string; rests: string[] };
 
-/** The run with the plies damaging held against a load: whether the repair carries it. Of a repair with a low and a high, the low one. */
-function carriedAt(load: number, plies: PliesReport): { carried: boolean | null; words: string } {
+/** The run with the plies damaging held against a load: whether the repair carries it. Of a repair with a low and a high, the low one. Where the
+ * load it holds may be too high (`loadWarned`), it is not known to carry a load under it: `warned`, and the words say so. */
+function carriedAt(load: number, plies: PliesReport, held: RepairHeld): { carried: boolean | null; words: string; warned: string } {
   const run = carriedData(plies), force = unitText(plies.units.force), low = typeof run.high === "number" ? ", with the values stated at their low" : "";
   const next = typeof run.not_held === "number" ? ` and does not hold ${shown(run.not_held)} ${force}` : "";
   const carried = load <= run.held! ? true : typeof run.not_held === "number" && load < run.not_held ? null : false;
-  return { carried, words: `Carried with its plies damaging, the repair holds ${shown(run.held!)} ${force}${next}${low}.` };
+  const warned = carried ? loadWarned(plies, held.pliesFiner, held.pliesSettle) : "";
+  if (warned) return { carried: null, warned, words: `The run with the plies damaging gives ${shown(run.held!)} ${force}${next}${low}. ${warned}` };
+  return { carried, warned, words: `Carried with its plies damaging, the repair holds ${shown(run.held!)} ${force}${next}${low}.` };
 }
 
 /** What had failed at a load, from the levels the run was solved at: known where the one at or under it and the one at or over it agree. */
@@ -470,8 +473,8 @@ function judge(ask: Extract<RepairAsk, { route: "repair-result" | "repair-refere
       if (load < 0 && !more?.failed) return null;
       if (more?.failed) return plies && load > 0 ? failedAt(load, plies, more.crack, size) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
       if (!plies) return null;
-      const { carried, words } = carriedAt(load, plies);
-      return { happened: carried === null ? null : !carried, words: carried === null ? `it is not settled at ${size}` : `the repair ${carried ? "carries" : "does not carry"} ${size}`, rests: [words] };
+      const { carried, words, warned } = carriedAt(load, plies, held);
+      return { happened: carried === null ? null : !carried, words: warned ? `the repair is not shown to carry ${size}` : carried === null ? `it is not settled at ${size}` : `the repair ${carried ? "carries" : "does not carry"} ${size}`, rests: [words] };
     }
     case "ply": return plies && load > 0 ? failedAt(load, plies, undefined, size) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
     case "first": return limit(slice?.first ? sliced(slice.first.load) : byHand, "the first limit is reached", "no limit is reached", (at) => (slice?.first ? `In the solved slice, the first limit is reached at ${at}.` : `By hand, the adhesive reaches its elastic limit in shear at ${at}.`));
@@ -495,13 +498,19 @@ const LOADLESS: ReadonlySet<string> = new Set(["size", "steps", "layup", "stated
 const VALUES: ReadonlySet<string> = new Set(["shear", "peel", "plystress", "forces", "analysis", "working"]);
 /** What the engine says of a repair solved under a push, for an answer at one asked for (ADR-0141 amendment 11). */
 const BUCKLING = "The load is a push, and whether the panel buckles before it is reached was not checked.";
+/** What is said to hold at a load: neither a Yes nor a No says so of a repair whose load carried may be too high. */
+const HOLDING: ReadonlySet<string> = new Set(["bond", "carries", "failed", "fibre", "matrix", "ply"]);
 const LOAD_GIVEN = /\d\s*(?:k?N|lbf?|kips?)\/(?:mm|m|in)\b|\d\s*(?:[MG]Pa|psi|ksi|Msi)\b/;
 
 /** An answer at the load asked for: its Yes or No at that load where the page holds the run that gives it; else the answer as it was worked, with
  * the load it was worked at and that it is not the one asked for. */
-export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at: RepairAt | null): RepairSaid {
-  if (!at || !held.report) return answer;
-  const report = held.report, force = unitText(report.units.force), own = report.lap.load, given = LOAD_GIVEN.test([answer.heading, ...answer.lines].join(" "));
+export function atLevel(ask: RepairAsk, as: RepairSaid, held: RepairHeld, at: RepairAt | null): RepairSaid {
+  if (!at || !held.report) return as;
+  const report = held.report, force = unitText(report.units.force), own = report.lap.load, given = LOAD_GIVEN.test([as.heading, ...as.lines].join(" "));
+  const runs = held.plies && !held.pliesStale && held.plies.units.force === report.units.force ? held.plies : null;
+  const carry = runs && at.load !== null && at.load > 0 ? carriedAt(at.load, runs, held) : null, doubt = carry?.warned ? [carry.words] : [];
+  // the warning is said before anything else, and once
+  const answer = doubt.length ? { ...as, lines: as.lines.map(withoutLoadWarned) } : as;
   const set = at.plain === null ? null : { label: `Set the load to ${shown(at.plain)} ${force}`, message: `set the load to ${shown(at.plain).replace(/,/g, "").replace(/−/g, "-")} ${report.units.force}` };
   if (ask.route === "repair-command") {
     if (ask.command !== "solve" || answer.kind !== "solve" || own === undefined || (at.plain !== null && same(at.plain, own))) return answer;
@@ -522,24 +531,24 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
     if (ask.route === "repair-result" && ask.topic === "elastic" && !at.stated) return answer;
     return wrap(/^(?:Yes|No)\b[^:]{0,12}: /.test(answer.heading) ? capital(answer.heading.replace(/^[^:]*: /, "")) : answer.heading, at.problem ? [at.problem] : at.stated ? [notJudgedAt(at.stated).slice(saidBefore(at.stated).length + 1)] : [], answer.lines);
   }
-  const size = `${shown(at.load)} ${force}`, runs = held.plies && !held.pliesStale && held.plies.units.force === report.units.force ? held.plies : null;
-  const carry = runs && at.load > 0 ? carriedAt(at.load, runs) : null, over = carry && carry.carried !== true ? carry : null;
+  const size = `${shown(at.load)} ${force}`, over = carry && carry.carried !== true && !doubt.length ? carry : null;
   const summed = at.sum !== undefined && (ask.topic === "elastic" || ask.topic === "verdict") ? [`${shown(at.plain)} ${force} is ${at.sum}.`] : at.range !== undefined ? [`${shown(at.plain)} ${force} is ${at.range}.`] : [];
   const first = [...(over ? [`The repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${at.words}. ${over.words}`] : []), ...summed]; // said before anything else
   // another way of loading, or a condition the page doesn't judge, is named before the answer, which is of the load as it was worked
   const said = withoutFactor(ask.level!.question), loading = otherLoading(said), named = ask.topic === "elastic" || ask.topic === "verdict" ? loading : notJudged(said);
   const worked = `Worked for one steady ${at.load < 0 ? "push" : "pull"} along the strip, with the material values given and no fasteners.`;
-  const aside = named ? [`“${named}” is not judged. ${worked}`] : [], basis = named ? [] : [worked];
-  const judged = { ...answer.data, judged: at.words, level: true };
+  const aside = [...doubt, ...(named ? [`“${named}” is not judged. ${worked}`] : [])], basis = named ? [] : [worked];
+  const judged = { ...answer.data, judged: at.words, level: true, ...(doubt.length ? { doubt: true } : {}) };
   if (ask.topic === "elastic" || ask.topic === "verdict") {
     const heading = over && answer.data.elastic === true ? capital(`the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}`) : answer.heading;
     if (!first.length && !aside.length && !at.stated) return { ...answer, lines: withBuckling([...answer.lines, ...basis]) };
-    if (aside.length) return wrap(capital(heading.replace(/^(?:Yes|No)(?:, |: )/, "")), [...aside, ...first], heading === answer.heading ? answer.lines : [`${answer.heading}.`, ...answer.lines], { data: { ...answer.data, level: true } });
-    return wrap(heading, first, [...(heading === answer.heading ? [] : [`${answer.heading}.`]), ...answer.lines, ...basis], { data: { ...answer.data, level: true } });
+    if (named) return wrap(capital(heading.replace(/^(?:Yes|No)(?:, |: )/, "")), [...aside, ...first], heading === answer.heading ? answer.lines : [`${answer.heading}.`, ...answer.lines], { data: { ...answer.data, level: true } });
+    return wrap(heading, [...doubt, ...first], [...(heading === answer.heading ? [] : [`${answer.heading}.`]), ...answer.lines, ...basis], { data: { ...answer.data, level: true } });
   }
   const question = withoutFactor(ask.level!.question), result = ask.route === "repair-result" ? ask : null;
   const value = ask.topic !== null && VALUES.has(ask.topic) && !((ask.topic === "peel" || ask.topic === "shear") && YES_NO.test(question) && !(result?.step !== undefined));
-  if (value || ask.topic === null) {
+  if (value || ask.topic === null) { // a value at the load solved, which rests on no load carried: its lines as they stand
+    const answer = as;
     if (own !== undefined && same(at.plain, own)) return first.length ? wrap(answer.heading, first, answer.lines, { data: { ...answer.data, level: true } }) : answer;
     if (own === undefined) return wrap(answer.heading, [...first, `Not worked at ${shown(at.plain)} ${force}. Set the load to it to have it worked there.`], answer.lines, { ...(set ? { suggest: set } : {}) });
     const led = `At ${shown(own)} ${force}: ${answer.heading}`, short = led.length <= 60 && ask.route === "repair-result" && answer.kind === "result";
@@ -551,7 +560,7 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   if (!found) {
     const pushed = (own ?? 0) < 0;
     const pull = at.load < 0 === pushed ? "not a load this answer can be judged at" : pushed ? "a pull, and the loads here are a push's" : "a push, and the loads here are a pull's";
-    return wrap(answer.heading, [...first, `${capital(at.words)} is ${pull}.`], answer.lines, { data: { ...answer.data, level: true }, ...(set ? { suggest: set } : {}) });
+    return wrap(answer.heading, [...doubt, ...first, `${capital(at.words)} is ${pull}.`], answer.lines, { data: { ...answer.data, level: true }, ...(set ? { suggest: set } : {}) });
   }
   const whole = size === at.words ? "" : `${capital(at.words)} is the load judged at.`;
   const pushed = over && found.happened !== true;
@@ -564,12 +573,12 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   const head = both ?? (pushed ? `the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}` : found.words);
   const failed = result?.topic === "carries" && result.failed; // its heading is of the largest load held, which is another load
   const leads = failed || YES_NO.test(question);
-  const yes = !fits || pushed || found.happened === null || (!found.happened && FOR_A_VERDICT.test(question)) ? "" : of.happens === found.happened ? "Yes: " : "No: ";
+  const yes = !fits || pushed || found.happened === null || (!found.happened && (FOR_A_VERDICT.test(question) || (doubt.length > 0 && HOLDING.has(asked)))) ? "" : of.happens === found.happened ? "Yes: " : "No: ";
   const heading = loading ? `In a ${at.load < 0 ? "push" : "pull"}, ${head}` : !leads || answer.kind === "none" ? answer.heading : yes ? `${yes}${head}` : capital(head);
-  const lead = heading === answer.heading ? [...aside, ...first, `${capital(found.words)}. ${found.rests[0] ?? ""}`.trim()] : [...aside, ...first, ...(pushed ? [`${capital(found.words)}.`] : []), ...(whole && !first.length ? [whole] : []), ...(elastic ? [`${pushed ? `${capital(elastic.words)}. ` : ""}${elastic.rests[0]}`] : []), ...found.rests.filter((r) => !over || r !== over.words)];
+  const lead = heading === answer.heading ? [...aside, ...first, `${capital(found.words)}. ${doubt.includes(found.rests[0]) ? "" : found.rests[0] ?? ""}`.trim()] : [...aside, ...first, ...(pushed ? [`${capital(found.words)}.`] : []), ...(whole && !first.length ? [whole] : []), ...(elastic ? [`${pushed ? `${capital(elastic.words)}. ` : ""}${elastic.rests[0]}`] : []), ...found.rests.filter((r) => r !== over?.words && !doubt.includes(r))];
   const loads = answer.heading.match(/\d[\d,.]*(?= (?:k?N|lbf?|kips?)\/)/g) ?? [], told = heading === answer.heading || (loads.length > 0 && loads.every((load) => lead.some((line) => line.includes(load))));
   // under a heading at the load asked for, "at that load" would be read as that one: it is the load the bond lets go at
   const rest = ask.topic === "bond" && heading !== answer.heading && loads.length ? answer.lines.map((line) => line.replace(/^(At|Before) that load\b/, `$1 ${loads[0]} ${force}`)) : answer.lines;
-  const once = rest.filter((line) => !/^It holds \d/.test(line) || !lead.some((l) => l.includes(line.slice("It ".length).replace(/\.$/, "")))); // said by the line that judges
-  return wrap(heading, [...lead, ...basis], told ? once : [`${answer.heading}.`, ...once], { data: judged }); // the heading it had is said under the new one, once
+  const once = rest.filter((line) => !/^It holds \d/.test(line) || !lead.some((l) => l.includes(line.slice((doubt.length ? "It holds " : "It ").length).replace(/\.$/, "")))); // said by the line that judges
+  return wrap(heading, [...lead, ...basis], told ? once : [`${doubt.length ? capital(answer.heading.replace(/^(?:Yes|No): /, "")) : answer.heading}.`, ...once], { data: judged }); // the heading it had is said under the new one, once
 }

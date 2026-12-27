@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve } from "../lib/repair";
+import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, type PliesReport, type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve } from "../lib/repair";
 import { readRepairAsk, repairAnswer, sweepTable, sweepTold, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, proseUnder, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
@@ -215,6 +215,40 @@ test("the load asked for leads as the factor allows it, with the load reached an
   const low = worked(RANGED, 2), least = questionAnswered("What is the largest load it can carry with a factor of safety of 2?", "number", low).found;
   assert.ok(isCard(least) && /the low one of its range, over 2/.test(least.lines[0]), JSON.stringify(least));
   assert.equal(low.safety!.loads.held.load, Math.min(...RANGED.plies!.range!.runs.flatMap((run) => ("held" in run && typeof run.held === "number" ? [run.held] : [])), RANGED.plies!.load.held));
+});
+
+/** A run stored before the whole slice was carried (ADR-0141 amendment 16), whose load may be too high where its fibres break. */
+const stored = (plies: PliesReport, breaks = true): PliesReport => { const { whole_slice: _, ...load } = plies.load;
+  return { ...plies, load: { ...load, middle_break: false, ...(breaks ? {} : { whole: undefined }) }, ...(breaks ? {} : { unsettled: { ...plies.unsettled!, break_set: false }, at_held: { ...plies.at_held, plies: plies.at_held.plies.filter((row) => row.crack === "matrix") } }) }; };
+test("a stored run whose load may be too high gives no Yes that the repair carries a load, no No that it breaks and no factor kept, and says so first", () => {
+  const runs = CARRIED.plies!, wide = stored(RANGED.plies!, false), warning = /may be too high, by about 16 % in the worst case/g;
+  const breaking = { ...wide, range: { ...wide.range!, runs: wide.range!.runs.map((run) => ({ ...run, of_mesh: true, gives: "plies" })) } } as PliesReport;
+  const old: [string, RepairHeld][] = [["its own", { ...CARRIED, plies: stored(runs) }], ["its range's", { ...RANGED, plies: breaking }],
+    ["its finer mesh's", { ...CARRIED, plies: stored(runs, false), pliesFiner: stored(read<RepairPliesJob>("example-plies-finer").report!) }]];
+  const answer = (question: string, held: RepairHeld) => { const { found } = questionAnswered(question, "number", held); assert.ok(isCard(found), question); return found; };
+  for (const [whose, held] of old) {
+    const most = Math.floor(safetyAsked(held, 1)!.loads.held * 0.95), size = `${most.toLocaleString("en-US")} N/mm`;
+    for (const question of [`Does the repair carry ${size}?`, `Will it hold ${size}?`, `Does the repair break at ${size}?`, `Does the repair fail at ${size}?`]) {
+      const said = answer(question, held);
+      assert.equal(said.heading, `The repair is not shown to carry ${size}`, `${whose}: ${question}`);
+      assert.match(said.lines[0], /^The run with the plies damaging gives .* may be too high, by about 16 %/, whose);
+      assert.equal(said.lines.join(" ").match(warning)!.length, 1, `${whose}: ${said.lines.join(" | ")}`);
+    }
+    const twice = answer(`Does the repair carry ${most / 2} N/mm with a factor of safety of 2?`, held);
+    assert.match(twice.lines[0], /may be too high/);
+    assert.match(twice.lines[1], /^The factor of safety of 2 is in the /);
+    assert.match(answer("Does the repair carry 5,000 N/mm?", held).heading, /^No: the repair does not carry 5,000 N\/mm$/); // a lower load leaves it so
+    if (held.bond) assert.equal(answer(`Does the bond let go at ${size}?`, held).heading, `The bond has not let go at ${size}`, whose); // it is followed with the plies kept whole
+    const counted = worked(held, 2), allowed = answer("What is the largest load it can carry with a factor of safety of 2?", counted);
+    assert.match(allowed.lines[0], /Whether the largest load held.* keeps it at the .* stated is not shown: that load may be too high\./, whose);
+    assert.match(allowed.lines.slice(1).join(" "), warning);
+    const line = runFactorLine(2, counted, pliesWords(held.plies!).headline, [pliesWords(held.plies!).card]);
+    for (const text of [allowed.lines.join(" "), line]) assert.doesNotMatch(text, /[Ii]t is kept|They keep it/);
+    assert.match(line, /is not shown: that load may be too high\./);
+  }
+  // carried since the correction, its load stands, whatever an older mesh beside it reads
+  const now = { ...CARRIED, pliesFiner: stored(read<RepairPliesJob>("example-plies-finer").report!) };
+  for (const held of [CARRIED, now]) assert.equal(answer("Does the repair carry 1,100 N/mm?", held).heading, "Yes: the repair carries 1,100 N/mm");
 });
 
 test("an answer of several loads lists what the factor allows of each, and says where it is not kept", () => {

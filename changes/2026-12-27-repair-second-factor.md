@@ -3,3 +3,4 @@ Fixed: "With a factor of safety of 2?" after a question at 120 N/mm is judged at
 Fixed: "is it still elastic if we take 40 N/mm off the load?" is judged at the load stated less 40 N/mm, and no longer at 40 N/mm; "add 200 N/mm" no longer sets the load to 200 N/mm (ADR-0136 amendment 15).
 Fixed: "What about the fitting factor?" beside a factor of safety is asked about by its name (ADR-0136 amendment 14).
 Fixed: words that put another load or cause to a load ("200 N/mm from heat as well") are quoted and asked about, with no yes and no no; any other word leaves the question judged at that load, named in the first line (ADR-0136 amendment 15).
+Fixed: a repair carried before today's correction, whose load may be up to about 16 % too high, no longer gets "Yes: the repair carries 1,100 N/mm"; the answer says first that the load may be too high (ADR-0136 amendment 15).
