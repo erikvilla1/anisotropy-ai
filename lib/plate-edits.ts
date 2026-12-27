@@ -10,6 +10,7 @@
  * Also here: a tension coupon's own grips and pull written as a plate's lists (`plateFromCoupon`), so an engineer who asks for a boundary
  * condition of their own starts from the test's, not from nothing.
  */
+import { eachIn, notPlainlyTotal, notWholeEdge, partOfRegion, perLengthSaid, unitAfter, wholeUnits, type UnitRead } from "./load-units";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import type { Preview } from "./studio-api";
 import { heldWords } from "./studio-copy";
@@ -45,18 +46,7 @@ const HOLDS = /\b(?:fix(?:ed|es)?|hold(?:s)?|held|support(?:ed|s)?|restrain(?:ed
 const REMOVES = /\b(?:remove|delete|free|release|unfix|unpin|unclamp|clear|drop|take (?:off|away)|get rid of|unsupported|unconstrained)\b/;
 const NOT_AN_EDIT = /\?\s*$|^\s*(?:what|which|where|why|how|is|are|does|do|did|can|could|should|would|will|show|list|tell)\b|\b(?:don'?t|do not|never|without|instead of)\b/;
 const NUMBER = String.raw`[-+−]?\s?${NUMBER_SOURCE}`; // read whole, as every page reads it (ADR-0139 amendment 9)
-// what a number is by the unit written after it, the longest unit first: a moment before a force, a pressure before a length
-const UNITS: [string, "moment" | "force" | "stress" | "length" | "angle", number][] = [
-  ["kn[·.* -]?m", "moment", 1e3], ["n[·.* -]?mm", "moment", 1e-3], ["n[·.* -]?m", "moment", 1], ["lbf?[·.* -]?in", "moment", 0.1129848290276167],
-  ["in[·.* -]?lbf?", "moment", 0.1129848290276167],
-  ["mpa", "stress", 1e6], ["kpa", "stress", 1e3], ["gpa", "stress", 1e9], ["pa", "stress", 1], ["psi", "stress", 6894.757293168361], ["ksi", "stress", 6894757.293168361],
-  ["kn", "force", 1e3], ["mn", "force", 1e6], ["newtons?", "force", 1], ["n", "force", 1], ["lbf", "force", 4.4482216152605], ["lbs?", "force", 4.4482216152605],
-  ["kips?", "force", 4448.2216152605],
-  ["mm", "length", 1e-3], ["cm", "length", 1e-2], ["m", "length", 1], ["inch(?:es)?", "length", 0.0254], ["in", "length", 0.0254],
-  ["degrees?", "angle", Math.PI / 180], ["deg", "angle", Math.PI / 180], ["°", "angle", Math.PI / 180], ["radians?", "angle", 1], ["rad", "angle", 1],
-];
-const QUANTITY = new RegExp(String.raw`(${NUMBER})\s*(${UNITS.map(([unit]) => unit).join("|")})(?![a-z])`, "g");
-const BARE = new RegExp(String.raw`(?<![a-z0-9.])(${NUMBER})(?![a-z0-9.°])`, "g");
+const A_NUMBER = new RegExp(String.raw`(?<![a-z0-9.])${NUMBER}`, "g");
 /** What one of a row's units is in SI, by its label. */
 const IN_SI: Record<string, number> = { N: 1, lbf: 4.4482216152605, MPa: 1e6, Pa: 1, psi: 6894.757293168361, ksi: 6894757.293168361, mm: 1e-3, m: 1, in: 0.0254 };
 /** A moment on a region is not read into a load yet: the package's own check of one against a hand calculation is still to be made. */
@@ -104,19 +94,59 @@ function regionsIn(clause: string, options: Option[], here: string[]): { regions
   return { regions: [...new Set(found)], missing };
 }
 
-type Quantity = { value: number; kind: "moment" | "force" | "stress" | "length" | "angle"; said: string };
-/** The numbers a clause writes with a unit, each in SI, and the numbers it writes bare. */
-function quantitiesIn(clause: string): { withUnit: Quantity[]; bare: number[] } {
-  const withUnit: Quantity[] = [];
-  let rest = clause;
-  for (const match of clause.matchAll(QUANTITY)) {
-    const unit = UNITS.find(([pattern]) => new RegExp(`^(?:${pattern})$`).test(match[2]))!;
-    withUnit.push({ value: numberOf(match[1]) * unit[2], kind: unit[1], said: match[0].trim() });
-    rest = rest.replace(match[0], " ");
-  }
+type Known = Exclude<UnitRead, { is: "none" } | { is: "unknown" }>;
+/** a number with its unit: its value in SI (N/m for a load per length), the number as written, what its unit is, and the words around it */
+type Quantity = { value: number; number: number; unit: Known; before: string; after: string };
+/** a number with no unit; `inWord` where an "in" after it was read as the word */
+type Bare = { number: number; inWord: boolean; before: string; after: string };
+/** The numbers a clause writes with a unit, those it writes bare, and those before a word that is no unit this reads ("200 kg"), each unit
+ * read whole by what follows the number (`lib/load-units.ts`, ADR-0101 amendment 20). */
+function quantitiesIn(clause: string): { withUnit: Quantity[]; bare: Bare[]; unread: { number: number; said: string }[]; rest: string } {
+  const withUnit: Quantity[] = [], bare: Bare[] = [], unread: { number: number; said: string }[] = [];
   // a code's digit (U1, CF2) and a count of edges are no values
-  const bare = [...rest.replace(/\b(?:u|ur|cf|cm)[1-6]\b|\b(?:four|4)\s+(?:edges|sides)\b|\ball (?:six|6)\b/g, " ").matchAll(BARE)].map((m) => numberOf(m[1]));
-  return { withUnit, bare };
+  const text = clause.replace(/(?<!(?:\/|·|\*|\bper)\s*)\b(?:u|ur|cf|cm)[1-6]\b|\b(?:four|4)\s+(?:edges|sides)\b|\ball (?:six|6)\b/g, (code) => " ".repeat(code.length));
+  const numbers = new RegExp(A_NUMBER.source, "g");
+  let rest = "", from = 0; // the clause without its numbers and their units
+  for (let match = numbers.exec(text); match; match = numbers.exec(text)) {
+    const at = match.index + match[0].length, after = text.slice(at);
+    if (/^(?:st|nd|rd|th)\b/.test(after)) continue; // "the 2nd edge"
+    const { read, length } = unitAfter(after), number = numberOf(match[0]), before = text.slice(0, match.index);
+    if (read.is === "none") bare.push({ number, inWord: read.inWord ?? false, before, after: after.slice(length) });
+    else if (read.is === "unknown") unread.push({ number, said: read.said });
+    else withUnit.push({ value: number * read.si, number, unit: read, before, after: after.slice(length) });
+    rest += `${text.slice(from, match.index)} `;
+    numbers.lastIndex = from = at + length;
+  }
+  return { withUnit, bare, unread, rest: rest + text.slice(from) };
+}
+
+// ---- a load per length and a unit this page does not read (ADR-0101 amendment 20)
+/** The words of a load on part of an edge, or one that changes along it, which this page does not make. */
+const NOT_ALL_ALONG = /\b(?:half|thirds?|quarters?|part(?:ly|ial|ially)?|portion|segment|stretch of|middle|cent(?:re|er|ral)|first|last|between|varying|varies|tapered|tapering|triangular|linearly|parabolic|sin(?:e|usoidal|usoidally)|peak|maximum at)\b|\bover\s+(?=\d)|\bfrom\s+(?=[-+−]?\d)/;
+const LOADS_OR_MOVES = /\b(?:pull|push|press|load|force|pressure|suction|tension|tensile|compress|stretch|mov(?:e|ing)|displac|rotat|turn|apply|applied|put|cf[1-3]\b)/;
+/** A mass in kg, by its unit: said back as the force it weighs, never taken as one. */
+const MASS: Record<string, number> = { kg: 1, kgs: 1, kilo: 1, kilos: 1, kilogram: 1, kilograms: 1, kilogramme: 1, kilogrammes: 1, tonne: 1000, tonnes: 1000, t: 1000 };
+const GRAVITY = 9.80665;
+/** Whether the words after a number look like a unit, not a word of the sentence ("2 kg", "3 kn/s", "5 tons", against "300 long"). */
+const looksAUnit = (said: string): boolean => /[^a-z\s]|\bper\b|\b(?:a|for each|on each|every|each)\b/.test(said) || said.length <= 3
+  || Object.hasOwn(MASS, said) || /^(?:tons?|tonnes?|stones?|ounces?|dynes?|mils?|thous?|microns?|feet|yards?|turns?|mrad|grads?|milli[a-z]+|micro[a-z]+|kips?|pounds?|grams?|slugs?)$/.test(said);
+const AS_TYPED: [RegExp, string][] = [[/millipascal/g, "mPa"], [/millinewton/g, "mN"], [/meganewton/g, "MN"], [/\bkn\b/g, "kN"], [/\bn\b/g, "N"], [/\bmpa\b/g, "MPa"], [/\bkpa\b/g, "kPa"], [/\bpa\b/g, "Pa"]];
+const asTyped = (said: string) => AS_TYPED.reduce((text, [from, to]) => text.replace(from, to), said);
+
+/** What a number with no unit is, by the words of its clause; "asked" when it can be a distance as well as a force. A clause that says to move
+ * or stretch by an amount is no force, and a number before "in tension" is one only right after the word force or load. */
+function bareKind(clause: string, { inWord, before }: Bare): "stress" | "moment" | "force" | "length" | "angle" | "asked" | null {
+  const says = (pattern: RegExp) => pattern.test(clause);
+  if (says(/\bpressure\b/)) return "stress";
+  if (says(/\b(?:moment|torque)\b/)) return "moment";
+  const named = /(?<!\bdisplacement )\b(?:force|loads?)(?: (?:of|to|is|at|equal to)| ?[=:])?\s*$/.test(before);
+  const force = says(/(?<!\bdisplacement )\b(?:force|loads?)\b/), sense = says(/\b(?:tension|compression)\b/);
+  if (named) return "force";
+  if (says(/\b(?:displace(?:ment|d|s)?|mov(?:e|es|ed|ing))\b/)) return force ? "asked" : "length";
+  if (says(/\bstretch(?:es|ed|ing)?\b/)) return force || (sense && !inWord) ? "asked" : inWord ? "length" : null;
+  if (force || sense) return inWord ? "asked" : "force";
+  if (says(/\b(?:rotat(?:e|ed|ion))\b/)) return "angle";
+  return inWord && LOADS_OR_MOVES.test(clause) && !says(/\bturn/) ? "asked" : null;
 }
 
 /** The direction a clause gives a force or a move, and its sign: an axis written ("in x", "along -y", "CF2", "U1"), down or up (z), or
@@ -167,13 +197,32 @@ function heldIn(clause: string, region: string, kind: "edge" | "area"): number[]
   return [1, 2, 3];
 }
 
+type Labels = ReturnType<typeof unitLabels>;
+/** The length of a straight edge in the plate's own unit; null for a region that has no one length, or a plate with no size yet. The left and
+ * right edges run along the plate's length (y), the top and bottom ones along its width (x). */
+function edgeLength(region: string, form: StudioForm): number | null {
+  const normal = EDGE_NORMAL[region];
+  const size = normal ? Number((normal[0] === 1 ? form.length : form.width) || NaN) : NaN;
+  return Number.isFinite(size) && size > 0 ? size : null;
+}
+/** How a load per length became the total, for the line that says the load: "2 kN/cm on 250 mm = 50 kN in total". The total is said in the
+ * unit written when it is of the plate's own system, else in the plate's. It is the total the plate keeps, so the line says that too (the
+ * API's `line_working` says the same words). */
+function lineWorking(line: Quantity, length: number, total: number, labels: Labels): string {
+  const said = line.unit.is === "per length" ? line.unit.force : { si: 1, label: labels.force };
+  const own = (labels.force === "lbf") === ["lbf", "kip"].includes(said.label);
+  const shown = own ? `${written(Math.abs(total) * IN_SI[labels.force] / said.si)} ${said.label}` : `${written(Math.abs(total))} ${labels.force}`;
+  return `${written(Math.abs(line.number))} ${line.unit.label} on ${written(length)} ${labels.length} = ${shown} in total, kept as it is if the plate's size changes later`;
+}
+const perLengthAsked = (value: string, labels: Labels) => `${value} is written as a load per length without both its units: write it in ${labels.force === "lbf" ? "lbf/in" : "N/mm or kN/m"}, or give the total force.`;
+
 const holdLine = (region: string, dofs: number[]) => heldWords(region, dofs, dofs.map((d) => DOF_WORDS[d] ?? `direction ${d}`));
 const CLAUSES = new RegExp(String.raw`\s*(?:;|\.(?=\s|$)|,?\s+then\s+|,?\s+and\s+(?=(?:also\s+|then\s+)?(?:fix|clamp|pin|hold|apply|add|put|remove|delete|free|release|clear|load|pull|push|press|move|set|make|simply|[-+−]?\d))`
   + String.raw`|,\s*(?=(?:fix|clamp|pin|hold|apply|add|put|remove|delete|free|release|clear|load|pull|push|press|move|set|make|(?<!\d,)[-+−]?\d)))\s*`, "i"); // never inside "1,200"
 
 const JOINED = new RegExp(String.raw`\b(?:all|every|each|both|four|4)\b|\bperimeter\b|\btabs\b|\b(?:${SIDES.join("|")})(?:\s*(?:,|and|&|\+)\s*(?:the\s+)?(?:${SIDES.join("|")}))+\s+(?:edges|sides)\b`);
 const ACTS = (part: string): boolean => REMOVES.test(part) || HOLDS.test(part) || NAMED.some(([pattern]) => pattern.test(part))
-  || CODES.some(([pattern]) => pattern.test(part)) || /\bcf[1-3]\b/.test(part) || new RegExp(QUANTITY.source).test(part);
+  || CODES.some(([pattern]) => pattern.test(part)) || /\bcf[1-3]\b/.test(part) || quantitiesIn(part).withUnit.length + quantitiesIn(part).unread.length > 0;
 /** A clause that joins two changes, each on a region of its own, by "and" or a comma ("encastre the left edge and CF2 = 500 N on the right
  * edge"), as its parts; "fix the left and right edges" is one change on two regions and stays whole. */
 function parts(clause: string, options: Option[], here: string[]): string[] {
@@ -193,7 +242,7 @@ function parts(clause: string, options: Option[], here: string[]): string[] {
  * region is held in is noted, not made.
  */
 export function readPlateEdit(text: string, form: StudioForm, current: PlateLists, here: string[] = []): PlateEdit | null {
-  const message = plain(text);
+  const message = plain(wholeUnits(text));
   if (!message || NOT_AN_EDIT.test(message)) return null;
   const options = regionOptions(form, current);
   const kindOf = (name: string) => options.find((o) => o.name === name)?.kind ?? "edge";
@@ -232,13 +281,58 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
       continue;
     }
 
-    const { withUnit, bare } = quantitiesIn(clause);
-    if (withUnit.length + bare.length > 1) return null; // two values in one clause: which is which is not this reader's to guess
-    const quantity = withUnit[0] ?? null;
+    const { withUnit, bare, unread, rest } = quantitiesIn(clause);
     const says = (pattern: RegExp) => pattern.test(clause);
-    const kind = quantity?.kind
-      ?? (bare.length ? (says(/\bpressure\b/) ? "stress" : says(/\b(?:moment|torque)\b/) ? "moment" : says(/\b(?:force|load|tension|compression)\b/) ? "force"
-        : says(/\b(?:displace(?:ment|d)?|move[sd]?)\b/) ? "length" : says(/\b(?:rotat(?:e|ed|ion))\b/) ? "angle" : null) : null);
+    const line = withUnit.find((q) => q.unit.is === "per length");
+    // a load per length on part of an edge, or one that changes along it, is asked about: the page spreads a force over the whole edge
+    if (line && regions.length && says(NOT_ALL_ALONG)) {
+      notes.push(`${written(line.number)} ${line.unit.label} on part of an edge, or changing along it, is not a load this page takes: a force is spread evenly over the whole edge. Give the load for the whole edge.`);
+      continue;
+    }
+    // and so is one said with any word this page does not know: "near the corner", "except at the ends"
+    const strange = line && regions.length ? notWholeEdge(rest).filter((w) => !SIDES.some((side) => oneSlip(w, side))) : [];
+    if (line && strange.length && withUnit.length + bare.length + unread.length === 1) {
+      notes.push(`${written(line.number)} ${line.unit.label} would be spread evenly over the whole edge, and ${strange.map((w) => `"${w}"`).join(", ")} may mean another load: say it again for the whole edge, or give the total force.`);
+      continue;
+    }
+    if (withUnit.length + bare.length + unread.length > 1) return null; // two values in one clause: which is which is not this reader's to guess
+    if (unread.length) { // a unit this page does not read is asked about, never taken in the page's own
+      const { number, said } = unread[0];
+      if (!looksAUnit(said) || !says(LOADS_OR_MOVES) || (!regions.length && !says(/\bpressure\b/))) return null;
+      const value = `${written(number)} ${asTyped(said)}`;
+      notes.push(Object.hasOwn(MASS, said)
+        ? `${value} is a mass, not a force. It weighs ${written(Number((Math.abs(number) * MASS[said] * GRAVITY / IN_SI[labels.force]).toPrecision(6)))} ${labels.force}: say that force if it is the one you mean.`
+        : perLengthSaid(rest) || /\b(?:length|width)\b/.test(said) ? perLengthAsked(value, labels)
+        : says(/\b(?:rotat|turn)/) ? `${value} is not a turn this page reads: give the angle in degrees or radians.`
+        : says(/\b(?:mov(?:e|ing)|displac)/) ? `${value} is not a distance this page reads: give the move in mm, cm, m or in.`
+        : says(/\bpressure\b/) || (regions.length > 0 && regions.every((region) => kindOf(region) === "area")) ? `${value} is not a pressure this page reads: give it in ${labels.stress === "psi" ? "psi or ksi" : `${labels.stress} or kPa`}, or as a force over an area such as kN/m².`
+        : `${value} is not a load this page reads: give a total force, such as ${labels.force === "lbf" ? "500 lbf" : "2 kN"}, or a load per length, such as ${labels.force === "lbf" ? "20 lbf/in" : "2 kN/cm"}.`);
+      continue;
+    }
+    const quantity = withUnit[0] ?? null;
+    const alone = bare[0] ?? null;
+    const kind = quantity ? (quantity.unit.is === "per length" ? "force" : quantity.unit.is === "force" && /\b(?:moment|torque)\s*(?:of|is|=|:|to)?\s*$/.test(quantity.before) ? "moment" : quantity.unit.is) : alone ? bareKind(clause, alone) : null;
+    if (alone && regions.length && (kind === "asked" || (kind === "length" && alone.inWord && labels.length !== "in"))) {
+      const n = written(alone.number);
+      notes.push(kind === "asked" ? `Is ${n} a distance or a force? Write it with its unit, such as "${n} ${labels.length === "in" ? "inches" : `${labels.length}", "${n} inches`}" or "a force of ${n} ${labels.force}".`
+        : `Is that ${n} inches, or ${n} ${labels.length}? Write "${n} inches" or "${n} ${labels.length}".`);
+      continue;
+    }
+    if (kind === "asked") return null;
+    // on a region it names, the words and the unit must be of one quantity: "a line load of 40 N" is no total, "a pressure of 40 N" no pressure
+    if (regions.length && kind === "force" && !line && perLengthSaid(rest)) {
+      notes.push(perLengthAsked(`${written(quantity?.number ?? alone!.number)}${quantity ? ` ${quantity.unit.label}` : ""}`, labels));
+      continue;
+    }
+    if (regions.length && kind === "force" && quantity && says(/\bpressure\b/) && (/\bpressure(?: loads?)?(?: (?:of|to|is|at))?\s*$/.test(quantity.before) || !says(/\b(?:forces?|loads?|resultant|total)\b/))) {
+      notes.push(`${written(quantity.number)} ${quantity.unit.label} is ${line ? "a load per length" : "a force"}, not a pressure: give a force over an area, such as ${labels.stress} or kN/m², or say it is a ${line ? "load per length" : "total force"}.`);
+      continue;
+    }
+    if (regions.length && kind === "length" && quantity && (!["mm", "cm", "m", "in"].includes(quantity.unit.label) || (says(/\b(?:force|load) of\b/) && !says(/\b(?:mov(?:e|ed|es|ing)|displac)/)))) {
+      notes.push(["mm", "cm", "m", "in"].includes(quantity.unit.label) ? `${written(quantity.number)} ${quantity.unit.label} is a distance, not a force: say which you mean.`
+        : `${written(quantity.number)} ${quantity.unit.label} is not a distance this page reads: give the move in mm, cm, m or in.`);
+      continue;
+    }
     if (bare.length && !kind) return null;
 
     if (kind) {
@@ -251,7 +345,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
         const sign = says(/\b(?:suction|vacuum|from below|from underneath|upward|upwards)\b/) ? -1 : 1;
         // a sine over the area, its value at the middle (ADR-0054 amendment 2), only when the clause says so; otherwise uniform
         const sine = says(/\bsin(?:e|es|usoid|usoidal|usoidally)?\b/);
-        const value = amount !== null ? Number(inRow(amount, labels.stress)) : bare[0];
+        const value = amount !== null ? Number(inRow(amount, labels.stress)) : alone!.number;
         if (!value) return null;
         const pressure = written(sign * value);
         for (const region of targets) {
@@ -266,12 +360,37 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
       if (!regions.length) return null;
       // ---- a force, the total over its region
       if (kind === "force") {
-        const value = amount !== null ? Number(inRow(amount, labels.force)) : bare[0];
-        if (!value) return null;
+        if (!line && !(amount !== null ? amount : alone!.number)) return null;
         for (const region of regions) {
+          // a load per length is made the total here, by the length of its own edge, and the line says so; with no length to use it is asked
+          const along_ = line ? edgeLength(region, form) : null;
+          if (line && along_ === null) {
+            notes.push(EDGE_NORMAL[region] ? `${written(line.number)} ${line.unit.label} is a load per length, and the plate has no ${EDGE_NORMAL[region][0] === 1 ? "length" : "width"} yet: set it first, or give the total force.`
+              : `${written(line.number)} ${line.unit.label} is a load per length, and ${region} has no one length to multiply it by: give the total force on it.`);
+            continue;
+          }
+          const value = amount !== null ? Number(inRow(line ? amount * along_! * IN_SI[labels.length] : amount, labels.force)) : alone!.number;
+          if (!value) return null;
           const direction = directionIn(clause, region, false);
           if (direction === null) return null;
           if ("problem" in direction) { notes.push(direction.problem); continue; }
+          const given = quantity ?? alone!, said = `${written(given.number)}${quantity ? ` ${quantity.unit.label}` : ""}`;
+          // "2 kN each in" is a push inward on each of two edges; with one edge, or a pull, the "in" may be inches
+          const inward = eachIn(given.after);
+          if (inward && (regions.length < 2 || direction.sense === "tension")) {
+            notes.push(`Is ${said} each in the total on each edge, or a load for each inch? Say "${said} on each edge" or "${said} per inch".`);
+            break;
+          }
+          const part = line ? null : partOfRegion(rest);
+          if (part) {
+            notes.push(`Is ${said} the total on the whole of ${region}? "${part}" may mean a part of it, or a load that changes along it, and a force here is spread evenly over the whole ${kindOf(region) === "edge" ? "edge" : "area"}. If it is, say "a total force of ${said}${quantity ? "" : ` ${labels.force}`} on the whole ${kindOf(region) === "edge" ? "edge" : "area"}".`);
+            continue;
+          }
+          const unclear = line ? null : notPlainlyTotal(rest, given.before, given.after);
+          if (unclear) {
+            notes.push(`Is ${said} the total force on ${region}? "${unclear}" is not clear here. Say "a total force of ${said}${quantity ? "" : ` ${labels.force}`}", or give a load per length with both its units, such as ${labels.force === "lbf" ? "20 lbf/in" : "2 kN/cm"}.`);
+            continue;
+          }
           const total = written(direction.sense ? Math.abs(value) * direction.sign : value * direction.sign);
           const along = dofWord(direction.dof);
           if (lists.supports.some((s) => s.region === region && !s.value.trim() && s.dofs.includes(direction.dof))) {
@@ -284,13 +403,15 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
           lists = { ...lists, supports: lists.supports.filter((s) => !moves.includes(s)),
             loads: [...lists.loads.filter((l) => !(l.region === region && l.kind === "force" && l.dof === direction.dof)), load] };
           done.push(`${region}: force of ${total} ${labels.force} along ${along}${direction.sense ? ` (${direction.sense})` : ""}`
+            + (line ? `, ${lineWorking(line, along_!, value, labels)}` : "")
+            + (inward ? `, "each in" read as ${direction.sense ? "inward" : "a direction"} on each edge and not per inch` : "")
             + (moves.length ? `, in place of its move of ${moves[moves.length - 1].value.trim()} ${labels.length} along ${along}` : ""));
         }
         tab = tab ?? "loads";
         continue;
       }
       // ---- an edge or a face moved or turned by a set amount: a boundary condition with a value
-      const value = amount !== null ? (kind === "angle" ? amount : Number(inRow(amount, labels.length))) : bare[0];
+      const value = amount !== null ? (kind === "angle" ? amount : Number(inRow(amount, labels.length))) : alone!.number;
       if (!value) return null;
       for (const region of regions) {
         const direction = directionIn(clause, region, kind === "angle");
