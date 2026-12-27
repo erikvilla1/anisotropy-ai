@@ -499,6 +499,15 @@
     }
    ],
    "at_most": true,
+   "wide": {
+    "each": 1.5625,
+    "bolts": [
+     1,
+     1,
+     1,
+     1
+    ]
+   },
    "spread": 1.2064636122267367,
    "shared": "stiffness",
    "stiffness": {

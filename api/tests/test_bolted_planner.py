@@ -512,9 +512,10 @@ def test_the_load_an_open_layout_carries_may_be_a_total_force_told_either_way():
 
 
 def _forced(where: str, *more, width="applied.width") -> tuple[dict, str]:
-    ask = f"Two 4 mm plates lapped by one row of 8 mm bolts 40 mm apart, 600 MPa in shear, carry {where}. Does it hold?"
+    two = where in JOINTS  # the joint's own width is then known, so how many bolts are in it has to be
+    ask = f"Two 4 mm plates lapped by one row of {'two ' if two else ''}8 mm bolts 40 mm apart, 600 MPa in shear, carry {where}. Does it hold?"
     return plan(step("describe", ask.partition(". ")[0], [said("shear", "single"), said("members.all.thickness", "4", "mm"), said("rows.count", "one"), said("bolt.diameter", "8", "mm"), said("layout.pitch", "40", "mm"),
-                                                          said("bolt.shear_strength", "600", "MPa"), said("applied.force", "30", "kN"), said(width, "100", "mm"), *more], True),
+                                                          said("bolt.shear_strength", "600", "MPa"), said("applied.force", "30", "kN"), said(width, "100", "mm"), *([said("rows.all.bolts", "two")] if two else []), *more], True),
                 step("answer", "Does it hold?", question="Does it hold?", asks="failure")), ask
 
 
@@ -524,7 +525,8 @@ JOINTS = ("30 kN, the plates being each 100 mm wide", "30 kN with 2 bolts in eac
 UNCLEAR = ("30 kN on a strip 100 mm wide", "30 kN on a strip of 100 mm", "30 kN/100 mm", "30 kN in each bay of 100 mm", "30 kN on each of the 100 mm bays", "30 kN per bay, a bay being 100 mm", "30 kN on 100 mm of the joint",
            "30 kN on a representative 100 mm width", "30 kN on 100 mm", "30 kN on each 100 mm wide plate", "30 kN, taken on a 100 mm unit width", "30 kN on a 100 mm wide section of plate", "30 kN on a 100 mm wide piece of the skin", "30 kN on a 100 mm length of joint",
            "30 kN on a portion of plate 100 mm wide")
-WIDER = "Make the joint 400 mm wide"
+WIDER = "Make the joint 400 mm wide with 10 bolts in each row"  # a width and a spacing alone leave the number of bolts open (amendment 14)
+WIDE = [said("layout.width", "400", "mm"), said("rows.all.bolts", "10")]
 
 
 @pytest.mark.parametrize("where", [*STRIPS, *JOINTS, *UNCLEAR])
@@ -534,7 +536,7 @@ def test_a_force_with_a_width_is_the_joints_or_each_strips_or_asked_about(where)
     assert first["report"]["at"]["load"] == pytest.approx(300)  # whichever it is, at that width
     line = bp.check_bolted_plan(raw, ask, {}).steps[0]["line"].replace("30.0", "30").split("; ")
     assert ("the load: 30 kN on each 100 mm of width (300 N/mm on the whole joint)" if where in STRIPS else "the load: 30 kN in all" if where in JOINTS else "the load: 30 kN on 100 mm of width") in line
-    change = plan(step("describe", WIDER, [said("layout.width", "400", "mm")]))
+    change = plan(step("describe", WIDER, WIDE))
     after = table_of(change, WIDER, first["table"])
     if where in UNCLEAR:
         assert after["report"] is None and after["question"] == "Can you tell me whether the 30 kN is on the whole joint or on each 100 mm of its width?"
@@ -550,7 +552,7 @@ def test_the_question_is_answered_once(answer, stated, load):
     raw, ask = _forced("30 kN on a strip 100 mm wide")
     first = table_of(raw, ask)["table"]
     whole = f"{WIDER}. {answer}"
-    after = table_of(plan(step("describe", WIDER, [said("layout.width", "400", "mm"), *stated])), whole, first)
+    after = table_of(plan(step("describe", WIDER, [*WIDE, *stated])), whole, first)
     assert after["report"]["at"]["load"] == pytest.approx(load) and "strip" not in after["table"]["applied"]
 
 
@@ -576,7 +578,7 @@ def test_an_answer_that_says_the_force_again_is_an_answer(answer, more, load):
     first = table_of(*_forced("30 kN on a strip 100 mm wide"))["table"]
     ask = f"{WIDER}. {answer}"
     again = [said("applied.force", "30", "kN")] if "30 kN" in answer else []
-    raw = plan(step("describe", WIDER, [*again, said("layout.width", "400", "mm"), *(said("applied.width_is", which) for which in more)]))
+    raw = plan(step("describe", WIDER, [*again, *WIDE, *(said("applied.width_is", which) for which in more)]))
     after = table_of(raw, ask, first)
     if load is None:
         assert after["question"] == WHOSE
