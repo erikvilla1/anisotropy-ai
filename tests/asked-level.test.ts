@@ -196,5 +196,6 @@ test("every page answers a number said with a half at that number, asks where it
     assert.ok(said.lines.some((line) => /^Which load do you mean by “.+”\? Give it in figures/.test(line)), said.lines.join("\n"));
   }
   const joint = heading("joint", `is it still elastic at ${odd}?`);
-  assert.ok(!/^(?:Yes|No)\b/.test(joint.heading) && joint.lines.some((line) => line.startsWith("Not compared at “couple and a half times”: give the load in N/mm")), joint.lines.join("\n"));
+  // the joint's own guard asks first of the words it can't place (ADR-0184 amendment 56)
+  assert.ok(!/^(?:Yes|No)\b/.test(joint.heading) && joint.lines.some((line) => line.startsWith("“couple” and “half” could not be read")), joint.lines.join("\n"));
 });
