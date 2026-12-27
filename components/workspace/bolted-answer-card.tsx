@@ -25,7 +25,7 @@ const valuesFold = ({ table, report, engine_version }: BoltedWorked, read: strin
 ) });
 
 /** How the load was taken, and the values where this card is the only one that lists them. */
-const usedOf = ({ table, report }: BoltedWorked, open: boolean, paths: string[] = []): ValuesUsed => ({ taken: boltedLoadTaken(table, report, variesBy(paths)), values: open ? boltedValues(table, report) : [] });
+const usedOf = ({ table, report }: BoltedWorked, open: boolean, paths: string[] = [], before = paths.length > 0): ValuesUsed => ({ taken: boltedLoadTaken(table, report, variesBy(paths)), values: open ? boltedValues(table, report) : [], before });
 
 const assumedFold = (lines: string[]) => ({ title: "Assumptions", testId: "bolted-assumptions", body: <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul> });
 
@@ -64,7 +64,7 @@ export function BoltedExtraCard({ out, worked, old, read = [], alone = false }: 
       used={usedOf(worked, alone, [out.path])} folds={[valuesFold(worked, [], alone), ...(out.assumptions?.length ? [assumedFold(out.assumptions)] : [])]} />
       : <div className="ac-gap" data-testid="bolted-gap"><p><strong>That size could not be worked out</strong></p>{out.refused ? <p>{out.refused}</p> : null}</div>;
   }
-  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report)} old={old} used={usedOf(worked, alone, ["rows"])} />;
+  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report)} old={old} used={usedOf(worked, alone, ["rows"], false)} />;
   return <BoltedCompareCard compared={out} worked={worked} old={old} alone={alone} />;
 }
 

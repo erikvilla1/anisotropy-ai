@@ -5,7 +5,7 @@
 
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ValuesUsed } from "@/lib/load-taken";
+import { usedTitle, type ValuesUsed } from "@/lib/load-taken";
 import { keepUnits } from "@/lib/number-format";
 import { Figured } from "./answer-steps";
 
@@ -36,7 +36,7 @@ export function AnswerCard({ answers, method, figures, folds, old, actions, used
           {a.rest.length > 4 ? <ul>{a.rest.map((line, n) => <li key={n}>{keepUnits(line)}</li>)}</ul> : a.rest.map((line, n) => <p key={n} className="ac-rest">{keepUnits(line)}</p>)}
         </div>
       ))}
-      {used?.values.length ? <section className="ac-used" aria-label="Values used"><p>Values used</p><dl className="ac-values" data-testid={`${testId}-values`}>{used.values.map((r, n) => <div key={n}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl></section> : null}
+      {used?.values.length ? <section className="ac-used" aria-label={usedTitle(used)}><p>{usedTitle(used)}</p><dl className="ac-values" data-testid={`${testId}-values`}>{used.values.map((r, n) => <div key={n}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl></section> : null}
       <p className="ac-method">{method}</p>
       {figures ? <div className="ac-figs">{figures}</div> : null}
       {folds.map((f) => (

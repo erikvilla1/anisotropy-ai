@@ -8,8 +8,10 @@ import type { JointSaid } from "./joint-chat";
 import { valueRows } from "./joint-card";
 import { shown, unitText } from "./repair";
 
-/** What an answer was worked with, as its card shows it under the answer. */
-export type ValuesUsed = { taken: string | null; values: readonly { is: string; value: string }[] };
+/** What an answer was worked with, as its card shows it under the answer. `before`: the answer tries other values of one of them, so they are the joint's own
+ * and not what every row was worked with. */
+export type ValuesUsed = { taken: string | null; values: readonly { is: string; value: string }[]; before?: boolean };
+export const usedTitle = ({ before }: ValuesUsed): string => (before ? "Your joint's values, before the ones tried here" : "Values used");
 
 type Varies = { load?: boolean; bolts?: boolean };
 const num = (value: unknown): number | null => (typeof value === "number" ? value : null);

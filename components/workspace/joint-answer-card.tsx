@@ -190,7 +190,7 @@ function Values({ joint, engine, read, open }: { joint: JointTable; engine: stri
  * the solver's version. */
 export const jointValuesFold = (joint: JointTable, engine: string, read: string[] = [], open = false) => ({ title: !open ? "Values" : read.length ? "Read from your message" : "Solver", testId: "joint-card-fold-values", body: <Values joint={joint} engine={engine} read={read} open={open} /> });
 /** How the joint's load was taken and, unless another card of the reply lists them, its values. */
-export const jointUsed = (joint: JointTable, report?: JointReport | null, open = true, varies?: Parameters<typeof jointLoadTaken>[2]): ValuesUsed => ({ taken: jointLoadTaken(joint, report, varies), values: open ? valueRows(joint) : [] });
+export const jointUsed = (joint: JointTable, report?: JointReport | null, open = true, varies?: Parameters<typeof jointLoadTaken>[2], before = false): ValuesUsed => ({ taken: jointLoadTaken(joint, report, varies), values: open ? valueRows(joint) : [], before });
 
 function Working({ report, basis }: { report: JointReport; basis: JointBasis }) {
   return <>{report.adhesives.map((a, i) => {

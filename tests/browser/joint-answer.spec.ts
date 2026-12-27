@@ -510,3 +510,19 @@ test("adhesives compared by their stiffness are said to share the strength the j
   expect(bannedIn(await warning.innerText())).toEqual([]);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
+
+test("what would help keeps to its own joint's values, called the joint's own, and drops them once another joint is on the page (ADR-0184 amendment 54)", async ({ page }) => {
+  const { improve } = JSON.parse(readFileSync("tests/fixtures/planner/joint-design.json", "utf-8")), alone = structuredClone(improve);
+  for (const plan of [alone.plan, alone.approved.plan]) plan.steps = plan.steps.filter((s: { tool: string }) => s.tool !== "answer"); // no answer card beside it
+  await play(page, [alone, DOUBLE.stated]);
+  await open(page);
+  await say(page, improve.plan.ask);
+  const card = page.getByTestId("improve-card"), values = card.getByTestId("improve-card-values");
+  await expect(values).toBeVisible();
+  await expect(card.getByLabel("Your joint's values, before the ones tried here")).toBeVisible();
+  await say(page, "Now a double lap instead, both straps of steel.");
+  await expect(page.getByTestId("joint-card-taken")).toBeVisible();
+  await expect(card).toBeVisible();
+  await expect(values).toHaveCount(0); // never the new joint's values under the old answer
+  await expect(card.getByTestId("improve-card-taken")).toHaveCount(0);
+});
