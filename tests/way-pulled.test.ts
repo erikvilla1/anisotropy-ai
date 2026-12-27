@@ -116,3 +116,26 @@ test("the hole the result has, or its having none, is the case solved, and whate
   }
   for (const words of ["Does it hold with the hole?", "Does it fail at the hole?"]) assert.doesNotMatch(ask(words).heading, VERDICT, words); // the example has none
 });
+
+test("two loads in one question are never multiplied, and one counted from the other gets no yes and no no", () => {
+  for (const page of ["results", "plate-results", "bend-settled"]) for (const [words, second] of [["Does it hold at 20 kN? And at half that?", "half that"], ["Does it hold with a force of 20 kN and at half the load?", "half the load"], ["Does it hold at half the load and at 20 kN?", "half the load"],
+    ["Does it hold at 20 kN? Does it hold at half that?", "half that"], ["Does it hold at twice the load? And at twice that?", "twice that"], ["Does it hold at twice the load, then at 1.5 times that?", "1.5 times that"], ["Does it hold at 1.2 times the load and at 120% of that?", "120% of that"],
+    ["Does it hold at twice the load? And at 20% more?", "20% more"]]) {
+    const { heading, lines } = ask(words, page);
+    assert.ok(/^Not compared at /.test(heading) && heading.endsWith(`“${second}”`), `${page} ${words} ${heading}`);
+    assert.match(lines.join(" "), /Which load do you mean by/, words);
+  }
+  // a load that is told, and one level asked of it; and multiples that are all of the load solved
+  assert.match(ask("The load is 12 kN. Does it hold at twice that?").heading, /^No, .* at 12 kN with 2 × the load$/);
+  assert.match(ask("If I pull it with 12 kN, does it hold at half that?").heading, /^Yes, .* at 12 kN with 0\.5 × the load$/);
+  assert.match(ask("Does it hold at half the load and at twice the load?").heading, /^No, .* at 2 × the load$/);
+  assert.match(ask("Does it hold at 12 kN with a factor of 1.2?").heading, /^Yes, .* factor of safety of 1\.2$/);
+  assert.match(ask("Does it hold at half the load I gave?").heading, /^Yes, .* at 0\.5 × the load$/);
+});
+
+test("the hole that was solved may stand first, with its own size, or be said to be open", () => {
+  assert.match(ask("At the hole, does it hold at 2 kN?", "hole-results").heading, /^Yes, .* at 2 kN$/);
+  assert.match(ask("Near the hole, does it fail?", "hole-results").heading, /^Yes, it fails in tension at 1 mm, /);
+  for (const words of ["Does it hold with a hole of 6 mm?", "Does it hold? The hole is open."]) assert.match(ask(words, "hole-results").heading, /^No, it fails in tension at 1 mm, /, words);
+  for (const words of ["Does it hold with a hole of 6 mm at the edge?", "Does it hold with a hole of 8 mm?", "At the hole, 2 kN is put. Does it hold?"]) assert.doesNotMatch(ask(words, "hole-results").heading, VERDICT, words);
+});

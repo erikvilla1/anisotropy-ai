@@ -333,6 +333,44 @@ export function withoutLevel(question: string): string {
 }
 
 /** The level a question names; `times` 1, no quantity and no words where it names none. */
+/** A multiple counted from what was named before it, "half that", "twice as much", "20% more". */
+const FROM_BEFORE = /^(?:\s*(?:of\s+)?(?:that|it|those|this(?!\s+(?:applied\s+|present\s+|same\s+)?(?:loads?|loading|force|pull|push|pressure|displacement)\b))\b|\s*(?:again\s+)?as\s+(?:much|high|big|large|hard)\b(?!\s+(?!(?:loads?|force|pull|and|or|again|as|does|will|is|at|with)\b)[a-z])|\s*(?:more|less|higher|lower|extra)\b)/i;
+/** Where a question begins, and the words by which a second load is joined to a first. */
+const BEGINS = /\b(?:do|does|did|will|would|can|could|is|are|should|shall|may|might|has|have)(?:n['’]t)?\b/i, OPENS_IT = /(?:^|[,:]\s*|\b(?:and|or|but|so|then)\s+)\s*(?:(?:do|does|did|will|would|can|could|is|are|should|shall|may|might|has|have)(?:n['’]t)?\b|holds?\b|fails?\b|breaks?\b|survives?\b|safe\b|ok(?:ay)?\b)/i;
+/** The words of a second load that is counted from a first one, or that stands beside a load in figures, null where the question names one load or
+ * several multiples of the load solved. "Does it hold at 20 kN? And at half that?" and "at twice the load and at 1.5 times that" ask of two loads,
+ * and neither of them is their product. "The load is 12 kN. Does it hold at twice that?" tells one and asks of the other. */
+function secondLoad(text: string): string | null {
+  const times: { at: number; end: number; back: boolean }[] = [];
+  let rest = text;
+  for (let found = oneMultiple(rest); found && !("unread" in found) && times.length < 6; found = oneMultiple(rest)) {
+    const said = text.slice(found.at, found.end), own = /\b(?:that|it|this|as\s+much)\s*$/i.test(said);
+    times.push({ at: found.at, end: found.end, back: own || FROM_BEFORE.test(text.slice(found.end)) });
+    rest = `${rest.slice(0, found.at)}${"¤".repeat(found.end - found.at)}${rest.slice(found.end)}`;
+  }
+  // a share of what was named before is read only with a load after it, "120% of that" not
+  for (const { index, 0: said } of text.matchAll(/(?<![\w.])\d[\d.,]*\s*(?:%|per\s?cent)(?=\s+(?:of\s+)?(?:that|it)\b)/gi)) if (!times.some((one) => one.at < index + said.length && one.end > index)) times.push({ at: index, end: index + said.length, back: true });
+  times.sort((a, b) => a.at - b.at);
+  const words = ({ at, end }: { at: number; end: number }): string => `${text.slice(at, end)}${FROM_BEFORE.exec(text.slice(end))?.[0] ?? /^\s*(?:of\s+)?(?:the\s+)?(?:applied\s+)?load\b/i.exec(text.slice(end))?.[0] ?? ""}`.replace(/\s+/g, " ").trim();
+  const chained = times.find((one, i) => one.back && times.slice(0, i).some((before) => !before.back));
+  if (chained) return words(chained);
+  for (const q of quantitiesIn(text)) for (const one of times) {
+    if (one.at < q.end && one.end > q.at) continue;
+    const first = one.at < q.at, between = first ? text.slice(one.end, q.at) : text.slice(q.end, one.at);
+    if (!/[.?!;,]|\b(?:and|or|then|also|with|at)\b/i.test(between)) continue; // "1.5 times 12 kN", "12 kN doubled": one load
+    const sentence = text.slice(0, q.at).split(/[.?!;](?!\d)/).pop()!;
+    if (first || OPENS_IT.test(sentence) || (/\b(?:and|or|then|also)\b/i.test(between) && !BEGINS.test(between))) return words(one);
+  }
+  return null;
+}
+
+/** A change counted from a load named before it, "at twice the load? And at 20% more?": more than which of them is not said. */
+const MORE_AGAIN = /(?:\b(?:and|or|then|also)\b|[?.;,])\s+(?:(?:and|or|then|also|at|with|by|under|about|even)\s+)*((?:(?:\d[\d.,]*\s*(?:%|per\s?cent)|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?)|half)\s+(?:(?:as\s+much\s+)?again|more|less|higher|lower|extra)))\b(?!\s+(?:than|of|(?:the\s+)?(?:loads?|force|pull)\b))/i;
+function moreAgain(text: string): string | null {
+  const found = MORE_AGAIN.exec(text), before = found ? text.slice(0, found.index) : "";
+  return found && !/\b(?:more|less|higher|lower|extra)\b/i.test(before) && (oneMultiple(before) !== null || quantitiesIn(before).length) ? found[1] : null;
+}
+
 export function askedLevel(question: string): AskedLevel {
   const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
   const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, stated = quantitiesIn(rest);
@@ -340,7 +378,7 @@ export function askedLevel(question: string): AskedLevel {
   const changes = stated.map((q) => changeOfLoad(unitsInFigures(rest), q.at, q.end)), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
   const changed = i < 0 ? null : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
   const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !stated.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
-  const unread = changed ?? factor.unread ?? figures.unread ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : null);
+  const unread = changed ?? factor.unread ?? figures.unread ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found ? moreAgain(rest) ?? secondLoad(changesInFigures(rest)) : null);
   const of = /\bultimate\b(?!\s+(?:strength|stress|tensile))/i.test(rest) ? "ultimate" : /\bproof\b/i.test(rest) ? "proof" : /\blimit\s+loads?\b|\bthe\s+limit\b/i.test(rest) ? "limit" : null;
   const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
