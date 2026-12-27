@@ -589,14 +589,15 @@ def _width_held(data: dict, table: dict, told: set[str]) -> None:
 
 
 def _came_from(table: dict, stated: dict[tuple, dict]) -> None:
-    """How the strengths and the width stated here were worked (`worked` of an entry), kept with the joint until they are stated again."""
+    """How the strengths and the width stated here were worked (`worked` of an entry), kept with the joint until the engineer states them again. A value that code
+    states again, or gives to another part, brings the working it had (`from`): it is not one that the engineer wrote."""
     told = dict(table.get("worked_from") or {})
     for (name, index, key), entry in sorted(stated.items(), key=lambda one: one[0][1] != "all"):
         if key in STRENGTHS or (name, key) == ("layout", "width"):
             for path in [f"members.{side}.{key}" for side in (SIDES if index == "all" else (index,))] if name == "members" else [f"{name}.{key}"]:
                 told.pop(path, None)
-                if entry.get("worked"):
-                    told[path] = str(entry["worked"]).split(" = ")[0]
+                if work := entry.get("worked") or entry.get("from"):
+                    told[path] = str(work).split(" = ")[0]
     if "width" not in (table.get("layout") or {}) or "width_from" in table["layout"]:
         told.pop("layout.width", None)
     if told:
