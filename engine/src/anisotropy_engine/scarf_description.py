@@ -18,8 +18,8 @@ what the cut does when the table is read, so the same facts give one answer whic
 
 import copy
 
-from .joint import FORCE_UNITS, JOINT_CRITERIA, MissingValues, _degrees, _layup, _name, _number, _tidy
-from .scarf import (ADHESIVE_KEYS, DIRECTIONS, KEY_WORDS, PLATE_ONLY, PLY_EXPANSION, PLY_TABLE, SCARF_KEYS, SIDE_KEYS, SLOPES, UNSTATED, WHOLE, Scarf, over, patch_row,
+from .joint import FORCE_UNITS, JOINT_CRITERIA, MissingValues, _degrees, _factor, _layup, _name, _number, _tidy
+from .scarf import (ADHESIVE_KEYS, DIRECTIONS, KEY_WORDS, PLATE_ONLY, PLY_EXPANSION, PLY_TABLE, SAFETY_KEYS, SCARF_KEYS, SIDE_KEYS, SLOPES, UNSTATED, WHOLE, Scarf, over, patch_row,
                     scarf_missing, scarf_report)
 from .units import UNIT_SYSTEMS, to_si, units_of
 
@@ -35,6 +35,7 @@ _TABLES = {
     "temperature": TEMPERATURES,
     "applied": {"load": "N", "stress": "stress", "force": "force", "width": "length", "direction": tuple(DIRECTIONS)},
     "check": {"criterion": JOINT_CRITERIA, "f12_star": "ratio"},
+    "safety": SAFETY_KEYS,
 }
 _TABLES["patch"] = _TABLES["both"] = _TABLES["laminate"]
 # the keys of a table that say one thing in different ways: stating one takes the others off
@@ -43,7 +44,7 @@ ANGLE_UNITS = ("deg", "degree", "degrees", "°")
 _LABELS = {"slope": "slope", "angle": "angle", "length": "length", "length_per_ply": "length for each ply", "depth": "depth", "plies_removed": "plies removed", "f12_star": "F12*",
            **KEY_WORDS}
 _TITLES = {"laminate": "the laminate", "patch": "the patch", "both": "the laminate and the patch", "scarf": "the scarf", "damage": "the damage", "adhesive": "the adhesive",
-           "temperature": "the temperature", "applied": "the load", "check": "the plies' check"}
+           "temperature": "the temperature", "applied": "the load", "check": "the plies' check", "safety": "the safety"}
 
 
 def scarf_path(path: object) -> tuple[str, str] | None:
@@ -96,7 +97,7 @@ def _value(path: str, entry: dict, units: str) -> object:
                 raise ValueError(f"{where} must be a whole number of 1 or more, got {value!r}")
             return value
         if kind == "ratio":
-            return _number(value, where, positive=key == "slope")
+            return _factor(value) if name == "safety" else _number(value, where, positive=key == "slope")
         if value not in kind:
             raise ValueError(f"{where} is one of {', '.join(kind)}, got {value!r}")
         return value
@@ -121,7 +122,7 @@ def _value(path: str, entry: dict, units: str) -> object:
 
 def describe_scarf(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The scarf a description gives, as a new table: each entry a path (`scarf_path`), a value and the unit it was written in. `whole` starts
-    from no scarf, keeping only the units; otherwise what is not stated is kept. A load of 0 takes the load off."""
+    from no scarf, keeping only the units; otherwise what is not stated is kept. A load of 0 takes the load off, a factor of safety of 1 the factor."""
     stated: dict[tuple[str, str], dict] = {}
     for entry in entries:
         path = scarf_path(entry.get("path"))
@@ -155,6 +156,8 @@ def describe_scarf(data: dict | None, entries: list[dict], whole: bool = False) 
         (table.get("temperature") or {}).pop("change", None)
     for name, row in given.items():
         _put(table, name, row)
+    if (table.get("safety") or {}).get("factor") == 1:
+        table.pop("safety")  # none
     return {name: row for name, row in table.items() if row not in ({}, [])}
 
 
@@ -284,6 +287,9 @@ def scarf_words(table: dict, entries: list[dict]) -> list[str]:
             other = typed and typed.get("unit") and typed["unit"] != (system["N"][1] if typed["path"] != "applied.stress" else system["stress"][1])
             parts["applied"] = [f"the load: {f'{typed["value"]:g} {typed["unit"]} (' if other and now else ''}{now or f'none stated, in {held.get("direction", "tension")}'}{')' if other and now else ''}"]
             continue
+        if name == "safety":
+            parts["safety"] = [f"a factor of safety of {table['safety']['factor']:.6g} on the load" if table.get("safety") else "no factor of safety"]
+            continue
         label, own = _LABELS.get(key, key.replace("_", " ")), unit
         if key == "find":
             said = "length to be found from the load"
@@ -298,7 +304,7 @@ def scarf_words(table: dict, entries: list[dict]) -> list[str]:
         else:
             said = f"{label} {str(value).replace('_', ' ') if kind != 'layup' else value}"
         parts.setdefault(_TITLES[name], []).append(said)
-    return [values[0] if title in ("units", "applied") else f"{title}: {', '.join(values)}" for title, values in parts.items()]
+    return [values[0] if title in ("units", "applied", "safety") else f"{title}: {', '.join(values)}" for title, values in parts.items()]
 
 
 def compare_scarf(data: dict, path: str, values: list, unit: str | None = None) -> dict:
@@ -321,7 +327,7 @@ def compare_scarf(data: dict, path: str, values: list, unit: str | None = None) 
             continue
         rows.append({"value": value, "direction": report["direction"], "length": report["shape"]["length"], "slope": report["shape"]["slope"], "found": report["shape"]["found"], "strength": report["strength"],
                      "bond": report["bond"], "needed": report["lengths"].get("whole"),
-                     "assumptions": report["assumptions"], "not_checked": report["not_checked"]})
+                     "assumptions": report["assumptions"], "not_checked": report["not_checked"], **({"safety": report["safety"]} if "safety" in report else {})})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])
     return {"path": path, "unit": unit, "rows": rows}

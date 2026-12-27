@@ -16,6 +16,7 @@ the scarf length a load needs. The bond is the lap along a taper of `repair/tape
     [temperature] change, or cure and service             # what the bond has cooled by, stated below zero, or the two temperatures
     [applied]     load (per unit width) or stress (over the laminate's whole thickness); pushed below zero
                   direction: tension (when not stated) or compression, where no load is
+    [safety]      factor (optional)                      # the factor of safety asked for, on the load alone: 1.5 is one and a half times the load; 1 when not stated
     [check]       criterion: max_stress (when not stated), tsai_hill or tsai_wu with its f12_star
 
 The repair is cut along the load. Its patch, the outer adherend, has its feather edge at x = 0 on the top face, and grows down the slope as the
@@ -40,6 +41,10 @@ puts the same plies back has none against it, at any depth. Each ply's own stres
 The needed length is the shortest that carries the load, searched up from the length its bond would need if it were strained to its
 strength everywhere, since with unlike adherends or a temperature change the load does not grow evenly with the length.
 
+Factor of safety. It is on the load alone, by the bonded joint's rule (`joint.factored`): what the repair carries is divided by it, and a needed
+length is the one that carries the load times it. No stress, strain or temperature change is multiplied, and what the repair carries, what
+fails first and the bond along the scarf at the load stated are given without it.
+
 Not covered, and named in the answer: the pull across the bond, whose average (P / t) sin^2 is given; bending of a part-depth repair;
 cover plies; moisture; fatigue; plies that part; a round scarf in a wide panel, where load goes round the patch; buckling where it is pushed.
 """
@@ -51,7 +56,7 @@ from functools import cached_property
 import numpy as np
 
 from .failure import check_criterion, scaled_strength_ratios
-from .joint import JOINT_CRITERIA, MAX_EXPANSION, MAX_PLASTIC_STRAIN, PLY_ELASTIC, PLY_STRENGTHS, PLY_TOLERANCE, MissingValues, _layup, _name, _number, _table
+from .joint import JOINT_CRITERIA, MAX_EXPANSION, MAX_PLASTIC_STRAIN, PLY_ELASTIC, PLY_STRENGTHS, PLY_TOLERANCE, SAFETY_KEYS, MissingValues, _factor, _layup, _name, _number, _table, _tidy, factored
 from .lamina import Lamina, ThermalExpansion
 from .lamina import Strengths as PlyStrengths
 from .laminate import Ply, abd_matrices
@@ -62,7 +67,7 @@ from .rotation import stress_transformation, transformed_reduced_stiffness
 from .thermal import thermal_resultants
 from .units import UNIT_SYSTEMS
 
-TOP_KEYS = {"units", "both", "laminate", "patch", "scarf", "damage", "adhesive", "temperature", "applied", "check"}
+TOP_KEYS = {"units", "both", "laminate", "patch", "scarf", "damage", "adhesive", "temperature", "applied", "check", "safety"}
 PLATE_KEYS = {"modulus": "modulus", "thickness": "length", "tension_strength": "stress", "compression_strength": "stress"}
 PLY_EXPANSION = {"alpha1": "alpha", "alpha2": "alpha"}
 PLY_TABLE = {"layup": None, "ply_thickness": "length", **PLY_ELASTIC, **PLY_STRENGTHS, **PLY_EXPANSION, "library": None, "dataset": None}
@@ -266,6 +271,7 @@ class Scarf:
         missing = scarf_missing(data)
         if missing:
             raise MissingValues(f"The scarf is missing: {'; '.join(missing)}", missing)
+        self.factor = _factor(row("safety", "The factor of safety", SAFETY_KEYS).get("factor", 1.0))
         self.units = data["units"]
         self.system = system = UNIT_SYSTEMS[self.units]
         si = lambda value, kind, words, positive=True: _number(value, words, positive) * system[kind][0]  # noqa: E731
@@ -592,16 +598,21 @@ class Scarf:
         takes = self._ply_strains("laminate", 0.0, self._stations[0][1], fibres)[self.sign] if self.laminate.plied else self._checks["laminate", False][0][self.sign]
         return None if takes is None else takes[0] * self._stations[0][0][1]
 
+    @property
+    def needs(self) -> float | None:
+        """The load (N/m, in size) the repair has to carry: the one stated times the factor of safety."""
+        return None if self.load is None else abs(self.load) * self.factor
+
     @cached_property
     def lengths(self) -> dict[str, float | None]:
-        """The shortest scarf that carries the load with nothing at its strength (`whole`), that its bond alone carries it with (`failure`),
+        """The shortest scarf that carries the load, times the factor of safety, with nothing at its strength (`whole`), that its bond alone carries it with (`failure`),
         or with the bond elastic (`elastic`), and the one from which an adherend reaches its strength before the bond fails (`adherend`), or
         its fibres do (`fibres`): in m, None where it is not asked, cannot be worked, or no length up to the longest looked at does it."""
         out = dict.fromkeys(("whole", "failure", "elastic", "adherend", "fibres"))
         if not self.strong:
             return out
         if self.load is not None:
-            load = abs(self.load)
+            load = self.needs
             if self.yields:
                 out["failure"] = self._shortest(lambda length: abs(self.last(length).load_n_per_m) / load - 1, load)
             out["elastic"] = self._shortest(lambda length: abs(self.lap(length).elastic_limit(self.sign)) / load - 1, load)
@@ -615,8 +626,8 @@ class Scarf:
         return out
 
     def _spare(self, length_m: float) -> float:
-        """What a scarf of a length has over the load by whatever is nearest its strength, as a share."""
-        load, last = abs(self.load), self.last(length_m)
+        """What a scarf of a length has over the load, times the factor of safety, by whatever is nearest its strength, as a share."""
+        load, last = self.needs, self.last(length_m)
         spare = abs(last.load_n_per_m) / load - 1
         if spare < 0:
             return spare
@@ -642,7 +653,8 @@ def _unheld(scarf: Scarf) -> list[str]:
 
 
 def _not_checked(scarf: Scarf) -> list[str]:
-    out = [NO_FACTOR] + ([ABOVE_TESTS] if scarf.strong else []) + ["the pull across the bond, whose average is given"]
+    out = [NO_FACTOR] if scarf.factor == 1 else [] if scarf.strong else [f"the factor of safety of {scarf.factor:.6g}: it is on the load the repair carries, which is not worked"]
+    out += ([ABOVE_TESTS] if scarf.strong else []) + ["the pull across the bond, whose average is given"]
     out += [f"{SIDE_WORDS[side]}'s own strength, which is not stated" for side in _unheld(scarf)]
     if not scarf.strong:
         out.append("the load the repair carries: the adhesive's shear strength is not stated")
@@ -674,6 +686,8 @@ def _assumptions(scarf: Scarf) -> list[str]:
     if not math.isclose(scarf.patch.thickness_m, scarf.depth_m, rel_tol=1e-6):
         length, unit = scarf.system["length"]
         out.append(f"The patch is {scarf.patch.thickness_m / length:.4g} {unit} thick in a cut {scarf.depth_m / length:.4g} {unit} deep, so it is not flush.")
+    if scarf.factor > 1 and scarf.strong:
+        out.append(f"The factor of safety of {scarf.factor:.6g} is on the load alone: the shear along the bond is at the load stated, and what each part gives out at is without it.")
     if not scarf.full:
         out.append("The load stays in line: a part-depth patch does not bend the laminate under it.")
     if scarf.yields and any(own.plied for own in scarf.sides.values()):
@@ -691,7 +705,9 @@ def _assumptions(scarf: Scarf) -> list[str]:
 def scarf_report(scarf: Scarf) -> dict:
     """The answer in the scarf's own units: its shape, the load it carries and what fails first (`strength`), the bond's two loads, each
     adherend's, the needed lengths, the bond along the scarf at the load stated (or, where none is or the bond does not reach it, at the
-    last load followed), and what was assumed and left out. Loads are in size, `direction` saying which way."""
+    last load followed), and what was assumed and left out. Loads are in size, `direction` saying which way. With a factor of safety stated,
+    `safety` gives it and the load it asks for, `strength` and each of the bond's two loads (`bond.safety`) are held against it as `joint.factored`
+    does, and the needed lengths carry it; every other number is without it."""
     system = scarf.system
     length, force, stress = (system[kind][0] for kind in ("length", "N", "stress"))
     found = {key: None if value is None else {"length": value / length, "slope": value / scarf.depth_m, "angle": math.degrees(math.atan(scarf.depth_m / value)),
@@ -712,6 +728,8 @@ def scarf_report(scarf: Scarf) -> dict:
         "lengths": found, "strength": None, "bond": None, "adherends": {}, "along": None, "pull_across": None,
         "assumptions": _assumptions(scarf), "not_checked": _not_checked(scarf),
     }
+    if scarf.factor > 1:
+        out["safety"] = {"factor": scarf.factor, **({} if load is None else {"load": out["load"], "needs": _tidy(scarf.needs / force)})}
     if at is None:
         return out
     lap, unheld = scarf.lap(at), _unheld(scarf)
@@ -743,6 +761,12 @@ def scarf_report(scarf: Scarf) -> dict:
                            "of_undamaged": None if whole is None else least / whole, "reserve": None if load is None else least / load,
                            # a strength below the load says no; one above it says yes only where every side's strength was checked
                            "holds": None if load is None else False if least < load * (1 - 1e-6) else True if not unheld else None}
+        if scarf.factor > 1:
+            against = lambda value: factored(value / force, out["load"], scarf.factor)  # noqa: E731
+            out["strength"] |= against(least)
+            if out["strength"].get("kept") and unheld:
+                out["strength"]["kept"] = None  # as `holds`: a side's strength was not checked
+            out["bond"]["safety"] = {"limit": against(size(limit)), **({} if bond is None else {"failure": against(size(bond))})}
         state = last if load is None or load > size(last) else lap.at_load(scarf.load)
     else:
         state = lap.elastic(scarf.load)
