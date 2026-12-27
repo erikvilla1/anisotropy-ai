@@ -154,6 +154,18 @@ test("a load beside a multiple is one load only in a closed list of forms, where
   for (const [words, heading] of one) assert.match(ask(words, "results").heading, heading, words);
 });
 
+test("a margin asked for is no level of the load: the page asks which factor of safety is meant (register VR-958)", () => {
+  for (const words of ["Does it hold at twice the load with a 1.5x margin?", "Does it hold at twice the load with a 1.5x margin of safety?", "Does it hold with at least 1.5x margin at twice the load?", "Does it hold at twice the load with a margin of 1.5x?", "Does it hold at twice the load with a 1.5 load factor?", "Does it hold at twice the load with a double margin?",
+    "Does it hold at 2x? And with a 50% margin?", "Does it hold at 2x by 1.5x?"]) {
+    const { heading, lines } = ask(words, "bend-settled");
+    assert.match(heading, /^Not compared at /, words); assert.match(lines.join(" "), /Which (?:factor of safety|load) do you mean by/, words);
+  }
+  for (const words of ["Does it hold at twice the load with a reserve of 50%?", "Does it hold at twice the load with 50% in hand?"]) assert.doesNotMatch(ask(words, "bend-settled").heading, VERDICT, words);
+  assert.match(ask("Does it hold at twice the load with a 1.5x safety factor?", "bend-settled").heading, /^No, .* at 2 × the load and a factor of safety of 1\.5$/);
+  assert.match(ask("Does it hold if I raise the load by 50%?", "bend-settled").heading, /^Yes, .* at 1\.5 × the load$/);
+  assert.match(ask("Does it hold at twice the load, and with what margin?", "bend-settled").heading, /^Yes, .* at 2 × the load$/);
+});
+
 test("the hole that was solved may stand first, with its own size, or be said to be open", () => {
   assert.match(ask("At the hole, does it hold at 2 kN?", "hole-results").heading, /^Yes, .* at 2 kN$/);
   assert.match(ask("Near the hole, does it fail?", "hole-results").heading, /^Yes, it fails in tension at 1 mm, /);

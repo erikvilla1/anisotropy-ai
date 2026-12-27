@@ -426,6 +426,22 @@ function moreAgain(text: string): string | null {
   return found && !/\b(?:more|less|higher|lower|extra)\b/i.test(before) && (oneMultiple(before) !== null || quantitiesIn(before).length) ? found[1] : null;
 }
 
+/** A number that belongs to a word of margin, "a 1.5x margin", "a reserve of 50%", "at least 50% headroom": how much strength is asked to be left,
+ * and no level of the load. Which factor of safety it comes to is not said, a margin of 0.5 or a factor of 0.5, so the page asks. */
+const MARGIN_WORD = String.raw`(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?|safety|in\s+hand|(?:to\s+)?spare|left|overload\s+capacity)`;
+const AN_AMOUNT = String.raw`(?:(?<![\w./,^-])(?:${NUMBER_SOURCE}|${WORDED_SOURCE}|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?)|one|two|three|four|five|ten)(?:\s*(?:%|per\s?cent\b|times\b|[x×](?![\w])|-?fold\b))?|\b(?:half|twice|double|triple|quadruple|two-?fold|three-?fold|a\s+(?:half|third|quarter)))`;
+const A_MARGIN = new RegExp(String.raw`${AN_AMOUNT}(?:\s+as)?(?:\s+the)?(?:[\s(-]+(?!(?:the|an?|what|which|how|is|are|does|do|will|with|at|and|or|for|by|its|that|this|if|when|to|in|on|of|from|than|plies|ply|mm|kn|n|mpa)\b)[a-z]+\)?){0,3}?[\s-]+${MARGIN_WORD}\b(?!\s+(?:side|edge|end|wall|ply|hand))|\b(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?)(?:\s+(?:of|for)\s+safety)?[\s(:=]+(?:(?:of|is|be|being|at\s+least|at\s+minimum|no\s+less\s+than|not\s+less\s+than|not\s+below|more\s+than|above|over|about|around|roughly|minimum|equal\s+to|a|an|up\s+to|that\s+is)\s+)*${AN_AMOUNT}(?!\s*(?:(?:of|the|this|that|its|applied)\s+)*${LOAD})`, "i");
+/** "Does it hold at 2x by 1.5x?": by how much it holds, where nothing in the sentence is changed by it. */
+const BY_AMOUNT = new RegExp(String.raw`\bby\s+(?:(?:at\s+least|about|around|over|more\s+than|a\s+factor\s+of|an?)\s+)*${AN_AMOUNT}(?!\s*(?:mm|k?n)\b)`, "i");
+const IS_CHANGED = new RegExp(String.raw`\b(?:${CHANGED}|up|down|off|go(?:es|ing)?|multipl\w+|scal(?:e|es|ed|ing)|chang\w+|boost\w*|bump\w*|exceed\w*|overload\w*|more|less|higher|lower|greater|bigger|larger|smaller|divid\w+|factored|widen\w*|thicken\w*|grow\w*|shrink\w*|push\w*|add\w*|extend\w*)\b`, "i");
+const BEARS = /\b(?:take|carry|withstand|resist|bear|stand|support|break|crack|enough|suffic\w+|ok|good|sound)\b/i;
+function marginAsked(text: string): string | null {
+  if (!HOLDING.test(text) && !BEARS.test(text)) return null;
+  const margin = A_MARGIN.exec(text), by = BY_AMOUNT.exec(text);
+  if (margin) return margin[0].trim();
+  return by && !IS_CHANGED.test(text.slice(0, by.index).split(/[?.!;](?!\d)/).pop()!) ? by[0].trim() : null;
+}
+
 export function askedLevel(question: string): AskedLevel {
   const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
   const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, stated = quantitiesIn(rest);
@@ -433,7 +449,7 @@ export function askedLevel(question: string): AskedLevel {
   const changes = stated.map((q) => changeOfLoad(unitsInFigures(rest), q.at, q.end)), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
   const changed = i < 0 ? null : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
   const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !stated.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
-  const unread = changed ?? factor.unread ?? figures.unread ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found ? moreAgain(rest) ?? countedOn(question) ?? secondLoad(changesInFigures(rest), factor.safety !== null) : null);
+  const unread = changed ?? factor.unread ?? figures.unread ?? marginAsked(factor.rest) ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found ? moreAgain(rest) ?? countedOn(question) ?? secondLoad(changesInFigures(rest), factor.safety !== null) : null);
   const of = /\bultimate\b(?!\s+(?:strength|stress|tensile))/i.test(rest) ? "ultimate" : /\bproof\b/i.test(rest) ? "proof" : /\blimit\s+loads?\b|\bthe\s+limit\b/i.test(rest) ? "limit" : null;
   const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
@@ -445,7 +461,7 @@ export function askedLevel(question: string): AskedLevel {
 /** Whether a question names a level of its own: a multiple, a factor of safety or a load with its unit. */
 export const namesLevel = (level: AskedLevel): boolean => level.words !== null || level.quantities.length > 0;
 
-const NAMES_A_FACTOR = new RegExp(SAFETY_NAME, "i");
+const NAMES_A_FACTOR = new RegExp(`${SAFETY_NAME}|\\b${MARGIN_WORD}\\b`, "i");
 /** What a page asks where the multiple of a question is not read as one number, or null where it is. */
 export const askForNumber = (level: AskedLevel): string | null => (level.unread === null ? null
   : level.change ? `“${level.unread}” is a change of the load. Give the load it comes to, such as 12 kN, or the multiple of it, such as 1.2 times the load.`
