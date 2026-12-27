@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { readWingAsk, wingElsewhere } from "../lib/wing-chat";
-import { talk } from "./assistant-questions/harness";
+import { banks, talk } from "./assistant-questions/harness";
 
 const ask = (page: string, words: string) => talk({ ask: words, kind: "yes-no", style: "plain", route: "plan", page } as never, true).said;
 
@@ -47,9 +47,38 @@ test("the wing: a number of the present run is not given for a factor or a load 
 });
 
 test("the wing: a plain question, and one of the level it was worked at, keep their answers", () => {
-  const kept: [string, RegExp][] = [["does it pass?", /^Yes: passes the 34 cases run$/], ["does the wing fail?", /^No: passes the 34 cases run$/], ["what is the lowest margin?", /^Upper skin first: \+0\.061$/],
+  const kept: [string, RegExp][] = [["does it pass?", /^Yes: passes the 34 cases run, at a factor of 1\.5$/], ["does the wing fail?", /^No: passes the 34 cases run, at a factor of 1\.5$/], ["what is the lowest margin?", /^Upper skin first: \+0\.061$/],
     ["which part fails first?", /^Upper skin first/], ["which part fails first at ultimate load?", /^Upper skin first/], ["what is the lowest margin with a safety factor of 1.5?", /^Upper skin first/],
     ["what is the tip deflection?", /^Tip deflection 212 mm/], ["what is the tip deflection at limit load?", /^Tip deflection 212 mm/], ["what is the lowest margin at 3.8 g?", /^Upper skin first/],
     ["what is the stress in the skin?", /^945\.2 MPa/], ["does the web buckle?", /^No: /], ["what is the mass?", /one side of the wing$/], ["what load does it fail at?", /^First ply failure at 1\.592/]];
   for (const [question, heading] of kept) assert.match(ask("wing", question).heading, heading, question);
+});
+
+const JUDGED = /Every margin here is at the factor of safety of 1\.5 this wing was worked at: 1\.5 × limit load\./;
+const WORDINGS = ["does it pass?", "is it ok?", "does the skin hold?", "will the web buckle?", "is the wing safe to fly?", "does the web fail first?", "what is the lowest margin?", "what is the margin of the web?", "which part fails first?",
+  "show me the working", "what load does it fail at?", "what is the stress in the skin?", "which failure criterion governs?", "does it hold at a factor of safety of 1.2?", "does it hold at twice the limit load?"];
+
+test("the wing: no Yes, No or margin leaves without the factor and the load it was judged at, whatever words asked for it", () => {
+  const bank = banks().flatMap((b) => b.questions).filter((q) => q.page === "wing" || q.page === "wing-caps");
+  let judged = 0;
+  for (const q of [...bank, ...WORDINGS.map((words) => ({ ask: words, kind: "yes-no", style: "plain", route: "plan", page: "wing" }) as never)]) {
+    const { route, said } = talk(q as never, false), text = [said.heading, ...(said.lines ?? [])].join(" ");
+    if (/^wing-(?:rules|strengths)$/.test(route) || !["result", "working", "reference", "part"].includes(said.kind) || !/\bmargin|^(?:Yes|No)\b/i.test(text)) continue;
+    judged++;
+    assert.match(text, JUDGED, (q as { ask: string }).ask);
+    assert.ok(said.heading.length <= 60, said.heading);
+  }
+  assert.ok(judged > 35, String(judged));
+  assert.equal(ask("wing", "is it ok?").heading, "Yes: passes the 34 cases run, at a factor of 1.5");
+});
+
+test("the wing: a factor or a load named in an earlier message, which it was not judged at, is said beside the answer", () => {
+  const after = (earlier: string, words: string) => talk({ ask: words, after: [earlier], kind: "yes-no", style: "plain", route: "plan", page: "wing" } as never, true).said.lines!.join(" ");
+  for (const words of WORDINGS.slice(0, 13)) {
+    assert.match(after("We need a factor of safety of 2.", words), /Not judged at a factor of safety of 2, which you named before\. Ask “does it hold at a factor of safety of 2\?”/, words);
+    assert.match(after("The customer wants twice the limit load.", words), /Not judged at 2 × the limit load, which you named before/, words);
+    for (const own of ["We need a factor of safety of 1.5.", "what is the mass?", "It must hold ultimate load."]) assert.doesNotMatch(after(own, words), /Not judged/, `${own} ${words}`);
+  }
+  assert.doesNotMatch(after("We need a factor of safety of 2.", "does it hold at a factor of safety of 1.2?"), /Not judged/);
+  assert.doesNotMatch(after("We need a factor of safety of 2.", "what is the mass?"), /Not judged/);
 });
