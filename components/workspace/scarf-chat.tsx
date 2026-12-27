@@ -7,7 +7,7 @@ import { takeHandoff } from "@/lib/handoff";
 import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
-import { asksOf, asksWhy, keptScarf, sameScarf, scarfEmpty, scarfNext, scarfTitle, SCARF_EXAMPLES, SCARF_START, type FactorNote, type ScarfAsks, type ScarfCompared, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { asksOf, asksWhy, keptLeft, keptScarf, leavesOut, leftOpen, leftOutSaid, sameScarf, scarfEmpty, scarfNext, scarfTitle, SCARF_EXAMPLES, SCARF_START, type FactorNote, type LeftOut, type ScarfAsks, type ScarfCompared, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
 import { approveScarfPlan, askScarfPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
@@ -21,7 +21,8 @@ type Entry =
   | { id: number; role: "said"; title: string; lines: string[]; unread?: UnreadLine[]; wrong?: boolean }
   /** values or words asked for, with the sentence the next message completes and what it is asked for */
   | { id: number; role: "ask"; ask: string; text: string; read: string[]; missing: string[] }
-  /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo; `note`: what of a factor of safety it leaves out */
+  /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo; `note`: what of a factor of safety it leaves out, and
+   * every number left out so far (ADR-0243 amendment 6); `left`: what else of its message is not in it */
   | { id: number; role: "answer"; worked: ScarfWorked; asked: ScarfAsks[]; compared: ScarfCompared[]; read: string[]; before: ScarfTable | null; note?: FactorNote; left: UnreadLine[] }
   | KeptWordsEntry;
 type NewEntry = Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never;
@@ -44,12 +45,13 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   const add = useCallback((...made: NewEntry[]) => setEntries((list) => [...list, ...made.map((e) => ({ ...e, id: nextId() }) as Entry)]), []);
   const talk = useKeptTalk<Entry>("scarf", entries, setEntries, { nextId, restore: (e) => (["user", "said", "ask", "answer"].includes(e.role) ? e : null) });
 
-  const read = useRef(false), wasOpen = useRef(false); // whether the conversation read back left out what may be a factor of safety
+  const read = useRef(false), wasOpen = useRef(false), wasLeft = useRef<LeftOut[]>([]); // whether the conversation read back left out what may be a factor of safety, and the numbers it left out
   useEffect(() => {
     if (!opened || read.current) return;
     read.current = true;
     setTable(keptScarf(opened.values));
     wasOpen.current = (opened.values as { uncounted?: unknown } | null)?.uncounted === true;
+    wasLeft.current = keptLeft(opened.values);
   }, [opened]);
 
   useEffect(() => {
@@ -61,12 +63,12 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
 
   const answers = entries.filter((e): e is Extract<Entry, { role: "answer" }> => e.role === "answer");
   const stands = answers.findLast((e) => sameScarf(e.worked.table, table)); // the last answer for the joint as it is
-  const open = stands ? !!stands.note?.uncounted : wasOpen.current;
+  const open = stands ? !!stands.note?.uncounted : wasOpen.current, left = stands ? stands.note?.left ?? [] : wasLeft.current, leftKept = JSON.stringify(left);
   const title = stands ? scarfTitle(stands.worked.table, stands.worked.report) : "";
   useEffect(() => { onTitle(title || "Scarf repair"); }, [title, onTitle]);
   // kept from the first message on, an empty scarf too: until one is worked the conversation is named by its first words
   const begun = entries.some((e) => e.role === "user");
-  useEffect(() => { if (opened && read.current && begun) keepValues(open ? { scarf: table, uncounted: true } : { scarf: table }, title); }, [opened, begun, table, open, title, keepValues]);
+  useEffect(() => { if (opened && read.current && begun) keepValues({ scarf: table, ...(open ? { uncounted: true } : {}), ...(leftKept === "[]" ? {} : { left: JSON.parse(leftKept) as LeftOut[] }) }, title); }, [opened, begun, table, open, leftKept, title, keepValues]);
 
   // a sentence carried from the start is sent once, as typed here; words that only asked for a scarf head the talk
   const carried = useRef(false);
@@ -87,6 +89,8 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
     if (typed === undefined || typed === input) setInput("");
     add({ role: "user", text: message });
     const last = entries.at(-1);
+    const ends = last?.role === "ask" ? null : leavesOut(message, left);
+    if (ends) { leaveOut(ends); return; }
     if (asksWhy(message) && last?.role !== "ask") {
       setDoing({ done: [], now: "Finding why" });
       const prose = await explained(apiBaseUrl, message, "scarf");
@@ -120,9 +124,11 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
       const changed = !sameScarf(table, said.scarf);
       const factor = (of: ScarfTable) => (of.safety as { factor?: number } | undefined)?.factor, held = factor(table), whole = plan.steps.some((s) => s.tool === "describe" && (s.change as { whole?: unknown } | null)?.whole === true);
       const out = factorOpen(plan.unread, plan.steps, open ? "factor" : false, held), note: FactorNote = { ...(out === "factor" || out === "both" ? { uncounted: true } : {}), ...(whole && held && !factor(said.scarf) ? { went: held } : {}) };
+      const stay = leftOpen(plan.unread, plan.steps, left, said.scarf);
+      if (stay.length) note.left = stay;
       setTable(said.scarf);
       add({ role: "answer", worked: { table: said.scarf, report: said.report, engine_version: said.engine_version }, asked: !said.report ? [] : asked.length ? asked : compared.length ? [] : ["whole"], compared, read: lines,
-        before: changed && !scarfEmpty(table) ? table : null, note, left: notAnswered(plan.unread) });
+        before: changed && !scarfEmpty(table) ? table : null, note, left: notAnswered(plan.unread.filter((p) => !stay.some((l) => l.quote === p.quote))) }); // what the answer's first line names is not said twice
     } catch (error) {
       if (noPlanner(error)) add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true });
       else failed("Not worked", error, "The answer could not be worked. Try again.");
@@ -131,6 +137,13 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
 
   /** Asked again of the answer that stands: read from it, with nothing planned or worked. */
   const askStanding = (say: string, asks: ScarfAsks) => { if (stands && !doing) add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [asks], compared: [], read: [], before: null, note: stands.note, left: [] }); };
+  /** The engineer's word that a number is not to be in the values: it is said, and the answer that stands is given again without it. */
+  function leaveOut(these: LeftOut[]) {
+    const line: NewEntry = { role: "said", title: "", lines: [leftOutSaid(these)] }, stay = left.filter((p) => !these.includes(p));
+    if (!stands) { wasLeft.current = stay; add(line); return; }
+    const { left: _, ...note } = stands.note ?? {};
+    add(line, { role: "answer", worked: stands.worked, asked: stands.asked, compared: stands.compared, read: [], before: null, note: stay.length ? { ...note, left: stay } : note, left: [] });
+  }
   function undo(e: Extract<Entry, { role: "answer" }>) {
     if (!e.before) return;
     setTable(e.before);
@@ -141,6 +154,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   const asked = entries.filter((e) => e.role === "user").length, newestAsk = entries.findLastIndex((e) => e.role === "user");
   const newest = useNewest(asked, `${entries.length} ${doing?.now}`);
   const last = entries.at(-1), chips = last?.role === "answer" && stands === last && last.worked.report && !doing ? scarfNext(last.worked.report, last.asked) : [];
+  const leaves = left.length > 0 && last?.role !== "ask" && !doing;
   return (
     <div className="wing-chat" data-testid="scarf-chat" ref={talk}>
       {entries.length || doing ? (
@@ -174,7 +188,8 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
           <div className="bolted-examples" aria-label="Examples to start from">{SCARF_EXAMPLES.map((x) => <button type="button" key={x.title} onClick={() => fill(x.say)} data-testid="scarf-example"><strong>{x.title}</strong><span>{x.say}</span></button>)}</div></div>
       ) : null}
       <div className="chat-foot">
-        {chips.length ? <div className="ac-next" data-testid="scarf-next">{chips.map((c) => <button type="button" key={c.asks} onClick={() => askStanding(c.say, c.asks)}>{c.say}</button>)}</div> : null}
+        {chips.length || leaves ? <div className="ac-next" data-testid="scarf-next">{chips.map((c) => <button type="button" key={c.asks} onClick={() => askStanding(c.say, c.asks)}>{c.say}</button>)}
+          {leaves ? <button type="button" onClick={() => void send("Leave it out")} data-testid="scarf-leave-out">Leave it out</button> : null}</div> : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <textarea ref={composer} aria-label="Message the scarf repair assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
             placeholder={last?.role === "ask" ? "Your answer" : scarfEmpty(table) ? "State the scarf" : "Ask, or say what to change"}
