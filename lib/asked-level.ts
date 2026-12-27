@@ -340,6 +340,8 @@ const OPENS_IT = String.raw`(?:(?:do|does|did|will|would|can|could|is|are|should
 const TELLS_IT = String.raw`(?:(?:the|this|that|its|our|my|your|a|an|which|with|if|when|where|say|suppose|assume|given|for|at|under|and\s+the)\s+)*`;
 const TOLD_LOAD = new RegExp(String.raw`^\s*(?:(?:(?:ok|okay|so|now|hi|hello|please)\b,?\s*)*)(?:${TELLS_IT}(?:(?:maximum|max|peak|service|working|operating|design|limit|proof|ultimate|applied|axial|total|expected|tensile|bending|pull|pulling|test)\s+)*(?:loads?|loading|force|pull|tension|pressure|displacement|moment)?(?:\s+on\s+(?:it|(?:the|this)\s+(?:coupon|specimen|plate|part|laminate)))?\s*(?:(?:is|was|of|equals|=|:|will\s+be|being)\s+)?|(?:(?:if|when|say|suppose|assume|given)\s+(?:that\s+)?)?(?:i|we|you|they)(?:['’](?:ll|re|m)|\s+(?:am|are))?\s+(?:(?:will|would|can|have\s+to|need\s+to|are\s+going\s+to)\s+)?(?:pull|load|push|bend|apply|put|expect|need|want|have|use|stretch|pulling|loading|applying|pulled|loaded|applied|used|had)(?:\s+(?:it|this|the\s+(?:coupon|specimen|plate|part|laminate)))?(?:\s+(?:with|to|at|by|under))?\s*(?:(?:a|an|the)\s+(?:load|force|pull|tension)\s+of\s+)?|(?:the|our|my)\s+(?:customer|client|team|drawing|spec(?:ification)?|requirement)\s+(?:needs|wants|requires|gives|says|is|asks\s+for)\s+(?:a\s+load\s+of\s+)?|(?:(?:if|when|say|suppose|assume|given)\s+(?:that\s+)?)?(?:it|this|the\s+(?:coupon|specimen|plate|part|laminate))\s+(?:is|was|gets|sees|carries|takes|must\s+(?:carry|take|hold)|needs\s+to\s+(?:carry|take|hold)|has\s+to\s+(?:carry|take|hold))\s+(?:(?:pulled|loaded|pushed|bent)\s+)?(?:(?:with|to|at|by|under)\s+)?)(?:(?:about|around|roughly|exactly)\s+)?$`, "i");
 const BESIDE = /[,;:/&+()]|\b(?:and|or|but|also|then|plus|both|while|between|from|to|as\s+well|not|only|just|even|again|or\s+rather|versus|vs|with)\b/i;
+/** What may stand between a load told and its question: "in tension", "on the coupon", never a question of its own. */
+const AFTER_TOLD = /^\s*(?:(?:in|on|of|to|for|along|from|with|by|the|this|our|my|a|an|its|it|is|was|as|at|load|force|pull|limit|design|service|working|applied|axial|total|tension|compression|bending|shear|service|flight|coupon|specimen|plate|part|laminate|strip|beam|grips?|ends?|length|width|direction|x|y|0|only|so|far|now|here|today|max|maximum|each|end)\s*)*$/i;
 /** The one question that follows a load told, up to its multiple: "does it hold at", "will the coupon fail in tension with". */
 const ASKS_AT = new RegExp(String.raw`^${OPENS_IT}\s+(?:(?:it|this|that|we|the|this|my|our|all|any|every|a|ply|plies|\d+|coupon|specimen|plate|part|laminate|layup|wing|joint|hole|first|top|bottom|outer|inner|of|fibres?|fibers?|matrix|resin|still|really|be|remain|stay|stand|withstand|resist|hold|holds|fail|fails|break|breaks|crack|yield|survive|take|carry|bear|support|safe|unsafe|ok|okay|fine|sound|strong|enough|good|up|in|by|under|at|with|to|if|when|loaded|pulled|bending|tension|compression|shear|load|loads|a|the)\s+)*$`, "i");
 /** Whether a load in figures and a multiple are said as one load. A closed list, and all else asks which of two is meant, since a page that takes two
@@ -352,30 +354,54 @@ function saidAsOne(text: string, q: { at: number; end: number }, one: { at: numb
   const between = text.slice(q.end, one.at), after = text.slice(one.end), added = /\b(?:more|less|higher|lower|extra|greater|additional|over(?:load)?|above|below|under)\b/i.test(said) || /^\s*(?:more|less|higher|lower|extra)\b/i.test(after);
   if ((/^\s*$/.test(between) && !/\b(?:load|that|it|this)\b/i.test(`${said}${after.slice(0, 12)}`)) || (added && /^\s*(?:with|plus)\s+(?:an?\s+(?:extra\s+)?)?$/i.test(between))) return !/\?/.test(text.slice(0, q.at)) && endsThere(after);
   const told = /^([^?.!;,:]*)(?:[.!;,:]|\s[-–—]\s)\s*(?:(?:ok|okay|so|now|please|then|tell\s+me|and\s+i\s+ask)\b,?\s*)?([^]*)$/i.exec(between), before = text.slice(0, q.at);
-  return told !== null && !/\?/.test(before) && TOLD_LOAD.test(before.split(/[.!;](?!\d)/).pop()!) && !BESIDE.test(told[1].replace(/\b(?:to|with|from)\s+(?:it|the\s+(?:coupon|specimen|plate|part|laminate|left|right|end|ends|top))\b/gi, "")) && ASKS_AT.test(told[2]) && endsThere(after);
+  const straight = /^\s*(?:\b(?:load|force|pull)\b\s*)?([^,.;:?!]*)$/i.exec(between);
+  if (straight && !/[?.!;,:]/.test(before) && TOLD_LOAD.test(before) && ASKS_AT.test(straight[1]) && endsThere(after)) return true; // "if the load is 8 kN does it hold at 1.5 times the load?"
+  if (TURNED.test(text.slice(q.end)) && /^\s*(?:(?:load|force|pull)\s+)?(?:(?:is|was|gets)\s+)?$/i.test(between)) return !/\?/.test(before) && endsThere(after); // "if the 8 kN load is doubled"
+  return told !== null && !/\?/.test(before) && TOLD_LOAD.test(before.split(/[.!;](?!\d)/).pop()!) && AFTER_TOLD.test(told[1]) && !BESIDE.test(told[1].replace(/\b(?:to|with|from)\s+(?:it|the\s+(?:coupon|specimen|plate|part|laminate|left|right|end|ends|top))\b/gi, "")) && ASKS_AT.test(told[2]) && endsThere(after);
 }
 /** Whether nothing stands beside a load to the end of the message, neither a second one nor a second question; a thank you does not count. */
 const endsThere = (after: string): boolean => !/[?!;:]\s*\S|\.\s+\S|[,/&+()]|\b(?:and|or|but|also|then|plus|both|while|as\s+well|not|only|just|even|again|versus|vs)\b/i.test(after.replace(/(?:[?.!]|,)\s*(?:thanks?|thank\s+you|please)\b[^?]*\??\s*$/i, "").replace(/\bor\s+(?:not|(?:does|will|is)\s+it\s+(?:fail|break|not))\b/i, ""));
 /** The words of a second load that is counted from a first one, or that stands beside a load in figures, null where the question names one load or
  * several multiples of the load solved. "Does it hold at 20 kN? And at half that?" and "at twice the load and at 1.5 times that" ask of two loads,
  * and neither of them is their product. */
-function secondLoad(text: string): string | null {
+function secondLoad(text: string, safety = false): string | null {
   const times: { at: number; end: number; back: boolean }[] = [];
   let rest = text;
   for (let found = oneMultiple(rest); found && !("unread" in found) && times.length < 6; found = oneMultiple(rest)) {
     const said = text.slice(found.at, found.end), before = text.slice(0, found.at);
-    const own = /\b(?:that|it|this|as\s+much|more|less|higher|lower|extra|additional|greater)\s*$/i.test(said) || GOES_UP.test(before) || (/\bthen\s+(?:at\s+)?$/i.test(before) && /[\d%]|times/i.test(said) && !/\bload\b/i.test(`${said}${text.slice(found.end, found.end + 20)}`));
-    times.push({ at: found.at, end: found.end, back: own || FROM_BEFORE.test(text.slice(found.end)) });
+    const own = THAT_LOAD.test(before) || /\b(?:(?:that|those)(?:\s+(?:same\s+)?(?:loads?|force|pull|level))?|it|this|as\s+much|more|less|higher|lower|extra|additional|greater)\s*$/i.test(said) || GOES_UP.test(before) || (/\bthen\s+(?:at\s+)?$/i.test(before) && /[\d%]|times/i.test(said) && !/\bload\b/i.test(`${said}${text.slice(found.end, found.end + 20)}`));
+    times.push({ at: found.at, end: found.end, back: own || FROM_BEFORE.test(text.slice(found.end)) || SAME_LOAD.test(text.slice(found.at)) });
     rest = `${rest.slice(0, found.at)}${"¤".repeat(found.end - found.at)}${rest.slice(found.end)}`;
   }
   // "120% of that", "(and twice that)", "a load twice as high": counted from what was named before, read as no multiple of the load
   for (const { index, 0: said } of text.matchAll(COUNTED_BACK)) if (!(SIZE_OF.test(text.slice(index + said.length)) && !OF_A_LOAD.test(text.slice(0, index))) && !times.some((one) => one.at < index + said.length && one.end > index)) times.push({ at: index, end: index + said.length, back: true });
   times.sort((a, b) => a.at - b.at);
   const words = ({ at, end }: { at: number; end: number }): string => `${text.slice(at, end)}${FROM_BEFORE.exec(text.slice(end))?.[0] ?? /^\s*(?:of\s+)?(?:the\s+)?(?:applied\s+)?load\b/i.exec(text.slice(end))?.[0] ?? ""}`.replace(/\s+/g, " ").trim();
-  const chained = times.find((one, i) => one.back && times.slice(0, i).some((before) => !before.back));
+  // once any level stands before it, however that one is written, what "that" or "more" counts from is not the load solved
+  const stated = quantitiesIn(text);
+  const chained = times.find((one) => {
+    if (!one.back) return false;
+    const until = text.slice(0, one.at).replace(GOES_UP, "").length;
+    const before = [...text.slice(0, until)].map((letter, i) => (stated.some((q) => i >= q.at && i < q.end) ? " " : letter)).join("");
+    return safety || LEVEL_NAMED.test(before.replace(NO_LEVEL, " ").replace(SAME_LOAD.test(text.slice(one.at)) ? OF_THIS : /$^/, " "));
+  });
   if (chained) return words(chained);
   for (const q of quantitiesIn(text)) for (const one of times) if (!saidAsOne(text, q, one)) return words(one);
   return null;
+}
+/** "that load doubled", "the new load halved". */
+const THAT_LOAD = new RegExp(String.raw`\b(?:that|those|such\s+an?|the\s+(?:same|new))\s+(?:${LOAD}\s+(?:(?:is|was|gets|once)\s+)*)?$`, "i");
+/** "twice this load", "1.5 times the same load": the load solved, unless another level stands before it that is not said of this load too. */
+const A_SHARE = String.raw`(?:${NUMBER_SOURCE}\s*(?:%|per\s?cent\b|times\b|[x×])|half|twice|thrice|double|triple|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?))\s+(?:of\s+)?(?:this|the\s+same)\s+(?:applied\s+|present\s+)?${LOAD}`;
+const SAME_LOAD = new RegExp(`^${A_SHARE}`, "i"), OF_THIS = new RegExp(A_SHARE, "gi");
+/** Anything that may be a level of its own, in figures or in words, and the numbers that are none: a ply's, an angle's, a layup's. */
+const LEVEL_NAMED = /\d|%|\b(?:per\s?cent|hundred|times|[a-z]*fold|half|halv\w+|twice|thrice|doubl\w+|tripl\w+|trebl\w+|quadrupl\w+|(?:two|three|four|five|six|seven|eight|nine|ten)|thirds?|quarters?|fifths?|tenths?|as\s+much|again|(?:rais|increas|reduc|lower|decreas)\w+)\b/i;
+const NO_LEVEL = /\b(?:pl(?:y|ies)|layers?|laminas?|steps?|elements?|cases?|figures?)\s+(?:no\.?\s*|number\s+)?\d+\b|\[[^\]]*\]\s*\w*|[±+-]?\d+(?:\.\d+)?\s*(?:°|deg(?:rees?)?\b)|\b\d+\s+(?:plies|layers|laminas)\b/gi;
+/** "half as much again" after any level: read as 1.5 times before the levels are, so it is looked for in the question as typed. */
+const MORE_OF_IT = new RegExp(String.raw`(?:${NUMBER_SOURCE}\s*(?:%|per\s?cent)|half|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?))\s+(?:as\s+(?:much|high)\s+(?:load\s+)?)?again\b|\bhalf\s+more\b`, "i");
+function countedOn(question: string): string | null {
+  const found = MORE_OF_IT.exec(question), before = found ? question.slice(0, found.index).replace(NO_LEVEL, " ") : "";
+  return found && LEVEL_NAMED.test(before) ? found[0] : null;
 }
 /** "a hole twice as large" is the size of a hole; "a load twice as large", "and twice as large" of a load. */
 const SIZE_OF = /^\s+(?:again\s+)?as\s+(?:high|big|large|hard)\b/i, OF_A_LOAD = new RegExp(String.raw`(?:${LOAD}|\b(?:at|and|or|then|by|with|if)|[,;?])\s*$`, "i");
@@ -397,7 +423,7 @@ export function askedLevel(question: string): AskedLevel {
   const changes = stated.map((q) => changeOfLoad(unitsInFigures(rest), q.at, q.end)), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
   const changed = i < 0 ? null : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
   const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !stated.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
-  const unread = changed ?? factor.unread ?? figures.unread ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found ? moreAgain(rest) ?? secondLoad(changesInFigures(rest)) : null);
+  const unread = changed ?? factor.unread ?? figures.unread ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found ? moreAgain(rest) ?? countedOn(question) ?? secondLoad(changesInFigures(rest), factor.safety !== null) : null);
   const of = /\bultimate\b(?!\s+(?:strength|stress|tensile))/i.test(rest) ? "ultimate" : /\bproof\b/i.test(rest) ? "proof" : /\blimit\s+loads?\b|\bthe\s+limit\b/i.test(rest) ? "limit" : null;
   const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
