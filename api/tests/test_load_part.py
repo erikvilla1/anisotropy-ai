@@ -4,6 +4,7 @@ whole joint's: clear words send the plan back, open ones are asked of the engine
 import pytest
 from anisotropy_api import bolted_planner as bp
 from anisotropy_api import joint_planner as jp
+from anisotropy_api.bolted_words import misread
 from anisotropy_api.load_part import answered, loads
 
 BOLTS = "Two plates 5 mm thick are lapped with two rows of 2 bolts of 8 mm. "
@@ -38,6 +39,7 @@ ON_ONE = [
     "A single fastener carries 10 kN", "There is 10 kN on each of the holes", "Each of the 4 bolts is carrying 10 kN", "Each bolt sees a shear of 10 kN and the plates pull apart",
     "Every pin is to transfer 10 kN"]
 OPEN_OR_ONE = [
+    "A row of bolts carries 10 kN", "10 kN through the bolt row", "10 kN is carried through the row of bolts",  # one of the joint's two rows
     "Each of the four bolts is made of steel and carries 10 kN.", "Each bolt is torqued and carries 10 kN.", "For each bolt, the load is 10 kN.", "On every bolt, 10 kN acts in shear.",
     "The load is 10 kN, on each bolt.", "Each bolt, once tightened, carries 10 kN.", "The load is 10 kN (per bolt).", "Load per bolt: 10 kN.", "Every one of the bolts has a load of 10 kN.",
     "The bolts are each loaded with 10 kN.", "The bolts individually carry 10 kN.", "Each of them carries 10 kN.", "One of them carries 10 kN.", "They carry 10 kN each.",
@@ -60,14 +62,14 @@ ON_ALL = [
     "Two rows with two bolts in each and 10 kN on it", "Two rows of 2 bolts each carry 10 kN", "Two rows, 2 bolts each, 10 kN on the joint", "Each bolt is steel in a joint under 10 kN",
     "Each bolt is 8 mm in a joint under 10 kN", "Each bolt is 8 mm under 10 kN", "Each bolt is titanium under 10 kN", "Each hole is 8.5 mm at 10 kN", "Each bolt takes its share of 10 kN",
     "Each bolt takes a quarter of the 10 kN", "Each bolt shares 10 kN with the others", "The bolt pattern carries 10 kN", "The bolt group takes 10 kN", "The bolted joint carries 10 kN",
-    "The bolt joint takes 10 kN", "10 kN on the bolt group", "10 kN on the bolted joint", "10 kN through the bolt row", "The plate with a hole carries 10 kN",
+    "The bolt joint takes 10 kN", "10 kN on the bolt group", "10 kN on the bolted joint", "The plate with a hole carries 10 kN",
     "The skin has a hole, and it carries 10 kN", "The plate behind the bolt carries 10 kN", "10 kN on the plates", "The plates carry 10 kN each",
     "Two plates lapped by four bolts, 10 kN on each plate", "Two outer plates take 10 kN each", "10 kN in each plate", "10 kN at each end", "10 kN pulls at both ends",
     "A total of 10 kN on each bolt group", "10 kN in total through the bolts", "The load is 10 kN", "Load 10 kN, each bolt 8 mm", "Load 10 kN; each bolt 8 mm", "10 kN, 8 mm bolts, 30 mm apart",
     "A 10 kN load with rows 25 mm apart", "Do the bolts hold 10 kN", "Will each bolt hold at 10 kN", "Does each bolt hold 10 kN", "Does every bolt hold at 10 kN",
     "Is each bolt strong enough for 10 kN", "Is each bolt ok at 10 kN", "10 kN applied; what is the load per bolt", "What's the load per bolt at 10 kN", "What is the load per bolt for 10 kN",
     "What's the bolt load at 10 kN", "Bolt loads for 10 kN", "The bolt loads at 10 kN, please", "I need the bolt loads for 10 kN", "Load per bolt at 10 kN", "Load on each bolt under 10 kN",
-    "Share of each bolt at 10 kN", "The bolts are loaded in shear by 10 kN", "A 10 kN pull is carried by four bolts", "Four bolts take 10 kN", "A row of bolts carries 10 kN",
+    "Share of each bolt at 10 kN", "The bolts are loaded in shear by 10 kN", "A 10 kN pull is carried by four bolts", "Four bolts take 10 kN", 
     "How many bolts for 10 kN", "Can one bolt fewer carry 10 kN", "If one bolt is lost does it carry 10 kN", "If one bolt breaks the rest carry 10 kN", "With one bolt missing it carries 10 kN",
     "A bolt every 30 mm and 10 kN on it", "A bolt every 30 mm carries 10 kN", "The hole at each bolt is 9 mm and it takes 10 kN", "Load on the joint: 10 kN", "Load: 10 kN", "Four bolts: 10 kN",
     "Load per bolt for 10 kN", "Load per bolt at 10 kN, please", "Two bolts in each row: 10 kN", "Each bolt: 8 mm. Load: 10 kN", "Bolts: 8 mm each. Load: 10 kN", "Bolts 8 mm each, load 10 kN",
@@ -78,7 +80,7 @@ ON_ALL = [
     "There is one bolt at each corner under 10 kN", "The bolts sit 30 mm from each other and carry 10 kN", "Each row has two bolts and the load is 10 kN",
     "Each row has two bolts, 10 kN on the joint", "10 kN on a joint with 2 bolts in each of its rows", "Four bolts resist 10 kN", "Four rivets share 10 kN", "I load the joint to 10 kN",
     "The lug is pulled by 10 kN", "We put 10 kN on the joint, how much does each bolt see", "The load on the bolts is 10 kN", "The force on the bolts is 10 kN", "Load on the bolt group: 10 kN",
-    "The load the bolts carry is 10 kN", "10 kN goes through the bolts", "10 kN goes through the holes", "10 kN is carried through the row of bolts", "Tell me each bolt's load at 10 kN",
+    "The load the bolts carry is 10 kN", "10 kN goes through the bolts", "10 kN goes through the holes", "Tell me each bolt's load at 10 kN",
     "Tell me the load in each bolt under 10 kN", "Show how each bolt is loaded at 10 kN", "Work out what every bolt sees at 10 kN", "What is the shear stress in each bolt at 10 kN",
     "What's the bearing stress at each hole for 10 kN", "Compute the margin of each bolt at 10 kN", "What margin has each bolt at 10 kN", "Bearing stress at each hole under 10 kN",
     "Margin of each bolt at 10 kN", "The stress in each bolt at 10 kN", "Load share of each bolt with 10 kN on the joint", "Check each bolt at 10 kN", "Check every bolt for 10 kN",
@@ -179,7 +181,7 @@ def test_the_bolted_plan_goes_back_or_asks_and_the_answer_settles_it():
     assert "state it as rows.all.bolt_load" in " ".join(each.reasons) and each.asking == "Is 12 kN the load on the whole joint, all 6 bolts together, or on each bolt?"
     assert bolted("Each bolt carries 12 kN.", *joint, said("rows.all.bolt_load", "12", "kN")).ok
     unclear = bolted("The first row takes 12 kN.", *joint, said("applied.force", "12", "kN"))
-    assert unclear.ok and unclear.question == "Is 12 kN the load on the whole joint, all 6 bolts together, or on each row?" and not unclear.steps  # asked at once, with no second try
+    assert unclear.ok and unclear.question == "Is 12 kN the load on the whole joint, all 6 bolts together, or on each row? If only some of them carry it, give the load on the whole joint." and not unclear.steps  # asked at once, with no second try
     whole = bolted("The first row takes 12 kN.", *joint, said("applied.force", "12", "kN"), after=" The whole joint")
     assert whole.steps and whole.question is None
     one = bolted("The first row takes 12 kN.", *joint, said("applied.force", "12", "kN"), after=" On each bolt")
@@ -202,7 +204,7 @@ def test_a_new_load_on_each_bolt_of_a_joint_that_holds_one_is_worked_as_the_whol
     assert bp.worked(held, rows.steps)["table"]["applied"]["force"] == 36000
     pick = "Would 10 or 12 kN on every fastener hold?"
     compared = bp.check_bolted_plan(plan(step("compare", pick, [said("applied.force", "10", "kN"), said("applied.force", "12", "kN")], question=pick)), pick, held)
-    assert "the load on each bolt" in " ".join(compared.reasons)
+    assert compared.question and not compared.steps
 
 
 def bonded(load, value, unit="kN", after=""):
@@ -225,3 +227,92 @@ def test_the_bonded_plan_goes_back_or_asks_and_the_answer_settles_it():
     assert bonded("Each plate carries 3 kN.", "3", after=" on each strap").reasons
     assert bonded("Each plate carries 3 kN.", "= 2 * 3 kN", "", after=" on each strap").steps
     assert bonded("The joint carries 3 kN.", "3").steps
+
+
+# ------------------------------------------------------------------------------------------- the whole load is worked out only from a plain, whole phrase
+def _held(shear="single", load="40", **on):
+    words = f"Three rows of 2 bolts of 10 mm lap 5 mm plates in {shear} shear, 60 mm wide. The bolts take 400 MPa in shear and the plates 800 MPa in bearing. The joint carries {load} kN. {'That is on one half of the joint. ' if on else ''}"
+    joint = [said("shear", shear), *(entry for entry in JOINT if entry["path"] not in ("shear", "stiffness.method")), said("applied.force", load, "kN"), *(said("applied.on", "half") for _ in on)]
+    out = bp.check_bolted_plan(plan(step("describe", words.split(". ")[0], joint, True), step("answer", HOLD, question=HOLD, asks="failure")), words + HOLD, {})
+    return bp.worked({}, out.steps)["table"]
+
+
+LATER = {"single": _held(), "double": _held("double", "100"), "half": _held("double", "50", on="half")}
+
+
+def then(words, table, load="12", after=""):
+    """The load in N a held joint ends with, as it is counted, or "asked", or why the plan goes back."""
+    out = bolted(words, said("applied.force", load, "kN"), table=LATER[table], after=f" {after}" if after else "")
+    if out.reasons:
+        return " ".join(out.reasons)
+    return "asked" if out.question else bp.worked(LATER[table], out.steps)["table"]["applied"]["force"]
+
+
+@pytest.mark.parametrize(("words", "table", "load"), [
+    ("Now each bolt carries 12 kN.", "single", 72000), ("Now every fastener takes 12 kN.", "single", 72000), ("Now the load is 12 kN per bolt.", "single", 72000), ("Raise the load to 12 kN per bolt.", "single", 72000),
+    ("Now each row carries 12 kN.", "single", 36000), ("Now the load is 12 kN per row.", "single", 36000), ("Now each bolt carries 12 kN.", "double", 72000), ("Now each row carries 12 kN.", "double", 36000),
+    ("Now the joint carries 12 kN.", "double", 12000), ("Now all the bolts carry 12 kN.", "single", 12000), ("Now the middle plate carries 12 kN.", "double", 12000),
+    ("Now each strap carries 12 kN.", "half", 24000), ("Now each half of the joint carries 12 kN.", "half", 24000), ("Now the load is 12 kN.", "half", 24000)])
+def test_a_plain_whole_phrase_is_worked_to_the_right_load(words, table, load):
+    assert then(words, table) == load
+
+
+@pytest.mark.parametrize(("words", "table"), [
+    *((words, "single") for words in (
+        "Now both bolts of each row carry 12 kN each.", "Now the bolts of each row carry 12 kN each.", "Now the bolts in every row carry 12 kN each.", "Now both bolts of each row take 12 kN.",
+        "Now the middle bolt carries 12 kN.", "Now a middle bolt carries 12 kN.", "Now the second bolt carries 12 kN.", "Now the least loaded bolt carries 12 kN.", "Now one bolt carries 12 kN.",
+        "Now each bolt of the end row carries 12 kN.", "In the middle row, each bolt carries 12 kN.", "Now each of the two bolts carries 12 kN.", "Now both rows carry 12 kN each.", "Now each pair of bolts carries 12 kN.",
+        "Now every two bolts carry 12 kN.", "Now each bolt pair carries 12 kN.", "Now each bolt carries 12 kN more.", "Raise the load by 12 kN per bolt.", "Now each bolt can take at most 12 kN.", "Now each bolt is preloaded to 12 kN.",
+        "Now each bolt carries 12 kN except the middle one.", "Now each bolt carries 12 kN. The end bolts carry more.",
+        "Now the bolt nearest the end carries 12 kN.", "Now bolt A takes 12 kN.", "Now a fastener sees 12 kN.", "Now 12 kN goes through the corner fastener.", "Now the row takes 12 kN.", "Now the two end bolts carry 12 kN.",
+        "Now two of the bolts carry 12 kN.", "Now the outer rows carry 12 kN.")),
+    *((words, "double") for words in (
+        "Now each bolt carries 12 kN per shear plane.", "Now each bolt carries 12 kN on each side.", "Now each bolt passes 12 kN into each strap.", "Now each strap takes 12 kN from each bolt.", "Now each side of every bolt sees 12 kN.",
+        "Now each bolt carries 12 kN, and that is at each plane.", "Now the load on each strap is 12 kN per row.", "Now each shear plane carries 12 kN.", "Now the upper cover plate carries 12 kN.", "Now a strap takes 12 kN.",
+        "Now 12 kN goes into the lower strap.", "Now the outer plate sees 12 kN.", "Now either strap carries 12 kN.")),
+    ("Now each bolt carries 12 kN.", "half")])
+def test_every_other_word_for_a_part_is_asked_about(words, table):
+    assert then(words, table) == "asked"
+
+
+@pytest.mark.parametrize(("words", "table", "reply", "load"), [
+    ("Now each bolt carries 12 kN per shear plane.", "double", "On each bolt at each shear plane", 144000), ("Now each bolt carries 12 kN per shear plane.", "double", "at each shear plane (144 kN in all)", 144000),
+    ("Now each bolt carries 12 kN per shear plane.", "double", "On each bolt through both its shear planes", 72000), ("Now each bolt carries 12 kN per shear plane.", "double", "The whole joint", 12000),
+    ("Now each bolt carries 12 kN per shear plane.", "double", "On each bolt", "asked"), ("Now each bolt carries 12 kN per shear plane.", "double", "Both planes together", "asked"),
+    ("Now each strap carries 12 kN per row.", "double", "On each row at each shear plane", 72000), ("Now each strap carries 12 kN per row.", "double", "On each row", "asked"),
+    ("Now the top strap carries 12 kN.", "double", "Both sides together", 12000), ("Now the bolts of each row carry 12 kN each.", "single", "On each bolt", 72000), ("Now the bolts of each row carry 12 kN each.", "single", "On each row", 36000),
+    ("Now each bolt carries 12 kN.", "half", "On each bolt in that half", 144000), ("Now each bolt carries 12 kN.", "half", "The half", 24000), ("Now the middle bolt carries 12 kN.", "single", "Only the middle one", "asked")])
+def test_the_reply_settles_which_part_and_which_plane(words, table, reply, load):
+    assert then(words, table, after=reply) == load
+
+
+def test_a_whole_load_given_as_the_reply_is_the_one_stated():
+    words = "Now each bolt carries 12 kN per shear plane."
+    assert all("the message ends with 144 kN" in then(words, "double", after=reply) and then(words, "double", "144", reply) == 144000 for reply in ("144 kN", "144 kN in all"))
+
+
+def test_the_question_names_the_readings_with_the_load_each_makes():
+    planes = bolted("Now each bolt carries 12 kN per shear plane.", said("applied.force", "12", "kN"), table=LATER["double"]).question
+    assert planes == "Is 12 kN the load on the whole joint, all 6 bolts together, on each bolt through both its shear planes (72 kN in all), or on each bolt at each shear plane (144 kN in all)?"
+    mixed = bolted("Now the bolts of each row carry 12 kN each.", said("applied.force", "12", "kN"), table=LATER["single"]).question
+    assert mixed == "Is 12 kN the load on the whole joint, all 6 bolts together, on each row, or on each bolt?"
+
+
+def test_a_load_stated_for_each_bolt_at_one_shear_plane_is_not_taken_as_all_the_bolt_carries():
+    joint = [said("shear", "double"), *(entry for entry in JOINT if entry["path"] not in ("shear", "stiffness.method"))]
+    ask = lambda load, unit="kN", after="": bp.check_bolted_plan(  # noqa: E731
+        plan(step("describe", "Three rows of 2 bolts of 10 mm lap two 5 mm plates in double shear, 60 mm wide", [*joint, said("rows.all.bolt_load", load, unit)], True), step("answer", HOLD, question=HOLD, asks="failure")),
+        SIX.replace("single", "double") + f"Each bolt carries 12 kN per shear plane. {HOLD}{after}", {})
+    assert ask("12").question and "= 2 * 12 kN" in " ".join(ask("12", after=" at each shear plane").reasons)
+    assert ask("= 2 * 12 kN", "", " at each shear plane").steps and ask("12", after=" On each bolt through both its shear planes").steps
+
+
+@pytest.mark.parametrize("words", ["a pitch of 40 mm in the load direction", "a 40 mm pitch, along the load", "a pitch of 40 mm parallel to the load", "an axial pitch of 40 mm", "a bolt pitch along the load of 40 mm"])
+def test_a_pitch_along_the_load_is_the_rows_spacing(words):
+    sentence = f"Three rows of 2 bolts with {words}."
+    assert misread([{"path": "rows.all.spacing", "value": 40, "unit": "mm"}], sentence) == [] and misread([{"path": "layout.pitch", "value": 40, "unit": "mm"}], sentence)
+
+
+def test_a_pitch_across_the_load_is_still_no_spacing_of_rows():
+    for words in ("a pitch of 40 mm across the load", "a transverse pitch of 40 mm, with 30 mm along the load", "a pitch of 40 mm, and 30 mm in the load direction", "a pitch of 40 mm"):
+        assert misread([{"path": "rows.all.spacing", "value": 40, "unit": "mm"}], f"Three rows of 2 bolts, {words}.") and not misread([{"path": "layout.pitch", "value": 40, "unit": "mm"}], f"Three rows of 2 bolts, {words}.")

@@ -1,8 +1,8 @@
 """Which part of a joint a load of the message is on, before it is stated as the whole joint's (ADR-0236 amendment 12, ADR-0184 amendment 53).
 
 A joint's load is the whole joint's: all its bolts together, both straps of a double lap. A message often gives one bolt's, one row's or one strap's, and taken as the whole joint's that reads several times too strong.
-`loads` reads the words round each load a plan states: clear words for one part send the plan back with how to state it; words for a part that do not settle it are asked of the engineer; plain loads are answered,
-and the page says beside every yes what the load was taken as, so a wording this does not know still meets its condition."""
+`loads` reads the words round each load a plan states. The whole load is worked out from one part's only where a plain, whole phrase puts it on every such part ("each bolt carries 12 kN", "12 kN per row") and nothing
+beside it changes which part, how many of them or which shear plane; every other word for a part is asked of the engineer. The rest is answered, and the page says beside every yes what the load was taken as."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .bolted_words import _BOLT, _METALS, Written, _clause, _places, _shown, written_in
-from .direct_loads import _PLATE, _SIDE_NOUN, _TIMES, _sentences, shared_by_all, whole
+from .direct_loads import _A_BOLT as _SINGLE_BOLT, _ASKS, _PLATE, _SIDE_NOUN, _TIMES, _sentences, shared_by_all, whole
 from .worked_values import worked_entry
 
 LOADS = ("applied.force", "applied.load", "applied.shear", "applied.shear_force", "design.force", "design.load")
@@ -148,28 +148,150 @@ def _left_open(sentence: str, place: Written, bolts: bool, straps: bool) -> bool
     return any(0 <= n < len(spans) and _FRAGMENT.match(one := sentence[slice(*spans[n])]) and len(one.split()) <= 8 and not re.search(r"\d\s*-?\s*(?:mm|cm|in|MPa|GPa|k?N)\b", one) and not one.rstrip().endswith("?") for n in (at - 1, at + 1))
 
 
+# ------------------------------------------------------------------------------------------------------------- a plain, whole phrase for every part
+_NUMBERS = {word: n for n, word in enumerate("two three four five six seven eight nine ten eleven twelve".split(), start=2)}
+_N = rf"(?P<n>\d{{1,3}}|{'|'.join(_NUMBERS)})"
+_JOINT = r"(?:joint|splice|lap|connection)"
+_PARTS = {"bolt": _BOLT, "row": r"rows?", "strap": r"(?:straps?|cover\s+plates?|splice\s+plates?|outer\s+(?:plates?|parts?|members?|sheets?|adherends?))",
+          "bond": r"(?:straps?|cover\s+plates?|splice\s+plates?|outer\s+(?:plates?|parts?|members?|sheets?|adherends?)|bond(?:\s*-?\s*lines?)?|bonds|glue\s*-?\s*lines?|(?:adhesive|glue|bond)\s+layers?|films?)",
+          "half": r"(?:straps?|cover\s+plates?|splice\s+plates?|outer\s+(?:plates?|parts?|members?|sheets?)|halves|half|sides?)"}
+_BEARS = (r"(?:(?:now|then|still|must|will|shall|should|has\s+to|have\s+to|is\s+to|are\s+to|needs?\s+to)\s+){0,2}(?:carry|carries|takes?|sees?|transfers?|transmits?|feels?|gets?|bears?|pass(?:es)?|reacts?|has|have|carrying|taking|seeing"
+          r"|(?:(?:is|are)\s+)?(?:now\s+)?(?:loaded|subjected|pulled)\s+(?:to|by|with)|(?:is|are)\s+(?:now\s+)?(?:under|carrying|taking))")
+_A_LOAD = r"(?:(?:an?|the)\s+)?(?:(?:shear|pull(?:ing)?|applied)\s+)?(?:load|force|shear|pull)"
+_ABOUT_IT = r"(?:(?:about|around|roughly|approximately|approx\.?|some)\s+)?"
+_END = r"(?:\s+(?:of\s+)?(?:load|force|shear)|\s+in\s+shear)?(?:\s+(?:now|instead|too))?\s*"
+# the only words that may lead up to the phrase; any other may change what it says ("in the middle row each bolt ...")
+_LEADS = (r"(?:(?:now|then|so|and|also|but|here|today|if|when|where|suppose|supposing|assume|assuming|say|let|with|what|what's|which|is|are|does|do|it|its|the|this|our|a|an|joint|splice|lap|connection|margins?|hold|holds|fails?|safe|still|will|would|that|happens?"
+          r"|please|again|instead|check|for|at|under|we|i|there|have|has|load|loads|loaded|loading|force|pull|applied|apply|change|raise|lower|increase|reduce|set|put|make|to|of|be|goes|ok|survive|carry|carries|failure|mode|first|plate)[,:]?\s+)*")
+_CAN_IT = rf"(?:can\s+(?:it|the\s+{_JOINT}|this\s+{_JOINT})\s+(?:carry|take|hold)\s+)"
+
+
+def _plain_forms(part: str) -> re.Pattern[str]:
+    """The phrases that put a load, written ¤, on every one of a joint's bolts, rows or straps."""
+    in_it = rf"(?:\s+(?:in|of)\s+(?:the|this|our)\s+{_JOINT})?"
+    each = lambda n: rf"(?:each|every)(?:\s+(?:single|one))?(?:\s+of\s+(?:the\s+|these\s+|those\s+|its\s+|our\s+)?(?:{_N.replace('<n>', f'<{n}>')}\s+)?)?\s*\b{part}{in_it}"  # noqa: E731
+    several = lambda n: rf"(?:(?P<{n}_both>both)\s+|(?:all\s+)?(?:of\s+)?(?:the\s+|these\s+|its\s+|our\s+)?(?:{_N.replace('<n>', f'<{n}>')}\s+)?)(?:the\s+)?{part}{in_it}"  # noqa: E731
+    is_ = r"(?:\s*(?:=|:)|\s+(?:is|of|becomes|comes\s+to|(?:goes|rises|drops|falls)(?:\s+(?:up|down))?\s+to)(?:\s+now)?|\s+now\s+is)?\s*"
+    forms = (rf"{_LEADS}{each('a')}\s+{_BEARS}\s+(?:{_A_LOAD}\s+of\s+)?{_ABOUT_IT}¤{_END}",
+             rf"{_LEADS}{several('b')}\s+each\s+{_BEARS}\s+(?:{_A_LOAD}\s+of\s+)?{_ABOUT_IT}¤{_END}",
+             rf"{_LEADS}{several('c')}\s+{_BEARS}\s+(?:{_A_LOAD}\s+of\s+)?{_ABOUT_IT}¤\s+(?:each|apiece){_END}",
+             rf"(?:{_LEADS}|{_CAN_IT}){_ABOUT_IT}¤(?:\s+(?:load|force|shear|pull))?(?:\s*/\s*|\s+per\s+){part}(?:\s+(?:is|acts)(?:\s+applied)?)?{_END}",
+             rf"{_LEADS}{_ABOUT_IT}¤(?:\s+(?:load|force|shear|pull))?\s+(?:(?:is|acts|goes|passes)\s+)?(?:on|onto|in|into|through|at|to|for)\s+{each('d')}{_END}",
+             rf"{_LEADS}{_A_LOAD}\s+(?:per\s+{part}|(?:on|in|at|for|through)\s+{each('e')}){is_}{_ABOUT_IT}¤{_END}",
+             rf"(?:{each('f')}|per\s+{part})\s*:\s*{_ABOUT_IT}¤{_END}")
+    return re.compile(rf"\W*(?:{'|'.join(forms)})\W*", re.I)
+
+
+_PLAIN = {part: _plain_forms(words) for part, words in _PARTS.items()}
+_PIECE = re.compile(r"[;()\n]|,(?!\d{3})|\s(?:and|but|while|whereas|so|because|since)\s", re.I)
+_RANK = (r"(?:first|second|third|fourth|fifth|sixth|last|end|outer(?:most)?|inner(?:most)?|middle|mid|cent(?:re|er|ral)|leading|lead|trailing|edge|corner|critical|worst|most|least|highest|lowest|hardest|heaviest|nearest|closest|furthest|farthest"
+         r"|top|bottom|upper|lower|left|right|front|rear|back|inside|outside|other|next|remaining|weakest|strongest)")
+_PICKED = (rf"\b{_RANK}(?:[\s-]+(?!and\b|or\b|the\b|of\b)[\w-]+){{0,2}}?[\s-]+(?:{_BOLT}|holes?|rows?|lines?|columns?|ones?)\b(?!\s+(?:size|diameter|spacing|fails?|shears?|breaks?))"
+           rf"|\b(?:{_BOLT}|holes?|rows?)\s+(?:no\.?\s*|number\s+|#\s*)?(?:\d{{1,2}}\b(?!\s*(?:mm|cm|in|x|×|k?N|rows?|{_BOLT}))|[A-H]\b|one\b|two\b|three\b)"
+           rf"|\b(?:{_BOLT}|holes?|rows?)\s+(?:that\s+is\s+|which\s+is\s+)?(?:at|in|near(?:est)?|next\s+to|closest\s+to|furthest\s+from|farthest\s+from|by|on)\s+(?:to\s+)?(?:the\s+|an?\s+|either\s+|each\s+|one\s+)?(?:\w+\s+)?{_RANK}\b")
+_ONE_PICKED = re.compile(_PICKED, re.I)
+_TWO_SIDES = (rf"(?:\bplanes?\b|\b(?:each|every|per|either|one|both|a\s+single|top|bottom|upper|lower|left|right|first|second|other|the|a|its)\s+(?:of\s+(?:the\s+|its\s+)?)?(?:(?!and\b|of\b|{_BOLT}|rows?\b|joint\b)[\w./-]+\s+){{0,2}}?"
+              r"(?:straps?|covers?|cover\s+plates?|splice\s+plates?|sides?|faces?|hal(?:f|ves)|outer\s+\w+|outside\s+\w+)\b|/\s*(?:planes?|straps?|sides?)\b|\bhalf\b)")
+_SIDED = re.compile(_TWO_SIDES, re.I)
+# what stands in the words beside a plain phrase and changes which part it is of, how many carry it, or whether it is the load at all
+_NARROWS = re.compile(rf"{_PICKED}|{_TWO_SIDES}|\b(?:each|every|per|one|a|that|this|the|in|on)\s+(?:\w+\s+)?(?:row|line|column|pair)\b|\b(?:pairs?|except|excluding|apart\s+from|other\s+than|not|alone|others|more|extra|additional|further|on\s+top"
+                      rf"|preload\w*|clamp\w*|torque\w*|at\s+most|up\s+to|at\s+least|allowable|capacity|rated|limit\s+of|already|before|without)\b|\b(?:only|just)\s+(?:in|on|for|at|the|one|two|to)\b|\bthe\s+rest\b(?!\s+(?:stays?|is\s+(?:the\s+)?(?:same|unchanged|as)|as\b|of\s+the\s+joint))", re.I)
+_A_SIZE = re.compile(r"\d\s*-?\s*(?:mm|cm|m|in|inch(?:es)?|[kMG]?Pa|[kM]si|psi|%)(?![\w])", re.I)
+
+
+def _plain(sentence: str, place: Written, part: str, count: int | None) -> bool:
+    """Whether a load stands in a plain, whole phrase for every bolt, row or strap (`part`, of which the joint has `count`), with nothing beside it that says otherwise."""
+    spans = _sentences(sentence)
+    at = next((n for n, (a, b) in enumerate(spans) if a <= place.start < b), 0)
+    a, b = spans[at]
+    start = max((m.end() for m in _PIECE.finditer(sentence, a, place.start)), default=a)
+    cut = _PIECE.search(sentence, place.stop, b)
+    stop = cut.start() if cut else b
+    said = _PLAIN[part].fullmatch(f"{sentence[start:place.start]}¤{sentence[place.stop:stop]}")
+    if not said:
+        return False
+    for name, value in said.groupdict().items():
+        if value and count is not None and (2 if name.endswith("_both") else _NUMBERS.get(value.lower()) or int(value) if value.isdigit() or value.lower() in _NUMBERS else count) != count:
+            return False  # "each of the two bolts" of six
+    beside = [sentence[slice(*spans[n])] for n in (at - 1, at + 1) if 0 <= n < len(spans)]
+    beside = [one for one in beside if not one.rstrip().endswith("?") and not _ASKS.search(one)]
+    pieces = [piece for words in (sentence[a:start], sentence[stop:b], *beside) for piece in _PIECE.split(words) if piece and not _A_SIZE.search(piece)]
+    return not any(_NARROWS.search(piece) for piece in pieces if not _ASKS.search(piece))
+
+
+_NOT_ITS_LOAD = re.compile(  # a bolt named for something else than the load it carries: its size, its place, one lost, one to be picked
+    rf"\b(?:one|a|an|another|any|no)\s+(?:\w+\s+)?{_BOLT}\s+(?:fewer|less|more|every\s+\d[\d.]*\s*(?:mm|cm|in)|at\s+(?:each|every)\s+\w+|in\s+(?:each|every)\s+\w+|per\s+\w+)|\b{_BOLT}\s+(?:is\s+|are\s+|has\s+|have\s+|may\s+|can\s+)?(?:lost|missing|gone|removed|broken|breaks?|fails?|shears?|joins?|holds\s+them)\b"
+    rf"|\b(?:size|pick|choose|select|check|which|would|will|does|do|is|can|could|bigger|smaller|larger)\s+(?:me\s+)?(?:the\s+|a\s+|an\s+|any\s+)?(?:\w+er\s+)?{_BOLT}\b|\b{_PLATE}\s+(?:behind|under|next\s+to|that|which|the)\b[^,;]{{0,12}}?{_BOLT}\b(?:\s+(?:heads?|goes?|join\w*))?(?:\s+through)?"
+    rf"|\b{_BOLT}['’]?s?[\s-]+(?:holes?|sizes?|diameters?|spacings?|pitch|heads?|shanks?|material|groups?|patterns?|joints?|loads?\s+(?:at|for|under|with|by))\b"
+    rf"|\b(?:shared|split|divided|spread|distributed)\s+(?:\w+ly\s+)?(?:by|among|amongst|between|across|over|through)\s+(?:each|every|the|all)\s+(?:\w+\s+)?{_BOLT}\b", re.I)
+
+
+def _names_one(sentence: str, place: Written, rows: int, count: int | None, straps: bool) -> str | None:
+    """A load beside words for one bolt, one row, one strap or only some of the bolts, with no "each", "per" or "one" to it: "the bolt nearest the end carries 12 kN", "the row takes 12 kN", "the top strap sees 12 kN"."""
+    spans = _sentences(sentence)
+    a, b = next(((a, b) for a, b in spans if a <= place.start < b), (0, len(sentence)))
+    says = sentence[a:b]
+    if rows > 1 and re.search(rf"\b(?:a|one|the|that|this)\s+(?:\w+\s+)?row\b(?:\s+of\s+(?:\w+\s+)?{_BOLT})?(?:\s*$|{_LOADED.pattern[1:]})", _clause(sentence, place).before, re.I) or rows > 1 and re.match(r"\s+(?:is\s+|goes\s+)?(?:\w+\s+)?(?:through|on|into|by|in)\s+(?:a|one|the)\s+(?:\w+\s+)?row\b", _clause(sentence, place).after, re.I):
+        return "bolt"
+    for what in (_NOT_ITS_LOAD, _NO_PART, _RESULT_ASKED):
+        says = what.sub(lambda m: "~" * len(m[0]), says)
+    clause = _clause(says, Written(place.start - a, place.stop - a, place.quantity, place.value, place.bare))
+    if _IN_ALL.search(clause.text) or re.search(rf"\b(?:{_JOINT}|assembly)\b", clause.text, re.I) and not re.search(rf"\b(?:in|of)\s+(?:the|this)\s+{_JOINT}\b", clause.text, re.I):
+        return None
+    if count != 1:
+        if (picked := _ONE_PICKED.search(clause.text)) and (rows > 1 or not re.search(r"\b(?:rows?|lines?|columns?)\b", picked[0], re.I)) or _SINGLE_BOLT.search(clause.text) or rows > 1 and re.search(r"\b(?:the|a|one|that|this)\s+(?:\w+\s+)?row\b", clause.text, re.I):
+            return "bolt"
+        some = re.search(rf"\b(?P<n>\d{{1,3}}|{'|'.join(_NUMBERS)})\s+(?:of\s+(?:the\s+|these\s+|its\s+)?)?(?:\d{{1,3}}\s+|(?:{'|'.join(_NUMBERS)})\s+)?{_BOLT}\b(?!\s+(?:in|per|across|each))", clause.text, re.I)
+        if some and count and (_NUMBERS.get(some["n"].lower()) or int(some["n"]) if some["n"].isdigit() or some["n"].lower() in _NUMBERS else count) != count:
+            return "bolt"
+    if straps and re.search(r"\b(?:strap|cover|cover\s+plate|splice\s+plate|(?:outer|outside|top|bottom|upper|lower)\s+(?:plate|part|sheet|member|adherend|laminate)|bond(?:\s*-?\s*line)?|glue\s*-?\s*line|(?:adhesive|glue|bond)\s+layer|film|(?:shear\s+)?plane)\b"
+                            r"(?!\s*(?:is|are|has|thickness|width)\b)", re.sub(r"\b(?:middle|inner|centre|center|central|main)\s+(?:strap|cover|plate)", "~", clause.text, flags=re.I), re.I):
+        return "strap"
+    return None
+
+
 # ------------------------------------------------------------------------------------------------------------- the answer to our own question
 _ONES = rf"(?:{_BOLT}|holes?|rows?|{_STRAP}|sides?|one|joint|splice|connection)"
 _LEAD = r"^\W*(?:[^:]{0,40}:\s*)?(?:(?:(?:it|that|this|the\s+(?:load|force)|[\d.,]+\s*(?:k?N|lbf?|kips?)(?:/\w+)?)\s*(?:['’]s|is|acts?|was)?|yes|no|sorry|i\s+mean[t]?)\s*,?\s+)?(?:the\s+(?:load|force)\s+)?(?:(?:on|for|in|to|at|of)\s+)?"
-_NOT_THE_OTHER = r"\s*(?:,?\s*(?:and\s+)?not\b.*|,?\s*(?:alone|only|by\s+itself))?\W*$"
+_ASIDE = r"(?:\s*\([^()]*\))?"  # the total our question sets beside a reading: "On each bolt at each shear plane (144 kN in all)"
+_NOT_THE_OTHER = rf"(?:\s+(?:in|of)\s+(?:that|the|this)\s+half)?{_ASIDE}\s*(?:,?\s*(?:and\s+)?not\b.*|,?\s*(?:alone|only|by\s+itself))?\W*$"
 _SAYS_EACH = re.compile(rf"{_LEAD}(?:(?:each|every|per|a\s+single|(?:any\s+|just\s+|only\s+)?one)\b(?:\s+one)?(?:\s+of\s+(?:them|these|those|the))?(?:\s+(?:\d+|two|three|four|five|six|single|shear))?(?:\s+(?P<part>{_ONES}))?|(?P<alone>{_BOLT}|straps?)\s+each){_NOT_THE_OTHER}", re.I)
-_OF_ALL = rf"(?:the|of|its|a|an|as|on|in|at|for|it|them|these|two|three|four|five|six|eight|\d+|all|both|whole|entire|total|full|load|force|pull|together|combined|altogether|once|{_ONES}|bonds?|bolted|bonded|group|assembly)"
-_SAYS_WHOLE = re.compile(rf"{_LEAD}(?=(?:[\w-]+\s+){{0,6}}?(?:whole|entire|total|full|joint|splice|connection|all|both|together|altogether|overall|everything)\b)(?:{_OF_ALL}\b\W*){{1,10}}(?:overall|everything)?(?:,?\s*(?:and\s+)?not\b.*)?\W*$|^\W*(?:overall|everything)\W*$", re.I)
+_PLANE = r"(?:shear\s+)?(?:planes?|sides?|straps?|faces?)"
+_EACH_PART = rf"(?:each|every|per|a|one)\s+(?:single\s+)?(?:(?P<{{0}}bolt>{_BOLT})|(?P<{{0}}row>rows?))"
+_SAYS_BOTH = re.compile(rf"{_LEAD}{_EACH_PART.format('')}\s*,?\s*(?:through|across|over|on|at|with|in|for)?\s*(?:both|the\s+two)\s+(?:of\s+)?(?:its\s+|the\s+)?{_PLANE}(?:\s+together|\s+combined)?{_NOT_THE_OTHER}", re.I)
+_SAYS_PLANE = re.compile(rf"{_LEAD}(?:{_EACH_PART.format('a_')}\s*,?\s*(?:and\s+)?(?:(?:on|at|in|for|through|to|into)\s+)?(?:each|every|per)\s+(?:one\s+)?(?:of\s+its\s+(?:two\s+)?)?{_PLANE}"
+                         rf"|(?:each|every|per)\s+{_PLANE}\s+(?:(?:of|at|on|in|for)\s+)?{_EACH_PART.format('b_')}|(?:each|every|per)\s+(?:one\s+)?(?:of\s+(?:the|its)\s+(?:two\s+)?)?(?:shear\s+)?planes?){_NOT_THE_OTHER}", re.I)
+_OF_ALL = rf"(?:the|of|its|a|an|as|on|in|at|for|it|them|these|two|three|four|five|six|eight|\d+|all|both|whole|entire|total|full|load|force|pull|together|combined|altogether|once|half|counted|that|is|{_ONES}|bonds?|bolted|bonded|group|assembly)"
+_SAYS_WHOLE = re.compile(rf"{_LEAD}(?=(?:[\w-]+\W+){{0,6}}?(?:whole|entire|total|full|joint|splice|connection|all|both|together|altogether|overall|everything)\b)(?:{_OF_ALL}\b\W*){{1,14}}(?:overall|everything)?(?:,?\s*(?:and\s+)?not\b.*)?\W*$|^\W*(?:overall|everything)\W*$", re.I)
+_SAYS_HALF = re.compile(rf"{_LEAD}(?:the|that|one)\s+half(?:\s+(?:of\s+the\s+joint|that\s+is\s+counted|counted))*{_NOT_THE_OTHER}", re.I)
+
+
+def _reply(sentence: str, last: bool = False) -> tuple[str, int, int] | None:
+    """What a reply to our question settles, and where the reply stands."""
+    for a, b in reversed(_sentences(sentence)[1:][-1 if last else None:]):
+        said = sentence[a:b].strip()
+        if said.endswith("?") or len(said.split()) > 18:
+            continue
+        if m := _SAYS_PLANE.match(said):
+            return ("bolt_plane" if m["a_bolt"] or m["b_bolt"] else "row_plane" if m["a_row"] or m["b_row"] else "plane"), a, b
+        if m := _SAYS_BOTH.match(said):
+            return ("bolt_both" if m["bolt"] else "row_both"), a, b
+        if m := _SAYS_EACH.match(said):
+            part = (m["part"] or m["alone"] or "").lower()
+            return ("row" if part.startswith("row") else "bolt" if re.fullmatch(rf"{_BOLT}|holes?", part, re.I) else "each" if part in ("", "one") else "strap"), a, b
+        if _SAYS_HALF.match(said):
+            return "half", a, b
+        if _SAYS_WHOLE.match(said):
+            of_sides = re.search(rf"\b(?:{_PLANE}|{_STRAP})", said, re.I) and not re.search(r"\b(?:whole|entire|total|joint|splice|connection|all|altogether|everything)\b", said, re.I)
+            return ("sides" if of_sides else "whole"), a, b
+    return None
 
 
 def answered(sentence: str, last: bool = False) -> str | None:
-    """What a sentence that is only an answer to `asks_which` settles for every load of the message: "whole", "bolt", "row", "strap" or "each"; None where none stands there. The page joins the answer to
-    the message in one line, so the last such sentence is read, and none in the first. `last`: only the very last sentence is looked at."""
-    for a, b in reversed(_sentences(sentence)[1:][-1 if last else None:]):
-        said = sentence[a:b].strip()
-        if said.endswith("?") or len(said.split()) > 12:
-            continue
-        if _SAYS_WHOLE.match(said):
-            return "whole"
-        if m := _SAYS_EACH.match(said):
-            part = (m["part"] or m["alone"] or "").lower()
-            return "row" if part.startswith("row") else "bolt" if re.fullmatch(rf"{_BOLT}|holes?", part, re.I) else "each" if part in ("", "one") else "strap"
-    return None
+    """What a sentence that is only an answer to `asks_which` settles for every load of the message: "whole", "bolt", "row", "strap", "plane" (of a bolt, of a row or unsaid), "bolt_both" and "row_both" for one through both its
+    shear planes, or "each"; None where none stands there. The page joins the answer to the message in one line, so the last such sentence is read, and none in the first. `last`: only the very last sentence is looked at."""
+    found = _reply(sentence, last)
+    return None if found is None or found[0] == "half" else "whole" if found[0] == "sides" else found[0]
 
 
 # ------------------------------------------------------------------------------------------------------------------------- what the plans call
@@ -195,22 +317,44 @@ def _bolts_of(entries: list[dict[str, Any]], held: dict[str, Any], sentence: str
     return count, max((n for n in across if n), default=1), None if several else 1
 
 
-def asks_which(shown: str, bolts: int | None, straps: bool, bonded: bool = False, row: bool = False) -> str:
-    """The one question that says what a load is on."""
+def asks_which(entry: dict[str, Any], bolts: int | None, straps: bool, bonded: bool = False, row: bool = False, rows: int = 1, sided: bool = False, half: bool = False, one: bool = False, both: bool = False) -> str:
+    """The one question that says what a load is on. `sided`: the words name a bolt or a row and also a shear plane or a strap of two, so each reading is named with the whole load it makes; `half`: the joint is counted
+    on one half; `both`: the words name a row and its bolts; `one`: the words pick one bolt or row out, whose load may not be the others'."""
+    shown = _shown(entry)
     if straps:
         return f"Is {shown} the load on the whole joint, {'both bonds' if bonded else 'both sides'} together, or on each strap?"
-    return f"Is {shown} the load on the whole joint, all {f'{bolts} ' if bolts else 'the '}bolts together, or on each {'row' if row else 'bolt'}?"
+    part, number = ("row", rows) if row else ("bolt", bolts)
+    together = f"all {f'{bolts} ' if bolts else 'the '}bolts together"
+    if half:
+        return f"Is {shown} the load on the half of the joint that is counted, {together}, or on each {part} in that half?"
+    if sided:
+        makes = [f" ({times * number * entry['value']:g} {entry.get('unit') or ''}".rstrip() + " in all)" if number and isinstance(entry.get("value"), (int, float)) else "" for times in (1, 2)]
+        return f"Is {shown} the load on the whole joint, {together}, on each {part} through both its shear planes{makes[0]}, or on each {part} at each shear plane{makes[1]}?"
+    asked = f"Is {shown} the load on the whole joint, {together}, {'on each row, or on each bolt' if both else f'or on each {part}'}?"
+    return f"{asked} If only some of them carry it, give the load on the whole joint." if one else asked
 
 
 def _times(entry: dict[str, Any], count: int, sentence: str) -> bool:
     """Works a load on each bolt or row out to the whole joint's, in its place, where the message does not write how many the held joint has and so no working of the model may: "Now each bolt carries 12 kN" on six
     held bolts. The step's line shows it, as it shows every working. False where the model can write the working itself.
-    Only for a load stated alone: of several to compare, the words stand beside the last one."""
+    Only for a load stated alone or settled by a reply: of several to compare, the words stand beside the last one."""
     if entry.get("path") not in ("applied.force", "applied.load") or not worked_entry(entry["path"], f"= {count} * {entry['value']} {entry.get('unit') or ''}".strip(), "", "force" if entry["path"].endswith("force") else "N", sentence)[1]:
         return False
     whole_load, unit = count * entry["value"], entry.get("unit") or ""
     entry.update(value=whole_load, worked=f"{count} × {_shown(entry)} = {whole_load:g} {unit}".strip())
     return True
+
+
+def _is_sided(sentence: str, place: Written, stop: int) -> bool:
+    """Whether the sentence of a load, or a short one beside it, names a shear plane, a strap or a side beside the load, and not only how the joint is set out."""
+    spans = [(a, min(b, stop)) for a, b in _sentences(sentence) if a < stop]
+    at = next((n for n, (a, b) in enumerate(spans) if a <= place.start < b), 0)
+    a, b = spans[at]
+    near = [_PIECE.split(sentence[a:place.start])[-1] + " " + _PIECE.split(sentence[place.stop:b])[0]]
+    near += [piece for piece in _PIECE.split(sentence[a:b]) if not _A_SIZE.search(piece) and not re.search(r"\bbetween\b|\b(?:two|double|both)\s+(?:\w+\s+)?(?:straps?|sides?)\b(?!\s+(?:together|each))", piece, re.I)]
+    near += [one for n in (at - 1, at + 1) if 0 <= n < len(spans) and len((one := sentence[slice(*spans[n])]).split()) <= 10 and not one.rstrip().endswith("?") and not _A_SIZE.search(one) and not re.search(r"\d\s*k?N\b", one)
+             and re.match(r"\W*(?:that|this|it|which|on|in|per|for|at|each|one|i\s+mean)\b", one, re.I)]
+    return any(_SIDED.search(one) for one in near)
 
 
 def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | None = None, bonded: bool = False, beside: list[dict[str, Any]] | None = None) -> Loads:
@@ -220,50 +364,100 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
     said = {str(entry.get("path")): entry.get("value") for entry in known}
     rows, across, count = (1, 1, 1) if bonded else _bolts_of(known, held, sentence)
     straps = bool(said.get("middle") or held.get("middle")) if bonded else (said.get("shear") or held.get("shear")) == "double"
-    if said.get("applied.on") == "half":  # said to be one half's, and worked as that
-        straps = False
+    half = straps and (said.get("applied.on") or (held.get("applied") or {}).get("on")) == "half"  # said to be one half's, and worked as that
+    straps = straps and not half
     if count == 1 and not straps:
         return out
-    written, settled = written_in(sentence), answered(sentence)
+    written, reply = written_in(sentence), _reply(sentence)
+    settled, told, end = reply or (None, len(sentence), len(sentence))
+    if settled == "half":
+        settled = "whole" if half else None
     for entry in entries:
-        if entry.get("path") not in LOADS:
+        path = str(entry.get("path"))
+        if path not in LOADS and not (path.endswith(".bolt_load") and straps):
             continue
         places = _places(entry, written)
         places = [place for place in places if place.quantity in ("force", "line")] or places  # "10 bolts carry 10 kN"
-        if not places or settled == "whole":
+        if not places:
             continue
-        found, row = set(), False
+        given = [place for place in written if reply and told <= place.start < end and place.quantity in ("force", "line")]
+        if settled in ("whole", "sides") and given and sum(one.get("path") in LOADS for one in entries) == 1 and not any(told <= place.start < end for place in places):  # "144 kN in all"
+            out.reasons.append(f"the message ends with {sentence[given[-1].start:given[-1].stop].strip()} as the load on the whole joint: state that as {path if path in LOADS else 'applied.force'}, not {_shown(entry)}")
+            continue
+        alone_last = re.fullmatch(r"\W*[\d.,]+\s*(?:k?N|lbf?|kips?)(?:/\w+)?\W*", sentence[slice(*(_sentences(sentence) or [(0, 0)])[-1])], re.I) if not reply and "?" in sentence else None
+        if alone_last and sum(one.get("path") in LOADS for one in entries) == 1 and path in LOADS and not any(place.start >= _sentences(sentence)[-1][0] for place in places):  # "144 kN", to our question
+            out.reasons.append(f"the message ends with {alone_last[0].strip(' .')} as the load on the whole joint: state that as {path}, not {_shown(entry)}")
+            continue
+        sided = not bonded and straps and count != 1 and any(_is_sided(sentence, place, told) for place in places if place.start < told)
+        if path not in LOADS:  # a load given as each bolt's, which counts both its shear planes
+            if sided and settled in (None, "bolt", "row", "each", "sides", "plane", "bolt_plane") and re.search(rf"\b{_BOLT}\b|\bplanes?\b", sentence, re.I):
+                if settled in ("plane", "bolt_plane"):
+                    out.reasons.append(f"{_shown(entry)} is the load of each bolt at each shear plane, and a bolt in double shear has two: state {path} as a working, = 2 * {_shown(entry)}")
+                else:
+                    out.open, out.asking = True, out.asking or asks_which(entry, count, False, rows=rows, sided=True)
+            continue
+        found, row, one_named, row_and_bolts = set(), False, False, False
         for place in places:
-            one = _on_one(sentence, place) if count != 1 else None
-            if settled and (settled != "strap" or straps) and (settled not in ("bolt", "row") or count != 1):
-                one = settled if settled != "each" else "bolt" if count != 1 else "strap"
-            elif one is None and straps and _on_strap(sentence, place):
+            clause = _clause(sentence, place).text
+            named_row = count != 1 and bool(re.search(r"\brows?\b", clause, re.I)) and not re.search(rf"\b(?:each|every|per)\s+(?:one\s+)?(?:of\s+the\s+)?(?:\w+\s+)?{_BOLT}\b", clause, re.I)
+            one: str | None = None
+            if settled in ("whole", "bolt_both", "row_both"):
+                one = {"bolt_both": "bolt", "row_both": "row"}.get(settled)
+            elif settled in ("plane", "bolt_plane", "row_plane") and straps:
+                one = settled if settled != "plane" else "strap" if count == 1 else "row_plane" if named_row else "bolt_plane"
+            elif settled and sided:  # "on each bolt" does not say of one shear plane or of both, and "both together" not of which
+                of_straps = not re.search(rf"\b(?:{_BOLT}|rows?)\b|\bplanes?\b", clause, re.I)
+                one = "open" if not of_straps or settled not in ("strap", "sides") else "strap" if settled == "strap" else None
+            elif settled == "sides":
+                one = None
+            elif settled and (settled != "strap" or straps) and (settled not in ("bolt", "row", "bolt_plane", "row_plane") or count != 1):
+                one = "bolt" if settled in ("plane", "bolt_plane") else "row" if settled == "row_plane" else settled if settled != "each" else ("bolt" if count != 1 else "strap")
+            elif half and _plain(sentence, place, "half", None):
+                one = None  # each strap or side of a joint counted on one half: the load as it is counted
+            elif count != 1 and _plain(sentence, place, "bolt", count):
+                one = "bolt" if not half else "open"  # a bolt of the half that is counted, or the whole of it?
+            elif count != 1 and _plain(sentence, place, "row", rows):
+                one = None if rows == 1 else "row" if not half else "open"
+            elif straps and _plain(sentence, place, "bond" if bonded else "strap", 2):
                 one = "strap"
-            elif one is None and count != 1 and not shared_by_all(place, sentence) and _left_open(sentence, place, True, False):
-                one = "open"
-            elif one is None and straps and _left_open(sentence, place, False, True):
+            elif straps and _on_strap(sentence, place) or sided and _SIDED.search(clause) and not re.search(rf"\b(?:{_BOLT}|holes?|rows?)\b|\bplanes?\b", clause, re.I) or straps and count == 1 and _left_open(sentence, place, False, True):
                 one = "open strap"
-            if one == "row" and not settled and re.search(r"\b(?:lines?|columns?)\b", _clause(sentence, place).text, re.I):  # a line along the load: with one bolt across it is all the width worked
-                one = "open" if across > 1 else None
-            row = row or not settled and count != 1 and bool(re.search(r"\brow\b", _clause(sentence, place).text, re.I))
+            elif count != 1 and (_on_one(sentence, place) or not shared_by_all(place, sentence) and _left_open(sentence, place, True, False)):
+                one = "open"
+                if re.search(r"\b(?:lines?|columns?)\b", clause, re.I) and _on_one(sentence, place) == "row" and across == 1:  # a line along the load: with one bolt across it is all the width worked
+                    one = None
+            elif straps and _left_open(sentence, place, False, True):
+                one = "open strap"
+            elif not shared_by_all(place, sentence) and (some := _names_one(sentence, place, rows, count, straps)) and (rows > 1 and re.search(r"\brow\b", clause, re.I) or not whole(place, sentence, count != 1, straps)):
+                one = "open" if some == "bolt" else "open strap"
+            row = row or named_row and settled != "bolt" or settled == "row"
+            one_named = one_named or one == "open" and bool(_ONE_PICKED.search(sentence[slice(*next(((a, b) for a, b in _sentences(sentence) if a <= place.start < b), (0, 0)))]) or not re.search(r"\b(?:each|every|per)\b", clause, re.I) and re.search(rf"\b(?:the|a|an|one|any|another|that)\s+(?:[\w-]+\s+){{0,2}}(?:(?!\w+s\b){_BOLT}|row)\b", clause, re.I))
+            row_and_bolts = row_and_bolts or one == "open" and rows > 1 and bool(re.search(r"\brows?\b", clause, re.I) and re.search(rf"\b{_BOLT}\b", re.sub(rf"\brows?\s+of\s+{_BOLT}", "row", clause, flags=re.I), re.I))
             found.add(one)
         if found == {None}:
             continue
         shown = _shown(entry)
-        ask = asks_which(shown, count, found <= {"strap", "open strap", None}, bonded, row)
-        out.asking = out.asking or (None if answered(sentence, last=True) else ask)
-        if len(found) > 1 or found & {"open", "open strap"}:
+        only_strap = found <= {"strap", "open strap", None} and not (sided and re.search(rf"\b(?:{_BOLT}|rows?)\b|\bplanes?\b", " ".join(_clause(sentence, place).text for place in places if place.start < told), re.I))
+        ask = asks_which(entry, count, only_strap, bonded, row, rows, sided and not only_strap, half, one_named, row_and_bolts and not sided)
+        opened = len(found) > 1 or bool(found & {"open", "open strap"})
+        out.asking = out.asking or (ask if opened or not answered(sentence, last=True) else None)
+        alone = bool(held.get("applied")) and (settled is not None or sum(one.get("path") in LOADS for one in entries) == 1)  # a reply settles every load to compare
+        times = {"bolt": count, "row": rows, "bolt_plane": 2 * count if count else None, "row_plane": 2 * rows}.get(next(iter(found)) or "") if len(found) == 1 else None
+        if opened:
             out.open = True
-        elif held.get("applied") and sum(one.get("path") in LOADS for one in entries) == 1 and (found == {"bolt"} and count and _times(entry, count, sentence) or found == {"row"} and rows > 1 and _times(entry, rows, sentence)):
+        elif alone and times and times > 1 and _times(entry, times, sentence):
             continue
-        elif found == {"bolt"}:
-            # a joint that holds a whole load takes the new one as a whole too
-            instead = f"state the whole load as a working, the number of bolts times it{f', = {count} * {shown}' if count else ''}" if held.get("applied") and count else "state it as rows.all.bolt_load, or for its own row"
-            out.reasons.append(f"{shown} is written as the load on each bolt, not on the whole joint: {instead}")
-        elif found == {"row"}:
-            out.reasons.append(f"{shown} is written as the load on each row, not on the whole joint: state the whole load as a working, the number of rows times it{f', = {rows} * {shown}' if rows > 1 else ''}")
-        else:
+        elif found == {"strap"}:
             out.reasons.append(f"{shown} is written as the load on each strap or bond, not on the whole joint, which has two: state the whole load as a working, = 2 * {shown}")
+        elif found <= {"row", "row_plane"}:
+            each = "at each shear plane of each row" if found == {"row_plane"} else "on each row"
+            out.reasons.append(f"{shown} is written as the load {each}, not on the whole joint: state the whole load as a working, the number of rows{' and of shear planes' if found == {'row_plane'} else ''} times it, = {times} * {shown}")
+        else:
+            # a joint that holds a whole load takes the new one as a whole too
+            planes = found == {"bolt_plane"}
+            instead = (f"state the whole load as a working, the number of bolts{' and of shear planes' if planes else ''} times it, = {times} * {shown}" if held.get("applied") and times
+                       else f"state it as rows.all.bolt_load{f', = 2 * {shown}' if planes else ''}, or for its own row")
+            out.reasons.append(f"{shown} is written as the load on each bolt{' at each shear plane' if planes else ''}, not on the whole joint: {instead}")
     return out
 
 
