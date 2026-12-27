@@ -96,3 +96,8 @@ test("a bond sized by the rule its message gives says its shortest length first,
   assert.equal(lap.lead, "The overlap needs to be 40 mm, with peel not checked");
   assert.ok(lap.second!.includes("longer than their sum") && lap.rest[1] === "It has to pass 300 N/mm, the load asked for.");
 });
+
+test("what would lower the largest stress, or raise the load, says that no factor of safety is in its numbers", () => {
+  const found = readImproved(change(DESIGN.improve.plan, "improve"))!;
+  for (const goal of ["peak", "load"] as const) assert.equal(improvedUnder({ ...found, goal } as typeof found).filter((line) => line === FACTOR_NOT_COUNTED).length, 1, goal);
+});
