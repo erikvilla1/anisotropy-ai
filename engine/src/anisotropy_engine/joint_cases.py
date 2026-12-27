@@ -22,7 +22,7 @@ given is not changed.
 
 import math
 
-from .joint import _shears, _value, describe_joint, described_words, joint_from_dict, joint_report, not_bent, other_share, peel_of, side_by_side, stated_path, with_bending
+from .joint import _shears, _value, describe_joint, described_words, joint_from_dict, joint_left_behind, joint_left_words, joint_report, not_bent, other_share, peel_of, side_by_side, stated_path, with_bending
 from .joint_compare import ONLY_BENDING, _ends, _named, compared_kind, only_bending
 from .units import UNIT_SYSTEMS
 
@@ -130,7 +130,7 @@ _NOTHING = dict.fromkeys(("peak_shear", *_FLAT))
 def _answers(table: dict, path: str, value: float) -> list[dict] | None:
     """A case's answers at one value of an input, with the bending of the overlap in them; None where it is refused."""
     try:
-        return joint_report(joint_from_dict(describe_joint(table, [{"path": path, "value": value, "unit": None}])))["adhesives"]
+        return joint_report(joint_from_dict(describe_joint(table, [{"path": path, "value": value, "unit": None}], keep=True)))["adhesives"]
     except (ValueError, ArithmeticError):
         return None
 
@@ -168,7 +168,7 @@ def _over_range(tables: list[dict | None], data: dict, against: dict, bending: b
                 row.append(None)
                 continue
             try:
-                joint = joint_from_dict(describe_joint(table, [{"path": path, "value": value, "unit": None}]))
+                joint = joint_from_dict(describe_joint(table, [{"path": path, "value": value, "unit": None}], keep=True))
             except ValueError as error:
                 refused = refused or str(error)
                 row.append(None)
@@ -242,7 +242,9 @@ def joint_cases(data: dict, cases: list[dict], against: dict | None = None, bend
                 said = {str(entry.get("path")).split(".")[-1].replace("half_", "").replace("_plies", "_thickness") for entry in stated if str(entry.get("path")).startswith("steps.")}
                 differs += [{"path": f"steps.1.{key}", "value": value, "unit": None} for key, value in table["steps"][0].items()
                             if key in ("length", "load_in_thickness", "load_out_thickness") and key not in said and not _unchanged(data, table, f"steps.all.{key}")]
-            row |= {"differs": described_words(table, differs) if differs else [], "joint": table, "length": own["length"], "steps": len(table["steps"]),
+            left = [] if not stated else joint_left_words(table, joint_left_behind(data, stated))
+            unused = [] if not left else [f"not used, as given for the material before: {', '.join(dict.fromkeys(f'the {words} of {part}' for part, words, _, _ in left))}"]
+            row |= {"differs": [*(described_words(table, differs) if differs else []), *unused], "joint": table, "length": own["length"], "steps": len(table["steps"]),
                     "adhesives": [_worked(own, answer, held) for answer, held in zip(own["adhesives"], _held(table, own), strict=True)]}
             answers.append(own["adhesives"])
             paths |= {entry["path"] for entry in differs}
