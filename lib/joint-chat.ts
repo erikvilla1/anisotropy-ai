@@ -7,7 +7,7 @@ import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
 import { jointOtherCase, jointOtherCaseLines } from "./joint-other-case";
 import { shown, unitText } from "./repair";
-import { isPushed, peelChecked, bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointTable, type JointState, type JointBasis } from "./joint";
+import { BUCKLING_LEFT_OUT, isPushed, peelChecked, bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointTable, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -936,14 +936,15 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
   return withPeel(resultAnswer(asks, report, question, joint), report, question);
 }
 /** What a load is given as, and what says already that the peel is not in it. */
-const GIVEN_AS = /\bfail|\bbreak|\belastic|\byield|\bhold|\bmargin|\breserve/i, PEEL_SAID = /\bpeel\b[^.]*\bnot (?:checked|worked|in (?:it|them))\b|\b(?:not checked|left out)\b[^.]*\bpeel\b/i;
+const GIVEN_AS = /\bfail|\bbreak|\belastic|\byield|\bhold|\bmargin|\breserve/i, BUCKLING_SAID = /\bnot checked\b[^.]*\bbuckling\b|\bbuckles? first is not checked\b|\bnor whether the joint buckles\b/i, PEEL_SAID = /\bpeel\b[^.]*\bnot (?:checked|worked|in (?:it|them))\b|\b(?:not checked|left out)\b[^.]*\bpeel\b/i;
 /** An answer that gives a load a pulled lap fails, breaks, holds or yields at, or a Yes or a No of it, says once that its peel is not checked, where it is not
  * (amendment 57): every answer read from the result passes here, so none is left to say it by itself. Right under the load, and first where the heading gives it. */
 export function withPeel(said: JointSaid, report: JointReport | null, question: string): JointSaid {
-  if (!report || said.kind !== "answer" || report.loading === "shear" || isPushed(report) || peelChecked(report)) return said;
+  if (!report || said.kind !== "answer" || report.loading === "shear" || (peelChecked(report) && !isPushed(report))) return said;
   const all = [said.heading, ...said.lines], load = new RegExp(String.raw`\d\s*${force(report).split("/")[0]}\b`);
   const at = all.findIndex((line, i) => (GIVEN_AS.test(line) && load.test(line)) || (i === 0 && /^(?:yes|no),/i.test(line)));
-  return at < 0 || all.some((line) => PEEL_SAID.test(line)) ? said : { ...said, lines: [...said.lines.slice(0, at), notChecked(bentReport(report), PUSHED.test(question)), ...said.lines.slice(at)] };
+  const peel = peelChecked(report) || all.some((line) => PEEL_SAID.test(line)), buckles = !isPushed(report) || all.some((line) => BUCKLING_SAID.test(line));
+  return at < 0 || (peel && buckles) ? said : { ...said, lines: [...said.lines.slice(0, at), peel ? BUCKLING_LEFT_OUT : notChecked(bentReport(report), PUSHED.test(question) || isPushed(report)), ...said.lines.slice(at)] };
 }
 function resultAnswer(asks: JointQuestion | undefined, report: JointReport | null, question: string, joint?: JointTable): JointSaid {
   ({ asks, question } = countedIn(asks, question, report)); // "with the bending counted" asks for the loads the page gives already

@@ -2,11 +2,27 @@
   "feature": "follow-ups-and-elements",
   "title": "A follow-up of a few words, and what an element is",
   "records": ["ADR-0099 amendment 3", "ADR-0099 amendment 18"],
-  "watches": ["lib/result-question.ts", "lib/other-case.ts"],
+  "watches": ["lib/result-question.ts", "lib/other-case.ts", "lib/changed-part.ts"],
   "questions": [
     {"ask": "What is the failure load if the width is 15 mm?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
     {"ask": "What is the modulus if the layup is [90]8?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
     {"ask": "What is the largest stress at 20 kN?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
+    {"ask": "What is the largest stress at two thirds of the load?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check of questions of another case, 2026-12-27"},
+    {"ask": "Does it hold when it is pushed?", "kind": "yes-no", "style": "plain", "page": "plate-results", "route": "other-case", "answer": {"kind": "said", "heading": "This result is for tension along y"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Is the plate strong enough in bending?", "kind": "yes-no", "style": "plain", "page": "plate-results", "route": "other-case", "answer": {"kind": "said", "heading": "This result is for tension along y"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold if I pull it along x?", "kind": "yes-no", "style": "plain", "page": "plate-results", "route": "other-case", "answer": {"kind": "said", "heading": "This result is for tension along y"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold in bending?", "kind": "yes-no", "style": "plain", "page": "plate-settled", "route": "failure", "answer": {"kind": "failure", "heading": "Yes, the plate holds at the applied loads"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold at 2 to 1.5 times the load?", "kind": "yes-no", "style": "plain", "page": "results", "route": "failure", "answer": {"kind": "failure", "heading": "No, it fails in tension at 2 × the load"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold at 0.5 to 1.5 times the load?", "kind": "yes-no", "style": "plain", "page": "plate-results", "route": "failure", "answer": {"kind": "failure", "heading": "Yes, the plate holds at 1.5 × the load"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it fail in tension or shear?", "kind": "yes-no", "style": "plain", "page": "results", "route": "failure", "answer": {"kind": "failure", "heading": "No, the coupon holds in tension at 1 mm, 16220 N"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold when it is pushed?", "kind": "yes-no", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said", "heading": "This result is for tension"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold if I pull it harder?", "kind": "yes-no", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said", "heading": "This result is for the setup as it was solved"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold if I pull it at 30 degrees to the fibres?", "kind": "yes-no", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said", "heading": "This result is for the setup as it was solved"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold if the load is off centre?", "kind": "yes-no", "style": "plain", "page": "plate-results", "route": "other-case", "answer": {"kind": "said", "heading": "This result is for the setup as it was solved"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Does it hold if I pull it to 1.5 times the load?", "kind": "yes-no", "style": "plain", "page": "results", "route": "failure", "answer": {"kind": "failure", "heading": "No, it fails in tension at 1.5 × the load"}, "source": "our own check, 2026-12-27"},
+    {"ask": "How much force for 2 mm of pull?", "kind": "value", "style": "loose", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check of questions of another case, 2026-12-27"},
+    {"ask": "Does it fail at one and a half times the load?", "kind": "which", "style": "plain", "page": "results", "route": "failure", "answer": {"kind": "failure", "says": ["1.5"]}, "source": "our own check of questions of another case, 2026-12-27"},
+    {"ask": "Does it fail at two thirds of the load?", "kind": "which", "style": "plain", "page": "results", "route": "failure", "answer": {"kind": "failure", "says": ["0.6667"]}, "source": "our own check of questions of another case, 2026-12-27"},
     {"ask": "Which ply fails first with T300/5208?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
     {"ask": "What is the largest stress if the coupon is 10% narrower?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
     {"ask": "now in ply 5", "kind": "value", "style": "fragment", "page": "results", "route": "follow-up", "after": ["stress in ply 3"], "answer": {"kind": "values", "plies": [5], "element": "123"}, "source": "the founder, 2026-11-17"},
@@ -25,6 +41,8 @@
     {"ask": "what is it", "kind": "what-is", "style": "fragment", "page": "results", "route": "element", "after": ["what does element 183 represent"], "answer": {"kind": "element", "element": "183"}},
     {"ask": "what is an element", "kind": "what-is", "style": "plain", "page": "results", "route": "element", "answer": {"kind": "element", "heading": "An element"}},
     {"ask": "what is this element", "kind": "what-is", "style": "loose", "page": "results", "route": "element", "picked": 183, "answer": {"kind": "element", "element": "183"}},
-    {"ask": "whats elemnt 120", "kind": "what-is", "style": "typo", "page": "results", "route": "element", "answer": {"kind": "element", "element": "120"}, "gap": "10: a typo of element is not read"}
+    {"ask": "whats elemnt 120", "kind": "what-is", "style": "typo", "page": "results", "route": "element", "answer": {"kind": "element", "element": "120"}, "gap": "10: a typo of element is not read"},
+    {"ask": "What is the largest stress with weaker plies?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said", "heading": "Is this about the case solved?", "says": ["with weaker plies", "no number is given"], "never": ["MPa"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "How do I get the largest stress with weaker plies?", "kind": "value", "style": "loose", "page": "results", "route": "other-case", "answer": {"kind": "said", "heading": "Is this about the case solved?", "never": ["MPa"]}, "source": "our own check of the page, 2026-12-27"}
   ]
 }

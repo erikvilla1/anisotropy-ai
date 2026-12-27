@@ -1,0 +1,2 @@
+Changed: Every answer, size, comparison and design of a bolted joint names, right under its first line, each strength it was worked with, the part and the material it belongs to, and asks you to check that they are yours (ADR-0236 amendment 16, proposed).
+Fixed: Another strength asked for with no value ("use a low strength fitting") is asked about whatever the part is called, where the old strengths were kept without a word; and a plate called a rib or a lug in a message that states the whole joint keeps the strengths given for it (ADR-0236 amendment 16, proposed).
