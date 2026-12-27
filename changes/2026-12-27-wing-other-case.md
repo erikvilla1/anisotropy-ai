@@ -1,0 +1,1 @@
+Fixed: on the wing's page, a question that names another span, chord, layup, material, core, load or temperature than the wing worked is no longer answered from the wing shown; the chat says which wing the result is for (ADR-0128 amendment 5).
