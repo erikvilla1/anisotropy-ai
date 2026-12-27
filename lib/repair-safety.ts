@@ -13,6 +13,14 @@ const NAMED = new RegExp(String.raw`\b${NAME}|\bmargins?\b|\bsafety\s+margins?\b
 const NONE = new RegExp(String.raw`\b(?:no|without(?:\s+(?:a|any|the))?)\s+(?:${NAME}|safety\s+margin|margin(?:\s+of\s+safety)?)(?!\s*(?:of|=|is|:)?\s*\d)`, "gi");
 /** "what is the factor of safety?" asks for one and states none. */
 const ASKED = new RegExp(String.raw`\b(?:what(?:'s|s)?|which|how\s+(?:much|big|large|high))\s+(?:(?:is|are|the|its|our|my|a|of)\s+)*(?:${NAME}|(?:safety\s+)?margins?(?:\s+of\s+safety)?|reserve\s+factor)`, "gi");
+/** The sentence that settles which factor counts, whatever the message names before it, as `_SETTLED` in the API's `safety_words.py`: a reply of
+ * "2" put behind "2 on the adhesive and 1.5 on the plies" would be one more number that is not read. */
+const SETTLED = /\bcount\s+(?:a\s+factor\s+of\s+safety\s+of\s+([0-9]+(?:\.[0-9]+)?)\s+and\s+no\s+other|no\s+factor\s+of\s+safety)\b(?!\.?[0-9])\.?/gi;
+/** The factor the last settling sentence of a readable text says is counted, `null` where it says none is; undefined without one. */
+function settledIn(text: string): number | null | undefined {
+  const last = [...text.matchAll(SETTLED)].at(-1);
+  return !last || (last[1] !== undefined && Number(last[1]) < 1) ? undefined : last[1] === undefined ? null : Number(last[1]);
+}
 const counted = (text: string) => factorPhrases(text).filter((phrase) => phrase.value !== null);
 /** The message with the factor of safety it counts in figures ("a safety factor of at least two and a half" as "a safety factor of 2.5"). */
 export function factorInFigures(message: string): string {
@@ -23,6 +31,8 @@ export function factorInFigures(message: string): string {
 
 /** The factor a message states (`factorPhrases` holds the rule): named, and not counted, where it names more than one factor or margin. */
 export function saidFactor(message: string): SaidFactor {
+  const settled = settledIn(readable(message));
+  if (settled !== undefined) return settled ?? undefined;
   const text = readable(message).replace(NONE, " ").replace(ASKED, " ");
   if (!NAMED.test(text)) return undefined;
   const [own, ...more] = counted(text);
@@ -35,7 +45,7 @@ export function saidFactor(message: string): SaidFactor {
 const LEAD = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?$`, "i");
 /** The message without its factors and margins, so that no figure or word of theirs is read as a load, a size, a count or a multiple. */
 export function withoutFactor(message: string): string {
-  let text = readable(message);
+  let text = readable(message).replace(SETTLED, " ");
   for (const { start, end } of factorPhrases(text).reverse()) text = `${text.slice(0, start).replace(LEAD, " ")} ${text.slice(end)}`;
   return tidy(text);
 }
@@ -102,6 +112,14 @@ export function factorReply(value: number | null, reply: string): string | null 
   return bare === null ? null : `a factor of safety of ${bare}`;
 }
 
+/** The sentence a plan's question of the factor belongs to, with the reply that settles it (`SETTLED`), so that the planner never reads the
+ * reply as one more number beside those it could not read; null where the reply says no factor. */
+export function settledAsk(ask: string, reply: string): string | null {
+  const said = factorReply(null, reply), factor = said === null ? undefined : saidFactor(said);
+  if (said === null || factor === "named") return null;
+  return `${ask.replace(/[.\s]+$/, "")}. Count ${factor === undefined ? "no factor of safety" : `a factor of safety of ${print(factor)} and no other`}.`;
+}
+
 const NONE_SAID = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|and|but)\s+)?${NONE.source}`, "gi");
 /** The message without its words that no factor applies, so that "safety" in them is not read as a verdict asked for. */
 export const withoutNone = (text: string): string => text.replace(NONE_SAID, " ").replace(/\s+([?.!,;])/g, "$1").replace(/ {2,}/g, " ").trim();
@@ -128,6 +146,7 @@ function factorOf(message: string): number | null {
 }
 /** What a message says of the factor that counts: one, "named" where it is not read, null where none applies, undefined where it says nothing. */
 function saysOf(message: string): number | "named" | null | undefined {
+  if (settledIn(readable(message)) === null) return null;
   const factor = factorOf(message);
   return factor !== null ? factor : factorsIn(message).length ? "named" : message.search(NONE) < 0 ? undefined : null;
 }

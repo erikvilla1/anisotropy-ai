@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from .factor_words import SAFETY_NAME, compiled, factor_phrases, readable, runs_of
+from .factor_words import _UNIT as UNIT, SAFETY_NAME, compiled, factor_phrases, readable, runs_of
 
 _NAMED = (rf"\b{SAFETY_NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|"
           r"\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactored\b")
@@ -21,6 +21,14 @@ _LEAD = r"(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\
 _SENTENCES = r"(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)\s+|\n+"
 _BARE = (r"^\W*(?:(?:and|or|but|no|not|now|then|so|ok|okay|yes|sorry|actually|oh|wait|hm+|maybe|perhaps|better|rather|please|also|i\s+(?:mean|meant|want|need)|let['’]?s|(?:what|how)\s+about|what\s+if|try|use|using|take|make|keep|set|change|put|go|raise|lower|increase|decrease|reduce|bump|"
          r'''it|that|this|them|the|a|an|our|my|factors?|value|number|one|with|for|to|at|of|by|up|down|from|is|was|are|be|should|must|shall|would|could|can|say|only|just|about|least|same|again|instead|=|:|,|;|-|–|\.)(?!\w)\s*)*§\s*(?:(?:instead|then|now|please|rather|is|for|it|this|time|again|though|or\s+(?:more|so)|ok|okay|thanks)\b\s*|not\s+§\s*|[.,;:!?)"”]\s*)*\Z''')
+
+# the sentence that settles which factor counts, whatever the message names before it: the page writes it after the sentence it asked about,
+# since a reply of "2" put behind "2 on the adhesive and 1.5 on the plies" would be one more number that is not read
+_SETTLED = r"\bcount\s+(?:a\s+factor\s+of\s+safety\s+of\s+([0-9]+(?:\.[0-9]+)?)\s+and\s+no\s+other|no\s+factor\s+of\s+safety)\b(?!\.?[0-9])\.?"
+WHICH_FACTOR = ("Which factor of safety? The factor or the margin you name is not read as one factor of safety. State it as one number, "
+                "“a factor of safety of 2”, or write “no factor of safety”.")
+# words of a load or a size: beside a factor they are a further part of the problem, never only what is said of the factor
+_ELSE = r"\b(?:loads?|pull\w*|push\w*|forces?|twice|double[ds]?|triple[ds]?|hal(?:f|ve[ds]?)|steps?|overlaps?|pl(?:y|ies)\s+(?:more|less|extra)|longer|shorter|wider|thicker|thinner|deeper|bigger|smaller)\b"
 
 # what may stand beside a factor in words that say only that it is to be kept ("use a factor of safety of 2 for all loads, please")
 _ONLY = frozenset("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "
@@ -39,9 +47,20 @@ def bare_number(message: str) -> str | None:
     return runs[0].text.strip()
 
 
+def _settled(text: str) -> tuple[float | None] | None:
+    """The factor the last settling sentence of a readable text says is counted, None in it where it says none is; None without one."""
+    found = list(compiled(_SETTLED).finditer(text))
+    if not found or (found[-1][1] and float(found[-1][1]) < 1):
+        return None
+    return (float(found[-1][1]) if found[-1][1] else None,)
+
+
 def said_factor(message: str) -> float | str | None:
     """The factor of safety a message states, as a number; "named" where it names one, or more than one, that is not read; None where it
-    names none, or only asks for one."""
+    names none, or only asks for one. A sentence that settles it (`_SETTLED`) decides over every other."""
+    settled = _settled(readable(message))
+    if settled:
+        return settled[0]
     text = compiled(_ASKED).sub(" ", compiled(_NONE).sub(" ", readable(message)))
     if not compiled(_NAMED).search(text):
         return None
@@ -57,7 +76,7 @@ def said_factor(message: str) -> float | str | None:
 
 def without_factor(message: str) -> str:
     """The message without its factors and margins, so that no figure or word of theirs is read as a load, a size, a count or a multiple."""
-    text = readable(message)
+    text = compiled(_SETTLED).sub(" ", readable(message))
     for phrase in reversed(factor_phrases(text)):
         text = f"{compiled(_LEAD).sub(' ', text[:phrase.start], count=1)} {text[phrase.end:]}"
     text = compiled(r"\s{2,}").sub(" ", compiled(r"\s+([?.!,;])").sub(r"\1", text))
@@ -68,3 +87,16 @@ def only_factor(words: str) -> bool:
     """Whether words copied from a message state its factor of safety and nothing else that a step could take."""
     left = without_factor(words).lower()
     return isinstance(said_factor(words), float) and not re.search(r"[0-9]", left) and all(word in _ONLY for word in re.findall(r"\w+", left, re.ASCII))
+
+
+def beside_settled(words: str, message: str, asks: re.Pattern[str]) -> bool:
+    """Whether words copied from a message that settles its factor speak of that factor, or of another it names, and of nothing a step could
+    take: "with a safety factor of 2 on the adhesive and 1.5 on the plies". A word that asks for work (`asks`), a load, a size or a number
+    with a unit is a further part of the problem, and is not."""
+    text = readable(words)
+    if not _settled(readable(message)):
+        return False
+    left, names = without_factor(text), bool(compiled(_NAMED).search(text))
+    if any(not names or found[0].lower() not in _ONLY for found in asks.finditer(left)) or compiled(_ELSE).search(left) or re.search(rf"[0-9]\s*(?:{UNIT})", left, re.IGNORECASE):
+        return False
+    return bool(names or compiled(_SETTLED).search(text) or re.search(r"[0-9]", left))

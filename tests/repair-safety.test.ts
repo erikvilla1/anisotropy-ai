@@ -6,10 +6,10 @@ import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, t
 import { readRepairAsk, repairAnswer, sweepTable, sweepTold, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
-import { bareNumber, factorLine, factorReply, factorUnsure, NO_FACTOR, saidFactor, statedFactors, WHICH_FACTOR, withoutFactor } from "../lib/repair-safety";
+import { bareNumber, factorLine, factorReply, factorUnsure, NO_FACTOR, saidFactor, settledAsk, statedFactors, WHICH_FACTOR, withoutFactor } from "../lib/repair-safety";
 import { readRun } from "../lib/factor-words";
 import { readWorded } from "../lib/numbers";
-import { messagesOf, reachedLoads, runFactorLine, safetyAsked } from "../lib/repair-factor";
+import { messagesOf, planAsksFactor, reachedLoads, runFactorLine, safetyAsked } from "../lib/repair-factor";
 import { repairCompareView } from "../lib/repair-compare";
 import { readRepairSuggestion, repairSuggestionLines } from "../lib/repair-suggestion";
 import { repairSearchLines, type RepairSearch } from "../lib/design-search";
@@ -273,6 +273,25 @@ test("a load is never judged or given while the factor named is not read: the pa
     assert.ok(isCard(found) && /^No, by hand: past its elastic limit at 300 N\/mm$/.test(found.heading), found.heading);
     const swept = sweepTold(`What is the smallest step length that stays elastic at 115 N/mm with ${named}?`, "flush", 2);
     assert.ok(swept?.route === "repair-sweep" && swept.sweep?.load === 115 && swept.sweep.factor === 2);
+  }
+});
+
+test("a plan that asked for the factor goes on with the reply, whatever its sentence names, and the reply is what the talk states", () => {
+  const phrases = read<{ message: string; factor: number | "named" | null }[]>("factor-phrases").filter((p) => p.factor === "named");
+  const words = readFileSync("api/src/anisotropy_api/safety_words.py", "utf8").match(/^WHICH_FACTOR = \(([\s\S]*?)\)\n/m)![1].match(/"([^"]*)"/g)!.map((part) => part.slice(1, -1)).join("");
+  const plan = (question: string) => ({ id: 2, role: "plan", flow: { plan: { state: "question", question, steps: [] } } });
+  assert.ok(phrases.length > 30 && planAsksFactor(plan(words)) && !planAsksFactor(plan("What is the adhesive's thickness?")), words);
+  assert.ok(planAsksFactor({ id: 2, role: "request", request: { state: "question", question: words } }) && !planAsksFactor({ id: 2, role: "request", request: { state: "staged", question: null } }));
+  for (const { message } of phrases) {
+    const ask = `Try 4 to 12 mm at 150 N/mm, then solve it. ${message}`;
+    assert.equal(saidFactor(settledAsk(ask, "2")!), 2, message);
+    assert.equal(saidFactor(settledAsk(ask, "use a safety factor of two and a half")!), 2.5, message);
+    assert.equal(saidFactor(settledAsk(ask, "no factor of safety")!), undefined, message);
+    assert.equal(settledAsk(ask, "what is the peel stress?"), null);
+    const talk = [{ id: 1, role: "user", text: ask }, plan(words), { id: 3, role: "user", text: "2" }], said = statedFactors("", messagesOf(talk));
+    assert.ok(typeof said === "object" && said.counts === 2, message);
+    const settled = settledAsk(ask, "2")!, own = statedFactors(settled, messagesOf(talk));
+    assert.ok(typeof own === "object" && own.counts === 2 && own.others.length > 0, `${settled}: the others stay named`);
   }
 });
 

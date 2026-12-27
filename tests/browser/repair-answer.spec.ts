@@ -315,6 +315,25 @@ test("a factor that is not read, or a bare number after one, is asked about, and
   expect(errors).toEqual([]);
 });
 
+test("a plan whose factor of safety is not read asks for it, and the reply plans it with that factor (ADR-0136 amendment 14)", async ({ page }) => {
+  const ask = "Give each step 4, 8 and 12 mm at 150 N/mm with a safety factor of 2 on the adhesive and 1.5 on the plies, then solve the best one and draw it";
+  const question = "Which factor of safety? The factor or the margin you name is not read as one factor of safety. State it as one number, “a factor of safety of 2”, or write “no factor of safety”.";
+  const asking = (words: string) => ({ plan: { ...TALK.question.plan, ask: words, question } });
+  const sent = await play(page, [asking(ask), asking(`${ask}. for the adhesive`), TALK.stated]);
+  await open(page);
+  const chat = page.getByTestId("repair-chat"), questions = chat.getByTestId("plan-question");
+  await say(page, ask);
+  await expect(questions).toHaveText(question);
+  await expect(chat.getByTestId("repair-card")).toHaveCount(0);
+  // no answer to it: the planner asks again, and still nothing is worked
+  await say(page, "for the adhesive");
+  await expect(questions).toHaveCount(2);
+  expect(sent.asked[1].ask).toBe(`${ask}. for the adhesive`);
+  await say(page, "2");
+  await expect(chat.getByTestId("repair-card")).toHaveCount(1);
+  expect(sent.asked[2].ask).toBe(`${ask}. for the adhesive. Count a factor of safety of 2 and no other.`);
+});
+
 test("a factor of safety stated in the talk is in the load asked for, the slice's loads and a sweep's pick (ADR-0136 amendment 14)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

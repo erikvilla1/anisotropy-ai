@@ -458,5 +458,35 @@
   "message": "a  factor of  safety of\t2",
   "factor": 2,
   "without": ""
+ },
+ {
+  "message": "Try 4 to 12 mm at 150 N/mm with a safety factor of 2 on the adhesive and 1.5 on the plies. Count a factor of safety of 2 and no other.",
+  "factor": 2,
+  "without": "Try 4 to 12 mm at 150 N/mm on the adhesive and 1.5 on the plies."
+ },
+ {
+  "message": "a factor of safety of 2, sorry 3. Count a factor of safety of 3 and no other.",
+  "factor": 3,
+  "without": "sorry 3."
+ },
+ {
+  "message": "with our usual safety factor. Count a factor of safety of 2.5 and no other.",
+  "factor": 2.5,
+  "without": "with our usual safety factor."
+ },
+ {
+  "message": "a factor of safety of 2 or 3. Count a factor of safety of 2 and no other. Count a factor of safety of 3 and no other.",
+  "factor": 3,
+  "without": ""
+ },
+ {
+  "message": "with a safety factor of 2 on the adhesive and 1.5 on the plies. Count no factor of safety.",
+  "factor": null,
+  "without": "on the adhesive and 1.5 on the plies."
+ },
+ {
+  "message": "a factor of safety of 2 or 3. Count a factor of safety of 0.5 and no other.",
+  "factor": "named",
+  "without": ""
  }
 ]

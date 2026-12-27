@@ -38,7 +38,7 @@ from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
 from . import new_plies, safety_words, setup_tools, specialists, tool_list, typical_values
-from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
+from .planner import (ASK_WORDS, MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
 
@@ -1021,7 +1021,7 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
 
 def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, list[str]]:
     """A step's sweep in the engine's form (`RepairSweep`), every number the sentence's; or why it cannot be made one. A factor of safety the
-    sentence states is read here in code and never taken from the step, and its figure is no load, size or count (ADR-0136 amendment 14)."""
+    sentence states, one read as one number, is read here in code and never taken from the step, and its figure is no load, size or count (ADR-0136 amendment 14)."""
     factor, sentence = safety_words.said_factor(sentence), safety_words.without_factor(sentence)
     quantity = args.get("quantity")
     if quantity not in SWEPT:
@@ -1259,6 +1259,10 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 refuse("the plan sweeps once")
                 continue
             ran.append("sweep")
+            if safety_words.said_factor(own) == "named":
+                # which factor the rows and the pick are held to changes every one of them: it is asked for, and nothing is planned without it
+                out.steps, out.reasons, out.question = [], [], safety_words.WHICH_FACTOR
+                return out
             sweep, reasons = _sweep(args, own)
             for reason in reasons:
                 refuse(reason)
@@ -1267,6 +1271,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 if sweep.factor is not None:  # counted in the sweep, so the words that state it alone are read
                     factor_read = True
                     out.unread = [u for u in out.unread if not safety_words.only_factor(u["quote"])]
+                out.unread = [u for u in out.unread if not safety_words.beside_settled(u["quote"], own, ASK_WORDS)]
             continue
         plies = ply_thicknesses(repair)
         change, reasons = _repair_change(tool, args, own, held_values(repair), plies)
@@ -1282,7 +1287,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     changing = [entry for entry in planned if entry[1] in REPAIR_CHANGES or entry[1] == "use_pick"]
     out.reasons += run_leaves_out(out.unread, ran=len(planned) > len(changing), changes=bool(changing), refused=bool(out.reasons))
     left = None if out.reasons else asked_unplanned(  # as a coupon's (ADR-0144 amendment 31)
-        own, quotes_of(steps), out.unread, parts=True, given=lambda start, stop: factor_read and safety_words.only_factor(own[start:stop]))
+        own, quotes_of(steps), out.unread, parts=True, given=lambda start, stop: "sweep" in ran and (
+            factor_read and safety_words.only_factor(own[start:stop]) or safety_words.beside_settled(own[start:stop], own, ASK_WORDS)))
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:

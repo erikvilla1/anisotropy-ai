@@ -11,14 +11,20 @@ export type RepairSafety = { factor: number; stated: number | null; loads: Recor
 type Reached = { name: string; load: number; at: string };
 
 /** An entry of a repair's talk, as far as the factor of safety goes by it. */
-type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown };
+type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown };
 /** What an entry asks of the factor: the number it may be, null where it asks which one, undefined where it does not ask for it. */
 export function factorAsked(entry: TalkEntry | undefined): number | null | undefined {
   if (entry?.role === "assistant") {
     const { kind, data } = entry.said as RepairSaid;
     return kind !== "ask" || data.factor === undefined ? undefined : typeof data.factor === "number" ? data.factor : null;
   }
+  if (planAsksFactor(entry)) return null;
   return entry?.role === "plan" && answersGiven(entry.flow as KindFlow).some((a) => a.heading === WHICH_FACTOR) ? null : undefined;
+}
+/** Whether an entry is a plan, or a request's stage, that waits for the factor of safety its sentence names and nothing reads. */
+export function planAsksFactor(entry: TalkEntry | undefined): boolean {
+  const asking = entry?.role === "plan" ? (entry.flow as KindFlow).plan : entry?.role === "request" ? (entry.request as { state: string; question: string | null }) : undefined;
+  return asking?.state === "question" && !!asking.question?.startsWith(WHICH_FACTOR);
 }
 /** The entry a message replies to: the last one before it that is no warning of the page's own checks. */
 export const repliedTo = <E extends TalkEntry>(entries: readonly E[]): E | undefined => entries.findLast((e) => !(e.role === "assistant" && (e.said as RepairSaid).kind === "checks"));

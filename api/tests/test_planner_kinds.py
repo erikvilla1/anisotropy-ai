@@ -25,6 +25,7 @@ from anisotropy_engine.repair.changes import STATED_PATHS, Stated
 from anisotropy_engine.wing.changes import PlyChange, change_wing, preview_change
 from anisotropy_api import access
 from anisotropy_api import planner_kinds as kinds
+from anisotropy_api import safety_words
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.planner import MAX_QUESTION
 from anisotropy_api.coupon_jobs import CouponJobs
@@ -283,7 +284,38 @@ def test_a_factor_of_safety_is_read_in_code_and_held_by_the_sweep_and_its_pick(s
         assert solve["line"].endswith("hold the sweep's pick to the load it names times the factor of safety")
 
 
-def test_a_factors_figure_is_never_the_load_of_a_sweep_and_one_not_read_is_not_counted():
+SMALLEST = repair_step("sweep", "find the smallest repair that stays elastic at 150 N/mm", quantity="step_length", load="150", load_unit="N/mm")
+NAMED_FACTORS = json.loads((Path(__file__).parents[2] / "tests/fixtures/repair/factor-phrases.json").read_text())
+
+
+@pytest.mark.parametrize("named", [row["message"] for row in NAMED_FACTORS if row["factor"] == "named"])
+def test_a_sweep_whose_factor_is_not_read_asks_for_it_plans_nothing_and_goes_on_with_the_answer(named):
+    """ADR-0136 amendment 14: every row and the pick hang on the factor, so none is worked while it is not read, and "2" to the question
+    settles it, whatever the sentence names: the page writes the settling sentence after the one it asked about."""
+    asked = f"find the smallest repair that stays elastic at 150 N/mm. {named}"
+    checked = kinds.check_repair_plan(plan(SMALLEST, repair_step("use_pick", "the smallest repair")), asked, repair())
+    assert (checked.steps, checked.reasons, checked.question) == ([], [], safety_words.WHICH_FACTOR)
+    for reply, factor in (("Count a factor of safety of 2 and no other.", 2), ("Count no factor of safety.", None)):
+        settled = kinds.check_repair_plan(plan(SMALLEST), f"{asked}. {reply}", repair())
+        assert settled.question is None
+        if settled.steps:
+            assert settled.steps[0]["change"].get("factor") == factor and settled.steps[0]["change"]["load"] == 150
+        else:
+            assert settled.reasons, "words that ask for more than the factor refuse the plan, and are named"
+
+
+def test_the_words_beside_a_settled_factor_are_read_and_a_further_change_is_not():
+    settle = "Count a factor of safety of 2 and no other."
+    asked = "find the smallest repair that stays elastic at 150 N/mm with a safety factor of 2 on the adhesive and 1.5 on the plies"
+    for quote in ("with a safety factor of 2 on the adhesive and 1.5 on the plies", "1.5 on the plies", settle):
+        kept = kinds.check_repair_plan(plan(SMALLEST, unread=[{"quote": quote, "reason": "not_offered"}]), f"{asked}. {settle}", repair())
+        assert kept.reasons == [] and kept.steps[0]["change"]["factor"] == 2, (quote, kept.reasons)
+    for more, quote in ((" and make the patch wider", "make the patch wider"), (" at twice the load", "at twice the load"), (" and a 9 mm patch", "a 9 mm patch")):
+        left = kinds.check_repair_plan(plan(SMALLEST, unread=[{"quote": quote, "reason": "not_offered"}]), f"{asked}{more}. {settle}", repair())
+        assert left.steps == [] and quote in " ".join(left.reasons), more
+
+
+def test_a_factors_figure_is_never_the_load_of_a_sweep_and_one_not_read_is_asked_for():
     sentence = "find the smallest repair that stays elastic with a factor of safety of 2"
     as_load = kinds.check_repair_plan(plan(repair_step("sweep", "find the smallest repair that stays elastic", quantity="step_length", load="2")), sentence, repair())
     assert as_load.reasons == ["step 1: 2 is not a number the sentence writes; a value is copied as written and the tools convert it"]
@@ -292,7 +324,7 @@ def test_a_factors_figure_is_never_the_load_of_a_sweep_and_one_not_read_is_not_c
     named = "find the smallest repair that stays elastic at 300 N/mm with a 50 % margin"
     left = kinds.check_repair_plan(plan(repair_step("sweep", "find the smallest repair that stays elastic at 300 N/mm", quantity="step_length", load="300", load_unit="N/mm"),
                                         repair_step("use_pick", "the smallest repair"), unread=[{"quote": "with a 50 % margin", "reason": "not_offered"}]), named, repair())
-    assert "factor" not in left.steps[0]["change"] and [u["quote"] for u in left.unread] == ["with a 50 % margin"], "a margin is not counted, and stays named as not read"
+    assert left.steps == [] and left.question == safety_words.WHICH_FACTOR, "a margin is no factor of safety, and no size is picked without knowing which is meant"
     more = "find the smallest repair that stays elastic at 150 N/mm. Use a factor of safety of 2 and make the patch wider."
     kept = kinds.check_repair_plan(plan(repair_step("sweep", "find the smallest repair that stays elastic at 150 N/mm", quantity="step_length", load="150", load_unit="N/mm")), more, repair())
     assert kept.reasons and "make the patch wider" in kept.reasons[0], "only the factor's own words are taken as read"
