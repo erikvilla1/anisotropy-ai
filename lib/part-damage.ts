@@ -75,14 +75,18 @@ export function readDamageAsk(raw: unknown): PartDamageAsk | null {
   return { damage: { wall: d.wall, at_mm: at, diameter_mm: diameter, depth }, ...(isObject(raw.patch) ? { patch: raw.patch } : {}), repaired: raw.repaired !== false };
 }
 
+/** A reference load as it was kept, or null for none or one that does not read. */
+export function readReference(r: unknown): ReferenceLoad | null {
+  return isObject(r) && num(r.value) !== null && isText(r.unit) && typeof r.per_length === "boolean"
+    ? { value: r.value as number, unit: r.unit, per_length: r.per_length, ...(num(r.count) !== null ? { count: r.count as number } : {}) } : null;
+}
+
 /** The damage of a kept model, or null for none or one that does not read. A run that does not read leaves the damage without its answer. */
 export function readKeptDamage(raw: unknown): KeptDamage | null {
   const asked = isObject(raw) ? readDamageAsk(raw.asked) : null;
   if (!isObject(raw) || !asked) return null;
   const run = isObject(raw.run) && isText(raw.run.job) && isObject(raw.run.setup) ? raw.run : null;
-  const r = run && isObject(run.reference) ? run.reference : null;
-  const reference = r && num(r.value) !== null && isText(r.unit) && typeof r.per_length === "boolean"
-    ? { value: r.value as number, unit: r.unit, per_length: r.per_length, ...(num(r.count) !== null ? { count: r.count as number } : {}) } : null;
+  const reference = readReference(run?.reference);
   if (run && run.reference != null && !reference) return { asked, inches: raw.inches === true, run: null }; // its loads could be written wrong
   return { asked, inches: raw.inches === true, run: run ? { job: run.job as string, setup: run.setup as unknown as PartSetup, reference } : null };
 }

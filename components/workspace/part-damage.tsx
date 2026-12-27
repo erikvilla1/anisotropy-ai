@@ -61,8 +61,8 @@ export function DamageTable({ result, said: words }: { result: DamagedPart; said
   );
 }
 
-/** The results card: the load each state carries, and the patch. */
-export function DamageCard({ result, said: words }: { result: DamagedPart; said: DamageSaid }) {
+/** The results card: the load each state carries, and the patch; `before` is what each load was before the last change, struck through. */
+export function DamageCard({ result, said: words, before }: { result: DamagedPart; said: DamageSaid; before?: ReadonlyMap<string, string> }) {
   const slots = useCanvasSlots();
   const repaired = stateOf(result, "repaired");
   return (
@@ -70,9 +70,9 @@ export function DamageCard({ result, said: words }: { result: DamagedPart; said:
       <dl className="part-answer-rows part-repair-rows">
         {result.states.map((s) => (
           <div key={s.is} data-testid="part-damage-card-row" data-row={s.is}><dt>{STATE_WORDS[s.is]}</dt>
-            <dd>{s.is === "repaired" ? "Up to " : ""}{keepUnits(said(loadShown(s.carries, words)))}{s.ofUndamaged === null || s.is === "undamaged" ? "" : `, ${shown(100 * s.ofUndamaged, 3)} %`}</dd></div>
+            <dd><Was of={before?.get(s.is)} />{s.is === "repaired" ? "Up to " : ""}{keepUnits(said(loadShown(s.carries, words)))}{s.ofUndamaged === null || s.is === "undamaged" ? "" : `, ${shown(100 * s.ofUndamaged, 3)} %`}</dd></div>
         ))}
-        {repaired?.adhesive ? <div data-testid="part-damage-card-row" data-row="adhesive"><dt>Adhesive yields at</dt><dd>{keepUnits(said(loadShown(repaired.adhesive, words)))}</dd></div> : null}
+        {repaired?.adhesive ? <div data-testid="part-damage-card-row" data-row="adhesive"><dt>Adhesive yields at</dt><dd><Was of={before?.get("adhesive")} />{keepUnits(said(loadShown(repaired.adhesive, words)))}</dd></div> : null}
         {result.patch ? <div data-testid="part-damage-card-row" data-row="patch"><dt>Patch</dt><dd>{keepUnits(patchLine(result.patch, words.inches))}</dd></div> : null}
       </dl>
       <p className="cv-answer-note" data-testid="part-damage-card-note">{result.patch ? ESTIMATE : result.noPatch ?? "The loads the part carries, solved with the damage in it."}</p>
@@ -80,6 +80,9 @@ export function DamageCard({ result, said: words }: { result: DamagedPart; said:
     </section>
   );
 }
+
+/** What a load was before the last change, struck through before what it is now. */
+const Was = ({ of }: { of: string | undefined }) => (of ? <><del className="part-was" data-testid="part-damage-was"><span className="sr-only">Before the last change: </span>{keepUnits(of.split(" (")[0])}</del> </> : null);
 
 const angleText = (angle: number) => `${String(angle).replace("-", "−")}°`;
 const WIDTH = 720, SIDE = 58, TOP = 30, TALL = 128, FOOT = 46;

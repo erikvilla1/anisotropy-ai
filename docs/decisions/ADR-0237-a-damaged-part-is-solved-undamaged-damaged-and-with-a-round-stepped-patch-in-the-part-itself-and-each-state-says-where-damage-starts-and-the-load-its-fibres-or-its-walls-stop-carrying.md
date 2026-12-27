@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-25 ("Go", on the brief that asks for damage on a part in words, the load it can still carry, a step patch whose steps, step length, plies and size are suggested and can be changed, and one answer with the three loads side by side). The rules, their constants and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0175](ADR-0175-a-repair-on-any-wall-of-a-part-is-cut-from-that-walls-own-layup-along-the-largest-principal-running-load-within-its-reach-clear-of-the-walls-edges-and-joints-and-worked-by-hand-from-one-solve-without-it.md) and [ADR-0176](ADR-0176-a-repair-on-one-wall-of-a-part-runs-as-a-job-like-its-design-read-with-the-setup-by-the-fea-packages-own-reader-and-the-planner-plans-it-only-on-values-the-sentences-words-tie-to-what-they-are.md) (a repair on one wall by hand, from one solve without it), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) (the stepped lap), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) (what an elastic limit may be called), [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) (our own shell), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) and [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) (the part's planner and page), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (stages)
 - Area: engine, fea, api, assistant, website
-- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1)
+- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; its changes are listed with the loads of both runs, amendment 3)
 
 ## Context
 
@@ -131,3 +131,21 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 **Not in it.** A damage lost as the part is drawn again at another size is said until the page is opened again, not after.
 
 **Evidence.** `tests/part-damage.test.ts` and `api/tests/test_projects.py` hold what is read and what is refused. Four scenarios of `tests/browser/part.spec.ts` open the part again: after its answer, after a new material, after a plain solve, and with the run no longer there. The runs in them are the API's recorded answers, played.
+
+## Amendment 3, 2026-12-27 (the changes of a damaged part are listed, each with its time and its loads beside the ones before; not yet confirmed by the founder)
+
+**Found.** Each run of the damage replaced the one before, so an engineer who changed the layup saw the new loads and nothing to hold them against. On a published 19-ply panel, two plies more raised the damaged load from 664 to 700 kN and lowered the patched load from 1,359 to 1,238 kN. The page did not say why.
+
+**Decision.**
+
+- Under Details, "Changes so far" lists every run of the damage, the newest first: the sentence, when it was asked, how long it took to solve, what differs from the last solved run before it (damage, patch, layup, material, mesh, the part's named sizes) and the loads of both. The card strikes the load before the last change through beside the new one.
+- A run that failed or still works stands in the list with no load. A change made and not solved is said above the list.
+- Where the patch's steps were not stated and came out another way, the list says so with both patches and the answer's own reason, and that thicker steps load each ledge more.
+- What the lines do not name is still said: ply order or angles, supports, the failure criterion, and loads that changed, since the two runs are then not of the same loading.
+- The model keeps for each run which run it was, what was asked, the setup and the sentence, never a load: each load is read from the run again. It keeps the last 20, fewer where they would not fit, and the list says how many are gone.
+
+**Rejected.** A percentage between two runs: it would be a number no run gave (ADR-0001). The loads kept in the project: two copies can differ (amendment 2).
+
+**Not in it.** Runs with no damage, a design's and a repair's. A run refused before it starts is said in the chat alone. The 3D view shows the last run only.
+
+**Evidence.** The same 19-ply panel solved with two plies a step in place of one, nothing else changed: the patched load falls from 1,359 to 1,144 kN and the adhesive's limit from 593 to 364 kN, so the thicker steps are what lowers it. `tests/part-changes.test.ts`, `api/tests/test_projects.py` and a scenario of `tests/browser/part.spec.ts` hold the rest, on recorded answers.

@@ -10,6 +10,8 @@ import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedW
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
 import { apartWords, damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, notSince, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
+import { changesOf, loadsBefore } from "@/lib/part-changes";
+import { PartChanges } from "./part-changes";
 import { DamageCard, DamageDetails, DamageViews, useDamageField, type DamageView } from "./part-damage";
 import { patchDrawn } from "./part-damage-3d";
 import { LapTable } from "./repair-details";
@@ -179,7 +181,7 @@ function Legend({ map, result, field }: { map: PartMap; result: PartResult | nul
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, repairedOn, designedOn, damage, damageApart, proposals, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, repairedOn, designedOn, damage, runs, damageApart, proposals, shownResult } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
@@ -307,7 +309,7 @@ export function PartStage() {
           : result ? <CardVerdictLine verdict={partVerdict(result, map, units)} asks stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
             <span>{capital(map.kind.says)}.</span></p>}
-        {answered && damage ? <DamageCard result={answered} said={damage.said} />
+        {answered && damage ? <DamageCard result={answered} said={damage.said} before={loadsBefore(changesOf(runs), damage.job.job_id)} />
           : repaired ? <RepairCard repair={repaired} map={map} />
           : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
           : study && sampled !== null ? (wide ? null : studyCard) : words ? (
@@ -388,6 +390,7 @@ export function PartStage() {
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
       {answered && damage ? <Slot name="details"><DamageDetails result={answered} map={map} said={damage.said} /></Slot> : null}
+      {runs.length ? <Slot name="details"><PartChanges /></Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
       {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
       {study && sampled !== null && !designed && !repaired ? <Slot name="details"><SizeStudyDetails study={study} picked={sampled} onPick={onPick} /></Slot> : null}

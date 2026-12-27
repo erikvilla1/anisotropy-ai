@@ -473,6 +473,12 @@
 .part-damage-section svg { display: block; width: 100%; height: auto; max-height: 300px; }
 .part-damage-dims line { stroke: #a9aea9; stroke-width: 1; }
 .part-damage-dims text { fill: #d5d8d5; font-family: inherit; font-size: 12px; }
+.part-was { color: var(--muted); text-decoration-thickness: 1px; }
+.part-changes { margin: 12px 0 0; padding: 0; list-style: none; }
+.part-changes > li { padding: 12px 0; border-top: 1px solid var(--line); }
+.part-change-head { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
+.part-change-ask { margin: 4px 0 8px; }
+.part-change-rows + .part-change-rows { margin-top: 6px; }
 .part-damage-steps { max-height: 260px; margin-top: 12px; overflow-y: auto; }
 .part-wall-readout { width: min(320px, calc(100% - 16px)); }
 .part-wall-readout p { margin: 6px 0 0; line-height: 1.5; color: color-mix(in srgb, var(--text) 82%, transparent); }

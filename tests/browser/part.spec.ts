@@ -1399,6 +1399,15 @@ test("a reload brings back the damage, the patch and their answer, and a sentenc
   await page.reload();
   await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
   expect(await shows()).toEqual(before);
+  // the list of changes (amendment 3) holds the run after the reload, its loads read from the run again and kept nowhere
+  await page.getByTestId("details-toggle").click();
+  const change = page.getByTestId("part-change");
+  await expect(change).toHaveCount(1);
+  await expect(change).toContainText(DAMAGE_PLAN.ask);
+  await expect(change.locator("[data-row='damaged']")).toHaveText(`Damaged${DAMAGED_KN}`);
+  const listed = (kept.projects.get(id)!.content as { model: { damage_runs: Record<string, unknown>[] } }).model.damage_runs;
+  expect(listed.map((r) => Object.keys(r).sort())).toEqual([["ask", "asked", "at", "inches", "job", "n", "reference", "setup", "sizes"]]);
+  await page.getByTestId("details-toggle").click();
   expect(before.tree).toContain("Step patch");
   await expect(page.getByTestId("part-damage-views")).toBeVisible();
   await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);

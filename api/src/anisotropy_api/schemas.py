@@ -1378,7 +1378,8 @@ class CouponSummary(Contract):
 
 PROJECT_KINDS = ("fea", "laminate")
 MODEL_SCHEMA = "anisotropy.model.v1"
-MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve", "damage")
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve", "damage", "damage_runs")
+MODEL_DAMAGE_RUNS = 20
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
 MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees", "_percent")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2; _percent ADR-0215 am. 4)
@@ -1451,6 +1452,15 @@ def model_problem(content: dict[str, Any]) -> None:
                     and isinstance(run["setup"], dict) and isinstance(run["reference"], (dict, type(None)))))):
             raise ValueError("a model's `damage` is the damage its part has: `asked` as the run takes it, whether its sentence was in `inches`, and the "
                              "`run` that works it (its `job`, the `setup` it was started on and the `reference` load it was asked for, or null), or null (ADR-0237 amendment 2)")
+    runs = model.get("damage_runs")
+    if runs is not None and not (isinstance(runs, list) and len(runs) <= MODEL_DAMAGE_RUNS and all(
+            isinstance(r, dict) and set(r) == {"n", "job", "asked", "inches", "reference", "setup", "sizes", "at", "ask"} and type(r["n"]) is int
+            and isinstance(r["job"], str) and isinstance(r["asked"], dict) and isinstance(r["inches"], bool) and isinstance(r["reference"], (dict, type(None)))
+            and isinstance(r["setup"], dict) and isinstance(r["sizes"], (dict, type(None))) and isinstance(r["at"], (str, type(None))) and isinstance(r["ask"], str)
+            for r in runs)):
+        raise ValueError(f"a model's `damage_runs` are the last runs that worked its damage, at most {MODEL_DAMAGE_RUNS}: each its number `n`, its `job`, what was "
+                         "`asked` in `inches` or not, the `reference` load or null, the `setup`, the drawn `sizes` or null, when (`at`, or null) and the sentence `ask` "
+                         "(ADR-0237 amendment 3)")
 
 
 class ModelFileInput(Contract):
