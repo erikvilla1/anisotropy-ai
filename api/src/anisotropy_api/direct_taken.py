@@ -106,6 +106,21 @@ TAKEN: tuple[Taken, ...] = (
     Taken(BONDED, ("check.criterion",), "the plies checked by maximum stress", r"(?:bent_)?break", when=_plied),
 )
 
+_WEAKER = "Where your joint is not like that, it can be weaker than this."
+_WARM = "the temperature your strengths are for, which is room temperature for most printed values"
+# what every answer of a solver takes for granted, said under each whatever the message's words are: a message that says otherwise in words nobody thought of still finds it
+# there. The bolted joint's own page says the same sentence (lib/bolted.ts), and a test holds the two together.
+GRANTED = {
+    BOLTED: "Taken for granted: one steady pull in the plane of the plates, straight through the middle of the bolts and applied once; every bolt in place and whole; the holes of one row in line behind those of "
+            "the next, not staggered; the bolts' plain shank, not their thread, where they are sheared; round holes that fit the bolts closely; each plate of one thickness and one strength throughout; plates "
+            f"that touch; {_WARM}. {_WEAKER}",
+    BONDED: "Taken for granted: one steady load in the plane of the parts, spread evenly over the width and applied once; the overlap bonded over its whole area; each bond of one thickness and one strength "
+            f"throughout; parts that lie flat, and no load that peels them apart; {_WARM}. {_WEAKER}",
+}
+# the same for an answer that is simple arithmetic, with no solver behind it
+GRANTED_BARE = ("Taken for granted: one steady load applied once, spread evenly over what it is divided by, and values that hold for your part as it is loaded. This is arithmetic on the numbers in your message: "
+                f"no joint and no part was worked. {_WEAKER.replace('joint', 'part')}")
+
 ASKED = "without it there is no result, and it is asked for or refused"
 FEWER = "without it the results it is for are left out, or are one bolt's alone, and the answer names what is not checked or still needed"
 NOTHING = "nothing stands in for it: a load, a factor or a place the message does not state is none"
@@ -207,4 +222,4 @@ def sorted_out(kind: str, said: str) -> bool:
     return any(one.kind == kind and one.sentence and re.search(one.sentence, said) for one in TAKEN) or any(re.search(one, said) for one in METHOD.get(kind, ()))
 
 
-__all__ = ["METHOD", "TAKEN", "UNTAKEN", "sorted_out", "taken"]
+__all__ = ["GRANTED", "GRANTED_BARE", "METHOD", "TAKEN", "UNTAKEN", "sorted_out", "taken"]
