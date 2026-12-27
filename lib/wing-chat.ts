@@ -10,7 +10,7 @@ import {
   type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingFeReport, type WingMemberName, type WingPart, type WingReport, type WingRule,
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
-import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
+import { askedLevel, askForNumber, levelWords, namesLevel, type AskedLevel } from "./asked-level";
 import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
@@ -530,7 +530,7 @@ export function workingAgain(ask: WingAsk, last: WingSaid | null): WingSaid | nu
  * margin is at ultimate load; a load the question names is judged by the check's strength ratio, which is on the limit load. "Twice the
  * load" names neither limit nor ultimate, so it is answered only where both give one answer. `yes` null: the words ask neither, or the
  * load named cannot be compared (`unlike`). */
-function wingVerdict(asked: AskedVerdict | undefined, check: WingCheck, wing: WingDescription | null): { yes: boolean | null; fails: boolean; at: string | null; unlike: boolean } {
+function wingVerdict(asked: AskedVerdict | undefined, check: WingCheck, wing: WingDescription | null): { yes: boolean | null; fails: boolean; at: string | null; unlike: boolean; ask?: string } {
   const level = asked?.level, at = level && namesLevel(level) ? levelWords(level) : null;
   let fails = (check.margin_ultimate ?? 0) < 0, unlike = false;
   if (level && at) {
@@ -539,11 +539,11 @@ function wingVerdict(asked: AskedVerdict | undefined, check: WingCheck, wing: Wi
       : level.of === "proof" ? [proof === null ? null : level.times * proof] : level.of === "ultimate" ? [ultimate === null ? null : level.times * ultimate]
       : [level.times, ultimate === null ? null : level.times * ultimate];
     const failing = multiple.map((m) => (m === null || ratio === null ? null : ratio < m));
-    if (level.quantities.length || failing.some((f) => f === null || f !== failing[0])) unlike = true;
+    if (level.unread !== null || level.quantities.length || failing.some((f) => f === null || f !== failing[0])) unlike = true;
     else fails = failing[0]!;
   }
   const so = asked?.so ?? null;
-  return { yes: unlike || so === null || so === "first" ? null : so === "fails" ? fails : !fails, fails, at, unlike };
+  return { yes: unlike || so === null || so === "first" ? null : so === "fails" ? fails : !fails, fails, at, unlike, ...(level && askForNumber(level) ? { ask: askForNumber(level)! } : {}) };
 }
 
 /** The heading of a verdict at a load the question names, and the line beside it: at what multiple of limit load the check goes. */
@@ -551,8 +551,8 @@ function atLevel(v: ReturnType<typeof wingVerdict>, check: WingCheck, name: Wing
   const lead = v.yes === null ? "" : v.yes ? "Yes: " : "No: ";
   const words = `it ${v.fails ? "fails" : "holds"} at ${v.at}`;
   return { heading: v.unlike ? `Not compared at ${v.at}` : lead ? lead + words : capital(words),
-    line: check.strength_ratio === null ? "Nothing loads it in the cases run."
-      : `${CHECK_WORDS[name]} ${name.endsWith("buckling") ? "buckles the panel" : "reaches the ply's strength"} at ${shown(check.strength_ratio)} × limit load.` };
+    line: v.ask ?? (check.strength_ratio === null ? "Nothing loads it in the cases run."
+      : `${CHECK_WORDS[name]} ${name.endsWith("buckling") ? "buckles the panel" : "reaches the ply's strength"} at ${shown(check.strength_ratio)} × limit load.`) };
 }
 
 /** Whether a wing's core holds, by its check: the core's lowest margin in shear, said to hold only where the check's own words do not say
