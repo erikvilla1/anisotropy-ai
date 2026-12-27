@@ -14,8 +14,9 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel, askForNumber } from "./asked-level";
-import { askedBeforeFactor, askedWithoutFactor, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, WHICH_FACTOR, whichFactor, withFactorLine, withoutNone, type FactorSaid } from "./repair-safety";
+import { askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
+import { CHANGES_IT, notALoad, PUT_ON, saidAsLoad, saidAsSize, SPEAKS_OF_FACTOR } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
@@ -462,8 +463,72 @@ function following(text: string, before: RepairAsk | undefined): RepairAsk | nul
   return null;
 }
 
-/** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. */
+/** The number a reading takes as a load, or as a size it sets; null where it takes none. */
+function numberTaken(ask: RepairAsk): { value: number; unit?: string; load: boolean } | null {
+  if (ask.route === "repair-change") return ask.change?.action === "set" ? { value: ask.change.value, unit: ask.change.unit, load: ask.change.quantity === "load" } : null;
+  if (ask.route === "repair-result") return ask.load ? { ...ask.load, load: true } : null;
+  return ask.route === "repair-sweep" && ask.sweep?.load !== undefined ? { value: ask.sweep.load, unit: ask.sweep.load_unit, load: true } : null;
+}
+const sentencesOf = (message: string): string[] => message.split(SENTENCES).map(plain).filter(Boolean);
+/** Whether the number a reading takes is said to be what it takes it for: by its unit, or by the word beside it (lib/repair-load.ts). */
+function isSaid(message: string, ask: RepairAsk): boolean {
+  const taken = numberTaken(ask);
+  if (!taken || (taken.unit !== undefined && !(taken.load && LENGTH_UNITS.has(taken.unit)))) return true;
+  return sentencesOf(message).some((s) => written(s).some((v) => v.value === taken.value && v.kind === null && (taken.load ? saidAsLoad(s, v.at, v.end) : saidAsSize(s, v.at))));
+}
+/** The number as the message writes it, with the word after it where that is a unit ("2 kN"). */
+function asWritten(message: string, value: number): string {
+  const text = message.replace(/\s+/g, " "), v = written(text).find((w) => w.value === value);
+  return !v ? String(value) : `${text.slice(v.at, v.end)}${/^\s*-?(?:[kM]?N|newtons?|lbf?s?|pounds?|kips?|kgf?|tons?|tonnes?)\b(?!\/)/.exec(text.slice(v.end))?.[0] ?? ""}`.trim();
+}
+/** A sentence without its factor, and without the verb that only stated it: "The plate is already cut, so use a factor of safety of 1.5". */
+const besideFactor = (sentence: string): string => withoutFactor(sentence).replace(/\b(?:use|using|apply|take|assume|keep|with|want|need|have)\s*(?=[.,;?!]|$|\b(?:and|for|on|to)\b)/gi, " ").replace(/\s+/g, " ").trim();
+/** The change a message asks for in a sentence of its own, whatever its other sentences say of a factor; null where none does. */
+function changeSaid(message: string, kind: RepairKind): RepairAsk | null {
+  for (const sentence of message.split(SENTENCES).filter(Boolean)) {
+    const factored = SPEAKS_OF_FACTOR.test(sentence), text = plain(factored ? besideFactor(sentence) : sentence).replace(/[?!.]+$/, "").trim(), found = readAsk(text, kind); // never a sweep's words
+    if (found.route === "repair-change" && isSaid(sentence, found) && (found.change || !factored || CHANGES_IT.test(text))) return found;
+  }
+  return null;
+}
+/** The question a message asks in a sentence of its own, with no number taken as a load that is not said to be one. */
+function questionSaid(message: string, kind: RepairKind): RepairAsk | null {
+  for (const sentence of message.split(SENTENCES).filter(Boolean).reverse()) {
+    const ask = readAsk(SPEAKS_OF_FACTOR.test(sentence) ? besideFactor(sentence) : sentence, kind);
+    if (ask.route !== "repair-result" && ask.route !== "repair-reference") continue;
+    if (ask.route === "repair-reference" || isSaid(sentence, ask)) return ask;
+    const { load: _, ...rest } = ask;
+    return rest;
+  }
+  return null;
+}
+/** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. A bare number is a
+ * load only where the message says so (lib/repair-load.ts): else what the message asks beside it is answered, or the page asks what it is. */
 export function readRepairAsk(message: string, kind: RepairKind = "flush", before?: RepairAsk): RepairAsk {
+  const ask = readWithFactor(message, kind, before), taken = numberTaken(ask);
+  // "and at 250?" after a load goes by the load before it; a number that may as well be a factor does not
+  if (before && following(plain(message).replace(/[?!.]+$/, "").trim(), before)) {
+    if (!taken?.load || taken.unit !== undefined || !bareNumber(message)?.value) return ask;
+  } else if (ask.route === "repair-result" && !taken && saidFactor(message) === undefined && PUT_ON.test(plain(message))) {
+    return change(notALoad(PUT_ON.exec(plain(message))![1]), true, "repair-loads");
+  } else if (isSaid(message, ask) && !(ask.route === "repair-change" && !ask.change && ask.asks && SPEAKS_OF_FACTOR.test(message))) return ask;
+  const said = changeSaid(message, kind);
+  if (said) return isSaid(message, ask) ? ask : said;
+  const safety = saidFactor(message);
+  // a number beside a factor that is read, and that is not that factor, is asked about: "set the load to 120 with a factor of safety of 1.5"
+  if (safety === undefined || (typeof safety === "number" && taken !== null && taken.value !== safety)) {
+    const line = taken ? notALoad(asWritten(message, taken.value)) : null;
+    if (line === null) return ask;
+    if (ask.route === "repair-result") { const { load: _, times: __, ...rest } = ask; return { ...rest, unread: line, ...(safety === undefined ? {} : { safety }) }; }
+    return ask.route === "repair-sweep" ? { route: "repair-sweep", sweep: null, problem: line, asks: true } : change(line, true, "repair-loads");
+  }
+  if (ask.route === "repair-sweep") return { route: "repair-sweep", sweep: null, problem: SWEEP_FACTOR, asks: true };
+  const asked = questionSaid(message, kind) ?? { route: "repair-result", topic: "verdict" };
+  if (asked.route !== "repair-result") return { ...asked, safety } as RepairAsk;
+  const judged = asked.topic === "verdict" || asked.topic === "elastic", times = (asked.times ?? 1) * (judged && typeof safety === "number" ? safety : 1), { times: _, ...rest } = asked;
+  return { ...rest, ...(times !== 1 && !asked.unread ? { times } : {}), safety };
+}
+function readWithFactor(message: string, kind: RepairKind, before?: RepairAsk): RepairAsk {
   const safety = saidFactor(message), read = readAsk(factorInFigures(message), kind, before);
   if (safety === undefined) return read.route === "repair-result" && read.topic === "verdict" ? readAsk(withoutNone(message), kind, before) : read;
   // a change takes its value from what is left: "at what load does it yield with a factor of safety of 2" sets no load of 2
@@ -544,7 +609,7 @@ function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairA
   // amendment 5); a load of another kind ("at 2 kN") keeps its unit, so it is never compared as a load per width
   const level = askedLevel(text), loadNamed = level.quantities.find((q) => q.dimension !== "length");
   const named = loadNamed ? { value: loadNamed.value, unit: loadNamed.unit.replace("lbf/in", "lb/in") }
-    : level.words !== null ? undefined : written(text).find((v) => v.kind === "load" || (v.kind === null && /\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at))));
+    : level.words !== null ? undefined : written(text).find((v) => v.kind === "load" || (v.kind === null && (/\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at)) || saidAsLoad(text, v.at, v.end))));
   const load = named ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};
   const times = level.unread !== null ? { unread: askForNumber(level)! } : level.times !== 1 ? { times: level.times } : {};
   if (topic === "elastic") return { route: "repair-result", topic, ...load, ...times, ...(PAST.test(text) ? { past: true } : {}) };

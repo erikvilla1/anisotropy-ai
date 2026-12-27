@@ -1,0 +1,224 @@
+{
+ "no_load": [
+  "Use 1.5 each for heat and for the fitting as a factor of safety. What is the largest load it can carry?",
+  "Use a factor of safety of 2 with 1.5 in hand. What is the largest load it can carry?",
+  "The plate is already cut, so use a factor of safety of 1.5. What is the largest load it can carry?",
+  "Use a factor of safety of 1.25 and a further factor of safety of 1.2 for heat. What is the largest load it can carry?",
+  "Use 1.5 as a factor of safety on the load",
+  "Set the factor of safety on the load to 1.5",
+  "Make the load factor 1.5",
+  "Change the load by a factor of 1.5",
+  "Use a load factor of 1.5",
+  "Use 1.5 on the load as a factor",
+  "Use 1.5 for the load and 1.2 for the glue as factors of safety",
+  "Put 1.5 in for safety on the load",
+  "Use a margin of 0.2 on the load",
+  "Use a margin of safety of 0.25. What load can it carry?",
+  "Take a knock-down of 0.8 for heat. What load can it carry?",
+  "Use a knock-down of 0.8 on the load",
+  "Use 1.5 and 1.2 as safety factors. What is the largest load?",
+  "Use 2, the usual factor of safety. What is the largest load it can carry?",
+  "What if the factor of safety is 2 under this load?",
+  "What if the factor is 2 and the load stays?",
+  "Is it strong enough at 1.5 factor of safety?",
+  "Will it hold at 1.5 times safety?",
+  "Will it hold with a safety factor of 1.5 at 2?",
+  "Does it stay elastic at a factor of 2?",
+  "Does it stay elastic at 1.5 with a factor of safety?",
+  "Try 1.5 for the factor of safety and tell me the load",
+  "Give me the load with 1.5 for heat and 1.5 for wear as the factors of safety",
+  "I want 1.5 as my factor of safety on tension",
+  "Raise the factor of safety to 2 for the load",
+  "Lower the safety factor to 1.25. What load can it take?",
+  "Set it to 1.5, that is the factor of safety. What load does it carry?",
+  "Use FOS 1.5, 1.2 on heat. Which load does it carry?",
+  "Use a design factor of 1.5 and a fitting factor of 1.15. What load can it carry?",
+  "Use a fitting factor of 1.15. What load can it carry?",
+  "The fitting factor is 1.15. What load can it carry?",
+  "Use an ultimate factor of 1.5 on the limit load",
+  "Sweep the step length for the smallest that stays elastic at a factor of safety of 1.5 and 1.2 for heat",
+  "Sweep the step length from 5 mm to 15 mm with 1.5 in hand as a factor of safety on the load",
+  "Use one and a half each for heat and for the fitting as a factor of safety. What is the largest load it can carry?",
+  "Use 1.5 each for heat and for the fitting, as factors. What is the largest load it can carry?",
+  "We hold 1.5 for heat and 1.5 for the fitting, both safety factors. Is it safe?",
+  "Set the load for a factor of safety of 2",
+  "Set the load so the margin is 0.5",
+  "Use a safety factor of 3, please, and put 2 on the bond. What is the biggest load?",
+  "Increase the load factor to 2",
+  "Set the load safety factor at 2.0",
+  "Use 50% margin on the load. What load can it carry?",
+  "The load has to have 1.5 on it as a factor. Set it."
+ ],
+ "asked": [
+  "Use 1.5 for the glue",
+  "Use 1.5 each for heat and for the fitting. What is the largest load it can carry?",
+  "Put 1.5 on heat. What load can it carry?",
+  "Will it hold at 1.5?",
+  "Will it hold 150?",
+  "Does it stay elastic at 150?",
+  "Is it safe at 90?",
+  "Use 1.5 for heat under the load",
+  "Take 1.5 on heat and 1.2 on wear. What load does it carry?",
+  "Allow 1.5 for heat. What is the largest load it can carry?",
+  "Try 150 and tell me the largest load",
+  "Is it strong enough for 2?",
+  "The smallest step length that stays elastic at 100",
+  "Use 1.5 for damp and tell me the load it carries",
+  "Set the load to 120 with a factor of safety of 1.5",
+  "The smallest step length that stays elastic at 100 N/mm with 1.5 each for heat and wear as a factor of safety",
+  "set the load to 2 kN",
+  "set the load to 50 kg",
+  "set the load to 5 mm",
+  "Will it hold with a safety factor of 1.5 at 2?"
+ ],
+ "load": [
+  [
+   "Use 1.5 each for heat and for the fitting as a factor of safety. Set the load to 120 N/mm.",
+   120
+  ],
+  [
+   "Set the load to 120 N/mm with a factor of safety of 1.5",
+   120
+  ],
+  [
+   "Use a factor of safety of 1.5 and 1.2 for heat and set the load to 700 lb/in",
+   700
+  ],
+  [
+   "Will it hold 120 N/mm with 1.5 each for heat and for the fitting as a factor of safety?",
+   120
+  ],
+  [
+   "Does it stay elastic at 120 N/mm with a factor of safety of 2 and 1.5 in hand?",
+   120
+  ],
+  [
+   "Set the load to 120 N/mm. Use 1.5 as the factor of safety.",
+   120
+  ],
+  [
+   "Change the load to 1.5 kN/mm with a factor of safety of 2",
+   1.5
+  ],
+  [
+   "What if the load is 90 N/mm and the factor is 1.5?",
+   90
+  ],
+  [
+   "set the load to 120 N/mm",
+   120
+  ],
+  [
+   "make the load 120",
+   120
+  ],
+  [
+   "load 120",
+   120
+  ],
+  [
+   "the load is 150",
+   150
+  ],
+  [
+   "change the load to 1.5 kN/mm",
+   1.5
+  ],
+  [
+   "use a load of 90",
+   90
+  ],
+  [
+   "set load = 85",
+   85
+  ],
+  [
+   "put a load of 120 on it",
+   120
+  ],
+  [
+   "apply a load of 700 lb/in",
+   700
+  ],
+  [
+   "raise the load to 200",
+   200
+  ],
+  [
+   "what if the load is 90?",
+   90
+  ],
+  [
+   "use 120 N/mm",
+   120
+  ],
+  [
+   "what about 120 N/mm?",
+   120
+  ],
+  [
+   "load of 2",
+   2
+  ],
+  [
+   "set the tension to 100",
+   100
+  ],
+  [
+   "make the pull 100 N/mm",
+   100
+  ],
+  [
+   "use 120 for the load",
+   120
+  ],
+  [
+   "use 120 as the load",
+   120
+  ],
+  [
+   "use 120 as load",
+   120
+  ],
+  [
+   "the load should be 95",
+   95
+  ],
+  [
+   "set the load on the plate to 130",
+   130
+  ],
+  [
+   "set the load per unit width to 130",
+   130
+  ],
+  [
+   "lower the load to 60 N/mm",
+   60
+  ],
+  [
+   "Will it hold a load of 150?",
+   150
+  ],
+  [
+   "Does it stay elastic at a load of 150?",
+   150
+  ],
+  [
+   "Is it safe at 150 N/mm?",
+   150
+  ],
+  [
+   "will it hold 150 N/mm",
+   150
+  ],
+  [
+   "the smallest step length that stays elastic at a load of 100",
+   100
+  ],
+  [
+   "the smallest step length that stays elastic at 100 N/mm",
+   100
+  ]
+ ]
+}

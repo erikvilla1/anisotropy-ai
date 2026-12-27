@@ -8,7 +8,7 @@ export const NO_FACTOR = "No factor of safety is applied.";
 export type SaidFactor = number | "named" | undefined;
 
 const NAME = SAFETY_NAME;
-const NAMED = new RegExp(String.raw`\b${NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactored\b|\bknock-?downs?\b[^.;?!]*\d|\d\s*%?\s+knock-?downs?\b`, "i");
+const NAMED = new RegExp(String.raw`\b${NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactors?\s+(?:is|are|=|:)\s*\d|\bfactored\b|\bknock-?downs?\b[^.;?!]*\d|\d\s*%?\s+knock-?downs?\b`, "i");
 /** "with no safety factor", "without a factor of safety": none, said. */
 const NONE = new RegExp(String.raw`\b(?:no|without(?:\s+(?:a|any|the))?)\s+(?:${NAME}|safety\s+margin|margin(?:\s+of\s+safety)?)(?!\s*(?:of|=|is|:)?\s*\d)`, "gi");
 /** "what is the factor of safety?" asks for one and states none. */
@@ -61,7 +61,7 @@ export function askedBeforeFactor(message: string): string {
 /** The words beside a factor in a sentence that states it and nothing else, as `_ONLY` in the API's `safety_words.py` lists them. */
 const ONLY = new Set(("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "
   + "there throughout to us use used using want we with").split(" "));
-const SENTENCES = /(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)\s+|\n+/i;
+export const SENTENCES = /(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)\s+|\n+/i;
 /** The message as it asks for something: a sentence that only states the factor is no request ("Use a factor of safety of 2."), so it is left
  * out whole, and the factor's words are taken out of the others. */
 export function askedWithoutFactor(text: string): string {

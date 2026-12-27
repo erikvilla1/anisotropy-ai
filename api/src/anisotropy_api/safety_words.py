@@ -11,7 +11,7 @@ import re
 from .factor_words import _UNIT as UNIT, SAFETY_NAME, compiled, factor_phrases, readable, runs_of
 
 _NAMED = (rf"\b{SAFETY_NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|"
-          r"\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactored\b|\bknock-?downs?\b[^.;?!]*\d|\d\s*%?\s+knock-?downs?\b")
+          r"\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactors?\s+(?:is|are|=|:)\s*\d|\bfactored\b|\bknock-?downs?\b[^.;?!]*\d|\d\s*%?\s+knock-?downs?\b")
 # "with no safety factor", "without a factor of safety": none, said
 _NONE = rf"\b(?:no|without(?:\s+(?:a|any|the))?)\s+(?:{SAFETY_NAME}|safety\s+margin|margin(?:\s+of\s+safety)?)(?!\s*(?:of|=|is|:)?\s*\d)"
 # "what is the factor of safety?" asks for one and states none

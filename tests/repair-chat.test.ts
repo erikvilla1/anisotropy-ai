@@ -173,7 +173,7 @@ test("a sweep reads its quantity, its range and the load, each with its unit", (
   assert.deepEqual(sweepOf("what is the smallest step length that keeps the adhesive elastic at 230 N/mm?").sweep, { quantity: "step_length", load: 230, load_unit: "N/mm" });
   assert.deepEqual(sweepOf("how many steps do I need for 200 N/mm").sweep, { quantity: "steps", load: 200, load_unit: "N/mm" });
   assert.deepEqual(sweepOf("compare 1, 2 and 4 steps").sweep, { quantity: "steps" });
-  assert.deepEqual(sweepOf("what bondline keeps it elastic at 260").sweep, { quantity: "bondline", load: 260 });
+  assert.deepEqual(sweepOf("what bondline keeps it elastic at 260 N/mm").sweep, { quantity: "bondline", load: 260, load_unit: "N/mm" });
   assert.deepEqual(sweepOf("sweep the overlap from 5 to 20 mm").sweep, { quantity: "cover_overlap", start: 5, end: 20, unit: "mm" });
   assert.deepEqual(sweepOf("sweep the overlap from 5 to 20 mm", "external").sweep, { quantity: "patch_overlap", start: 5, end: 20, unit: "mm" });
   assert.deepEqual(sweepOf("smallest repair that stays elastic at 3000 lb/in").sweep, { quantity: "step_length", load: 3000, load_unit: "lb/in" });
@@ -389,7 +389,7 @@ test("a question that asks for a verdict is told the page gives none, with what 
   // a yes or no about the elastic limit opens with it
   assert.equal(say("is the adhesive still elastic at 200 N/mm?").heading, "Yes, by hand: still elastic at 200 N/mm");
   assert.equal(say("is the adhesive still elastic at 200 N/mm?").lines[0], "The adhesive reaches its elastic limit in shear at 237.1 N/mm, at the inner end of the ledge of step 1.");
-  assert.equal(say("does it stay elastic at 250").heading, "No, by hand: past its elastic limit at 250 N/mm");
+  assert.equal(say("does it stay elastic at 250 N/mm").heading, "No, by hand: past its elastic limit at 250 N/mm");
   assert.equal(say("is the adhesive still elastic?").heading, "Yes, by hand: still elastic at 100 N/mm");
   assert.equal(say("is the adhesive still elastic at 1500 lb/in").heading, "The adhesive reaches its elastic limit at 237.1 N/mm by hand");
 });
@@ -649,7 +649,7 @@ test("grips, a gauge or a weave stated in a sentence go to the plan, and with no
 test("whether the adhesive stays elastic is judged at the load the question names, a multiple of the load stated too (ADR-0136 amendment 5)", () => {
   // 100 N/mm stated, elastic to 237.1 N/mm
   for (const [text, said] of [["is it still elastic?", "Yes, by hand: still elastic at 100 N/mm"], ["is the adhesive elastic at three times the load?", "No, by hand: past its elastic limit at 300 N/mm"],
-    ["is it still elastic at 1,200 N/mm?", "No, by hand: past its elastic limit at 1,200 N/mm"], ["is it still elastic at 200?", "Yes, by hand: still elastic at 200 N/mm"],
+    ["is it still elastic at 1,200 N/mm?", "No, by hand: past its elastic limit at 1,200 N/mm"], ["is it still elastic at a load of 200?", "Yes, by hand: still elastic at 200 N/mm"],
     ["is it past its elastic limit at 200 N/mm?", "No, by hand: still elastic at 200 N/mm"], ["is it past its elastic limit at three times the load?", "Yes, by hand: past its elastic limit at 300 N/mm"],
     ["is it still elastic at 2 kN?", "The adhesive reaches its elastic limit at 237.1 N/mm by hand"]] as const) assert.equal(say(text).heading, said, text);
   assert.equal(say("does it hold at three times the load?").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
