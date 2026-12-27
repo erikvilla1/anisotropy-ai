@@ -21,11 +21,19 @@ _TWO = re.compile(  # two bonds, in words of the joint itself, of its bonds or o
     r"\bdouble[\s-]*(?:sided\s+)?(?:lap|overlap|strap|cover|butt|shear)|\b(?:two|2|both)\s+(?:adhesive\s+|glue\s+|separate\s+)?(?:bonds|bond\s*-?\s*lines|glue\s*-?\s*lines|bonded\s+areas)\b|\bboth\s+(?:adhesive|glue)\s+layers\b"
     rf"|\b(?:two|both|each|either|every)\s+(?:of\s+the\s+)?(?:[\w-]+\s+){{0,2}}?{_OUTER}\s+(?:plates?|parts?|sheets?|straps?|adherends?|members?)\b"
     r"|\b(?:bonded|glued)\s+(?:on|to|at|over)\s+(?:both|each|either|(?:the\s+|its\s+)?two)\s+(?:of\s+(?:its|the)\s+)?(?:faces?|sides?)\b(?!\s+of\s+(?:the\s+|an?\s+)?(?:gap|butt|joint|cut|seam|break|crack|splice)\b)|\b(?:an?|one)\s+(?:[\w-]+\s+)?(?:straps?|plates?|sheets?|covers?)\s+(?:bonded\s+|glued\s+)?(?:on|to)\s+(?:each|either)\s+(?:side|face)\b(?!\s+of\s+(?:the\s+|an?\s+)?(?:gap|butt|joint|cut|seam|break|crack|splice)\b)"
-    r"|\b(?:plate|sheet|strap|part|adherend|laminate|member|tongue|bar)\s+(?:is\s+)?(?:bonded\s+)?sandwiched\s+between\b", re.I)
+    r"|\b(?:plate|sheet|strap|part|adherend|laminate|member|tongue|bar)\s+(?:is\s+)?(?:bonded\s+)?sandwiched\s+between\b"
+    r"|\b(?:plate|sheet|strap|part|adherend|laminate|member|tongue|bar)\b(?:[^.;?!]|\.\d)*\b(?:(?:bonded|glued)\s+between\s+(?:the\s+|its\s+)?two\s+(?:[\w-]+\s+){0,2}?(?:plates|sheets|straps|parts|adherends|laminates|members|covers)\b"
+    r"|between\s+(?:the\s+|its\s+)?two\s+(?:[\w-]+\s+){0,2}?(?:plates|sheets|straps|parts|adherends|laminates|members|covers)\b(?:[^.;?!]|\.\d)*\b(?:bonded|glued)\s+to\s+(?:both|each)\b)", re.I)
 _ONE = re.compile(r"\bsingle[\s-]*(?:sided\s+)?(?:lap|overlap|strap|shear|bond)|\b(?:one|a\s+single)\s+(?:bond|bond\s*-?\s*line|glue\s*-?\s*line)\b", re.I)
 _EITHER = re.compile(r"\b(?:single|double)[\s-]*(?:or|and|/|,)\s*(?:an?\s+)?(?:single|double)[\s-]*(?:sided\s+)?(?:lap|overlap|strap|shear|bond)", re.I)
 _NOT_IT = re.compile(r"(?:\b(?:not|no|never|neither|nor|rather\s+than|instead\s+of|unlike|than|would|(?:if|is|was|were)\s+(?:it|this|they|the\s+joint)(?:\s+(?:were|was|is|had\s+been))?|(?:measured|tested|found|tests?)\s+(?:on|in|with|from|of)|from)|n['’]t)\s+(?:(?:an?|the|be|as|in|of|single|or)\s+){0,3}$", re.I)  # a joint that is denied, supposed or only tested on
 _A_TEST = re.compile(r"^(?:[\s-]*(?:joint|bonded|bond|shear))*[\s-]*(?:tests?|testing|specimens|coupons|samples|strengths?|data|allowables?)\b", re.I)
+_SUPPOSED_OF_IT = re.compile(r"^(?:[\s-]+[\w-]+){0,2}?\s+(?:(?:would|could|might|may|cannot|can|had)\b|(?:was|were|has\s+been)\b(?!\s+(?:bonded|glued|made|loaded|pulled)\b)|\w+n['’]t\b)", re.I)
+_ASKED_OF_IT = re.compile(r"(?:^|[.;?!]\s+)(?:is|are|would|could|should|can|does|do|may)\s+(?:an?\s+|the\s+)?$", re.I)
+_LAP = r"(?<!over)(?<!over[\s-])\blap(?:ped|s)?\b(?:[\s-]+(?:bonded|adhesive|glued|bond|type))*"
+_LAP_JOINT = re.compile(rf"{_LAP}[\s-]+(?:joints?|splices?|seams?|connections?|specimens?|bonds?)\b|(?<!\bthe\s)(?<!\bits\s){_LAP}(?=\s*(?:[.,;:?!)]|$|(?:and|that|which|is|has|carries|carrying|with|under|between|in|made|bonded|glued)\b))", re.I)
+_KIND_BEFORE = re.compile(r"\b(?:single|double)[\s-]*(?:sided\s+)?(?:[\w-]+[\s-]+)?$", re.I)
+_TWO_PLATES = re.compile(r"\btwo\s+(?!(?:outer|outside|cover|splice|side|cheek)\b)(?:[\w-]+\s+){0,3}?(?:plates?|parts?|sheets?|adherends?|members?|laminates?|skins?|panels?)\b(?:[^.;?!]|\.\d)*\b(?:glued|bonded|lapped|joined)\b", re.I)
 _HINT = re.compile(r"\b(?:both|each|either|two)\s+(?:of\s+its\s+)?(?:faces?|sides?)\b|\bsandwich\w*\b|\bsymmetric\w*\b|\b(?:two|2|both)\s+(?:adhesive|glue)\s+layers?\b|\b(?:two|2|both)\s+bond\b", re.I)  # words that may go with two bonds and do not say so
 _NO_LAP = re.compile(r"\b(?:doublers?|patch(?:es)?|scarf\w*|scarved|step(?:s|ped)|taper\w*|bevel\w*|tubes?|tubular|pipes?|shafts?|torque|torsion|sleeves?|collars?|cylind\w+|butt[\s-]+(?:joint|bond)\w*|peel\w*(?![\s-]+pl(?:y|ies)\b)|cleavage)\b", re.I)
 _TAKES = re.compile(r"(?:units|middle|applied\.(?:load|force|width)|(?:steps|adhesives)\.count|steps\.(?:1|all)\.(?:length|half_length|load_(?:in|out)_(?:half_)?thickness)"
@@ -38,28 +46,45 @@ _PLATES = {"load_in": "the part the load comes in through", "load_out": "the par
 
 
 def _said_of_it(words: re.Pattern[str], text: str) -> bool:
-    """Whether the message calls this joint so: not where it says that it is none, supposes one, or names the test a strength comes from."""
-    return any(not _NOT_IT.search(text[:one.start()]) and not _A_TEST.match(text[one.end():]) for one in words.finditer(text))
+    """Whether the message calls this joint so: not where it says that it is none, supposes one, speaks of one that was or may be, or names the test a strength comes from."""
+    return any(not _NOT_IT.search(text[:one.start()]) and not _A_TEST.match(text[one.end():]) and not _SUPPOSED_OF_IT.match(text[one.end():]) and not _ASKED_OF_IT.search(text[:one.start()])
+               for one in words.finditer(text))
+
+
+def _a_plain_lap(text: str) -> bool:
+    """Whether the message calls something a lap joint, or two plates bonded, without saying which kind."""
+    if any(not _KIND_BEFORE.search(text[:one.start()]) for one in _LAP_JOINT.finditer(text)):
+        return True
+    return any(_TWO_PLATES.search(one) and not _TWO.search(one) for one in re.split(r"[.;?!](?=\s|$)", text))
+
+
+def kinds_said(text: str) -> frozenset[int]:
+    """The numbers of bonds, 1 and 2, that the message's words may mean for this joint. Two alone only where the joint itself is called so and no other kind of lap is written anywhere, not
+    even a plain one: what else is said of a double lap ("would be stronger", "was rejected") has no complete list."""
+    one, two = _said_of_it(_ONE, text), _said_of_it(_TWO, text)
+    if _said_of_it(_EITHER, text) or two and (_ONE.search(text) or _a_plain_lap(text)) or one and any(not _A_TEST.match(text[own.end():]) for own in _TWO.finditer(text)):
+        return frozenset({1, 2})
+    return frozenset({2} if two else {1} if one else ())
 
 
 def bonds_said(text: str) -> int | None:
-    """How many bonds pass the load by the message's own words, 1 or 2; 0 where they say both, or a joint that is no plain lap; None where they do not say. Only words of the joint, its
-    bonds or its outer parts say it: "both faces are grit blasted", "a symmetric layup" and "not a double lap" do not."""
-    one, two = _said_of_it(_ONE, text), _said_of_it(_TWO, text)
-    return 0 if _NO_LAP.search(text) or one and two or _said_of_it(_EITHER, text) else 2 if two else 1 if one else None
+    """How many bonds pass the load by the message's own words, 1 or 2; 0 for a joint that is no plain lap; None where they do not say, or speak of both, which is asked. Only words of the
+    joint, its bonds or its outer parts say it: "both faces are grit blasted", "a symmetric layup" and "not a double lap" do not."""
+    kinds = kinds_said(text)
+    return 0 if _NO_LAP.search(text) else next(iter(kinds)) if len(kinds) == 1 else None
 
 
-def bare_entries(entries: list[dict[str, Any]], text: str) -> bool:
-    """Whether what is stated is a plain lap of one step under one steady pull, with as many bonds as the message says. One bond is taken only where nothing in the message may mean two."""
+def bare_entries(entries: list[dict[str, Any]], text: str, asking: bool = False) -> bool:
+    """Whether what is stated is a plain lap of one step under one steady pull, with as many bonds as the message says. `asking`: whether it would be, once the message says how many."""
     given = {entry["path"]: entry["value"] for entry in entries}
     if any(not _TAKES.fullmatch(path) for path in given) or any(given.get(one, 1) != 1 for one in ("steps.count", "adhesives.count")):
         return False
     said = bonds_said(text)
+    if asking:
+        return said is None
     if "middle" in given:
-        return said == 2 and not _ONE.search(text)
-    if said not in (None, 1) or _TWO.search(text) or _HINT.search(text):  # "200 N/mm on each side" of a single lap may be twice the load
-        return False
-    return said == 1 or all(_A_TEST.match(text[one.end():]) for one in _ONE.finditer(text))
+        return said == 2
+    return said == 1 and not _HINT.search(text)  # "200 N/mm on each side" of a single lap may be twice the load
 
 
 def middle_passes(place: Written, text: str) -> bool:
@@ -93,4 +118,4 @@ def averages(table: dict[str, Any], sid: str, inches: bool = False) -> list[Row]
     return rows
 
 
-__all__ = ["AVERAGE", "AVERAGE_STRENGTH", "ENDS", "averages", "bare_entries", "bonds_said", "middle_passes", "used_of"]
+__all__ = ["AVERAGE", "AVERAGE_STRENGTH", "ENDS", "averages", "bare_entries", "bonds_said", "kinds_said", "middle_passes", "used_of"]

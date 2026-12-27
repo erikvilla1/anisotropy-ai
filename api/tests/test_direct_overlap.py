@@ -85,3 +85,19 @@ def test_words_of_a_surface_or_a_layup_do_not_say_how_many_bonds(words):
     message = f"{words} The joint has to carry 200 N/mm of width. The adhesive's shear strength is 10 MPa. "
     for given in (ONE, TWO):
         assert "whether one bond carries the load" in Direct(message + ASKS).step("overlap", given)["needs"]
+
+
+DOUBTED = ["would be stronger", "was rejected", "was considered and dropped", "cannot be made", "may come later", "is for the next bay"]
+
+
+@pytest.mark.parametrize("more", [*(f"A double lap {one}." for one in DOUBTED), "The adhesive data are for double lap joints.", "The bolts nearby are in double shear.", "It replaces the double lap.", "Is a double lap better?"])
+def test_a_plain_lap_beside_a_double_one_is_asked_about_and_neither_is_refused(more):
+    message = f"A lap joint. {more} The joint has to carry 200 N/mm of width. The adhesive's shear strength is 10 MPa. "
+    for given in (ONE, TWO):
+        assert "whether one bond carries the load" in Direct(message + ASKS).step("overlap", given)["needs"]
+
+
+def test_every_lap_says_its_bonds_and_how_to_change_them():
+    for message, given, line in ((LAP, ONE, "Counted as one bond, a single lap. If two bonds share the load, call the joint a double lap and ask again."), (DOUBLE, TWO, "Counted as two bonds, a double lap. If one bond carries the load, call the joint a single lap and ask again.")):
+        direct = Direct(message + ASKS)
+        assert line in direct.reply([{"quote": ASKS, "rows": [direct.step("overlap", given)["rows"][0]["id"]]}]).text.split("\n")

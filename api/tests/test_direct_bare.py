@@ -65,7 +65,7 @@ def test_a_joint_that_is_no_plain_lap_gets_no_average(change):
     assert not values(solved(LAP.replace(*change) + AVERAGE, ENTRIES)[1])
 
 
-@pytest.mark.parametrize("words, bonds", [("a single lap", 1), ("a double-lap joint", 2), ("two plates bonded", None), ("a single lap and a double lap", 0), ("bonded on both faces", 2), ("a scarf joint", 0)])
+@pytest.mark.parametrize("words, bonds", [("a single lap", 1), ("a double-lap joint", 2), ("two plates bonded", None), ("a single lap and a double lap", None), ("bonded on both faces", 2), ("a scarf joint", 0)])
 def test_how_many_bonds_the_words_say(words, bonds):
     assert bonds_said(words) == bonds
 
@@ -75,7 +75,7 @@ def test_how_many_bonds_the_words_say(words, bonds):
     ("a lap joint rather than a double lap", None), ("if it were a double lap", None), ("a lap joint whose strength was measured on double lap specimens", None), ("a lap joint with a double-lap shear strength of 10 MPa", None), ("a lap joint, not a single lap", None),
     ("the adhesive is sandwiched between the two sheets", None), ("a strap bonded on each side of the gap", None), ("a lap joint; the peel ply is taken off", None), ("a film laid in two adhesive layers", None), ("a lap joint with a single-lap shear strength of 24 MPa", None),
     ("a double lap specimen", 2), ("a single lap of symmetric laminates", 1), ("a double lap, both faces grit blasted", 2), ("a double strap joint", 2), ("two bond lines", 2), ("two outer plates", 2), ("both of the steel cover plates", 2), ("glued to both faces of the middle plate", 2),
-    ("a strap on each side", 2), ("the middle plate is sandwiched between two plates", 2), ("this is a double lap, not a single lap", 2), ("this is a single lap, not a double lap", 1), ("a single or double lap", 0), ("a lap joint loaded in peel", 0)])
+    ("a strap on each side", 2), ("the middle plate is sandwiched between two plates", 2), ("this is a double lap, not a single lap", None), ("this is a single lap, not a double lap", None), ("a single or double lap", None), ("a lap joint loaded in peel", 0)])
 def test_only_words_of_the_joint_say_how_many_bonds(words, bonds):
     assert bonds_said(words) == bonds
 
@@ -83,6 +83,8 @@ def test_only_words_of_the_joint_say_how_many_bonds(words, bonds):
 @pytest.mark.parametrize("words", ["Both faces are grit blasted. ", "The laminates are symmetric. ", "It is not a single lap. ", "It is not a double lap. "])
 def test_no_average_where_the_words_may_mean_two_bonds_and_do_not_say_it(words):
     message = "Two plates are bonded with an overlap of 25 mm and carry 200 N/mm of width. "
-    assert values(solved(message + AVERAGE, ENTRIES)[1]) and values(solved(message + "The adhesive's single-lap shear strength is 24 MPa. " + AVERAGE, ENTRIES)[1])
+    for more in ("", "The adhesive's single-lap shear strength is 24 MPa. "):  # nothing says how many bonds, so it is asked, and that alone
+        assert "rows" not in solved(message + more + AVERAGE, ENTRIES)[1] and solved(message + more + AVERAGE, ENTRIES)[1]["needs"].startswith("whether one bond")
+        assert values(solved(message.replace("bonded", "bonded in a single lap") + more + AVERAGE, ENTRIES)[1])
     assert not values(solved(message + words + AVERAGE, ENTRIES)[1])
     assert not values(solved(message + words + AVERAGE, [*ENTRIES, ("middle", "load_in", "")])[1])

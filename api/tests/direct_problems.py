@@ -118,7 +118,7 @@ PLATES = "members.inner.thickness {ti}; members.inner.bearing_strength {Si}; mem
 PROBLEMS = [
     Problem(
         "a single lap of unlike metals, its peak and its margin with a factor",
-        "A steel strap <ti|{ti} thick> is bonded to an aluminium strap <to|{to} thick>. <L|The overlap is {L} long.> <b|Both straps are {b} wide.> <eta|The film is {eta} thick.> "
+        "A steel strap <ti|{ti} thick> is bonded in a single lap to an aluminium strap <to|{to} thick>. <L|The overlap is {L} long.> <b|Both straps are {b} wide.> <eta|The film is {eta} thick.> "
         "<G|The film's shear modulus is {G}.> <S|The film's shear strength is {S}.> <ei|The steel has E = {ei}.> <eo|The aluminium has E = {eo}.> <F|The joint is pulled with {F}.> "
         "What is the peak shear stress in the film? What is its margin of safety<FS| with a factor of safety of {FS}>?",
         {"ti": (1.6, "mm"), "to": (3, "mm"), "L": (40, "mm"), "b": (32, "mm"), "eta": (0.15, "mm"), "G": (1.2, "GPa"), "S": (55, "MPa"), "ei": (205, "GPa"), "eo": (71, "GPa"), "F": (4.8, "kN"),

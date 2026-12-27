@@ -68,3 +68,24 @@ def empty_runs(migrated_database):
     with migrated_database.begin() as connection:
         connection.execute(text("TRUNCATE runs, upload_tokens, conversations CASCADE"))
     return migrated_database
+
+
+@pytest.fixture(autouse=True)
+def _every_direct_answer_says_what_it_stands_on(request, monkeypatch):
+    """No answer of the direct route leaves without the line that says which factor of safety is in its numbers, nor one of a bonded joint without how many bonds it counts (ADR-0248).
+    Every answer that any test of the route makes is held to it here, so a new step or a new test can't pass without it."""
+    if not request.node.path.name.startswith("test_direct"):
+        return
+    from anisotropy_api.direct import Answer, Direct
+    reply = Direct.reply
+
+    def held(self, parts):
+        out = reply(self, parts)
+        if isinstance(out, Answer) and any(part.get("rows") for part in parts):
+            behind = self._behind([str(one) for part in parts for one in part.get("rows") or []])
+            lines = out.text.split("\n")
+            assert sum("No factor of safety is counted" in line or "is counted once, " in line and line.endswith("No other factor is counted.") for line in lines) == 1, out.text
+            assert any(self.calls[one].kind in ("bonded_joint", "overlap") for one in behind) == any("Counted as one bond" in line or "Counted as two bonds" in line for line in lines), out.text
+        return out
+
+    monkeypatch.setattr(Direct, "reply", held)

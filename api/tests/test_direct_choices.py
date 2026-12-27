@@ -94,10 +94,12 @@ def test_a_stiffness_matrix_and_the_place_measured_from_move_no_result():
     assert results[0] == results[1] == results[2]
 
 
-def test_a_double_lap_the_message_does_not_name_is_said_in_words():
+def test_a_double_lap_is_worked_only_where_the_message_names_it():
     message = ("Two aluminium straps, each 30 mm wide and 2 mm thick, overlap by 25 mm and are bonded with a 0.2 mm film whose shear modulus is 900 MPa and strength 40 MPa; aluminium E = 70 GPa. The joint carries 6 kN. "
                "What is the peak shear stress in the adhesive?")
-    _, text = answered(message, "middle load_in; " + LAP, "What is the peak shear stress in the adhesive", "s1.peak_shear", "bonded_joint")
+    asked = Direct(message).solve("bonded_joint", stated("middle load_in; " + LAP))
+    assert "rows" not in asked and "whether one bond" in asked["needs"]
+    _, text = answered(message.replace("and are bonded", "in a double lap and are bonded"), "middle load_in; " + LAP, "What is the peak shear stress in the adhesive", "s1.peak_shear", "bonded_joint")
     assert "Worked as a double lap" in text and "both bonds together" in text
 
 

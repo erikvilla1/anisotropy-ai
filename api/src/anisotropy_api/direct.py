@@ -20,7 +20,8 @@ from anisotropy_engine.joint import Joint, MissingValues, describe_joint, joint_
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
-from .direct_bare import AVERAGE, AVERAGE_STRENGTH, averages, bare_entries, middle_passes, used_of
+from .direct_always import IN_THE_SOLVER, WHERE, bonds_line, factor_line, second_factor, which_factor, which_lap
+from .direct_bare import AVERAGE, AVERAGE_STRENGTH, averages, bare_entries, bonds_said, middle_passes, used_of
 from .direct_across import Across, taken_across
 from .direct_count import TENSION, Holes, Put, worked_back
 from .direct_choices import NO_CONCENTRATION, told, unsaid
@@ -69,6 +70,7 @@ class Call:
     given: list[dict[str, Any]] = field(default_factory=list)  # every value of the message that went in, for the values said in the answer
     put: Put | None = None  # a number of bolts put back into the joint, and what it was worked with
     holes: Holes = field(default_factory=Holes)  # what is counted at the holes of each plate
+    bonds: int | None = None  # how many bonds a bonded joint was counted with
     twice: tuple[str, Written] | None = None  # two values the message gives for one thing, and the one not used
 
 
@@ -131,6 +133,8 @@ class Direct:
             if kind == "bonded_joint" and call.asks and (rows := self._bare(call, raw)):
                 self.calls[call.id] = call
                 return self._told(call, rows)
+            if kind == "bonded_joint" and call.asks and bonds_said(self.text) is None:  # an average waits for that alone
+                call.asks = which_lap(self.text) if bare_entries(_stated(raw, self.text)[0], self.text, asking=True) else f"{which_lap(self.text)}; {call.asks}"
             call.left = left_over(self.text, raw, [])
             self.calls[call.id] = call
             return {"id": call.id, "refused": checked.reasons, **({"needs": call.asks} if call.asks else {})}
@@ -155,6 +159,12 @@ class Direct:
         if wrong:
             return {"refused": wrong}
         call.factor = next((float(entry["value"]) for entry in call.kept if entry["path"] == "safety.factor"), None)
+        if doubt := self._doubt(call):
+            call.asks, call.left = doubt, left_over(self.text, raw, call.kept, None, call.factor)
+            self.calls[call.id] = call
+            return {"id": call.id, "refused": [f"the message does not say {doubt}"], "needs": doubt}
+        if call.bonds and bonds_said(self.text) == 3 - call.bonds:
+            return {"refused": [f"the message says {3 - call.bonds} bond{'s share' if call.bonds == 1 else ' carries'} the load: {'state middle, the part between the two bonds' if call.bonds == 1 else 'leave middle out'}"]}
         try:
             rows = self._bolted(call, raw) if kind == "bolted_joint" else self._bonded(call, checked.steps)
         except MissingValues as exc:
@@ -179,6 +189,8 @@ class Direct:
             stated = [{"path": f"step.{key}", "value": one.value / unit_of(one.unit)[0] if one.unit else one.value, "unit": one.unit} for key, one in what.items() if isinstance(one, Amount) and one.row is None]
             if wrong := misnamed(stated, self.text, strong=name != "margin"):
                 raise Refused("; ".join(wrong))
+            if what.get("factor") and (twice := second_factor(self.text, what["factor"])):
+                raise Asked(which_factor(twice, what["factor"]))
             self._least(name, what)
             self._one_joint(name, given, what)
             made, sources = self._step_beside(name, given, made, sid)
@@ -189,7 +201,7 @@ class Direct:
             return {"id": sid, "refused": [f"the message does not say {why}"], "needs": str(why)}
         except Refused as why:
             return {"refused": [str(why)]}
-        call = Call(f"s{len(self.calls) + 1}", name, line=made[0].name + f" = {shown(made[0].value, made[0].unit)}", factor=what.get("factor"))
+        call = Call(f"s{len(self.calls) + 1}", name, line=made[0].name + f" = {shown(made[0].value, made[0].unit)}", factor=what.get("factor"), bonds=what.get("bonds"))
         call.of = tuple(dict.fromkeys(value.strip().split(".")[0] for value in given.values() if value.strip() in self.rows))
         call.notes = list(dict.fromkeys(note for one in call.of for note in self.calls[one].notes))
         call.notes += [one for one in unworked if one not in call.notes]
@@ -278,10 +290,39 @@ class Direct:
         kinds = frozenset(self.calls[one].kind for one in behind if self.calls[one].kind in SOLVERS)
         granted = [GRANTED[kind] for kind in SOLVERS if kind in kinds or most and kind == "bolted_joint"] or ([GRANTED_BARE] if behind else [])
         unused = [*(words for words in unread(self.text, kinds) if behind and not any(words in one or one in words for one in unused)), *unused]
-        tail = [*([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}. {WEAKER}"] if unused else []), *(["\n".join(took)] if took else []), *([f"Not checked: {'; '.join(notes)}."] if notes else []), *granted]
+        shown_ids = [row.id for _, rows in shown_rows for row in rows]
+        tail = [*(["\n".join(self._always(shown_ids, most, behind, letters))] if behind or most else []), *([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}. {WEAKER}"] if unused else []), *(["\n".join(took)] if took else []), *([f"Not checked: {'; '.join(notes)}."] if notes else []), *granted]
         values = [f"{letters[one]}. {line}" if one in letters else line for one in behind for line in worked_with(self.calls[one].given)] if letters else worked_with([entry for one in behind for entry in self.calls[one].given])
         tail += ["\n".join(["Values used", *dict.fromkeys(values)])] if values else []
         return Answer("\n\n".join([*several, *out, *tail]), [self.calls[one].line for one in behind if self.calls[one].line], list(dict.fromkeys(said for one in behind for said in self.calls[one].assumed)), unused, asks, *self._goes_on(behind, asks))
+
+    def _always(self, answers: list[str], most: list[str], behind: list[str], letters: dict[str, str]) -> list[str]:
+        """What every answer with a number in it says, whatever the message's words are: the factor of safety in it and where, and the bonds that a bonded joint was counted with.
+        Worked from what the calls did."""
+        shown = [*((self.rows[one].name, self._factors_in(one)) for one in answers),
+                 *(("number of bolts", frozenset({(call.factor, WHERE[call.kind])} if (call := self.calls[one]).factor else ())) for one in most)]
+        lap = [(one, call.bonds) for one in behind if (call := self.calls[one]).bonds]
+        plain = bonds_said(self.text) != 0
+        if len({bonds for _, bonds in lap}) < 2:
+            return [factor_line(shown), *([bonds_line(lap[0][1], plain)] if lap else [])]
+        return [factor_line(shown), *(f"{letters.get(one, self.calls[one].line)}. {bonds_line(bonds, plain)}" for one, bonds in lap)]
+
+    def _factors_in(self, row_id: str) -> frozenset[tuple[float, str]]:
+        """The factors of safety in a result, its own and those of the results it was made from, each with where it was counted."""
+        out = set()
+        for one in self._from(row_id):
+            call = self.calls[one.split(".")[0]]
+            if call.factor and (call.kind in STEPS or counts_factor(self.rows[one])):
+                out.add((call.factor, WHERE[call.kind] if call.kind in STEPS else IN_THE_SOLVER))
+        return frozenset(out)
+
+    def _doubt(self, call: Call) -> str:
+        """What a solver's result would turn on in silence: how many bonds pass the load, or a second factor told in the clause of the one counted."""
+        if call.kind == "bonded_joint":
+            call.bonds = 2 if any(entry["path"] == "middle" and entry["value"] for entry in call.kept) else 1
+            if bonds_said(self.text) is None and not any(entry["path"] == "doubler" for entry in call.kept):
+                return which_lap(self.text)
+        return which_factor(twice, call.factor) if call.factor and (twice := second_factor(self.text, call.factor)) else ""
 
     def _goes_on(self, behind: list[str], asks: list[str]) -> tuple[str | None, dict[str, Any] | None]:
         """The joint the page may hold for the next question. Never one that leaves out a value of the message, a factor of safety above all: an answer worked on it
@@ -439,6 +480,7 @@ class Direct:
             call.kept = call.given = used_of(entries)
             call.left = left_over(self.text, raw, entries)
             call.taken = [*self._taken(call.kind, call.kept), *told(call.kind, call.kept)]
+            call.bonds = 2 if any(entry["path"] == "middle" for entry in entries) else 1
             call.line = "Average stresses of the bonded joint, from the load, the overlap and the thicknesses stated"
         return rows
 

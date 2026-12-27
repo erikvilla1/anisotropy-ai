@@ -23,7 +23,7 @@ def solved(message: str, kind: str, text: str) -> Direct:
     return direct
 
 
-BOND = ("Two aluminium straps, each 30 mm wide and 2 mm thick, overlap by 25 mm and are bonded with a 0.2 mm film whose shear modulus is 900 MPa and strength 40 MPa; aluminium E = 70 GPa. "
+BOND = ("Two aluminium straps, each 30 mm wide and 2 mm thick, overlap by 25 mm in a single lap and are bonded with a 0.2 mm film whose shear modulus is 900 MPa and strength 40 MPa; aluminium E = 70 GPa. "
         "They are pulled with 6 kN. What is the peak shear stress in the adhesive? {ask}")
 BONDED = ("adherends.load_in.modulus 70 GPa; adherends.load_out.modulus 70 GPa; steps.count 1; steps.1.length 25 mm; steps.1.load_in_thickness 2 mm; steps.1.load_out_thickness 2 mm; "
           "adhesives.count 1; adhesives.1.shear_modulus 900 MPa; adhesives.1.thickness 0.2 mm; adhesives.1.shear_strength 40 MPa; applied.force 6 kN; applied.width 30 mm")

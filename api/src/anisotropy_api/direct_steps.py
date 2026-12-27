@@ -15,6 +15,7 @@ from fractions import Fraction
 from typing import Any
 
 from .bolted_words import _BOLT, _BOLTS_COUNTED, _IN_ALL, Written, _alike, _clause, _numbers_said, factor_written
+from .direct_always import which_lap
 from .direct_overlap import NEEDED, bonds_of, name_of, on_the_width, unfit
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Row
 from .worked_values import NONE, SAID, NotWorked, _read, unit_of
@@ -342,7 +343,7 @@ def _fit_overlap(what: dict[str, Any], sentence: str) -> dict[str, Any]:
     if why:
         raise Refused(why)
     if not bonds:
-        raise Asked("whether one bond carries the load, as in a single lap, or two share it, as in a double lap")
+        raise Asked(which_lap(sentence))
     return what | {"load": load, "bonds": bonds, "text": sentence}
 
 

@@ -104,7 +104,7 @@ def bonds_of(given: Any, text: str) -> tuple[int, str]:
     if said is None:
         return 0, ""  # to be asked
     if said != count:
-        return 0, "the message is of a joint this does not work, or of both a single and a double lap" if said == 0 else f"the message says {said} bond{'s' if said > 1 else ''} share{'s' if said == 1 else ''} the load, and not {count}"
+        return 0, "the message is of a joint this does not work" if said == 0 else f"the message says {said} bond{'s' if said > 1 else ''} share{'s' if said == 1 else ''} the load, and not {count}"
     return count, ""
 
 
