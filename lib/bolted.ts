@@ -185,7 +185,7 @@ function judged(report: BoltedReport): { margin: number; kept: boolean; held: st
   return { margin: Math.abs(alone) < NEARLY ? 0 : alone, kept: alone >= -NEARLY, held: "" };
 }
 /** A factor of safety the message names that this answer does not count, or not all of it: no answer is then a plain yes. */
-const uncountedSaid = (report: BoltedReport): string => (report.safety ? ", but your message names a higher factor too" : ", with no factor of safety counted");
+const uncountedSaid = (report: BoltedReport): string => (report.safety ? ", but your message names another factor too" : ", with no factor of safety counted");
 
 /** The failure's words with a yes or a no, or the margin, in front where that is what was asked. The load stays as stated; with a factor of safety the answer is
  * judged by the margin with it, as on the other pages (ADR-0099 amendment 12). */
@@ -219,7 +219,7 @@ function failureSaid(report: BoltedReport, table: BoltedTable, uncounted = false
       ? `At your ${loadSaid(report)} the margin of safety is ${report.at_most && (by.kept || by.held) ? "at most " : ""}${shown(by.margin, 3)}${by.held}${uncounted ? uncountedSaid(report) : ""}${by.kept ? "" : report.safety && failure.margin! >= -NEARLY ? ", so it does not keep it" : ", so it fails"}.`
       : typeof failure.force === "number" ? `That is ${shown(failure.force)} ${unit.force} over its whole width.`
       : report.patch?.of_whole_skin ? `That is ${percent(report.patch.of_whole_skin)} of what the skin carries with no hole in it.` : null;
-  const open = report.at_most ? `It may fail at less: ${openWords(report)}.` : null, allows = report.safety?.allows === undefined ? [] : [`With the factor of safety of ${shown(report.safety.factor)} that allows ${report.at_most ? "no more than " : ""}${shown(report.safety.allows)} ${unit.load}.`], beside = [second, ...(at?.what === "applied" ? withoutSaid(report) : allows), half].filter((line): line is string => line !== null);
+  const open = report.at_most ? `It may fail at less: ${openWords(report)}.` : null, allows = [...(uncounted ? [report.safety ? "Your message names another factor too." : "No factor of safety is counted in this load."] : []), ...(report.safety?.allows === undefined ? [] : [`With the factor of safety of ${shown(report.safety.factor)} that allows ${report.at_most ? "no more than " : ""}${shown(report.safety.allows)} ${unit.load}.`])], beside = [second, ...(at?.what === "applied" ? withoutSaid(report) : allows), half].filter((line): line is string => line !== null);
   return {
     lead: `${what} fails at ${report.at_most ? "no more than " : ""}${shown(failure.load)} ${unit.load}${onHalf(report)}, by ${twin ? failure.words.replace(report.names[failure.member!], "either plate") : `${failure.words}${atRow(failure, report)}`}`,
     second: open ?? beside[0] ?? null,

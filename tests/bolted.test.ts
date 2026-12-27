@@ -269,11 +269,12 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   assert.equal(no.second, "The margin of safety is at most −0.2 with the factor of safety of 1.5.");
   // no load stated: the load the factor allows
   assert.ok(all(boltedSaid("failure", { ...at(2), at: null, failure: { ...failure, load: 600, margin: undefined }, safety: { factor: 1.5, allows: 400 } }, ENDS.bolted, "What load can it take?")).includes("With the factor of safety of 1.5 that allows 400 N/mm."));
+  assert.match(all(boltedSaid("failure", { ...at(2, 1), at: null, failure: { ...failure, load: 600, margin: undefined } }, ENDS.bolted, "What load can it take?", true)), /No factor of safety is counted in this load\./);
   // no factor: every word as before
   assert.equal(says(0.2, "Does it hold?", 1).lead, "Yes, it carries your 200 N/mm");
   // one named and not counted: no yes and no "it carries" alone, whatever is asked
   for (const [question, factor, lead] of [["Does it hold?", 1, "It carries your 200 N/mm, with no factor of safety counted"], ["Will it fail?", 1, "It carries your 200 N/mm, with no factor of safety counted"],
-    ["What is the margin of safety?", 1, "The margin of safety is 0.6 at your 200 N/mm, with no factor of safety counted"], ["Does it hold?", 1.5, "It carries your 200 N/mm with the factor of safety of 1.5, but your message names a higher factor too"]] as const)
+    ["What is the margin of safety?", 1, "The margin of safety is 0.6 at your 200 N/mm, with no factor of safety counted"], ["Does it hold?", 1.5, "It carries your 200 N/mm with the factor of safety of 1.5, but your message names another factor too"]] as const)
     assert.equal(says(0.6, question, factor, false, true).lead, lead);
   assert.equal(says(0.6, "Does it hold?", 1, true, true).lead, "What is checked carries your 200 N/mm, with no factor of safety counted, and not everything is checked");
   for (const asks of ["failure", "modes", "whole"] as const) assert.match(all(boltedSaid(asks, at(0.6, 1), ENDS.bolted, "", true)), /the margin of safety is 0\.6, with no factor of safety counted\./, asks);
