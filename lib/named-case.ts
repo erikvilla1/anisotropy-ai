@@ -39,7 +39,7 @@ export type HeldCase = {
 };
 /** `named`: what the question names and the result does not have; `held`: the same of the result, where known; `ask`: the change as a
  * request with a run, where the page can word it. */
-export type OtherCase = { named: string[]; held: string[]; ask: string | null;
+export type OtherCase = { /** Asked beside a plate or an imported model. */ plate?: boolean; named: string[]; held: string[]; ask: string | null;
   /** What the setup on the page says that was not run; the same list as `named` where the question asks only of that ("does it hold now?"). */ waiting?: string[] };
 
 export const LENGTH_MM: Record<string, number> = { mm: 1, millimeters: 1, millimetres: 1, cm: 10, m: 1000, in: 25.4, inch: 25.4, inches: 25.4 };
