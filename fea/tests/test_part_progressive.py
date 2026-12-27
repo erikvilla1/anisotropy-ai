@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from test_facet_damage import ply_discount
 from test_facet_softening import laminate_by_hand
+from test_plate_step import Drawn
 from test_part_probes import CROSS_PLY, LENGTH, MATERIAL, PLY_MM, WIDTH, edge_at
 from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
 
@@ -125,6 +126,52 @@ def test_an_ultimate_load_that_gathered_into_some_elements_is_said_not_settled()
     events = [{"factor": 1.2, "walls": ["W1"], "ply": 2, "angle_degrees": 90.0, "mode": "matrix tension"}]
     said = progressive_words(1.2, 2.5, "collapse", events, settled=False)
     assert "not settled" in said and "The first ply failure, 1.2 times the loads, is the number to use." in said
+
+
+def plate_cut(tmp_path, shape: str, moved: bool) -> tuple:
+    """A made-up 60 by 40 mm ply with a 10 mm hole, or a half-round notch in each long edge, alike both ways, held at its left edge: (its file, its map, its setup)."""
+    at = [0] if shape == "hole" else [-20, 20]
+    path = Drawn(tmp_path).write(lambda occ: occ.cut([(2, occ.addRectangle(-30, -20, 0, 60, 40))], [(2, occ.addDisk(0, y, 0, 5, 5)) for y in at]))
+    mapped = part_map.read_part_map(path)
+    ends = [[{"wall": "W1", "edge": edge_at(mapped, x)["id"]}] for x in (-30.0, 30.0)]
+    strengths = {"F1t": 1000, "F1c": 9000, "F2t": 9000, "F2c": 9000, "F6": 9000}
+    made = {"schema": "anisotropy.part-setup.v1", "analysis": "progressive", "law": "crack band",
+            "materials": [{"id": "M1", "name": "alike both ways", "E1_MPa": 70000, "E2_MPa": 70000, "G12_MPa": 26923, "nu12": 0.3, "strengths_MPa": strengths}],
+            "fracture_energies": [{"material": "M1", "fibre_tension_kj_m2": 71.4, "fibre_compression_kj_m2": 71.4, "matrix_mode_one_kj_m2": 1000,
+                                   "matrix_mode_two_kj_m2": 1000}],
+            "regions": [{"id": "R1", "walls": ["W1"], "zero_degrees": [1, 0, 0], "plies": [{"material": "M1", "angle_degrees": 0, "thickness_mm": 0.15}]}],
+            "supports": [{"id": "S1", "on": ends[0], "holds": "held", "freedoms": ["x", "z", "ry"]}], "loads": []}
+    if moved:
+        made["supports"].append({"id": "S2", "on": ends[1], "holds": "held", "freedoms": ["x", "z", "ry"], "moves_mm": [1.0, 0.0, 0.0]})
+    else:
+        made["loads"] = [{"id": "L1", "is": "edge force", "on": ends[1], "force_N": [600.0, 0.0, 0.0]}]
+    return path, mapped, made
+
+
+@pytest.mark.parametrize(("shape", "moved"), [("hole", True), ("notch", False)])
+def test_a_breaking_load_whose_break_starts_at_one_place_says_it_may_read_high_and_never_that_it_settled(tmp_path, shape, moved):
+    """ADR-0205 amendment 10: every mesh reads such a load high alike, so three that agree settle nothing. The words are in the
+    answer, its check, its headline and its standing, whichever of them a page, a report or an outside agent reads."""
+    path, mapped, made = plate_cut(tmp_path, shape, moved)
+    answer = part_settle.settle(path, mapped, made, element_size_mm=2.0).answer
+    found = answer["progressive"]
+    check = next(c for c in answer["checks"] if c["name"] == "ultimate load")
+    standing = standing_of(answer, mapped, made)
+    assert found["break_starts_at_one_place"] and found["may_read_high_measured_percent"] == 29 and not found["ultimate_settled"] and not check["settled"]
+    assert not found["mesh_settled"] and not found.get("meshes_settled") and check.get("left") is None
+    for said in (found["says"], check["says"], headline(answer), standing["opening"]):
+        assert "may read high, by up to 29 %" in said and "had settled" not in said and "does not hang on the mesh" not in said, said
+    assert next(c for c in standing["checks"] if c["name"] == "ultimate load")["verdict"] == "warn"
+
+
+def test_three_meshes_that_agree_settle_nothing_where_the_break_starts_at_one_place():
+    three = [{"size_mm": s, "largest_force_n": f, "at_move_mm": 0.5, "softens": True, "rows": 1, "elements": 1, "seconds": 1.0, "first_fibre_force_n": None}
+             for s, f in ((2.0, 3055.7), (1.35, 3069.1), (0.9, 3069.3))]
+    judged = part_settle.judged_pull(three)
+    even, uneven = (part_settle.pull_study(three, judged, three, {"break_starts_at_one_place": h}, {"walls": []}, {}, 1.0) for h in (False, True))
+    assert even["settled"] and "had settled" in even["says"]
+    assert not uneven["settled"] and uneven["left"] is None and "settled" not in uneven["quantities"][0]
+    assert "had settled" not in uneven["says"] and "does not show how far they are from the right force" in uneven["says"]
 
 
 def test_a_crack_band_whose_matrix_cracks_gather_says_its_coarse_teeth_may_read_high_whatever_the_mesh():
