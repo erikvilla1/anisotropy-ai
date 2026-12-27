@@ -240,7 +240,7 @@ const changesInFigures = (text: string): string => text
 const OF_WHAT_IT_IS = new RegExp(String.raw`\b(?:it|this|that)\s+(?:\w+\s+){0,2}?${DOWN}\s+(?:by|in)\s+$|${DOWN}\s+(?:it|this|that)\s+(?:by|in)\s+$`, "i");
 
 /** The multiple of a load in a text, by its place in it; `text` is what `changesInFigures` makes of the text typed. */
-type Multiple = { value: number; also?: number; at: number; end: number } | { unread: string } | null;
+type Multiple = { value: number; also?: number; at: number; end: number; read?: { at: number; end: number }[] } | { unread: string } | null;
 /** Another multiple joined to the one read, on either side of it: "1.5 to 2 times", "between half and twice", "0.5 times the load to 3 times
  * the load", "3 or 1.2 times". The part is asked to bear each, so the largest is the level, in whatever order they stand. */
 const A_MULTIPLE = String.raw`(${NUMBER_SOURCE}|half|twice|double|one|two|three|four|five|six|seven|eight|nine|ten)\s*(%|per\s?cent\b|times\b|[x×])?`;
@@ -275,16 +275,18 @@ function multipleIn(text: string): Multiple {
   const changed = values.length > 1 && CHANGED_FROM.test(text.slice(0, at)), beside = [changed ? values[values.length - 1] : null, ...(changed ? [] : values)].filter((value) => value !== null);
   // however else a second multiple is joined ("and also at 3 times the load"), it counts too; one that is not read makes the level unread
   let rest = `${text.slice(0, at)}${"¤".repeat(end - at)}${text.slice(end)}`;
+  const each = [{ at, end }];
   for (let other = oneMultiple(rest); other; other = oneMultiple(rest)) {
     if ("unread" in other) return other;
     beside.push(other.value);
+    each.push({ at: other.at, end: other.end });
     rest = `${rest.slice(0, other.at)}${"¤".repeat(other.end - other.at)}${rest.slice(other.end)}`;
   }
   const joined = UNREAD_BEFORE.exec(text.slice(0, at));
   if (joined && !COUNTS_ELSE.test(text.slice(0, joined.index))) return { unread: `${joined[1]}${text.slice(at, end)}`.replace(/\s+/g, " ").trim() };
   if (FULL_LOAD.test(rest) || LOAD_BEFORE_IT.test(text.slice(0, at))) beside.push(1);
   const high = Math.max(...beside), low = Math.min(...beside, ...values), also = low < high ? low : changed ? Math.max(...values) : high;
-  return { value: high, ...(also !== high ? { also } : {}), at, end };
+  return { value: high, ...(also !== high ? { also } : {}), at, end, read: each };
 }
 function oneMultiple(text: string): Multiple {
   const read = (value: number, found: { index: number; 0: string }): Multiple => ({ value, at: found.index, end: found.index + found[0].length });
@@ -428,7 +430,7 @@ function moreAgain(text: string): string | null {
 
 /** A number that belongs to a word of margin, "a 1.5x margin", "a reserve of 50%", "at least 50% headroom": how much strength is asked to be left,
  * and no level of the load. Which factor of safety it comes to is not said, a margin of 0.5 or a factor of 0.5, so the page asks. */
-const MARGIN_WORD = String.raw`(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?|safety|in\s+hand|(?:to\s+)?spare|left|overload\s+capacity)`;
+const MARGIN_WORD = String.raw`(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?|safety|uncertaint(?:y|ies)|confidence|in\s+hand|(?:to\s+)?spare|left|overload\s+capacity)`;
 const AN_AMOUNT = String.raw`(?:(?<![\w./,^-])(?:${NUMBER_SOURCE}|${WORDED_SOURCE}|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?)|one|two|three|four|five|ten)(?:\s*(?:%|per\s?cent\b|times\b|[x×](?![\w])|-?fold\b))?|\b(?:half|twice|double|triple|quadruple|two-?fold|three-?fold|a\s+(?:half|third|quarter)))`;
 const A_MARGIN = new RegExp(String.raw`${AN_AMOUNT}(?:\s+as)?(?:\s+the)?(?:[\s(-]+(?!(?:the|an?|what|which|how|is|are|does|do|will|with|at|and|or|for|by|its|that|this|if|when|to|in|on|of|from|than|plies|ply|mm|kn|n|mpa)\b)[a-z]+\)?){0,3}?[\s-]+${MARGIN_WORD}\b(?!\s+(?:side|edge|end|wall|ply|hand))|\b(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?)(?:\s+(?:of|for)\s+safety)?[\s(:=]+(?:(?:of|is|be|being|at\s+least|at\s+minimum|no\s+less\s+than|not\s+less\s+than|not\s+below|more\s+than|above|over|about|around|roughly|minimum|equal\s+to|a|an|up\s+to|that\s+is)\s+)*${AN_AMOUNT}(?![.,]?\d)(?!\s*(?:(?:of|the|this|that|its|applied)\s+)*${LOAD})`, "i");
 /** "Does it hold at 2x by 1.5x?": by how much it holds, where nothing in the sentence is changed by it. */
@@ -444,6 +446,17 @@ const AFTER_A_LEVEL = new RegExp(String.raw`^(?:\s*(?:$|[?.!,;:()/&+–—-])|\s
 /** An amount of the part itself, "half the resin", "at 50% span", "the half wing": the readers of another case and of a place have it. */
 const OF_THE_PART = /^\s*-?\s*(?:as\s+(?!strong|good|safe|tough|sturdy|capable|resistant|sound)[a-z]+|(?:narrow|wid|thick|thin|long|short|stiff|soft|light|heavi|fin|coars|deep|tall|small|larg|bigg)er|(?:many|few|resins?|epoxy|matrix|fib(?:er|re)s?|carbon|glass|material|laminates?|lay-?ups?|stacks?|coupons?|plates?|specimens?|parts?|panels?|strips?|samples?|models?|wings?|spars?|skins?|ribs?|webs?|caps?|cores?|foam|joints?|bonds?|bolts?|holes?|semi-?span|span\w*|chord\w*|thick\w*|wid\w*|long\w*|leng\w*|height|tall\w*|deep\w*|depth|diameter|radius|area|section|grips?|tabs?|mesh|elements?|stiff\w*|modulus|way|cycles?|of\s+(?:the\s+)?way))\b/i;
 const A_LEVEL = new RegExp(String.raw`(?<![\w./,^-])(?:(?:${NUMBER_SOURCE}|two|three|four|five|ten|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?))\s*(?:%|per\s?cent\b|times\b|[x×](?![\w]))|(?:half|twice|double|triple|quadruple)\b)`, "gi");
+/** An amount of any kind once a level is read: a level's, a share in words, "a factor two" and a bare "one and a half". */
+const ANY_AMOUNT = new RegExp(String.raw`${A_LEVEL.source}|\b(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?)\b|\ba\s+factor\s+(?:of\s+)?(?:${NUMBER_SOURCE}|two|three|four|five|ten)\b`, "gi");
+/** "At 2x it holds. Does it hold at ...?": a level told to have held, which is not asked about. */
+const TOLD_IT_HOLDS = /^\s+(?:the\s+load\s+)?(?:it|the\s+(?:part|coupon|plate|specimen))\s+(?:already\s+)?(?:holds|held|passes|passed|survives|survived)\s*[.;!](?!\d)/i;
+const OF_ITS_LOAD = new RegExp(String.raw`^\s+(?:(?:of|the|a|its|this|that|my|our)\s+)*${LOAD}\s*(?:[?.!,;]|$)`, "i");
+/** An amount behind "with" and nothing else, "with 1.5x", "with at least double". */
+const WITH_IT = /\b(?:with|leaving|having|keeping)\s+(?:(?:at\s+least|a|an|about|around|over|more\s+than|still|also|only|some)\s+)*$/i;
+/** What joins one level to another, "at 2x and 3x", "at 2x? And 3x"; "at twice the load on 1.5x" is not joined. */
+const JOINS = /[,;:?.!/&+–—-]|\b(?:and|or|to|then|but|also|even|versus|vs|until|till|through|while|if|when)\b/i;
+/** An amount of what is said right after it, which the other readers have: "half of the width", "twice the thickness". */
+const SAYS_WHICH = new RegExp(String.raw`^\s+(?:(?:of|the|this|that|its|my|our)\s+)+(?!(?:failure|break\w*|strengths?|allowables?|limits?|capacity|it|load\w*|need\w*)\b)[a-z]{3,}`, "i");
 function marginAsked(text: string, figured: string): string | null {
   if (FOR_A_VALUE.test(text) && !HOLDING.test(text) && !YES_NO.test(text)) return null;
   const margin = A_MARGIN.exec(text), stated = quantitiesIn(text);
@@ -452,6 +465,22 @@ function marginAsked(text: string, figured: string): string | null {
     const end = by.index + by[0].length;
     if (stated.some((q) => q.at < end && q.end > by.index)) continue; // "pull it by 0.9 mm" is the load
     if (!IS_CHANGED.test(text.slice(0, by.index).split(/[?.!;](?!\d)/).pop()!.replace(HOLDS_UP, ""))) return by[0].trim();
+  }
+  // once a level is read, an amount that was not read with it is none of it, whatever small word follows it ("with 1.5x to failure"): no answer
+  // would name it, so none is given. A second one that stands only behind "with" is of no load that it names.
+  const typed = changesInFigures(figured), level = multipleIn(typed), read = level && "value" in level ? [...(level.read ?? [])].sort((a, b) => a.at - b.at) : [];
+  const top = level && "value" in level ? level.value : 0;
+  if (read.length) for (const amount of typed.matchAll(ANY_AMOUNT)) {
+    const end = amount.index + amount[0].length, after = typed.slice(end), before = typed.slice(0, amount.index), mine = read.find((one) => one.at < end && one.end > amount.index);
+    if (OF_THE_PART.test(after) || TOLD_IT_HOLDS.test(after) || quantitiesIn(typed).some((q) => q.at < end && q.end > amount.index)) continue;
+    if (!mine && read.some((one) => one.at >= end && /^\s*(?:of\s+)?$/.test(typed.slice(end, one.at)))) continue; // "three times half the load" is of another case
+    // "at 1.5x, 2x and 2.2x": one of a row of levels, or one more share of the load, under the largest,
+    // which is the one answered
+    const next = read.find((one) => one.at >= end && /^\s*(?:,\s*(?:and|or)|,|and|or)\s+(?:at\s+)?$/i.test(typed.slice(end, one.at))) ?? OF_ITS_LOAD.test(after), alone = next ? oneMultiple(amount[0]) : null;
+    if (!mine && alone && "value" in alone && alone.value <= top) continue;
+    const beside = !mine ? !SAYS_WHICH.test(after) : mine !== read[0] && amount.index <= mine.at + 1 && !NAMES_LOAD.test(after) && !OF_ITS_LOAD.test(after) && !SAYS_LOAD.test(typed.slice(mine.at, mine.end))
+      && ((WITH_IT.test(before) && !WITH_IT.test(typed.slice(0, read[0].at))) || !JOINS.test(typed.slice(read[read.indexOf(mine) - 1].end, mine.at)));
+    if (beside) return `${amount[0]}${/^(?:\s+[\w-]+){0,2}/.exec(after)![0]}`.trim();
   }
   // a number said with a half stands in figures by now, "one and a half million"
   const loads = quantitiesIn(figured);

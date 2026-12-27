@@ -171,6 +171,17 @@ test("a margin asked for is no level of the load: the page asks which factor of 
   assert.match(ask("Does it hold at twice the load, and with what margin?", "bend-settled").heading, /^Yes, .* at 2 × the load$/);
 });
 
+test("an amount the answer would not name stops the yes and the no, whatever small word follows it (register VR-976)", () => {
+  for (const words of ["Does it hold at twice the load with 1.5x to failure?", "Does it hold at twice the load with 1.5 times below failure?", "Can it handle twice the load with double at every ply?", "Does it hold at twice the load and 1.5x by Tsai-Hill?", "Does it hold at twice the load with 1.5x to be safe?", "Does it hold at twice the load with 1.5x?",
+    "Does it hold at twice the load on 1.5x?", "Does it hold at twice the load with a third to failure?", "Does it hold at 1.5x, 3x and 2x?", "Does it hold at 200 percent? And at 1.5 times?", "Does it hold at twice the load with 1.5x uncertainty?", "Does it hold at 2x? And with double confidence?"]) assert.match(ask(words, "bend-settled").heading, /^Not compared at /, words);
+  for (const [words, heading] of [["Does it hold at 1.5x, 2x and 2.2x?", /^Yes, .* at 2\.2 × the load$/], ["Does it hold with 1.5x and with 2x?", /^Yes, .* at 2 × the load$/], ["Does it hold at half the load or twice the load?", /^Yes, .* at 2 × the load$/], ["At 2x it holds. Does it hold at 1.5x?", /^Yes, .* at 1\.5 × the load$/], ["Is the uncertainty under 2%?", /^Yes: every value followed has settled/]] as const) assert.match(ask(words, "bend-settled").heading, heading, words);
+});
+
+test("a multiple of the load that gives a multiple of something is a question of scaling, whatever the verb (register VR-976)", () => {
+  for (const words of ["Does twice the load bend it twice as far?", "Does twice the load give double?", "Does twice the load double the peak?", "Does twice the pull double the force?", "Does it matter if I use twice the load?", "Does twice the load come out at double?"]) assert.equal(ask(words, "bend-settled").heading, "Yes: the solve is linear", words);
+  for (const words of ["Does twice the load crush it?", "Does it make it to twice the load?", "Does it get through twice the load with a 1.5x index?", "Does twice the load leave twice the strength in hand?", "Will it give way at twice the load with double in all plies?"]) assert.notEqual(ask(words, "bend-settled").heading, "Yes: the solve is linear", words);
+});
+
 test("the hole that was solved may stand first, with its own size, or be said to be open", () => {
   assert.match(ask("At the hole, does it hold at 2 kN?", "hole-results").heading, /^Yes, .* at 2 kN$/);
   assert.match(ask("Near the hole, does it fail?", "hole-results").heading, /^Yes, it fails in tension at 1 mm, /);

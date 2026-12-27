@@ -65,7 +65,11 @@ const TRUST = new RegExp([
 const OF_THE_MESH = /\b(?:mesh\w*|converge\w*|settled?|elements?\s+(?:fine|small)\b)/i;
 
 /** Whether a message asks how far the result can be trusted: its accuracy, its mesh's convergence, the error left. */
-export const asksTrust = (text: string): boolean => TRUST.test(text);
+export const asksTrust = (text: string): boolean => TRUST.test(OF_THE_RESULT.test(text) ? text : text.replace(AMOUNT_OF_IT, " "));
+/** An amount of uncertainty or confidence that the part is asked to bear, "does it hold at twice the load with 1.5x uncertainty?": no question of the result. */
+const NUMBER = String.raw`(?:\d+(?:[.,]\d+)?\s*(?:%|per\s?cent\b|times\b|[x×])?|half|twice|double|triple|(?:two|three|four|five|ten)\s+times|(?:an?|one|two|three)\s+(?:third|quarter|fifth|tenth)s?|(?:a\s+)?factor\s+(?:of\s+)?(?:two|three|\d+(?:\.\d+)?))`;
+const AMOUNT_OF_IT = new RegExp(String.raw`(?<![\w.])${NUMBER}\s+(?:of\s+)?(?:\w+\s+){0,2}?(?:uncertaint(?:y|ies)|confidence)\b|\b(?:uncertaint(?:y|ies)|confidence)\s+(?:\w+\s+){0,2}?${NUMBER}(?![\w.])`, "gi");
+const OF_THE_RESULT = /\b(?:results?|values?|numbers?|answers?|solutions?|models?|mesh\w*|analysis|calculations?|predictions?|margins?|deflections?|stress(?:es)?|strains?|accura\w*|trust\w*|rel(?:y|ied)|how|what|(?:is|are)\s+(?:the|its|their|there|any)\s+(?:\w+\s+)?(?:uncertaint\w+|confidence))\b/i;
 
 /** A value's sentence, as the part page's `number_words` says it: its series, and settled with the error left, not settling as at a
  * singular point, or not settled. */
