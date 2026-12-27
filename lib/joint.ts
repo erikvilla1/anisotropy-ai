@@ -424,6 +424,8 @@ export function notChecked(report: JointReport, pushed = false): string {
 /** On every card of a bonded joint's result, as on a bolted one's: the joint has no place for a factor of safety yet. Only a yes or no whose own question
  * names one counts it, and says so; a factor in another sentence, and every margin, reserve and load, leaves it out. */
 export const FACTOR_NOT_COUNTED = "A safety factor in your message is counted only where the answer names it, so check the margin and the loads against it yourself.";
+/** The same under the page's own values, which come from no message: none of them ever counts one. */
+export const NO_FACTOR_HERE = "No factor of safety is counted in these values.";
 /** The same under loads set side by side, one value or one joint against another, where each may leave out something else (amendment 45). */
 export const NOT_COMPARED = "Not checked, and any of them can make a joint fail at less: bending of a lap with one bond, peel, a part whose strength is not stated, and buckling where the joint is pushed.";
 /** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */
