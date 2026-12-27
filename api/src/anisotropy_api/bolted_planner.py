@@ -621,7 +621,7 @@ _SIZE_OR_PLACE = re.compile(rf"\b(?:{_DIMENSION})\s+(?:as|than|of|to|like|with)\
 _BESIDE = frozenset("""
 a an the our this these it they we i us me my you that's each every both all and with at of in for to on by per but also then now please so
 make made making set use using take put change choose design size sized give get find show tell work out calculate compute check report want need would like let let's is are be being have having will should must can
-new same one two three four five six seven eight nine ten twelve plate plates sheet sheets strap straps bolt bolts fastener fasteners hole holes row rows column columns joint splice lap repair
+new same one plate plates sheet sheets strap straps bolt bolts fastener fasteners hole holes row rows column columns joint splice lap repair
 thick thickness wide width long length diameter pitch spacing edge end distance distances net gross section
 load loads force carry carries hold holds fail fails failure tension compression margin margins what how which much many first does do total
 """.split())
@@ -692,6 +692,20 @@ def _which(words: str, target: str | None = None) -> str | None:
     return next((of[0] for pattern, of in material_words._PARTS[:3] if pattern.search(words)), None)
 
 
+_A_FEW = r"(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|twelve)"
+_A_COUNT = re.compile(rf"(?<![\w.,/]){_A_FEW}(?:\s*(?:x|by|or)\s*{_A_FEW})?\s+(?:bolts?|fasteners?|rivets?|screws?|pins?|rows?|columns?|holes?|(?:outer\s+|middle\s+|inner\s+|cover\s+)?(?:plates?|sheets?|straps?))\b(?:\s+of\s+{_A_FEW}(?=\s*(?:[.,;?!)]|$)))?"
+                      rf"|\b(?:rows?|columns?)\s*[:=]\s*{_A_FEW}(?![\w/]|[.,]\d)", re.I)  # a bare number that counts something; any other may be a strength without its unit
+
+
+def _measured(match: re.Match[str]) -> str:
+    """What is left of a length or a load once it is read: nothing, or a sign where a number in it may be another thing's, as "43, 1.5 mm thick" and
+    "43 in tension" may be a strength without its unit. A list of sizes stands right after its plate."""
+    said, before, after = match.group(), match.string[:match.start()], match.string[match.end():]
+    several = re.search(r",(?!\d{3}(?!\d))|\band\b", said, re.I) and not re.search(rf"{_A_PART}\s*$", before, re.I)
+    inches = re.search(r"\d\s*in$", said, re.I) and re.match(rf"\s+(?!(?:{_DIMENSION}|diameter|apart|bolts?|holes?|pitch|spacing|and|or)\b)[a-z]", after, re.I)
+    return " = " if several or inches else " "  # a sign, which `_only_beside` never takes
+
+
 _BOLTS_STAY = re.compile(r"\W*(?:(?:and|please)\s+)*(?:(?:keep|leave|use|with)\s+(?:(?:the|our|all|same|present|existing)\s+)*(?:bolts?|fasteners?)(?:\s+(?:(?:the\s+)?same|unchanged|as\s+(?:it\s+is|they\s+are)|as\s+is))?"
                          r"|(?:(?:the|our|all)\s+)*(?:bolts?|fasteners?)\s+(?:(?:stays?|remains?|is|are)\s+)(?:(?:the\s+)?same|unchanged|as\s+(?:it\s+is|they\s+are))|(?:the\s+)?same\s+(?:bolts?|fasteners?))\W*", re.I)  # a whole sentence, and nothing more
 
@@ -699,8 +713,9 @@ _BOLTS_STAY = re.compile(r"\W*(?:(?:and|please)\s+)*(?:(?:keep|leave|use|with)\s
 def _only_beside(words: str, held: str | None = None) -> bool:
     """Whether words are only those of `_BESIDE`, of a count, a length, a load or a safety factor, of the parts, and of the name `held`. A share, a stress
     or a number of nothing ("80 %", "300 MPa", "43500 lbf/in^2", "0.8 of it") is none of them, and no more is a sign beside a number that is not punctuation."""
-    left = re.sub(_A_PART, " ", _LENGTH_OR_LOAD.sub(" ", _SAFETY.sub(" ", words)), flags=re.I)
-    return all(token.lower().replace("’", "'") in _BESIDE or re.fullmatch(r"\d{1,2}", token) or held and material_words.is_named(token, held) for token in material_words._TOKEN.findall(left)) and not _A_SIGN.search(left)
+    sized = _LENGTH_OR_LOAD.sub(_measured, _SAFETY.sub(" ", words))
+    left = re.sub(_A_PART, " ", _A_COUNT.sub(" ", sized), flags=re.I)
+    return all(token.lower().replace("’", "'") in _BESIDE or held and material_words.is_named(token, held) for token in material_words._TOKEN.findall(left)) and not _A_SIGN.search(left)
 
 
 def _something_added(message: str, table: dict[str, Any]) -> bool:

@@ -578,14 +578,15 @@ def test_a_plural_after_the_word_of_a_side_is_of_that_side_alone(words, part):
 
 
 @pytest.mark.parametrize("more", ["Halve the strength at the bolts.", "The strength at the bolts is reduced by a fifth.", "Bearing at the bolts is half of that.", "Corroded at the bolts.", "The bolt holes are damaged.", "Fasteners reduce the strength by a fifth.", "Bolts take 0.7 of it.", "For bolts, use 60 %.",
-                                  "They fail at 43500 lbf/in^2 in tension.", "They fail at 43.5 kips/in^2.", "They fail at 300 MN/m^2 in tension.", "They hold 300 N/ mm ^ 2.", "They fail at 300 N/mm**2.", "They fail at 300 N mm^-2.", "They fail at 43500 lbf per in 2.", "They fail at 300 N per mm per mm.", "They fail at 300 N/mm²."])
+                                  "They fail at 43500 lbf/in^2 in tension.", "They fail at 43.5 kips/in^2.", "They fail at 300 MN/m^2 in tension.", "They hold 300 N/ mm ^ 2.", "They fail at 300 N/mm**2.", "They fail at 300 N mm^-2.", "They fail at 43500 lbf per in 2.", "They fail at 300 N per mm per mm.", "They fail at 300 N/mm².",
+                                  "Tension 43.", "They hold 43.", "They hold 43 in tension.", "They fail at 43 and 60.", "Tension 65 to 70.", "Tension 43, 200 mm wide.", "Tension 43 and 2 rows of bolts.", "Bolts 43.", "Tension nine."])
 def test_a_strength_said_with_the_bolts_or_in_any_unit_of_stress_is_asked_about(more):
     name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
     assert designed(f"{name}. {more}", (name, [THIN]), table=STRONG_MIDDLE).asking
     assert planned(f"Make the outer plates 1.5 mm thick, of the same alloy as the middle plate. {more}", [THIN], table=STRONG_MIDDLE).asking
 
 
-@pytest.mark.parametrize("more", ["Keep the bolts.", "The bolts stay the same.", "Same bolts.", "Two rows of bolts.", "The bolts are M8.", "The load is 250 N/mm."])
+@pytest.mark.parametrize("more", ["Keep the bolts.", "The bolts stay the same.", "Same bolts.", "Two rows of bolts.", "2 rows of 3.", "Rows: 2.", "2 or 3 rows.", "The bolts are 0.25 in.", "The width is 200 mm and the pitch is 30 mm.", "The bolts are M8.", "The load is 250 N/mm."])
 def test_the_bolts_staying_or_a_size_or_load_of_theirs_leaves_the_likeness_plain(more):
     name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
     assert not designed(f"{name}. {more}", (name, [THIN]), table=STRONG_MIDDLE).asking
