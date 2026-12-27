@@ -16,7 +16,7 @@ import { applyMessage, caseLayups, isSwitchRequest, isUsUnits, readMessage, stat
 import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
-import { otherCase, SHARE_OF_IT, type OtherCase, type SolvedCase } from "./other-case";
+import { LETTERED, otherCase, SHARE_OF_IT, type OtherCase, type SolvedCase } from "./other-case";
 import { followsShape, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
@@ -313,7 +313,7 @@ function atLevel(routed: ChatRoute, text: string, s: ChatState): ChatRoute {
   const checks = routed.route === "check" || routed.route === "ready" || routed.route === "run" || (routed.route === "about" && named && asksReady(text)) || (scales && asksReady(text));
   if (scales && !checks && s.results && !ASKS_SCALING.test(text)) { const other = otherCase(text, s.form, s.solved); return other ? { route: "other-case", other } : routed; }
   if (routed.route === "why" && named && /\b(?:fail|break|broke)/i.test(text) && !saysOwnLoad(level, s.solved)) return { route: "failure" };
-  if (routed.route === "trust" && (named || share)) { const other = otherCase(text, s.form, s.solved); return other ? { route: "other-case", other } : routed; }
+  if (routed.route === "trust" && (named || share || LETTERED.test(text))) { const other = otherCase(text, s.form, s.solved); return other ? { route: "other-case", other } : routed; }
   if (/\b(?:run|solve)\s+(?:it\s+|this\s+)?(?:\d+|two|three|four|five|ten)\s+times\b/i.test(text)) return routed; // a count of runs, no load
   if (!checks || !(named || share || /\d/.test(text))) return routed;
   const unused = named ? levelWords(level) : `“${text.trim().replace(/[.?!\s]+$/, "")}”`;

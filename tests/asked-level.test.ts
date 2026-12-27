@@ -209,3 +209,16 @@ test("every page answers a number said with a half at that number, asks where it
   // the joint's own guard asks first of the words it can't place (ADR-0184 amendment 56)
   assert.ok(!/^(?:Yes|No)\b/.test(joint.heading) && joint.lines.some((line) => line.startsWith("“couple” and “half” could not be read")), joint.lines.join("\n"));
 });
+
+test("a fraction is a share of the load, and a number before halves is that many halves (ADR-0099 amendment 20)", () => {
+  for (const [text, times] of [["does it hold at three halves of the load?", 1.5], ["does it hold at 3/4 load?", 0.75], ["does it hold at 3/4 of the load?", 0.75], ["check it at three quarters of the load", 0.75], ["does it hold at half the load?", 0.5]] as const)
+    assert.equal(askedLevel(text).times, times, text);
+  assert.equal(askedLevel("does it hold with a [3/4] layup?").words, null); // two plies, no share
+  assert.equal(askedLevel("does it hold in load case 3/4?").words, null);
+});
+
+test("a factor of safety is read before the word in and beside a word of holding, and a length in inches is still one", () => {
+  for (const text of ["does it hold at a safety factor of 2 in tension?", "is it ok with a factor of 2?", "will it hold if I use a safety factor of 2 on the load?"]) assert.equal(askedLevel(text).safety, 2, text);
+  assert.equal(askedLevel("does it hold if it is pulled 2 in?").safety, null);
+  assert.equal(askedLevel("does it hold if it is pulled 2 in?").quantities[0]?.unit, "in");
+});

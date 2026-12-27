@@ -8,6 +8,7 @@ import { failureAnswer, failureLevel, failureVerdict } from "../lib/result-failu
 import type { Fields } from "../lib/studio-api";
 import { exampleForm } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
+import { talk, type Question } from "./assistant-questions/harness";
 
 // A question asked beside a result of another size, load, layup or material than the one solved (register VR-139, VR-140; ADR-0099
 // amendment 18). The coupon: IM7/8552 [45/0/-45/90]s, 25 mm wide, pulled 1 mm, 16,220 N.
@@ -505,4 +506,39 @@ test("a load per area, or per width where there is no one width, is not compared
     const found = failureAnswer(stored(name), text)!;
     assert.match(failureVerdict(text, found)!, /^Not compared at /, text);
   }
+});
+
+// A level named beside a check, a run, a why or a question of trust (ADR-0099 amendment 20; register VR-475 to VR-477)
+const said = (ask: string, page = "results") => { const { route, said: answer } = talk({ page, ask, kind: "yes-no", style: "plain", route: "plan" } as Question, true); return { route, heading: answer.heading, lines: answer.lines ?? [] }; };
+const AT_A_LEVEL: [string, string, RegExp][] = [
+  ["results", "Check it at 3/4 of the load.", /^The coupon holds in tension at 0\.75 × the load$/], ["results", "Can you check it at 20 kN?", /^The coupon fails in tension at 20 kN$/],
+  ["results", "Is it ok at twice the load?", /^No, it fails in tension at 2 × the load$/], ["results", "Is it ok at half a millimetre?", /^Yes, the coupon holds in tension at 0\.5 mm$/],
+  ["plate-results", "Check it at half the load.", /^The plate holds at 0\.5 × the load$/], ["results", "Does it hold at half the pressure?", /^Yes, the coupon holds in tension at 0\.5 × the load$/],
+  ["results", "Will it hold if I use a safety factor of 2 on the load?", /^No, it fails in tension at a factor of safety of 2$/], ["results", "Is it ok with a factor of 2?", /^No, it fails in tension at a factor of safety of 2$/],
+  ["results", "Does it hold at a safety factor of 2 in tension?", /^No, it fails in tension at a factor of safety of 2$/]];
+for (const [page, ask, heading] of AT_A_LEVEL) test(`${page}: the answer names the level asked: ${ask}`, () => { const answer = said(ask, page); assert.equal(answer.route, "failure"); assert.match(answer.heading!, heading); });
+for (const ask of ["Run it at twice the load", "How far can I trust the result at half the load?", "Does it hold at nine tenths of what it carries now?", "What is the largest stress at nine tenths of what it carries now?"])
+  test(`a level nothing is solved at is said so: ${ask}`, () => assert.equal(said(ask).route, "other-case"));
+test("a check of the setup says the level or the number it judges nothing at, with no Yes and no word that it is ready", () => {
+  for (const [page, ask, line] of [["results", "Is the setup ok at twice the load?", /^Nothing is judged at 2 × the load: /], ["ready", "Is it ready at twice the load?", /^Nothing is judged at 2 × the load: /],
+    ["ready", "Check it at 3/4 of the load.", /^Nothing is judged at 0\.75 × the load: /], ["ready", "Is the setup ok at 0.75P?", /^Not used: the number in “Is the setup ok at 0\.75P”/]] as const) {
+    const answer = said(ask, page);
+    assert.equal(answer.heading, "The setup is checked as it stands", ask);
+    assert.match(answer.lines[0], line);
+  }
+  assert.equal(said("Is it ready to run?", "ready").heading, "Yes, ready to run");
+  assert.equal(said("Run it 3 times").route, "run"); // a count of runs is no load
+});
+for (const page of ["results", "plate-results"]) for (const ask of ["Does it hold at 0.75P?", "Is it ok at 0.75P?", "Check it at 0.75P.", "What is the largest stress at 0.75P?", "What is the margin at 0.75P?", "Run it at 0.75P", "How far can I trust the result at 0.75P?"])
+  test(`${page}: a load written with a letter gets no Yes and is said back: ${ask}`, () => {
+    const answer = said(ask, page);
+    assert.equal(answer.route, "other-case");
+    assert.match(answer.lines[0], /^Nothing here is solved for a load of 0\.75P/);
+  });
+test("a question of why it fails may say the load its first ply fails at; at another load or of another case it is not answered so", () => {
+  for (const ask of ["Why does it fail at 1.032 mm?", "Why does ply 4 fail at 16.74 kN?"]) assert.equal(said(ask).route, "why", ask);
+  for (const ask of ["Why is the stress so high at 1.032 mm?", "Why does it fail at 1.032 mm if it is 15 mm wide?"]) assert.equal(said(ask).route, "other-case", ask);
+  const other = said("Why does it fail at 3 mm?");
+  assert.equal(other.route, "failure");
+  assert.ok(other.lines.some((line) => line.startsWith("At 3 mm the coupon fails")), other.lines.join("\n"));
 });

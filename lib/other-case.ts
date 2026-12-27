@@ -143,6 +143,8 @@ const SHARE_LEFT = /\b(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|\d
 
 /** A share of what the part bears, said with no word of load: "nine tenths of what it carries now". */
 export const SHARE_OF_IT = new RegExp(String.raw`(?:${SHARE_LEFT.source}|\bhalf)\s+(?:of\s+)?(?:what|that|this|it|now)\b`, "i");
+/** A load written with a letter, "0.75P": the result holds no P, so the page works out nothing at it and says so in the engineer's words. */
+export const LETTERED = /(?<![\w./,^-])\d+(?:[./]\d+)?\s?[x×*·]?\s?P(?![\w/-])(?!\s*(?:bend|=))/;
 /** The text with a laminate written without its brackets put in them, and two or three sizes written as one ("25 x 250 mm") said apart. */
 function toldApart(text: string, now: number[]): string {
   const bracketed = (stack: string): string => {
@@ -203,11 +205,14 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
       if (test && (/\b(?:modulus|stiffness)\b/i.test(rest) || (fails && /\b(?:load|strength|carry|force)\b/i.test(rest))) && !TEST_WORD[test].test(form.test ?? "")) put(test, form.test?.trim() || null, null);
       if (/¤\s+per\s+(?!cent\b)[a-z]/i.test(rest)) put("a load per something the result does not hold", null, null); // "2 kN per ply": never the 2 kN alone
       if (!namesLevel(level) && ((fails && SHARE_LEFT.test(rest)) || SHARE_OF_IT.test(rest))) put("another load", null, null);
+      const lettered = LETTERED.exec(typed);
+      if (lettered) put(`a load of ${lettered[0]}`, null, null);
       if (/\b(?:extra|additional|fewer)\s*(?:¤|\d|pl(?:y|ies)\b|layers?\b)/i.test(rest)) put("another layup", null, null);
     },
     loads,
-    // a question of why or of the working says the result's own load as it was read off the page, rounded; another one is another case
-    fails, own: about && level.quantities.every((q) => loads.some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
+    // a question of why or of the working says the result's own load as it was read off the page, rounded; another one is another
+    // case. One of why it fails may say the load its first ply fails at
+    fails, own: about && level.quantities.every((q) => [...loads, ...(/\b(?:fail|break|broke)/i.test(text) ? solved?.failsAt ?? [] : [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
       plain: [...PLAIN, ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), PULLING] : []),
         ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),

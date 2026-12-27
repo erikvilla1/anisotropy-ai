@@ -105,8 +105,9 @@ const SHARE = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s*(?:%|per\
 const MIXED_WORDS = new RegExp(MIXED_WORDS_SOURCE, "gi");
 /** "Three halves of the load" is 1.5 times it: "halves" after a number is no verb that halves the load. */
 const HALVES = /\b(three|five|seven|nine|[3579])[\s-]+halves\b(?:\s+of\b)?/gi;
-/** "At 3/4 load": a fraction in figures beside the load is a share of it, never a load whose unit is left out. */
-const FRACTION_BESIDE = new RegExp(String.raw`(?<![\w./,[(+±−-]|\d\s)((?:\d{1,3}[\s-]+)?[1-9]\d?\/(?:[2-9]|1[026]))\s+(?=${LOAD}(?!\s+(?:cases?|steps?|factors?|paths?|cells?)\b))`, "gi");
+/** "At 3/4 load": a fraction in figures beside the load is a share of it, never a load whose unit is left out. "1 1/2 load" is asked
+ * about, as "1.5 load" is (amendment 21). */
+const FRACTION_BESIDE = new RegExp(String.raw`(?<![\w./,[(+±−-]|\d\s)([1-9]\d?\/(?:[2-9]|1[026]))\s+(?=${LOAD}(?!\s+(?:cases?|steps?|factors?|paths?|cells?)\b))`, "gi");
 /** A number in words where it is a level's: before times, percent or a unit of load. A factor of safety's is read by its own reader. */
 const WORDED_LEVELS = [
   new RegExp(String.raw`${WORDED_SOURCE}(?=\s*-?(?:times(?=\s+\w)|per\s?cent|%|k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|kgs?|dan|kilo(?:gram)?s?|tonnes?|metric\s+tons?|pli|[kmg]?pa|psi|ksi)(?![\w/]))`, "gi"),

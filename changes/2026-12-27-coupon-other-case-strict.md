@@ -5,3 +5,5 @@ Changed: on the coupon page every value read from a result opens with the loadin
 Fixed: on the coupon page, whether the coupon holds under another kind of loading than the one solved (compression, bending, shear, torsion, an impact, a repeated load, a pressure, buckling) is no longer answered from the result shown (ADR-0099 amendment 20).
 Fixed: a load said in tonnes, kilograms or daN, as an overload or an increase, or a pull said as "pull it 2 mm", is judged at that load, a mass as its weight (ADR-0099 amendment 20).
 Fixed: a load per width ("50 kN/cm", "1 kN per cm") is judged over the coupon's own width, with the total shown, and is never dropped (ADR-0099 amendment 20).
+Fixed: on the coupon page, a load named beside a check, a run, a why or a question of trust ("check it at 3/4 of the load") is judged at that load or said not to be used, and is never answered with a Yes for the load solved (ADR-0099 amendment 20).
+Fixed: "three halves of the load" is read as 1.5 times it on every page, "3/4 load" as 0.75 times it, and "a safety factor of 2 in tension" as a factor, not two inches (ADR-0099 amendment 20).
