@@ -1,5 +1,6 @@
 import type { BendStudy, ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlateStudy, PlyExtreme, PlyPeak, TestMethod } from "./studio-api";
 import { summaryAnswer, summaryAsked } from "./result-summary";
+import { fieldsChecked } from "./ways-of-failing";
 
 /** The answer a coupon's result gives (ADR-0085), as the package wrote it: per criterion, whether a ply fails at the applied loading, the
  * loading at first-ply failure, which ply, by which mode and where, read in the gauge section when the coupon has one. The page computes
@@ -77,6 +78,8 @@ export type Answer = {
   plateStudy: PlateStudy | null;
   /** Whether the answer is not known from this mesh (`holeNotKnown`, `bendNotKnown`), or on a plate from this model (`plateNotKnown`). */
   notKnown: boolean;
+  /** What the result checked of the ways a part can fail, and that no other was (ADR-0099 amendment 23): said with every verdict and margin. */
+  checked: string;
 };
 
 /** The test quantities' stress at first-ply failure for one criterion, where they were read for the same R as the answer's row. */
@@ -122,6 +125,7 @@ export function answerOf(fields: Fields): Answer | null {
     holePeak: !s.hole_study && s.hole_peak?.beyond ? { peak: s.hole_peak.peak, measured_to: s.hole_peak.measured_to } : null,
     holeStudy: s.hole_study ?? null, bendStudy: s.bend_study ?? null, plateStudy: s.plate_study ?? null,
     notKnown: holeNotKnown(s) || bendNotKnown(s) || plateNotKnown(s),
+    checked: fieldsChecked(fields, BASIS_WORDS[verdict.basis]),
   };
 }
 
@@ -260,7 +264,7 @@ export const holePeakWords = (peak: { peak: number; measured_to: number }, print
 
 /** The first-ply stat of the chat's Results card: the answer the page and the list of past analyses lead with (ADR-0085), read where the
  * package read it, and the earlier failure outside it in one short line. Null for a result without the package's answer. */
-export type AnswerStat = { fails: boolean; verdict: Verdict; factor: string; facts: string; outside: string | null;
+export type AnswerStat = { checked: string; fails: boolean; verdict: Verdict; factor: string; facts: string; outside: string | null;
   /** Why the verdict is not known yet (`holePeakWords`, or `holeStudyWords` where the hole's rows did not settle), null otherwise. */
   notKnown: string | null;
   /** A run's study of the hole's rows in one line (`holeStudyWords`) where it is no reason the verdict is not known, null otherwise; the
@@ -286,7 +290,7 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
   const e = a.earliest, o = a.outside;
   const at = o ? outsideWhere(o, a.basisWords) : null;
   return {
-    fails: e.fails, verdict: verdictOf(e.fails, a.notKnown), factor: print(e.factor),
+    checked: a.checked, fails: e.fails, verdict: verdictOf(e.fails, a.notKnown), factor: print(e.factor),
     notKnown: !a.notKnown ? null : a.holeStudy ? holeStudyWords(a.holeStudy, true, print) : a.bendStudy ? bendStudyWords(a.bendStudy, true, print)
       : a.plateStudy ? plateStudyWords(a.plateStudy, true, print) : a.holePeak ? holePeakWords(a.holePeak, print) : null,
     hole: a.holeStudy && !a.notKnown ? holeStudyWords(a.holeStudy, false, print) : null, holeSeries: a.holeStudy?.series ?? [],
@@ -297,6 +301,11 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
     outside: o && at ? `${at.where} ${a.followed && o.index !== null ? `failure index ${print(o.index)}` : `R = ${print(o.factor)}`}${at.singular ? ", reported apart: stress there grows with a finer mesh." : ", reported apart."}` : null,
   };
 }
+
+/** The line of what the result checked, under an answer a model worded from it that speaks of failing, holding or a margin; null under any
+ * other, and for a result with no verdict. */
+const OF_FAILING = /\b(?:fail\w*|holds?|safe\w*|strong|margins?|break\w*|crack\w*|buckl\w*|delaminat\w*|peel\w*|surviv\w*|strength\s+ratio)\b/i;
+export const checkedBeside = (fields: Fields, words: readonly string[]): string | null => (words.some((said) => OF_FAILING.test(said)) ? answerOf(fields)?.checked ?? null : null);
 
 /** A plan's answer step answered from the run's own result when its answer in words does not come (ADR-0144 amendment 16): a question of
  * the whole result (the reaction, a displacement, the modulus, `summaryAsked`) by the page's own reading of it, as the chat gives it, a
@@ -324,7 +333,7 @@ export function plannedAnswer(question: string, fields: Fields, print: (value: n
     return { state: "done", heading: said.title, more: [`${where[0].toUpperCase()}${where.slice(1)}.`, ...said.lines.slice(1)], note };
   }
   const stat = answerStat(fields, print);
-  if (stat) return { state: "done", heading: statHeading(stat), more: [], note: stat.facts };
+  if (stat) return { state: "done", heading: statHeading(stat), more: [stat.checked], note: stat.facts };
   return { state: "failed", heading: "No answer to read in this result", more: [], note: null };
 }
 

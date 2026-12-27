@@ -14,6 +14,7 @@ import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine } from "../../lib/result-failure";
+import { answerOf as heldAnswerOf } from "../../lib/studio-answer";
 import { summaryAnswer } from "../../lib/result-summary";
 import { readQa } from "../../lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "../../lib/trust-answer";
@@ -683,7 +684,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       if (!s.fields) return said("none", NO_RESULT_YET.heading, [NO_RESULT_YET.line]);
       if (!s.suggestion) return said("none", "No suggestion stored for this page");
       const card = suggestionLines(s.suggestion, printed);
-      return said("suggestion", card.heading, [card.measure, card.labels, ...card.lines, ...card.details].filter((l): l is string => !!l),
+      return said("suggestion", card.heading, [card.measure, card.labels, ...card.lines, card.measure ? heldAnswerOf(s.fields)?.checked : null, ...card.details].filter((l): l is string => !!l),
         { state: s.suggestion.state, rows: Object.fromEntries((s.suggestion.suggestion?.rows ?? []).map((r) => [r.key, r.value])), applies: card.applies });
     }
     case "why": return said("why", "Answered in words from the results", [], {});
@@ -707,7 +708,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       // and an answer beside a hole that is not known from its mesh says why, under the held edge (ADR-0030 amendments 12 and 13)
       // a criterion asked that the result does not hold is said so under the card (coupon-chat.tsx, `chat-failure-missing`)
       const missing = found.missing ? [missingLine(found.missing)] : [];
-      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(level.basis ? [level.basis] : []), ...(decides ? [decides] : []), ...missing];
+      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(level.basis ? [level.basis] : []), level.checked, ...(decides ? [decides] : []), ...missing];
       if (confirmed) return said("failure", "Yes", [...level.first, lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No
       if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [...level.first, lines.confirmed, ...facts], data);

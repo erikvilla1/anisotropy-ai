@@ -8,6 +8,7 @@ import {
   type HandAndModel, type WingAnswer, type WingCheckName, type WingFeCheck, type WingFeReport, type WingReport, type WingViews,
 } from "@/lib/wing";
 import { checkSpot, MEMBER_NAMES, MEMBER_WORDS, partWords, shapeWords, stationAt, USED_GRADIENT, type WingPart } from "@/lib/wing-model";
+import { wingChecked } from "@/lib/ways-of-failing";
 import { stationOf, stationSaid, type WingPlace } from "@/lib/wing-links";
 import type { WingMark, WingSubject } from "@/lib/wing-chat";
 import { useWidth } from "./card-plot";
@@ -366,6 +367,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
   }, [marks.shown?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- a mark is shown once for each time it is asked
   useEffect(() => { marks.setSubject(null); }, [views]); // eslint-disable-line react-hooks/exhaustive-deps -- the chat's subject holds the answer's own numbers: a new answer ends it
   const words = answerWords(report);
+  const fresh = feCheckStale ? null : feCheck?.report ?? null; // a check of this wing, not of one before it
   const index = chosen !== null && chosen < report.cases.length ? chosen : governingIndex;
   const chosenCase = report.cases[index];
   const length = unitText(report.units.length);
@@ -411,6 +413,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
       {canvas ? <p className="cv-eyebrow">Wing · margins at ultimate load</p> : null}
       <h2>{words.verdict}</h2>
       <p>{words.detail}</p>
+      {report.governing ? <p className="studio-muted" data-testid="wing-answer-checked">{wingChecked(report, fresh)}</p> : null}
       <p className="studio-muted">{words.facts.join(" · ")}{stale ? " · updating for your last change" : ""}</p>
       {problem ? <p className="studio-alert" role="alert">{problem} The results below are for the last wing that could be worked.</p> : null}
       {more}
@@ -539,6 +542,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
           <section className="band-answer" data-testid="wing-card-answer" data-passes={report.passes ? "true" : "false"}>
             {problem ? <p className="studio-alert" role="alert">{problem} The results are for the last wing that could be worked.</p> : null}
             <CardVerdictLine verdict={wingVerdict(report, feCheckStale ? null : feCheck?.report ?? null)} stale={stale} />
+            {report.governing ? <p className="band-note" data-testid="wing-card-checked">{wingChecked(report, fresh)}</p> : null}
             <dl className="band-rows" data-testid="wing-rows">{rows.map(([is, value]) => <div key={is}><dt>{is}</dt><dd>{value}</dd></div>)}</dl>
             {/* the finite element check's headline beside the hand calculation's verdict; its tables are under Details (ADR-0119) */}
             {feCheck?.report ? <p className="band-note" data-testid="wing-fe-short">{feWords(feCheck.report).headline}{feCheckStale ? " For the wing as it was when the check started." : ""}</p> : null}

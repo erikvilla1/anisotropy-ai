@@ -12,6 +12,7 @@ import {
 } from "./wing";
 import { askedLevel, askForNumber, levelWords, namesLevel, unitOf, type AskedLevel } from "./asked-level";
 import { notJudgedAt, saidBefore, statedLevels, type OwnLoads } from "./stated-level";
+import { changeChecked, wingChecked } from "./ways-of-failing";
 import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
@@ -551,7 +552,7 @@ export function workingSaid(working: ShownWorking, from: Pick<WingSaid, "mark" |
 export function workingAgain(ask: WingAsk, last: WingSaid | null, before: readonly string[] = []): WingSaid | null {
   if (ask.route !== "wing-result" || ask.topic !== "working" || ask.part || !last?.working) return null;
   const at = last.data.judged_at; // the factor that answer was judged at, though the wing was changed since
-  return judgedAt(workingSaid(last.working, last), ask.text ?? "", null, before, typeof at === "number" ? at : null);
+  return judgedAt(workingSaid(last.working, last), ask.text ?? "", null, before, typeof last.data.checked === "string" ? last.data.checked : null, typeof at === "number" ? at : null);
 }
 
 /** The Yes or No of a question about one margin, the lowest of the checks it is of (ADR-0128 amendment 2), and what is so there. The
@@ -599,10 +600,11 @@ function coreSaid(said: WingSaid, asked: AskedVerdict | undefined, check: WingFe
 /** An answer that the hand calculation gives as holding, where the finite element check of the same wing finds a margin under nothing
  * (ADR-0117 amendment 4): the check works what the hand calculation leaves out, a core's shear, so its finding leads and the hand's follows.
  * Any other answer, and a check that finds nothing short, leave it as it was. */
-export function withCheck(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null): WingSaid {
-  const answer = checkSaid(said, ask, check, wing);
-  const at = factorsOf(wing)?.ultimate ?? null;
-  return answer === said ? said : judgedAt({ ...answer, lines: answer.lines.filter((line) => line !== JUDGED_AT(at)) }, ask.text ?? "", wing, [], at);
+export function withCheck(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null, report: WingReport | null): WingSaid {
+  const answer = checkSaid(said, ask, check, wing), hand = said.data.checked;
+  const at = factorsOf(wing)?.ultimate ?? null, checked = report && check ? wingChecked(report, check) : typeof hand === "string" ? hand : null;
+  if (answer !== said) return judgedAt({ ...answer, lines: answer.lines.filter((line) => line !== JUDGED_AT(at) && line !== hand) }, ask.text ?? "", wing, [], checked, at);
+  return checked && typeof hand === "string" ? { ...said, data: { ...said.data, checked }, lines: said.lines.map((line) => (line === hand ? checked : line)) } : said;
 }
 function checkSaid(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null): WingSaid {
   if (!check || said.kind !== "result" || ask.route !== "wing-result" || !["verdict", "which", "skin", "web"].includes(ask.topic)) return said;
@@ -958,14 +960,15 @@ function strengthsAnswer(ask: Extract<WingAsk, { route: "wing-strengths" }>, rep
  * previews it; a question of why answers with the reference pages the component fetches (`kind` "reference"). */
 export function wingAnswer(ask: WingAsk, report: WingReport | null, wing: WingDescription | null = null, before: readonly string[] = []): WingSaid {
   const answer = answerOf(ask, report, wing);
-  return ask.route === "wing-rules" || ask.route === "wing-strengths" ? answer : judgedAt(answer, ask.text ?? "", wing, before);
+  return ask.route === "wing-rules" || ask.route === "wing-strengths" ? answer : judgedAt(answer, ask.text ?? "", wing, before, report && wingChecked(report));
 }
 
 const OF_A_JUDGMENT = /\bmargins?\b|^(?:Yes|No)\b/i;
 /** The one place every Yes, No and margin of a wing leaves by (ADR-0099 amendment 22): it says the factor of safety and the load it was
  * judged at, whatever words asked for it. A factor or a load named in an earlier message (`before`, the engineer's own, oldest first) that
- * is not that one is said to be left out, since the wing was not judged at it. An answer that judges nothing is left as it is. */
-function judgedAt(answer: WingSaid, asked: string, wing: WingDescription | null, before: readonly string[], ultimate = factorsOf(wing)?.ultimate ?? null): WingSaid {
+ * is not that one is said to be left out, since the wing was not judged at it. `checked` is the line of what the wing's run checked of the
+ * ways it can fail, under every such answer (amendment 23). An answer that judges nothing is left as it is. */
+function judgedAt(answer: WingSaid, asked: string, wing: WingDescription | null, before: readonly string[], checked: string | null, ultimate = factorsOf(wing)?.ultimate ?? null): WingSaid {
   const own = ownLoads(wing);
   if (!["result", "working", "part", "reference"].includes(answer.kind)) return answer;
   if (typeof answer.data.margin !== "number" && !answer.working && ![answer.heading, ...answer.lines].some((line) => OF_A_JUDGMENT.test(line))) return answer;
@@ -983,7 +986,7 @@ function judgedAt(answer: WingSaid, asked: string, wing: WingDescription | null,
       || (level.of === "ultimate" && level.times === 1) || (level.of === null && level.safety !== null && level.times === level.safety && same(level.safety)));
     return taken ? [] : [notJudgedAt(level ? { ...s, level: { ...level, quantities: [] } } : s)];
   });
-  return { ...answer, heading, data: { ...answer.data, judged_at: ultimate }, lines: [...others, ...answer.lines, basis] };
+  return { ...answer, heading, data: { ...answer.data, judged_at: ultimate, ...(checked ? { checked } : {}) }, lines: [...others, ...answer.lines, basis, ...(checked ? [checked] : [])] };
 }
 
 /** The loads a wing was worked at that a message may state: its gross weight and its limit load factors, and the words of them. */
@@ -1035,8 +1038,8 @@ function answerOf(ask: WingAsk, report: WingReport | null, wing: WingDescription
 export type WingSubject = { key: string; title: string; lines: string[]; mark: WingMark | null; part: WingPart | null };
 
 /** The chat's answer about the part picked: its title and its own values, as the model's words give them, and where it is. */
-export function subjectAnswer(subject: WingSubject, wing: WingDescription | null = null, before: readonly string[] = []): WingSaid {
-  return judgedAt({ ...said("part", subject.title, subject.lines, { part: subject.key }), ...(subject.mark ? { mark: subject.mark } : {}) }, "", wing, before);
+export function subjectAnswer(subject: WingSubject, wing: WingDescription | null = null, before: readonly string[] = [], report: WingReport | null = null): WingSaid {
+  return judgedAt({ ...said("part", subject.title, subject.lines, { part: subject.key }), ...(subject.mark ? { mark: subject.mark } : {}) }, "", wing, before, report && wingChecked(report));
 }
 
 /** A question of the stresses that names no part takes the part picked on the model: "what is the highest stress?" with the front web picked
@@ -1100,10 +1103,10 @@ function moved(before: number | null, after: number | null, good: 1 | -1): boole
   return (after - before) * good > 0;
 }
 
-/** What the preview's margins rest on, in one line, as the verdict says it: "Margins at ultimate load, on B-basis strengths." */
+/** What the preview's margins rest on, as the verdict says it: "Margins at ultimate load, on B-basis strengths.", and what they checked. */
 export function previewBasis(p: WingChangePreview): string {
   const basis = p.after.strength_basis ? strengthWords({ strength_basis: p.after.strength_basis } as Parameters<typeof strengthWords>[0]) : "";
-  return `Margins at ultimate load${basis ? `, on ${basis}` : ""}.`;
+  return `Margins at ultimate load${basis ? `, on ${basis}` : ""}. ${changeChecked(p.after.lowest, hasSparCaps(p.wing))}`;
 }
 
 /** The rules of the part changed that the change leaves unmet, in the page's sentence each. */

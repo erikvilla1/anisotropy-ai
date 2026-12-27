@@ -11,7 +11,7 @@ import { solvedForFields } from "@/lib/solved-for";
 import { answersDue, planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, olderNote, readAt, whyLines } from "@/lib/result-why";
-import { plannedAnswer } from "@/lib/studio-answer";
+import { checkedBeside, plannedAnswer } from "@/lib/studio-answer";
 import { printed } from "@/lib/studio-colors";
 import { customerText } from "@/lib/studio-copy";
 import { leftUnanswered, unreadLines } from "@/lib/proposals";
@@ -131,7 +131,7 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       const inWords = () => (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
         .then((answer) => {
           const lines = whyLines(answer, false, readAt(facts), olderNote(facts));
-          given(lines.prose.length ? { state: "done", heading: lines.heading, more: lines.more, note: lines.note } : fallback());
+          given(lines.prose.length ? { state: "done", heading: lines.heading, more: [...lines.more, checkedBeside(results, lines.prose)].filter((line): line is string => line !== null), note: lines.note } : fallback());
         })
         .catch(() => given(fallback()));
       // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's

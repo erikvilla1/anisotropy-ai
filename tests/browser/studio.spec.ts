@@ -3006,6 +3006,11 @@ test("a question is answered and changes nothing: the units, inches, who it is, 
   await expect(page.getByTestId("chat-summary").last()).toContainText("the top grip, in tension");
   await say("does it fail?");
   await expect(page.getByTestId("chat-failure-verdict").last()).toHaveText(/^No, the coupon holds in tension at 1 mm, [\d,. ]+ N$/);
+  // what the result checked stands under the verdict, under the run's message and under the model (ADR-0099 amendment 23)
+  const checked = /^Checked: each ply's strength in the gauge section, .* Not checked: any other way of failing, such as plies coming apart \(delamination\), peel, /;
+  for (const line of [page.getByTestId("chat-failure").last().getByTestId("chat-checked"), page.getByTestId("chat-result").getByTestId("chat-checked"), page.getByTestId("answer-short-checked")]) {
+    await expect(line).toHaveText(checked);
+  }
   await say("what is the margin of safety");
   await expect(page.getByTestId("chat-failure-margin").last()).toContainText("No margin of safety is worked out here");
   await say("is ply 2 above 1000 MPa in σ₁ at element 125?");

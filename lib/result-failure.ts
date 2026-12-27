@@ -209,8 +209,9 @@ export function marginNote(text: string, found: FailureAnswer, print: (value: nu
 /** What every answer of failure of the coupon and the plate says of the level it was judged at (ADR-0099 amendment 22), so that no Yes, No or
  * margin leaves without its load and its factor of safety, whatever words asked for it. `first` stands right under the heading: the verdict
  * at a level this message or an earlier one states and the heading does not answer, or that it was not judged at it. `margin` is the
- * margin's own line where one is asked for. `basis` is always there, but where whether it holds is not known. */
-export type Judged = { first: string[]; margin: string | null; basis: string | null };
+ * margin's own line where one is asked for. `basis` is always there, but where whether it holds is not known. `checked` is always there: which
+ * ways of failing the result checked, and that no other was (amendment 23). */
+export type Judged = { first: string[]; margin: string | null; basis: string | null; checked: string };
 export function judged(text: string, found: FailureAnswer, print: (value: number) => string, before: readonly string[] = []): Judged {
   const { answer, row } = found, level = failureLevel(text, answer), load = loadWords(answer);
   const comparable = !answer.followed && !answer.notKnown, headed = failureVerdict(text, found) !== null, first: string[] = [];
@@ -231,7 +232,7 @@ export function judged(text: string, found: FailureAnswer, print: (value: number
   // an answer to "is it safe?" does not use the word itself (ADR-0139)
   const none = DECIDES.test(text) ? "with no factor added" : "with no factor of safety";
   const same = level.other && level.times !== null && headed ? `The verdict is at ${levelWords(level.asked)}; the other numbers are at ${load}, ${none}.` : `Judged at ${load}, ${none}.`;
-  return { first, margin, basis: answer.notKnown ? null : same };
+  return { first, margin, basis: answer.notKnown ? null : same, checked: answer.checked };
 }
 
 /** A ply as the answer names it: "ply 4 (90°)", with its face on a shell. */
@@ -359,6 +360,7 @@ export function failureStepAnswer(question: string, fields: Fields, print: (valu
   const more = [
     lines.loading,
     lines.applied,
+    answer.checked,
     safety === null ? null : !scales ? `Whether it keeps the factor of safety of ${print(safety)} wanted is not worked out here.`
       : `The ${answer.noun} ${row.factor >= safety ? "keeps" : "does not keep"} the factor of safety of ${print(safety)} wanted.`,
     safety !== null && scales ? marginWords(row.factor, safety, by, print) : null,

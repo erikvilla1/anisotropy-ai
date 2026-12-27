@@ -211,6 +211,9 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
   const box = chat.getByLabel("Message the wing assistant");
   const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
   const part = page.getByTestId("wing-part");
+  // the verdict beside the model and in the chat says what was checked (ADR-0099 amendment 23)
+  await expect(page.getByTestId("wing-card-checked")).toHaveText(/^Checked: the ply strength of the skins and spar webs and the buckling .* Not checked: any other way of failing, /);
+  await expect(await ask("does it hold?")).toContainText("Not checked: any other way of failing, such as a rib breaking");
 
   // the founder's question: the spar's ply stress nearest its strength, its steps, the web marked on the model with its numbers
   const spar = ANSWER.report.cases[5].checks["spar plies"];

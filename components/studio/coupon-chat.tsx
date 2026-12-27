@@ -48,7 +48,7 @@ import { firstSolveNote, importedPullAnswer, progressiveWords, pullState } from 
 import { ModelFileButtons } from "./model-download";
 import { printed } from "@/lib/studio-colors";
 import { placeShown, type PlaceShown } from "@/lib/place-answer";
-import { answerStat, criterionMeasure, holeEdgeStat, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
+import { answerOf, answerStat, checkedBeside, criterionMeasure, holeEdgeStat, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
 import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/workspace-panels";
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
 import { openPanel, revealPanel } from "@/components/workspace/panels/step-panel";
@@ -109,7 +109,7 @@ type Entry = { stage?: boolean } & ( // an answer read from a result holds that 
   // the page carries it, by the stage's number
   | { id: number; role: "assistant"; kind: "request"; said: string; request: AgentRequest; flows: Record<number, PlanFlow>; problem: string | null; approved: boolean }
   // one change to try after a result (ADR-0152): the API's answer, the setup it was worked out for, and whether it was applied
-  | { id: number; role: "assistant"; kind: "suggestion"; answer: Suggestion; setup: string; status: SuggestionStatus });
+  | { id: number; role: "assistant"; kind: "suggestion"; answer: Suggestion; setup: string; status: SuggestionStatus; checked: string | null });
 /** The sections a coupon's chat opens on request (ADR-0124), and the wing's page under FEA (ADR-0118 amendment 1). */
 type Switchable = "laminate" | "cad" | "wing";
 /** The project's own cards: a question, a check, a run and its results, a proposal, a plan. Their buttons act on the project. */
@@ -599,7 +599,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       const answer = await suggestChange(apiBaseUrl, content);
       if (JSON.stringify({ form: formRef.current, plate: plateRef.current }) !== setup) return; // changed while it was worked out: no longer its setup
       if (!requested && answer.state !== "suggested" && answer.state !== "none") return;
-      add({ role: "assistant", kind: "suggestion", answer, setup, status: "shown" });
+      add({ role: "assistant", kind: "suggestion", answer, setup, status: "shown", checked: shown.fields ? answerOf(shown.fields)?.checked ?? null : null });
     } catch (error) {
       if (requested) add({ role: "assistant", kind: "text", tone: "problem", title: "No suggestion right now",
         body: <p>{error instanceof StudioError ? error.message : "Try again in a minute."}</p> });
@@ -1757,6 +1757,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}
+        {stat ? <p className="chat-note" data-testid="chat-checked">{stat.checked}</p> : null}
         {thick ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-thick">{thick}</p> : null}
         {shown ? <p className={shown.tone === "ok" ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{shown.tone === "ok" ? <Check size={13} /> : null} {shown.line}</p> : null}
         {shown?.differences ? <details className="chat-details" data-testid="chat-result-differences"><summary>Where the two differ</summary>{shown.differences}</details> : null}
@@ -1848,11 +1849,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * line with the theory sections by name folded under Details (amendment 1). */
   function whyMessage(entry: Extract<Entry, { kind: "why" }>): ReactNode {
     const lines = whyLines(entry.answer, entry.preview, entry.place, entry.older);
+    const checked = lines.prose.length ? checkedBeside(entry.from, lines.prose) : null; // a verdict in a model's words has the page's line of what was checked (ADR-0099 amendment 23)
     return (
       <div data-testid="chat-why" data-answered={lines.prose.length ? "yes" : "no"} data-covered={entry.answer.covered ? "yes" : "no"} data-source={entry.preview ? "live" : "run"}>
         <h4 data-testid="chat-why-answer">{lines.heading}</h4>
         {lines.more.map((sentence, i) => <p key={i} data-testid="chat-why-sentence">{sentence}</p>)}
         <p className="chat-note" data-testid="chat-why-note">{lines.note}</p>
+        {checked ? <p className="chat-note" data-testid="chat-checked">{checked}</p> : null}
         {lines.prose.length && lines.sources.length ? <details className="chat-details" data-testid="chat-why-sources"><summary>Details</summary>
           <p className="chat-note">Our theory pages: {lines.sources.join("; ")}.</p></details> : null}
         {lines.prose.length && workingOf(shown.fields) ? <Chips><button type="button" data-testid="chat-why-working" onClick={() => showWorking("Show the working")}>Show the working</button></Chips> : null}
@@ -1915,6 +1918,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {lines.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-failure-not-known">{lines.notKnown}</p> : null}
         {margin ? <p className="chat-note" data-testid="chat-failure-margin">{margin}</p> : null}
         {level.basis ? <p className="chat-note" data-testid="chat-failure-basis">{level.basis}</p> : null}
+        <p className="chat-note" data-testid="chat-checked">{level.checked}</p>
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
         <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? ` · ${previewNote(from)}` : ""}</p>
         {found.missing ? <p className="chat-note" data-testid="chat-failure-missing">{missingLine(found.missing)}</p> : null}
@@ -2065,7 +2069,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     else if (entry.kind === "suggestion") {
       const id = entry.id;
-      content = <SuggestionCard lines={suggestionLines(entry.answer, printed)} status={entry.status}
+      content = <SuggestionCard lines={suggestionLines(entry.answer, printed)} checked={entry.checked} status={entry.status}
         onApply={() => applySuggestion(id)} onIgnore={() => setSuggestion(id, "ignored")} />;
     }
     else if (entry.kind === "proposal") {
