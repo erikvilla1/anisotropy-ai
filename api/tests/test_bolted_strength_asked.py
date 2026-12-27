@@ -20,6 +20,13 @@ def test_another_strength_and_no_value_is_asked_about_whatever_the_part_is_calle
     assert planned(f"{change.format(part)} The load is 250 N/mm.", LOAD).asking
 
 
+def test_a_lower_strength_part_is_not_taken_for_the_one_of_that_name():
+    table = JOINT | {"members": {"inner": JOINT["members"]["inner"] | {"name": "7075 lug"}, "outer": JOINT["members"]["outer"] | {"name": "high strength steel"}}}
+    assert planned("Use a lower strength lug, 5 mm thick, in the middle.", [said("members.inner.thickness", 5, "mm")], table=table).asking
+    assert planned("Use low strength steel for the outer plates. The load is 250 N/mm.", LOAD, table=table).asking
+    assert planned("The high strength steel plates stay. The load is 250 N/mm.", LOAD, table=table).ok
+
+
 @pytest.mark.parametrize("words", ["Is a higher strength needed?", "What does a higher strength give?", "Which of the plates has a lower strength?", "Is the lower strength in bearing or in tension?",
                                    "What is the low strength limit here?", "What lower strength would still hold?", "Does the low strength of the plates matter?"])
 def test_a_question_about_strength_names_no_other_part(words):
@@ -52,9 +59,9 @@ def whole(p, q, ask, tool, table, **args):
 @pytest.mark.parametrize("part", PARTS)
 def test_a_comparison_that_calls_a_plate_by_its_part_keeps_its_strengths(part, table):
     moduli = [said(INNER + "modulus", value, "GPa") for value in (70, 72, 74)]
-    _, found = whole(part, "outer plate", f"Compare a {part} modulus of 70, 72 and 74 GPa.", "compare", table, stated=moduli)
-    rows = found["compared"][2]["rows"]
-    assert [round(row["failure"]["load"], 3) for row in rows] == [288.0] * 3
+    for words in (f"a {part} modulus of", f"the {part}'s modulus at"):
+        _, found = whole(part, "outer plate", f"Compare {words} 70, 72 and 74 GPa.", "compare", table, stated=moduli)
+        assert [round(row["failure"]["load"], 3) for row in found["compared"][2]["rows"]] == [288.0] * 3
     _, other = whole(part, "outer plate", f"Compare a titanium {part} modulus of 70, 72 and 74 GPa.", "compare", table, stated=moduli)
     assert all("the bearing strength of the middle plate" in row["asks"] for row in other["compared"][2]["rows"])  # another material: the plate's strengths are not its own, and are asked for
 
