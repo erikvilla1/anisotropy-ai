@@ -2,6 +2,8 @@
 worked here, and the values a message gives that nothing used. The fault each case holds is one a plan written by hand passed with on 2026-12-26. Every joint
 and number here is our own."""
 
+import re
+
 import pytest
 
 from anisotropy_api import account
@@ -98,6 +100,7 @@ def test_how_many_bolts_carry_a_total_load():
     ("8 mm bolts, 30 mm clear between the holes", [("layout.pitch", 30, "mm")], "clear distance"),
     ("20 mm from the hole edge to the plate end", [("layout.edge_distance", 20, "mm")], "from the hole's edge"),
     ("The plates take 440 MPa in tension and 800 MPa in bearing", [("members.all.tension_strength", 800, "MPa"), ("members.all.bearing_strength", 440, "MPa")], "written as in bearing"),
+    ("The plates take 440 and 800 MPa in tension and bearing", [("members.all.tension_strength", 800, "MPa"), ("members.all.bearing_strength", 440, "MPa")], "written as in bearing"),
     ("Ftu = 64 ksi, Fbru = 120 ksi", [("members.all.tension_strength", 120, "ksi")], "written as in bearing"),
     ("The plates take 300 MPa in compression", [("members.all.tension_strength", 300, "MPa")], "written as in compression"),
     ("Bolts at 30 mm pitch, rows 25 mm apart", [("layout.pitch", 25, "mm"), ("rows.all.spacing", 30, "mm")], "the spacing between the rows"),
@@ -117,6 +120,8 @@ def test_a_value_the_words_say_is_another_is_refused(sentence, stated, why):
 
 @pytest.mark.parametrize("sentence, stated", [
     ("Strengths in tension, bearing and shear of 440, 800 and 260 MPa", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa"), ("members.all.shear_strength", 260, "MPa")]),
+    ("The plates take 440, 800 and 260 MPa in tension, bearing and shear", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa"), ("members.all.shear_strength", 260, "MPa")]),
+    ("440 MPa and 800 MPa in tension and bearing", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa")]),
     ("Tension strength 440 MPa, take bearing as the same", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 440, "MPa")]),
     ("Six 8 mm bolts in 3 rows, 30 mm apart", [("rows.count", 3, None), ("rows.all.bolts", 2, None), ("bolt.diameter", 8, "mm"), ("layout.pitch", 30, "mm")]),
     ("What does each bolt carry at 9 kN with two rows", [("applied.force", 9, "kN"), ("rows.count", 2, None)]),
@@ -319,14 +324,33 @@ def test_one_value_stated_of_two_parts_uses_no_second_number_up():
 @pytest.mark.parametrize("words, path, unit, sizes, left", [
     ("Would 6, 8 or 10 mm bolts hold it?", "bolt.diameter", "mm", "6 8 10", []), ("Would 8, 6 or 12 mm bolts hold it?", "bolt.diameter", "mm", "8 6 12", []), ("Would inner plates of 4, 6 or 10 mm hold it?", "members.inner.thickness", "mm", "4 6 10", []),
     ("Would widths of 40, 60 and 80 mm hold it?", "layout.width", "mm", "40 60 80", []), ("Would bolts of 300, 400 or 500 MPa in shear hold it?", "bolt.shear_strength", "MPa", "300 400 500", []),
-    ("With a factor of 6, 3 or 4 mm inner plates?", "members.inner.thickness", "mm", "3 4", ["6"]), ("Keep a factor of 6, 8 and 12 mm bolts are at hand.", "bolt.diameter", "mm", "8 12", ["6"])])
+    ("With a factor of 6, 3 or 4 mm inner plates?", "members.inner.thickness", "mm", "3 4", ["6"]), ("Keep a factor of 6, 8 and 12 mm bolts are at hand.", "bolt.diameter", "mm", "8 12", ["6"]),
+    ("With a factor of 6, 6 or 4 mm inner plates?", "members.inner.thickness", "mm", "6 4", ["6"])])
 def test_a_value_to_try_is_used_where_its_size_stands_elsewhere_too(words, path, unit, sizes, left):
     """The plates are 6 mm too, the ends 40 mm away and the plates take 300 MPa in shear: only the list of the values to try says what a bare 6, 40 or 300 is."""
     ask = read(f"One 10 mm bolt laps two 6 mm plates in single shear, 60 mm wide and 40 mm from the ends. The bolt takes 400 MPa in shear and the plates 300 MPa in shear. {words}")
     joint = [said("bolt.diameter", "10", "mm"), said("members.outer.thickness", "6", "mm"), said("members.inner.thickness", "6", "mm"), said("layout.width", "60", "mm"), said("layout.edge_distance", "40", "mm"),
              said("bolt.shear_strength", "400", "MPa"), said("members.all.shear_strength", "300", "MPa")]
-    over = left_over(ask, [*joint, *(said(path, size, unit) | {"tried": True} for size in sizes.split())], [])
+    over = left_over(ask, [*joint, *(said(path, size, unit) | {"group": (1, 0)} for size in sizes.split())], [])
     assert [ask[place.start:place.stop] for place, _ in over] == left
+
+
+STRENGTHS = "Two rows of one 10 mm bolt join plates of 4 and 5 mm, outer and inner. Width, row spacing and end distance: 40, 40 and 30 mm. The bolts take 300 MPa in shear, and the strengths in tension, bearing and shear are 300, 600 and 300 MPa for the outer plate and {0} MPa for the inner plate. "
+
+
+@pytest.mark.parametrize("inner", ["300, 850 and 260", "450, 600 and 300", "450, 850 and 300", "300, 600 and 300"])
+def test_a_list_of_several_inputs_uses_every_number_of_it(inner):
+    """One value twice, in lists of the strengths of two plates and of the sizes of a layout: the second was said to be not counted."""
+    three = lambda part, values: [said(f"members.{part}.{way}_strength", value, "MPa") for way, value in zip(("tension", "bearing", "shear"), re.findall(r"\d+", values))]  # noqa: E731
+    joint = [said("rows.count", "Two"), said("rows.all.bolts", "one"), said("bolt.diameter", "10", "mm"), said("members.outer.thickness", "4", "mm"), said("members.inner.thickness", "5", "mm"), said("layout.width", "40", "mm"),
+             said("rows.all.spacing", "40", "mm"), said("layout.edge_distance", "30", "mm"), said("bolt.shear_strength", "300", "MPa"), *three("outer", "300, 600 and 300"), *three("inner", inner)]
+    option = lambda k, values: [entry | {"group": (2, k)} for entry in three("all", values)]  # noqa: E731
+    pick = "Which is better, plates of 300, 850 and 260 MPa or of 450, 850 and 300 MPa? "
+    sizes = [said(f"members.{part}.thickness", size, "mm") | {"group": (2, k)} for k, pair in enumerate((("4", "6"), ("4", "4")), 1) for part, size in zip(("outer", "inner"), pair)]
+    for words, tried in (("", []), (pick, [*option(1, "300, 850 and 260"), *option(2, "450, 850 and 300")]), ("Which is better, plates of 4 and 6 mm or of 4 and 4 mm? ", sizes)):
+        for factor, left in (("", []), ("Keep 2 on it.", ["2"])):
+            ask = read(STRENGTHS.format(inner) + words + factor)
+            assert [ask[place.start:place.stop] for place, _ in left_over(ask, [*joint, *tried], [])] == left, words
 
 
 def test_the_plan_says_which_values_are_to_try():

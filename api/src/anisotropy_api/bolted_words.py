@@ -140,6 +140,9 @@ _AFTER: dict[str, re.Pattern[str]] = {
 }
 _ROWS_APART = re.compile(r"\brows\b(?:\s+(?:are|spaced|set|at|placed|lie|sit))*\s*$", re.I)
 _LISTED = re.compile(r"\b(?:tension|tensile|bearing|shear|compression)\b[\s,/]*(?:and\s+)?(?:\w+\s+)?\b(?:tension|tensile|bearing|shear|compression)\b", re.I)
+_WAY = r"(?:(?:in\s+)?(?:tension|tensile|bearing|shear|compression|compressive)\b)"
+_NEXT = r"(?:\s*(?:,\s*(?:and|or)\b|,|/|&|\band\b|\bor\b)\s*)"
+_WAYS_LISTED = re.compile(rf"^\s*\(?{_WAY}(?:{_NEXT}{_WAY})+", re.I)
 # Which of those words a path takes; a path that is not here is held to none of them.
 _TAKES = {"tension_strength": {"in tension"}, "bearing_strength": {"in bearing"}, "shear_strength": {"in shear"}, "modulus": {"in tension"},
           "thickness": {"a thickness"}, "half_thickness": {"a thickness"}, "pitch": {"the spacing across the load", "a width"}, "spacing": {"the spacing between the rows"},
@@ -160,6 +163,15 @@ def _said_to_be(sentence: str, place: Written) -> set[str]:
         after = after | {"the spacing between the rows"}
     if _LISTED.search(sentence[max(0, place.start - 60):place.start]) and before & {"in tension", "in bearing", "in shear", "in compression"}:
         before = set()  # "strengths in tension, bearing and shear of 440, 800 and 260 MPa"
+    if ways := _WAYS_LISTED.match(sentence[place.stop:]):  # "400, 800 and 260 MPa in tension, bearing and shear": the last number is the last of them
+        listed, start = 1, place.start
+        for other in reversed([w for w in written_in(sentence[:place.start]) if w.quantity in ("", place.quantity)]):
+            if not re.fullmatch(_NEXT, sentence[other.stop:start], re.I):
+                break
+            listed, start = listed + 1, other.start
+        names = re.findall(r"tensi|bearing|shear|compressi", ways[0], re.I)
+        if listed > 1:
+            return {{"tensi": "in tension", "compressi": "in compression"}.get(names[-1].lower(), f"in {names[-1].lower()}")} if listed == len(names) else set()
     return after or before if len(after or before) < 2 else set()
 
 
@@ -537,6 +549,11 @@ _POSITIVE = re.compile(r"^\W*(?:is|are|has|have|does\s+it\s+have)\b|\b(?:positiv
 _ASKED = re.compile(r"\b(?:what|which|how)\b|\b(?:give|find|get|show|tell|report|calculate|compute|determine|work\s+out)\b.*\b(?:the|its)\s+(?:\w+\s+)?(?:safety|factor|FoS|FS|SF|RF)\b", re.I)
 
 
+_FACTOR_NEXT = re.compile(rf"(?:{_NAMED.pattern}|(?i:\b(?:factors?|margins?|safety|reserve))\b)(?i:\s*(?:of|is|=|:|at|to\s+be|as|above|over|under|about|at\s+least))*\s*$")
+_NAMES_A_LIST = re.compile(r"\b(?:pitch|width|distances?|margins?|spacings?|thickness(?:es)?|diameters?|sizes?|plates?|sheets?)\s*(?:of|is|are|=|:|at)?\s*$", re.I)  # "a pitch and an end distance of 60 and 30 mm"
+_THE_PLATES = {"members.all", "members.outer", "members.inner"}
+
+
 @dataclass
 class _Use:
     """One number a plan states, or one in a working of its."""
@@ -546,7 +563,7 @@ class _Use:
     bare: float
     worked: bool = False
     lowers: bool = False  # a bare number of a working that comes to less than a load in it
-    tried: bool = False  # one of the values to compare or to choose from, and not the joint's own
+    group: tuple[int, int] | None = None  # the step and the option it is a value to try of; None where it is the joint's own
     places: list[Written] = field(default_factory=list)
 
 
@@ -613,7 +630,7 @@ def _uses(raw: Iterable[dict[str, Any]], kept: Iterable[dict[str, Any]]) -> list
             out += [_Use(path, w.quantity, w.value, w.bare, True, down and w.quantity in ("", "share")) for w in said]
             continue
         said = _numbers_said(f"{text} {unit}".strip())
-        out += [_Use(path, w.quantity, w.value, w.bare, tried=bool(entry.get("tried"))) for w in said]
+        out += [_Use(path, w.quantity, w.value, w.bare, group=entry.get("group")) for w in said]
     stated = {str(entry.get("path")) for entry in raw}
     for entry in kept:
         if str(entry["path"]) not in stated and (given := _of(entry)):
@@ -631,7 +648,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     """What of a message no step uses, each with the server's reason (ADR-0236 amendment 7): no answer says that a load is carried beside any of it. Every number has to be used up,
     by its place, by one value the plan states from it. What the number may mean is not asked, so no list of names is behind it: `NO_FACTOR` is a number that may be
     a factor, `NOT_USED` a value with a unit, `HELD_ALREADY` one the joint holds, which accounts for nothing: the message may give it anew. A factor of safety
-    named with no number is left too, unless one is counted (`factor`). `raw`: the entries of the plan's steps as the model wrote them, `tried` on those of any step but the description; `kept`: as they stand;
+    named with no number is left too, unless one is counted (`factor`). `raw`: the entries of the plan's steps as the model wrote them, `group` on a value to try, its step and its option; `kept`: as they stand;
     `tried`: a factor of safety the model stated on its first try and not on this one."""
     places, uses = _numbers_said(sentence), _uses(raw, kept)
     shear = next((str(entry.get("value")).lower() for entry in kept if entry.get("path") == "shear"), str((held or {}).get("shear")).lower())
@@ -646,18 +663,38 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         listed = None if first.quantity else _LIST_ON.match(after[first.start])
         return bool(listed) and first.stop <= later.start < first.stop + listed.end()
 
+    def listed_with(use: _Use, v: _Use) -> bool:
+        """Whether two values may stand in one list: values of one part or one size of two parts, where they are the joint's own; and values to try, of one option or for one input."""
+        if v is use or v.worked or v.quantity != use.quantity or (use.group and use.group[0]) != (v.group and v.group[0]):
+            return False
+        if use.group is not None:
+            return v.group == use.group or v.path == use.path
+        (owner, key), (other, its_key) = (re.sub(r"^rows\.\w+\.", "layout.", one.path).rpartition(".")[::2] for one in (use, v))  # the rows' spacing is a size of the layout
+        return owner == other or key == its_key or {owner, other} <= _THE_PLATES and "members.all" in (owner, other)
+
+    def in_its_list(use: _Use, place: Written) -> bool:
+        """Whether a number stands in a list a value belongs to, by the other numbers of the list: "450, 900 and 300 MPa" is one plate's three strengths, and in "a factor of 2, 4 bolts of 7 mm" the 2 is no second thickness."""
+        mates = [v for v in uses if listed_with(use, v)]
+        if any(placed.get(q.start) in mates or place.quantity and any(_alike(q.bare, v.bare) for v in mates) for q in places if in_list(q, place)):  # not the first: "inner plates of 4, 6 or 10 mm" beside a 10 mm bolt
+            return True
+        rest = [] if place.quantity else [q for q in places if in_list(place, q)]
+        others = [v for v in mates if v.path != use.path or not _alike(v.bare, use.bare)]
+        if not rest or not all(any(_alike(q.bare, v.bare) for v in others) for q in rest):
+            return False
+        # one size after a number is too little to go by, "2, 60 mm wide", where the list is not of sizes to try, of one size for two parts, or named before it
+        return use.group is not None or use.quantity == "stress" or len(rest) > 1 or any(q in rest and _alike(v.value, use.value) for v in others for q in v.places) or bool(_NAMES_A_LIST.search(sentence[:place.start]))
+
     def shares(use: _Use, place: Written) -> bool:
         """Whether a value has its place already, as one that another path is stated from too: "two 2 mm plates" is the thickness of both, and "packing of 2 mm" of neither."""
-        same = [v for v in uses if v is not use and v.places and not v.worked and v.quantity == use.quantity and _alike(v.value, use.value)]
-        if use.worked or not use.quantity or not same:
+        if use.worked or not use.quantity:
             return False
-        tries = [v.bare for v in uses if use.tried and v.tried and v.path == use.path and not _alike(v.bare, use.bare)]
-        to_try = lambda q: any(_alike(q.bare, bare) for bare in tries)  # noqa: E731
-        if not place.quantity:  # let off only in a list it belongs to: of values to try for one input, "6, 8 or 10 mm bolts", or of one size for each part, "5 and 5 mm"
-            rest = [q for q in places if in_list(place, q)]
-            return not (rest and all(map(to_try, rest)) or any(q in rest for v in same if v.path != use.path for q in v.places))
-        if any(in_list(q, place) and to_try(q) for q in places):  # "plates of 4, 6 or 10 mm" beside a 10 mm bolt
+        if not place.quantity and _FACTOR_NEXT.search(sentence[:place.start]):
+            return True  # "a factor of 3, 3 or 4 mm plates": the first is no thickness
+        same = [v for v in uses if v is not use and not v.worked and v.quantity == use.quantity and _alike(v.value, use.value)]
+        if not any(v.places for v in same) or any(in_its_list(v, place) for v in (use, *same)):  # which of two equal values stands where makes no difference
             return False
+        if not place.quantity:
+            return True
         words, key = sentence[max(0, place.start - 40):place.start] + " | " + after[place.start], use.path.rpartition(".")[2]
         near = _clause(sentence, place)
         return key == "hole_diameter" and not re.search(r"\bholes?\b", near.text or words, re.I) or key == "thickness" and not (_PLATE_NAMED.search(near.text) or re.search(r"\bthick", near.text, re.I))
