@@ -268,7 +268,7 @@ def test_a_factor_of_safety_is_taken_off_in_plain_words(ask):
     "with a safety factor of 1.5 and an impact factor of 1.3", "with a safety factor of 1.5 and 1.2 for vibration", "with a safety factor of 1.5 and a 20 % overload", "with a safety factor of 1.5 and a special factor of 1.15",
     ". Keep the utilisation under 0.7", ". Use no more than two thirds of its strength", ". Do not load it beyond 2/3 of ultimate", ". We want 2 on it", ". It must hold two times over", ". It must hold double", ". It must hold twice over",
     ". Derate it by 40 %", ". The joint must be 1.5P proof", ". It has to survive x1.5", ". Proof test is 37.5 kN", ". It sees another 25 kN from the lug", ". Without the washers, a factor of safety of 2 applies",
-    ". No bearing test was done, but keep our standard safety factor", ". The plates may not slip without our usual safety factor", ". Every bolt sees 5 g", ". It loses fifty percent when hot"])
+    ". No bearing test was done, but keep our standard safety factor", ". The plates may not slip without our usual safety factor", ". Every bolt sees 5 g", ". It loses fifty percent when hot", ". We want 1½ on it", ". It takes one fifth more", ". The new one is M12", ". The 10 mm plates are wide"])
 def test_a_yes_needs_every_number_of_the_message_used(words):
     stated = [said(SF, "1.5")] if "safety factor of 1.5" in words else []
     out = checked(ONE.format(f" {words}"), [*ONE_IS, *stated])

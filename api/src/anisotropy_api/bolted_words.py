@@ -480,14 +480,18 @@ def _quoted(sentence: str, start: int, stop: int) -> str:
     return (said + (sentence[stop:sentence.find(tail, stop) + len(tail)] if tail and tail in sentence[stop:] else "")).strip() or value
 
 
-# Names with a number in them that count and measure nothing: a thread, an alloy and its temper, a grade, a layup, the number of an item in a list.
-_NAMES = re.compile(r"\bM\d+(?:\.\d+)?(?:\s?[x×-]\s?\d+(?:\.\d+)?)*\b|\b\d{4}(?:-[TOFH]\d*)\b|\b\d+Al-\d+V\b|\b3\d\d\s+stainless\b|\b\d{4}\s+(?:steel|alumini?um|alloy|sheet|plate)\b"
+# Names with a number in them that count and measure nothing: an alloy and its temper, a grade, a layup, the number of an item in a list.
+_THREAD = re.compile(r"\bM(\d+(?:\.\d+)?)(?:\s?[x×-]\s?\d+(?:\.\d+)?)*s?\b(?!\s*(?:Pa|N)\b)")
+_NAMES = re.compile(r"\b\d{4}(?:-[TOFH]\d*)\b|\b\d+Al-\d+V\b|\b3\d\d\s+stainless\b|\b\d{4}\s+(?:steel|alumini?um|alloy|sheet|plate)\b"
                     r"|\b(?:grade|property\s+class|type|alloy)\s+\d[\d.-]*\d\b|\b(?!SF|FS|FOS|FoS|RF|X)[A-Z]{1,4}-?\d+(?![.,]\d)\w*(?:[-/]\d+\w*)*|\[[^\]]*/[^\]]*\]\w*|\b\d+(?:\s?/\s?[±+-]?\d+){2,}|\b0/\d+\b|±\s?\d+")
 _TENS = {"eleven": 11, "twelve": 12, "a dozen": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "a hundred": 100, "one hundred": 100}
-_WORDS = {**_FACTOR_WORDS, **_TENS, "half again": 1.5, "half as much again": 1.5, "two thirds": 2 / 3, "a third": 1 / 3, "one third": 1 / 3, "three quarters": .75, "a quarter": .25, "one quarter": .25,
+_WORDS = {**_FACTOR_WORDS, **_TENS, "half again": 1.5, "half as much again": 1.5,
+          **{f"{count} {part}{ending}": n / of for count, n in (("a", 1), ("one", 1), ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("seven", 7), ("nine", 9))
+             for part, of in (("third", 3), ("quarter", 4), ("fifth", 5), ("sixth", 6), ("eighth", 8), ("tenth", 10)) for ending in ("", "s")},
           "half": .5, "halved": .5, "double": 2.0, "doubled": 2.0, "doubles": 2.0, "doubling": 2.0, "twice": 2.0, "twofold": 2.0, "triple": 3.0, "tripled": 3.0, "thrice": 3.0, "threefold": 3.0}
 _WORDED = re.compile(rf"\b({'|'.join(re.sub(' ', r'[\\s-]+', w) for w in sorted(_WORDS, key=len, reverse=True))})\b(?:{_PERCENT})?", re.I)
 _DIGITS = re.compile(r"(?<![\d.,/])(?:(\d+)\s+)?(\d+/\d*\.?\d+|\d+(?:[.,]\d+)?|\.\d+)(?![\d]|[.,/]\d)")
+_VULGAR = {"¼": .25, "½": .5, "¾": .75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": .125, "⅜": .375, "⅝": .625, "⅞": .875}
 _NO_INCH = re.compile(r"^\s?in\s+(?:hand|reserve|shear|bearing|tension|all|total|the|every|each|both|any|mind|them|it)\b", re.I)  # "1.5 in hand"
 _LIST_ON = re.compile(rf"^(?:\s*(?:,\s*(?:and|or)|,|/|and|or|to|by|x|×|-|–|&)\s*{_NUMBER.pattern[len(r'(?<![\w.,/^#])'):]})+", re.I)
 _LIKE_A_PLATE = r"(?:plates?|sheets?|skins?|straps?|laminates?|lugs?|patch(?:es)?|covers?|members?|adherends?|bars?|panels?|flanges?|sides?|splices?|doublers?|parts|pieces|halves|metals|materials|layers)"
@@ -509,6 +513,7 @@ class _Use:
     quantity: str
     value: float
     bare: float
+    worked: bool = False
     places: list[Written] = field(default_factory=list)
 
 
@@ -527,6 +532,13 @@ def _numbers_said(sentence: str) -> list[Written]:
         if w.bare not in (0, 1) and not (w.quantity == "share" and w.bare == 100):
             out.append(w)
 
+    for m in _THREAD.finditer(sentence):
+        add(Written(m.start(), m.end(), "length", float(m[1]), float(m[1])))
+    for m in re.finditer(rf"(\d+)?\s?([{''.join(_VULGAR)}])", sentence):
+        value = float(m[1] or 0) + _VULGAR[m[2]]
+        unit = _UNIT.match(sentence, m.end())
+        quantity, measure = _measured(unit[1], value) if unit else ("", value)
+        add(Written(m.start(), unit.end() if unit else m.end(), quantity, measure, value))
     for m in _WORDED.finditer(sentence):
         if free(m.start(), m.end()):
             value = _WORDS[re.sub(r"[\s-]+", " ", m[1].lower())]
@@ -557,9 +569,10 @@ def _uses(raw: Iterable[dict[str, Any]], kept: Iterable[dict[str, Any]]) -> list
     for entry in raw:
         path, text, unit = str(entry.get("path") or ""), str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip()
         if text.startswith("="):
-            out += [_Use(path, w.quantity, w.value, w.bare) for w in _numbers_said(text[1:]) if text[1:][:w.start].rstrip()[-1:] != "^"]
+            text = re.sub(r"(?<=[A-Za-z)%\s])/\s*(?=[\d(])|(?<=\d)/(?=\d*\.\d)", " ÷ ", text)  # a division, and not a fraction or a unit
+            out += [_Use(path, w.quantity, w.value, w.bare, True) for w in _numbers_said(text[1:]) if text[1:][:w.start].rstrip()[-1:] != "^"]
             continue
-        said = _numbers_said(f"{text} {unit}".strip()) or [w for w in written_in(text.lstrip("Mm"))]
+        said = _numbers_said(f"{text} {unit}".strip())
         out += [_Use(path, w.quantity, w.value, w.bare) for w in said]
     stated = {str(entry.get("path")) for entry in raw}
     for entry in kept:
@@ -595,6 +608,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     # a list with its unit at the end, "440, 800 and 260 MPa", and values whose unit is said once for all of them
     take(lambda u, p: not p.quantity and bool(u.quantity) and u.path != "safety.factor" and bool(_LIST_ON.match(after[p.start])) and _alike(u.bare, p.bare))
     take(lambda u, p: (not p.quantity or not u.quantity) and u.path != "safety.factor" and _alike(u.bare, p.bare) and not (p.quantity == "share"))
+    take(lambda u, p: u.worked and not u.quantity and not p.quantity and 0 < p.bare < 1 and _alike(u.bare * p.bare, 1))  # "a quarter of 128 mm" as 128 mm / 4
 
     rows, across = (next((u.value for u in uses if u.path == path), None) for path in ("rows.count", "rows.all.bolts"))
     counts = [rows * across] if rows and across else [across] if across else []
@@ -607,7 +621,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         if not p.quantity:
             if word in ("double", "twin") and _OF_SHEAR.match(tail) or word == "half" and re.search(r"\bhalf\b", texts) or word in texts and word[:1].isdigit() and len(word) > 3:
                 return True
-            if (noun := _COUNTED.match(tail)) or re.match(rf"^\s+(?:[\w.-]+\s+){{1,3}}{_BOLT}\b", tail, re.I):
+            if (noun := _COUNTED.match(tail)) or re.match(rf"^\s+(?:[\w-]+(?:\.\w+)*\s+){{1,3}}{_BOLT}\b", tail, re.I):
                 same = [q for q in again if noun and (other := _COUNTED.match(after[q.start])) and other[0].strip(" -s").lower() == noun[0].strip(" -s").lower()]
                 return bool(same) or any(_alike(p.bare, n) for n in counts) or bool(noun) and any(_alike(p.bare, n) for q, n in before_held if not q)
             return bool(again) and bool(_KTE.search(head)) and any(_KTE.search(sentence[:q.start]) for q in again)
@@ -640,9 +654,14 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     return out
 
 
+_THING = re.compile(r"\b(?:bolt|fastener|rivet|pin|screw|hole|plate|sheet|skin|strap|patch|cover|lug|width|wide|pitch|apart|edge|end|bearing|shear|tension|thick)", re.I)
+
+
 def _things(sentence: str, place: Written) -> set[str]:
-    """What a number is said of: the names of the parts and sizes in its clause."""
-    return {word.lower().rstrip("s") for word in re.findall(r"\b(?:bolts?|fasteners?|rivets?|pins?|screws?|holes?|plates?|sheets?|skins?|straps?|patch|covers?|lugs?|width|wide|pitch|apart|edges?|ends?|bearing|shear|tension|thick)\b", _clause(sentence, place).text, re.I)}
+    """What a number is said of: the parts and sizes named after it in its clause, up to the next number, or else before it."""
+    clause = _clause(sentence, place)
+    after, before = re.split(r"\d", clause.after)[0], re.split(r"\d", clause.before)[-1]
+    return {m[0].lower() for m in _THING.finditer(after)} or {m[0].lower() for m in _THING.finditer(before)}
 
 
 def _held_numbers(held: Any) -> list[tuple[str, float]]:
