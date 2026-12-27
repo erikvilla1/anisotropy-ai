@@ -550,6 +550,10 @@ So the words are now: "This load may be too high, by about 11 % in the worst cas
 | The image 0.05 or 0.5 % weaker, against 0.1 % | 10 | 1 % | -0.53 to +0.61 % |
 | Repairs in which nothing breaks across the fibres: every load, movement and state as before | 5 | the last digit | the same |
 | The half as it was, on repairs that do not break over the middle and so had no warning | 9 | 1 % | eight within 0.16 %, one +2.5 %: not met, the fault this amendment corrects |
+| A small repair with a soft shear, at load steps of 5 %, against the mean of three references | 1 | 0.5 % | -0.44 % (and -0.69 % at steps of 2 %: not met, low) |
+| The same repair at the page's own load steps, 15 % | 1 | 1 % | -1.25 %: not met, low |
+
+The last two rows are the size of the load step, not the whole slice: between steps of 10 and 20 % that small repair reads 1.3 % low to 1.5 % high, and the code before this amendment moves with the step too. On another repair the page's steps may read that much high. What sets it is not known, and it is not corrected here.
 
 The worst case of the half stays amendment 15's, +11.4 %. The shipped example's load on its own mesh does not change: 1,159 N/mm held, 1,164 not.
 
