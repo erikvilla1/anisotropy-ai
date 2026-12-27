@@ -160,7 +160,9 @@ const LEVELS = [
   /(?:\b\d[\d.]*\s*(?:times|x|×)|\b(?:one|two|three|four|five|ten)\s+times|\b(?:twice|half|double|triple|(?:one\s+and\s+a\s+half|a\s+half)\s+times)|\b\d[\d.]*\s*(?:%|percent|per\s+cent)(?:\s+of)?)\s+(?:the\s+|that\s+|this\s+|its\s+|as\s+)?(?:(?:limit|proof|ultimate|design|applied|present|current|same)\s+)?(?:loads?|limit|ultimate|pull|force|tension|much|more|less|higher|lower)(?:\s+(?:load|pull|force))?\b/gi,
   /\b(?:with\s+|and\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety|factor\s+of(?=\s*\d)|fos|sf)\s*(?:of|=|is)?\s*\d[\d.]*/gi, /\b\d[\d.]*\s+(?:safety\s+factor|factor\s+of\s+safety)\b/gi,
 ];
-const PULLING = /\bif\s+(?:(?:i|we|you|it|it['’]?s|it\s+is|it\s+was|this\s+is|the\s+(?:nose|ends?|grips?|coupon|specimen|strip)\s+(?:is|are|was|were))\s+)?(?:pull(?:ed)?|load(?:ed)?|appl(?:y|ied)|stretch(?:ed)?|push(?:ed)?|(?:the\s+)?(?:applied\s+)?(?:load|pull|force)\s+(?:is|was|were|goes(?:\s+up)?|gets?|reaches|becomes|rises))(?:\s+(?:it|this|up|to|at|with|by|on|the\s+coupon))*(?=\s|$)/gi;
+/** "If I pull it", "if it is loaded to ¤": the case solved, where nothing is left after it but the load or the level that was read. "If I pull
+ * it harder", "with a notch", "off centre" is another case, and so is any word left there that this page does not know. */
+const PULLING = /\bif\s+(?:(?:i|we|you|it|it['’]?s|it\s+is|it\s+was|this\s+is|the\s+(?:nose|ends?|grips?|coupon|specimen|strip)\s+(?:is|are|was|were))\s+)?(?:pull(?:ed)?|load(?:ed)?|appl(?:y|ied)|stretch(?:ed)?|push(?:ed)?|(?:the\s+)?(?:applied\s+)?(?:load|pull|force)\s+(?:is|was|were|goes(?:\s+up)?|gets?|reaches|becomes|rises))(?:\s+(?:it|this|up|to|at|with|by|on|the\s+coupon|the\s+load))*(?=(?:[\s¤]|\d[\d.,]*\s*(?:[kM]?N|lbf?|kips?|mm|cm|in)\b(?!\/))*(?:$|[?.!]|[,;:]?\s*(?:then\s+)?(?:do|does|did|will|would|can|could|is|are|what|which|where|why|how)\b))/gi;
 
 /** A length beside a word of movement is the pull itself, before it ("the end moves 1 mm") or after it ("for 1 mm of pull"). */
 const MOVES = String.raw`(?:pull(?:ed)?|stretch(?:ed)?|displacement|displaced|extension|extended|elongation|elongated|applied|(?:ends?|grips?|jaws?|crosshead)\s+(?:is\s+|are\s+)?mov(?:es?|ed|ing)|(?:force|load|reaction)\s+(?:gives?|causes?|produces?|(?:to|does\s+it\s+take\s+to)\s+(?:give|get|reach)))(?:\s+(?:it|this))?(?:\s+by)?`;
@@ -215,6 +217,8 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
   const angles = [...new Set(now.map(Math.abs))], counts = Array.from({ length: now.length }, (_, i) => i + 1).join("|"), angle = String.raw`[-+−±]?(?:\+\/-)?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?`;
   // a factor of safety in a question of failure is judged, or asked again, where that question is answered (amendment 22): its number names no case
   const loading = solved ? solved.loading ?? null : /\b(tension|compression|bending|shear)$/i.exec(form.test ?? "")?.[1] ?? null;
+  // a page that says no loading of its own cannot tell whether "if I pull it" or "if I push it" is the way it was solved: only a level there is compared
+  const way = loading !== null || namesLevel(level) || !/\b(?:pull|push|stretch)/i.test(text);
   // "half the pressure" of a coupon that is pulled is half its load: a multiple of the load as it stands names no other loading
   const said = level.words !== null && !level.quantities.length ? text.replace(/\b(the|this|that|its)\s+pressure\b/gi, "$1 load") : text;
   // and the words of the one level it was read at are that answer's too, so only what the reader left is looked through for another case
@@ -247,7 +251,8 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     // case. One of why it fails may say the load its first ply fails at
     fails, own: about && level.quantities.every((q) => [...loads, ...(/\b(?:fail|break|broke)/i.test(text) ? solved?.failsAt ?? [] : [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
-      plain: [...(solved?.noHole ? [new RegExp(NO_HOLE.source, "gi")] : solved?.sizes.hole_diameter !== undefined ? [/\bwith\s+an?\s+hole\b(?!\s+(?:of|that|size|diameter))/gi] : []), ...PLAIN, ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), PULLING] : []),
+      // the level first, then what stands around it, before any other plain word is taken out and could hide what was left
+      plain: [...(solved?.noHole ? [new RegExp(NO_HOLE.source, "gi")] : solved?.sizes.hole_diameter !== undefined ? [/\bwith\s+an?\s+hole\b(?!\s+(?:of|that|size|diameter))/gi] : []), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [PULLING] : [])] : []), ...PLAIN, ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
         ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
           new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
