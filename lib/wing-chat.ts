@@ -11,6 +11,7 @@ import {
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
 import { askedLevel, askForNumber, levelWords, namesLevel, type AskedLevel } from "./asked-level";
+import { notJudgedAt, statedLevels } from "./stated-level";
 import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
@@ -972,10 +973,11 @@ function judgedAt(answer: WingSaid, asked: string, ultimate: number | null, befo
   // "Yes: passes the 34 cases run" is a Yes at the wing's own factor; one compared at a level the question names has it in its words
   const at = ultimate === null ? ", at ultimate load" : `, at a factor of ${shown(ultimate)}`, yes = /^(?:Yes|No|Passes)\b/.test(answer.heading) && !/ at /.test(answer.heading);
   const heading = yes && (answer.heading + at).length <= 60 ? answer.heading + at : answer.heading;
-  const earlier = namesLevel(askedLevel(asked)) ? null : before.map(askedLevel).findLast((level) => level.words !== null) ?? null;
-  const own = earlier !== null && earlier.unread === null && !earlier.quantities.length && ((earlier.of === "ultimate" && earlier.times === 1)
-    || (earlier.of === null && earlier.safety !== null && earlier.times === earlier.safety && ultimate !== null && Math.abs(earlier.safety - ultimate) <= 0.005 * ultimate));
-  return { ...answer, heading, data: { ...answer.data, judged_at: ultimate }, lines: [...(earlier && !own ? [`Not judged at ${levelWords(earlier)}, which you named before. ${askForNumber(earlier) ?? `Ask “does it hold at ${levelWords(earlier)}?”`}`] : []), ...answer.lines, basis] };
+  const same = (a: number) => ultimate !== null && Math.abs(a - ultimate) <= 0.005 * ultimate;
+  // the wing's own factor, or its ultimate load, is the level it was judged at; a load with its unit is told from the wing's own elsewhere
+  const others = statedLevels(asked, before).filter(({ level }) => level === null || level.unread !== null || (level.words !== null
+    && !(level.of === "ultimate" && level.times === 1) && !(level.of === null && level.safety !== null && level.times === level.safety && same(level.safety))));
+  return { ...answer, heading, data: { ...answer.data, judged_at: ultimate }, lines: [...others.map((s) => notJudgedAt(s.level ? { ...s, level: { ...s.level, quantities: [] } } : s)), ...answer.lines, basis] };
 }
 const JUDGED_AT = (ultimate: number | null): string => (ultimate === null ? "Every margin here is at ultimate load."
   : `Every margin here is at the factor of safety of ${shown(ultimate)} this wing was worked at: ${shown(ultimate)} × limit load.`);

@@ -8,7 +8,7 @@ import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { StageCard } from "@/components/workspace/stage-card";
 import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine, plyWords, type FailureAnswer } from "@/lib/result-failure";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
 import { readQa } from "@/lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "@/lib/trust-answer";
@@ -95,7 +95,7 @@ type Entry = { stage?: boolean } & (
   | { id: number; role: "assistant"; kind: "working"; found: Extract<FoundWorking, { kind: "chain" }>; from: Fields; preview: boolean }
   // which ply fails first, whether the coupon fails and at what loading: the package's own answer (ADR-0099 amendment 1)
   // `confirmed`: the message stated the answer back, right, and asked if it is so, so the answer opens with "Yes" (ADR-0099 amendment 3)
-  | { id: number; role: "assistant"; kind: "failure"; found: FailureAnswer; from: Fields; preview: boolean; reader: "patterns" | "model"; confirmed: boolean; asked?: string }
+  | { id: number; role: "assistant"; kind: "failure"; found: FailureAnswer; from: Fields; preview: boolean; reader: "patterns" | "model"; confirmed: boolean; asked?: string; before?: string[] }
   // what an element is and where it sits, said from the fields (ADR-0099 amendment 3)
   | { id: number; role: "assistant"; kind: "element"; answer: ElementFacts; from: Fields }
   // a question of why, answered in words from the results' fact sheet and our theory pages (ADR-0102)
@@ -117,6 +117,11 @@ const PICKED_UP = "Picked up where you left off";
 /** Whether an entry comes back as it was when the project is opened again (ADR-0235): a message, or a plan or a request still waiting. */
 const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "assistant" && ((e.kind === "plan" && planWaits(e.flow)) || (e.kind === "request" && requestWaits(e.request, e.flows))));
 type Without<T> = T extends unknown ? Omit<T, "id"> : never;
+/** What the engineer said before this message, oldest first; the message itself may already stand in the chat. */
+const saidBefore = (entries: readonly Entry[], text: string): string[] => {
+  const said = entries.flatMap((e) => (e.role === "user" ? [e.text] : []));
+  return said.at(-1) === text ? said.slice(0, -1) : said;
+};
 type NewEntry = Without<Entry>;
 
 /** What another page handed over: a message typed on the home page, the start screen or another section (session storage, or ?prompt=
@@ -798,7 +803,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           : "This result carries no first-ply failure. Run the analysis again, then ask."}</p> });
       return;
     }
-    add({ role: "assistant", kind: "failure", found, from: from.fields, preview: from.live, reader, confirmed: confirmsFailure(text, found, printed), asked: text });
+    add({ role: "assistant", kind: "failure", found, from: from.fields, preview: from.live, reader, confirmed: confirmsFailure(text, found, printed), asked: text, before: saidBefore(live.current.entries, text) });
     showPlace(failurePlace(found.row));
   }
 
@@ -1021,6 +1026,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     proposalAsked.current = null;
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
+      before: saidBefore(entries, text),
       form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, solved: solvedNow(), facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
       modelReads: !!modelRef.current?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
       plates: allTests || plates, plate: plateRef.current, here: here().map((r) => r.name),
@@ -1885,24 +1891,26 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // "does it fail?" opens with Yes or No; a loading stated back wrongly is answered No; a margin asked for is said not to be worked out
     const verdict = entry.confirmed ? null : failureVerdict(asked, found);
     const denied = !entry.confirmed && lines.confirmed !== null && contradictsFailure(asked, found, printed);
-    const margin = marginNote(asked, found, printed);
-    const decides = decidesNote(asked); // "is it safe?": the verdict, and that the decision is the engineer's (ADR-0139)
+    const level = judged(asked, found, printed, entry.before); // no Yes, No or margin without the load and the factor it was judged at (ADR-0099 amendment 22)
+    const margin = level.margin;
+    const decides = decidesNote(asked, found); // "is it safe?": the verdict, and that the decision is the engineer's (ADR-0139)
     const reading = answer.basis === "gauge" ? from.summary.gauge_reading : null;
     const outside = answer.outside;
     const at = outside ? outsideWhere(outside, answer.basisWords) : null;
     const measure = criterionMeasure(answer, printed); // R of a linear answer; the failure index at the applied loading with nonlinear geometry
     return (
       <div data-testid="chat-failure" data-reader={reader} data-source={preview ? "live" : "run"} data-basis={answer.basis} data-criterion={row.criterion} data-fails={row.fails}>
-        {entry.confirmed && lines.confirmed ? <><h4 data-testid="chat-failure-yes">Yes</h4><p data-testid="chat-failure-loading"><strong>{lines.confirmed}</strong></p></>
-          : denied ? <><h4 data-testid="chat-failure-no">No</h4><p data-testid="chat-failure-loading"><strong>{lines.confirmed}</strong></p></>
-          : verdict ? <><h4 data-testid="chat-failure-verdict">{verdict}</h4>
+        {entry.confirmed && lines.confirmed ? <><h4 data-testid="chat-failure-yes">Yes</h4>{level.first.map((line) => <p key={line} data-testid="chat-failure-level"><strong>{line}</strong></p>)}<p data-testid="chat-failure-loading"><strong>{lines.confirmed}</strong></p></>
+          : denied ? <><h4 data-testid="chat-failure-no">No</h4>{level.first.map((line) => <p key={line} data-testid="chat-failure-level"><strong>{line}</strong></p>)}<p data-testid="chat-failure-loading"><strong>{lines.confirmed}</strong></p></>
+          : verdict ? <><h4 data-testid="chat-failure-verdict">{verdict}</h4>{level.first.map((line) => <p key={line} data-testid="chat-failure-level"><strong>{line}</strong></p>)}
             <p data-testid="chat-failure-loading"><strong>{lines.headline}, {lines.loading.charAt(0).toLowerCase()}{lines.loading.slice(1)}</strong></p>
             {lines.applied ? <p className="chat-note" data-testid="chat-failure-applied">{lines.applied}</p> : null}</>
-          : <><h4 data-testid="chat-failure-ply">{lines.headline}</h4><p data-testid="chat-failure-loading"><strong>{lines.loading}</strong></p>
+          : <><h4 data-testid="chat-failure-ply">{lines.headline}</h4>{level.first.map((line) => <p key={line} data-testid="chat-failure-level"><strong>{line}</strong></p>)}<p data-testid="chat-failure-loading"><strong>{lines.loading}</strong></p>
             {lines.applied ? <p className="chat-note" data-testid="chat-failure-applied">{lines.applied}</p> : null}</>}
         {row.held ? <p className="chat-note" data-testid="chat-failure-held">{row.held}</p> : null}
         {lines.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-failure-not-known">{lines.notKnown}</p> : null}
         {margin ? <p className="chat-note" data-testid="chat-failure-margin">{margin}</p> : null}
+        {level.basis ? <p className="chat-note" data-testid="chat-failure-basis">{level.basis}</p> : null}
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
         <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? ` · ${previewNote(from)}` : ""}</p>
         {found.missing ? <p className="chat-note" data-testid="chat-failure-missing">{missingLine(found.missing)}</p> : null}

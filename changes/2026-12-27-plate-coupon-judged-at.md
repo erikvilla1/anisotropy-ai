@@ -1,0 +1,1 @@
+Fixed: the coupon and the plate judge a load or a factor of safety named anywhere in a message, every Yes, No and margin says the load it was judged at, and a requirement of an earlier message is said beside the answer on the wing, the coupon and the plate, however it is worded (ADR-0099 amendment 22).
