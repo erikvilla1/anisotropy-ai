@@ -6,40 +6,36 @@ part is compared with what the part held, never with a list of materials, so it 
 
 from __future__ import annotations
 
-import math
 import re
 
-SAME = 5e-3  # the same stiffness written in another unit and rounded: 10 Msi is 68.95 GPa, written 69
-_SIZE = re.compile(r"(?:[a-z\s]*\s)?(?:m\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?(?:\s*/\s*\d+)?\s*(?:mm|in|inch|inches|\")?)(?:\s+(?:bolts?|screws?|fasteners?))?", re.I)
+_FASTENER = r"(?:bolts?|screws?|fasteners?|pins?|rivets?|holes?|size|diameter|thread(?:ed)?|metric)"
+_SIZE = re.compile(rf"(?:{_FASTENER}\s+)*(?:m\s?\d+(?:\.\d+)?(?:\s*x\s*\d+(?:\.\d+)?)?|\d+(?:\.\d+)?(?:\s*/\s*\d+)?[\s-]*(?:mm|in|inch|inches|\"))(?:\s+{_FASTENER})*", re.I)  # with its unit or its M, and no other word: "7075" and "titanium M8 bolts" are materials
 
 
-def _plain(name: object) -> str:
-    return " ".join(str(name or "").lower().replace("aluminum", "aluminium").split())
+_WHICH_PART = frozenset("the a an of our left right inner outer upper lower top bottom middle centre center main load in out first second plate plates sheet sheets skin strap straps patch parent part adherend member "
+                        "panel doubler splice lap bolt bolts adhesive glue bond bondline layer".split())
+
+
+def _made_of(name: object) -> str:
+    """A name without the words that say only which part it is: "titanium" of "the titanium plate", nothing of "middle plate"."""
+    return " ".join(word for word in str(name or "").lower().replace("aluminum", "aluminium").split() if word not in _WHICH_PART)
 
 
 def renamed(held: object, stated: object) -> bool:
-    """Whether a name stated is another material's: any other than the one held, but for one that says a size alone ("M10 bolts")."""
-    return _plain(held) != _plain(stated) and not _SIZE.fullmatch(_plain(stated))
-
-
-def stiffened(held: object, stated: object, lacked: bool) -> bool:
-    """Whether a stiffness stated is another material's: any that is not the one held. Where none was held it is, unless the part still `lacked` it:
-    then it completes what was stated before."""
-    if held is None:
-        return not lacked
-    if not isinstance(held, (int, float)) or not isinstance(stated, (int, float)):
-        return held != stated
-    return not math.isclose(held, stated, rel_tol=SAME)
+    """Whether a name stated is another material's: any other than the one held, but for one that is a size and nothing else ("M10 bolts") or only
+    says which part it is ("middle plate")."""
+    return bool(_made_of(stated)) and _made_of(held) != _made_of(stated) and not any(_SIZE.fullmatch(words) for words in (_made_of(stated), " ".join(str(stated).lower().split())))
 
 
 def left_behind(held: dict, now: dict, stated: set[str], belongs: tuple[str, ...], stiffness: tuple[str, ...] = ("modulus",), names: tuple[str, ...] = ("name",),
                 kinds: tuple[str, ...] = (), stays: tuple[str, ...] = (), lacked: bool = False) -> list[str]:
     """The values a part held of the material it had, where what is `stated` of it makes it another. `held` is the part before the change and `now`
     after it, in the same units; `belongs` are the values that are a material's own. Another name (`names`), another kind of material (`kinds`,
-    which only completes a part that had none) or another stiffness is another material. Another stiffness alone leaves `stays`, the constants
+    which only completes a part that had none) or a stiffness is another material: also a stiffness equal to the one held, since nobody states again
+    what stays, and alloys of one metal are equally stiff. A stiffness where none was held completes a part that still `lacked` it. A stiffness alone leaves `stays`, the constants
     a part cannot be worked without: whoever shows the change says that they stand. What is stated with the change is never left behind."""
     told = stated & set(now)
     other = any(renamed(held.get(key), now[key]) for key in told & set(names)) or any(key in held and held[key] != now[key] for key in told & set(kinds))
-    if not other and not any(stiffened(held.get(key), now[key], lacked) for key in told & set(stiffness)):
+    if not other and not any(key in held or not lacked for key in told & set(stiffness)):
         return []
     return [key for key in belongs if key in held and key not in stated and (other or key not in stays)]
