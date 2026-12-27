@@ -5,7 +5,7 @@ import json
 import pytest
 
 from anisotropy_engine.joint import joint_from_dict, joint_report
-from anisotropy_api import joint_planner as jp
+from anisotropy_api import joint_materials, joint_planner as jp, material_words
 
 JOINT = {"units": "mm-MPa", "adherends": {"load_in": {"modulus": 70000.0, "tension_strength": 300.0}, "load_out": {"modulus": 70000.0, "tension_strength": 300.0}},
          "steps": [{"length": 25.0, "load_in_thickness": 3.0, "load_out_thickness": 3.0}],
@@ -142,6 +142,13 @@ def test_another_grade_of_the_same_metal_is_another_material(sentence, of):
                                       "What load does it fail at if a technician leaves the overlap short?"])
 def test_a_temperature_two_loads_and_a_person_are_no_material(sentence):
     assert planned(sentence, answer(sentence)).ok
+
+
+@pytest.mark.parametrize("words, names", [("Check the hand answer with a 3D solid model", []), ("Verify it with solid elements in CalculiX", []), ("Run the finite element check on a finer mesh", []),
+                                          ("Compare it with a solid finite element model", []), ("Make it a solid laminate", ["solid laminate"]), ("Make the outer plates solid carbon", ["solid carbon"])])
+def test_the_words_of_a_check_with_solid_elements_name_no_material(words, names):
+    """The joint's own check in 3D was asked about as a new material, "solid"."""
+    assert [one.name for one in material_words.named(words, of=joint_materials.vocabulary(JOINT))] == names
 
 
 def beside(sentence, *cases, table=JOINT):

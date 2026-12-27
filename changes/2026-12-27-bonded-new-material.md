@@ -1,0 +1,1 @@
+Fixed: A bonded joint's adherend or adhesive given another material no longer keeps the strengths of the one before: they are dropped and the new ones are asked for before a failure load is given, also among joints compared and a design's options, and an adherend said to be of the other one's material has its values (ADR-0184 amendment 49, proposed).
