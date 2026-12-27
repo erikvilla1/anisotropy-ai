@@ -11,6 +11,12 @@ import { Figured } from "./answer-steps";
 export type CardAnswer = { lead: string; second: string | null; rest: string[] };
 export type CardFold = { title: string; body: ReactNode; testId?: string };
 
+export function Folds({ folds }: { folds: CardFold[] }) {
+  return folds.map((f) => (
+    <details key={f.title} className="ac-fold" data-testid={f.testId}><summary><ChevronRight size={15} aria-hidden="true" /> {f.title}</summary><div>{f.body}</div></details>
+  ));
+}
+
 export function AnswerCard({ answers, method, figures, folds, old, actions, testId = "answer-card" }: {
   /** one for each thing asked, in the order asked; the first leads */
   answers: CardAnswer[];
@@ -34,9 +40,7 @@ export function AnswerCard({ answers, method, figures, folds, old, actions, test
       ))}
       <p className="ac-method">{method}</p>
       {figures ? <div className="ac-figs">{figures}</div> : null}
-      {folds.map((f) => (
-        <details key={f.title} className="ac-fold" data-testid={f.testId}><summary><ChevronRight size={15} aria-hidden="true" /> {f.title}</summary><div>{f.body}</div></details>
-      ))}
+      <Folds folds={folds} />
       {actions ? <div className="ac-actions">{actions}</div> : null}
     </article>
   );

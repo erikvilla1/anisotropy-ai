@@ -115,3 +115,10 @@
 .ac-freebody text { font: 13px var(--font); fill: #a0a0a0; }
 .ac-freebody .ac-freebody-part { fill: rgba(255, 255, 255, 0.05); stroke: #6b6b6b; }
 .ac-freebody .ac-freebody-size { stroke: #6b6b6b; }
+
+/* a question answered directly (ADR-0248): every result alike, the value under what it is */
+.ac-direct > * + * { margin-top: 14px; }
+.ac-direct h3 { margin: 0; font-size: 13px; font-weight: 500; line-height: 1.45; color: #a0a0a0; }
+.ac-direct section > p { margin: 6px 0 0; }
+.ac-direct-row span { display: block; font-size: 13px; line-height: 1.45; color: #cfcfcf; }
+.ac-direct-row strong { display: block; font-size: 18px; font-weight: 500; line-height: 1.4; color: var(--text); font-feature-settings: "tnum" 1; }

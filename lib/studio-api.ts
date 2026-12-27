@@ -2,6 +2,7 @@
  * The studio's calls to the API (ADR-0051, ADR-0050 amendment 1). Every answer's shape is checked at runtime before it is shown:
  * the browser draws what the fea package wrote and computes nothing (ADR-0001).
  */
+import type { DirectAnswer } from "./direct-answer";
 import { StoreError, type ConversationKind, type ConversationListed, type ConversationStore, type KeptEntry, type StoreFault } from "./conversation";
 import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
@@ -1907,6 +1908,17 @@ export function readBoltedApproval(payload: unknown): BoltedApproval {
   return { plan: readPlanOutput(payload.plan), bolted: payload.bolted as BoltedTable, report: payload.report as unknown as BoltedReport | null,
     missing: Array.isArray(payload.missing) ? payload.missing.filter(isText) : [], question: isText(payload.question) ? payload.question : null,
     compared: isObject(payload.compared) ? payload.compared as Record<string, BoltedWorkedOut> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
+}
+
+/** A joint's question asked of the direct route (ADR-0248): its answer, or null where there is none, whatever the reason, and the page
+ * then plans the message as it does without this route. */
+export async function askDirect(apiBase: string, ask: string): Promise<DirectAnswer | null> {
+  try {
+    const got = await call(`${base(apiBase)}/v1/workspace/direct-answers`, { method: "POST", headers, body: JSON.stringify({ ask }) }, "the answer");
+    if (!isObject(got) || got.answered !== true || !isText(got.text) || !got.text.trim()) return null;
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter(isText) : []), table = (v: unknown) => (isObject(v) ? v : null);
+    return { text: got.text, working: list(got.working), assumptions: list(got.assumptions), asks: list(got.asks), joint: table(got.joint), bolted: table(got.bolted) };
+  } catch { return null; }
 }
 
 export async function askBoltedPlan(apiBase: string, ask: string, bolted: BoltedTable, signal?: AbortSignal): Promise<Plan> {

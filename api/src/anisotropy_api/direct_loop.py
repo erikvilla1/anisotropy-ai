@@ -123,11 +123,12 @@ def _room(left: Decimal, model: str, read: int, new: float) -> int:
     return min(MAX_TOKENS, int((left - read * kept - Decimal(new) * write) / out))
 
 
-def answer_directly(asks: Turns, message: str, max_usd: Decimal = MAX_USD) -> Asked:
-    """The message answered from the solvers, or why it is not, within the limits."""
+def answer_directly(asks: Turns, message: str, max_usd: Decimal = MAX_USD, calls: list[ModelCall] | None = None) -> Asked:
+    """The message answered from the solvers, or why it is not, within the limits. Each billed turn goes into `calls`, the caller's own list where it gives one, as it
+    is made, so that what was billed is known even where this ends in an error."""
     spec, words, offered, direct = specialists.agent(AGENT), system(), tools(), Direct(message)
     messages: list[dict[str, Any]] = [{"role": "user", "content": direct.text}]
-    calls: list[ModelCall] = []
+    calls = [] if calls is None else calls
     ran: list[dict[str, Any]] = []
     began, spent, read, new = time.monotonic(), Decimal(0), 0, (len(words) + len(_tools()) + len(direct.text)) / CHARACTERS
     model = getattr(asks, "models", {}).get(FEATURE, MODEL)

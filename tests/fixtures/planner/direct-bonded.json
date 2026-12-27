@@ -1,0 +1,48 @@
+{
+ "answered": true,
+ "text": "**What is the peak shear stress in the adhesive**\nLargest shear stress in the adhesive under the load stated, at both ends of the overlap alike, with the bond held flat: 25.44 MPa\nLargest shear stress in the adhesive under the load stated, with the bending from the offset of the two parts counted: 37.31 MPa",
+ "working": [
+  "State the joint: the load-in adherend: 70 GPa (70000 MPa); the load-out adherend: 70 GPa (70000 MPa); 1 step; step 1: 25 mm long, load-in 2 mm, load-out 2 mm; 1 adhesive; adhesive 1: shear modulus 900 MPa, 0.2 mm thick, shear strength 40 MPa; the load 6 kN on a width of 30 mm (200 N/mm)"
+ ],
+ "assumptions": [
+  "The adhesive's tensile modulus is not stated, so 2700 MPa, three times its shear modulus, is taken for its peel.",
+  "With the bending counted, the part the load comes in through is taken to run on at least 30.6 mm outside the bond, as its length there is not stated.",
+  "With the bending counted, the part the load leaves through is taken to run on at least 30.6 mm outside the bond, as its length there is not stated.",
+  "The adhesive alone shears and the two parts only stretch along the load, each alike through its thickness (shear lag).",
+  "The adhesive is taken as elastic, and as failing where it first reaches its shear strength."
+ ],
+ "asks": [],
+ "joint": {
+  "units": "mm-MPa",
+  "adherends": {
+   "load_in": {
+    "modulus": 70000.0
+   },
+   "load_out": {
+    "modulus": 70000.0
+   }
+  },
+  "steps": [
+   {
+    "length": 25.0,
+    "load_in_thickness": 2.0,
+    "load_out_thickness": 2.0
+   }
+  ],
+  "adhesives": [
+   {
+    "shear_modulus": 900.0,
+    "thickness": 0.2,
+    "shear_strength": 40.0
+   }
+  ],
+  "applied": {
+   "load": 200.0,
+   "width": 30.0
+  }
+ },
+ "bolted": null,
+ "requests_left": 29,
+ "engine_version": "0.1.0",
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000001"
+}

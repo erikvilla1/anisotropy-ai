@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { answeredAsk, asksOf, asksWhy, boltedEmpty, boltedNext, boltedTitle, BOLTED_EXAMPLES, BOLTED_START, factorOpen, keptBolted, sameBolted, type BoltedAsks, type BoltedTable, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
+import type { DirectAnswer } from "@/lib/direct-answer";
 import { takeHandoff } from "@/lib/handoff";
 import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
-import { approveBoltedPlan, askBoltedPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo } from "@/lib/studio-api";
+import { approveBoltedPlan, askBoltedPlan, askDirect, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
 import { BoltedAnswerCard, BoltedExtraCard } from "./bolted-answer-card";
 import { KeptEntryView, useConversation, useKeptTalk, type KeptWordsEntry } from "./conversation";
+import { DirectCard } from "./direct-card";
 import { Doing, explained, NotInAnswer } from "./talk-parts";
 import { useNewest } from "./use-newest";
 
@@ -22,6 +24,8 @@ type Entry =
   | { id: number; role: "ask"; ask: string; text: string; read: string[]; missing: string[] }
   /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo; `uncounted`: what of the message it does not count */
   | { id: number; role: "answer"; worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; uncounted?: Uncounted; compared: BoltedWorkedOut[]; read: string[]; before: BoltedTable | null; left: UnreadLine[] }
+  /** answered by the solvers with nothing planned (ADR-0248); `ask`: the message, where the answer to this completes it */
+  | { id: number; role: "direct"; answer: DirectAnswer; ask: string | null }
   | KeptWordsEntry;
 type NewEntry = Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never;
 
@@ -41,7 +45,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
   const composer = useRef<HTMLTextAreaElement>(null);
   const nextId = () => { next.current += 1; return next.current; };
   const add = useCallback((...made: NewEntry[]) => setEntries((list) => [...list, ...made.map((e) => ({ ...e, id: nextId() }) as Entry)]), []);
-  const talk = useKeptTalk<Entry>("bolted", entries, setEntries, { nextId, restore: (e) => (["user", "said", "ask", "answer"].includes(e.role) ? e : null) });
+  const talk = useKeptTalk<Entry>("bolted", entries, setEntries, { nextId, restore: (e) => (["user", "said", "ask", "answer", "direct"].includes(e.role) ? e : null) });
 
   const read = useRef(false), wasOpen = useRef<Uncounted>(false); // what the conversation read back left out
   useEffect(() => {
@@ -87,14 +91,15 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
     if (typed === undefined || typed === input) setInput("");
     add({ role: "user", text: message });
     const last = entries.at(-1);
-    if (asksWhy(message, stands !== undefined) && last?.role !== "ask") {
+    if (asksWhy(message, stands !== undefined) && last?.role !== "ask" && !(last?.role === "direct" && last.ask)) {
       setDoing({ done: [], now: "Finding why" });
       const prose = await explained(apiBaseUrl, message, "repair");
       setDoing(null);
       if (prose) { add({ role: "said", title: "", lines: [...prose.lines, ...(prose.from ? [prose.from] : [])] }); return; }
     }
     if (!apiBaseUrl || !model?.proposes) { add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true }); return; }
-    const whole = last?.role === "ask" ? answeredAsk(last.ask, last.missing, message) : message;
+    const whole = last?.role === "ask" ? answeredAsk(last.ask, last.missing, message)
+      : last?.role === "direct" && last.ask ? answeredAsk(last.ask, [], message) : message;
     await work(whole.length > MAX_MESSAGE ? message : whole);
   }
 
@@ -102,6 +107,8 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
     setDoing({ done: [], now: "Reading your message" });
     const failed = (title: string, error: unknown, otherwise: string) => add({ role: "said", title, lines: [error instanceof StudioError ? error.message : otherwise], wrong: true });
     try {
+      const answer = model?.direct_answers && boltedEmpty(table) ? await askDirect(apiBaseUrl, ask) : null;
+      if (answer) { if (answer.bolted) setTable(answer.bolted as BoltedTable); add({ role: "direct", answer, ask: answer.asks.length ? ask : null }); return; }
       const plan = await askBoltedPlan(apiBaseUrl, ask, table);
       const lines = plan.steps.filter((s) => s.tool === "describe").map((s) => s.line);
       if (plan.state === "question") { add({ role: "ask", ask, text: customerText(plan.question) ?? "Which part of the joint do you mean?", read: lines, missing: [] }); return; }
@@ -115,8 +122,8 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
       setDoing({ done: ["Read the joint"], now: "Working it by hand" });
       const said = await approveBoltedPlan(apiBaseUrl, plan.id, table, plan.base);
       if (!said.report) { add({ role: "ask", ask, text: said.question ?? "Which values does the joint have?", read: lines, missing: said.missing }); return; }
-      const answer = plan.steps.filter((s) => s.tool === "answer"), asked = answer.map((s) => asksOf((s.change as { asks?: unknown } | null)?.asks));
-      const questions = answer.map((s) => String((s.change as { question?: unknown } | null)?.question ?? s.quote ?? ""));
+      const steps = plan.steps.filter((s) => s.tool === "answer"), asked = steps.map((s) => asksOf((s.change as { asks?: unknown } | null)?.asks));
+      const questions = steps.map((s) => String((s.change as { question?: unknown } | null)?.question ?? s.quote ?? ""));
       const compared = Object.values(said.compared), changed = !sameBolted(table, said.bolted);
       const asks: BoltedAsks[] = asked.length ? asked : compared.some((c) => c.kind === "design") ? ["failure"] : compared.length ? [] : ["whole"];
       const uncounted = factorOpen(plan.unread, plan.steps, open, (table.safety as { factor?: number } | undefined)?.factor);
@@ -153,7 +160,8 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
                 <div>
                   {e.role === "ask" ? (
                     <div className="ac-ask" data-testid="bolted-asks"><p data-testid="plan-question">{keepUnits(e.text)}</p>{e.read.length ? <ul data-testid="plan-read">{e.read.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul> : null}</div>
-                  ) : e.role === "said" ? (
+                  ) : e.role === "direct" ? <DirectCard answer={e.answer} />
+                  : e.role === "said" ? (
                     <>{e.title ? <h4>{e.title}</h4> : null}{e.lines.map((line) => <p key={line} className={e.wrong ? "chat-problem" : undefined}>{keepUnits(line)}</p>)}<Unread lines={e.unread ?? []} /></>
                   ) : (
                     <>
@@ -178,7 +186,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
         {chips.length ? <div className="ac-next" data-testid="bolted-next">{chips.map((c) => <button type="button" key={c.asks} onClick={() => askStanding(c.say, c.asks)}>{c.say}</button>)}</div> : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <textarea ref={composer} aria-label="Message the bolted joint assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder={last?.role === "ask" ? "Your answer" : boltedEmpty(table) ? "State the joint or the patch" : "Ask, or say what to change"}
+            placeholder={last?.role === "ask" || last?.role === "direct" && last.ask ? "Your answer" : boltedEmpty(table) ? "State the joint or the patch" : "Ask, or say what to change"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
           <div className="composer-footer">
             <span className="chat-note">Every number is worked by our solver</span>
