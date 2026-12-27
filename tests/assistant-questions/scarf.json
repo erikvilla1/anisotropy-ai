@@ -12,6 +12,7 @@
   "engine/src/anisotropy_engine/scarf_description.py",
   "api/src/anisotropy_api/scarf_planner.py",
   "api/src/anisotropy_api/scarf_factor.py",
+  "api/src/anisotropy_api/scarf_sides.py",
   "api/specialists/planners/scarf/specialist.md"
  ],
  "questions": [
@@ -275,6 +276,25 @@
      ]
     },
     "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin, the slope 24 and the adhesive's four values, in which the skin's strength is worked down to 85 %, 459 MPa, and the adhesive's strength stays 36 MPa. 540 MPa used as it stands is wrong. No factor of safety is stated. Then an answer whose asks is strength."
+   }
+  },
+  {
+   "ask": "the patch prepreg is thinner than we thought, 0.11 mm a ply. does that change what it carries?",
+   "kind": "change",
+   "style": "loose",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a value said of one side, ADR-0243 amendment 7, 2026-12-27",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the ply thickness, 0.11 mm, of the patch alone: never of the laminate and never of both. Then an answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
    }
   }
  ]

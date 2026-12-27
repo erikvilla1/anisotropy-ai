@@ -154,3 +154,13 @@ def test_a_word_nobody_listed_does_not_hide_the_side(word):
             continue
         message = " ".join([*words[:at], word, *words[at:]]) + "."
         assert checked(message, [("both.thickness", "4", "mm")], HELD).asking, message
+
+
+def test_a_name_the_scarf_has_stands_for_its_side_in_a_later_message():
+    message = "Two plates meet in a scarf of 20 to 1. The titanium is 3 mm, 110 GPa and 900 MPa and the carbon is 3 mm, 60 GPa and 600 MPa. The adhesive is 0.15 mm thick, 800 MPa in shear modulus, 35 MPa in shear strength, with a plastic strain of 0.4."
+    joint = [("laminate.name", "titanium", ""), ("patch.name", "carbon", ""), ("laminate.thickness", "3", "mm"), ("laminate.modulus", "110", "GPa"), ("laminate.tension_strength", "900", "MPa"), ("patch.thickness", "3", "mm"),
+             ("patch.modulus", "60", "GPa"), ("patch.tension_strength", "600", "MPa"), ("scarf.slope", "20", ""), *((e["path"], e["value"], e["unit"]) for e in ALIKE_VALUES if e["path"].startswith("adhesive"))]
+    table = sp.worked({}, checked(message, joint, {}, True).steps)["table"]
+    for words in ("The carbon is now 700 MPa.", "The carbon plate is now 700 MPa."):
+        assert checked(words, [("patch.tension_strength", "700", "MPa")], table).ok
+        assert checked(words, [("laminate.tension_strength", "700", "MPa")], table).asking and checked(words, [("both.tension_strength", "700", "MPa")], table).asking
