@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize, FACTOR_MISSED } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize, FACTOR_MISSED, boltedMethod, TAKEN_FOR_GRANTED } from "../lib/bolted";
 import { improveView } from "../lib/improve";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -466,4 +466,10 @@ test("each modulus is listed in its own unit, and a strength in the strengths', 
   }
   assert.equal(listed("US")["Bolts: modulus"], "29 Msi"); // was "29 ksi", a thousandth of it
   assert.equal(listed("US")["Bolts: shear strength"], "95 ksi");
+});
+
+test("every bolted answer says what it takes for granted, so a wording that is missed is never silent", () => {
+  const views = [DESIGN.report!, FORCE.report!].map(boltedMethod);
+  for (const said of views) for (const words of ["straight rows, not staggered", "plain shank, not their thread", "round holes", "plates that touch", "one steady load"]) assert.ok(said.includes(words), words);
+  assert.equal(bannedIn(TAKEN_FOR_GRANTED).length, 0);
 });
