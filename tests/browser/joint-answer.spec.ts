@@ -95,6 +95,7 @@ test("a joint stated in the conversation: a value left out is asked for, then th
   expect(sent.asked[1].ask).toMatch(/0\.2 mm$/);
   await expect(chat.getByTestId("plan-approve")).toHaveCount(0);
   expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(TALK.stated)}, at both ends of the overlap`);
+  await expect(card).toContainText("A safety factor in your message is counted only where the answer names it");
   await expect(card).toContainText(`its elastic limit is ${shown(TALK.stated.approved.report.adhesives[0].elastic_limit_load)}`);
   await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
   await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);
@@ -490,4 +491,19 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   await expect(chat.getByTestId("improve-card")).toContainText("helps most");
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("adhesives compared by their stiffness are said to share the strength the joint already had (ADR-0144 amendment 42)", async ({ page }) => {
+  const swapped = JSON.parse(JSON.stringify(TALK.compared).replaceAll('"steps.all.length"', '"adhesives.1.shear_modulus"')) as Turn;
+  await play(page, [TALK.stated, swapped]);
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  await expect(page.getByTestId("joint-card")).toHaveCount(1);
+  await expect(page.getByTestId("old-values-warning")).toHaveCount(0);
+  await say(page, "Compare three adhesives by their shear modulus");
+  await expect(page.getByTestId("joint-compare")).toHaveCount(1);
+  const warning = page.getByTestId("old-values-warning");
+  await expect(warning).toContainText("This comparison varies adhesive 1, but uses the shear strength");
+  expect(bannedIn(await warning.innerText())).toEqual([]);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });

@@ -325,8 +325,9 @@ export function PartChat() {
       if (designStep.state !== "planned") return;
       try {
         if (!designStep.design) throw new StudioError("The plan does not say what to design. Plan it again.");
+        const withoutDamage = !!live.current.damaged;
         const job = await startDesign(approved.setup, designStep.design);
-        updateFlow(id, (f) => ({ ...f, design: job }));
+        updateFlow(id, (f) => ({ ...f, design: job, withoutDamage }));
       } catch (error) {
         updateFlow(id, (f) => ({ ...f, designProblem: error instanceof StudioError ? error.message : "The design could not be started. Try again." }));
       }
@@ -338,8 +339,9 @@ export function PartChat() {
       if (repairStep.state !== "planned") return;
       try {
         if (!repairStep.repair) throw new StudioError("The plan does not say what to repair. Plan it again.");
+        const withoutDamage = !!live.current.damaged;
         const job = await startRepair(approved.setup, repairStep.repair);
-        updateFlow(id, (f) => ({ ...f, repair: job }));
+        updateFlow(id, (f) => ({ ...f, repair: job, withoutDamage }));
       } catch (error) {
         updateFlow(id, (f) => ({ ...f, repairProblem: error instanceof StudioError ? error.message : "The repair could not be started. Try again." }));
       }
@@ -369,8 +371,9 @@ export function PartChat() {
       // a progressive step solves it with the analysis, the law and the fracture energies the server wrote (ADR-0171 amendment 31)
       const solved = solveStep.analysis === "buckling" ? { ...approved.setup, analysis: "buckling", modes: BUCKLING_MODES }
         : solveStep.analysis === "progressive" && solveStep.progressive ? { ...approved.setup, ...solveStep.progressive.setup } : approved.setup;
+      const withoutDamage = !!live.current.damaged;
       const job = await startSolve(solved, solveStep.mesh_study === true, solveStep.sweep, solveStep.progressive?.shown_in ?? null);
-      updateFlow(id, (f) => ({ ...f, solve: job }));
+      updateFlow(id, (f) => ({ ...f, solve: job, withoutDamage }));
     } catch (error) {
       updateFlow(id, (f) => ({ ...f, solveProblem: error instanceof StudioError ? error.message : "The solve could not be started. Try again." }));
     }

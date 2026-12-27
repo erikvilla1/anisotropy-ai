@@ -4,13 +4,14 @@
  * the bond); the page follows a wing's check, starts and follows a repair's plies' run (amendment 8), gives each answer, and reports them. Each step's state is read from the plan the approval
  * answered, the check as last read and the answers given. Pure, so `tests/plan-kinds.test.ts` holds it.
  */
+import type { KeptValue } from "./old-values";
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
 import type { StepView } from "./plan-steps";
 import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readWingAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
-import { kindOf, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
+import { kindOf, middleBreakWords, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
 import type { RepairWorked } from "./repair-card";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
@@ -105,6 +106,10 @@ export type KindFlow = {
   runs: PlanRun[];
   check: WingFeCheck | null;
   left: string | null;
+  /** the strengths of an earlier material that the joint or the repair it left still holds (`keptAfter`) */
+  kept?: KeptValue[];
+  /** the run started for the plan left out the damage the part had (ADR-0237 amendment 1) */
+  withoutDamage?: boolean;
   answers: Record<number, PlanAnswer>;
   reported: Record<number, StepState>;
   /** a part's solve the page started for the plan, as last read, or the words of one it could not start (ADR-0172) */
@@ -190,7 +195,7 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (p.pliesProblem) { state = "failed"; note = p.pliesProblem; }
       else if (!job) { state = "planned"; note = null; }
       else if (job.state === "queued" || job.state === "running") { state = "running"; note = pliesProgress(job); }
-      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}. Not the repair's strength.`; }
+      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}.${middleBreakWords(job.report).replace(/^(?=.)/, " ")} Not the repair's strength.`; }
       else if (job.state === "done") { state = "failed"; note = "The run ended, but its answer could not be read. Carry the repair again from the page."; }
       else { state = "failed"; note = job.message ?? "The run ended without an answer. Carry the repair again from the page."; }
     } else if (p.approved && !ENDED.has(step.state) && JOINT_PAGE_RUNS.has(step.tool) && plan.kind === "joint") {
