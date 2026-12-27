@@ -4,7 +4,7 @@
  * never given for another load without saying so. Pure, so `tests/repair-level.test.ts` holds it. */
 import { readable } from "./factor-words";
 import { askedOf, notJudged, otherLoading, YES_NO } from "./asked-of";
-import { askedLevel, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
+import { levelNamed, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
 import { FRAMED } from "./load-change";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
@@ -246,7 +246,7 @@ const multipliedOut = (text: string): string => text.replace(new RegExp(MULTIPLI
 const GOES_ON = /^\s*(?:(?:and|or|but|then)\s+)?(?:times|plus|minus|more|less|multiplied|divided|increased|raised|with|on\s+top|again|[x×*/+])(?![a-z])/i;
 function besideLoad(read: string): string[] {
   const clauses = read.split(/[,;]\s+/).reduce<string[]>((all, clause) => (all.length && GOES_ON.test(clause) ? [...all.slice(0, -1), `${all.at(-1)}, ${clause}`] : [...all, clause]), []);
-  return clauses.flatMap((clause) => { const level = askedLevel(clause); return loadsOf(level, clause).some((q) => q.dimension === "running load") ? unusedIn(clause, level) : []; });
+  return clauses.flatMap((clause) => { const level = levelNamed(clause); return loadsOf(level, clause).some((q) => q.dimension === "running load") ? unusedIn(clause, level) : []; });
 }
 
 const SENSE = /\b(?:a\s+)?(?:push|pull)\s+of\s+(?=[-−]?\s*\d)|\s+(?:in|under)\s+(?:compression|tension)\b|\b(?:in|under)\s+(?:a\s+)?(?:push|pull)\b/gi;
@@ -281,13 +281,13 @@ function sayings(before: readonly string[], held: RepairHeld, counts?: number): 
   const all = before.map((message) => readable(message).replace(MEANT_BEHIND, ", ").split(SENTENCES).flatMap((written) => {
     const text = written.trim();
     if (!text || ((/\?$/.test(text) || ASKS.test(text)) && !SUPPOSES.test(text))) return [];
-    const read = multipliedOut(withUnits(withoutFactor(text), unit)), level = askedLevel(read);
+    const read = multipliedOut(withUnits(withoutFactor(text), unit)), level = levelNamed(read);
     const only = level.words !== null && level.times === 1 && level.unread === null && !loadsOf(level, read).length; // "the limit load" names a load and no level
     return only || !read ? [] : [{ read, written: text }];
   }));
   // the load the repair is solved at was stated last: a load of an older description, change or supposition is no longer meant
-  const own = ownLoads(held, counts), last = all.findLastIndex((message) => message.some(({ read }) => { const loads = loadsOf(askedLevel(read), read); return loads.length > 0 && own(loads) === true; }));
-  return all.map((message, i) => (i >= last ? message : message.filter(({ read }) => REQUIRES.test(read) || !loadsOf(askedLevel(read), read).length)));
+  const own = ownLoads(held, counts), last = all.findLastIndex((message) => message.some(({ read }) => { const loads = loadsOf(levelNamed(read), read); return loads.length > 0 && own(loads) === true; }));
+  return all.map((message, i) => (i >= last ? message : message.filter(({ read }) => REQUIRES.test(read) || !loadsOf(levelNamed(read), read).length)));
 }
 /** "The load must be 200 N/mm. Times 3, I mean": the multiple belongs to the sentence before it. */
 const MEANT_BEHIND = /[?.!]\s+(?=(?:times|multiplied\s+by|doubled|tripled|quadrupled|halved)\b)/gi;
@@ -314,9 +314,9 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   if (share !== null) return worded({ plain: null, times: 1, named: null, problem: notALoad(share) }, null, []);
   const spelled = IN_WORDS.exec(asked);
   if (spelled) return worded({ plain: null, times: 1, named: null, problem: notALoad(spelled[0].trim()) }, null, []);
-  const own = against(askedLevel(asked), asked, held, ofTheFactor(question)) ?? (topic === "plystress" ? null : bareAt(asked, held, "load" in ask && ask.load !== undefined));
+  const own = against(levelNamed(asked), asked, held, ofTheFactor(question)) ?? (topic === "plystress" ? null : bareAt(asked, held, "load" in ask && ask.load !== undefined));
   if (own?.sum) { // of the load stated, unless the talk has named another since
-    const others = before.flatMap((message) => loadsOf(askedLevel(withUnits(withoutFactor(message), report.units.force)), message)), told = others.at(-1);
+    const others = before.flatMap((message) => loadsOf(levelNamed(withUnits(withoutFactor(message), report.units.force)), message)), told = others.at(-1);
     if (told && (told.dimension !== "running load" || !same(loadIn(told.value, told.unit, report.units.force) ?? NaN, Math.abs(report.lap.load!))))
       return worded({ plain: null, times: 1, named: null, problem: `More or less than which load: the ${shown(report.lap.load!)} ${force} stated, or ${told.words}? Give the load asked for as one number, in ${force}.` }, null, []);
   }
@@ -325,9 +325,9 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   if (unread && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `Which load do you mean by “${unread[0]}”? Give it in figures, such as 2.5 times the load.` }, null, []);
   const loose = topic !== null && saidFactor(question) !== "named" && !quantitiesIn(asked).length ? numbersLeft(levelInFigures(asked), [], "load").map((n) => n.text).filter((n) => YES_NO.test(asked) || (SCALED.test(n) && PULLED.test(asked))) : [];
   if (loose.length && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `${loose.map((n) => `“${n}”`).join(" and ")} ${loose.length > 1 ? "are" : "is"} not used. Give a load as one number with its unit, such as “200 ${force}”.` }, null, []);
-  const said = sayings(before, held, counts), found = statedLevels(asked, said.map((message) => message.map((s) => s.read).join(" ")).filter(Boolean), ownLoads(held, counts)).filter((s) => s.earlier);
+  const said = sayings(before, held, counts), found = statedLevels(asked, said.map((message) => message.map((s) => s.read).join(" ")).filter(Boolean), ownLoads(held, counts), true).filter((s) => s.earlier);
   // the newest load said, with a number beside it that was not used, is no load known: said so, whatever load is solved
-  const newest = said.flat().findLast(({ read }) => loadsOf(askedLevel(read), read).some((q) => q.dimension === "running load")), left = newest ? besideLoad(newest.read) : [];
+  const newest = said.flat().findLast(({ read }) => loadsOf(levelNamed(read), read).some((q) => q.dimension === "running load")), left = newest ? besideLoad(newest.read) : [];
   const shared = newest ? shareOfLoad(newest.written) : null;
   if (newest && (left.length || shared !== null)) {
     const words = newest.written.replace(/\s+/g, " ").replace(/[.!?;,\s]+$/, "");
@@ -342,7 +342,7 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   });
   // a multiple said before the load was set is of the load before it ("say the load is doubled", then "set the load to 200 N/mm"): it is told
   // back and not multiplied into the new one, which may well hold it already
-  const solvedAt = ownLoads(held, counts), set = said.findLastIndex((message) => message.some(({ read, written }) => { const loads = loadsOf(askedLevel(read), read); return SETS_LOAD.test(written) && loads.length > 0 && solvedAt(loads) === true; }));
+  const solvedAt = ownLoads(held, counts), set = said.findLastIndex((message) => message.some(({ read, written }) => { const loads = loadsOf(levelNamed(read), read); return SETS_LOAD.test(written) && loads.length > 0 && solvedAt(loads) === true; }));
   const older = (s: Stated, i: number): boolean => !s.load && !s.level?.quantities.length && said.findLastIndex((message) => message.some(({ read }) => read.replace(/\s+/g, " ").includes(found[i].words.replace(/^…|…$/g, "")))) < set;
   const read = told.map((s, i) => worded((s.level && !older(s, i) && against(s.level, found[i].words, held)) || { plain: null, times: 1, named: null, problem: null }, s, []));
   const at = read.reduce((a, b) => (Math.abs(b.load ?? 0) > Math.abs(a.load ?? 0) ? b : a)); // of two, the larger is judged and the other named
