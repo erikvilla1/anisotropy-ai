@@ -17,7 +17,7 @@ import { askedLevel, askForNumber } from "./asked-level";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
-import { loadIn, loadsSpelled, MORE_BEHIND, notALoad, OTHER_UNIT, shareAfter, sharedBefore, unfinished } from "./repair-load";
+import { loadIn, loadsSpelled, MORE_BEHIND, notALoad, OTHER_UNIT, shareAfter, sharedBefore, unfinished, unitApart } from "./repair-load";
 import { asksChangeToTry } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { repairWorking, type ShownWorking } from "./model-working";
@@ -482,7 +482,9 @@ function unitLost(message: string, { value, unit }: { value: number; unit?: stri
     if (more === null) bare = true;
     else if (more !== undefined) unknown ??= whole(text.slice(v.at, end + more.length).replace(/\.$/, ""));
   }
-  return bare ? null : unknown;
+  if (!bare) return unknown;
+  const apart = unit === undefined ? unitApart(text) : null; // "set the load to 150, units: kN"
+  return apart !== null && !/^(?:n\s*(?:\/|per)\s*mm|lbf?\s*(?:\/|per)\s*in)$/i.test(apart) ? `${value} ${apart}` : null;
 }
 /** A number a sweep or a question is asked at whose unit is no load per width, "at 2 N/mm/mm", which the reading left out; null where none is. */
 function leftOut(message: string, ask: RepairAsk): string | null {
