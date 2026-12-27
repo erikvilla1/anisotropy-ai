@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from anisotropy_api import coupon_chosen, coupon_run_lists, planner, setup_tools
+from anisotropy_api import coupon_chosen, coupon_run_lists, planner
 from test_planner import COUPON, PLATE, PULLED, plan, step
 
 
