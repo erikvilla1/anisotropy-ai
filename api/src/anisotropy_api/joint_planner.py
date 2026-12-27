@@ -667,10 +667,12 @@ _OVER = re.compile(_BESIDE_CHANGE + r"(?:higher|more|above|over|hotter|warmer|up
 # what is done at the cure or said of it, and not the cured joint, which has its temperatures in use as well
 _CURE = re.compile(r"\b(?:cures?|curing|stress[\s-]free|(?:cured|bond(?:ed|ing)?|glued)\b(?!\s+(?:\w+\s+){0,2}(?:joints?|laps?|plates?|patch|repair|assembly|parts?|doublers?|straps?|specimens?|coupons?|area|length)\b))\b(?<!after curing)(?<!once cured)", re.I)
 _SERVICE = re.compile(r"\b(?:services?|works?|working|operat\w+|used?|in\s+use|uses|using|runs?|running|flies|flight|room|ambient|loaded)\b", re.I)
-_WHICH_CHANGE = re.compile(r"\b(?:cold|cool|warm|heat|hott)\w*", re.I)
 _CHANGE_TOLD = "asked, the engineer says that the joint is"
-CHANGE_ASKED = "Is the joint colder or warmer in use than when it was bonded?"
-_IN_USE = re.compile(r"\b(cold\w*|cool\w*|lower|below)\b|\b(warm\w*|hot\w*|heat\w*|higher|above)\b", re.I)
+CHANGE_ASKED = 'Is the joint colder or warmer in use than when it was bonded? Answer "colder" or "warmer".'
+_DEGREES_OF = r"\d+(?:\.\d+)?(?: ?(?:°|deg(?:rees?)?\.?)? ?(?:c|f|k|celsius|fahrenheit|kelvin)?)"
+# the whole of an answer, and nothing beside it: "Colder.", "No, it is warmer in use.", "60 °C colder", "-60 °C" (amendment 48)
+_CHANGE_ANSWER = re.compile(rf"(?:yes\W+|no[,.;] ?)?(?:(?:it|the (?:bonded |cured )?joint)(?:'s| is| will be) )?(?:(?P<size>{_DEGREES_OF}) )?(?:(?P<cold>colder|cooler)|warmer|hotter)(?: by (?P<by>{_DEGREES_OF}))?(?: in (?:use|service))?(?: than when (?:it was )?bonded)?")
+_SIGNED_CHANGE = re.compile(rf"(?:(?:it is|it's|the change is) )?(?P<sign>[-+]) ?(?P<size>{_DEGREES_OF})")
 
 
 def _side_told(value: Any, sentence: str) -> str | None:
@@ -736,17 +738,24 @@ def _degree_unit(value: Any, unit: str | None, kind: str, sentence: str) -> tupl
     return named, None
 
 
-def _change_told() -> str | None:
-    """What the engineer, asked whether the joint is colder or warmer in use, has said; None where not asked or not plain ("the cure was colder")."""
-    answer = joint_words.told(_WHICH_CHANGE)
-    ways = {bool(found[1]) for found in _IN_USE.finditer(answer)}
-    return None if len(ways) != 1 or _CURE.search(answer) or re.search(r"\bnot\b|n['’]t\b", answer, re.I) else "cooled" if ways.pop() else "heated"
+def _change_told(value: Any) -> str | None:
+    """What the engineer, asked whether the joint is colder or warmer in use, has answered of this change: "cooled", "heated", or "unread" where the text is no
+    answer to that question or writes another size, so it is asked again; None where it was not asked."""
+    if not (answer := joint_words.answer_text(joint_words.told(CHANGE_ASKED))):
+        return None
+    found, signed = _CHANGE_ANSWER.fullmatch(answer), _SIGNED_CHANGE.fullmatch(answer)
+    sizes = [size for size in ((found["size"], found["by"]) if found else (signed["size"],) if signed else ()) if size]
+    if not (found or signed) or any(float(re.match(r"[\d.]+", size)[0]) != abs(value) for size in sizes):
+        return "unread"
+    return "cooled" if (found["cold"] if found else signed["sign"] == "-") else "heated"
 
 
 def _cooling(value: Any, sentence: str) -> str | None:
     """Why the sign of a temperature change is not taken: the sentence only cools the joint and the step heats it, or the other way round, or its words compare
     two temperatures and leave open which is the cure's. The engineer is asked, and neither sign is offered to the plan in place of the other (amendment 48)."""
-    if said := _change_told():
+    if (said := _change_told(value)) == "unread":
+        return f"the engineer's words after the question are no answer to it, so ask again: {CHANGE_ASKED}"
+    if said:
         return None if (value < 0) == (said == "cooled") else f"{_CHANGE_TOLD} {'colder' if said == 'cooled' else 'warmer'} in use, so its change is {'negative' if said == 'cooled' else 'positive'}: {-value:g}, not {value:g}"
     side = _side_told(value, sentence)
     if side == "unclear":
@@ -1376,7 +1385,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
             against = joint_words.misread(entries, sentence, whole, joint, sense) or [
                 doubt for doubt in (joint_words.rare_values(entries, sentence, whole, joint), joint_words.material_unclear(entries, sentence, whole, joint)) if doubt]
             reasons, out.asking = [reason for reason, _ in against], against[0][1] if against else out.asking
-            if any(ask == joint_words.SENSE_ASKED for _, ask in against) and sense != "push" and not joint_words.sense_told():  # a plan that says push and writes its size alone only owes the sign
+            if any(ask == joint_words.SENSE_ASKED for _, ask in against) and (sense != "push" and not joint_words.sense_told() or joint_words.sense_told() == "unread"):  # a plan that says push and writes its size alone only owes the sign
                 out.asking, out.ask_now = joint_words.SENSE_ASKED, True
         elif any(CHANGE_ASKED in reason or _CHANGE_TOLD in reason for reason in reasons):
             out.asking, out.ask_now = CHANGE_ASKED, any(CHANGE_ASKED in reason for reason in reasons)

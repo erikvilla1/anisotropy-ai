@@ -236,3 +236,10 @@ test("over a range the loads have the bending in them, at the values the table s
   const flat = changed(BENT.range.found, (found) => { found.against!.bending = { loads: "flat", why: ["temperature"], peel: null, free_length: null }; });
   assert.match(jointCasesView({ ask: BENT.range.ask, found: flat }).lead, /, with the bond held flat$/);
 });
+
+test("over a range led by the largest shear stress, the loads the joint fails at are still in the load's unit", () => {
+  const said = words(jointCasesView({ ...BENT.range, ask: { ...BENT.range.ask, asks: "peak" } }));
+  const line = said.match(/[^.]*is expected to fail from[^.]*\.\d[^.]*\.\d[^.]*\./)?.[0] ?? "";
+  assert.match(line, /from [\d.,]+ N\/mm at .* to [\d.,]+ N\/mm at /, said);
+  assert.doesNotMatch(line, /MPa/);
+});

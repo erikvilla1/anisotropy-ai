@@ -93,7 +93,7 @@ export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adhere
       ...(d.ledge !== null || d.drop !== null || d.longest !== null ? [`It keeps to ${listed([...(d.ledge === null ? [] : [`at least ${size(d.ledge)} past the damage`]), ...(d.drop === null ? [] : [`more than ${size(d.drop)} for each ply dropped`]), ...(d.longest === null ? [] : [`no more than ${size(d.longest)} in all`])])}.`] : []),
       ...(d.by_transfer.length ? [`No rule for the ${listed(d.by_transfer.map((key) => (key === "ledge" ? (patch ? "length past the damage" : "overlap") : "ply drops")))} was given, so it is set by the joint's own transfer length, 1/λ, over which the adhesive hands the load across.`] : []),
       ...(d.ply_aside ? ["Each laminate is worked by its own modulus and strength along the load, not by its ply's."] : []),
-      `It is ${d.aim === "lightest" && need?.any ? "the lightest that carries the load" : "the one with the least material among those within 5 % of the strongest"}, of ${d.worked} worked.`,
+      `It is ${d.aim === "lightest" && need?.any ? `the lightest that carries the load${flat}` : "the one with the least material among those within 5 % of the strongest"}, of ${d.worked} worked.`,
       PATCH_LEAVES_OUT],
     method: `Hand calculation · shear lag · each ${patch ? "patch" : "overlap"} worked on its own · peel not included`,
     graph: several.length ? { title: "Load by number of plies", note: force, unit: force, across: "plies", limit: need ? { value: need.load, label: `asked for, ${shown(need.load)}` } : null,

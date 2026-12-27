@@ -123,7 +123,7 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
         return {"result": load, "first": first}
 
     load, first, fails = _strength(with_bending(own) if bent else own, names)
-    if goal == "peak" and (table.get("applied") or {}).get("load") is None:
+    if goal == "peak" and not {"load", "shear"} & (table.get("applied") or {}).keys():
         raise MissingValues("The largest shear stress needs a load", ["the load"], table)
     if goal == "peak" and peak_of(own) is None:
         raise ValueError("The adhesive fails before the load stated, so it has no largest shear stress there to lower. Ask what would raise the load the joint fails at")

@@ -51,6 +51,8 @@ def test_the_load_is_what_fails_first_and_the_peak_is_lowered_by_the_same_inputs
     rows = {row["path"]: row for row in found["rows"]}
     assert rows["load_in.thickness"]["options"][1]["result"] == pytest.approx(180) and rows["adhesives.1.thickness"]["matters"] == "little"
     peak = improve_joint(PUSHED, "peak")
+    sheared = improve_joint({**PUSHED, "adherends": {side: {**row, "shear_modulus": 26000} for side, row in PUSHED["adherends"].items()}, "applied": {"shear": 100.0}}, "peak")
+    assert sheared["present"] > 0 and any(row["best"] for row in sheared["rows"]), "a load in the joint's plane is a load"
     at = {row["path"]: [option["result"] for option in row["options"]] for row in peak["rows"]}
     assert peak["present"] == pytest.approx(100 * 32 / limit(30, 4e5, 2.1e5, 900, 0.2, 32)) and at["adhesives.1.thickness"][1] == pytest.approx(100 * 32 / limit(30, 4e5, 2.1e5, 900, 0.3, 32))
     assert "adhesives.1.shear_strength" not in at
