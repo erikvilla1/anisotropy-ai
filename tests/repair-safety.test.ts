@@ -66,6 +66,19 @@ test("a factor stated in another sentence of the message is the question's, in t
   assert.ok(repairPlanAnswer(question, CARRIED).more.some((line) => line.includes(NO_FACTOR)));
 });
 
+test("a question judged at a load is judged at that load times a factor stated in another sentence, and once", () => {
+  const judged = (question: string, message: string, held: RepairHeld = SOLVED) => { const { found } = questionAnswered(question, "number", held, message); assert.ok(isCard(found)); return `${found.heading} | ${found.lines.join(" ")}`; };
+  const elastic = "Is the adhesive still elastic?"; // 100 N/mm stated, and it yields at 237.1 N/mm
+  assert.match(judged(elastic, `The factor of safety is 2. ${elastic}`), /^Yes, by hand: still elastic at 200 N\/mm \| The factor of safety of 2 is in the 200 N\/mm judged here/);
+  assert.match(judged(elastic, `The factor of safety is 3. ${elastic}`), /^No, by hand: past its elastic limit at 300 N\/mm \| The factor of safety of 3 is in the 300 N\/mm/);
+  assert.match(judged("Is the adhesive still elastic at 150 N/mm?", "Use a safety factor of 2. Is the adhesive still elastic at 150 N/mm?"), /^No, .* at 300 N\/mm/);
+  assert.match(judged("Is it strong enough?", "Use a safety factor of 3. Is it strong enough?"), /of 3 is in the 300 N\/mm judged here.* past its elastic limit at 300 N\/mm/);
+  // the plan wrote 100 N/mm for "50 N/mm with a factor of 2": the factor is in it already, stated beside the question or in it
+  for (const question of [elastic, "Is the adhesive still elastic with a factor of safety of 2?"])
+    assert.match(judged(question, `The load is 50 N/mm and the factor of safety is 2. ${question}`), /^Yes, by hand: still elastic at 100 N\/mm \| The factor of safety of 2 is in the 100 N\/mm/);
+  assert.match(judged(elastic, `The load is 100 N/mm, the crease 50 N/mm, and the factor of safety is 3. ${elastic}`), /at 300 N\/mm/);
+});
+
 test("a card that says when the adhesive yields says the factor under it", () => {
   for (const [message, line] of [["", NO_FACTOR], ["The factor of safety is 2.", factorLine(2)]]) {
     const { found } = questionAnswered("", "number", HAND, message);

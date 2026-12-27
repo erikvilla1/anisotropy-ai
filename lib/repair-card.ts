@@ -5,6 +5,7 @@
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
 import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
 import { NO_FACTOR, saidFactor, type SaidFactor } from "./repair-safety";
+import { quantitiesIn, unitOf } from "./asked-level";
 import type { JointForm } from "./joint-card";
 
 /** The solved slice's stresses along the bond, as an answer read from it keeps them. */
@@ -33,10 +34,25 @@ export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, 
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
 export const wholeAnswer = (held: RepairHeld, safety?: SaidFactor): RepairCardAnswer | RepairSaid =>
   cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit", ...(safety !== undefined ? { safety } : {}) }, held, "number", "");
-/** A question read with the factor of safety its message states in another sentence, where the question names none of its own. */
+/** Whether the load the repair holds already has the factor in it: the message states a load that is this one over the factor, and not this one. */
+function inTheLoad(message: string, factor: number, held: RepairHeld): boolean {
+  const load = held.report?.lap.load, size = unitOf(held.report?.units.force ?? "")?.[2];
+  if (load === undefined || size === undefined) return false;
+  const stated = quantitiesIn(message).filter((q) => q.dimension === "running load").map((q) => Math.abs(q.base)), base = Math.abs(load) * size;
+  const states = (value: number) => stated.some((s) => Math.abs(s - value) <= 1e-3 * value);
+  return factor > 1 && states(base / factor) && !states(base);
+}
+/** A question read with the factor of safety its message states in another sentence, where the question names none of its own. One judged at a load
+ * is judged at that load times the factor, once: a load the plan already wrote with the factor in it is not multiplied again. */
 export function askWithin(question: string, message: string, held: RepairHeld): RepairAsk {
-  const ask = readRepairAsk(question, kindOf(held.repair)), safety = saidFactor(message);
-  return safety !== undefined && (ask.route === "repair-result" || ask.route === "repair-reference") && ask.safety === undefined ? { ...ask, safety } : ask;
+  const ask = readRepairAsk(question, kindOf(held.repair));
+  if (ask.route === "repair-reference") return ask.safety === undefined && saidFactor(message) !== undefined ? { ...ask, safety: saidFactor(message) } : ask;
+  if (ask.route !== "repair-result") return ask;
+  const own = ask.safety !== undefined, safety = own ? ask.safety : saidFactor(message);
+  if (safety === undefined) return ask;
+  if (safety === "named" || !["elastic", "verdict"].includes(ask.topic)) return { ...ask, safety };
+  const plain = own ? (ask.times ?? safety) / safety : ask.times ?? 1; // `times` holds the factor the question itself states
+  return { ...ask, safety, times: !ask.load && inTheLoad(message, safety, held) ? plain : plain * safety };
 }
 export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCardAnswer => "asks" in found;
 
