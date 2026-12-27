@@ -241,8 +241,8 @@ test("the record of the factors stated is kept message by message, and none is d
   const ask = "What is the largest load?";
   assert.equal(statedFactors(ask, [ask]), undefined);
   assert.deepEqual(statedFactors(ask, ["The factor of safety is 2.", ask]), { counts: 2, others: [] });
-  assert.deepEqual(statedFactors(ask, ["Use a factor of safety of 1.5.", "Use another factor of safety of 1.5 for the fitting.", ask]), { counts: 1.5, others: [1.5] });
-  assert.deepEqual(statedFactors(ask, ["Use a factor of safety of 1.25.", "Use a second factor of safety of 1.2 for heat.", "Use another FS of 1.5 for the fitting.", ask]), { counts: 1.5, others: [1.25, 1.2] });
+  assert.deepEqual(statedFactors(ask, ["Use a factor of safety of 1.5.", "Use another factor of safety of 1.5 for the fitting.", ask]), { counts: 1.5, others: ["named"] }); // one more factor: how they go together is asked
+  assert.deepEqual(statedFactors(ask, ["Use a factor of safety of 1.25.", "Use a second factor of safety of 1.2 for heat.", "Use another FS of 1.5 for the fitting.", ask]), { counts: 1.2, others: [1.25, "named"] });
   assert.deepEqual(statedFactors(ask, ["The factor of safety is 2.", "With no factor of safety now.", ask]), { others: [2] });
   assert.deepEqual(statedFactors("The largest load with no factor of safety?", ["The factor of safety is 2.", "The largest load with no factor of safety?"]), { others: [2] });
   assert.deepEqual(statedFactors(ask, ["The factor of safety is 2.", "Use a 50 % margin.", ask]), { counts: 2, others: ["named"] });

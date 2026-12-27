@@ -13,7 +13,7 @@ import {
   NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
-import { askedLevel } from "./asked-level";
+import { askedLevel, askForNumber } from "./asked-level";
 import { askedWithoutFactor, factorInFigures, factorLine, recordOf, saidFactor, withFactorLine, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
@@ -78,6 +78,8 @@ export type RepairAsk =
       failed?: boolean; crack?: "fibre" | "matrix"; times?: number; past?: true;
       /** The factor of safety the message states, which `times` holds too, or "named" where it is not read (amendment 14). */
       safety?: FactorSaid;
+      /** What to ask where the multiple named is not read as one number. */
+      unread?: string;
       /** A question of the load the bond or the repair carries that asks it under a push: only a pull is followed (ADR-0141 amendment 11). */
       pushed?: true;
       /** The stress of the plies a question names, the part whose plies they are, and the step a shear is asked in (amendment 7). */
@@ -536,7 +538,7 @@ function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairA
   const named = loadNamed ? { value: loadNamed.value, unit: loadNamed.unit.replace("lbf/in", "lb/in") }
     : level.words !== null ? undefined : written(text).find((v) => v.kind === "load" || (v.kind === null && /\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at))));
   const load = named ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};
-  const times = level.times !== 1 ? { times: level.times } : {};
+  const times = level.unread !== null ? { unread: askForNumber(level)! } : level.times !== 1 ? { times: level.times } : {};
   if (topic === "elastic") return { route: "repair-result", topic, ...load, ...times, ...(PAST.test(text) ? { past: true } : {}) };
   if ((topic === "bond" || topic === "carries") && PUSHED_ASKED.test(text)) return { route: "repair-result", topic, pushed: true };
   if (topic === "bond") {
@@ -913,6 +915,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       if (ask.load?.unit && ask.load.unit !== u.force) {
         return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [`Give the load in ${force} to compare it: the page converts no number.`, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       }
+      if (ask.unread) return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [ask.unread, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       const at = (ask.load?.value ?? lap.load ?? 0) * (ask.times ?? 1), elastic = Math.abs(at) <= limit; // a push is below zero, a limit a size
       return said("result", `${elastic === !ask.past ? "Yes" : "No"}, by hand: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
         reaches,
@@ -971,7 +974,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
         ? "It gives the adhesive's largest shear stress and the load at its elastic limit, once a load is stated."
         : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limitLoad)} ${force}. State a load for the stress it makes.`], { elastic_limit_load: limitLoad }, "repair-loads");
       const limit = answer.elastic_limit_load;
-      const lines: string[] = [];
+      const lines: string[] = ask.unread ? [ask.unread] : [];
       let judged: string | null = null;
       if (limit === undefined) lines.push(`By hand, the largest bondline shear is ${shown(Math.abs(answer.peak_shear.value))} ${stress} under ${shown(lap.load)} ${force}. The adhesive states no shear strength, so no elastic limit load is given.`);
       else {

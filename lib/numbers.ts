@@ -35,3 +35,46 @@ export function readNumber(written: string): number {
   if (/^\d+,\d+(?:e[+-]?\d+)?$/.test(text)) text = text.replace(",", "."); // a decimal comma: thousands are three figures each
   return /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/.test(text) ? Number(text) * scale : NaN;
 }
+
+const ONES: Record<string, number> = Object.fromEntries(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
+  "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"].map((word, i) => [word, i + 1]));
+const TENS: Record<string, number> = Object.fromEntries(["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"].map((word, i) => [word, 10 * i + 20]));
+const SCALES: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6 };
+const PARTS: Record<string, number> = { half: 2, third: 3, quarter: 4, fourth: 4, fifth: 5, sixth: 6, eighth: 8, tenth: 10 };
+const DIGIT = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)";
+const UNDER_HUNDRED = `(?:(?:${Object.keys(TENS).join("|")})(?:[\\s-]+(?:${Object.keys(ONES).slice(0, 9).join("|")}))?|${Object.keys(ONES).sort((a, b) => b.length - a.length).join("|")})`;
+const WHOLE = `(?:(?:an?|${Object.keys(ONES).slice(0, 9).join("|")})\\s+hundred\\s+(?:and\\s+)?${UNDER_HUNDRED}|${UNDER_HUNDRED}|an?(?=\\s+(?:hundred|thousand|million)\\b))`;
+const PART = `(?:(?:an?|one)[\\s-]+half|half(?!\\s+(?:the|of|its)\\b)|(?:an?|one)[\\s-]+(?:third|quarter|fourth|fifth|sixth|eighth|tenth)|(?:two|three|four|five|seven|nine)[\\s-]+(?:thirds|quarters|fourths|fifths|sixths|eighths|tenths)|\\d\\s*\\/\\s*\\d+|[½¼¾⅓⅔⅛⅜⅝⅞])`;
+// never the end of a longer number ("a hundred and fifty", "1.5 and a half") nor the figure of a thing numbered ("ply 2 and half ...")
+const OPENS = "(?<![\\w./,^-])(?<!\\b(?:hundred|thousand|million|point)\\s+(?:and\\s+)?)(?<!\\b(?:steps?|pl(?:y|ies)|layers?|cases?|elements?|holes?|walls?|nodes?|no\\.?|#)\\s*)";
+const SCALE = "(?:\\s+(?:hundred|thousand|million))?(?![\\w/])(?!\\s+(?:hundred|thousand|million)\\b)";
+
+/** The source of a pattern for a whole number and its part, said in words or half in figures: "two and a half", "2 and 3/4", "one-and-a-half". */
+export const MIXED_WORDS_SOURCE = `${OPENS}(?:${WHOLE}|\\d{1,3})(?:\\s*-\\s*and\\s*-\\s*|\\s+and\\s+|\\s*&\\s*)${PART}${SCALE}`;
+/** The source of a pattern for any number said in words: `MIXED_WORDS_SOURCE`, "two point five", "two", "fifty thousand". */
+export const WORDED_SOURCE = `(?:${MIXED_WORDS_SOURCE}|${OPENS}(?:(?:zero|${WHOLE}|\\d+)\\s+)?point\\s+${DIGIT}(?:[\\s-]+${DIGIT})*${SCALE}|${OPENS}${WHOLE}${SCALE})`;
+
+/** The value of a number matched by `MIXED_WORDS_SOURCE` or `WORDED_SOURCE`; NaN where it is not one. */
+export function readWorded(written: string): number {
+  let text = written.trim().toLowerCase(), scale = 1;
+  const scaled = /\s+(hundred|thousand|million)$/.exec(text);
+  if (scaled) { scale = SCALES[scaled[1]]; text = text.slice(0, scaled.index); }
+  const whole = (words: string): number => {
+    const said = words.trim();
+    if (/^\d+$/.test(said)) return Number(said);
+    if (/^an?$/.test(said)) return 1;
+    const hundreds = /^(\w+)\s+hundred\s+(?:and\s+)?(.+)$/.exec(said);
+    if (hundreds) return 100 * whole(hundreds[1]) + whole(hundreds[2]);
+    const [first, second] = said.split(/[\s-]+/);
+    return first in TENS ? TENS[first] + (second ? ONES[second] : 0) : ONES[first] ?? NaN;
+  };
+  const point = /^(?:(.+?)\s+)?point\s+(.+)$/.exec(text);
+  if (point) {
+    const digits = point[2].split(/[\s-]+/).map((d) => (d === "zero" || d === "oh" ? 0 : ONES[d])).join("");
+    return Number(`${!point[1] || point[1] === "zero" ? 0 : whole(point[1])}.${digits}`) * scale;
+  }
+  const mixed = new RegExp(`^(.+)(?:\\s*-\\s*and\\s*-\\s*|\\s+and\\s+|\\s*&\\s*)(${PART})$`).exec(text);
+  if (!mixed) return whole(text) * scale;
+  const part = /^(?:([a-z]+)[\s-]+)?([a-z]+?)s?$/.exec(mixed[2]);
+  return (whole(mixed[1]) + (part ? (part[1] && !/^an?$/.test(part[1]) ? ONES[part[1]] : 1) / PARTS[part[2]] : readNumber(mixed[2]))) * scale;
+}
