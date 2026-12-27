@@ -38,22 +38,20 @@ const OF_A_SETUP = /\b(?:to|and|i|we|you)\s+(?:run|solve|test|model|set\s+up)\b|
 
 /** Ways a ply fails in its own plane named together: "does it fail in tension or shear?" asks of each as "in shear" does. */
 const PAIRED = /\bin\s+(?:either\s+)?(?:tension|compression|shear)\s+or\s+$/i;
-/** "Without the bending", "with bending excluded": the case solved, where the result holds none of it. "Without bending" may ask whether it
- * bends, and is not read. */
-const LEFT_OUT = /^\s+(?:is\s+|being\s+)?(?:excluded|ignored|left\s+out|taken\s+out)\b/i;
-
-/** The words of a loading left out that the result holds none of, for the reader of any other case, to which "without" names one. */
-export const leftOut = (own: string, flat: boolean): RegExp[] => ["bending", "compression", "tension"].filter((name) => outOfIt(name, own, flat) && name !== own).map((name) => new RegExp(String.raw`\bwithout\s+the\s+${name}\b${OF_A_STRESS}`, "gi"));
+/** "Does it hold without the bending?", "does it hold with bending excluded?": the case solved, where the result holds none of it. Read only
+ * where it is the whole question, so that no other case beside it is lost; "without bending" may ask whether it bends, and is not read. */
+const LEFT_OUT = /^\s*(?:(?:and|so|but|then)\s+)?(?:does|do|will|would|is|can|could)\s+(?:it|this|that|the\s+\w+)\s+(?:still\s+)?(?:hold|fail|break|survive|(?:be\s+)?(?:safe|ok|okay|fine|strong\s+enough))\s+(?:without\s+the\s+(bending|compression|tension)|with\s+(?:the\s+)?(bending|compression|tension)\s+(?:excluded|ignored|left\s+out|taken\s+out))\s*[?.!]*\s*$/i;
+/** Whether a question is only of the loading solved, with one the result holds none of left out. */
+export const leavesOut = (text: string, own: string, flat: boolean): boolean => { const said = LEFT_OUT.exec(text), name = (said?.[1] ?? said?.[2])?.toLowerCase(); return !!name && name !== own && outOfIt(name, own, flat); };
 /** The loading a question names that the result was not solved in, or null: `own` is the result's ("tension", "bending"). `flat` says its
  * laminate is symmetric, so that a pull or a push along it bends nothing. */
 export function otherLoading(text: string, own: string, flat = false): string | null {
-  if (OF_A_SETUP.test(text)) return null;
+  if (OF_A_SETUP.test(text) || leavesOut(text, own, flat)) return null;
   for (const kind of KINDS) {
     const said = kind.own.includes(own) ? null : kind.said.exec(text);
     if (!said) continue;
     const before = text.slice(0, said.index), under = /\b(?:under|if|when|while|once|with|during|after)\s+(?:[\w-]+\s+){0,3}$/i.test(before);
     if (kind.name === "buckling") return kind.name;
-    if (outOfIt(kind.name, own, flat) && (/\bwithout\s+the\s+$/i.test(before) || LEFT_OUT.test(text.slice(said.index + said[0].length)))) continue;
     // "does it fail in shear?" asks the way it fails, "does ply 3 hold in shear?" too; "at 16 kN in compression" says the load's own way
     const way = kind.mode && (/\bin\s+(?:pure\s+)?(?:[\w-]+\s+)?$/i.test(before) || PAIRED.test(before));
     if (way && (FAILS.test(text) || ONE_PLY.test(text)) && !/\d\s*[a-z]+\s+in\s+(?:pure\s+)?$/i.test(before) && !/\bfailure\s+(?:load|force)\b/i.test(text)) continue;
