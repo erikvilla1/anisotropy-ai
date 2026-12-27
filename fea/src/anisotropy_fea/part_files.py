@@ -26,15 +26,16 @@ model's assumptions.
   `*Shell Section, composite` lists the plies from side B up, as CalculiX's deck does, each with its angle about that normal. A ply's
   material is `*Elastic, type=LAMINA` with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3, or as the setup's own material
   states them. Nodes held in their own axes
-  (a simply supported edge along no axis of the drawing, `part_solve.held_groups`) take a `*Transform`. The step prints every node's
+  (a simply supported edge along no axis of the drawing, `part_solve.held_groups`) take a `*Transform`, and their loads are written
+  along those axes, as the program reads them (`part_solve.loads_as_read`). The step prints every node's
   displacement and each support's reaction with its total (`*Node Print`, in the global axes), and keeps the standard field output with
   the shells' section forces.
 - Ansys: SHELL281 (S8R's node order, corners then midsides), every element's x axis set by a local coordinate system of its group
   (`ESYS`): x the 0 degree direction, z the normal out of side A, so a layer's angle is the ply's (layers listed from the bottom face up,
   along the element normal). Each ply material is stated by its nine constants by the same rule (EZ = EY, PRYZ = PRXZ = 0, GXZ = GXY,
   GYZ = EY / 3). Nodes held in their own axes have their nodal coordinate systems turned onto a local system (`NROTAT`), so that `D`
-  holds along those axes. The file solves one linear static step, lists each support's reactions and writes `part-ansys-u.txt`: every node's
-  number and its displacement along x, y and z.
+  holds along those axes, and `F` acts along them (`part_solve.loads_as_read`). The file solves one linear static step, lists each
+  support's reactions and writes `part-ansys-u.txt`: every node's number and its displacement along x, y and z.
 
 Neither file states a strength: the strength ratios are the engine's, read from CalculiX's stresses (`part_solve`). What is read back
 is displacement: every node's, the largest, and each point read (`probes`), each the element's nodal displacements times the shape
@@ -53,7 +54,8 @@ import numpy as np
 
 from .abaqus_dat import AbaqusDatError, parse_abaqus_dat
 from .part_solve import (
-    MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_groups, held_nodes, moved_lines, out_of_plane, probe_places,
+    MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_groups, held_nodes, loads_as_read, moved_lines,
+    out_of_plane, probe_places,
     runs,
 )
 from .write_abaqus import number
@@ -189,11 +191,11 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
     moved = moved_lines(setup)
     if moved:  # a support that moves its edges, in mm, replacing the held zeros on its own nodes (ADR-0193 amendment 2)
         out += ["*Boundary"] + [f"{name}, {d}, {d}, {number(value)}" for name, d, value in moved]
-    lines = [f"{n + 1}, {d + 1}, {number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
-             if applied.nodal[n, d] != 0.0]
-    if applied.couples is not None:  # an edge moment's couples, N mm (ADR-0193 amendment 3)
-        lines += [f"{n + 1}, {d + 4}, {number(float(applied.couples[n, d] / MM))}" for n in range(applied.couples.shape[0]) for d in range(3)
-                  if applied.couples[n, d] != 0.0]
+    nodal, couples = loads_as_read(applied, groups)
+    lines = [f"{n + 1}, {d + 1}, {number(float(nodal[n, d]))}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
+    if couples is not None:  # an edge moment's couples, N mm (ADR-0193 amendment 3)
+        lines += [f"{n + 1}, {d + 4}, {number(float(couples[n, d] / MM))}" for n in range(couples.shape[0]) for d in range(3)
+                  if couples[n, d] != 0.0]
     if lines:
         out += _abaqus_comment("Every load as the nodal forces CalculiX was given, N.")
         out += ["*Cload", *lines]
@@ -205,17 +207,21 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
     return "\n".join(out) + "\n"
 
 
+UPRIGHT = 1e-8  # a local y leaning off global z by less is along it: its lean is roundoff, which says nothing of the first turn
+
+
 def system_angles(x: np.ndarray, z: np.ndarray) -> tuple[float, float, float]:
     """The three angles of Mechanical APDL's `LOCAL` command, degrees, for the system whose x and z are these unit vectors: THXY about
     the local Z (x toward y), then THYZ about the local X (y toward z), then THZX about the local Y (z toward x), so its axes are the
     columns of Rz(THXY) Rx(THYZ) Ry(THZX)."""
     y = np.cross(z, x)
     r = np.column_stack([x, y, z])
-    b = math.asin(max(-1.0, min(1.0, float(r[2, 1]))))
-    if abs(math.cos(b)) < 1e-9:  # the local y along global z: the first and third turns are about one axis, so the third is none
-        a, c = math.atan2(float(r[1, 0]), float(r[0, 0])), 0.0
+    level = math.hypot(float(r[0, 1]), float(r[1, 1]))  # how far the local y leans off global z
+    if level < UPRIGHT:  # the local y along global z: the first and third turns are about one axis, so the third is none
+        a, b, c = math.atan2(float(r[1, 0]), float(r[0, 0])), math.copysign(math.pi / 2, float(r[2, 1])), 0.0
     else:
-        a, c = math.atan2(-float(r[0, 1]), float(r[1, 1])), math.atan2(-float(r[2, 0]), float(r[2, 2]))
+        a, b, c = (math.atan2(-float(r[0, 1]), float(r[1, 1])), math.atan2(float(r[2, 1]), level),
+                   math.atan2(-float(r[2, 0]), float(r[2, 2])))
     return math.degrees(a), math.degrees(b), math.degrees(c)
 
 
@@ -310,11 +316,11 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
         out += _comment("A support that moves its edges, mm: these replace its nodes' zeros above.")
         out += [f"D,N_{name},{FREEDOM_LABELS[d - 1]},{number(value)}" for name, d, value in moved]
     labels = ("FX", "FY", "FZ")
-    lines = [f"F,{n + 1},{labels[d]},{number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
-             if applied.nodal[n, d] != 0.0]
-    if applied.couples is not None:  # an edge moment's couples, N mm (ADR-0193 amendment 3)
-        lines += [f"F,{n + 1},{('MX', 'MY', 'MZ')[d]},{number(float(applied.couples[n, d] / MM))}" for n in range(applied.couples.shape[0])
-                  for d in range(3) if applied.couples[n, d] != 0.0]
+    nodal, couples = loads_as_read(applied, groups)
+    lines = [f"F,{n + 1},{labels[d]},{number(float(nodal[n, d]))}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
+    if couples is not None:  # an edge moment's couples, N mm (ADR-0193 amendment 3)
+        lines += [f"F,{n + 1},{('MX', 'MY', 'MZ')[d]},{number(float(couples[n, d] / MM))}" for n in range(couples.shape[0])
+                  for d in range(3) if couples[n, d] != 0.0]
     if lines:
         out += _comment("Every load as the nodal forces CalculiX was given, N.")
         out += lines

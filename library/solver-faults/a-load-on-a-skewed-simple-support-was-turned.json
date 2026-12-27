@@ -1,0 +1,12 @@
+{
+  "schema": "anisotropy.solver-fault.v1",
+  "id": "a-load-on-a-skewed-simple-support-was-turned",
+  "found": "2026-12-27",
+  "what": "A force or a moment on a simply supported edge that runs along no axis of the drawing acted in another direction than stated, in the answer and in the model files written from it: stresses and displacements could read far too low, and strength far too high, or the other way. An edge drawn along an axis was not affected.",
+  "touches": {
+    "supports": [
+      "simply supported"
+    ]
+  },
+  "record": "ADR-0169 amendment 24"
+}
