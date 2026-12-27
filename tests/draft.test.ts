@@ -141,7 +141,7 @@ test("a plate that bends is FEA's though it checks a hand calculation, and lamin
 });
 
 test("a strip told by its layup and its pull goes to the coupon's page, neither drawn first nor read as a plate (ADR-0124 amendment 6)", () => {
-  const said = "At what load does the first ply crack in a [0/90/90/0] strip 20 mm wide? Ply 0.125 mm, E1 = 135 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, F2t = 45 MPa.";
+  const said = "At what load does the first ply crack in a [0/90/90/0] strip 20 mm wide, 0.125 mm plies?";
   const ask = routeWorkspace(said, { modelReads: true, plates: true });
   assert.deepEqual(ask, { route: "workspace-open", target: "coupon" });
   assert.equal(readsAsPlate(said, ask), false);

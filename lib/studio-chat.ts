@@ -190,7 +190,7 @@ const MOST_LAYUP_PLIES = 500;
 function layupOf(match: RegExpExecArray | RegExpMatchArray, most: number): { plies: number[]; symmetric: boolean } | null {
   const plies: number[] = [];
   for (const raw of match[1].split(/[\/,\s]+/).filter(Boolean)) {
-    const token = /^(±|\+-|\+\/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$/.exec(raw.trim());
+    const token = /^(±|\+-|\+\/-|-\+|∓)?\s*([+-]?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$/.exec(raw.trim());
     if (!token) return null;
     const angle = Number(token[2]);
     const count = token[3] ? Number(token[3]) : token[4] ? Number([...token[4]].map((c) => c.charCodeAt(0) - 0x2080).join("")) : 1;

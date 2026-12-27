@@ -79,6 +79,7 @@ SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, a
 SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references", "parts": "part-references"}
 WING_SUBJECTS = ("wing", "references")  # what the wing's chat searches
 REPAIR_SUBJECTS = ("repair", "repair-references", "repairs-joints")  # what the repair's chat searches (the knowledge entries: ADR-0217)
+SCARF_SUBJECTS = ("scarf", *REPAIR_SUBJECTS)  # what a flush scarf's chat searches (ADR-0243 amendment 3)
 PART_SUBJECTS = ("part", "our-shell", "part-references", "references", "repair-references")  # what the part's chat searches
 HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*$")
 MARKER = re.compile(r"^<!-- code: .*? -->\n?", re.MULTILINE)  # the line that pairs an equation with its function: the code's, not a reader's
@@ -96,11 +97,11 @@ also only one two both here ply plies value values""".split())
 # two spellings or forms of one word, so a question in one finds a page in the other
 SAME = {"max": "maximum", "min": "minimum", "tied": "tie", "fiber": "fibre", "sigma": "σ", "tau": "τ", "epsilon": "ε", "meshe": "mesh"}
 K1, B, TITLE_WEIGHT = 1.5, 0.75, 3
-# the flush scarf's (`scarf.py`, ADR-0243) is a subject of its own: no chat works one yet, and the shelf every agent searches holds it
+# the flush scarf's (`scarf.py`, ADR-0243) and the laminate's worked by hand (`plies.py`, ADR-0247) are subjects of their own: how each page puts its answer together
 # a heading that names a file of the wing (`wing/`, `wing_model.py`), of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) or of
 # the part agent (`part_solve.py`) gives its subject; one that names our own shell for a part's walls (`facet_shell.py`, ADR-0182) gives
 # "our-shell", which the part's chat searches since a part's answer comes from that shell (ADR-0182 amendment 4)
-SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`(?:repair[/_][^`]*|bolted\.py)`\)\s*$")), ("scarf", re.compile(r"\(`scarf\.py`(?:, `[^`]*`)*\)\s*$")),
+SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`(?:repair[/_][^`]*|bolted\.py)`\)\s*$")), ("scarf", re.compile(r"\(`scarf\.py`(?:, `[^`]*`)*\)\s*$")), ("plies", re.compile(r"\(`plies\.py`\)\s*$")),
                  ("our-shell", re.compile(r"\(`(?:facet_shell|part_shell)\.py`\)\s*$")),
                  ("part", re.compile(r"\(`part[/_][^`]*`\)\s*$")))
 MAX_SECTION_CHARS = 6000  # what one section may hand a model; a longer one is cut at a paragraph
@@ -218,6 +219,11 @@ def repair_sections() -> tuple[Section, ...]:
     """What the repair's chat searches: the repair's theory, the page "Bonded repairs" (ADR-0136) and the repair and joint knowledge
     entries (ADR-0217)."""
     return tuple(section for section in sections() if section.subject in REPAIR_SUBJECTS) + repair_entry_sections()
+
+
+def scarf_sections() -> tuple[Section, ...]:
+    """What a flush scarf's chat searches: the scarf's own theory and all the repair's chat does (ADR-0243 amendment 3)."""
+    return tuple(section for section in sections() if section.subject in SCARF_SUBJECTS) + repair_entry_sections()
 
 
 def part_sections() -> tuple[Section, ...]:

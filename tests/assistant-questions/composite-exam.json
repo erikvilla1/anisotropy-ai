@@ -204,7 +204,7 @@
    "kind": "value",
    "style": "jargon",
    "page": "start",
-   "route": "general",
+   "route": "set-up",
    "mcp": {
     "tool": "solve_laminate",
     "args": {
@@ -270,6 +270,9 @@
      "E2 = 0.009 GPa",
      "1000 times larger"
     ]
+   },
+   "answer": {
+    "heading": "Opens Laminate by hand"
    }
   },
   {
@@ -277,7 +280,7 @@
    "kind": "value",
    "style": "plain",
    "page": "start",
-   "route": "general",
+   "route": "set-up",
    "mcp": {
     "tool": "solve_laminate",
     "args": {
@@ -342,6 +345,9 @@
      "\"name\":\"fibre-direction\"",
      "may be the wrong way round"
     ]
+   },
+   "answer": {
+    "heading": "Opens Laminate by hand"
    }
   },
   {
@@ -349,7 +355,7 @@
    "kind": "yes-no",
    "style": "loose",
    "page": "start",
-   "route": "general",
+   "route": "set-up",
    "mcp": {
     "tool": "solve_laminate",
     "args": {
@@ -418,6 +424,9 @@
      "\"name\":\"strengths-missing\"",
      "\"verdict\":\"not run\""
     ]
+   },
+   "answer": {
+    "heading": "Opens Laminate by hand"
    }
   },
   {
@@ -545,7 +554,7 @@
    "kind": "value",
    "style": "plain",
    "page": "start",
-   "route": "general",
+   "route": "set-up",
    "mcp": {
     "tool": "solve_laminate",
     "args": {
@@ -631,6 +640,9 @@
      "ply thickness = 3.81 mm",
      "25.4 times smaller"
     ]
+   },
+   "answer": {
+    "heading": "Opens Laminate by hand"
    }
   },
   {

@@ -15,7 +15,9 @@
   "repair",
   "part",
   "joint",
-  "bolted"
+  "bolted",
+  "scarf",
+  "plies"
  ],
  "doors": [
   "planner",
@@ -25,6 +27,8 @@
   "draft",
   "joint_planner",
   "bolted_planner",
+  "scarf_planner",
+  "plies_planner",
   "start",
   "mcp"
  ],
@@ -36,6 +40,8 @@
   "materials",
   "joint",
   "bolted",
+  "scarf",
+  "plies",
   "report",
   "start",
   "design",
@@ -4155,7 +4161,9 @@
     "repair",
     "part",
     "joint",
-    "bolted"
+    "bolted",
+    "scarf",
+    "plies"
    ],
    "doors": [
     "mcp"
@@ -5159,6 +5167,151 @@
     "cases": "one entry for each material or plate the sentence offers to choose from: name, its words for it; and stated, its values under the description's paths, where several values under one path are the sizes on offer (each thickness one entry). One of the skin's own material has an empty stated. null where nothing is offered, and in every other step",
     "stated": "what the design is held to, each under one of design_paths, and only what the sentence writes; an empty list where it writes none",
     "question": "the engineer's question, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "scarf.describe",
+   "name": "describe",
+   "group": "scarf",
+   "kind": "changes",
+   "fits": [
+    "scarf"
+   ],
+   "doors": [
+    "scarf_planner"
+   ],
+   "words": "State the scarf repair or scarf joint, or any part of it, in values as the sentence writes them: the laminate's layup and ply or its one modulus and thickness, the patch where it differs, the slope, angle or length, the depth, the adhesive, the temperatures and the load. For a question of how long the scarf has to be, the load and scarf.find. A value the sentence leaves out is kept as the scarf holds it, unless the sentence states a scarf of its own.",
+   "takes": {
+    "stated": "one entry for each value: its path on offer, with laminate, patch or both in place of <side>; the value as the sentence writes it (a number, a layup, a count in digits or a word, one of the words on offer, words for a name); and the unit written beside a number, or an empty string",
+    "whole": "true when the sentence states a scarf of its own, so that nothing of the scarf as it stands is kept; false for a change to the scarf as it stands"
+   },
+   "input": null,
+   "route": null,
+   "carries": "describe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "scarf.answer",
+   "name": "answer",
+   "group": "scarf",
+   "kind": "reads",
+   "fits": [
+    "scarf"
+   ],
+   "doors": [
+    "scarf_planner"
+   ],
+   "words": "Answer a question about the result, after the description: the load the repair carries and what fails first; the scarf length the load needs; the shear stress in the bond; where the laminate and the patch reach their strength; and what the calculation assumes and leaves out.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence",
+    "asks": "what the question asks for: strength (the load it carries, whether it holds, its margin, what fails first, how much of the undamaged strength it gives back); length (the length, slope or angle the load needs); bond (the shear stress or strain in the adhesive, its peak and where); plies (which ply of the laminate or the patch fails first, where and how); outside (what is assumed or left out); whole (the result as a whole)"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "scarf.compare",
+   "name": "compare",
+   "group": "scarf",
+   "kind": "reads",
+   "fits": [
+    "scarf"
+   ],
+   "doors": [
+    "scarf_planner"
+   ],
+   "words": "Work the scarf at several values of one of its inputs, after the description, and set the answers side by side: the slope, the length, the bond line's thickness, a strength, the load. For a question of which of several values does better, or of how the result changes with one. The scarf itself is not changed.",
+   "takes": {
+    "stated": "two entries or more, all under the one path that is varied (scarf.slope, scarf.length, adhesive.thickness), each value and unit as the sentence writes them",
+    "question": "the engineer's question about the comparison, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "plies.describe",
+   "name": "describe",
+   "group": "plies",
+   "kind": "changes",
+   "fits": [
+    "plies"
+   ],
+   "doors": [
+    "plies_planner"
+   ],
+   "words": "State the laminate, or any part of it, in values as the sentence writes them: its layup and ply, its strengths, the strip's width and hole, the load or the strain on it, the temperature change, and what its plies are checked by. A value the sentence leaves out is kept as the laminate holds it, unless the sentence states a laminate of its own.",
+   "takes": {
+    "stated": "one entry for each value: its path on offer; the value as the sentence writes it (a number, a layup, one of the words on offer, words for a name); and the unit written beside a number, or an empty string",
+    "whole": "true when the sentence states a laminate of its own, so that nothing of the one that stands is kept; false for a change to the one that stands"
+   },
+   "input": null,
+   "route": null,
+   "carries": "describe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "plies.answer",
+   "name": "answer",
+   "group": "plies",
+   "kind": "reads",
+   "fits": [
+    "plies"
+   ],
+   "doors": [
+    "plies_planner"
+   ],
+   "words": "Answer a question about the result, after the description: the load the first ply fails at; the stress in each ply; the laminate's strain, stretch or curvature; its moduli or its matrices; the average stress over its section; and what the calculation assumes and leaves out.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence, with the ply it names",
+    "asks": "what the question asks for: strength (the load, the stress or the strength ratio at the first ply's failure, which ply and how, whether a load is held, its margin); last (the load carried after the first ply has failed, the last ply's failure or the ultimate load); stress (stresses or strains in the plies, along and across the fibres); strain (the laminate's strain, a gauge's reading, its stretch, its curvature, or the load a strain takes); stiffness (its moduli, Poisson's ratio, thermal expansion); matrices (A, B, D or their inverses); section (the average, gross or net stress); hole (the stress at the hole's edge, or its concentration); outside (what is assumed or left out); whole (the result as a whole)"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "plies.compare",
+   "name": "compare",
+   "group": "plies",
+   "kind": "reads",
+   "fits": [
+    "plies"
+   ],
+   "doors": [
+    "plies_planner"
+   ],
+   "words": "Work the laminate at several values of one of its inputs, after the description, and set the answers side by side: two layups, a ply's thickness, a load. For a question of which of several does better, or of how the result changes with one. The laminate itself is not changed.",
+   "takes": {
+    "stated": "two entries or more, all under the one path that is varied (laminate.layup, laminate.ply_thickness), each value and unit as the sentence writes them",
+    "question": "the engineer's question about the comparison, in one short sentence",
+    "asks": "what the comparison is of, one of the words of an answer"
    },
    "input": null,
    "route": null,

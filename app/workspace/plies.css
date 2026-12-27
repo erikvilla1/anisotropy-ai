@@ -1,0 +1,5 @@
+/* The figures of a laminate worked by hand (ADR-0247), on the light sheet of the bolted joint's (bolted.css). */
+.pl-ply { stroke: #46505c; stroke-width: 0.6; }
+.pl-first { stroke: #c22f2f; stroke-width: 2; }
+.pl-fibre { stroke: #46505c; stroke-width: 0.7; opacity: 0.55; }
+.pl-bar text { paint-order: stroke; stroke: #141414; stroke-width: 5px; } /* read over the line of the load stated */

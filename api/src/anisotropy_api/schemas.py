@@ -1261,11 +1261,11 @@ class LibrarySource(TheorySource):
 class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
     set up, which the model may name. `about` is the subject of the page that asks, whose own theory is searched first: "repair" for a
-    bolted joint's (ADR-0236). No result, no rows and no name go with it."""
+    bolted joint's (ADR-0236), "scarf" for a flush scarf's (ADR-0243). No result, no rows and no name go with it."""
 
     question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
-    about: Literal["repair"] | None = None
+    about: Literal["repair", "scarf"] | None = None
 
 
 class GeneralAnswerResponse(Contract):
@@ -1550,7 +1550,7 @@ class ProjectOutput(Contract):
 
 CONVERSATION_LIMIT_BYTES = 2_000_000  # a long talk with its plans and cards is some hundreds of kilobytes; the page drops the oldest cards first
 CONVERSATION_ENTRIES = 2_000
-ConversationKind = Literal["chat", "joint", "repair", "bolted", "fea", "laminate", "wing", "model"]
+ConversationKind = Literal["chat", "joint", "repair", "bolted", "scarf", "plies", "fea", "laminate", "wing", "model"]
 
 
 class ConversationInput(Contract):
@@ -1574,7 +1574,7 @@ class ConversationInput(Contract):
                 not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not isinstance(entry.get("said"), list) for entry in entries):
             raise ValueError(f"a conversation's `entries` are a list of at most {CONVERSATION_ENTRIES}, each an object with its `id` and what it `said` as a list")
         values = self.content.get("values")
-        if self.kind in ("joint", "repair", "bolted"):
+        if self.kind in ("joint", "repair", "bolted", "scarf", "plies"):
             if not isinstance(values, dict):
                 raise ValueError("a conversation about a joint or a patch holds its `values` as an object")
         elif values is not None:
@@ -2564,7 +2564,7 @@ class PlanOutput(Contract):
     checks (`refused`), as the guards' weekly view reads it (ADR-0139); `run_id` names the run record of the request that answered with it."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted"]
+    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted", "scarf", "plies"]
     project: str | None
     ask: str
     state: PlanState
@@ -2752,6 +2752,84 @@ class BoltedApproveOutput(Contract):
 
     plan: PlanOutput
     bolted: dict[str, Any]
+    report: dict[str, Any] | None
+    missing: list[str]
+    question: str | None
+    compared: dict[int, dict[str, Any]]
+    engine_version: str
+    run_id: str | None = None
+
+
+class ScarfPlanRequest(PlanRequest):
+    """An engineer's sentence on a flush scarf repair or a scarf joint (ADR-0243 amendment 2) with the scarf's table as the conversation holds it, as a
+    bolted joint's comes. The table may be empty, or lack values still to be stated."""
+
+    scarf: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.scarf)
+        return self
+
+
+class ScarfApproveRequest(Contract):
+    """A flush scarf's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+
+    scarf: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.scarf)
+        return self
+
+
+class ScarfApproveOutput(Contract):
+    """What the approval did: the plan as it then stands; the table its description leaves, which the page takes as the scarf it holds; the
+    scarf worked by hand (`scarf_report`), or null with what is still `missing` and the one `question` that asks for it, or null with nothing
+    missing where the one input left open is the one compared; and each comparison by its step's number (`compare_scarf`, or why it was refused)."""
+
+    plan: PlanOutput
+    scarf: dict[str, Any]
+    report: dict[str, Any] | None
+    missing: list[str]
+    question: str | None
+    compared: dict[int, dict[str, Any]]
+    engine_version: str
+    run_id: str | None = None
+
+
+class PliesPlanRequest(PlanRequest):
+    """An engineer's sentence on a laminate worked by hand (ADR-0247) with the laminate's table as the conversation holds it, as a
+    flush scarf's comes. The table may be empty, or lack values still to be stated."""
+
+    laminate: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.laminate)
+        return self
+
+
+class PliesApproveRequest(Contract):
+    """The plan of a laminate worked by hand approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+
+    laminate: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.laminate)
+        return self
+
+
+class PliesApproveOutput(Contract):
+    """What the approval did: the plan as it then stands; the table its description leaves, which the page takes as the laminate it holds; the
+    laminate worked by hand (`plies_report`), or null with what is still `missing` and the one `question` that asks for it, or null with nothing
+    missing where only values are compared; and each comparison by its step's number (`compare_plies`, or why it was refused)."""
+
+    plan: PlanOutput
+    laminate: dict[str, Any]
     report: dict[str, Any] | None
     missing: list[str]
     question: str | None

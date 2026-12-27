@@ -1653,10 +1653,34 @@ Checks: `engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`. The scar
 
 Not covered: the pull across the bond, of which the average $`(N/h) / (1 + N_s^2)`$ is given with $`N_s`$ the slope; the bending of a part-depth repair; each ply's own stress from the cure; cover plies; moisture; fatigue; plies that part; load that goes round a patch in a wide panel; buckling.
 
+## 21. A laminate stated in values (`plies.py`)
+
+An engineer states a laminate, or a strip of it, in a few values and asks for its stiffness, its strain, its plies' stress or the load its first ply fails at (ADR-0247). Sections 1 to 7 work it, and `plies_report` puts them together.
+
+**The load** is a total force $`F`$ on a width $`w`$, so $`N_x = F/w`$; loads per unit width; stresses over the whole thickness, $`N = \bar\sigma h`$; or strains. One strain alone is a pull that gives it, free to contract: $`N_x = (\varepsilon_x - \varepsilon_x^T)/a_{11}`$ with $`a`$ the in-plane block of the inverted stiffness and $`\varepsilon^T`$ the free strain of the temperature change. Two or three strains hold the laminate flat to them.
+
+**What is not stated.** The laminate is worked twice, with two different values in place of one that nobody stated, and a number is given only where the two agree. So the plies' stress under a stated stress needs no ply thickness, and a cross-ply's modulus no shear modulus. Where what is asked for moves, the value that moves it is asked for (`plies_left`).
+
+**A hole** of diameter $`d`$ in the strip. The average stress over the width left is $`\bar\sigma_n = \bar\sigma\,w/(w - d)`$, and a strength is checked with it. The stress at the hole's edge, over the one far from it, is that of a wide plate that acts as one material (Lekhnitskii), for a symmetric laminate with no shear coupling:
+
+```math
+K_T^\infty = 1 + \sqrt{2\left(\sqrt{E_x/E_y} - \nu_{xy}\right) + E_x/G_{xy}}, \qquad K_T = K_T^\infty\,\frac{2 + (1 - d/w)^3}{3\,(1 - d/w)}
+```
+
+The second is Heywood's correction for the strip's width, made for an isotropic strip. The plies' stress there is not worked.
+
+**After the first ply.** A ply that has cracked along its fibres keeps $`E_1`$ and loses $`E_2`$, $`G_{12}`$ and $`\nu_{12}`$; one whose fibres have broken loses all of them. The load is put on the softened laminate again, from nought, each ply left is held to maximum stress, and so on until too few plies are left to hold it in every direction (a strain above 20 %). The largest load on the way is the last (`last`). It is an estimate: a cracked ply still carries some load between its cracks, and plies also part from each other.
+
+<!-- code: plies_report, plies_left -->
+
+Checks: `engine/tests/test_plies.py`. Single plies at an angle, cross-ply and angle-ply laminates are held to their closed forms, and every number to Sections 1 to 7 worked apart.
+
+Not covered: plies of different materials in one laminate, plates held at their edges, bending over supports, buckling, moisture, fatigue, free edges.
+
 ## Not modeled yet
 
 - Moisture effects, and elastic properties that change with temperature
-- Progressive ply failure and ultimate laminate strength
+- Progressive ply failure with the load moved between cracks (Section 21 gives an estimate with cracked plies' stiffness taken off at once)
 - Through-thickness and interlaminar stresses (the interlaminar shear is read from the plies' equilibrium in `fea/docs/theory.md` Section 8.6)
 - Holes and other geometry that needs finite element analysis
 - For a bonded lap: peel and bending, the bond's progressive failure, what its adherends carry after their first ply fails (Section 16)

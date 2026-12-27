@@ -52,6 +52,10 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   joint: "the check does not set up the bonded joint's page yet (ADR-0184); the real-model run asks its plans of the API",
   bolted: "the check does not set up the bolted joint's conversation yet (ADR-0236); the real-model run asks its plans of the API",
   "bolted-new": "the check does not set up the bolted joint's conversation yet (ADR-0236); the real-model run asks its plans of the API",
+  scarf: "the check does not set up the scarf's conversation yet (ADR-0243); the real-model run asks its plans of the API",
+  plies: "the check does not set up a hand laminate's conversation yet (ADR-0247); the real-model run asks its plans of the API",
+  "plies-new": "the check does not set up a hand laminate's conversation yet (ADR-0247); the real-model run asks its plans of the API",
+  "scarf-new": "the check does not set up the scarf's conversation yet (ADR-0243); the real-model run asks its plans of the API",
   "joint-new": "the check does not set up the bonded joint's page yet (ADR-0184); the real-model run asks its plans of the API",
 };
 

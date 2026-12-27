@@ -1,0 +1,205 @@
+{
+  "feature": "plies",
+  "title": "Stating, changing and asking about a laminate worked by hand",
+  "records": [
+    "ADR-0247"
+  ],
+  "watches": [
+    "lib/plies.ts",
+    "components/workspace/plies-chat.tsx",
+    "components/workspace/plies-answer-card.tsx",
+    "engine/src/anisotropy_engine/plies.py",
+    "engine/src/anisotropy_engine/plies_description.py",
+    "api/src/anisotropy_api/plies_planner.py",
+    "api/specialists/planners/plies/specialist.md"
+  ],
+  "questions": [
+    {
+      "ask": "Which ply cracks first in a [0/60/-60]s strip, 0.14 mm plies, 30 mm wide, pulled along the 0s, and at how many kN? E1 148 GPa, E2 9.8 GPa, G12 5.1 GPa, v12 0.32, Xt/Xc 2250/1350, Yt/Yc 58/220, S 92 MPa. Max stress please, and the mean stress in the laminate at that point.",
+      "kind": "change",
+      "style": "units",
+      "page": "plies-new",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "describe",
+            "answer"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: the layup copied whole, the ply's thickness, four elastic values and five strengths, the width 30 mm and the maximum stress criterion, with no load. Then one or two answers whose asks is strength: the mean stress at failure is part of that result and not a stress of the plies. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "carbon tape [0/90]2s, ply 0.0055 in, E1 21 msi E2 1.5 msi G12 .8 msi nu .3. coupon 1 in wide pulled at 3500 lbs. whats the strain and s1 in the zeros",
+      "kind": "change",
+      "style": "terse",
+      "page": "plies-new",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "describe",
+            "answer"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step in US units: the layup, the ply's thickness and elastic values, the width 1 in and a force of 3500 lb. Then answers whose asks are strain and stress. No strength is stated. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "A 40 mm wide [±45]2s glass strip has an 8 mm hole at its centre and carries 6 kN in tension. Plies: 0.25 mm, 42 GPa, 11 GPa, 4.2 GPa, 0.27. Treat the average stress on the net section as the laminate stress, no stress concentration. What are the net stress and σ1, σ2, τ12 in a −45° ply?",
+      "kind": "change",
+      "style": "jargon",
+      "page": "plies-new",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "describe",
+            "answer"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: the layup, the ply's thickness and its four elastic values in the order E1, E2, G12 and Poisson's ratio, the width 40 mm, the hole 8 mm, the force 6 kN and applied.section net. Then answers whose asks are section and stress. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "Find the residual ply stresses in a [0/90]s carbon laminate cured at 180 °C and used at 20 °C. E1 = 140 GPa, E2 = 9.5 GPa, G12 = 5 GPa, ν12 = 0.3, α1 = -0.5e-6/°C, α2 = 28e-6/°C.",
+      "kind": "change",
+      "style": "plain",
+      "page": "plies-new",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "describe",
+            "answer"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: the layup, four elastic values, the two expansions with their signs and the cure and service temperatures, with no load and no thickness. Then one answer whose asks is stress. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "How much stiffer along x is [0/0/45/-45]s than [0/45/-45/90]s? E1 160 GPa, E2 9 GPa, G12 5.5 GPa, nu12 0.3.",
+      "kind": "which",
+      "style": "plain",
+      "page": "plies-new",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "describe",
+            "compare"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the ply's four elastic values, and one compare step on laminate.layup with the two layups copied whole, whose asks is stiffness. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "Calculate the A, B and D matrices of [30/-30/0] with 0.2 mm plies: E1 135 GPa, E2 9 GPa, G12 5 GPa, nu12 0.31",
+      "kind": "command",
+      "style": "plain",
+      "page": "plies-new",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "describe",
+            "answer"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: the layup [30/-30/0] with no s, the ply's thickness and four elastic values. Then one answer whose asks is matrices. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "ok and what if its 40 mm wide with a load of 10 kN, does it hold with a factor of 1.5",
+      "kind": "change",
+      "style": "fragment",
+      "page": "plies",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "describe",
+            "answer"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that changes only the width to 40 mm, the force to 10 kN and the factor of safety to 1.5. Then one answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "How much more does it carry after the first ply goes, by ply discount?",
+      "kind": "value",
+      "style": "jargon",
+      "page": "plies",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "answer"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One answer whose asks is last. The laminate is not described again. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "strength ratio by tsai wu at 5 kN? also tsai hill",
+      "kind": "value",
+      "style": "typo",
+      "page": "plies",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "describe"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. A describe step that states the force 5 kN and the Tsai-Wu criterion, then one or two answers whose asks is strength; a comparison of the two criteria, tsai_wu and tsai_hill, in place of the answers is also right. The laminate itself is not stated again. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    },
+    {
+      "ask": "What does this leave out?",
+      "kind": "what-is",
+      "style": "plain",
+      "page": "plies",
+      "route": "plies-plan",
+      "offline": "plies-unread",
+      "source": "a laminate stated in values goes to its hand calculation, ADR-0247, 2026-12-27",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "answer"
+          ]
+        },
+        "judge": "This is a plan before anything is worked, so it gives no result and needs none. One answer whose asks is outside. The laminate is not described again. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+      }
+    }
+  ]
+}

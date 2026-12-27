@@ -1,0 +1,285 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "plies",
+  "project": null,
+  "ask": "E1 is 160 GPa, E2 9 GPa, G12 5.5 GPa and nu12 0.3. How do the laminate moduli of [0/45/-45/90]s and [0/0/45/-45]s compare?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the laminate: in mm-MPa; the laminate: E1 160 GPa, E2 9 GPa, G12 5.5 GPa, Poisson's ratio 0.3",
+    "quote": "E1 is 160 GPa, E2 9 GPa, G12 5.5 GPa and nu12 0.3",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "laminate.E1",
+       "value": 160.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "laminate.E2",
+       "value": 9.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "laminate.G12",
+       "value": 5.5,
+       "unit": "GPa"
+      },
+      {
+       "path": "laminate.nu12",
+       "value": 0.3,
+       "unit": null
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Solver",
+    "tool": "compare",
+    "line": "Compare the layup: [0/45/-45/90]s, [0/0/45/-45]s",
+    "quote": "How do the laminate moduli of [0/45/-45/90]s and [0/0/45/-45]s compare?",
+    "regions": [],
+    "change": {
+     "action": "compare",
+     "path": "laminate.layup",
+     "asks": "stiffness",
+     "values": [
+      {
+       "value": "[0/45/-45/90]s",
+       "unit": null
+      },
+      {
+       "value": "[0/0/45/-45]s",
+       "unit": null
+      }
+     ]
+    },
+    "question": "How do the two layups' moduli compare?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the laminate: in mm-MPa; the laminate: E1 160 GPa, E2 9 GPa, G12 5.5 GPa, Poisson's ratio 0.3"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "plies",
+   "project": null,
+   "ask": "E1 is 160 GPa, E2 9 GPa, G12 5.5 GPa and nu12 0.3. How do the laminate moduli of [0/45/-45/90]s and [0/0/45/-45]s compare?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the laminate: in mm-MPa; the laminate: E1 160 GPa, E2 9 GPa, G12 5.5 GPa, Poisson's ratio 0.3",
+     "quote": "E1 is 160 GPa, E2 9 GPa, G12 5.5 GPa and nu12 0.3",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "laminate.E1",
+        "unit": "GPa",
+        "value": 160.0
+       },
+       {
+        "path": "laminate.E2",
+        "unit": "GPa",
+        "value": 9.0
+       },
+       {
+        "path": "laminate.G12",
+        "unit": "GPa",
+        "value": 5.5
+       },
+       {
+        "path": "laminate.nu12",
+        "unit": null,
+        "value": 0.3
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Solver",
+     "tool": "compare",
+     "line": "Compare the layup: [0/45/-45/90]s, [0/0/45/-45]s",
+     "quote": "How do the laminate moduli of [0/45/-45/90]s and [0/0/45/-45]s compare?",
+     "regions": [],
+     "change": {
+      "asks": "stiffness",
+      "path": "laminate.layup",
+      "action": "compare",
+      "values": [
+       {
+        "unit": null,
+        "value": "[0/45/-45/90]s"
+       },
+       {
+        "unit": null,
+        "value": "[0/0/45/-45]s"
+       }
+      ]
+     },
+     "question": "How do the two layups' moduli compare?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the laminate: in mm-MPa; the laminate: E1 160 GPa, E2 9 GPa, G12 5.5 GPa, Poisson's ratio 0.3"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "laminate": {
+   "units": "mm-MPa",
+   "laminate": {
+    "E1": 160000.0,
+    "E2": 9000.0,
+    "G12": 5500.0,
+    "nu12": 0.3
+   }
+  },
+  "report": null,
+  "missing": [],
+  "question": null,
+  "compared": {
+   "2": {
+    "path": "laminate.layup",
+    "unit": null,
+    "rows": [
+     {
+      "value": "[0/45/-45/90]s",
+      "Ex": 60.85440692395517,
+      "strain": null,
+      "stretch": null,
+      "peaks": null,
+      "force": null,
+      "strength": null,
+      "last": null,
+      "units": {
+       "modulus": "GPa",
+       "stress": "MPa",
+       "length": "mm",
+       "N": "N/mm",
+       "M": "N*mm/mm",
+       "kappa": "1/mm",
+       "A": "N/mm",
+       "B": "N",
+       "D": "N*mm",
+       "alpha": "1/degC",
+       "delta_T": "degC",
+       "compliance": "1/MPa",
+       "a": "mm/N",
+       "b": "1/N",
+       "d": "1/(N*mm)",
+       "areal_mass": "kg/m^2",
+       "force": "kN"
+      },
+      "not_checked": [
+       "plies that part from each other, at a free edge above all",
+       "the stress left by the cure",
+       "moisture, fatigue and impact"
+      ]
+     },
+     {
+      "value": "[0/0/45/-45]s",
+      "Ex": 90.64287457164656,
+      "strain": null,
+      "stretch": null,
+      "peaks": null,
+      "force": null,
+      "strength": null,
+      "last": null,
+      "units": {
+       "modulus": "GPa",
+       "stress": "MPa",
+       "length": "mm",
+       "N": "N/mm",
+       "M": "N*mm/mm",
+       "kappa": "1/mm",
+       "A": "N/mm",
+       "B": "N",
+       "D": "N*mm",
+       "alpha": "1/degC",
+       "delta_T": "degC",
+       "compliance": "1/MPa",
+       "a": "mm/N",
+       "b": "1/N",
+       "d": "1/(N*mm)",
+       "areal_mass": "kg/m^2",
+       "force": "kN"
+      },
+      "not_checked": [
+       "plies that part from each other, at a free edge above all",
+       "the stress left by the cure",
+       "moisture, fatigue and impact"
+      ]
+     }
+    ],
+    "asks": "stiffness"
+   }
+  },
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

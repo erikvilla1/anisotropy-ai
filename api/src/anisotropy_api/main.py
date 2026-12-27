@@ -64,7 +64,7 @@ from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_
 from .result_questions import model_view, question_guard, question_schema
 from .meaning import model as meaning_model
 from .missed import topic_of
-from .theory import find as find_theory, find_for_chat, find_on_shelf, find_worked_repairs, worked_repair_cited, part_sections, repair_sections, wing_sections
+from .theory import find as find_theory, find_for_chat, find_on_shelf, find_worked_repairs, worked_repair_cited, part_sections, repair_sections, scarf_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
@@ -72,7 +72,7 @@ from .coupon_jobs import (CHECK_TIMEOUT_S, DESK_WORKERS, EVERY_TEST, FEA, FILE_A
                           SolverBusy, UnknownCoupon, PART_DAMAGE, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_damage, is_part_design, is_part_job, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_damage_command, part_job_command, part_repair_command, joint_check_command, slice_scale_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      batch_model_spent, checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
+                      batch_model_spent, checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_PLIES, STALE_REPAIR, STALE_SCARF, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_plies_plan, approve_repair_plan, approve_scarf_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_plies_plan, fetch_repair_plan, fetch_scarf_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       delete_conversation, fetch_conversation, list_conversations, owns_conversation, save_conversation, upsert_project, use_upload_token)
@@ -102,7 +102,7 @@ from .schemas import (
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     DRAWN_PART_LIMIT_BYTES, PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
-    BoltedApproveOutput, BoltedApproveRequest, BoltedPlanRequest, JointApproveOutput, JointApproveRequest, JointPlanRequest,
+    BoltedApproveOutput, BoltedApproveRequest, BoltedPlanRequest, ScarfApproveOutput, ScarfApproveRequest, ScarfPlanRequest, PliesApproveOutput, PliesApproveRequest, PliesPlanRequest, JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
@@ -110,7 +110,7 @@ from .schemas import (
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
+from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, plies_planner, repair_shape_tools, scarf_planner, size_study, specialists, tool_list
 from . import reading_setup, statement_reader
 from .records import fetch_reading
 from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
@@ -6071,6 +6071,164 @@ def _bolted_approval_summary(body: BaseModel) -> dict[str, Any]:
     return kept
 
 
+# ----------------------------------------------------------------------------- a flush scarf's plans (ADR-0243 amendment 2)
+
+SCARF_PLANS = "/v1/workspace/scarf-plans"
+UNREADABLE_SCARF = "The scarf this conversation holds cannot be read. Start a new conversation."
+UNSOLVABLE_SCARF = "These values do not give a finite, solvable scarf. Check the values and their units."
+
+
+@app.post(SCARF_PLANS, response_model=PlanOutput)
+def plan_a_scarf(problem: ScarfPlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
+    """An engineer's sentence on a flush scarf repair or a scarf joint read into a plan of typed tool steps (`scarf_planner.py`), kept and answered as a
+    bolted joint's plan is. The table comes with the sentence as the conversation holds it: empty, still lacking values, or whole."""
+    engine = _records_engine(request)
+    table = dict(problem.scarf)
+    calls: list[ModelCall] = []
+
+    def compute() -> PlanOutput:
+        try:
+            scarf_planner.scarf_view(problem.ask, table)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise HTTPException(status_code=422, detail=UNREADABLE_SCARF) from exc
+        return _plan_and_keep(request, actor, engine, problem.ask, kind="scarf", project_id=None, base=scarf_planner.scarf_digest(table),
+                              make=lambda assistant: scarf_planner.make_scarf_plan(assistant, problem.ask, table, calls), calls=calls,
+                              specialist=scarf_planner.SPECIALIST)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=SCARF_PLANS)
+
+
+@app.post(SCARF_PLANS + "/{plan_id}/approve", response_model=ScarfApproveOutput)
+def approve_a_scarf_plan(plan_id: uuid.UUID, approval: ScarfApproveRequest, actor: Actor, request: Request, response: Response) -> ScarfApproveOutput:
+    """A flush scarf's plan approved, once, with the table the page holds now: 409 as a bolted joint's. The server makes the description with
+    the engine, works the scarf it leaves and every comparison, and answers with them, or with what is still missing and the question for it."""
+    engine = _records_engine(request)
+    try:
+        plan = fetch_scarf_plan(engine, plan_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if plan is None or not owns_plan(plan, actor, _email(request)):
+        raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
+    if plan.state != "proposed":
+        raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+    if approval.base != plan.base or scarf_planner.scarf_digest(approval.scarf) != plan.base:
+        raise HTTPException(status_code=409, detail=STALE_SCARF)
+    steps = [dict(step) for step in plan.steps]
+
+    def compute() -> ScarfApproveOutput:
+        try:
+            approve_scarf_plan(engine, plan.id, base=plan.base, steps=steps, now=dt.datetime.now(dt.timezone.utc))
+        except PlanTaken as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        found, refused = None, None
+        try:
+            found = scarf_planner.worked(dict(approval.scarf), steps)
+            if not _finite(found):
+                raise FloatingPointError(UNSOLVABLE_SCARF)
+            planner.settle(steps, scarf_planner.SCARF_TOOLS, "done")
+        except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError) as exc:  # the engine took it when the plan was made
+            refused = UNSOLVABLE_SCARF if isinstance(exc, (ArithmeticError, np.linalg.LinAlgError)) else str(exc) or exc.__class__.__name__
+            planner.stop_at(steps, 1, refused)
+        try:
+            kept = update_plan(engine, plan.id, steps=steps, state=planner.plan_state(steps), updated_at=dt.datetime.now(dt.timezone.utc))
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        if refused is not None:
+            raise HTTPException(status_code=422, detail=refused)
+        return ScarfApproveOutput(plan=_plan_output(request, engine, kept), scarf=found["table"], report=found["report"], missing=found["missing"], question=found["question"],
+                                   compared=found["compared"], engine_version=version("anisotropy-engine"))
+
+    return _deliver(request, response, actor, approval, compute, endpoint=SCARF_PLANS + "/{plan_id}/approve", recorded=_scarf_approval_summary)
+
+
+def _scarf_approval_summary(body: BaseModel) -> dict[str, Any]:
+    """A flush scarf's approval as its record keeps it: the plan, the table, what fails first and at what load, never every row."""
+    kept = body.model_dump(mode="json", exclude={"run_id", "report", "compared"})
+    kept["strength"] = (body.report or {}).get("strength")
+    return kept
+
+
+# ----------------------------------------------------------------------------- the plans of a laminate worked by hand (ADR-0247)
+
+PLIES_PLANS = "/v1/workspace/plies-plans"
+UNREADABLE_PLIES = "The laminate this conversation holds cannot be read. Start a new conversation."
+UNSOLVABLE_PLIES = "These values do not give a finite, solvable laminate. Check the values and their units."
+
+
+@app.post(PLIES_PLANS, response_model=PlanOutput)
+def plan_a_laminate(problem: PliesPlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
+    """An engineer's sentence on a laminate worked by hand read into a plan of typed tool steps (`plies_planner.py`), kept and answered as a
+    flush scarf's plan is. The table comes with the sentence as the conversation holds it: empty, still lacking values, or whole."""
+    engine = _records_engine(request)
+    table = dict(problem.laminate)
+    calls: list[ModelCall] = []
+
+    def compute() -> PlanOutput:
+        try:
+            plies_planner.plies_view(problem.ask, table)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise HTTPException(status_code=422, detail=UNREADABLE_PLIES) from exc
+        return _plan_and_keep(request, actor, engine, problem.ask, kind="plies", project_id=None, base=plies_planner.plies_digest(table),
+                              make=lambda assistant: plies_planner.make_plies_plan(assistant, problem.ask, table, calls), calls=calls,
+                              specialist=plies_planner.SPECIALIST)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=PLIES_PLANS)
+
+
+@app.post(PLIES_PLANS + "/{plan_id}/approve", response_model=PliesApproveOutput)
+def approve_a_laminate_plan(plan_id: uuid.UUID, approval: PliesApproveRequest, actor: Actor, request: Request, response: Response) -> PliesApproveOutput:
+    """The plan of a laminate worked by hand approved, once, with the table the page holds now: 409 as a flush scarf's. The server makes the description with
+    the engine, works the laminate it leaves and every comparison, and answers with them, or with what is still missing and the question for it."""
+    engine = _records_engine(request)
+    try:
+        plan = fetch_plies_plan(engine, plan_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if plan is None or not owns_plan(plan, actor, _email(request)):
+        raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
+    if plan.state != "proposed":
+        raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+    if approval.base != plan.base or plies_planner.plies_digest(approval.laminate) != plan.base:
+        raise HTTPException(status_code=409, detail=STALE_PLIES)
+    steps = [dict(step) for step in plan.steps]
+
+    def compute() -> PliesApproveOutput:
+        try:
+            approve_plies_plan(engine, plan.id, base=plan.base, steps=steps, now=dt.datetime.now(dt.timezone.utc))
+        except PlanTaken as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        found, refused = None, None
+        try:
+            found = plies_planner.worked(dict(approval.laminate), steps)
+            if not _finite(found):
+                raise FloatingPointError(UNSOLVABLE_PLIES)
+            planner.settle(steps, plies_planner.PLIES_TOOLS, "done")
+        except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError) as exc:  # the engine took it when the plan was made
+            refused = UNSOLVABLE_PLIES if isinstance(exc, (ArithmeticError, np.linalg.LinAlgError)) else str(exc) or exc.__class__.__name__
+            planner.stop_at(steps, 1, refused)
+        try:
+            kept = update_plan(engine, plan.id, steps=steps, state=planner.plan_state(steps), updated_at=dt.datetime.now(dt.timezone.utc))
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        if refused is not None:
+            raise HTTPException(status_code=422, detail=refused)
+        return PliesApproveOutput(plan=_plan_output(request, engine, kept), laminate=found["table"], report=found["report"], missing=found["missing"], question=found["question"],
+                                   compared=found["compared"], engine_version=version("anisotropy-engine"))
+
+    return _deliver(request, response, actor, approval, compute, endpoint=PLIES_PLANS + "/{plan_id}/approve", recorded=_plies_approval_summary)
+
+
+def _plies_approval_summary(body: BaseModel) -> dict[str, Any]:
+    """A hand-worked laminate's approval as its record keeps it: the plan, the table, what fails first and at what load, never every row."""
+    kept = body.model_dump(mode="json", exclude={"run_id", "report", "compared"})
+    kept["strength"] = (body.report or {}).get("strength")
+    return kept
+
+
 # ----------------------------------------------------------------------------- a joint's requests (ADR-0191 amendment 11)
 
 JOINT_REQUESTS = "/v1/workspace/joint-requests"
@@ -7841,7 +7999,8 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
     the question and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     kinds = list(dict.fromkeys(asked.kinds))
-    of_page = find_theory(asked.question, among=repair_sections(), limit=SECTIONS_SHOWN) if asked.about == "repair" else []  # a bolted joint's own theory (ADR-0236)
+    pages = {"repair": repair_sections, "scarf": scarf_sections}.get(asked.about)  # a bolted joint's own theory (ADR-0236), a flush scarf's (ADR-0243)
+    of_page = find_theory(asked.question, among=pages(), limit=SECTIONS_SHOWN) if pages else []
     airfoil_library.keep_level(getattr(request.app.state, "records", None))  # the shelf's private airfoils, as they are now (ADR-0218 am. 1)
     found = [section for section, _ in find_for_chat(asked.question, limit=SECTIONS_SHOWN, first=of_page)]  # the shelf beside the pages (ADR-0242)
     calls: list[ModelCall] = []

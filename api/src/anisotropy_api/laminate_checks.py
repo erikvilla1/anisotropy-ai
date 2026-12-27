@@ -123,6 +123,19 @@ def _axes(material: Lamina, typed: bool) -> tuple[dict[str, str], bool]:
     return _check("fibre axes", "pass", "E1 is the stiffest direction, along the fibres"), False
 
 
+def unlikely(material: Lamina, stated: Sequence[str], thickness_m: float | None) -> list[str]:
+    """What is unlikely of a ply stated in values, by the names stated (`E1`, `F2t`) and its thickness where that is stated: a value outside the span a
+    ply's has, and fibre axes the wrong way round. A value nobody stated is not judged."""
+    held = {name: getattr(material, name) for name in ("E1", "E2", "G12") if name in stated}
+    held |= {name: getattr(material.strengths, name) for name in ("F1t", "F1c", "F2t", "F2c", "F6") if name in stated and material.strengths is not None}
+    found = [_out_of_span(name, value) for name, value in held.items()] + [None if thickness_m is None else _out_of_span("ply thickness", thickness_m)]
+    lines = [f"{line}. A unit may have slipped: check it before you use these numbers." for line in found if line]
+    if "E1" in held and "E2" in held and not lines:
+        axes, swapped = _axes(material.model_copy(update={"strengths": None}) if not {"F1t", "F2t"} <= set(held) else material, True)
+        lines += [f"{axes['says'][:1].upper()}{axes['says'][1:]}."] if swapped else []
+    return lines
+
+
 def _principal(facts: dict[str, Any]) -> tuple[float, float] | None:
     """The stated in-plane resultants' largest principal value and its direction in degrees from x, in (-90, 90], or None with no
     in-plane load."""

@@ -1,0 +1,11 @@
+{
+ "agent": "plies",
+ "about": "Questions the planner of a laminate worked by hand answers: every question of the banks sent to its plans (route plies-plan).",
+ "questions": {
+  "route": "plies-plan"
+ },
+ "banks": [
+  "plies.json"
+ ],
+ "count": 10
+}
