@@ -291,3 +291,64 @@ def test_the_rule_takes_the_load_asked_for_and_refuses_what_it_cannot_size():
         design_joint(None, PANEL, GLASS, [state("design.transfer_lengths", 3)])
     with pytest.raises(MissingValues, match="plastic shear strain"):
         design_joint(None, [entry for entry in DOUBLED if not entry["path"].endswith("plastic_ratio")], None, [state("design.transfer_lengths", 3)])
+
+
+# a yielding doubler that a temperature change strains by itself: round values of its own
+HOT = {"units": "mm-MPa", "doubler": "load_out", "adherends": {"load_in": {"modulus": 200000, "tension_strength": 600, "thermal_expansion": 2.3e-05}, "load_out": {"modulus": 110000, "tension_strength": 400, "thermal_expansion": 2e-06}},
+       "steps": [{"length": 60, "load_in_thickness": 1.4, "load_out_thickness": 1.1}], "adhesives": [{"shear_modulus": 1400, "thickness": 0.2, "shear_strength": 30, "plastic_strain": 0.15}], "temperature": {"change": 50}, "applied": {"load": 300}}
+
+
+def hot(change: float = 50, **glue) -> dict:
+    return {**HOT, "adhesives": [HOT["adhesives"][0] | glue], "temperature": {"change": change}}
+
+
+def heat_stress(strength_free: dict) -> float:
+    """The largest shear stress a temperature change alone brings in a doubler's bond, by hand: G / eta x the free slip per length / lambda, times tanh of half the bond."""
+    glue, step = strength_free["adhesives"][0], strength_free["steps"][0]
+    sides = [strength_free["adherends"][side] for side in ("load_in", "load_out")]
+    lam = math.sqrt(glue["shear_modulus"] / glue["thickness"] * (1 / (sides[0]["modulus"] * step["load_in_thickness"]) + 1 / (sides[1]["modulus"] * step["load_out_thickness"])))
+    slip = abs(sides[0]["thermal_expansion"] - sides[1]["thermal_expansion"]) * abs(strength_free["temperature"]["change"])
+    return glue["shear_modulus"] / glue["thickness"] * slip / lam * math.tanh(lam * step["length"] / 2)
+
+
+@pytest.mark.parametrize("goal", ["failure", "peak"])
+def test_a_trial_that_the_temperature_alone_takes_past_its_limit_has_no_load(goal):
+    assert heat_stress(HOT) < 30 < heat_stress(hot(shear_modulus=2100))
+    rows = tried_in(improve_joint(HOT, goal))
+    assert rows["adhesives.1.shear_modulus"][1] == {"value": 2100.0, "no_load": "temperature"} and "result" in rows["adhesives.1.shear_modulus"][0]
+    for path, options in rows.items():
+        if path == "adhesives.1.shear_strength":
+            assert options[0] == {"value": 20.0, "no_load": "temperature"} and options[1]["result"] > of(HOT)["breaks"]["load"] * 0.999
+        for option in options:  # each has a number or a reason
+            assert ("result" in option) != ("no_load" in option or "refused" in option)
+
+
+@pytest.mark.parametrize("goal", ["failure", "peak"])
+def test_a_joint_that_the_temperature_alone_takes_past_its_limit_is_not_asked_for_a_strength_it_states(goal):
+    assert heat_stress(hot(80)) > 30
+    for joint in (hot(80), {**hot(80), "adhesives": [{key: value for key, value in HOT["adhesives"][0].items() if key != "plastic_strain"}]}):
+        with pytest.raises(ValueError, match="temperature change alone takes the adhesive past its elastic limit") as refused:
+            improve_joint(joint, goal)
+        assert not isinstance(refused.value, MissingValues)
+
+
+OPEN = [state("adherends.load_in.modulus", 70000), state("adherends.load_out.modulus", 70000), state("adherends.load_in.shear_modulus", 27000), state("adherends.load_out.shear_modulus", 27000),
+        state("adherends.load_in.tension_strength", 400), state("adherends.load_out.tension_strength", 400), state("steps.1.load_in_thickness", 2), state("steps.1.load_out_thickness", 2),
+        state("adhesives.1.shear_modulus", 900), state("adhesives.1.thickness", 0.2), state("adhesives.1.shear_strength", 30)]
+
+
+@pytest.mark.parametrize("limits", [[], [state("design.ledge", 25)], [state("design.load", 100)], [state("design.transfer_lengths", 6)]])
+def test_a_bond_is_not_laid_out_under_a_pull_and_a_shear_at_once(limits):
+    both = [state("applied.load", 60), state("applied.shear", 50)]
+    with pytest.raises(ValueError, match="State the overlap, and the joint is worked under both"):
+        design_joint(None, [*OPEN, state("adhesives.1.plastic_strain", 0.3), *both], None, limits)
+    assert design_joint(None, [*OPEN, both[0]])["need"]["met"] and design_joint(None, [*OPEN, both[1]])["chosen"]["load"] > 50
+    worked = of({**LAP, "adherends": {side: {"modulus": 70000, "shear_modulus": 27000} for side in ("load_in", "load_out")}, "applied": {"load": 60, "shear": 50}})
+    assert worked["elastic_limit_load"] and worked["elastic_limit_shear"], "with the overlap stated it is worked under both"
+
+
+def test_a_bond_that_the_temperature_alone_breaks_down_is_not_asked_for_a_strength_it_states():
+    heat = [state("adherends.load_in.thermal_expansion", 2.3e-05), state("adherends.load_out.thermal_expansion", 2e-06), state("temperature.change", 200)]
+    with pytest.raises(ValueError, match="temperature change alone takes the adhesive past its elastic limit") as refused:
+        design_joint(None, [*OPEN, *heat, state("applied.load", 60)])
+    assert not isinstance(refused.value, MissingValues)

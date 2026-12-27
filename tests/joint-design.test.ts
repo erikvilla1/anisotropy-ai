@@ -53,6 +53,9 @@ test("what the numbers of the inputs tried are of is said: bent, held flat, or n
   assert.match(view.rest.join(" "), /No load is given for the .+ at .+, as the adhesive is too soft there/);
   assert.match(view.rest.join(" "), /No load is given for the .+ and the .+, as the bending can't be worked there: the overlap is too short/);
   assert.equal(view.bars.length, found.rows.length - 1);
+  const hot = improvedUnder({ ...found, rows: [{ ...top, options: [{ value: top.options[0].value, no_load: "temperature" }, top.options[1]] }, second, ...others] }).join(" ");
+  assert.match(hot, /No load is given for the .+ at .+, as the temperature change alone takes the adhesive past its elastic limit there/);
+  assert.deepEqual(bannedIn(hot), []);
   assert.equal(view.table.rows.filter((r) => r.cells.includes("Not given") && r.cells.includes("–")).length, 3);
   const flat = { ...found, steps_not_tried: false, bending: { loads: "flat" as const, why: ["short"], peel: null, free_length: null } }, held = improveView(flat, improvedUnder(flat));
   assert.ok(held.lead.endsWith(", with the bond held flat"), held.lead);

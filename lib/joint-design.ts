@@ -33,7 +33,8 @@ export function readImproved(change: unknown): Improved | null {
 }
 /** Why a value tried has no number beside the joint's own. */
 const NOT_GIVEN: Record<string, string> = { soft: "the adhesive is too soft there for its peel to be worked by hand, and it may peel first",
-  peel: "the adhesive's peel can be worked there and not in the joint as it is, so the two can't be compared", past: "the adhesive fails before the load stated" };
+  peel: "the adhesive's peel can be worked there and not in the joint as it is, so the two can't be compared", past: "the adhesive fails before the load stated",
+  temperature: "the temperature change alone takes the adhesive past its elastic limit there, and what the joint carries after that is not worked" };
 const partSaid = (found: Improved, side: "load_in" | "load_out"): string => { const name = found.adherends?.[side]?.trim(); return !name ? (side === "load_in" ? "the part the load comes in through" : "the part the load leaves through") : /^(?:the|an?|each)\s/i.test(name) ? name : `the ${name}`; };
 /** Whether the factor of safety is in the numbers of the inputs tried: it is in a stress, worked at the load stated times it, and in no load (amendment 50). A
  * stress past the load stated need not keep the order of the changes, so that is said of a load alone. */

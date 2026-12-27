@@ -30,6 +30,7 @@ from .improve import ranked, short, tried
 from .joint import NOT_WORKED, PLY_KEYS, MissingValues, _layup, describe_joint, joint_from_dict, joint_report, keeps, not_bent, peel_of, side_by_side, stated_path, with_bending
 from .units import UNIT_SYSTEMS
 
+PAST_BY_HEAT = "The temperature change alone takes the adhesive past its elastic limit, and what the joint carries after that is not worked"
 GOALS = ("failure", "peak")
 AIMS = ("strongest", "lightest")
 # What a design is held to, under the path a sentence states it by.
@@ -61,6 +62,11 @@ def _strength(answer: dict, names: dict) -> tuple[float | None, str | None, bool
     return (None, None, False) if limit is None else (abs(limit), "the adhesive reaching its shear strength", False)
 
 
+def _past_by_heat(answer: dict) -> bool:
+    """Whether the temperature change alone takes the adhesive past its elastic limit, so that no load is given for it."""
+    return bool((answer.get("temperature") or {}).get("past"))
+
+
 def _names(report: dict) -> dict:
     return {side: report["adherends"].get(side) or words for side, words in _SIDES.items()}
 
@@ -90,7 +96,8 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
     plastic strain stated, and the load is then the one that brings it to its shear strength. `bending`, of a lap that bends as it is pulled: what its
     numbers are of, as `side_by_side` gives it, "flat" in all of them where the joint's own bending can't be worked. A trial then has `no_load` where its own
     can't be (`NOT_WORKED`), where its adhesive is too "soft" for a peel that counts in the joint, where a "peel" counts that does not in the joint, or, for a
-    stress, where it fails before the load ("past"). With a factor of safety stated, `factor` gives it: a stress is the one under the load
+    stress, where it fails before the load ("past"); and where a "temperature" change alone takes its adhesive past its elastic limit, after which no load or
+    stress is worked (ADR-0184 amendment 24): with the joint's own past it there is nothing to compare. With a factor of safety stated, `factor` gives it: a stress is the one under the load
     times that factor (`at`), and a load is given without it."""
     if goal not in GOALS:
         raise ValueError(f"The goal is one of {', '.join(GOALS)}, got {goal!r}")
@@ -120,6 +127,8 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
             tried_answers.append(answer)
             if (not_worked := not_bent(answer)) is not None:
                 return {"no_load": not_worked}
+        if _past_by_heat(answer):
+            return {"no_load": "temperature"}
         if goal == "peak":
             peak = peak_of(answer)
             return {"no_load": "past"} if peak is None else {"result": peak}
@@ -128,6 +137,8 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
         load, first, _ = _strength(with_bending(answer) if bent else answer, names)
         return {"result": load, "first": first}
 
+    if _past_by_heat(own):
+        raise ValueError(f"{PAST_BY_HEAT}, so no change to it can be compared")
     load, first, fails = _strength(with_bending(own) if bent else own, names)
     if goal == "peak" and not {"load", "shear"} & (table.get("applied") or {}).keys():
         raise MissingValues("The largest shear stress needs a load", ["the load"], table)
@@ -280,7 +291,7 @@ def _bends(table: dict) -> dict | None:
 def design_joint(data: dict | None, stated: list[dict], options: list[dict] | None = None, limits: list[dict] | None = None, whole: bool = True) -> dict:
     """The bond of a joint whose materials are stated and whose lengths, and plies where it is a patch, are open: see the module's own words.
     `stated`: a description's entries, but for what is open; the repaired part is the load-in adherend and the patch the load-out one. `options`: the materials on offer, each
-    a name and entries of its own. `limits`: entries under `DESIGN_PATHS`. Returns the entries of the whole joint chosen (`stated`), its table and
+    a name and entries of its own. `limits`: entries under `DESIGN_PATHS`. A bond under a load along it and a shear load in its plane at once is refused. Returns the entries of the whole joint chosen (`stated`), its table and
     report, the layout, the joints it was chosen from, and the whole table of each material's best (`each`) where there is more than one."""
     base = [entry if not str(entry["path"]).startswith("steps.") else entry | {"path": "steps.all." + str(entry["path"]).rpartition(".")[2]} for entry in stated if entry["path"] != "steps.count"]
     ladder, lengths_open = _open(stated)
@@ -318,8 +329,13 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
 
     def answered(option: dict, plies: int | None, lengths: list[float]) -> dict:
         made = laid(option, plies, lengths)
-        report = joint_report(joint_from_dict(made["table"]), bending=False)  # a patch over a cut bends otherwise than a lap does
+        joint = joint_from_dict(made["table"])
+        if joint.loading == "both":  # its load would be the pull alone, with the shear beside it unsaid and no part checked for its break
+            raise ValueError("A bond is not laid out under a load along the joint and a shear load in its plane at once. State the overlap, and the joint is worked under both")
+        report = joint_report(joint, bending=False)  # a patch over a cut bends otherwise than a lap does
         answer = report["adhesives"][0]
+        if _past_by_heat(answer):
+            raise ValueError(f"{PAST_BY_HEAT}, with an overlap of {sum(lengths):.4g} {UNIT_SYSTEMS[units]['length'][1]}, so no bond is laid out for it")
         breaks = answer.get("breaks") or {}
         pushed = ((made["table"].get("applied") or {}).get("load") or 0) < 0
         needs = [f"the strength in {'compression' if pushed else 'tension'} of {'the patch' if side == 'load_out' and ladder else _names(report)[side]}" for side in ("load_in", "load_out") if side in breaks.get("missing", ()) or not breaks]
