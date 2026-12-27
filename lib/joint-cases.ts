@@ -3,7 +3,7 @@
  * them too. Pure, so `tests/joint-cases.test.ts` holds it. */
 import type { PlotSeries } from "@/components/workspace/card-plot";
 import { cap, listed, withUnit } from "./compare-view";
-import { adhesiveName, comparedLeavesOut, positionOf, WHY_NOT_BENT, type JointSafety, type JointTable, type LoadsOf } from "./joint";
+import { adhesiveName, comparedLeavesOut, loadIsOf, positionOf, WHY_NOT_BENT, type JointSafety, type JointTable, type LoadsOf } from "./joint";
 import { factorRows, withFactorLines } from "./joint-factor";
 import type { Uncounted } from "./safety-factor";
 import { comparedMethod } from "./joint-compare";
@@ -107,6 +107,9 @@ const brittle = (worked: JointCase[]): boolean => worked.some((c) => c.adhesives
 const allHave = (worked: JointCase[], m: Measure): boolean => worked.length > 0 && worked[0].adhesives.every((_, k) => worked.some((c) => typeof c.adhesives[k][m] === "number"))
   && worked.every((c) => c.adhesives.every((a) => typeof a[m] === "number" || !!a.no_load || (m === "peak_shear" && a.past_failure === true)));
 
+/** Whether a joint of these is pushed, and whether a pushed one is a single lap. */
+const pushedIn = (worked: JointCase[], found: JointCasesFound) => { const push = worked.filter((c) => (c.joint?.applied?.load ?? 0) < 0); return { pushed: push.length > 0, single: push.some((c) => !(c.joint?.middle ?? found.middle)) }; };
+
 /** The measure an answer leads with: what is asked, where every case that is worked has it. */
 function leads(found: JointCasesFound, asks: CasesAsks): Measure | null {
   const worked = found.cases.filter((c) => !c.refused), has = (m: Measure) => allHave(worked, m);
@@ -141,6 +144,8 @@ export function jointCasesView({ ask, found }: Pick<JointCased, "ask" | "found">
   const at = (c: JointCase, k: number) => c.adhesives[k];
   // which loads these are (ADR-0184 amendment 47): with the bending of the overlap in them, or of the bond held flat, which the curves, the places and the ratios are of either way
   const bends = found.bending?.loads === "bent", heldFlat = found.bending ? ", with the bond held flat" : "", allFlat = bends ? "" : heldFlat;
+  // a load that leads says itself what is not checked (amendment 58); a stress, or a joint sheared alone, has no peel in it
+  const sheared = found.loading === "shear", leadIs = measure && isLoad(measure) && !sheared ? loadIsOf(found.bending, { ...pushedIn(worked, found), adhesive: glue }) : allFlat;
 
   /** The cases beside each other in one measure: the higher first, with how many times the other it is. */
   const beside = (m: Measure, k = 0): string => {
@@ -157,7 +162,7 @@ export function jointCasesView({ ask, found }: Pick<JointCased, "ask" | "found">
   // the load an adhesive fails at is asked for: each joint is then shown at its own, where the adhesive yields before it fails
   const atFailure = !over && (ask.asks === "failure" || ask.asks === "breaks") && worked.length > 0 && worked.every((c) => at(c, 0).at_failure?.yielded.length);
   const falls = (k: number) => `With the adherends' shear through their thickness, the largest stress falls to ${listed(worked.map((c) => `${shown(at(c, k).ratio!)} of what it was ${inCase(c)}`))}${heldFlat}`;
-  const lead = over ? over.lead : ask.asks === "transverse" && transverse && !several ? falls(0) : !measure ? `${worked.length} joints side by side` : several ? `${cap(MEASURES[measure].what)} of each joint, with each adhesive${allFlat}` : `${beside(measure)}${allFlat}`;
+  const lead = over ? over.lead : ask.asks === "transverse" && transverse && !several ? falls(0) : !measure ? `${worked.length} joints side by side` : several ? `${cap(MEASURES[measure].what)} of each joint, with each adhesive${leadIs}` : `${beside(measure)}${leadIs}`;
   if (over) rest.push(...over.rest);
   if (!over) rest.push(...bentBeside(worked, force, several ? glue : null), ...noLoads(worked, several ? glue : null), ...(allFlat ? ["What follows is of the bond held flat too."] : []));
   if (several && measure && !over) rest.push(...found.adhesives.map((_, k) => `${cap(glue(k))}: ${beside(measure, k)}.`));
@@ -184,7 +189,8 @@ export function jointCasesView({ ask, found }: Pick<JointCased, "ask" | "found">
   }
   if (!over && bends) rest.push(...asHeldFlat(worked, measure, force, several ? glue : null));
   const given = over ? found.against!.bending : found.bending;
-  if (worked.length && (given || ["limit", "failure", "breaks", "whole"].includes(ask.asks))) rest.push(...comparedLeavesOut(given, length, (side) => partSaid(found, side), glue));
+  const gives = !sheared && worked.some((c) => c.adhesives.some((a) => typeof a.elastic_limit_load === "number" || typeof a.failure_load === "number" || typeof a.expected_load === "number"));
+  if (worked.length && (given || gives || ["limit", "failure", "breaks", "whole"].includes(ask.asks))) rest.push(...comparedLeavesOut(given, length, (side) => partSaid(found, side), glue));
   for (const c of found.cases) if (c.refused) rest.push(`${cap(caseSaid(c))} can't be worked: ${c.refused.replace(/\.$/, "")}.`);
   // values along the bond asked for: each joint's own at its steps' ends are the table, and the joints side by side the fold
   const sideBySide = summary(found, worked, { stress, force, length, two, several, glue }), along = { title: "Every value at the steps' ends", table: ends(found, worked, { stress, force, length, several, glue }) }, placed = !over && (ask.asks === "stations" || ask.asks === "forces");
@@ -332,13 +338,14 @@ function overRange(found: JointCasesFound, asks: CasesAsks): { lead: string; res
     : asks === "whole" ? ["ratio", "elastic_limit_load", "peak_shear"] : ["peak_shear", "ratio", "elastic_limit_load"];
   const m = order.find(has) ?? "elastic_limit_load", is = m === "peak_shear" ? stress : m === "ratio" ? "" : force;
   const heldFlat = over.bending && (!bends || m === "ratio") ? ", with the bond held flat" : "";
+  const leadIs = m === "ratio" || m === "peak_shear" || found.loading === "shear" ? heldFlat : loadIsOf(over.bending, { ...pushedIn(worked, found), adhesive: (k) => adhesiveName({ name: found.adhesives[k] }, k) });
   const what = m === "ratio" ? "largest shear stress over the one without the adherends' shear" : MEASURES[m].what, short = m === "ratio" ? "ratio of the largest stresses" : what;
   const points = (c: JointCase) => over.rows.flatMap((r) => { const y = r.cases[c.number - 1]?.[0]?.[m]; return typeof y === "number" ? [{ x: r.value, y, round: r.round }] : []; });
   const lines = worked.map((c) => ({ c, points: points(c) })).filter((l) => l.points.length > 1);
   const way = (p: { y: number }[]) => { const steps = p.slice(1).map((q, k) => Math.sign(Number((q.y - p[k].y).toPrecision(3)))).filter((s) => s !== 0); return !steps.length ? "stays" : steps.every((s) => s > 0) ? "rises" : steps.every((s) => s < 0) ? "falls" : "turns"; };
   const ways = lines.map((l) => way(l.points)), runs = (l: typeof lines[number], as = is) => { const [a, b] = [l.points[0], l.points[l.points.length - 1]]; return `from ${withUnit(shown(a.y), as)} at ${withUnit(shown(a.x, 6), unit)} to ${withUnit(shown(b.y), as)} at ${withUnit(shown(b.x, 6), unit)}`; };
   const all = ways.length > 0 && ways.every((w) => w === ways[0]) && (ways[0] === "rises" || ways[0] === "falls");
-  const alone = worked.length === 1, lead = all ? `The ${short} ${ways[0]} with the ${over.name}${alone ? "" : ` in ${lines.length === 2 ? "both" : "each"}`}${heldFlat}` : `The ${short} over the ${over.name}${heldFlat}`;
+  const alone = worked.length === 1, lead = all ? `The ${short} ${ways[0]} with the ${over.name}${alone ? "" : ` in ${lines.length === 2 ? "both" : "each"}`}${leadIs}` : `The ${short} over the ${over.name}${leadIs}`;
   const table: CasesTable = { caption: `The ${what}${alone ? "" : " of each joint"} over the ${over.name}${heldFlat}.`, head: [`${cap(over.name)}${unit ? `, ${unit}` : ""}`, ...worked.map((c) => (alone ? `${cap(short)}${is ? `, ${is}` : ""}` : `${caseName(c)}${is ? `, ${is}` : ""}`))],
     rows: over.rows.filter((r) => r.round).map((r) => [shown(r.value, 6), ...worked.map((c) => { const y = r.cases[c.number - 1]?.[0]?.[m]; return typeof y === "number" ? shown(y) : "–"; })]) };
   const turned = lines.filter((_, k) => ways[k] === "turns").map((l) => { const best = l.points.reduce((a, b) => (m === "peak_shear" || m === "ratio" ? b.y < a.y : b.y > a.y) ? b : a); return `${alone ? "It" : cap(inCase(l.c)).concat(" it")} is ${m === "peak_shear" || m === "ratio" ? "lowest" : "highest"} at ${withUnit(shown(best.x, 6), unit)}.`; });

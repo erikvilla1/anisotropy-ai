@@ -8,7 +8,7 @@ import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, casesJoint,
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
-import { JOINT_OPENED, jointAnswer, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { JOINT_OPENED, jointAnswer, jointElsewhere, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, stillWorked, peaksAtEnd, STATE_IT, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
@@ -203,7 +203,9 @@ export function JointChat() {
     const ask = asksFormula(message) ? null : compareAsked(message, empty ? null : live.current.joint);
     if (!ask) return false;
     setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, ...(empty ? [{ id: nextId(), role: "assistant" as const, said: NO_JOINT }] : [])]);
-    if (!empty) compare(ask, message);
+    const held = live.current.answer, elsewhere = held && !empty ? jointElsewhere(undefined, held.joint, message, true) : null; // compared for another joint than this one (amendment 55)
+    if (elsewhere) setEntries((list) => [...list, { id: nextId(), role: "assistant", said: elsewhere }]);
+    else if (!empty) compare(ask, message);
     return true;
   }
   function compare(ask: JointCompareAsk | JointCasesAsk, message?: string) {
@@ -218,6 +220,8 @@ export function JointChat() {
   /** A message answered by the page's own patterns; a question at a place, by the engine at that place. */
   function answerHere(message: string) {
     const ask = routeJointAsk(message, false), uncounted = openNow(message), counted = live.current.joint.safety?.factor ?? null;
+    const elsewhere = ask.route === "joint-place" && !empty ? jointElsewhere(ask.asks, live.current.joint, message) : null; // a place on another joint (amendment 55)
+    if (elsewhere) { setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: elsewhere }]); return; }
     if (ask.route === "joint-place" && !empty) {
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
       setPlacing("Working the joint out at that place");
@@ -231,7 +235,7 @@ export function JointChat() {
     }
     const held = live.current.answer;
     const said: JointSaid = ask.route !== "joint-help" && !held && empty ? NO_JOINT
-      : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message, uncounted) : jointHelp(plannerOff.current && !!apiBaseUrl && !!model?.proposes);
+      : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message, uncounted, held?.joint) : jointHelp(plannerOff.current && !!apiBaseUrl && !!model?.proposes);
     if (talking() && said.kind === "answer" && held && !stale) {
       const form = formSaid(message), answers = [{ said, form, question: message }], worked = jointWorked(held);
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);

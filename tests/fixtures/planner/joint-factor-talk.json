@@ -8431,6 +8431,7 @@
         },
         "need": {
          "load": 200.0,
+         "kind": "load",
          "met": true,
          "any": true,
          "stated": true,
@@ -8597,6 +8598,7 @@
          "need": {
           "any": true,
           "met": true,
+          "kind": "load",
           "load": 200.0,
           "needs": 300.0,
           "factor": 1.5,

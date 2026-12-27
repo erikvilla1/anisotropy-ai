@@ -46,19 +46,22 @@ export function BoltLoads({ report }: { report: BoltedReport }) {
   );
 }
 
+/** Words on as many lines as they need at this width: the figure's own text does not wrap, and "Shear-out behind the holes in the plate the load comes in through, row 1" is wider than a phone. */
+const onLines = (words: string, W: number): string[] => words.split(" ").reduce<string[]>((lines, word) => { const last = lines.at(-1); return last !== undefined && `${last} ${word}`.length * 6.2 <= W ? [...lines.slice(0, -1), `${last} ${word}`] : [...lines, word]; }, []);
+
 /** The load each way of failing needs, the lowest first, with the load stated held against them. */
 export function FailureLoads({ report }: { report: BoltedReport }) {
   const [box, W] = useWidth();
   const rows = modeBars(report), unit = unitText(report.units.load), stated = report.at?.what === "applied" ? report.at.load : null;
-  const each = 40, T = stated === null ? 4 : 22, H = T + rows.length * each + 4, most = Math.max(...rows.map((r) => r.load), stated ?? 0), X = (v: number) => (v / most) * (W - 74);
+  const each = 40, T = stated === null ? 4 : 22, line = 15, named = rows.map((r) => onLines(`${r.words}${r.left && `, ${r.left}`}`, W)), more = (upTo: number) => line * named.slice(0, upTo).reduce((n, lines) => n + lines.length - 1, 0), H = T + rows.length * each + more(rows.length) + 4, most = Math.max(...rows.map((r) => r.load), stated ?? 0), X = (v: number) => (v / most) * (W - 74);
   return (
     <div className="ac-plot" ref={box}>
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid="failure-loads" aria-label={`The load for each way of failing, in ${unit}. ${rows.map((r) => `${r.words}: ${shown(r.load)}`).join(". ")}.`}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid="failure-loads" aria-label={`The load for each way of failing, in ${unit}. ${rows.map((r) => `${r.words}${r.left ? `, ${r.left}: at most ` : ": "}${shown(r.load)}`).join(". ")}.`}>
         {rows.map((r, k) => {
-          const y = T + k * each, long = Math.max(1, X(r.load)), c = Math.min(4, long);
-          return <g key={r.words} data-strong={r.strong}><text x={0} y={y + 13} className={r.strong ? "ac-strong" : undefined}>{r.words}</text>
+          const top = T + k * each + more(k), y = T + k * each + more(k + 1), long = Math.max(1, X(r.load)), c = Math.min(4, long);
+          return <g key={r.words} data-strong={r.strong}>{named[k].map((words, n) => <text key={n} x={0} y={top + 13 + n * line} className={r.strong ? "ac-strong" : undefined}>{words}</text>)}
             <path d={`M0 ${y + 19}H${long - c}q${c} 0 ${c} ${c}v${12 - 2 * c}q0 ${c} ${-c} ${c}H0Z`} fill={CATEGORICAL[0]} opacity={r.strong ? 1 : 0.55} />
-            <text x={long + 7} y={y + 29} className={r.strong ? "ac-strong" : undefined}>{shown(r.load)}</text></g>;
+            <text x={long + 7} y={y + 29} className={r.strong ? "ac-strong" : undefined}>{`${r.left ? "≤ " : ""}${shown(r.load)}`}</text></g>;
         })}
         {stated === null ? null : <g><line x1={X(stated)} x2={X(stated)} y1={16} y2={H} className="ac-limit" /><text x={Math.min(Math.max(X(stated), 46), W - 46)} y={11} textAnchor="middle" className="ac-strong">{`your load, ${shown(stated)}`}</text></g>}
       </svg>

@@ -1,6 +1,6 @@
 "use client";
 
-import { bondDesignView, improvedUnder, readBondDesign, readImproved } from "@/lib/joint-design";
+import { bondDesignView, improvedUnder, pushOf, readBondDesign, readImproved } from "@/lib/joint-design";
 import { cardAnswers } from "@/lib/joint-card";
 import { jointCasesView } from "@/lib/joint-cases";
 import { jointCompareView } from "@/lib/joint-compare";
@@ -30,7 +30,7 @@ export function flowWords(flow: KindFlow): Reply | null {
   for (const s of flow.plan.steps) {
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
     if (design) {
-      views.push(bondDesignView(design, report, flow.uncounted));
+      views.push(bondDesignView(design, report, flow.uncounted, pushOf(report)));
       if (design.need && !design.need.stated) need.push({ load: design.need.load, unit: unitText(design.units.force), push: (joint?.applied?.load ?? 0) < 0, shear: (design.need.kind ?? report.loading) === "shear" });
       on.tried ||= design.options.some((o) => o.name); // one material by name has values of its own too
     }

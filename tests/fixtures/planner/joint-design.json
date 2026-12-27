@@ -549,6 +549,7 @@
        "bends": null,
        "need": {
         "load": 150.0,
+        "kind": "load",
         "met": true,
         "any": true
        },
@@ -1054,6 +1055,7 @@
         "need": {
          "any": true,
          "met": true,
+         "kind": "load",
          "load": 150.0
         },
         "rule": null,

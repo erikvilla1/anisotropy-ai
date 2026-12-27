@@ -7,7 +7,7 @@
   "ADR-0238"
  ],
  "watches": [
-  "lib/joint-chat.ts",
+  "lib/joint-chat.ts", "lib/joint-other-case.ts", "lib/joint-words.ts",
   "lib/joint.ts",
   "components/workspace/joint-chat.tsx",
   "engine/src/anisotropy_engine/joint.py",
@@ -26,6 +26,9 @@
     {"ask": "is this load more than it can take?", "kind": "yes-no", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "What is checked holds at 250 N/mm, with no factor of safety", "says": ["Not checked: bending of the overlap, peel and whether either part breaks"], "never": ["Yes"]}, "source": "bonded joints said to hold with bending and peel left out, ADR-0184 amendment 45, 2026-12-26"},
     {"ask": "what is the peak shear in step 2?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "11.09 MPa, in step 2"}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
     {"ask": "what is the largest stress in the titanium?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "The adherends' own stress is not in this answer", "never": ["22.66"]}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
+    {"ask": "What is the peak shear stress if the overlap is doubled?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "help", "heading": "This result is for the joint as it was worked", "never": ["22.66"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "What is the elastic limit load with six steps?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "help", "heading": "This result is for 4 steps", "never": ["386.1"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "What is the elastic limit load if the adherends are aluminium?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "help", "never": ["386.1"]}, "source": "our own check of the page, 2026-12-27"},
   {
    "ask": "where is the shear stress highest?",
    "kind": "which",

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { analyzeJoint, casesJoint, checkJoint, compareJoint, readJointCheckAsk, reportJointPlanStep, StudioError } from "@/lib/studio-api";
 import { planCount, type StepView } from "@/lib/plan-steps";
-import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, withFactorSaid, withMiddle, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, plannedElsewhere, withFactorSaid, withMiddle, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { besideOf, cardMethod, formOf, jointWorked, stillWorked, type JointWorked } from "@/lib/joint-card";
 import { comparedMethod, jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCasesView, readCasesAsk, sameCases, togetherView, type CasesTable, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
@@ -27,7 +27,7 @@ import { CompareCard, CompareTable } from "./compare-card";
 import { CasesCard, CasesTableShown } from "./cases-card";
 import { JointFormulaCard } from "./joint-formula-card";
 import { readFormula } from "@/lib/joint-formula";
-import { bondDesignView, bondStepsTable, improvedUnder, readBondDesign, readImproved } from "@/lib/joint-design";
+import { bondDesignView, bondStepsTable, improvedUnder, pushOf, readBondDesign, readImproved } from "@/lib/joint-design";
 import { ImproveCard } from "./improve-card";
 import { useJoint } from "./joint-context";
 import { Doing, explained, NotAnswered, OldAnswer, StandingWarning } from "./talk-parts";
@@ -97,6 +97,8 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       const form = formOf(step.change?.form), kept = talk ? { worked: jointWorked(answer) } : {};
       const ended = (said: JointSaid, prose: PlanAnswer["prose"] = null) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: said.lines, note: null,
         ...(talk ? { question, asks, form, prose } : {}) }, kept);
+      const elsewhere = plannedElsewhere(plan.steps, asks, joint, question, plan.ask, answer.report); // a case the message names and the plan left out (amendment 55)
+      if (elsewhere) { ended(elsewhere); continue; }
       if (asks === "place") { // asked of the engine at that place, on the joint the plan left
         answered(onFlow, step.n, RUNNING);
         void askAtPlace(apiBaseUrl, joint, question, flow.uncounted).then(ended);
@@ -199,12 +201,12 @@ const formulasOf = (plan: KindFlow["plan"]) => plan.steps.flatMap((s) => { const
 
 /** What a plan worked of the joint as it was made and keeps in its step (ADR-0238 amendment 4): a bond designed, or every input tried. */
 function MadeWithPlan({ plan, uncounted, only, worked, open = false }: { /** what the plan's joint was worked with */ worked?: Pick<JointWorked, "joint" | "report">; /** no other card of the reply lists the values */ open?: boolean; plan: KindFlow["plan"]; uncounted?: Uncounted; only?: "design" | "improve" }) {
-  const report = worked?.report;
+  const report = worked?.report, push = pushOf(report);
   return <>{plan.steps.map((s) => {
     if (only && s.tool !== only) return null;
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
-    return design ? <CompareCard key={s.n} testId="joint-design" view={{ ...bondDesignView(design, report, uncounted), more: eachJointTables(eachOption(s.change)) }} used={worked && jointUsed(worked.joint, worked.report, open && !eachOption(s.change).length)} folds={design.steps.length > 1 ? [{ title: "The patch step by step", testId: "joint-design-steps", body: <CompareTable table={bondStepsTable(design)} /> }] : []} />
-      : improved ? <ImproveCard key={s.n} found={improved} used={worked && jointUsed(worked.joint, worked.report, open, undefined, true)} under={improvedUnder(improved, uncounted)} method={improved.bending === null && report ? cardMethod(report) : comparedMethod(improved.bending, "each input tried by itself")} /> : null;
+    return design ? <CompareCard key={s.n} testId="joint-design" view={{ ...bondDesignView(design, report, uncounted, push), more: eachJointTables(eachOption(s.change)) }} used={worked && jointUsed(worked.joint, worked.report, open && !eachOption(s.change).length)} folds={design.steps.length > 1 ? [{ title: "The patch step by step", testId: "joint-design-steps", body: <CompareTable table={bondStepsTable(design)} /> }] : []} />
+      : improved ? <ImproveCard key={s.n} found={improved} used={worked && jointUsed(worked.joint, worked.report, open, undefined, true)} under={improvedUnder(improved, uncounted)} bonded={push} method={improved.bending === null && report ? cardMethod(report) : comparedMethod(improved.bending, "each input tried by itself")} /> : null;
   })}</>;
 }
 const madeWithPlan = (plan: KindFlow["plan"]) => plan.steps.some((s) => s.tool === "design" || s.tool === "improve");

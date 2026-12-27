@@ -66,7 +66,7 @@ STEP_STATES = ("planned", "running", "done", "failed", "skipped")
 ENDED = ("done", "failed", "skipped")  # a step's states once it has ended
 # What a plan plans on: a kept `fea` project's coupon or plate, a kept `wing` project, a repair the page holds (no project), or a part read
 # from a STEP file with its setup, which the page holds too (ADR-0171).
-KINDS = ("coupon", "plate", "wing", "repair", "part", "joint", "bolted")
+KINDS = ("coupon", "plate", "wing", "repair", "part", "joint", "bolted", "scarf")
 # A request that asked no model is no plan: it is not counted against the day's planned requests.
 UNCOUNTED = ("capped", "unavailable")
 

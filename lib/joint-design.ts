@@ -2,7 +2,7 @@
  * plan's step holds it. This file words and orders what it is given and works out no result (ADR-0001). */
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import { valueOf, type Improved } from "./improve";
-import { comparedLeavesOut, NOT_COMPARED, WHY_NOT_BENT, type JointReport } from "./joint";
+import { comparedLeavesOut, isPushed, loadIsOf, NOT_COMPARED, WHY_NOT_BENT, type JointReport } from "./joint";
 import { NO_FACTOR_SAID, settles, withFactor, type Uncounted } from "./safety-factor";
 import { shown, unitText } from "./repair";
 import { CATEGORICAL } from "./studio-colors";
@@ -79,13 +79,21 @@ function bendsSaid(d: BondDesign, force: string): string | null {
   return `It bends as it is pulled, and with that ${b.fails ? "it fails at" : "the adhesive reaches its strength at"} ${shown(b.load)} ${force}, first by ${b.first}.${short}${b.peel === "checked" ? "" : " Its peel is not checked."}`;
 }
 
+/** How the joint is loaded, for what its loads do not check: pushed, `single` where its overlap bends, or sheared in its plane alone, where there is no peel and nothing buckles. */
+type Push = { pushed: boolean; single: boolean; sheared?: boolean };
+export const pushOf = (report: Pick<JointReport, "loading" | "middle"> & Parameters<typeof isPushed>[0] | null | undefined): Push => ({ pushed: !!report && isPushed(report), single: !report?.middle, sheared: report?.loading === "shear" });
+const shearedOf = (d: BondDesign, report?: Partial<Pick<JointReport, "loading">>): Push | undefined => (d.need?.kind === "shear" || report?.loading === "shear" ? { pushed: false, single: false, sheared: true } : undefined);
+/** What the main sentence of a design says of its load (amendment 58): the peel is never in the one a length or a patch is chosen by. Where the lap's bending is worked
+ * with its peel checked, the line right under it gives that load instead. */
+const chosenIs = (d: BondDesign, push?: Push): string => (push?.sheared || d.need?.kind === "shear" ? "" : d.bends?.peel === "checked" && d.bends.load !== null ? ", with the bond held flat" : loadIsOf(null, { flat: !!d.bends, ...push }));
+
 const NUMBERS: Record<number, string> = { 2: "two" };
 /** A bond sized by the rule its message gives: its shortest length first, then what each part of it is for. */
-function ruledView(d: BondDesign, rule: NonNullable<BondDesign["rule"]>, uncounted: Uncounted): CompareView {
+function ruledView(d: BondDesign, rule: NonNullable<BondDesign["rule"]>, uncounted: Uncounted, push?: Push): CompareView {
   const length = unitText(d.units.length), force = unitText(d.units.force), size = (v: number) => withUnit(shown(v, 4), length), { chosen } = d, longer = chosen.overlap > rule.each * (rule.doubler ? 2 : 1) * 1.0001;
   const side = rule.doubler ? chosen.overlap / 2 : chosen.overlap, bends = bendsSaid(d, force), flat = d.bends ? ", with the bond held flat" : "";
   return {
-    lead: rule.doubler ? `The doubler needs ${size(side)} from its middle to its edge, ${size(chosen.overlap)} in all` : `The overlap needs to be ${size(side)}${flat}`,
+    lead: rule.doubler ? `The doubler needs ${size(side)} from its middle to its edge, ${size(chosen.overlap)} in all${chosenIs(d, push)}` : `The overlap needs to be ${size(side)}${chosenIs(d, push)}`,
     second: `${bends ? `${bends} ` : ""}The plastic zone takes ${size(rule.plastic)} and the elastic zone, ${shown(rule.times, 3)}/λ, takes ${size(rule.elastic)}${longer ? `. The least length asked for is longer than their sum, ${size(rule.each)}` : ""}.`,
     rest: [
       rule.first === null ? `It has to pass ${shown(rule.passes)} ${force}, ${rule.doubler ? `the doubler's share of the ${shown(rule.develops)} ${force} asked for` : "the load asked for"}${d.need?.factor ? `,${withFactor(d.need.factor)}` : ""}.`
@@ -104,20 +112,21 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** What a hand calculation on the shear lag leaves out of a bonded patch, beside what every answer says. */
 export const PATCH_LEAVES_OUT = "It leaves out peel at the patch's ends, the bending a one-sided patch brings, buckling where it is pushed, and the load the part itself carries beside the damage.";
 
-export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adherends" | "loading">, uncounted: Uncounted = false): CompareView {
+/** `push`: whether the joint it is chosen for is pushed (`pushOf`). */
+export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adherends" | "loading">, uncounted: Uncounted = false, push: Push | undefined = undefined): CompareView {
   if (d.need && !d.need.kind && report?.loading === "shear") { // kept from before the kind was told apart: the load asked may be a pull, held against the limit in shear
-    const view = bondDesignView({ ...d, need: null }, report, uncounted);
+    const view = bondDesignView({ ...d, need: null }, report, uncounted, push);
     return { ...view, rest: [`The ${shown(d.need.load)} ${unitText(d.units.force)} asked for was held against the limit in in-plane shear alone, so nothing is said of it here. Ask again, and say whether it is a load along the joint or a shear.`, ...view.rest] };
   }
-  return withNeed(d.rule ? ruledView(d, d.rule, uncounted) : chosenView(d, uncounted, report), d, unitText(d.units.force), uncounted);
+  return withNeed(d.rule ? ruledView(d, d.rule, uncounted, push ?? shearedOf(d, report)) : chosenView(d, uncounted, report, push ?? shearedOf(d, report)), d, unitText(d.units.force), uncounted);
 }
-function chosenView(d: BondDesign, uncounted: Uncounted, report?: Pick<JointReport, "adherends">): CompareView {
+function chosenView(d: BondDesign, uncounted: Uncounted, report?: Pick<JointReport, "adherends">, push?: Push): CompareView {
   const length = unitText(d.units.length), force = unitText(d.units.force), size = (v: number) => withUnit(shown(v, 4), length), { chosen, need } = d, plies = chosen.plies, patch = plies !== null;
   const named = d.options.some((o) => o.name), fails = (o: Bond) => (o.fails ? "it fails at" : "the adhesive reaches its strength at"), last = d.steps[d.steps.length - 1], step = d.steps[0];
   const said = report?.adherends?.load_in?.trim() ?? "part", part = /^(?:the|an?)\b/i.test(said) ? said : `the ${said}`, flat = d.bends ? ", with the bond held flat" : "", several = d.by_plies.filter((s) => s.points.length > 1);
   return {
-    lead: patch ? `Use ${plural(plies, "ply", "plies")}${chosen.name ? `, ${chosen.name}` : ""}, in ${plural(d.steps.length, "step")}${d.damage === null ? "" : " on each side of the damage"}: ${fails(chosen)} ${shown(chosen.load)} ${force}`
-      : `Overlap the parts by ${size(chosen.overlap)}${chosen.name ? ` with ${chosen.name}` : ""}: ${fails(chosen)} ${shown(chosen.load)} ${force}${flat}`,
+    lead: patch ? `Use ${plural(plies, "ply", "plies")}${chosen.name ? `, ${chosen.name}` : ""}, in ${plural(d.steps.length, "step")}${d.damage === null ? "" : " on each side of the damage"}: ${fails(chosen)} ${shown(chosen.load)} ${force}${chosenIs(d, push)}`
+      : `Overlap the parts by ${size(chosen.overlap)}${chosen.name ? ` with ${chosen.name}` : ""}: ${fails(chosen)} ${shown(chosen.load)} ${force}${chosenIs(d, push)}`,
     second: patch ? `${d.steps.length > 1 ? `The full ${size(last.thickness)} thickness reaches ${size(last.length)} from the ${d.damage === null ? "joint's end" : "edge of the damage"}, then one ply ends every ${size(step.length)}` : `The one ply reaches ${size(last.length)} from the ${d.damage === null ? "joint's end" : "edge of the damage"}`}. The bond is ${size(chosen.overlap)} long${d.damage === null ? "" : ` on each side and the whole patch ${size(chosen.long)}`}${d.width ? `, ${size(d.width)} wide` : ""}.`
       : bendsSaid(d, force),
     rest: [

@@ -418,7 +418,7 @@ test("two joints told in one message are answered side by side: their loads, the
   const chat = page.getByTestId("joint-chat"), cards = chat.getByTestId("joint-cases");
   await expect(cards).toHaveCount(2);
   const [each, over] = SIDE.cases.found.map((f) => f.found), limit = (k: number) => shown(each.cases[k].adhesives[0].elastic_limit_load);
-  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`The adhesive yields at ${limit(1)} N/mm in Joint Q, ${shown(each.beside[0].elastic_limit_load[1])} times the ${limit(0)} N/mm in Joint P`);
+  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`The adhesive yields at ${limit(1)} N/mm in Joint Q, ${shown(each.beside[0].elastic_limit_load[1])} times the ${limit(0)} N/mm in Joint P, with peel not checked`);
   await expect(cards.first()).toContainText("The bending of the overlap is in these loads"); // the thicker strap is worse of a bond held flat, and better as the lap bends (ADR-0184 amendment 47)
   await expect(cards.first().getByTestId("cases-shear").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("cases-forces").locator("polyline")).toHaveCount(2);
@@ -538,6 +538,24 @@ test("adhesives compared by their stiffness are said to share the strength the j
   await expect(warning).toContainText("This comparison varies adhesive 1, but uses the shear strength");
   expect(bannedIn(await warning.innerText())).toEqual([]);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});
+
+test("a question of another joint is told which joint was worked, and one of this joint is answered (ADR-0184 amendment 55)", async ({ page }) => {
+  await play(page, [TALK.stated]);
+  await open(page);
+  const chat = page.getByTestId("joint-chat");
+  await say(page, TALK.stated.plan.ask);
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1);
+  for (const [n, question] of ["What is the peak shear stress if the overlap is doubled?", "What is the elastic limit load with titanium plates?", "How long should the overlap be if the load is doubled?", "What is the shear stress at the middle with a thicker bondline?"].entries()) {
+    await say(page, question);
+    await expect(chat.getByText(/^The joint worked: /)).toHaveCount(n + 1);
+  }
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1); // no answer card for any of them
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/joint-other-case.png` });
+  await say(page, "What is the peak shear stress?");
+  await expect(chat.getByTestId("joint-card")).toHaveCount(2);
+  await expect(chat.getByTestId("joint-card").last().getByTestId("joint-card-values")).toBeVisible(); // the values used say which joint (amendment 54)
+  await expect(chat.getByText(/^Solved for: /)).toHaveCount(0); // and it is not said twice
 });
 
 for (const [tool, testId, told] of [["improve", "improve-card", "values"], ["design", "joint-design", "tables"], ["design", "joint-design", "values"]] as const) {
