@@ -11,10 +11,10 @@ import { Figured } from "./answer-steps";
 export type CardAnswer = { lead: string; second: string | null; rest: string[] };
 export type CardFold = { title: string; body: ReactNode; testId?: string };
 
-export function AnswerCard({ answers, method, figures, folds, old, actions, testId = "answer-card" }: {
+export function AnswerCard({ answers, method, solvedFor, figures, folds, old, actions, testId = "answer-card" }: {
   /** one for each thing asked, in the order asked; the first leads */
   answers: CardAnswer[];
-  method: string;
+  method: string; /** the case the answers were read from, said by code (ADR-0099 amendment 19) */ solvedFor?: string | null;
   figures: ReactNode;
   folds: CardFold[];
   /** what to say, and what to offer, where the values have changed since */
@@ -33,6 +33,7 @@ export function AnswerCard({ answers, method, figures, folds, old, actions, test
         </div>
       ))}
       <p className="ac-method">{method}</p>
+      {solvedFor ? <p className="ac-method" data-testid="card-solved-for">{keepUnits(solvedFor)}</p> : null}
       {figures ? <div className="ac-figs">{figures}</div> : null}
       {folds.map((f) => (
         <details key={f.title} className="ac-fold" data-testid={f.testId}><summary><ChevronRight size={15} aria-hidden="true" /> {f.title}</summary><div>{f.body}</div></details>

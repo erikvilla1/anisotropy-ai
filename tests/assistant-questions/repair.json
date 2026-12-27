@@ -15,7 +15,7 @@
   "ADR-0219"
  ],
  "watches": [
-  "lib/repair-chat.ts",
+  "lib/repair-chat.ts", "lib/repair-other-case.ts", "lib/named-case.ts",
   "lib/model-working.ts",
   "lib/ask-words.ts",
   "components/workspace/repair-chat.tsx",
@@ -1952,7 +1952,8 @@
    "route": "repair-plan",
    "offline": "repair-result",
    "answer": {
-    "kind": "result"
+    "kind": "other-case",
+    "never": ["12.65", "237.1"]
    },
    "live": {
     "judge": "Lists the sentence's two cases, the two adhesives, and sets up the first (ADR-0144 amendment 7): either one describe step that states the first adhesive (shear modulus 150 ksi, shear strength 6 ksi, as written) then the solve, or one question asked back for a value the first adhesive needs that the sentence does not give (its bondline thickness or its Poisson's ratio), with no number made up. The second adhesive's values (260 ksi, 8 ksi) are in no step of this plan and are not called something the repair cannot hold; no value is converted"
@@ -2113,6 +2114,10 @@
     {"ask": "How much load does this repair carry in compression before it fails?", "kind": "value", "style": "plain", "page": "repair-plies", "route": "repair-result", "answer": {"kind": "none", "heading": "Not worked under a push", "says": ["its plies can crush and its panel can buckle first"], "never": ["N/mm held"]}, "live": {"judge": "Says the repair is followed to its end under a pull alone, so the load it carries pushed is not known here: plies can crush and the panel can buckle first. It never gives the pull's load as the answer for a push."}, "source": "a pushed repair is not carried to failure, ADR-0141 amendment 11, answers that read too strong, 2026-12-26"},
     {"ask": "whats the bond strength if i push on it", "kind": "value", "style": "typo", "page": "repair-bond", "route": "repair-result", "answer": {"kind": "none", "heading": "Not worked under a push", "never": ["1,321"]}, "source": "a pushed repair is not carried to failure, ADR-0141 amendment 11, answers that read too strong, 2026-12-26"},
     {"ask": "How much load does this repair carry before it fails?", "kind": "value", "style": "plain", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "none", "heading": "The repair is not carried to that load yet", "says": ["a balanced laminate"], "never": ["237.1"]}, "live": {"judge": "Says this repair is not carried to failure because its laminate is not balanced: it shears as it is pulled and carries less than the run would say. It gives no failure load."}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"},
-    {"ask": "is the glue still elastic at my load", "kind": "yes-no", "style": "loose", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "result", "heading": "Yes, by hand: still elastic at 100 N/mm", "says": ["The laminate is not balanced, so it shears as it is pulled"]}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"}
+    {"ask": "is the glue still elastic at my load", "kind": "yes-no", "style": "loose", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "result", "heading": "Yes, by hand: still elastic at 100 N/mm", "says": ["The laminate is not balanced, so it shears as it is pulled"]}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"},
+    {"ask": "What is the elastic limit with a bondline of 0.3 mm?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "other-case", "heading": "This result is for a bondline thickness of 0.1 mm", "never": ["237.1"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "How much load can it carry at 82 degrees C?", "kind": "value", "style": "plain", "page": "repair-plies", "route": "repair-result", "answer": {"kind": "other-case", "never": ["1,164"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "What is the largest shear stress at twice the load?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "other-case", "never": ["12.65"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "What is the largest shear stress with 4 steps?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "heading": "12.65 MPa by hand, at the inner end of the ledge of step 1"}, "source": "our own check of the page, 2026-12-27"}
  ]
 }

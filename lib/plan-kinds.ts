@@ -9,7 +9,7 @@ import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
 import type { StepView } from "./plan-steps";
-import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
+import { readPlannedAsk as readPlannedRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readPlannedAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
 import { kindOf, middleBreakWords, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
 import type { RepairWorked } from "./repair-card";
@@ -47,6 +47,8 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 
 /** An answer step the page gives: under way, or given in words (`heading` first, the rest under Details), or not given and why. */
 export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string | null; more: string[]; note: string | null;
+  /** the case the answer was read from, said under it by code (ADR-0099 amendment 19) */
+  solvedFor?: string | null;
   /** the place the answer names, marked on the model as it is given: a part's wall and the point on it (ADR-0172 amendment 8) */
   mark?: PartMark | null;
   /** a bonded joint's answer in its conversation (ADR-0184 amendment 31): the question, what it asks, the form it takes, and the explanation
@@ -321,11 +323,11 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
   const answer = given(said, fe);
   // what the check leaves out, unless the hand calculation's own words have said it already
   const left = (words?.left ?? []).filter((line) => !answer.more.some((m) => m.includes(line)));
-  return { ...answer, more: [...answer.more, ...left], kind: said.kind };
+  return { ...answer, more: [...answer.more, ...left], kind: said.kind, ...(said.solvedFor ? { solvedFor: said.solvedFor } : {}) };
 }
 
 /** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run. */
 export function repairPlanAnswer(question: string, held: RepairHeld): PlanAnswer & { kind: string } {
-  const said = repairAnswer(readRepairAsk(question, kindOf(held.repair)), held);
-  return { ...given(said), kind: said.kind };
+  const said = repairAnswer(readPlannedRepairAsk(question, kindOf(held.repair)), held);
+  return { ...given(said), kind: said.kind, ...(said.solvedFor ? { solvedFor: said.solvedFor } : {}) };
 }

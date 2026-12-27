@@ -263,6 +263,7 @@ test("a question that names no other wing, or states this one's own values back,
     ["What is the lowest margin at ultimate load?", "What is the lowest margin?"], ["how did you get 212 mm of tip deflection?", "how did you get the tip deflection?"]] as const) {
     assert.deepEqual([answered(question).kind, answered(question).heading], [answered(plainly).kind, answered(plainly).heading], question);
     assert.notEqual(answered(question).kind, "other-case", question);
+    assert.match(answered(question).solvedFor ?? "", /^Solved for: half span 2 m, chord 0\.45 m, .*limit load factor 3\.8, IM7/, "the wing it was read from is said under it");
   }
 });
 

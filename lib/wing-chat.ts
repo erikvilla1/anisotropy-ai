@@ -17,7 +17,7 @@ import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { wingWorking, type ShownWorking, type WingFactors } from "./model-working";
 import { asksWorking } from "./result-working";
-import { wingOtherCase, wingOtherCaseLines } from "./wing-other-case";
+import { wingOtherCase, wingOtherCaseLines, wingSolvedFor } from "./wing-other-case";
 
 /** Every way the wing's chat answers a message; `wing-plan` is a change of plies and a run or an answer in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -416,6 +416,8 @@ export type WingSuggest = { label: string; message?: string; panel?: string };
 export type WingSaid = {
   kind: string; heading: string; lines: string[]; data: Record<string, unknown>; panel?: string;
   steps?: string[]; mark?: WingMark; suggest?: WingSuggest; working?: ShownWorking;
+  /** the wing the answer was read from, said under it by code (ADR-0099 amendment 19) */
+  solvedFor?: string;
 };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}, panel?: string): WingSaid =>
@@ -925,6 +927,12 @@ function strengthsAnswer(ask: Extract<WingAsk, { route: "wing-strengths" }>, rep
 export function wingAnswer(ask: WingAsk, report: WingReport | null, wing: WingDescription | null = null): WingSaid {
   const elsewhere = report ? wingElsewhere(ask, wing) : null; // a question of another wing is not answered from this one
   if (elsewhere) return elsewhere;
+  const answer = answerOf(ask, report, wing), read = ["wing-result", "wing-rules", "wing-strengths"].includes(ask.route) || (ask.route === "wing-reference" && answer.lines.length > 0);
+  const solvedFor = wing && report && read && answer.kind !== "none" ? wingSolvedFor(wing) : null;
+  return solvedFor ? { ...answer, solvedFor } : answer;
+}
+
+function answerOf(ask: WingAsk, report: WingReport | null, wing: WingDescription | null): WingSaid {
   switch (ask.route) {
     case "wing-change":
       if (!ask.change) return said(ask.asks ? "ask" : "refused", ask.asks ? "One question" : "Not a change the chat makes", [ask.problem ?? ""]);

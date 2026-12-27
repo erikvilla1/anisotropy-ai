@@ -13,7 +13,7 @@ import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion }
 import { repairFoundPreview, repairSearchLines, type RepairFound, type RepairSearch } from "@/lib/design-search";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import {
-  previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
+  previewPlace, previewRows, readRepairAsk, repairAnswer, repairElsewhere, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
 } from "@/lib/repair-chat";
 import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
@@ -330,8 +330,9 @@ export function RepairChat() {
     last.current = ask;
     if (empty && ask.route !== "repair-reference") { say({ id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", message, said: NO_REPAIR }); return; }
     if (talking() && answerInTalk(message, ask)) return;
-    if (ask.route === "repair-search") { searchFor(message, repair); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
-    if (ask.route === "repair-suggest") { suggestFor(message, repair, true); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
+    const elsewhere = answer ? repairElsewhere(ask, repair) : null; // asked of another repair than the one worked (ADR-0136 amendment 13)
+    if (!elsewhere && ask.route === "repair-search") { searchFor(message, repair); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
+    if (!elsewhere && ask.route === "repair-suggest") { suggestFor(message, repair, true); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
     let said = repairAnswer(ask, heldOf(repairContext));
     if (said.mark) marks.show(said.mark); // the peak it names, picked on the model with its numbers
     next.current += 2;
@@ -348,7 +349,7 @@ export function RepairChat() {
     if (ask.route === "repair-change" && ask.change) {
       if (!apiBaseUrl) { update(id, { waiting: false, problem: offline }); return; }
       previewRepairChange(apiBaseUrl, repair, ask.change).then((preview) => update(id, { preview, waiting: false })).catch(failed("The change could not be previewed. Try again."));
-    } else if (ask.route === "repair-sweep" && ask.sweep) {
+    } else if (!elsewhere && ask.route === "repair-sweep" && ask.sweep) {
       if (!apiBaseUrl) { update(id, { waiting: false, problem: offline }); return; }
       sweepRepair(apiBaseUrl, repair, ask.sweep, cutFaces).then((sweep) => update(id, { sweep, waiting: false })).catch(failed("The sweep could not be run. Try again."));
     } else if (said.kind === "reference" && apiBaseUrl) {
@@ -553,7 +554,7 @@ export function RepairChat() {
     if (problem) { setDue(null); say({ id: nextId(), role: "problem", title: "The repair is not worked", text: problem }); return; }
     if (!answer || stale) return;
     setDue(null);
-    const { held } = live.current, found = due.questions.map((d) => questionAnswered(d.question, d.form, held)), answers = saidOnce(found.flatMap((f) => (isCard(f.found) ? [f.found] : [])), (a) => a.heading);
+    const { held } = live.current, found = due.questions.map((d) => questionAnswered(d.question, d.form, held, true)), answers = saidOnce(found.flatMap((f) => (isCard(f.found) ? [f.found] : [])), (a) => a.heading);
     const said = found.map((f) => f.found).find((f) => !isCard(f)), was = due.was && answers.length ? beforeSaid(due.was.report, answer.report, answers[0].asks) : null;
     if (was) answers[0] = { ...answers[0], lines: [...answers[0].lines, was] };
     const card = (prose?: PlanAnswer["prose"]) => say(answers.length ? { id: nextId(), role: "card", answers, worked: repairWorked(answer, held.slice), prose, read: due.read, was: due.was?.repair }
@@ -680,6 +681,7 @@ export function RepairChat() {
                       onAgain={() => send(e.message)} onUndo={() => { if (e.from) { replace(e.from); update(e.id, { outcome: "undone" }); } }} onSolve={() => startSolve()} onFollow={() => startBond()} onCarry={() => startPlies()}
                       onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => send(suggest.message)} />
                   )}
+                  {e.role === "assistant" && e.said.solvedFor && !e.waiting && !e.problem ? <p className="chat-note" data-testid="chat-solved-for">{keepUnits(e.said.solvedFor)}</p> : null}
                 </div>
               </div>
             ))}
