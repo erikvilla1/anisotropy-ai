@@ -43,6 +43,7 @@ test("a scarf stated in the opening chat goes to its page and is worked at once:
   await expect(cards(page)).toContainText("No factor of safety is counted here. If your message has one, state it again");
   await expect(cards(page)).toContainText("The load worked was above the tested load every time, by enough to matter.");
   await expect(cards(page)).toContainText("What gives out first is not proven either");
+  await expect(cards(page)).toContainText("counts only where this answer names it, so check the values it used");
   await expect(cards(page)).toContainText("plies coming apart");
   await expect(page.getByTestId("scarf-drawing")).toBeVisible();
   await expect(page.getByTestId("scarf-first")).toHaveCount(1);

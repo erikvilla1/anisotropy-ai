@@ -150,6 +150,8 @@ export const UPPER = `Treat the load as an upper estimate, and do not use it as 
 export const LEAST = `Treat this length as the least it needs, and do not build to it. ${COMPARED_WITH}, so a length worked from it can be too short.`;
 export const FIRST = "What gives out first is not proven either: in both tests it was the bond or plies coming apart, where this method had named a ply.";
 export const HOT_WET = "An adhesive's values from dry tests at room temperature read too high for hot, wet service.";
+/** Beside every answer and comparison, whatever the message says: the reading can miss a wording, so this limit is stated and not silent. */
+export const STANDING = "A strength your message lowers, or a factor of safety in it, counts only where this answer names it, so check the values it used.";
 /** The engine's own lines of the same two cautions, which every reader of its report gets: `trust` says them here, first and in full. */
 const IN_TRUST = /^a factor of safety: |^the factor of safety of |^the load against more than two published scarf repairs/;
 /** The engine's whole list of what was not checked, but for what every answer has said already. */
@@ -276,7 +278,7 @@ function pliesSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
  * compared with tests, as a length where a length is what leads. */
 function trust(report: ScarfReport, asks: ScarfAsks = "outside", note: FactorNote = {}): string[] {
   const { lengths: { whole }, load, shape } = report, length = load !== null && !!whole && !whole.any && (asks === "length" || shape.found && (asks === "strength" || asks === "whole"));
-  return [...openWords(note), ...factorWords(report.safety, !noBond(report), note), ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : [])];
+  return [...openWords(note), ...factorWords(report.safety, !noBond(report), note), ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING];
 }
 /** The words of an answer: what was asked, first and large. */
 export function scarfSaid(asks: ScarfAsks, report: ScarfReport, table: ScarfTable, note: FactorNote = {}): ScarfSaid {
@@ -384,7 +386,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const notCarried = none.length === rows.length ? `No scarf length looked at carries ${yours}${factors ? "" : withFactor(safety)} with any of them.`
     : `No scarf length looked at carries ${loaded ? either(none) : yours}${factors ? "" : withFactor(safety)}${loaded ? "" : ` ${factors ? "with" : "at"} ${either(none)}`}.`;
   const rest = [...openWords(note), ...(none.length ? [notCarried] : []), ...(factors && worked ? ["Each factor of safety is counted on the load in its own row."] : factorWords(safety, worked, note)),
-    ...(short.length ? [`${factors ? `${cap(yours)} is not carried with` : "The factor is not kept at your load with"} ${short.length === rows.length ? "any of them" : listed(short.map(at))}.`] : []), ...(worked ? [loads && !lengths ? UPPER : LEAST, FIRST, HOT_WET] : []), ...(!report && worked ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
+    ...(short.length ? [`${factors ? `${cap(yours)} is not carried with` : "The factor is not kept at your load with"} ${short.length === rows.length ? "any of them" : listed(short.map(at))}.`] : []), ...(worked ? [loads && !lengths ? UPPER : LEAST, FIRST, HOT_WET] : []), STANDING, ...(!report && worked ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
   if (!lengths && none.length) return { lead: without(notCarried.slice(0, -1), note), second: null, rest: rest.filter((line) => line !== notCarried), method: scarfMethod(report, way), graph: null, table: table_(null) };
   if (!lengths && !loads) return { lead: without(`The scarf at ${listed(rows.map(at))}`, note), second: "No load it carries can be worked without the adhesive's shear strength.", rest, method: scarfMethod(report, way), graph: null, table: table_(null) };
   const is = (r: ScarfComparedRow) => (lengths ? r.needed!.length : carries(r)), isUnit = lengths ? unit.length : unit.load;

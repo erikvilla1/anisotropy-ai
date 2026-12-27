@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { asksOf, asksWhy, keptLeft, keptScarf, leavesOut, leftOpen, leftOutSaid, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, LEAST, UPPER, FACTOR, UNCOUNTED, type ScarfAsks, type ScarfReport } from "../lib/scarf";
+import { asksOf, asksWhy, keptLeft, keptScarf, leavesOut, leftOpen, leftOutSaid, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, UNCOUNTED, type ScarfAsks, type ScarfReport } from "../lib/scarf";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -33,7 +33,7 @@ test("the load leads as a calculation with what gives out first, and says what w
   assert.ok(s.rest.includes("Checked: the bond in shear, every ply of the skin and every ply of the patch."));
   const not = s.rest.find((l) => l.startsWith("Not checked: "))!;
   for (const words of ["plies coming apart", "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent", "moisture and heat", "cover plies"]) assert.ok(not.includes(words), words);
-  assert.deepEqual(s.rest.slice(0, 4), [FACTOR, UPPER, FIRST, HOT_WET]); // right under the load, before anything else
+  assert.deepEqual(s.rest.slice(0, 5), [FACTOR, UPPER, FIRST, HOT_WET, STANDING]); // right under the load, before anything else
   // the four limits this page is released with: an upper estimate, how it read against the tests, the first failure not matched, two repairs only
   for (const words of ["upper estimate", "do not use it as the load the repair may carry", "only two published scarf repairs", "from one report", "hot and wet", "above the tested load every time, by enough to matter"]) assert.ok(UPPER.includes(words), words);
   for (const words of ["do not build to it", "only two published scarf repairs", "above the tested load every time", "can be too short"]) assert.ok(LEAST.includes(words), words);
@@ -42,15 +42,15 @@ test("the load leads as a calculation with what gives out first, and says what w
   // one modulus a side: nothing is said of plies
   const plates = scarfSaid("strength", PLATES.report!, PLATES.scarf);
   assert.match(plates.lead, /^By hand calculation it carries up to 7,?920 lb\/in in tension, an upper estimate, before the aluminium reaches its strength$/);
-  assert.doesNotMatch(plates.rest.filter((l) => ![FACTOR, UPPER, FIRST, HOT_WET].includes(l)).join(" "), /plies coming apart|every ply/);
+  assert.doesNotMatch(plates.rest.filter((l) => ![FACTOR, UPPER, FIRST, HOT_WET, STANDING].includes(l)).join(" "), /plies coming apart|every ply/);
 });
 
 test("every load and length carries the caution, whatever was asked", () => {
   for (const a of [SLOPE, LENGTH, PLATES]) for (const asks of ALL) {
     const length = a === LENGTH && ["length", "strength", "whole"].includes(asks); // a load read too high is a length read too short
-    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 4), [FACTOR, length ? LEAST : UPPER, FIRST, HOT_WET], asks);
+    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 5), [FACTOR, length ? LEAST : UPPER, FIRST, HOT_WET, STANDING], asks);
   }
-  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 4), [FACTOR, UPPER, FIRST, HOT_WET]);
+  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 5), [FACTOR, UPPER, FIRST, HOT_WET, STANDING]);
 });
 
 test("with none stated, every answer says once, first under the words, that no factor of safety is counted and how to state one", () => {
@@ -60,7 +60,7 @@ test("with none stated, every answer says once, first under the words, that no f
     const said = scarfAnswers(asked, report, SLOPE.scarf);
     assert.equal(said[0].rest[0], FACTOR, asked.join());
     assert.equal(said.flatMap((s) => s.rest).filter((l) => l === FACTOR).length, 1, asked.join());
-    assert.equal(said.flatMap((s) => s.rest).filter((l) => /factor of safety|two published scarf repairs/.test(l)).length, report.strength ? 2 : 1, asked.join()); // the engine's own lines of the two are not said beside them
+    assert.equal(said.flatMap((s) => s.rest).filter((l) => l !== STANDING && /factor of safety|two published scarf repairs/.test(l)).length, report.strength ? 2 : 1, asked.join()); // the engine's own lines of the two are not said beside them
   }
   const none = structuredClone(COMPARE.compared["2"]);
   for (const r of none.rows!) Object.assign(r, { strength: null, load: null });
@@ -206,7 +206,7 @@ test("the length a load needs leads, as the shortest on paper, with the bond's o
 
 test("the bond's peak is said with its place and its load; yielded from end to end, no peak is made up", () => {
   assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).lead, "The bond's shear stress peaks at 4.5 ksi, at the patch's thin edge");
-  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[4], "The repair gives out before that: at 7,920 lb/in the aluminium reaches its strength.");
+  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[5], "The repair gives out before that: at 7,920 lb/in the aluminium reaches its strength.");
   const s = scarfSaid("bond", SLOPE.report!, SLOPE.scarf);
   assert.equal(s.lead, "The bond is at its strength, 34 MPa, along the whole scarf");
   assert.match(s.second!, /the most the bond takes\.$/);
@@ -385,4 +385,10 @@ test("only a whole message that leaves a number out ends it, and with a number i
   for (const say of ["leave out the patch", "leave it out and make the slope 25 to 1", "leave out the 0.8 and use 400 MPa", "leave out the 0.7", "What load does it carry?", "leave the slope", "do not leave it out", "do not ignore it"]) assert.equal(leavesOut(say, left), null, say);
   assert.equal(leavesOut("leave it out", []), null);
   assert.equal(leftOutSaid([left[0]]), 'Left out, as you said: "The laminate\'s strength is factored by 0.8".');
+});
+
+test("under every answer and every comparison, whatever the message says: what it lowers or a factor counts only where the answer names it", () => {
+  assert.match(STANDING, /^A strength your message lowers, or a factor of safety in it, counts only where this answer names it/);
+  for (const a of [SLOPE, PLATES, LENGTH]) for (const asks of ["whole", "strength", "bond", "plies", "length", "outside"] as const) assert.equal(scarfSaid(asks, a.report!, a.scarf).rest.filter((l) => l === STANDING).length, 1, asks);
+  assert.equal(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.filter((l) => l === STANDING).length, 1);
 });
