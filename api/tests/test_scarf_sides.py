@@ -96,11 +96,16 @@ def test_an_ordinary_change_is_never_asked_back(message, values):
     assert checked(message, values, HELD).ok
 
 
+# the statements that leave a value's side to the order the sides came in before, or say it once for several lists: an order the words do not give each list settles nothing
+IN_NO_ORDER = ("when it measures", "the skin first and the patch second", "strength 480 MPa and 600 MPa in that order", "The skin and patch thicknesses are 3 mm and 3.5 mm, the moduli",
+               "Strengths 470 MPa and 590 MPa in that order", "Skin/patch thickness 3.4 mm and 3.8 mm, modulus", "Skin and patch are 2.6 mm and 3.2 mm thick, with moduli", "and their strengths 430 MPa and 560 MPa, in that order")
+
+
 @pytest.mark.parametrize("message, values, carries", CASES["full"])
 def test_a_full_statement_is_worked_or_asked_of_once_and_keeps_its_answer(message, values, carries):
     found = checked(message, values, {}, True)
     if not found.ok:  # its words leave open which value is which, and one "yes" settles them all
-        assert any(words in message for words in ("when it measures", "the skin first and the patch second"))
+        assert any(words in message for words in IN_NO_ORDER)
         found = answered(message, values, {}, confirmed(found.asking))
     assert load(found, {}) == pytest.approx(carries, rel=1e-3)
 

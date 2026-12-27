@@ -3,7 +3,7 @@
   "id": "5d1f2c3a-7777-4888-9999-000000000001",
   "kind": "scarf",
   "project": null,
-  "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 and 4.9e-6 per °F. Where does the bond's stress peak?",
+  "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 per °F for the aluminium and 4.9e-6 per °F for the titanium. Where does the bond's stress peak?",
   "state": "proposed",
   "steps": [
    {
@@ -152,7 +152,7 @@
    "id": "5d1f2c3a-7777-4888-9999-000000000001",
    "kind": "scarf",
    "project": null,
-   "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 and 4.9e-6 per °F. Where does the bond's stress peak?",
+   "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 per °F for the aluminium and 4.9e-6 per °F for the titanium. Where does the bond's stress peak?",
    "state": "done",
    "steps": [
     {

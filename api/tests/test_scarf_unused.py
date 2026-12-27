@@ -135,7 +135,11 @@ def _side(side: str, *values: tuple[str, str, str]) -> list[dict]:
 def test_nothing_is_named_of_a_message_whose_every_value_is_used(start, asks, values):
     ask = _bank(start)
     question = ask.rpartition(". ")[2] if start != "How long does the scarf" and start != "Will a 1 in 22" else ask.partition("? ")[0] + "?"
-    checked = sp.check_scarf_plan(plan(step("describe", ask[:40], values, True), step("answer", question, question=question, asks=asks)), ask, {})
+    raw = plan(step("describe", ask[:40], values, True), step("answer", question, question=question, asks=asks))
+    checked = sp.check_scarf_plan(raw, ask, {})
+    if start == "Titanium to carbon":  # "expansions 8.8e-6 and 2.4e-6 per °C" does not say whose is whose
+        assert checked.asking == "Is 8.8e-06 1/degC the thermal expansion of the patch, or of the laminate?"
+        checked = sp.check_scarf_plan(raw, f"{ask} Of the laminate.", {})
     assert checked.ok, checked.reasons
     assert not [part for part in checked.unread if part["reason"] != "factor_stated" or not part["factor"]["at"]]
 

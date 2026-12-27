@@ -62,6 +62,8 @@ _IT_TAKES = re.compile(r"[\s,:]*(?:(?:it|they|is|are|takes?|holds?|has|reach(?:e
 _CELLS = re.compile(r"\||\t| {2,}|;|^\s*,\s*$")
 _CELL = re.compile(r"[^\s|;,](?:(?! {2})[^\n\t|;,])*")
 _UNENDED_LINE = re.compile(r"(?:\b(?:to|of|is|and|at|in|with)|[=,(])\s*$", re.I)  # "a slope of 26 to", with "1." on the next line
+_PER_DEGREE = re.compile(r"\s*(?:ppm|microstrain|[µμ][εe])?\s*(?:per|/)\s*(?:°|deg(?:ree)?s?)?\.?\s*(?:[CFK]\b|(?:Celsius|Fahrenheit|kelvin)\b)", re.I)
+_PARTED = re.compile(r"[,;/]|\band\b|\bwhile\b|\bbut\b|\s[-–—]\s|\n", re.I)
 _ITEM = re.compile(r"^[ \t]*(\(?\d{1,2}[.)])(?=[ \t])", re.M)
 _RATIO = re.compile(r"0?\.\d+")
 _ONE_PLATE = re.compile(rf"\b(?:first|left(?:[\s-]hand)?|upper|top|thinner|original|existing|old)\s+(?:{_PLATE}|{_LAMINATE})\b|\b(?:{_PLATE}|{_LAMINATE})\s+(?:A|1|one)\b|\bone\s+(?:is|has|of\s+(?:them|the))\b", re.I)
@@ -175,6 +177,9 @@ class _Reader:
         for a, b in items:  # "2. " before a line is a bullet, and ends no sentence
             self.text = f"{self.text[:a]}{'-'.ljust(b - a)}{self.text[b:]}"
         self.spans = sorted({*((p.start, p.stop) for p in read.places if not any(a <= p.start < b for a, b in items)), *layups})
+        for _, b in self.spans:  # "13e-6 per °F for the skin": the rest of a value's unit
+            if m := _PER_DEGREE.match(self.text, b):
+                self.text = f"{self.text[:b]}{' ' * len(m[0])}{self.text[m.end():]}"
         self.values = [one for one in self.spans if self.unit(one) or not _A_PLACE.search(self.text[self.text.rfind("\n", 0, one[0]) + 1:one[1]])]
         self.parts = [line for m in _PARTS.finditer(self.text) for line in self.lines(m.start(), m.end())]
 
@@ -331,21 +336,7 @@ class _Reader:
         found = [(begin + m.start(1), begin + m.end(1)) for m in _ONE_NAME.finditer(self.text[begin:begin + listed.start()])][-len(row):] if listed else []
         def fits(found: list[tuple[int, int]]) -> bool:
             return len(found) == len(row) and all(self.named(a, b) or self.text[a:b] == "S" for a, b in found) and all(len(self.text[a:b].split()) <= 3 for a, b in found[1:])
-        return next((one for one in (found, self.heads(row), self.as_before(row)) if fits(one)), [])
-
-    def as_before(self, row: list[tuple[int, int]]) -> list[tuple[int, int]]:
-        """The names of the numbers right before a list, where they are as many and each of another thing: "3 mm in the skin and 3.5 mm in the patch, modulus 62 GPa and 70 GPa". Of the
-        same sentence, or of the one before where "in that order" is said."""
-        part = self.part(row[0][0])
-        earlier = [s for s in self.spans if s[1] <= row[0][0] and (s[0] >= part[0] or _IN_TURN.search(self.text[slice(*part)]) or re.match(r"\s*their\b", self.text[slice(*part)], re.I))][-len(row):]
-        if len(earlier) < len(row) or len({self.unit(one) for one in earlier} - {""}) > 1 or any(self.named(*gap) for gap in self.gaps(row[0])[0][:1] if gap[0] == earlier[-1][1] and not self.attached(*gap)[0]):
-            return []
-        names = self.names(earlier[0]) or [next(((a, b) for a, b, sides, _ in self.named(*self.around(one)) if sides == own), None) for one in earlier if (own := self.said_of(one).names)]
-        return names if len(names) == len(row) and None not in names and len({frozenset(self.named(a, b)[0][2]) for a, b in names if self.named(a, b)}) == len(row) else []
-
-    def around(self, span: tuple[int, int]) -> tuple[int, int]:
-        gaps, after = self.gaps(span)
-        return gaps[-1][0], after[1]
+        return next((one for one in (found, self.heads(row)) if fits(one)), [])
 
     def heads(self, row: list[tuple[int, int]]) -> list[tuple[int, int]]:
         """The heads of a table's columns over a row of it: the nearest line above with no number and as many names as the row has numbers, each in a cell of its own."""
@@ -370,9 +361,59 @@ class _Reader:
         found = self.named(start, stop)
         return set(found[0][2]) if found and _LOOSE[0].fullmatch(self.text[start:found[0][0]]) and _LOOSE[1].match(self.text, found[0][1], stop) else set()
 
+    def each_after(self, span: tuple[int, int]) -> set[str] | None:
+        """`one_after`, over the clauses a semicolon parts, and else in the number's own."""
+        n = next((n for n, (a, b) in enumerate(self.parts) if a <= span[0] < b), 0)
+        first = last = n
+        while first and self.text[self.parts[first - 1][1]:self.parts[first][0]] == ";":
+            first -= 1
+        while last + 1 < len(self.parts) and self.text[self.parts[last][1]:self.parts[last + 1][0]] == ";":
+            last += 1
+        over = self.one_after(span, self.parts[first][0], self.parts[last][1]) if first != last else None
+        return self.one_after(span, *self.parts[n]) if over is None else over
+
+    def one_after(self, span: tuple[int, int], start: int, stop: int) -> set[str] | None:
+        """What a number is said of where every value, or every list of the same units, is followed by its own thing, whatever stands between: "590 MPa minimum for the skin and 640 MPa minimum
+        for the patch". Nothing is named before the first and something after the last."""
+        within = [s for s in self.spans if start <= s[0] and s[1] <= stop]
+        lists: list[tuple[list[tuple[int, int]], set[str], bool]] = []  # the numbers, the one thing named after them, and whether a mark or an "and" parts it from the next
+        own: list[tuple[int, int]] = []
+        for one, end in zip(within, [*(s[0] for s in within[1:]), stop]):
+            own.append(one)
+            if found := self.named(one[1], end):
+                lists.append((own, set(found[0][2]) if len({sides for _, _, sides, _ in found}) == 1 else set(), end == stop or _PARTED.search(self.text[found[-1][1]:end]) is not None))
+                own = []
+        if own or len(lists) < 2 or not within or self.named(start, within[0][0]):
+            return None
+        first = next(n for n, (numbers, _, _) in enumerate(lists) if span in numbers) if any(span in numbers for numbers, _, _ in lists) else None
+        units = [[self.unit(one) for one in numbers] for numbers, _, _ in lists]
+        same = first is not None and all(one == units[0] for one in units) and all(units[0])
+        names = [name for _, name, _ in lists]
+        return names[first] if same and all(len(name) == 1 for name in names) and len(set().union(*names)) == len(names) and all(parted for _, _, parted in lists) else None
+
+    def of_the_one_before(self, span: tuple[int, int], names: set[str]) -> bool:
+        """Whether what a number was read as said of, the thing named right before it, may be what the number before it is said of: "590 MPa on average for the skin, 640 MPa", where nothing else says it of 590 MPa."""
+        gaps, after = self.gaps(span)
+        after = after[0], after[0] + len(self.text[slice(*after)].partition("\n")[0])  # a name on the next line heads what follows it
+        if not any(self.named(*gap) for gap in gaps) and (found := self.named(*after)) and not any(sides <= names for _, _, sides, _ in found):  # "; 640 MPa on average for the patch", after a clause of the skin's
+            return True
+        if len(gaps) < 2 or not (found := self.named(*gaps[0])) or not _PARTED.search(self.text[found[-1][1]:span[0]]):
+            return False
+        before = max(s for s in self.spans if s[1] <= span[0])
+        return bool(self.unit(before)) and not self.attached(*gaps[0])[0] and not self.named(*gaps[1])
+
     def said_of(self, span: tuple[int, int]) -> _Of:
+        out = self.read_of(span)
+        ahead, row = self.attached(*self.gaps(span)[1])[0], self.of_one_unit(span)
+        if ahead and len(row) > 1 and span == row[-1] and out.names == ahead and not self.names(span) and re.match(r"\s*[,:;(–—-]", self.text[span[1]:]):  # "395 MPa and 560 MPa, the skin being the weaker": a remark on both numbers
+            return _Of(set(), set(_PLATES) | out.may, False)
+        return _Of(set(), out.may, False) if out.names and not self.attached(*self.gaps(span)[1])[0] and self.of_the_one_before(span, out.names) and self.each_after(span) is None else out
+
+    def read_of(self, span: tuple[int, int]) -> _Of:
         if (own := self.in_order(span)) is not None:
             return _Of(own, set(own), bool(own))
+        if (own := self.each_after(span)) is not None:
+            return _Of(own, set(own), True)
         gaps, after = self.gaps(span)
         ahead, _, beside = self.attached(*after)
         if not ahead and len(gaps) > 1 and _AGAINST.fullmatch(self.text[slice(*gaps[0])]):
@@ -425,7 +466,8 @@ class _Reader:
             n -= 1
             found = self.named(*self.parts[n])
             if found:
-                return found if len({sides for _, _, sides, _ in found}) == 1 else [(a, b, sides, False) for a, b, sides, _ in found]
+                plural = re.match(r"\W*(?:their|these|those|they|them)\b", self.text[slice(*self.parts[n + 1])], re.I)  # of both sides, though the clause before may name one
+                return found if len({sides for _, _, sides, _ in found}) == 1 and not plural else [(a, b, sides, False) for a, b, sides, _ in found]
         return []
 
 
@@ -543,13 +585,16 @@ def _way_said(read: _Read, span: tuple[int, int], reader: _Reader, ways: _Ways) 
     """The ways a number is said of, by one group (`_way_read`), or of a list that names none, by custom."""
     if ways.letters and (own := _by_custom(reader, span)):
         return _Of({own}, {own}, True)
-    return _way_read(read, span, reader, ways)
+    out = _way_read(read, span, reader, ways)
+    return _Of(set(), out.may) if out.names and not reader.attached(*reader.gaps(span)[1])[0] and reader.of_the_one_before(span, out.names) and reader.each_after(span) is None else out
 
 
 def _way_read(read: _Read, span: tuple[int, int], reader: _Reader, ways: _Ways) -> _Of:
     """The ways a number is said of, by one group: those right after it, those named since the number before it, or, for a number of a list, those before the list."""
     if (own := reader.in_order(span)) is not None:
         return _Of(own, set(own), bool(own))
+    if (own := reader.each_after(span)) is not None:
+        return _Of(own, set(own), True)
     gaps, after = reader.gaps(span)
     ahead, _, _ = reader.attached(*after)
     near = ways.all(*gaps[0])
@@ -694,7 +739,7 @@ def _unsettled(sentence: str, stated: list[dict[str, Any]], compared: list[dict[
                told: dict[int, bool | None]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """The pairs whose exchange the words do not refuse, but for those the sizes or the engineer's own answer settle, and two plates told apart by any names."""
     read = _read_with_lists(sentence, stated, {})
-    out = [(one, two) for one, two in pairs if not (told[id(one)] and told[id(two)]) and not _by_size(one, two) and not _in_turn(read, one, two) and not _against_the_words(sentence, _exchanged(stated, one, two), compared, table, whole)]
+    out = [(one, two) for one, two in pairs if not (told[id(one)] and told[id(two)]) and not _by_size(one, two) and not _against_the_words(sentence, _exchanged(stated, one, two), compared, table, whole)]
     if out and all(_PLATES == {one["path"].partition(".")[0], two["path"].partition(".")[0]} for one, two in out) and _two_plates(read):
         return []
     return out
@@ -716,25 +761,6 @@ def _by_size(one: dict[str, Any], two: dict[str, Any], turned: bool = False) -> 
     value = {entry["path"].partition(".")[2]: (_measured(str(entry["unit"]), float(entry["value"])) if entry.get("unit") else ("", float(entry["value"])))[1] for entry in (one, two)}
     return any(low in value and high in value and value[low if turned else high] >= times * value[high if turned else low] for high, low, times in
                (*((high, low, 4) for high in ("F1t", "F1c") for low in ("F2t", "F2c", "F6")), ("F2c", "F2t", 2), ("E1", "E2", 4), ("E1", "G12", 4)))
-
-
-def _in_turn(read: _Read, one: dict[str, Any], two: dict[str, Any]) -> bool:
-    """Whether two numbers side by side are the two sides' in the turn the message has taken them until there, one stated whole and then the other: "Ti is 3 mm and 112 GPa; the carbon is 3 mm
-    and 61 GPa. Expansions 8.8e-6 and 2.4e-6". Values that are on the wrong side themselves are asked of by their own pair."""
-    if one["path"].partition(".")[2] != two["path"].partition(".")[2]:
-        return False
-    at = {own["path"]: _places(read, own) for own in read.values if own["is"]}
-    places = [at.get(entry["path"], []) for entry in (one, two)]
-    if any(len(place) != 1 for place in places):
-        return False
-    (first, last), sides = sorted(((places[0][0], one["path"]), (places[1][0], two["path"]))), []
-    spans = sorted((p.start, p.stop) for p in read.places)
-    if any(first[0][1] <= a and b <= last[0][0] for a, b in spans):
-        return False
-    before = sorted((place, path.partition(".")[0]) for path, own in at.items() for place in own if len(own) == 1 and place[1] <= first[0][0] and path.partition(".")[0] in _PLATES and sum(place in other for other in at.values()) == 1)
-    for _, side in before:
-        sides += [side] if not sides or sides[-1] != side else []
-    return len(before) >= 4 and sides == [first[1].partition(".")[0], last[1].partition(".")[0]]
 
 
 def _two_plates(read: _Read) -> bool:

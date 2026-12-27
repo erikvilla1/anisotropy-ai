@@ -54,7 +54,7 @@ LENGTH_ASK = f"How long must a scarf in a [45/0/-45/90]2s laminate be to carry 3
 LENGTH_PLAN = plan(step("describe", "a scarf in a [45/0/-45/90]2s laminate", [LAYUP, said("scarf.find", "length"), said("applied.load", "380", "N/mm"), *PLY], True),
                    step("answer", "How long must a scarf in a [45/0/-45/90]2s laminate be to carry 380 N/mm?", question="How long must the scarf be?", asks="length"))
 PLATE_ASK = ("Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and "
-             "4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 and 4.9e-6 per °F. Where does the bond's stress peak?")
+             "4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 per °F for the aluminium and 4.9e-6 per °F for the titanium. Where does the bond's stress peak?")
 PLATE = [said("laminate.name", "aluminium"), said("patch.name", "titanium"), said("laminate.thickness", "0.12", "in"), said("patch.thickness", "0.12", "in"), said("laminate.modulus", "10.3", "Msi"),
          said("laminate.tension_strength", "66", "ksi"), said("patch.modulus", "16", "Msi"), said("patch.tension_strength", "130", "ksi"), said("scarf.slope", "1:20"),
          said("adhesive.thickness", "0.008", "in"), said("adhesive.shear_modulus", "90", "ksi"), said("adhesive.shear_strength", "4.5", "ksi"), said("adhesive.plastic_strain", "0"),

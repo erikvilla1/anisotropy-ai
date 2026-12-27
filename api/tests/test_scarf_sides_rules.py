@@ -436,11 +436,44 @@ def test_a_strength_no_word_puts_in_compression_is_asked_of():
         assert checked(message.replace("strength 410 MPa", words, 1), values, {}, True).ok, words
 
 
-def test_two_numbers_side_by_side_are_the_sides_in_the_turn_the_message_took_them():
-    message = f"Ti is 3 mm, 112 GPa and 900 MPa; the carbon is 3.2 mm, 61 GPa and 640 MPa. Scarf 20 to 1. {GLUE} Cured at 175 °C, used at 20 °C, expansions 8.8e-6 and 2.4e-6 per °C."
-    values = [("laminate.name", "Ti", ""), ("laminate.thickness", "3", "mm"), ("laminate.modulus", "112", "GPa"), ("laminate.tension_strength", "900", "MPa"), ("laminate.thermal_expansion", "8.8e-6", "per °C"),
-              ("patch.name", "carbon", ""), ("patch.thickness", "3.2", "mm"), ("patch.modulus", "61", "GPa"), ("patch.tension_strength", "640", "MPa"), ("patch.thermal_expansion", "2.4e-6", "per °C"),
-              *SCARF, ("temperature.cure", "175", "°C"), ("temperature.service", "20", "°C")]
-    assert checked(message, values, {}, True).ok
-    wrong = [("patch.thermal_expansion" if path == "laminate.thermal_expansion" else "laminate.thermal_expansion" if path == "patch.thermal_expansion" else path, *rest) for path, *rest in values]
-    assert "thermal expansion of the" in checked(message, wrong, {}, True).asking
+@pytest.mark.parametrize("first", ["The skin is 2.5 mm and 57 GPa; the patch is 3.0 mm and 74 GPa. ", "Skin: 2.5 mm, 57 GPa. Patch: 3.0 mm, 74 GPa. ", "Thicknesses are 2.5 mm for the skin and 3.0 mm for the patch, moduli 57 GPa for the skin and 74 GPa for the patch. ",
+                                   "Skin and patch are 2.5 mm and 3.0 mm, 57 GPa and 74 GPa. "])
+@pytest.mark.parametrize("last", ["Strengths are 395 MPa and 560 MPa.", "Strengths are 395 MPa and 560 MPa. The skin is the stronger one.", "Their strengths are 395 MPa and 560 MPa, the skin being stronger.", "In reverse order, strengths are 395 MPa and 560 MPa.",
+                                  "Strengths are 395 MPa and 560 MPa. I am not sure which is which."])
+def test_the_order_the_sides_came_in_before_settles_nothing(first, last):
+    """An order taken from the sentences before overruled the sentence's own words: 987 N/mm in silence with the patch at 560 MPa, where 766 is right. Both plans are asked of."""
+    message = f"Flush scarf, 20 to 1. {first}{last} {GLUE}"
+    for skin, patch in (("560", "395"), ("395", "560")):
+        found = checked(message, [("laminate.thickness", "2.5", "mm"), ("laminate.modulus", "57", "GPa"), ("laminate.tension_strength", skin, "MPa"),
+                                  ("patch.thickness", "3.0", "mm"), ("patch.modulus", "74", "GPa"), ("patch.tension_strength", patch, "MPa"), *SCARF], {}, True)
+        assert not found.ok and found.ask_now and "395 MPa" in found.asking, (message, skin)
+
+
+REMARKS = ["minimum", "on average", "at room temperature", "or so", "(measured)", "according to the supplier", "hot and wet"]
+
+
+@pytest.mark.parametrize("form", ["{a} {j} for the skin and {b} {j} for the patch", "{a} {j} in the skin, {b} {j} in the patch", "{a} {j} (skin), {b} {j} (patch)", "{a} {j} for the skin; {b} {j} for the patch",
+                                  "{a} for the skin and {b} {j} for the patch", "{a} {j} for the skin and {b} for the patch"])
+def test_words_between_a_value_and_its_side_do_not_shift_it_to_the_next_value(monkeypatch, form):
+    """Of "590 MPa minimum for the skin and 640 MPa minimum for the patch" the second was read as the skin's, and the plan with the two exchanged was worked in silence."""
+    monkeypatch.setattr(sp, "scarf_report", lambda *_: None)
+    for remark in REMARKS:
+        message = f"Flush scarf, slope 30 to 1. Strength {form.format(a='590 MPa', b='640 MPa', j=remark)}. The skin is 2.2 mm and 54 GPa. The patch is 2.7 mm and 68 GPa. {GLUE}"
+        assert never_worked_exchanged(message, [*TWO, *SCARF[1:]]) == 3
+        assert checked(message, [*TWO, *SCARF[1:]], {}, True).ok, message
+
+
+@pytest.mark.parametrize("form", ["{a} {j} in tension and {b} {j} in compression", "{a} {j} (tension), {b} {j} (compression)", "{a} {j} for tension; {b} {j} for compression", "tension {a} {j}, compression {b} {j}"])
+def test_words_between_a_value_and_its_way_do_not_shift_it_either(monkeypatch, form):
+    monkeypatch.setattr(sp, "scarf_report", lambda *_: None)
+    for remark in REMARKS:
+        message = f"{A_PLY}Along the fibres {form.format(a='2160 MPa', b='1310 MPa', j=remark)}. Yt 57 MPa, Yc 222 MPa, S 91 MPa. {GLUE}"
+        assert never_worked_exchanged(message, [*ONE_PLY, *SCARF[1:]]) == 11
+
+
+@pytest.mark.parametrize("said_of", ["13e-6 per °F for the skin and 4.9e-6 per °F for the patch", "13e-6 /°F (skin), 4.9e-6 /°F (patch)", "13e-6 per deg F in the skin, 4.9e-6 per deg F in the patch"])
+def test_per_degree_is_part_of_an_expansion_and_no_word_after_it(said_of):
+    message = f"Flush scarf, slope 30 to 1. The skin is 2.2 mm, 54 GPa and 590 MPa. The patch is 2.7 mm, 68 GPa and 640 MPa. {GLUE} Cured at 250 °F, used at 70 °F, expansions {said_of}."
+    values = [*TWO, *SCARF[1:], ("temperature.cure", "250", "°F"), ("temperature.service", "70", "°F")]
+    assert checked(message, [*values, ("laminate.thermal_expansion", "13e-6", "per °F"), ("patch.thermal_expansion", "4.9e-6", "per °F")], {}, True).ok
+    assert checked(message, [*values, ("patch.thermal_expansion", "13e-6", "per °F"), ("laminate.thermal_expansion", "4.9e-6", "per °F")], {}, True).asking
