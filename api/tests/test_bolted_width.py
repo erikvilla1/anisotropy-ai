@@ -207,3 +207,19 @@ def test_a_load_written_over_its_width_is_on_each_so_much():
 def test_a_width_the_plan_leaves_out_is_asked_about_however_plainly_it_is_said(sentence):
     table, _ = joint()
     assert told(sentence + ASK, [NINE], table)[0] == WHICH
+
+
+@pytest.mark.parametrize("sentence", ["The joint takes 9 kN with 80 mm loaded.", "What if we pull on 80 mm with 9 kN?", "The load introduction is cut to 80 mm. The load is 9 kN."])
+def test_a_length_beside_a_load_that_no_step_takes_is_asked_about_whatever_its_words(sentence):
+    assert told(sentence + ASK, [NINE], joint()[0])[0] == WHICH
+
+
+@pytest.mark.parametrize("short", ["The 80 mm was a typo.", "Ignore the 80 mm.", "Not 80 mm."])
+def test_the_width_asked_about_said_again_is_not_listed_as_not_used(short):
+    def left(sentence):
+        return bp.check_bolted_plan(plan(step("answer", ASK.strip(), question=ASK.strip(), asks="failure")), sentence, joint()[0]).unread
+    first = "The load is 9 kN on the 80 mm wide joint." + ASK
+    assert left(f"{first} {short} The joint is 110 mm wide and carries 9 kN in all.") == []
+    # another number, and a strength, stay listed
+    assert left(f"{first} 90 mm. The joint is 110 mm wide and carries 9 kN in all.")[0]["quote"] == "90 mm"
+    assert "12 kN" in left(f"{first} The rated strength of a clip is 12 kN. The joint is 110 mm wide and carries 9 kN in all.")[0]["quote"]

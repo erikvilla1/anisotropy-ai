@@ -93,6 +93,7 @@ _ABOUT_WIDTH = re.compile(rf"\b(?:width|wide|wider|narrow\w*|across|(?:edge|side
 _LAID = re.compile(rf"\b(?:over|on|across|through|for|at|into|along)\s+(?:(?:about|only|just|nearly)\s+)?(?:an?\s+(?:width\s+of\s+)?|(?:the|this|all)\s+(?:(?:middle|{WIDE_PARTS}['’]s?)\s+)?|its\s+)?$", re.I)
 _LAID_ENDS = re.compile(r"^\s*(?:[.,;?!)]|$|(?:of\s+)?(?:width|plate|joint)\b)", re.I)
 
+_LOADED = re.compile(r"\d\s*(?:[kM]?N|lbf?|kips?)\b|\b(?:load\w*|forces?|pull\w*|grip\w*|carr(?:y|ies)|takes?)\b", re.I)
 _STROKE = re.compile(r"\d\s*[kM]?(?:N|lbf?|kips?)\s*/\s*((\d+(?:\.\d+)?)\s*(mm|cm|m|in))\b", re.I)
 
 # the one answer that is worked: the joint's width and the whole load on it, from the start of a sentence to its end. "@w" is a length, "@f" a force, "@s" a stress, "@x" any other number
@@ -263,6 +264,14 @@ def _of_a_width(sentence: str, place: Written) -> bool:
     return whole_width(sentence, place) or _on_each(sentence, place) or each_width(sentence, place) or bool(laid or _ABOUT_WIDTH.search(before[max([m.end() for m in _ENDS.finditer(before)], default=0):]) or _ABOUT_WIDTH.search(_clause(sentence, place)[0]))
 
 
+def _beside_a_load(sentence: str, place: Written, table: dict[str, Any]) -> bool:
+    """Whether a length that no step takes stands in a sentence of a load, whatever its words: "4 kN with 80 mm loaded", "the patch it is on is reduced to 80 mm". One no bigger than a
+    bolt is no width."""
+    start = max([m.end() for m in _ENDS.finditer(sentence, 0, place.start)], default=0)
+    whole = sentence[start:next((m.start() for m in _ENDS.finditer(sentence, place.stop)), len(sentence))]
+    return bool(_LOADED.search(whole)) and place.value > (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0)
+
+
 def _question(new: str, table: dict[str, Any]) -> str:
     system = UNIT_SYSTEMS[table["units"]]
     unit, force = system["length"][1], {"N": "kN"}.get(FORCES[system["N"][1]][1], FORCES[system["N"][1]][1])
@@ -305,7 +314,7 @@ def another_width(entries: list[dict[str, Any]], sentence: str, table: dict[str,
         kind = "load" if path.startswith("applied.") else "width" if path == "layout.width" else "other"
         taken[kind] += [w.value if w.quantity else w.bare for w in written_in(str(entry["worked"]).split("=")[0])] if entry.get("worked") else [mm] if mm is not None else []
     for w in [*written_in(sentence), *_over(sentence)]:
-        if w.quantity != "length" or _alike(w.value, held) or any(_alike(w.value, mm) for mm in judged + taken["width"]) or _another(sentence, w) or not _of_a_width(sentence, w):
+        if w.quantity != "length" or _alike(w.value, held) or any(_alike(w.value, mm) for mm in judged + taken["width"]) or _another(sentence, w) or not (_of_a_width(sentence, w) or _beside_a_load(sentence, w, table)):
             continue
         if any(_alike(w.value, mm) for mm in taken["other"]) and not whole_width(sentence, w) or _on_each(sentence, w) and any(_alike(v, one) for v in (w.value, w.bare) for one in taken["load"]):
             continue
@@ -326,18 +335,22 @@ def superseded(sentence: str, both: Both, place: Written, table: dict[str, Any],
     the plan's own entries of them. Any other number stays listed as not used."""
     if place.start >= both.start:
         return place.start in (both.width.start, both.force.start)
-    widths, forces = [both.width.value, own_width(table) or 0.0], [both.force.value]
+    # the widths asked about are said again in other words: "The 80 mm was a typo"
+    asked = [w.value for w in written_in(sentence) if w.quantity == "length" and w.start < both.start and not _another(sentence, w) and _of_a_width(sentence, w)]
+    widths, forces = [both.width.value, own_width(table) or 0.0, *asked], [both.force.value]
     for entry in stated:
-        if str(entry.get("path")) in ("layout.width", "applied.width", "applied.force") and entry.get("unit") and not isinstance(entry.get("value"), bool) and isinstance(entry.get("value"), (int, float)):
-            (forces if entry["path"] == "applied.force" else widths).append(_measured(str(entry["unit"]), float(entry["value"]))[1])
+        path, unit, text = str(entry.get("path")), entry.get("unit"), str(entry.get("value") or "")
+        if path in ("layout.width", "applied.width", "applied.force") and unit and re.fullmatch(r"\d+(?:\.\d+)?", text):
+            (forces if path == "applied.force" else widths).append(_measured(str(unit), float(text))[1])
     if place.quantity == "length":
         return not _another(sentence, place) and (_of_a_width(sentence, place) or any(_alike(place.value, mm) for mm in widths))
     clause = _clause(sentence, place)[0]
     beside = any(w.quantity == "length" and not _another(sentence, w) and _of_a_width(sentence, w) for w in written_in(clause)) or re.search(rf"\bloads?\b|\b{_IN_ALL}\b", clause, re.I)
-    return place.quantity == "force" and (any(_alike(place.value, force) for force in forces) or bool(beside) and not _NO_LOAD.search(clause))
+    return place.quantity == "force" and (any(_alike(place.value, force) for force in forces) and not _STRONG.search(clause) or bool(beside) and not _NO_LOAD.search(clause))
 
 
 _NO_LOAD = re.compile(r"\b(?:strength|fails?|failure|allowable|preload\w*|clamp\w*|bolts?|fasteners?|rivets?|pins?|second|another|further|extra|additional|more|plus|also)\b", re.I)
+_STRONG = re.compile(r"\b(?:strengths?|allowable|preload\w*|clamp\w*|rated|each|every|per)\b", re.I)  # a force that is no load of the joint, though as big as the load
 
 
 __all__ = ["PIECES", "WIDE_PARTS", "Both", "another_width", "both_stated", "each_width", "own_width", "superseded", "whole_width"]
