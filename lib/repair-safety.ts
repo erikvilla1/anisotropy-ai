@@ -41,6 +41,13 @@ export function withoutFactor(message: string): string {
 }
 const tidy = (text: string): string => text.replace(/\s+([?.!,;])/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s.,;]+(?![0-9])/, "").trim();
 
+/** The words of a message before the first factor or margin it names: where they ask something whole, that is what is asked, whatever is said of
+ * the factor after it ("at what load does it yield with a factor of safety of 2 on the adhesive and 1.5 on the plies"). */
+export function askedBeforeFactor(message: string): string {
+  const text = readable(message), at = Math.min(factorPhrases(text)[0]?.start ?? text.length, text.match(NAMED)?.index ?? text.length);
+  return tidy(text.slice(0, at).replace(LEAD, " ").replace(/(?:,\s*)?(?:\b(?:with|so|and|please)\s+)*\b(?:use|using|take|apply|assume|keep)\s*$/i, " "));
+}
+
 /** The words beside a factor in a sentence that states it and nothing else, as `_ONLY` in the API's `safety_words.py` lists them. */
 const ONLY = new Set(("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "
   + "there throughout to us use used using want we with").split(" "));
@@ -72,12 +79,28 @@ export function factorUnsure(message: string, talk: readonly string[]): { text: 
   const { counts } = recordOf(statedFactors("", talk)), bare = counts === undefined ? null : bareNumber(message);
   return bare && bare.value !== counts ? { ...bare, counts: counts! } : null;
 }
-const YES = /^\W*(?:yes|yeah|yep|yup|correct|right|exactly|it is|that(?:'s|’s| is) (?:right|it|the factor))\b[\w\s,]*[.!]*$/i;
-/** The talk with a "yes" to "is 3 the factor of safety?" said in full. */
-export const agreed = (talk: readonly string[]): string[] => talk.map((message, i) => {
-  const asked = i > 0 && YES.test(message) && message.length < 40 && !/[0-9]/.test(message) ? factorUnsure(talk[i - 1], talk.slice(0, i - 1)) : null;
-  return asked && asked.value !== null ? `a factor of safety of ${asked.value}` : message;
-});
+/** The page's question after such a number: whether it is the factor of safety, or which one where it is not read ("double it"). */
+export function askUnsure({ text, value, counts }: { text: string; value: number | null; counts: number }): { heading: string; lines: string[] } {
+  const until = `The factor of safety of ${print(counts)} counts until you say.`;
+  return value === null ? { heading: WHICH_FACTOR, lines: [`“${text}” is not read as a factor of safety or as a load. State the factor as one number, “a factor of safety of 2”, or a load or a size with its unit. ${until}`] }
+    : { heading: `Is ${print(value)} the factor of safety?`, lines: [`Say yes, or write “a factor of safety of ${print(value)}”. If it is a load or a size, write it with its unit. ${until}`] };
+}
+const YES = /^\W*(?:yes|yeah|yep|yup|correct|right|exactly|it is|that(?:'s|’s| is) (?:right|it|the factor))\b(?:[\s,]+(?:yes|it|is|that|the|a|factor|of|safety|please|thanks|right|correct|use|that['’]s))*[.!]*$/i;
+const SAYS_NONE = /^\W*(?:(?:there\s+is|use|apply|just|please)\s+)*(?:none|no\s+factors?|without(?:\s+(?:a|any|one))?(?:\s+factors?)?)(?:\s+(?:applies|at\s+all|please))*[.!]*$/i;
+/** Whether a message states one factor of safety, or that none applies, and nothing else. */
+export function onlyFactor(message: string): boolean {
+  const left = withoutFactor(withoutNone(message)).toLowerCase();
+  return (typeof saidFactor(message) === "number" || message.search(NONE) >= 0) && !/[0-9]/.test(left) && (left.match(/\w+/g) ?? []).every((word) => ONLY.has(word));
+}
+/** A reply to the page's question of the factor, said in full: "2" to "Which factor of safety?" (`value` null), "yes" or "no, 2.5" to "Is 3 the
+ * factor of safety?". Null where the message is no reply to it, and is read as any other. */
+export function factorReply(value: number | null, reply: string): string | null {
+  if (onlyFactor(reply)) return reply;
+  if (SAYS_NONE.test(reply)) return "no factor of safety";
+  if (value !== null && !/[0-9]/.test(reply) && YES.test(reply)) return `a factor of safety of ${value}`;
+  const bare = bareNumber(reply)?.value ?? null;
+  return bare === null ? null : `a factor of safety of ${bare}`;
+}
 
 const NONE_SAID = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|and|but)\s+)?${NONE.source}`, "gi");
 /** The message without its words that no factor applies, so that "safety" in them is not read as a verdict asked for. */
@@ -86,10 +109,10 @@ export const withoutNone = (text: string): string => text.replace(NONE_SAID, " "
 /** The plain record of the factors of safety a person stated (amendment 14): the one an answer `counts`, and every `other` one, or margin
  * "named" and not read, which its line names as not in the load. Whether a load already had a factor put in it is never worked out from the
  * numbers: what was stated is listed, and what was counted is said. */
-export type FactorRecord = { counts?: number; others: readonly (number | "named")[] };
+export type FactorRecord = { counts?: number; others: readonly (number | "named")[]; /** the factor that would count is not read: no load is judged or given until it is (`WHICH_FACTOR`) */ unread?: true };
 export type FactorSaid = SaidFactor | FactorRecord;
 export const recordOf = (factor: FactorSaid): FactorRecord =>
-  typeof factor === "object" ? factor : typeof factor === "number" ? { counts: factor, others: [] } : { others: factor === "named" ? ["named"] : [] };
+  typeof factor === "object" ? factor : typeof factor === "number" ? { counts: factor, others: [] } : factor === "named" ? { others: ["named"], unread: true } : { others: [] };
 
 /** Every factor or margin a message states, sentence by sentence, in its order: one stated twice is there twice. */
 function factorsIn(message: string): (number | "named")[] {
@@ -100,28 +123,46 @@ function factorsIn(message: string): (number | "named")[] {
 /** The one factor a message states, said once or more; null where it states none, or more than one. */
 function factorOf(message: string): number | null {
   const whole = saidFactor(message), each = factorsIn(message);
-  return typeof whole === "number" ? whole : whole === "named" && typeof each[0] === "number" && each.every((f) => f === each[0]) ? each[0] : null;
+  // a sentence that is a bare number may change it: "a factor of safety of 2. No, 3."
+  return typeof whole === "number" ? whole : whole === "named" && typeof each[0] === "number" && each.every((f) => f === each[0]) && !message.split(SENTENCES).some((s) => bareNumber(s)) ? each[0] : null;
+}
+/** What a message says of the factor that counts: one, "named" where it is not read, null where none applies, undefined where it says nothing. */
+function saysOf(message: string): number | "named" | null | undefined {
+  const factor = factorOf(message);
+  return factor !== null ? factor : factorsIn(message).length ? "named" : message.search(NONE) < 0 ? undefined : null;
 }
 /** The record of what the person stated: `talk`, their messages up to this answer's, oldest first, and `own`, the question answered. The
- * question's own factor counts, unless a message after the one that stated it states another: a question answered again after a change goes by
- * the newest. Else the last one stated counts, unless a later message says that none applies. */
+ * question's own factor counts, unless a message after the one that stated it says another: a question answered again after a change goes by
+ * the newest. Else the last message that speaks of a factor decides: the one it states, none where it says that none applies, and none until
+ * the person says which where it is not read, never an earlier one in its place. */
 export function statedFactors(own: string, talk: readonly string[]): FactorSaid {
-  const messages = talk.length ? agreed(talk) : [own], all = messages.flatMap(factorsIn);
-  let counts = factorOf(own);
-  const from = counts === null ? 0 : messages.findLastIndex((message) => factorsIn(message).includes(counts!)) + 1 || messages.length;
-  if (counts !== null || own.search(NONE) < 0) for (const message of messages.slice(from)) counts = factorOf(message) ?? (message.search(NONE) < 0 ? counts : null);
-  const at = counts === null ? -1 : all.lastIndexOf(counts), others = all.filter((_, i) => i !== at);
-  return counts === null && !others.length ? undefined : counts === null ? { others } : { counts, others };
+  const messages = talk.length ? talk : [own], all = messages.flatMap(factorsIn);
+  let last = saysOf(own);
+  const states = (message: string) => (typeof last === "number" ? factorsIn(message).includes(last) : saysOf(message) === last);
+  const from = last === undefined ? 0 : messages.findLastIndex(states) + 1 || messages.length;
+  for (const message of messages.slice(from)) { const says = saysOf(message); if (says !== undefined) last = says; }
+  if (last === "named") return { others: all.length ? all : ["named"], unread: true };
+  if (typeof last === "number") { const at = all.lastIndexOf(last); return { counts: last, others: all.filter((_, i) => i !== at) }; }
+  return all.length ? { others: all } : undefined;
 }
 
 const print = (value: number): string => String(Number(value.toPrecision(6)));
 const NOT_READ = "You name a factor or a margin that is not counted here: state it as “a factor of safety of 2”.";
+const NAMED_TOO = "Another factor or margin you name is not in it.";
+/** The question in place of an answer that would judge or give a load while the factor named is not read, a sweep's in the same words. */
+export const WHICH_FACTOR = "Which factor of safety?";
+export const NOT_ONE_FACTOR = "The factor or the margin you name is not read as one factor of safety.";
+export function whichFactor(factor: FactorSaid): string[] {
+  const read = [...new Set(recordOf(factor).others.filter((f): f is number => typeof f === "number"))].map(print);
+  return [`${NOT_ONE_FACTOR} State it as one number, “a factor of safety of 2”, or write “no factor of safety”.`,
+    ...(read.length ? [`You also stated ${read.length > 1 ? `${read.slice(0, -1).join(", ")} and ` : ""}${read.at(-1)}, which ${read.length > 1 ? "are" : "is"} not counted until you say.`] : [])];
+}
 /** The sentences on what was stated and is not counted, or counted once; empty where there is nothing of it. */
 function othersSaid({ counts, others }: FactorRecord): string {
   const apart = [...new Set(others.filter((f): f is number => typeof f === "number" && f !== counts))].map(print);
   return [...(others.some((f) => f === counts) ? [`It is counted once: ${print(counts!)} is stated more than once.`] : []),
     ...(apart.length ? [`The ${apart.length > 1 ? "factors" : "factor"} of safety of ${apart.length > 1 ? `${apart.slice(0, -1).join(", ")} and ` : ""}${apart.at(-1)} also stated ${apart.length > 1 ? "are" : "is"} not in it.`] : []),
-    ...(others.includes("named") ? [NOT_READ] : [])].map((line) => ` ${line}`).join("");
+    ...(others.includes("named") ? [counts === undefined ? NOT_READ : NAMED_TOO] : [])].map((line) => ` ${line}`).join("");
 }
 /** The line on a factor counted, `said`, with what else was stated. */
 export const countedLine = (said: string, factor: FactorSaid): string => said + othersSaid(recordOf(factor));

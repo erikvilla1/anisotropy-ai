@@ -13,11 +13,11 @@ import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion }
 import { repairFoundPreview, repairSearchLines, type RepairFound, type RepairSearch } from "@/lib/design-search";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import {
-  previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
+  previewPlace, previewRows, readRepairAsk, repairAnswer, sweepTold, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
 } from "@/lib/repair-chat";
-import { statedFactors, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
-import { messagesOf } from "@/lib/repair-factor";
+import { askUnsure, factorReply, factorUnsure, recordOf, saidFactor, statedFactors, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
+import { factorAsked, messagesOf, repliedTo } from "@/lib/repair-factor";
 import { RunNote, withFactorWorked } from "./repair-run-factor";
 import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, withStated, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
 import { formOf, formSaid } from "@/lib/joint-card";
@@ -110,6 +110,18 @@ function answeredBefore(entries: Entry[], id?: number): RepairCardAnswer[] {
     if (e.role === "card" && e.answers.length) return e.answers;
     const given = e.role === "plan" ? answersGiven(e.flow).filter((a) => a.state === "done" && a.asks && a.heading) : [];
     if (given.length) return given.map((a) => ({ heading: a.heading!, lines: a.more, asks: a.asks as RepairTopic, form: formOf(a.form), question: a.question ?? "", ...(a.counted ? { counted: true } : {}) }));
+  }
+  return [];
+}
+
+/** The questions a factor of safety stated on its own answers again: those the page asked it for, else those answered last. */
+function questionsBefore(entries: Entry[]): string[] {
+  for (const e of [...entries].reverse()) {
+    if (e.role === "assistant" && Array.isArray(e.said.data.questions)) return e.said.data.questions.map(String);
+    if (e.role === "assistant" && (["result", "verdict", "analysis", "sweep"].includes(e.said.kind) || factorAsked(e) !== undefined)) return [e.message];
+    const given = e.role === "card" ? e.answers : e.role === "plan" ? answersGiven(e.flow) : [];
+    const asked = given.flatMap((a) => (a.question ? [a.question] : []));
+    if (asked.length) return [...new Set(asked)];
   }
   return [];
 }
@@ -270,6 +282,7 @@ export function RepairChat() {
     if (typed === undefined) setInput("");
     if (changing) { void changeFor(message, changing); return; }
     const planner = !!apiBaseUrl && !!model?.proposes && !plannerOff.current;
+    if (planAsking.current === null && sayFactor(message)) return;
     if (subject && (pointsAtPick(message) || !(planner && talking()) && readRepairAsk(message, kindOf(repair), last.current).route === "repair-unread")) { // "the shear here": the part picked
       next.current += 2;
       const id = next.current;
@@ -287,10 +300,37 @@ export function RepairChat() {
     answerUsual(message, ask);
   }
 
+  /** A message on the factor of safety alone (ADR-0136 amendment 14): the reply to the page's question of it, which answers the question before
+   * again, or a bare number after a factor, "make it 3", which is asked about and changes nothing. False for any other message. */
+  function sayFactor(message: string): boolean {
+    const { entries } = live.current, to = repliedTo(entries), asked = factorAsked(to), questions = questionsBefore(entries), user: Entry = { id: nextId(), role: "user", text: message };
+    const answer = (heading: string, line: string) => say(user, { id: nextId(), role: "assistant", message, said: { kind: "help", heading, lines: [line], data: {} } });
+    if (asked !== undefined && factorReply(asked, message) !== null) {
+      const factor = recordOf(statedFactors("", messagesOf([...entries, user]))).counts;
+      if (questions.length === 1) {
+        const read = readRepairAsk(questions[0], kindOf(repair)), swept = read.route === "repair-sweep" && !read.sweep && factor !== undefined ? sweepTold(questions[0], kindOf(repair), factor) : null;
+        answerUsual(questions[0], swept ?? read, message);
+      } else if (questions.length) { say(user); setDue({ questions: questions.map((question) => ({ question, form: "number" })) }); }
+      else answer(factor === undefined ? "No factor of safety counts from here" : `A factor of safety of ${factor} counts from here`, "Ask for a load, and its answer says what is counted.");
+      return true;
+    }
+    if (typeof asked === "number" && /^\W*(?:no|nope)(?:[\s,]+(?:it|that|this|is|was|not|isn['’]t|thanks|the|a|factor|load|size))*[.!]*$/i.test(message)) {
+      answer(`The factor of safety stays ${recordOf(statedFactors("", messagesOf(entries))).counts}`, "Write a load or a size with its unit, “100 N/mm” or “15 mm”.");
+      return true;
+    }
+    // a value the page asked for, or one that follows a change of a size with no factor in it, is that value
+    const messages = messagesOf(entries), prior = messages.at(-1) ?? "", values = (to?.role === "ask" || to?.role === "assistant" && to.said.kind === "ask") && asked === undefined
+      || saidFactor(prior) === undefined && readRepairAsk(prior, kindOf(repair)).route === "repair-change";
+    const unsure = values ? null : factorUnsure(message, messages);
+    if (!unsure) return false;
+    say(user, { id: nextId(), role: "assistant", message, said: { kind: "ask", ...askUnsure(unsure), data: { factor: unsure.value, questions } } });
+    return true;
+  }
+
   const say = (...said: Entry[]) => setEntries((list) => [...list, ...said]);
   /** A message answered as part of the talk (ADR-0136 amendment 10), where it is: a question of the result or of why, a change, or an undo.
    * False leaves it to the page's other answers. */
-  function answerInTalk(message: string, ask: RepairAsk): boolean {
+  function answerInTalk(message: string, ask: RepairAsk, typed = message): boolean {
     if (ask.route === "repair-command" && ask.command === "undo") {
       const was = live.current.entries.findLast((e) => (e.role === "card" && !!e.was) || (e.role === "plan" && !!e.flow.repairBefore));
       const before = was?.role === "card" ? was.was : was?.role === "plan" ? was.flow.repairBefore?.repair : undefined;
@@ -311,12 +351,12 @@ export function RepairChat() {
     }
     if (ask.route !== "repair-result" && ask.route !== "repair-reference") return false;
     const { held, answer } = live.current, form = formSaid(message);
-    const said = [...messagesOf(live.current.entries), message], { found, explains } = questionAnswered(message, form, held, said);
+    const said = messagesOf([...live.current.entries, { id: -1, role: "user", text: typed }]), { found, explains } = questionAnswered(message, form, held, said);
     const works = isCard(found) && !!answer && !stale;
     if (!works && (ask.route === "repair-result" || !explains)) return false;
     const mark = repairAnswer(ask, held).mark;
     if (mark) marks.show(mark);
-    say({ id: nextId(), role: "user", text: message });
+    say({ id: nextId(), role: "user", text: typed });
     const waits = works && withFactorWorked(apiBaseUrl, held, [message], said, ([counted]) => {
       const { found } = questionAnswered(message, form, counted, said);
       const card = { answers: isCard(found) ? [found] : [], worked: repairWorked(answer, held.slice) };
@@ -340,18 +380,19 @@ export function RepairChat() {
     setDue({ questions: before.length ? before.map((a) => ({ question: a.question, form: a.form !== "explanation" ? a.form : "number" })) : [{ question: "", form: "number" }], ...more });
   }
 
-  /** A message read by the page's own patterns, as before the planner. */
-  function answerUsual(message: string, ask: RepairAsk = readRepairAsk(message, kindOf(repair), last.current)) {
+  /** A message read by the page's own patterns, as before the planner. `typed` is what the person wrote where that answers `message`, a
+   * question before, again: the factor of safety it waited for. */
+  function answerUsual(message: string, ask: RepairAsk = readRepairAsk(message, kindOf(repair), last.current), typed = message) {
     last.current = ask;
-    if (empty && ask.route !== "repair-reference") { say({ id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", message, said: NO_REPAIR }); return; }
-    if (talking() && answerInTalk(message, ask)) return;
+    if (empty && ask.route !== "repair-reference") { say({ id: nextId(), role: "user", text: typed }, { id: nextId(), role: "assistant", message, said: NO_REPAIR }); return; }
+    if (talking() && answerInTalk(message, ask, typed)) return;
     if (ask.route === "repair-search") { searchFor(message, repair); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
     if (ask.route === "repair-suggest") { suggestFor(message, repair, true); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
-    const held = heldOf(repairContext), messages = [...messagesOf(live.current.entries), message], stated = withStated(ask, message, messages);
+    const held = heldOf(repairContext), messages = messagesOf([...live.current.entries, { id: -1, role: "user", text: typed }]), stated = withStated(ask, message, messages);
     let said = repairAnswer(stated, held);
     if (said.kind === "result") { // answered from what the page holds, once the engine has worked the factor of safety where one counts
       if (said.mark) marks.show(said.mark);
-      say({ id: nextId(), role: "user", text: message });
+      say({ id: nextId(), role: "user", text: typed });
       if (withFactorWorked(apiBaseUrl, held, [message], messages, ([counted]) => { setFinding(null); say({ id: nextId(), role: "assistant", message, said: repairAnswer(stated, counted) }); })) setFinding(WITH_FACTOR);
       return;
     }
@@ -365,7 +406,7 @@ export function RepairChat() {
     const works = said.kind === "preview" || said.kind === "sweep";
     const entry: Said = { id, role: "assistant", message, said, waiting: works || (said.kind === "reference" && !!apiBaseUrl) };
     if (works) entry.from = repair;
-    setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, entry]);
+    setEntries((list) => [...list, { id: id - 1, role: "user", text: typed }, entry]);
     const failed = (fallback: string) => (error: unknown) => update(id, { waiting: false, problem: error instanceof StudioError ? error.message : fallback });
     if (ask.route === "repair-change" && ask.change) {
       if (!apiBaseUrl) { update(id, { waiting: false, problem: offline }); return; }

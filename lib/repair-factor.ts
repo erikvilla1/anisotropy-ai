@@ -1,18 +1,36 @@
 /** A factor of safety counted in a repair's answers (ADR-0136 amendment 14): the loads the repair reaches, sent to the engine to be held
  * against the factor stated, and the answer worded with what it allows of them. Every allowed load is the engine's (ADR-0001). Pure. */
 import { carriedData, elasticLimit, shown, unitText } from "./repair";
+import { answersGiven, type KindFlow } from "./plan-kinds";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
-import { countedLine, factorLine, recordOf, type FactorSaid } from "./repair-safety";
+import { countedLine, factorLine, factorReply, recordOf, WHICH_FACTOR, type FactorSaid } from "./repair-safety";
 
 /** A load held against the factor, as `POST /v1/repairs/safety` answers it. */
 export type SafetyLoad = { load: number; allows: number; margin: number | null; kept: boolean | null };
 export type RepairSafety = { factor: number; stated: number | null; loads: Record<string, SafetyLoad> };
 type Reached = { name: string; load: number; at: string };
 
-/** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by. */
-export function messagesOf(entries: readonly { id: number; role: string; text?: string }[], id?: number): string[] {
-  const at = id === undefined ? -1 : entries.findIndex((e) => e.id === id);
-  return (at < 0 ? entries : entries.slice(0, at)).flatMap((e) => (e.role === "user" && e.text ? [e.text] : []));
+/** An entry of a repair's talk, as far as the factor of safety goes by it. */
+type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown };
+/** What an entry asks of the factor: the number it may be, null where it asks which one, undefined where it does not ask for it. */
+export function factorAsked(entry: TalkEntry | undefined): number | null | undefined {
+  if (entry?.role === "assistant") {
+    const { kind, data } = entry.said as RepairSaid;
+    return kind !== "ask" || data.factor === undefined ? undefined : typeof data.factor === "number" ? data.factor : null;
+  }
+  return entry?.role === "plan" && answersGiven(entry.flow as KindFlow).some((a) => a.heading === WHICH_FACTOR) ? null : undefined;
+}
+/** The entry a message replies to: the last one before it that is no warning of the page's own checks. */
+export const repliedTo = <E extends TalkEntry>(entries: readonly E[]): E | undefined => entries.findLast((e) => !(e.role === "assistant" && (e.said as RepairSaid).kind === "checks"));
+/** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.
+ * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. */
+export function messagesOf(entries: readonly TalkEntry[], id?: number): string[] {
+  const at = id === undefined ? -1 : entries.findIndex((e) => e.id === id), upTo = at < 0 ? entries : entries.slice(0, at);
+  return upTo.flatMap((e, i) => {
+    if (e.role !== "user" || !e.text) return [];
+    const asked = factorAsked(repliedTo(upTo.slice(0, i)));
+    return [asked === undefined ? e.text : factorReply(asked, e.text) ?? e.text];
+  });
 }
 
 /** Every load the page holds that the repair reaches, by name, in the unit of its report. Of a repair with a low and a high stated, the low. */

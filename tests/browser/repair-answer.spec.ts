@@ -279,6 +279,42 @@ test("a factor of safety the engine cannot work is said right under the load it 
   expect(sent.changes).toEqual([]);
 });
 
+test("a factor that is not read, or a bare number after one, is asked about, and the reply answers the question before (ADR-0136 amendment 14)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [], false, true), limit = EXAMPLE.report.lap.answer.elastic_limit_load as number;
+  await open(page);
+  const chat = page.getByTestId("repair-chat"), cards = chat.getByTestId("repair-card"), headings = chat.getByTestId("repair-chat-heading");
+  await page.getByTestId("repair-example-chat").click();
+  await expect(cards).toHaveCount(1);
+  // a range is no factor: no load and no yes, only the question
+  await say(page, "At what load does the adhesive yield with a factor of safety between 1.5 and 2?");
+  await expect(headings.last()).toHaveText("Which factor of safety?");
+  await expect(cards).toHaveCount(1);
+  await say(page, "2");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.last().getByTestId("repair-card-lead")).toHaveText(new RegExp(`^${shown(limit / 2)}\\sN/mm allowed with a factor of safety of 2`));
+  // a bare number after it is asked about, and the factor before counts until the engineer says yes
+  await say(page, "make it 4");
+  await expect(headings.last()).toHaveText("Is 4 the factor of safety?");
+  await say(page, "no");
+  await expect(headings.last()).toHaveText("The factor of safety stays 2");
+  await say(page, "make it 4");
+  await say(page, "yes");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.last().getByTestId("repair-card-lead")).toContainText(`${shown(limit / 4)}`);
+  // a sweep waits for its factor too, and then runs with it
+  await say(page, "the smallest step length that stays elastic at 115 N/mm with a safety factor of 1.5 to 2");
+  await expect(headings.last()).toHaveText("Which factor of safety?");
+  expect(sent.sweeps).toEqual([]);
+  await say(page, "2");
+  await expect(chat.getByTestId("repair-compare")).toContainText("The factor of safety of 2 is counted: the pick is held to 230 N/mm");
+  expect(sent.sweeps.at(-1)).toMatchObject({ load: 115, factor: 2 });
+  expect(sent.changes, "nothing was changed by a bare number").toEqual([]);
+  expect(bannedIn(space(await chat.innerText()))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("a factor of safety stated in the talk is in the load asked for, the slice's loads and a sweep's pick (ADR-0136 amendment 14)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

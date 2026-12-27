@@ -29,7 +29,7 @@ export const sliceLines = (slice: SliceReport): SliceLines => ({ load: slice.loa
 /** A question of the result answered from what the page holds, as a card's answer; or what the page says instead where it has none. */
 export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: RepairHeld, form: RepairForm, question: string): RepairCardAnswer | RepairSaid {
   const said = repairAnswer(ask, held);
-  return said.kind === "none" || said.kind === "redirect" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question, ...(said.data.counted === true ? { counted: true } : {}) };
+  return said.kind === "none" || said.kind === "redirect" || said.kind === "ask" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question, ...(said.data.counted === true ? { counted: true } : {}) };
 }
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
 export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid): RepairCardAnswer | RepairSaid =>
@@ -42,6 +42,7 @@ export function withStated(ask: RepairAsk, question: string, talk: readonly stri
   const safety = statedFactors(question, talk), { counts } = recordOf(safety), own = recordOf(ask.safety).counts ?? 1; // `times` holds the factor the question itself states
   const { safety: _, ...rest } = ask, read = safety === undefined ? rest : { ...rest, safety };
   if (read.route !== "repair-result" || !["elastic", "verdict"].includes(read.topic)) return read;
+  if (read.unread) return read; // the multiple named is asked for: no load is judged with the factor alone
   const { times: named, ...plain } = read, times = own === (counts ?? 1) ? named ?? own : ((named ?? own) / own) * (counts ?? 1);
   return times === 1 && counts === undefined ? plain : { ...plain, times };
 }

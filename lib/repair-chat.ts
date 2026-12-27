@@ -14,7 +14,7 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel, askForNumber } from "./asked-level";
-import { askedWithoutFactor, factorInFigures, factorLine, recordOf, saidFactor, withFactorLine, withoutNone, type FactorSaid } from "./repair-safety";
+import { askedBeforeFactor, askedWithoutFactor, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, WHICH_FACTOR, whichFactor, withFactorLine, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -467,17 +467,20 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   const safety = saidFactor(message), read = readAsk(factorInFigures(message), kind, before);
   if (safety === undefined) return read.route === "repair-result" && read.topic === "verdict" ? readAsk(withoutNone(message), kind, before) : read;
   // a change takes its value from what is left: "at what load does it yield with a factor of safety of 2" sets no load of 2
-  const ask = read.route === "repair-change" ? readAsk(askedWithoutFactor(message), kind, before) : read;
+  const whole = read.route === "repair-change" ? readAsk(askedWithoutFactor(message), kind, before) : read, asked = readAsk(askedBeforeFactor(message), kind);
+  // the words before the factor ask something whole: what is said of the factor after them is no change and no other question
+  const ask = asked.route === "repair-result" && (whole.route === "repair-change" || (whole.route === "repair-result" && whole.topic !== asked.topic)) ? asked : whole;
   if (ask.route === "repair-reference") return { ...ask, safety };
   if (ask.route === "repair-result") {
     // "the largest shear stress with a factor of safety of 2" asks for the stress: the factor's own words are not what is asked
-    const bare = ask.topic === "verdict" ? readAsk(askedWithoutFactor(message), kind, before) : ask;
+    const bare = ask.topic === "verdict" && ask !== asked ? readAsk(askedWithoutFactor(message), kind, before) : ask;
     if (bare.route === "repair-result" && !["verdict", "elastic"].includes(bare.topic)) return { ...bare, safety };
     if (!["verdict", "elastic"].includes(ask.topic)) return { ...ask, safety };
     // the load judged is read without the factor's words, so that none of them is ever a multiple or a load; a factor that is not read is not in it
-    const left = askedWithoutFactor(message), alone = readAsk(left, kind, before), times = askedLevel(left).times * (typeof safety === "number" ? safety : 1);
-    const { times: _, load: loose, ...plain } = ask, load = alone.route === "repair-result" ? alone.load : loose;
-    return { ...plain, ...(load ? { load } : {}), ...(times !== 1 ? { times } : {}), safety };
+    const left = askedWithoutFactor(message), alone = readAsk(left, kind, before), level = askedLevel(left), times = level.times * (typeof safety === "number" ? safety : 1);
+    // a multiple of the load that is not read is asked for, and then no load is judged with the factor alone
+    const { times: _, unread: __, load: loose, ...plain } = ask, load = alone.route === "repair-result" && alone.topic === ask.topic ? alone.load : loose, unread = level.unread !== null ? askForNumber(level) : null;
+    return { ...plain, ...(load ? { load } : {}), ...(unread ? { unread } : times !== 1 ? { times } : {}), safety };
   }
   if (ask.route !== "repair-sweep") return ask;
   // the engine holds the rows to the load named times the factor; the load is read without the factor's own words, whose figure is no load
@@ -487,7 +490,12 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   if (alone.route === "repair-result") return { ...alone, safety };
   return ask.sweep ? { route: "repair-sweep", sweep: null, problem: SWEEP_FACTOR, asks: true } : ask;
 }
-const SWEEP_FACTOR = "The factor or the margin you name is not read. State one factor of safety, as a number: for example “the smallest repair that stays elastic at 100 N/mm with a factor of safety of 2”.";
+/** A sweep that waited for its factor of safety, with the one the person then stated; null where what is left of it is no sweep read whole. */
+export function sweepTold(message: string, kind: RepairKind, factor: number): RepairAsk | null {
+  const left = askedWithoutFactor(message), alone = saidFactor(left) === undefined ? readAsk(left, kind) : null;
+  return alone?.route === "repair-sweep" && alone.sweep ? { ...alone, sweep: { ...alone.sweep, factor } } : null;
+}
+const SWEEP_FACTOR = `${WHICH_FACTOR} ${NOT_ONE_FACTOR} State one, as a number: for example “the smallest repair that stays elastic at 100 N/mm with a factor of safety of 2”.`;
 
 function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairAsk {
   const text = plain(message).replace(/[?!.]+$/, "").trim();
@@ -1228,6 +1236,8 @@ function whyFacts(topic: RepairTopic, held: RepairHeld): string[] {
 
 export const REPAIR_EXAMPLES = "Ask “what is the largest shear?”, “add a step”, “make each step 0.5 in”, “when does the bond let go?” or “sweep the step length for the smallest repair that stays elastic at 230 N/mm”.";
 
+/** The answers that judge or lead with a load the repair reaches: while a factor named is not read, the page asks for it instead. */
+const LOADS: ReadonlySet<RepairTopic> = new Set(["limit", "elastic", "verdict", "first", "bond", "carries", "analysis", "ply"]);
 /** The answers that give a load the repair reaches: each says which factor of safety is counted, or that none is (amendment 14). */
 const REACHES: ReadonlySet<RepairTopic> = new Set(["limit", "elastic", "verdict", "first", "bond", "carries", "analysis", "ply", "peel", "working"]);
 function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): RepairSaid {
@@ -1237,6 +1247,7 @@ function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): Repai
   const stated = ask.safety !== undefined && answer.kind !== "none" && ask.route === "repair-result";
   if (!gives && !stated) return answer;
   if (ask.safety === undefined) return { ...answer, lines: withFactorLine(answer.lines, null) };
+  if (gives && ask.route === "repair-result" && LOADS.has(ask.topic) && recordOf(ask.safety).unread) return said("ask", WHICH_FACTOR, whichFactor(ask.safety), { factor: null });
   const judged = typeof answer.data.judged === "string" && recordOf(ask.safety).counts !== undefined ? answer.data.judged : null;
   if (judged) return { ...answer, lines: withFactorLine(answer.lines, factorLine(ask.safety, judged)) };
   const counted = countedAnswer(ask, answer, held);
@@ -1255,6 +1266,7 @@ function answerOf(ask: RepairAsk, held: RepairHeld): RepairSaid {
       if (!ask.change) return said(ask.asks ? "ask" : "refused", ask.asks ? "One question" : "Not a change the chat makes", [ask.problem ?? ""], {}, ask.panel);
       return said("preview", "Preview of a change", [changeLine(ask.change)], { change: ask.change });
     case "repair-sweep":
+      if (!ask.sweep && ask.problem === SWEEP_FACTOR) return said("ask", WHICH_FACTOR, [SWEEP_FACTOR.slice(WHICH_FACTOR.length + 1)], { factor: null });
       if (!ask.sweep) return said(ask.asks ? "ask" : "refused", ask.asks ? "One question" : "Not a sweep the chat runs", [ask.problem ?? ""]);
       return said("sweep", `Sweep of ${QUANTITY_WORDS[ask.sweep.quantity]}`, [sweepLine(ask.sweep, ask.assumed)], { sweep: ask.sweep, assumed: !!ask.assumed });
     case "repair-command":
