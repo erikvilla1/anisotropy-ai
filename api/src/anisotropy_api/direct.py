@@ -21,11 +21,13 @@ from anisotropy_engine.joint import Joint, MissingValues, joint_report
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
 from .direct_across import Across, taken_across
+from .direct_count import TENSION, worked_back
 from .direct_choices import NO_CONCENTRATION, told, unsaid
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Results, Row, results_of
 from .direct_loads import one_bolts, whole
 from .direct_names import counted_only, factor_said, misnamed, owed, stated_twice, worked_with
 from .direct_taken import taken
+from .direct_unread import unread
 from .direct_steps import FORCE, LINE, STEPS, Amount, Refused, counts_factor, is_capacity, moves, shown, take
 from .joint_planner import check_joint_plan, described
 from .planner import asked_unplanned, asks_for, decimal_points, only_set_out, quotes
@@ -73,6 +75,7 @@ _ASKS = (  # what a quote asks for, and what one of its results then has to be
     (re.compile(r"\bmargins?\b", re.I), "a margin of safety", lambda row: row.kind == "margin"),
     (re.compile(r"\breserve\s+factors?\b", re.I), "a reserve factor", lambda row: row.id.endswith("reserve_factor")),
     (re.compile(r"\bhow\s+many\b|\b(?:what|which)\s+number\s+of\b", re.I), "a number of them", lambda row: row.kind == "count"),
+    (re.compile(r"\b(?:what|which|how)\s+(?:\w+\s+){0,2}?(?:size|diameter|thickness|width|length|spacing|pitch|thick|wide|long|large|big)\b(?:(?!\bwhen\b|\bif\b)[^.;?])*\b(?:needed|need|needs|required|requires?|necessary|must|has\s+to|have\s+to|should|enough)\b", re.I), "a size that is needed", lambda row: False),  # no result here is one
     (re.compile(r"\b(?:per|on\s+(?:each|one|a)|for\s+(?:each|one|a)|(?:each|one|a\s+single)\s)\s*(?:bolt|fastener|rivet|pin|screw)\b(?!\s+rows?\b)", re.I), "for one bolt", lambda row: row.of == BOLT or "bolt" in row.name),
     (re.compile(r"\baverage\b|\bmean\b", re.I), "an average", lambda row: "verage" in row.name),
     (re.compile(r"\bstrains?\b", re.I), "a strain", lambda row: row.kind == "strain"),
@@ -81,6 +84,7 @@ _ASKS = (  # what a quote asks for, and what one of its results then has to be
 _AT_FAILURE = re.compile(r"\b(?:fail\w*|break\w*|strength|limit|max\w*|most|carried|allow\w*|when|hold)\b", re.I)
 NOT_THE_LAST = "not counting the holes nearest the plate's end, whose distance to it is not stated and which may tear out first"
 AT_FIRST = "at the load the first check fails at"
+WEAKER = "Where any of it makes the joint weaker, the real strength is lower than what stands here."
 ASSUMED = "Assumed here, as your message does not say:"
 _ON = {WHOLE: "the load on the whole joint", WIDTH: "the load for each unit of the whole joint's width", BOLT: "the load on each bolt", HALF: "the load on one half of the joint",
        HALF_BOLT: "the load on each bolt of one half of the joint", HALF_WIDTH: "the load for each unit of width of one half of the joint"}
@@ -158,17 +162,22 @@ class Direct:
             self._one_joint(name, given, what)
             made, sources = self._step_beside(name, given, made, sid)
             made = [self._still_open(row, sources[row.id]) for row in made]
+            made, unworked, none = self._worked_back(name, what, made)
         except Refused as why:
             return {"refused": [str(why)]}
         call = Call(f"s{len(self.calls) + 1}", name, line=made[0].name + f" = {shown(made[0].value, made[0].unit)}", factor=what.get("factor"))
         call.of = tuple(dict.fromkeys(value.strip().split(".")[0] for value in given.values() if value.strip() in self.rows))
         call.notes = list(dict.fromkeys(note for one in call.of for note in self.calls[one].notes))
+        call.notes += [one for one in unworked if one not in call.notes]
         own = [{"path": "safety.factor" if key == "factor" else f"step.{key}", "value": value, "unit": None} for key, value in given.items() if value.strip() not in self.rows]
         call.kept = [{"path": "safety.factor", "value": call.factor, "unit": None}] if call.factor else []
         call.left = left_over(self.text, own, call.kept, None, call.factor)
         call.given = stated + ([{"path": "step.factor", "value": call.factor, "unit": None}] if call.factor else [])
         call.taken = [f"{one.said} taken as {_ON[one.of]}" for one in what.values() if isinstance(one, Amount) and one.row is None and one.dims in (FORCE, LINE) and one.of in _ON]
         self.calls[call.id] = call
+        if none:  # an answer all the same: what the joint lacks, and no number
+            call.asks = f"a wider, thicker or stronger plate, or more rows, as no number of bolts carries the load: {none}"
+            return {"id": call.id, "refused": [f"no number of bolts carries it: {none}"], "needs": call.asks}
         self.sources |= sources
         return self._told(call, made)
 
@@ -209,7 +218,7 @@ class Direct:
                 if call is None or not call.asks:
                     wrong.append(f"part {n}: {needs} waits for no value")
                     continue
-                if over := self._said([one for one in call.left if not (call.twice and one[0].start == call.twice[1].start) and not (call.kind == "bonded_joint" and factor_said(self.text, one[0]))]):
+                if call.kind in SOLVERS and (over := self._said([one for one in call.left if not (call.twice and one[0].start == call.twice[1].start) and not (call.kind == "bonded_joint" and factor_said(self.text, one[0]))])):
                     wrong.append(f"part {n}: {needs} did not use {', '.join(over)}, which the message writes: state it there first")
                     continue
                 lines, asks = [f"Still needed: {call.asks}"], [*asks, call.asks]
@@ -232,7 +241,9 @@ class Direct:
         notes = list(dict.fromkeys(note for one in behind if any(row_id.split(".")[0] == one and self._turns_on_what_fails(row_id) for row_id in used) for note in self.calls[one].notes))
         answers = {row.id for _, rows in shown_rows for row in rows}
         took = [f"{f'{letters[one]}. ' if one in letters else ''}{ASSUMED} {'; '.join(own)}." for one in behind if (own := self._took(one, answers))]
-        tail = [*(["\n".join(took)] if took else []), *([f"Not checked: {'; '.join(notes)}."] if notes else []), *([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}."] if unused else [])]
+        kinds = frozenset(self.calls[one].kind for one in behind if self.calls[one].kind in SOLVERS)
+        unused = [*(words for words in unread(self.text, kinds) if behind and not any(words in one or one in words for one in unused)), *unused]
+        tail = [*([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}. {WEAKER}"] if unused else []), *(["\n".join(took)] if took else []), *([f"Not checked: {'; '.join(notes)}."] if notes else [])]
         values = [f"{letters[one]}. {line}" if one in letters else line for one in behind for line in worked_with(self.calls[one].given)] if letters else worked_with([entry for one in behind for entry in self.calls[one].given])
         tail += ["\n".join(["Values used", *dict.fromkeys(values)])] if values else []
         return Answer("\n\n".join([*several, *out, *tail]), [self.calls[one].line for one in behind if self.calls[one].line], list(dict.fromkeys(said for one in behind for said in self.calls[one].assumed)), unused, asks)
@@ -444,6 +455,30 @@ class Direct:
         least = min(rivals, key=lambda row: row.value * unit_of(row.unit)[0], default=None)
         if least is not None and least.value * unit_of(least.unit)[0] < what["each"].value * self._factor_in(each.id, "allowed") * (1 - 1e-9):
             raise Refused(f"{each.id} is not the least load one bolt can carry: {next((row.id for row in rivals if row.id.endswith('least_per_bolt')), least.id)} is")
+
+    def _worked_back(self, name: str, what: dict[str, Any], made: list[Row]) -> tuple[list[Row], list[str], str]:
+        """A number of bolts put back into the joint: raised until the joint carries the load with every way of failing counted that can be. With what is then not checked, and why no
+        number does it where none does."""
+        needed, each = what.get("needed"), what.get("each")
+        if name != "count" or each.of not in (BOLT, HALF_BOLT) or needed.dims != FORCE:
+            return made, [], ""
+        solved = {one.split(".")[0] for one in self._from(each.row.id)} if each.row else set()
+        solved = [one for one in solved if self.calls[one].kind == "bolted_joint"]
+        if len(solved) != 1:
+            return made, ["the plates with that many bolts"], ""
+        load = needed.value * (what.get("factor") or 1.0) * self._factor_in(each.row.id, "allowed")
+        out, unworked = [], []
+        for row in made:
+            count, said = worked_back(self.calls[solved[0]].kept, needed.of == HALF, int(row.value), load)
+            if count is None:
+                return made, [], said
+            if not said:
+                unworked = [] if any(one.startswith("tension across the holes") for one in self.calls[solved[0]].notes) else [TENSION]
+                out.append(row)
+                continue
+            was = f"{row.name}, which gives {row.value:.0f}" if count != row.value else row.name
+            out.append(replace(row, value=float(count), name=f"{was}; {said}"))
+        return out, unworked, ""
 
     # ---------------------------------------------------------------------------------------------------------------- the reply's checks
 
