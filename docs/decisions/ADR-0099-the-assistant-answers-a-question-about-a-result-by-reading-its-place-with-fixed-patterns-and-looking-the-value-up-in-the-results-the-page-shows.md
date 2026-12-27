@@ -397,3 +397,21 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 **Limits.** A way on no list is not named, though it gets no yes and no no. A spar cap of a wing without caps is answered with its web. "Will it buckle?" on a wing goes to the reference pages, as before.
 
 **Evidence.** `tests/way-asked.test.ts` holds 190 questions of unchecked ways and 368 ordinary ones, each asked on seven pages, and the cases above. The 1,951 answers of the question banks are the same as with amendment 23.
+
+## Amendment 25, 2026-12-27 (which case is asked is read from the case solved, never from the setup on the page; follows the founder's rule that a serious fault is fixed before anything else)
+
+**Context.** `otherCase` filled what the result does not state from the setup on the page: the sizes, the plies, the material and the kind of test. A coupon solved with no hole states no hole. "Use a 6 mm hole" was said and not run, the page took the hole for the result's, and "Does it hold with the 6 mm hole?" got "Yes, the coupon holds", at a load at least twice too high. A plate with a 20 mm hole or 1 mm elements typed did the same.
+
+**Options.** (1) Keep the setup each result was solved with beside it, and compare with that. Left out as the source: after a reload the page holds only the result, so there would be two rules. (2) Chosen: the result alone says what it was solved with, and what it does not say is not known.
+
+**Decision.**
+- `solvedCase` takes the result and nothing else. A title that names no hole says there is none, so a question of a hole, a notch or a cut-out is of another case, with a size or without. "With no hole" is then the case solved. An imported file's heading is its author's, so nothing is read from it.
+- "With a hole" of a result that has one is the case solved only where the whole rest of the message is a plain question, so nothing more is said of the hole, in a later sentence either. Another hole, one near an edge, or one filled, patched, bolted or loaded, is another case, with its size or without: the hole solved is an open one at the centre.
+- The element size is read from the mesh solved: a size asked is the one solved where it cuts each edge into the count of elements the mesh has. After a run that refined its mesh, that is the refined size.
+- `notRun` (`lib/not-run.ts`) lists what the setup says that the result was not solved with: by the rows the result was asked with where the page holds them, else by the result's own words. It stands under every answer read from the result on the page: "The setup on the page now says a hole of 6 mm. That has not been run."
+- While something was not run, "does it hold now?", "with the change" and "is it still safe?" ask of the change, and get no number.
+- The change offered for a hole on a pulled coupon names the open-hole test. Said alone, the hole stays on the page and out of the run, since an unnotched test takes none.
+
+**Limits.** A constant named in a question ("with E1 of 100 GPa"), a clamped edge or "once drilled" is still answered from the coupon solved, as before; the constants come next. After a reload a change of an own material's constant, of a plate's supports or loads, or of the element size is not listed, as the result does not state them. An imported model does not say whether it has a hole. "With 2 mm elements" is refused after a run that refined its mesh past 2 mm. Beside a hole the element size is read at the coupon's ends alone, so a size near the one solved can pass for it. The chat's own reading of "use a 6 mm hole" still sets no open-hole test; the page now says that the hole was not run.
+
+**Evidence.** `tests/solved-case.test.ts`: 69 questions of each of four results read the same whichever of seven setups is typed, 16 questions of a hole beside results with none, the element sizes of four meshes, and the change listed with and without the rows. `tests/browser/studio.spec.ts`: a hole said, its preview refused, and six questions of it. One question of the banks, "what's the Kt at the hole?" of a coupon with no hole, is now told so without a model.

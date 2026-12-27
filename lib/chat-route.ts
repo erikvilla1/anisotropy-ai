@@ -317,7 +317,11 @@ function wayOf(text: string, routed: ChatRoute, s: ChatState): ChatRoute | null 
   if (!MAY_ASK_A_WAY.has(routed.route) || statesSetup(text, s.form, true) || (routed.route === "ready" && /\bsetup\b|\brun\b/i.test(text))) return null;
   const held = { of: "plies" as const, modes: s.ways ?? [] }, judges = VERDICTS.has(routed.route) || (routed.route === "other-case" && asksFailure(text));
   const known = wayAsked(text, held, judges);
-  return known && { route: "way", ways: known.ways, rest: known.rest, other: otherCase(known.rest, s.form, s.solved) };
+  if (!known) return null;
+  // a way may be what makes the case another one ("with a bolt in the hole"): the case is read from the whole message, and from what is left of
+  // it only where the whole names no case but "another"
+  const whole = otherCase(text, s.form, s.solved), other = whole && whole.named.join() !== "another case" ? whole : otherCase(known.rest, s.form, s.solved);
+  return { route: "way", ways: known.ways, rest: known.rest, other };
 }
 
 /** The routes that check, run or explain and compare no load: a level or a number a message names there is never dropped (ADR-0099 amendment

@@ -41,7 +41,7 @@ test("a question of another kind or direction of load is told so beside a plate 
 });
 
 test("with several loads, a loading the result does not hold is told so, and a way with no run says it of a plate", () => {
-  const form = { test: "plate" } as never, solved = solvedCase(loaded([300, 400, 5], 2), {});
+  const form = { test: "plate" } as never, solved = solvedCase(loaded([300, 400, 5], 2));
   for (const words of ["Does it hold in tension?", "Does it hold if I pull it?"]) assert.equal(otherCase(words, form, solved), null, words);
   const other = otherCase("Does it hold in compression?", form, solved)!;
   assert.deepEqual([other.named, other.held], [["compression"], ["the loads it was solved with"]]);
@@ -73,7 +73,7 @@ test("an axis is plain only beside the one load it belongs to, with its sign, an
   for (const words of ["What load does the bottom edge carry in x?", "Does the support push in x?", "Why does it carry load in x?", "Does it fail in tension, compression or shear?"]) assert.doesNotMatch(ask(words, "plate-results").heading, /^This result is for/, words);
   for (const words of ["with a load along y and one along x", "with a load along y off centre", "with a load along y harder than this", "with a load along y for a year", "with no load along x and a load at 45 degrees", "if I apply the load along x", "if I pull it along -y", "with a load along -y"])
     for (const page of ["plate-results", "imported"]) assert.match(ask(`Does it hold ${words}?`, page).heading, /^This result is for|^Failure over time is not checked/, `${page}: ${words}`);
-  const form = { test: "plate" } as never, several = solvedCase(loaded([-15, 100, 0], 2), {}), face = solvedCase(stored("studio-plate"), {});
+  const form = { test: "plate" } as never, several = solvedCase(loaded([-15, 100, 0], 2)), face = solvedCase(stored("studio-plate"));
   for (const words of ["Does it hold if I pull it along x?", "Does it hold if I push it along y?", "Does it hold if I apply the load along x?"]) assert.ok(otherCase(words, form, several), words); // several loads: no axis is its own
   assert.ok(otherCase("Does it hold if I push it along y?", form, face)); // a plate loaded on its face
 });
