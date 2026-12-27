@@ -13,6 +13,8 @@ export type HeldSize = {
   bare?: RegExp; /** The change as a request, "#" for the value. */ say?: string | null;
   /** A number with one of its units is this size with no word beside it ("at 6 g"). */
   alone?: boolean;
+  /** Whether the result has a value that is not in `now`, in the base unit: an element size the mesh solved stands for. */
+  fits?: (value: number) => boolean;
 };
 export type Put = (name: string, now: string | null, ask: string | null) => void;
 /** What a page's result was worked with, as far as the page holds it. What is not held is never taken as the same. */
@@ -33,11 +35,13 @@ export type HeldCase = {
   also?: (rest: string, put: Put) => void;
   /** Every number and every change in words counts, save these: the phrases with a number that name no case ("case 6", "at 40 % span"), and
    * the names of the materials the result has. For a page whose answers are all read by its own patterns. */
-  strict?: { plain: RegExp[]; materials: string[] };
+  strict?: { plain: RegExp[]; materials: string[]; /** What stands where a phrase was read, so words on its two sides are not read as one; a space where not given. */ gap?: string };
 };
 /** `named`: what the question names and the result does not have; `held`: the same of the result, where known; `ask`: the change as a
  * request with a run, where the page can word it. */
-export type OtherCase = { named: string[]; held: string[]; ask: string | null };
+export type OtherCase = { /** Asked beside a plate or an imported model. */ plate?: boolean; named: string[]; held: string[]; ask: string | null;
+  /** The words that could not be read as part of a question of the case solved, where nothing else names another one. */ unread?: string[];
+  /** What the setup on the page says that was not run; the same list as `named` where the question asks only of that ("does it hold now?"). */ waiting?: string[] };
 
 export const LENGTH_MM: Record<string, number> = { mm: 1, millimeters: 1, millimetres: 1, cm: 10, m: 1000, in: 25.4, inch: 25.4, inches: 25.4 };
 export const NUMBER_UNIT = (units: Record<string, number>): string =>
@@ -46,6 +50,9 @@ export const IS = String.raw`(?:\s+(?:of|is|was|were|are|be|being|becomes?|equal
 export const same = (a: number, b: number): boolean => Math.abs(a - b) <= 0.005 * Math.max(Math.abs(a), Math.abs(b));
 export const alike = (a: number[], b: number[]): boolean => a.length === b.length && a.every((v, i) => ((v - b[i]) % 180 + 180) % 180 === 0);
 export const listed = (parts: string[]): string => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+/** Words that ask of the setup as it stands after a change: "does it hold now?", "with the new width", "does it still hold?". */
+const NOW_ASKED = /\b(?:now|still|new|changed?|changes|updated?|modified|modifications?|edit(?:ed)?|current(?:ly)?|latest|any\s?more|this\s+time|then|(?:with|like|after|for)\s+(?:that|this|it|those|these)|as\s+(?:typed|set(?:\s+up)?|it\s+(?:is|stands)))\b(?!\s+(?:result|run|answer|solve)\b)/i;
+export const asksOfNow = (text: string): boolean => NOW_ASKED.test(text);
 /** A comparison of the answer with a number ("is it above 10 kN?") names no load of its own. */
 const COMPARED = /\b(?:above|over|more\s+than|greater\s+than|higher\s+than|exceed\w*|beyond|below|less\s+than|lower\s+than|reach\w*)\s+[-−]?\d/i;
 /** "if" as "whether" ("tell me if it holds"), and a condition that is only the answer's own verdict ("if it fails, where?"). */
@@ -72,10 +79,10 @@ const COUNTED = new RegExp(String.raw`\b(${Object.keys(COUNTS).join("|")})(?=[\s
 const LEFT = new RegExp(String.raw`(?<![\w./])[-+−±]?\s*(${NUMBER_SOURCE})(?!(?:st|nd|rd|th|d)\b)\s*-?\s*(%|[a-z°µ]+(?:\/[a-z]+²?)?)?`, "i");
 const LEFT_UNIT = /^(?:%|°[cf]?|mm|cm|m|in|inch(?:es)?|ft|feet|foot|met(?:er|re)s?|k?n|lbf?s?|pounds?|kg|g|m\/s|km\/h|kt|knots?|mph|ft\/s|k?n\/m{1,2}|lbf?\/in|[kmg]?pa|psi|[km]si|degrees?|plies|ply|layers?|steps?|ribs?|spars?|times|x)$/i;
 /** A material by its maker's code, alone or fibre and resin: "T300/5208", "AS4/3501-6", "EA 9394". */
-const CODE = /\b(?!d\d{4}\b)(?:[a-z]{1,4}-?\d{3,4}[a-z]{0,2}|as4c?|im\d{1,2}|ims\d{2}|m\d{2}j|(?:ea|fm|af|fms?|redux)\s?\d{2,4})(?:\s*\/\s*[a-z]*[\d][\w-]*)?(?!\s*(?:mm|n|m|g|%))\b|\b\d{4}(?:-\d+)?\s*\/\s*[a-z]+\s?\d{2,4}\b/gi;
+const CODE = /\b(?!d\d{4}\b)(?:[a-z]{1,4}-?\d{3,4}[a-z]{0,2}|as4c?|im\d{1,2}|ims\d{2}|m\d{2}j|(?:ea|fm|af|fms?|redux)\s?\d{2,4})(?:\s*\/\s*[a-z]*[\d][\w-]*)?(?!\s*(?:(?:mm|n|m|g)\b|%))\b|\b\d{4}(?:-\d+)?\s*\/\s*[a-z]+\s?\d{2,4}\b/gi;
 const STUFF = /\b(alumini?um|steel|titanium|magnesium|(?:[es]-?)?glass|fib(?:er|re)glass|carbon|kevlar|aramid|flax|boron|balsa|nomex|plywood|wood(?:en)?)\b/gi;
 /** A change said with no value: more or less of something, something in another's place, taken away or put in, or the air it is in. */
-const CHANGED = new RegExp([
+export const CHANGED = new RegExp([
   /\b(?:thicker|thinner|longer|shorter|wider|narrower|deeper|shallower|taller|heavier|lighter|stiffer|softer|faster|slower)\b(?!\s+than\s+the\b)/.source,
   /\b(?:bigger|larger|smaller|higher|lower|greater|more|fewer|less|extra|additional)\s+(?:loads?|weight|speed|span|chord|core|plies|ply|ribs?|spars?|caps?|webs?|steps?|overlap|patch|hole|damage|bondline|adhesive|wing|temperature|load\s+factor)\b/.source,
   /\b(?:twice|thrice|doubl(?:e|ed|ing)|tripl(?:e|ed|ing)|quadrupl(?:e|ed|ing)|halv(?:e|ed|ing))\b(?!\s+(?:lap|strap|shear))/.source,
@@ -89,7 +96,7 @@ const CHANGED = new RegExp([
   /\b(?:hot|cold|wet|humid(?:ity)?|moist(?:ure)?|soaked|cryogenic|frozen|freezing|aged)\b(?!\s*(?:spot|zone))|\b(?:high|low|elevated|service|different|sub-?zero)\s+temperatures?\b|\b(?:after|under|in)\s+(?:fatigue|an?\s+impact|impact)\b/.source,
 ].join("|"), "i");
 const JOINING = /\b(?:the|this|that|an?|is|are|was|were|be|and|with|of|its|it|we|i|our|my|still|kept|stays?|has|have|had|at|for|same|wing|repair|joint|now|only|just|as|shown|given|here)\b|[^a-z0-9]/gi;
-const CLAUSE_END = /[,?;]|\b(?:which|what|where|how|does|do|will|would|can|when)\b/i;
+const CLAUSE_END = /[,?;]|\.(?=\s|$)|\b(?:which|what|where|how|does|do|will|would|can|when)\b/i;
 const squeezed = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** The case a question names that is not the one the result was worked with, or null where it names none. */
@@ -97,10 +104,10 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
   const named: string[] = [], held: string[] = [], asks: (string | null)[] = [], strict = page.strict;
   let read = 0, rest = text; // how many values the question states, the same as the result's or not; the text with those taken out
   const put: Put = (name, now, ask) => { named.push(name); if (now) held.push(now); asks.push(ask); };
-  const blank = (words: string) => { rest = rest.replace(words, " ".repeat(words.length)); };
+  const gap = strict?.gap ?? " ", blank = (words: string) => { rest = rest.replace(words, gap.repeat(words.length)); };
   if (strict) {
     rest = rest.replace(COUNTED, (word) => String(COUNTS[word.toLowerCase()]));
-    for (const plain of strict.plain) rest = rest.replace(plain, (words) => " ".repeat(words.length));
+    for (const plain of strict.plain) rest = rest.replace(plain, (words) => gap.repeat(words.length));
   }
 
   for (const size of page.sizes) {
@@ -112,9 +119,9 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     read++;
     blank(m[0]);
     const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? size.units[size.own] ?? 1);
-    if (size.now.some((now) => same(now, said))) continue;
+    if (size.now.some((now) => same(now, said)) || size.fits?.(said)) continue;
     const unit = m[2] ? (m[2].toLowerCase() in LENGTH_MM ? m[2].toLowerCase() : m[2]) : size.own, words = `${m[1].trim()}${unit ? ` ${unit}` : ""}`;
-    put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words) ?? null);
+    put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words).replace(/\ba (?=(?:8|11|18)(?:\D|$))/, "an ") ?? null);
   }
 
   const layup = /\[[^\]]*\d[^\]]*\]\s*\d*\s*s?/i.exec(rest);
@@ -164,6 +171,9 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
       else if (!same(times, 1)) put(level.safety !== null ? level.words! : `${Number(times.toPrecision(4))} × the load`, null, null);
     }
   }
+  if (strict && page.loads) for (const q of level.quantities) { // compared above, or by the answer itself: no number left unread
+    if (page.fails || page.own || page.loads.some((l) => l.dimension === q.dimension && same(l.base, q.base))) blank(new RegExp(`${q.words.split(" ")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*-?\\s*[a-z²·/]+`, "i").exec(rest)?.[0] ?? "");
+  }
 
   if (!strict && !named.length && RESIZED.test(rest)) put("another size", null, null);
   if (!strict && !named.length && REPLACED.test(rest)) put("another case", null, null);
@@ -175,7 +185,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     else if (CHANGED.test(rest)) put("another case", null, null);
   }
   const condition = CONDITION.exec(strict ? rest : text);
-  if (!named.length && condition && condition[1].trim() && !WHETHER.test(text) && !VERDICT.test(condition[1])) {
+  if (!named.length && condition && condition[1].trim() && !WHETHER.test(text) && !VERDICT.test(gap === " " ? condition[1] : condition[1].replace(new RegExp(`${gap}+`, "g"), "it"))) {
     if (strict ? condition[1].split(CLAUSE_END)[0].replace(JOINING, "") : !read && !(page.fails && level.words)) put("another case", null, null);
   }
   if (!named.length) return null;

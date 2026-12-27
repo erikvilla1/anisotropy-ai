@@ -15,18 +15,19 @@ const HOLDS = ["we want L, does it pass?", "We need L. Is it ok?", "we need L, i
 
 test("the coupon and the plate: a verdict is the one at the level its message names, wherever it names it", () => {
   for (const [page, noun, ratio] of PAGES) for (const [level, times, words] of LEVELS) {
+    const pulled = noun === "coupon" ? "in tension " : ""; // a coupon's verdict says the loading it is of (amendment 20)
     for (const wording of HOLDS) {
       const text = wording.replace("L", level).replace(/\bN\b/, noun);
-      assert.equal(ask(page, text).heading, ratio >= times ? `Yes, the ${noun} holds at ${words}` : `No, it fails at ${words}`, text);
+      assert.equal(ask(page, text).heading, ratio >= times ? `Yes, the ${noun} holds ${pulled}at ${words}` : `No, it fails ${pulled}at ${words}`, text);
     }
-    assert.equal(ask(page, `${level} is required. does it fail?`).heading, ratio >= times ? `No, the ${noun} holds at ${words}` : `Yes, it fails at ${words}`);
-    assert.equal(ask(page, `is it safe with ${level}?`).heading, ratio >= times ? `The ${noun} holds at ${words}` : `It fails at ${words}`);
+    assert.equal(ask(page, `${level} is required. does it fail?`).heading, ratio >= times ? `No, the ${noun} holds ${pulled}at ${words}` : `Yes, it fails ${pulled}at ${words}`);
+    assert.equal(ask(page, `is it safe with ${level}?`).heading, ratio >= times ? `The ${noun} holds ${pulled}at ${words}` : `It fails ${pulled}at ${words}`);
     assert.ok(ask(page, `which ply fails first with ${level}?`).first.startsWith(`At ${words} the ${noun} ${ratio >= times ? "holds" : "fails"}: margin of safety`), level);
     assert.ok(ask(page, `what is the margin with ${level}?`).first.startsWith(`Margin of safety at ${words}: ${ratio} / ${times} - 1 = `), level);
     assert.equal(ask(page, `what is the largest stress with ${level}?`).route, "other-case", level);
   }
   assert.match(ask("results", "what is the margin at twice the load with a safety factor of 1.5?").first, /^Margin of safety at 2 × the load and a factor of safety of 1\.5: 1\.032 \/ 3 - 1/);
-  for (const wording of ["does it meet a safety factor of 1.5?", "is the safety factor at least 1.5?", "do we have a safety factor of 1.5?"]) assert.equal(ask("results", wording).heading, "No, it fails at a factor of safety of 1.5", wording);
+  for (const wording of ["does it meet a safety factor of 1.5?", "is the safety factor at least 1.5?", "do we have a safety factor of 1.5?"]) assert.equal(ask("results", wording).heading, "No, it fails in tension at a factor of safety of 1.5", wording);
   assert.match(ask("results", "we need a safety factor between 1.5 and 2, does it hold?").all, /^Not compared at .*Which factor of safety do you mean/);
 });
 
