@@ -36,16 +36,17 @@ const SHARED_BEFORE = /\b(?:each|both)\s+(?:needs?|gets?|takes?|has|have|with|at
 const SENTENCE = /(?<=[.?!;])(?<!\b[fos]\.)\s+(?=\S)|\n+/i;
 const clip = (text: string): string => { const words = text.replace(/\s+/g, " ").trim(); return words.length <= 160 ? words : `${words.slice(0, 160).replace(/\s+\S*$/, "")}…`; };
 
-type Stated = { words: string; value: number | null; shared: boolean };
+type Stated = { words: string; value: number | null; shared: boolean; /** it lowers a strength, and is no factor of safety: which factor holds does not settle it */ lowers?: boolean };
+const LOWERS = /\bknock-?\s?downs?\b|\b(?:derat\w+|reduction|degradation)\s+factors?\b/i;
 /** Every factor or margin a message states with a number, in its order, each with the sentence it stands in. */
 export function statedIn(text: string): Stated[] {
   return readable(text).split(SENTENCE).flatMap((sentence) => {
     const found = factorPhrases(sentence).filter((f) => f.value !== null || !UNIT_AFTER.test(sentence.slice(f.end))) // "the margin of safety at 50 N/mm" states none
-      .map((f) => ({ words: clip(sentence), value: f.value, shared: SHARED_AFTER.test(sentence.slice(f.end)) || SHARED_BEFORE.test(sentence.slice(0, f.start)) }));
+      .map((f) => ({ words: clip(sentence), value: f.value, shared: SHARED_AFTER.test(sentence.slice(f.end)) || SHARED_BEFORE.test(sentence.slice(0, f.start)), lowers: LOWERS.test(`${(/\w+\s+$/.exec(sentence.slice(0, f.start)) ?? [""])[0]}${sentence.slice(f.start, f.end)}`) }));
     if (found.length || !new RegExp(SAFETY_NAME, "i").test(sentence)) return found;
     // named, with a bare number further off: "the factor of safety is already fixed at 1.5"
     const bare = runsOf(sentence).filter((run) => !UNIT_AFTER.test(sentence.slice(run.end)) && /^\s*(?:$|[.,;:!?)]|(?:on|for|in|and|or|to|at|against|throughout)\b)/i.test(sentence.slice(run.end)));
-    return bare.length ? [{ words: clip(sentence), value: bare.length === 1 ? bare[0].value : null, shared: false }] : [];
+    return bare.length ? [{ words: clip(sentence), value: bare.length === 1 ? bare[0].value : null, shared: false, lowers: false }] : [];
   });
 }
 /** Whether a sentence adds its factor to one held before, so that both may be meant. */
@@ -77,11 +78,12 @@ export function recordOf(turns: readonly Turn[], counted: number | null): Factor
     const settled = turn.answers && own.length > 1 ? own.slice(0, -1) : [];
     const answer = turn.left === null ? "no factor of safety" : shown(turn.left);
     items = items.filter((item) => !settled.some((m) => m.text === item.message));
-    items.push(...settled.flatMap((m) => statedIn(m.text).map((s): Item => ({ message: m.text, words: `${answer}: “${s.words}”`, value: null, open: false, why: "settled" }))));
+    items.push(...settled.flatMap((m) => statedIn(m.text).filter((s) => !s.lowers).map((s): Item => ({ message: m.text, words: `${answer}: “${s.words}”`, value: null, open: false, why: "settled" }))));
     const stated = (own.length ? own.slice(settled.length).map((m) => m.text) : [turn.asks]).flatMap((text) => statedIn(text).map((s) => ({ ...s, message: text })));
     const adds = stated.some((s) => s.shared || ADDS.test(s.words));
     // a factor stated later and by itself answers what was open before it: what was stated is still named, and may be left out
     if (turn.stated !== null) items = items.map((item) => ({ ...item, open: adds }));
+    items.push(...settled.flatMap((m) => statedIn(m.text).filter((s) => s.lowers).map((s): Item => ({ message: m.text, words: s.words, value: s.value, open: true, why: "unread" }))));
     let times = 0;
     for (const s of stated) {
       if (!s.shared && turn.beside?.some((v) => alike(v, s.value))) continue;

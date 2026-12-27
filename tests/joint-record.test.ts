@@ -104,3 +104,16 @@ test("the answer to which factor holds settles what was asked about, and nothing
   assert.equal(under([told("a safety factor between 1.5 and 2"), { ...answer, say: "A factor of safety of 2, and a factor of safety of 1.2 for heat." }], 2).open, "factor");
   assert.equal(under([JOINT, range, { say: "What is the shear at 5 mm?", page: true }, { say: "Make the overlap 30 mm.", left: 1.5 }], 1.5).open, "factor");
 });
+
+test("what lowers a strength is not settled by the answer to which factor holds", () => {
+  const joint = "Two 3 mm plates, 25 mm overlap, 200 N/mm";
+  for (const [words, say, factor] of [["Take a knock-down of 0.8 for heat. Use a factor of safety of 1.5.", "1.5", 1.5], ["Apply a 20 % knockdown for heat. Use a factor of safety of 1.5.", "1.5", 1.5],
+    ["It has a knock-down of 0.8 for heat and a factor of safety of 1.5.", "1.5", 1.5], ["Use a derating factor of 0.8 and a factor of safety of 1.5.", "none", null]] as const) {
+    const talk: Move[] = [{ say: `${joint}. ${words} Is it still elastic?`, question: true }, { say, left: factor, whole: true, ...(factor ? { stated: factor } : {}) }];
+    const { lines, open } = under(talk, factor);
+    assert.equal(open, "factor", words);
+    assert.match(lines, /^Stated and not counted, as its number was not read as one factor: “[^”]*0\.8|^Stated and not counted, as its number was not read as one factor: “[^”]*20 %/m, words);
+    assert.doesNotMatch(lines, /you answered [^“]*“(?:Take a knock-down|Apply a 20 %)/, words);
+    assert.match(lines, /^Asked which one holds, you answered /m, words);
+  }
+});
