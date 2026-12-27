@@ -7,6 +7,7 @@ engineer is asked then. `total_of` makes a load per length the total over its ed
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Iterable
 from decimal import Decimal
@@ -25,7 +26,7 @@ _A_SENSE = (r"(?=\s+(?:(?:both|total|positive|negative|plus|minus|pure|direct|si
             r"|bending|plane|opposite|turn)\b|[-+−]?\s?[xyz]\b|(?:the|a|an|its|this|that)\s+(?:[a-z+−-]+\s+){0,2}?(?:directions?|sense|axis|plane|way|total)\b))")
 _EACH_IN = re.compile(rf"(?<!\bfor )(?<!\bper )(?<!/)\b(each)(\s+)in\b(?!\s+of\b|\s+(?:length|width)\b(?!\s*direction))|\b(each|every)(\s+)in{_A_SENSE}", re.I)
 # the same "each in" with no direction or sense after it: a push inward on each of two edges; on one edge, or with a pull, it may be inches, as on the page
-_BARE_EACH_IN = re.compile(rf"\s*(?:[^\s;,]+\s+){{0,3}}?(?<!\bfor )(?<!\bper )(?<!/)\beach\s+in\b(?!\s+of\b|\s+(?:length|width)\b)(?!{_A_SENSE})", re.I)
+_BARE_EACH_IN = re.compile(rf"\b(?:each|every)\s+in\b(?!\s+of\b|\s+(?:length|width)\b)(?!{_A_SENSE})", re.I)
 _A_PULL = re.compile(r"\b(?:pull|tension|tensile|stretch|outward)\w*", re.I)
 _AN_INCH = re.compile(r"(/\s*|\bper\s+)in\b(?=\.?\s+(?:in\s+)?(?:tension|tensile|compress|shear))", re.I)  # "300 lb/in tension"
 
@@ -49,9 +50,9 @@ def each_along(words: str) -> str:
     return _EACH_IN.sub(lambda m: f"{m[1] or m[3]}{m[2] or m[4]}along", words)
 
 
-def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kind: str, region: str) -> str | None:
+def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kind: str, region: str, sizes: list[float] | None = None) -> str | None:
     """Why a force's, a pressure's or a move's number cannot be taken as the step gives it; None where it can. `kind` is force, pressure or move,
-    and `region` the one the step loads: the number is held to the words said of it, never to the whole message."""
+    `region` the one the step loads and `sizes` the plate's width and length in metres: the number is held to the words said of it, never to the whole message."""
     written, own = sentence, quote
     sentence, quote = _AN_INCH.sub(r"\1inch", each_along(sentence)), _AN_INCH.sub(r"\1inch", each_along(quote))
     unit = str(unit).strip() if unit is not None and str(unit).strip() else None
@@ -63,11 +64,21 @@ def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kin
         return reason
     if unit is None and (odd := _odd_unit(value, sentence, quote, kind)):  # "2.5 stone", "0.5 mm/mm", "2 %": a unit all the same
         return f"the sentence writes {odd}, and the step gives it with no unit"
-    if reason := plain_reason(value, unit, given, sentence, quote, kind, region):
+    if reason := plain_reason(value, unit, given, sentence, quote, kind, region, sizes):
         return reason
     if kind == "force" and (given is None or given.dims == _FORCE) and _maybe_inches(value, written, own, region):
         return f"the sentence gives {said} each in, which may be the total on each edge or a load for each inch"
     return None
+
+
+def sizes_of(sizes: Iterable[object], unit: str | None) -> list[float]:
+    """The plate's width and length in metres, those that are set, for `load_reason`."""
+    length, out = read_unit(unit or ""), []
+    for size in sizes:
+        with contextlib.suppress(TypeError, ValueError):
+            if length is not None and float(str(size)) > 0:
+                out.append(float(str(size)) * length.size)
+    return out
 
 
 def _maybe_inches(value: Decimal, sentence: str, quote: str, region: str) -> bool:
@@ -76,7 +87,7 @@ def _maybe_inches(value: Decimal, sentence: str, quote: str, region: str) -> boo
     pieces = _pieces(text)
     for spot in _own(_spots(text, pieces, value), text, quote, region):
         piece = pieces[spot.piece]
-        if _BARE_EACH_IN.match(text, spot.end, piece.end) and (len(spot.regions) < 2 or _A_PULL.search(text, piece.start, piece.end)):
+        if _BARE_EACH_IN.search(text, spot.end, max(p.end for p in pieces if p.sentence == piece.sentence)) and (len(spot.regions) < 2 or _A_PULL.search(text, piece.start, piece.end)):
             return True
     return False
 

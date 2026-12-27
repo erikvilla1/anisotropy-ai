@@ -170,3 +170,29 @@ def test_a_total_on_a_part_of_the_edge_is_asked_about():
 def test_other_reasons_ask_nothing_of_a_unit():
     assert load_question([]) is None
     assert load_question(["step 1: 2 kg is not a force this plate takes", "step 2: Hole is not a region of this model"]) is None
+
+
+@pytest.mark.parametrize("words", ["on a length of 50 mm", "over a 50 mm width", "over 25% of it", "on ¼ of the edge", "over 0.4 of its length", "at its upper end", "where y > 100", "on the 100 mm edge", ", x 2", ", factored by 1.5",
+                                   "per mm of thickness", ", on a length of 50 mm", ". That is over 25% of it.", ". That is at its upper end."])
+def test_a_number_or_an_end_that_makes_another_load_is_asked_about(words):
+    for value, unit in (("40", "N/mm"), ("14", "kN")):
+        if unit == "kN" and "thickness" in words:
+            continue
+        text = f"clamp the left edge and pull the right edge with {value} {unit} {words}"
+        assert not planned(text, value, unit).ok and guarded(text, value, unit).loads == [], text
+
+
+@pytest.mark.parametrize("text", ["pull the right edge with 2 kN/cm on its 300 mm length", "pull the right edge with 2 kN/cm along the whole edge", "pull the right edge with 2 kN/cm in tension, then clamp the left edge", "pull the right edge with 2 kN/cm on each edge"])
+def test_a_load_per_length_on_all_of_the_edge_stands(text):
+    assert planned(text, "2", "kN/cm").ok and guarded(text, "2", "kN/cm").loads, text
+
+
+@pytest.mark.parametrize("text", ["pull the right edge with 40 N. That is a line load.", "pull the right edge with 40 N. Units are per mm.", "Loads are per mm; pull the right edge with 40 N", "clamp the left edge and pull the right edge with a linear load of 40 N",
+                                  "pull the right edge with 40 N/\"", "pull the right edge with 40 N, each in", "pull the right edge with 40 N of pure steady pull each in", "pull the right edge with 40 N at every in"])
+def test_a_length_named_away_from_the_number_is_asked_about(text):
+    assert not planned(text, "40", "N").ok and guarded(text, "40", "N").loads == []
+
+
+def test_a_load_per_length_on_another_edge_leaves_a_total_alone():
+    text = "pull the top edge with 3 N per mm and the right edge with 40 N; do a linear static analysis"
+    assert planned(text, "40", "N").ok and guarded(text, "40", "N").loads
