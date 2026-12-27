@@ -471,9 +471,11 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
     // "the largest shear stress with a factor of safety of 2" asks for the stress: the factor's own words are not what is asked
     const bare = ask.topic === "verdict" ? readAsk(askedWithoutFactor(message), kind, before) : ask;
     if (bare.route === "repair-result" && !["verdict", "elastic"].includes(bare.topic)) return { ...bare, safety };
-    // a factor that is not read is not in the load judged either: the line says that none is applied
-    const part = safety === "named" ? askedLevel(factorInFigures(message)).safety : null;
-    return part && ask.times ? { ...ask, times: ask.times / part, safety } : { ...ask, safety };
+    if (!["verdict", "elastic"].includes(ask.topic)) return { ...ask, safety };
+    // the load judged is read without the factor's words, so that none of them is ever a multiple or a load; a factor that is not read is not in it
+    const left = askedWithoutFactor(message), alone = readAsk(left, kind, before), times = askedLevel(left).times * (typeof safety === "number" ? safety : 1);
+    const { times: _, load: loose, ...plain } = ask, load = alone.route === "repair-result" ? alone.load : loose;
+    return { ...plain, ...(load ? { load } : {}), ...(times !== 1 ? { times } : {}), safety };
   }
   if (ask.route !== "repair-sweep") return ask;
   // the engine holds the rows to the load named times the factor; the load is read without the factor's own words, whose figure is no load

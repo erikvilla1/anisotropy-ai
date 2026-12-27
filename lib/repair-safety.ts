@@ -1,44 +1,45 @@
 /** The factor of safety under a repair's loads (ADR-0136 amendment 14): which one an answer counts, or that it counts none. Every load the
  * repair's page gives is the load itself, so each stands beside `NO_FACTOR` until a factor is counted, and a wording not read here is still
  * seen. Pure: it reads words and says them, and computes nothing. */
-import { askedLevel } from "./asked-level";
+import { factorPhrases, readable, readRun, RUN, SAFETY_NAME } from "./factor-words";
 
 export const NO_FACTOR = "No factor of safety is applied.";
 /** The factor a message states, as a number; "named" where it names one, or more than one, that is not read; undefined where it names none. */
 export type SaidFactor = number | "named" | undefined;
 
-const NAME = String.raw`(?:factors?\s+of\s+safety|safety\s+factors?|f\.?o\.?s\b\.?|\bfs\b|\bsf\b)`;
+const NAME = SAFETY_NAME;
 const NAMED = new RegExp(String.raw`\b${NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactored\b`, "i");
 /** "with no safety factor", "without a factor of safety": none, said. */
 const NONE = new RegExp(String.raw`\b(?:no|without(?:\s+(?:a|any|the))?)\s+(?:${NAME}|safety\s+margin|margin(?:\s+of\s+safety)?)(?!\s*(?:of|=|is|:)?\s*\d)`, "gi");
 /** "what is the factor of safety?" asks for one and states none. */
 const ASKED = new RegExp(String.raw`\b(?:what(?:'s|s)?|which|how\s+(?:much|big|large|high))\s+(?:(?:is|are|the|its|our|my|a|of)\s+)*(?:${NAME}|(?:safety\s+)?margins?(?:\s+of\s+safety)?|reserve\s+factor)`, "gi");
-const COUNTS: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5" };
-/** "a safety factor of at least two" as the shared reader takes it: "a safety factor of 2". */
-const WORDED = new RegExp(String.raw`(${NAME}\s*(?:of|=|is|:|at)?\s*)(?:(?:at\s+least|a\s+minimum\s+of|minimum|about)\s+)?(\d[\d.,]*|one|two|three|four|five)\b(?!\s+(?:and\s+a\s+(?:half|quarter)|point)\b)`, "gi");
-
-/** The message with its factor of safety in figures, so that `askedLevel` reads it and what it multiplies. */
-export const factorInFigures = (text: string): string => text.replace(WORDED, (_, name: string, count: string) => `${/\s$/.test(name) ? name : `${name} `}${COUNTS[count.toLowerCase()] ?? count}`);
-
-export function saidFactor(message: string): SaidFactor {
-  const text = factorInFigures(message).replace(NONE, " ").replace(ASKED, " ");
-  if (!NAMED.test(text)) return undefined;
-  const factor = askedLevel(text).safety;
-  if (factor === null || factor < 1) return "named";
-  // the one read, taken out with its name: a range, a second factor or a second name left beside it leaves open which one is meant
-  const own = new RegExp(String.raw`\b${NAME}\s*(?:of|=|is|:|at)?\s*\d[\d.,]*(?<![.,])(?:\s*(?::|to)\s*1(?![\d.]))?|(?<![\w.])\d[\d.,]*\s+(?:as\s+)?(?:the\s+|a\s+)?${NAME}`, "i").exec(text);
-  if (!own) return "named";
-  const after = text.slice(own.index + own[0].length);
-  if (/^\s*(?:to|or|and|-|–|\/|,)\s*\d[\d.]*(?!\s*[\d.]*\s*(?:k?n|lb|kip|mm|in\b|m\b|%|pl(?:y|ies)|steps?))/i.test(after) || /^\s*(?:%|per\s?cent)/i.test(after)) return "named";
-  if (/\b(?:and|but|or|with)\s+(?:a\s+|of\s+)?\d[\d.]*\s+(?:on|for|in|against)\b/i.test(after)) return "named"; // "2 on the adhesive and 1.5 on the plies"
-  return NAMED.test(`${text.slice(0, own.index)} ${after}`) ? "named" : factor;
+const counted = (text: string) => factorPhrases(text).filter((phrase) => phrase.value !== null);
+/** The message with the factor of safety it counts in figures ("a safety factor of at least two and a half" as "a safety factor of 2.5"). */
+export function factorInFigures(message: string): string {
+  let text = readable(message);
+  for (const { start, end, name, value, before } of counted(text).reverse()) text = `${text.slice(0, start)}${before ? `${value} ${name}` : `${name} of ${value}`}${text.slice(end)}`;
+  return text;
 }
 
-const ANY = String.raw`(?:${NAME}|(?:safety\s+)?margins?(?:\s+of\s+safety)?|(?:(?:reserve|design|load|knock-?down)\s+)?factors?)`;
-const FIGURE = String.raw`\d[\d.,]*(?<![.,])(?:\s?[½¼¾⅓⅔⅛⅜⅝⅞]|(?:\s+\d+)?\s*/\s*\d+)?(?:\s*(?::|to|or|and|-|–)\s*\d[\d.]*(?!\s*[\d.]*\s*(?:k?n|lb|kip|mm|in|m|pl(?:y|ies)|steps?)\b))?(?:\s*(?:%|per\s?cent))?`;
-const PHRASE = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?(?:\b${ANY}\s*(?:of|=|is|:|at)?\s*(?:at\s+least\s+|about\s+|between\s+)?${FIGURE}|(?<![\w.])${FIGURE}\s+(?:as\s+)?(?:the\s+|an?\s+)?${ANY}\b)`, "gi");
-/** The message without its factors and margins, so that no figure of theirs is read as a load, a size or a count. */
-export const withoutFactor = (text: string): string => factorInFigures(text).replace(PHRASE, " ").replace(/\s+([?.!,;])/g, "$1").replace(/ {2,}/g, " ").replace(/^[\s.,;]+(?!\d)/, "").trim();
+/** The factor a message states (`factorPhrases` holds the rule): named, and not counted, where it names more than one factor or margin. */
+export function saidFactor(message: string): SaidFactor {
+  const text = readable(message).replace(NONE, " ").replace(ASKED, " ");
+  if (!NAMED.test(text)) return undefined;
+  const [own, ...more] = counted(text);
+  if (!own || more.length) return "named";
+  const beside = `${text.slice(0, own.start)} ${text.slice(own.end)}`;
+  if (NAMED.test(beside) || /\b(?:factors?|knock-?downs?)\b/i.test(beside)) return "named";
+  return beside.split(SENTENCES).some((sentence) => bareNumber(sentence) !== null) ? "named" : own.value!; // "a factor of safety of 2... I mean 3"
+}
+
+const LEAD = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?$`, "i");
+/** The message without its factors and margins, so that no figure or word of theirs is read as a load, a size, a count or a multiple. */
+export function withoutFactor(message: string): string {
+  let text = readable(message);
+  for (const { start, end } of factorPhrases(text).reverse()) text = `${text.slice(0, start).replace(LEAD, " ")} ${text.slice(end)}`;
+  return tidy(text);
+}
+const tidy = (text: string): string => text.replace(/\s+([?.!,;])/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s.,;]+(?![0-9])/, "").trim();
 
 /** The words beside a factor in a sentence that states it and nothing else, as `_ONLY` in the API's `safety_words.py` lists them. */
 const ONLY = new Set(("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "
@@ -49,11 +50,31 @@ const SENTENCES = /(?<=[.?!;])(?<!\bo\.?s\.)\s+|\n+/i;
 export function askedWithoutFactor(text: string): string {
   const asks = text.split(SENTENCES).filter((sentence) => {
     if (typeof saidFactor(sentence) !== "number") return true;
-    const left = factorInFigures(sentence).replace(PHRASE, " ").toLowerCase();
-    return /\d/.test(left) || !(left.match(/\w+/g) ?? []).every((word) => ONLY.has(word));
+    const left = withoutFactor(sentence).toLowerCase();
+    return /[0-9]/.test(left) || !(left.match(/\w+/g) ?? []).every((word) => ONLY.has(word));
   });
   return withoutFactor(asks.length ? asks.join(" ") : text);
 }
+
+/** A message, or a sentence, that is a number with no unit and nothing that says what it numbers: "make it 3", "and with 3?", "no, two and a
+ * half", "the factor should be 3". After a factor of safety it may be another factor, or a load: the page asks. A number above 20 is no factor. */
+const BARE = new RegExp(String.raw`^\W*(?:(?:and|or|but|no|not|now|then|so|ok|okay|yes|sorry|actually|oh|wait|hm+|maybe|perhaps|better|rather|please|also|i\s+(?:mean|meant|want|need)|let['’]?s|(?:what|how)\s+about|what\s+if|try|use|using|take|make|keep|set|change|put|go|raise|lower|increase|decrease|reduce|bump|`
+  + String.raw`it|that|this|them|the|a|an|our|my|factors?|value|number|one|with|for|to|at|of|by|up|down|from|is|was|are|be|should|must|shall|would|could|can|say|only|just|about|least|same|again|instead|=|:|,|;|-|–|\.+)(?:\s+|(?=\W)|$)\s*)*(${RUN})\s*(?:(?:instead|then|now|please|rather|not\s+${RUN}|is|for|it|this|time|again|though|or\s+(?:more|so)|ok|okay|thanks)\b\s*|[.,;:!?)"”]\s*)*$`, "i");
+export function bareNumber(message: string): { text: string; value: number | null } | null {
+  const run = BARE.exec(readable(message).trim())?.[1]?.trim(), value = run === undefined ? null : readRun(run);
+  return run === undefined || (value !== null && (value > 20 || value < 1)) || /^one$/i.test(run) ? null : { text: run, value };
+}
+/** Whether `message`, after the messages of `talk`, may change the factor they state: the number, and the factor that counts until it is told. */
+export function factorUnsure(message: string, talk: readonly string[]): { text: string; value: number | null; counts: number } | null {
+  const { counts } = recordOf(statedFactors("", talk)), bare = counts === undefined ? null : bareNumber(message);
+  return bare && bare.value !== counts ? { ...bare, counts: counts! } : null;
+}
+const YES = /^\W*(?:yes|yeah|yep|yup|correct|right|exactly|it is|that(?:'s|’s| is) (?:right|it|the factor))\b[\w\s,]*[.!]*$/i;
+/** The talk with a "yes" to "is 3 the factor of safety?" said in full. */
+export const agreed = (talk: readonly string[]): string[] => talk.map((message, i) => {
+  const asked = i > 0 && YES.test(message) && message.length < 40 && !/[0-9]/.test(message) ? factorUnsure(talk[i - 1], talk.slice(0, i - 1)) : null;
+  return asked && asked.value !== null ? `a factor of safety of ${asked.value}` : message;
+});
 
 const NONE_SAID = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|and|but)\s+)?${NONE.source}`, "gi");
 /** The message without its words that no factor applies, so that "safety" in them is not read as a verdict asked for. */
@@ -82,7 +103,7 @@ function factorOf(message: string): number | null {
  * question's own factor counts, unless a message after the one that stated it states another: a question answered again after a change goes by
  * the newest. Else the last one stated counts, unless a later message says that none applies. */
 export function statedFactors(own: string, talk: readonly string[]): FactorSaid {
-  const messages = talk.length ? talk : [own], all = messages.flatMap(factorsIn);
+  const messages = talk.length ? agreed(talk) : [own], all = messages.flatMap(factorsIn);
   let counts = factorOf(own);
   const from = counts === null ? 0 : messages.findLastIndex((message) => factorsIn(message).includes(counts!)) + 1 || messages.length;
   if (counts !== null || own.search(NONE) < 0) for (const message of messages.slice(from)) counts = factorOf(message) ?? (message.search(NONE) < 0 ? counts : null);
