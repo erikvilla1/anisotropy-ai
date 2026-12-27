@@ -67,3 +67,16 @@ test("a load before an ordinary word is read as before", () => {
   for (const [load, value, unit] of [["150N/mm", 150, "N/mm"], ["1.5kN/cm", 150, "N/mm"], ["150 N/mm of width", 150, "N/mm"], ["150 N/mm per unit width", 150, "N/mm"], ["150 N/mm per the drawing", 150, "N/mm"], ["150, in N/mm", 150, "N/mm"], ["2, in kN/cm", 200, "N/mm"], ["150 N/mm and solve it", 150, "N/mm"], ["150 N/mm on each side", 150, "N/mm"]] as const) assert.deepEqual(set(load), [value, unit], load);
   for (const load of ["150", "150.", "150. Thanks", "150 and solve it", "150 please", "150 instead", "150 or more", "150 for the same patch", "150 across the width", "150 uniaxial tension", "150 applied to the panel", "150 holding the steps", "150 per spec", "150 (limit load)", "150 — solve it"]) assert.deepEqual(set(load), [150, undefined], load);
 });
+test("a line's end or a tab ends a load's number, and a unit in the next cell is its unit", () => {
+  for (const load of ["150\nthickness 0.2 mm", "150\nN steps of the plan", "150\tfrom the test"]) { const ask = readRepairAsk(`is it still elastic at ${load}`); assert.ok(ask.route !== "repair-result" || !/0\.2/.test(ask.unread ?? ""), load); }
+  assert.deepEqual(set("150\nThanks"), [150, undefined]);
+  assert.equal(set("15\tt"), null);
+});
+test("what a study runs over and a source are no share of the load; a thing that carries load is one, in brackets and after a comma too", () => {
+  assert.equal(asked("150 N/mm for each step length").heading, "Yes, by hand: still elastic at 150 N/mm");
+  for (const load of ["150 N/mm in each case", "150 N/mm for each run", "150 N/mm every time", "150 N/mm per design", "150 N/mm per section 3", "150 N/mm per our discussion", "150 (limit load)", "150 N/mm*"]) assert.equal(set(load)?.[0], 150, load);
+  for (const load of ["15 (tonnes)", "15 (t)", "15(t)", "15 (metric tons)", "80 (#/in)", "15, tonnes", "15, t", "15 as tonnes", "50 N/mm (each ply)", "50 N/mm, for each ply", "50 N/mm a ply", "50 N/mm per frame"]) {
+    assert.equal(set(load), null, load);
+    assert.doesNotMatch(asked(load).heading, /^(?:Yes|No)\b/, load);
+  }
+});
