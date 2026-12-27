@@ -67,10 +67,10 @@ class WholeSlice:
                     float(self.half.unit_load @ displacement), held.solves, held.why, None, held.flipped)
 
 
-def whole_slice(model: BondModel, end: np.ndarray, breaks_on_image: np.ndarray) -> WholeSlice:
+def whole_slice(model: BondModel, end: np.ndarray) -> WholeSlice:
     """The whole slice of `model`, a half cut at the first coordinate 0 with every node there held along the load. `end` are
     the movements of its loaded end; the image's end is held along the load, and pulls back what the load pulls.
-    `breaks_on_image` says whose image's fibres may break: False beside the cut, where a break is one side's."""
+    Beside the cut a break is one side's: `PlyDamage.one_band` keeps the two columns either side of it from breaking both."""
     nodes, elements, plies = model.nodes, model.elements, model.plies
     count, scale = len(nodes), float(nodes[:, 0].max())
     on_cut = np.abs(nodes[:, 0]) <= 1e-9 * scale
@@ -100,7 +100,6 @@ def whole_slice(model: BondModel, end: np.ndarray, breaks_on_image: np.ndarray) 
     stiffening = None if model.stiffening is None else (own.T @ model.stiffening @ own + theirs.T @ model.stiffening @ theirs).tocsr()
 
     laws = {name: np.concatenate([(values := np.broadcast_to(getattr(plies, name), (len(elements),))), values]) for name in LAWS}
-    laws["breaks"][len(elements):] &= breaks_on_image
     station = {}
     if plies.stations is not None:
         stations = np.asarray(plies.stations)

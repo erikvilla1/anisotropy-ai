@@ -510,7 +510,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             continue
         now = holder.hold(aim, state, solves, until)
         if now.why == "cut":
-            whole = whole_slice(built.model, built.end, built.built.mesh.cell[:, 0] != 0)
+            whole = whole_slice(built.model, built.end)
             ways, state = whole.ways(*holder.ways), whole.damage(state)
             holder = Holder(whole.model, tied=whole.end)
             holder.ways = ways
@@ -666,20 +666,10 @@ LONG_FOR_CRACK_WORDS = ("Some elements are too long for a crack in the bond to r
                         "gives, not a settled value: a finer mesh says how far it moves.")
 
 
-# the slice is cut at the repair's middle, and a break in the elements on that cut is charged its whole energy there, though its mirror
-# image is the same break (ADR-0141 amendment 15): the load reads high. Said wherever such a load is given, until the run is corrected
+# a run made before the whole slice was carried (ADR-0141 amendment 16) charged a break on the cut at the repair's middle its whole energy,
+# though its mirror image is the same break, and its load reads high (amendment 15). Said beside such a run's load, never a new one's
 MIDDLE_BREAK_WORDS = ("This load may be too high, by about 10 % in the worst case found so far and possibly by more: "
                       "the repair breaks over the middle of the hole, where this model gives a break more energy than it has.")
-
-
-def breaks_middle(built: RepairPliesModel, held: Held | None) -> bool:
-    """Whether a break, of the fibres or of a woven ply's weft, has begun in the elements on the cut at the repair's middle at this
-    state. Never for the panel without its repair, whose fibres break there at once and spend no energy (`build_plies_model`)."""
-    if held is None:
-        return False
-    fibre_t, fibre_c, _, weft_t, weft_c = built.plies.five(held.damage.plies)
-    on_cut = (built.built.mesh.cell[:, 0] == 0) & ~np.broadcast_to(built.plies.snaps, len(fibre_t))
-    return bool(any((damage[on_cut] > 0).any() for damage in (fibre_t, fibre_c, weft_t, weft_c)))
 
 
 def middle_break_words(report: dict) -> str:

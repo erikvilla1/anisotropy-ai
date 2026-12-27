@@ -956,9 +956,9 @@ Four things keep the loads from being settled values, and the run counts them at
 
 <!-- code: unsettled, unsettled_words -->
 
-The slice is half of the repair, cut at its middle. A break on that cut is one with its mirror image, and each half charges it the whole fracture energy, so where the repair breaks over the middle of the hole its load reads high. Where a break has begun in the elements on the cut, at the largest load held or the smallest not held, the run says beside the load that it may be too high (ADR-0141 amendment 15). They are computed by `breaks_middle` and `middle_break_words`.
+The slice is half of the repair, cut at its middle, where it is held along the load as a plane of symmetry. That is exact until a break across the fibres, or across a woven ply's weft, begins in the elements on the cut: the break is one with its mirror image, and the half would charge it the whole fracture energy on each side. So from the last load held before such a break the run goes on in the whole slice, the half with its mirror image joined on at the cut, beginning with the half's damage on both sides (ADR-0141 amendment 16). There the break runs in one column of elements on one side of the cut and spends its energy once. The state is told on the half's own elements, the more damaged of an element and its image. A run made before this says beside its load that it may be too high (amendment 15). They are computed by `whole_slice` and `middle_break_words`.
 
-<!-- code: breaks_middle, middle_break_words -->
+<!-- code: whole_slice, middle_break_words -->
 
 Where the first softening, or a first in the order, is a break (the fibres' or a woven ply's weft's), the run says where it is and that the load it begins at is not known from this model: a break begins where its most strained point reaches the strength (Section 13.2), and at a corner or the end of a cut that strain grows as the mesh is refined, so the load falls with the mesh without a limit. The load the slice carries is still given; a break's place in the order only says it had begun by the load held at which it was first seen. The words are `BREAK_BEGINS_WORDS`, and a break's entries in the order (`failure_order`) carry `known` false.
 
