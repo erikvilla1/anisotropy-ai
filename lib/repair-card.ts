@@ -4,7 +4,7 @@
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
 import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
-import { NO_FACTOR, recordOf, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
+import { NO_FACTOR, recordOf, saysFactor, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
 import type { JointForm } from "./joint-card";
 
 /** The solved slice's stresses along the bond, as an answer read from it keeps them. */
@@ -93,6 +93,11 @@ export function repairCardWords(said: RepairCardAnswer, report: RepairReport, al
   const [second, ...more] = rest;
   return { lead: said.heading, second: second ?? null, rest: more };
 }
+
+/** An answer's words with what our pages say of it in place of its own lines: the line on the factor of safety stays with the load it leads with
+ * (ADR-0136 amendment 14). */
+export const proseUnder = <W extends { rest: string[] }>(words: W, prose: { lines: string[]; from?: string | null }): W =>
+  ({ ...words, rest: [...words.rest.filter(saysFactor), ...prose.lines, ...(prose.from ? [prose.from] : [])] });
 
 /** What a change did to the value asked for: the answer to the same question before it, or that it is the same. */
 export function beforeSaid(was: RepairReport | null, now: RepairReport, asks: RepairTopic, counted = false): string | null {

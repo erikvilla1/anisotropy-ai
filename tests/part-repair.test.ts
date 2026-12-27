@@ -261,7 +261,7 @@ test("the repair file the page hands on is one the repair page reads, and works 
 });
 
 test("a factor of safety stated with a repair of the part is said not to be counted, in the question or beside it (ADR-0136 amendment 14)", () => {
-  const line = "The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows.";
+  const line = "The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows. No other factor is counted.";
   for (const given of [repairPlanAnswer("Will the repair hold with a safety factor of 2?", repairOf(DONE), MAP),
     repairPlanAnswer("Does the adhesive stay elastic?", repairOf(DONE), MAP, "Repair the lower skin. The factor of safety is 2. Does the adhesive stay elastic?")]) {
     assert.equal(given.more[0], line);

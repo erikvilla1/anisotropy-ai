@@ -149,7 +149,7 @@ const OPENED: RepairSaid = { kind: "opened", heading: "Patch repair", lines: ["S
 export function RepairChat() {
   const repairContext = useRepair();
   const { apiBaseUrl, repair, empty, opened, answer, stale, working, problem, replace, restart, cutFaces, adoptPlan } = repairContext;
-  const { solveSlice, followBond, carryPlies, setUnchanged } = repairContext;
+  const { solveSlice, followBond, carryPlies, setUnchanged, setStated } = repairContext;
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -172,6 +172,7 @@ export function RepairChat() {
   live.current = { entries, repair, held: heldOf(repairContext), answer };
   const stopped = lastStopped(entries);
   useEffect(() => { setUnchanged(stopped === null ? null : live.current.repair); }, [stopped, setUnchanged]);
+  useEffect(() => { if (opened) setStated(statedFactors("", messagesOf(entries))); }, [entries, opened, setStated]); // the results beside the talk say it too (amendment 14)
   // one selection with the 3D repair (results plan, slice 5; ADR-0159): an answer that points at the bond marks it there, and a part
   // asked about from the model is answered here and becomes the subject of the questions after it
   const marks = useModelMarks<RepairMark, RepairSubject>();
@@ -182,7 +183,7 @@ export function RepairChat() {
     next.current += 2;
     const id = next.current;
     setEntries((list) => [...list, { id: id - 1, role: "user", text: `Tell me about ${inSentence(asked.subject.title)}` },
-      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject) }]);
+      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject, statedFactors("", messagesOf(list))) }]);
   }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
   // the engineer's newest message at the top of the talk, with its answer under it as it comes
   const newest = useNewest(entries.filter((e) => e.role === "user").length, `${entries.length} ${planning} ${finding} ${entries.map((e) => (e.role === "plan" ? `${e.flow.stage}${Object.values(e.flow.answers).map((a) => a.state)}`
@@ -286,7 +287,7 @@ export function RepairChat() {
     if (subject && (pointsAtPick(message) || !(planner && talking()) && readRepairAsk(message, kindOf(repair), last.current).route === "repair-unread")) { // "the shear here": the part picked
       next.current += 2;
       const id = next.current;
-      setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said: subjectAnswer(subject) }]);
+      setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said: subjectAnswer(subject, statedFactors(message, messagesOf([...list, { id: id - 1, role: "user", text: message }]))) }]);
       return;
     }
     // a plan's question back is answered by this message; another question instead of the values a check needs is answered as itself
@@ -904,8 +905,8 @@ function Followed({ entry, factor }: { entry: Said; factor: FactorSaid }) {
     <div data-testid="repair-chat-followed">
       <h4>{keepUnits(words.headline)}</h4>
       <p>{keepUnits(words.softens)}</p>
-      {words.extent ? <p>{keepUnits(words.extent)}</p> : <p>{keepUnits(words.short)}</p>}
-      {bond.report.let_go ? <RunNote limit={LET_GO_IS_NOT_THE_STRENGTH} factor={factor} held={heldNow(ctx)} heading={words.headline} lines={[words.softens]} /> : null}
+      {words.extent ? <p>{keepUnits(words.extent)}</p> : null}
+      <RunNote limit={bond.report.let_go ? LET_GO_IS_NOT_THE_STRENGTH : words.short} factor={factor} held={heldNow(ctx)} heading={words.headline} lines={[words.softens]} />
     </div>
   );
 }

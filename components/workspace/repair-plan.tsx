@@ -49,9 +49,10 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { said, talk = false, las
   const messages = useRef(said);
   messages.current = said;
   const hasPlies = plan.steps.some((s) => s.tool === "plies");
-  const views = useMemo(() => kindViews(plan, { approved: stage === "approved", check: null, answers: flow.answers,
+  const words = said.join("\n"); // by the messages' words: the list is made anew each time
+  const views = useMemo(() => kindViews(plan, { approved: stage === "approved", check: null, answers: flow.answers, factor: statedFactors("", words ? words.split("\n") : []),
     ...(hasPlies ? { plies: flow.plies ?? null, pliesProblem: flow.pliesProblem ?? null } : {}) }),
-  [plan, stage, flow.answers, hasPlies, flow.plies, flow.pliesProblem]);
+  [plan, stage, flow.answers, hasPlies, flow.plies, flow.pliesProblem, words]);
 
   // each answer, once every step before it is done and the page has worked by hand the repair the plan left
   const asking = useRef(new Set<number>());
@@ -290,8 +291,8 @@ function RepairPlanRuns({ runs, plies, factor, left }: { runs: RepairRuns; plies
         <div className="plan-run" data-testid="plan-run-bond">
           <h4>{followed.headline}</h4>
           <p>{followed.softens}</p>
-          {followed.extent ? <p>{followed.extent}</p> : <p>{followed.short}</p>}
-          {bond.report.let_go ? <RunNote limit={LET_GO_IS_NOT_THE_STRENGTH} factor={factor} held={page && { ...page, bond: bond.report }} heading={followed.headline} lines={[followed.softens]} /> : null}
+          {followed.extent ? <p>{followed.extent}</p> : null}
+          <RunNote limit={bond.report.let_go ? LET_GO_IS_NOT_THE_STRENGTH : followed.short} factor={factor} held={page && { ...page, bond: bond.report }} heading={followed.headline} lines={[followed.softens]} />
         </div>
       ) : null}
       {carried ? (

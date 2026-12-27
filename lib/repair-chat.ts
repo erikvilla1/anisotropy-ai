@@ -14,7 +14,7 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel, askForNumber } from "./asked-level";
-import { askedBeforeFactor, askedWithoutFactor, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, WHICH_FACTOR, whichFactor, withFactorLine, withoutNone, type FactorSaid } from "./repair-safety";
+import { askedBeforeFactor, askedWithoutFactor, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, WHICH_FACTOR, whichFactor, withFactorLine, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -1208,10 +1208,13 @@ const sentenceOf = (text: string): string => (/[.!?]$/.test(text.trim()) ? text.
  * model gives them (`partWords` in `lib/repair-model.ts`) and the part itself. */
 export type RepairSubject = { key: string; title: string; lines: string[]; part: RepairPart };
 
-/** The chat's answer about the part picked: its title and its own values, as the model's words give them. */
-export function subjectAnswer(subject: RepairSubject): RepairSaid {
-  return said("part", subject.title, subject.lines, { part: subject.key });
+/** A part's words with the line on the factor of safety under them, once, where they give the load at which it reaches a strength (amendment 14). */
+export function partSaid<P extends { lines: string[] }>(part: P, factor?: FactorSaid): P {
+  const lines = part.lines.filter((line) => !saysFactor(line));
+  return lines.some((line) => /\breaches a strength\b.* at -?\d/.test(line)) ? { ...part, lines: withFactorLine(lines, factor === undefined ? null : factorLine(factor)) } : part;
 }
+/** The chat's answer about the part picked: its title and its own values, as the model's words give them. */
+export const subjectAnswer = (subject: RepairSubject, factor?: FactorSaid): RepairSaid => said("part", subject.title, partSaid(subject, factor).lines, { part: subject.key });
 
 /** The repair's own number on what a question of why or how names, to stand beside the pages' words. */
 function whyFacts(topic: RepairTopic, held: RepairHeld): string[] {
@@ -1242,7 +1245,7 @@ const LOADS: ReadonlySet<RepairTopic> = new Set(["limit", "elastic", "verdict", 
 const REACHES: ReadonlySet<RepairTopic> = new Set(["limit", "elastic", "verdict", "first", "bond", "carries", "analysis", "ply", "peel", "working"]);
 function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): RepairSaid {
   if (ask.route !== "repair-result" && ask.route !== "repair-reference") return answer;
-  const text = [answer.heading, ...answer.lines], load = text.some((line) => /\bat -?\d/.test(line));
+  const text = [answer.heading, ...answer.lines], load = text.some((line) => /\bat -?\d/.test(line) || (ask.route === "repair-reference" && /\d (?:k?N|lbf|kips?)\/(?:mm|m|in)\b/.test(line)));
   const gives = ask.route === "repair-reference" || answer.kind === "none" || ask.topic === "peel" ? load && ask.topic !== null && REACHES.has(ask.topic) : REACHES.has(ask.topic);
   const stated = ask.safety !== undefined && answer.kind !== "none" && ask.route === "repair-result";
   if (!gives && !stated) return answer;

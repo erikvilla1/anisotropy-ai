@@ -127,7 +127,8 @@ export const withoutNone = (text: string): string => text.replace(NONE_SAID, " "
 /** The plain record of the factors of safety a person stated (amendment 14): the one an answer `counts`, and every `other` one, or margin
  * "named" and not read, which its line names as not in the load. Whether a load already had a factor put in it is never worked out from the
  * numbers: what was stated is listed, and what was counted is said. */
-export type FactorRecord = { counts?: number; others: readonly (number | "named")[]; /** the factor that would count is not read: no load is judged or given until it is (`WHICH_FACTOR`) */ unread?: true };
+export type FactorRecord = { counts?: number; others: readonly (number | "named")[]; /** each one "named" and not read, in the person's own words, so that the line names it */ words?: readonly string[];
+  /** the factor that would count is not read: no load is judged or given until it is (`WHICH_FACTOR`) */ unread?: true };
 export type FactorSaid = SaidFactor | FactorRecord;
 export const recordOf = (factor: FactorSaid): FactorRecord =>
   typeof factor === "object" ? factor : typeof factor === "number" ? { counts: factor, others: [] } : factor === "named" ? { others: ["named"], unread: true } : { others: [] };
@@ -137,6 +138,18 @@ function factorsIn(message: string): (number | "named")[] {
   const each = message.split(SENTENCES).map(saidFactor).filter((f): f is number | "named" => f !== undefined);
   const whole = saidFactor(message);
   return each.length || whole === undefined ? each : [whole];
+}
+/** The most of the person's own words that a line repeats of a factor not read. */
+const QUOTED = 90;
+/** Every factor or margin a message names that is not read, in its own words: from its number or its name to the end of the sentence. */
+export function unreadWords(message: string): string[] {
+  if (settledIn(readable(message)) !== undefined) return [];
+  const sentences = readable(message).split(SENTENCES), each = sentences.filter((s) => saidFactor(s) === "named");
+  return (each.length || saidFactor(message) !== "named" || factorsIn(message).length > 1 ? each : [readable(message)]).map((sentence) => {
+    const text = sentence.replace(ASKED, (all) => " ".repeat(all.length)), names = [text.search(NAMED), text.search(/\b(?:factors?|knock-?downs?)\b/i), ...factorPhrases(text).map((p) => p.start)].filter((at) => at >= 0);
+    const said = sentence.slice(Math.min(sentence.length, ...names)).replace(/[\s.,;:?!]+$/, "");
+    return said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`;
+  }).filter((said) => said !== "");
 }
 /** The one factor a message states, said once or more; null where it states none, or more than one. */
 function factorOf(message: string): number | null {
@@ -160,14 +173,17 @@ export function statedFactors(own: string, talk: readonly string[]): FactorSaid 
   const states = (message: string) => (typeof last === "number" ? factorsIn(message).includes(last) : saysOf(message) === last);
   const from = last === undefined ? 0 : messages.findLastIndex(states) + 1 || messages.length;
   for (const message of messages.slice(from)) { const says = saysOf(message); if (says !== undefined) last = says; }
-  if (last === "named") return { others: all.length ? all : ["named"], unread: true };
-  if (typeof last === "number") { const at = all.lastIndexOf(last); return { counts: last, others: all.filter((_, i) => i !== at) }; }
-  return all.length ? { others: all } : undefined;
+  const words = [...new Set(messages.flatMap(unreadWords))], quoted = words.length ? { words } : {};
+  if (last === "named") return { others: all.length ? all : ["named"], ...quoted, unread: true };
+  if (typeof last === "number") { const at = all.lastIndexOf(last); return { counts: last, others: all.filter((_, i) => i !== at), ...quoted }; }
+  return all.length ? { others: all, ...quoted } : undefined;
 }
 
 const print = (value: number): string => String(Number(value.toPrecision(6)));
-const NOT_READ = "You name a factor or a margin that is not counted here: state it as “a factor of safety of 2”.";
-const NAMED_TOO = "Another factor or margin you name is not in it.";
+const NOT_READ = "You name a factor or a margin that is not counted here", NAMED_TOO = "Another factor or margin you name is not in it";
+const STATE_ONE = "State one as “a factor of safety of 2”.";
+/** The end of every line on a factor counted: what the reader does not see in a message is never listed, so the line says that nothing else is in it. */
+export const NO_OTHER = "No other factor is counted.";
 /** The question in place of an answer that would judge or give a load while the factor named is not read, a sweep's in the same words. */
 export const WHICH_FACTOR = "Which factor of safety?";
 export const NOT_ONE_FACTOR = "The factor or the margin you name is not read as one factor of safety.";
@@ -177,13 +193,15 @@ export function whichFactor(factor: FactorSaid): string[] {
     ...(read.length ? [`You also stated ${read.length > 1 ? `${read.slice(0, -1).join(", ")} and ` : ""}${read.at(-1)}, which ${read.length > 1 ? "are" : "is"} not counted until you say.`] : [])];
 }
 /** The sentences on what was stated and is not counted, or counted once; empty where there is nothing of it. */
-function othersSaid({ counts, others }: FactorRecord): string {
+function othersSaid({ counts, others, words = [] }: FactorRecord): string {
   const apart = [...new Set(others.filter((f): f is number => typeof f === "number" && f !== counts))].map(print);
   return [...(others.some((f) => f === counts) ? [`It is counted once: ${print(counts!)} is stated more than once.`] : []),
     ...(apart.length ? [`The ${apart.length > 1 ? "factors" : "factor"} of safety of ${apart.length > 1 ? `${apart.slice(0, -1).join(", ")} and ` : ""}${apart.at(-1)} also stated ${apart.length > 1 ? "are" : "is"} not in it.`] : []),
-    ...(others.includes("named") ? [counts === undefined ? NOT_READ : NAMED_TOO] : [])].map((line) => ` ${line}`).join("");
+    ...(!others.includes("named") ? [] : [words.length ? `Stated and not counted: ${words.map((w) => `“${w}”`).join("; ")}.` : `${counts === undefined ? NOT_READ : NAMED_TOO}.`, ...(counts === undefined ? [STATE_ONE] : [])]),
+    ...(counts === undefined ? [] : [NO_OTHER])].map((line) => ` ${line}`).join("");
 }
-/** The line on a factor counted, `said`, with what else was stated. */
+/** The one way a line on the factor of safety leaves (amendment 14): `said`, what became of the factor counted, then each other factor stated
+ * by its number, or in the person's own words where it is not read, and that no other is counted. Every line below ends here. */
 export const countedLine = (said: string, factor: FactorSaid): string => said + othersSaid(recordOf(factor));
 
 /** The line under a repair's loads: that none is counted, or what the one stated did. `judged` is the load an answer judged with the factor
@@ -201,15 +219,26 @@ export function factorLine(factor: FactorSaid, judged?: string | null, plain?: "
 /** Whether a line is the one on a factor the message states: a card keeps it whatever else it sets anew. */
 export const saysStated = (line: string): boolean => line.startsWith(`${NO_FACTOR} `) || /^The factor of safety of \d/.test(line);
 
-/** A sentence that ends with `NO_FACTOR`, for a message that states a factor: what became of that one in its place. */
-export const withFactorSaid = (sentence: string, factor: FactorSaid): string => sentence.split(NO_FACTOR).join(factorLine(factor));
+/** Whether a line says what became of a factor of safety, or that none is applied. */
+export const saysFactor = (line: string): boolean => line.includes(NO_FACTOR) || saysStated(line);
+
+/** Words the page says beside no question, as a run's card or the results band, for a person who states a factor: what became of that one, once,
+ * in place of each `NO_FACTOR`. Words of `lib/repair.ts` that give a load carry `NO_FACTOR`, and leave for the page here. */
+export function withFactorSaid(words: string, factor: FactorSaid): string {
+  const last = words.lastIndexOf(NO_FACTOR);
+  if (last < 0) return words;
+  const without = (text: string) => text.split(` ${NO_FACTOR}`).join("").split(NO_FACTOR).join("");
+  return `${without(words.slice(0, last))}${factorLine(factor)}${words.slice(last + NO_FACTOR.length)}`;
+}
+/** The words without their line on the factor, where the same card or band says it once under them. */
+export const factorUnder = (words: string): string => words.split(` ${NO_FACTOR}`).join("");
 
 /** The line under a sweep, or a change picked, for the message it was asked with. `counted` is the factor the engine counted in it: its pick is
  * held to the load named times that one, and `target` is that product. Without it the pick is held to the load itself, and a factor is not in it. */
 export function pickFactorLine(factor: FactorSaid, target?: string | null, counted?: number | null): string {
   const said = recordOf(factor);
   if (typeof counted === "number") return countedLine(`The factor of safety of ${print(counted)} is counted: ${target ? `the pick is held to ${target}, the load named times the factor` : "each allowed load is the elastic limit load over the factor"}. The elastic limit loads are given without it.`,
-    { counts: counted, others: said.counts === undefined || said.counts === counted ? said.others.filter((f) => f !== "named") : [...said.others, said.counts] });
+    { ...said, counts: counted, others: said.counts === undefined || said.counts === counted ? said.others : [...said.others, said.counts] });
   return said.counts !== undefined && target ? countedLine(`The factor of safety of ${print(said.counts)} is not counted: the pick is held to ${target} itself.`, factor) : factorLine(factor);
 }
 

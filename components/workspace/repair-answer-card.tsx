@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { shown, statedGroups, unitText, valueAt, type RepairReport, type RepairViews, type SliceReport } from "@/lib/repair";
 import { sliceWords } from "@/lib/repair";
-import { fromSlice, repairAssumptions, repairCardWords, repairFigures, repairMethod, repairWorkingTable, sliceLines, type RepairCardAnswer, type RepairFigure, type RepairWorked, type SliceLines } from "@/lib/repair-card";
+import { fromSlice, proseUnder, repairAssumptions, repairCardWords, repairFigures, repairMethod, repairWorkingTable, sliceLines, type RepairCardAnswer, type RepairFigure, type RepairWorked, type SliceLines } from "@/lib/repair-card";
 import type { PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { AnswerCard } from "./answer-card";
@@ -128,7 +128,7 @@ export function RepairAnswerCard({ worked, answers, prose, old, read, actions }:
     }
   };
   const said = answers.map((a) => repairCardWords(a, report, answers.length === 1));
-  if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
+  if (prose?.lines.length && said[0]) said[0] = proseUnder(said[0], prose);
   const table = repairWorkingTable(report), taken = repairAssumptions(worked);
   return (
     <AnswerCard testId="repair-card" answers={said} method={repairMethod(answers[0]?.asks ?? "shear", worked)} figures={figures.map(draw)} old={old} actions={actions} folds={[
