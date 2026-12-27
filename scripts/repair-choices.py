@@ -114,12 +114,12 @@ def plies(name: str, finer: int = 0, earlier: list[dict] | None = None) -> dict:
     steps finer, as the job's tool picks it. With `earlier` (the jobs on the coarser meshes, finer 2 only), the run joins them as
     the last of a study and says how far the load may still move (ADR-0141 amendment 7). Each run takes minutes, so they are
     written only with `--plies` or `--settle`."""
-    from anisotropy_fea.repair_plies import MESH_STEP, SHORTEN, STAGES, headline, longest_element, plies_report, run_plies, with_earlier
+    from anisotropy_fea.repair_plies import MESH_STEP, SHORTEN, STAGES, headline, longest_element, plies_report, run_lower, with_earlier
 
     data = example(name)
     repair = repair_from_dict(data)[0]
     size = MESH_STEP ** finer * SHORTEN * longest_element(repair) if finer else None
-    report = plies_report(run_plies(repair, element_size_m=size, units=data["units"]), data["units"])
+    report = plies_report(run_lower(repair, element_size_m=size, units=data["units"]), data["units"])
     sys.stdout.write(f"{name}, {finer} finer: {report['model']['elements']} elements, {report['model']['seconds']:.0f} s\n")
     report["model"]["seconds"] = (260.0, 420.0, 540.0)[finer]
     if earlier:

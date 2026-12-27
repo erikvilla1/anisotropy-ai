@@ -144,7 +144,8 @@ _ROWS_APART = re.compile(r"\brows\b(?:\s+(?:are|spaced|set|at|placed|lie|sit))*\
 _LISTED = re.compile(r"\b(?:tension|tensile|bearing|shear|compression)\b[\s,/]*(?:and\s+)?(?:\w+\s+)?\b(?:tension|tensile|bearing|shear|compression)\b", re.I)
 _WAY = r"(?:(?:in\s+)?(?:tension|tensile|bearing|shear|compression|compressive)\b)"
 _NEXT = r"(?:\s*(?:,\s*(?:and|or)\b|,|/|&|\band\b|\bor\b)\s*)"
-_WAYS_LISTED = re.compile(rf"^\s*\(?{_WAY}(?:{_NEXT}{_WAY})+", re.I)
+_ITS_OWN = r"(?:\s+(?:strengths?|stress(?:es)?|allowables?|values?|limits?))?(?:\s*(?:=|:|\b(?:is|are|being|of|at|to|takes?|about|only|just)\b))*\s*~?\d"  # "450 MPa in tension, shear 270 MPa": the shear is of the 270 after it
+_WAYS_LISTED = re.compile(rf"^\s*\(?{_WAY}(?!{_ITS_OWN})(?:{_NEXT}{_WAY}(?!{_ITS_OWN}))+", re.I)
 # Which of those words a path takes; a path that is not here is held to none of them.
 _TAKES = {"tension_strength": {"in tension"}, "bearing_strength": {"in bearing"}, "shear_strength": {"in shear"}, "modulus": {"in tension"},
           "thickness": {"a thickness"}, "half_thickness": {"a thickness"}, "pitch": {"the spacing across the load", "a width"}, "spacing": {"the spacing between the rows"},
@@ -756,42 +757,26 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     for p in places:
         if p.start in placed or accounted(p):
             continue
-        near = "" if p.quantity not in ("", "share") or _lowers_a_value(sentence, p) else NO_FACTOR if p.quantity == "share" or p.bare <= 20 else ""
+        near = "" if p.quantity not in ("", "share") else NO_FACTOR if p.quantity == "share" or p.bare <= 20 else ""
         out.append((p, near or (HELD_ALREADY if any(q == p.quantity and _alike(n, p.value) for q, n in before_held) else NOT_USED)))
     for part in _PARTS.finditer(sentence):
         inside = [p for p in places if part.start() <= p.start < part.end()]
         m = _MENTION.search(part[0])
-        if not m or any(o[0] in inside and (o[1] == NO_FACTOR or o[0].quantity in ("", "share")) for o in out) or any(p.start in placed and p.quantity in ("", "share") for p in inside) or _ASKED.search(part[0]):
+        if not m or any(o[0] in inside and o[1] == NO_FACTOR for o in out) or any(p.start in placed and p.quantity in ("", "share") for p in inside) or _ASKED.search(part[0]):
             continue
         if re.match(r"margin|reserve", m[0], re.I) and (_POSITIVE.search(part[0]) or factor is not None):
             continue
         if factor is not None and (_NAMED.search(part[0]) or re.search(r"\bsafety\b", part[0], re.I) or factor == 1):
             continue
-        named = _NAMED.search(part[0]) or re.match(r"margin|reserve", m[0], re.I)
-        out.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), NOT_USED if not named and _OF_STRENGTH.search(part[0]) else NO_FACTOR))
-    if not any(entry.get("worked") for entry in kept):  # "halve the strength" writes no number
-        out += [(Written(m.start(), m.end(), "", 0.5, 0.5), NOT_USED) for m in _HALVED.finditer(sentence)]
+        out.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), NO_FACTOR))
+    if not any(entry.get("worked") for entry in kept):  # "halve the strength" writes no number, and is said once where its part is said already
+        out += [(Written(m.start(), m.end(), "", 0.5, 0.5), NOT_USED) for m in _HALVED.finditer(sentence) if not any(part.start() <= m.start() < part.end() and any(part.start() <= o.start < part.end() for o, _ in out) for part in _PARTS.finditer(sentence))]
     if tried and not any(u.path == "safety.factor" for u in uses) and not any(reason == NO_FACTOR for _, reason in out):
         out.append((_tried_at(sentence, tried), NO_FACTOR))
     return out
 
 
 _HALVED = re.compile(r"(?<!two )(?<!the )(?<!both )\bhalv(?:e|es|ed|ing)\b", re.I)
-_OF_THE_LOAD_SAID = re.compile(r"\b(?:margins?|reserves?|overload|utili[sz]ations?|headroom)\b", re.I)
-
-
-def _lowers_a_value(sentence: str, p: Written) -> bool:
-    """Whether a number no step uses may be put on a strength or another value of the joint and not on the load: "the strength is reduced by 20 %", "it keeps 80 % when wet". A factor of
-    safety stated later settles none of that, since the value stays as high as it was. In doubt it is put on the value, which asks for more."""
-    part = next((m[0] for m in _PARTS.finditer(sentence) if m.start() <= p.start < m.end()), "")
-    below = 0 < p.bare < (100 if p.quantity == "share" else 1)
-    if any(p.start == w.start for w in _of_safety(sentence)) and not below:
-        return False
-    if _OF_STRENGTH.search(part) and not (p.bare > 1 and p.quantity != "share" and re.search(r"\b(?:on|to|times)\s+(?:the|that|this|its)\s+(?:\w+\s+)?(?:load|force|pull)\b", part, re.I)):  # "a 1.5 knockdown on the load"
-        return p.bare > 0
-    return below and not (_ADDED.match(sentence[p.stop:]) or _ADDED_BEFORE.search(sentence[:p.start]) or _SPARE.match(sentence[p.stop:]) or _OF_THE_LOAD_SAID.search(part))
-
-
 _SHARED_OUT = re.compile(r"^\s+(?:of\s+(?:the\s+|that\s+|its\s+)?(?:(?:load|force|pull|that)\b(?!\s+(?:it|at|that|which|to|of)\b)|\d)|(?!times\b)[a-z]+s\s+(?:share|carry|take|split)\b)", re.I)  # "half of the load", "two brackets share"
 _ONE_MORE = re.compile(r"\b(?:second|another|further|additional|extra|plus(?:\s+an?)?)\s+(?:load\s+|force\s+|pull\s+)?(?:of\s+)?$", re.I)
 _COUNT_BEFORE = re.compile(rf"\b(?:rows?|lines?|columns?|files?|{_BOLT}|holes?)\s*(?:each\s+)?(?:of|:|=|is|are|has|have|with|x|×|by)?\s*$|\d\s*(?:x|×|by)\s*$|\b(?:how\s+many|count|number)\b[^.;?!]*$", re.I)
@@ -843,7 +828,36 @@ def _tried_at(sentence: str, tried: str) -> Written:
     return Written(part.start() + len(part[0]) - len(part[0].lstrip()), part.end(), "", 0.0, 0.0)
 
 
-def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[str]) -> list[dict[str, str]]:
+_PUT_OFF = re.compile(r"\b(?:reduc\w*|lower\w*|los(?:es?|t|ing)|derat\w*|divid\w*|knock\w*|weak\w*|degrad\w*|cut|keeps?|kept|remain\w*|down|off|left)\b", re.I)
+
+
+# The words a factor of safety of the whole joint is asked for in. Any other beside its name ("material", "fitting", "heat", "on top", "another", "the bolts have") may make it one of a part or a second one.
+_OF_THE_JOINT = frozenset("""a an the our your my this that it its of with to for and or at by on against as so then now still if is are be have must should shall can could would will may does do what which how much we i you us me
+    please include use using used want need needs apply take keep hold holds carry carries give find show check calculate say ask asks company rules policy minimum min maximum max least required desired design overall total global usual standard normal general
+    load loads force pull joint connection whole given applied working limit ultimate first failure fail fails safely safe safety margin margins reserve reserves n kn lb lbf kip kips per percent cent one two three four five half quarter quarters point""".split())
+
+
+def _of_the_joint(part: str) -> bool:
+    """Whether the words name a factor of safety, or a margin, and nothing but the joint or its load that it could be of."""
+    words = re.findall(r"[a-z]+", _NAMED.sub(" ", part).lower())
+    return bool(_NAMED.search(part) or re.search(r"\bsafety\b|\bmargins?\b|\breserves?\b", part, re.I)) and all(word in _OF_THE_JOINT for word in words)
+
+
+def _settled_by(sentence: str, place: Written, part: str, counted: bool) -> str | float | None:
+    """What a later message may state that settles a number no step uses: that very factor of safety, where the words name one for the joint or may mean one ("we want 1.5 on it") and no factor
+    is named or `counted` beside it; "factor", any one, for a margin with no number; None, only the whole joint anew, for all else. Another factor settles neither, as the words that say what
+    this one is of may stand in another sentence, and "reduced by 20 %" is no factor on the load: the strength would stay as high as it was."""
+    comes_to, named = _as_factors(place, sentence) if place.stop > place.start and place.bare else [], _of_safety(sentence)
+    if not place.bare:
+        return "factor" if not counted and not named and _of_the_joint(part) else None
+    if not comes_to or min(comes_to) < 1:
+        return None
+    if any(place.start == w.start for w in named):
+        return round(comes_to[0], 9) if not counted and len({w.bare for w in named}) == 1 and _of_the_joint(part) else None
+    return None if counted or named or len(comes_to) > 1 or _OF_STRENGTH.search(part) or _PUT_OFF.search(part) else round(comes_to[0], 9)
+
+
+def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[str], counted: bool = False) -> list[dict[str, Any]]:
     """The words shown for what is left over, once each; what the plan has already said to be unread is not said again, but for a factor, which is always the server's to say."""
     spans, out = _spans(sentence, listed), []
     for place, reason in left:
@@ -851,8 +865,9 @@ def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[s
             continue
         part = next((p[0].strip() for p in _PARTS.finditer(sentence) if p.start() <= place.start < p.end()), "")
         quote = part if reason == NO_FACTOR and 0 < len(part.split()) <= _SHOWN_WORDS else _quoted(sentence, place.start, place.stop)
-        if {"quote": quote, "reason": reason} not in out:  # one part may leave out a factor and a value: each is settled in its own way
-            out.append({"quote": quote, "reason": reason})
+        said = {"quote": quote, "reason": reason} | ({"settled_by": by} if reason == NO_FACTOR and (by := _settled_by(sentence, place, part, counted)) else {})
+        if said not in out:  # one part may leave out a factor and a value: each is settled in its own way
+            out.append(said)
     return out
 
 

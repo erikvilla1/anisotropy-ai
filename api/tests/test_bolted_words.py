@@ -119,6 +119,19 @@ def test_a_value_the_words_say_is_another_is_refused(sentence, stated, why):
     assert reasons and why in " ".join(reasons)
 
 
+@pytest.mark.parametrize("words", [
+    "The plates' bearing strength is 850 MPa, 450 MPa in tension, shear 270 MPa", "Plates: bearing 850 MPa, 450 MPa in tension, shear 270 MPa", "The plates' tensile strength is 450 MPa, 850 MPa in bearing, shear 270 MPa",
+    "Tension 450, 850 MPa in bearing, shear 270 MPa", "Tension 450 MPa, 850 MPa in bearing and shear 270 MPa", "Tension strength 450 and 850 MPa in bearing, shear 270 MPa", "Tensile strength is 450, 850 MPa bearing, shear strength 270 MPa",
+    "Tension 450 MPa, 850 MPa in bearing, shear strength is 270 MPa", "Shear strength is 270 MPa, 450 MPa in tension, bearing: 850 MPa", "Tension: 450, 850 MPa bearing and shear = 270 MPa"])
+def test_a_name_with_its_own_number_after_it_is_of_no_list(words):
+    """The ninth look of 2026-12-27: "850 MPa, 450 MPa in tension, shear 270 MPa": the 450 was read as the shear, so the right plan was sent back and the exchanged one passed."""
+    three = {"tension": 450, "bearing": 850, "shear": 270}
+    said_of = lambda values: misread([{"path": f"members.all.{way}_strength", "value": value, "unit": "MPa"} for way, value in values.items()], read(words))  # noqa: E731
+    assert said_of(three) == []
+    named = re.search(r"(\d+) MPa (?:in )?(tension|bearing)", words)  # the one between its number's name and the next
+    assert said_of({**three, named[2]: 270, "shear": int(named[1])}), "exchanged with the shear"
+
+
 @pytest.mark.parametrize("sentence, stated", [
     ("Strengths in tension, bearing and shear of 440, 800 and 260 MPa", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa"), ("members.all.shear_strength", 260, "MPa")]),
     ("The plates take 440, 800 and 260 MPa in tension, bearing and shear", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa"), ("members.all.shear_strength", 260, "MPa")]),
@@ -229,7 +242,7 @@ def test_a_factor_left_out_in_part_is_said_too(words, stated, left):
     (" and must take 1.5 times that load", True), (" and must take twice that", True), (" and has to stand double the load", True), (" with 50 % in hand", True), (" with a 50% margin", True), (", factor = 1.5", True),
     ("; a margin of safety of at least 0.5 is required", True), (" with a service factor of 2", True), (" with a safety factor of 1 1/2", True), (" with a safety factor of six", True), (" with a safety coefficient of 1.5", True), (" and the coefficient of safety is 1.5", True), (" and the safety margin should be at least 0.5", True),
     (" with a load factor of 1.15", True), (" with a fitting factor of 1.15", True),
-    (", with a hole 4 times the thickness from the end", False), (" and an edge margin of 20 mm", False), (", 20 % more than last year", True)])
+    (", with a hole 4 times the thickness from the end", True), (" and an edge margin of 20 mm", False), (", 20 % more than last year", True)])
 def test_what_may_be_a_factor_of_safety_is_said_to_be_left_out(words, listed):
     """No list of names is complete, so words that raise what the joint must carry are doubted too."""
     assert any(p["reason"] == NO_FACTOR for p in checked(ONE.format(words), ONE_IS).unread) is listed
@@ -363,13 +376,48 @@ def test_the_plan_says_which_values_are_to_try():
         assert not out.reasons and len(out.unread) == count, words
 
 
+@pytest.mark.parametrize("words, ends", [
+    (" with a safety factor of 1.5", 1.5), (" with FoS = 2", 2.0), (" with a design factor of 1.5", 1.5), (" with a margin of safety of 0.5", 1.5), (" with a margin on it", "factor"), (" with a safety factor of 150 %", 1.5),
+    (". We want 1.5 on it", 1.5), (" and must take 1.5 times that load", 1.5), (" and must take 50 % more", 1.5), (" with a service factor of 2", 2.0),
+    (". The strengths are reduced by 20 %", None), (". Heat takes the bolt down by 20 %", None), (". It keeps 80 % when wet", None), (". Use 80% of the strengths", None), (". Factored by 0.8", None), (". Use a knock-down factor of 0.8", None),
+    (" with a hot-wet knockdown of 0.8", None), (", reduced by 20 percent for moisture", None), (". The bolt loses a fifth when hot", None), (". A scatter factor of 1.25 is to be taken off them", None), (". Divide the strengths by 1.5", None),
+    (". Knock them down by 1.5 for heat", None), (". Use a wet knockdown", None), (" with a safety factor of 0.8", None), (" with 50 % in hand", None)])
+def test_what_a_later_factor_settles_is_what_names_one(words, ends):
+    """The ninth look of 2026-12-27: "factored by 0.8", then "Use a factor of safety of 1.5": the notice was gone and the strength as high as it was."""
+    parts = [p for p in checked(ONE.format(words), ONE_IS).unread if p["reason"] == NO_FACTOR]
+    assert [p.get("settled_by") for p in parts] == [ends], parts
+
+
+def ends_of(words, factor=None, table=None):
+    parts = checked(ONE.format(words), [*ONE_IS, *([said("safety.factor", factor)] if factor else [])], table=table).unread
+    return [p.get("settled_by") for p in parts if p["reason"] == NO_FACTOR]
+
+
 @pytest.mark.parametrize("words", [
-    "Heat takes the bolt's strength down by 20 %", "The strengths are reduced by 20 %", "Hot and wet the plates keep 80 % of their strength", "The bolt loses a fifth of its strength", "The bolt keeps 0.8 of its strength", "The bolt loses 20 % when hot",
-    "Use a knock-down factor of 0.8", "The knockdown is 1.2", "We use a wet knockdown", "Halve the bolt's strength", "Heat halves what the bolt takes", "Only half of it is left when hot", "The bolt is derated by 40 %", "Take two thirds of the strengths",
-    "A scatter factor of 3 is usual here", "The hole is 4 times the thickness from the end", "Corrosion has taken 10 % of the plates' thickness"])
-def test_what_lowers_a_value_is_no_factor_that_a_later_one_settles(words):
-    """The plan uses the strength whole. "State the factor of safety" ended the line with it as high as it was: 400 MPa where 320 is right, a margin of 0.05 with the factor of 1.5 where -0.16 is right."""
-    assert [p["reason"] for p in checked(ONE.format(f". {words}"), ONE_IS).unread] == [NOT_USED]
+    ". Use a material safety factor of 1.25", ". Use a safety factor of 1.25 on the strengths", ". Divide the strengths by a safety factor of 1.25 for heat", ". Take a design factor of 1.25 off the strengths", ". Use a safety factor of 1.25 for heat",
+    ". For heat, use a safety factor of 1.25", ". Use a fitting safety factor of 1.15", ". Use a safety factor of 1.25 for the fitting", ". The plates have a safety factor of 1.25", ". A safety factor of 1.25 covers wet conditions", ". Use a safety factor of 1.25 when hot",
+    ". Use another safety factor of 1.25", ". Use a second safety factor of 1.25", ". Use a safety factor of 1.25 on top", ". Bearing safety factor is 1.25", ". Use a safety margin for heat"])
+def test_a_factor_of_safety_of_a_part_or_a_second_one_is_settled_by_no_later_one(words):
+    """The tenth look of 2026-12-27: "a material safety factor of 1.25", then "Use a factor of safety of 1.5": the 1.25 was gone and nothing said so."""
+    assert ends_of(words) == [None]
+
+
+@pytest.mark.parametrize("words", [". Use a factor of safety of 1.5", ". Our design factor is 1.5", ". The required safety factor is 1.5", ". A factor of safety of 1.5 on the load", ". The joint must have a factor of safety of two", ". It must keep an overall safety factor of 1.5", ". FoS=1.5"])
+def test_the_one_factor_of_safety_of_the_joint_is_settled_by_that_factor(words):
+    """And by no other: "Use a safety factor of 1.25. It is for the strengths.", then "a factor of safety of 1.5" (the eleventh look)."""
+    assert ends_of(words) == [2.0 if "two" in words else 1.5]
+
+
+def test_a_factor_named_beside_another_is_settled_by_no_later_one():
+    both = ". Use a safety factor of 1.5. Use a safety factor of 1.25"
+    assert ends_of(both) == [None, None] and ends_of(both, "1.5") == [None]
+    assert ends_of(". Use a factor of safety of 1.5 on the load and a safety factor of 1.25 on the strengths", "1.5") == [None]
+    assert ends_of(". Use a safety factor of 1.25. It is for the strengths") == [1.25]
+    assert ends_of(". Use an FS of 1.5 and 1.25 for the fitting", "1.5") == [None] and ends_of(". Use a fitting factor of 1.25 and an FS of 1.5", "1.5") == [None]
+    joint = bp.worked({}, checked(ONE.format(" with a safety factor of 1.5"), [*ONE_IS, said("safety.factor", "1.5")]).steps)["table"]
+    ask = "Use a safety factor of 1.25. Does it hold?"
+    parts = bp.check_bolted_plan(plan(step("answer", "Does it hold?", question="Does it hold?", asks="failure")), ask, joint).unread
+    assert [p.get("settled_by") for p in parts if p["reason"] == NO_FACTOR] == [None], "one the joint holds counts too"
 
 
 @pytest.mark.parametrize("words, value", [
@@ -381,12 +429,17 @@ def test_a_force_on_an_area_is_a_stress_in_any_unit(words, value):
     assert [p["reason"] for p in checked(ONE.format(f". The plates fail at {words} in shear"), ONE_IS).unread] == [NOT_USED]
 
 
-def test_a_strength_the_plan_lowers_is_counted_and_a_factor_beside_one_it_does_not_is_still_open():
-    lowered = [said("bolt.shear_strength", "= 400 MPa * 0.8") if e["path"] == "bolt.shear_strength" else e for e in ONE_IS]
-    out = checked(ONE.format(". Use a knock-down factor of 0.8 on the bolt").replace("25 kN", "20 kN"), [said("applied.force", "20", "kN") if e["path"] == "applied.force" else e for e in lowered] + [])
-    assert not out.reasons and out.unread == [] and worked(out)["report"]["failure"]["margin"] == pytest.approx(320 * math.pi * 25 / 20000 - 1)
-    both = checked(ONE.format(". The strengths are reduced by 20 %. We want 1.5 on it"), ONE_IS)
-    assert sorted(p["reason"] for p in both.unread) == [NO_FACTOR, NOT_USED]
+@pytest.mark.parametrize("words", ["Halve the bolt's strength", "Heat halves what the bolt takes", "The strengths are halved when wet"])
+def test_a_strength_halved_is_said_to_be_left_out_though_no_number_is_written(words):
+    """The plan uses the strength whole: a margin of 0.571 where -0.215 is right."""
+    parts = checked(ONE.format(f". {words}"), ONE_IS).unread
+    assert len(parts) == 1 and parts[0].get("settled_by") is None
+
+
+def test_a_strength_the_plan_halves_is_counted():
+    lowered = [said("bolt.shear_strength", "= 400 MPa / 2") if e["path"] == "bolt.shear_strength" else said("applied.force", "10", "kN") if e["path"] == "applied.force" else e for e in ONE_IS]
+    out = checked(ONE.format(". Halve the bolt's strength").replace("25 kN", "10 kN"), lowered)
+    assert not out.reasons and out.unread == [] and worked(out)["report"]["failure"]["margin"] == pytest.approx(200 * math.pi * 25 / 10000 - 1)
     assert checked(ONE.format(". The two halves of the joint are alike"), ONE_IS).unread == []
 
 
