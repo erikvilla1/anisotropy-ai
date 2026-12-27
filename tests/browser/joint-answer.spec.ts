@@ -95,7 +95,7 @@ test("a joint stated in the conversation: a value left out is asked for, then th
   expect(sent.asked[1].ask).toMatch(/0\.2 mm$/);
   await expect(chat.getByTestId("plan-approve")).toHaveCount(0);
   expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(TALK.stated)}, at both ends of the overlap`);
-  await expect(card).toContainText("A safety factor in your message is counted only where the answer names it");
+  await expect(card).toContainText("No factor of safety is in these numbers unless the answer names one.");
   await expect(card).toContainText(`past its elastic limit at 300 N/mm: the limit is ${shown(TALK.stated.approved.report.adhesives[0].bent.elastic_limit_load)}`);
   await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
   await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);
@@ -164,6 +164,7 @@ test("Check with a 3D model asks for what the solid needs, with nothing assumed 
   expect(sent.asked).toHaveLength(1);
   await say(page, "20 mm wide, 0.28, 0.33 and 0.4 for the adhesive");
   const checked = chat.getByTestId("joint-check-card");
+  await expect(checked).toContainText("No factor of safety is in these numbers unless the answer names one.");
   await expect(checked).toContainText("Checked by a solid model: inside the steps within", { timeout: 15_000 });
   expect(sent.asked[1].ask).toBe("Check the hand answer with a 3D solid model. 20 mm wide, 0.28, 0.33 and 0.4 for the adhesive");
   expect(sent.checked).toEqual([{ joint: APPROVED_CHECK.joint, adhesive: 1, width: 20, poisson_load_in: 0.28, poisson_load_out: 0.33, poisson_adhesive: 0.4 }]);
@@ -273,6 +274,7 @@ test("a double lap told in one message is drawn and answered whole, checked in 3
   await chat.getByTestId("joint-next-check").click();
   await say(page, "25 mm wide, Poisson's ratio 0.33 for the plates and 0.35 for the adhesive");
   const checked = chat.getByTestId("joint-check-card");
+  await expect(checked).toContainText("No factor of safety is in these numbers unless the answer names one.");
   await expect(checked).toContainText("Checked by a solid model", { timeout: 15_000 });
   expect(sent.checked).toEqual([{ joint: DOUBLE.stated.approved.joint, adhesive: 1, width: 25, poisson_load_in: 0.33, poisson_load_out: 0.33, poisson_adhesive: 0.35 }]);
   // the hand answer is drawn as the curve it is, not through the few places the check sets side by side
@@ -376,6 +378,7 @@ test("a ratio that needs no modulus, overlap or load is answered from the values
   await say(page, EFFECT.proposed.ask);
   const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-formula-card");
   await expect(card.getByTestId("joint-formula-card-lead")).toContainText(/falls to 0\.\d+ of what it is without the adherends' shear: a factor of \d\.\d+, or \d+(\.\d+)?\s% lower/);
+  await expect(card).toContainText("No factor of safety is in these numbers unless the answer names one."); // worked with the values stated
   await expect(card).toContainText("of a long bond, from the values stated");
   await expect(card.getByTestId("joint-formulas")).toContainText("With a quarter of each thickness");
   await expect(card.locator(".katex-error")).toHaveCount(0);
@@ -493,6 +496,7 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   await page.setViewportSize({ width: 1280, height: 900 });
   await say(page, made.improve.plan.ask);
   await expect(chat.getByTestId("improve-card")).toContainText("helps most");
+  await expect(chat.getByTestId("improve-card")).toContainText("No factor of safety is in these numbers unless the answer names one.");
   await expect(chat.getByTestId("improve-card")).toContainText("shear lag with the overlap's bending"); // not the bond held flat's loads
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
