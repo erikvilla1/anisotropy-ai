@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import DOUBLER, MIDDLES, joint_left_behind, joint_left_words, joint_other_parts, stated_path
+from anisotropy_engine.joint import DOUBLER, MIDDLES, describe_joint, joint_left_behind, joint_left_words, joint_other_parts, stated_path
+from anisotropy_engine.joint_cases import MAX_CASES
 
 from . import material_words
 from .material_words import ONE, Doubt, Vocabulary
@@ -25,15 +26,18 @@ laminate laminates adherend adherends bondline bondlines bond bonds bonded bondi
 overlap overlaps overlapped overlapping peel peels peeled peeling land lands ledge ledges cure cured cures curing cooldown cool cools cooled cooling heat heated heating cte ctes microstrain
 squeeze-out squeeze fillet fillets spew taper tapers tapered tapering scarf scarfed debond debonds debonded delaminate delamination creep creeps lag shear-lag volkersen hart-smith goland reissner
 cohesive interface interfacial doubler doublers skin skins flange flanges web webs fibre fibres fiber fibers crush crushes expand expands eccentric eccentricity void voids hardest
+pool pools pooled pooling such die dies prep finish finishes gxy
 fly flies tau_p gamma_p gamma_e g_xy nxy nx xt xc yt yc e1 e2 g12 g13 g23 nu12 t1 t2 ta tb ti to go gi ga eta lambda 2c c x g e l
 """.split())
 _PHRASES = (re.compile(r"\[[^\]]*\]\s*\d*[sSTt]*(?!\w)"),  # a layup: `_layup_alone` reads it
             re.compile(r"(?<![\w.])\d*\.?\d+(?:e[+-]?\d+|\s*x\s*10\s*\^?\s*[-−]?\d+)", re.I),
+            re.compile(r"\bplastic\s+(?:shear\s+)?(?:strains?|zones?|regions?|parts?|ranges?|one|flow|deformation)\b|(?<![\w.])\d[tc]\b", re.I),  # "2t thick"
             re.compile(r"\b(?:joint|case|option|design|version|variant)\s+[A-Z0-9]\b"))
-_KINDS = re.compile(r"\b(?:an?|another|into|of|as|for|use)\s+(?:[A-Za-z][\w-]*\s+)?(films?|pastes?|laminates?)\b", re.I)  # "a film" where a paste was; "the film" is the one there is
+_KINDS = re.compile(r"\b(?:an?|another|into|of|as|for|use)\s+(?:(?!(?:the|our|its|this|that|these|those|each|both|either|every|your)\s)[A-Za-z][\w-]*\s+)?(films?|pastes?|laminates?)\b", re.I)  # "a film" where a paste was; "the film" is the one there is
 _NOUN = re.compile(r"(?<!\bfor )(?<!\bto )(?<!\binto )\bthe\s+$", re.I)  # "the titanium at 68 GPa": the one there is
 _LAYUP = re.compile(r"\[[^\]]*\d[^\]]*\]\s*\d*[sSTt]*(?!\w)")
 _STRENGTHS_KEPT = re.compile(r"\b(?:leave|keep|same|(?:not|n['’]t)\s+drop)\b[^.;?!]{0,20}\bstrengths?\b", re.I)
+_DENIED = re.compile(r"(?:\b(?:not|never|no\s+longer|cannot)|n['’]t)\b[^.;?!]{0,30}\b(?:leave|keep|same)\b", re.I)  # "it does not have the same strength"
 _REST_KEPT = re.compile(r"\b(?:everything|anything|nothing|all)\s+else\b|\bno\s+other\b|\bthe\s+(?:rest|others)\b", re.I)
 _NO_STRENGTH = frozenset({"peak", "stations", "forces", "steps", "equations", "place", "outside"})  # the answers that ask no strength of an adherend
 
@@ -135,8 +139,8 @@ def settled(entries: list[dict[str, Any]], sentence: str, joint: dict[str, Any],
     named = [*(entry for entry in entries if entry["path"] not in {one["path"] for one in called}), *called]
     left, says = _left(joint, named), _told_apart(sentence)
     only_strengths = bool(left) and all(path.endswith("strength") or re.search(r"\.F\d+[tc]?$", path) for _, _, path, _ in left)
-    told = only_strengths and _STRENGTHS_KEPT.search(says) is not None or bool(left) and not missed and _REST_KEPT.search(says) is not None and not any(
-        entry["path"].endswith((".name", ".library")) for entry in entries)
+    told = _DENIED.search(says) is None and (only_strengths and _STRENGTHS_KEPT.search(says) is not None or bool(left) and not missed and _REST_KEPT.search(says) is not None and not any(
+        entry["path"].endswith((".name", ".library")) for entry in entries))
     asks = [step["args"].get("asks") if step.get("tool") == "answer" else None for step in steps
             if isinstance(step, dict) and step.get("tool") not in ("describe", "derive") and isinstance(step.get("args"), dict)]
     idle = only_strengths and not missed and asks and _NO_STRENGTH.issuperset(asks) and all(path.startswith("adherends.") for _, _, path, _ in left)
@@ -144,7 +148,128 @@ def settled(entries: list[dict[str, Any]], sentence: str, joint: dict[str, Any],
         return entries, "", doubt
     kept = told or material_words.answered(entries) == "kept"
     out = [*entries, *material_words.kept(_left(joint, entries), told)] if kept else named
-    stand = {path: value for values in (joint_other_parts(joint, out) if out else {}).values() for path, value in values.items()}
-    units = next((entry["value"] for entry in out if entry["path"] == "units"), joint.get("units"))
-    stays = material_words.stay(joint_left_words({**joint, "units": units}, stand)) if stand else ""
-    return out, material_words.said(left, told) + stays, None
+    return out, material_words.said(left, told) + _what_stays(joint, out, says, {path for _, _, path, _ in left}), None
+
+
+def _sides_spoken(joint: dict[str, Any], entries: list[dict[str, Any]], says: str) -> set[str]:
+    """The parts a change speaks of, by what it states and by its words: "the plate" is the one the change states a value of, and either where it states none."""
+    spoken = set()
+    for entry in entries:
+        table, index, key = stated_path(entry["path"]) or ("", "", "")
+        spoken |= {"adhesive"} if table == "adhesives" else {str(index)} if table == "adherends" else {side for side in SIDES if table == "steps" and key.startswith(side)}
+    words = material_words.parts_of(says, vocabulary(joint))
+    return spoken | (words - {ONE}) | (set(SIDES) if ONE in words and not spoken & set(SIDES) else set())
+
+
+def _strengths(joint: dict[str, Any], parts: set[str]) -> dict[str, Any]:
+    """The strengths that the parts hold, by path."""
+    out = {f"adherends.{side}.{key}": value for side in SIDES if side in parts for key, value in ((joint.get("adherends") or {}).get(side) or {}).items()}
+    if "adhesive" in parts:
+        out |= {f"adhesives.{n}.{key}": value for n, row in enumerate(joint.get("adhesives") or [], 1) if isinstance(row, dict) for key, value in row.items()}
+    return {path: value for path, value in out.items() if path.endswith("strength") and isinstance(value, (int, float))}
+
+
+def _what_stays(joint: dict[str, Any], entries: list[dict[str, Any]], says: str, told: set[str]) -> str:
+    """What the step's line says stays as it was: what stands beside a new modulus, and the strengths of each part the change speaks of, where an engineer sees
+    what the reading of the words has missed. `told` are the values the line says already."""
+    if not entries:
+        return ""
+    table = describe_joint(joint, [entry for entry in entries if entry["path"] == "units"], keep=True) if any(entry["path"] == "units" for entry in entries) else joint
+    stand = {path: value for values in joint_other_parts(joint, entries).values() for path, value in values.items()}
+    stated = {entry["path"] for entry in entries}
+    stated |= {f"adhesives.{n}.{path.rpartition('.')[2]}" for path in stated if path.startswith("adhesives.all.") for n in range(1, 1 + len(joint.get("adhesives") or []))}
+    count = next((entry["value"] for entry in entries if entry["path"] == "adhesives.count"), None)
+    gone = set(joint_left_behind(joint, entries)) | stated | told
+    stand |= {path: value for path, value in _strengths(table, _sides_spoken(joint, entries, says)).items() if path not in gone and (count is None or not path.startswith("adhesives.") or int(path.split(".")[1]) <= count)}
+    return material_words.stay(joint_left_words(table, stand)) if stand else ""
+
+
+# --------------------------------------------------------------------------------------------------------------- materials set side by side
+
+_STIFF = re.compile(r"(?:modulus|\.E1|\.layup|\.library)$")  # what makes a case's part another material
+
+
+def _part_of(path: str) -> str | None:
+    """The part whose stiffness a comparison varies."""
+    if not _STIFF.search(path) or not (found := stated_path(path)):
+        return None
+    table, index, key = found
+    return "adhesive" if table == "adhesives" else str(index) if table == "adherends" else next((side for side in SIDES if table == "steps" and key.startswith(side)), None)
+
+
+def _named_of(words: str, part: str, joint: dict[str, Any], used: frozenset[float]) -> list[str]:
+    """The materials that words may name for one part, each once."""
+    held, out = _names(joint), []
+    for one in material_words.named(words, tuple(held.values()), used, vocabulary(joint)):
+        near = one.parts or (("adhesive",) if _A_GLUE.search(one.name) else (part,))
+        if len(one.name) > 1 and (part in near or ONE in near and part in SIDES) and one.name.lower() not in {name.lower() for name in out}:
+            out.append(one.name)
+    return out
+
+
+def _materials_compared(path: str, values: list[Any], quote: str, sentence: str, joint: dict[str, Any], steps: list[Any]) -> list[str]:
+    """The materials that a comparison of a stiffness names for the part it varies; none where it varies the stiffness of the one there is. They are read in the
+    comparison's own words, and in the whole sentence where they say none and the plan changes nothing besides."""
+    if (part := _part_of(path)) is None:
+        return []
+    described = [step for step in steps if isinstance(step, dict) and step.get("tool") == "describe" and isinstance(step.get("args"), dict)]
+    stated = [entry for step in described for entry in step["args"].get("stated") or [] if isinstance(entry, dict)]
+    joint = {} if any(step["args"].get("whole") is True for step in described) else joint
+    own = next((str(entry.get("value")) for entry in stated if str(entry.get("path")).endswith(".name") and _named_part(str(entry["path"])) == part), _names(joint)[part])
+    used = frozenset(float(value) for value in values if isinstance(value, (int, float)))
+    if names := _named_of(quote, part, joint, used) or (_named_of(sentence, part, joint, used) if not described else []):
+        there = own is None and _NOUN.search(quote[:max(quote.find(names[0]), 0)]) is not None and not re.search(r"\binstead\b(?!\s+of)", quote)
+        if len(names) == 1 and (there or material_words.is_named(names[0], own)):
+            return []
+    return names
+
+
+def _named_part(path: str) -> str | None:
+    table, index, _ = stated_path(path) or ("", "", "")
+    return "adhesive" if table == "adhesives" else str(index) if table == "adherends" else None
+
+
+def as_materials(change: dict[str, Any], quote: str, sentence: str, joint: dict[str, Any], steps: list[Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """A comparison of one part's stiffness that is one of materials, as joints side by side, each of which leaves out what was given for the material there was,
+    beside the joint as described; or why it is refused. Neither for a stiffness varied on its own: that part keeps its strengths."""
+    if not change["values"] or not _materials_compared(change["path"], [value["value"] for value in change["values"]], quote, sentence, joint, steps):
+        return None, None
+    if len(change["values"]) > MAX_CASES:
+        return None, f"at most {MAX_CASES} materials are set side by side at once"
+    return {"action": "cases", "cases": [{"name": None, "stated": [{"path": change["path"], **value}]} for value in change["values"]], "against": None, "asks": change["asks"],
+            "of": {"path": change["path"], "values": change["values"], "beside": len(change["values"]) < MAX_CASES}}, None
+
+
+def strengths_of_a_comparison(change: dict[str, Any], joint: dict[str, Any]) -> str:
+    """What a comparison's line says where a stiffness is varied on its own: the strengths it is worked with."""
+    part = _part_of(change["path"])
+    return material_words.stay(joint_left_words(joint, stand)) if part and (stand := _strengths(joint, {part})) else ""
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if re.fullmatch(r"\d+(?:\.\d+)?", str(value or "").strip()) else None
+
+
+def carried(steps: list[Any], sentence: str, joint: dict[str, Any]) -> str:
+    """The materials that a comparison, joints side by side or a design's options have as their own, each with its stiffness: they are no change of the joint as
+    it stands. One that a case names and states no stiffness of is not among them, so it is asked about."""
+    out: list[str] = []
+    for step in steps:
+        args = step.get("args") if isinstance(step, dict) else None
+        if not isinstance(args, dict) or step.get("tool") not in ("compare", "cases", "design"):
+            continue
+        quote, stated = str(step.get("quote") or ""), [entry for entry in args.get("stated") or [] if isinstance(entry, dict)]
+        if step["tool"] == "compare":
+            if values := [number for entry in stated if (number := _number(entry.get("value"))) is not None]:
+                names = _materials_compared(str(stated[0].get("path") or ""), values, quote, sentence, joint, steps)
+                out += names if len(names) <= len(values) else []
+            continue
+        cases = [case for case in args.get("cases") or [] if isinstance(case, dict)]
+        rows = [[entry for entry in case.get("stated") or [] if isinstance(entry, dict)] for case in cases]
+        own = [{part for entry in row if (part := _part_of(str(entry.get("path") or "")))} for row in rows]
+        out += [str(case["name"]) for case, parts in zip(cases, own, strict=True) if parts and case.get("name")]
+        if unnamed := [parts for case, parts in zip(cases, own, strict=True) if parts and not case.get("name")]:
+            used = frozenset(number for row in rows for entry in row if (number := _number(entry.get("value"))) is not None)
+            names = [name for part in sorted(set().union(*unnamed)) for name in _named_of(quote, part, joint, used) if not material_words.is_named(name, " ".join(out))]
+            out += names if len(set(names)) <= len(unnamed) else []
+    return " ".join(out)

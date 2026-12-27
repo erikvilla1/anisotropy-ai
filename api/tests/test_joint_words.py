@@ -266,7 +266,11 @@ def test_a_value_nothing_uses_is_said(words):
     assert out.ok and [part["reason"] for part in out.unread] == ["not_used"], out.unread
 
 
-STILL_RIGHT = 'Is the tension strength given before still right with the new modulus? Answer "yes" to keep it, "no" if no longer known, or give the new value.'
+def still(strength, made=""):
+    """The question for the values the plates had, as it is asked of two alike."""
+    return f'{made}Each adherend\'s tension strength of {strength} MPa was given for the material it had. What is it now? Answer "the same" if it still holds, or "not known" to leave it out.'
+
+
 STRENGTHS = [said("adherends.load_in.tension_strength", 300, "MPa"), said("adherends.load_out.tension_strength", 300, "MPa")]
 
 
@@ -281,7 +285,7 @@ def moduli(value):
 def test_a_new_modulus_beside_a_materials_name_never_drops_a_strength_or_keeps_it_unasked(words, value):
     held = table_of(planned(LAP + "The plates take 300 MPa in tension. " + FAILS, lap(*STRENGTHS)))
     out = planned(words + FAILS, moduli(value), held)
-    assert out.asking == STILL_RIGHT
+    assert out.asking == still(300)
     asked = (out.asking, "Still right.")
     kept = table_of(planned(words + FAILS, moduli(value), held, asked_back=asked), held)
     assert kept["adherends"]["load_in"] == {"modulus": value * 1000.0, "tension_strength": 300}
@@ -298,18 +302,18 @@ def test_a_new_modulus_beside_a_materials_name_never_drops_a_strength_or_keeps_i
     ("Take the aluminium at 68 GPa. Does it hold?", "No change."), ("Take the aluminium at 68 GPa. Does it hold?", "Leave it.")])
 def test_a_stated_strength_is_kept_and_said_to_be(words, answer):
     held = table_of(planned(LAP + "The plates take 250 MPa in tension. It carries 400 N/mm. " + FAILS, lap(*STRENGTHS_250, said("applied.load", 400, "N/mm"))))
-    out = planned(words, moduli(68), held, asked_back=answer and (STILL_RIGHT, answer))
+    out = planned(words, moduli(68), held, asked_back=answer and (still(250), answer))
     assert table_of(out, held)["adherends"]["load_in"] == {"modulus": 68000.0, "tension_strength": 250}
-    assert "the load-in adherend keeps the tension strength of 250 MPa given before, now for the aluminium" in str(out.steps[0])
+    assert "You said that each adherend's tension strength of 250 MPa still holds" in str(out.steps[0])
 
 
 @pytest.mark.parametrize("answer, reads", [("No.", "gone"), ("No, it is not.", "gone"), ("Unknown.", "gone"), ("I don’t know it.", "gone"), ("It is not right any more.", "gone"), ("Yes, it is.", "kept"),
     *((words, "unread") for words in ("neither", "It changes.", "It is lower.", "Not for aluminium.", "That was the steel's.", "The aluminium's is 300 MPa.", "In shear.", "It does not have the same strength."))])
 def test_a_strength_in_doubt_is_kept_only_on_a_plain_yes(answer, reads):
     held = table_of(planned(LAP + "The plates take 900 MPa in tension. " + FAILS, lap(*[entry | {"value": "900"} for entry in STRENGTHS])))
-    out = planned("Make the plates titanium, 110 GPa. " + FAILS + " " + answer, moduli(110), held, asked_back=(STILL_RIGHT, answer))
+    out = planned("Make the plates titanium, 110 GPa. " + FAILS + " " + answer, moduli(110), held, asked_back=(still(900), answer))
     if reads == "unread":
-        assert not out.ok and out.asking == STILL_RIGHT
+        assert not out.ok and out.asking == still(900)
     else:
         assert ("tension_strength" in table_of(out, held)["adherends"]["load_in"]) == (reads == "kept")
 
@@ -318,8 +322,8 @@ def test_a_strength_in_doubt_is_kept_only_on_a_plain_yes(answer, reads):
 def test_naming_the_old_material_too_does_not_keep_its_strength_unasked(words, answer):
     names = [said(f"adherends.{side}.name", "steel") for side in ("load_in", "load_out")]
     held = table_of(planned(LAP.replace("aluminium", "steel").replace("70 GPa", "205 GPa") + "The plates take 300 MPa in tension. " + FAILS, lap(*STRENGTHS, *names, Ei=(205, "GPa"), Eo=(205, "GPa"))))
-    out = planned(f"{words}{FAILS} {answer}".strip(), moduli(70), held, asked_back=(STILL_RIGHT, answer) if answer else None)
-    assert not out.ok and out.asking == STILL_RIGHT
+    out = planned(f"{words}{FAILS} {answer}".strip(), moduli(70), held, asked_back=(still(300), answer) if answer else None)
+    assert not out.ok and out.asking == still(300)
 
 
 def test_what_an_answer_denies_is_not_what_it_says():
@@ -333,12 +337,12 @@ def test_what_an_answer_denies_is_not_what_it_says():
 
 def test_words_after_the_question_are_no_answer_where_none_was_asked():
     held = table_of(planned(LAP + "The plates take 300 MPa in tension. " + FAILS, lap(*STRENGTHS)))
-    assert planned("Make the plates titanium, 110 GPa. " + FAILS + " It is no longer known.", moduli(110), held).asking.startswith("Is the tension strength given before")
+    assert planned("Make the plates titanium, 110 GPa. " + FAILS + " It is no longer known.", moduli(110), held).asking == still(300)
 
 
-def test_a_new_modulus_with_no_material_named_keeps_the_strength():
+def test_a_modulus_stated_again_is_another_material_and_asks():  # alloys of one metal are equally stiff
     held = table_of(planned(LAP + "The plates take 300 MPa in tension. " + FAILS, lap(*STRENGTHS)))
-    assert table_of(planned("Make their modulus 72 GPa. " + FAILS, moduli(72), held), held)["adherends"]["load_in"]["tension_strength"] == 300
+    assert planned("Make their modulus 72 GPa. " + FAILS, moduli(72), held).asking == still(300)
 
 
 STRIP = "It carries 30 kN on every 100 mm of width. Does it hold?"

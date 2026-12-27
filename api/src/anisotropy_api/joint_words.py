@@ -494,74 +494,6 @@ def whose_width(entries: list[dict[str, Any]], sentence: str, held: dict[str, An
     return entries
 
 
-# --------------------------------------------------------------------------------------------------------------- another material
-
-_MATERIAL = re.compile(r"\b(?:alumini?um|steel|titanium|magnesium|carbon|glass|graphite|boron|kevlar|aramid|inconel|invar|cfrp|gfrp)\b", re.I)
-
-
-_THE_REST = re.compile(r"\b(?:everything|anything|nothing|all)\s+else\b|\bno\s+other\b|\bthe\s+(?:rest|others)\b|\b(?:leave|keep|same|(?:not|n['’]t)\s+drop)\b[^.;?!]{0,20}\bstrengths?\b", re.I)  # the message itself says what becomes of the other values
-_RIGHT_STILL = re.compile(r"^(?:Is|Are) the .+ given before still right with the new modulus\?")
-_IT = r"(?:(?:it|they|that)(?:'s| is| are|'re) )?"
-_KEPT = re.compile(rf"yes(?:\W+(?:it is|they are))?|(?:yes\W+)?(?:{_IT}(?:still )?(?:right|correct|the same|unchanged)(?: with the new modulus)?|(?:leave|keep) (?:it|them|the strengths?)(?: as (?:it|they) (?:was|is|were|are))?|no change)")
-_GONE = re.compile(rf"no|not|nope|no\W+(?:it|they) (?:is not|isn't|are not|aren't)|(?:no\W+)?(?:{_IT}(?:not (?:still )?(?:right|known|correct)|no longer (?:known|right|correct)|unknown)(?: any ?more)?|(?:i )?(?:do not|don't) know(?: it| them)?|drop (?:it|them))")
-_OF_A_MATERIAL = ("tension_strength", "compression_strength", "shear_modulus", "transverse_shear_modulus", "thermal_expansion")
-
-
-def _of_the_old(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> dict[str, tuple[str, list[str]]]:
-    """For each adherend a change gives another modulus beside a material's name it does not have: that name, and the other values it holds that the change does
-    not state. They are the old material's where the name is of a new one, and not where it is this adherend's own."""
-    named, stated = {found.group() for found in _MATERIAL.finditer(sentence)}, {entry["path"]: entry for entry in entries}
-    out: dict[str, tuple[str, list[str]]] = {}
-    if whole or not named:
-        return out
-    for side in ("load_in", "load_out"):
-        row, new = (held.get("adherends") or {}).get(side) or {}, stated.get(f"adherends.{side}.modulus")
-        name = str(row.get("name") or "").lower().replace("aluminum", "aluminium")
-        left = [key for key in _OF_A_MATERIAL if key in row and f"adherends.{side}.{key}" not in stated]
-        if new and left and f"adherends.{side}.name" not in stated and (new_to_it := [word for word in sorted(named) if word.lower().replace("aluminum", "aluminium") not in name]):
-            out[side] = (new_to_it[0], left)  # "aluminium in place of the steel" names the old one as well
-    return out
-
-
-def _strength_told() -> str | None:
-    """What the engineer, asked whether a value given before is still right, has answered: "kept", "gone", or "unread" where the text is no such answer, so it is
-    asked again and the value is not used; None where it was not asked."""
-    if not (answer := answer_text(told(_RIGHT_STILL))):
-        return None
-    return "kept" if _KEPT.fullmatch(answer) else "gone" if _GONE.fullmatch(answer) else "unread"
-
-
-def material_unclear(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> tuple[str, str] | None:
-    """Why it is asked whether an adherend's strength is still its own, and the question; None where nothing is in doubt or the engineer has said."""
-    old, said = _of_the_old(entries, sentence, whole, held), _strength_told()
-    if not old or said in ("kept", "gone") or said is None and _THE_REST.search(sentence):
-        return None
-    kept = list(dict.fromkeys(key.replace("_", " ") for _, left in old.values() for key in left))
-    said = kept[0] if len(kept) == 1 else f"{', '.join(kept[:-1])} and {kept[-1]}"
-    return (f"the sentence names a material beside a new modulus, and the {said} held may be the old one's: state the new ones where it writes them, or ask",
-            f"{'Is' if len(kept) == 1 else 'Are'} the {said} given before still right with the new modulus? Answer \"yes\" to keep {'it' if len(kept) == 1 else 'them'}, \"no\" if no longer known, or give the new value.")
-
-
-def without_the_old(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> list[dict[str, Any]]:
-    """The entries with the new material's name, which drops the old one's values, only where the engineer, asked, has answered that they are not known any more."""
-    if _strength_told() != "gone":
-        return entries
-    return [*entries, *({"path": f"adherends.{side}.name", "value": name, "unit": None} for side, (name, _) in _of_the_old(entries, sentence, whole, held).items())]
-
-
-def kept_values(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> list[str]:
-    """What the step says of the values given before that stand on beside a new modulus: which, and of which material."""
-    if _strength_told() == "gone":
-        return []
-    unit = {"tension_strength": "stress", "compression_strength": "stress", "shear_modulus": "modulus", "transverse_shear_modulus": "modulus"}
-    system, out = UNIT_SYSTEMS[held.get("units", "mm-MPa")], []
-    for side, (name, left) in _of_the_old(entries, sentence, whole, held).items():
-        row = held["adherends"][side]
-        values = [f"{key.replace('_', ' ')} of {row[key]:g} {system[unit[key]][1]}" if key in unit else key.replace("_", " ") for key in left]
-        out.append(f"the {side.replace('_', '-')} adherend keeps the {' and the '.join(values)} given before, now for the {name.lower()}")
-    return out
-
-
 # ------------------------------------------------------------------------------------------------------------------ values few materials have
 
 _SOFT = re.compile(r"\b(?:foams?|balsa|cork|rubber\w*|elastomer\w*|honeycomb|cores?|polyurethane|polyethylene|LDPE|HDPE|PTFE|wood|gel)\b", re.I)
@@ -617,4 +549,4 @@ def unused(sentence: str, stated: list[Any], questions: list[str], table: dict[s
     return [*([opening[0]] if opening else []), *out]
 
 
-__all__ = ["NOT_USED", "PUSH_ASKED", "SENSE", "SENSE_ASKED", "answers_to", "bare_values", "kept_values", "material_unclear", "misread", "not_worked", "push_unstated", "pushed", "rare_values", "sense_told", "told", "units_asked", "unused", "whose_width", "without_the_old"]
+__all__ = ["NOT_USED", "PUSH_ASKED", "SENSE", "SENSE_ASKED", "answers_to", "bare_values", "misread", "not_worked", "push_unstated", "pushed", "rare_values", "sense_told", "told", "units_asked", "unused", "whose_width"]

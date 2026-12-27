@@ -288,11 +288,10 @@ def test_a_total_forces_unit_is_read_as_it_is_written(unit, newtons):
     assert jp.described(held(), [{**out.steps[0], "state": "planned"}])["applied"]["load"] == pytest.approx(newtons / 25, rel=1e-9)
 
 
-def test_a_change_that_names_an_adherend_without_what_it_is_made_of_is_refused():
+def test_a_change_that_names_an_adherend_without_what_it_is_made_of_asks_for_it():
     ask = "make the doubler a titanium doubler"
     out = checked(plan(step("describe", ask, stated=[said("adherends.load_out.name", "titanium doubler")], whole=False)), ask)
-    assert out.reasons == ["step 1: the load-out adherend is named, and its modulus is not stated: a new one states what it is made of, or "
-                           "the plan asks for it"]
+    assert not out.ok and out.ask_now and out.asking.startswith("The adherend the load leaves through's modulus of 70000 MPa was given for the material it had. What is it now?")
 
 
 YIELD_ASK = ("The paste holds 30 MPa until a plastic shear strain of 40 %. What is the elastic limit load, at what load does it fail, "
@@ -1840,7 +1839,7 @@ def test_a_joint_stated_in_inches_with_no_unit_system_named_is_answered_in_inche
     assert units(LAP_STATED, f"{LAP_WORDS} {asked}") == "mm-MPa"
     mixed = INCHES.replace("1.5 in", "38 mm")
     assert units([said("steps.1.length", "38", "mm") if entry["path"] == "steps.1.length" else entry for entry in INCHES_STATED], mixed) == "mm-MPa"
-    assert units([said("applied.load", "640", "lb/in")], INCHES, held(), whole=False) == held()["units"]  # a change keeps the joint's own
+    assert units([said("applied.load", "640", "lb/in")], "The pull is 640 lb/in. What is the largest shear stress?", held(), whole=False) == held()["units"]  # a change keeps the joint's own
 
 
 THROUGH = ("A 2.8 mm laminate has a 1.7 mm laminate bonded on each of its faces with 0.2 mm of a film of G 880 MPa. The laminates' transverse shear modulus is 4100 MPa. "
