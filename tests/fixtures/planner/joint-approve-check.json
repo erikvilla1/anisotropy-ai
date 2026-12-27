@@ -105,6 +105,11 @@
    "load_in": "glass laminate",
    "load_out": "aluminium doubler"
   },
+  "stiffness": {
+   "load_in": 50000.0,
+   "load_out": 98000.0,
+   "ratio": 1.96
+  },
   "length": 24.0,
   "divisions": 1,
   "axis": {
@@ -626,7 +631,23 @@
        "load_in_force": 0.0,
        "load_out_force": 150.0
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 75.0,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 75.0
+      },
+      "load_out": {
+       "value": 151.58386902819407,
+       "step": 1,
+       "x": 12.0,
+       "at": 12.0,
+       "full": 107.14285714285715
+      }
+     }
     },
     "elastic_limit_load": 199.81463615217476,
     "elastic_limit_total": null,
@@ -1146,7 +1167,23 @@
        "load_in_force": 0.0,
        "load_out_force": 199.81463615217476
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 99.90731807608739,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 99.90731807608739
+      },
+      "load_out": {
+       "value": 201.92450424271672,
+       "step": 1,
+       "x": 12.0,
+       "at": 12.0,
+       "full": 142.72474010869624
+      }
+     }
     },
     "equations": {
      "load": 150.0,

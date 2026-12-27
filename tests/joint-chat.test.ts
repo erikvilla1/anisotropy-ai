@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { askedOf, asksBondlineRatio, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
+import { askedOf, atThatLoad, asksBondlineRatio, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
 import { type JointTable, forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
@@ -810,4 +810,45 @@ test("a joint is never said to hold where bending, peel, a part or buckling is n
   assert.match(jointAnswer("limit", pushed, "What is the elastic limit load?").lines.at(-1)!, /whether it buckles first is not checked\./);
   assert.match(jointAnswer("failure", DUCTILE, "Does it hold when it is pushed?").lines[0], /buckling\./);
   assert.doesNotMatch(jointAnswer("failure", DUCTILE, "Does it hold?").lines.join(" "), /buckl/i);
+});
+
+test("each adherend's own stress, the bond's average and the stiffness ratio are answered in the form asked for (ADR-0184 amendment 46)", () => {
+  const read = (name: string): JointReport => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8")).report;
+  const lap = read("double-lap"), stepped = read("example-answer"), limit = read("example-limit"), doubler = read("doubler");
+  // the one named leads, and one that is stepped is more stressed where it is thin than past the bond
+  const own = stepped.adhesives[0].at_load!.adherend_stress!;
+  assert.match(jointAnswer("stress", lap, "What is the stress in the outer plates?").heading, /^100 MPa in each of the outer plates$/);
+  assert.match(jointAnswer("stress", stepped, "What is the largest stress in the right laminate?").heading, new RegExp(`^${shown(own.load_out.value)} MPa in the right laminate$`));
+  const over = jointAnswer("stress", stepped, "What is the stress in the right laminate over the cut?");
+  assert.match(over.heading, new RegExp(`^${shown(own.load_out.full!)} MPa in the right laminate$`));
+  assert.ok(own.load_out.full! < own.load_out.value && over.lines.some((l) => l.includes(`${shown(own.load_out.value)} MPa, largest at`) && l.includes("past the bond")));
+  assert.ok(over.lines.some((l) => /no bending in it/.test(l)), "what it leaves out is said");
+  // asked as the largest stress "in the laminates" it is the same answer, and no longer a refusal
+  assert.match(jointAnswer("peak", stepped, "what is the largest stress in the left laminate?").heading, /^[\d,.]+ MPa in the left laminate$/);
+  // the average over the bond leads where it is asked for; a doubler's bond has none
+  const state = lap.adhesives[0].at_load!;
+  const average = jointAnswer("average", lap, "What is the average shear stress in the glue?");
+  assert.equal(average.heading, `${shown(state.average!.shear)} MPa on average over the bond`);
+  assert.ok(average.lines[0].includes(`is ${shown(state.average!.times)} times it`));
+  assert.match(jointAnswer("average", doubler).lines[0], /averages to nothing/);
+  // the ratio both ways round
+  const ratio = jointAnswer("stiffness", doubler);
+  assert.match(ratio.heading, /^The doubler: E·t is 0\.6667 times that of the skin$/);
+  assert.ok(ratio.lines.some((l) => l.includes("1.5 times")));
+  // a stress asked for beside the load that brings the adhesive to its strength is given at that load
+  const both = jointAnswer("limit", limit, "What load, and what remote stress in the left laminate, keeps the glue within its strength?");
+  assert.match(both.lines[0], /^The adherends' average stress along the load past the bond, at its elastic limit, 386\.1 N\/mm: [\d,.]+ MPa in the left laminate/);
+  assert.ok(!jointAnswer("limit", limit, "What load brings the adhesive to its shear stress limit?").lines[0].startsWith("The adherends'"));
+  assert.ok(!jointAnswer("limit", limit, "What pull brings the glue to 35 MPa?").lines.some((l) => /Not compared/.test(l)), "the strength named is no load to compare");
+});
+
+test("a question at that load is answered at the load the question before it found (ADR-0184 amendment 46)", () => {
+  assert.equal(atThatLoad("What is the stress in the patch at that load?", ["limit"]), "What is the stress in the patch at that load? (at the elastic limit)");
+  assert.equal(atThatLoad("And the average stress at that load?", ["limit", "failure"]), "And the average stress at that load? (at the load it fails at)");
+  assert.equal(atThatLoad("What is the stress in the patch?", ["failure"]), "What is the stress in the patch?");
+  assert.equal(atThatLoad("What is the peak at that load?", ["peak"]), "What is the peak at that load?");
+  const ductile: JointReport = JSON.parse(readFileSync("tests/fixtures/joint/example-ductile.json", "utf8")).report;
+  const at = jointAnswer("stress", ductile, atThatLoad("What is the stress in the left laminate at that load?", ["failure"]));
+  assert.ok(at.lines[0].includes("at the load it fails at"));
+  assert.equal(at.heading, `${shown(ductile.adhesives[0].at_failure!.adherend_stress!.load_in.value)} MPa in the left laminate`);
 });

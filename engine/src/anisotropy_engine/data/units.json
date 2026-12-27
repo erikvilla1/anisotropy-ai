@@ -14,7 +14,8 @@
    "m",
    "cm",
    "mm",
-   "in"
+   "in",
+   "mil"
   ],
   "force_per_length": [
    "N/m",

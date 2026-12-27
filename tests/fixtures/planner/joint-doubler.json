@@ -281,6 +281,11 @@
      "load_out": "reinforcing strip"
     },
     "doubler": "load_out",
+    "stiffness": {
+     "load_in": 180000.0,
+     "load_out": 115200.0,
+     "ratio": 0.64
+    },
     "length": 90.0,
     "divisions": 1,
     "axis": {
@@ -780,7 +785,22 @@
          "load_in_force": 220.0,
          "load_out_force": 0.0
         }
-       ]
+       ],
+       "adherend_stress": {
+        "load_in": {
+         "value": 88.0,
+         "step": 1,
+         "x": 0.0,
+         "at": 0.0,
+         "full": 88.0
+        },
+        "load_out": {
+         "value": 53.65732274872521,
+         "step": 1,
+         "x": 45.0,
+         "at": 45.0
+        }
+       }
       },
       "elastic_limit_load": null,
       "elastic_limit_total": null,

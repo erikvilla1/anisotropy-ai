@@ -69,6 +69,11 @@
    "load_out": "right laminate"
   },
   "loading": "load",
+  "stiffness": {
+   "load_in": 180000.0,
+   "load_out": 90000.0,
+   "ratio": 0.5
+  },
   "length": 32.0,
   "divisions": 1,
   "axis": {
@@ -772,7 +777,23 @@
        "load_in_force": 0.0,
        "load_out_force": 250.0
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 217.60173644053913,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 125.0
+      },
+      "load_out": {
+       "value": 125.0,
+       "step": 4,
+       "x": 32.0,
+       "at": 32.0,
+       "full": 125.0
+      }
+     }
     },
     "elastic_limit_load": 258.53388499604387,
     "elastic_limit_total": null,
@@ -1474,7 +1495,23 @@
        "load_in_force": 0.0,
        "load_out_force": 258.53388499604387
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 225.0296892154311,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 129.2669424980219
+      },
+      "load_out": {
+       "value": 129.2669424980219,
+       "step": 4,
+       "x": 32.0,
+       "at": 32.0,
+       "full": 129.2669424980219
+      }
+     }
     },
     "interaction": {
      "alone": {

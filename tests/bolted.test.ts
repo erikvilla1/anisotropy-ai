@@ -391,3 +391,19 @@ test("a size found from the load is said first, with what decides it and the siz
   assert.deepEqual(boltedSizeView(size({ assumptions: ["No width is stated, so every load is a total force and the net section is not worked.", "The bolts in one row share its load equally."] }), report)!.rest,
     ["No width is stated, so every load is a total force and the net section is not worked."]);
 });
+
+test("margins and what one bolt carries are answered in the form asked for, with a factor on the load counted (ADR-0236 amendment 8)", () => {
+  const report = LOADS.report!, first = [...report.checks].filter((c) => typeof c.margin === "number").sort((a, b) => a.margin! - b.margin!)[0];
+  assert.ok(first && report.at!.what === "applied", "the fixture states a load");
+  const plain = boltedSaid("margins", report, LOADS.bolted, "What are the reserve factors?");
+  assert.ok(plain.lead.startsWith("The lowest reserve factor is ") && plain.lead.includes(first.words));
+  const shownAs = (value: number) => value.toLocaleString("en-US", { maximumSignificantDigits: 4 });
+  assert.ok(plain.lead.includes(shownAs(first.margin! + 1)));
+  const factored = boltedSaid("margins", { ...report, factor: 1.5 }, LOADS.bolted, "What are the margins?");
+  assert.ok(factored.lead.includes(shownAs((first.margin! + 1) / 1.5)) && factored.second!.includes("with the factor of 1.5 on it"));
+  assert.equal(plain.rest.filter((l) => /: reserve factor /.test(l)).length, report.checks.length, "a line for every way of failing");
+  const each = boltedSaid("per_bolt", report, LOADS.bolted, "What does one bolt carry?"), least = Math.min(...report.checks.flatMap((c) => (typeof c.bolt === "number" ? [c.bolt] : [])));
+  assert.ok(each.lead.startsWith(`One bolt carries ${shownAs(least)} `), each.lead);
+  assert.equal(asksOf("margins"), "margins");
+  assert.equal(asksOf("per_bolt"), "per_bolt");
+});

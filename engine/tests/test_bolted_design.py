@@ -4,7 +4,7 @@ rules kept, the strongest or the lightest chosen, and nothing made up that nobod
 import pytest
 
 from anisotropy_engine.bolted import Bolted, MissingValues, bolted_report, describe_bolted
-from anisotropy_engine.bolted_design import design_bolted, design_limits, improve_bolted
+from anisotropy_engine.bolted_design import design_bolted, design_limits, improve_bolted, size_bolted
 from anisotropy_engine.improve import ranked
 
 from test_bolted import four_rows, one_row, stated
@@ -139,3 +139,13 @@ def test_a_design_carries_a_total_force_wherever_it_is_told():
     assert design_limits([stated("design.force", 10, "kip")], "US") == {"force": pytest.approx(10000)}
     with pytest.raises(ValueError, match="with its unit"):
         design_limits([stated("design.force", 10)], "mm-MPa")
+
+
+def test_a_size_and_a_layout_are_found_for_the_load_times_its_factor():
+    """A factor on the load (amendment 8): what is found carries the load times it, as if that load had been stated."""
+    joint = lap(rows=[{"bolts": 2}], applied={"force": 30000.0, "factor": 1.5}, layout={"width": 140.0, "edge_distance": 30.0})
+    size, plain = size_bolted(joint, "rows.all.bolts"), size_bolted(joint | {"applied": {"force": 45000.0}}, "rows.all.bolts")
+    assert size["value"] == plain["value"] == 3 and size["factor"] == 1.5 and "factor" not in plain
+    asked = design_bolted(lap(applied={"force": 30000.0, "factor": 1.5}))
+    assert asked["chosen"]["bolts"] == design_bolted(lap(applied={"force": 45000.0}))["chosen"]["bolts"]
+    assert asked["need"]["factor"] == 1.5 and asked["need"]["force"] == pytest.approx(30000)

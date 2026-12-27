@@ -62,7 +62,7 @@ UNIT_SYSTEMS = {
 UNITS: dict[str, tuple[str, float]] = {
     "Pa": ("pressure", 1.0), "kPa": ("pressure", 1e3), "MPa": ("pressure", 1e6), "GPa": ("pressure", 1e9),
     "psi": ("pressure", PSI), "ksi": ("pressure", 1e3 * PSI), "Msi": ("pressure", 1e6 * PSI),
-    "m": ("length", 1.0), "cm": ("length", 1e-2), "mm": ("length", 1e-3), "in": ("length", INCH),
+    "m": ("length", 1.0), "cm": ("length", 1e-2), "mm": ("length", 1e-3), "in": ("length", INCH), "mil": ("length", 1e-3 * INCH),
     "N/m": ("force_per_length", 1.0), "N/mm": ("force_per_length", 1e3), "kN/m": ("force_per_length", 1e3),
     "kN/mm": ("force_per_length", 1e6), "lb/in": ("force_per_length", LBF / INCH), "kip/in": ("force_per_length", 1e3 * LBF / INCH),
     "N*m/m": ("moment_per_length", 1.0), "N*mm/mm": ("moment_per_length", 1.0), "kN*m/m": ("moment_per_length", 1e3),

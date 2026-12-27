@@ -424,6 +424,7 @@
     "words": "bearing in the carbon/epoxy bar",
     "load": 1093.3333333333333,
     "strength": 820.0,
+    "bolt": 45920.0,
     "on_half": 546.6666666666666
    },
    "checks": [
@@ -434,6 +435,7 @@
      "words": "bearing in the carbon/epoxy bar",
      "load": 1093.3333333333333,
      "strength": 820.0,
+     "bolt": 45920.0,
      "on_half": 546.6666666666666
     },
     {
@@ -463,6 +465,7 @@
      "words": "shear of the bolts",
      "load": 1651.5801378872052,
      "strength": 690.0,
+     "bolt": 69366.36579126262,
      "on_half": 825.7900689436026
     },
     {
@@ -472,6 +475,7 @@
      "words": "bearing in the steel cover plates",
      "load": 1714.2857142857142,
      "strength": 900.0,
+     "bolt": 72000.0,
      "on_half": 857.1428571428571
     }
    ],
@@ -601,6 +605,7 @@
        "words": "bearing in the carbon/epoxy bar",
        "load": 820.0,
        "strength": 820.0,
+       "bolt": 34440.0,
        "on_half": 410.0
       },
       "shares": [
@@ -634,6 +639,7 @@
        "words": "bearing in the carbon/epoxy bar",
        "load": 1093.3333333333333,
        "strength": 820.0,
+       "bolt": 45920.0,
        "on_half": 546.6666666666666
       },
       "shares": [

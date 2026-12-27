@@ -194,6 +194,11 @@
    "load_in": "carbon panel",
    "load_out": "steel strap"
   },
+  "stiffness": {
+   "load_in": 900000.0,
+   "load_out": 3480000.0,
+   "ratio": 3.8666666666666667
+  },
   "length": 1.2,
   "divisions": 1,
   "axis": {
@@ -734,7 +739,23 @@
        "load_in_force": -3.323743093486786e-13,
        "load_out_force": 2500.0000000000005
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 20.833333333333336,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 20.833333333333336
+      },
+      "load_out": {
+       "value": 37.67240206921354,
+       "step": 1,
+       "x": 0.4,
+       "at": 0.4,
+       "full": 20.833333333333336
+      }
+     }
     },
     "elastic_limit_load": 1967.936439804875,
     "elastic_limit_total": null,
@@ -1273,7 +1294,23 @@
        "load_in_force": -3.323743093486786e-13,
        "load_out_force": 1967.9364398048754
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 16.399470331707292,
+       "step": 1,
+       "x": 0.0,
+       "at": 0.0,
+       "full": 16.399470331707292
+      },
+      "load_out": {
+       "value": 29.654757122794354,
+       "step": 1,
+       "x": 0.4,
+       "at": 0.4,
+       "full": 16.399470331707292
+      }
+     }
     },
     "equations": {
      "load": 2500.0,

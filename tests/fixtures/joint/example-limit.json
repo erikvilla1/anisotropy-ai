@@ -55,6 +55,11 @@
    "load_in": "left laminate",
    "load_out": "right laminate"
   },
+  "stiffness": {
+   "load_in": 120000.0,
+   "load_out": 120000.0,
+   "ratio": 1.0
+  },
   "length": 32.0,
   "divisions": 1,
   "axis": {
@@ -762,7 +767,23 @@
        "load_in_force": 0.0,
        "load_out_force": 386.1251027484589
       }
-     ]
+     ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 222.9614479778436,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 193.06255137422946
+      },
+      "load_out": {
+       "value": 222.96144797784362,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 193.06255137422946
+      }
+     }
     },
     "equations": {
      "load": 386.1251027484589,

@@ -331,7 +331,7 @@ class Joint:
 
         applied = data.get("applied")
         applied = None if applied is None else _table(applied, "The applied load", set(APPLIED_KEYS), set())
-        if applied is not None and "load" not in applied and "shear" not in applied:
+        if applied is not None and not applied:
             raise ValueError("The applied load is missing: load")
         along = None if applied is None or "load" not in applied else si(applied["load"], "N", "The load", False)
         shear = None if applied is None or "shear" not in applied else si(applied["shear"], "N", "The shear load", False)
@@ -687,7 +687,7 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
     stress at the stations, each adherend's force at every step boundary, the load each step's adhesive passes from the load-in
     adherend to the load-out one (`step_loads`), with the average shear stress that is and the length the bond hands load across over
     (`transfer_length`, 1/lambda of its shear lag), the shear stress and both forces at each place asked for (`places`), and the shear
-    stress and both forces at `_curve_parts` equal parts of every step (`curve`), for drawing them; the stations and the places are what is reported.
+    stress and both forces at `_curve_parts` equal parts of every step (`curve`), for drawing them; the stations and the places are what is reported. `adherend_stress` is each adherend's largest average stress along the load (`_carried_stress`).
     Every place but the curve's carries `at`, its position on the engineer's axis (`position`, amendment 12), beside `x` from the start."""
     force, stress, length = system["N"][0], system["stress"][0], system["length"][0]
     starts = lap.starts
@@ -695,13 +695,14 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
     at = lambda x_m: _tidy((x_m if position is None else position(x_m)) / length)  # noqa: E731
     stations = _along(lap, scale, divisions, length, stress, at)
     load = lap.load_n_per_m * scale
-    curve = []
+    forces = [float(out) * scale for out in lap.forces]
+    curve, carried = [], [(k, float(starts[k + end]), load - forces[k + end], forces[k + end]) for k in range(len(lap.steps)) for end in (0, 1)]
     for place in _along(lap, scale, _curve_parts(lap), length, stress):
         k = place["step"] - 1
         out = lap.outer_force(k, lap.steps[k].length_m * (place["fraction"] - 0.5)) * scale
         curve.append({"x": place["x"], "shear": place["shear"], "load_in_force": (load - out) / force, "load_out_force": out / force})
-    boundaries = [{"x": float(starts[k]) / length, "at": at(float(starts[k])), "load_in_force": (load - float(out) * scale) / force, "load_out_force": float(out) * scale / force}
-                  for k, out in enumerate(lap.forces)]
+        carried.append((k, place["x"] * length, load - out, out))
+    boundaries = [{"x": float(starts[k]) / length, "at": at(float(starts[k])), "load_in_force": (load - out) / force, "load_out_force": out / force} for k, out in enumerate(forces)]
     step_loads = [{"step": k + 1, "load": (passed := float(lap.forces[k + 1] - lap.forces[k]) * scale) / force, "average_shear": passed / part.length_m / stress,
                    "transfer_length": 1 / step_constants(part, lap.adhesive, load)[0] / length} for k, part in enumerate(lap.steps)]
     asked = []
@@ -717,13 +718,30 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
         # `step_loads`, which are what a lap hands on: over a doubler's step the bond passes load in and back out
         most, k, local = taken_load(lap)
         x = float(starts[k] + lap.steps[k].length_m / 2 + local)
-        taken = {"doubler_load": {"load": most * scale / force, "step": k + 1, "x": _tidy(x / length), "at": at(x)},
+        taken = {"doubler_load": {"load": float(most) * scale / force, "step": k + 1, "x": _tidy(x / length), "at": at(x)},
                  "transfer_lengths": [row["transfer_length"] for row in step_loads]}
+        carried.append((k, x, load - float(most) * scale, float(most) * scale))
     if not taken and load:  # the load over the whole bond, and how many times that the largest is
         average = abs(load) / float(starts[-1])
         taken = {"average": {"shear": average / stress, "times": abs(value * scale) / average}}
     return {"load": load / force, **taken, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end, "x": peak_x / length, "at": at(peak_x)},
-            "stations": stations, "boundaries": boundaries, **({} if "doubler_load" in taken else {"step_loads": step_loads}), "places": asked, "curve": curve}
+            "stations": stations, "boundaries": boundaries, **({} if "doubler_load" in taken else {"step_loads": step_loads}), "places": asked, "curve": curve,
+            "adherend_stress": _carried_stress(lap, carried, stress, length, at)}
+
+
+def _carried_stress(lap: StepLap, carried: list[tuple[int, float, float, float]], stress: float, length: float, at) -> dict:
+    """Each adherend's largest average stress along the load: its force for each unit of width over its thickness in the step the force is in, among `carried`
+    (the step, the place along the joint, the load-in adherend's force and the load-out one's), the first place where several are alike. `full` is the stress where it carries the whole
+    load at its own full end, past the bond: a patch's over the cut, a sheet's away from it. A doubler has none."""
+    out = {}
+    for side, own, thickness in (("load_in", 2, "inner_thickness_m"), ("load_out", 3, "outer_thickness_m")):
+        rows = [(row[own] / getattr(lap.steps[row[0]], thickness), row) for row in carried]
+        most = max(abs(value) for value, _ in rows)
+        value, row = next((value, row) for value, row in rows if abs(value) >= most * (1 - 1e-9))
+        out[side] = {"value": float(value) / stress, "step": row[0] + 1, "x": _tidy(row[1] / length), "at": at(row[1])}
+        if side == "load_in" or lap.steps[-1].end_share:
+            out[side]["full"] = float(rows[0 if side == "load_in" else 2 * len(lap.steps) - 1][0]) / stress
+    return out
 
 
 def _strained(lap: StepLap | YieldingLap, scale: float, system: dict, position) -> dict:
@@ -1091,6 +1109,14 @@ def _breaks(joint: Joint, adhesive: Adhesive, yields: bool, limit: float | None,
     return out | {"adherends": rows}
 
 
+def _stiffness(joint: Joint, system: dict) -> dict:
+    """Each adherend's stiffness along the load for each unit of width, E t, where it carries the whole load, in the joint's unit of load: of a double lap both outer
+    ones together. With the load-out one's over the load-in one's (`ratio`), as a repair's patch is held against its panel."""
+    first, last = joint.steps[0], joint.steps[-1]
+    load_in, load_out = first.inner_modulus_pa * first.inner_thickness_m, last.outer_modulus_pa * last.outer_thickness_m
+    return {"load_in": load_in / system["N"][0], "load_out": load_out / system["N"][0], "ratio": load_out / load_in}
+
+
 def joint_report(joint: Joint) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
@@ -1175,13 +1201,14 @@ def joint_report(joint: Joint) -> dict:
         **({} if joint.sheared is None else {"loading": joint.loading}),
         # the temperature change, with the two temperatures where they are stated (amendment 24)
         **({} if joint.change_k is None else {"temperature": {"change": _tidy(joint.change_k / system["delta_T"][0]), "unit": system["delta_T"][1], **joint.temperatures}}),
+        **({} if joint.loading != "load" else {"stiffness": _stiffness(joint, system)}),
         "length": sum(step.length_m for step in joint.steps) / length,
         "divisions": joint.divisions,
         # the end the positions (`at`) are measured from, and the position written there (amendment 12)
         "axis": {"from": joint.axis_from, "offset": _tidy(joint.axis_offset_m / length)},
         # with the width the load acts on stated: the width, the unit of a total force on it and the load stated as that total
         "width": None if joint.width_m is None else joint.width_m / length,
-        "total": None if joint.width_m is None else {"unit": TOTAL_FORCE[system["N"][1]][1], "load": (joint.load_n_per_m or 0.0) * joint.width_m / total},
+        "total": None if joint.width_m is None else {"unit": TOTAL_FORCE[system["N"][1]][1], "load": None if joint.load_n_per_m is None else joint.load_n_per_m * joint.width_m / total},
         "adhesives": answers,
     }
 
@@ -1368,7 +1395,7 @@ def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
     where only the other is stated, and taken off by a value of 0 (amendment 22). The load along the joint is a load per unit width; or a total force with the width it
     acts on, which is divided out here, so a load given as a force on a width is never worked out by whoever reads the sentence. The
     width is kept beside the load, so the answer can give each load as a total on it too. A width alone is the width of the load the
-    joint holds; a load per unit width stated anew with no width leaves no width beside it."""
+    joint holds, or, where it holds none, of the loads that are found; a load per unit width stated anew with no width leaves no width beside it."""
     held = held if isinstance(held, dict) else {}
     shear = _value(stated["shear"], "N", units, "The shear load") if "shear" in stated else held.get("shear")
     beside = {"shear": shear} if shear else {}
@@ -1387,9 +1414,7 @@ def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
     kept = {} if held.get("load") is None else {"load": held["load"]}
     if width is None:
         return kept | ({"width": held["width"]} if kept and "width" in held else {}) | (beside or ({} if kept else {"shear": 0.0}))
-    if not kept and not beside:
-        raise ValueError("The width the load acts on is stated with the load: a load per unit width, or a total force")
-    return kept | {"width": width} | beside
+    return kept | {"width": width} | beside  # with no load stated it is the width the loads found are given as totals on
 
 
 class MissingValues(ValueError):
@@ -1433,7 +1458,7 @@ def joint_missing(table: dict) -> list[str]:
                 ply = [] if "library" in stated else [key for key in ("ply_thickness", *PLY_ELASTIC) if key not in stated]
                 out += [f"{what} of {words}" for what in
                         [*([] if "layup" in stated else ["the layup"]), *(f"the {PLY_WORDS.get(key, 'ply thickness')}" for key in ply)]]
-            elif along and "modulus" not in stated and not (not applied and "shear_modulus" in stated):
+            elif along and "modulus" not in stated and not (not {"load", "shear"} & set(applied) and "shear_modulus" in stated):
                 out.append(f"the modulus of {words}")
             if sheared and "shear_modulus" not in stated:
                 out.append(f"the in-plane shear modulus of {words}")
@@ -1881,7 +1906,7 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
                                       f"{width.split(' (')[0]} ({applied['load']:.6g} {system['N'][1]}{f' on {held}' if other else ''})"]
             else:
                 on = f" on a width of {width}" if width else ""
-                rows[("applied",)] = [f"the load {said(applied.get('load', 0.0), 'N', typed['load'])}{on}" if "load" in typed else f"the load{on}"]
+                rows[("applied",)] = [f"the load {said(applied.get('load', 0.0), 'N', typed['load'])}{on}" if "load" in typed else f"the load{on}" if "load" in applied else f"a width of {width}, for each load as a total on it"]
         elif name == "held":
             which, share = key.removesuffix("_share"), key.endswith("_share")
             row = [r for r in table["held"] if key in r]

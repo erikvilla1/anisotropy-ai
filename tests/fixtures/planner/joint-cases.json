@@ -353,6 +353,11 @@
      "load_in": null,
      "load_out": null
     },
+    "stiffness": {
+     "load_in": 350000.0,
+     "load_out": 350000.0,
+     "ratio": 1.0
+    },
     "length": 30.0,
     "divisions": 1,
     "axis": {
@@ -859,7 +864,23 @@
          "load_in_force": 0.0,
          "load_out_force": 392.66339124350884
         }
-       ]
+       ],
+       "adherend_stress": {
+        "load_in": {
+         "value": 78.53267824870177,
+         "step": 1,
+         "x": 0.0,
+         "at": 0.0,
+         "full": 78.53267824870177
+        },
+        "load_out": {
+         "value": 78.53267824870177,
+         "step": 1,
+         "x": 30.0,
+         "at": 30.0,
+         "full": 78.53267824870177
+        }
+       }
       },
       "equations": {
        "load": 392.66339124350884,
@@ -4595,6 +4616,11 @@
      "load_in": "titanium plate",
      "load_out": "carbon laminate"
     },
+    "stiffness": {
+     "load_in": 440000.0,
+     "load_out": 260000.0,
+     "ratio": 0.5909090909090909
+    },
     "length": 36.0,
     "divisions": 1,
     "axis": {
@@ -5140,6 +5166,22 @@
          "load_out_force": 523.827358893948
         }
        ],
+       "adherend_stress": {
+        "load_in": {
+         "value": 231.91992724542214,
+         "step": 3,
+         "x": 24.0,
+         "at": 24.0,
+         "full": 130.956839723487
+        },
+        "load_out": {
+         "value": 130.956839723487,
+         "step": 3,
+         "x": 36.0,
+         "at": 36.0,
+         "full": 130.956839723487
+        }
+       },
        "peak_strain": {
         "value": 0.06333333333333334,
         "step": 3,
@@ -5770,6 +5812,22 @@
          "load_out_force": 1345.9006326238243
         }
        ],
+       "adherend_stress": {
+        "load_in": {
+         "value": 456.0000000000002,
+         "step": 3,
+         "x": 24.0,
+         "at": 24.0,
+         "full": 336.47515815595614
+        },
+        "load_out": {
+         "value": 433.9006326238245,
+         "step": 1,
+         "x": 12.0,
+         "at": 12.0,
+         "full": 336.47515815595614
+        }
+       },
        "peak_strain": {
         "value": 0.4633333333333333,
         "step": 3,
@@ -6413,6 +6471,22 @@
           "load_out_force": 1030.6504338119403
          }
         ],
+        "adherend_stress": {
+         "load_in": {
+          "value": 444.0076216751338,
+          "step": 3,
+          "x": 24.0,
+          "at": 24.0,
+          "full": 257.66260845298507
+         },
+         "load_out": {
+          "value": 257.66260845298507,
+          "step": 3,
+          "x": 36.0,
+          "at": 36.0,
+          "full": 257.66260845298507
+         }
+        },
         "peak_strain": {
          "value": 0.1633333333333333,
          "step": 3,

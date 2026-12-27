@@ -173,7 +173,7 @@ def test_a_factor_of_safety_is_not_put_into_the_load():
     """The page judges the answer with the factor; the load stays the one stated (the paid check of 2026-12-27, in numbers of our own)."""
     ask = FACTORED.format(", with a safety factor of 1.6")
     times = checked(ask, [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN", "")])
-    assert len(times.reasons) == 1 and "leave the factor out" in times.reasons[0]
+    assert len(times.reasons) == 1 and "and the factor under applied.factor" in times.reasons[0]
     plain = checked(ask, [*LAPPED, said("rows.all.bolt_load", "6", "kN")])
     assert plain.reasons == [] and [p["reason"] for p in plain.unread] == [NOT_USED] and "safety factor of 1.6" in plain.unread[0]["quote"]
 
@@ -218,3 +218,13 @@ def test_a_request_of_several_stages_finds_a_quote_in_either_form():
     """The bolted joint's plan quotes "0.25 in bolts" for the "1/4-20 bolts" the request wrote: the size is not listed as dropped."""
     assert account.not_placed("One row of 1/4-20 bolts, 1 in apart", ["One row of 0.25 in bolts, 1 in apart"]) == []
     assert account.not_placed("One row of 1/4-20 bolts, 1 in apart", ["One row of 1/4-20 bolts"]) == ["1 in"]
+
+
+def test_a_factor_stated_on_the_load_is_the_joints_and_is_not_put_in_twice():
+    """Amendment 8: the factor has a path of its own, a plan that states it leaves no words unread, and one that also works it into the load is refused."""
+    ask = FACTORED.format(", with a safety factor of 1.6")
+    told = checked(ask, [*LAPPED, said("rows.all.bolt_load", "6", "kN"), said("applied.factor", "1.6")], "margins")
+    assert told.ok, told.reasons
+    assert told.steps[0]["change"]["stated"][-1] == {"path": "applied.factor", "value": 1.6, "unit": None}
+    twice = checked(ask, [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN"), said("applied.factor", "1.6")], "margins")
+    assert not twice.ok

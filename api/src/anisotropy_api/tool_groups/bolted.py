@@ -27,12 +27,13 @@ TOOLS: tuple[Tool, ...] = (
                           "beside a number, or an empty string. A length written in bolt diameters (5d, 4D, W/D = 5) has that number and the unit D",
                 "whole": "true when the sentence states a joint of its own, so that nothing of the joint as it stands is kept; false for a change to the joint as it stands"}),
     Tool(group="bolted", name="answer", kind="reads", fits=FITS, doors=PLANNER,
-         words=("Answer a question about the result, after the description: the load the joint fails at, what fails first and where; the load for each way of failing; the "
+         words=("Answer a question about the result, after the description: the load the joint fails at, what fails first and where; the load for each way of failing, and its reserve factor or margin; what one bolt can carry; the "
                 "load on each bolt; the stresses in a plate at its holes; the layout beside the design rules; the bolts' stiffness and how far the plates move; and what the "
                 "calculation assumes and leaves out."),
          takes={"question": "the engineer's question about the result, in one short sentence",
                 "asks": "what the question asks for: failure (the load it fails at, how it fails, what fails first, its strength or margin); modes (the load for each way of "
-                        "failing); bolts (the load or share each bolt or row carries, and which carries most); stress (the largest or each net section stress, the bearing stress, "
+                        "failing); margins (the reserve factor, strength over stress or margin of safety of more than one way of failing, or the lowest of them and which it is, at the load stated); "
+                        "per_bolt (the allowable of one bolt, what it can carry in shear and in bearing); bolts (the load or share each bolt or row carries, and which carries most); stress (the largest or each net section stress, the bearing stress, "
                         "or the load a plate carries past a row); rules (edge distance, spacing and the other design rules); movement (the bolts' stiffness, the plates' stiffness "
                         "between rows, the joint's stiffness matrix, displacements: one answer gives them all); outside (what is assumed or left out); whole (the result as a whole)"}),
     Tool(group="bolted", name="compare", kind="reads", fits=FITS, doors=PLANNER,

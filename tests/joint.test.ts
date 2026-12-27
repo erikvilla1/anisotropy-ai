@@ -78,9 +78,12 @@ test("with the width the load acts on stated, the loads are also said as totals 
   assert.equal(jointTotals(noStrength), "On the 40 mm width: 10,000 N applied");
   const limit = jointAnswer("limit", wide, "is it still elastic at this load?");
   assert.ok(limit.kind === "answer" && limit.lines.includes("On the 40 mm width: 10,000 N applied; the elastic limit is 11,600 N."));
-  // a width is the load's: with the load cleared none is kept, so the joint can still be worked
+  // the load cleared leaves the width, on which the loads that are found are then said (amendment 46)
   const kept = withValue(withValue(EXAMPLE_JOINT, "applied.width", 40), "applied.load", undefined);
-  assert.equal(kept.applied, undefined);
+  assert.deepEqual(kept.applied, { width: 40 });
+  assert.equal(withValue(kept, "applied.width", undefined).applied, undefined);
+  assert.equal(jointTotals({ ...wide, total: { unit: "N", load: null } }), "On the 40 mm width: the elastic limit is 11,600 N");
+  assert.equal(jointTotals({ ...noStrength, total: { unit: "N", load: null } }), null);
 });
 
 test("the headline names the adhesive that reaches its limit first and says where the load stands beside it", () => {

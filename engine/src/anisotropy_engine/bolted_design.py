@@ -159,6 +159,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
     if path == "layout.pitch" and loads.get("force") and "strip" not in loads and "width" not in (data.get("layout") or {}):  # the whole force is on the bolts there are: the wider the strip of each, the better
         sense = "least"
     assumed = path == "rows.all.bolts" and not data.get("rows")
+    factor = loads.get("factor", 1.0)  # the size is for the load times it
     base = describe_bolted(data, [{"path": "rows.count", "value": 1, "unit": None}]) if assumed else copy.deepcopy(data)
     also = also or (NEW_HOLES if path == "bolt.diameter" and (base.get("bolt") or {}).get("holes") != "kept" else [])
     if path == "rows.count" and base.get("rows"):
@@ -174,7 +175,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
     refused: list[str] = []
 
     def carries(value: float) -> float | None:
-        """The failure load over the load asked for, or None where the joint cannot be made so."""
+        """The failure load over the load asked for, with the factor it has to keep, or None where the joint cannot be made so."""
         try:
             report = at(value)[1]
         except MissingValues:
@@ -184,7 +185,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
             return None
         if report["failure"] is None:
             raise MissingValues("A size needs a strength", report["asks"])
-        return report["failure"]["margin"] + 1
+        return (report["failure"]["margin"] + 1) / factor
 
     values = list(range(1, _COUNTS[path] + 1)) if count else [value / length for value in _TRIED]
     found = {value: carries(value) for value in values}
@@ -196,7 +197,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         best = max(worked, key=lambda value: found[value])
         report = at(best)[1]
         most, load_unit = in_all(data, report)
-        raise ValueError(f"No value carries that load: the most it reaches is {most:.4g} {load_unit}, by {report['failure']['words']}")
+        raise ValueError(f"No value carries that load{'' if factor == 1 else f' times the factor of {factor:g}'}: the most it reaches is {most:.4g} {load_unit}, by {report['failure']['words']}")
 
     def edge(fails: float, passing: float) -> float:
         """The size between one that fails and one that carries the load at which it just carries it."""
@@ -234,7 +235,9 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         out["holes"] = report["holes"]
         if also == NEW_HOLES and table["bolt"]["hole_other"] >= pick:
             old = bolted_report(Bolted(describe_bolted(base, [{"path": path, "value": pick, "unit": None}, {"path": "bolt.holes", "value": "kept", "unit": None}])))
-            out["in_old"] = {"hole": table["bolt"]["hole_other"], "load": in_all(data, old)[0], "enough": old["failure"]["margin"] >= -1e-9}
+            out["in_old"] = {"hole": table["bolt"]["hole_other"], "load": in_all(data, old)[0], "enough": (old["failure"]["margin"] + 1) / factor >= 1 - 1e-9}
+    if factor != 1:
+        out["factor"] = factor
     if until is not None:
         out["until"] = until
     if report.get("one_line"):
@@ -255,7 +258,7 @@ def _whole(data: dict, over: float, least: int) -> int | None:
             report = bolted_report(Bolted(data | {"layout": layout, "rows": [{**row, "bolts": bolts} for row in data["rows"]]}))
         except ValueError:  # the holes meet, and more of them would too
             return None
-        if report["failure"]["margin"] >= -1e-9:
+        if (report["failure"]["margin"] + 1) / (data["applied"].get("factor") or 1.0) >= 1 - 1e-9:
             return bolts
     return None
 
@@ -393,7 +396,8 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
         need = total * FORCES[UNIT_SYSTEMS[table["units"]]["N"][1]][0] / (width * length) / UNIT_SYSTEMS[table["units"]]["N"][0]
     elif need is None and kept[0]["report"]["at"] and {"load", "force"} & set(table.get("applied") or {}):  # a load told with the joint, and not again as the design's
         need, total = kept[0]["report"]["at"]["load"], table["applied"].get("force")
-    carries = [one for one in kept if need is not None and one["load"] >= need]
+    factor = (table.get("applied") or {}).get("factor", 1.0)
+    carries = [one for one in kept if need is not None and one["load"] >= need * factor]
 
     def pick(among: list[dict]) -> dict:
         top = max(one["load"] for one in among)
@@ -414,6 +418,6 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     # why no more rows: the same patch with a row more
     more = next((one for one in found if one["rows"] == chosen["rows"] + 1 and all(one[key] == chosen[key] for key in ("option", "across", "thickness"))), None)
     return {"table": chosen["table"], "report": chosen["report"], "chosen": line(chosen), "options": [line(one) for one in sorted(best, key=lambda one: (-one["load"], one["bolts"], one["area"]))], "worked": worked,
-            "need": None if need is None else {"load": need, "met": chosen["load"] >= need, "any": bool(carries), **({} if total is None else {"force": total})}, "aim": aim,
+            "need": None if need is None else {"load": need, "met": chosen["load"] >= need * factor, "any": bool(carries), **({} if factor == 1 else {"factor": factor}), **({} if total is None else {"force": total})}, "aim": aim,
             "taken": said, "longest": limits.get("longest"), "width": width, "row_more": None if more is None else more["load"],
             "layout": [{"words": rule["words"], "value": rule["value"], "limit": rule["limit"]} for rule in chosen["report"]["rules"] if rule["rule"] != "bolt_diameter"]}

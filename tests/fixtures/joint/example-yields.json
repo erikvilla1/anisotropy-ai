@@ -59,6 +59,11 @@
    "load_in": "left laminate",
    "load_out": "right laminate"
   },
+  "stiffness": {
+   "load_in": 120000.0,
+   "load_out": 120000.0,
+   "ratio": 1.0
+  },
   "length": 32.0,
   "divisions": 1,
   "axis": {
@@ -763,6 +768,22 @@
        "load_out_force": 699.9999999998903
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 401.72139280286814,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 349.9999999999187
+      },
+      "load_out": {
+       "value": 401.7213928026988,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 349.9999999999187
+      }
+     },
      "peak_strain": {
       "value": 0.10834334419373447,
       "step": 1,
@@ -1588,6 +1609,22 @@
        "load_out_force": 386.12510274845886
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 222.96144797784348,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 193.06255137422943
+      },
+      "load_out": {
+       "value": 222.9614479778436,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 193.06255137422943
+      }
+     },
      "peak_strain": {
       "value": 0.05,
       "step": 1,
@@ -2410,6 +2447,22 @@
        "load_out_force": 909.3455661746816
       }
      ],
+     "adherend_stress": {
+      "load_in": {
+       "value": 515.0605556066399,
+       "step": 4,
+       "x": 24.0,
+       "at": 24.0,
+       "full": 454.6727830873408
+      },
+      "load_out": {
+       "value": 515.0605556066396,
+       "step": 1,
+       "x": 8.0,
+       "at": 8.0,
+       "full": 454.6727830873408
+      }
+     },
      "peak_strain": {
       "value": 0.17,
       "step": 1,

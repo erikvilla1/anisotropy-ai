@@ -476,9 +476,9 @@ REPAIR_UNITS = {
     "mm": "mm", "millimeter": "mm", "millimeters": "mm", "millimetre": "mm", "millimetres": "mm", "cm": "cm", "m": "m", "in": "in", "inch": "in",
     "inches": "in", '"': "in", "n/mm": "N/mm", "n/m": "N/m", "kn/m": "kN/m", "kn/mm": "kN/mm", "lb/in": "lb/in", "lbf/in": "lb/in", "lbs/in": "lb/in",
     "lb/inch": "lb/in", "lbf/inch": "lb/in", "lbs/inch": "lb/in", "pli": "lb/in", "kip/in": "kip/in", "kips/in": "kip/in", "psi": "psi", "ksi": "ksi",
-    "msi": "Msi", "mpa": "MPa", "gpa": "GPa",
+    "msi": "Msi", "mpa": "MPa", "gpa": "GPa", "mil": "mil", "mils": "mil", "thou": "mil",
 }
-_UNIT_AFTER = re.compile(r"\s*(kn/mm|kn/m|n/mm|n/m|lbf?s?/in(?:ch)?|kips?/in|pli|millimet(?:er|re)s?|mm|cm|inch(?:es)?|in|\"|m|psi|ksi|msi|mpa|gpa)(?![a-z/])")
+_UNIT_AFTER = re.compile(r"\s*(kn/mm|kn/m|n/mm|n/m|lbf?s?/in(?:ch)?|kips?/in|pli|millimet(?:er|re)s?|mm|cm|inch(?:es)?|in|\"|mils?|thou|m|psi|ksi|msi|mpa|gpa)(?![a-z/])")
 
 # What each step does and takes, in the model's words: the tool list's (ADR-0183), where each repair tool is defined once
 # (`tool_groups/repair.py`).

@@ -493,7 +493,8 @@
      "words": "bearing in the skin",
      "load": 722.7485345632878,
      "strength": 510.0,
-     "force": 115639.76553012604
+     "force": 115639.76553012604,
+     "bolt": 9792.0
     },
     {
      "mode": "bearing",
@@ -502,7 +503,8 @@
      "words": "bearing in the patch",
      "load": 1151.4376163385712,
      "strength": 1300.0,
-     "force": 184230.01861417136
+     "force": 184230.01861417136,
+     "bolt": 15599.999999999998
     },
     {
      "mode": "bolt_shear",
@@ -511,7 +513,8 @@
      "words": "shear of the bolts",
      "load": 1377.374798842552,
      "strength": 660.0,
-     "force": 220379.96781480833
+     "force": 220379.96781480833,
+     "bolt": 18661.06036232337
     }
    ],
    "not_checked": [

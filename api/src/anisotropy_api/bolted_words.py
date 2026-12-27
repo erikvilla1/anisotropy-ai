@@ -335,8 +335,15 @@ def _factored(entries: list[dict[str, Any]], sentence: str) -> list[str]:
     stated = {value for value in stated if numbers.count(value) == 1 and value not in words}
     if not stated or _FACTOR_ASKED.search(sentence):
         return []
-    return [f"{entry['path']}: {entry['worked']} puts the factor of safety into the load: state the load as the sentence writes it, and leave the factor out" for entry in entries
+    return [f"{entry['path']}: {entry['worked']} puts the factor of safety into the load: state the load as the sentence writes it, and the factor under applied.factor" for entry in entries
             if entry["path"].endswith(("applied.load", "applied.force", ".bolt_load")) and any(not w.quantity and w.bare in stated for w in written_in(str(entry.get("worked") or "").split("=")[0]))]
+
+
+def _factored_twice(entries: list[dict[str, Any]]) -> list[str]:
+    """The factor on the load stated by itself and multiplied into the load too: it would count twice."""
+    factor = next((entry["value"] for entry in entries if entry["path"] == "applied.factor"), None)
+    return [f"{entry['path']}: {entry['worked']} has the factor of applied.factor in it, which would then count twice: state the load as the sentence writes it" for entry in entries
+            if factor is not None and entry["path"].endswith(("applied.load", "applied.force", ".bolt_load")) and any(not w.quantity and w.bare == factor for w in written_in(str(entry.get("worked") or "").split("=")[0]))]
 
 
 def misread(entries: list[dict[str, Any]], sentence: str, sizing: bool = False) -> list[str]:
@@ -344,7 +351,7 @@ def misread(entries: list[dict[str, Any]], sentence: str, sizing: bool = False) 
     against them. `sizing`: the plan finds a size or a layout, which a factor of safety on the load is part of."""
     written = written_in(sentence)
     clear = _clear_as_spacing(entries, sentence, written)
-    return [*([] if sizing else _factored(entries, sentence)), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
+    return [*(_factored_twice(entries) or ([] if sizing else _factored(entries, sentence))), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
             *([] if clear else _exchanged(entries, sentence, written)), *_wrong_owner(entries, sentence, written), *_shape_said(entries, sentence, written)]
 
 

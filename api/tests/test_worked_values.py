@@ -21,6 +21,12 @@ from anisotropy_api.worked_values import is_working, plain_value, work, worked_e
     ("A 6 mm rivet is good for 8 kN.", "=8 kN/(pi*(6 mm)^2/4)", None, "stress", 8000 / (math.pi * 9), "MPa", None),
     ("The tube is 400 mm round and carries 30 kN.", "=30 kN/400 mm", None, "N", 75, "N/mm", "30 kN / 400 mm = 75 N/mm"),
     ("Patches of 300 mm² bond on a 20 mm strip.", "=300 mm^2/20 mm", None, "length", 15, "mm", None),
+    # the least whole number that is enough (ADR-0184 amendment 46)
+    ("How many 0.2 mm plies make at least 2.9 mm?", "=ceil(2.9 mm/(0.2 mm))", None, "count", 15, None, "2.9 mm / (0.2 mm) = 14.5, rounded up to 15"),
+    ("How many 0.2 mm plies make 3 mm?", "=ceil(3 mm/(0.2 mm))", None, "count", 15, None, "3 mm / (0.2 mm) = 15, rounded up to 15"),
+    # a Poisson's ratio takes no unit from the size that follows it
+    ("The paste has E = 3.5 GPa, nu = 0.35, 0.25 mm thick.", "=3.5 GPa/(2*(1+0.35))", None, "stress", 3.5 / 2.7, "GPa", None),
+    ("The paste is 3.5 GPa with a Poisson's ratio of 0.35, 0.25 mm thick.", "=3.5 GPa/(2*(1+0.35))", None, "stress", 3.5 / 2.7, "GPa", None),
 ])
 def test_a_working_on_the_sentences_own_numbers_gives_the_value(sentence, written, unit, kind, value, given, said):
     assert is_working(written)
@@ -37,6 +43,8 @@ def test_a_working_on_the_sentences_own_numbers_gives_the_value(sentence, writte
     ("The strip is 30 mm wide.", "=30 mm*7", "length", "7 in it is not a number the sentence writes"),
     ("The strip is 30 mm wide.", "=__import__('os')", "length", "is not a number, a unit or a sign it takes"),
     ("The strip is 30 mm wide.", "=(30 mm", "length", "not closed"),
+    ("The patch has 0.2 mm plies on a 2.9 mm sheet.", "=ceil(2.9 mm/(0.2 mm))", "count", "the sentence asks for none"),
+    ("How many 0.2 mm plies make 3 mm?", "=ceil(3 mm)", "count", "is of a plain number"),
     ("The strip is 30 mm wide.", "=", "length", "a short sum of numbers"),
     ("The strip is 30 mm wide.", "=30 mm/(1-1)", "length", None),
 ])

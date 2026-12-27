@@ -35,9 +35,9 @@ from .worked_values import is_working, plain_value, worked_entry, workings_said
 SPECIALIST = specialists.load("bolted")
 BOLTED_TOOLS = SPECIALIST.tools_offered("bolted")
 BOLTED_ARGS = ("stated", "whole", "question", "asks", "cases")
-BOLTED_ASKS = ("failure", "modes", "bolts", "stress", "rules", "movement", "outside", "whole")
+BOLTED_ASKS = ("failure", "modes", "margins", "per_bolt", "bolts", "stress", "rules", "movement", "outside", "whole")
 # How the question was read, said after it in the answer step's line.
-ASKS_WORDS = {"failure": "the load it fails at, and what fails first", "modes": "the load for each way of failing", "bolts": "the load on each bolt",
+ASKS_WORDS = {"failure": "the load it fails at, and what fails first", "modes": "the load for each way of failing", "margins": "the reserve factor and the margin for each way of failing", "per_bolt": "what one bolt carries in shear and in bearing", "bolts": "the load on each bolt",
               "stress": "the stresses at the holes", "rules": "the layout beside the design rules", "movement": "the stiffness matrix and the plates' movement",
               "outside": "what is assumed and left out", "whole": "the result as a whole"}
 
@@ -66,6 +66,7 @@ PATH_WORDS: dict[str, str] = {
     "rows.<n>.spacing": "from a row to the next, along the load", "rows.<n>.bolts": "how many bolts side by side in a row",
     "rows.<n>.share": "the share of the load a row takes, where the sentence gives it", "rows.<n>.bolt_load": "the load on each bolt of a row, a force, where the sentence gives it",
     "applied.load": "the load per unit width, in tension; 0 to take the load off", "applied.force": "a total force", "applied.width": "the width of a strip, where that force is given for each so much of width; the width of the whole joint a force is on is layout.width",
+    "applied.factor": "a factor the joint has to keep on the load stated: ultimate over limit, a factor of safety, a load or fitting factor; the load itself stays as the sentence states it",
     "applied.width_is": "what the width a force is given with is: joint where the sentence says it is the whole joint's, strip where the force is said of each so much of the width; left out where the sentence leaves it open. Stated by itself where the sentence answers that question",
     "applied.on": "half where the load is stated, or the answers are wanted, on one half of a symmetric joint in double shear, whole otherwise",
     "stiffness.method": f"{EQUAL} where the sentence says the bolts share the load equally; {METHODS[0]} or {METHODS[1]} only where it asks for one",
@@ -416,7 +417,7 @@ def _with_units(entries: list[dict[str, Any]], table: dict[str, Any], whole: boo
     """The entries with a unit system where none is stated: the one the sentence's own units belong to. Every value keeps the unit it was written in."""
     if any(entry["path"] == "units" for entry in entries) or table.get("units") and not whole:
         return entries
-    american = {"in", "psi", "ksi", "Msi", "lb", "kip", "lb/in", "kip/in"}
+    american = {"in", "mil", "psi", "ksi", "Msi", "lb", "kip", "lb/in", "kip/in"}
     units = [entry["unit"] for entry in entries if entry["unit"] not in (None, DIAMETERS)]
     if not units:
         return entries if not table.get("units") else [{"path": "units", "value": table["units"], "unit": None}, *entries]
@@ -602,6 +603,8 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
+    if factor := ((stands or {}).get("applied") or {}).get("factor"):  # its words are read once a step states it, whatever else the plan says of them
+        out.unread = [part for part in out.unread if not (re.search(r"\bfactor|\b(?:FoS|SF|FS)\b", part["quote"], re.I) and re.findall(r"\d+(?:\.\d+)?", part["quote"]) == [f"{factor:g}"])]
     out.unread += [{"quote": quote, "reason": NOT_USED} for quote in unused(sentence, kept, [_held(table), _held(stands)], [part["quote"] for part in out.unread])]
     return out
 

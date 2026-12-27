@@ -41,7 +41,7 @@ TOOLS: tuple[Tool, ...] = (
          words=("Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its "
                 "largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a position along the "
                 "joint as the sentence measures it), or at each of several positions it lists, each adherend's force at every step's end, the load each step passes, each adhesive's "
-                "elastic limit load, the load an adhesive that yields fails at, the load the joint is expected to fail at and what breaks first (an adherend, its first ply where it is stated by its plies, or the adhesive) and where, how much of it has yielded, how a load along the joint and a shear load in its plane limit each other, what the adherends' shear through their thickness changes, how the result changes with the bondline's thickness, what a temperature change does alone and with the load in tension and in compression, each step's constants and the equations of the loads where the steps meet, the load at a stated shear strain, and what the calculation leaves out."),
+                "elastic limit load, the load an adhesive that yields fails at, the load the joint is expected to fail at and what breaks first (an adherend, its first ply where it is stated by its plies, or the adhesive) and where, how much of it has yielded, how a load along the joint and a shear load in its plane limit each other, what the adherends' shear through their thickness changes, how the result changes with the bondline's thickness, what a temperature change does alone and with the load in tension and in compression, each step's constants and the equations of the loads where the steps meet, the load at a stated shear strain, each adherend's own average stress and stiffness, the adhesive's average shear stress, and what the calculation leaves out."),
          takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that place, or "
                             "the positions it lists, each as the sentence writes it",
                 "asks": "what the question asks for, whatever words it uses for a step, an adherend or the adhesive: limit (the load "
@@ -61,7 +61,10 @@ TOOLS: tuple[Tool, ...] = (
                         "temperature change brings alone and where, what it adds to the load's at each end, and the loads the joint takes with it "
                         "in tension and in compression); peak (the largest shear stress and where it is); stations (the "
                         "adhesive's shear stress at the steps' starts and ends, or at every station); forces (the "
-                        "load each adherend carries at the steps' ends); steps (the load each step passes from one adherend to the "
+                        "load each adherend carries at the steps' ends); stress (each adherend's own average stress along the load where it is largest, such as a patch's over the cut or "
+                        "a sheet's away from the bond: its load over its thickness, never the adhesive's stress); average (the adhesive's average shear stress over the bond, and how many times it the "
+                        "largest is: the stress concentration); stiffness (each adherend's modulus times its thickness, the ratio of the two, and whether a rule on them is met, the number of "
+                        "plies such a rule asks for among them); steps (the load each step passes from one adherend to the "
                         "other); equations (each step's constants, such as its lambda, and the equations of the loads where the steps meet, set up with the joint's "
                         "values, before or beside their solution); design (the load that brings the adhesive to a shear strain the sentence states, and that load "
                         "beside the elastic limit and the failure load); place (the shear stress or an adherend's load at a step's middle or at positions that are not the "

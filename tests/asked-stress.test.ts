@@ -74,6 +74,8 @@ test("a joint gives the shear of the step asked, and never answers an adherend's
   assert.equal(say("what is the peak shear in step 2"), "11.09 MPa, in step 2");
   assert.equal(say("what is the peak shear in the last step?"), "22.66 MPa, in step 4");
   assert.equal(say("what is the peak shear in step 7"), "There is no step 7");
-  for (const q of ["what is the largest stress in the titanium", "what is the largest normal stress in the adherend?", "what is the largest stress in the 0 degree plies"]) assert.equal(say(q), "The adherends' own stress is not in this answer", q);
+  // an adherend's own average stress is its load over its thickness (ADR-0184 amendment 46); a ply's own is not that, and is said not to be here
+  for (const q of ["what is the largest stress in the titanium", "what is the largest normal stress in the adherend?"]) assert.equal(say(q), "144.4 MPa in the left laminate", q);
+  assert.equal(say("what is the largest stress in the 0 degree plies"), "That stress is not in this answer: only each part's average is");
   for (const q of ["what is the peak stress", "what is the largest shear stress in the adhesive"]) assert.match(say(q), /^22\.66 MPa, at the start of step 1/, q);
 });

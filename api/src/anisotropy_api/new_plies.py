@@ -30,9 +30,17 @@ def one_angle_for_every_ply(angle: float, sentence: str) -> bool:
     return False
 
 
+# plies said to lie along the load in words, with no nought written: "0.2 mm plies, all along the load", "every fibre in the load direction", "an all-zero patch"
+_ALONG = re.compile(r"\b(?:pl(?:y|ies)|layers?|fib(?:er|re)s?)\b[^.;?!\d]{0,40}\b(?:along|parallel\s+to|aligned\s+with|in(?:\s+line\s+with)?)\s+the\s+(?:load\w*|axial|pull\w*)\b"
+                    r"|\ball[\s-]+(?:0|zero)(?:[\s-]*(?:°|deg\w*))?(?=[\s-]+(?:pl(?:y|ies)|layers?|laminate|patch|lay-?up|carbon|unidirectional))", re.I)
+_ACROSS = re.compile(r"\b(?:half|some|most|\d+\s*(?:%|per\s?cent)|other|rest|remaining|except)\b", re.I)
+
+
 def one_angle_written(angle: float, sentence: str) -> bool:
-    """Whether the sentence lays plies at this one angle with no second one after it: "8 plies at 0°", "0° plies", or "unidirectional" for 0."""
-    if angle == 0 and re.search(r"\bunidirectional\b|\bUD\b", sentence):
+    """Whether the sentence lays plies at this one angle with no second one after it: "8 plies at 0°", "0° plies", or "unidirectional" or "all along the load" for 0."""
+    if angle == 0 and re.search(r"\bunidirectional\b|\bUD\b", sentence, re.I):
+        return True
+    if angle == 0 and any(not _ACROSS.search(sentence[max(0, found.start() - 30):found.end()]) for found in _ALONG.finditer(sentence)):
         return True
     for found in re.finditer(r"(?<![\w.,/±])(?P<angle>[-+−–]?\d+(?:\.\d+)?)\s*(?:°|º|deg(?:rees?)?\b)(?!\s*[cfk]\b)", sentence, re.I):
         around = sentence[max(0, found.start() - 40):found.end() + 20]
