@@ -8,7 +8,7 @@ export const NO_FACTOR = "No factor of safety is applied.";
 export type SaidFactor = number | "named" | undefined;
 
 const NAME = SAFETY_NAME;
-const NAMED = new RegExp(String.raw`\b${NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactored\b`, "i");
+const NAMED = new RegExp(String.raw`\b${NAME}|\bmargins?\b|\bsafety\s+margins?\b|\b(?:reserve|design|load|knock-?down)\s+factors?\b|\bfactors?\s+(?:of\s+)?(?:\d|one|two|three|four|five)|\bfactored\b|\bknock-?downs?\b[^.;?!]*\d|\d\s*%?\s+knock-?downs?\b`, "i");
 /** "with no safety factor", "without a factor of safety": none, said. */
 const NONE = new RegExp(String.raw`\b(?:no|without(?:\s+(?:a|any|the))?)\s+(?:${NAME}|safety\s+margin|margin(?:\s+of\s+safety)?)(?!\s*(?:of|=|is|:)?\s*\d)`, "gi");
 /** "what is the factor of safety?" asks for one and states none. */
@@ -145,7 +145,7 @@ const QUOTED = 90;
 export function unreadWords(message: string): string[] {
   if (settledIn(readable(message)) !== undefined) return [];
   const sentences = readable(message).split(SENTENCES), each = sentences.filter((s) => saidFactor(s) === "named");
-  return (each.length || saidFactor(message) !== "named" || factorsIn(message).length > 1 ? each : [readable(message)]).map((sentence) => {
+  return (sentences.some((s) => saidFactor(s) !== undefined) || saidFactor(message) !== "named" ? each : [readable(message)]).map((sentence) => {
     const text = sentence.replace(ASKED, (all) => " ".repeat(all.length)), names = [text.search(NAMED), text.search(/\b(?:factors?|knock-?downs?)\b/i), ...factorPhrases(text).map((p) => p.start)].filter((at) => at >= 0);
     const said = sentence.slice(Math.min(sentence.length, ...names)).replace(/[\s.,;:?!]+$/, "");
     return said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`;

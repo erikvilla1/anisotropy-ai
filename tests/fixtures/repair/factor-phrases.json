@@ -488,5 +488,20 @@
   "message": "a factor of safety of 2 or 3. Count a factor of safety of 0.5 and no other.",
   "factor": "named",
   "without": ""
+ },
+ {
+  "message": "Take a knock-down of 0.8 for heat.",
+  "factor": "named",
+  "without": "Take for heat."
+ },
+ {
+  "message": "a 0.8 knockdown",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "what is a knock-down?",
+  "factor": null,
+  "without": "what is a knock-down?"
  }
 ]
