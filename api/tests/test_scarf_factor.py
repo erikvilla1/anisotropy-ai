@@ -342,3 +342,32 @@ def test_what_a_message_does_with_its_factor_is_on_the_record():
     assert given("Compare factors of safety of 1.5 and 2.", compare=[said("safety.factor", "1.5"), said("safety.factor", "2")])[0] == [(1.5, [], "compared"), (2, [], "compared")]
     _, _, anew = asked("The load is 600 N/mm. The factor of safety is 2. Will it hold?", said("applied.load", "600", "N/mm"), said("safety.factor", "2"))
     assert record(anew.unread) == [(2, ON)] and not others(anew.unread)
+
+
+@pytest.mark.parametrize("words, piece", [
+    ("a factor of safety of two hundred", "2"), ("a factor of safety of two thousand", "2"), ("a factor of safety of a hundred and two", "2"), ("a factor of safety of twenty five percent", "5 %"), ("a factor of safety of twenty-five", "5"),
+    ("a factor of safety of two hundred and fifty percent", "50 %"), ("a factor of safety of 2 and a half", "2"), ("a safety factor of 2 1/2", "2"), ("a factor of safety of 2 and ½", "2"), ("a factor of safety of two point five", "2"),
+    ("a factor of safety of 1.5 squared", "1.5"), ("a factor of safety of 2^3", "2"), ("a factor of safety of 1.5 and a bit", "1.5"), ("a factor of safety of the square root of 2", "2")])
+def test_a_number_that_is_not_read_whole_is_never_the_factor_and_is_named(words, piece):
+    """VR-289: "two hundred" was counted as 2, with nothing named."""
+    assert factor_stated(piece.removesuffix(" %"), "%" if "%" in piece else None, f"Use {words}.")[0] is None
+    assert record(factors_said(f"Use {words}.")[0]) == [(None, [])]
+    held = record(factors_said(f"Use {words.replace('a ', 'the ', 1)}.", table={"safety": {"factor": 1.5}})[0])
+    assert held == [(None, [])]  # beside a factor that is counted too: it is not that one said again
+    _, raw, _ = asked(f"Use {words}. What load does it carry?")
+    kept = settled(raw, f"{SCARF} Use {words}. What load does it carry?")
+    assert kept.ok and record(kept.unread) == [(None, [])], (kept.reasons, kept.unread)
+
+
+@pytest.mark.parametrize("words, factor", [
+    ("a factor of safety of two and a half", 2.5), ("a factor of safety of one point five", 1.5), ("a factor of safety of 2, half the load", 2), ("a factor of safety of 1.5 and 600 N/mm", 1.5), ("a factor of safety of two for 16 plies", 2),
+    ("a factor of safety of 2 with a 1/20 slope", 2), ("a factor of safety of 2 and 100 N/mm", 2), ("a safety factor of 2 at 20 to 1", 2), ("a factor of safety of 2 and half the load", 2)])
+def test_a_number_that_is_read_whole_is_still_the_factor(words, factor):
+    assert factor_stated(str(factor), None, f"Use {words}.") == (factor, None)
+    assert record(factors_said(f"Use {words}.")[0]) == [(factor, [])]
+
+
+def test_a_piece_of_a_longer_number_worked_into_the_load_is_named():
+    words = "The load is 6 N/mm. Will it hold two hundred times the load?"
+    _, _, checked = asked(words, said("applied.load", "= 2 * 6 N/mm"))
+    assert checked.ok and [part["reason"] for part in others(checked.unread)] == ["not_used"], (checked.reasons, checked.unread)

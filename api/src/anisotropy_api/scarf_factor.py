@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from .bolted_words import _FACTOR_WORDS, _MARGIN, _MARGIN_AFTER, _MENTION, _NAMED, _NOT, _OFF, _PARTS, _POSITIVE, _SPARE, NO_FACTOR, NOT_USED, Written, _alike, _as_factors, _numbers_said, _taken_off, factor_written, \
+from .bolted_words import _FACTOR_WORDS, _MARGIN, _MARGIN_AFTER, _MENTION, _NAMED, _NOT, _OFF, _PARTS, _POSITIVE, _SPARE, _TENS, NO_FACTOR, NOT_USED, Written, _alike, _as_factors, _numbers_said, _taken_off, factor_written, \
     named_factors, said_left
 
 FACTOR_STATED = "factor_stated"  # the server's own reason: a factor of safety the message states, for the page's record of all of them
@@ -69,6 +69,53 @@ def _scarf_blind(sentence: str) -> str:
     return _OTHER.sub(lambda m: m[0] if _CALLS_IT.search(sentence[:m.start()]) else "~" * len(m[0]), sentence)
 
 
+# A number that is only a piece of a longer one, by what touches it: "two hundred" is no 2, "2 and a half" no 2, "twenty five" neither 20 nor 5, "2 100" no 2, "1.5 squared" no 1.5 (VR-289).
+_DIGIT_WORD = r"(?:one|two|three|four|five|six|seven|eight|nine)"
+_WORD_NUMBER = rf"(?:{_DIGIT_WORD}|ten|{'|'.join(w for w in _TENS if ' ' not in w)}|thirteen|fourteen|sixteen|seventeen|eighteen|nineteen|zero|oh|nought)"
+_LARGE = r"(?:hundred|thousand|million|billion|dozen|score)s?"
+_SHARES = r"(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|sevenths?|eighths?|ninths?|tenths?|twelfths?|sixteenths?|hundredths?|thousandths?)"
+_VULGARS = "¼½¾⅓⅔⅛⅜⅝⅞"
+_AND = r"[\s-]*(?:(?:and|&|\+|plus)[\s-]*)?"
+_PIECE_BEFORE = re.compile(rf"^(?:[\s-]*(?:a[\s-]+)?{_LARGE}\b|[\s-]+point[\s-]+(?:{_WORD_NUMBER}\b|\d)|[\s-]+and\s+(?:a\s+(?:bit|little)|some|something|change)\b|\s*(?:\^|\*\*|[²³⁴])|[\s,]*\(?(?:squared|cubed|(?:raised\s+)?to\s+the\s+(?:\w+\s+)?power|raised\s+to)\b)", re.I)
+# only after a whole number: "2 and a half", "2 1/2", "2-½", "2 thirds", "2 100"; "2 and half the load" is two things
+_WHOLE_BEFORE = re.compile(rf"^(?:[\s-]+and[\s-]+(?:an?|one|two|three|four|five|six|seven)[\s-]+{_SHARES}\b|[\s-]+and[\s-]+(?:half|quarter)\b(?!\s+(?:the|of|that|this|these|those|its|our|as|a|an)\b)|[\s-]*{_SHARES}\b|\s*(?:and|&|\+|plus)\s*[1-5]\s?/\s?[2-6](?!\d)|[\s-]+\d+\s?/\s?\d+|{_AND}[{_VULGARS}]|\s\d{{3}}(?![\d]|\s?(?:pl(?:y|ies)|layers?)\b))", re.I)
+_PIECE_AFTER = re.compile(rf"(?:\b{_LARGE}[\s-]+(?:and[\s-]+)?|(?:\b{_WORD_NUMBER}|\d|\bof|\bis|\bby|\bat)[\s-]+point[\s-]+|\broot\s+(?:of\s+)?|\bminus\s+|\bnegative\s+)$", re.I)
+_WHOLE_AFTER = re.compile(rf"(?:(?<![\d.,/])\b\d+|\b{_WORD_NUMBER})[\s-]+and[\s-]+$", re.I)  # "2 and" before "a half"
+_HUNDRED_BEFORE = re.compile(rf"^[\s-]+(?:and[\s-]+)?(?:{_WORD_NUMBER}|\d{{1,2}}(?![\d.]))\b", re.I)  # "a hundred and two"
+_THOUSANDS_AFTER = re.compile(r"(?<![\d.,/])\d{1,3}(?:\s\d{3})*\s$")
+_A_SHARE = re.compile(rf"^(?:an?|one|two|three|four|five|six|seven)[\s-]+{_SHARES}$|^half$|^(?:\d+\s?/\s?\d+|[{_VULGARS}])$", re.I)
+_IN_WORDS = re.compile(rf"^(?:an?\s+)?{_WORD_NUMBER}\b", re.I)
+
+
+def _pieces(sentence: str) -> list[tuple[Written, int]]:
+    """The numbers of a sentence that are not read whole: each is a piece of a longer number, and its own value is not what the sentence says. With each, where
+    the words that go on with it end. Its slopes are no numbers here, but the words beside a number are read as they are written: "2 1/2" is no slope of 1 to 2."""
+    out = []
+    for w in _numbers_said(_scarf_blind(sentence)):
+        text, before, after = sentence[w.start:w.stop].strip(), sentence[:w.start], sentence[w.stop:]
+        whole = w.quantity == "" and bool(re.fullmatch(r"\d+", text) or re.fullmatch(_WORD_NUMBER, text, re.I))
+        words = bool(_IN_WORDS.match(text))
+        goes_on = _PIECE_BEFORE.match(after) or whole and _WHOLE_BEFORE.match(after) or words and re.match(rf"[\s-]+{_WORD_NUMBER}\b", after, re.I) or re.fullmatch(r"(?:a|one)\s+hundred", text, re.I) and _HUNDRED_BEFORE.match(after)
+        if goes_on or words and re.search(rf"\b{_WORD_NUMBER}[\s-]+$", before, re.I) or re.match(r"\d{3}(?!\d)", text) and _THOUSANDS_AFTER.search(before) \
+                or _PIECE_AFTER.search(before) or _A_SHARE.match(text) and _WHOLE_AFTER.search(before):
+            out.append((w, w.stop + goes_on.end() if goes_on else w.stop))
+    return out
+
+
+def number_pieces(sentence: str) -> list[Written]:
+    return [w for w, _ in _pieces(sentence)]
+
+
+def _factor_blind(sentence: str) -> str:
+    """The sentence as its factors are read: its slopes, counts of plies and angles blanked, and every number not read whole, each place kept. A comma stands for
+    each of those, so that a factor's name before it is not given the number after it."""
+    seen = _scarf_blind(sentence)
+    for w in number_pieces(sentence):
+        if w.quantity in ("", "share"):
+            seen = seen[:w.start] + "," + "~" * (w.stop - w.start - 1) + seen[w.stop:]
+    return seen
+
+
 def _part(sentence: str, place: Written) -> str:
     return next((m[0] for m in _PARTS.finditer(sentence) if m.start() <= place.start < m.end()), "")
 
@@ -95,7 +142,7 @@ def _put_on_the_load(sentence: str, place: Written) -> bool | None:
 def _called(sentence: str) -> list[tuple[Written, bool]]:
     """The numbers a sentence calls a factor on the load, in order, and whether by its name or as a margin (true), or only as a share or a multiple of the
     load (false). Every number of a list is called what one of them is: "factors of safety of 1.5, 2 and 3"."""
-    seen = _scarf_blind(sentence)
+    seen = _factor_blind(sentence)
     said = [w for w in _numbers_said(seen) if w.quantity in ("", "share")]
     named = {w.start for w in named_factors(seen)} | {w.start for w in said if (_MARGIN.search(seen[:w.start]) or _MARGIN_AFTER.match(seen[w.stop:])) and any(f > 1 for f in _as_factors(w, seen))}
     for one, following in zip(said, said[1:], strict=False):
@@ -136,7 +183,7 @@ def _has_it_already(sentence: str, place: Written) -> bool | None:
 def factor_stated(written: str, unit: str | None, sentence: str, held: float | None = None) -> tuple[float | None, str | None]:
     """The factor of safety a step states as a number, or why it is not the sentence's. Beside a factor that stands (`held`) a short message may give the next
     one bare: "and with 2?"."""
-    value = factor_written(written, unit, _scarf_blind(sentence))
+    value = factor_written(written, unit, _factor_blind(sentence))
     if value is None:
         return None, f"safety.factor is a number of 1 or more the sentence calls a factor of safety, copied as it writes it, not {written!r}"
     if value == 1:
@@ -168,7 +215,7 @@ def _unmet(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, An
     many times the load is met by a load worked out as that."""
     worked = " ".join(str(entry.get("worked") or "").split("=")[0] for entry in loads)
     said = [w.bare for w in _numbers_said(worked)]
-    seen = _scarf_blind(sentence)
+    seen = _factor_blind(sentence)
     return [(w, None if (has := _has_it_already(sentence, w)) is False and not named and _put_on_the_load(seen, w) is None else has) for w, named in _called(sentence)
             if not any(_alike(f, n) for f in _as_factors(w, sentence) for n in (*counted, 1.0)) and not (not named and any(_alike(w.bare, n) for n in said))]
 
@@ -196,6 +243,7 @@ def _with_no_number(sentence: str, called: list[tuple[Written, bool]], factored:
     """The factors a sentence speaks of that no number belongs to, "and the usual safety factor on the strengths", each where its words stand. Not one that is asked for,
     taken off, or no more than the one that is counted, "that factor of safety"."""
     out: list[Written] = []
+    pieces = _pieces(sentence)
     for part in _PARTS.finditer(sentence):
         text, spans = part[0], []
         for m in _MENTION.finditer(text):
@@ -212,6 +260,10 @@ def _with_no_number(sentence: str, called: list[tuple[Written, bool]], factored:
         for a, b in spans:
             words, before, after = text[a:b], text[:a], text[b:]
             margin = bool(re.match(r"margin|reserve|safety\s+(?:margin|reserve)", words, re.I))
+            own_piece = next((stop for w, stop in pieces if w.start >= part.start() + b and re.fullmatch(r"\s*(?:(?:of|is|=|:|at\s+least|about|to|now|be)\s*)*", sentence[part.start() + b:w.start])), None)
+            if own_piece:  # it has its number, one that is not read whole
+                out.append(Written(part.start() + a, own_piece, "", 0.0, 0.0))
+                continue
             if (a, b) in own or any(start <= a < stop for start, stop in off) or _asked_for(before) or margin and _POSITIVE.search(text):
                 continue
             if not _NAMED.search(words) and re.match(r"factors?\b|knock", words, re.I) and (re.match(r"\s*(?:(?:of|is|=|:|by|to)\s*)*[\d.]", after) or re.search(r"\d\s*%?\s*(?:for\s+the\s+|the\s+)?$", before)):
@@ -232,9 +284,9 @@ def factors_said(sentence: str, stated: float | None = None, compared: Sequence[
     sizes; `loads`, those the plan states with what each was worked from; `table`, the scarf after the plan, with its `strengths`. Given the sentence alone, as for a message that is
     not worked, none is in anything."""
     worked, table = worked or {}, table or {}
-    seen, called = _scarf_blind(sentence), _called(sentence)
+    seen, called = _factor_blind(sentence), _called(sentence)
     places = [w for w, _ in called]
-    places += [w for w in _numbers_said(sentence) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in places)]  # "with 50 % in hand"
+    places += [w for w in _numbers_said(seen) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in places)]  # "with 50 % in hand"
     may_be = {w.start: _as_factors(w, sentence) for w in places}
     places = [w for w in places if not may_be[w.start] or any(f > 1 for f in may_be[w.start])]  # 1 takes the factor off, and what is below it is a number like any other
     named = {w.start for w, by_name in called if by_name}
@@ -298,4 +350,4 @@ def numbers_unsaid(sentence: str, factors: Collection[int], unused: Callable[[Co
     return out
 
 
-__all__ = ["FACTOR_STATED", "SLOPE_ONE", "SLOPE_TO", "factor_stated", "factor_unmet", "factors_said", "numbers_unsaid", "only_a_factor"]
+__all__ = ["FACTOR_STATED", "SLOPE_ONE", "SLOPE_TO", "factor_stated", "factor_unmet", "factors_said", "number_pieces", "numbers_unsaid", "only_a_factor"]

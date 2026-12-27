@@ -26,7 +26,7 @@ from anisotropy_engine.scarf_description import scarf_kind, scarf_path
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bolted_words import _LIST_ON, _NAMED, _PARTS, HELD_ALREADY, NO_FACTOR, NOT_USED, Written, _held_numbers, _measured, _numbers_said
-from .scarf_factor import _CALLS_IT, _ON_A_STRENGTH, _OTHER, _scarf_blind
+from .scarf_factor import _CALLS_IT, _ON_A_STRENGTH, _OTHER, _scarf_blind, number_pieces
 from .worked_values import layup_angles
 
 _SIDES = {"adhesive": re.compile(r"\b(?:adhesives?|glues?|films?|bond(?:line|s)?|epoxy|cement)\b", re.I), "laminate": re.compile(r"\b(?:laminates?|skins?|plates?|panels?|parent|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I),
@@ -212,6 +212,10 @@ def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[s
         if not p.quantity and _LIST_ON.match(read.sentence[p.stop:]) and any(_near(n, p.bare) for n in with_unit) \
                 or parts and all(any(_near(n, float(m)) for n in with_unit) for m in parts.groups()):
             bare.remove(p)
+    # a piece of a longer number, "two hundred times the load", is used by no value: its own is not what the sentence says
+    pieces = {p.start for p in number_pieces(read.sentence)}
+    out += [(p, NOT_USED) for p in bare if p.start in pieces]
+    bare = [p for p in bare if p.start not in pieces]
     # a value with no unit is one number of the message, and that number is no other value: the one its own words name first
     slopes = [w.bare for m in _OTHER.finditer(read.sentence) for w in _numbers_said(m[0])]
     for entry in read.values:  # the factor on the load has its number among those counted: the same number written again is another one
@@ -291,10 +295,11 @@ def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str
     read, system = _Read(sentence, values, held), UNIT_SYSTEMS.get(table.get("units"), UNIT_SYSTEMS["mm-MPa"])
     worked = [entry["path"] for entry in read.values if entry["from"]]
     out: list[dict[str, list[float]] | None] = []
+    pieces = number_pieces(sentence)
     put: dict[str, list[tuple[int, set[float]]]] = {}  # the numbers put on one value: it is used with all of them in it
     for n, (p, reason) in enumerate(left):
         out.append(None)
-        if reason == NO_FACTOR or not p.value:
+        if reason == NO_FACTOR or not p.value or any(p.start == piece.start for piece in pieces):
             continue
         kinds, slope = read.subject(p)[1], _OTHER.search(sentence[p.start:p.stop])
         paths = _keys(read, p, table)
