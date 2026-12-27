@@ -230,6 +230,34 @@ def energy_begun(starts: Sequence[Start]) -> dict[int, float]:
     return own
 
 
+def steps_over(given: np.ndarray, starts: Sequence[Start]) -> tuple[list[int], dict[int, int]]:
+    """The curve point each start's step of the break is over at, past the last point where the run ends inside it; and, of the ends whose
+    next element did not begin beside them, the point their own energy is spent at, by the point they began at.
+
+    A step is over once its own end has moved on by an element and the cracks have taken the breaking energy of all that began with it
+    (`energy_begun`). Where the next does not begin beside it only the energy says when, and the cracks' work goes to every end that
+    runs: such a step takes the energy of every fibre mode begun inside it too, and is not over before one still running as it began."""
+    took = np.concatenate([[0.0], np.cumsum(given)])
+    own = energy_begun(starts)
+    begun = {(start.element, start.ply): start.point for start in reversed(starts)}
+    ends, alone = [], {}
+    for start in starts:
+        goes_on = [at for e in start.next_ones if (at := begun.get((int(e), start.ply), -1)) > start.point]
+        end = int(np.searchsorted(took, took[start.point] + own[start.point]))
+        if goes_on:
+            ends.append(max(end, min(goes_on)))
+            continue
+        before = -1
+        while end > before:
+            before = end
+            wanted = sum(energy for at, energy in own.items() if start.point <= at < end)
+            end = max(end, int(np.searchsorted(took, took[start.point] + wanted)))
+        alone[start.point] = end
+        ends.append(None)
+    return [end if end is not None else max(over for since, over in alone.items() if since <= start.point < over)
+            for start, end in zip(starts, ends, strict=True)], alone
+
+
 def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts: Sequence[Start], centre: np.ndarray) -> tuple[int, float]:
     """The load a part breaks at, from its curve of teeth: the curve point it is read at and the load over that point's (ADR-0205
     amendment 12). `load` is each point's load (or force), `given` the energy its damage gave up (J) and `rise` the compliance it added.
@@ -240,9 +268,10 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     break is read by its work, from an element's beginning to the next one's beside it, and until the cracks have taken the breaking
     energy of all that began with it (`energy_begun`). However many ends run at once, a step is over when its own end has moved on by
     an element. The next need not begin beside it: where matrix cracks and crushing spread, the break goes on at another place, and the
-    step is over with its energy. A step the run ends inside is not read, but where the last fibre break to begin stops and the load
-    rises past the one it began at, that later peak is read over as much of the cracks' work before it. The largest of these, and of
-    the loads before any fibre broke, is the load."""
+    step is over with the energy of all the ends that ran in it, whether or not they began together (`steps_over`): over one end's alone
+    it would be read at half a step, near its peak. A step the run ends inside is not read, but where the last fibre break to begin stops
+    and the load rises past the one it began at, that later peak is read over as much of the cracks' work before it, again that of every
+    end still running. The largest of these, and of the loads before any fibre broke, is the load."""
     count = len(load)
     peak = int(count - 1 - np.argmax(load[::-1]))
     if not starts:
@@ -251,24 +280,26 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     for start in starts:
         first_in[start.element] = min(first_in.get(start.element, count), start.point)
     broken, since = np.array(list(first_in)), np.array(list(first_in.values()))
-    begun = {(start.element, start.ply): start.point for start in reversed(starts)}
     before = load[: min(start.point for start in starts) + 1]
     best = (float(before.max()), int(np.argmax(before)))
     took = np.concatenate([[0.0], np.cumsum(given)])
     own = energy_begun(starts)
-    for start in starts:
+    ends, alone = steps_over(given, starts)
+    for start, end in zip(starts, ends, strict=True):
         earlier = broken[since < start.point]
         if not earlier.size or np.linalg.norm(centre[earlier] - centre[start.element], axis=1).min() > start.near:
             best = max(best, (float(load[start.point]), start.point))
-        goes_on = [at for e in start.next_ones if (at := begun.get((int(e), start.ply), -1)) > start.point]
-        end = max(min(goes_on, default=0), int(np.searchsorted(took, took[start.point] + own[start.point])))
         if end <= len(given):
             best = max(best, (same_work(load, given, rise, start.point, end), start.point))
-    last = max(starts, key=lambda start: start.point)
-    if last.point + 1 < len(given):
-        top = last.point + 1 + int(np.argmax(load[last.point + 1: len(given)]))
-        if load[top] > load[last.point]:
-            begin = max(0, int(np.searchsorted(took, took[top + 1] - own[last.point], side="right")) - 1)
+    last = max(own)
+    if last + 1 < len(given):
+        top = last + 1 + int(np.argmax(load[last + 1: len(given)]))
+        if load[top] > load[last]:
+            begin, after = top + 1, top + 2
+            while begin < after:  # every end that still ran as the last began, and every one begun inside
+                after = begin
+                wanted = sum(energy for at, energy in own.items() if alone.get(at, -1) > last or begin <= at)
+                begin = min(begin, max(0, int(np.searchsorted(took, took[top + 1] - wanted, side="right")) - 1))
             best = max(best, (same_work(load, given, rise, begin, top + 1), top))
     value, point = best
     return point, value / float(load[point])

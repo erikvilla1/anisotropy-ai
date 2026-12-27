@@ -20,7 +20,7 @@ from anisotropy_engine.lamina import Strengths
 from anisotropy_fea.facet_shell import DOFS, FacetShell
 from anisotropy_fea.facet_damage import MODES
 from anisotropy_fea.facet_softening import (
-    LEFT, Energies, Start, breaking_load, characteristic_lengths, equivalent, fallen, soften_to_failure, softened,
+    LEFT, Energies, Start, breaking_load, characteristic_lengths, equivalent, fallen, soften_to_failure, softened, steps_over,
 )
 
 BAR, WIDE = 0.02, 0.004  # the strip, m
@@ -251,6 +251,33 @@ def test_a_step_of_a_break_whose_next_element_begins_elsewhere_is_read_over_its_
     # more than the run took before it ended: 2.0 is not read for want of the rest
     point, over = breaking_load(load, given, rise, [first, beside, begun(4, 2, energy=9.0)], middles)
     assert over * load[point] < 1.3
+
+
+def test_ends_that_run_at_once_but_begin_a_few_steps_apart_are_read_over_the_energy_of_them_all():
+    """A break's two ends, 1 and 2, begin a point apart and neither has a next beside it. The cracks' work goes to both, so either's step
+    takes both energies: over one end's alone it is half a step, read near its peak, and the load is too high."""
+    load = np.array([1.0, 0.9, 2.0, 1.95, 1.8, 1.6, 1.5, 1.4])
+    given = np.full(8, 0.5)
+    rise = 2 * given / load**2
+    middles = np.zeros((3, 3))
+    first, one, other = begun(0, 0), begun(2, 1), begun(3, 2)
+    together = np.sqrt(2 * 2.0 / rise[2:6].sum())  # both energies, 2 J, from the first end's beginning
+    assert steps_over(given, [first, one, other])[0] == [2, 6, 6]
+    point, over = breaking_load(load, given, rise, [first, one, other], middles)
+    assert point == 2 and over * load[point] == pytest.approx(together) and together < 1.83 < np.sqrt(2 * 1.0 / rise[2:4].sum())
+    # begun in one step they are read alike
+    point, over = breaking_load(load, given, rise, [first, one, begun(2, 2)], middles)
+    assert point == 2 and over * load[point] == pytest.approx(together)
+    # and where the load rises past the last end's beginning, the peak is read over the energy of both ends before it
+    load = np.array([1.0, 0.9, 1.5, 1.4, 1.6, 1.7, 1.9, 2.0, 1.0])
+    given = np.full(9, 0.5)
+    rise = 2 * given / load**2
+    starts = [first, begun(2, 1, energy=1.8), begun(3, 2, energy=1.8)]  # each more than the run has left after it
+    point, over = breaking_load(load, given, rise, starts, middles)
+    assert point == 7 and over * load[point] == pytest.approx(np.sqrt(2 * 4.0 / rise[:8].sum()))
+    # an end over and done before the last began has no part in it
+    point, over = breaking_load(load, given, rise, [first, begun(2, 1, energy=0.4), begun(4, 2, energy=1.0)], middles)
+    assert point == 7 and over * load[point] == pytest.approx(np.sqrt(2 * 1.0 / rise[6:8].sum()))
 
 
 def test_a_tooth_far_down_that_takes_next_to_no_energy_has_not_let_the_load_fall():
