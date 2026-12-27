@@ -9,7 +9,7 @@ import { FRAMED } from "./load-change";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
-import { carriedData, elasticLimit, loadWarned, shown, unitText, withoutLoadWarned, type PliesReport } from "./repair";
+import { carriedData, elasticLimit, loadWarned, lowerMesh, shown, unitText, withoutLoadWarned, type PliesReport } from "./repair";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
 import { ELASTIC_AT, loadIn, loadsSpelled, notALoad, saidAsLoad, shareAfter, sharedBefore, SPEAKS_OF_FACTOR } from "./repair-load";
 import { recordOf, saidFactor, SENTENCES, withoutFactor } from "./repair-safety";
@@ -409,18 +409,20 @@ export function putIn(asked: RepairAsk, at: RepairAt | null, held: RepairHeld): 
 type Judged = { happened: boolean | null; words: string; rests: string[] };
 
 /** The run with the plies damaging held against a load: whether the repair carries it. Of a repair with a low and a high, the low one. Where the
- * load it holds may be too high (`loadWarned`), it is not known to carry a load under it: `warned`, and the words say so. */
+ * load it holds may be too high (`loadWarned`), it is not known to carry a load under it: `warned`, and the words say so. Nor is it where a finer mesh
+ * holds less (`lowerMesh`); of a range, whose low is carried on the first mesh alone, by as much less as the finer one holds of the stated values. */
 function carriedAt(load: number, plies: PliesReport, held: RepairHeld): { carried: boolean | null; words: string; warned: string } {
   const run = carriedData(plies), force = unitText(plies.units.force), low = typeof run.high === "number" ? ", with the values stated at their low" : "";
   const next = typeof run.not_held === "number" ? ` and does not hold ${shown(run.not_held)} ${force}` : "";
   const carried = load <= run.held! ? true : typeof run.not_held === "number" && load < run.not_held ? null : false;
   const warned = carried ? loadWarned(plies, held.pliesFiner, held.pliesSettle) : "";
   if (warned) return { carried: null, warned, words: `The run with the plies damaging gives ${shown(run.held!)} ${force}${next}${low}. ${warned}` };
-  return { carried, warned, words: `Carried with its plies damaging, the repair holds ${shown(run.held!)} ${force}${next}${low}.` };
+  const lower = carried ? lowerMesh(plies, held.pliesFiner, held.pliesSettle) : null, less = lower !== null && load > run.held! * (lower.held / plies.load.held);
+  return { carried: less ? null : carried, warned, words: `Carried with its plies damaging, the repair holds ${shown(run.held!)} ${force}${next}${low}.${less ? ` ${lower.words}` : ""}` };
 }
 
 /** What had failed at a load, from the levels the run was solved at: known where the one at or under it and the one at or over it agree. */
-function failedAt(load: number, plies: PliesReport, crack: "fibre" | "matrix" | undefined, size: string): Judged {
+function failedAt(load: number, plies: PliesReport, crack: "fibre" | "matrix" | undefined, size: string, finer: readonly (PliesReport | null | undefined)[] = []): Judged {
   const force = unitText(plies.units.force), levels = [...plies.levels].sort((a, b) => a.load - b.load);
   const under = levels.findLast((l) => l.load <= load), over = levels.find((l) => l.load >= load);
   const has = (l: PliesReport["levels"][number]): boolean => (crack !== "fibre" && l.matrix_cracked > 0) || (crack !== "matrix" && l.fibre_broken > 0) || (!crack && (l.delamination_parted ?? 0) > 0);
@@ -428,6 +430,9 @@ function failedAt(load: number, plies: PliesReport, crack: "fibre" | "matrix" | 
   const yes = crack === "matrix" ? "the matrix is cracked" : crack === "fibre" ? "fibres are broken" : "plies have cracked", no = crack === "matrix" ? "no matrix is cracked" : crack === "fibre" ? "no fibres are broken" : "no ply has cracked";
   const rests = (l: PliesReport["levels"][number], what: string) => [`The run with the plies damaging was solved at ${shown(l.load)} ${force}, and ${what} there.${as}`];
   if (under && has(under)) return { happened: true, words: `${yes} at ${size}`, rests: rests(under, yes) };
+  // a finer mesh of the page where it has happened leaves it open
+  const other = over && !has(over) ? finer.flatMap((run) => (run && run.units.force === plies.units.force ? [failedAt(load, run, crack, size)] : [])).find((one) => one.happened) : undefined;
+  if (other) return { happened: null, words: `it is not settled at ${size}`, rests: [...rests(over!, no), other.rests[0].replace(/^The run/, "On a finer mesh the run")] };
   if (over && !has(over)) return { happened: false, words: `${no} at ${size}`, rests: rests(over, no) };
   if (under && over) return { happened: null, words: `it is not settled at ${size}`, rests: [`In the run with the plies damaging, ${no} at ${shown(under.load)} ${force} and ${yes} at ${shown(over.load)} ${force}. ${size} is between the two.${as}`] };
   return { happened: null, words: `it is not known at ${size}`, rests: under ? [`The run with the plies damaging ends at ${shown(under.load)} ${force}, where ${no}.${as}`] : [] };
@@ -471,12 +476,12 @@ function judge(ask: Extract<RepairAsk, { route: "repair-result" | "repair-refere
     }
     case "carries": {
       if (load < 0 && !more?.failed) return null;
-      if (more?.failed) return plies && load > 0 ? failedAt(load, plies, more.crack, size) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
+      if (more?.failed) return plies && load > 0 ? failedAt(load, plies, more.crack, size, [held.pliesFiner, held.pliesSettle]) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
       if (!plies) return null;
       const { carried, words, warned } = carriedAt(load, plies, held);
       return { happened: carried === null ? null : !carried, words: warned ? `the repair is not shown to carry ${size}` : carried === null ? `it is not settled at ${size}` : `the repair ${carried ? "carries" : "does not carry"} ${size}`, rests: [words] };
     }
-    case "ply": return plies && load > 0 ? failedAt(load, plies, undefined, size) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
+    case "ply": return plies && load > 0 ? failedAt(load, plies, undefined, size, [held.pliesFiner, held.pliesSettle]) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
     case "first": return limit(slice?.first ? sliced(slice.first.load) : byHand, "the first limit is reached", "no limit is reached", (at) => (slice?.first ? `In the solved slice, the first limit is reached at ${at}.` : `By hand, the adhesive reaches its elastic limit in shear at ${at}.`));
     case "peel": return limit(sliced(slice?.peel_limit_load), "the peel strength is reached", "the peel strength is not reached", (at) => `In the solved slice, the peel stress reaches the peel strength at ${at}.`);
     case "shear": case "limit": {

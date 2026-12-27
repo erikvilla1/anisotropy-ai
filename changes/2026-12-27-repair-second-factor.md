@@ -4,3 +4,4 @@ Fixed: "is it still elastic if we take 40 N/mm off the load?" is judged at the l
 Fixed: "What about the fitting factor?" beside a factor of safety is asked about by its name (ADR-0136 amendment 14).
 Fixed: words that put another load or cause to a load ("200 N/mm from heat as well") are quoted and asked about, with no yes and no no; any other word leaves the question judged at that load, named in the first line (ADR-0136 amendment 15).
 Fixed: a repair carried before today's correction, whose load may be up to about 16 % too high, no longer gets "Yes: the repair carries 1,100 N/mm"; the answer says first that the load may be too high (ADR-0136 amendment 15).
+Fixed: a load that the page's own finer mesh does not hold no longer gets "Yes: the repair carries it", and a factor of safety is counted on the least load its meshes hold (ADR-0136 amendment 15).

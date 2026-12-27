@@ -1,6 +1,6 @@
 /** A factor of safety counted in a repair's answers (ADR-0136 amendment 14): the loads the repair reaches, sent to the engine to be held
  * against the factor stated, and the answer worded with what it allows of them. Every allowed load is the engine's (ADR-0001). Pure. */
-import { carriedData, elasticLimit, loadWarned, shown, unitText } from "./repair";
+import { carriedData, elasticLimit, loadWarned, lowerMesh, shown, unitText } from "./repair";
 import type { KeptEntry } from "./conversation";
 import { answersGiven, type KindFlow } from "./plan-kinds";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
@@ -11,7 +11,7 @@ import { countedLine, factorLine, factorReply, recordOf, saysNotFactor, WHICH_FA
 /** A load held against the factor, as `POST /v1/repairs/safety` answers it. */
 export type SafetyLoad = { load: number; allows: number; margin: number | null; kept: boolean | null };
 export type RepairSafety = { factor: number; stated: number | null; loads: Record<string, SafetyLoad> };
-type Reached = { name: string; load: number; at: string };
+type Reached = { name: string; load: number; at: string; /** the load the page's words give, where a finer mesh holds less and is gone by */ said?: number };
 
 /** An entry of a repair's talk, as far as the factor of safety goes by it. */
 type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown; kept?: unknown;
@@ -98,11 +98,13 @@ export function messagesOf(entries: readonly TalkEntry[], id?: number): string[]
   return messages;
 }
 
-/** Every load the page holds that the repair reaches, by name, in the unit of its report. Of a repair with a low and a high stated, the low. */
+/** Every load the page holds that the repair reaches, by name, in the unit of its report. Of a repair with a low and a high stated, the low; of
+ * a load carried on more than one mesh, the least held. */
 export function reachedLoads(held: RepairHeld): Reached[] {
   const { report, slice } = held, bond = held.bond ?? null, plies = held.plies && !held.pliesStale ? held.plies : null;
   if (!report) return [];
   const force = report.units.force, run = plies ? carriedData(plies) : null, low = typeof run?.high === "number" ? ", the low one of its range" : "";
+  const lower = plies ? lowerMesh(plies, held.pliesFiner, held.pliesSettle)?.held ?? null : null, less = lower !== null && lower < run!.held!;
   const all: [string, number | null | undefined, string, string | undefined][] = [
     ["hand", elasticLimit(report), "the adhesive's elastic limit by hand", force],
     ["slice", slice?.elastic_limit_load, "the adhesive's elastic limit in the solved slice", slice?.units.force],
@@ -112,9 +114,9 @@ export function reachedLoads(held: RepairHeld): Reached[] {
     ["soften", bond?.onset.load, "the bond's first softening", bond?.units.force],
     ["let_go", bond?.let_go?.load, "the load the bond lets go at", bond?.units.force],
     ["onset", run?.onset, "the first softening with the plies damaging", plies?.units.force],
-    ["held", run?.held, `the largest load held${low}`, plies?.units.force],
+    ["held", less ? lower : run?.held, less ? "the largest load held on a finer mesh" : `the largest load held${low}`, plies?.units.force],
   ];
-  return all.flatMap(([name, load, at, unit]) => (typeof load === "number" && Number.isFinite(load) && unit === force ? [{ name, load, at }] : []));
+  return all.flatMap(([name, load, at, unit]) => (typeof load === "number" && Number.isFinite(load) && unit === force ? [{ name, load, at, ...(name === "held" && less ? { said: run!.held! } : {}) }] : []));
 }
 
 /** What to ask the engine for an answer that counts a factor: null where none is counted, or the page holds no load. */
@@ -146,14 +148,17 @@ export function countedAnswer(ask: Extract<RepairAsk, { route: "repair-result" |
   const at = safety.stated === null ? "" : `at the ${size(safety.stated)} stated`, name = `The factor of safety of ${counts}`, rest = " The other loads are given without it.";
   const asked = ask.route === "repair-result" ? askedLoad(ask, answer, held) : null, lead = worked.find((w) => w.name === asked);
   // of a load carried that may be too high, "kept" is not said: "not kept" is, which a lower load leaves as it is
-  const unsure = (w: (typeof worked)[number]): boolean => w.name === "held" && w.kept === true && loadWarned(held.plies!, held.pliesFiner, held.pliesSettle) !== "";
-  const notShown = (w: (typeof worked)[number]): string => ` Whether ${w.at} keeps it ${at} is not shown: that load may be too high.`;
+  // nor of a range's low, carried on the first mesh alone, where a finer mesh holds less of the stated values
+  const warned = held.plies ? loadWarned(held.plies, held.pliesFiner, held.pliesSettle) : "", lower = held.plies ? lowerMesh(held.plies, held.pliesFiner, held.pliesSettle) : null;
+  const least = lower ? carriedData(held.plies!).held! * (lower.held / held.plies!.load.held) : Infinity;
+  const unsure = (w: (typeof worked)[number]): boolean => w.name === "held" && w.kept === true && (warned !== "" || Math.abs(safety.stated ?? 0) * counts > least);
+  const notShown = (w: (typeof worked)[number]): string => ` Whether ${w.at} keeps it ${at} is not shown: ${warned ? "that load may be too high" : "a finer mesh holds less"}.`;
   if (lead) {
     const kept = lead.kept === null ? "" : unsure(lead) ? notShown(lead) : ` It is ${lead.kept ? "kept" : "not kept"} ${at}.`;
     return { heading: `${lead.allows} allowed with a factor of safety of ${counts}`, line: countedLine(`${name} is in the ${lead.allows}: ${size(lead.load)}, ${lead.at}, over ${counts}.${kept}${rest}`, ask.safety), reached: `Without the factor: ${answer.heading}.` };
   }
   const text = [answer.heading, ...answer.lines].join(" "), seen = new Set<string>();
-  const given = worked.filter((w) => (gives(text, size(w.load)) || (w.name === "hand" && ask.topic === "shear")) && !seen.has(size(w.load)) && !!seen.add(size(w.load)));
+  const given = worked.filter((w) => (gives(text, size(w.said ?? w.load)) || (w.name === "hand" && ask.topic === "shear")) && !seen.has(size(w.load)) && !!seen.add(size(w.load)));
   if (!given.length) return null;
   const broken = given.filter((w) => w.kept === false), doubt = given.find(unsure);
   const kept = !at ? "" : `${broken.length ? ` It is not kept ${at} for ${broken.map((w) => w.at).join(", nor for ")}.` : doubt ? "" : ` They keep it ${at}.`}${doubt ? notShown(doubt) : ""}`;

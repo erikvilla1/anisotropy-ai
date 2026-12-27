@@ -251,6 +251,41 @@ test("a stored run whose load may be too high gives no Yes that the repair carri
   for (const held of [CARRIED, now]) assert.equal(answer("Does the repair carry 1,100 N/mm?", held).heading, "Yes: the repair carries 1,100 N/mm");
 });
 
+test("no load over what a finer mesh of the page holds gets a Yes, and the factor is counted on that mesh's load", () => {
+  const finer = read<RepairPliesJob>("example-plies-finer").report!, settled = read<RepairPliesJob>("example-plies-settle").report!, own = CARRIED.plies!;
+  const at = (run: PliesReport, held: number, not_held: number | null, more: object = {}, why = "parted"): PliesReport => ({ ...run, load: { ...run.load, held, not_held, why }, ...more });
+  const middle = { ...settled, study: { ...settled.study!, meshes: settled.study!.meshes.map((mesh, i) => (i === 1 ? { ...mesh, held: 1100, not_held: 1105 } : mesh)) } };
+  const answer = (question: string, held: RepairHeld) => { const { found } = questionAnswered(question, "number", held); assert.ok(isCard(found), question); return found; };
+  for (const [which, held] of Object.entries({ finer: { ...CARRIED, pliesFiner: at(finer, 1100, 1105) }, finest: { ...CARRIED, pliesFiner: finer, pliesSettle: at(settled, 1100, 1105) }, middle: { ...CARRIED, pliesSettle: middle },
+    stopped: { ...CARRIED, pliesFiner: at(finer, 1100, 1110, { ended: "time" }) } } as Record<string, RepairHeld>)) {
+    for (const question of ["Does the repair carry 1,120 N/mm?", "Does the repair break at 1,120 N/mm?", "Does the repair carry 560 N/mm with a factor of safety of 2?"]) {
+      const said = answer(question, held);
+      assert.equal(said.heading, "The repair is not shown to carry 1,120 N/mm", `${which}: ${question}`);
+      assert.match(said.lines.slice(0, 2).join(" "), /holds 1,159 N\/mm and does not hold 1,164 N\/mm\. On a finer mesh it holds 1,100 N\/mm and does not hold 1,1\d\d N\/mm\./, which);
+    }
+    assert.equal(answer("Does the repair carry 1,090 N/mm?", held).heading, "Yes: the repair carries 1,090 N/mm", which); // every mesh holds it
+    const most = answer("What is the largest load it can carry with a factor of safety of 11.2?", worked(held, 11.2)); // 11.2 times the 100 N/mm stated is 1,120
+    assert.equal(most.heading, "98.21 N/mm allowed with a factor of safety of 11.2", which);
+    assert.match(most.lines[0], /1,100 N\/mm, the largest load held on a finer mesh, over 11\.2\. It is not kept at the 100 N\/mm stated\./);
+  }
+  // one that holds more, or was stopped with nothing found against the load, changes nothing
+  for (const beside of [finer, at(finer, 1000, null, { ended: "time" }), at(finer, 1000, 1300, { ended: "time" }), at(finer, 1000, 1010, {}, "solves")])
+    assert.equal(answer("Does the repair carry 1,150 N/mm?", { ...CARRIED, pliesFiner: beside }).heading, "Yes: the repair carries 1,150 N/mm");
+  // a range's low is carried on the first mesh alone: it holds as much less there as the values stated do on the finer one
+  const wide = RANGED.plies!, low = safetyAsked(RANGED, 1)!.loads.held, ranged: RepairHeld = { ...RANGED, pliesFiner: at({ ...wide, range: undefined }, 0.95 * wide.load.held, 0.954 * wide.load.held) };
+  const size = (load: number) => `${Math.round(load)} N/mm`;
+  assert.equal(answer(`Does the repair carry ${size(0.97 * low)}?`, RANGED).heading, `Yes: the repair carries ${size(0.97 * low)}`);
+  assert.equal(answer(`Does the repair carry ${size(0.97 * low)}?`, ranged).heading, `The repair is not shown to carry ${size(0.97 * low)}`);
+  assert.equal(answer(`Does the repair carry ${size(0.94 * low)}?`, ranged).heading, `Yes: the repair carries ${size(0.94 * low)}`);
+  const stated = ranged.report!.lap.load!, factor = Math.round(97 * low / stated) / 100;
+  assert.match(answer(`What is the largest load it can carry with a factor of safety of ${factor}?`, worked(ranged, factor)).lines[0], /keeps it at the .* stated is not shown: a finer mesh holds less\./);
+  // fibres whole on the first mesh and broken on the finer one are not settled
+  const early = { ...finer, levels: finer.levels.map((level) => (level.load >= 600 ? { ...level, fibre_broken: 3 } : level)) };
+  assert.match(answer("Are any fibres broken at 700 N/mm?", CARRIED).heading, /^No: no fibres are broken/);
+  assert.equal(answer("Are any fibres broken at 700 N/mm?", { ...CARRIED, pliesFiner: early }).heading, "It is not settled at 700 N/mm");
+  assert.ok(own.load.held > 1100);
+});
+
 test("an answer of several loads lists what the factor allows of each, and says where it is not kept", () => {
   const said = questionAnswered("Give me the patch analysis with a factor of safety of 3", "number", worked(CARRIED, 3)).found;
   assert.ok(isCard(said) && !said.counted);

@@ -1252,6 +1252,18 @@ export function loadWarned(report: PliesReport, finer: PliesReport | null = null
   return mesh ? `On a finer mesh it gives ${shown(mesh.load.held)} ${unitText(mesh.units.force)}. ${middleBreakWords(mesh) || MIDDLE_BREAK}` : "";
 }
 
+/** The finer mesh that holds the least of those the page has beside a run, where that is known to be less than the run holds: the load it holds, and in words.
+ * A run stopped early says so only by a load it does not hold that this one does; stopped with none, or out of turns, it says nothing. Null where no finer
+ * mesh holds less. No answer says that a load over it is carried (ADR-0136 amendment 15). */
+export function lowerMesh(report: PliesReport, finer: PliesReport | null = null, settled: PliesReport | null = null): { held: number; words: string } | null {
+  const force = unitText(report.units.force), own = report.load.held;
+  const meshes = [finer, settled].flatMap((run) => (run && run.units.force === report.units.force ? [{ ...run.load, ended: run.ended }, ...(run.study?.meshes.slice(1, -1) ?? []).map((mesh) => ({ ...mesh, why: "" }))] : []));
+  const low = meshes.filter((run) => run.not_held !== null && run.why !== "solves" && (runFinished(run) ? run.held : run.not_held) < own).sort((a, b) => a.held - b.held)[0];
+  if (!low) return null;
+  const as = report.range ? `, with its values as stated, where this one holds ${shown(own)} ${force}` : "";
+  return { held: low.held, words: `On a finer mesh it holds ${shown(low.held)} ${force} and does not hold ${shown(low.not_held)} ${force}${as}.` };
+}
+
 /** A line without those warnings, for an answer that has said the one that counts before anything else. */
 export const withoutLoadWarned = (line: string): string => [MIDDLE_BREAK, OLD_BREAK, OLD_BREAK_OTHER, RANGE_MIDDLE_BREAK, OLD_RANGE_BREAK, RANGE_MIDDLE_BREAK_ELSEWHERE, OLD_RANGE_BREAK_ELSEWHERE]
   .reduce((text, words) => text.split(` ${words}`).join(""), line);
