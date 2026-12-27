@@ -23,7 +23,7 @@ from anisotropy_engine.scarf_description import ANGLE_UNITS, compare_scarf, desc
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import _factored
+from .bolted_words import factored_values
 from .joint_parts import asked_in
 from .joint_planner import _BRITTLE, _NO_LOAD, _degree_unit, _name_only, _percent_left, _spelled, _written_word
 from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_a_value, asks_for,
@@ -379,7 +379,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
             continue
         if tool == "compare":
             entries, reasons = _stated(args.get("stated"), sentence, held)
-            reasons += _factored(entries, sentence)
+            reasons += factored_values(entries, sentence)
             if not reasons and (len(entries) < 2 or len({entry["path"] for entry in entries}) > 1):
                 reasons = ["a comparison has two values or more, all under the one path that is varied"]
             if reason := _question_reason(args.get("question"), sentence):
@@ -406,7 +406,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         whole = args.get("whole") is True or not table
         written, typical, notes, reasons = _typical(args.get("stated"), sentence)
         entries, wrong = _stated(written, sentence, held) if written or not typical else ([], [])
-        wrong = wrong + _factored(entries, sentence)
+        wrong = wrong + factored_values(entries, sentence)
         if reasons or wrong:
             if any(_WHICH_WAY in reason for reason in wrong):
                 out.asking = COLDER_OR_WARMER

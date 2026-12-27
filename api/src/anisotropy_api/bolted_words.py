@@ -405,7 +405,7 @@ def factor_written(written: str, unit: str | None, sentence: str) -> float | Non
     return value if any(_alike(value, f) for _, f in given) else None
 
 
-def _of_safety(sentence: str) -> list[Written]:
+def named_factors(sentence: str) -> list[Written]:
     """The numbers beside the name of a factor of safety, and not of a load or an impact factor said with it."""
     bare, out = [w for w in _numbers_said(sentence) if w.quantity in ("", "share")], []
     for m in _NAMED.finditer(sentence):
@@ -415,11 +415,11 @@ def _of_safety(sentence: str) -> list[Written]:
     return out
 
 
-def _factored(entries: list[dict[str, Any]], sentence: str) -> list[str]:
+def factored_values(entries: list[dict[str, Any]], sentence: str) -> list[str]:
     """A factor of safety worked into a load or a strength: the value is then not the one stated, and the factor may be counted twice."""
     stated = [float(entry["value"]) for entry in entries if entry["path"] == "safety.factor"]
     said = _numbers_said(sentence)
-    near = [f for w in (said if stated else _of_safety(sentence)) for f in _as_factors(w, sentence) if not stated or any(_alike(f, n) for n in stated)]
+    near = [f for w in (said if stated else named_factors(sentence)) for f in _as_factors(w, sentence) if not stated or any(_alike(f, n) for n in stated)]
     # a number written elsewhere too, as a figure or a word, may be a count: "two bolts of 5 kN each, a safety factor of 2"
     words = [number for number, name in ((2, r"\b(?:both|pair|half|halves)\b"), (3, r"\bthirds?\b"), (4, r"\bquarters?\b")) if re.search(name, sentence, re.I)]
     factors = [f for f in near if sum(_alike(f, n) for n in [*(w.bare for w in said), *words]) <= 1]
@@ -432,7 +432,7 @@ def misread(entries: list[dict[str, Any]], sentence: str) -> list[str]:
     against them."""
     written = written_in(sentence)
     clear = _clear_as_spacing(entries, sentence, written)
-    return [*_factored(entries, sentence), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
+    return [*factored_values(entries, sentence), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
             *([] if clear else _exchanged(entries, sentence, written)), *_wrong_owner(entries, sentence, written), *_shape_said(entries, sentence, written)]
 
 

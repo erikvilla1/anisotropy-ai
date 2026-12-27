@@ -1,0 +1,376 @@
+{
+ "_": "compare_scarf of the engine at two cases of the review of 2026-12-27: factors where the load is not carried even at 1, and factors where no length carries the load times 1.5 or 3",
+ "not_even_at_one": {
+  "scarf": {
+   "units": "mm-MPa",
+   "laminate": {
+    "modulus": 118564,
+    "thickness": 1,
+    "tension_strength": 3000,
+    "compression_strength": 3000
+   },
+   "patch": {
+    "modulus": 118564,
+    "thickness": 1,
+    "tension_strength": 3000,
+    "compression_strength": 3000
+   },
+   "adhesive": {
+    "shear_modulus": 800,
+    "thickness": 0.2,
+    "shear_strength": 22
+   },
+   "scarf": {
+    "slope": 5
+   },
+   "applied": {
+    "load": -529.8
+   }
+  },
+  "compared": {
+   "path": "safety.factor",
+   "unit": null,
+   "rows": [
+    {
+     "value": 1,
+     "direction": "compression",
+     "length": 5.0,
+     "slope": 5.0,
+     "found": false,
+     "strength": {
+      "load": 109.99999999999244,
+      "stress": 109.99999999999243,
+      "first": "bond",
+      "x": 0.0,
+      "ply": null,
+      "angle": null,
+      "mode": "adhesive elastic limit",
+      "also": [],
+      "of_undamaged": 0.03666666666666414,
+      "reserve": 0.20762551906378338,
+      "holds": false
+     },
+     "bond": {
+      "elastic_limit": 109.99999999999244,
+      "failure": null,
+      "x": 0.0,
+      "yielded_by_cure": false,
+      "followed_to": 109.99999999999244
+     },
+     "needed": {
+      "length": 24.081829717009082,
+      "slope": 24.081829717009082,
+      "angle": 2.377845948133271,
+      "any": false
+     },
+     "assumptions": [
+      "The scarf is even, cut along the load, and its bond is one thickness everywhere."
+     ],
+     "not_checked": [
+      "a factor of safety: none is applied to the load or to the length",
+      "the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names",
+      "the pull across the bond, whose average is given",
+      "the bond past its elastic limit: the adhesive's plastic strain is not stated",
+      "buckling",
+      "cover plies",
+      "moisture and heat in service, beyond the values stated",
+      "fatigue",
+      "load that goes round a patch in a wide panel"
+     ]
+    },
+    {
+     "value": 1.25,
+     "direction": "compression",
+     "length": 5.0,
+     "slope": 5.0,
+     "found": false,
+     "strength": {
+      "load": 109.99999999999244,
+      "stress": 109.99999999999243,
+      "first": "bond",
+      "x": 0.0,
+      "ply": null,
+      "angle": null,
+      "mode": "adhesive elastic limit",
+      "also": [],
+      "of_undamaged": 0.03666666666666414,
+      "reserve": 0.20762551906378338,
+      "holds": false,
+      "allows": 87.99999999999395,
+      "margin": -0.8338995847489733,
+      "kept": false
+     },
+     "bond": {
+      "elastic_limit": 109.99999999999244,
+      "failure": null,
+      "x": 0.0,
+      "yielded_by_cure": false,
+      "followed_to": 109.99999999999244,
+      "safety": {
+       "limit": {
+        "allows": 87.99999999999395,
+        "margin": -0.8338995847489733,
+        "kept": false
+       }
+      }
+     },
+     "needed": {
+      "length": 30.10228714626135,
+      "slope": 30.10228714626135,
+      "angle": 1.902669936357364,
+      "any": false
+     },
+     "assumptions": [
+      "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+      "The factor of safety of 1.25 is on the load alone: the shear along the bond is at the load stated, and what each part gives out at is without it."
+     ],
+     "not_checked": [
+      "the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names",
+      "the pull across the bond, whose average is given",
+      "the bond past its elastic limit: the adhesive's plastic strain is not stated",
+      "buckling",
+      "cover plies",
+      "moisture and heat in service, beyond the values stated",
+      "fatigue",
+      "load that goes round a patch in a wide panel"
+     ],
+     "safety": {
+      "factor": 1.25,
+      "load": 529.8,
+      "needs": 662.25
+     }
+    },
+    {
+     "value": 4,
+     "direction": "compression",
+     "length": 5.0,
+     "slope": 5.0,
+     "found": false,
+     "strength": {
+      "load": 109.99999999999244,
+      "stress": 109.99999999999243,
+      "first": "bond",
+      "x": 0.0,
+      "ply": null,
+      "angle": null,
+      "mode": "adhesive elastic limit",
+      "also": [],
+      "of_undamaged": 0.03666666666666414,
+      "reserve": 0.20762551906378338,
+      "holds": false,
+      "allows": 27.49999999999811,
+      "margin": -0.9480936202340542,
+      "kept": false
+     },
+     "bond": {
+      "elastic_limit": 109.99999999999244,
+      "failure": null,
+      "x": 0.0,
+      "yielded_by_cure": false,
+      "followed_to": 109.99999999999244,
+      "safety": {
+       "limit": {
+        "allows": 27.49999999999811,
+        "margin": -0.9480936202340542,
+        "kept": false
+       }
+      }
+     },
+     "needed": {
+      "length": 96.32731886803633,
+      "slope": 96.32731886803633,
+      "angle": 0.5947816470863742,
+      "any": false
+     },
+     "assumptions": [
+      "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+      "The factor of safety of 4 is on the load alone: the shear along the bond is at the load stated, and what each part gives out at is without it."
+     ],
+     "not_checked": [
+      "the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names",
+      "the pull across the bond, whose average is given",
+      "the bond past its elastic limit: the adhesive's plastic strain is not stated",
+      "buckling",
+      "cover plies",
+      "moisture and heat in service, beyond the values stated",
+      "fatigue",
+      "load that goes round a patch in a wide panel"
+     ],
+     "safety": {
+      "factor": 4.0,
+      "load": 529.8,
+      "needs": 2119.2
+     }
+    }
+   ]
+  }
+ },
+ "no_length": {
+  "scarf": {
+   "units": "mm-MPa",
+   "laminate": {
+    "modulus": 20000.0,
+    "thickness": 1,
+    "tension_strength": 500,
+    "thermal_expansion": 2.3e-05
+   },
+   "patch": {
+    "modulus": 200000.0,
+    "thickness": 1,
+    "tension_strength": 3000,
+    "thermal_expansion": 1e-06
+   },
+   "adhesive": {
+    "shear_modulus": 800,
+    "thickness": 0.2,
+    "shear_strength": 8
+   },
+   "scarf": {},
+   "applied": {
+    "load": 300
+   },
+   "temperature": {
+    "change": -100
+   }
+  },
+  "compared": {
+   "path": "safety.factor",
+   "unit": null,
+   "rows": [
+    {
+     "value": 1,
+     "direction": "tension",
+     "length": 317.29001297472803,
+     "slope": 317.29001297472803,
+     "found": true,
+     "strength": {
+      "load": 300.00010134334593,
+      "stress": 300.00010134334593,
+      "first": "bond",
+      "x": 0.0,
+      "ply": null,
+      "angle": null,
+      "mode": "adhesive elastic limit",
+      "also": [],
+      "of_undamaged": 0.6000002026866919,
+      "reserve": 1.000000337811153,
+      "holds": true
+     },
+     "bond": {
+      "elastic_limit": 300.00010134334593,
+      "failure": null,
+      "x": 0.0,
+      "yielded_by_cure": false,
+      "followed_to": 300.00010134334593
+     },
+     "needed": {
+      "length": 317.29001297472803,
+      "slope": 317.29001297472803,
+      "angle": 0.18057798059183738,
+      "any": false
+     },
+     "assumptions": [
+      "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+      "A longer scarf is not always a stronger one here: from 375 to 1 on, the laminate or the patch reaches its strength before the bond fails, and the load carried can fall as the scarf gets longer, so another length has to be worked again."
+     ],
+     "not_checked": [
+      "a factor of safety: none is applied to the load or to the length",
+      "the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names",
+      "the pull across the bond, whose average is given",
+      "the bond past its elastic limit: the adhesive's plastic strain is not stated",
+      "cover plies",
+      "moisture and heat in service, beyond the values stated",
+      "fatigue",
+      "load that goes round a patch in a wide panel"
+     ]
+    },
+    {
+     "value": 1.5,
+     "direction": "tension",
+     "length": 505.7609007368311,
+     "slope": 505.7609007368311,
+     "found": true,
+     "strength": {
+      "load": 345.02731553911127,
+      "stress": 345.02731553911127,
+      "first": "patch",
+      "x": 0.0,
+      "ply": null,
+      "angle": null,
+      "mode": null,
+      "also": [],
+      "of_undamaged": 0.6900546310782225,
+      "reserve": 1.1500910517970375,
+      "holds": true,
+      "allows": 230.0182103594075,
+      "margin": -0.23327263213530836,
+      "kept": false
+     },
+     "bond": {
+      "elastic_limit": 450.00019105166507,
+      "failure": null,
+      "x": 0.0,
+      "yielded_by_cure": false,
+      "followed_to": 450.00019105166507,
+      "safety": {
+       "limit": {
+        "allows": 300.0001273677767,
+        "margin": 4.245592557516886e-07,
+        "kept": true
+       }
+      }
+     },
+     "needed": null,
+     "assumptions": [
+      "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+      "The factor of safety of 1.5 is on the load alone: the shear along the bond is at the load stated, and what each part gives out at is without it.",
+      "A longer scarf is not always a stronger one here: from 375 to 1 on, the laminate or the patch reaches its strength before the bond fails, and the load carried can fall as the scarf gets longer, so another length has to be worked again."
+     ],
+     "not_checked": [
+      "the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names",
+      "the pull across the bond, whose average is given",
+      "the bond past its elastic limit: the adhesive's plastic strain is not stated",
+      "cover plies",
+      "moisture and heat in service, beyond the values stated",
+      "fatigue",
+      "load that goes round a patch in a wide panel"
+     ],
+     "safety": {
+      "factor": 1.5,
+      "load": 300.0,
+      "needs": 450.0
+     }
+    },
+    {
+     "value": 3,
+     "direction": "tension",
+     "length": null,
+     "slope": null,
+     "found": true,
+     "strength": null,
+     "bond": null,
+     "needed": null,
+     "assumptions": [
+      "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+      "The factor of safety of 3 is on the load alone: the shear along the bond is at the load stated, and what each part gives out at is without it.",
+      "A longer scarf is not always a stronger one here: from 375 to 1 on, the laminate or the patch reaches its strength before the bond fails, and the load carried can fall as the scarf gets longer, so another length has to be worked again."
+     ],
+     "not_checked": [
+      "the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names",
+      "the pull across the bond, whose average is given",
+      "the bond past its elastic limit: the adhesive's plastic strain is not stated",
+      "cover plies",
+      "moisture and heat in service, beyond the values stated",
+      "fatigue",
+      "load that goes round a patch in a wide panel"
+     ],
+     "safety": {
+      "factor": 3.0,
+      "load": 300.0,
+      "needs": 900.0
+     }
+    }
+   ]
+  }
+ }
+}

@@ -125,7 +125,8 @@ export function placeWords(x: number, report: ScarfReport, table: ScarfTable): s
   return x <= 0.005 * length ? "at the patch's thin edge" : report.shape.full && x >= 0.995 * length ? "at the foot of the slope" : `${shown(x, 3)} ${unitsOf(table).length} from the patch's thin edge`;
 }
 /** The adhesive's shear strength is not stated, so no load the repair carries is worked, by the engine's own line. */
-const noBond = (report: ScarfReport): boolean => report.not_checked.some((line) => /^the load the repair carries: .* not stated$/.test(line));
+const NOT_WORKED = /^the load the repair carries: .* not stated$/;
+const noBond = (report: ScarfReport): boolean => report.not_checked.some((line) => NOT_WORKED.test(line));
 const NO_STRENGTH: ScarfSaid = { lead: "A strength needs the adhesive's shear strength", second: "State it, and the strengths of the laminate and the patch.", rest: [] };
 function strengthSaid(report: ScarfReport, table: ScarfTable, note: FactorNote): ScarfSaid {
   const { strength: s, load, bond } = report, unit = unitsOf(table).load;
@@ -318,22 +319,29 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const ways = [...new Set(rows.map((r) => r.direction))], way = ways.length === 1 ? ways[0] : null, loaded = /^applied\.(load|stress)$/.test(compared.path), size = (r: ScarfComparedRow) => (loaded ? Math.abs(Number(r.value)) : Number(r.value)); // a push is kept below zero
   const factors = compared.path === "safety.factor", safety = rows.find((r) => r.safety)?.safety, carries = (r: ScarfComparedRow) => r.strength!.allows ?? r.strength!.load;
   const at = (r: ScarfComparedRow): string => (factors ? `a factor of ${shown(Number(r.value))}` : typeof r.value === "number" && loaded ? `${withUnit(shown(Math.abs(r.value), 6), of)}${way === null && r.direction ? ` in ${r.direction}` : ""}` : typeof r.value === "number" ? withUnit(shown(r.value, 6), of).replace(" °", "°") : r.value), numeric = rows.every((r) => typeof r.value === "number") && (!loaded || way !== null);
-  const lengths = rows.every((r) => r.found && r.needed), loads = rows.every((r) => r.strength);
+  // a length searched for that is found at some values only: those with none are named, and the lengths of the others are set side by side
+  const none = rows.every((r) => r.found && !r.not_checked?.some((line) => NOT_WORKED.test(line))) ? rows.filter((r) => !r.needed) : [], sought = none.length ? rows.filter((r) => r.needed) : rows;
+  const lengths = sought.length > 0 && sought.every((r) => r.found && r.needed), loads = !none.length && rows.every((r) => r.strength), worked = lengths || loads || none.length > 0;
   const table_ = (own: ScarfComparedRow | null): CompareView["table"] => ({ caption: `The scarf at each ${name}`, head: [cap(name), `Length (${unit.length})`, ...(compared.path === "scarf.slope" ? [] : ["Slope"]), safety ? `Carries up to,${factors ? " with the factor" : withFactor(safety)} (${unit.load})` : `Carries up to (${unit.load})`, ...(safety ? [`Gives out at (${unit.load})`] : []), "First to give out"],
     rows: (compared.rows ?? []).map((r) => ({ own: r === own, cells: r.refused ? [String(r.value), r.refused, ...(compared.path === "scarf.slope" ? [] : [""]), "", "", ...(safety ? [""] : [])]
       : [factors ? shown(Number(r.value)) : compared.path === "scarf.slope" ? at(r).replace(/ /g, "\u00a0") : at(r), r.length ? shown(r.length) : "–", ...(compared.path === "scarf.slope" ? [] : [r.slope ? slopeWords(r.slope) : "–"]), r.strength ? shown(carries(r)) : "–", ...(safety ? [r.strength ? shown(r.strength.load) : "–"] : []), r.strength ? cap(reachWords(table, r.strength.first, r.strength, r.strength.also)) : "–"] })) });
-  const short = safety ? rows.filter((r) => r.strength?.kept === false) : [];
-  const rest = [...(factors && loads ? ["Each factor of safety is counted on the load in its own row."] : factorWords(safety, loads || lengths, note)),
-    ...(short.length ? [`${factors ? "Your load is not carried with" : "The factor is not kept at your load with"} ${short.length === rows.length ? "any of them" : listed(short.map(at))}.`] : []), ...(loads || lengths ? [lengths ? LEAST : UPPER, FIRST, HOT_WET] : []), ...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
+  // a factor of 1 has no `kept`: its row is without a factor, so `holds` says it
+  const short = safety && !none.length ? rows.filter((r) => r.strength?.kept === false || r.strength?.holds === false) : [], stated = safety?.load ?? report?.load ?? null;
+  const yours = loaded || stated === null ? "your load" : `your ${shown(Math.abs(stated))} ${unit.load}`, either = (r: ScarfComparedRow[]) => r.map(at).join(" or ");
+  const notCarried = none.length === rows.length ? `No scarf length looked at carries ${yours}${factors ? "" : withFactor(safety)} with any of them.`
+    : `No scarf length looked at carries ${loaded ? either(none) : yours}${factors ? "" : withFactor(safety)}${loaded ? "" : ` ${factors ? "with" : "at"} ${either(none)}`}.`;
+  const rest = [...(none.length ? [notCarried] : []), ...(factors && worked ? ["Each factor of safety is counted on the load in its own row."] : factorWords(safety, worked, note)),
+    ...(short.length ? [`${factors ? `${cap(yours)} is not carried with` : "The factor is not kept at your load with"} ${short.length === rows.length ? "any of them" : listed(short.map(at))}.`] : []), ...(worked ? [loads && !lengths ? UPPER : LEAST, FIRST, HOT_WET] : []), ...(!report && worked ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
+  if (!lengths && none.length) return { lead: notCarried.slice(0, -1), second: null, rest: rest.slice(1), method: scarfMethod(report, way), graph: null, table: table_(null) };
   if (!lengths && !loads) return { lead: `The scarf at ${listed(rows.map(at))}`, second: "No load it carries can be worked without the adhesive's shear strength.", rest, method: scarfMethod(report, way), graph: null, table: table_(null) };
   const is = (r: ScarfComparedRow) => (lengths ? r.needed!.length : carries(r)), isUnit = lengths ? unit.length : unit.load;
-  const best = rows.reduce((b, r) => ((lengths ? is(r) < is(b) : is(r) > is(b)) ? r : b)), least = rows.reduce((b, r) => ((lengths ? is(r) > is(b) : is(r) < is(b)) ? r : b));
-  const flat = close(is(best), is(least)), sorted = numeric ? [...rows].sort((a, b) => size(a) - size(b)) : rows;
+  const best = sought.reduce((b, r) => ((lengths ? is(r) < is(b) : is(r) > is(b)) ? r : b)), least = sought.reduce((b, r) => ((lengths ? is(r) > is(b) : is(r) < is(b)) ? r : b));
+  const flat = sought.length > 1 && close(is(best), is(least)), sorted = numeric ? [...sought].sort((a, b) => size(a) - size(b)) : rows;
   return {
-    lead: flat ? `The ${name} changes little here: about ${withUnit(shown(is(best)), isUnit)} at every value${factors ? "" : withFactor(safety)}` : lengths ? `${cap(at(best))} needs the shortest scarf${factors ? "" : withFactor(safety)}: ${withUnit(shown(is(best)), isUnit)}` : `By hand calculation${factors || !safety ? "" : `,${withFactor(safety)},`} ${at(best)} ${factors ? "allows" : "carries"} the most${way ? ` in ${way}` : ""}: ${withUnit(shown(is(best)), isUnit)}`,
-    second: flat || rows.length < 2 ? null : `${lengths ? "The longest" : "The least"} is ${withUnit(shown(is(least)), isUnit)}, at ${at(least)}.`,
+    lead: flat ? `The ${name} changes little here: about ${withUnit(shown(is(best)), isUnit)} at every value${none.length ? " that has a length" : ""}${factors ? "" : withFactor(safety)}` : lengths && sought.length === 1 ? `Only ${at(best)} has a length that carries ${loaded ? "it" : yours}${factors ? "" : withFactor(safety)}: ${withUnit(shown(is(best)), isUnit)}` : lengths ? `${cap(at(best))} needs the shortest scarf${factors ? "" : withFactor(safety)}: ${withUnit(shown(is(best)), isUnit)}` : `By hand calculation${factors || !safety ? "" : `,${withFactor(safety)},`} ${at(best)} ${factors ? "allows" : "carries"} the most${way ? ` in ${way}` : ""}: ${withUnit(shown(is(best)), isUnit)}`,
+    second: flat || sought.length < 2 ? null : `${lengths ? "The longest" : "The least"} is ${withUnit(shown(is(least)), isUnit)}, at ${at(least)}.`,
     rest, method: scarfMethod(report, way),
-    graph: numeric && rows.length > 2 && !flat ? { title: lengths ? "Length it needs" : safety ? "Load it carries with the factor" : "Load it carries", note: isUnit, unit: isUnit, across: withUnit(name, of && of !== "to 1" ? `(${of})` : ""), limit: null, marks: [{ x: size(best), y: is(best), text: shown(is(best)), under: true }],
+    graph: numeric && sought.length > 2 && !flat ? { title: lengths ? "Length it needs" : safety ? "Load it carries with the factor" : "Load it carries", note: isUnit, unit: isUnit, across: withUnit(name, of && of !== "to 1" ? `(${of})` : ""), limit: null, marks: [{ x: size(best), y: is(best), text: shown(is(best)), under: true }],
       series: [{ name: cap(name), color: "#3987e5", points: sorted.map((r) => ({ x: size(r), y: is(r) })) }], bounds: sorted.map((r) => ({ x: size(r), label: shown(size(r), 6) })), alt: `${lengths ? "The length the load needs" : "The load it carries"} against the ${name}` } : null,
     table: table_(flat ? null : best),
   };

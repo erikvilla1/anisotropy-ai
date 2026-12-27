@@ -142,6 +142,22 @@ test("each row of a comparison counts the factor of safety, and so does the one 
   assert.deepEqual(own.rest.slice(0, 2), ["Each factor of safety is counted on the load in its own row.", "Your load is not carried with a factor of 2."]);
 });
 
+test("a comparison of factors names every one the load is not carried with, 1 too, and one no length carries is not a value missing", () => {
+  const short = JSON.parse(readFileSync(new URL("./fixtures/scarf-factor-compare-short.json", import.meta.url), "utf-8"));
+  const { not_even_at_one: one, no_length: none } = short;
+  assert.equal(scarfCompareView(one.compared, one.scarf)!.rest[1], "Your 529.8 N/mm is not carried with any of them.");
+  const some = scarfCompareView(none.compared, none.scarf)!;
+  assert.equal(some.lead, "Only a factor of 1 has a length that carries your 300 N/mm: 317.3 mm");
+  assert.deepEqual(some.rest.slice(0, 2), ["No scarf length looked at carries your 300 N/mm with a factor of 1.5 or a factor of 3.", "Each factor of safety is counted on the load in its own row."]);
+  assert.doesNotMatch([some.lead, some.second, ...some.rest].join("\n"), /not counted|without the adhesive's shear strength/);
+  const all = scarfCompareView({ ...none.compared, rows: none.compared.rows.slice(1) }, none.scarf)!;
+  assert.equal(all.lead, "No scarf length looked at carries your 300 N/mm with any of them");
+  const thickness = { ...none.compared, path: "adhesive.thickness", unit: "mm", rows: none.compared.rows.map((r: object) => ({ ...r, safety: { factor: 2, load: 300 } })) };
+  assert.equal(scarfCompareView(thickness, none.scarf)!.rest[0], "No scarf length looked at carries your 300 N/mm with the factor of safety of 2 at 1.5 mm or 3 mm.");
+  const unstated = { ...none.compared, rows: none.compared.rows.map((r: { not_checked: string[] }) => ({ ...r, strength: null, needed: null, not_checked: [...r.not_checked, "the load the repair carries: the adhesive's shear strength is not stated"] })) };
+  assert.equal(scarfCompareView(unstated, none.scarf)!.second, "No load it carries can be worked without the adhesive's shear strength.");
+});
+
 test("a load stated is held or not held, and never said to hold where a strength is not stated", () => {
   const at = (load: number, holds: boolean | null) => change(SLOPE.report!, (r) => { r.load = load; r.strength!.holds = holds; r.strength!.reserve = r.strength!.load / load; });
   const held = scarfSaid("strength", at(300, true), SLOPE.scarf);

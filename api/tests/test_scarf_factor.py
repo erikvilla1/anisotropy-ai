@@ -77,6 +77,37 @@ def test_a_load_said_to_have_the_factor_is_not_multiplied_again():
     assert asked_for.ok, asked_for.reasons
 
 
+@pytest.mark.parametrize("words", ["Design a repair that has a factor of safety of 1.5 at 600 N/mm.", "It must carry 600 N/mm and have a factor of safety of 1.5.",
+                                   "It must be a joint which has a safety factor of 1.5 under 600 N/mm.", "Design it for 600 N/mm and include a factor of safety of 1.5."])
+def test_a_repair_that_is_to_have_a_factor_counts_it(words):
+    load = said("applied.load", "600", "N/mm")
+    _, _, counted = asked(f"{words} Will it hold?", load, said("safety.factor", "1.5"))
+    assert counted.ok, counted.reasons
+    _, _, without = asked(f"{words} Will it hold?", load)
+    assert not without.ok and any("safety.factor" in reason for reason in without.reasons)
+
+
+@pytest.mark.parametrize("words", ["The factored load, SF 1.5, is 600 N/mm.", "600 N/mm is the ultimate load, factor of safety 1.5 included.", "The load is 600 N/mm ultimate (limit times a factor of safety of 1.5).",
+                                   "The load with a factor of safety of 1.5 is 600 N/mm.", "Design a repair for 600 N/mm that has a factor of safety of 1.5.", "It has to carry 600 N/mm and has a factor of safety of 1.5."])
+def test_a_load_that_may_have_the_factor_is_planned_either_way_and_a_factor_left_out_is_named(words):
+    load = said("applied.load", "600", "N/mm")
+    _, _, counted = asked(f"{words} Will it hold?", load, said("safety.factor", "1.5"))
+    assert counted.ok, counted.reasons
+    _, _, without = asked(f"{words} Will it hold?", load)
+    assert without.ok, without.reasons
+    assert [part["reason"] for part in without.unread] == ["no_factor"]
+
+
+@pytest.mark.parametrize("words, factor", [("It must carry 1.5 x 600 N/mm.", 1.5), ("It must carry 600 N/mm times 1.5.", 1.5), ("It must carry 600 N/mm, factored by 1.5.", 1.5), ("It must carry double the 600 N/mm.", 2.0)])
+def test_a_number_put_on_the_load_by_a_sign_or_a_word_is_not_left_out(words, factor):
+    load = said("applied.load", "600", "N/mm")
+    _, _, without = asked(f"{words} Will it hold?", load)
+    assert not without.ok and any("safety.factor" in reason for reason in without.reasons)
+    _, _, counted = asked(f"{words} Will it hold?", load, said("safety.factor", str(factor)))
+    assert counted.ok, counted.reasons
+    assert sp.worked({}, counted.steps)["report"]["safety"]["factor"] == factor
+
+
 def test_a_factor_worked_into_the_load_is_refused():
     _, _, checked = asked("The load is 600 N/mm with a factor of safety of 1.5. Will it hold?", said("applied.load", "= 600 N/mm * 1.5"))
     assert not checked.ok and any("works the factor of safety into the value" in reason for reason in checked.reasons)
