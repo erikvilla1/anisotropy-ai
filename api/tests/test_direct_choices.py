@@ -1,4 +1,4 @@
-"""A setting that is a choice and not a number goes in only where the answer says it, and every bolt carrying the same only where the message does (ADR-0248, VR-202)."""
+"""A setting that is a choice and not a number goes in only where the answer says it, and every bolt carrying the same only where the message does (ADR-0248, VR-201)."""
 
 import pytest
 from anisotropy_engine import joint as joints
@@ -75,7 +75,7 @@ def test_a_result_with_no_stress_concentration_counted_says_so_on_its_line():
     assert NO_CONCENTRATION in bare.rows["s1.first_total"].name and "method none" not in text
 
 
-@pytest.mark.parametrize("path", ["stiffness.method half_joint", "stiffness.method whole_joint", "stiffness.constants riveted_metal", "concentration.method width_only", "kind patch"])
+@pytest.mark.parametrize("path", ["stiffness.method half_joint", "stiffness.method whole_joint", "stiffness.constants riveted_metal", "stiffness.constants bolted_composite", "concentration.method width_only", "kind patch", "members.all.material composite", "members.inner.material metal"])
 def test_a_choice_that_can_move_a_number_is_said_in_the_text(path):
     message, entries = ROWS.format("The plates are metal. "), ROWS_IN
     if "half" in path:

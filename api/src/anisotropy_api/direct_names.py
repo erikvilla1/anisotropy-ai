@@ -297,7 +297,7 @@ _NAMES = {"thickness": "thickness", "half_thickness": "half thickness", "modulus
           "bolts": "bolts side by side", "bolt_load": "load on each bolt", "force": "load", "load": "load for each unit of width", "shear": "shear load for each unit of width", "factor": "factor of safety",
           "concentration": "stress concentration", "needed": "what has to be carried", "each": "what each one carries", "of": "value", "over": "value it is set against", "count": "number of them",
           "total": "whole load", "per_width": "load for each unit of width", "poisson": "Poisson's ratio", "strength": "strength", "stress": "stress", "reserve_factor": "reserve factor"}
-_UNSAID = {"units", "steps.count", "adhesives.count", "middle", "shear", "applied.width_is", "applied.on", "kind", "stiffness.method", "stiffness.constants", "stiffness.held", "concentration.method", "bolt.holes"}  # said in the parts' own names, or by direct_choices.py
+_UNSAID = {"units", "steps.count", "adhesives.count", "middle", "shear", "applied.width_is", "applied.on", "kind", "stiffness.method", "stiffness.constants", "stiffness.held", "concentration.method", "bolt.holes", "doubler", *(f"members.{side}.material" for side in ("inner", "outer", "all"))}  # said in the parts' own names, or by direct_choices.py
 
 
 def _part_of(path: str, given: dict[str, Any]) -> str:

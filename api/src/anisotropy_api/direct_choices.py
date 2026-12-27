@@ -1,4 +1,4 @@
-"""The settings of a solver that are a choice and not a number (ADR-0248, VR-202). The AI writes them, no number of the message holds them, and most move the result, so
+"""The settings of a solver that are a choice and not a number (ADR-0248, VR-201). The AI writes them, no number of the message holds them, and most move the result, so
 each one that went in is said in the answer from its entry, whatever the message's words are. One of them can only make a joint read too strong, every bolt carrying the same: it is
 refused unless the message says so. `BOLTED` and `BONDED` hold every such setting the two solvers take; a test holds them to the solvers' own lists."""
 
@@ -31,8 +31,9 @@ BOLTED: dict[str, dict[str, str]] = {
     "concentration.method": {"none": ON_RESULT, "width_only": "The stress concentration at the holes is taken as W/d + d/W, from the width for each bolt and the hole alone",
                              "end_distance": "The stress concentration at the holes is taken from the hole, the width for each bolt and the distance to the plate's end"},
     "bolt.holes": {"kept": "The bolts are taken to go in the holes there are", "new": "The bolts are taken to go in new holes", "open": "Whether the bolts go in the holes there are is taken as not said"},
-    "members.inner.material": {"metal": IN_VALUES, "composite": IN_VALUES}, "members.outer.material": {"metal": IN_VALUES, "composite": IN_VALUES},
-    "members.all.material": {"metal": IN_VALUES, "composite": IN_VALUES},
+    "members.inner.material": {"metal": "The plate the load comes in through is taken as metal", "composite": "The plate the load comes in through is taken as a composite"},
+    "members.outer.material": {"metal": "The plate the load leaves through is taken as metal", "composite": "The plate the load leaves through is taken as a composite"},
+    "members.all.material": {"metal": "Both plates are taken as metal", "composite": "Both plates are taken as a composite"},
 }
 BONDED: dict[str, dict[str, str]] = {
     "middle": {"load_in": "Worked as a double lap, with the part the load comes in through in the middle of two bonds", "load_out": "Worked as a double lap, with the part the load leaves through in the middle of two bonds"},
