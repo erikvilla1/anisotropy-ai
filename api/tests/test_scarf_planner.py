@@ -287,6 +287,15 @@ def test_values_without_units_are_asked_about():
     assert checked.asking == "Which units are these values in?"
 
 
+def test_a_plans_line_says_the_scarf_once_and_writes_an_expansion_as_an_engineer_does():
+    ask = "make it 1 in 40 instead. What does it carry?"
+    table = {"units": "mm-MPa", "laminate": {"thickness": 3, "modulus": 70000}, "scarf": {"slope": 20}, "adhesive": {"thickness": 0.2, "shear_modulus": 700}}
+    checked = sp.check_scarf_plan(plan(step("describe", "make it 1 in 40 instead", [said("scarf.slope", "40")], False), step("answer", "What does it carry?", question="What does it carry?", asks="strength")), ask, table)
+    assert not checked.reasons, checked.reasons
+    assert checked.steps[0]["line"].startswith("Change the scarf: ") and "the scarf: slope" not in checked.steps[0]["line"].removeprefix("Change the scarf: ")
+    assert sp._plain("expansion 8.8e-06 1/degC; 5e-05 1/K, 1.2e+06 psi, cure 250 degF, layup [0/90]2s") == "expansion 8.8 × 10⁻⁶ per °C; 5 × 10⁻⁵ per K, 1.2 × 10⁶ psi, cure 250 °F, layup [0/90]2s"
+
+
 # ------------------------------------------------------------------------------------------- over the API
 
 def a_plan(client, ask: str, table: dict | None = None) -> dict:

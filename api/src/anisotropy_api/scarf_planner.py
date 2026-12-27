@@ -288,6 +288,7 @@ def _same_back(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [entry for entry in entries if not entry["path"].startswith("patch.") or entry["path"] == "patch.name"]
 
 
+_RAISED = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 _AMERICAN = {"in", "psi", "ksi", "Msi", "lb", "kip", "lb/in", "kip/in"}
 _NO_SYSTEM = {None, "deg", "degC", "degF", "K"}  # what says nothing of lengths and loads
 
@@ -317,6 +318,13 @@ def _compared_words(path: str) -> str:
 def _value_said(entry: dict[str, Any]) -> str:
     value = entry["value"]
     return str(value) if isinstance(value, str) else f"{value:g}{' to 1' if entry['path'] == 'scarf.slope' else f' {entry["unit"]}' if entry['unit'] else ''}"
+
+
+def _plain(said: str) -> str:
+    """The words of a plan's line with units as an engineer writes them: 8.8 × 10⁻⁶ per °C, not 8.8e-06 1/degC."""
+    said = re.sub(r"(\d)e([+-]\d+)(?= )", lambda m: f"{m[1]} × 10{str(int(m[2])).translate(_RAISED)}", said)
+    said = re.sub(r" 1/(?:deg([CF])|K)\b", lambda m: f" per °{m[1]}" if m[1] else " per K", said)
+    return re.sub(r" deg([CF])\b", r" °\1", said)
 
 
 def _is_pushed(table: dict[str, Any]) -> bool:
@@ -422,7 +430,9 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         except REFUSALS as exc:
             refuse(str(exc))
             continue
-        said = "; ".join(scarf_words(stands, [entry for entry in entries if entry not in typical]))
+        said = _plain("; ".join(scarf_words(stands, [entry for entry in entries if entry not in typical])))
+        if table and not whole:
+            said = said.removeprefix("the scarf: ")  # "Change the scarf" says it already
         kept.append(_step(0, "Setup", tool, f"{'State the scarf' if not table else 'State the scarf anew' if whole else 'Change the scarf'}: {said}{workings_said(entries)}{''.join(f'. {note}' for note in notes)}",
                           quote=quote, change={"action": "describe", "stated": entries, "whole": whole}))
     questions = [step["question"] for step in kept if step.get("question")]

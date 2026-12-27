@@ -128,7 +128,7 @@
   },
   {
    "ask": "the skarf is 1.5 inchs long now, whats the peek shear stres in the glue at 280 N/mm",
-   "kind": "value",
+   "kind": "change",
    "style": "typo",
    "page": "scarf",
    "route": "scarf-plan",
