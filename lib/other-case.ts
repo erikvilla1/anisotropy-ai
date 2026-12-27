@@ -6,7 +6,6 @@ import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, without
 import { alike, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { leavesOut, noRunLine, otherLoading } from "./other-loading";
 import { asksAtLevel, asksFailure, loadingOf } from "./result-failure";
-import { carrying, pulledOtherwise, pulling } from "./pulled-otherwise";
 import { answerOf } from "./studio-answer";
 import { asksWhy } from "./result-why";
 import { asksWorking } from "./result-working";
@@ -134,6 +133,9 @@ const LEVELS = [
   /(?:\b\d[\d.]*\s*(?:times|x|×)|\b(?:one|two|three|four|five|ten)\s+times|\b(?:twice|half|double|triple|(?:one\s+and\s+a\s+half|a\s+half)\s+times)|\b\d[\d.]*\s*(?:%|percent|per\s+cent)(?:\s+of)?)\s+(?:the\s+|that\s+|this\s+|its\s+|as\s+)?(?:(?:limit|proof|ultimate|design|applied|present|current|same)\s+)?(?:loads?|limit|ultimate|pull|force|tension|much|more|less|higher|lower)(?:\s+(?:load|pull|force))?\b/gi,
   /\b(?:with\s+|and\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety|factor\s+of(?=\s*\d)|fos|sf)\s*(?:of|=|is)?\s*\d[\d.]*/gi, /\b\d[\d.]*\s+(?:safety\s+factor|factor\s+of\s+safety)\b/gi,
 ];
+/** "If I pull it", "if it is loaded to ¤": the case solved, where nothing is left after it but the load or the level that was read. "If I pull
+ * it harder", "with a notch", "off centre" is another case, and so is any word left there that this page does not know. */
+const PULLING = /\bif\s+(?:(?:i|we|you|it|it['’]?s|it\s+is|it\s+was|this\s+is|the\s+(?:nose|ends?|grips?|coupon|specimen|strip)\s+(?:is|are|was|were))\s+)?(?:pull(?:ed)?|load(?:ed)?|appl(?:y|ied)|stretch(?:ed)?|push(?:ed)?|(?:the\s+)?(?:applied\s+)?(?:load|pull|force)\s+(?:is|was|were|goes(?:\s+up)?|gets?|reaches|becomes|rises))(?:\s+(?:it|this|up|to|at|with|by|on|the\s+coupon|the\s+load))*(?=(?:[\s¤]|\d[\d.,]*\s*(?:[kM]?N|lbf?|kips?|mm|cm|in)\b(?!\/))*(?:$|[?.!]|[,;:]?\s*(?:then\s+)?(?:do|does|did|will|would|can|could|is|are|what|which|where|why|how)\b))/gi;
 
 /** A length beside a word of movement is the pull itself, before it ("the end moves 1 mm") or after it ("for 1 mm of pull"). */
 const MOVES = String.raw`(?:pull(?:ed)?|stretch(?:ed)?|displacement|displaced|extension|extended|elongation|elongated|applied|(?:ends?|grips?|jaws?|crosshead)\s+(?:is\s+|are\s+)?mov(?:es?|ed|ing)|(?:force|load|reaction)\s+(?:gives?|causes?|produces?|(?:to|does\s+it\s+take\s+to)\s+(?:give|get|reach)))(?:\s+(?:it|this))?(?:\s+by)?`;
@@ -208,7 +210,6 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
       if (test && (/\b(?:modulus|stiffness)\b/i.test(rest) || (fails && /\b(?:load|strength|carry|force)\b/i.test(rest))) && !TEST_WORD[test].test(form.test ?? "")) put(test, form.test?.trim() || null, null);
       if (/¤\s+per\s+(?!cent\b)[a-z]/i.test(rest)) put("a load per something the result does not hold", null, null); // "2 kN per ply": never the 2 kN alone
       if (!namesLevel(level) && ((fails && SHARE_LEFT.test(rest)) || SHARE_OF_IT.test(rest))) put("another load", null, null);
-      if (!other && pulledOtherwise(levelInFigures(withoutFactors(text)), loading, fails)) put("another case", null, null);
       const lettered = LETTERED.exec(typed);
       if (lettered) put(`a load of ${lettered[0]}`, null, null);
       if (/\b(?:extra|additional|fewer)\s*(?:¤|\d|pl(?:y|ies)\b|layers?\b)/i.test(rest)) put("another layup", null, null);
@@ -219,7 +220,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     fails, own: about && level.quantities.every((q) => [...loads, ...(/\b(?:fail|break|broke)/i.test(text) ? solved?.failsAt ?? [] : [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
       // the level first, then what stands around it, before any other plain word is taken out and could hide what was left
-      plain: [...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [pulling(loading)] : []), carrying(loading)] : []), ...PLAIN, ...(loading && leavesOut(text, loading.toLowerCase(), flat) ? [/\bwithout\s+the\s+\w+/gi] : []), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
+      plain: [...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [PULLING] : [])] : []), ...PLAIN, ...(loading && leavesOut(text, loading.toLowerCase(), flat) ? [/\bwithout\s+the\s+\w+/gi] : []), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
         ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
           new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
