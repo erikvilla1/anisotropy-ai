@@ -1082,6 +1082,52 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
+  test("a plate's load the assistant's reading refuses is asked about: said open, on its card too, and never read again as a plain force (ADR-0101 amendment 20)", async ({ page }) => {
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true });
+    const reason = "the sentence gives 2 kN/cm on part of the edge or changing along it, and a force here is spread evenly over the whole edge"; // the API's own words
+    let asked = 0;
+    await page.route(API, async (route) => { // a model behind the API: a load per length on half an edge, which the guard refuses
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+      asked += 1;
+      return json({ run_id: `run-${asked}`, writer: "anthropic", model: "claude-stand-in", conditions: [], question: null, reason: null, unread: [], supports: [], loads: [],
+        dropped: [{ key: "load on Edge-Right", reason }], // the second message states a size too, which is kept
+        proposals: asked === 1 ? [] : [{ key: "length", label: "Length (mm)", value: "120", unit: "mm", written_value: "120", written_unit: "mm", quote: "120 mm long" }] });
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+    await page.locator("#studio-length").fill("100");
+    await page.locator("#studio-width").fill("100");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill("clamp the left edge");
+    await message.press("Enter");
+    await expect(page.getByTestId("tension-missing")).toHaveText("Still needed: a load.");
+    // nothing kept: why is said, and the page's own patterns, which would read "2000 N force", do not read the message again
+    await message.fill("a neighbouring part pulls with a force of 2 kN/cm over the upper half of that side");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-dropped")).toContainText(reason);
+    // a size kept beside it: the card says the refused load without a click, and Apply sets the size and no load
+    await message.fill("make the plate 120 mm long and pull half of the right edge with 2 kN/cm");
+    await message.press("Enter");
+    const card = page.getByTestId("proposal-card");
+    await expect(card.getByTestId("proposal-dropped")).toHaveAttribute("open", "");
+    await expect(card.getByText(reason)).toBeVisible();
+    await card.getByTestId("proposal-apply").click();
+    await expect(page.locator("#studio-length")).toHaveValue("120");
+    await expect(page.getByTestId("tension-missing")).toHaveText("Still needed: a load.");
+    await expect(page.getByTestId("coupon-chat")).not.toContainText("2000 N");
+    expect(asked).toBe(2);
+    for (const check of calls.checks) expect((check as { values: Record<string, unknown> }).values.loads).toEqual([]); // no check was sent a load
+  });
+
   test("a plate stated in words on a tension coupon is proposed as a plate and read again on it for its edges and loads; the card's own question goes with its answer (ADR-0088 amendment 9, ADR-0101 amendment 6)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));

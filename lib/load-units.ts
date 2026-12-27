@@ -81,12 +81,14 @@ export const perLengthSaid = (rest: string): boolean => PER_LENGTH_SAID.test(res
 
 const PART_WORDS = "edge edges side sides end ends tab tabs hole holes face surface plate panel perimeter boundary whole entire full straight".split(" ");
 const FORCE_NOUN = /^(?:forces?|loads?|loading|pull|push|thrust|tension|compression|total|sum|resultant|magnitude|value|amount)$/;
+/** What names a number before its "of", past the direction or the edge said between: the "force" of "a force in the x direction of 500 N". */
+const NAMED_BEFORE = /([a-z]+)\s+(?:(?:in|on|along|at|to|over|across)\s+(?:(?:the|its|this|that|x|y|z|left|right|top|bottom|upper|lower|loaded|free|whole|horizontal|vertical|tension|compression|shear|directions?|axis|sense|edges?|sides?|ends?|tabs?|hole|face)\s+)+)?of\s*(?:about\s+)?$/;
 /** The word that leaves a force not plainly the total on its region, or null: what stands right after its unit ("40 N lineic") or names it
- * before ("a force density of 40 N"), where it is no word this knows. "Total" anywhere settles it. A word that is not known is asked
+ * before ("a force density of 40 N", "a load density of 40"), where it is no word this knows. "Total" anywhere settles it. A word that is not known is asked
  * about, so nothing has to be on a list to be caught. */
 export function notPlainlyTotal(before: string, after: string): string | null {
   if (/\b(?:total|altogether|overall|resultant)\b/.test(`${before} ${after}`)) return null;
-  const noun = /([a-z]+)\s+of\s*(?:about\s+)?$/.exec(before)?.[1];
+  const noun = NAMED_BEFORE.exec(before)?.[1];
   if (noun && !FORCE_NOUN.test(noun)) return noun;
   if (DIVIDES.test(after)) return null; // read already: a share on each whole edge
   const next = /^\s*-?\s*([a-z]+)/.exec(after)?.[1];

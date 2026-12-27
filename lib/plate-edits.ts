@@ -98,7 +98,7 @@ type Known = Exclude<UnitRead, { is: "none" } | { is: "unknown" }>;
 /** a number with its unit: its value in SI (N/m for a load per length), the number as written, what its unit is, and the words around it */
 type Quantity = { value: number; number: number; unit: Known; before: string; after: string };
 /** a number with no unit; `inWord` where an "in" after it was read as the word */
-type Bare = { number: number; inWord: boolean; before: string };
+type Bare = { number: number; inWord: boolean; before: string; after: string };
 /** The numbers a clause writes with a unit, those it writes bare, and those before a word that is no unit this reads ("200 kg"), each unit
  * read whole by what follows the number (`lib/load-units.ts`, ADR-0101 amendment 20). */
 function quantitiesIn(clause: string): { withUnit: Quantity[]; bare: Bare[]; unread: { number: number; said: string }[]; rest: string } {
@@ -111,7 +111,7 @@ function quantitiesIn(clause: string): { withUnit: Quantity[]; bare: Bare[]; unr
     const at = match.index + match[0].length, after = text.slice(at);
     if (/^(?:st|nd|rd|th)\b/.test(after)) continue; // "the 2nd edge"
     const { read, length } = unitAfter(after), number = numberOf(match[0]), before = text.slice(0, match.index);
-    if (read.is === "none") bare.push({ number, inWord: read.inWord ?? false, before });
+    if (read.is === "none") bare.push({ number, inWord: read.inWord ?? false, before, after: after.slice(length) });
     else if (read.is === "unknown") unread.push({ number, said: read.said });
     else withUnit.push({ value: number * read.si, number, unit: read, before, after: after.slice(length) });
     rest += `${text.slice(from, match.index)} `;
@@ -374,10 +374,10 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
           const direction = directionIn(clause, region, false);
           if (direction === null) return null;
           if ("problem" in direction) { notes.push(direction.problem); continue; }
-          const unclear = quantity && !line ? notPlainlyTotal(quantity.before, quantity.after) : null;
+          const given = quantity ?? alone!, unclear = line ? null : notPlainlyTotal(given.before, given.after);
           if (unclear) {
-            const said = `${written(quantity!.number)} ${quantity!.unit.label}`;
-            notes.push(`Is ${said} the total force on ${region}? "${unclear}" is not clear here. Say "a total force of ${said}", or give a load per length with both its units, such as ${labels.force === "lbf" ? "20 lbf/in" : "2 kN/cm"}.`);
+            const said = `${written(given.number)}${quantity ? ` ${quantity.unit.label}` : ""}`;
+            notes.push(`Is ${said} the total force on ${region}? "${unclear}" is not clear here. Say "a total force of ${said}${quantity ? "" : ` ${labels.force}`}", or give a load per length with both its units, such as ${labels.force === "lbf" ? "20 lbf/in" : "2 kN/cm"}.`);
             continue;
           }
           const total = written(direction.sense ? Math.abs(value) * direction.sign : value * direction.sign);

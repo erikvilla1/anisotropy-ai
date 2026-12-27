@@ -106,6 +106,11 @@ test("words that may mean another load are asked about, whether this page has me
   for (const text of ["put a lineload of 40 N in tension on the right edge", "pull the right edge with 40 N linear", "pull the right edge with 40 N lineic"]) asked(text, /without both its units/);
   asked("put a force intensity of 2 kN in tension on the right edge", /"intensity" is not clear/);
   asked("put a load flux of 2 kN in tension on the right edge", /"flux" is not clear/);
+  // the same with no unit after the number, which stands in the plate's own
+  for (const name of ["density", "distribution"]) asked(`pull the right edge with a load ${name} of 40`, new RegExp(`Is 40 the total force on Edge-Right\\? "${name}" is not clear here. Say "a total force of 40 N"`));
+  asked("pull with a load density on the right edge of 40 N", /"density" is not clear/);
+  // the direction or the edge said between the force and its number is no other name for it
+  for (const text of ["apply a force in x of 500 N to the right edge", "put a force in the x direction of 500 N on the right edge", "apply a load on the right edge of 500 N in tension"]) assert.equal(force(text), 500, text);
   asked("pull the right edge with 2 kN zigzag", /"zigzag" is not clear/);
   for (const where of ["near the corner", "at a point", "except at the corners", "by the notch"]) asked(`pull the right edge with 2 kN/cm ${where}`, /may mean another load/);
   for (const text of ["pull the right edge with 2 kN thanks", "pull the right edge with 2 kN static load", "pull the right edge with a total zigzag force of 2 kN"]) assert.equal(force(text), 2000, text);
