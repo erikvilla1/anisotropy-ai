@@ -1,11 +1,11 @@
 # ADR-0237: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself, and each state says where damage starts and the load its fibres or its walls stop carrying
 
-- Status: Proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, since amendment 1
+- Status: Proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, since amendment 1; the mesh at a step's end follows the plies that end there, and a load read there is an estimate, since amendment 7
 - Date: 2026-12-25
 - Decided by: Founder, 2026-12-25 ("Go", on the brief that asks for damage on a part in words, the load it can still carry, a step patch whose steps, step length, plies and size are suggested and can be changed, and one answer with the three loads side by side). The rules, their constants and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0175](ADR-0175-a-repair-on-any-wall-of-a-part-is-cut-from-that-walls-own-layup-along-the-largest-principal-running-load-within-its-reach-clear-of-the-walls-edges-and-joints-and-worked-by-hand-from-one-solve-without-it.md) and [ADR-0176](ADR-0176-a-repair-on-one-wall-of-a-part-runs-as-a-job-like-its-design-read-with-the-setup-by-the-fea-packages-own-reader-and-the-planner-plans-it-only-on-values-the-sentences-words-tie-to-what-they-are.md) (a repair on one wall by hand, from one solve without it), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) (the stepped lap), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) (what an elastic limit may be called), [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) (our own shell), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) and [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) (the part's planner and page), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (stages)
 - Area: engine, fea, api, assistant, website
-- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; its changes are listed with the loads of both runs, amendment 3; the patch is a STEP file and each state an Abaqus and an Ansys file, amendment 5)
+- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; its changes are listed with the loads of both runs, amendment 3; the patch is a STEP file and each state an Abaqus and an Ansys file, amendment 5; the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate, amendment 7)
 
 ## Context
 
@@ -134,7 +134,7 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 
 ## Amendment 3, 2026-12-27 (the changes of a damaged part are listed, each with its time and its loads beside the ones before; not yet confirmed by the founder)
 
-**Found.** Each run of the damage replaced the one before, so an engineer who changed the layup saw the new loads and nothing to hold them against. On a published 19-ply panel, two plies more raised the damaged load from 664 to 700 kN and lowered the patched load from 1,359 to 1,238 kN. The page did not say why.
+**Found.** Each run of the damage replaced the one before, so an engineer who changed the layup saw the new loads and nothing to hold them against. On a published 19-ply panel, two plies more raised the damaged load from 664 to 700 kN and lowered the patched load from 1,318 to 1,170 kN (on the mesh of amendment 7). The page did not say why.
 
 **Decision.**
 
@@ -148,7 +148,7 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 
 **Not in it.** Runs with no damage, a design's and a repair's. A run refused before it starts is said in the chat alone. The 3D view shows the last run only.
 
-**Evidence.** The same 19-ply panel solved with two plies a step in place of one, nothing else changed: the patched load falls from 1,359 to 1,144 kN and the adhesive's limit from 593 to 364 kN, so the thicker steps are what lowers it. `tests/part-changes.test.ts`, `api/tests/test_projects.py` and a scenario of `tests/browser/part.spec.ts` hold the rest, on recorded answers.
+**Evidence.** The same 19-ply panel solved with two plies a step in place of one, nothing else changed: the patched load falls from 1,318 to 1,087 kN and the adhesive's limit from 583 to 359 kN, so the thicker steps are what lowers it. `tests/part-changes.test.ts`, `api/tests/test_projects.py` and a scenario of `tests/browser/part.spec.ts` hold the rest, on recorded answers.
 
 ## Amendment 4, 2026-12-27 (a damaged part has a report that names the run behind each number and says what was assumed; not yet confirmed by the founder)
 
@@ -194,3 +194,27 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 **Not in it.** The part's shape with the cut in it. A strength in either file. The adhesive as a solid.
 
 **Evidence.** `cd fea && uv run pytest -q tests/test_damaged_files.py` reads each file back with a reader of its own and solves what it says on our shell: every node within 0.1 % of the state's own linear solve, for a pulled plate with a cover on its patch and for a leaning wall held along no axis of the part. The STEP file is opened again and each solid measured. On the 19-ply panel of the context the patch measures 304.8 mm across in 19 solids. No Abaqus or Ansys run of these files yet: UNVERIFIED in either program.
+
+## Amendment 7, 2026-12-27 (the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate; not yet confirmed by the founder)
+
+**Found.** An engineer's question, why a panel's first ply cracks earlier with its patch than without, was put to the solver. The effect is the model's own: where a step ends, the plies that stop there pass their load to the few left under it, and those stretch more. Its size was not. The first row of elements at a step's end was 0.4 mm for every repair, and it was checked on the adhesive's shear alone, whose peak it reads within a few percent. A ply's stress peaks in a shorter length than that. With the row shortened until nothing moved, twelve made-up repairs and two of a published panel's read, as the page printed them:
+
+| Load, with a patch | Printed above the settled value |
+|---|---|
+| First ply crack | 1 to 114 %, 26 % on the panel |
+| Load carried | 0 to 26 %, 6 % on the panel |
+| Adhesive's elastic limit | up to 9 %, 2 % on the panel |
+
+Without a patch, damage through the wall was right; damage part of the way through read its first crack 10 to 17 % high and its load 3 to 4 % high. The reviewer's twenty made-up parts, on the same old mesh, go further: with a patch the first crack up to 165 % high, the load carried up to 137 % and the adhesive's limit up to 50 %; part of the way through with no patch, the first crack up to 31 % and the load up to 18 %. So the words beside an old answer name the three loads and no "up to". All of these are on the unsafe side. The worst are the repairs in which a single thin ply ends at a step.
+
+**Decision.**
+
+- The first row at a step's end is a twentieth of the length the thinnest stack's bending dies away in from there, (4 D / k)^(1/4), D the stack's bending stiffness in its softest direction and k the adhesive's stiffness across the bond (`end_length`); a twentieth of the stack's thickness where no adhesive holds it. Never longer than before. One length for every repair is not enough: 0.05 mm settles the panel and leaves a single ply 14 % high.
+- A load read within a stack's thickness of a step's end is said to be an estimate, beside the load and in what the answer rests on (`beside_step`). A finer mesh gives the plate model's own value; it does not give a solid's. Three stepped joints solved ply by ply as solids read the largest stress across a ply's fibres, averaged over one ply's thickness from the step's end, from 34 % under to 52 % over the plates', and along the fibres from 31 % under to 19 % over. Six more, made up by the reviewer, read across the fibres from 2 % to 93 % over with up to two plies a step, and 90 % and 227 % over with four, so the words say that the first crack may come at about half the load, and at less where a step is several plies thick.
+- The page's answer checks itself. The repaired state, and one damaged part of the way through, is solved once more, linearly, with every first row at a step's end half as long, and compared with its own linear solve (`settle_check`). A load that moves more than 3 % is said not to have settled, in the answer and beside the loads. It lengthens a run by about 40 %, 8 to 18 s on one slow processor. The one settle rule of the site never ran here: this answer comes from one mesh.
+- An answer worked before this says beside its loads that they can read far too high and to ask for the damage again (`step_rows`, absent from it). No file is added to `library/solver-faults`: those files pull back remembered solves of a part, which hold no damage and were right, and one here would pull back every one of them.
+- Where the first ply cracks earlier with the patch than without it, the answer says so beside the load, with the ply, where it is and why.
+
+**Rejected.** Reading the plies a set distance from a step's end, as the fibres are read beside a hole: no test gives that distance for a step. A solid model of the whole place: minutes to hours a run.
+
+**Evidence.** `fea/tests/test_damaged_part.py` holds the length to the beam on an elastic foundation and a repair whose single ply ends at a step to rows four times shorter, within 3 %. The published panel of this record, repaired, now reads 4,900 microstrain at the adhesive's elastic limit and 11,070 at the fibres' break, where it read 4,980 and 11,420; it broke at 7,777, still between the two.

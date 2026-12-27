@@ -1279,6 +1279,9 @@ test("damage on a part: drawn before it is approved, solved in stages, its three
   const answer = page.getByTestId("part-damage-answer");
   await expect(answer.getByTestId("part-damage-heading")).toHaveText(`The damage takes no load from the part: it carries ${kN(damaged)}.`);
   await expect(answer.getByTestId("part-damage-patch")).toHaveText(`With the patch it carries up to ${kN(patched)}, 100 % of the undamaged part's, if the bond holds. The adhesive starts to yield at ${kN(DAMAGE_STATES[2].adhesive.factor)}.`);
+  // the recorded answer is one worked before the elements at a step's end followed its plies (ADR-0237 amendment 7), so it says so
+  await expect(answer.getByTestId("part-damage-high")).toContainText("They were worked before this was corrected: ask for the damage to be worked again.");
+  await expect(page.getByTestId("part-damage-card-high")).toBeVisible();
   await expect(answer.getByTestId("part-damage-table").locator("tr[data-row='carries']")).toHaveText(`Load it carries${kN(undamaged)}${kN(damaged)}up to ${kN(patched)}`);
   await expect(answer.getByTestId("part-damage-sizes")).toHaveText("The patch: 4 steps of 1 ply, each 6 mm long, 60 mm across, cut from side A, bonded with FM 300, 0.2 mm thick.");
   await expect(answer.getByTestId("part-damage-basis")).toContainText("An estimate: the load the bond lets go at is not worked, so test the repair before you rely on it.");
@@ -1441,6 +1444,10 @@ test("a reload brings back the damage, the patch and their answer, and a sentenc
   await page.getByTestId("part-changes").getByTestId("part-report-open").click();
   const report = page.getByTestId("part-report");
   await expect(report).toHaveAttribute("data-run", "1");
+  // this recorded answer was worked before the mesh at a step's end was corrected: said before every number, and by its run in the list (amendment 7)
+  await expect(page.getByTestId("part-report-high")).toContainText("The loads with the patch can read far too high");
+  expect(await report.evaluate((paper) => Boolean(paper.querySelector("[data-testid=part-report-high]")!.compareDocumentPosition(paper.querySelector("section")!) & 4))).toBe(true);
+  await expect(page.getByTestId("part-change-high")).toHaveCount(1);
   await expect(report.locator("[data-testid=part-report-columns] [data-row='damaged'] td[data-run='1']")).toHaveText(DAMAGED_KN);
   for (const line of DAMAGE.polls.at(-1)!.result.basis as string[]) await expect(report.locator("[data-group='basis']")).toContainText(line);
   await expect(report.locator("[data-section='record']")).toContainText(String(DAMAGE.polls[0].job_id));

@@ -1,0 +1,1 @@
+Changed: `scripts/thread-size.py` tells a working session that a fresh start is due at 400,000 tokens instead of 200,000, which leaves about three times the room for work between handovers (ADR-0047 amendment 6).
