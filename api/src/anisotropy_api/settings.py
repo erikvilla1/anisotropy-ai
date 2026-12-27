@@ -119,6 +119,10 @@ PLATES_ON_MODEL_VARIABLE = "ANISOTROPY_PLATES_ON_MODEL"  # a plate typed in the 
 # A statement typed in the start box that names no section goes whole to the one model, where the orchestrator's stages work it, in
 # place of the pick of a section (ADR-0206 amendment 33): `on`; unset, blank or `off`, the three sections are offered as before.
 START_ON_MODEL_VARIABLE = "ANISOTROPY_START_ON_MODEL"
+# A question stated whole in a joint's conversation is answered first by the AI that calls the hand-worked solvers itself (ADR-0248):
+# `on`; unset, blank or `off`, every message is planned as before. It needs a model to ask and run records on: its calls and their
+# cost are rows, and the day's limits count them.
+DIRECT_ANSWERS_VARIABLE = "ANISOTROPY_DIRECT_ANSWERS"
 ORCHESTRATOR_COST_CAP_DEFAULT = Decimal("0.30")
 ORCHESTRATOR_COST_CAP_MOST = Decimal("5")
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
@@ -204,6 +208,7 @@ class Settings:
     agents_plan: bool = False  # a working stage of a part's request is planned by its agents alone (ADR-0206 amendment 11)
     plates_on_model: bool = False  # a plate stated in the start box starts as a part on the one model (ADR-0206 amendment 16)
     start_on_model: bool = False  # a statement that names no section starts on the one model, with no pick (ADR-0206 amendment 33)
+    direct_answers: bool = False  # a joint's question is answered first by the AI that calls the hand-worked solvers (ADR-0248)
     past_jobs_at_start: bool = False  # a part's planner is shown the engineer's own closed jobs beside a sentence (ADR-0222 amendment 5)
 
 
@@ -247,6 +252,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
                     plates_on_model=plates_on_model(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
                     start_on_model=start_on_model(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
+                    direct_answers=direct_answers(environ, records_on=switch == "on", assistant_on=assistant_settings(environ).on),
                     past_jobs_at_start=past_jobs_at_start(environ, records_on=switch == "on"))
 
 
@@ -260,6 +266,21 @@ def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
         raise RuntimeError(f"{ORCHESTRATOR_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to offer no request worked as stages")
     if raw == "on" and not records_on:
         raise RuntimeError(f"{ORCHESTRATOR_VARIABLE} keeps each request in the agent_requests table, which needs run records on; "
+                           f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
+    return raw == "on"
+
+
+def direct_answers(environ: Mapping[str, str], *, records_on: bool, assistant_on: bool) -> bool:
+    """Whether a joint's question stated whole is answered first by the AI that calls the solvers itself (ADR-0248): `on`; unset, blank
+    or `off` plans every message as before. Any other word is refused at startup, and so is `on` with no model to ask, or with run
+    records off: what the calls cost, and the day's limits on them, are counted from rows (ADR-0003)."""
+    raw = environ.get(DIRECT_ANSWERS_VARIABLE, "").strip().lower()
+    if raw not in {"", "on", "off"}:
+        raise RuntimeError(f"{DIRECT_ANSWERS_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to plan every message as before")
+    if raw == "on" and not assistant_on:
+        raise RuntimeError(f"{DIRECT_ANSWERS_VARIABLE} asks a model; unset it, or set {ASSISTANT_PROVIDER_VARIABLE}")
+    if raw == "on" and not records_on:
+        raise RuntimeError(f"{DIRECT_ANSWERS_VARIABLE} counts its calls and their cost from rows, which needs run records on; "
                            f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
     return raw == "on"
 

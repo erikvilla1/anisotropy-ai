@@ -54,6 +54,13 @@ test("the orchestrator's switch and its cost cap reach the API's container and n
   assert.ok(!("ANISOTROPY_ORCHESTRATOR" in solver) && !("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD" in solver));
 });
 
+test("the direct answers' switch reaches the API's container and never a solver's, and the site does not set it (ADR-0248)", () => {
+  const set = { ANISOTROPY_DIRECT_ANSWERS: "on", DATABASE_URL: "postgresql://u:p@h/db" };
+  assert.equal(containerEnvironment(set).ANISOTROPY_DIRECT_ANSWERS, "on");
+  assert.ok(!("ANISOTROPY_DIRECT_ANSWERS" in solverEnvironment(set)), "a solver answers no question");
+  assert.doesNotMatch(readFileSync("wrangler.jsonc", "utf8"), /ANISOTROPY_DIRECT_ANSWERS/, "it waits for the founder's yes");
+});
+
 test("what our own checks may spend on the model reaches the API's container and never a solver's, and the site sets it (ADR-0138 amendment 7)", () => {
   const set = { ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH: "5", DATABASE_URL: "postgresql://u:p@h/db" };
   assert.equal(containerEnvironment(set).ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH, "5");

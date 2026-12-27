@@ -683,6 +683,12 @@ def _assistant(request: Request, actor: str) -> Assistant:
     return assistant
 
 
+def _answers_directly(request: Request, assistant: Assistant) -> bool:
+    """Whether a joint's question stated whole is asked of the direct route first (ADR-0248): the deployment's switch is on, and this
+    request's writer is a model that takes turns with tools, which the template, its day's limit reached or not, does not."""
+    return bool(getattr(getattr(request.app.state, "settings", None), "direct_answers", False)) and hasattr(assistant, "turn")
+
+
 def _batch_assistant(request: Request, actor: str) -> Assistant:
     """Who answers a made-up person of a set of problems solved at once (ADR-0241): the model asked with our testing's own key while the
     day's dollars for such sets last, else the template, as on a site with no model. Never the key the customers' questions use, and
@@ -7666,7 +7672,8 @@ def workspace_assistant(request: Request, response: Response) -> AssistantInfo:
                          checked=None if model is None else all(name in CHECKED_MODELS for name in asked), stages=stages,
                          plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)),
                          start_on_model=stages and bool(getattr(settings, "start_on_model", False)),
-                         readings=proposes and getattr(request.app.state, "records", None) is not None)
+                         readings=proposes and getattr(request.app.state, "records", None) is not None,
+                         direct_answers=_answers_directly(request, assistant))
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)
