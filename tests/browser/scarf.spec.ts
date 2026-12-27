@@ -47,6 +47,10 @@ test("a scarf stated in the opening chat goes to its page and is worked at once:
   await expect(cards(page)).toContainText("What gives out first is not proven either");
   await expect(cards(page)).toContainText("counts only where this answer names it, so check the values it used");
   await expect(cards(page)).toContainText("plies coming apart");
+  // which side and which way each value was used for, never folded (ADR-0243 amendment 7)
+  await expect(page.getByTestId("scarf-card-taken")).toHaveText(/^Worked with: the skin, 2\.08\smm thick, its plies' own strengths; the patch, 2\.08\smm thick, its plies' own strengths; the adhesive, 0\.2\smm thick, 34\sMPa in shear\.$/);
+  await expect(page.getByTestId("scarf-card-values")).toContainText("The skin: strength along the fibres, compression");
+  await expect(page.getByTestId("scarf-card-values")).toContainText("The patchwhat was removed, put back");
   await expect(page.getByTestId("scarf-drawing")).toBeVisible();
   await expect(page.getByTestId("scarf-first")).toHaveCount(1);
   await expect(page.getByTestId("scarf-loads").locator("g[data-strong=true]")).toHaveCount(2);

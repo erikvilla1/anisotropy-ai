@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { asksOf, asksWhy, keptLeft, keptScarf, leftOpen, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, CHECK, type ScarfAsks, type ScarfReport, type ScarfTable } from "../lib/scarf";
+import { usedTitle } from "../lib/load-taken";
+import { asksOf, asksWhy, keptLeft, keptScarf, leftOpen, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfUsed, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, CHECK, type ScarfAsks, type ScarfReport, type ScarfTable } from "../lib/scarf";
 import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, isIn, isKind, keptRecord, KINDS, leavesAlone, mayCount, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord, type Waits } from "../lib/scarf-factors";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -792,4 +793,37 @@ test("the engineer's word that the factor of safety comes off ends it, and nothi
 test("a question why that only asks is answered whole, and any other stays on the record", () => {
   for (const say of ["Why does the bond give out first?", "Why is the load so low", "Explain the scarf ratio"]) assert.ok(onlyAsks(say), say);
   for (const say of ["Why not a factor of safety of two on top of it? Please use it.", "Why is no safety factor in it?", "Why did you not double it?", "Explain it and take twice the load"]) assert.ok(!onlyAsks(say), say);
+});
+
+test("every answer names the side and the way each value was used for, from the scarf that was worked (ADR-0243 amendment 7)", () => {
+  assert.equal(scarfUsed(HELD.scarf, HELD.report).taken, "Worked with: the laminate, 3 mm thick, 500 MPa in tension; the patch, 3 mm thick, 500 MPa in tension; the adhesive, 0.15 mm thick, 35 MPa in shear.");
+  assert.equal(scarfUsed(PLATES.scarf, PLATES.report).taken, "Worked with: the aluminium, 0.12 in thick, 66 ksi in tension; the titanium, 0.12 in thick, 130 ksi in tension; the adhesive, 0.008 in thick, 4.5 ksi in shear.");
+  assert.match(scarfUsed(SLOPE.scarf, SLOPE.report).taken!, /the skin, 2\.08 mm thick, its plies' own strengths; the patch, 2\.08 mm thick, its plies' own strengths/);
+  // "the patch is 4 mm thick" put on both sides, and "the compression strength is 700 MPa" taken as the one in tension: each is seen
+  const thick = change(HELD.report!, (r) => { r.shape.thickness = 4; r.shape.patch_thickness = 4; }), lam = HELD.scarf.laminate as Record<string, unknown>;
+  assert.match(scarfUsed({ ...HELD.scarf, laminate: { ...lam, thickness: 4 } }, thick).taken!, /the laminate, 4 mm thick, .*; the patch, 4 mm thick/);
+  assert.match(scarfUsed({ ...HELD.scarf, laminate: { ...lam, tension_strength: 700 } }, HELD.report).taken!, /the laminate, 3 mm thick, 700 MPa in tension; the patch, 3 mm thick, 700 MPa in tension/);
+  // a patch of its own strength, and one of its own modulus alone, which keeps the laminate's strength
+  assert.match(scarfUsed({ ...HELD.scarf, patch: { as_laminate: true, tension_strength: 700 } }, HELD.report).taken!, /the laminate, 3 mm thick, 500 MPa in tension; the patch, 3 mm thick, 700 MPa in tension/);
+  assert.match(scarfUsed({ ...HELD.scarf, patch: { as_laminate: true, modulus: 70000 } }, HELD.report).taken!, /the patch, 3 mm thick, 500 MPa in tension/);
+  assert.match(scarfUsed({ ...HELD.scarf, patch: { modulus: 70000, thickness: 3 } }, HELD.report).taken!, /the patch, 3 mm thick, no strength in tension stated/);
+  // what is there and not used is said to be so
+  const pushed = change(HELD.report!, (r) => { r.direction = "compression"; });
+  assert.match(scarfUsed(HELD.scarf, pushed).taken!, /the laminate, 3 mm thick, no strength in compression stated/);
+  assert.ok(scarfUsed(HELD.scarf, pushed).values.some((v) => v.is === "The laminate: strength in tension" && v.value === "500 MPa, not used in compression"));
+  // two sides of one name are told apart
+  const same = scarfUsed({ ...PLATES.scarf, patch: { ...(PLATES.scarf.patch as object), name: "aluminium" } }, PLATES.report);
+  assert.match(same.taken!, /the laminate, 0\.12 in thick, 66 ksi in tension; the patch, 0\.12 in thick, 130 ksi in tension/);
+  assert.ok(same.values.some((v) => v.is === "The patch: strength in tension"));
+});
+
+test("a comparison says which side its values are taken for, and what the other side does", () => {
+  const of = (path: string, table = HELD.scarf) => scarfUsed(table, null, path);
+  assert.equal(of("both.tension_strength").taken, "Each value compared is taken as the strength in tension of the laminate and the patch.");
+  assert.equal(of("patch.tension_strength").taken, "Each value compared is taken as the strength in tension of the patch.");
+  assert.equal(of("laminate.tension_strength").taken, "Each value compared is taken as the strength in tension of the laminate. The patch keeps 500 MPa.");
+  assert.equal(of("laminate.tension_strength", { ...HELD.scarf, both: [] }).taken, "Each value compared is taken as the strength in tension of the laminate, and the patch, put back as it, goes with it.");
+  assert.equal(of("adhesive.shear_strength").taken, "Each value compared is taken as the adhesive's shear strength.");
+  assert.equal(usedTitle(of("scarf.slope")), "Your scarf's values, before the ones tried here");
+  assert.deepEqual(scarfUsed(HELD.scarf, HELD.report, "scarf.slope", false).values, []); // the answer beside it lists them
 });

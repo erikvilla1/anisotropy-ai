@@ -3,6 +3,7 @@
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import { shortened } from "./proposals";
 import { besideCompared, counted, factorsNamed, isOut, mayCount, outSaid, unworkedSaid, type FactorSaid, type Unworked } from "./scarf-factors";
+import type { ValuesUsed } from "./load-taken";
 import { shown, unitText } from "./repair";
 
 export type ScarfSide = "laminate" | "patch";
@@ -337,12 +338,48 @@ const VALUE_ROWS: [string, string, string, keyof Units | "none" | "deg"][] = [["
 export function scarfValues(table: ScarfTable, report: ScarfReport | null): { is: string; value: string }[] {
   const units: Record<string, string> = { ...unitsOf(table), none: "", deg: "°" }, out: { is: string; value: string }[] = [];
   const add = (is: string, value: unknown, unit: string) => { if (typeof value === "number") out.push({ is, value: withUnit(shown(value, 6), unit) }); else if (typeof value === "string") out.push({ is, value }); else if (Array.isArray(value)) out.push({ is, value: `[${value.join("/")}]` }); };
-  for (const side of ["laminate", "patch"] as const) for (const [key, words, kind] of PLY_ROWS) add(`${cap(sideName(table, side))}: ${words}`, row(table, side)[key], units[kind]);
+  const one = sideName(table, "laminate") === sideName(table, "patch"); // two sides of one name are told apart by what they are
+  for (const side of ["laminate", "patch"] as const) for (const [key, words, kind] of PLY_ROWS) {
+    const before = out.length;
+    add(`${cap(one ? `the ${side}` : sideName(table, side))}: ${words}`, row(table, side)[key], units[kind]);
+    if (out.length > before && report && (key === "tension_strength" || key === "compression_strength") && key !== `${report.direction}_strength`) out[before].value += `, not used in ${report.direction}`;
+  }
   const patch = row(table, "patch"); // marked as the laminate, it is what was removed but for the values it lists
   if (patch.as_laminate || !Object.keys(patch).some((k) => k !== "name" && k !== "thickness")) out.push({ is: patch.as_laminate ? "The patch otherwise" : "The patch", value: "what was removed, put back" });
   for (const [of, key, words, kind] of VALUE_ROWS) { const value = row(table, of)[key]; add(words, of === "applied" && typeof value === "number" ? Math.abs(value) : value, units[kind]); } // a push is kept below zero with its direction beside it
   if (report?.shape.length) out.push({ is: "Scarf as worked", value: `${shown(report.shape.length)} ${units.length} over ${shown(report.shape.depth)} ${units.length}, ${slopeWords(report.shape.slope!)}, ${degrees(report.shape.angle!)}` });
   return out;
+}
+
+/** What an answer was worked with, beside it and never folded (ADR-0243 amendment 7): which side each thickness is of, and which side and which way each strength is for. A value the
+ * plan put on another side than the message names, or a strength in compression taken as one in tension, shows in no other place. Written from the scarf that was worked and never from the
+ * message, so it holds however the message was worded. `compared`: the input an answer goes through values of. `alone`: whether no other card beside it lists the values. */
+export function scarfUsed(table: ScarfTable, report: ScarfReport | null, compared: string | null = null, alone = true): ValuesUsed {
+  const values = alone ? scarfValues(table, report) : [];
+  return { taken: compared ? comparedTaken(compared, table) : report ? workedWith(table, report) : null, values, ...(compared ? { before: true, of: "scarf" } : {}) };
+}
+const PLIED = ["layup", "library", "F1t", "F1c", "F2t", "F2c", "F6"], ownSide = (patch: Record<string, unknown>): boolean => Object.keys(patch).some((k) => k !== "name" && k !== "thickness" && k !== "as_laminate");
+function workedWith(table: ScarfTable, report: ScarfReport): string {
+  const unit = unitsOf(table), way = report.direction, laminate = row(table, "laminate"), patch = row(table, "patch"), glue = row(table, "adhesive");
+  const names = sideName(table, "laminate") === sideName(table, "patch") ? { laminate: "the laminate", patch: "the patch" } : { laminate: sideName(table, "laminate"), patch: sideName(table, "patch") };
+  const plied = (of: Record<string, unknown>) => PLIED.some((k) => of[k] !== undefined);
+  const strength = (of: Record<string, unknown>): string => {
+    if (plied(of)) return "its plies' own strengths";
+    const value = of[`${way}_strength`];
+    return typeof value === "number" ? `${withUnit(shown(value, 6), unit.stress)} in ${way}` : `no strength in ${way} stated`;
+  };
+  // the patch as the engine works it: its own values, over the laminate's where it is what was removed
+  const follows = !ownSide(patch) || patch.as_laminate === true, whose = !follows || patch[`${way}_strength`] !== undefined || plied(patch) ? patch : laminate;
+  const side = (name: string, thick: number, of: Record<string, unknown>) => `${name}, ${withUnit(shown(thick, 6), unit.length)} thick, ${strength(of)}`;
+  const bond = [...(typeof glue.thickness === "number" ? [`${withUnit(shown(glue.thickness, 6), unit.length)} thick`] : []), typeof glue.shear_strength === "number" ? `${withUnit(shown(glue.shear_strength, 6), unit.stress)} in shear` : glue.library ? "the library's strength in shear" : "no strength in shear stated"];
+  return `Worked with: ${side(names.laminate, report.shape.thickness, laminate)}; ${side(names.patch, report.shape.patch_thickness, whose)}; the adhesive, ${bond.join(", ")}.`;
+}
+/** Of a comparison: what the values compared are, and whether the other side goes with them. */
+function comparedTaken(path: string, table: ScarfTable): string {
+  const [of, key] = path.split("."), patch = row(table, "patch"), said = `Each value compared is taken as the ${comparedName(path, table).replace(/^(?:the )/, "")}`;
+  if (of !== "laminate" || ownSide(patch) && (patch.as_laminate !== true || patch[key] !== undefined) || patch[key] !== undefined) return `${said}.`;
+  const stays = Array.isArray(table.both) && table.both.includes(key), held = row(table, "laminate")[key], unit = unitsOf(table), kind = PLY_ROWS.find(([k]) => k === key)?.[2] ?? "none";
+  return !stays ? `${said}, and the patch, put back as it, goes with it.` : `${said}. The patch keeps ${typeof held === "number" ? withUnit(shown(held, 6), kind === "none" ? "" : unit[kind]) : "its own"}.`;
 }
 
 /** The lengths worked out, a row each. */

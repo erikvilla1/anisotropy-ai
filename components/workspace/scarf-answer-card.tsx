@@ -5,7 +5,7 @@
 
 import type { ReactNode } from "react";
 import { workedOut } from "@/lib/joint-card";
-import { factorLine, lengthsTable, notChecked, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfValues, placeWords, unitsOf, type ScarfAsks, type FactorNote, type ScarfCompared, type ScarfReport, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { factorLine, lengthsTable, notChecked, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfUsed, placeWords, unitsOf, type ScarfAsks, type FactorNote, type ScarfCompared, type ScarfReport, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
 import { shown } from "@/lib/repair";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { AnswerCard } from "./answer-card";
@@ -13,9 +13,9 @@ import { CardFigure, CardPlot } from "./card-plot";
 import { CompareCard, CompareTable } from "./compare-card";
 import { ScarfDrawing, ScarfLoads } from "./scarf-drawing";
 
-const valuesFold = ({ table, report, engine_version }: ScarfWorked, read: string[]) => ({ title: "Values", testId: "scarf-values", body: (
-  <><dl className="ac-values">{scarfValues(table, report).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
-    {read.map((line) => <p key={line} className="ac-rest">Read from your message: {line.replace(/^(?:State|Change) the scarf(?: anew)?: /, "")}.</p>)}
+/** What was read and the solver's version: the values themselves stand in the answer's own text (`scarfUsed`). */
+const readFold = ({ engine_version }: ScarfWorked, read: string[]) => ({ title: read.length ? "Read from your message" : "Solver", testId: "scarf-values", body: (
+  <>{read.map((line) => <p key={line} className="ac-rest">Read from your message: {line.replace(/^(?:State|Change) the scarf(?: anew)?: /, "")}.</p>)}
     <p className="ac-rest">Worked by our scarf solver, version {engine_version}.</p></>
 ) });
 
@@ -36,12 +36,12 @@ export function ScarfAnswerCard({ worked, report, asked, read = [], old, actions
   const { table } = worked, answers = scarfAnswers(asked, report, table, note).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
   const graphs = [...new Set(asked.map((a) => scarfGraph(a, report)))].filter((g) => g !== null), draws = asked.some((a) => a !== "outside"), lengths = lengthsTable(report, table);
   return (
-    <AnswerCard testId="scarf-card" answers={answers} method={scarfMethod(report)} old={old} actions={actions}
+    <AnswerCard testId="scarf-card" answers={answers} method={scarfMethod(report)} old={old} actions={actions} used={scarfUsed(table, report)}
       figures={draws ? <>{report.shape.length ? <CardFigure title="How I read it" note={`${unitsOf(table).length}, thickness drawn larger`}><ScarfDrawing report={report} table={table} /></CardFigure> : null}
         {graphs.map((graph) => graph === "bond" ? <BondShear key={graph} report={report} table={table} /> : <CardFigure key={graph} title="Load each gives out at" note={`${unitsOf(table).load}${report.safety ? ", without the factor of safety" : ""}`}><ScarfLoads report={report} table={table} /></CardFigure>)}</> : null}
       folds={[
         ...(lengths ? [{ title: "Lengths", testId: "scarf-lengths", body: <CompareTable table={lengths} /> }] : []),
-        valuesFold(worked, read),
+        readFold(worked, read),
         { title: "Assumptions", testId: "scarf-assumptions", body: <><ul>{report.assumptions.map((line) => <li key={line}>{line}</li>)}</ul><p className="ac-rest">Not checked:</p><ul>{notChecked(report).map((line) => <li key={line}>{line}</li>)}</ul></> },
       ]} />
   );
@@ -51,5 +51,5 @@ export function ScarfAnswerCard({ worked, report, asked, read = [], old, actions
 export function ScarfCompareCard({ compared, worked, old, read = [], beside = false, note }: { compared: ScarfCompared; worked: ScarfWorked; beside?: boolean; note?: FactorNote; old?: ReactNode; read?: string[] }) {
   const view = scarfCompareView(compared, worked.table, beside ? worked.report : null, note);
   if (!view) return <div className="ac-gap" data-testid="scarf-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}{beside ? null : <p data-testid="scarf-gap-factors">{factorLine(note ?? {}, worked.table, undefined, false, "No load is worked here, so no factor of safety is counted.")}</p>}</div>;
-  return <CompareCard testId="scarf-compare" view={view} old={old} folds={[valuesFold(worked, read)]} />;
+  return <CompareCard testId="scarf-compare" view={view} old={old} used={scarfUsed(worked.table, worked.report, compared.path, !beside)} folds={[readFold(worked, read)]} />;
 }

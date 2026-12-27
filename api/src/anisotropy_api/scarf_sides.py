@@ -52,7 +52,10 @@ _WITHIN = re.compile(r"['’]?s?\s+(?:on|in|over|into|under|against|to|between|a
 _OF_THAT = re.compile(r"[\s,(]*(?:(?:of|with|at|which|that|whose)\b.*)?", re.I | re.S)
 _CARRIED = re.compile(r"^\W*(?:(?:and|with|but|so|now)\s+)*(?:it|its|it['’]s|this|they|their|the\s+same)\b", re.I)
 _IN_TURN = re.compile(r"\brespectively\b|\bin\s+(?:that|this|the\s+same)\s+order\b", re.I)
-_IS_WHAT = re.compile(r"\s+(?:is|was|are|were|would\s+be)\b", re.I)
+_BESIDE_IT = re.compile(r"\b(?:than|unlike|versus|vs\.?|compared\s+(?:to|with)|instead\s+of|not|nor|without)\s+(?:(?:on|in|for|of|to)\s+)?(?:(?:the|a|an|our|my|your|this|that|its)\s+)?$", re.I)  # "stronger than the laminate, 700 MPa" says nothing of the laminate
+_ITS_OWN = re.compile(r"\s*(?:,?\s*(?:of|with|at|which|that|whose)\b.*|\(.*)?", re.I | re.S)  # but "stronger than the laminate, which is 500 MPa" does
+_ITS_VERY_OWN = re.compile(r"\s*(?:,?\s*(?:which|whose)\b.*|\(.*)", re.I | re.S)
+_IS_WHAT = re.compile(r"(?:,?\s*\b(?:that|this|which))?\s+(?:is|was|are|were|would\s+be)\b", re.I)
 _SO_IS = re.compile(r"\b(?:so\s+(?:is|does|do|are|has|have|will)|like(?:wise)?|as\s+(?:is|does|has|on|in|for|the)|the\s+same\s+(?:as|for|on|in|goes)|match(?:es|ing)?|equal\s+to|too|also|as\s+well)\b", re.I)
 _SAME = re.compile(r"(?P<rest>\b(?:otherwise|rest|else|apart|except)\b[^.;]*?)?\b(?:same|identical|equal|alike)\b(?P<of>(?:\s+(?!(?:as|for|in|on|to|of|put|goes|is)\b)[\w-]+){0,4})", re.I)
 _MATERIAL = re.compile(r"\b(?:material|pl(?:y|ies)|laminate|skin|plate|panel|stuff|properties|prepreg|fib(?:re|er)|layup|lay-up)s?\b", re.I)
@@ -105,6 +108,9 @@ class _Sides:
                 out.append((m.start(), m.end(), frozenset({"laminate"}), True))
         out.sort()
         # "a laminate patch" is a patch, and "the patch on the skin", "the bond between patch and skin" the first of them, unless a value is given to the last: "the patch on a skin of 3 mm"
+        out = [one for one in out if not _BESIDE_IT.search(text[:one[0]]) or len(out) == 1 or one is out[-1] and _ITS_OWN.fullmatch(text[one[1]:])]
+        if len(out) > 1 and _BESIDE_IT.search(text[:out[-1][0]]) and _ITS_VERY_OWN.fullmatch(text[out[-1][1]:]):
+            out = out[-1:]
         kept: list[tuple[int, int, frozenset[str], bool]] = []
         within = False
         for n, one in enumerate(out):
@@ -170,8 +176,8 @@ class _Reader:
         plainly = bool(near) and _ONLY_PLAIN.fullmatch(self.text[near[-1][1]:span[0]]) is not None
         if here is None:
             here = self.carried(span)
-        if not here and not ahead and _IS_WHAT.match(self.text[slice(*after)]):  # "700 MPa is what the patch can take"
-            here = [(a, b, sides, sure and "," not in self.text[after[0]:a]) for a, b, sides, sure in self.named(*after)]
+        if not here and not ahead and (told := _IS_WHAT.match(self.text[slice(*after)])):  # "700 MPa is what the patch can take"
+            here = [(a, b, sides, sure and "," not in self.text[after[0] + told.end():a]) for a, b, sides, sure in self.named(*after)]
         out = _Of(set().union(*(sides for _, _, sides, sure in here if sure)), set().union(*(sides for _, _, sides, _ in here)), plainly)
         if ahead:
             out = _Of(out.names | ahead, out.may | ahead, False)

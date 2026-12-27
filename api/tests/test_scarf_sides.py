@@ -116,6 +116,13 @@ def test_a_comparison_is_held_to_its_words_too(paths, asked):
         assert found.asking == "Are 550 MPa and 700 MPa for the patch alone, or for both the laminate and the patch?" if paths.startswith("both") else found.asking
 
 
+@pytest.mark.parametrize("message, path", [("The patch is stronger than the laminate, 700 MPa.", "patch.tension_strength"), ("The patch is weaker than the laminate, which is 700 MPa.", "laminate.tension_strength"),
+                                           ("The patch is weaker than the laminate (700 MPa).", "laminate.tension_strength"), ("The patch, not the laminate, is 700 MPa.", "patch.tension_strength")])
+def test_a_side_named_to_be_compared_with_is_told_from_the_one_the_number_is_of(message, path):
+    assert checked(message, [(path, "700", "MPa")], HELD).ok
+    assert checked(message, [("both.tension_strength", "700", "MPa")], HELD).asking
+
+
 def test_a_layup_goes_to_the_side_its_words_name():
     message = "The patch is laid up [0/45/-45/90]2s."
     assert checked(message, [("patch.layup", "[0/45/-45/90]2s", "")], PLIED).ok
