@@ -1,0 +1,1 @@
+Fixed: the coupon page's own reading of a message no longer offers or sets a value its run would not take, and says why; a new ply of one's own no longer keeps the strengths of the ply before (ADR-0144 amendment 44).

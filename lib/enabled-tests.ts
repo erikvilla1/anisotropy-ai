@@ -105,7 +105,7 @@ export function withoutHidden(rows: StudioForm, all: boolean): { rows: StudioFor
  * "hole 6 mm", "span 48 mm", the dog-bone's sizes. */
 const UNDERSTOOD_OF: Record<string, string> = {
   test: "test: ", standard: "standard: ", hole_diameter: "hole ", span: "span ", narrow_width: "narrow width ", narrow_length: "narrow length ",
-  radius: "fillet radius ", outer_radius: "outer radius ",
+  radius: "fillet radius ", outer_radius: "outer radius ", strain_device: "strain measured by ", strain_length: "gauge length ",
 };
 export const understoodWithout = (understood: readonly string[], dropped: readonly string[]): string[] =>
   understood.filter((line) => !dropped.some((key) => UNDERSTOOD_OF[key] && line.startsWith(UNDERSTOOD_OF[key])));
