@@ -7,7 +7,7 @@ import type { PlyChange, WingChangePreview, WingSummary } from "./wing-chat";
 import type { WingDescription, WingRule } from "./wing";
 import type { RepairChangePreview, RepairSummary } from "./repair-chat";
 import type { RepairDescription } from "./repair";
-import { factorLine, type SaidFactor } from "./repair-safety";
+import { factorLine, type FactorSaid } from "./repair-safety";
 
 export type SearchStep = { rule: string; title: string; why: string; change: unknown };
 export type WingFound = {
@@ -47,7 +47,7 @@ export function repairFoundPreview(answer: RepairSearch, row: RepairFound): Repa
 
 /** How a repair's search is said: how many do better, each repair's changes, its first limit and its width across, the rule they are
  * ranked by and what was worked; none found, with the reason. No load is a strength. */
-export function repairSearchLines(answer: RepairSearch, factor?: SaidFactor): SearchLines & { factor: string } {
+export function repairSearchLines(answer: RepairSearch, factor?: FactorSaid): SearchLines & { factor: string } {
   const load = unitText(answer.units?.force ?? "N/mm"), length = unitText(answer.units?.length ?? "mm");
   const worked = `${answer.worked} repairs worked by hand in ${answer.rounds} ${answer.rounds === 1 ? "round" : "rounds"}${answer.bounds ? `, at most ${answer.bounds.tries}` : ""}${answer.capped ? "; the bound stopped the search, so there may be better ones" : ""}.`;
   if (answer.state !== "found" || !answer.best.length) return { heading: "No repair does better than yours", factor: factorLine(factor), basis: answer.reason, rows: [], note: worked };

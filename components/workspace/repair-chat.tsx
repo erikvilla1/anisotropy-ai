@@ -16,7 +16,7 @@ import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
 } from "@/lib/repair-chat";
-import { saidFactor, withFactorSaid, type SaidFactor } from "@/lib/repair-safety";
+import { saidFactor, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
 import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
 import { formOf, formSaid } from "@/lib/joint-card";
 import { showModel, showsChat } from "@/lib/work-view";
@@ -916,7 +916,7 @@ function Searched({ entry, stale, current, onApply, onDismiss, onUndo, onPick }:
   );
 }
 
-function Preview({ preview, factor, outcome, stale, current, onApply, onDismiss, onUndo }: { preview: RepairChangePreview; factor?: SaidFactor } & Worked) {
+function Preview({ preview, factor, outcome, stale, current, onApply, onDismiss, onUndo }: { preview: RepairChangePreview; factor?: FactorSaid } & Worked) {
   const rows = previewRows(preview);
   return (
     <div data-testid="repair-preview">

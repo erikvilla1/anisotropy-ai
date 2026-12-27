@@ -14,7 +14,8 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel } from "./asked-level";
-import { factorInFigures, saidFactor, withFactorLine, withoutFactor, type SaidFactor } from "./repair-safety";
+import { factorInFigures, factorLine, recordOf, saidFactor, withFactorLine, withoutFactor, type FactorSaid } from "./repair-safety";
+import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
@@ -76,13 +77,13 @@ export type RepairAsk =
   | { route: "repair-result"; topic: RepairTopic; field?: RepairField; panel?: string; load?: { value: number; unit?: string }; onset?: boolean; plies?: "yes-no" | "which";
       failed?: boolean; crack?: "fibre" | "matrix"; times?: number; past?: true;
       /** The factor of safety the message states, which `times` holds too, or "named" where it is not read (amendment 14). */
-      safety?: SaidFactor;
+      safety?: FactorSaid;
       /** A question of the load the bond or the repair carries that asks it under a push: only a pull is followed (ADR-0141 amendment 11). */
       pushed?: true;
       /** The stress of the plies a question names, the part whose plies they are, and the step a shear is asked in (amendment 7). */
       stress?: AskedStress; of?: "patch" | "cover" | "parent"; step?: number }
   /** A question of why, how or what a thing is: the reference pages answer it, beside the repair's own number on what it names. */
-  | { route: "repair-reference"; topic: RepairTopic | null; safety?: SaidFactor }
+  | { route: "repair-reference"; topic: RepairTopic | null; safety?: FactorSaid }
   | { route: "repair-command"; command: "solve" | "bond" | "plies" | "report" | "shape" | "undo" }
   | { route: "repair-unread"; states?: readonly RepairSetup[] }
   /** A change or a sweep and, in the same sentence, a sweep, the solve, the bond or an answer: the API plans it (ADR-0144, step 5). */
@@ -465,7 +466,15 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   if (safety === undefined) return read;
   // a change takes its value from what is left: "at what load does it yield with a factor of safety of 2" sets no load of 2
   const ask = read.route === "repair-change" ? readAsk(withoutFactor(message), kind, before) : read;
-  if (ask.route === "repair-result" || ask.route === "repair-reference") return { ...ask, safety };
+  if (ask.route === "repair-reference") return { ...ask, safety };
+  if (ask.route === "repair-result") {
+    // "the largest shear stress with a factor of safety of 2" asks for the stress: the factor's own words are not what is asked
+    const bare = ask.topic === "verdict" ? readAsk(withoutFactor(message), kind, before) : ask;
+    if (bare.route === "repair-result" && !["verdict", "elastic"].includes(bare.topic)) return { ...bare, safety };
+    // a factor that is not read is not in the load judged either: the line says that none is applied
+    const part = safety === "named" ? askedLevel(factorInFigures(message)).safety : null;
+    return part && ask.times ? { ...ask, times: ask.times / part, safety } : { ...ask, safety };
+  }
   if (ask.route !== "repair-sweep") return ask;
   // the engine holds the rows to the load named times the factor; the load is read without the factor's own words, whose figure is no load
   const alone = readAsk(withoutFactor(message), kind, before);
@@ -657,7 +666,7 @@ const numbered = (n: number, one: string, many: string): string => `${n} ${n ===
  * the repair as it stands, whether an older solve is kept, and what a solve still needs; and the same of the bond followed until it
  * lets go (ADR-0140), `bondNeeds` null where the analysis service follows no bonds; and the same of the repair carried with its plies
  * damaging (ADR-0141), with its second run on a finer mesh when there is one, and `pliesRunning` what a run under way is doing. */
-export type RepairHeld = { repair: RepairDescription; report: RepairReport | null; slice: SliceReport | null; sliceStale: boolean; needs: readonly SolveNeed[];
+export type RepairHeld = { /** what a factor of safety stated allows of the loads held, as the engine worked it (amendment 14) */ safety?: RepairSafety; repair: RepairDescription; report: RepairReport | null; slice: SliceReport | null; sliceStale: boolean; needs: readonly SolveNeed[];
   bond?: BondReport | null; bondStale?: boolean; bondNeeds?: readonly SolveNeed[] | null;
   plies?: PliesReport | null; pliesFiner?: PliesReport | null; pliesSettle?: PliesReport | null; pliesStale?: boolean; pliesNeeds?: readonly SolveNeed[] | null; pliesRunning?: string | null };
 
@@ -809,6 +818,12 @@ function bondOrPlies(asked: "yes-no" | "which", bond: BondReport, held: RepairHe
   ], { ...data, first_ply: ply.load }, "repair-solve");
 }
 
+/** The load an answer is judged at, and the load it is the factor of safety times. */
+const judgedAt = (ask: Extract<RepairAsk, { route: "repair-result" }>, at: number, load: number, force: string): string => {
+  const { counts } = recordOf(ask.safety);
+  return counts !== undefined && ask.times === counts ? `${shown(at)} ${force} (${counts} times ${shown(load)} ${force})` : `${shown(at)} ${force}`;
+};
+
 function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: RepairHeld, report: RepairReport): RepairSaid {
   const u = report.units, stress = unitText(u.stress), force = unitText(u.force), length = unitText(u.length);
   const lap = report.lap, answer = lap.answer, slice = held.slice, sizes = report.sizes;
@@ -899,7 +914,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
         reaches,
         ...(slice?.first ? [`In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.`] : []),
         NOT_THE_STRENGTH, ...(ask.load === undefined || ask.load === null ? report.not_checked ?? [] : []),
-      ], { elastic, at, elastic_limit_load: limit, ...(ask.safety !== undefined ? { judged: `${shown(at)} ${force}` } : {}) }, "repair-solve");
+      ], { elastic, at, elastic_limit_load: limit, ...(ask.safety !== undefined ? { judged: judgedAt(ask, at, ask.load?.value ?? lap.load ?? 0, force) } : {}) }, "repair-solve");
     }
     case "peel": {
       if (!slice) return noSlice("The hand calculation has no peel stress");
@@ -958,7 +973,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       else {
         const sameUnit = (ask.load || ask.times) && (!ask.load?.unit || ask.load.unit === u.force);
         const at = (ask.load?.value ?? lap.load) * (ask.times ?? 1);
-        if (sameUnit && ask.safety !== undefined) judged = `${shown(at)} ${force}`;
+        if (sameUnit && ask.safety !== undefined) judged = judgedAt(ask, at, ask.load?.value ?? lap.load, force);
         lines.push(sameUnit
           ? `By hand, the adhesive is ${Math.abs(at) <= Math.abs(limit) ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}: it reaches that limit at ${shown(limit)} ${force}.`
           : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limit)} ${force}; the load stated is ${shown(lap.load)} ${force}.`);
@@ -1208,19 +1223,24 @@ export const REPAIR_EXAMPLES = "Ask “what is the largest shear?”, “add a s
 
 /** The answers that give a load the repair reaches: each says which factor of safety is counted, or that none is (amendment 14). */
 const REACHES: ReadonlySet<RepairTopic> = new Set(["limit", "elastic", "verdict", "first", "bond", "carries", "analysis", "ply", "peel", "working"]);
-function withFactor(ask: RepairAsk, answer: RepairSaid): RepairSaid {
+function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): RepairSaid {
   if (ask.route !== "repair-result" && ask.route !== "repair-reference") return answer;
   const text = [answer.heading, ...answer.lines], load = text.some((line) => /\bat -?\d/.test(line));
   const gives = ask.route === "repair-reference" || answer.kind === "none" || ask.topic === "peel" ? load && ask.topic !== null && REACHES.has(ask.topic) : REACHES.has(ask.topic);
-  const stated = ask.safety !== undefined && answer.kind !== "none" && ask.route === "repair-result" && !["stated", "size", "steps", "layup"].includes(ask.topic);
+  const stated = ask.safety !== undefined && answer.kind !== "none" && ask.route === "repair-result";
   if (!gives && !stated) return answer;
-  const judged = typeof answer.data.judged === "string" && typeof ask.safety === "number" ? answer.data.judged : null;
-  return { ...answer, lines: withFactorLine(answer.lines, ask.safety, judged) };
+  if (ask.safety === undefined) return { ...answer, lines: withFactorLine(answer.lines, null) };
+  const judged = typeof answer.data.judged === "string" && recordOf(ask.safety).counts !== undefined ? answer.data.judged : null;
+  if (judged) return { ...answer, lines: withFactorLine(answer.lines, factorLine(ask.safety, judged)) };
+  const counted = countedAnswer(ask, answer, held);
+  if (counted) return { ...answer, heading: counted.heading, lines: withFactorLine([...(counted.reached ? [counted.reached] : []), ...answer.lines], counted.line), ...(counted.reached ? { data: { ...answer.data, counted: true } } : {}) };
+  const topic = ask.route === "repair-result" ? ask.topic : null;
+  return { ...answer, lines: withFactorLine(answer.lines, factorLine(ask.safety, null, topic && ["stated", "size", "steps", "layup"].includes(topic) ? "stated" : topic && !REACHES.has(topic) ? "stress" : undefined)) };
 }
 
 /** What the chat says to a message as read, from what the page holds. A change and a sweep are then worked by the API. */
 export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
-  return withFactor(ask, answerOf(ask, held));
+  return withFactor(ask, answerOf(ask, held), held);
 }
 function answerOf(ask: RepairAsk, held: RepairHeld): RepairSaid {
   switch (ask.route) {

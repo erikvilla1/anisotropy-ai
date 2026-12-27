@@ -6,7 +6,7 @@
 import { shown, unitText } from "./wing";
 import type { RepairChangePreview, RepairSummary } from "./repair-chat";
 import type { RepairDescription } from "./repair";
-import { factorLine, type SaidFactor } from "./repair-safety";
+import { factorLine, type FactorSaid } from "./repair-safety";
 
 export type RepairSuggested = {
   rule: string; title: string; why: string; change: Record<string, unknown>; words: string; repair: RepairDescription; after: RepairSummary;
@@ -53,7 +53,7 @@ export type RepairSuggestionLines = { heading: string; line: string | null; basi
 
 /** The answer in the chat's words: the change as the heading, the first limit before and after in one bold line, why this change and the
  * basis of the pick, and under Details the others tried, each with its limit or the reason it was refused. */
-export function repairSuggestionLines(answer: RepairSuggestion, factor?: SaidFactor): RepairSuggestionLines {
+export function repairSuggestionLines(answer: RepairSuggestion, factor?: FactorSaid): RepairSuggestionLines {
   const load = unitText(answer.units.force);
   const limit = (s: RepairSummary | undefined) => (s && s.elastic_limit_load !== null ? `${shown(s.elastic_limit_load)} ${load}` : "–");
   const tried = answer.tried.map((t) => (t.state === "refused" ? `${t.title}: not offered. ${t.reason ?? ""}`.trim() : `${t.title}: first limit ${limit(t.after)}.`));

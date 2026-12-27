@@ -1,7 +1,7 @@
 /** A stepped patch's sweep as the conversation shows it (ADR-0136 amendment 11): the answer in words, the graph over the values worked and a
  * row for each that matters. Every number, the pick and the place the length stops mattering are the engine's (ADR-0001). Pure, so
  * `tests/repair-compare.test.ts` holds it. */
-import { pickFactorLine, type SaidFactor } from "./repair-safety";
+import { pickFactorLine, type FactorSaid } from "./repair-safety";
 import { cap, runsWords, withUnit, type CompareView } from "./compare-view";
 import { sweepFactor, sweepHeading, sweepTable, type RepairSweepAnswer, type SweepRow } from "./repair-chat";
 import { shown, unitText } from "./repair";
@@ -13,7 +13,7 @@ const ROWS = 8;
 /** What the page offers after an answer. */
 export const STEPS_ASK = "How long should each step be?";
 
-export function repairCompareView(a: RepairSweepAnswer, assumed = false, factor?: SaidFactor): CompareView & { all: boolean } {
+export function repairCompareView(a: RepairSweepAnswer, assumed = false, factor?: FactorSaid): CompareView & { all: boolean } {
   const name = NAMES[a.quantity.name], steps = a.quantity.name === "steps", unit = steps ? "" : unitText(a.quantity.unit);
   const force = unitText(a.units.force), stress = unitText(a.units.stress);
   const worked = a.rows.filter((r) => r.refused === null);

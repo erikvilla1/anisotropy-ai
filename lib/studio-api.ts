@@ -9,7 +9,9 @@ import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type 
 import type { BoltedWorkedOut, BoltedReport, BoltedTable } from "./bolted";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
-import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
+import type { RepairChange, RepairChangePreview, RepairHeld, RepairSweep, RepairSweepAnswer } from "./repair-chat";
+import { safetyAsked, type RepairSafety } from "./repair-factor";
+import type { FactorSaid } from "./repair-safety";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
 import { readDamagedPart, type DamagedStateName, type PartDamageAsk, type PartDamageJob } from "./part-damage";
@@ -1255,6 +1257,19 @@ export async function sweepRepair(apiBaseUrl: string, repair: RepairDescription,
   signal?: AbortSignal): Promise<RepairSweepAnswer> {
   const body = JSON.stringify({ repair, sweep, cut_faces: cutFaces });
   return readRepairSweep(await call(`${base(apiBaseUrl)}/v1/repairs/sweeps`, { method: "POST", headers, body, signal }, "the sweep"));
+}
+
+/** What the page holds, with what the factor of safety counted allows of its loads as the engine works it (ADR-0136 amendment 14): unchanged
+ * where none is counted, and where the engine cannot say, so that the answer says the factor is not counted. */
+export async function heldWithSafety(apiBaseUrl: string, held: RepairHeld, factor: FactorSaid, signal?: AbortSignal): Promise<RepairHeld> {
+  const asked = safetyAsked(held, factor);
+  if (!asked || !apiBaseUrl) return held;
+  try {
+    const payload = await call(`${base(apiBaseUrl)}/v1/repairs/safety`, { method: "POST", headers, body: JSON.stringify(asked), signal }, "the factor of safety");
+    const loads = isObject(payload) && isObject(payload.loads) ? Object.values(payload.loads) : [];
+    if (!loads.length || !loads.every((l) => isObject(l) && typeof l.load === "number" && typeof l.allows === "number")) return held;
+    return { ...held, safety: payload as unknown as RepairSafety };
+  } catch { return held; }
 }
 
 /** A sweep as `/v1/repairs/sweeps` answers it, checked; a plan's `sweep` run answers the same, its pick solved by the plan's own solve

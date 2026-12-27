@@ -6,7 +6,8 @@ import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, t
 import { readRepairAsk, repairAnswer, sweepTable, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
-import { factorLine, NO_FACTOR, saidFactor, withoutFactor } from "../lib/repair-safety";
+import { factorLine, NO_FACTOR, saidFactor, statedFactors, withoutFactor } from "../lib/repair-safety";
+import { reachedLoads, runFactorLine, safetyAsked } from "../lib/repair-factor";
 import { repairCompareView } from "../lib/repair-compare";
 import { readRepairSuggestion, repairSuggestionLines } from "../lib/repair-suggestion";
 import { repairSearchLines, type RepairSearch } from "../lib/design-search";
@@ -55,7 +56,7 @@ test("a factor stated is said first under every such load, never beside the line
   const most = say("What is the largest load it can carry with a factor of safety of 2?", CARRIED);
   assert.equal(most.lines[0], "The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows.");
   const elastic = say("Is the adhesive still elastic with a safety factor of 2?", SOLVED);
-  assert.equal(elastic.lines[0], "The factor of safety of 2 is in the 200 N/mm judged here. The loads the repair reaches are given without it.");
+  assert.equal(elastic.lines[0], "The factor of safety of 2 is in the 200 N/mm (2 times 100 N/mm) judged here. The loads the repair reaches are given without it.");
 });
 
 test("a factor stated in another sentence of the message is the question's, in the conversation's cards and a plan's answers", () => {
@@ -69,18 +70,20 @@ test("a factor stated in another sentence of the message is the question's, in t
 test("a question judged at a load is judged at that load times a factor stated in another sentence, and once", () => {
   const judged = (question: string, message: string, held: RepairHeld = SOLVED) => { const { found } = questionAnswered(question, "number", held, message); assert.ok(isCard(found)); return `${found.heading} | ${found.lines.join(" ")}`; };
   const elastic = "Is the adhesive still elastic?"; // 100 N/mm stated, and it yields at 237.1 N/mm
-  assert.match(judged(elastic, `The factor of safety is 2. ${elastic}`), /^Yes, by hand: still elastic at 200 N\/mm \| The factor of safety of 2 is in the 200 N\/mm judged here/);
+  assert.match(judged(elastic, `The factor of safety is 2. ${elastic}`), /^Yes, by hand: still elastic at 200 N\/mm \| The factor of safety of 2 is in the 200 N\/mm \(2 times 100 N\/mm\) judged here/);
   assert.match(judged(elastic, `The factor of safety is 3. ${elastic}`), /^No, by hand: past its elastic limit at 300 N\/mm \| The factor of safety of 3 is in the 300 N\/mm/);
   assert.match(judged("Is the adhesive still elastic at 150 N/mm?", "Use a safety factor of 2. Is the adhesive still elastic at 150 N/mm?"), /^No, .* at 300 N\/mm/);
-  assert.match(judged("Is it strong enough?", "Use a safety factor of 3. Is it strong enough?"), /of 3 is in the 300 N\/mm judged here.* past its elastic limit at 300 N\/mm/);
-  // the plan wrote 100 N/mm for "50 N/mm with a factor of 2": the factor is in it already, stated beside the question or in it
+  assert.match(judged("Is it strong enough?", "Use a safety factor of 3. Is it strong enough?"), /of 3 is in the 300 N\/mm \(3 times 100 N\/mm\) judged here.* past its elastic limit at 300 N\/mm/);
+  // whether the 100 N/mm held is the 50 N/mm stated with the factor in it is not guessed at: it is multiplied, and the line says of what
   for (const question of [elastic, "Is the adhesive still elastic with a factor of safety of 2?"])
-    assert.match(judged(question, `The load is 50 N/mm and the factor of safety is 2. ${question}`), /^Yes, by hand: still elastic at 100 N\/mm \| The factor of safety of 2 is in the 100 N\/mm/);
+    assert.match(judged(question, `The load is 50 N/mm and the factor of safety is 2. ${question}`), /^Yes, by hand: still elastic at 200 N\/mm \| The factor of safety of 2 is in the 200 N\/mm \(2 times 100 N\/mm\)/);
+  // a factor that is not read is not in the load judged
+  assert.match(judged("Is the adhesive still elastic at 150 N/mm with a safety factor of 1.5 to 2?", ""), /^Yes, by hand: still elastic at 150 N\/mm \| No factor of safety is applied\. You name a factor/);
   assert.match(judged(elastic, `The load is 100 N/mm, the crease 50 N/mm, and the factor of safety is 3. ${elastic}`), /at 300 N\/mm/);
 });
 
 test("a card that says when the adhesive yields says the factor under it", () => {
-  for (const [message, line] of [["", NO_FACTOR], ["The factor of safety is 2.", factorLine(2)]]) {
+  for (const [message, line] of [["", NO_FACTOR], ["The factor of safety is 2.", factorLine(2, null, "stress")]]) {
     const { found } = questionAnswered("", "number", HAND, message);
     assert.ok(isCard(found));
     const words = repairCardWords(found, report, true);
@@ -168,4 +171,72 @@ test("the card shows the line on the factor whatever it sets anew: the load the 
   assert.equal(repairCardWords(found, report, true).second, line);
   const plain = questionAnswered("At what load does the adhesive yield?", "number", HAND).found;
   assert.ok(isCard(plain) && repairCardWords(plain, report, true).rest.join(" ").includes(NO_FACTOR));
+});
+
+/** What the page holds with the factor's loads, worked as the engine's `safety_factor.factored` does. */
+const worked = (held: RepairHeld, factor: number): RepairHeld => {
+  const { stated, loads } = safetyAsked(held, factor)!;
+  return { ...held, safety: { factor, stated, loads: Object.fromEntries(Object.entries(loads).map(([name, load]) => { const ratio = stated ? Math.abs(load / stated) / factor : null;
+    return [name, { load, allows: Math.abs(load) / factor, margin: ratio === null ? null : ratio - 1, kept: ratio === null ? null : ratio >= 1 }]; })) } };
+};
+
+test("the load asked for leads as the factor allows it, with the load reached and the factor under it", () => {
+  const held = worked(CARRIED, 2), most = questionAnswered("What is the largest load it can carry?", "number", held, "The factor of safety is 2. What is the largest load it can carry?").found;
+  assert.ok(isCard(most) && most.counted);
+  assert.equal(most.heading, "582 N/mm allowed with a factor of safety of 2");
+  assert.equal(most.lines[0], "The factor of safety of 2 is in the 582 N/mm: 1,164 N/mm, the largest load held, over 2. It is kept at the 100 N/mm stated. The other loads are given without it.");
+  assert.match(most.lines[1], /^Without the factor: .*1,164 N\/mm/);
+  for (const [question, load] of [["At what load does the adhesive yield", "hand"], ["When does the bond let go", "let_go"], ["When does the bond start to soften", "soften"], ["What fails first", "first"]]) {
+    const { found } = questionAnswered(`${question} with a factor of safety of 2?`, "number", held);
+    assert.ok(isCard(found) && found.counted, question);
+    const allows = held.safety!.loads[load].allows, words = repairCardWords(found, held.report!, true);
+    assert.ok(Math.abs(parseFloat(words.lead.replace(/,/g, "")) - allows) <= 5e-4 * allows + 0.05, `${words.lead}: ${allows}`);
+    assert.match(words.second ?? "", /^The factor of safety of 2 is in the /);
+  }
+  const low = worked(RANGED, 2), least = questionAnswered("What is the largest load it can carry with a factor of safety of 2?", "number", low).found;
+  assert.ok(isCard(least) && /the low one of its range, over 2/.test(least.lines[0]), JSON.stringify(least));
+  assert.equal(low.safety!.loads.held.load, Math.min(...RANGED.plies!.range!.runs.flatMap((run) => ("held" in run && typeof run.held === "number" ? [run.held] : [])), RANGED.plies!.load.held));
+});
+
+test("an answer of several loads lists what the factor allows of each, and says where it is not kept", () => {
+  const said = questionAnswered("Give me the patch analysis with a factor of safety of 3", "number", worked(CARRIED, 3)).found;
+  assert.ok(isCard(said) && !said.counted);
+  assert.match(said.lines[0], /^The factor of safety of 3 is in these loads: .*N\/mm for .*; .* It is not kept at the 100 N\/mm stated for .* The other loads are given without it\.$/);
+  const shear = questionAnswered("What is the largest shear stress with a factor of safety of 2?", "number", worked(HAND, 2)).found;
+  assert.ok(isCard(shear) && /^The factor of safety of 2 is in these loads: 118\.\d+ N\/mm for the adhesive's elastic limit by hand\./.test(shear.lines[0]), JSON.stringify(shear));
+  assert.match(runFactorLine(2, worked(CARRIED, 2), "The repair carries 1,164 N/mm"), /is in these loads: 582 N\/mm for the largest load held/);
+});
+
+test("loads the engine has not worked for this factor and this repair are never shown as allowed", () => {
+  const stale = { ...worked(CARRIED, 2), plies: null }, other = worked(CARRIED, 3), changed = { ...worked(CARRIED, 2), safety: { ...worked(CARRIED, 2).safety!, stated: 70 } };
+  for (const held of [CARRIED, other, changed]) assert.equal(say("What is the largest load it can carry with a factor of safety of 2?", held).lines[0], factorLine(2));
+  assert.ok(!reachedLoads(stale).some((r) => r.name === "held"));
+  assert.equal(safetyAsked(CARRIED, "named"), null);
+  assert.equal(safetyAsked(CARRIED, undefined), null);
+});
+
+test("every answer to a stated factor has one line that says what is in the load and what is not, whatever was asked", () => {
+  const every = [...ASKS, "How big is the patch", "How many steps are there", "What is the layup", "What is the bondline thickness", "What is the largest shear stress", "What force does the patch carry", "What is the stress in the plies"];
+  for (const held of [HAND, SOLVED, FOLLOWED, CARRIED, RANGED]) for (const with2 of [held, worked(held, 2)]) for (const ask of every) for (const talk of [["The factor of safety is 2."], ["Use a safety factor of 1.5.", "The factor of safety is 2."]]) {
+    const { found } = questionAnswered(`${ask}?`, "number", with2, [...talk, `${ask}?`]);
+    if (!isCard(found)) continue;
+    const words = repairCardWords(found, held.report!, true), all = [words.second ?? "", ...words.rest].filter((l) => /factors? of safety/i.test(l));
+    assert.equal(all.length, 1, `${ask}: ${all.join(" | ")}`);
+    assert.match(all[0], /^The factor of safety of 2 is /);
+    assert.equal(/of 1\.5 also stated is not in it\.$/.test(all[0]), talk.length === 2, all[0]);
+  }
+});
+
+test("the record of the factors stated is kept message by message, and none is dropped in silence", () => {
+  const ask = "What is the largest load?";
+  assert.equal(statedFactors(ask, [ask]), undefined);
+  assert.deepEqual(statedFactors(ask, ["The factor of safety is 2.", ask]), { counts: 2, others: [] });
+  assert.deepEqual(statedFactors(ask, ["Use a factor of safety of 1.5.", "Use another factor of safety of 1.5 for the fitting.", ask]), { counts: 1.5, others: [1.5] });
+  assert.deepEqual(statedFactors(ask, ["Use a factor of safety of 1.25.", "Use a second factor of safety of 1.2 for heat.", "Use another FS of 1.5 for the fitting.", ask]), { counts: 1.5, others: [1.25, 1.2] });
+  assert.deepEqual(statedFactors(ask, ["The factor of safety is 2.", "With no factor of safety now.", ask]), { others: [2] });
+  assert.deepEqual(statedFactors("The largest load with no factor of safety?", ["The factor of safety is 2.", "The largest load with no factor of safety?"]), { others: [2] });
+  assert.deepEqual(statedFactors(ask, ["The factor of safety is 2.", "Use a 50 % margin.", ask]), { counts: 2, others: ["named"] });
+  assert.deepEqual(statedFactors("The load with a factor of safety of 2?", ["The factor of safety is 1.5. The load with a factor of safety of 2?"]), { counts: 2, others: [1.5] });
+  assert.match(factorLine({ counts: 1.5, others: [1.5] }), /It is counted once: 1\.5 is stated more than once\.$/);
+  assert.match(factorLine({ others: [2, 3] }), /^No factor of safety is applied\. The factors of safety of 2 and 3 also stated are not in it\.$/);
 });

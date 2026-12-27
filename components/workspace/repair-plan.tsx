@@ -7,7 +7,7 @@ import { answersGiven, kindReports, kindViews, readyToAnswer, refusalLines, repa
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, pliesProgress, pliesWords, sliceWords, type RepairPliesJob } from "@/lib/repair";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { planCount } from "@/lib/plan-steps";
-import { saidFactor, withFactorSaid, type SaidFactor } from "@/lib/repair-safety";
+import { saidFactor, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
 import { beforeSaid, isCard, questionAnswered, repairWorked, type RepairCardAnswer } from "@/lib/repair-card";
 import { formOf } from "@/lib/joint-card";
 import type { RepairSaid, RepairTopic } from "@/lib/repair-chat";
@@ -247,7 +247,7 @@ export function Explained({ prose, question }: { prose: NonNullable<PlanAnswer["
 /** What a repair plan's runs gave, each as the page shows its own: the sweep with its pick, the solved slice (after the pick, what it
  * says of the pick at the load the sweep named, which may be no), the bond followed until it lets go, and the repair carried until it
  * cannot hold the load once that run is done. */
-function RepairPlanRuns({ runs, plies, factor }: { runs: RepairRuns; plies: RepairPliesJob | null; factor?: SaidFactor }) {
+function RepairPlanRuns({ runs, plies, factor }: { runs: RepairRuns; plies: RepairPliesJob | null; factor?: FactorSaid }) {
   const { sweep, solve, check, bond } = runs;
   const slice = solve ? sliceWords(solve.report) : null;
   const followed = bond ? bondWords(bond.report) : null;

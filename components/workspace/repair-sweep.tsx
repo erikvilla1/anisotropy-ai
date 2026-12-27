@@ -3,7 +3,7 @@
 import { sweepFactor, sweepHeading, sweepTable, type RepairSweepAnswer } from "@/lib/repair-chat";
 import { repairCompareView } from "@/lib/repair-compare";
 import { shown, unitText } from "@/lib/repair";
-import { pickFactorLine, type SaidFactor } from "@/lib/repair-safety";
+import { pickFactorLine, type FactorSaid } from "@/lib/repair-safety";
 import { keepUnits } from "@/lib/number-format";
 import { OldAnswer } from "./talk-parts";
 import { CompareCard } from "./compare-card";
@@ -55,7 +55,7 @@ function SweepTable({ sweep }: { sweep: RepairSweepAnswer }) {
  * and the values with what could not be worked folded under them. The chat's sweep offers its pick (`worked`); a plan's sweep has its
  * pick taken by the plan's own step (ADR-0144, step 5), so it offers nothing. In the conversation it is a comparison's card, with its
  * graph (amendment 11). `factor` is the factor of safety its message states (amendment 14). */
-export function Sweep({ sweep, worked, assumed = false, factor }: { sweep: RepairSweepAnswer; worked?: Worked; assumed?: boolean; factor?: SaidFactor }) {
+export function Sweep({ sweep, worked, assumed = false, factor }: { sweep: RepairSweepAnswer; worked?: Worked; assumed?: boolean; factor?: FactorSaid }) {
   const talk = useTalkView();
   if (talk) {
     const view = repairCompareView(sweep, assumed, factor), old = worked?.stale && worked.onAgain && worked.outcome !== "applied";

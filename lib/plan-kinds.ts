@@ -325,8 +325,8 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
 }
 
 /** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run; `message` is
- * the one the plan was made of, whose factor of safety is the question's too. */
-export function repairPlanAnswer(question: string, held: RepairHeld, message = ""): PlanAnswer & { kind: string } {
-  const said = repairAnswer(askWithin(question, message, held), held);
+ * the one the plan was made of, or all the person's messages up to it, whose factor of safety is the question's too. */
+export function repairPlanAnswer(question: string, held: RepairHeld, message: string | readonly string[] = ""): PlanAnswer & { kind: string } {
+  const said = repairAnswer(askWithin(question, typeof message !== "string" ? message : message ? [message] : [], held), held);
   return { ...given(said), kind: said.kind };
 }
