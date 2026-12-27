@@ -367,3 +367,14 @@ test("a size found from the load is said first, with what decides it and the siz
   assert.deepEqual(boltedSizeView(size({ assumptions: ["No width is stated, so every load is a total force and the net section is not worked.", "The bolts in one row share its load equally."] }), report)!.rest,
     [FACTOR_MISSED, "No width is stated, so every load is a total force and the net section is not worked."]);
 });
+
+test("each modulus is listed in its own unit, and a strength in the strengths', in every set of units", () => {
+  const listed = (units: string) => Object.fromEntries(boltedValues({ ...ROWS.bolted, units, bolt: { ...ROWS.bolted.bolt as object, shear_strength: 95 } }, ROWS.report!).map((r) => [r.is, r.value]));
+  for (const [units, unit] of [["US", "Msi"], ["SI", "GPa"], ["mm-MPa", "MPa"], ["psi", "psi"]]) {
+    const values = listed(units), moduli = Object.keys(values).filter((is) => is.endsWith(": modulus"));
+    assert.equal(moduli.length, 3); // the bolts' and both plates'
+    for (const is of moduli) assert.match(values[is], new RegExp(`^[\\d.,]+ ${unit}$`), `${is}: ${values[is]}`);
+  }
+  assert.equal(listed("US")["Bolts: modulus"], "29 Msi"); // was "29 ksi", a thousandth of it
+  assert.equal(listed("US")["Bolts: shear strength"], "95 ksi");
+});
