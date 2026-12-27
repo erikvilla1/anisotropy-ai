@@ -24,8 +24,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from .plate_loads import in_unit, load_reason, per_length, sizes_of, total_of
 from .plate_words import part_reason
-from .plate_loads import in_unit, load_reason, per_length, total_of
 from .proposals import MAX_QUOTE, _decimal, _plain, _row_value, _squash, _written, x_along_length
 
 # The regions a plate always has or gains from its rows (ADR-0054; `lib/coupon-form-definition.json`, the `plate` block), with their kind.
@@ -308,6 +308,8 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             return False
         return not any(_names(other, sentence) for other, kind in kinds.items() if kind == "area" and other != region)
 
+    size = offer.get("size") or {}
+    plate_sizes = sizes_of({"width": size.get("x"), "length": size.get("y")}, size.get("unit")) or None
     held: set[str] = set()
     for item in list(raw.get("supports") or [])[:MAX_ENTRIES]:
         if not isinstance(item, dict):
@@ -354,7 +356,7 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
         sine = str(item.get("distribution") or "uniform") == "sine"
         # the unit the message writes is held whole, and one the coupon's rows have no name for is converted here (ADR-0101 amendment 20)
         number = _decimal(value)
-        unkept = load_reason(number, unit_text, message, quote, kind, region) if number is not None else None
+        unkept = load_reason(number, unit_text, message, quote, kind, region, plate_sizes) if number is not None else None
         if unkept is not None:
             drop(unkept)
             continue
