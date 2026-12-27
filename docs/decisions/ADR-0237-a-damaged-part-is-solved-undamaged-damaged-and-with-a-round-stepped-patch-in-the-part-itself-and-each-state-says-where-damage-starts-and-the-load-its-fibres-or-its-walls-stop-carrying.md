@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-25 ("Go", on the brief that asks for damage on a part in words, the load it can still carry, a step patch whose steps, step length, plies and size are suggested and can be changed, and one answer with the three loads side by side). The rules, their constants and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0175](ADR-0175-a-repair-on-any-wall-of-a-part-is-cut-from-that-walls-own-layup-along-the-largest-principal-running-load-within-its-reach-clear-of-the-walls-edges-and-joints-and-worked-by-hand-from-one-solve-without-it.md) and [ADR-0176](ADR-0176-a-repair-on-one-wall-of-a-part-runs-as-a-job-like-its-design-read-with-the-setup-by-the-fea-packages-own-reader-and-the-planner-plans-it-only-on-values-the-sentences-words-tie-to-what-they-are.md) (a repair on one wall by hand, from one solve without it), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) (the stepped lap), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) (what an elastic limit may be called), [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) (our own shell), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) and [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) (the part's planner and page), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (stages)
 - Area: engine, fea, api, assistant, website
-- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; its changes are listed with the loads of both runs, amendment 3)
+- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; its changes are listed with the loads of both runs, amendment 3; the patch is a STEP file and each state an Abaqus and an Ansys file, amendment 5)
 
 ## Context
 
@@ -171,3 +171,23 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 **Not in it.** A part with no damage. The solver's version: the answer does not carry it.
 
 **Evidence.** `tests/part-report.test.ts` and two scenarios of `tests/browser/part.spec.ts`, on recorded answers.
+
+## Amendment 5, 2026-12-27 (the patch is offered as a STEP file, and each state's model as an Abaqus and as an Ansys input file; not yet confirmed by the founder)
+
+**Found.** A plain solve gave its model as a file for the engineer's own program (ADR-0180). A damaged part gave none, and the patch, the thing that is made, left the page as a picture and a table.
+
+**Decision.**
+
+- The damage's job writes the files beside its answer (`anisotropy_fea.damaged_files`), and `GET /v1/part-damages/{job}/model` answers them: `program=step` the patch, `program=abaqus` or `ansys` with a `state` that state's model. Under Details, "Files for your own programs" offers each.
+- **The patch**: one solid a ply, named by the ply's number in the wall, its angle, its material and its step, the cover's plies after them, in the part's own axes where the solve has them. Each lies off its ledge by the adhesive's thickness, which is left empty.
+- **A state's model** is the one our shell solved, not another: its four-node mesh (S4, SHELL181), the plies left at each place and where their middle lies, the held freedoms and the nodal forces. ADR-0180's files state eight-node shells because CalculiX solves those; no eight-node model of a damaged part was solved, so none is claimed.
+- **The adhesive** is stated as the solve has it: at its middle over each glued node two nodes at one point, each on a rigid link to its own shell, joined by springs, two along the wall and one across.
+- **The load** is the one that state carries, in one step with large displacement on, as the answer itself takes the walls' pull into account. Where the walls buckle at that load the step is linear and the file says so.
+- A load at a node held in axes of its own is written along those axes, as both programs read it.
+- A file that cannot be written, as for walls bonded face to face, is left out with its cause on the console, and the answer stands.
+
+**Rejected.** The adhesive as cohesive elements: they need faces that meet, and the two shells are drawn at their own surfaces. The patch as one fused solid: it loses the plies, and a CAD program joins solids in one step.
+
+**Not in it.** The part's shape with the cut in it. A strength in either file. The adhesive as a solid.
+
+**Evidence.** `cd fea && uv run pytest -q tests/test_damaged_files.py` reads each file back with a reader of its own and solves what it says on our shell: every node within 0.1 % of the state's own linear solve, for a pulled plate with a cover on its patch and for a leaning wall held along no axis of the part. The STEP file is opened again and each solid measured. On the 19-ply panel of the context the patch measures 304.8 mm across in 19 solids. No Abaqus or Ansys run of these files yet: UNVERIFIED in either program.

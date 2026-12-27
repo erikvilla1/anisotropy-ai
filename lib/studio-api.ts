@@ -2600,6 +2600,23 @@ export async function partDamageField(apiBase: string, job: string, state: Damag
     "This run kept no values by element. Solve it again to see them.");
 }
 
+/** A done damaged part's file for the engineer's own program (ADR-0237 amendment 5): the patch as a STEP file, one solid a ply, or a
+ * state's mesh, plies, adhesive, supports and loads as an Abaqus or an Ansys input file. Saved under the part's own name when the page
+ * has it. */
+export async function partDamageFile(apiBase: string, job: string, file: { program: "step" } | { program: ModelProgram; state: DamagedStateName }, partName?: string | null, signal?: AbortSignal): Promise<{ name: string; text: string }> {
+  const state = "state" in file ? file.state : null;
+  const response = await send(`${base(apiBase)}/v1/part-damages/${encodeURIComponent(job)}/model?program=${file.program}${state ? `&state=${state}` : ""}`, { method: "GET", headers, signal });
+  const text = await response.text();
+  if (!response.ok) answered(response, text, "the file", "This run kept no such file. Work the damage again to get one.");
+  if (!text) throw unreadable("the file: empty");
+  return { name: `${fileStem(partName)}-${state ?? "patch"}${file.program === "step" ? ".step" : MODEL_FILE_ENDINGS[file.program]}`, text };
+}
+
+/** A part file's own name without its ending, plain enough to begin another file's name. */
+function fileStem(partName?: string | null): string {
+  return (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "") || "part";
+}
+
 /** A done part solve's model as a file for the engineer's own program (ADR-0180): the Abaqus or the Ansys input file of the mesh, plies,
  * supports and loads the solve took, as its job wrote them beside the part-result. Saved under the part's own name when the page has it. */
 export async function partModelFile(apiBase: string, job: string, program: ModelProgram, partName?: string | null, signal?: AbortSignal): Promise<{ name: string; text: string }> {
@@ -2607,8 +2624,7 @@ export async function partModelFile(apiBase: string, job: string, program: Model
   const text = await response.text();
   if (!response.ok) answered(response, text, "the model file", "This solve kept no model file. Solve the part again to get one.");
   if (!text) throw unreadable("the model file: empty");
-  const stem = (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
-  return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
+  return { name: `${fileStem(partName)}${MODEL_FILE_ENDINGS[program]}`, text };
 }
 
 /** A done part solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh the

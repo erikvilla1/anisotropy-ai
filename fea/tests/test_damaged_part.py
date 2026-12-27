@@ -23,7 +23,6 @@ from test_plate_step import Drawn
 from anisotropy_engine.units import PSI
 from anisotropy_fea import damaged_part
 from anisotropy_fea.damaged_part import (
-    FIELD_KEY,
     FILMS,
     NEAR_BUCKLING,
     OUTPUT_KEY,
@@ -529,7 +528,8 @@ def test_the_job_writes_the_answer_and_a_field_for_each_state(worked, tmp_path):
         return json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))
 
     outcome = run({"damage": asked, "repaired": False})
-    assert outcome["status"] == "done" and set(outcome["outputs"]) == {OUTPUT_KEY, FIELD_KEY.format(state="undamaged"), FIELD_KEY.format(state="damaged")}
+    kept = {f"{what}_{state}" for what in ("field", "abaqus", "ansys") for state in ("undamaged", "damaged")}  # and the model files (ADR-0237 am. 5)
+    assert outcome["status"] == "done" and set(outcome["outputs"]) == {OUTPUT_KEY, *kept}
     found = json.loads(Path(outcome["outputs"][OUTPUT_KEY]).read_text(encoding="utf-8"))
     # Gmsh does not draw the same mesh in two processes: the loads of the two agree to 2 in 10,000, not digit for digit
     assert row(found, "damaged")["carries"]["factor"] == pytest.approx(row(answer, "damaged")["carries"]["factor"], rel=1e-3)

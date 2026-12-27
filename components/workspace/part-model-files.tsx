@@ -8,7 +8,7 @@ import { usePart } from "./part-context";
 const PROGRAMS: ModelProgram[] = ["abaqus", "ansys"];
 
 /** Hands the browser a file to save, made from text. */
-function save(text: string, name: string) {
+export function saveText(text: string, name: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
   const link = document.createElement("a");
   link.href = url; link.download = name;
@@ -28,7 +28,7 @@ export function PartModelFiles() {
     setBusy(program); setSaid(null);
     try {
       const saved = await partModelFile(apiBaseUrl, job, program, file?.name);
-      save(saved.text, saved.name);
+      saveText(saved.text, saved.name);
       setSaid({ line: savedLine(program, MODEL_FILE_LABELS[program]), opening: MODEL_FILE_OPENING[program] });
     } catch (error) {
       setSaid({ line: error instanceof StudioError ? error.message : "The model file could not be saved. Try again.", problem: true });
