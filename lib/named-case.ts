@@ -89,7 +89,7 @@ const CHANGED = new RegExp([
   /\b(?:hot|cold|wet|humid(?:ity)?|moist(?:ure)?|soaked|cryogenic|frozen|freezing|aged)\b(?!\s*(?:spot|zone))|\b(?:high|low|elevated|service|different|sub-?zero)\s+temperatures?\b|\b(?:after|under|in)\s+(?:fatigue|an?\s+impact|impact)\b/.source,
 ].join("|"), "i");
 const JOINING = /\b(?:the|this|that|an?|is|are|was|were|be|and|with|of|its|it|we|i|our|my|still|kept|stays?|has|have|had|at|for|same|wing|repair|joint|now|only|just|as|shown|given|here)\b|[^a-z0-9]/gi;
-const CLAUSE_END = /[,?;]|\b(?:which|what|where|how|does|do|will|would|can|when)\b/i;
+const CLAUSE_END = /[,?;]|\.(?=\s|$)|\b(?:which|what|where|how|does|do|will|would|can|when)\b/i;
 const squeezed = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** The case a question names that is not the one the result was worked with, or null where it names none. */

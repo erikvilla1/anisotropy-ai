@@ -31,7 +31,7 @@ for (const [name, line] of [["studio", "In tension at 1 mm, 16220 N."], ["studio
 
 test("a value opens with the loading and the load solved, whatever loading or level the question names; a verdict says them in its heading", () => {
   const ask = (words: string) => talk({ ask: words, after: [], kind: "yes-no", style: "plain", route: "plan", page: "results" } as never, true).said;
-  for (const words of ["what is the largest stress?", "what is the largest stress in compression?", "what is the reaction?", "which ply fails first in bending?", "which ply fails first at 30 kN?", "what is the stress in ply 2 at the middle?"]) {
+  for (const words of ["what is the largest stress?", "what is the largest stress in compression?", "what is the reaction?", "which ply fails first in shear?", "which ply fails first at 30 kN?", "what is the stress in ply 2 at the middle?"]) {
     const said = ask(words);
     if (said.kind !== "other-case") assert.match(said.opening ?? "", /^In tension at 1 mm, 16,?220 N\.$/, words);
   }

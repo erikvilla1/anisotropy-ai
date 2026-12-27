@@ -293,7 +293,7 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   const routed = readerOf(typed, s), text = spelled(typed);
   // whatever reader of the result claims it, a question asked of another case than the one solved is never answered from that result. One
   // left to a model is told so where it asks of a result; opened as a change, it is read as the change (`modelAsksResults`)
-  if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
+  if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "ready" && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text)) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
   if (statesSetup(text, s.form, true)) return routed; // a problem stated whole is a new setup, read as one (ADR-0100 amendment 2)
   const other = otherCase(text, s.form, s.solved);
   return other ? { route: "other-case", other } : routed;

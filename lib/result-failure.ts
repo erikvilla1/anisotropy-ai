@@ -79,7 +79,7 @@ export function failureAnswer(fields: Fields, text: string): FailureAnswer | nul
 export const namesCriterion = (text: string): boolean => criterionNamed(text) !== null;
 
 const ASKS_FAILS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample)|any\s+ply|anything)\s+(?:going\s+to\s+)?(?:fail|break|crack|give\s+way)\b/i;
-const ASKS_HOLDS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample))\s+(?:still\s+)?(?:going\s+to\s+)?(?:be\s+)?(?:hold|survive|pass|safe|strong\s+enough|ok|okay|fine|good|all\s*right|adequate|acceptable|enough)\b/i;
+const ASKS_HOLDS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample))\s+(?:still\s+)?(?:going\s+to\s+)?(?:be\s+)?(?:hold|survive|pass|safe|strong\s+enough|ok|okay|fine|good|all\s*right|adequate|acceptable|enough|make\s+it(?=\s*(?:[?.!,;]|$|(?:at|with|under|to|if)\b)))\b/i;
 
 /** Whether it bears a load it names ("can it take twice the load?"), and whether it has a factor of safety it names ("does it meet a safety
  * factor of 1.5?", "is the safety factor at least 2?"): questions of holding, at that level alone. */
@@ -120,7 +120,13 @@ const ownLoads = (answer: Answer): OwnLoads => (loads) => {
   const applied = appliedOf(answer).filter((a) => loads.some((q) => q.dimension === a.dimension));
   return applied.length ? loads.every((q) => applied.some((a) => a.dimension === q.dimension && Math.abs(a.base - q.base) <= 0.005 * Math.max(a.base, q.base))) : null;
 };
-function failureLevelOf(asked: AskedLevel, answer: Answer): FailureLevel {
+/** A mass borne, in newtons by the kilogram. */
+const G = 9.80665;
+/** A mass stated as a load is its weight, which is said beside it: "2 tonnes (19.61 kN)". */
+const asWeight = (asked: AskedLevel): AskedLevel => ({ ...asked, quantities: asked.quantities.map((q) => q.dimension !== "mass" ? q
+  : { ...q, dimension: "force", base: q.base * G, words: `${q.words} (${shown(q.base * G / 1e3, 4)} kN)` }) });
+function failureLevelOf(stated: AskedLevel, answer: Answer): FailureLevel {
+  const asked = asWeight(stated);
   const applied = appliedOf(answer);
   const times = asked.of && !asked.quantities.length ? null : multipleOf(asked, applied);
   const other = namesLevel(asked) && (times === null || Math.abs(times - 1) > 0.005);
