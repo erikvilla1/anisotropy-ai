@@ -3,6 +3,8 @@
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import type { Improved } from "./improve";
 import { REPAIR_UNIT_LABELS, shown, unitText, type RepairUnits } from "./repair";
+import { NEARLY, NO_FACTOR_SAID, settles, UNCOUNTED, withFactor, type Uncounted } from "./safety-factor";
+export { factorOpen, keptUncounted, type Uncounted } from "./safety-factor";
 
 export type BoltedSide = "inner" | "outer";
 export type BoltedTable = { units?: string } & Record<string, unknown>;
@@ -176,9 +178,6 @@ function cautions(report: BoltedReport, table: BoltedTable): string[] {
 const MARGIN = /\bmargins?\b/i, PICKS = /\b(?:which|where|what\s+fails)\b/i;
 const HOLDS = /^\s*(?:is|are|does|do|can|could|will|would)\b(?!.*\b(?:fail|break|too)\b).*\b(?:hold|carry|carries|take|stand|withstand|bear|ok(?:ay)?|all\s+right|safe|enough|strong|survive|sufficient|adequate|pass|(?:keep|have|has|meet|reach)s?\b.*\b(?:factor|safety|FoS))\b/i;
 const BREAKS = /^\s*(?:is|are|does|do|will|would)\b.*\b(?:fail|break|overloaded)\b/i;
-const NEARLY = 1e-8;
-const NO_FACTOR_SAID = " with no factor of safety applied";
-const withFactor = (factor?: number | null): string => (factor ? ` with the factor of safety of ${shown(factor)}` : NO_FACTOR_SAID);
 /** The margin an answer is judged by: with the factor of safety where the joint has one, and whether the load, and the factor on it, is kept. A load kept exactly is.
  * `held` says which factor, or that there is none, and stands in every answer that says a load is carried: one the message names and nobody read is then seen to be missing. */
 function judged(report: BoltedReport): { margin: number; kept: boolean; held: string; factored: boolean } | null {
@@ -187,9 +186,6 @@ function judged(report: BoltedReport): { margin: number; kept: boolean; held: st
   if (safety && safety.margin !== undefined) return { margin: safety.margin, kept: safety.kept === true, held: withFactor(safety.factor), factored: true };
   return { margin: Math.abs(alone) < NEARLY ? 0 : alone, kept: alone >= -NEARLY, held: NO_FACTOR_SAID, factored: false };
 }
-/** A number of the message, or of one before it, that nothing in this answer uses, or a factor of safety it names and does not give: the answer then says no "it carries". */
-const UNCOUNTED = ", but part of what you wrote is not counted";
-
 /** On every bolted card (Erik, 2026-12-27), beside what an answer names itself: no reading of free words is sure to find every factor of safety. */
 export const FACTOR_MISSED = "A safety factor in your message may be missed here, so check the margin against it yourself.";
 /** The failure's words with a yes or a no, or the margin, in front where that is what was asked. The load stays as stated; with a factor of safety the answer is
@@ -340,30 +336,6 @@ export function matrixTables(report: BoltedReport): { matrix: CompareView["table
     matrix: { caption: `The stiffness matrix over the points that move, with ${heldWords(report)} held`, head: ["", ...names], rows: m.rows.map((row, k) => ({ own: false, cells: [names[k], ...row.map((v) => (v === 0 ? "0" : shown(v).replace(/^-/, "−")))] })) },
     moves: m.movement ? { caption: "How far each point moves along the load", head: ["Point", `Moves (${unit.length})`], rows: m.movement.map((v, k) => ({ own: false, cells: [names[k], shown(v)] })) } : null };
 }
-
-/** What of the message an answer does not count: "factor", a margin with no number, "factor 1.5", a factor of safety its words name or a number that may be one, "value", all else, or "both". */
-export type Uncounted = false | "factor" | `factor ${number}` | "value" | "both";
-/** What this answer leaves out, or an answer before it did (`before`). A factor of safety that was named, or a number that may be one, stays left out until a later
- * message states that very factor; a margin with no number until one states a factor other than the joint already holds (`held`). All else stays left out until a new joint, which ends everything: a width stated later settles no thickness, and a factor no strength that the message lowered ("reduced by 20 %"). */
-export function factorOpen(unread: readonly { reason: string; quote?: string; settled_by?: "factor" | number | null }[], steps: readonly { tool: string; change?: unknown }[], before: Uncounted, held?: number): Uncounted {
-  const change = steps.find((s) => s.tool === "describe")?.change as { whole?: unknown; stated?: { path?: unknown; value?: unknown }[] } | undefined;
-  const stated = change?.stated?.find((e) => e.path === "safety.factor" && e.value !== held)?.value;
-  const ends = (one: Uncounted): boolean => change?.whole === true || stated !== undefined && (one === "factor" || one === `factor ${Number(stated)}`);
-  const open = new Set<Uncounted>((before === "both" ? (["factor", "value"] as const) : [before]).filter((one) => one && !ends(one)));
-  for (const { reason, quote, settled_by: by } of unread) {
-    if (reason === "no_factor") open.add(by === "factor" ? by : typeof by === "number" ? `factor ${by}` : "value");
-    else if (reason === "not_used" || reason === "held_already" || /\d/.test(quote ?? "")) open.add("value");
-  }
-  if (open.size < 2) return [...open][0] ?? false;
-  return open.has("factor") ? "both" : "value"; // two that end apart: only the whole joint ends both
-}
-/** What the conversation was kept with, read back; a word not known here leaves both open. */
-export const keptUncounted = (kept: unknown): Uncounted => (!kept ? false : kept === "value" || kept === "factor" || typeof kept === "string" && /^factor \d+(?:\.\d+)?$/.test(kept) ? kept as Uncounted : "both");
-/** What ends what is left out, in words: an answer after it no longer shows the part of the message it was. */
-const settles = (left: Exclude<Uncounted, false>): string => left === "factor" ? "To settle it, state the factor of safety."
-  : left === "both" ? "To settle it, state the whole joint again with its factor of safety and that part in it."
-  : left === "value" ? "To settle it, state the whole joint again with that part in it, or without it if it does not count."
-  : `If it is a factor of safety of ${left.slice(7)}, state it as one. If not, state the whole joint again with that part in it.`;
 
 /** The words of an answer: what was asked, first and large. `whole` answers with what the values stated can tell. */
 export function boltedSaid(asks: BoltedAsks, report: BoltedReport, table: BoltedTable, question = "", uncounted: Uncounted = false): BoltedSaid {

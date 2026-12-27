@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { analyzeJoint, partAsJoint, StudioError } from "@/lib/studio-api";
-import { adhesiveLine, bentReport, adhesiveName, jointHeadline, jointIs, NO_FACTOR_HERE, notAStrength, type JointAnswer } from "@/lib/joint";
+import { adhesiveLine, bentReport, adhesiveName, jointLead, jointIs, safetyLines, notAStrength, type JointAnswer } from "@/lib/joint";
 import { usePart } from "./part-context";
 
 /** Two walls bonded along a lap, worked by hand as the joint they are (ADR-0206 amendment 21): the server states the model as the
@@ -78,11 +78,11 @@ export function JointWorked({ joint }: { joint: JointWork }) {
     <section className="studio-panel" data-testid="part-joint-worked">
       <p className="cv-eyebrow">Bonded joint · the same lap, its adherends, adhesive and load, by hand</p>
       {joint.stale ? <p className="studio-alert" role="status">The setup changed since this was worked: these numbers are for the setup as it was.</p> : null}
-      <h3 data-testid="part-joint-headline">{jointHeadline(report)}</h3>
+      <h3 data-testid="part-joint-headline">{jointLead(report)}</h3>
+      <p className="cv-answer-note" data-testid="part-joint-factor">{safetyLines(report).join(" ")}</p>
       {report.adhesives.map((a, i) => (
         <p key={i} className="cv-answer-note" data-testid="part-joint-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>
       ))}
-      <p className="cv-answer-note" data-testid="part-joint-no-factor">{NO_FACTOR_HERE}</p>
       {limits ? <p className="cv-answer-note">{notAStrength(bentReport(report))}</p> : null}
       <p className="studio-muted">{jointIs(report)}</p>
       {joint.leftOut.length ? <p className="studio-muted" data-testid="part-joint-left-out">Not carried to the hand calculation: {joint.leftOut.join("; ")}.</p> : null}

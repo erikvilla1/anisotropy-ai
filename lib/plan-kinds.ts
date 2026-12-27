@@ -5,6 +5,7 @@
  * answered, the check as last read and the answers given. Pure, so `tests/plan-kinds.test.ts` holds it.
  */
 import type { KeptValue } from "./old-values";
+import type { Uncounted } from "./safety-factor";
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
@@ -108,6 +109,8 @@ export type KindFlow = {
   left: string | null;
   /** the strengths of an earlier material that the joint or the repair it left still holds (`keptAfter`) */
   kept?: KeptValue[];
+  /** what of the message, or of one before it, a bonded joint's answers do not count (ADR-0184 amendment 50) */
+  uncounted?: Uncounted;
   /** the run started for the plan left out the damage the part had (ADR-0237 amendment 1) */
   withoutDamage?: boolean;
   answers: Record<number, PlanAnswer>;

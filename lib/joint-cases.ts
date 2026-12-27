@@ -3,7 +3,9 @@
  * them too. Pure, so `tests/joint-cases.test.ts` holds it. */
 import type { PlotSeries } from "@/components/workspace/card-plot";
 import { cap, listed, withUnit } from "./compare-view";
-import { adhesiveName, comparedLeavesOut, FACTOR_NOT_COUNTED, positionOf, WHY_NOT_BENT, type JointTable, type LoadsOf } from "./joint";
+import { adhesiveName, comparedLeavesOut, positionOf, WHY_NOT_BENT, type JointSafety, type JointTable, type LoadsOf } from "./joint";
+import { factorRows, withFactorLines } from "./joint-factor";
+import type { Uncounted } from "./safety-factor";
 import { comparedMethod } from "./joint-compare";
 import { CATEGORICAL } from "./studio-colors";
 import { shown, unitText } from "./repair";
@@ -26,13 +28,13 @@ export type JointCasedAdhesive = Record<Exclude<Measure, "peak_shear">, number |
   breaks: Partial<Record<Side, { load: number | null; /** in a bond that held and stayed elastic, where the adhesive fails before it */ held?: number | null; whole: number | null }>>; first: Side | "adhesive" | "peel" | null; missing: string[]; design_strain: number | null;
   /** the loads above are those with the bending of the overlap in them (ADR-0184 amendment 47): why there are none for this one, whether the adhesive fails below the load
    * stated, so there is no stress, the load it peels at, and what the bond held flat would give */ no_load?: string | null; past_failure?: boolean; peel_load?: number | null; held_flat?: HeldFlat;
-  /** beside loads of the bond held flat, the ones with the bending in them */ bent?: { elastic_limit_load: number | null; failure_load: number | null; expected_load: number | null } | null;
+  /** beside loads of the bond held flat, the ones with the bending in them */ bent?: { elastic_limit_load: number | null; failure_load: number | null; expected_load: number | null; safety?: JointSafety } | null; /** the loads held against the factor of safety (amendment 50) */ safety?: JointSafety;
   /** the largest stress over the one without the adherends' shear, and over the average */ ratio: number | null; over_average: number | null;
   /** where its plastic strain is stated: the adhesive at the load it fails at, and the most a bond of one step carries however long */
   at_failure?: { load: number; curve: { x: number; shear: number; load_in_force?: number; load_out_force?: number }[]; strain_curve: number[]; yielded: { from: number; to: number; length: number }[]; elastic_length: number } | null; longest?: number | null;
   boundaries: { x: number; at?: number; shear: number; load_in_force: number; load_out_force: number }[]; curve: { x: number; shear: number; load_in_force?: number; load_out_force?: number }[];
 };
-export type JointCase = { name: string | null; number: number; differs: string[]; refused: string | null; joint: JointTable | null; length?: number; steps?: number; adhesives: JointCasedAdhesive[] };
+export type JointCase = { name: string | null; number: number; differs: string[]; refused: string | null; joint: JointTable | null; length?: number; steps?: number; /** its own factor of safety */ safety?: { factor: number }; adhesives: JointCasedAdhesive[] };
 type Ranged = { peak_shear: number | null; elastic_limit_load: number | null; failure_load: number | null; /** with the bending in it: what the joint is expected to fail at */ expected_load?: number | null; ratio: number | null; /** the same ratio with the other share of each thickness in use (ADR-0238 amendment 4) */ other?: { share: number; ratio: number } | null };
 export type JointCasesFound = {
   units: { force: string; stress: string; length: string; modulus: string }; adherends: Record<Side, string | null>; loading?: "load" | "shear" | "both"; middle?: Side; doubler?: "load_out";
@@ -132,7 +134,7 @@ export function togetherView(views: JointCasesView[]): JointCasesView & { also: 
 }
 
 /** Several joints side by side as their card shows them. */
-export function jointCasesView({ ask, found }: Pick<JointCased, "ask" | "found">): JointCasesView {
+export function jointCasesView({ ask, found }: Pick<JointCased, "ask" | "found">, uncounted: Uncounted = false): JointCasesView {
   const stress = unitText(found.units.stress), length = unitText(found.units.length), force = `${unitText(found.units.force)}${found.loading === "shear" ? " of in-plane shear" : ""}`;
   const worked = found.cases.filter((c) => !c.refused), several = found.adhesives.length > 1, two = worked.length === 2, glue = (k: number) => adhesiveName({ name: found.adhesives[k] }, k);
   const measure = leads(found, ask.asks), isLoad = (m: Measure) => m !== "peak_shear", said = (m: Measure, value: number) => `${shown(value)} ${isLoad(m) ? force : stress}`;
@@ -186,7 +188,9 @@ export function jointCasesView({ ask, found }: Pick<JointCased, "ask" | "found">
   for (const c of found.cases) if (c.refused) rest.push(`${cap(caseSaid(c))} can't be worked: ${c.refused.replace(/\.$/, "")}.`);
   // values along the bond asked for: each joint's own at its steps' ends are the table, and the joints side by side the fold
   const sideBySide = summary(found, worked, { stress, force, length, two, several, glue }), along = { title: "Every value at the steps' ends", table: ends(found, worked, { stress, force, length, several, glue }) }, placed = !over && (ask.asks === "stations" || ask.asks === "forces");
-  return { lead, second: rest[0] ?? null, rest: [FACTOR_NOT_COUNTED, ...rest.slice(1)], method: comparedMethod(given, worked.length > 1 ? "each joint worked on its own" : ""),
+  const factors = found.adhesives.flatMap((_, k) => factorRows(worked.map((c) => ({ at: inCase(c), factor: c.safety?.factor ?? null, held: c.adhesives[k].bent?.safety ?? c.adhesives[k].safety })), force, several ? glue(k) : null));
+  if (over && factors.length) factors.push("The loads over the range are given with no factor of safety applied.");
+  return { ...withFactorLines({ lead, second: rest[0] ?? null, rest: rest.slice(1) }, factors, !over && ask.asks !== "transverse" && !!measure && isLoad(measure), uncounted), method: comparedMethod(given, worked.length > 1 ? "each joint worked on its own" : ""),
     figures: over ? [over.figure] : profiles(found, worked, ask.asks, { stress, force, length }, atFailure), tables: [over ? over.table : placed ? along.table : sideBySide],
     folds: [...(over ? [{ title: worked.length > 1 ? "Each joint as stated" : "The joint as stated", table: sideBySide }] : placed ? [{ title: "The joints side by side", table: sideBySide }] : []), ...(placed ? [] : [along])] };
 }

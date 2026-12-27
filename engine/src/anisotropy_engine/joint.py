@@ -27,6 +27,7 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
                 width (optional)     # the width the load acts on: the answer then gives each load as a total on it too
                 force_on (optional)  # the load was a total force on that width: "joint", "strip" or "unclear", which says what another width does to it
                 strip (optional)     # the width of the strip that force is on, once the joint's own is stated
+    [safety]    factor (optional)    # the factor of safety asked for, on the load alone: 1.5 is one and a half times the load stated; 1 when not stated (amendment 50)
     [temperature]  change            # the joint's temperature less the one at which it is free of stress, below zero on cooling
                    cure, service     # or the two temperatures: where it is free of stress, its cure's, and where it is loaded
     [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
@@ -181,7 +182,10 @@ FORCE_ON = ("joint", "strip", "unclear")  # whose width a total force was given 
 HELD_KEYS = {"load": "N", "load_share": "share", "shear": "N", "shear_share": "share"}
 BONDLINE_KEYS = {"from": "length", "to": "length", "count": "count"}
 TEMPERATURE_KEYS = {"change": "delta_T", "cure": "temperature", "service": "temperature"}
-TOP_KEYS = {"units", "middle", "doubler", "adherends", "steps", "adhesives", "applied", "held", "stations", "axis", "transverse", "bondline", "temperature", "check"}
+TOP_KEYS = {"units", "middle", "doubler", "adherends", "steps", "adhesives", "applied", "held", "stations", "axis", "transverse", "bondline", "temperature", "check", "safety"}
+SAFETY_KEYS = {"factor": "ratio"}
+KEPT_CLOSE = 1e-8  # a size is given to ten digits, and carries the load it was found for
+MOST_FACTOR = 20.0  # above any factor of safety in use: one stated above it is a percentage, or another number
 AXIS_ENDS = ("load_in", "load_out")
 MIDDLES = ("load_in", "load_out")  # the adherend in the middle of a double lap (amendment 34)
 SINGLE = "none"  # what a description says in its place to make the joint a single bond again
@@ -224,6 +228,38 @@ def _number(value: object, name: str, positive: bool = True) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or (positive and value <= 0):
         raise ValueError(f"{name} must be a {'positive, ' if positive else ''}finite number, got {value!r}")
     return float(value)
+
+
+def _factor(value: object) -> float:
+    number = _number(value, "The factor of safety")
+    if number < 1:
+        raise ValueError(f"A factor of safety is 1 or more, got {number:g}")
+    if number > MOST_FACTOR:
+        raise MissingValues(f"A factor of safety of {number:g} is not usable", [f"the factor of safety as a number ({number:g} is not one in use: 150 % is 1.5)"])
+    return number
+
+
+def keeps(ratio: float, factor: float = 1.0) -> bool:
+    """Whether a failure load that is `ratio` times the load stated keeps the factor of safety: one kept exactly is."""
+    return ratio >= factor * (1 - KEPT_CLOSE)
+
+
+def factored(load: float, stated: float | None, factor: float, total: float | None = None) -> dict:
+    """A load a joint fails at, or reaches its elastic limit at, held against a factor of safety: the load it `allows` (that load over the factor), the
+    same as a total force on a width stated, and beside a load stated the `margin` of safety with the factor in it and whether the factor is `kept`."""
+    out = {"allows": abs(load) / factor, **({} if total is None else {"allows_total": abs(total) / factor})}
+    if stated:
+        ratio = abs(load) / abs(stated) / factor
+        out |= {"margin": 0.0 if abs(ratio - 1) < KEPT_CLOSE else ratio - 1, "kept": keeps(ratio)}
+    return out
+
+
+def row_factored(row: dict, safety: dict | None, names: dict[str, str]) -> dict:
+    """What a row of joints set side by side says of the factor of safety: under `safety`, each load the row gives held against it (`factored`), `names`
+    saying which of the row's is which. Nothing with no factor stated (`safety`, a report's own); a load the row does not give is left out."""
+    if safety is None:
+        return row
+    return row | {"safety": {name: factored(row[key], safety.get("load"), safety["factor"]) for name, key in names.items() if row.get(key) is not None}}
 
 
 def _name(value: object, name: str) -> str | None:
@@ -324,6 +360,7 @@ class Joint:
             for steps in (self.stretched, self.sheared):
                 if steps is not None:
                     steps[:] = with_doubler(steps)
+        self.factor = _factor(_table(data.get("safety") or {}, "The factor of safety", set(SAFETY_KEYS), set()).get("factor", 1.0))
         self._held_against(data.get("check"))
         self.change_k = self._heated(data.get("temperature"), load_in, load_out, rows, si)
         self._shear_through(data.get("transverse"), load_in, load_out, rows, si)
@@ -1336,6 +1373,18 @@ def side_by_side(sets: list[list[dict]]) -> tuple[dict | None, list[bool]]:
             "free_length": runs_on(answers) if bent else None}, peels
 
 
+def _with_factor(answer: dict, stated: float | None, factor: float) -> dict:
+    """Every load of an adhesive's answer held against the factor of safety (amendment 50, `factored`), one that is not known left out: its elastic
+    `limit` (with the shear load it allows, under both loads), the load it fails at (`failure`), the load anything `breaks` at first and the one at a `design` strain."""
+    breaks, design = answer.get("breaks") or {}, answer.get("design") or {}
+    loads = {"limit": (answer["elastic_limit_load"], answer["elastic_limit_total"]), "failure": (answer.get("failure_load"), answer.get("failure_total")),
+             "breaks": (breaks.get("load"), breaks.get("total")), "design": (design.get("load"), design.get("total"))}
+    out = {name: factored(load, stated, factor, total) for name, (load, total) in loads.items() if load is not None}
+    if answer.get("elastic_limit_shear") is not None:
+        out["limit"]["allows_shear"] = answer["elastic_limit_shear"] / factor
+    return out
+
+
 def joint_report(joint: Joint, bending: bool = True) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
@@ -1343,7 +1392,9 @@ def joint_report(joint: Joint, bending: bool = True) -> dict:
     it as a share of it, and by how much in the joint's unit of load). A joint whose adherends state in-plane shear moduli says which load
     it is answered under (`loading`), and, with both kinds of moduli, how the two limit each other (`interaction`); under both loads its
     elastic limit is both of them raised together (`elastic_limit_load`, `elastic_limit_shear`). `bending`, unless it is not wanted, what the
-    offset between the two adherends does to a joint of one bond (`_bending`), and its loads with that in them (`bent`, `_bent_answer`): every other number is of the bond held flat."""
+    offset between the two adherends does to a joint of one bond (`_bending`), and its loads with that in them (`bent`, `_bent_answer`): every other number is of the bond held flat.
+    With a factor of safety stated, `safety` gives it and the load it asks for, and each answer's `safety`, and its `bent`'s, holds the loads against it
+    (`_with_factor`). It is on the load alone: no stress and no temperature change is multiplied, and every other number here is without it."""
     system = joint.system
     length = system["length"][0]
     unit = joint.load_n_per_m if joint.load_n_per_m is not None else system["N"][0]  # with no load stated: solved at one unit of load
@@ -1403,6 +1454,12 @@ def joint_report(joint: Joint, bending: bool = True) -> dict:
                 answers[-1]["bending"] = {"worked": False, "why": "unsettled"}
             if answers[-1]["bending"]["worked"]:
                 answers[-1] |= _bent_answer(joint, adhesive, answers[-1], system)
+    stated = None if joint.load_n_per_m is None else abs(joint.load_n_per_m) / system["N"][0]
+    if joint.factor > 1:
+        for answer in answers:
+            answer["safety"] = _with_factor(answer, stated, joint.factor)
+            if "bent" in answer:
+                answer["bent"]["safety"] = _with_factor(answer["bent"], stated, joint.factor)
     # each limit beside the lowest of the joint's (amendment 11): asked by what percentage one adhesive's limit is above another's,
     # the number is the engine's; None with fewer than two limits to compare
     bent = [a["bent"] for a in answers if "bent" in a]
@@ -1431,6 +1488,8 @@ def joint_report(joint: Joint, bending: bool = True) -> dict:
         **({} if joint.sheared is None else {"loading": joint.loading}),
         # the temperature change, with the two temperatures where they are stated (amendment 24)
         **({} if joint.change_k is None else {"temperature": {"change": _tidy(joint.change_k / system["delta_T"][0]), "unit": system["delta_T"][1], **joint.temperatures}}),
+        # the factor of safety stated, and the load the joint has to carry with it (amendment 50)
+        **({} if joint.factor == 1 else {"safety": {"factor": joint.factor, **({} if stated is None else {"load": stated, "needs": _tidy(stated * joint.factor)})}}),
         "length": sum(step.length_m for step in joint.steps) / length,
         "divisions": joint.divisions,
         # the end the positions (`at`) are measured from, and the position written there (amendment 12)
@@ -1483,7 +1542,7 @@ _OF_THE_MATERIAL = {"adherends": tuple(key for key in (*ADHEREND_KEYS, *PLY_KEYS
 
 def stated_path(path: object) -> tuple[str, object, str] | None:
     """A path a description states, read: ("units", None, "units"), ("middle", None, "middle"), ("doubler", None, "doubler"), ("applied", None, "load", "shear", "force", "width" or "force_on"), ("held", n from 1, key), ("stations", None, "divisions"),
-    ("transverse", None, "share" or "divisor"), ("temperature", None, "change", "cure" or "service"), ("bondline", None, "from", "to" or "count"), ("check", None, "criterion" or "f12_star"),
+    ("transverse", None, "share" or "divisor"), ("temperature", None, "change", "cure" or "service"), ("safety", None, "factor"), ("bondline", None, "from", "to" or "count"), ("check", None, "criterion" or "f12_star"),
     ("adherends", "load_in" or "load_out", key), ("steps" or "adhesives", n from 1 or "all", key), or ("steps" or "adhesives", None,
     "count"); None for any other."""
     if not isinstance(path, str):
@@ -1491,7 +1550,7 @@ def stated_path(path: object) -> tuple[str, object, str] | None:
     parts = path.split(".")
     if parts in (["units"], ["middle"], ["doubler"]):
         return parts[0], None, parts[0]
-    if parts in (["applied", "load"], ["applied", "shear"], ["applied", "force"], ["applied", "width"], ["applied", "force_on"], ["stations", "divisions"], ["axis", "from"]):
+    if parts in (["applied", "load"], ["applied", "shear"], ["applied", "force"], ["applied", "width"], ["applied", "force_on"], ["stations", "divisions"], ["axis", "from"], ["safety", "factor"]):
         return parts[0], None, parts[1]
     if len(parts) == 2 and parts[1] in {"transverse": _SHARES, "bondline": BONDLINE_KEYS, "temperature": TEMPERATURE_KEYS, "check": CHECK_KEYS}.get(parts[0], {}):
         return parts[0], None, parts[1]
@@ -1939,6 +1998,10 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False, 
             out.pop("doubler", None)
             if entry["value"] != SINGLE:
                 out["doubler"] = entry["value"]
+        if table == "safety":
+            out["safety"] = {"factor": _factor(_value(entry, "ratio", units, "The factor of safety"))}
+            if out["safety"]["factor"] == 1:
+                out.pop("safety")
     for (table, _, key), entry in read:
         if key == "count" and table in ("steps", "adhesives"):
             count = _value(entry, "count", units, f"The number of {table}")
@@ -1996,7 +2059,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False, 
         if table == "check":
             out[table] = {**(out.get(table) or {}), key: _value(entry, CHECK_KEYS[key], units, "The plies' f12*" if key == "f12_star" else "The plies' criterion")}
             continue
-        if table in ("units", "middle", "doubler", "applied", "held", "transverse", "bondline", "temperature") or key in ("count", "ply_thickness", "plies_per_step", "plies"):
+        if table in ("units", "middle", "doubler", "applied", "held", "transverse", "bondline", "temperature", "safety") or key in ("count", "ply_thickness", "plies_per_step", "plies"):
             continue
         if table == "stations":
             out[table] = {key: _value(entry, "count", units, "The stations' divisions")}
@@ -2297,6 +2360,8 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             held = table["bondline"]
             ends = {k: next((e for e in entries if stated_path(e["path"]) == ("bondline", None, k)), None) for k in ("from", "to")}
             rows[("bondline",)] = [f"worked at {held.get('count', THICKNESSES)} bondline thicknesses from {said(held['from'], 'length', ends['from'])} to {said(held['to'], 'length', ends['to'])}"]
+        elif name == "safety":
+            rows[("safety",)] = [f"a factor of safety of {table['safety']['factor']:.6g} on the load" if table.get("safety") else "no factor of safety"]
         elif key == "count":
             count = len(table[name])
             rows[(name, "count")] = [f"{count} {name if count != 1 else name[:-1]}"]

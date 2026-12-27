@@ -50,7 +50,10 @@ and only the values the sentence writes; whole is true when the sentence states 
 joint as it stands, and then nothing of the joint as it stands is kept. Then one answer for each question it asks about the
 result, each with what it asks for (asks), chosen by what the question wants and not by its words: the sentence may call a step a
 land or a tread, an adherend by its part's name, the adhesive glue or a film, and the elastic limit load the load the bond can
-take. The elastic limit, where the adhesive first yields, and the load the adhesive fails at are two different loads: a question of
+take. A factor of safety the joint has to keep, whatever the sentence calls it and wherever it writes it, in the question too, is
+safety.factor in the description, for a check, an allowable load, a margin and a design alike. It is never multiplied into the load
+or divided out of a strength: both stay as written.
+The elastic limit, where the adhesive first yields, and the load the adhesive fails at are two different loads: a question of
 failure, of the ultimate load or of the strength of a bond whose adhesive yields asks failure, and one that asks both loads is two answers.
 A question of the load the joint or the repair as a whole fails at, of how it fails, or of what breaks first, the panel, the patch or the adhesive,
 is one answer that asks breaks, with the strength of each adherend the sentence gives stated in the description; a strength it leaves out is not

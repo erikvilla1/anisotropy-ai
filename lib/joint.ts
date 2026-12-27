@@ -4,6 +4,7 @@
 
 import example from "./joint-example.json";
 import { REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, shown, unitText } from "./repair";
+import { keptUncounted, NO_FACTOR_SAID, withFactor, type Uncounted } from "./safety-factor";
 
 export type JointUnits = "mm-MPa" | "SI" | "US" | "psi";
 export const JOINT_UNITS: readonly JointUnits[] = ["mm-MPa", "SI", "US", "psi"];
@@ -51,6 +52,8 @@ export type JointTable = {
   adhesives: JointAdhesive[];
   /** `width`: the width the load acts on, where it is stated; the answer then gives each load as a total on it too (amendment 9). */
   applied?: { load?: number; shear?: number; width?: number; force_on?: "joint" | "strip" | "unclear"; strip?: number };
+  /** The factor of safety on the load (amendment 50); left out, none. */
+  safety?: { factor?: number };
   /** Loads held while the other is raised to the elastic limit (amendment 22), each one value: a load along the joint or a shear load in
    * its plane, or a share of its own elastic limit alone. */
   held?: { load?: number; load_share?: number; shear?: number; shear_share?: number }[];
@@ -74,7 +77,7 @@ export type JointValue = number | string;
 
 /** The joint this page keeps: its name, which the engine never reads, its table, and whether the example was put in, so that what is still
  * its is said (`exampleJointSaid`): a value the engineer stated is theirs, also where the example has the same. */
-export type KeptJoint = { title: string; joint: JointTable; example?: boolean;
+export type KeptJoint = { title: string; joint: JointTable; example?: boolean; /** what of the messages before the joint does not count (amendment 50) */ uncounted?: Uncounted;
   /** the width its last 3D check was given, in the units it was given in (amendment 35): it is drawn that wide in CAD, and no answer reads it */
   width?: CheckedWidth };
 export type CheckedWidth = { value: number; units: JointUnits };
@@ -115,6 +118,7 @@ export function keptJoint(value: unknown): KeptJoint | null {
   if (!JOINT_UNITS.includes(joint.units as JointUnits) || !isObject(joint.adherends) || !isObject(joint.adherends.load_in) || !isObject(joint.adherends.load_out)
     || !Array.isArray(joint.steps) || !joint.steps.every(isObject) || !Array.isArray(joint.adhesives) || !joint.adhesives.every(isObject)) return null;
   return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable, ...(typeof value.example === "boolean" ? { example: value.example } : {}),
+    ...(value.uncounted ? { uncounted: keptUncounted(value.uncounted) } : {}),
     ...(isObject(value.width) && typeof value.width.value === "number" && value.width.value > 0 && JOINT_UNITS.includes(value.width.units as JointUnits) ? { width: { value: value.width.value, units: value.width.units as JointUnits } } : {}) };
 }
 
@@ -151,7 +155,7 @@ export function withValue(joint: JointTable, path: string, value: JointValue | u
     return copy;
   };
   const next = set(joint, 0) as JointTable;
-  for (const table of ["applied", "stations", "transverse", "bondline", "temperature", "check"] as const) {
+  for (const table of ["applied", "safety", "stations", "transverse", "bondline", "temperature", "check"] as const) {
     const held = next[table];
     if (held && Object.keys(held).length === 0) delete next[table];
   }
@@ -317,9 +321,16 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
   /** What the offset between the parts does to a pulled lap of one bond (amendment 46), or why it is not worked; and the answer's loads with it in
    * them, under the same names (amendment 47). Every other number is of the bond held flat. */
   bending?: JointBending; bent?: Partial<JointAdhesiveAnswer>;
+  /** Each load of this answer held against the factor of safety stated (amendment 50); one that is not known is not in it. */
+  safety?: JointSafety;
   design?: JointDesign; long_bond?: { failure: number; design?: number }; equations?: JointEquations;
   transverse?: JointTransverse; bondline?: JointThickness[]; temperature?: JointTemperature };
+/** A load over the factor of safety: what it allows, and with a load stated the margin of safety with the factor in it and whether the factor is kept. */
+export type JointHeld = { allows: number; allows_total?: number | null; allows_shear?: number | null; margin?: number; kept?: boolean };
+export type JointSafety = Partial<Record<"limit" | "failure" | "breaks" | "design", JointHeld>>;
 export type JointReport = {
+  /** The factor of safety stated, with the load stated and that load times it (amendment 50); absent where none, or 1, is stated. */
+  safety?: { factor: number; load?: number; needs?: number };
   /** Its loads have the bending of the overlap in them (`bentReport`). */
   bent?: true;
   units: { force: string; stress: string; length: string; modulus: string };
@@ -527,11 +538,6 @@ function bentNotChecked(report: JointReport, pushed = false): string {
   if (!each.length) return `The bending of the overlap, its peel, the adhesive${unknown ? " up to its elastic limit" : ""} and both parts are checked; the stress a hole or a cut raises in a part is not.${push}`;
   return `Not checked: ${each.length > 1 ? `${each.slice(0, -1).join("; ")}; and ${each[each.length - 1]}` : each[0]}. ${each.length > 2 ? "Any of them" : each.length > 1 ? "Either" : "It"} can make the joint fail at less.${push}`;
 }
-/** On every card of a bonded joint's result, whatever the message says and however it words a factor: the joint has no place for a factor of safety yet.
- * Only a yes or no whose own question names one counts it, and says so. It goes on the load applied: a load the joint can take is lowered by it, never raised. */
-export const FACTOR_NOT_COUNTED = "No factor of safety is in these numbers unless the answer names one. To count yours, multiply the load you apply by it and ask again.";
-/** The same under the page's own values, which come from no message: none of them ever counts one. */
-export const NO_FACTOR_HERE = "No factor of safety is in these numbers. To count yours, multiply the load you apply by it.";
 /** The same under loads set side by side, one value or one joint against another, where each may leave out something else (amendment 45). */
 export const NOT_COMPARED = "Not checked, and any of them can make a joint fail at less: bending of a lap with one bond, peel, a part whose strength is not stated, and buckling where the joint is pushed.";
 /** What loads set side by side are of (`loads_of`, amendment 47), as a comparison and joints side by side give it; an answer kept from before has none. */
@@ -880,8 +886,48 @@ export function reserveLine(answer: JointAdhesiveAnswer, report: JointReport): s
   if (shown(r.factor) === shown(1)) return "the load stated, with no reserve left";
   const by = `${shown(Math.abs(r.above))} ${unitText(report.units.force)}`;
   // past the limit, what the load would come down by to sit at it, as a share of the load (amendment 13)
-  return r.factor >= 1 ? `${times}: a reserve of ${shown(r.percent)} %, ${by} above it` : `${times}: the load is ${by} over it, and would come down by ${shown(Math.abs(r.percent))} % to sit at it`;
+  return r.factor >= 1 ? `${times}: a reserve of ${shown(r.percent)} %, ${by} above it${NO_FACTOR_SAID.replace(" ", ", ")}` : `${times}: the load is ${by} over it, and would come down by ${shown(Math.abs(r.percent))} % to sit at it`;
 }
+
+/** What each load held against the factor of safety is, in words. */
+const HELD_BY = { limit: "its elastic limit", failure: "the load the adhesive fails at", breaks: "the load the joint is expected to fail at", design: "the load at the strain asked for" } as const;
+export const heldBy = (key: keyof JointSafety, answer?: JointAdhesiveAnswer): string => (key === "breaks" && firstIsPly(answer?.breaks) ? "the load its first ply fails at" : HELD_BY[key]);
+/** The load allowed with the factor, as it is said, with its total on a width stated. */
+export const allowsSaid = (held: JointHeld, report: JointReport): string => `${loadSaid(report, held.allows, held.allows_shear)}${typeof held.allows_total === "number" && report.total ? ` (${shown(held.allows_total)} ${report.total.unit} on the width)` : ""}`;
+export const NO_FACTOR = "No factor of safety is applied.";
+const HELD_FIRST = ["breaks", "failure", "limit"] as const;
+/** The loads of an adhesive's answer that are held against the factor, the joint's own first; the adhesive's failure is not said twice where it is the joint's. */
+export const heldKeys = (answer: JointAdhesiveAnswer): (typeof HELD_FIRST)[number][] => HELD_FIRST.filter((key) => answer.safety?.[key] && !(key === "failure" && answer.safety.breaks && answer.breaks?.first === "adhesive"));
+/** What the joint allows with the factor of safety stated, with the margin and whether the load stated keeps it, a sentence for each adhesive; or that no factor is
+ * applied (amendment 50). Of a lap that bends, its loads with the bending in them. A load with nothing held against the factor is said not to be. */
+export function safetyLines(report: JointReport): string[] {
+  report = bentReport(report);
+  const { safety } = report;
+  if (!safety) return [NO_FACTOR];
+  const several = report.adhesives.length > 1, stated = loadStated(report), out = withFactor(safety.factor).trim();
+  return report.adhesives.map((a, i) => {
+    const who = several ? `${adhesiveName(a, i)}: ` : "", ways = stated === undefined ? a.temperature : undefined, keys = heldKeys(a);
+    if (!keys.length) return `${who}${several ? out : sentence(out)} no load is given: there is none here to hold against it.`;
+    const pull = ways?.tension?.limit, push = ways?.compression?.limit, unit = unitText(report.units.force);
+    if (typeof pull === "number" && typeof push === "number") return `${who}${several ? out : sentence(out)} its elastic limit allows ${shown(pull / safety.factor)} ${unit} in tension and ${shown(push / safety.factor)} ${unit} in compression.`;
+    const each = keys.map((key) => { const held = a.safety![key]!, margin = held.margin === undefined ? "" : ` (margin of safety ${shown(held.margin, 3)})`;
+      return `${allowsSaid(held, report)} by ${heldBy(key, a)}${held.kept === false && stated !== undefined ? `, so ${loadSaid(report, stated, shearStated(report))} does not keep it` : ""}${margin}`; });
+    return `${who}${several ? out : sentence(out)} it allows ${each.join("; ")}.`;
+  });
+}
+/** What stands before the headline where the load stated is carried and the factor of safety on it is not kept: the headline alone would read as if all were well. */
+export function factorHeadline(report: JointReport): string | null {
+  report = bentReport(report);
+  const { safety } = report, stated = loadStated(report);
+  if (!safety || stated === undefined) return null;
+  const alone = (a: JointAdhesiveAnswer, key: (typeof HELD_FIRST)[number]) => (key === "breaks" ? a.breaks?.reserve : key === "failure" ? a.failure_reserve : a.reserve)?.factor ?? 1;
+  const rows = report.adhesives.flatMap((a, i) => heldKeys(a).filter((key) => a.safety![key]!.kept === false).map((key) => ({ a, i, key })));
+  const held = (r: (typeof rows)[number]) => Math.abs(r.a.safety![r.key]!.allows), worst = HELD_FIRST.flatMap((key) => rows.filter((r) => r.key === key).sort((x, y) => held(x) - held(y)))[0]; // the lowest of the adhesives
+  if (!worst || alone(worst.a, worst.key) < 1 || report.adhesives.some((a) => typeof a.past_failure === "number")) return null;
+  return `It does not keep the factor of safety of ${shown(safety.factor)} at ${loadSaid(report, stated, shearStated(report))}${report.adhesives.length > 1 ? ` with ${adhesiveName(worst.a, worst.i)}` : ""}: ${heldBy(worst.key, worst.a)} allows ${loadSaid(report, worst.a.safety![worst.key]!.allows, worst.a.safety![worst.key]!.allows_shear)}`;
+}
+/** The headline as a page leads with it. */
+export const jointLead = (report: JointReport): string => factorHeadline(report) ?? jointHeadline(report);
 
 /** The load the adhesive fails at beside its elastic limit and beside the load stated, one sentence each (amendment 21); none where it is
  * not worked to it. */

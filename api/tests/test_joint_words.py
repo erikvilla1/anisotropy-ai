@@ -260,7 +260,7 @@ def test_the_same_joint_stated_right_is_taken_and_every_value_of_it_is_used():
     assert out.ok and out.unread == []
 
 
-@pytest.mark.parametrize("words", ["With a factor of safety of 2, what load can it carry?", "It works at 80 °C. " + FAILS, "The plates take 100 MPa in tension. " + FAILS])
+@pytest.mark.parametrize("words", ["It works at 80 °C. " + FAILS, "The plates take 100 MPa in tension. " + FAILS])
 def test_a_value_nothing_uses_is_said(words):
     out = planned(LAP + words, lap())
     assert out.ok and [part["reason"] for part in out.unread] == ["not_used"], out.unread

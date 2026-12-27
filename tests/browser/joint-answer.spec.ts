@@ -95,7 +95,6 @@ test("a joint stated in the conversation: a value left out is asked for, then th
   expect(sent.asked[1].ask).toMatch(/0\.2 mm$/);
   await expect(chat.getByTestId("plan-approve")).toHaveCount(0);
   expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(TALK.stated)}, at both ends of the overlap`);
-  await expect(card).toContainText("No factor of safety is in these numbers unless the answer names one.");
   await expect(card).toContainText(`past its elastic limit at 300 N/mm: the limit is ${shown(TALK.stated.approved.report.adhesives[0].bent.elastic_limit_load)}`);
   await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
   await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);
@@ -511,7 +510,7 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   await say(page, made.design.plan.ask);
   const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-design");
   await expect(card).toContainText("on each side of the damage");
-  await expect(card).toContainText("That is above the 150 N/mm asked for, in what is checked.");
+  await expect(card).toContainText("N/mm is above the 150 N/mm asked for, in what is checked, with no factor of safety applied.");
   await expect(chat.getByTestId("joint-card")).toHaveCount(1); // the patch chosen is the joint on the page, answered as any other
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
