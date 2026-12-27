@@ -75,11 +75,18 @@ function mistyped(word: string): boolean {
   });
 }
 
+/** The three patterns that hold the parts of a joint, with those of another kind of joint added ("bolts?|rows?"). */
+function patternsWith(parts: string): { more: RegExp; part: RegExp; small: RegExp; only: RegExp } {
+  const part = new RegExp(A_PART.source.replace("(?:", `(?:${parts}|`), "i"), small = new RegExp(String.raw`\ban?\s+(?:(?:very|quite|much|really)\s+)*${DESCRIBES.source}\s+(?:\w+\s+)?${part.source}`, "gi");
+  return { more: new RegExp(MORE_OF.source.replace("(?:adhesives?|", `(?:${parts}|adhesives?|`), "gi"), part, small, only: new RegExp(`^(?:${part.source})$`, "i") };
+}
+
 /** The words of a question that belong to no question of the joint worked, in the order they stand. `own`: the words the joint itself brings, its
- * materials' names and its kind. */
-export function unreadWords(text: string, own: readonly string[]): string[] {
+ * materials' names and its kind. `parts`: the parts a joint of another kind has, as the alternatives of a pattern (ADR-0236 amendment 13). */
+export function unreadWords(text: string, own: readonly string[], parts?: string): string[] {
+  const { more, part, small, only } = parts ? patternsWith(parts) : { more: MORE_OF, part: A_PART, small: A_SMALL, only: PART };
   const mine = new Set(own.flatMap((name) => name.toLowerCase().match(/[a-z]+/g) ?? [])), found = [...text.matchAll(LETTERED)].map(([said]) => said.toLowerCase());
-  const rest = text.replace(/[’‘]/g, "'").replace(MORE_OF, (said) => { found.push(said.toLowerCase()); return " "; }).replace(AFTER_HOW, "how").replace(/\bfree\s+(?=(?:end|edge)s?\b)/gi, "");
+  const rest = text.replace(/[’‘]/g, "'").replace(more, (said) => { found.push(said.toLowerCase()); return " "; }).replace(AFTER_HOW, "how").replace(/\bfree\s+(?=(?:end|edge)s?\b)/gi, "");
   for (const clause of rest.toLowerCase().split(/(?<=[.?!;])\s+|[\n;]/)) {
     const asked = ASKING.exec(clause), opened = asked ? asked.index : clause.length; // a sentence that asks nothing, and what stands before the question, sets the scene
     let scene: "" | "sentence" | "part" = "", before = "";
@@ -90,13 +97,13 @@ export function unreadWords(text: string, own: readonly string[]): string[] {
       else if (!scene && OPENS_PART.test(said)) scene = "part";
       if (/^[a-zà-ÿ]/.test(said) && word.length > 1 && !KNOWN.has(said) && !KNOWN.has(word) && !mine.has(word) && !mistyped(word)) {
         const next = clause.slice(m.index + said.length).trimStart().split(/[^a-z]/)[0];
-        const beside = /^an?$/.test(before) || (PART.test(next) && !/^(?:loaded|pulled)$/.test(next)) || (/(?:ed|en)$/.test(word) && PART.test(before));
+        const beside = /^an?$/.test(before) || (only.test(next) && !/^(?:loaded|pulled)$/.test(next)) || (/(?:ed|en)$/.test(word) && only.test(before));
         if (scene || beside || m.index < opened) found.push(word);
       }
       before = word;
     }
   }
   if (found.length) return [...new Set(found)];
-  const scenes = [...rest.matchAll(SCENE)].filter(([, said]) => { const of = said.replace(OF_THE_ANSWER, " "); return DESCRIBES.test(of) && A_PART.test(of); }).map(([said]) => said);
-  return [...scenes, ...[...rest.matchAll(A_SMALL)].map(([said]) => said)].slice(0, 1).map((said) => said.replace(/\s+/g, " ").trim().toLowerCase());
+  const scenes = [...rest.matchAll(SCENE)].filter(([, said]) => { const of = said.replace(OF_THE_ANSWER, " "); return DESCRIBES.test(of) && part.test(of); }).map(([said]) => said);
+  return [...scenes, ...[...rest.matchAll(small)].map(([said]) => said)].slice(0, 1).map((said) => said.replace(/\s+/g, " ").trim().toLowerCase());
 }
