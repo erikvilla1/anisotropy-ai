@@ -52,6 +52,31 @@ def test_until_a_break_begins_on_the_cut_the_whole_slice_answers_as_the_half_doe
     assert any((x > 0).any() for x in (a.bond, *a.plies)), "damage had begun"
 
 
+def test_the_whole_slices_pairs_take_the_bondlines_turn_as_by_hand(pair) -> None:
+    """The slip a turn of the bondline gives (ADR-0195), on both sides of the cut. Turned rigidly the slice strains no adhesive, so
+    no pair slips; moved across the bond by a x^2 + b x, which is not alike either side of the cut, a pair a bondline t thick
+    slips t (2 a x + b); and any stress in the pairs puts no force and no moment on the slice."""
+    _, whole = pair
+    model = whole.model
+    x, z = model.nodes.T
+    thickness = z[model.over] - z[model.under]
+    assert (thickness > 0).all() and (x[model.under] < 0).any() and (x[model.under] > 0).any()
+    moved = np.zeros(model.size)
+    moved[0::2], moved[1::2] = -1e-3 * z, 1e-3 * x
+    assert np.abs(model.jumps(moved)[1]).max() < 1e-9 * 1e-3 * thickness.max()
+    a, b = 3.0, 0.02
+    moved[0::2], moved[1::2] = 0.0, a * x**2 + b * x
+    by_hand = thickness * (2 * a * x[model.under] + b)
+    assert np.abs(model.jumps(moved)[1] - by_hand).max() < 1e-9 * np.abs(by_hand).max()
+    shear = model.weight * np.random.default_rng(3).normal(size=len(model.weight))
+    force = model.turn.T @ shear
+    np.add.at(force, 2 * model.over, shear)
+    np.add.at(force, 2 * model.under, -shear)
+    size = np.abs(shear).sum()
+    assert abs(force[0::2].sum()) < 1e-9 * size and abs(force[1::2].sum()) < 1e-9 * size
+    assert abs((x * force[1::2] - z * force[0::2]).sum()) < 1e-9 * size * thickness.max()
+
+
 def test_the_halfs_damage_is_put_on_both_sides_and_told_back_as_the_worse(pair) -> None:
     built, whole = pair
     rng, count = np.random.default_rng(1), len(built.model.elements)

@@ -628,9 +628,10 @@ def yielding():
 def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(yielding, angled) -> None:
     """A low shear law in the 45 degree plies: the first softening is their shear's, at the load and place the run says, the
     order has their shear yielding later, what had failed counts them, and the slice stretches more under the same load than
-    with linear plies. The fibres along the load set the load both carry, so that hardly moves: it lies within 1 %, about what
-    the load's step moves it by here (ADR-0141 amendment 8: 645.9 and 651.1 N/mm with linear plies, 646.8 and 646.6 with these,
-    at steps of 15 and 5 %)."""
+    with linear plies. The fibres along the load set the load both carry, so it moves by a few percent only. Both break over the
+    hole, and with these plies the slice carried whole from its first load, by a script of its own, holds 629.8 and 630.6 N/mm at
+    steps of 15 and 5 %, as the run does; its half held 641.1 and 640.6, the break on the cut counted twice (ADR-0141 amendment
+    16). With linear plies the whole holds 645.9 and 651.6."""
     assert yielding.onset_event == "shear_softening" and yielding.onset_crack == "shear_softening"
     assert yielding.onset_words.startswith("the shear softening of ") and abs(yielding.onset_place["angle"]) == 45.0
     assert yielding.onset < angled.onset
@@ -643,7 +644,8 @@ def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(
     load = 0.95 * min(yielding.load, angled.load)
     moved, linear = (float(np.interp(load, [one.load for one in run.levels], [one.end_movement_m for one in run.levels])) for run in (yielding, angled))
     assert moved > 1.005 * linear
-    assert yielding.load == pytest.approx(angled.load, rel=0.01) and yielding.equilibrium_error < 1e-3
+    assert yielding.whole and yielding.load == pytest.approx(629.8e3, rel=0.005)
+    assert 0.96 * angled.load < yielding.load <= angled.load and yielding.equilibrium_error < 1e-3
     json.dumps(plies_report(yielding, "mm-MPa"))
 
 
