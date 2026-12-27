@@ -21,7 +21,7 @@ test("a coupon's boundary conditions and load are listed once each, in the words
 test("a plate's and an imported model's every load is listed, not only the first (ADR-0110)", () => {
   const plate = fixture("studio-plate");
   const twoLoads = { ...plate, loads: [...(plate.loads ?? []), { set: "Edge-Right", through: null, control: "force", dof: 1, direction: "+x", value: 500, unit: "N", nodes: 17 }] };
-  assert.deepEqual(appliedOf(twoLoads).loads.map((l) => l.words), ["Face: pressure −0.01 MPa along +z", "Edge-Right: force 500 N along +x"]);
+  assert.deepEqual(appliedOf(twoLoads).loads.map((l) => l.words), ["Face: pressure −0.01 MPa along +z, on the whole face", "Edge-Right: force 500 N along +x, on the whole right edge"]);
   const scene = sceneInputs(twoLoads);
   assert.equal(scene.loads.length, 2);
   assert.ok(scene.loads[0].nodes.length > 200, "a pressure on the face covers the face's nodes");
