@@ -35,7 +35,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
-from . import joint_materials, joint_words, specialists, tool_list, typical_values
+from . import joint_alike, joint_materials, joint_words, specialists, tool_list, typical_values
 from .joint_parts import Parts
 from .numbers_read import worded_inches
 from .worked_values import is_working, plain_value, worked_entry, workings_said
@@ -1387,7 +1387,14 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
             entries = [*_own_units(joint_words.whose_width(entries, sentence, joint), whole, sentence, joint.get("units")), *typical]
             note, doubt = "", None
             try:
-                settled, note, doubt = joint_materials.settled(entries, sentence, joint, whole, steps, carried)
+                if joint and not whole:
+                    others, doubt = joint_alike.told_of_the_other(sentence, entries, joint, steps)
+                    if doubt:
+                        refuse(doubt.reason)
+                        out.asking, out.ask_now = doubt.question, doubt.at_once
+                        continue
+                    entries = [*(entry for entry in entries if entry["path"] not in {one["path"] for one in others}), *others]
+                settled, note, doubt = joint_materials.settled(entries, sentence if whole or not joint else joint_alike.without(sentence, steps, bool(others)), joint, whole, steps, carried)
             except REFUSALS:
                 settled = entries  # the engine says why where the joint is described
             if doubt:
@@ -1425,7 +1432,8 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
         out.asking = outside[1]
     standing = ""  # the strengths that an answer from the joint as it stands is worked with, of each part its question speaks of
     if joint and planned and "describe" not in seen and not out.reasons and any(tool != "derive" for _, tool, _, _ in planned):  # a material that the sentence's words change, and no step states (amendment 49)
-        stand, note, doubt = joint_materials.settled([], sentence, joint, False, steps, carried)
+        others, doubt = joint_alike.told_of_the_other(sentence, [], joint, steps)
+        stand, note, doubt = ([], "", doubt) if doubt else joint_materials.settled(others, joint_alike.without(sentence, steps, bool(others)), joint, False, steps, carried)
         if doubt:
             out.reasons.append(doubt.reason)
             out.asking, out.ask_now = doubt.question, doubt.at_once
@@ -1455,6 +1463,12 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
                 options, wrong = joint_materials.with_own_values(options, design[1], quote, joint_materials.sketched(stated))
                 if wrong:
                     out.reasons.append(f"step {index}: {wrong}")
+                    return out
+            if whole or joint:
+                options, doubt = joint_alike.with_the_others(options, joint_materials.sketched(stated) if whole else joint, sentence, stated if whole else None)
+                if doubt:
+                    out.reasons.append(doubt.reason)
+                    out.asking, out.ask_now = doubt.question, doubt.at_once
                     return out
             try:
                 chosen = design_joint(joint or None, stated, options, design[0][2], whole)
@@ -1507,6 +1521,13 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
                         return out
                     except REFUSALS:
                         pass  # said below, in the words of the joints set side by side
+                    typed = (typed[0], typed[1] | {"cases": own})
+                if stands and "of" not in typed[1]:
+                    own, doubt = joint_alike.with_the_others(typed[1]["cases"], stands, sentence)
+                    if doubt:
+                        out.reasons.append(doubt.reason)
+                        out.asking, out.ask_now = doubt.question, doubt.at_once
+                        return out
                     typed = (typed[0], typed[1] | {"cases": own})
             try:
                 line = (_compare_line if tool == "compare" else _cases_line)(typed[1], stands)

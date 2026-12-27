@@ -120,7 +120,7 @@ def _layup_alone(sentence: str, joint: dict[str, Any], entries: list[dict[str, A
     return {side: found.group() for side in SIDES if side not in changed and "modulus" in ((joint.get("adherends") or {}).get(side) or {})}
 
 
-def _told_apart(sentence: str) -> str:
+def told_apart(sentence: str) -> str:
     """The sentence without its questions: what it says is to be done."""
     return " ".join(words for words in re.split(r"(?<=[.?!])\s+", sentence) if not words.endswith("?"))
 
@@ -139,7 +139,7 @@ def settled(entries: list[dict[str, Any]], sentence: str, joint: dict[str, Any],
     called = [{"path": f"adhesives.{'all' if len(joint.get('adhesives') or []) != 1 else 1}.name" if part == "adhesive" else f"adherends.{part}.name", "value": name, "unit": None}
               for part, name in missed.items()]
     named = [*(entry for entry in entries if entry["path"] not in {one["path"] for one in called}), *called]
-    left, says = _left(joint, named), _told_apart(sentence)
+    left, says = _left(joint, named), told_apart(sentence)
     only_strengths = bool(left) and all(path.endswith("strength") or re.search(r"\.F\d+[tc]?$", path) for _, _, path, _ in left)
     told = _DENIED.search(says) is None and (only_strengths and _STRENGTHS_KEPT.search(says) is not None or bool(left) and not missed and _REST_KEPT.search(says) is not None and not any(
         entry["path"].endswith((".name", ".library")) for entry in entries))
@@ -325,11 +325,11 @@ def with_own_values(cases: list[dict[str, Any]], quote: str, words: str, table: 
 
 
 def sketched(entries: list[dict[str, Any]]) -> dict[str, Any]:
-    """The names, the stiffnesses and the kind of joint that a description's entries state, for one whose bond is still open and makes no joint yet."""
+    """The adherends' values as written, the adhesive's name and the kind of joint that a description's entries state, for one whose bond is still open and makes no joint yet."""
     out: dict[str, Any] = {"adherends": {}, "adhesives": [{}]}
     for entry in entries:
         table, index, key = stated_path(entry["path"]) or ("", "", "")
-        if table == "adherends" and key in ("name", "modulus"):
+        if table == "adherends":
             for side in SIDES if index == "all" else (str(index),):
                 out["adherends"].setdefault(side, {})[key] = entry["value"]
         elif table == "adhesives" and key == "name":
