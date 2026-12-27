@@ -394,7 +394,7 @@ test("a strip pulled to failure shows its force against its move with the stages
   await expect(solveStep).toContainText("Followed to failure: largest force on S2 36,510 N at a move of 3.131 mm; first ply failure at 17,370 N at a move of 1.411 mm; the largest force has not settled");
 
   // the answer leads with the largest force and the first ply failure, and says that the largest force has not settled
-  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes. It may read high, as the break starts at one place.");
   await expect(page.getByTestId("part-answer-largest")).toHaveText("Largest force on S236,510 N at a move of 3.131 mm");
   await expect(page.getByTestId("part-answer-stiffness")).toHaveText("Stiffness at the start12,310 N/mm");
   await expect(page.getByTestId("part-progressive-unsettled")).toContainText("the largest force has not settled");
@@ -1554,6 +1554,7 @@ test("a part whose setup bonds walls is offered the joint's hand calculation: th
   const worked = page.getByTestId("part-joint-worked");
   await expect(worked).toBeVisible();
   await expect(worked.getByTestId("part-joint-headline")).toContainText("its elastic limit is");
+  await expect(worked.getByTestId("part-joint-no-factor")).toHaveText("No factor of safety is in these numbers. To count yours, multiply the load you apply by it.");
   await expect(worked.getByTestId("part-joint-line")).toHaveCount(1);
   await expect(worked.getByTestId("part-joint-left-out")).toContainText("Poisson's ratio");
   // the page sent the model and its setup as it holds them, then the server's table unchanged to the joint's own route

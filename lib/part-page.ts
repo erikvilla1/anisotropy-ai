@@ -3,7 +3,7 @@
  * solved. These are its words and colours, read from what the fea package answered (the map, its drawing, the setup's check, the
  * part-result); nothing here computes a result (ADR-0001). Pure, so `tests/part-page.test.ts` holds it.
  */
-import { askedLevel, levelWords, multipleOf, namesLevel, quantitiesIn, type AskedLevel, type Dimension } from "./asked-level";
+import { askedLevel, askForNumber, levelWords, multipleOf, namesLevel, quantitiesIn, type AskedLevel, type Dimension } from "./asked-level";
 import type { CardVerdict } from "./wing";
 import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
@@ -643,7 +643,7 @@ export function solvedLine(result: PartResult): string {
   const buckles = buckleTail(result);
   if (followed) {
     return `Followed to failure: ${followed.pulled ? `largest force on ${followed.support}` : "the part carries at most"} ${followed.largest}`
-      + `${followed.first ? `; first ply failure at ${followed.first}` : ""}${followed.settled ? "" : `; the largest ${followed.pulled ? "force" : "load"} has not settled`}${buckles}`;
+      + `${followed.first ? `; first ply failure at ${followed.first}` : ""}${followed.settled ? "" : `; the largest ${followed.pulled ? "force" : "load"} has not settled${followed.high ? " and may read high" : ""}`}${buckles}`;
   }
   const lowest = wallsByRatio(result)[0];
   const d = result.displacement;
@@ -1134,7 +1134,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     if (level === null) {
       const loads = (result.first_ply_failure?.value_known ? result.first_ply_failure.loads.map(failingLoad) : []);
       return { state: "done", heading: `Not compared at ${levelWords(named.asked)}: ${said} at the loads stated.`,
-        more: [`First ply failure at ${loads.length ? `${loads.join("; ")}: ` : ""}${ratioOf(r)} × the load${loads.length === 1 ? " stated" : "s stated, all together"}.`,
+        more: [...[askForNumber(named.asked)].filter((l): l is string => l !== null), `First ply failure at ${loads.length ? `${loads.join("; ")}: ` : ""}${ratioOf(r)} × the load${loads.length === 1 ? " stated" : "s stated, all together"}.`,
           ...checked, ratioLine, ...more], note: FIRST_PLY, mark };
     }
     const at = !named.other || (named.asked.safety !== null && !named.asked.quantities.length && level === named.asked.safety) ? null : levelWords(named.asked);

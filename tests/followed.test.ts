@@ -254,6 +254,6 @@ test("the switch is read before a model or the setup's patterns, and never on an
   assert.deepEqual(routeMessage("turn on nonlinear geometry", state(plate, { readOnly: true })), { route: "read-only" });
   assert.equal(routeMessage("what is NLGEOM", state(plate)).route, "term"); // what it is stays the glossary's
   assert.deepEqual(routeMessage("what is the deflection at half the load", state(on, { results: true })), { route: "followed", ask: "level" });
-  assert.equal(routeMessage("what is the deflection at half the load", state(plate, { results: true })).route, "summary"); // a linear result holds no levels
+  assert.equal(routeMessage("what is the deflection at half the load", state(plate, { results: true })).route, "other-case"); // a linear result holds no levels: it was answered with the full load's (VR-139)
   assert.equal(routeMessage("fix the left edge", state(on)).route, "plate-edit");
 });

@@ -258,6 +258,23 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
   expect(bannedIn(await chat.innerText())).toEqual([]);
 });
 
+test("a question of another wing is told which wing the result is for, and one that states this wing's values back is answered (ADR-0128 amendment 5)", async ({ page }) => {
+  await playWings(page);
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
+  for (const question of ["What is the lowest margin if the half span is 3 m?", "What is the skin buckling margin without the core?", "What should I change if the half span is 3 m?"]) {
+    const told = await ask(question);
+    await expect(told).toHaveAttribute("data-kind", "other-case");
+    await expect(told).toContainText("The wing worked: half span 2 m");
+    await expect(told).not.toContainText("+0.");
+  }
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wing-other-case.png` });
+  await expect((await ask("How far does the tip bend with the 2 m half span?")).getByTestId("wing-chat-heading")).toHaveText("Tip deflection 212 mm, case 6");
+});
+
 test("an answer's working is one tap under it, typeset from the report, and \"how was that calculated?\" shows it (ADR-0160)", async ({ page }) => {
   await playWings(page);
   await page.goto("/workspace/wing");
@@ -658,7 +675,7 @@ test("words carried from the CAD page are asked once the wing's answer is in, so
   const chat = page.getByTestId("wing-chat");
   await expect(chat.locator(".chat-user")).toHaveText(["in IM7/8552, check its margins"]);
   // before, they were answered while the answer was on its way: "The wing is being worked. Ask again once its answer is shown."
-  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run");
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run, at a factor of 1.5");
   await expect(chat).not.toContainText("The wing is being worked");
   expect(sent.length).toBeGreaterThan(0);
   expect(await page.evaluate(() => sessionStorage.getItem("composite-scope-handoff"))).toBeNull(); // read once
