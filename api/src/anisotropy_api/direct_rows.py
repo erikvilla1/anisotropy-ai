@@ -276,8 +276,9 @@ def _plies_strength(report: dict, rows: _Rows) -> None:
     units, found, holed = report["units"], report["strength"], bool(report["hole_size"])
     stress, force = units["stress"], units["force"]
     over = ", over the full width" if holed else ""
+    bare = ", with the hole not counted" if holed and report["width"] is None else ""  # with no width there is no section beside it to check
     if found:
-        only = ", counting only the strengths stated" if found["unstated"] else ""  # plies are loaded towards one that is not
+        only = bare + (", counting only the strengths stated" if found["unstated"] else "")  # plies are loaded towards one that is not
         by = CRITERIA[found["criterion"]] + only
         angles = [found["angle"], *(found["also"] or [])]
         rows.add("first", f"First ply to fail, by {by}", f"the {' and '.join(f'{angle:g}°' for angle in angles)} plies, in {found['mode']}", None, "failure")
@@ -298,12 +299,12 @@ def _plies_strength(report: dict, rows: _Rows) -> None:
                 rows.add(f"ply{angle['angle']:g}_fails", f"Average stress on the laminate at which the {angle['angle']:g}° plies would fail, by {by}{', over the width left beside the hole' if found['section'] == 'net' else ''}", angle["stress"], stress, "stress")
         for other in found["others"] or []:
             if other and other["angle"] is not None:
-                name = CRITERIA[other["criterion"]]
+                name = CRITERIA[other["criterion"]] + only
                 rows.add(f"{other['criterion']}_total", f"Load at which the first ply fails, by {name}, on the whole width", other["force"], force, "force", WHOLE)
                 rows.add(f"{other['criterion']}_load", f"Load for each unit of width at which the first ply fails, by {name}{over}", (other["load"] or [None])[0] or None, units["N"], "load per width", WIDTH)
                 rows.add(f"{other['criterion']}_stress", f"Average stress on the laminate when the first ply fails, by {name}{', over the width left beside the hole' if found['section'] == 'net' else ''}", (other["stress"] or [None])[0] or None, stress, "stress")
     if last := report["last"]:
-        only = ", counting only the strengths stated" if last["unstated"] else ""
+        only = bare + (", counting only the strengths stated" if last["unstated"] else "")
         rows.add("last_total", f"Most load carried after the first ply has failed{only}, on the whole width", last["force"], force, "force", WHOLE)
         rows.add("last_load", f"Most load carried after the first ply has failed{only}, for each unit of width{over}", (last["load"] or [None])[0] or None, units["N"], "load per width", WIDTH)
 
