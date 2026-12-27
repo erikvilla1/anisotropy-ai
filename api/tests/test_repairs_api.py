@@ -630,3 +630,12 @@ def test_a_sweeps_pick_is_held_to_the_load_named_times_its_factor_and_the_slice_
     body = client.post(SWEEPS, json={"repair": example(), "sweep": {"quantity": "step_length", "start": 3, "end": 25, "load": 115, "factor": 2}}).json()
     assert body["target"] == 230.0 and body["rows"][body["pick"]]["value"] == 4.0
     assert body["check"]["words"][-1] == "That is at or above the 230 N/mm that keep the factor of safety of 2: the slice holds the pick."
+
+
+def test_the_factors_kept_for_the_question_banks_are_the_engines_answers():
+    """The banks answer a factor of safety from this file (tests/assistant-questions/harness.ts), so it holds what the engine gives."""
+    kept = json.loads((FIXTURES / "example-safety.json").read_text(encoding="utf-8"))
+    assert [answer["factor"] for answer in kept] == [1.5, 2]
+    for answer in kept:
+        sent = {"factor": answer["factor"], "stated": answer["stated"], "loads": {name: load["load"] for name, load in answer["loads"].items()}}
+        assert client.post(SAFETY, json=sent).json()["loads"] == answer["loads"]

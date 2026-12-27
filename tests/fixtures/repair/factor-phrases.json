@@ -47,7 +47,7 @@
  {
   "message": "a factor of safety between 1.5 and 2",
   "factor": "named",
-  "without": "a factor of safety between 1.5 and 2"
+  "without": ""
  },
  {
   "message": "a safety factor of 1.5 to 2",
@@ -213,5 +213,10 @@
   "message": "what safety factor do we have at a factor of safety of 2?",
   "factor": 2,
   "without": "what safety factor do we have?"
+ },
+ {
+  "message": "At what load does the adhesive yield with a factor of safety between 1.5 and 2?",
+  "factor": "named",
+  "without": "At what load does the adhesive yield?"
  }
 ]

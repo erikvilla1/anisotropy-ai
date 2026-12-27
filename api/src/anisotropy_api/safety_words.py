@@ -36,7 +36,7 @@ _FIGURE = (rf"\d[\d.,]*(?<![.,])(?:\s?[{_PARTS}]|(?:\s+\d+)?\s*/\s*\d+)?"
            r"(?:\s*(?::|to|or|and|-|–)\s*\d[\d.]*(?!\s*[\d.]*\s*(?:k?n|lb|kip|mm|in|m|pl(?:y|ies)|steps?)\b))?"
            r"(?:\s*(?:%|per\s?cent))?")
 _PHRASE = re.compile(r"(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?"
-                     rf"(?:\b{_ANY}\s*(?:of|=|is|:|at)?\s*(?:at\s+least\s+|about\s+)?{_FIGURE}|(?<![\w.]){_FIGURE}\s+(?:as\s+)?(?:the\s+|an?\s+)?{_ANY}\b)", re.IGNORECASE)
+                     rf"(?:\b{_ANY}\s*(?:of|=|is|:|at)?\s*(?:at\s+least\s+|about\s+|between\s+)?{_FIGURE}|(?<![\w.]){_FIGURE}\s+(?:as\s+)?(?:the\s+|an?\s+)?{_ANY}\b)", re.IGNORECASE)
 
 # what may stand beside a factor in words that say only that it is to be kept ("use a factor of safety of 2 for all loads, please")
 _ONLY = frozenset("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "

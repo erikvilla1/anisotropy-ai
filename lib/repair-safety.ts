@@ -36,9 +36,24 @@ export function saidFactor(message: string): SaidFactor {
 
 const ANY = String.raw`(?:${NAME}|(?:safety\s+)?margins?(?:\s+of\s+safety)?|(?:(?:reserve|design|load|knock-?down)\s+)?factors?)`;
 const FIGURE = String.raw`\d[\d.,]*(?<![.,])(?:\s?[½¼¾⅓⅔⅛⅜⅝⅞]|(?:\s+\d+)?\s*/\s*\d+)?(?:\s*(?::|to|or|and|-|–)\s*\d[\d.]*(?!\s*[\d.]*\s*(?:k?n|lb|kip|mm|in|m|pl(?:y|ies)|steps?)\b))?(?:\s*(?:%|per\s?cent))?`;
-const PHRASE = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?(?:\b${ANY}\s*(?:of|=|is|:|at)?\s*(?:at\s+least\s+|about\s+)?${FIGURE}|(?<![\w.])${FIGURE}\s+(?:as\s+)?(?:the\s+|an?\s+)?${ANY}\b)`, "gi");
+const PHRASE = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?(?:\b${ANY}\s*(?:of|=|is|:|at)?\s*(?:at\s+least\s+|about\s+|between\s+)?${FIGURE}|(?<![\w.])${FIGURE}\s+(?:as\s+)?(?:the\s+|an?\s+)?${ANY}\b)`, "gi");
 /** The message without its factors and margins, so that no figure of theirs is read as a load, a size or a count. */
 export const withoutFactor = (text: string): string => factorInFigures(text).replace(PHRASE, " ").replace(/\s+([?.!,;])/g, "$1").replace(/ {2,}/g, " ").replace(/^[\s.,;]+(?!\d)/, "").trim();
+
+/** The words beside a factor in a sentence that states it and nothing else, as `_ONLY` in the API's `safety_words.py` lists them. */
+const ONLY = new Set(("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "
+  + "there throughout to us use used using want we with").split(" "));
+const SENTENCES = /(?<=[.?!;])(?<!\bo\.?s\.)\s+|\n+/i;
+/** The message as it asks for something: a sentence that only states the factor is no request ("Use a factor of safety of 2."), so it is left
+ * out whole, and the factor's words are taken out of the others. */
+export function askedWithoutFactor(text: string): string {
+  const asks = text.split(SENTENCES).filter((sentence) => {
+    if (typeof saidFactor(sentence) !== "number") return true;
+    const left = factorInFigures(sentence).replace(PHRASE, " ").toLowerCase();
+    return /\d/.test(left) || !(left.match(/\w+/g) ?? []).every((word) => ONLY.has(word));
+  });
+  return withoutFactor(asks.length ? asks.join(" ") : text);
+}
 
 const NONE_SAID = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|and|but)\s+)?${NONE.source}`, "gi");
 /** The message without its words that no factor applies, so that "safety" in them is not read as a verdict asked for. */
@@ -54,7 +69,7 @@ export const recordOf = (factor: FactorSaid): FactorRecord =>
 
 /** Every factor or margin a message states, sentence by sentence, in its order: one stated twice is there twice. */
 function factorsIn(message: string): (number | "named")[] {
-  const each = message.split(/(?<=[.?!;])(?<!\bo\.?s\.)\s+|\n+/i).map(saidFactor).filter((f): f is number | "named" => f !== undefined);
+  const each = message.split(SENTENCES).map(saidFactor).filter((f): f is number | "named" => f !== undefined);
   const whole = saidFactor(message);
   return each.length || whole === undefined ? each : [whole];
 }

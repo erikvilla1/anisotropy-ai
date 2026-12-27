@@ -14,7 +14,7 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel } from "./asked-level";
-import { factorInFigures, factorLine, recordOf, saidFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
+import { askedWithoutFactor, factorInFigures, factorLine, recordOf, saidFactor, withFactorLine, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -465,11 +465,11 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   const safety = saidFactor(message), read = readAsk(factorInFigures(message), kind, before);
   if (safety === undefined) return read.route === "repair-result" && read.topic === "verdict" ? readAsk(withoutNone(message), kind, before) : read;
   // a change takes its value from what is left: "at what load does it yield with a factor of safety of 2" sets no load of 2
-  const ask = read.route === "repair-change" ? readAsk(withoutFactor(message), kind, before) : read;
+  const ask = read.route === "repair-change" ? readAsk(askedWithoutFactor(message), kind, before) : read;
   if (ask.route === "repair-reference") return { ...ask, safety };
   if (ask.route === "repair-result") {
     // "the largest shear stress with a factor of safety of 2" asks for the stress: the factor's own words are not what is asked
-    const bare = ask.topic === "verdict" ? readAsk(withoutFactor(message), kind, before) : ask;
+    const bare = ask.topic === "verdict" ? readAsk(askedWithoutFactor(message), kind, before) : ask;
     if (bare.route === "repair-result" && !["verdict", "elastic"].includes(bare.topic)) return { ...bare, safety };
     // a factor that is not read is not in the load judged either: the line says that none is applied
     const part = safety === "named" ? askedLevel(factorInFigures(message)).safety : null;
@@ -477,8 +477,10 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   }
   if (ask.route !== "repair-sweep") return ask;
   // the engine holds the rows to the load named times the factor; the load is read without the factor's own words, whose figure is no load
-  const alone = readAsk(withoutFactor(message), kind, before);
+  const alone = readAsk(askedWithoutFactor(message), kind, before);
   if (typeof safety === "number" && alone.route === "repair-sweep") return alone.sweep ? { ...alone, sweep: { ...alone.sweep, factor: safety } } : alone;
+  // "at what load does it yield with a factor of safety between 1.5 and 2": only the factor's range read as a sweep, so the question is what is left
+  if (alone.route === "repair-result") return { ...alone, safety };
   return ask.sweep ? { route: "repair-sweep", sweep: null, problem: SWEEP_FACTOR, asks: true } : ask;
 }
 const SWEEP_FACTOR = "The factor or the margin you name is not read. State one factor of safety, as a number: for example “the smallest repair that stays elastic at 100 N/mm with a factor of safety of 2”.";
