@@ -287,7 +287,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
   if (clauses.some((clause) => /^leaving\b.*\d/.test(clause) || /\bevery\s+\d/.test(clause))) return null;
   // "clamp the left edge. Its top end is free": an end of the edge is left out in a clause of its own
   const named = [...new Set(clauses.flatMap((clause) => regionsIn(clause, options, here).regions))];
-  if (clauses.flatMap((clause) => clause.split(/,\s+/)).some((clause) => named.some((region) => clause.length < 80 && !(regionsIn(clause, options, here).regions.includes(region) && /\bedge\b/.test(clause)) && leavesOut(clause, region)))) return null;
+  if (!/\bsin(?:e|usoidal|usoidally)?\b/.test(message) && clauses.flatMap((clause) => clause.split(/,\s+/)).some((clause) => named.some((region) => clause.length < 80 && !(regionsIn(clause, options, here).regions.includes(region) && /\bedge\b/.test(clause)) && leavesOut(clause, region)))) return null;
   for (const clause of clauses) {
     const { regions, missing } = regionsIn(clause, options, here);
     if (missing && !regions.length) { notes.push(`This plate has no ${missing}.`); continue; }

@@ -126,7 +126,7 @@ test("the real-model run asks the planner for a sentence the page plans, with th
   const said = modelAnswer(question, readings);
   assert.equal(said.kind, "plan");
   assert.equal(said.heading, "Plan · 6 steps");
-  assert.equal(said.lines[0], "Setup: Edge-Bottom: fixed (encastre)");
+  assert.equal(said.lines[0], "Setup: Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)");
   assert.deepEqual(liveFaults(question, readings, said), []);
   const question2 = modelAnswer(question, [{ reader: "plans", response: QUESTION }]);
   assert.equal(question2.heading, "One question first");

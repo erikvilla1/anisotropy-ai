@@ -487,7 +487,7 @@ _SIZE_OF = re.compile(r"(?:\b(?:length|width|thickness|diameter|dia|radius|size|
 # a thing a load or a hold stands by or under, which covers a part of the region: "over the spar", "under the door", "where the pin pushes"
 _BY_A_THING = re.compile(r"\b(?:over|under|underneath|beneath|below|above|inside|outside|within|behind|beside|around|round|between|opposite|against|by|where|past|beyond|away\s+from)\s+(?:the|an?|its|our|two|each)\s+(?P<thing>[a-z][\w-]*(?:\s+[a-z][\w-]*){0,2})", re.I)
 _WHERE_A_THING = re.compile(r"\s*where\s+(?:the|an?|its)\s+(?P<thing>[a-z][\w-]*)\s+(?!is\b|are\b|was\b|equals?\b|has\b)[a-z]+\b", re.I)
-_NO_THING = _list("middle centre center whole full entire all own edge edges side sides face surface plate panel laminate coupon specimen skin boundary perimeter load loads force pressure weight test machine actuator "
+_NO_THING = _list("normal middle centre center whole full entire all own edge edges side sides face surface plate panel laminate coupon specimen skin boundary perimeter load loads force pressure weight test machine actuator "
                   "width length height thickness limit ultimate design same other plane axis direction given stated action influence effect wall frame ground")
 _BOUNDS = frozenset({"edge", "edges", "frame", "wall", "boundary", "perimeter"})  # what a load can lie inside of or away from
 _WITH_NO_PLACE = re.compile(  # words of the whole region that would read as a place: every point of it, a point of the boundary, an angle, an edge from its one end to its other
