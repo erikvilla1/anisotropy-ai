@@ -122,7 +122,7 @@ from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part, solver_faults
+from . import airfoil_library, case_records, design_find, design_library, older_runs, past_jobs, rebuilt_part, solver_faults
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
@@ -4168,6 +4168,11 @@ def coupon_job_file(job_id: uuid.UUID, key: str, request: Request, name: Downloa
         filename = _download_name(name, path.suffix) or f"{alias}{path.suffix}"
         return Response(neutral_deck(path.read_text(encoding="utf-8"), NEUTRAL_DECKS[alias]), media_type=content_type(path),
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    if key == "explanation":  # an older run's is put right as it is read, so it comes from here and not from the store
+        explanation = _job_json_or_none(jobs, job, key)
+        if explanation is not None and (read := _explanation_as_read(jobs, job, explanation)) is not explanation:
+            saved = _download_name(name, ".json")
+            return JSONResponse(read, headers={"Content-Disposition": f'attachment; filename="{saved}"'} if saved else None)
     stored = job.stored.get(key)
     if name is not None and stored is not None:
         _download_name(name, Path(stored).suffix or (".zip" if key == "package" else ""))
@@ -4223,6 +4228,27 @@ def _job_json(jobs: CouponJobs, job: Job, key: str, what: str) -> dict:
         raise HTTPException(status_code=409, detail=f"the file {key} of coupon job {job.id} is not readable yet: {exc}") from exc
 
 
+def _job_json_or_none(jobs: CouponJobs, job: Job, key: str) -> dict | None:
+    """One JSON file of a job, or None when it cannot be read now: the route that serves the file then says why."""
+    try:
+        read = _job_json(jobs, job, key, "no file")
+    except Exception as exc:
+        print(f"coupon job {job.id}: its {key} could not be read: {getattr(exc, 'detail', exc)}", flush=True)
+        return None
+    return read if isinstance(read, dict) else None
+
+
+def _explanation_as_read(jobs: CouponJobs, job: Job, explanation: dict) -> dict:
+    """A job's explanation as every reader is given it: an older run's place of its largest ply stresses put right (`older_runs`)."""
+    def fields() -> dict | None:
+        try:
+            return json.loads(jobs.output_file(job, "fields").read_text(encoding="utf-8"))
+        except Exception as exc:  # whatever the store or the file raises, the explanation still opens, with no place named
+            print(f"coupon job {job.id}: its fields could not be read for the place of its largest stresses: {exc}", flush=True)
+            return None
+    return older_runs.explanation_as_read(explanation, fields)
+
+
 @app.post(COUPON_JOBS + "/{job_id}/at", response_model=PlaceResponse)
 def coupon_job_at(job_id: uuid.UUID, asked: PlaceRequest, request: Request) -> PlaceResponse:
     """A job's result read at a place named in words (ADR-0181): a point, a height through the laminate, points along a line or out
@@ -4275,7 +4301,7 @@ def explain_coupon_job(job_id: uuid.UUID, problem: ExplainRequest, actor: Actor,
     model itself, has changed (amendment 3)."""
     jobs = _coupon_jobs(request)
     job = _known_job(request, jobs, job_id)
-    explanation = _job_json(jobs, job, "explanation", "no explanation")
+    explanation = _explanation_as_read(jobs, job, _job_json(jobs, job, "explanation", "no explanation"))
     facts, sentences = explanation.get("facts", {}), list(explanation.get("sentences", []))
     checklist = _job_json(jobs, job, "checklist", "no setup check") if problem.kind == "setup" else None
     template = list(explanation.get("setup_sentences", [])) if problem.kind == "setup" else sentences
@@ -4292,7 +4318,10 @@ def explain_coupon_job(job_id: uuid.UUID, problem: ExplainRequest, actor: Actor,
         if kept is not None:
             return kept
         draft = _billed(calls, assistant.explain_setup(checklist, template) if problem.kind == "setup" else assistant.explain_result(facts, template))
-        return ExplainResponse(run_id=None, job_id=str(job_id), kind=problem.kind, writer=draft.writer, model=draft.model, prose=list(draft.prose),
+        prose = list(draft.prose)
+        if problem.kind == "result" and (note := facts.get("ext_note")) and note not in prose:  # an older run's, which a model may leave out
+            prose.append(note)
+        return ExplainResponse(run_id=None, job_id=str(job_id), kind=problem.kind, writer=draft.writer, model=draft.model, prose=prose,
                                withheld=draft.withheld, reason=draft.reason, facts=facts if problem.kind == "result" else {"checklist": checklist})
 
     return _deliver(request, response, actor, receipt, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
@@ -5708,7 +5737,7 @@ def _coupon_run_of(request: Request, engine, row, content: dict[str, Any]) -> tu
         if job is None:
             continue
         try:
-            sheet = json.loads(jobs.output_file(job, "explanation").read_text(encoding="utf-8")).get("facts")
+            sheet = _explanation_as_read(jobs, job, json.loads(jobs.output_file(job, "explanation").read_text(encoding="utf-8"))).get("facts")
         except (KeyError, OSError, ValueError, PermissionError, AttributeError) as exc:
             print(f"coupon job {job.id}: its fact sheet could not be read for a report: {exc}", flush=True)
             continue
