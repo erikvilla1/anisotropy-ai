@@ -313,6 +313,18 @@ def test_a_softening_model_that_cannot_be_followed_is_read_and_drawn_and_says_wh
     assert answer["preview"] is not None and "pull" not in answer
 
 
+@pytest.mark.parametrize("held", [
+    "*Boundary\nHeld, XSYMM\nCorner, 2, 2",
+    "*Boundary\nHeld, 1, 1\nHeld, 5, 6\nCorner, 2, 2",
+    "*Boundary\nHeld, 1, 6\nCorner, YSYMM",
+])
+def test_a_softening_model_cut_at_a_symmetry_plane_is_read_and_drawn_and_not_followed(held):
+    """A break along the cut would take its energy twice (ADR-0205 amendment 9), whether the file names the cut or numbers it."""
+    answer = brought(strip(held=held))
+    said = json.dumps(answer)
+    assert "cuts the model at a symmetry plane" in said and "would read too strong" in said and answer.get("pull") is None
+
+
 def test_a_ply_without_energies_beside_ones_that_soften_is_refused_by_name():
     text = strip().replace("*Shell Section, elset=All, composite\n0.2, 3, Tape, 0", "*Shell Section, elset=All, composite\n0.2, 3, Plain, 0")
     text = text.replace("*Material, name=Tape", f"*Material, name=Plain\n*Elastic, type=LAMINA\n{E1}, {E2}, {NU}, {G12}, {G12}, 3000.\n"
