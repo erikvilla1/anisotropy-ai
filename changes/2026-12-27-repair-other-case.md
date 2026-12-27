@@ -1,0 +1,1 @@
+Fixed: on the repair's page, a question that names another step, bondline, layup, material, hole, load or temperature than the repair worked is no longer answered from the repair shown, and every answer says which repair it is for; the wing's answers say which wing (ADR-0136 amendment 13).
