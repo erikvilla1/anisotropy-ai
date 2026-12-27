@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from anisotropy_api import part_run_lists
+from anisotropy_api import part_run_lists, run_lists
 
 from test_part_planner import PANEL_PLAN, checked, offer, plan, step
 
@@ -49,3 +49,39 @@ def test_what_the_plan_lists_as_not_read_is_not_said_twice():
     ask = HEAD + "solve for its natural frequencies"
     raw = plan(*PANEL_PLAN["steps"][:3], step("solve", "solve"), unread=[{"quote": "natural frequencies", "reason": "not_offered"}])
     assert left(raw, ask) == []
+
+
+@pytest.mark.parametrize("tail, said", [
+    # units written another way, lengths of the part and words the steps take: nothing to say
+    (" and solve. The panel is 200 mm long and 80 mm wide.", []),
+    (" and solve for first ply failure", []),
+    (" and solve. Allowables are B-basis.", []),
+    # a word of what the line says the run leaves out is not a word of what it does
+    (" and solve it for buckling", ["buckling"]),
+    (" and solve, large displacements on", ["large displacements"]),
+    # a criterion the plan never set, a ply thickness it left out, a stop between a unit and the next word
+    (" and solve using Tsai-Wu", ["Tsai-Wu"]),
+    (" and solve. Each ply is 0.0075 in thick.", ["ply is 0.0075 in thick"]),
+    (". Wet, 180 °F service. Solve", ["Wet", "180 °F service"]),
+    (" and solve. The load is cyclic.", ["load is cyclic"]),
+    (" and solve. The deflection must stay under 3 mm.", ["deflection must stay under 3 mm"]),
+    (" and solve. A second force of 500 N pushes the middle down.", ["second force of 500 N pushes the middle"]),
+])
+def test_what_stands_outside_every_quote(tail, said):
+    assert left(plan(*PANEL_PLAN["steps"][:3], step("solve", "Solve" if "Solve" in tail else "solve")), HEAD.removesuffix(" and ") + tail) == said
+
+
+@pytest.mark.parametrize("a, b", [("3 in-lb", "3 lbf·in"), ("3 inch-pounds", "338.9545 N·mm"), ("4 N/mm", "4 N per mm of width"), ("50 lbf/in", "50 lb/in"),
+                                  ("78 kJ/m2", "78 N/mm"), ("5 mil", "0.005 in"), ("2 kN-m", "2000 N·m"), ("30 lbf/in^2", "30 psi"), ("82 deg C", "82 °C")])
+def test_one_value_in_two_ways_of_writing_its_unit_is_one_value(a, b):
+    one, two = run_lists.values_of(a)[0], run_lists.values_of(b)[0]
+    assert one.is_one(two, run_lists.account._SAME), (one, two)
+
+
+@pytest.mark.parametrize("a, b", [("10 in all", "10 in"), ("71 in-plane", "71 in"), ("2 kN", "2 kN/m"), ("3 N·m", "3 N/m"), ("82 mm", "82 °C")])
+def test_two_quantities_are_never_one_value(a, b):
+    assert not run_lists.values_of(a)[0].is_one(run_lists.values_of(b)[0], run_lists.account._SAME)
+
+
+def test_a_heading_gives_its_unit_to_the_list_after_it():
+    assert {(v.of, int(v.size)) for v in run_lists.values_of("Strengths in MPa: 1080 fibre tension, 71 in-plane shear")} == {("Pa", 1080 * 10**6), ("Pa", 71 * 10**6)}

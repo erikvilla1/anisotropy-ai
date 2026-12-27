@@ -34,6 +34,9 @@ MEANS: dict[str, str] = {
 }
 
 
+# "will it break?" is answered by the lowest strength ratio; the same words outside a question ask for a run to failure
+ASKS = "break breaks fail fails survive hold holds safe strong enough"
+PHRASES = ("first ply failure", "first ply to fail")
 LOADS = {"edge force": "force", "point force": "point_force", "edge moment": "moment", "pressure": "pressure", "acceleration": "acceleration"}
 
 
@@ -66,4 +69,4 @@ def not_used(sentence: str, steps: list[dict[str, Any]], unread: Iterable[str], 
     runs = [kind for s in steps if (kind := kind_of(s)) in part_planner.RUNS]
     words = tool_list.step_words("part_planner", part_planner.RUNS, "part")
     return run_lists.not_used(sentence, steps, runs=part_planner.RUNS, unread=unread, lengths_mm=account.part_lengths(offer.part_map),
-                              run_words=[words[t][0] for t in dict.fromkeys(runs)], names=words_for(sentence, steps, offer))
+                              run_words=[words[t][0] for t in dict.fromkeys(runs)], names=words_for(sentence, steps, offer), asks=ASKS, phrases=PHRASES)

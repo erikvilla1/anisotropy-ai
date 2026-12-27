@@ -13,10 +13,11 @@ the plan is changed, asked or refused on them. There is no list of engineering w
   only repeat the sentence. "Solve it with a safety factor of 1.5" is quoted whole by the solve, which receives no such factor.
   A number is compared in its own quantity: 82 °C is never matched by a length of 82 mm, and a number the sentence gives with no unit
   is matched only inside the quote of the step that received it.
-- *Words with no number* count as used inside the quote of a step that changes the setup or answers a question. Inside the quote of a run they count
-  only when the run's own line or the run tool's own description holds them ("natural frequencies" is in neither).
-  Outside every quote they are listed, function words aside, unless a step's line holds them; in a question the run's description
-  counts too, since a question asks for a result and sets nothing up.
+- *Words with no number* count as used inside the quote of a step that changes the setup or answers a question. Everywhere else they count
+  only when a word of the run holds them: a step's line, the description of a run tool the plan holds ("natural frequencies" is in
+  neither), or the words the page gives for its own steps. What a line says the run leaves out ("no buckling") is no word of the run.
+- A number another step or the part itself holds is received only where the words right beside it are the run's own, so "2 mm elements"
+  is listed though a wall is 2 mm thick.
 - A number the sentence itself sets aside ("8 steps instead of 12", "from 12 steps to 8", "not 6 mm") is not listed.
 - What the plan lists as not read is on the card already, so it is not said twice.
 
@@ -49,7 +50,7 @@ and or but so then than as if when while also too both either each every all any
 of in on at to from by with within into onto over under for per about between along across around up down off out through via without
 is are was were be been being am do does did done doing has have had having can could will would shall should may might must let lets let's
 theres there's whats what's try go goes going went gone gave given instead rather other else yet still near don't doesn't isn't won't can't
-please thanks thank hi hello hey ok okay yes no not want need like know tell give show see get find say make take put use using work run go help
+please thanks thank hi hello hey ok okay yes no not want need like know tell give show see get find say make take put use using work run go help report calculate compute determine estimate check list
 what which who how much many where why whether""".split())
 # a number the sentence itself sets aside
 _SET_ASIDE = re.compile(r"\b(?:instead of|rather than|not|and not)\s+(?:the\s+)?$")
@@ -97,6 +98,10 @@ class Value:
 
     def same(self, other: "Value", near: Decimal = account._SAME) -> bool:
         return _near(self.size, other.size, near)
+
+    def is_one(self, other: "Value", near: Decimal) -> bool:
+        """The same amount of the same named quantity."""
+        return self.of is not None and self.of == other.of and self.same(other, near)
 
 
 def _near(a: Decimal, b: Decimal, near: Decimal = account._SAME) -> bool:
@@ -198,7 +203,7 @@ def _numbers(said: str, skip: Iterable[tuple[int, int]] = (), markers: Iterable[
         if following is not None and _LISTED.fullmatch(said, m.end(), following.start()):
             unit, noun = later
         elif at := _unit_at(said, m.end()):
-            unit, end = at[:2], at[2]
+            unit, end = at[:2], at[2] - (said[at[2] - 1] == ".")  # the stop of a sentence is no part of its last unit
         elif (after := re.compile(r"\s*-?\s*([a-zµμ]+)").match(said, m.end())) and after.group(1) not in _JOINS:
             noun, reach = after.group(1), after.end()
         elif closed := _CLOSED.match(said, m.end()):
@@ -270,11 +275,14 @@ def _in(at: tuple[int, int], spans: Iterable[tuple[int, int]]) -> bool:
 
 
 def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[str], unread: Iterable[str] = (), sent: Any = None,
-             lengths_mm: Iterable[Decimal] = (), run_words: Iterable[str] = (), names: Iterable[str] = ()) -> list[str]:
+             lengths_mm: Iterable[Decimal] = (), run_words: Iterable[str] = (), names: Iterable[str] = (),
+             asks: str = "", phrases: Iterable[str] = ()) -> list[str]:
     """What the sentence says that the run does not take, in its own words and order (see the module). `runs` names the tools that run,
     `sent` is what the run is sent beside the setup, `lengths_mm` the part's own lengths, `run_words` the descriptions of the run tools
     this plan holds (never of the others: a plan that only solves does not answer a buckling asked) and `names` the words the page itself
-    writes for the part and for what this plan's steps do."""
+    writes for the part and for what this plan's steps do. `asks` holds the words that count in a question alone ("will it break?" is
+    answered by a strength ratio, "solve it until it breaks" is not), and `phrases` what the run does under words that alone would ask for
+    more ("first ply failure")."""
     sentence = decimal_points(sentence)
     said = _plain(sentence)
     runs = set(runs)
@@ -299,6 +307,7 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
     loose += [at for at in skip if not _in(at, listed) and not _in(at, changing) and not any(_marks_off(said[slice(*at)]) in line for line in received)]
 
     used: list[tuple[int, int]] = list(listed) + [m.span() for m in _NOTHING_ELSE.finditer(said)]
+    used += [m.span() for phrase in phrases for m in re.finditer(r"\b" + re.sub(r"[ -]", "[ -]", phrase) + r"\b", said)]
     dropped: list[_Number] = []
     for number in _numbers(said, skip, account.list_markers(sentence, said)):
         if _in((number.start, number.start), listed) or _in((number.start, number.end), listed):
@@ -311,6 +320,7 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
             dropped.append(number)
 
     # words: used, or not, by where they stand
+    known, asked = placed, _stems([asks])
     quoted = known | _stems(said[a:b] for a, b in changing)  # and the words a step that changes the setup is read from: "the rib"
     unit_ends = 0  # where the last unit read ends: "in kJ/m2" is one unit
     weak: list[tuple[int, int]] = []  # words the run's own words hold: shown only beside one that none does
@@ -327,7 +337,7 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
         if word.group() in _COUNTED:
             held = any(v.written == _COUNTED[word.group()] for v in every)
         else:
-            held = all(_stem(piece) in (known if _in(at, running) else quoted) for piece in word.group().split("-") if piece not in _JOINS)
+            held = all(_stem(piece) in (known if _in(at, running) else quoted) or _stem(piece) in asked and _asked(said, at[1]) for piece in word.group().split("-") if piece not in _JOINS)
         if held:
             weak.append(at)
             if _in(at, running):
@@ -344,6 +354,12 @@ def _as_typed(phrase: str, sentence: str) -> str:
                       else re.escape(c) for c in phrase)
     found = re.search(pattern, sentence, re.IGNORECASE)
     return re.sub(r"\s+", " ", found.group()) if found else phrase
+
+
+def _asked(said: str, at: int) -> bool:
+    """Whether the words here are of a question: the next stop after them is a question mark."""
+    stop = re.compile(r"[.;:!?](?=\s|$)").search(said, at)
+    return stop is not None and stop.group() == "?"
 
 
 def _marks_off(text: str) -> str:
@@ -369,14 +385,11 @@ def _received(number: _Number, said: str, holders: list[list[Value]], every: lis
     beside the number are words of what is received. So "2 mm elements" is not received because a wall is 2 mm thick."""
     value = number.value
     for within in [account._SAME] + ([account._ABOUT_NEAR] if number.about else []):
-        def same(v: Value) -> bool:
-            return v.of == value.of and value.of is not None and value.same(v, within)
-
         for v in (v for values in holders for v in values):
             # a number with no unit on one side is the other as written: "E1 135, E2 8.5, G12 4.5 GPa", or a stiffness held by its symbol
-            if same(v) or (value.of not in _KINDS or v.of is None) and _near(value.written, v.written, within):
+            if value.is_one(v, within) or (value.of not in _KINDS or v.of is None) and _near(value.written, v.written, within):
                 return True
-        if any(same(v) for v in every) and not _beside(said, number, known):
+        if any(value.is_one(v, within) for v in every) and not _beside(said, number, known):
             return True
         # a ratio with its own decimals, outside every quote ("Poisson ratio 0.28")
         if value.of is None and not holders and value.size % 1 and any(v.of is None and value.same(v, within) for v in every) and not _beside(said, number, known):
