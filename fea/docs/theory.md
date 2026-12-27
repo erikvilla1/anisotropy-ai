@@ -883,7 +883,7 @@ for each of the four cracks of each material, with $`E`$ the modulus and $`X`$ t
 \frac{3\,|d_2|}{(r^{p} - 1)\,|a_3|}
 ```
 
-and never less than the gap between the load held and the load not held, which is as finely as the run finds a load. Where the steps grow, or turn back on three meshes, the meshes do not say how far it may move. On a constructed sharp centre cut in one 0° ply (loads over fracture mechanics 1.247, 1.110 and 1.053 with the elements halved each time, closing at about 0.985) the index is 11.6 % where 6.9 % is left; on the same cut made as a broken column it is 0.6 % where 0.3 % is left. The estimate is computed by `study_estimate` and `estimate_words`, on the hole study's own index.
+and never less than the gap between the load held and the load not held, which is as finely as the run finds a load. Where the steps grow, or turn back on three meshes, the meshes do not say how far it may move. A mesh whose run was stopped before it had found its load is left out of the steps, and then none are judged: the load it had reached is not that mesh's load (ADR-0141 amendment 16). On a constructed sharp centre cut in one 0° ply (loads over fracture mechanics 1.247, 1.110 and 1.053 with the elements halved each time, closing at about 0.985) the index is 11.6 % where 6.9 % is left; on the same cut made as a broken column it is 0.6 % where 0.3 % is left. The estimate is computed by `study_estimate` and `estimate_words`, on the hole study's own index.
 
 <!-- code: study_estimate, estimate_words -->
 
@@ -912,6 +912,8 @@ The slice, the bond, the holds and the strain across the width are Section 12.2'
 ```
 
 and every element and every pair then takes the damage of the strains found, never less than it had. Where the damage stops growing, the state is one the slice can rest in under that load, which is what carrying a load means; where the movement runs away, the slice cannot hold it. The load is raised from the first softening of anything, bond or ply, by 15 % while the slice holds it and the whole panel can (below), and then halved in until the load held and the load not held are within half a percent of each other. The holding of one load and the raising of it are computed by `Holder.hold` and `largest_load`.
+
+From one turn to the next few elements change. An element's stiffness, its share of its station's sums (below) and its terms of $`\mathbf{K}`$ are kept, and worked again only where the damage and the crack's way they are found from differ from the last turn's (ADR-0141 amendment 16). Each is the element's own, so what is kept is what would be worked out, to the last bit; $`\mathbf{K}`$ is summed whole and factored anew at every turn.
 
 <!-- code: Holder.hold, largest_load -->
 
