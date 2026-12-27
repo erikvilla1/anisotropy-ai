@@ -856,3 +856,27 @@ Of 20 wordings the builder wrote after the code and tried once, 14 were read, an
 **Rejected.** A second line beside the main sentence: it is what was read past. "Peel" on every card: wrong of a lap whose peel is checked.
 
 **What it leaves.** Plans written on the server, before anything is worked, keep their words. `tests/joint-lead-peel.test.ts` holds the kept comparisons, designs and trials, and every kind of answer of the kept joints turned round.
+
+## Amendment 61, 2026-12-27 (a value at a place is the joint's last worked, and says so where the page's joint has changed since; follows the founder's rule that a serious fault is fixed before anything else)
+
+**Context.** A value at a place is worked by a call of its own. The page read its joint again when the call came back, so a bondline changed from 0.15 to 0.03 mm in between got "22.66 MPa ... Solved for: ... bondline 0.03 mm". The right value there is 49.32 MPa, above the adhesive's 35 MPa. In the conversation, after a load of 3,000 N/mm could not be worked, a value at 3,000 N/mm stood on a card whose drawing and values were the 250 N/mm joint's.
+
+**Options.** (1) Work the place on the joint the page holds and name that one. Rejected: beside a joint that was not worked, the card would hold two joints. (2) Chosen: one joint for the whole answer, the one last worked.
+
+**Decision.** `answerHere` (`components/workspace/joint-chat.tsx`) takes the joint once, when the question is asked: the one the page's answer was worked for. The place, the middle, the check of another joint, the card and the line "Solved for" all use it. Where the page's joint is another one by then, the answer says "The joint on the page has been changed since, and this is not an answer for it." A question of the joint "now", or "with the change", while the change is not worked gets no number (`asksOfNow`, ADR-0099 amendment 25). With no joint worked yet, the place is worked on the joint the page holds and names that one.
+
+**Limits.** A comparison at several values is still worked on the joint the page holds, and shows its own.
+
+**Evidence.** `tests/browser/joint.spec.ts`: the bondline changed while a place is worked, a load the service cannot work, then a place, a place "now", a place at that load, and the peak.
+
+## Amendment 62, 2026-12-27 (a value asked for a part changed in a word is not answered from the joint worked; follows the founder's rule that a serious fault is fixed before anything else)
+
+**Context.** "What is the peak shear stress for weaker adherends?" got 22.66 MPa, the peak of the joint worked. "With weaker adherends" was already refused (amendment 56). "Weaker", "strong" and "thin" are words of plain questions too ("which adherend is weaker?"), so after "for", "in" or "of" they were read as known.
+
+**Options.** (1) Take those words out of the plain ones. Rejected: "is the bond weaker than the plates?" would be refused. (2) Chosen: such a word straight before a part, after "for", "in", "of", "on", "at", "from", "by", "between" or "with" and with no "the", or on its own before the question ("weaker adherends: what is ..."), names a part of another joint.
+
+**Decision.** `ofAnother` in `lib/joint-words.ts`. The answer gives no number, says which words were not read and names the joint worked. "In the weaker adherend" is still the joint's own. The bolted joint page shares the reader and gets the same rule, with its own parts ("for weaker bolts", "in weak cover plates"). One part named without "the", "thin plate side", is the joint's own, said in a hurry, and "typical of good joints" asks how this one compares.
+
+**Limits.** "For steel bolts" on the bolted page is still answered where the joint worked does not say what its bolts are. A question of joints in general ("does the shear peak at the ends in thin adherends?") is refused in the same words. "The thicker plate" was refused before this and still is.
+
+**Evidence.** `tests/joint-other-case.test.ts`, `tests/bolted-other-case.test.ts`: 52 questions of a changed part, and the plain ones that were answered before and still are. None of the 1,854 questions of the banks is read otherwise on the joint page, and none on the bolted page but the one this adds.
