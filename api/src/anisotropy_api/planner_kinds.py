@@ -242,10 +242,10 @@ def _places(words: str) -> list[tuple[Decimal, str | None, bool]]:
 
 
 # A number that is no percentage and no length of the span, though no unit of length stands with it: part of a fraction ("1/2 of the span"), a count
-# of the wing's own parts ("3 bays", "the 3rd rib", "rib 3"), or another measure ("2 chords", "20 degrees").
-_NO_PLACE_AFTER = re.compile(r"\s*/\s*\d+|(?:st|nd|rd|th)\b(?:\s+[a-z]+)?|\s*°|[\s-]*(?:chords?(?:\s+lengths?)?|(?:rib\s+)?bays?|ribs?(?:\s+spacings?)?|diameters?|deg(?:rees?)?)\b")
+# of the wing's own parts ("3 bays", "the 3rd rib", "rib 3"), or another measure ("2 chords", "20 degrees", "2 kN").
+_NO_PLACE_AFTER = re.compile(r"\s*/\s*\d+|(?:st|nd|rd|th)\b(?:\s+[a-z]+)?|\s*°|[\s-]*(?:chords?(?:\s+lengths?)?|(?:rib\s+)?bays?|ribs?(?:\s+spacings?)?|diameters?|deg(?:rees?)?|[kmg]?n|lbf?|lbs|kips?|[kmg]?pa|psi|ksi)\b")
 _NO_PLACE_BEFORE = re.compile(r"(?:\d\s*/\s*|\b(?:rib|bay|frame)s?\s+(?:no\.?\s*|number\s+|#\s*)?)$")
-_PLIES_AFTER = re.compile(r"\s+(?:[^\s,;]+\s+){0,4}?(?:pl(?:y|ies)|layers?)\b")
+_PLIES_AFTER = re.compile(r"\s+(?:(?:more|extra|new|additional|off|single|carbon|glass|cap|[±+-]*[\d.]+[\s-]?(?:°|deg(?:rees?)?|mm|in)?)[\s-]+){0,4}?(?:pl(?:y|ies)|layers?)\b")
 
 
 def _no_place(number: Decimal, words: str) -> str | None:
@@ -284,7 +284,7 @@ def _span(text: Any, sentence: str, end: str, quote: str = "", wing: dict[str, A
     if not {kind for kind, _ in ways} - {None, "share"} and (reason := asked_as(
             kept_reason(number, None, sentence, quote=quote, takes="length"), "Where is that along the half span, as a percentage or in the wing's own unit?")):
         return None, f"its {what} {text!r}: {reason}"  # 20" and 2' are lengths, and no 20 % or 2 %
-    if {kind for kind, _ in ways} <= {None} and (other := _no_place(number, sentence)):
+    if {kind for kind, _ in ways} <= {None, "share"} and (other := _no_place(number, sentence)):
         return None, f"its {what} {text!r}: the sentence writes “{other}”, which is no percentage of the half span and no length: plan nothing and ask where that is, as a percentage of the half span"
     if not ways:
         return number, None

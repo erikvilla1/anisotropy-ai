@@ -1,0 +1,3 @@
+Fixed: A number the assistant takes from a message for a coupon, a bonded joint, a bolted joint, a flush scarf or a wing keeps the unit written with it (ADR-0144 amendment 46, proposed): one left off, cut short or changed is sent back and then asked for, where 2 kN/cm could be worked as 2 N/mm.
+Fixed: A place on a wing given as a fraction of the span, a number of ribs or bays, or in chords is asked for and no longer taken as a percentage (ADR-0144 amendment 46, proposed).
+Fixed: A joint's load in kgf/mm or t/cm is asked for and no longer stops the check with an error (ADR-0144 amendment 46, proposed).
