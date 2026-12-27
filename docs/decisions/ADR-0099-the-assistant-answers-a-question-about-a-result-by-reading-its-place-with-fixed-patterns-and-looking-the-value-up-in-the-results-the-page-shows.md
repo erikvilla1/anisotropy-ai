@@ -358,7 +358,7 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 
 **Decision.**
 - `solvedCase` takes the result and nothing else. A title that names no hole says there is none, so a question of a hole, a notch or a cut-out is of another case, with a size or without. "With no hole" is then the case solved. An imported file's heading is its author's, so nothing is read from it.
-- "With a hole" of a result that has one is the case solved only where nothing more is said of the hole. One near an edge, or filled, patched, bolted or loaded, is another case, with its size or without: the hole solved is an open one at the centre.
+- "With a hole" of a result that has one is the case solved only where the whole rest of the message is a plain question, so nothing more is said of the hole, in a later sentence either. Another hole, one near an edge, or one filled, patched, bolted or loaded, is another case, with its size or without: the hole solved is an open one at the centre.
 - The element size is read from the mesh solved: a size asked is the one solved where it cuts each edge into the count of elements the mesh has. After a run that refined its mesh, that is the refined size.
 - `notRun` (`lib/not-run.ts`) lists what the setup says that the result was not solved with: by the rows the result was asked with where the page holds them, else by the result's own words. It stands under every answer read from the result on the page: "The setup on the page now says a hole of 6 mm. That has not been run."
 - While something was not run, "does it hold now?", "with the change" and "is it still safe?" ask of the change, and get no number.

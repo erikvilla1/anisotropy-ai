@@ -111,6 +111,12 @@ test("a hole supposed somewhere else, or filled, patched or bolted, is another c
     "a hole which is filled", "a hole where the grip is", "a hole twice as big", "a hole off centre", "a hole of 6 mm at the edge", "a 6 mm hole 3 mm from the edge", "a 6 mm hole filled with resin", "the 6 mm hole near the grip", "the hole plugged", "the hole and a bolt in it",
     "the hole moved to the edge", "its hole patched"])
     for (const text of [`What load does it fail at with ${said}?`, `Does it hold with ${said}?`, `What is the largest stress with ${said}?`]) assert.equal(fromResult(text, typed, solved), false, text);
+  // said of the hole in a sentence after it, or later in the same one
+  for (const more of ["It is near the edge.", "It's patched.", "Off centre.", "Put it by the grip.", "And one more next to it?", "It has a pin through it.", "Drilled in the tab.", "Say 3 mm from the side."])
+    for (const text of [`Does it hold with a hole? ${more}`, `What load does it fail at with a hole; ${more}`, `With a hole. ${more} What load does it fail at?`]) assert.equal(fromResult(text, typed, solved), false, text);
+  for (const text of ["With a hole what load does it fail at when it is filled?", "With a hole, does it hold once patched?", "With a hole, will it hold when it sits by the grip?", "Does it hold with two holes?", "Does it hold with the hole closer to the grip?",
+    "Does it hold with a second 6 mm hole?"]) assert.equal(fromResult(text, typed, solved), false, text);
+  for (const text of ["Where does it fail with the hole, at the edge of the hole or at the grip?", "What is the largest stress with the hole at the edge of the hole?", "Which ply fails first with the hole, near the edge of the hole or at the tab?"]) assert.equal(otherCase(text, typed, solved), null, text);
   for (const text of ["What load does it fail at if the hole is 3 mm from the edge?", "Does it hold when the hole is patched?"]) assert.equal(fromResult(text, typed, solved), false, text);
   assert.match(otherCaseLines(otherCase("Does it hold with the hole plugged?", typed, solved)!, false).title, /an open hole of 6 mm at the centre/);
   for (const text of ["Does it hold with a hole?", "With a hole, what load does it fail at?", "Does it hold with the hole?", "Does it hold with a 6 mm hole?", "Which ply fails first with the 6 mm hole?", "Which ply fails first at the hole?",

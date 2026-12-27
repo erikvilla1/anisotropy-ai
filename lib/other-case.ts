@@ -239,7 +239,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
       if (other) put(other, loading, null);
       const test = other || loading ? null : OTHER_TEST.exec(rest)?.[1].toLowerCase(); // a result that says no loading of its own
       if (solved?.noHole && CUT.test(text.replace(new RegExp(NO_HOLE.source, "gi"), "")) && !SIZED_HOLE.test(text)) put("a hole", NONE, null);
-      if (solved?.sizes.hole_diameter !== undefined && ANOTHER_HOLE.test(text)) put("a hole somewhere else, or one filled, patched or loaded", `an open hole of ${solved.sizes.hole_diameter} ${unit} at the centre`, null);
+      if (solved?.sizes.hole_diameter !== undefined && (ANOTHER_HOLE.test(text) || MORE_HOLES.test(text))) put("another hole, one somewhere else, or one filled, patched or loaded", `an open hole of ${solved.sizes.hole_diameter} ${unit} at the centre`, null);
       if (solved?.sizes.hole_diameter !== undefined && NO_HOLE.test(text)) put(NONE, `a hole of ${solved.sizes.hole_diameter} ${unit}`, null);
       if (test && (/\b(?:modulus|stiffness)\b/i.test(rest) || (fails && /\b(?:load|strength|carry|force)\b/i.test(rest))) && (solved || !TEST_WORD[test].test(form.test ?? ""))) put(test, solved ? null : form.test?.trim() || null, null);
       if (/¤\s+per\s+(?!cent\b)[a-z]/i.test(rest)) put("a load per something the result does not hold", null, null); // "2 kN per ply": never the 2 kN alone
@@ -254,7 +254,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     fails, own: about && level.quantities.every((q) => [...loads, ...(/\b(?:fail|break|broke)/i.test(text) ? solved?.failsAt ?? [] : [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
       // the level first, then what stands around it, before any other plain word is taken out and could hide what was left
-      plain: [...(solved?.noHole ? [new RegExp(NO_HOLE.source, "gi")] : solved?.sizes.hole_diameter !== undefined ? [THE_HOLE] : []), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [PULLING] : [])] : []), ...PLAIN, ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
+      plain: [...(solved?.noHole ? [new RegExp(NO_HOLE.source, "gi")] : solved?.sizes.hole_diameter !== undefined && plainlyAHole(text) ? [THE_HOLE] : []), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [PULLING] : [])] : []), ...PLAIN, ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
         ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
           new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
@@ -267,14 +267,19 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
 }
 const CUT = /\b(?:hole[sd]?|notch(?:es|ed)?|cut-?\s?outs?|slots?|slotted|openings?)\b/i;
 const NONE = "a model with no hole";
-/** "with a hole" of a result that has one, and nothing more said of the hole: the clause ends there, or the question begins. "With a hole
- * 3 mm from the edge", "and a bolt in it" or "filled with resin" is a hole that was not worked. */
-const THE_HOLE = /\bwith\s+an?\s+hole\b(?=\s*(?:[?.!;]|$|,\s*(?:what|which|where|when|why|how|does|do|is|are|can|will|would)\b|(?:what|how|does|do|is|are|can|will|would)\b))/gi;
+const MORE_HOLES = /\b(?:two|three|four|five|six|several|many|multiple|more|second|another|extra|[2-9])\s+(?:[\d.]+\s*(?:mm|cm|in)\s+)?(?:more\s+)?holes?\b/i;
+/** "with a hole" of a result that has one. It is the case solved only where the rest of the message is a plain question in these words, so
+ * nothing else can be said of the hole, in its own clause or in a sentence after it ("with a hole? It is near the edge", "when it is
+ * filled"): with any other word the message is another case. */
+const THE_HOLE = /\bwith\s+an?\s+hole\b/gi;
+const PLAINLY_ASKED = new RegExp(String.raw`^(?:\s|[?.,!']|\b(?:(?:does|will|would|can|is|do)\s+(?:it|the\s+coupon|this|this\s+coupon)|(?:what|how\s+much|which)\s+(?:is\s+the\s+)?(?:failure\s+|breaking\s+|largest\s+|highest\s+|peak\s+)*(?:loads?|force|stress(?:es)?|strain|strength|pl(?:y|ies)|displacement|factor\s+of\s+safety|reaction)`
+  + String.raw`|(?:does|will|can|would)|it|the\s+coupon|and|hold|holds|fails?|break|breaks|carry|take|first|at|still|safe|ok|strong\s+enough)\b)*$`, "i");
+const plainlyAHole = (text: string): boolean => { const rest = text.replace(THE_HOLE, " "); return rest !== text && PLAINLY_ASKED.test(rest) && !/[?.!;]\s*\S/.test(rest.trim()); };
 /** The hole of the result supposed somewhere else, or with something done to it or put in it: "with the hole near the grip", "with a 6 mm
  * hole 3 mm from the edge", "when the hole is patched". The hole worked is an open one at the coupon's centre. */
 const ANOTHER_HOLE = new RegExp(String.raw`\b(?:with|if|when|once|having|for)\s+(?:the\s+|its\s+|an?\s+|this\s+|that\s+)?(?:\S+\s+){0,3}?holes?\b(?:\s+of\s+[\d.]+\s*(?:mm|cm|in(?:ch(?:es)?)?)?)?,?\s*(?:(?:that|which)\s+)?(?:(?:is|was|were|are|gets?|being|has\s+been)\s+)?`
   + String.raw`(?:(?:then|now|also|moved|placed|put|drilled|made)\s+)*(?:(?:filled|plugged|patched|repaired|bonded|bushed|sleeved|bolted|pinned|riveted|loaded|reinforced|countersunk|moved|shifted|elongated|oval|square|slotted)\b|off[\s-]?cent(?:er|re)|`
-  + String.raw`(?:and|with|holding|carrying)\s+(?:an?|the|its)\s+(?:bolt|pin|rivet|fastener|bush(?:ing)?|plug|patch|insert|crack|second|other)\b|(?:near|by|beside|close\s+to|next\s+to|towards?|at|in|under|on)\s+(?:the\s+|an?\s+|one\s+|each\s+|either\s+|both\s+)(?:\w+\s+)?(?:edges?|grips?|tabs?|corners?|ends?|sides?)\b|\d[\d.]*\s*(?:mm|cm|in|inch(?:es)?)\s+(?:from|off|away|nearer|closer))`, "i");
+  + String.raw`(?:and|with|holding|carrying)\s+(?:an?|the|its)\s+(?:bolt|pin|rivet|fastener|bush(?:ing)?|plug|patch|insert|crack|second|other)\b|(?:near(?:er)?(?:\s+to)?|by|beside|close(?:r)?\s+to|next\s+to|up\s+against|towards?|at|in|under|on)\s+(?:the\s+|an?\s+|one\s+|each\s+|either\s+|both\s+)(?:\w+\s+)?(?:edges?|grips?|tabs?|corners?|ends?|sides?)\b(?!\s+of\s+(?:(?:the|a|its|each|every|that|this)\s+)?(?:\S+\s+){0,2}?(?:hole|pl(?:y|ies)|layers?)\b)|not\s+(?:in|at|on)\s+the\s+(?:middle|cent(?:er|re))|\d[\d.]*\s*(?:mm|cm|in|inch(?:es)?)\s+(?:from|off|away|nearer|closer))`, "i");
 /** A hole whose size is said, which is compared as the size it is. */
 const SIZED_HOLE = new RegExp(String.raw`\d\s*-?\s*(?:mm|cm|in(?:ch(?:es)?)?|millimet(?:er|re)s?)?[\s-]*(?:diameter\s+|wide\s+)?hole\b|\bhole(?:'s)?\s+(?:diameter\s+|size\s+)?(?:of|is|was|were)?\s*\d`, "i");
 /** The coupon said to have no hole. */
