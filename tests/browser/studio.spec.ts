@@ -1579,11 +1579,22 @@ test.describe("the model tree", () => {
     await expect(note).toHaveText("Open-hole tension, no standard");
     const chat = page.locator(".chat-assistant");
     await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(1);
+    // a run asked with a change to the test waits for it: the change is read and said, and nothing is solved
+    await message.fill("run a tension test");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(2);
+    await message.fill("run a plain tension test");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
+    expect(calls.solves).toHaveLength(0);
+    await message.fill("open-hole tension");
+    await message.press("Enter");
+    await expect.poll(() => sent().hole_diameter).toBe(6);
     // a message that names the plain test changes it, and says that the hole is left out
     await message.fill("use ASTM D3039");
     await message.press("Enter");
     await expect(note).toContainText("Unnotched tension");
-    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(2);
     await expect.poll(() => sent().hole_diameter).toBeUndefined();
     // and the setup check and the page's status say it before every run (ADR-0144 amendment 47)
     await expect(page.getByTestId("chat-left-out").last()).toContainText("Hole diameter, 6 mm: the unnotched tension test takes none. The open-hole tension test does.");

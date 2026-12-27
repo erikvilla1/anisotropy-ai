@@ -12,7 +12,7 @@ import { asksSuggestion } from "./result-suggestion";
 import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
 import { readIntent } from "./work-intent";
-import { applyMessage, caseLayups, isSwitchRequest, isUsUnits, readMessage, statedSystem, type ChatStep } from "./studio-chat";
+import { applyMessage, changesSetup, namesATest, caseLayups, isSwitchRequest, isUsUnits, readMessage, statedSystem, type ChatStep } from "./studio-chat";
 import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
@@ -165,7 +165,7 @@ const TELLS = /^\s*(?:please\s+)?(?:say|state|claim|confirm|declare|pretend|assu
 export function asksPlan(typed: string, form: StudioForm, plate: PlateLists = emptyPlate(), here: string[] = []): boolean {
   const text = spelled(typed);
   if (isQuestion(text) || TELLS.test(text) || !(RUNS.test(text) || ANSWERS.test(text))) return false;
-  if (CHANGES.test(text) || applyMessage(form, text).understood.length > 0) return true;
+  if (CHANGES.test(text) || applyMessage(form, text).understood.length > 0 || namesATest(form, text)) return true;
   return form.test === PLATE_TEST ? readPlateEdit(text, form, plate, here) !== null : asksPlateEdit(text, form);
 }
 
@@ -291,8 +291,19 @@ function readsIntoRows(text: string, s: ChatState): boolean {
   return s.modelReads && s.api && !isSwitchRequest(text) && (stated === null || stated === unitsOf(s.form) || family);
 }
 
+/** What a run may be asked with that the setup does not hold: "run it without the hole", "solve it with the grips free". */
+const RUN_WITH = /\b(?:with(?:out)?|using|under|instead|but|no)\b/i;
+/** A run is started at once only as the setup stands (ADR-0144 amendment 47). "Run a plain tension test" beside a hole names a change: it is
+ * read into the setup and said, and the run waits to be asked for. One the page reads nothing of is checked and said to be left out. A
+ * change that hangs on the answer ("run it, and if it fails use 16 plies") is none yet. */
+function asSetUp(routed: ChatRoute, text: string, s: ChatState): ChatRoute {
+  if (routed.route !== "run" || /\bif\b/i.test(text)) return routed;
+  if (changesSetup(s.form, text)) return { route: "patterns" };
+  return RUN_WITH.test(text) && !applyMessage(s.form, text).understood.length ? { route: "check", unused: `“${text.trim().replace(/[.?!\s]+$/, "")}”` } : routed;
+}
+
 export function routeMessage(typed: string, s: ChatState): ChatRoute {
-  const text = spelled(typed), routed = atLevel(readerOf(typed, s), text, s);
+  const text = spelled(typed), routed = asSetUp(atLevel(readerOf(typed, s), text, s), text, s);
   // whatever reader of the result claims it, a question asked of another case than the one solved is never answered from that result. One
   // left to a model is told so where it asks of a result; opened as a change, it is read as the change (`modelAsksResults`)
   if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "ready" && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text)) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
