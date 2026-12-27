@@ -148,6 +148,8 @@ _PARTS = ((re.compile(r"\b(?:bolts?|fasteners?|screws?|pins?|rivets?)\b", re.I),
           (re.compile(r"\b(?:plates?|sheets?|members?|bars?)\b", re.I), ("inner", "outer")))
 
 
+Rows = tuple[tuple[re.Pattern[str], tuple[str, ...]], ...]
+
 ONE = "one"  # said of one of several parts, which the words do not tell apart: "the upper plate" of a joint whose plates have no names
 
 
@@ -155,16 +157,18 @@ ONE = "one"  # said of one of several parts, which the words do not tell apart: 
 class Vocabulary:
     """How the parts of one kind of joint are called, in the order a word is read; the words that are plain there and not elsewhere; the phrases that are;
     the kinds of a part, which are plain where they say which part is meant ("the film") and another material where they do not ("a film"); and
-    what a part is called that is swapped for one the sentence does not name."""
+    what a part is called that is swapped for one the sentence does not name; and the parts that never share a material with the others, as an adhesive
+    does not with the plates beside it."""
 
-    parts: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...]
+    parts: Rows
     plain: frozenset[str] = frozenset()
     phrases: tuple[re.Pattern[str], ...] = ()
     kinds: re.Pattern[str] | None = None
     swapped: tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...] = ()
+    apart: frozenset[str] = frozenset()
 
     @property
-    def sure(self) -> tuple[tuple[re.Pattern[str], tuple[str, ...]], ...]:
+    def sure(self) -> Rows:
         """The words that say one part alone."""
         return tuple(row for row in self.parts if len(row[1]) == 1 and ONE not in row[1])
 
@@ -260,22 +264,48 @@ class Named:
     lost: bool = False  # what the parts are no longer
 
 
+_JOINS = r"(?:,|&|\band\b|\bor\b|\bplus\b|\bas\s+well\s+as\b)"
+_JOINED = re.compile(rf"\s*(?:{_JOINS}\s*)+(?:(?:the|our|its|both|all|also|a|an)\s+)*", re.I)
+
+
+def _with_those_joined(sentence: str, start: int, stop: int, parts: tuple[str, ...], of: Vocabulary) -> tuple[str, ...]:
+    """The parts of the words at `start` to `stop`, and of those joined to them on either side: "the middle and the outer plates" are both, and
+    so are two that are each one of the plates."""
+    found, rows = list(parts), tuple(row for row in of.parts if not of.apart & set(row[1]))
+    if of.apart & set(parts):
+        return parts
+    while (joined := _JOINED.match(sentence, stop)) and (more := [(match.end(), one) for pattern, one in rows if (match := pattern.match(sentence, joined.end()))]):
+        stop, one = max(more)
+        found += one
+    while joined := next((match for match in _JOINED.finditer(sentence, 0, start) if match.end() == start), None):
+        more = [(-match.start(), one) for pattern, one in rows for match in pattern.finditer(sentence, 0, joined.start()) if match.end() == joined.start()]
+        if not more:
+            break
+        start, one = -max(more)[0], max(more)[1]
+        found += one
+    if ONE in found and len(found) > 1:
+        found = [part for _, one in rows if len(one) > 1 for part in one]
+    return tuple(dict.fromkeys(found))
+
+
 def _parts_near(sentence: str, start: int, stop: int, of: Vocabulary) -> tuple[tuple[str, ...], bool]:
     """The parts a name at `start` to `stop` is said of, and whether the part's own word comes right after it ("steel bolts")."""
+    joined = lambda at, match, parts: _with_those_joined(sentence, at + match.start(), at + match.end(), parts, of)  # noqa: E731
     after = re.split(r"[.?!](?=\s|$)|[;,]|\b(?:and|with|for|as)\b", sentence[stop:], maxsplit=1)[0]
-    found = [(match.start(), -match.end(), parts) for pattern, parts in of.parts if (match := pattern.search(after))]
+    found = [(match.start(), -match.end(), joined(stop, match, parts)) for pattern, parts in of.parts if (match := pattern.search(after))]
     before = _SENTENCE.split(sentence[:start])[-1]
-    if (its := _FOR_IT.match(sentence, stop)) and (found_there := [(match.end() - match.start(), one) for pattern, one in of.parts if (match := pattern.match(sentence, its.end()))]):
+    if (its := _FOR_IT.match(sentence, stop)) and (found_there := [(match.end() - match.start(), joined(0, match, one)) for pattern, one in of.parts if (match := pattern.match(sentence, its.end()))]):
         return max(found_there)[1], False  # "use Delrin for the outer plates"
     if found and min(found)[0] <= 12:
         parts = min(found)[2]
-        own = [match for pattern, one in of.sure if set(one) < set(parts) for match in pattern.finditer(re.split(r",|\band\b", before)[-1])] if len(parts) > 1 or ONE in parts else []
-        return (next(one for pattern, one in of.sure if pattern.search(own[-1].group())), False) if own else (parts, True)  # "the middle plate is a brass sheet now"
-    found = [(-match.end(), -(match.end() - match.start()), parts) for pattern, parts in of.parts for match in pattern.finditer(before)]
+        piece = re.split(r",|\band\b", before)[-1]
+        own = [joined(start - len(piece), match, one) for pattern, one in of.sure if set(one) < set(parts) for match in pattern.finditer(piece)] if len(parts) > 1 or ONE in parts else []
+        return (own[-1], False) if own else (parts, True)  # "the middle plate is a brass sheet now"
+    found = [(-match.end(), -(match.end() - match.start()), joined(start - len(before), match, parts)) for pattern, parts in of.parts for match in pattern.finditer(before)]
     if found:
         return min(found)[2], False
     clause = _SENTENCE.split(sentence[stop:], maxsplit=1)[0]
-    found = [(match.start(), -match.end(), parts) for pattern, parts in of.parts if (match := pattern.search(clause))]
+    found = [(match.start(), -match.end(), joined(stop, match, parts)) for pattern, parts in of.parts if (match := pattern.search(clause))]
     return (min(found)[2], False) if found else ((), False)
 
 

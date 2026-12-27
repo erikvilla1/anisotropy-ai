@@ -46,19 +46,20 @@ NO_STRENGTH = frozenset({"peak", "stations", "forces", "steps", "equations", "pl
 def vocabulary(joint: dict[str, Any]) -> Vocabulary:
     """How this joint's parts are called: by its adherends' own names, by where they are where the joint says it, and otherwise as one of the two."""
     word = lambda words: re.compile(rf"\b(?:{words})\b", re.I)  # noqa: E731
+    side_of = lambda words: word(rf"(?:{words})(?:\s+{_PLATE})?")  # noqa: E731  # "the left plate"
     rows: list[tuple[re.Pattern[str], tuple[str, ...]]] = [(_GLUE, ("adhesive",))]
     names = {side: set(re.findall(r"[a-z0-9]{2,}", str(((joint.get("adherends") or {}).get(side) or {}).get("name") or "").lower())) for side in SIDES}
     for side, other in (SIDES, SIDES[::-1]):
         if own := sorted(names[side] - names[other] - {"the", "of", "and", "in", "to"}):
-            rows.append((word("|".join(map(re.escape, own))), (side,)))
-        rows.append((word(side.replace("_", r"[\s-]")), (side,)))
+            rows.append((side_of("|".join(map(re.escape, own))), (side,)))
+        rows.append((side_of(side.replace("_", r"[\s-]")), (side,)))
     if joint.get("middle") in MIDDLES:
-        rows += [(word(_INNER), (joint["middle"],)), (word(_OUTER), (next(side for side in SIDES if side != joint["middle"]),))]
+        rows += [(side_of(_INNER), (joint["middle"],)), (side_of(_OUTER), (next(side for side in SIDES if side != joint["middle"]),))]
     elif joint.get("doubler") == DOUBLER:
-        rows += [(word(_OVER), ("load_out",)), (word(_UNDER), ("load_in",))]
-    rows += [(word(rf"(?:both|each|all)\s+(?:\w+\s+)?{_PLATE}s?|{_PLATE}(?:e?s)"), SIDES), (word(rf"{_PLATE}|left|right|upper|lower"), (ONE,))]
+        rows += [(side_of(_OVER), ("load_out",)), (side_of(_UNDER), ("load_in",))]
+    rows += [(word(rf"(?:both|each|all)\s+(?:\w+\s+)?{_PLATE}s?|{_PLATE}(?:e?s)"), SIDES), (side_of("left|right|upper|lower"), (ONE,)), (word(_PLATE), (ONE,))]
     plates = tuple((pattern, parts, "new plate") for pattern, parts in rows[1:])
-    return Vocabulary(tuple(rows), _WORDS, _PHRASES, _KINDS, (*plates, (_GLUE, ("adhesive",), "new adhesive")))
+    return Vocabulary(tuple(rows), _WORDS, _PHRASES, _KINDS, (*plates, (_GLUE, ("adhesive",), "new adhesive")), frozenset({"adhesive"}))
 
 
 def _names(joint: dict[str, Any]) -> dict[str, str | None]:
