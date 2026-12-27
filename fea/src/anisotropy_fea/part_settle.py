@@ -347,7 +347,7 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
         return entry(size, solved[size], time.perf_counter() - started) if pulled(solved[size]) else None
 
     # a wall laid along its fibres in rows lower than the size asked takes the same rows at a coarser one: the same mesh, which tells nothing
-    alike = any(rows.length < size0 * (1 - 1e-9) for rows in (getattr(first.model, "along", None) or {}).values())
+    alike = any(rows.high < size0 * (1 - 1e-9) for rows in (getattr(first.model, "along", None) or {}).values())
     for step in range(0 if alike else COARSER, 0, -1):  # the coarser meshes, the coarsest first: each a fraction of the answer's cost
         made = tried(size0 * RATIO**step)
         if made is not None:

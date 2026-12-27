@@ -80,16 +80,27 @@ def test_one_row_has_its_middle_where_the_split_runs_and_the_rows_are_low_beside
     model = model_of(*plate(tmp_path, hole(12.0)))
     rows = next(iter(model.along.values()))
     assert model.not_along is None
-    assert rows.length <= part_along.SOFTENS_OVER * LENGTH * (1 + 1e-9)
+    assert rows.high <= part_along.SOFTENS_OVER * LENGTH * (1 + 1e-9) and rows.length == pytest.approx(2 * rows.high, rel=0.1)
     nodes, elements = model.mesh.nodes * 1e3, model.mesh.elements[:, :4]
     corners = nodes[elements][:, :, :2]
-    middle, beside = corners.mean(axis=1), 0.975 * 12.0
-    row = np.abs(np.abs(middle[:, 1]) - beside) < 1e-3
+    middle = corners.mean(axis=1)
+    row = (np.abs(middle[:, 1]) > 0.97 * 12.0) & (np.abs(middle[:, 1]) < 0.985 * 12.0) & (np.abs(middle[:, 0]) > 4)
     assert row.sum() >= 4 * math.floor((30 - 12) / rows.length)  # it runs from the hole to both ends, over and under
-    assert np.ptp(corners[row][:, :, 1], axis=1) == pytest.approx(rows.length, rel=1e-6)
+    assert np.ptp(corners[row][:, :, 1], axis=1) == pytest.approx(rows.high, rel=0.1)
     # finer where a finer mesh is asked, so a study's meshes differ
-    finer = next(iter(model_of(*plate(tmp_path, hole(12.0)), size=0.5).along.values()))
-    assert finer.length == pytest.approx(0.5)
+    finer = next(iter(model_of(*plate(tmp_path, hole(12.0)), size=0.3).along.values()))
+    assert finer.high == pytest.approx(0.3)
+
+
+def test_the_strip_bent_over_a_hole_is_laid_as_the_others_are(tmp_path):
+    """Its centre of mass lies in the hole, not on the wall: it was left to the free mesher, whose skewed elements moved the load."""
+    model = model_of(*plate(tmp_path, hole(10.0)))
+    rows = next(iter(model.along.values()))
+    corners = model.mesh.nodes[model.mesh.elements[:, :4]][:, :, :2] * 1e3
+    middle = corners.mean(axis=1)
+    over = (np.abs(middle[:, 0]) < 3) & (np.abs(middle[:, 1]) > 10) & (np.abs(middle[:, 1]) < 10 + 0.8 * rows.high)
+    assert over.any() and over.sum() % 4 == 0  # two rows over it and two under it, column by column
+    assert np.abs(corners[over][:, :, 0] - middle[over][:, None, 0]).max() < 0.55 * rows.length  # each column upright
 
 
 def test_a_slots_rows_run_past_its_tip(tmp_path):
@@ -104,12 +115,12 @@ def test_a_slots_rows_run_past_its_tip(tmp_path):
 def test_the_elements_grow_away_from_a_hole_along_the_rows(tmp_path):
     model = model_of(*plate(tmp_path, hole(5.0)))
     rows = next(iter(model.along.values()))
-    assert rows.length == pytest.approx(part_along.BESIDE_RADIUS * 5.0)
+    assert rows.high == pytest.approx(part_along.BESIDE_RADIUS * 5.0) and rows.length == pytest.approx(2 * rows.high, rel=0.1)
     corners = model.mesh.nodes[model.mesh.elements[:, :4]] * 1e3
     middle, long = corners.mean(axis=1), np.ptp(corners[:, :, 0], axis=1)
     row = np.abs(middle[:, 1] - 0.975 * 5.0) < 1e-3
     x, long = np.abs(middle[row, 0]), long[row]
-    assert long[x < 6].max() < 1.15 * rows.length and long.max() == pytest.approx(1.05, rel=0.05)
+    assert long[x < 6].max() < 1.15 * rows.length and long.max() == pytest.approx(3 * rows.length, rel=0.05)
     order = np.argsort(x)
     assert (long[order][1:] / long[order][:-1]).max() < 1.15
 
@@ -135,7 +146,7 @@ def test_where_the_layup_has_no_one_direction_the_answer_says_so(tmp_path, angle
 def test_beside_a_tip_a_split_begins_later_in_a_row_that_is_not_its_own(tmp_path):
     model = model_of(*plate(tmp_path, hole(10.0)))
     rows = next(iter(model.along.values()))
-    at = [[4.0, 9.75, 0], [4.5, 9.75 - rows.length, 0], [3.5, 9.75 + 1.2 * rows.length, 0], [0.0, 10.1, 0], [28.0, 9.0, 0], [4.0, -9.75, 0]]
+    at = [[4.0, 9.75, 0], [4.5, 9.75 - rows.high, 0], [3.5, 9.75 + 1.2 * rows.high, 0], [0.0, 10.1, 0], [28.0, 9.0, 0], [4.0, -9.75, 0]]
     assert part_along.harder(rows, np.array(at)).tolist() == [1.0, part_along.HARDER, part_along.HARDER, 1.0, 1.0, 1.0]
 
 

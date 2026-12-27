@@ -1636,12 +1636,12 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
             rings[sited[0]] = 2 * math.pi * site.radius_mm / site.around
         ringed = {**part_map, "walls": [{**w, "holes": [*(w.get("holes") or []), circle]} if w["id"] == site.wall else w
                                         for w in part_map["walls"]]}
-    pieces_of = _pieces_of(model, pieces, face_of, near) if across or fibre_rows else {}
+    pieces_of = _pieces_of(model, pieces, face_of, near, by_corners=bool(fibre_rows)) if across or fibre_rows else {}
     # a wall that meets one laid along its fibres is meshed freely to the counts of the seam between them, not in rows of its own
     laid, laid_extra = _lay_across(gmsh, pieces_of, part_map, element_size_mm, across) if across and not fibre_rows else ({}, 0.0)
     # Gmsh drops nodes nearer to each other than the least size it is given, and the rows' elements beside a hole are shorter than their length
     size_mm = element_size_mm
-    least_mm = min((rows.length / 2 for rows in fibre_rows.values()), default=math.inf)
+    least_mm = min((min(rows.length, rows.high) / 2 for rows in fibre_rows.values()), default=math.inf)
     for wall_id, rows in fibre_rows.items():
         laid_extra += part_along.lay(gmsh, pieces_of[wall_id], rows, near) - float(walls[wall_id]["area_mm2"]) / size_mm**2
         ringed = {**ringed, "walls": [{**w, "holes": []} if w["id"] == wall_id else w for w in ringed["walls"]]}
@@ -2303,18 +2303,23 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
                            "element size")
 
 
-def _pieces_of(model, pieces: list[int], face_of: dict[int, str], near: float) -> dict[str, list[int]]:
+def _pieces_of(model, pieces: list[int], face_of: dict[int, str], near: float, by_corners: bool = False) -> dict[str, list[int]]:
     """Each wall's pieces of the cut model, before it is meshed: the wall whose face lies within `near` of a point of the piece next
-    to its centre of mass. A piece on no wall, or on two, is left out: `_mesh_part` refuses it once meshed."""
+    to its centre of mass. A piece on no wall, or on two, is left out: `_mesh_part` refuses it once meshed. `by_corners`, a piece whose
+    centre of mass lies in a hole, as that of a thin strip bent over one does, is the wall's that all its corners lie on."""
     found: dict[str, list[int]] = {}
-    points = {}
+    points, corners = {}, {}
     for piece in pieces:
         on, _ = model.getClosestPoint(2, piece, list(model.occ.getCenterOfMass(2, piece)))
         points[piece] = np.asarray(on, dtype=float)
+        if by_corners:
+            corners[piece] = [np.asarray(model.getValue(0, tag, []), dtype=float) for _, tag in model.getBoundary([(2, piece)], recursive=True)]
     model.setCurrent("part-as-drawn")
     try:
         for piece, point in points.items():
             faces = [face for face in face_of if _distance(model, 2, face, point) <= near]
+            if not faces and by_corners:
+                faces = [face for face in face_of if all(_distance(model, 2, face, corner) <= near for corner in corners[piece])]
             if len(faces) == 1:
                 found.setdefault(face_of[faces[0]], []).append(piece)
     finally:

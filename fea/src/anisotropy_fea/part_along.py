@@ -2,7 +2,7 @@
 
 Under a load along its fibres a ply splits along them from a hole's side, and the split sets free the strip behind the hole. A crack
 band can only run where a row of elements lies along it: rings of elements round a hole lie across the split's path, hold it back and
-let the part carry too much. Four things about the rows decide the load (measured on made-up cross-ply plates against an independent
+let the part carry too much. Five things about the rows decide the load (measured on made-up cross-ply plates against an independent
 calculation with the split as a line):
 
 - They run level with the fibres from the hole to the wall's ends, since the split runs that far.
@@ -10,12 +10,12 @@ calculation with the split as a line):
   more. So the row stands across the hole's shoulder, its lower line through the hole and its upper one over it.
 - Its elements are low beside what the split softens over (`SOFTENS_OVER`), or it starts at the stress of one element's middle, late.
 - They are low beside the hole's radius too (`BESIDE_RADIUS`): the stress that starts the split falls away within a small part of it.
-- They are as long as they are high beside the hole, over its top as next to it. Away from it they grow, along the rows and across them:
-  the energy the plies across the load share in the split is charged by the split's length, not theirs (`facet_softening.Splits`).
+- They are twice as long as they are high beside the hole, and away from it they grow, along the rows and across them: the energy the
+  plies across the load share in the split is charged by the split's length, not theirs (`facet_softening.Splits`).
 
-The wall is cut along every second line of the rows and across them where the elements begin to grow, and Gmsh lays each strip between two lines as a grid two elements high (a
-transfinite surface; its counts are even, since Gmsh's quadrilaterals want an even number of edges round a surface). A layup allows
-it when all its plies' fibres lie along or across one direction. Lengths in mm."""
+The wall is cut along every second line of the rows and across them where the elements begin to grow, and Gmsh lays each strip between two
+lines as a grid two elements high (a transfinite surface; its counts are even, since Gmsh's quadrilaterals want an even number of edges
+round a surface). A layup allows it when all its plies' fibres lie along or across one direction. Lengths in mm."""
 
 from __future__ import annotations
 
@@ -25,15 +25,18 @@ from dataclasses import dataclass
 import numpy as np
 
 MIDDLE = 0.975  # the split's row has its middle at this share of the hole's radius: the easiest height lies between 0.97 and 0.985
-SOFTENS_OVER = 0.55  # a row's height, at most, over the length a split of the plies' energies softens over (`split_length`): rows 0.85 of it
-# high start their split 12 % late beside a hole, at the stress of one element's middle, rows 0.57 of it high 2 % late
-BESIDE_RADIUS = 0.07  # and over the hole's radius: the load reads about 1 % more for each hundredth the row is higher beside it
-LEAST_SOFTENS = 0.2  # but it need be no lower than this share of `split_length` however small the hole: the split's start is then spread over five rows
-LEAST_ROW = 0.03  # a row's height over the smallest hole's radius, at least: a lower one's elements over the hole's top would be slivers
+LONGER = 2.0  # beside a tip the elements are this many times as long as they are high
+SOFTENS_OVER = 0.275  # a row's height, at most, over the length a split of the plies' energies softens over (`split_length`), so its elements are
+# 0.55 of it long: those 0.85 of it start their split 12 % late beside a hole, at the stress of one element's middle, those 0.57 of it 2 % late
+BESIDE_RADIUS = 0.035  # and over the hole's radius: the stress that starts the split, and that breaks the fibres beside it, falls away from the
+# edge within a small part of the radius, and a row reads it at its middle. Rows 0.07 of it high read 5 to 8 % high beside a 10 mm hole
+LEAST_SOFTENS = 0.1  # but it need be no lower than this share of `split_length` however small the hole
+CLEAR, TALLEST = 0.8, 2.0  # the line over a hole's top stands clear of it by this share of a row at least, so that the two rows between them are
+# not squeezed flat; a hole so large that they would be more than this many times as high as the others is not laid
 SAME = 1.0  # fibres this many degrees off one direction, or off square to it, lie along or across it
 HARDER = 1.1  # beside a tip, a split begins at this many times its strength in a row that is not its own (`harder`)
-GROWTH, WIDEST = 0.06, 2.5  # away from the holes each row is higher than the one before by this share, up to this many times the first
-LONGEST = 3.0  # and each element along the rows longer by the same share, up to this many times its height
+HIGHER, HIGHEST = 0.1, 5.0  # away from the holes each row is higher than the one before by this share, up to this many times the first
+GROWTH, LONGEST = 0.06, 3.0  # and each element along the rows longer than the one before by this share, up to this many times the first
 
 ODD_STRIP = "the wall's outline leaves a strip between the rows that is not four-sided"
 
@@ -57,6 +60,7 @@ class Rows:
     reach: float
     tips: tuple[Tip, ...] = ()
     places: tuple[tuple[float, float], ...] = ()
+    high: float = 0.0  # the rows' height beside a tip
 
     def long(self, at: float) -> float:
         """The elements' length at a place along the rows."""
@@ -121,6 +125,16 @@ class Tip:
     def middle(self) -> float:
         """The height the split runs at with the least load: the middle of its row."""
         return self.height - self.beyond * (1 - MIDDLE) * self.radius
+
+    def lines(self, high: float) -> tuple[float, float]:
+        """How far past the split's own height the two lines lie that the strip over the tip is laid between: half a row of `high` under it,
+        and a row and a half over it or as much more as clears the tip."""
+        return -0.5 * high, max(1.5 * high, (1 - MIDDLE) * self.radius + CLEAR * high)
+
+    def over(self, high: float) -> tuple[float, float]:
+        """Where along the rows the edge of the hole or notch rises through the line under that strip and falls back through it."""
+        chord = math.sqrt(max(self.radius**2 - (MIDDLE * self.radius + self.lines(high)[0])**2, 0.0))
+        return self.begins - chord, self.ends + chord
 
 
 def _sampled(piece: dict, flat, across: np.ndarray) -> list[tuple[np.ndarray, float]]:
@@ -219,13 +233,15 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
     if not tips:
         return None
     radius = min(tip.radius for tip in tips)
-    high = max(min(size_mm, min(max(BESIDE_RADIUS * radius, LEAST_SOFTENS * softens_mm), SOFTENS_OVER * softens_mm) / finer), LEAST_ROW * radius)
+    high = min(size_mm, min(max(BESIDE_RADIUS * radius, LEAST_SOFTENS * softens_mm), SOFTENS_OVER * softens_mm) / finer)
+    if max(np.ptp(tip.lines(high)) for tip in tips) > 2 * TALLEST * high:
+        raise NotLaid("a hole or a notch is too large for rows as low as the plies' splits ask for")
     fixed = {}  # each height a line must lie at, and whether a tip's row asks for it
     for height in ends + ([] if met is None else list((np.asarray(met) - origin) @ across)):
         fixed[round(float(height), 9)] = False
     for tip in tips:
-        for edge in (-0.5, 1.5):  # the split's own row and the next one out: a strip holds two rows
-            fixed[round(tip.middle + tip.beyond * edge * high, 9)] = True
+        for line in tip.lines(high):
+            fixed[round(tip.middle + tip.beyond * line, 9)] = True
     heights = sorted(fixed)
     if fixed[heights[0]] or fixed[heights[-1]]:
         raise NotLaid("a hole or a notch lies too near the wall's edge")
@@ -235,14 +251,23 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
             continue
         if top - low < high:
             raise NotLaid("two holes or notches, or one and a corner of the wall, ask for rows too near each other")
-        steps = _steps(top - low, 2 * high, fixed[low], fixed[top], max(1.0, min(WIDEST, size_mm / high)))
+        steps = _steps(top - low, 2 * high, fixed[low], fixed[top], max(1.0, min(HIGHEST, size_mm / high)))
         lines += list(low + np.cumsum(steps))
     corners = np.array([p[end] for loop in wall["loops"] for p in loop["pieces"] for end in ("from_mm", "to_mm") if end in p], dtype=float) - origin
-    reach = float(np.abs(corners @ along).max()) + 10 * high
+    long = min(LONGER * high, max(size_mm, high))
+    reach = float(np.abs(corners @ along).max()) + 10 * long
     margin = softens_mm if math.isfinite(softens_mm) else 0.0
-    even = [(tip.spans[0] - max(margin, tip.radius / 4), tip.spans[1] + max(margin, tip.radius / 4)) for tip in tips]
-    places = _lengths(even, high, max(high, min(LONGEST * high, size_mm)), reach)
-    return Rows(wall["id"], origin, along, across, np.array(lines), high, reach, tuple(tips), places)
+    # the elements over a tip lie right over those of the line above it: a whole number of them, even as Gmsh wants, over the tip and beside it
+    low, top = min(tips, key=lambda tip: tip.radius).over(high)
+    if top - low > high:
+        long = (top - low) / max(2, 2 * round((top - low) / (2 * long)))
+    even = []
+    for tip in tips:
+        margin, (low, top) = max(margin, tip.radius / 4), tip.over(high)
+        even.append((low - 2 * long * math.ceil((low - tip.spans[0] + margin) / (2 * long)),
+                     top + 2 * long * math.ceil((tip.spans[1] + margin - top) / (2 * long))))
+    places = _lengths(even, long, max(long, min(LONGEST * long, size_mm)), reach)
+    return Rows(wall["id"], origin, along, across, np.array(lines), long, reach, tuple(tips), places, high)
 
 
 def _lengths(even: list[tuple[float, float]], first: float, most: float, reach: float) -> tuple[tuple[float, float], ...]:
@@ -269,7 +294,7 @@ def _lengths(even: list[tuple[float, float]], first: float, most: float, reach: 
     return tuple(kept)
 
 
-def _steps(gap: float, first: float, from_hole: bool, to_hole: bool, most: float = WIDEST) -> np.ndarray:
+def _steps(gap: float, first: float, from_hole: bool, to_hole: bool, most: float = HIGHEST) -> np.ndarray:
     """Strips that fill a gap between two fixed lines: of the first's height beside a hole's, each higher going away from it."""
     if gap < 1.5 * first:
         return np.array([gap])
@@ -281,7 +306,7 @@ def _steps(gap: float, first: float, from_hole: bool, to_hole: bool, most: float
     else:
         rows = [first]
         while sum(rows) < gap:
-            rows.append(min(rows[-1] * (1 + GROWTH)**2, most * first))
+            rows.append(min(rows[-1] * (1 + HIGHER)**2, most * first))
         rows = np.array(rows if from_hole else rows[::-1])
     return rows * gap / rows.sum()
 
@@ -290,7 +315,7 @@ def beside_a_tip(rows: Rows, at_mm) -> bool:
     """Whether a place of the wall lies beside one of the tips its rows are laid for, within the tip's radius and a few elements of it."""
     offset = np.asarray(at_mm, dtype=float) - rows.origin
     s, t = float(offset @ rows.along), float(offset @ rows.across)
-    return any(abs(t - tip.height) <= tip.radius / 2 + 5 * rows.length
+    return any(abs(t - tip.height) <= tip.radius / 2 + 5 * rows.high
                and max(tip.begins - s, s - tip.ends) <= tip.radius + 5 * rows.length for tip in rows.tips)
 
 
@@ -304,10 +329,11 @@ def harder(rows: Rows, centre_mm: np.ndarray) -> np.ndarray:
     for tip in rows.tips:
         out = tip.beyond * (t - tip.middle)  # how far past the split's own height, on the wall's side
         off = np.maximum(np.maximum(tip.begins - s, s - tip.ends), 0.0)  # and along the rows from the tip
-        near |= (np.abs(out) <= tip.radius / 2 + 3 * rows.length) & (off <= 2 * tip.radius + 3 * rows.length)
+        near |= (np.abs(out) <= tip.radius / 2 + 3 * rows.high) & (off <= 2 * tip.radius + 3 * rows.length)
         edge = np.sqrt(np.maximum(tip.radius**2 - off**2, 0.0)) - MIDDLE * tip.radius  # the hole's edge there, over the split's height
-        over = np.where(edge > -0.5 * rows.length, (edge + 1.5 * rows.length) / 2, 0.5 * rows.length)  # its row's upper line, bent over the hole
-        own |= (out >= -0.5 * rows.length * (1 + 1e-6)) & (out <= over * (1 + 1e-6)) & (off <= 2 * tip.radius + 3 * rows.length)
+        under, top = tip.lines(rows.high)
+        over = (np.maximum(edge, under) + top) / 2  # its row's upper line, bent over the hole
+        own |= (out >= under * (1 + 1e-6)) & (out <= over * (1 + 1e-6)) & (off <= 2 * tip.radius + 3 * rows.length)
     return np.where(near & ~own, HARDER, 1.0)
 
 
@@ -350,7 +376,7 @@ def lay(gmsh, pieces: list[int], rows: Rows, near: float) -> int:
         for curve in under + over:
             a, b = sorted(at(p)[0] for p in ends(curve))
             straight[curve], spans[curve] = model.getType(1, curve) == "Line", (a, b)
-            count[curve] = max(1, round(rows.before(b)) - round(rows.before(a))) if straight[curve] else max(2, round((b - a) / rows.length))
+            count[curve] = max(1, round(rows.before(b) - rows.before(a))) if straight[curve] else max(2, round((b - a) / rows.length))
             count[curve] += count[curve] % 2
         strips.append((piece, under, over, sides, corners))
     for _ in range(4 * len(strips) + 10):
