@@ -2,11 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EXAMPLE_REPAIR, type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve } from "../lib/repair";
-import { readRepairAsk, repairAnswer, type RepairHeld } from "../lib/repair-chat";
+import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve } from "../lib/repair";
+import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
 import { factorLine, NO_FACTOR, saidFactor } from "../lib/repair-safety";
+import { repairCompareView } from "../lib/repair-compare";
+import { readRepairSuggestion, repairSuggestionLines } from "../lib/repair-suggestion";
+import { repairSearchLines, type RepairSearch } from "../lib/design-search";
 
 const read = <T>(name: string): T => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf8")) as T;
 const report = read<RepairAnswer>("example-answer").report;
@@ -76,4 +79,25 @@ test("a card that says when the adhesive yields says the factor under it", () =>
 test("a sweep to a load with a factor beside it asks for the load with the factor in it, and picks nothing", () => {
   const ask = readRepairAsk("What is the smallest step length that stays elastic at 230 N/mm with a safety factor of 2?");
   assert.ok(ask.route === "repair-sweep" && ask.sweep === null && /already in it/.test(ask.problem ?? ""));
+});
+
+test("a run's one line ends with the factor's line, and a bond that never let go says it under its largest load", () => {
+  for (const card of [bondWords(FOLLOWED.bond!).card, pliesWords(CARRIED.plies!).card]) {
+    assert.ok(card.endsWith(` ${NOT_STRENGTH_SHORT}`), card);
+    assert.doesNotMatch(cardAlone(card), /strength|factor/);
+  }
+  const open = bondWords({ ...FOLLOWED.bond!, let_go: null, ended: "stalled" });
+  for (const words of [open.card, open.short]) assert.ok(words.endsWith(NO_FACTOR), words);
+});
+
+test("a sweep, a change to try and a search say which factor their loads count: none, or that the one stated is not counted", () => {
+  const sweep = read<RepairSweepAnswer>("example-sweep");
+  assert.equal(repairCompareView(sweep).rest.filter((line) => line === NO_FACTOR).length, 1);
+  const planned = repairCompareView(sweep, false, 2);
+  assert.equal(planned.rest[0], `The factor of safety of 2 is not counted: the pick is held to ${sweep.target} N/mm itself.`);
+  assert.ok(!planned.rest.includes(NO_FACTOR));
+  const suggestion = readRepairSuggestion(read("example-suggestion"));
+  assert.deepEqual([repairSuggestionLines(suggestion).factor, repairSuggestionLines(suggestion, 2).factor], [NO_FACTOR, factorLine(2)]);
+  const none = { state: "none", reason: "None.", best: [], worked: 3, rounds: 1, units: suggestion.units } as unknown as RepairSearch;
+  assert.deepEqual([repairSearchLines(none).factor, repairSearchLines(none, "named").factor], [NO_FACTOR, factorLine("named")]);
 });

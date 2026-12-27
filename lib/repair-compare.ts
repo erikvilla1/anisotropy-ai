@@ -1,7 +1,7 @@
 /** A stepped patch's sweep as the conversation shows it (ADR-0136 amendment 11): the answer in words, the graph over the values worked and a
  * row for each that matters. Every number, the pick and the place the length stops mattering are the engine's (ADR-0001). Pure, so
  * `tests/repair-compare.test.ts` holds it. */
-import { NO_FACTOR } from "./repair-safety";
+import { pickFactorLine, type SaidFactor } from "./repair-safety";
 import { cap, runsWords, withUnit, type CompareView } from "./compare-view";
 import { sweepHeading, sweepTable, type RepairSweepAnswer, type SweepRow } from "./repair-chat";
 import { shown, unitText } from "./repair";
@@ -13,7 +13,7 @@ const ROWS = 8;
 /** What the page offers after an answer. */
 export const STEPS_ASK = "How long should each step be?";
 
-export function repairCompareView(a: RepairSweepAnswer, assumed = false): CompareView & { all: boolean } {
+export function repairCompareView(a: RepairSweepAnswer, assumed = false, factor?: SaidFactor): CompareView & { all: boolean } {
   const name = NAMES[a.quantity.name], steps = a.quantity.name === "steps", unit = steps ? "" : unitText(a.quantity.unit);
   const force = unitText(a.units.force), stress = unitText(a.units.stress);
   const worked = a.rows.filter((r) => r.refused === null);
@@ -30,8 +30,9 @@ export function repairCompareView(a: RepairSweepAnswer, assumed = false): Compar
   const flatLine = (line: string) => a.flat_from !== null && / stays within /.test(line);
   const answered = a.target === null && runs ? a.answer.filter((line) => !flatLine(line)) : a.answer;
   const second = (a.target === null ? its : null) ?? answered[0] ?? null;
-  const rest = [...answered.filter((line) => line !== second), ...(a.check?.words ?? []),
-    ...a.words.slice(1).filter((line) => !a.answer.includes(line)), ...a.cautions, ...(worked.some((r) => typeof r.elastic_limit_load === "number") ? [NO_FACTOR] : [])];
+  const factored = pickFactorLine(factor, a.target !== null ? `${shown(a.target)} ${force}` : null), gives = worked.some((r) => typeof r.elastic_limit_load === "number");
+  const rest = [...(factor !== undefined ? [factored] : []), ...answered.filter((line) => line !== second), ...(a.check?.words ?? []),
+    ...a.words.slice(1).filter((line) => !a.answer.includes(line)), ...a.cautions, ...(gives && factor === undefined ? [factored] : [])];
   const asked = a.sweep as { start?: number | null; values?: number[] | null };
   if (!steps && a.target === null && (asked.start ?? null) === null && !asked.values?.length)
     rest.push(`You named no values, so these run from a fifth of yours to twice it. Name others and they are worked the same way.`);

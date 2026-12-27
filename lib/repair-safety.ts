@@ -45,6 +45,14 @@ export function factorLine(factor: SaidFactor, judged?: string | null): string {
     : `The factor of safety of ${print(factor)} is not counted: these are the loads the repair reaches, not the loads it allows.`;
 }
 
+/** A sentence that ends with `NO_FACTOR`, for a message that states a factor: what became of that one in its place. */
+export const withFactorSaid = (sentence: string, factor: SaidFactor): string => sentence.split(NO_FACTOR).join(factorLine(factor));
+
+/** The line under a sweep, or a change picked, for the message it was asked with: the pick is held to the load itself, so a factor is not in it. */
+export function pickFactorLine(factor: SaidFactor, target?: string | null): string {
+  return typeof factor === "number" && target ? `The factor of safety of ${print(factor)} is not counted: the pick is held to ${target} itself.` : factorLine(factor);
+}
+
 /** An answer's lines with one line on the factor: first where the message states one, in place of each `NO_FACTOR`; else `NO_FACTOR` once, last. */
 export function withFactorLine(lines: readonly string[], factor: SaidFactor, judged?: string | null): string[] {
   const without = (line: string) => line.split(NO_FACTOR).join("").replace(/ {2,}/g, " ").trim();

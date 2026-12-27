@@ -7,6 +7,7 @@ import { answersGiven, kindReports, kindViews, readyToAnswer, refusalLines, repa
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, pliesProgress, pliesWords, sliceWords, type RepairPliesJob } from "@/lib/repair";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { planCount } from "@/lib/plan-steps";
+import { saidFactor, withFactorSaid, type SaidFactor } from "@/lib/repair-safety";
 import { beforeSaid, isCard, questionAnswered, repairWorked, type RepairCardAnswer } from "@/lib/repair-card";
 import { formOf } from "@/lib/joint-card";
 import type { RepairSaid, RepairTopic } from "@/lib/repair-chat";
@@ -175,7 +176,7 @@ export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, o
       agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
       waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
       onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain} onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
-      {stage === "approved" ? <RepairPlanRuns runs={runs} plies={flow.plies ?? null} /> : null}
+      {stage === "approved" ? <RepairPlanRuns runs={runs} plies={flow.plies ?? null} factor={saidFactor(plan.ask)} /> : null}
       {plan.steps.filter((s) => s.tool === "answer").map((s) => {
         const answer = flow.answers[s.n];
         return answer && answer.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={answer} /> : null;
@@ -219,7 +220,7 @@ export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...
   const gaps: { heading: string; more: string[] }[] = [...wrong.map((a) => ({ heading: a.heading ?? "", more: a.more })), ...failed.map((v) => ({ heading: v.line, more: v.note ? [v.note] : [] }))];
   return (
     <>
-      {runs.sweep ? <div className="plan-run" data-testid="plan-run-sweep"><Sweep sweep={runs.sweep} /></div> : null}
+      {runs.sweep ? <div className="plan-run" data-testid="plan-run-sweep"><Sweep sweep={runs.sweep} factor={saidFactor(plan.ask)} /></div> : null}
       {waits && problem && !working && (stale || !answer) ? <p className="chat-problem" role="alert" data-testid="repair-not-worked">{problem}</p>
         : waits ? <Doing what="repair" done={read} now={given.some((a) => a.state === "running") && !working ? "Finding why" : "Working it by hand"} /> : (
         <>
@@ -229,8 +230,8 @@ export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...
           {gaps.map((g, k): ReactNode => <div key={k} className="ac-gap" data-testid="repair-gap"><p><strong>{keepUnits(g.heading)}</strong></p>{g.more.map((line) => <p key={line}>{keepUnits(line)}</p>)}</div>)}
         </>
       )}
-      {runs.solve ? <SliceCard solve={runs.solve} check={runs.check} worked={worked ?? (answer && !stale ? repairWorked(answer) : null)} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} /> : null}
-      {runs.bond || plies?.state === "done" ? <RepairPlanRuns runs={{ ...runs, sweep: null, solve: null }} plies={plies} /> : null}
+      {runs.solve ? <SliceCard solve={runs.solve} factor={saidFactor(plan.ask)} check={runs.check} worked={worked ?? (answer && !stale ? repairWorked(answer) : null)} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} /> : null}
+      {runs.bond || plies?.state === "done" ? <RepairPlanRuns runs={{ ...runs, sweep: null, solve: null }} plies={plies} factor={saidFactor(plan.ask)} /> : null}
       {tools.has("plies") && plies && plies.state !== "done" && plies.state !== "stopped" && plies.state !== "refused" ? <Doing what="repair" done={[]} now={pliesProgress(plies)} /> : null}
       {waits ? null : <NotAnswered parts={plan.unread} />}
     </>
@@ -246,14 +247,14 @@ export function Explained({ prose, question }: { prose: NonNullable<PlanAnswer["
 /** What a repair plan's runs gave, each as the page shows its own: the sweep with its pick, the solved slice (after the pick, what it
  * says of the pick at the load the sweep named, which may be no), the bond followed until it lets go, and the repair carried until it
  * cannot hold the load once that run is done. */
-function RepairPlanRuns({ runs, plies }: { runs: RepairRuns; plies: RepairPliesJob | null }) {
+function RepairPlanRuns({ runs, plies, factor }: { runs: RepairRuns; plies: RepairPliesJob | null; factor?: SaidFactor }) {
   const { sweep, solve, check, bond } = runs;
   const slice = solve ? sliceWords(solve.report) : null;
   const followed = bond ? bondWords(bond.report) : null;
   const carried = plies?.state === "done" && plies.report ? pliesWords(plies.report) : null;
   return (
     <>
-      {sweep ? <div className="plan-run" data-testid="plan-run-sweep"><Sweep sweep={sweep} /></div> : null}
+      {sweep ? <div className="plan-run" data-testid="plan-run-sweep"><Sweep sweep={sweep} factor={factor} /></div> : null}
       {solve && slice ? (
         <div className="plan-run" data-testid="plan-run-solve">
           <h4>{slice.first ? slice.first.replace(/\.$/, "") : "The slice is solved"}</h4>
@@ -267,7 +268,7 @@ function RepairPlanRuns({ runs, plies }: { runs: RepairRuns; plies: RepairPliesJ
             <p>{slice.peel}</p>
             <p>{slice.ply}</p>
           </details>
-          <p className="chat-note">{NOT_THE_STRENGTH}</p>
+          <p className="chat-note">{withFactorSaid(NOT_THE_STRENGTH, factor)}</p>
         </div>
       ) : null}
       {bond && followed ? (
@@ -275,7 +276,7 @@ function RepairPlanRuns({ runs, plies }: { runs: RepairRuns; plies: RepairPliesJ
           <h4>{followed.headline}</h4>
           <p>{followed.softens}</p>
           {followed.extent ? <p>{followed.extent}</p> : <p>{followed.short}</p>}
-          {bond.report.let_go ? <p className="chat-note">{LET_GO_IS_NOT_THE_STRENGTH}</p> : null}
+          {bond.report.let_go ? <p className="chat-note">{withFactorSaid(LET_GO_IS_NOT_THE_STRENGTH, factor)}</p> : null}
         </div>
       ) : null}
       {carried ? (
@@ -288,7 +289,7 @@ function RepairPlanRuns({ runs, plies }: { runs: RepairRuns; plies: RepairPliesJ
             {carried.gives ? <p>{carried.gives}</p> : null}
             <p>{carried.mesh}</p>
           </details>
-          <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
+          <p className="chat-note">{withFactorSaid(CARRIES_IS_NOT_THE_STRENGTH, factor)}</p>
         </div>
       ) : null}
     </>

@@ -135,6 +135,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const marks = useModelMarks<RepairMark, RepairSubject, RepairPart>();
   const { picked, pick, hover } = marks;
   const fresh = solveStale ? null : slice;
+  const verdict = repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried });
   const larger = useMemo(() => repairFrame(report, views, answer.repair), [report, views, answer.repair]);
   const frame = useMemo(() => (thick ? { ...larger, k: 1 } : larger), [larger, thick]);
   const values = useMemo(() => bondValues(report, views, fresh), [report, views, fresh]);
@@ -286,7 +287,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
         <section className="band-answer" data-testid="repair-answer">
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last repair that could be worked.</p> : null}
           <AnswerBasis lines={basis} />
-          <CardVerdictLine stale={stale || solveFollows} verdict={repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried })} />
+          <CardVerdictLine stale={stale || solveFollows} verdict={verdict} />
           <dl className="band-rows" data-testid="repair-rows">{rows.map((r) => (
             <div key={r.is}><dt>{r.is}</dt><dd>{r.part && model ? (
               <button type="button" className="band-link" title="Show it on the model" onClick={() => { if (r.shows) setAsked(r.shows); setCut(0); pick({ part: r.part! }); }}>{r.value}</button>
@@ -321,7 +322,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
             ) : null}
             {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}
           </div>
-          {report.lap.answer?.elastic_limit_load !== undefined ? <p className="band-note" data-testid="repair-not-strength">{NOT_THE_STRENGTH}</p> : null}
+          {report.lap.answer?.elastic_limit_load !== undefined || verdict.value !== null ? <p className="band-note" data-testid="repair-not-strength">{NOT_THE_STRENGTH}</p> : null}
         </section>
       </Slot>
       <Slot name="chart">

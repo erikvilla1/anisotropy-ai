@@ -2,7 +2,8 @@
 
 import { sweepHeading, sweepTable, type RepairSweepAnswer } from "@/lib/repair-chat";
 import { repairCompareView } from "@/lib/repair-compare";
-import { NO_FACTOR } from "@/lib/repair-safety";
+import { shown, unitText } from "@/lib/repair";
+import { pickFactorLine, type SaidFactor } from "@/lib/repair-safety";
 import { keepUnits } from "@/lib/number-format";
 import { OldAnswer } from "./talk-parts";
 import { CompareCard } from "./compare-card";
@@ -53,11 +54,11 @@ function SweepTable({ sweep }: { sweep: RepairSweepAnswer }) {
 /** A sweep of the repair (ADR-0136): the answer first, in a sentence or two, the pick's check when its slice was solved, the cautions,
  * and the values with what could not be worked folded under them. The chat's sweep offers its pick (`worked`); a plan's sweep has its
  * pick taken by the plan's own step (ADR-0144, step 5), so it offers nothing. In the conversation it is a comparison's card, with its
- * graph (amendment 11). */
-export function Sweep({ sweep, worked, assumed = false }: { sweep: RepairSweepAnswer; worked?: Worked; assumed?: boolean }) {
+ * graph (amendment 11). `factor` is the factor of safety its message states (amendment 14). */
+export function Sweep({ sweep, worked, assumed = false, factor }: { sweep: RepairSweepAnswer; worked?: Worked; assumed?: boolean; factor?: SaidFactor }) {
   const talk = useTalkView();
   if (talk) {
-    const view = repairCompareView(sweep, assumed), old = worked?.stale && worked.onAgain && worked.outcome !== "applied";
+    const view = repairCompareView(sweep, assumed, factor), old = worked?.stale && worked.onAgain && worked.outcome !== "applied";
     return <CompareCard testId="repair-compare" view={view} old={old ? <OldAnswer what="repair" onAgain={worked.onAgain!} /> : undefined}
       actions={sweep.pick !== null && worked && !old ? <Outcome {...worked} pick /> : undefined}
       folds={view.all ? [] : [{ title: `All ${sweep.rows.length} values`, body: <SweepTable sweep={sweep} /> }]} />;
@@ -69,7 +70,7 @@ export function Sweep({ sweep, worked, assumed = false }: { sweep: RepairSweepAn
       {sweep.answer.map((line) => <p key={line} data-testid="repair-sweep-words">{keepUnits(line)}</p>)}
       {sweep.check ? <p data-testid="repair-sweep-check" data-holds={sweep.check.close ? "close" : sweep.check.holds === null ? "unchecked" : String(sweep.check.holds)}>{keepUnits(sweep.check.words.join(" "))}</p> : null}
       {sweep.cautions.map((line) => <p key={line} className="chat-note" data-testid="repair-sweep-caution">{keepUnits(line)}</p>)}
-      <p className="chat-note" data-testid="repair-sweep-factor">{NO_FACTOR}</p>
+      <p className="chat-note" data-testid="repair-sweep-factor">{keepUnits(pickFactorLine(factor, sweep.target !== null ? `${shown(sweep.target)} ${unitText(sweep.units.force)}` : null))}</p>
       <details className="chat-details" open={sweep.answer.length === 0 ? true : undefined}>
         <summary>Details: the {sweep.rows.length} values</summary>
         {rest.map((line) => <p key={line} className="chat-note" data-testid="repair-sweep-rest">{keepUnits(line)}</p>)}

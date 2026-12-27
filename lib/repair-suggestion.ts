@@ -6,6 +6,7 @@
 import { shown, unitText } from "./wing";
 import type { RepairChangePreview, RepairSummary } from "./repair-chat";
 import type { RepairDescription } from "./repair";
+import { factorLine, type SaidFactor } from "./repair-safety";
 
 export type RepairSuggested = {
   rule: string; title: string; why: string; change: Record<string, unknown>; words: string; repair: RepairDescription; after: RepairSummary;
@@ -46,20 +47,22 @@ const BASIS: Record<NonNullable<RepairSuggestion["basis"]>, string> = {
   largest: "Of the changes tried, the one that raises the first limit most.",
 };
 
-export type RepairSuggestionLines = { heading: string; line: string | null; basis: string | null; why: string | null; details: string[] };
+export type RepairSuggestionLines = { heading: string; line: string | null; basis: string | null; why: string | null;
+  /** which factor of safety the loads count, or that they count none (ADR-0136 amendment 14); null where no load is given */
+  factor: string | null; details: string[] };
 
 /** The answer in the chat's words: the change as the heading, the first limit before and after in one bold line, why this change and the
  * basis of the pick, and under Details the others tried, each with its limit or the reason it was refused. */
-export function repairSuggestionLines(answer: RepairSuggestion): RepairSuggestionLines {
+export function repairSuggestionLines(answer: RepairSuggestion, factor?: SaidFactor): RepairSuggestionLines {
   const load = unitText(answer.units.force);
   const limit = (s: RepairSummary | undefined) => (s && s.elastic_limit_load !== null ? `${shown(s.elastic_limit_load)} ${load}` : "–");
   const tried = answer.tried.map((t) => (t.state === "refused" ? `${t.title}: not offered. ${t.reason ?? ""}`.trim() : `${t.title}: first limit ${limit(t.after)}.`));
   const timing = "Each change worked by hand on a copy; the adhesive's elastic limit is the measure. Solve the slice or follow the bond once applied to confirm it.";
   if (answer.state !== "found" || !answer.suggestion) {
-    return { heading: "No change to suggest", line: null, basis: answer.reason, why: null, details: tried.length ? [...tried, timing] : [] };
+    return { heading: "No change to suggest", line: null, basis: answer.reason, why: null, factor: factorLine(factor), details: tried.length ? [...tried, timing] : [] };
   }
   const picked = answer.suggestion;
   const stated = answer.before.load !== null ? ` · load ${shown(answer.before.load)} ${load}` : "";
   return { heading: picked.title, line: `First limit by hand ${limit(answer.before)} → ${limit(picked.after)}${stated}`,
-           basis: answer.basis ? BASIS[answer.basis] : null, why: picked.why, details: [...tried, timing] };
+           basis: answer.basis ? BASIS[answer.basis] : null, why: picked.why, factor: factorLine(factor), details: [...tried, timing] };
 }

@@ -16,6 +16,7 @@ import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
 } from "@/lib/repair-chat";
+import { saidFactor, withFactorSaid, type SaidFactor } from "@/lib/repair-safety";
 import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
 import { formOf, formSaid } from "@/lib/joint-card";
 import { showModel, showsChat } from "@/lib/work-view";
@@ -739,9 +740,9 @@ function Answer({ entry, talk, stale, current, onAgain, onApply, onDismiss, onUn
     if (talk && said.kind === "sweep" && !entry.sweep) return entry.problem ? <div className="ac-gap" role="alert" data-testid="repair-gap"><p><strong>{keepUnits(entry.problem)}</strong></p></div>
       : <Doing what="repair" done={[]} now="Working it by hand at each value" />;
     if (entry.problem) return <><h4>{said.kind === "sweep" ? "Not swept" : "Not previewed"}</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
-    if (entry.preview) return <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
+    if (entry.preview) return <Preview preview={entry.preview} factor={saidFactor(entry.message)} outcome={entry.outcome} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
     if (entry.sweep) {
-      return <Sweep sweep={entry.sweep} assumed={said.data.assumed === true} worked={{ onAgain, outcome: entry.outcome, stale, current, onApply: () => onApply(entry.sweep?.picked), onDismiss, onUndo }} />;
+      return <Sweep sweep={entry.sweep} factor={saidFactor(entry.message)} assumed={said.data.assumed === true} worked={{ onAgain, outcome: entry.outcome, stale, current, onApply: () => onApply(entry.sweep?.picked), onDismiss, onUndo }} />;
     }
     const loaded = said.kind === "sweep" && !!(said.data.sweep as { load?: number } | undefined)?.load;
     return (
@@ -807,14 +808,14 @@ function Solved({ entry, talk }: { entry: Said; talk: boolean }) {
   if (!entry.solved || solving) return <><h4>{entry.said.heading}</h4><p className="chat-typing">{entry.said.lines[0]}</p></>;
   if (solveProblem) return <><h4>Not solved</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{solveProblem}</p></>;
   if (!solve || solveStale) return <><h4>The repair changed since</h4><p>Solve the slice again for the repair as it stands.</p></>;
-  if (talk) return <SliceCard solve={solve} worked={answer && !stale ? repairWorked(answer) : null} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} />;
+  if (talk) return <SliceCard solve={solve} factor={saidFactor(entry.message)} worked={answer && !stale ? repairWorked(answer) : null} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} />;
   const words = sliceWords(solve.report);
   return (
     <div data-testid="repair-chat-solved">
       <h4>{words.first ? keepUnits(words.first.replace(/\.$/, "")) : "The slice is solved"}</h4>
       <p>{keepUnits(words.shear)}</p>
       <p>{keepUnits(words.peel)}</p>
-      <p className="chat-note">{NOT_THE_STRENGTH}</p>
+      <p className="chat-note">{withFactorSaid(NOT_THE_STRENGTH, saidFactor(entry.message))}</p>
     </div>
   );
 }
@@ -832,7 +833,7 @@ function Followed({ entry }: { entry: Said }) {
       <h4>{keepUnits(words.headline)}</h4>
       <p>{keepUnits(words.softens)}</p>
       {words.extent ? <p>{keepUnits(words.extent)}</p> : <p>{keepUnits(words.short)}</p>}
-      {bond.report.let_go ? <p className="chat-note">{LET_GO_IS_NOT_THE_STRENGTH}</p> : null}
+      {bond.report.let_go ? <p className="chat-note">{withFactorSaid(LET_GO_IS_NOT_THE_STRENGTH, saidFactor(entry.message))}</p> : null}
     </div>
   );
 }
@@ -854,7 +855,7 @@ function Carried({ entry }: { entry: Said }) {
       <p>{keepUnits(words.softens)}</p>
       {words.gives ? <p>{keepUnits(words.gives)}</p> : null}
       {words.unsettled ? <p data-testid="repair-chat-unsettled">{keepUnits(words.unsettled)}</p> : null}
-      <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
+      <p className="chat-note">{withFactorSaid(CARRIES_IS_NOT_THE_STRENGTH, saidFactor(entry.message))}</p>
     </div>
   );
 }
@@ -865,14 +866,15 @@ function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entr
   if (entry.problem) return <><h4>No suggestion right now</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
   if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
     {entry.waiting ? <p className="chat-typing">Working each change on a copy of the repair…</p> : null}</>;
-  const lines = repairSuggestionLines(entry.suggestion);
+  const lines = repairSuggestionLines(entry.suggestion, saidFactor(entry.message));
   return (
     <div className="chat-suggestion" data-testid="repair-suggestion" data-state={entry.suggestion.state}>
       <h4 data-testid="repair-chat-heading">{keepUnits(lines.heading)}</h4>
       {lines.line ? <p><strong data-testid="repair-suggestion-limits">{keepUnits(lines.line)}</strong></p> : null}
       {lines.basis ? <p className="chat-note" data-testid="repair-suggestion-basis">{keepUnits(lines.basis)}</p> : null}
       {lines.why ? <p>{keepUnits(lines.why)}</p> : null}
-      {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+      {lines.factor ? <p className="chat-note" data-testid="repair-suggestion-factor">{keepUnits(lines.factor)}</p> : null}
+      {entry.preview ? <Preview preview={entry.preview} factor={saidFactor(entry.message)} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
       {lines.details.length ? (
         <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{keepUnits(d)}</p>)}</details>
       ) : null}
@@ -889,11 +891,12 @@ function Searched({ entry, stale, current, onApply, onDismiss, onUndo, onPick }:
   if (entry.waiting || !entry.search) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
     {entry.waiting ? <p className="chat-typing">Working repairs by hand on copies of the repair…</p> : null}</>;
   const search = entry.search;
-  const lines = repairSearchLines(search);
+  const lines = repairSearchLines(search, saidFactor(entry.message));
   return (
     <div className="chat-suggestion" data-testid="repair-search" data-state={search.state}>
       <h4 data-testid="repair-chat-heading">{keepUnits(lines.heading)}</h4>
       {lines.basis ? <p className="chat-note" data-testid="repair-search-basis">{keepUnits(lines.basis)}</p> : null}
+      <p className="chat-note" data-testid="repair-search-factor">{keepUnits(lines.factor)}</p>
       {lines.rows.length ? (
         <ol className="chat-options" data-testid="repair-search-designs">{lines.rows.map((r) => (
           <li key={r.rank} data-picked={r.rank === entry.picked ? "true" : undefined}>
@@ -906,13 +909,13 @@ function Searched({ entry, stale, current, onApply, onDismiss, onUndo, onPick }:
           </li>
         ))}</ol>
       ) : null}
-      {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+      {entry.preview ? <Preview preview={entry.preview} factor={saidFactor(entry.message)} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
       <p className="chat-note" data-testid="repair-search-note">{keepUnits(lines.note)}</p>
     </div>
   );
 }
 
-function Preview({ preview, outcome, stale, current, onApply, onDismiss, onUndo }: { preview: RepairChangePreview } & Worked) {
+function Preview({ preview, factor, outcome, stale, current, onApply, onDismiss, onUndo }: { preview: RepairChangePreview; factor?: SaidFactor } & Worked) {
   const rows = previewRows(preview);
   return (
     <div data-testid="repair-preview">
@@ -928,7 +931,7 @@ function Preview({ preview, outcome, stale, current, onApply, onDismiss, onUndo 
         </table>
       </div>
       {previewPlace(preview) ? <p data-testid="repair-preview-place">{previewPlace(preview)}</p> : null}
-      {preview.after.elastic_limit_load !== null ? <p className="chat-note">{NOT_THE_STRENGTH}</p> : null}
+      {preview.after.elastic_limit_load !== null ? <p className="chat-note">{keepUnits(withFactorSaid(NOT_THE_STRENGTH, factor))}</p> : null}
       <Outcome outcome={outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} />
     </div>
   );

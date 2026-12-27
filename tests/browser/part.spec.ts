@@ -1124,7 +1124,7 @@ test("a repair on a wall: planned, approved, its stages ticking, its answer shor
   await expect(answer.getByTestId("part-repair-loads")).toHaveText("The load there is 26.25 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.");
   await expect(answer.getByTestId("part-repair-line")).toHaveText("A flush repair: 4 steps of 12.5 mm, 100 mm across, cut from side A (the outer side).");
   await expect(answer.getByTestId("part-repair-direction")).toHaveText("The load is tension, at −0.7105° from the lower skin's 0° direction (along y); the repair's plies are turned to it.");
-  await expect(answer.getByTestId("part-repair-basis")).toHaveText("The part is not solved again with the repair in it. The load across and the wall's bending at the repair are not in the repair's slice, and the wall is taken flat there. By hand, elastic. Not the repair's strength: the adhesive yields before it fails.");
+  await expect(answer.getByTestId("part-repair-basis")).toHaveText("The part is not solved again with the repair in it. The load across and the wall's bending at the repair are not in the repair's slice, and the wall is taken flat there. By hand, elastic. Not the repair's strength: the adhesive yields before it fails. No factor of safety is applied.");
   await expect(step.getByTestId("plan-step-note")).toHaveCount(0); // said once, as the answer under the steps
   await expect(page.getByTestId("project-status")).toHaveText("Repair worked by hand. Open it in the repair page to solve its slice, or tell the assistant what to change.");
 
@@ -1136,7 +1136,7 @@ test("a repair on a wall: planned, approved, its stages ticking, its answer shor
   await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "holds");
   await expect(page.getByTestId("part-repair-card-row")).toHaveText(["Load at the repair26.25 N/mm, tension, −0.7105° from the 0° direction",
     "Elastic limit load228.9 N/mm, by hand", "RepairFlush, 4 × 12.5 mm, 100 mm across", "SiteW2 (Lower skin), 2.543 mm from the point given"]);
-  await expect(page.getByTestId("part-repair-card-note")).toHaveText("Not the repair's strength: the adhesive yields before it fails.");
+  await expect(page.getByTestId("part-repair-card-note")).toHaveText("Not the repair's strength: the adhesive yields before it fails. No factor of safety is applied.");
   await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("part-repair-site-table").locator("tbody tr")).toHaveText([
     "WallW2 (Lower skin)", "Asked at(200, 250, −10) mm", "Site on the wall(200.1, 250, −12.54) mm, 2.543 mm from the point given",
