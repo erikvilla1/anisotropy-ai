@@ -268,6 +268,10 @@ Built as decided, with these additions and differences.
 - *Sweeps.* A sweep to a load with a factor holds its pick, and the slice that checks the pick, to the load named times the factor. In a planned sweep the factor is read from the sentence in code (`safety_words.py`), never by the model. The page and the API read the same list of phrases (`tests/fixtures/repair/factor-phrases.json`).
 - *Which factor.* The question's own, else the last one stated in the talk. A question answered again after a later message stated another factor, or none, goes by the later one. Every other factor stated is named as not in the load. One stated twice is counted once, and the line says so.
 - *A factor or a margin not surely read* (a range, two factors in one sentence, a second number after a semicolon, a percentage, "a design factor", a knock-down) is asked about: "Which factor of safety?", with no load, no Yes and no No. A sweep waits for it the same way. The question before is then answered with the reply: "2" gives the factor, and a bare number after a factor already counted ("make it 4") is asked about, where "yes" counts it, "no" keeps the one before and "no, 2.5" gives another. A sentence that settles it, "Count a factor of safety of 2 and no other.", ends the question.
+- *A number beside a factor that nothing read* is asked about as a factor not surely read is, and the question quotes it: "Use a factor of safety of 2. For the bond 3." and "2 in heat, 3 cold". Every number of the message is looked at, whoever wrote it and however small, and one that a size, a load, a ply, a date or another reader took is left out. One rule holds this on the page (`lib/numbers-left.ts`) and in the API (`numbers_left.py`). It is strict: it would rather ask once too often than count one factor of two.
+- *A number that a carried-out change took* no longer makes the page ask: once "make the step 12 mm and the bond line 0.2" is applied, a factor stated later is counted. A number that stands twice in its message is never taken as used.
+- *A question beside such a number* is asked about whole. A change held in the same message is not made, and the page says so: "Not made yet: “…”. Send it as its own message."
+- *No load is judged while a factor is not read*, in any question, the peel's and the plies' too.
 - *The line* that names the factor counted ends "No other factor is counted.", so a factor the reader does not see is still told to be out.
 - *What makes a number a load.* A load's unit, or the word load beside it, and never in a sentence that speaks of a factor unless a unit says so. Any other bare number is asked about or named as not read as a load. One exception: "is it still elastic at 200?", and a sweep to a bare number, are taken at that number in the repair's own unit, which the answer names, as long as no factor has been spoken of and the number is above 20. At 20 or less it may be a factor, and it is not taken.
 - *Units.* A load per width written with other units is converted ("2 kN/cm" is 200 N/mm); a whole force, a pressure or a number with no such unit ("2 kN", "2 kN/m2", "2k") is asked about, and no unit is dropped.
@@ -282,7 +286,7 @@ Built as decided, with these additions and differences.
 - If the engine cannot be reached, the answer keeps the line that the factor is not counted.
 
 **Limits.** Each was tried on the example repair.
-- *Two sentences that state two factors.* "Use a factor of safety of 2. For the bond 3." counts 2, with "No other factor is counted.": 582 N/mm allowed, where 3 allows 388. With a semicolon in place of the full stop it asks. **On the unsafe side for the bond; open.**
+- *A multiple of the load beside a factor.* "At 100 N/mm times 3 with a factor of safety of 2" asks which factor counts, though both are plain; "at 3 times 100 N/mm with a factor of safety of 2" is judged at 600 N/mm. "What fails first at twice 300 N/mm with a factor of safety of 2?" asks too.
 - *Reserve, RF and MS.* "A reserve of 1.5", "an RF of 1.5" and "an MS of 0.5" are not read as factors. Most such questions get the load without them, and the answer says "No factor of safety is applied." **Open.**
 - "1.5 for A and B each" counts 1.5 once. "The load already includes 1.5" beside a factor of 1.5 counts it, and the line says which load it is over.
 - "Set the load for a factor of safety of 2" asks "To what value?" and sets nothing.
@@ -292,7 +296,7 @@ Built as decided, with these additions and differences.
 - The labels on the drawings and the first ply's tooltip show a load with no line about the factor. A factor said on another page of the same conversation counts.
 - In a plan only the load is held to the rule: a factor's figure given as a step's length or a bond line is not caught, and a factor said in an earlier message is not known there.
 
-**Evidence.** `engine/tests/test_safety_factor.py`, `engine/tests/test_repair_changes.py`, `api/tests/test_safety_words.py`, `api/tests/test_repairs_api.py`, `api/tests/test_planner_kinds.py`, `tests/repair-safety.test.ts`, the question bank `tests/assistant-questions/repair.json` with the engine's own answers in `tests/fixtures/repair/example-safety.json`, and the browser specs of the repair, its answers and the plans.
+**Evidence.** `engine/tests/test_safety_factor.py`, `engine/tests/test_repair_changes.py`, `api/tests/test_safety_words.py`, `tests/numbers-left.test.ts`, `api/tests/test_repairs_api.py`, `api/tests/test_planner_kinds.py`, `tests/repair-safety.test.ts`, the question bank `tests/assistant-questions/repair.json` with the engine's own answers in `tests/fixtures/repair/example-safety.json`, and the browser specs of the repair, its answers and the plans.
 
 ## Amendment 15, 2026-12-27 (a question at a load is answered at that load, or the answer says it is not; not yet confirmed by the founder)
 
@@ -306,7 +310,8 @@ Built as decided, with these additions and differences.
 - *A value at the load stated* (a stress, the patch's load, the whole analysis) keeps its number, and the heading or the first line says "Worked at 100 N/mm, not at 200 N/mm", with a tap that sets the load.
 - *A solve, a sweep to no load of its own, a change to try and a search* work at the load stated, and say so where another is asked for or was said before.
 - *One load at a time.* Two loads or two multiples in one question are named back and asked about, and neither is judged. A multiple not read as one number ("twice or more the load") is asked for.
-- *A push.* A load below zero, or called a push, is judged only by a slice solved under a push, and a pull only by a pull's; the runs to failure follow a pull alone. An answer at a push says that buckling was not checked.
+- *A multiple and a number beside the load.* A multiple is read before or behind the load, in figures or in words, and in the sentence after it ("The load must be 200 N/mm. Times 2, I mean."): the question is judged at the product (`lib/load-multiple.ts`). A number beside the load that is no plain multiple ("100 N/mm plus 200", "a third of 300 N/mm") is named as not used, with no Yes and no No. This is the rule of amendment 14 (`lib/numbers-left.ts`) in a kinder setting: a load's sentence may name a ply, a size or a stress, which are left alone.
+- *A push.* A load set "in compression" previews a push, and "set the load to −150 N/mm" is read with its sign; said both ways ("−150 N/mm in tension"), it is asked about. A load below zero, or called a push, is judged only by a slice solved under a push, and a pull only by a pull's; the runs to failure follow a pull alone. An answer at a push says that buckling was not checked.
 - *A load set later.* A multiple said before the load was set is told back and not multiplied into the new load, which may hold it already. A requirement in figures stays.
 - *A question for a verdict* ("is the bond ok at 300 N/mm?") is told what has not happened and gets no Yes.
 
@@ -315,6 +320,8 @@ Built as decided, with these additions and differences.
 - A preview of a change shows the load stated in its table, and says nothing of a load named earlier.
 - "What fails first at −300 N/mm?" on a pulled repair keeps the pull's first limit in its heading; the line under it says that −300 N/mm is a push and the loads are a pull's.
 - A load set in the chat and then undone stays in the talk, so a question after it may be judged at it; the answer names that load and the message it is from.
-- The factor of safety is read as amendment 14 reads it, with its limits: two factors in two sentences are counted as the first one, here too.
+- "Use a factor of safety of 2. Half as much again on the bond." is read as a multiple of the load: a later question is judged at 300 N/mm where 100 N/mm is stated, on the safe side, and says at which load.
+- A sweep to a load "in compression" holds its pick to the load's size and does not say that the load is a push. **Open.**
+- A stress beside the load ("with 30 MPa at 200 N/mm") is asked about as a second load.
 
-**Evidence.** `tests/repair-level.test.ts`, the question bank `tests/assistant-questions/repair.json`, and `tests/browser/repair.spec.ts`. The pushed example is worked by the API (`tests/fixtures/repair/example-pushed-answer.json`, `example-pushed-solve.json`).
+**Evidence.** `tests/repair-level.test.ts`, `tests/numbers-left.test.ts`, the question bank `tests/assistant-questions/repair.json`, and `tests/browser/repair.spec.ts`. The pushed example is worked by the API (`tests/fixtures/repair/example-pushed-answer.json`, `example-pushed-solve.json`).
