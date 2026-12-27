@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DOUBLER, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, LONG, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
+from anisotropy_engine.joint import (joint_from_dict, AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DOUBLER, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, LONG, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
                                       SINGLE, STEP_KEYS, STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.joint_cases import MAX_CASES, joint_cases
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind, compared_name
@@ -1423,7 +1423,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
     if (outside := joint_words.not_worked(sentence)) and any(tool != "derive" and not (tool == "answer" and typed[1] == "outside") for _, tool, typed, _ in planned):
         out.reasons.append(outside[0])
         out.asking = outside[1]
-    standing = ""  # the strengths that an answer from the joint as it stands is worked with, where the question supposes something of a part
+    standing = ""  # the strengths that an answer from the joint as it stands is worked with, of each part its question speaks of
     if joint and planned and "describe" not in seen and not out.reasons and any(tool != "derive" for _, tool, _, _ in planned):  # a material that the sentence's words change, and no step states (amendment 49)
         stand, note, doubt = joint_materials.settled([], sentence, joint, False, steps, carried)
         if doubt:
@@ -1450,8 +1450,14 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
     for index, tool, typed, quote in planned:
         if design and chosen is None and (tool == "describe" or "describe" not in seen):
             whole, stated = (typed["whole"], typed["stated"]) if tool == "describe" else (False, [])
+            options = design[0][1]
+            if whole:  # an option of another material than the one described has only its own values (amendment 49)
+                options, wrong = joint_materials.with_own_values(options, design[1], quote, joint_materials.sketched(stated))
+                if wrong:
+                    out.reasons.append(f"step {index}: {wrong}")
+                    return out
             try:
-                chosen = design_joint(joint or None, stated, design[0][1], design[0][2], whole)
+                chosen = design_joint(joint or None, stated, options, design[0][2], whole)
             except MissingValues as exc:
                 out.reasons.append(f"step {index}: {exc}. The design still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
                 out.asking = typical_values.none_held(asks_for(exc.missing), exc.missing, sentence)
@@ -1487,6 +1493,21 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
                 typed = (typed[0], typed[1] | {"cases": _plies_carried(typed[1]["cases"], described)})
                 if "of" in typed[1]:
                     typed = (typed[0], _named_by_value(typed[1], stands, bool(first)))
+                elif (told := next((one for one in planned if one[1] == "describe" and one[2]["whole"]), None)) and stands:
+                    own, wrong = joint_materials.with_own_values(typed[1]["cases"], quote, told[3], stands)
+                    if wrong:
+                        out.reasons.append(f"step {index}: {wrong}")
+                        return out
+                    try:
+                        for case in (one for one in own if one not in typed[1]["cases"]):  # those that are of another material
+                            joint_from_dict(describe_joint(stands, case["stated"]))
+                    except MissingValues as exc:
+                        out.reasons.append(f"step {index}: {exc}. It is of another material than the joint described: state {', '.join(exc.missing)} in its case, or ask for it")
+                        out.asking = asks_for(exc.missing)
+                        return out
+                    except REFUSALS:
+                        pass  # said below, in the words of the joints set side by side
+                    typed = (typed[0], typed[1] | {"cases": own})
             try:
                 line = (_compare_line if tool == "compare" else _cases_line)(typed[1], stands)
             except REFUSALS as exc:

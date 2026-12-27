@@ -130,3 +130,66 @@ def test_a_transverse_shear_modulus_left_behind_is_asked_for_where_the_other_adh
     asked = planned(sentence, change, answer(), table=table).asking
     out = planned(f"{sentence} Not known.", change, answer(), asked=(asked, "Not known."), table=table)
     assert not out.ok and out.asking == "What is the transverse shear modulus of the adherend the load comes in through?"
+
+
+@pytest.mark.parametrize("sentence, of", [("Take the stiffer alloy, 79 GPa, for both.", "alloy"), ("Use the high strength grade for the plates.", "grade")])
+def test_another_grade_of_the_same_metal_is_another_material(sentence, of):
+    out = planned(f"{sentence} {FAILS}", answer())
+    assert not out.ok and of in out.asking
+
+
+@pytest.mark.parametrize("sentence", ["It is cured at 120 and sees 80 degrees C in service. What load does it fail at?", "What is the largest shear stress for 200 and 300 N/mm?",
+                                      "What load does it fail at if a technician leaves the overlap short?"])
+def test_a_temperature_two_loads_and_a_person_are_no_material(sentence):
+    assert planned(sentence, answer(sentence)).ok
+
+
+def beside(sentence, *cases, table=JOINT):
+    return planned(sentence, step("cases", sentence, question=sentence, asks="failure", cases=[{"name": name, "stated": stated} for name, stated in ((None, []), *cases)]), table=table)
+
+
+@pytest.mark.parametrize("name, stated", [("brass inner plate at 100 GPa and a steel outer plate", [said("adherends.load_in.modulus", 100, "GPa")]), ("brass inner plate", [said("adherends.load_in.tension_strength", 500, "MPa")]),
+                                          ("brass inner plate 4 mm thick", [said("steps.1.load_in_thickness", 4, "mm")])])
+def test_a_case_with_a_material_whose_stiffness_it_does_not_state_is_asked_about(name, stated):
+    """Any other value it states does not make up for it."""
+    words = f"{name} at 500 MPa in tension" if "strength" in stated[0]["path"] else name
+    out = beside(f"What does it carry as it is and with a {words}?", (name, stated))
+    assert not out.ok and "may mean another material" in (out.asking or ""), (out.reasons, out.asking)
+
+
+def test_an_answer_with_no_change_beside_it_names_the_strengths_of_the_part_its_question_speaks_of():
+    question = "What load does it fail at if the outer plate matches the inner one?"
+    assert planned(question, answer(question)).steps[0]["line"].endswith(". Each adherend's tension strength of 300 MPa stays as given before")
+    assert "stay" not in planned(FAILS, answer()).steps[0]["line"] and "stay" not in planned("What is the largest shear stress in the plates?", answer("What is the largest shear stress in the plates?", "peak")).steps[0]["line"]
+
+
+LAP = "A steel strap 2 mm thick, 200 GPa and 400 MPa in tension, is lapped on a steel plate 3 mm thick, 200 GPa and 400 MPa, with 0.2 mm of paste, G = 900 MPa, 30 MPa in shear"
+STATED = [*(said(f"adherends.{side}.{key}", value, unit) for side in ("load_in", "load_out") for key, value, unit in (("modulus", 200, "GPa"), ("tension_strength", 400, "MPa"))),
+          said("steps.1.load_in_thickness", 3, "mm"), said("steps.1.load_out_thickness", 2, "mm"), said("adhesives.1.thickness", 0.2, "mm"), said("adhesives.1.shear_modulus", 900, "MPa"), said("adhesives.1.shear_strength", 30, "MPa")]
+BRASS = said("adherends.load_out.tension_strength", 500, "MPa")
+
+
+def stated_with(question, tool, cases, long=True, **args):
+    told = f"{LAP}, over 60 mm." if long else f"{LAP}."
+    return planned(f"{told} {question}", step("describe", told, stated=[*STATED, *([said("steps.1.length", 60, "mm")] if long else [])], whole=True),
+                   step(tool, question, question=question, asks="failure" if tool == "cases" else None, cases=[{"name": name, "stated": stated} for name, stated in cases], **args), table={})
+
+
+@pytest.mark.parametrize("name", ["brass strap of 500 MPa in tension", None])
+def test_a_joint_and_one_of_another_material_stated_in_one_message_share_no_value_of_it(name):
+    out = stated_with("Compare it with a brass strap of 500 MPa in tension: what does each carry?", "cases", [(None, []), (name, [BRASS])])
+    assert not out.ok and "modulus" in (out.asking or ""), (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("words, stated", [("steel strap of 600 MPa in tension", said("adherends.load_out.tension_strength", 600, "MPa")), ("strap 4 mm thick", said("steps.1.load_out_thickness", 4, "mm"))])
+def test_the_same_material_or_another_size_in_one_message_keeps_the_rest(words, stated):
+    out = stated_with(f"Compare it with a {words}: what does each carry?", "cases", [(None, []), (words, [stated])])
+    assert out.ok, (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("values, missing", [([BRASS], "modulus"), ([said("adherends.load_out.modulus", 100, "GPa")], "strength")])
+def test_a_designs_option_of_another_material_has_only_its_own_values(values, missing):
+    words = f"brass with {values[0]['value']} {values[0]['unit']}"
+    question = f"Which strap carries 150 N/mm with the shortest bond, steel, or {words}?"
+    out = stated_with(question, "design", [("steel", []), (words, values)], long=False, stated=[said("design.load", 150, "N/mm")])
+    assert not out.ok and missing in f"{out.asking} {out.reasons}", (out.reasons, out.asking, [step["line"] for step in out.steps])

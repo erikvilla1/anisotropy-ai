@@ -40,7 +40,6 @@ _LAYUP = re.compile(r"\[[^\]]*\d[^\]]*\]\s*\d*[sSTt]*(?!\w)")
 _STRENGTHS_KEPT = re.compile(r"\b(?:leave|keep|same|(?:not|n['’]t)\s+drop)\b[^.;?!]{0,20}\bstrengths?\b", re.I)
 _DENIED = re.compile(r"(?:\b(?:not|never|no\s+longer|cannot)|n['’]t)\b[^.;?!]{0,30}\b(?:leave|keep|same)\b", re.I)  # "it does not have the same strength"
 _REST_KEPT = re.compile(r"\b(?:everything|anything|nothing|all)\s+else\b|\bno\s+other\b|\bthe\s+(?:rest|others)\b", re.I)
-_SUPPOSED = re.compile(rf"\b(?:if|with|suppos\w+|assum\w+|imagine|say|were|when|using|had)\b[^.;?!]*\b(?:{_PLATE}s?|adhesives?|glues?|films?|pastes?|bond\s*lines?)\b", re.I)  # a question that supposes something of a part
 NO_STRENGTH = frozenset({"peak", "stations", "forces", "steps", "equations", "place", "outside"})  # the answers that ask no strength of an adherend
 
 
@@ -175,7 +174,7 @@ def _what_stays(joint: dict[str, Any], entries: list[dict[str, Any]], says: str,
     """What the step's line says stays as it was: what stands beside a new modulus, and the strengths of each part the change speaks of, where an engineer sees
     what the reading of the words has missed. `told` are the values the line says already."""
     if not entries:
-        return material_words.stay(joint_left_words(joint, _strengths(joint, _sides_spoken(joint, [], says)))) if _SUPPOSED.search(says) else ""
+        return material_words.stay(joint_left_words(joint, _strengths(joint, _sides_spoken(joint, [], says))))
     table = describe_joint(joint, [entry for entry in entries if entry["path"] == "units"], keep=True) if any(entry["path"] == "units" for entry in entries) else joint
     stand = {path: value for values in joint_other_parts(joint, entries).values() for path, value in values.items()}
     stated = {entry["path"] for entry in entries}
@@ -287,3 +286,53 @@ def carried(steps: list[Any], sentence: str, joint: dict[str, Any]) -> str:
             names = [name for part in sorted(set().union(*unnamed)) for name in _named_of(quote, part, joint, used) if not material_words.is_named(name, " ".join(out))]
             out += names if len(set(names)) <= len(unnamed) else []
     return " ".join(out)
+
+
+def _base_names(words: str, table: dict[str, Any], part: str) -> list[str]:
+    """What a part of the joint as described is of: its own name, or the first materials its description's words name, as many as its adherends' stiffnesses."""
+    if own := _names(table)[part]:
+        return [own]
+    many = 1 if part == "adhesive" else len({((table.get("adherends") or {}).get(side) or {}).get("modulus") for side in SIDES})
+    return _named_of(words, part, table, frozenset())[:many]
+
+
+def with_own_values(cases: list[dict[str, Any]], quote: str, words: str, table: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
+    """The cases of a joint stated in the same sentence, or a design's options, where one that is named as another material and states no stiffness of it gets
+    that name as its part's: what the material described had is not its, whichever of its own values it states. `quote` are the step's words and `words` the
+    description's. Or why they cannot be told apart."""
+    def others(one: material_words.Named, row: list[dict[str, Any]]) -> list[str]:
+        touched = {side for entry in row for side in SIDES if side in str(entry["path"])}
+        parts = one.parts or (("adhesive",) if _A_GLUE.search(one.name) else (ONE,))
+        near = (touched & set(SIDES) or set(SIDES)) if ONE in parts else parts
+        return [part for part in near if len(one.name) > 1 and not any(material_words.is_named(one.name, name) for name in _base_names(words, table, part))]
+
+    of, held = vocabulary(table), tuple(_names(table).values())
+    unnamed = [case for case in cases if case["stated"] and not (case.get("name") and material_words.names_one(str(case["name"]), of))]
+    said_of = [one for one in material_words.named(quote, held, frozenset(float(entry["value"]) for case in cases for entry in case["stated"] if isinstance(entry["value"], (int, float))), of)
+               if not any(material_words.is_named(one.name, case.get("name")) for case in cases)]
+    out = []
+    for case in cases:
+        stiff = {part for entry in case["stated"] if (part := _part_of(entry["path"]))}
+        found = material_words.named(str(case["name"]), held, frozenset(), of) if case not in unnamed and case.get("name") else said_of if case in unnamed else []
+        spoken = {part for entry in case["stated"] for part in (*SIDES, "adhesive") if part in str(entry["path"])}  # a case without a name is of the material the sentence names where it states a value of that part
+        new = [(part, one.name) for one in found for part in others(one, case["stated"]) if part not in stiff and (case not in unnamed or part in spoken)]
+        if new and case in unnamed and len(unnamed) > 1:
+            return cases, f"name each case by its material: the sentence speaks of {new[0][1]}, and no case says that it is of it"
+        names = {f"adhesives.{'all' if len(table.get('adhesives') or []) != 1 else 1}.name" if part == "adhesive" else f"adherends.{part}.name": name for part, name in reversed(new)}
+        out.append({**case, "stated": [*case["stated"], *({"path": path, "value": name, "unit": None} for path, name in names.items() if path not in {entry["path"] for entry in case["stated"]})]})
+    return out, None
+
+
+def sketched(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """The names, the stiffnesses and the kind of joint that a description's entries state, for one whose bond is still open and makes no joint yet."""
+    out: dict[str, Any] = {"adherends": {}, "adhesives": [{}]}
+    for entry in entries:
+        table, index, key = stated_path(entry["path"]) or ("", "", "")
+        if table == "adherends" and key in ("name", "modulus"):
+            for side in SIDES if index == "all" else (str(index),):
+                out["adherends"].setdefault(side, {})[key] = entry["value"]
+        elif table == "adhesives" and key == "name":
+            out["adhesives"][0]["name"] = entry["value"]
+        elif entry["path"] in ("middle", "doubler"):
+            out[entry["path"]] = entry["value"]
+    return out

@@ -208,11 +208,25 @@ def _stiffness(table: dict) -> float:
     return step.outer_modulus_pa * step.outer_thickness_m / (step.inner_modulus_pa * step.inner_thickness_m)
 
 
+_ITS_MATERIAL = {"adherends": ("modulus", "strength", "expansion", "library", "E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F12"), "adhesives": ("modulus", "strength", "strain", "ratio", "expansion")}
+
+
+def _apart(base: list[dict], option: dict) -> list[dict]:
+    """What the description says, without the values of the material that an option replaces: one that names a part's material, or states a stiffness where the
+    description states one, has only its own (ADR-0184 amendment 49). A strength given beside no stiffness is said of every option."""
+    read = lambda entry: str(entry["path"]).split(".")  # noqa: E731
+    part = lambda path: (path[0], path[1] if path[0] == "adherends" else "") if path[0] in _ITS_MATERIAL and len(path) == 3 else None  # noqa: E731
+    stiff = lambda path: path[-1] in ("modulus", "shear_modulus", "E1", "library")  # noqa: E731
+    held = {part(path) for entry in base if stiff(path := read(entry))}
+    other = {part(read(entry)) for entry in option["stated"] if read(entry)[-1] == "name" or stiff(read(entry)) and part(read(entry)) in held}
+    return [entry for entry in base if part(read(entry)) not in other - {None} or not read(entry)[-1].endswith(_ITS_MATERIAL[read(entry)[0]])]
+
+
 def _laminate(base: list[dict], option: dict) -> tuple[list[dict], list[float] | None, bool]:
     """A material on offer with what the description says of the patch: its entries, the angles its plies repeat where it is worked from its ply, and
     whether the ply's own values were set aside. A laminate given by its modulus along the load is worked by that and by its strength, whatever
     the ply is said to be beside it: they are the laminate's own. One given by its ply alone needs its plies' angles."""
-    entries = [*base, *option["stated"]]
+    entries = [*_apart(base, option), *option["stated"]]
     ply = {f"adherends.load_out.{key}" for key in PLY_KEYS if key != "ply_thickness"}
     said = {entry["path"]: entry["value"] for entry in entries if entry["path"] in ply}
     of_ply = set(said) - {"adherends.load_out.layup", "adherends.load_out.plies_dropped_at"}
@@ -271,7 +285,7 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     if held.get("longest") is not None and held.get("damage") is not None and held["longest"] <= held["damage"]:
         raise ValueError("The patch may be no longer than the damage it covers, so no bond is left")
     choices, rows, taken = options or [{"name": "", "stated": []}], [], 0
-    materials = [_laminate(base, option) for option in choices] if ladder else [([*base, *option["stated"]], None, False) for option in choices]
+    materials = [_laminate(base, option) for option in choices] if ladder else [([*_apart(base, option), *option["stated"]], None, False) for option in choices]
     half = lambda value: None if value is None else (value - held.get("damage", 0.0)) / (2 if held.get("damage") is not None else 1)  # noqa: E731
     room = half(held.get("longest"))  # the overlap there is room for, on each side of the damage
 
