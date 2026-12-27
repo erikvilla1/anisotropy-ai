@@ -14,7 +14,7 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel, askForNumber } from "./asked-level";
-import { askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
+import { askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { CHANGES_IT, ELASTIC_AT, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, SPEAKS_OF_FACTOR } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
@@ -1277,7 +1277,7 @@ export function typicalLine(report: RepairReport): string | null {
   const from = report.from_library ?? [];
   if (!from.length) return null;
   const each = from.map((f) => `${f.name} for ${f.of}${f.values.length ? `, ${f.values.map((v) => `${v.is} ${shown(v.value)} ${v.unit}`).join(", ")}` : ""} (${f.citation}, p. ${f.page})`);
-  return `Worked with typical published values, not design values: ${each.join("; ")}.`;
+  return `${TYPICAL}${each.join("; ")}.`;
 }
 
 function withTypical(ask: RepairAsk, answer: RepairSaid, report: RepairReport): RepairSaid {

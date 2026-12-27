@@ -4,6 +4,8 @@
 import { factorPhrases, numbersLeft, readable, runsOf, SAFETY_NAME, spaced, TAKEN } from "./factor-words";
 
 export const NO_FACTOR = "No factor of safety is applied.";
+/** How the line on the library's typical values opens (`typicalLine`, ADR-0240). */
+export const TYPICAL = "Worked with typical published values, not design values: ";
 /** The factor a message states, as a number; "named" where it names one, or more than one, that is not read; undefined where it names none. */
 export type SaidFactor = number | "named" | undefined;
 
@@ -126,12 +128,14 @@ export function factorUnsure(message: string, talk: readonly string[]): { text: 
 }
 /** The page's question after such a number: whether it is the factor of safety, or which one where it is not read ("double it"). */
 export function askUnsure({ text, value, counts }: { text: string; value: number | null; counts: number }): { heading: string; lines: string[] } {
-  const until = `The factor of safety of ${print(counts)} counts until you say.`;
+  const until = `Until you say, no load is judged with the factor of safety of ${print(counts)} you stated.`;
   return value === null ? { heading: WHICH_FACTOR, lines: [`“${text}” is not read as a factor of safety or as a load. State the factor as one number, “a factor of safety of 2”, or a load or a size with its unit. ${until}`] }
     : { heading: `Is ${print(value)} the factor of safety?`, lines: [`Say yes, or write “a factor of safety of ${print(value)}”. If it is a load or a size, write it with its unit. ${until}`] };
 }
 const YES = /^\W*(?:yes|yeah|yep|yup|correct|right|exactly|it is|that(?:'s|’s| is) (?:right|it|the factor))\b(?:[\s,]+(?:yes|it|is|that|the|a|factor|of|safety|please|thanks|right|correct|use|that['’]s))*[.!]*$/i;
 const SAYS_NONE = /^\W*(?:(?:there\s+is|use|apply|just|please)\s+)*(?:none|no\s+factors?|without(?:\s+(?:a|any|one))?(?:\s+factors?)?)(?:\s+(?:applies|at\s+all|please))*[.!]*$/i;
+/** Whether a reply to "Is 3 the factor of safety?" says that it is not, and states no other: "no", "no, a load", "it's a size". */
+export const saysNotFactor = (reply: string): boolean => /^\W*(?:(?:no|nope)(?:[\s,]+(?:it|that|this|it['’]s|that['’]s|is|was|not|isn['’]t|thanks|the|a|factor|load|size))*|(?:it|that|this)(?:['’]s|\s+is|\s+was)\s+(?:a|the)\s+(?:load|size))[.!]*$/i.test(reply);
 /** Whether a message states one factor of safety, or that none applies, and nothing else. */
 export function onlyFactor(message: string): boolean {
   const left = withoutFactor(withoutNone(message)).toLowerCase();
@@ -281,10 +285,11 @@ export function pickFactorLine(factor: FactorSaid, target?: string | null, count
 }
 
 /** An answer's lines with one line on the factor: `line` first where the message states one, in place of each `NO_FACTOR`; else `NO_FACTOR`
- * once, last. */
+ * once, last, or before the line on typical values, which stays the last one. */
 export function withFactorLine(lines: readonly string[], line: string | null): string[] {
   const without = (text: string) => text.split(NO_FACTOR).join("").replace(/ {2,}/g, " ").trim();
   if (line !== null) return [line, ...lines.map(without).filter((text) => text !== "")];
   const last = lines.findLastIndex((text) => text.includes(NO_FACTOR));
-  return last < 0 ? [...lines, NO_FACTOR] : lines.map((text, i) => (i === last ? text : without(text))).filter((text) => text !== "");
+  const typical = lines.findIndex((text) => text.startsWith(TYPICAL)), end = typical < 0 ? lines.length : typical;
+  return last < 0 ? [...lines.slice(0, end), NO_FACTOR, ...lines.slice(end)] : lines.map((text, i) => (i === last ? text : without(text))).filter((text) => text !== "");
 }

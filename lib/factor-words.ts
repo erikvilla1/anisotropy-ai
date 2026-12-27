@@ -201,6 +201,11 @@ function hasReader(run: Run, text: string): boolean {
   return !!at(String.raw`\s*(?:times|x|×)?${MULTIPLE}`, after) && new RegExp(YES_NO, "i").test(text); // "does it hold 1.5 times the load": the load judged
 }
 
+/** The text with the sign of a number taken (`TAKEN`) behind each number of it that nothing reads and that `took` says yes to. */
+export function markTaken(text: string, took: (run: Run) => boolean): string {
+  const plain = spaced(text);
+  return numbersLeft(plain).filter(took).reduceRight((all, run) => { const end = run.start + run.text.trimEnd().length; return `${all.slice(0, end)}${TAKEN}${all.slice(end)}`; }, plain);
+}
 /** The numbers, and the words that scale ("double it for the bond", "a knock-down for heat"), of a text that nothing reads, in their order.
  * `used` holds the places already read, as a factor counted or a load judged. A number glued to a word is one ("x3", "bond3"); one glued to
  * a short name in capitals is not ("T300"). */

@@ -221,7 +221,7 @@ test("the plan's sweep is run as the smallest repair whose adhesive stays elasti
 test("a question of the result is answered from the report, the answer as the heading and every number the engine's", () => {
   const shear = say("what is the largest shear?");
   assert.equal(shear.heading, "12.65 MPa by hand, at the inner end of the ledge of step 1");
-  assert.deepEqual(shear.lines, ["The largest shear stress in the adhesive under 100 N/mm.", "The solved slice gives it too, with the peel stress."]);
+  assert.deepEqual(shear.lines, ["The largest shear stress in the adhesive under 100 N/mm.", "The solved slice gives it too, with the peel stress.", "No factor of safety is applied."]);
   for (const message of ["where is the shear highest", "peak shear stress", "whta is the peak sheer", "what's the max shear stres", "stress in the adhesive",
     // found on the live site, 2026-12-09: "bondline" beside a stress was read as a question of the bondline's thickness
     "what is the peak shear stress in the bondline?", "tell me the peak shear stress in the bondline", "peak shear in the bondline"]) assert.equal(say(message).heading, shear.heading, message);

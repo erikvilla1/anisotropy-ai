@@ -16,7 +16,7 @@ import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, sweepTold, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
 } from "@/lib/repair-chat";
-import { askUnsure, factorReply, factorUnsure, recordOf, saidFactor, settledAsk, statedFactors, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
+import { askUnsure, factorReply, factorUnsure, recordOf, saidFactor, saysNotFactor, settledAsk, statedFactors, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
 import { factorAsked, messagesOf, planAsksFactor, repliedTo } from "@/lib/repair-factor";
 import { RunNote, withFactorWorked } from "./repair-run-factor";
 import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, withStated, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
@@ -317,8 +317,9 @@ export function RepairChat() {
       else answer(factor === undefined ? "No factor of safety counts from here" : `A factor of safety of ${factor} counts from here`, "Ask for a load, and its answer says what is counted.");
       return true;
     }
-    if (typeof asked === "number" && /^\W*(?:no|nope)(?:[\s,]+(?:it|that|this|is|was|not|isn['’]t|thanks|the|a|factor|load|size))*[.!]*$/i.test(message)) {
-      answer(`The factor of safety stays ${recordOf(statedFactors("", messagesOf(entries))).counts}`, "Write a load or a size with its unit, “100 N/mm” or “15 mm”.");
+    if (typeof asked === "number" && saysNotFactor(message)) {
+      const { counts } = recordOf(statedFactors("", messagesOf([...entries, user])));
+      answer(counts === undefined ? `${asked} is not a factor of safety` : `The factor of safety stays ${counts}`, "Write a load or a size with its unit, “100 N/mm” or “15 mm”.");
       return true;
     }
     // a value the page asked for, or one that follows a change of a size with no factor in it, is that value

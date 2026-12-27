@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld } from "../lib/repair-chat";
 import { messagesOf } from "../lib/repair-factor";
+import { recordOf } from "../lib/repair-safety";
 
 const CASES = JSON.parse(readFileSync(new URL("./fixtures/repair/numbers-as-loads.json", import.meta.url), "utf8")) as { no_load: string[]; asked: string[]; load: [string, number][] };
 const load = (ask: RepairAsk): number | null => ask.route === "repair-change" ? (ask.change?.action === "set" && ask.change.quantity === "load" ? ask.change.value : null)
@@ -17,7 +18,7 @@ test("a bare number that is not said to be a load is asked about, and none is us
   for (const message of CASES.asked) {
     const ask = readRepairAsk(message);
     assert.equal(load(ask), null, message);
-    assert.ok(ask.route === "repair-result" ? ask.unread : (ask.route === "repair-change" || ask.route === "repair-sweep") && ask.asks || ask.route === "repair-unread", message);
+    assert.ok(ask.route === "repair-result" ? ask.unread || recordOf(ask.safety).unread : (ask.route === "repair-change" || ask.route === "repair-sweep") && ask.asks || ask.route === "repair-unread", message);
   }
 });
 test("a load said with its unit or with the word load is read, a factor beside it or not", () => {

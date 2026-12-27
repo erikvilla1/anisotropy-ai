@@ -4,7 +4,8 @@ import { carriedData, elasticLimit, shown, unitText } from "./repair";
 import type { KeptEntry } from "./conversation";
 import { answersGiven, type KindFlow } from "./plan-kinds";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
-import { countedLine, factorLine, factorReply, recordOf, WHICH_FACTOR, type FactorSaid } from "./repair-safety";
+import { markTaken } from "./factor-words";
+import { countedLine, factorLine, factorReply, recordOf, saysNotFactor, WHICH_FACTOR, type FactorSaid } from "./repair-safety";
 
 /** A load held against the factor, as `POST /v1/repairs/safety` answers it. */
 export type SafetyLoad = { load: number; allows: number; margin: number | null; kept: boolean | null };
@@ -42,15 +43,20 @@ export function planAsksFactor(entry: TalkEntry | undefined): boolean {
 export const repliedTo = <E extends TalkEntry>(entries: readonly E[]): E | undefined => entries.findLast((e) => !(e.role === "assistant" && (e.said as RepairSaid).kind === "checks"));
 /** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.
  * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. A message that got no
- * answer counts too, and so does one kept only in its words. */
+ * answer counts too, and so does one kept only in its words. "No" to "Is 3 the factor of safety?" settles that 3: it is marked as taken, so
+ * that no later question asks about it again. */
 export function messagesOf(entries: readonly TalkEntry[], id?: number): string[] {
   const at = id === undefined ? -1 : entries.findIndex((e) => e.id === id), upTo = at < 0 ? entries : entries.slice(0, at);
-  return upTo.flatMap((e, i) => {
+  const messages: string[] = [];
+  upTo.forEach((e, i) => {
     const kept = keptWords(e), text = kept ? (kept.role === "user" ? kept.text : "") : e.role === "user" ? e.text : "";
-    if (!text) return [];
+    if (!text) return;
     const asked = factorAsked(repliedTo(upTo.slice(0, i)));
-    return [asked === undefined ? text : factorReply(asked, text) ?? text];
+    const said = asked === undefined ? null : factorReply(asked, text), before = messages.length - 1;
+    if (typeof asked === "number" && said === null && before >= 0 && saysNotFactor(text)) messages[before] = markTaken(messages[before], (run) => run.value === asked);
+    messages.push(said ?? text);
   });
+  return messages;
 }
 
 /** Every load the page holds that the repair reaches, by name, in the unit of its report. Of a repair with a low and a high stated, the low. */

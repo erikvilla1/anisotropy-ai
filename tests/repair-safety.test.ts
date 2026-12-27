@@ -256,7 +256,7 @@ test("the record of the factors stated is kept message by message, and none is d
   assert.deepEqual(statedFactors("The largest load with no factor of safety?", ["The factor of safety is 2.", "The largest load with no factor of safety?"]), { others: [2] });
   assert.deepEqual(statedFactors(ask, ["The factor of safety is 2.", "Use a 50 % margin.", ask]), { others: [2, "named"], words: ["50 % margin"], unread: true });
   assert.deepEqual(statedFactors(ask, ["Use a 50 % margin.", "The factor of safety is 2.", ask]), { counts: 2, others: ["named"], words: ["50 % margin"] });
-  assert.deepEqual(statedFactors(ask, ["A factor of safety of 2. No, 3.", ask]), { others: [2], unread: true });
+  assert.deepEqual(statedFactors(ask, ["A factor of safety of 2. No, 3.", ask]), { others: [2], words: ["No, 3"], unread: true });
   assert.deepEqual(statedFactors("The load with a factor of safety of 2?", ["The factor of safety is 1.5. The load with a factor of safety of 2?"]), { counts: 2, others: [1.5] });
   // a question answered again after a later message stated another factor, or none, goes by the later one
   const own = "The largest load with a factor of safety of 2?";
@@ -323,7 +323,14 @@ test("a bare number after a factor of safety is asked about, and changes nothing
     [null, "none", "no factor of safety"], [null, "no factor of safety", "no factor of safety"], [null, "yes", null], [null, "use a safety factor of 1.5", "use a safety factor of 1.5"], [null, "make each step 15 mm", null], [null, "100 N/mm", null]] as const)
     assert.equal(factorReply(value, reply), said, reply);
   const asked = { id: 3, role: "assistant", said: { kind: "ask", heading: "Is 3 the factor of safety?", lines: [], data: { factor: 3 } } }, before = [{ id: 1, role: "user", text: talk[0] }, { id: 2, role: "user", text: "make it 3" }, asked];
-  assert.deepEqual(statedFactors("", messagesOf(before)), { counts: 2, others: [] });
+  // until the person says, the 3 may be the factor: no load is judged with the 2 in silence
+  assert.deepEqual(statedFactors("", messagesOf(before)), { others: [2, "named"], words: ["make it 3"], unread: true });
+  for (const no of ["no", "No, a load.", "it's a size"]) {
+    const messages = messagesOf([...before, { id: 4, role: "user", text: no }]);
+    assert.deepEqual(statedFactors("", messages), { counts: 2, others: [] }, no);
+    assert.deepEqual(statedFactors("", [...messages, "For the bond 3."]), { others: [2, "named"], words: ["For the bond 3"], unread: true }, no);
+  }
+  assert.deepEqual(statedFactors("", messagesOf([...before, { id: 4, role: "user", text: "What is the largest load?" }])), { others: [2, "named"], words: ["make it 3"], unread: true });
   assert.deepEqual(statedFactors("", messagesOf([...before, { id: 4, role: "user", text: "yes" }])), { counts: 3, others: [2] });
 });
 
