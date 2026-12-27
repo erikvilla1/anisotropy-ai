@@ -560,6 +560,19 @@ The integrals are products of one-dimensional sine and cosine integrals, which a
 
 <!-- code: ritz_buckling, plate_buckling -->
 
+### A long plate
+
+A plate many widths long buckles in waves about as long as it is wide, and a sine series of few terms along it cannot follow them: with 12 terms a pressed isotropic plate of 22 widths reads 1.4 times too high, and one of 40 widths 3.3 times. Far from its short edges such a plate buckles in one wave of any length along $`x`$, computed by `strip_buckling`:
+
+```math
+w = \mathrm{Re}\Big[e^{i\alpha x}\sum_{n} W_n \sin\frac{n\pi y}{b}\Big], \qquad
+\mathbf{K}(\alpha)\,\mathbf{W} = \lambda\,\mathbf{G}(\alpha)\,\mathbf{W}, \qquad \lambda = \min_{\alpha} \lambda(\alpha)
+```
+
+with $`W_n`$ complex and the integrals above taken across the plate, $`D_{16}`$, $`D_{26}`$, $`N_{xy}`$ and a core's shear (below) with them. The lowest is taken over $`\alpha = 0`$ and 241 half-waves from 0.02 to 20 widths. For an isotropic plate it gives $`k = 4.00`$ pressed and 5.34 sheared, and under both the known curve $`R_c + R_s^2 = 1`$ within 0.2 % (Timoshenko and Gere, *Theory of Elastic Stability*, 2nd ed., 1961, Chapter 9). The lowest may also be taken over the half-waves no longer than a given length, for a buckle that has no more room. A plate of a finite length on four simple supports buckles at or above it. Like the double sine series it leaves out a rotation that is the same all across the plate, and reads up to 14 % high on a soft core whose faces' plies all lean one way.
+
+<!-- code: strip_buckling -->
+
 ### A soft core
 
 The plate above is taken as stiff in transverse shear. A sandwich on a light foam is not: its faces slide over each other, and it buckles at a small part of the thin plate's load. Both solutions take the transverse shear stiffness $`S`$ (Section 12), the same in every direction. Allowed to shear, the normals turn by $`\boldsymbol\psi = (\psi_x, \psi_y)`$, the bending energy is that of $`\boldsymbol\psi`$ and the shear energy $`\tfrac12 S |\nabla w - \boldsymbol\psi|^2`$ per unit area. For one mode, with $`\mathbf{v} = (\alpha, \beta)`$ and
@@ -1594,7 +1607,7 @@ The same springs and bars can be written as one matrix, computed by `stiffness_m
 \tau_{bolt} = \frac{P_r}{n \pi d^2 / 4}, \qquad \sigma_{br} = \frac{P_r}{d\,t}, \qquad \sigma_{net} = K_{te} \frac{N B f_r}{t (B - m_r D)}, \qquad \tau_{so} = \frac{P_r}{2 t\,(e - D/2)}
 ```
 
-The shear-out length is counted to the plate's end or, for a hole behind another, to the next hole's edge, and is checked only where the member's in-plane shear strength is stated. $`K_{te}`$ is stated for the member, or found for an isotropic strip loaded by a bolt, computed by `loaded_hole_concentration` (NASA CR-144899, equations (1) and (2); printed again in CR-3711):
+The shear-out length is counted to the plate's end or, for a hole behind another, to the next hole's edge; a row nearer than a hole's diameter is staggered, with no hole behind another, and the row after it is taken. Each member may have a distance $`e`$ to its end of its own, which its $`K_{te}`$ follows too. Shear-out is checked only where the member's in-plane shear strength is stated; where it is not, see below. $`K_{te}`$ is stated for the member, or found for an isotropic strip loaded by a bolt, computed by `loaded_hole_concentration` (NASA CR-144899, equations (1) and (2); printed again in CR-3711):
 
 ```math
 K_{te} = 2 + \left(\frac{w}{D} - 1\right) - 1.5\,\frac{w/D - 1}{w/D + 1}\,\Theta, \qquad \Theta = 1.5 - \frac{0.5}{e/w} \ \ (e \le w), \qquad \Theta = 1 \ \ (e \ge w)
@@ -1603,6 +1616,10 @@ K_{te} = 2 + \left(\frac{w}{D} - 1\right) - 1.5\,\frac{w/D - 1}{w/D + 1}\,\Theta
 or $`K_{te} = w/D + D/w`$ where the engineer asks for it. Fibrous composites relieve part of the peak before they fail: $`K_{tc} = 1 + C\,(K_{te} - 1)`$ where the engineer states $`C`$; it is never assumed. A metal member with a strength in tension and none in bearing is checked in bearing at its strength in tension, which is below what metals bear at, and the answer says so.
 
 **What is stated decides what is worked** (ADR-0236 amendment 3). The shares $`s_r`$ may be stated, or follow from bolt loads stated, $`s_r = m_r P_r / \sum_j m_j P_j`$, or be equal for every bolt where the engineer says so, $`s_r = m_r / \sum_j m_j`$; no stiffness enters then. One member alone may be stated, and only its checks are worked. With no width stated every load is the whole force, and the net section is left out. Where the engineer asks for the plain average, $`K_{te} = 1`$. That is also taken for a metal with no edge distance stated, and for a metal with one the lowest load at $`K_{te} = 1`$ is given beside the failure load, as a metal evens the stress out by yielding at the hole.
+
+**What is not checked** (ADR-0236 amendment 5). Where a value left out keeps a check from being worked, the lowest load found, $`N_1`$, is the most the joint can carry, and the report says so (`at_most`). For each such check it gives the strength under which it would come first, $`\sigma(N_1)`$, and the one that carries the load stated, $`\sigma(N)`$, both from the stresses above; where the distance to the end is what is missing, it gives that distance, $`e = D/2 + P / (2 t S)`$ with $`S`$ the shear strength. Shear-out with no strength stated is taken as kept from coming first where the length behind every hole is at least $`e_{rule} - D/2`$, with $`e_{rule} = 2 d`$ in metals and $`3 d`$ in composites, and where $`\tau_{so}(N_1)`$ is at most half of a metal's strength in tension, or 50 MPa in any other plate. The half is lower than the shear strength of the structural metals, and 50 MPa lower than that of a carbon or glass ply in its plane, the least a laminate of them has; both decide only what is said, and no load is worked from them.
+
+**A total force** $`F`$ is kept as one: $`N = F / B`$ with $`B`$ the joint's width, or the spacing times the bolts counted across the load. With neither stated, one line of bolts carries all of it, and the answer says so. A force on each strip of a width $`b`$ is $`N = F / b`$ (and so is one whose width nobody has called the joint's, until the joint has another width and the question is asked), whatever the joint's width.
 
 **One size from the load** (ADR-0236 amendment 4). `size_bolted` finds the least value $`x`$ of a thickness, a diameter, a distance to the end or a count, or the largest spacing across the load, with $`\min_i N_i(x) \ge N`$ over all checks $`i`$. The range from 0.1 mm to 3.2 m is stepped through and the first value that carries the load is closed in on by halving; a count is tried one by one.
 
@@ -1618,6 +1635,38 @@ Each stress grows with $`N`$, so each check has the load at which it reaches its
 
 Checks: `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`. Eleven single-bolt tests of NASA CR-144899 (table II, quasi-isotropic graphite/epoxy), at three widths, fail the way the calculation says and within 9 % of its load, with $`C = 0.26`$ from another programme (CR-3711) and one bearing strength for all. The five-bolt example of NACA TN 1051 (appendix B) is reproduced within 0.002 of the load, and the end bolts' loads it measured in three joints within 5 %; the half-joint method is 4 to 9 % above the measurements. The rows of the three- and four-bolt joints of AIAA 2004-1703, solved there around each hole, are within 0.035 of the load. No published strength of a bolted patch has been compared.
 
+## 20. Flush scarf repair (`scarf.py`, `repair/taper_lap.py`)
+
+A damage is cut out with sloped sides and a patch with matching sides is bonded in, flush with the face, or two parts are joined on such a slope (ADR-0243). The slope is said as $`N`$ to 1: its length $`L`$ along the load over its depth $`d`$. The patch, the outer adherend, has its feather edge at $`x = 0`$ on the face and reaches its whole thickness at $`x = L`$, where the laminate has thinned by $`d`$.
+
+**The bond.** Both adherends stretch and the adhesive shears, as in Section 16, with stiffnesses that change along the slope. With $`u`$ the displacements, $`s = u_o - u_i`$ the slip, $`m = (\alpha_i - \alpha_o)\,\Delta T`$ and $`\eta`$ the bond's thickness:
+
+```math
+N_o = K_o(x)\,u_o', \qquad N_i = K_i(x)\,(u_i' - m), \qquad N_o' = \tau(s/\eta) = -N_i', \qquad N_o + N_i = N
+```
+
+$`\tau`$ is $`G s / \eta`$ up to the adhesive's shear strength $`\tau_p`$ and holds it from there. In a stretch of the slope each $`K`$ runs in a straight line between its two ends, computed by `TaperLap`: finite elements along the lap, quadratic in $`u`$, short where the stress changes fast. Where the scarf goes through the whole thickness the patch carries all of $`N`$ at its end, and where both adherends are alike the shear stress is even, $`\tau = N/L`$. Where it goes part of the way the lap runs on along the pocket's floor to the damage's middle.
+
+**Strain at an edge.** An adherend's strain at $`x`$ is its force there, the bond's stress summed from the end where it carries nothing, over its stiffness. At a feather edge both are zero and the strain is $`\tau / K'`$.
+
+**Plies.** The slope ends one ply after another, so the lap has a stretch between any two ends. All the plies at a section stretch and contract together. With $`a = A^{-1}`$ of the whole section and $`r = (a_{11}, a_{12}, a_{16}) / a_{11}`$ its strains for one along the load, a stack's stiffness is $`K = (A_\text{stack}\, r)_1`$, and its plies are checked at the strains $`r\,\varepsilon`$, with $`\varepsilon`$ that adherend's own strain. A ply is so held where it lies, at its feather edge too. Beside a side stated by one modulus, a stack keeps its whole layup's $`r`$.
+
+**What fails first**, computed by `scarf_report`. The load is raised until the adhesive's largest shear strain reaches the one it fails at (its elastic limit where no plastic strain is stated), the laminate its strength or its first ply's, or the patch its own; the least load is the repair's. The load that brings a ply to its strength along the fibres stands beside a first ply that cracks along them.
+
+**The length a load needs** is searched up from $`L = N / \tau_p`$, which no bond through the whole thickness can do better than, until the load is carried, and closed in on. Four more lengths are given: by the bond alone, by the bond within its elastic limit, and those from which a first ply, or a ply's fibres, fail before the bond. Where the laminate itself takes less than the load, no length helps and none is given.
+
+**Temperature.** Each side has one free strain, its whole stack's $`(A^{-1} N^T)_1`$ or the one stated. The laminate's is that of the plies removed, so the same plies put back have $`m = 0`$.
+
+**A longer scarf can carry less.** Where the two sides or their free strains differ, a yielded bond puts the strain $`\tau_p / K'`$ at a feather edge, and that grows with the length until the side there reaches its strength. The load can also fall with length in a short scarf that a mismatch governs. The answer says so and gives the length from which a side fails first.
+
+**Balance.** A state is an answer only once the forces left over are at most a millionth of what the bond carries, so no bond through the whole thickness is given more than $`\tau_p L`$.
+
+<!-- code: TaperLap, scarf_report -->
+
+Checks: `engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`. The scarf NASA CR-112238 prints for its Example 4, 3.780 in, is returned as 3.781 in, and its Example 6's stress, 56,700 psi, within 1 %; two like adherends are the closed form; many steps of Section 16's lap come to the scarf.
+
+Not covered: the pull across the bond, of which the average $`(N/h) / (1 + N_s^2)`$ is given with $`N_s`$ the slope; the bending of a part-depth repair; each ply's own stress from the cure; cover plies; moisture; fatigue; plies that part; load that goes round a patch in a wide panel; buckling.
+
 ## Not modeled yet
 
 - Moisture effects, and elastic properties that change with temperature
@@ -1626,7 +1675,7 @@ Checks: `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`. Ele
 - Holes and other geometry that needs finite element analysis
 - For a bonded lap: peel and bending where the lap is stepped, pushed, made of plies, on a doubler or a double one (Section 16); the bond's progressive failure, what its adherends carry after their first ply fails (Section 16)
 - For a bolted joint: compression, the bending of a joint in single shear, bolts and adhesive sharing the load, yielding that evens the bolts' loads out, clearance, fatigue, bolt bending and pull-through (Section 19)
-- For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf, flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
+- For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf in the page's repair (Section 20 works one by hand), flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
 - Hashin failure criteria
 - Ply drops in the stiffness: a change of layup is a step in the section, with no taper over the run-out; a drop's own stresses
 - Buckling with clamped or free edges, of unsymmetric laminates, or after the critical load (postbuckling); transverse shear deformation in thick plates of plies without a core; the faces of a sandwich wrinkling on their core

@@ -6,7 +6,7 @@ Reference loads follow the engine's sign convention, tension positive, so compre
 negative. The result is the load factor lambda such that lambda * (Nx, Ny, Nxy) is the lowest
 load at which a slightly bent shape is in equilibrium with the flat one.
 
-Two solutions (Whitney, Structural Analysis of Laminated Anisotropic Plates, 1987):
+Three solutions (the first two: Whitney, Structural Analysis of Laminated Anisotropic Plates, 1987):
 
 - Navier closed form for a specially orthotropic plate, D16 = D26 = 0 and Nxy = 0 (Section 5.5,
   Eq. 5.72): one mode sin(m pi x/a) sin(n pi y/b) per (m, n), the smallest factor governs.
@@ -14,8 +14,9 @@ Two solutions (Whitney, Structural Analysis of Laminated Anisotropic Plates, 198
   (Sections 6.5 and 6.6, Eq. 6.38): K w = lambda G w with analytic integrals; the series only
   satisfies the geometric boundary conditions, so the factor converges from above as the
   number of terms grows and is an upper bound on the exact value.
+- `strip_buckling`, for a plate many widths long: one wave of any length along the plate, a sine series across it.
 
-Either takes the plate's transverse shear stiffness S (`shear_stiffness_N_per_m`, the same in every
+Each takes the plate's transverse shear stiffness S (`shear_stiffness_N_per_m`, the same in every
 direction), which a sandwich's soft core makes small: first-order shear theory, in which the deflection's
 slope is a rotation of the normals plus a shear strain. With the rotations eliminated each solution keeps
 its form, its bending stiffness K_b, a matrix over the slopes, replaced by (K_b^-1 + K_s^-1)^-1, bending
@@ -30,6 +31,7 @@ imperfections, the faces of a sandwich wrinkling on their core.
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 import numpy as np
@@ -37,9 +39,10 @@ import numpy as np
 from ._validation import finite_vector
 from .laminate import Ply, abd_matrices
 
-Method = Literal["navier", "ritz"]
+Method = Literal["navier", "ritz", "strip"]
 ORTHOTROPIC_TOLERANCE = 1e-9  # |D16|, |D26| relative to the largest D entry
 SYMMETRY_TOLERANCE = 1e-9  # |B| relative to max|A| * h
+STRIP_HALF_WAVES = np.geomspace(0.02, 20.0, 241)  # half-wave lengths over the width a long plate is tried in, 3 % apart: the load, flat at its lowest, is within 0.1 %
 
 
 @dataclass(frozen=True)
@@ -50,7 +53,7 @@ class BucklingResult:
     load_factor: float  # lambda: critical resultants = lambda * reference
     critical_loads: np.ndarray  # [Nx, Ny, Nxy] at buckling, N/m, tension positive
     mode: tuple[int, int] | None  # (m, n) half-waves for the Navier solution
-    terms: int | None  # Ritz terms per direction
+    terms: int | None  # Ritz terms per direction, or the strip's across it
     mode_shape: np.ndarray | None  # Ritz coefficients W[m-1, n-1], largest normalized to 1
     orthotropic_factor: float | None  # Navier factor with D16 and D26 dropped, for comparison
 
@@ -243,6 +246,61 @@ def ritz_buckling(D, a: float, b: float, loads, terms: int, shear_stiffness_N_pe
     if shear is not None and (crimps := crimping_factor(shear, loads)) < factor:
         return BucklingResult("ritz", crimps, crimps * loads, None, terms, None, orthotropic)
     return BucklingResult("ritz", float(factor), factor * loads, None, terms, shape, orthotropic)
+
+
+@lru_cache(maxsize=64)
+def _strip_stiffness(D: tuple[float, ...], b: float, terms: int, shear: float | None) -> tuple[np.ndarray, ...]:
+    """What `strip_buckling` needs of the plate whatever its loads, kept for the next loads: for each wave number, the matrices that a
+    unit Nx, Ny and Nxy give, L^-1 G L^-H with K = L L^H."""
+    D = np.reshape(D, (3, 3))
+    SS, CC, SC = _sine_integrals(b, terms)
+    beta = np.arange(1, terms + 1) * math.pi / b
+    a = np.r_[0.0, math.pi / (STRIP_HALF_WAVES * b)][:, None, None]
+    bi, bj = beta[:, None], beta[None, :]
+    adjoint = lambda matrix: np.conj(np.swapaxes(matrix, 1, 2))  # noqa: E731
+    odd = 1j * a * (bi * SC.T - bj * SC)  # w_i,x* w_j,y + w_i,y* w_j,x across the plate
+    XX = D[0, 0] * a**2 * SS + D[2, 2] * bi * bj * CC + D[0, 2] * odd
+    YY = D[1, 1] * bi * bj * SS + D[2, 2] * a**2 * CC + D[1, 2] * 1j * a * (bj * SC.T - bi * SC)
+    XY = 1j * a * (D[0, 1] * bj * SS + D[2, 2] * bi * CC) + D[0, 2] * a**2 * SC - D[1, 2] * bi * bj * SC.T
+    bending = np.block([[XX, XY], [adjoint(XY), YY]])
+    slopes = np.concatenate([1j * a * np.eye(terms), np.broadcast_to(np.diag(beta), (a.size, terms, terms))], axis=1)
+    K = adjoint(slopes) @ bending @ (slopes if shear is None else np.linalg.solve(np.eye(2 * terms) + 2 / (shear * b) * bending, slopes))
+    Linv = np.linalg.inv(np.linalg.cholesky((K + adjoint(K)) / 2))
+    return tuple(Linv @ load @ adjoint(Linv) for load in (a**2 * SS, bi * bj * CC, odd))
+
+
+def strip_buckling(D, b: float, loads, terms: int, shear_stiffness_N_per_m: float | None = None,
+                   longest_half_wave_m: float | None = None) -> BucklingResult:
+    """Buckling of a plate so long along x that its short edges do not matter, its long edges y = 0 and y = b simply supported.
+
+    w = Re[exp(i alpha x) sum W_n sin(n pi y/b)], n = 1..terms, W complex: the shape along x of an endless plate, D16, D26 and
+    shear with it, so no number of waves along the plate has to be guessed as `ritz_buckling`'s sines must. For each wave number
+    alpha, K(alpha) W = lambda G(alpha) W with K = V^H K_b V, K_b the bending stiffness over the rotations X_n and Y_n, V = (i alpha, n pi / b)
+    their slopes, and with a transverse shear stiffness S, K = V^H K_b (I + 2 K_b / (S b))^-1 V. The lowest factor over the wave
+    numbers governs, the endless wave (alpha = 0) included, or over those whose half-wave is no longer than `longest_half_wave_m`, for a
+    buckle that has no more room than that. A plate of a finite length on four simple supports buckles at or above it. Like
+    `ritz_buckling` it reads high, up to 14 %, on a soft core whose faces' plies all lean one way: the sines across the plate leave out
+    a rotation that is the same all across it."""
+    D, _, b, loads = _check_plate(D, 1.0, b, loads)
+    shear = _check_shear(shear_stiffness_N_per_m)
+    if not isinstance(terms, int) or isinstance(terms, bool) or terms < 1:
+        raise ValueError("terms must be a positive integer (terms across the plate)")
+    Nx, Ny, Nxy = loads
+    per_load = _strip_stiffness(tuple(D.ravel().tolist()), b, terms, shear)
+    if longest_half_wave_m is not None:
+        if not longest_half_wave_m > 0:
+            raise ValueError("The longest half-wave must be a positive length")
+        waves = max(1, int(np.count_nonzero(STRIP_HALF_WAVES * b <= longest_half_wave_m * (1 + 1e-9))))
+        per_load = tuple(load[1:1 + waves] for load in per_load)  # shortest first, after the endless one
+    along, across, sheared = per_load
+    mu = np.linalg.eigvalsh(-(Nx * along + Ny * across + Nxy * sheared))
+    most = float(mu.max())
+    if most <= 1e-12 * float(np.abs(mu).max()):
+        raise ValueError("The reference loads do not compress the plate in any mode; no buckling")
+    factor = 1 / most
+    if shear is not None:
+        factor = min(factor, crimping_factor(shear, loads))
+    return BucklingResult("strip", factor, factor * loads, None, terms, None, None)
 
 
 def plate_buckling(plies: list[Ply], a: float, b: float, loads, terms: int | None = None) -> BucklingResult:

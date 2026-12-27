@@ -32,7 +32,7 @@ from anisotropy_engine.wing.analysis import WingResult
 from anisotropy_engine.wing.description import FlightEnvelope, Wing
 from anisotropy_engine.wing.flutter import TypicalSection
 from anisotropy_engine.wing.section import box_section
-from anisotropy_engine.wing.wing_file import CORE_WORKED, SPEED_UNITS, WING_UNITS, not_checked
+from anisotropy_engine.wing.wing_file import CORE_WORKED, PANELS_WORKED, SPEED_UNITS, WING_UNITS, not_checked
 
 from .wing_model import (
     CORE_SHEAR, CROSSING, MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, core_unread, fe_cases,
@@ -129,6 +129,13 @@ def core_words(solved: Solved) -> list[str]:
     return out
 
 
+def buckle_words(solved: Solved) -> list[str]:
+    """Said where a panel's buckle is too short for the model's elements (`FeBuckling.short`), as on a soft core: its load can read high."""
+    parts = dict.fromkeys(b.part for b in solved.buckling if b.short)
+    return [f"The buckle of the {part[0].lower() + part[1:]} is shorter than two of the model's elements, so its buckling load by the model can read up to "
+            "about 15 % high on a very short wing. Go by the lower of the model's margin and the hand calculation's." for part in parts]
+
+
 def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
     """The check as plain numbers in a reporting system (the shape `wing_report` uses): the model, the lowest margins by the model
     and by the hand calculation outboard of the root zone and the model's at the root, every case side by side, the modes, the wing
@@ -199,8 +206,9 @@ def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
         "lowest_hand": hand_lowest,
         "lowest_root": where(at_root, min(at_root.root_checks, key=lambda ch: ch.margin_ultimate)),
         "cases": rows,
-        "not_checked": [*core_words(solved), *not_checked(solved.wing, by_model=True)],
+        "not_checked": [*core_words(solved), *buckle_words(solved), *not_checked(solved.wing, by_model=True)],
         CORE_WORKED: True,  # the core's shear and its softness in the panels' buckling are in this report (`wing_file.core_withheld`)
+        PANELS_WORKED: True,  # each panel is read under its load where it stands, a long one as an endless plate (`wing_file.panels_withheld`)
         "not_run": len(hand.not_run),
         "modes": [{"number": m.number, "frequency": m.frequency_Hz, "kind": m.kind, "part": m.part} for m in solved.modes.modes],
         "beam": {"shear_center": {"hand": hand.section.shear_center_m / length, "fe": section.shear_center_m / length},
