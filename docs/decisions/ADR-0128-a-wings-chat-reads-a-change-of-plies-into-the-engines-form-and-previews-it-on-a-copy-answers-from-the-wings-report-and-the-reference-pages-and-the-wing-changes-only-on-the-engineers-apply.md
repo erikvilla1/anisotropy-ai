@@ -155,6 +155,8 @@
 - A word of neither the answer nor the wing worked is a change beside a part of the wing ("with cracked caps", "for weaker skins"), or where it names a condition or a defect ("with icing"). The answer says which words it could not take, and which wing was worked.
 - A word that is only unknown stops no answer.
 
+**As built beside the ways that are not checked (ADR-0099 amendment 24).** "The effect of voids is not checked for this wing" answers a question of failing. A value asked of the changed wing, "the smallest margin with voids in the skin", is refused by this amendment instead, so no margin of the wing worked stands beside it.
+
 **Limits.** The class stays open, as for the coupon: "with bent caps" is still answered. The wing worked is named under a number once #1073 is in.
 
 **Evidence.** `tests/changed-wing.test.ts`: 89 questions of a changed wing and 71 of the wing worked. One of the banks' 1,834 questions changes, of another part.

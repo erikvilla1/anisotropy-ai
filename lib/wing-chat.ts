@@ -270,10 +270,15 @@ function wayOf(message: string, read: WingRead): WingRead {
 /** The routes that answer from the wing on the page, or offer a change of it. */
 const FROM_RESULT = new Set<WingRoute>(["wing-result", "wing-rules", "wing-strengths", "wing-reference", "wing-suggest", "wing-search"]);
 
+/** A part said to be in a state it was not worked in, "with a crushed core". */
+const MADE_SO = /\b(?:with|for|of)\s+(?:an?\s+|the\s+|its\s+)?(?:[a-z]+ed|broken|missing)\s+[a-z]/i;
 /** What is said of a question that names another case than the wing on the page, whatever reader took it; null where it names none. */
 export function wingElsewhere(ask: WingAsk, wing: WingDescription | null): WingSaid | null {
   if (!wing || !ask.text || (ask.route === "wing-reference" && !ask.topic)) return null;
-  if (ask.route === "wing-result" && ask.topic === "way") return null; // said with the way that is not checked (`wayAnswer`)
+  if (ask.route === "wing-result" && ask.topic === "way") { // said with the way that is not checked (`wayAnswer`), but a value asked of a changed wing is not answered beside it
+    const changed = ask.yesNo ? null : wingOtherCase(ask.text, wing, true, false), words = changed && (changed.unread || MADE_SO.test(ask.text)) ? wingOtherCaseLines(changed, wing) : null;
+    return words && said("other-case", words.heading, words.lines, { named: changed!.named });
+  }
   const compared = comparesLevel(ask);
   const other = wingOtherCase(ask.text, wing, ask.route !== "wing-rules" && ask.route !== "wing-strengths", compared);
   if (!other) return compared ? null : notWorkedAt(ask, wing);
