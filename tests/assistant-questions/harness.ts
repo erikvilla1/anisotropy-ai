@@ -9,7 +9,7 @@ import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
 import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
 import { otherCaseLines, solvedCase } from "../../lib/other-case";
-import { solvedForFields } from "../../lib/solved-for";
+import { caseSentence, solvedForFields } from "../../lib/solved-for";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
@@ -574,7 +574,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
 }
 
 /** What the chat says: the heading and the lines under it, as the page prints them, and what it read. */
-export type Said = { kind: string; heading: string; lines: string[]; data: Record<string, unknown> };
+export type Said = { kind: string; heading: string; lines: string[]; data: Record<string, unknown>; /** What the chat says before the heading: the case a coupon's or a plate's value is of. */ opening?: string };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}): Said => ({ kind, heading, lines, data });
 
@@ -622,7 +622,8 @@ function firstSolved(answer: Said, s: Scene): Said {
 /** The page's own answer to a message on a scene, and the route it took: no model writes any of it. */
 export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
   const answer = answerOf(text, s, routed), line = s.fields && OF_A_RESULT.has(answer.kind) ? solvedForFields(s.fields) : null;
-  return line ? { ...answer, lines: [...answer.lines, line] } : answer; // as render in coupon-chat.tsx (ADR-0099 amendment 19)
+  const opening = line && answer.kind !== "pull" ? caseSentence(s.fields!, printed, answer.heading) : null;
+  return line ? { ...answer, lines: [...answer.lines, line], ...(opening ? { opening } : {}) } : answer; // as render in coupon-chat.tsx (ADR-0099 amendments 19 and 20)
 }
 /** The answers that hold the result they were read from, under which the chat says the case it was solved for. */
 const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place"]);
@@ -961,7 +962,7 @@ function expected(e: Expected, answer: Said): string[] {
 /** The rules every answer keeps, whatever was asked and whoever read it. */
 function rules(question: Question, answer: Said): string[] {
   const out: string[] = [];
-  const text = [answer.heading, ...answer.lines].join("\n");
+  const text = [...(answer.opening ? [answer.opening] : []), answer.heading, ...answer.lines].join("\n");
   // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100); a
   // point read ("how far does this point move?") adds a place to read the answer at and changes no model (ADR-0171 amendment 3); a part
   // opened as the open-hole coupon goes to the FEA page and changes nothing on the part (ADR-0171 amendment 6); values compared and a formula written leave the joint as

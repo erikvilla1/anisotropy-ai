@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { solvedForFields, solvedForLine } from "../lib/solved-for";
+import { caseSentence, solvedForFields, solvedForLine } from "../lib/solved-for";
+import { banks, talk } from "./assistant-questions/harness";
 import type { Fields } from "../lib/studio-api";
 
 // The case a result was solved for, said by code under every answer read from it (ADR-0099 amendment 19; register VR-176)
@@ -22,4 +23,25 @@ test("the thickness is the plies' own, and a model bent in space is given no wid
 test("parts not known are left out, and none known gives no line", () => {
   assert.equal(solvedForLine(["a", null, " ", "b"]), "Solved for: a, b.");
   assert.equal(solvedForLine([null, undefined]), null);
+});
+
+// the first sentence of every value read from a result is the result's own case (ADR-0099 amendment 20; register VR-374)
+for (const [name, line] of [["studio", "In tension at 1 mm, 16220 N."], ["studio-bending", /^In bending at 1 mm, [\d.]+ N\.$/], ["studio-plate", /^At 0\.01 MPa/], ["studio-plate-clamped", "At the applied loads."], ["studio-import", /^At 0\.8 mm/]] as [string, string | RegExp][])
+  test(`the first sentence of an answer read from ${name}`, () => { const said = caseSentence(stored(name), (v) => String(Number(v.toPrecision(4)))); if (typeof line === "string") assert.equal(said, line); else assert.match(said ?? "", line); });
+
+test("a value opens with the loading and the load solved, whatever loading or level the question names; a verdict says them in its heading", () => {
+  const ask = (words: string) => talk({ ask: words, after: [], kind: "yes-no", style: "plain", route: "plan", page: "results" } as never, true).said;
+  for (const words of ["what is the largest stress?", "what is the largest stress in compression?", "what is the reaction?", "which ply fails first in bending?", "which ply fails first at 30 kN?", "what is the stress in ply 2 at the middle?"]) {
+    const said = ask(words);
+    if (said.kind !== "other-case") assert.match(said.opening ?? "", /^In tension at 1 mm, 16,?220 N\.$/, words);
+  }
+  for (const words of ["does it hold?", "does it hold at twice the load?", "is it safe?"]) { const said = ask(words); assert.equal(said.opening, undefined, words); assert.match(said.heading, / in tension at /, words); }
+  let opened = 0;
+  for (const q of banks().flatMap((b) => b.questions).filter((q) => q.page === "results")) {
+    const { said } = talk(q as never, false);
+    if (!["values", "extremes", "summary", "failure", "working", "why", "element", "trust"].includes(said.kind) || !said.lines.some((l) => l.startsWith("Solved for: "))) continue;
+    opened++;
+    assert.match(`${said.opening ?? ""} ${said.heading}`, /in tension at /i, q.ask);
+  }
+  assert.ok(opened > 20, String(opened));
 });

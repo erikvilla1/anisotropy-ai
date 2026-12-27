@@ -756,6 +756,7 @@ test("every answer read from the result says under it which case was solved, who
     const answer = page.locator(".chat-assistant").last();
     await expect(answer.getByTestId(card)).toBeVisible();
     await expect(answer.getByTestId("chat-solved-for")).toHaveText(solved);
+    await expect(answer.getByTestId("chat-case")).toHaveText(/^In tension at 1 mm, [\d,]+ N\.$/); // its first sentence
     await expect(line).toHaveCount(++said);
     if (text.startsWith("which ply carries")) await expect(answer.getByTestId(card)).toHaveAttribute("data-reader", "model");
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/solved-for-${said}.png` });

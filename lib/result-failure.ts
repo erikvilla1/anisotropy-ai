@@ -55,7 +55,7 @@ export type FailureAnswer = {
 };
 
 /** The kind of loading a result was solved in, from the test the package names in it, never from the form or the question. */
-const loadingOf = (fields: Fields): string | null => /\b(tension|compression|bending|shear)$/i.exec(fields.coupon?.test ?? "")?.[1] ?? null;
+export const loadingOf = (fields: Fields): string | null => /\b(tension|compression|bending|shear)$/i.exec(fields.coupon?.test ?? "")?.[1] ?? null;
 
 /** The line said when the criterion a message names is not in the result: for Tsai-Wu, that it needs the interaction term f12* and where
  * it is given (ADR-0099 amendment); for another, only that it is not in the result. The governing criterion is spoken of in its place. */
@@ -151,7 +151,7 @@ export function failureVerdict(message: string, found: FailureAnswer, print: (va
 }
 
 /** The load a result is solved at, in words. */
-const loadWords = (answer: Answer): string => (answer.everyLoad ? "the applied loads" : "the applied load");
+export const loadWords = (answer: Answer): string => (answer.everyLoad ? "the applied loads" : "the applied load");
 
 /** What a question of safety, airworthiness or sign-off is told beside the verdict (ADR-0139): the analysis does not decide it. */
 export function decidesNote(text: string, found: FailureAnswer | null = null): string | null {

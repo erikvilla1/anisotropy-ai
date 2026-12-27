@@ -1,3 +1,4 @@
 Fixed: on the coupon page, a question that holds any size, load, material or change the result was not solved with is told so instead of being answered from the result shown, for a past run and an imported model too (ADR-0099 amendment 20).
 Fixed: a load said as a fraction or raised by a percentage ("two thirds of the load", "one and a half times", "up by 20%") is read as that load on every page, and on the coupon page a question that names the pull solved, in figures or in words, is answered (ADR-0099 amendment 20).
 Changed: whether a coupon or a plate holds is answered with the loading and the load it is judged at in the same sentence, "Yes, the coupon holds in tension at 1 mm, 16,220 N", whatever the question named (ADR-0099 amendment 20).
+Changed: on the coupon page every value read from a result opens with the loading and the load it was solved for, "In tension at 1 mm, 16,220 N", whatever the question named (ADR-0099 amendment 20).

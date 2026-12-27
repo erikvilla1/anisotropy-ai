@@ -40,7 +40,7 @@ import {
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
 import { otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
-import { solvedForFields } from "@/lib/solved-for";
+import { caseSentence, solvedForFields } from "@/lib/solved-for";
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
@@ -82,7 +82,7 @@ const WorkingSteps = dynamic(() => import("./working-steps").then((module) => mo
 type Entry = { stage?: boolean } & ( // an answer read from a result holds that result as `from`, and the chat says under it which case was solved (ADR-0099 amendment 19)
   | KeptWordsEntry // said before the project was opened again (ADR-0235), in the words it had
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem"; from?: Fields | null }
+  | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem"; from?: Fields | null; pulled?: boolean } // pulled: of a pull followed to failure, whose load is no one load
   | { id: number; role: "assistant"; kind: "ask"; step: ChatStep | "reopen" }
   | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
   | { id: number; role: "assistant"; kind: "job"; job: string }
@@ -835,7 +835,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const words = pull ? progressiveWords(pull, pull.shown_in) : null;
     if (!pull || !words) return;
     const said = importedPullAnswer(words, text);
-    add({ role: "user", text }, { role: "assistant", kind: "text", from: shown.fields, title: said.title, body: (
+    add({ role: "user", text }, { role: "assistant", kind: "text", from: shown.fields, pulled: true, title: said.title, body: (
       <div data-testid="chat-pull" data-settled={words.settled}>
         {said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}
         <p className="chat-note">{said.note}</p>
@@ -2084,10 +2084,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // whoever chose or worded the answer, the page's patterns or a model, the case it was solved for is said under it by code
     const from = "from" in entry ? entry.from : entry.kind === "result" && job?.job_id === entry.job ? fields : null;
     const solvedFor = from ? solvedForFields(from) : null;
+    // and its loading and load open the answer, but for a verdict, whose heading says them (ADR-0099 amendment 20)
+    const headed = entry.kind === "failure" && !entry.confirmed && !contradictsFailure(entry.asked ?? "", entry.found, printed) ? failureVerdict(entry.asked ?? "", entry.found, printed) : null;
+    const opening = !from || entry.kind === "result" || (entry.kind === "text" && entry.pulled) ? null : caseSentence(from, printed, headed);
     return (
       <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-        <div>{content}{solvedFor ? <p className="chat-note" data-testid="chat-solved-for">{solvedFor}</p> : null}</div>
+        <div>{opening ? <p data-testid="chat-case">{opening}</p> : null}{content}{solvedFor ? <p className="chat-note" data-testid="chat-solved-for">{solvedFor}</p> : null}</div>
       </div>
     );
   }
