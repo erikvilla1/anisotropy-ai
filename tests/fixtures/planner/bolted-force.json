@@ -442,6 +442,12 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 140.0,
+    "bolts": [
+     5
+    ]
+   },
    "yielded": {
     "load": 585.6826304192399,
     "words": "shear of the bolts"
