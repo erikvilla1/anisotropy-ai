@@ -6,7 +6,7 @@ import pytest
 
 from anisotropy_api import account
 from anisotropy_api import bolted_planner as bp
-from anisotropy_api.bolted_words import HELD_ALREADY, NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, left_over, misread, not_worked, said_left, written_in
+from anisotropy_api.bolted_words import HELD_ALREADY, NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, factor_written, left_over, misread, not_worked, said_left, written_in
 from anisotropy_api.numbers_read import fastener_sizes, inch_marks, metric_threads
 from anisotropy_api.planner import decimal_points
 
@@ -282,6 +282,39 @@ def test_a_yes_needs_every_number_of_the_message_used(words):
 def test_a_right_plan_leaves_no_number_over(ask, more):
     out = checked(ask, [*ONE_IS, *more])
     assert out.reasons == [] and out.unread == []
+
+
+@pytest.mark.parametrize("words", [
+    "We want 100 % margin on it", "Keep 100 % in reserve", "Keep a margin of 1.0 on it", "The reserve has to be one", "Keep 1.25 on it",
+    "Keep 1.5 reserve, both plates are aluminium", "We want 2 minimum, both sides", "We need 2 as usual, these parts fly", "We want 1 on the bolts", "It must hold 1.5 plates' worth",
+    "It must hold fourfold", "It must hold quadruple that", "It must hold treble that", "It must hold that and as much again", "It must hold that several times over", "It must hold that by a wide margin",
+    "Use type 1.5 loading", "Use FF2", "Use K2 on the load", "Grade 1.5 applies", "The load varies \u00b150 %", "The wing adds a load of 31.25 kN", "The mate pulls with a force of 31.25 kN",
+    "The plates have lost 5 mm", "Corrosion has taken 5 mm off the plates"])
+def test_a_number_is_left_out_of_the_count_only_where_it_names_what_the_joint_has(words):
+    """31.25 kN is the load, so that "1.25" stands inside a number that is used; there is one bolt, and there are two plates of 5 mm."""
+    out = checked(ONE.format(f". {words}").replace("25 kN", "31.25 kN", 1), [said("applied.force", "31.25", "kN") if e["path"] == "applied.force" else e for e in ONE_IS])
+    assert not out.reasons and out.unread, words
+
+
+@pytest.mark.parametrize("words, value, unit, factor", [
+    ("It must hold with 100 % more load", "100", "%", 2.0), ("It must hold with 200 % more load", "200", "%", 3.0), ("Keep a margin of 150 % on it", "150", "%", 2.5), ("Keep a margin of 1.0 on it", "2", None, 2.0),
+    ("It must hold 150 % of that", "150", "%", 1.5), ("Use a safety factor of 150 %", "150", "%", 1.5), ("Keep a margin of 1.0 on it", "1.0", None, None), ("Allow for 40 % scatter in strength", "40", "%", None), ("Keep 100 % in reserve", "100", "%", 2.0)])
+def test_what_is_put_on_the_load_is_added_to_it(words, value, unit, factor):
+    assert factor_written(value, unit, ONE.format(f". {words}")) == factor
+
+
+@pytest.mark.parametrize("load, words", [("= 25 kN / 1.5", "Keep 1.5 on it"), ("= 25 kN * 0.7", "Keep the utilisation under 0.7")])
+def test_a_number_that_may_be_a_factor_never_lowers_the_load(load, words):
+    out = checked(ONE.format(f". {words}"), [said("applied.force", load) if e["path"] == "applied.force" else e for e in ONE_IS])
+    assert not out.reasons and [p["reason"] for p in out.unread] == [NO_FACTOR]
+    half = checked(ONE.format("").replace("It carries 25 kN", "It carries half of 50 kN"), [said("applied.force", "= 50 kN / 2") if e["path"] == "applied.force" else e for e in ONE_IS])
+    assert not half.reasons and half.unread == []
+
+
+def test_bolts_counted_before_their_thread_are_a_count():
+    ask = "One row of 3 M8 bolts laps two 5 mm plates in single shear, 90 mm wide. The bolts take 400 MPa in shear. What load does it fail at?"
+    out = checked(ask, [said("shear", "single"), said("rows.count", "one"), said("rows.all.bolts", "3"), said("bolt.diameter", "8", "mm"), said("members.all.thickness", "5", "mm"), said("layout.width", "90", "mm"), said("bolt.shear_strength", "400", "MPa")])
+    assert not out.reasons and out.unread == []
 
 
 def test_a_number_the_joint_holds_accounts_for_nothing():

@@ -206,12 +206,12 @@ test("a factor of safety an answer does not count leaves no plain yes, nor do th
   await open(page);
   const leads = page.getByTestId("bolted-card-lead");
   await say(page, `${loads.proposed.ask} And ${quote}. Does it hold?`);
-  await expect(leads.last()).toHaveText(/^It carries your .*, but part of your message is not counted$/);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
   await expect(page.getByTestId("not-answered")).toContainText(quote);
   await say(page, "Does it hold?");
   await expect(leads).toHaveCount(2);
-  await expect(leads.last()).toHaveText(/^It carries your .*, but part of your message is not counted$/);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
   await say(page, "The safety factor is 2. Does it hold?");
   await expect(leads).toHaveCount(3);
-  await expect(leads.last()).toHaveText(/^Yes, it carries your .* with the factor of safety of 2$/);
+  await expect(leads.last()).toHaveText(/^With the factor of safety of 2, it carries your /);
 });
