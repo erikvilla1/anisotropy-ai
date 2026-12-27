@@ -334,7 +334,7 @@ function loadAsked(question: string, report: JointReport): { load: number | unde
   const level = askedLevel(question), quantities = level.quantities.filter((q) => q.dimension !== "length" && !(q.dimension === "pressure" && AS_A_STRENGTH.test(question)));
   if (!quantities.length && level.words === null) return { load: stated, words: null, unlike: null };
   const asked = { ...level, quantities }, size = unit ? unit[2] : NaN;
-  if (level.of !== null && level.times !== 1) return { load: undefined, words: null, unlike: levelWords(asked) };
+  if ((level.of !== null && level.times !== 1) || level.unread !== null) return { load: undefined, words: null, unlike: levelWords(asked) };
   const [one] = quantities;
   if (report.loading === "both" && quantities.length) return { load: undefined, words: null, unlike: levelWords(asked) }; // one load named, and two act
   if (quantities.length === 1 && one.dimension === unit?.[1]) return { load: (one.base / size) * level.times, words: level.safety ? `with ${level.words}` : null, unlike: null };
