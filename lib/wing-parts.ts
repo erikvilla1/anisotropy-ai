@@ -24,7 +24,7 @@ const OF_THE_WING = /\b(?:do|does|did|is|are|will|would|can|could|has|have)\s+(?
 const WHAT_IT_IS = /\bwhat(?:['’]?s|\s+(?:is|are))\b[^?]*\bfor\b|\bwhat\s+(?:do|does)\b[^?]*\b(?:do|mean)\b/i;
 const BETWEEN = new RegExp(String.raw`\bbetween\s+${ADJECTIVES}(?:spars?|webs?|ribs?)\b`, "gi");
 
-type Mention = { part: PartNamed; at: number; sides: PartSide[] };
+type Mention = { part: PartNamed; at: number; end: number; sides: PartSide[] };
 const SIDE_WORDS: Record<string, PartSide> = { upper: "upper", top: "upper", lower: "lower", bottom: "lower", front: "front", forward: "front", rear: "rear", aft: "rear" };
 /** The sides named right before a part, a pair of them ("the front and rear spars") being no one side. */
 function sidesBefore(text: string): PartSide[] {
@@ -36,9 +36,24 @@ function mentions(text: string): Mention[] {
   let rest = text.replace(BETWEEN, (said) => " ".repeat(said.length)); // "the skin between the spars" is the skin
   const found: Mention[] = [];
   for (const [part, words] of [["caps", CAPS], ["web", WEBS], ["spar", SPARS], ["skin", SKINS]] as const) {
-    rest = rest.replace(words, (said: string, ...more: unknown[]) => { const at = more.find((m) => typeof m === "number") as number; found.push({ part, at, sides: sidesBefore(text.slice(0, at)) }); return " ".repeat(said.length); });
+    rest = rest.replace(words, (said: string, ...more: unknown[]) => { const at = more.find((m) => typeof m === "number") as number; found.push({ part, at, end: at + said.length, sides: sidesBefore(text.slice(0, at)) }); return " ".repeat(said.length); });
   }
-  return found.sort((a, b) => a.at - b.at);
+  return asOne(text, found.sort((a, b) => a.at - b.at));
+}
+/** Two things only where a word between them lists or compares them: "the web and the spar", "the web, the spar", "the spar with its caps". */
+const TWO_THINGS = new RegExp(String.raw`\b(?:and|or|nor|not|plus|with|without|includ\w+|as\s+well\s+as|than|before|after|but|while|then|until|once|when|if)\b|[&/+]|^\s*,\s*${ADJECTIVES}$`, "i");
+/** "The web of the rear spar", "the web part of the spar", "does the spar hold in its web?": one part, the web, on the spar's side. */
+function asOne(text: string, found: Mention[]): Mention[] {
+  const gone = new Set<Mention>();
+  found.forEach((a, i) => {
+    const b = found[i + 1], between = b ? text.slice(a.end, b.at) : "";
+    if (!b || (a.part === "spar") === (b.part === "spar") || a.part === "skin" || b.part === "skin") return;
+    if (TWO_THINGS.test(between)) return;
+    const [part, spar] = a.part === "spar" ? [b, a] : [a, b];
+    part.sides = [...new Set([...part.sides, ...spar.sides])];
+    gone.add(spar);
+  });
+  return found.filter((m) => !gone.has(m));
 }
 /** The parts one after the other, a web, a spar and its caps taken as the spar where more than one of them is named. */
 function distinct(found: readonly Mention[]): PartNamed[] {
@@ -67,6 +82,8 @@ export const anyOfThem = (text: string): boolean => /\bor\b/i.test(text) && !/\b
 /** "Neither the skin nor the web": what a yes would mean is not plain. */
 export const neither = (text: string): boolean => /\bneither\b|\bnor\b/i.test(text);
 
+/** "Does the skin buckle or the web break?" names a way for each part, which one reading of the ways does not follow. */
+export const twoWays = (text: string): boolean => /\bbuckl/i.test(text) && /\b(?:br(?:ea|o)k|crack|snap|tear|ruptur|strength|pl(?:y|ies))/i.test(text);
 export const wayNamed = (text: string): PartWay => (/\bbuckl/i.test(text) ? "buckling" : /\bstrength\b|\bplies\b|\bply\b/i.test(text) && !/\bmargin\b/i.test(text) ? "strength" : null);
 /** A question of what goes first. "The lowest margin of the skin" and "the first ply" ask of no order. */
 const FIRST = /\bfirst\b(?!\s+(?:pl(?:y|ies)|ribs?|cases?|gusts?|bays?|stations?|times?|half|third|part\s+of|\d))|\bgovern|\bcritical\b|\bweakest\b|\bworst\b(?!\s+(?:cases?|gusts?|loads?|margins?\s+(?:of|in|for|on)))|\b(?:lowest|smallest|least)\s+margins?\b(?!\s+(?:of|in|for|on)\b)|\blowest\s+of\s+all\b/i;
@@ -80,9 +97,15 @@ const STILL_HOLDS = /\b(?:hold|surviv|carr(?:y|ies)|withst|resist|stand|stay|rem
 /** "Will the web fail after the skin fails?", "the skin and then the web": the same, and a Yes would be read as the web failing. */
 const ONCE_GONE = /\b(?:after|then)\b/i;
 
+/** "Is the skin the only part that fails?", "does the web fail last?", "do both fail at the same load?", "does the skin fail in every case?" ask of the others,
+ * of the order or of every case at once, which one lowest margin does not answer. */
+const OF_THE_OTHERS = /\b(?:only|just|solely|merely|alone)\b(?!\s+(?:at|by|about|under|over|below|above|to|the\s+(?:limit|ultimate|proof)|twice|half|\d))|\blast\b(?!\s+pl(?:y|ies)\b)|\bsame\s+(?:loads?|time|margins?|point|moment|factor|case)\b|\bsimultaneous/i;
+const EVERY_CASE = /\b(?:every|all|each)\s+(?:(?:of\s+)?(?:the|its|these)\s+)?(?:\d+\s+)?(?:(?:load|flight|gust)\s+)?(?:cases?|conditions?)\b/i, FAILING = /\b(?:fail|br(?:ea|o)k|crack|buckl|short|negative|unsafe|give)/i;
+
 /** What a question of the parts `asked` compares, or null where it asks of no order. */
 export function orderAsked(text: string, asked: readonly PartNamed[]): PartOrder | null {
   if (!asked.length) return null;
+  if (OF_THE_OTHERS.test(text) || (EVERY_CASE.test(text) && FAILING.test(text))) return { of: { parts: [...asked], way: wayNamed(text) }, than: null };
   const earlier = EARLIER.exec(text), later = LATER.exec(text), at = earlier ?? later;
   if (at && !NOT_A_PART.test(text.slice(at.index + at[0].length))) {
     const left = text.slice(0, at.index), right = text.slice(at.index + at[0].length), inLeft = mentions(left), inRight = mentions(right), a = distinct(inLeft), b = distinct(inRight);
@@ -97,7 +120,7 @@ export function orderAsked(text: string, asked: readonly PartNamed[]): PartOrder
   return FIRST.test(text) ? { than: STILL_HOLDS.test(text) ? null : "all", of: { parts: [...asked], way: wayNamed(text), sides: asked.length === 1 ? sidesAsked(text, asked[0]) : [] } } : null;
 }
 
-const PART = String.raw`(?:spars?(?:['’]s?)?[\s-]+(?:caps?|flanges?|webs?)|shear\s+webs?|(?:caps?|flanges?)\s+of\s+the\s+spars?|webs?|(?<=^|\b(?:the|its|both|all|any|and|or|front|rear|upper|lower|do|are|will|can)\s)(?:caps|flanges)(?!\s+(?:of|on|at)\b)|spars?|skins?)`;
+const PART = String.raw`(?:(?:shear\s+)?webs?(?:\s+(?:part|panels?|plates?))?\s+(?:of|in)\s+(?:the\s+)?(?:front\s+|rear\s+)?spars?|spars?(?:['’]s?)?[\s-]+(?:caps?|flanges?|webs?)|shear\s+webs?|(?:caps?|flanges?)\s+of\s+the\s+spars?|webs?|(?<=^|\b(?:the|its|both|all|any|and|or|front|rear|upper|lower|do|are|will|can)\s)(?:caps|flanges)(?!\s+(?:of|on|at)\b)|spars?|skins?)`;
 /** The question with its parts put as the wing, as the gate reads it: "do the skin and the webs hold?" is "do the wing hold?", and "does the
  * skin fail before the web?" is "does the wing fail first?". A side named with a part ("the lower skin") goes with it: the answer has told the
  * sides apart. Buckling reads as failing: the answer has taken the buckling margins alone. */

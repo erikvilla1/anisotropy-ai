@@ -168,3 +168,29 @@ test("a question of one wall is not given the other's margin as its own", () => 
   assert.equal(yes(ask("Do the rear spar and the skin hold?", front).heading), null);
   assert.equal(ask("Do the lower skin and the rear spar hold?", WINGS.holds).heading, "Yes: strength of the upper skin +0.061, none of them lower");
 });
+
+test("the web of the spar is the web alone, and the web and the spar are both", () => {
+  const cap = WINGS["a cap breaks"], web = { of: failing(C, "web buckling", -0.2) };
+  for (const name of ["the web of the spar", "the web of the rear spar", "the web in the spar", "the web part of the spar", "the web that is in the spar", "the spar's shear web"]) {
+    for (const [wing, fails] of [[cap, false], [web, true]] as const) {
+      assert.notEqual(yes(ask(`Does ${name} fail?`, wing).heading), !fails, `${name}: ${ask(`Does ${name} fail?`, wing).heading}`);
+      assert.notEqual(yes(ask(`Does ${name} hold?`, wing).heading), fails, name);
+    }
+    assert.equal(yes(ask(`Does ${name} hold?`, cap).heading), true, name);
+    assert.equal(yes(ask(`Does ${name} fail first?`, cap).heading), false, name);
+  }
+  for (const text of ["Do the webs of the spars hold?", "Does the spar hold in its web?"]) assert.equal(yes(ask(text, cap).heading), true, text);
+  for (const text of ["Do the web and the spar hold?", "Does the spar hold and its web?"]) assert.equal(yes(ask(text, cap).heading), false, text);
+  assert.notEqual(yes(ask("Do the caps and the web of the spar hold?", cap).heading), true);
+  assert.equal(yes(ask("Does the web of the spar fail before the skin?", cap).heading), false);
+});
+
+test("a question of the other parts, of every case or of one case's order gets the margins, and no yes and no no", () => {
+  const both = { of: failing(failing(W, "skin buckling", -0.1), "web buckling", -0.25) };
+  for (const text of ["Is the skin the only part that fails?", "Does only the skin fail?", "Does the web fail last?", "Does the skin fail in every case?", "Do the skin and the web fail at the same load?", "Does the skin fail before the web in a gust?", "Does the skin fail first in a dive?", "Does the skin buckle or the web break?"]) {
+    for (const wing of [both, WINGS.holds]) assert.equal(yes(ask(text, wing).heading), null, `${text}: ${ask(text, wing).heading}`);
+    const said = ask(text, both);
+    if (!/gust|dive/.test(text)) assert.ok([said.heading, ...said.lines].some((line) => /−0\.250/.test(line)) && [said.heading, ...said.lines].some((line) => /−0\.100/.test(line)), text);
+  }
+  assert.equal(yes(ask("Does the skin fail at only 1.1 times the limit load?", WINGS.holds).heading), false); // "only" of a load is the load's
+});
