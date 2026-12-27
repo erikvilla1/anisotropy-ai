@@ -302,7 +302,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
       const value = `${written(number)} ${asTyped(said)}`;
       notes.push(Object.hasOwn(MASS, said)
         ? `${value} is a mass, not a force. It weighs ${written(Number((Math.abs(number) * MASS[said] * GRAVITY / IN_SI[labels.force]).toPrecision(6)))} ${labels.force}: say that force if it is the one you mean.`
-        : perLengthSaid(rest) ? perLengthAsked(value, labels)
+        : perLengthSaid(rest) || /\b(?:length|width)\b/.test(said) ? perLengthAsked(value, labels)
         : says(/\b(?:rotat|turn)/) ? `${value} is not a turn this page reads: give the angle in degrees or radians.`
         : says(/\b(?:mov(?:e|ing)|displac)/) ? `${value} is not a distance this page reads: give the move in mm, cm, m or in.`
         : says(/\bpressure\b/) || (regions.length > 0 && regions.every((region) => kindOf(region) === "area")) ? `${value} is not a pressure this page reads: give it in ${labels.stress === "psi" ? "psi or ksi" : `${labels.stress} or kPa`}, or as a force over an area such as kN/m².`
