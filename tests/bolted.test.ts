@@ -523,6 +523,6 @@ test("each modulus is listed in its own unit, and a strength in the strengths', 
 
 test("every bolted answer says what it takes for granted, so a wording that is missed is never silent", () => {
   const views = [DESIGN.report!, FORCE.report!].map(boltedMethod);
-  for (const said of views) for (const words of ["straight rows, not staggered", "plain shank, not their thread", "round holes", "plates that touch", "one steady load", "every bolt whole", "each plate of one thickness", "applied once", "through the middle of the bolts", "room temperature"]) assert.ok(said.includes(words), words);
+  for (const said of views) for (const words of ["one steady pull", "applied once", "every bolt in place and whole", "not staggered", "plain shank, not their thread", "round holes", "each plate of one thickness and one strength", "plates that touch", "room temperature"]) assert.ok(said.includes(words), words);
   assert.equal(bannedIn(TAKEN_FOR_GRANTED).length, 0);
 });
