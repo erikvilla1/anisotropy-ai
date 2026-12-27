@@ -162,7 +162,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   }
   function undo(e: Extract<Entry, { role: "answer" }>) {
     if (!e.before || doing) return;
-    const last = entries.at(-1), now = last?.role === "ask" ? withUnworked(record, last.factors ?? []) : record, back = e.was ? afterUndo(now, e.was) : { record: now, gone: [] };
+    const last = entries.at(-1), now = last?.role === "ask" ? withUnworked(record, last.factors ?? []) : record, back = e.was ? afterUndo(now, e.was, e.before) : { record: now, gone: [] };
     setTable(e.before);
     setRecord(back.record);
     add({ role: "said", title: "", lines: ["Undone. The scarf is as it was before that change.", ...(back.gone.length ? [`Undone with it, and not counted: ${factorsNamed(back.gone)}.`] : []), ...outSaid(back.record.factors), ...unworkedSaid(back.record.unworked, back.record.factors)] });

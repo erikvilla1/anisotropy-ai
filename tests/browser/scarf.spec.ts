@@ -190,7 +190,7 @@ test("a second factor of safety that no value has is named under every answer, o
   expect(fixture("over-both").proposed.ask).toBe(both); // the answer played is the server's to the button's own words
 });
 
-for (const [says, press, words, stays] of [["it is in a strength already", "It is in a strength already", `Held as in a strength already, by your answer: ${SECOND}. When a strength is stated anew, this is asked again.`, "It is not in a strength"], ["it is left out", "Leave it out", `Left out, as you said: the factor of safety ${SECOND}.`, null]] as const)
+for (const [says, press, words, stays] of [["it is in a strength already", "It is in a strength already", `Held as in a strength already, by your answer: ${SECOND}. When a strength is stated anew or compared, this is asked again.`, "It is not in a strength"], ["it is left out", "Leave it out", `Left out, as you said: the factor of safety ${SECOND}.`, null]] as const)
   test(`a second factor of safety is settled by its own button, with nothing planned: ${says}`, async ({ page }) => {
     const sent = await play(page, ["over-first", "over-again"]), rows = page.getByTestId("scarf-settle").getByRole("listitem");
     await open(page);
@@ -213,6 +213,36 @@ for (const [says, press, words, stays] of [["it is in a strength already", "It i
     else await expect(rows).toHaveCount(0);
     expect(sent.plans).toHaveLength(2);
   });
+
+test("an answer that a strength has a factor in it already ends beside strengths compared, and Undo does not bring back one taken back", async ({ page }) => {
+  const sent = await play(page, ["over-first", "over-again", "over-compare", "over-slope"]), rows = page.getByTestId("scarf-settle").getByRole("listitem"), now = cards(page).last();
+  const inStrength = () => rows.getByText("It is in a strength already", { exact: true }).click(), row = page.getByTestId("scarf-compare").last(), lead = row.getByTestId("scarf-compare-lead");
+  await open(page);
+  for (const name of ["over-first", "over-again"]) { await say(page, fixture(name).proposed.ask); await expect(rows).toHaveCount(name === "over-first" ? 0 : 1); }
+  await inStrength();
+  await expect(now).toContainText("in a strength already, by your answer");
+  await say(page, fixture("over-compare").proposed.ask);
+  await expect(lead).toHaveText(/^Without part of what you wrote, .*700\sMPa carries the most/);
+  await expect(row).toContainText(OUT);
+  await inStrength(); // under the comparison: it is said of the scarf's own strength, and of none compared
+  await expect(rows.getByText("It is not in a strength", { exact: true })).toBeVisible();
+  await expect(lead).toHaveText(/^Without part of what you wrote, .*700\sMPa carries the most/);
+  await expect(row).toContainText(`In the scarf's own value and not in those compared, which are stated anew: ${SECOND}.`);
+  await expect(row).not.toContainText("by your answer");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-compared.png` });
+  await say(page, fixture("over-slope").proposed.ask);
+  await expect(now).toContainText("in a strength already, by your answer");
+  await expect(page.getByTestId("scarf-undo")).toBeVisible();
+  await say(page, "That was wrong."); // lost on the way: it is on the record all the same
+  await expect(page.getByText("Not worked", { exact: true })).toBeVisible();
+  await expect(rows.getByText("It is in a strength already", { exact: true })).toBeVisible();
+  await page.getByTestId("scarf-undo").click();
+  await expect(page.getByText(/^Undone\. The scarf is as it was/)).toBeVisible();
+  await expect(rows.getByText("It is in a strength already", { exact: true })).toBeVisible();
+  await expect(rows.getByText("It is not in a strength", { exact: true })).toHaveCount(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-undone.png` });
+  expect(sent.plans).toHaveLength(5);
+});
 
 test("a message lost on the way stays named under every later answer, over a reload, with no yes, until the engineer leaves it out", async ({ page }) => {
   const server = new Conversations(), lost = "Multiply the load by 3.", line = `Not worked: "${lost}". A factor of safety in it is not in this load`, now = cards(page).last();

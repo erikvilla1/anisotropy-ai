@@ -69,15 +69,19 @@ def _kind(path: str) -> str:
     return {"plastic_strain": "strain", "nu12": "nu", "ply_thickness": "thickness", "length_per_ply": "length"}.get(key, "expansion" if key in ("thermal_expansion", "alpha1", "alpha2") else key)
 
 
+# What the scarf holds in words: a layup, and a ply of the library. Its other values are numbers, so one of them written again is a number of the message like any other (VR-703).
+_WRITTEN = frozenset({"layup", "library", "dataset"})
+
+
 class _Read:
     """The message with its numbers, and the plan's values with what each was worked from."""
 
     def __init__(self, sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any]) -> None:
         self.values = [dict(entry) for entry in values]
-        texts = [str(entry["value"]) for entry in self.values if isinstance(entry.get("value"), str)] + [str(v) for row in held.values() if isinstance(row, dict) for v in row.values() if isinstance(v, str)]
+        texts = [str(entry["value"]) for entry in self.values if isinstance(entry.get("value"), str)] + [v for row in held.values() if isinstance(row, dict) for key, v in row.items() if isinstance(v, str) and key in _WRITTEN]
         self.layups = [text for text in texts if re.search(r"\d\s*/|\[", text)]
         for text in sorted((t for t in texts if re.search(r"\d", t)), key=len, reverse=True):  # a name with a number in it, "FM 73"
-            sentence = re.sub(re.escape(text), lambda m: "~" * len(m[0]), sentence, flags=re.I)
+            sentence = re.sub(rf"(?<![\d.]){re.escape(text)}(?!\d)", lambda m: "~" * len(m[0]), sentence, flags=re.I)
         sentence = re.sub(r"\bper\s?cent\b", lambda m: "%" + " " * (len(m[0]) - 1), sentence, flags=re.I)
         self.sentence, self.held = sentence, _held_numbers(held)
         self.places = [p for p in _numbers_said(_scarf_blind(sentence)) if p.bare != 1 or p.quantity not in ("", "share")]
@@ -283,6 +287,15 @@ def _keys(read: _Read, place: Written, table: dict[str, Any]) -> list[str]:
     return found if sides or whole or len(found) == 1 else []
 
 
+def _said_again(read: _Read, place: Written, table: dict[str, Any], system: dict[str, Any]) -> bool:
+    """Whether a number the scarf has is that value said again, "the 3 mm plate": it is of the side and of the kind its words name. "The laminate only holds 35 MPa" is
+    not the adhesive's 35, and a strength with no side named may be another's."""
+    sides, kinds, _ = read.subject(place)
+    has = [f"{name}.{key}" for name, row in table.items() if isinstance(row, dict) for key, value in _written(name, row, system).items()
+           if any(q == place.quantity and _near(abs(v), place.value) for q, v in _held_numbers({name: {key: value}}))]
+    return any(read.of_side(path, sides) and (not kinds or _kind(path) in kinds) and (sides or _kind(path) != "strength" or "strength" not in kinds) for path in has)
+
+
 def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any], table: dict[str, Any], left: list[tuple[Written, str]]) -> list[dict[str, list[float]] | None]:
     """For each number left out (`numbers_unused`), what the values of the scarf, by path and in its own units, have to be for it to be used, each a list of
     what would do; none where that cannot be told, as of a number put on a slope, a size or a load. `table`: the scarf after the plan. An empty one is met already: a number the scarf has."""
@@ -298,12 +311,12 @@ def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str
         kinds, slope = read.subject(p)[1], _OTHER.search(sentence[p.start:p.stop])
         paths = _keys(read, p, table)
         if p.quantity not in ("", "share"):
+            if reason == HELD_ALREADY and _said_again(read, p, table, system):
+                out[n] = {}
+                continue
             if not kinds:
                 if p.quantity == "line":
                     paths = ["applied.load"]
-                elif reason == HELD_ALREADY and any(q == p.quantity and _near(abs(v), p.value) for q, v in _held_numbers({name: _written(name, row, system) for name, row in table.items()})):
-                    out[n] = {}
-                    continue
             elif kinds == {"load"} and p.quantity in ("line", "stress"):
                 paths = ["applied.load" if p.quantity == "line" else "applied.stress"]
             units = {path: _measured(str(system[kind][1]), 1.0) if (kind := scarf_kind(path)) in system else ("", 1.0) for path in paths}

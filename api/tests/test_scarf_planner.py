@@ -25,7 +25,7 @@ from conftest import instructions, needs_test_database
 from schema_limits import assert_within_limits
 from test_joint_planner import joints_api  # noqa: F401
 from test_planner import calls, scripted
-from test_planner_kinds import contract, run_of
+from test_planner_kinds import FIXTURES, contract, run_of
 
 
 def said(path: str, value: str, unit: str = "") -> dict:
@@ -409,6 +409,25 @@ def test_every_factor_of_safety_stated_is_listed_with_the_value_it_is_in_a_secon
         table = approved["scarf"]
         loads.append(approved["report"]["strength"]["allows"])
     assert loads == [pytest.approx(1000), pytest.approx(1000), pytest.approx(1500 / 2.25)]
+
+
+@needs_test_database
+def test_strengths_compared_and_a_slope_changed_beside_a_factor_said_to_be_in_a_strength(joints_api, monkeypatch):  # noqa: F811
+    """The page's browser test plays these two after `scarf-over-again.json`: two strengths compared, each stated anew, and a slope changed, which is then undone."""
+    client, table = joints_api.client, json.loads((FIXTURES / "scarf-over-again.json").read_text(encoding="utf-8"))["approved"]["scarf"]
+    compare, slope, load = "Compare strengths of 500 and 700 MPa", "Make the slope 25 to 1", "What is the largest load it can carry?"
+    for name, raw, ask in (
+            ("over-compare", plan(step("compare", compare, [said("both.tension_strength", "500", "MPa"), said("both.tension_strength", "700", "MPa")], question=f"{compare}.")), f"{compare}."),
+            ("over-slope", plan(step("describe", slope, [said("scarf.slope", "25")], False), step("answer", load, question=load, asks="strength")), f"{slope}. {load}")):
+        scripted(monkeypatch, raw)
+        body = a_plan(client, ask, table)
+        done = client.post(f"{SCARF_PLANS}/{body['id']}/approve", json={"scarf": table, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        contract(f"scarf-{name}.json", {"proposed": body, "approved": done.json()})
+        assert not body["unread"]
+        if name == "over-compare":
+            (compared,) = done.json()["compared"].values()
+            assert compared["path"] == "both.tension_strength" and [row["value"] for row in compared["rows"]] == [500, 700] and done.json()["scarf"] == table
 
 
 @needs_test_database

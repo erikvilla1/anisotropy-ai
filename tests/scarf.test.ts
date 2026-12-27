@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { asksOf, asksWhy, keptLeft, keptScarf, leftOpen, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, CHECK, type ScarfAsks, type ScarfReport, type ScarfTable } from "../lib/scarf";
-import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, isIn, keptRecord, leavesAlone, mayCount, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord, type Waits } from "../lib/scarf-factors";
+import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, isIn, isKind, keptRecord, KINDS, leavesAlone, mayCount, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord, type Waits } from "../lib/scarf-factors";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -398,7 +398,7 @@ test("under every answer and every comparison, whatever the message says: what i
 
 // amendment 6: the record of every factor of safety stated. What a message states and where the plan counted it is what the API sends; the oracle here is the
 // script's own list of what was stated and what the plan counted, never the code under test
-type Message = { stated?: [value: number | null, at: string[], more?: { compared?: boolean; quote?: string }][]; set?: Record<string, number>; whole?: boolean; unworked?: boolean };
+type Message = { stated?: [value: number | null, at: string[], more?: { compared?: boolean; quote?: string }][]; set?: Record<string, number>; whole?: boolean; unworked?: boolean; compare?: string };
 const stating = (m: Message): UnreadPart[] => (m.stated ?? []).map(([value, at, more], k) => ({ quote: more?.quote ?? `factor ${value ?? "x"} place ${k + 1}`, reason: "factor_stated", factor: { value, at, compared: !!more?.compared } }));
 const withValues = (table: ScarfTable, set: Record<string, number> = {}): ScarfTable => Object.entries(set).reduce((t, [path, value]) => { const [of, key] = path.split("."); return { ...t, [of]: { ...(t[of] as object | undefined), [key]: value } }; }, table);
 type Talk = { table: ScarfTable; record: ScarfRecord; ended: ScarfRecord["factors"] };
@@ -407,7 +407,7 @@ const START: Talk = { table: {}, record: EMPTY_RECORD, ended: [] };
 function talk(messages: Message[], from: Talk = START): Talk {
   return messages.reduce((t, m) => {
     if (m.unworked) return { ...t, record: withUnworked(t.record, stating(m)), ended: [] };
-    const table = withValues(m.whole ? { units: "mm-MPa" } : t.table, m.set), steps = [{ tool: "describe", change: { whole: m.whole ?? Object.keys(t.table).length === 0, stated: Object.keys(m.set ?? {}).map((path) => ({ path })) } }];
+    const table = withValues(m.whole ? { units: "mm-MPa" } : t.table, m.set), steps = [{ tool: "describe", change: { whole: m.whole ?? Object.keys(t.table).length === 0, stated: Object.keys(m.set ?? {}).map((path) => ({ path })) } }, ...(m.compare ? [{ tool: "compare", change: { path: m.compare } }] : [])];
     return { table, ...afterAnswer(t.record, stating(m), steps, table, t.table) };
   }, from);
 }
@@ -473,12 +473,12 @@ test("only the engineer takes a factor off the record: another scarf, one tap fo
 
 test("Undo brings back the record of before with what was stated since and is not counted, and a kept conversation reads the same", () => {
   const before = talk([SCARF, F(1.5)]), after = talk([{ stated: [[2, ["safety.factor"]], [1.2, []]], set: { "safety.factor": 2 } }, { stated: [[3, []]], unworked: true }], before);
-  const { record, gone } = afterUndo(after.record, before.record);
+  const { record, gone } = afterUndo(after.record, before.record, before.table);
   assert.deepEqual(record.factors.map((f) => [f.value, f.at.length > 0]), [[1.5, true], [1.2, false], [3, false]]);
   assert.deepEqual(gone.map((f) => f.value), [2]);
   const kept = JSON.parse(JSON.stringify({ scarf: after.table, factors: after.record.factors, next: after.record.next }));
   assert.deepEqual(keptRecord(kept, after.table), after.record);
-  assert.deepEqual(afterUndo(keptRecord(kept, after.table), before.record).record.factors.map((f) => f.value), [1.5, 1.2, 3]);
+  assert.deepEqual(afterUndo(keptRecord(kept, after.table), before.record, before.table).record.factors.map((f) => f.value), [1.5, 1.2, 3]);
   assert.deepEqual(keptRecord({ factors: [null, 3, { quote: 4, value: "2", at: ["scarf.none"], is: [1] }] }, {}).factors, [{ n: 1, quote: "", value: null, at: [], is: [] }]);
   assert.deepEqual(keptRecord({}, { safety: { factor: 2 } }).factors.map((f) => [f.value, f.at]), [[2, ["safety.factor"]]], "a factor the scarf has is on the record");
   assert.equal(keptRecord({ uncounted: true }, {}).factors.length, 1);
@@ -533,7 +533,7 @@ test("a press settles one thing: no other factor of the same number, no words th
 });
 test("the engineer's answer that the load has a factor in it holds on that load alone, and ends when it is stated anew or may be spoken of", () => {
   const loaded = { ...SCARF, set: { ...SCARF.set, "applied.load": 600 } }, t = talk([loaded, { stated: [[1.5, []]] }]), held = press(t, "1.5", "It is in the load already"), open = (x: Talk) => notCounted(x) === '1.5 ("factor 1.5 place 1")';
-  assert.match(held.says, /^Held as in the load already, by your answer: 1\.5 .*When the load is stated anew, this is asked again\.$/);
+  assert.match(held.says, /^Held as in the load already, by your answer: 1\.5 .*When the load is stated anew or compared, this is asked again\.$/);
   assert.match(lineOf(held), /^One factor of safety is counted: 1\.5 \("factor 1\.5 place 1"\), in the load already, by your answer\. .*Check this/);
   assert.doesNotMatch(scarfSaid("strength", HELD.report!, held.table, held.record).lead, /^Without part/);
   assert.deepEqual([open(t), open(held), open(talk([{ set: { "scarf.slope": 30 } }], held))], [true, false, false]);
@@ -550,9 +550,105 @@ test("the engineer's answer that the load has a factor in it holds on that load 
   assert.match(lineOf(strong), /in a strength already, by your answer\. None is on the load\./);
   assert.ok(open(talk([{ set: { "both.tension_strength": 700, "laminate.tension_strength": 700 } }], strong)));
   assert.ok(says("The tension strength is 600 MPa.", strong) && !says("The load is 500 N/mm.", strong));
-  const base = talk([loaded]), back = afterUndo(held.record, base.record);
+  const base = talk([loaded]), back = afterUndo(held.record, base.record, base.table);
   assert.deepEqual([back.record.factors.map((f) => f.at), back.gone], [[[]], []], "Undo of the message that stated it asks again");
   assert.deepEqual(settles(talk([SCARF, { stated: [[1.5, []]] }]).record, {})[0].presses.map((p) => p.label), ["Leave it out"], "in no load where none is stated");
+});
+
+// one rule for the engineer's answer, however the values it was given on are left: another, stated anew, compared, undone or spoken of (amendment 6)
+const PLIES: Message = { whole: true, set: { "scarf.slope": 60, "applied.load": 600, "adhesive.shear_strength": 40, ...Object.fromEntries(["laminate", "patch"].flatMap((side) => [["F1t", 2300], ["F1c", 1400], ["F2t", 62], ["F2c", 200], ["F6", 90], ["E1", 150000]].map(([key, v]) => [`${side}.${key}`, v]))) } };
+const open15 = (t: { record: ScarfRecord }) => t.record.factors.filter((f) => f.value === 1.5).every((f) => !f.at.length);
+test("the page's list of which values are the load and which are strengths is the engine's, and a value it does not know may be either", () => {
+  assert.deepEqual(KINDS, JSON.parse(readFileSync("tests/fixtures/scarf-kinds.json", "utf8")));
+  assert.deepEqual([isKind("both.F2t", "strengths"), isKind("patch.F2t", "load"), isKind("laminate.E1", "strengths"), isKind("laminate.new_key", "load"), isKind("laminate.new_key", "strengths")], [true, false, false, true, true]);
+});
+test("any strength stated anew or compared ends that the strengths have a factor, a ply's own among them, and any load that the load has it", () => {
+  const t = talk([PLIES, { stated: [[1.5, []]] }]), held = { load: press(t, "1.5", "It is in the load already"), strengths: press(t, "1.5", "It is in a strength already") };
+  for (const kind of ["load", "strengths"] as const) for (const of of ["load", "strengths", "neither"] as const) for (const path of KINDS[of]) for (const at of path.startsWith("side.") ? ["laminate", "patch", "both"].map((s) => path.replace("side", s)) : [path]) {
+    if (at === "units" || at === "safety.factor") continue;
+    const value = at === "both.F2t" ? 90 : at.startsWith("both.") ? 1 : Number((t.table[at.split(".")[0]] as Record<string, number> | undefined)?.[at.split(".")[1]] ?? 1); // the same number stated again too
+    assert.equal(open15(talk([{ set: { [at.replace("both", "patch")]: value, ...(at.startsWith("both.") ? { [at]: value } : {}) } }], held[kind])), of === kind, `${kind}: ${at} stated`);
+    assert.equal(open15(talk([{ compare: at }], held[kind])), of === kind, `${kind}: ${at} compared`);
+  }
+  const ply = talk([{ whole: true, set: { "applied.load": 600 } }, { stated: [[1.5, []]] }]), library = (id: string, set = "a") => ({ ...ply.table, laminate: { library: id, dataset: set } }), kept = press({ ...ply, table: library("im7") }, "1.5", "It is in a strength already");
+  const next = (table: ScarfTable) => open15(afterAnswer(kept.record, [], [], table, kept.table));
+  assert.deepEqual([next(library("im7")), next(library("t300")), next(library("im7", "b"))], [false, true, true], "another ply material, however it came");
+  assert.deepEqual(settles(ply.record, { laminate: { name: "steel" } })[0].presses.map((p) => p.label), ["Leave it out"], "a name is no strength");
+});
+test("words that may be another strength or load, or that ask what is in the load, ask again", () => {
+  const t = talk([PLIES, { stated: [[1.5, []]] }]), load = press(t, "1.5", "It is in the load already"), strong = press(t, "1.5", "It is in a strength already"), asks = (text: string, x: Talk) => open15({ record: withMessage(x.record, text) });
+  for (const text of ["Use 90 MPa.", "And 450 MPa?", "And 1100?", "What can it carry at 1100?", "Compare 900 and 1100.", "Use 700.", "How can it be in the load?", "How is it in the load?", "Which load is it in?", "What is it in?"]) assert.deepEqual([asks(text, load), asks(text, strong)], [true, true], text);
+  for (const text of ["Make the shear modulus 3000 MPa.", "How long is it in mm?", "What is the largest stress in the bond?", "Make the slope 25 to 1.", "Use 25 to 1.", "Use 0.2 mm.", "Compare slopes of 20 and 30.", "How much can it carry at a slope of 30?", "What is the length in inches?"]) assert.deepEqual([asks(text, load), asks(text, strong)], [false, false], text);
+});
+test("Undo gives back values and never an answer that has ended, or one given on other values", () => {
+  const t = talk([PLIES, { stated: [[1.5, []]] }]), held = press(t, "1.5", "It is in the load already"), SLOPE25: Message = { set: { "scarf.slope": 25 } }, after = talk([SLOPE25], held), undone = (x: { record: ScarfRecord }) => open15(afterUndo(x.record, held.record, held.table));
+  assert.equal(undone(after), false, "nothing was said in between");
+  assert.equal(undone({ record: withMessage(after.record, "The load is the limit load.") }), true, "taken back, and lost on the way");
+  assert.equal(undone(press(after, "1.5", "It is not in the load")), true);
+  assert.equal(undone(press(after, "1.5", "It is not in the load")), true);
+  assert.equal(undone(press(press(after, "1.5", "It is not in the load"), "1.5", "Leave it out")), true, "left out of the change that is undone");
+  const heavier = talk([{ set: { "applied.load": 900 } }], held);
+  assert.equal(undone(heavier), true, "ended by the load the change stated");
+  assert.equal(undone(press(heavier, "1.5", "It is in the load already")), true, "said of 900, and 600 is back");
+  assert.equal(open15(afterUndo(press(talk([SLOPE25], t), "1.5", "It is in the load already").record, t.record, t.table)), false, "said since, of the same load");
+  const strong = press(press(after, "1.5", "It is not in the load"), "1.5", "It is in a strength already");
+  assert.equal(afterUndo(strong.record, held.record, held.table).record.factors[0].already, "strengths", "the last word is the one that stands");
+  const on = talk([PLIES, F(1.5)]), off = press(talk([F(2)], on), "1.5", "It is in the load already"), back = afterUndo(off.record, on.record, on.table).record.factors;
+  assert.deepEqual(back.map((f) => [f.value, f.at, f.already]), [[1.5, ["safety.factor"], undefined]], "counted again, so not in the load as well");
+});
+test("values compared are stated anew: no factor in the scarf's own is said to be in them, a press under the comparison included", () => {
+  const t = talk([SCARF, { stated: [[1.5, []]] }]), rows = SLOPES.compared["2"] ?? Object.values(SLOPES.compared)[0], view = (path: string, x: Talk) => said(scarfCompareView({ ...rows, path }, x.table, null, x.record)!);
+  for (const [label, path, other] of [["It is in a strength already", "both.tension_strength", "scarf.slope"], ["It is in the load already", "applied.load", "both.tension_strength"], ["It is in the load already", "applied.stress", "adhesive.thickness"]]) {
+    const held = press(t, "1.5", label);
+    assert.match(view(path, held), /Without part of what you wrote[^]*In the scarf's own value and not in those compared, which are stated anew: 1\.5 \("factor 1\.5 place 1"\)\. If it is meant for them too, the load is lower/, path);
+    assert.doesNotMatch(view(path, held), /by your answer/, path);
+    assert.match(view(other, held), /by your answer/, other);
+    assert.doesNotMatch(view(other, held), /not in those compared/, other);
+  }
+  const worked = talk([SCARF, { stated: [[1.5, ["laminate.tension_strength"]]], set: { "laminate.tension_strength": 400 } }]);
+  assert.match(view("both.tension_strength", worked), /not in those compared, which are stated anew: 1\.5/);
+  assert.doesNotMatch(view("adhesive.shear_strength", worked), /not in those compared/);
+  assert.doesNotMatch(view("safety.factor", talk([SCARF, F(1.5)])), /not in those compared/);
+});
+
+/** The engineer's answer in conversations made by lot. What it should come to is kept here in a list of its own, as values and never as the page's record. */
+test("in 6,000 conversations made by lot, an answer stands beside the values it was given on and no others, whatever comes between: restated, compared, undone, taken back, read back", () => {
+  let seed = 11;
+  const lot = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; }, seen = { ended: 0, undoKept: 0, undoEnded: 0, held: 0 };
+  const LOAD = ["applied.load"], STRONG = ["laminate.F1t", "laminate.F1c", "laminate.F2t", "laminate.F2c", "laminate.F6", "patch.F1t", "patch.F1c", "patch.F2t", "patch.F2c", "patch.F6", "adhesive.shear_strength"], ELSE = ["scarf.slope", "laminate.E1", "patch.E1"];
+  type Is = { in: "load" | "strengths"; of: string } | "open" | "gone";
+  const of = (t: Talk, kind: "load" | "strengths") => (kind === "load" ? LOAD : STRONG).map((path) => { const [side, key] = path.split("."); return (t.table[side] as Record<string, number>)[key]; }).join();
+  for (let k = 0; k < 6000; k++) {
+    let t = talk([PLIES, { stated: [[1.5, []], [2, []]] }]), is: [Is, Is] = ["open", "open"], undo: { t: Talk; is: [Is, Is] } | null = null;
+    const log: string[] = [], end = (kinds: string[]) => { is = is.map((x) => (typeof x === "object" && kinds.includes(x.in) ? "open" : x)) as [Is, Is]; };
+    for (let m = 0; m < 4 + lot(8); m++) {
+      const what = lot(9), n = lot(2), one = t.record.factors.find((f) => f.value === [1.5, 2][n]), before = is.filter((x) => typeof x === "object").length;
+      if (what <= 2 && one) {
+        const rows = settles(t.record, t.table).filter((row) => row.words.includes(`"${one.quote}"`)), p = rows[0].presses[lot(rows[0].presses.length)];
+        if (p.label === "Leave it out" && lot(3)) continue;
+        log.push(`${p.label} ${n}`); t = { ...t, record: p.record };
+        const kind = p.label.includes("the load") ? "load" as const : "strengths" as const;
+        is[n] = p.label === "Leave it out" ? "gone" : p.label.startsWith("It is not") ? "open" : { in: kind, of: of(t, kind) };
+      } else if (what === 3 || what === 4) {
+        const all = [LOAD, STRONG, ELSE][lot(3)], path = all[lot(all.length)], [side, key] = path.split("."), value = [(t.table[side] as Record<string, number>)[key], 70, 95][lot(3)];
+        log.push(`${path} ${value}`); undo = { t, is: [...is] }; t = talk([{ set: { [path]: value } }], t);
+        end(all === LOAD ? ["load"] : all === STRONG ? ["strengths"] : []);
+      } else if (what === 5) {
+        const path = ["applied.load", "applied.stress", "both.F2t", "patch.F6", "adhesive.shear_strength", "scarf.slope"][lot(6)];
+        log.push(`compare ${path}`); t = talk([{ compare: path }], t); undo = null; end(path.startsWith("applied") ? ["load"] : path === "scarf.slope" ? [] : ["strengths"]);
+      } else if (what === 6) { const text = ["That was wrong.", "The load is the limit load.", "And 1100?"][lot(3)]; log.push(text); t = sent(t, text); end(["load", "strengths"]); }
+      else if (what === 7) { log.push("read back"); t = { ...t, record: keptRecord(JSON.parse(JSON.stringify(t.record)), JSON.parse(JSON.stringify(t.table))) }; }
+      else if (undo) {
+        log.push("undo"); const was = undo, back = { ...was.t, record: afterUndo(t.record, was.t.record, was.t.table).record };
+        is = is.map((x, j) => (typeof x === "object" && x.of === of(back, x.in) ? x : was.is[j] === "gone" ? "gone" : "open")) as [Is, Is];
+        seen.undoKept += is.filter((x) => typeof x === "object").length; seen.undoEnded += was.is.filter((x, j) => typeof x === "object" && is[j] === "open").length; t = back; undo = null;
+      }
+      const after = is.filter((x) => typeof x === "object").length; seen.held += after; seen.ended += Math.max(0, before - after);
+      const got = [1.5, 2].map((value) => { const f = t.record.factors.find((g) => g.value === value); return !f ? "gone" : f.already ?? (f.at.length ? "in a value" : "open"); });
+      assert.deepEqual(got, is.map((x) => (typeof x === "object" ? x.in : x)), `${k}: ${log.join("; ")}`);
+    }
+  }
+  for (const [what, times] of Object.entries(seen)) assert.ok(times > 100, `${what} was tried ${times} times`);
 });
 
 /** Conversations made by lot, of three and four messages with other values changed in between. */
@@ -681,7 +777,7 @@ test("all of them as one factor takes off a message only where the factors read 
 test("Undo brings back what the change took off with the scarf before, keeps the messages not worked since, and not the one undone", () => {
   const t = sent(talk([SCARF, F(1.5)]), LOST), record = withMessage(t.record, "A new scarf"), was = answered(record, [t.record.next]);
   const anew = talk([{ ...SCARF }], { ...t, record: was }), since = sent(anew, "Add 2 for heat.");
-  assert.deepEqual(afterUndo(since.record, was).record.unworked.map((m) => m.text), [LOST, "Add 2 for heat."]);
+  assert.deepEqual(afterUndo(since.record, was, t.table).record.unworked.map((m) => m.text), [LOST, "Add 2 for heat."]);
 });
 
 test("the engineer's word that the factor of safety comes off ends it, and nothing else does", () => {

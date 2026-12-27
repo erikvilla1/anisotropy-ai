@@ -2,7 +2,7 @@
  * engineer or answered by the engine (ADR-0001); this file words, orders and picks, and computes nothing else. Pure, so `tests/scarf.test.ts` holds it. */
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import { shortened } from "./proposals";
-import { counted, factorsNamed, isOut, mayCount, outSaid, unworkedSaid, type FactorSaid, type Unworked } from "./scarf-factors";
+import { besideCompared, counted, factorsNamed, isOut, mayCount, outSaid, unworkedSaid, type FactorSaid, type Unworked } from "./scarf-factors";
 import { shown, unitText } from "./repair";
 
 export type ScarfSide = "laminate" | "patch";
@@ -368,7 +368,8 @@ function comparedCautions(rows: ScarfComparedRow[], at: (r: ScarfComparedRow) =>
   return [...(proud.length ? [`The patch is not flush with the surface${proud.length === rows.length ? "" : ` at ${listed(proud.map(at))}`}.`] : []), ...(lines.length ? [`Not checked: ${lines.join("; ")}.`] : [])];
 }
 /** Several values of one input side by side: the length the load needs where it is searched for, else the load the scarf carries. */
-export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, report: ScarfReport | null = null, note: FactorNote = {}): CompareView | null {
+export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, report: ScarfReport | null = null, said: FactorNote = {}): CompareView | null {
+  const note: FactorNote = { ...said, factors: besideCompared(said.factors ?? [], compared.path) }; // on every way here, a press under the comparison too
   const rows = (compared.rows ?? []).filter((r) => !r.refused);
   if (compared.refused || !rows.length) return null;
   const unit = unitsOf(table), name = comparedName(compared.path, table), of = compared.path === "scarf.slope" ? "to 1" : compared.path === "scarf.angle" ? "°" : compared.unit ? unitText(compared.unit) : "";

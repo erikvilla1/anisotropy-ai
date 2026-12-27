@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from anisotropy_api import scarf_planner as sp
+from anisotropy_api.scarf_unused import _kind
 
 from test_scarf_planner import ALIKE, ALIKE_VALUES, PLY, PLY_SAID, plan, said, step
 
@@ -197,3 +198,47 @@ def test_a_number_the_scarf_has_already_needs_nothing():
     held = sp.worked({}, planned("").steps)["table"]
     checked = sp.check_scarf_plan(plan(step("answer", ASK, question=ASK, asks="strength")), f"It is 3 mm. {ASK}", held)
     assert checked.ok and all(need == {} for need in needs(checked))
+
+
+def test_the_pages_list_of_loads_and_strengths_is_the_engines():
+    """The page ends the engineer's "it is in a strength already" when any strength is stated anew, so its list of them (`KINDS` in lib/scarf-factors.ts) is held to
+    the engine's by one file: here to the engine, in tests/scarf.test.ts to the page. A value the engine gains is one this file has to say of."""
+    from anisotropy_engine.scarf import PLY_STRENGTHS, STRENGTHS
+    from anisotropy_engine.scarf_description import _TABLES
+
+    kinds = json.loads((Path(__file__).parents[2] / "tests" / "fixtures" / "scarf-kinds.json").read_text(encoding="utf-8"))
+    paths = {f"{'side' if name in ('laminate', 'patch', 'both') else name}.{key}" for name, table in _TABLES.items() for key in table} | {"units"}
+    said = [path for of in ("load", "strengths", "neither") for path in kinds[of]]
+    assert sorted(said) == sorted(paths)
+    assert set(PLY_STRENGTHS) < set(STRENGTHS)
+    brings = {"side.library", "side.dataset", "side.name", "adhesive.name"}  # a material, which has its strengths with it
+    assert set(kinds["strengths"]) == {f"side.{key}" for key in STRENGTHS} | {"adhesive.shear_strength"} | brings
+    assert {path for path in said if _kind(path) == "strength"} == set(kinds["strengths"]) - brings
+    assert {path for path in said if _kind(path) == "load"} == set(kinds["load"])
+
+
+HOLDS = {"units": "mm-MPa", "laminate": {"thickness": 3.0, "modulus": 60000.0, "tension_strength": 500.0}, "both": ["modulus", "tension_strength", "thickness"], "scarf": {"slope": 20.0},
+         "adhesive": {"thickness": 0.15, "shear_modulus": 800.0, "shear_strength": 35.0, "plastic_strain": 0.4}}
+
+
+def left(words: str) -> list[tuple[str, bool]]:
+    """What a message to a scarf that is held leaves out, each with whether the scarf has that value and it is only said again."""
+    checked = sp.check_scarf_plan(plan(step("describe", "Make the slope 25 to 1", [said("scarf.slope", "25")]), step("answer", ASK, question=ASK, asks="strength")), f"Make the slope 25 to 1. {words} {ASK}", HOLDS)
+    assert checked.ok, checked.reasons
+    return [(part["quote"], part.get("needs") == {}) for part in checked.unread]
+
+
+@pytest.mark.parametrize("words, quote", [
+    ("Hot and wet, the laminate only holds 135 MPa.", "the laminate only holds 135 MPa"),  # the adhesive's 35 is no part of it
+    ("Hot and wet, the laminate only holds 235 MPa.", "the laminate only holds 235 MPa"),
+    ("Hot and wet, the laminate only holds 35 MPa.", "the laminate only holds 35 MPa"),  # the adhesive's number, and not the adhesive's strength
+    ("The laminate's strength drops to 35 MPa when wet.", "The laminate's strength drops to 35 MPa when wet"),
+    ("The strength drops to 35 MPa when wet.", "The strength drops to 35 MPa when wet")])
+def test_a_number_that_a_plan_leaves_out_is_named_whole_whatever_value_of_the_scarf_it_is_like(words, quote):
+    """Every held value was taken out of the message as a name with a number in it is, so 135 MPa beside a held 35 MPa was a 1, and passed over (VR-703)."""
+    assert left(words) == [(quote, False)]
+
+
+@pytest.mark.parametrize("words", ["The laminate strength is still 500 MPa.", "Keep the 35 MPa adhesive.", "The adhesive's 800 MPa stays.", "The laminate is still 3 mm thick."])
+def test_a_value_the_scarf_has_said_again_of_its_own_side_waits_for_nothing(words):
+    assert all(again for _, again in left(words)), left(words)
