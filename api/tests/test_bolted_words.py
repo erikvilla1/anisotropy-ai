@@ -132,6 +132,16 @@ def test_a_name_with_its_own_number_after_it_is_of_no_list(words):
     assert said_of({**three, named[2]: 270, "shear": int(named[1])}), "exchanged with the shear"
 
 
+@pytest.mark.parametrize("between", ["yield", "ultimate", "min", "roughly", "about", "equals", "equal to", "up to", "not less than", "a low", "(ultimate)", "-", "->", "strength equals"])
+@pytest.mark.parametrize("first, caught", [("The plates' bearing strength is 850 MPa", True), ("Plates: bearing 850 MPa", True), ("The bearing strength of the plates is 850 MPa", False)])
+def test_whatever_stands_between_a_name_and_its_number_the_number_before_keeps_its_own(first, caught, between):
+    """The thirteenth look: no list of the words between holds all of them, so a number with its own name before it is of no list after it. Where that name stands further off, both readings hold."""
+    words = f"{first}, 450 MPa in tension, shear {between} 270 MPa"
+    three = lambda *values: misread([{"path": f"members.all.{way}_strength", "value": value, "unit": "MPa"} for way, value in zip(("tension", "bearing", "shear"), values)], read(words))  # noqa: E731
+    assert three(450, 850, 270) == []
+    assert not caught or three(270, 850, 450)
+
+
 @pytest.mark.parametrize("sentence, stated", [
     ("Strengths in tension, bearing and shear of 440, 800 and 260 MPa", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa"), ("members.all.shear_strength", 260, "MPa")]),
     ("The plates take 440, 800 and 260 MPa in tension, bearing and shear", [("members.all.tension_strength", 440, "MPa"), ("members.all.bearing_strength", 800, "MPa"), ("members.all.shear_strength", 260, "MPa")]),
