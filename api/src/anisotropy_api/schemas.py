@@ -1114,7 +1114,8 @@ class LoadProposal(Contract):
     """A load the engineer's words or click hold (ADR-0101): a force along a direction (1 to 3), the total over the region, or a pressure
     on an area; the value as the plate takes it, signed, and as written. `sense` says a force was stated as tension or compression, so
     its direction and sign came from the edge. `distribution` is "sine" for a pressure spread as a double half-sine, the value the one
-    at the area's middle (ADR-0101 amendment 5); a uniform pressure leaves it out."""
+    at the area's middle (ADR-0101 amendment 5); a uniform pressure leaves it out. `working` says how a load per length became the total over its edge
+    (amendment 20); a load given as a total leaves it out."""
 
     region: PlateRegion
     kind: Literal["force", "pressure"]
@@ -1126,6 +1127,7 @@ class LoadProposal(Contract):
     sense: Literal["tension", "compression", "as_signed"] | None
     quote: str
     distribution: Literal["sine"] | None = None
+    working: str | None = None
 
 
 class UnreadPart(Contract):

@@ -1359,6 +1359,106 @@
      ],
      "regions": []
     }
+   },
+   {
+    "text": "pull the right edge with 2 kN/cm",
+    "changes": [
+     {
+      "action": "force",
+      "region": "Edge-Right",
+      "sense": "tension",
+      "value": "2",
+      "unit": "kN/cm"
+     }
+    ],
+    "done": [
+     "Edge-Right: force of 50000 N along x (tension), 2 kN/cm on 250 mm = 50 kN in total, kept as it is if the plate's size changes later"
+    ],
+    "after": {
+     "supports": [
+      {
+       "region": "Edge-Bottom",
+       "dofs": [
+        1,
+        2,
+        3
+       ],
+       "value": ""
+      },
+      {
+       "region": "Edge-Top",
+       "dofs": [
+        2
+       ],
+       "value": "1"
+      }
+     ],
+     "loads": [
+      {
+       "region": "Edge-Top",
+       "kind": "force",
+       "dof": 2,
+       "total": "500"
+      },
+      {
+       "region": "Edge-Right",
+       "kind": "force",
+       "dof": 1,
+       "total": "50000"
+      }
+     ],
+     "regions": []
+    }
+   },
+   {
+    "text": "push the left edge with 100 lb per in",
+    "changes": [
+     {
+      "action": "force",
+      "region": "Edge-Left",
+      "sense": "compression",
+      "value": "100",
+      "unit": "lb per in"
+     }
+    ],
+    "done": [
+     "Edge-Left: force of 4378.17088116 N along x (compression), 100 lbf/in on 250 mm = 4378.17088116 N in total, kept as it is if the plate's size changes later"
+    ],
+    "after": {
+     "supports": [
+      {
+       "region": "Edge-Bottom",
+       "dofs": [
+        1,
+        2,
+        3
+       ],
+       "value": ""
+      },
+      {
+       "region": "Edge-Top",
+       "dofs": [
+        2
+       ],
+       "value": "1"
+      }
+     ],
+     "loads": [
+      {
+       "region": "Edge-Top",
+       "kind": "force",
+       "dof": 2,
+       "total": "500"
+      },
+      {
+       "region": "Edge-Left",
+       "kind": "force",
+       "dof": 1,
+       "total": "4378.17088116"
+      }
+     ],
+     "regions": []
+    }
    }
   ]
  },
