@@ -22,13 +22,13 @@ const VERDICT = /^(?:Yes|No|Passes|Fails)\b|\bholds\b|\bit fails\b/, UNSURE = "T
 const ANOTHER = ["Does the wing hold here?", "Does the wing hold in a storm?", "Does the wing hold when it is loaded at 45 degrees?", "Does the wing hold if the ribs are cut?", "Does the wing hold if I support the tip?", "Does the wing hold after 10 years?",
   "Does the wing hold with this thickness halved?", "Does the wing hold when I pull it harder?", "Does the wing hold if I fly faster?", "Does the wing hold under a side gust?", "Is the wing safe to stand on?", "Does the skin buckle if I press on it?",
   "Does the web hold without stiffeners?", "The front spar has cracked. Does the wing hold?", "Does the wing hold? With ice, I mean.", "Does the wing hold with the load doubled and a hole?", "Does the wing hold in any other way?", "Do the ribs hold?",
-  "Does the wing hold at twice the limit load in the cold?", "Does the wing hold together?"];
+  "Does the wing hold at twice the limit load in the cold?", "Does the wing hold together?", "Does the wing hold if the load stays on?", "Does the wing hold while the load is on?", "Does the wing hold if I raise the load by 500 N?", "Does the wing hold with 500 N more?"];
 for (const [name, of] of [["example", WORKED], ["with spar caps", CAPS], ["that fails", FAILING]] as const) for (const words of ANOTHER) test(`${name}: no yes and no no: ${words}`, () => {
   const said = asked(words, of);
   for (const line of [said.heading, ...said.lines]) assert.doesNotMatch(line.replace(/“[^”]*”/g, ""), VERDICT, line);
 });
 
-const OWN: [string, RegExp][] = [["Is the wing safe?", /^Passes /], ["Does the wing hold?", /^Yes: passes/], ["Does the whole wing hold?", /^Yes: passes/], ["Will the wing break?", /^No: passes/], ["Does it hold at cruise?", /^Yes: passes/], ["Does the wing hold at the root?", /^Yes: passes/],
+const OWN: [string, RegExp][] = [["Is the wing safe?", /^Passes /], ["Does the wing hold?", /^Yes: passes/], ["Does the whole wing hold?", /^Yes: passes/], ["Will the wing fail?", /^No: passes/], ["Does it hold at cruise?", /^Yes: passes/], ["Does the wing hold at the root?", /^Yes: passes/],
   ["Does the wing hold in a gust?", /^Yes: passes/], ["Is there a case it fails?", /^No: passes/], ["Does the wing hold at the limit load?", /^Yes: it holds at /], ["Does it hold at twice the limit load?", /^No: it fails at 2 × the limit load/], ["Does the wing hold if the load is doubled?", /fails at 2 ×/],
   ["Does it hold with a factor of safety of 2?", /^No: it fails at /], ["Does the skin buckle?", /^No: skin buckling \+/], ["Does the skin between the spars buckle?", /^No: skin buckling \+/], ["Does the web buckle in shear?", /^No: web buckling \+/], ["Does the lower skin hold?", /^Yes: skin margin/],
   ["Does the wing hold according to Tsai-Wu?", /./]];

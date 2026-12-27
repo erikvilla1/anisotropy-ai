@@ -36,6 +36,7 @@ const NEVER = [
   String.raw`load\s+(?:it|(?:that|where|which|when|at\s+which)(?:\s+(?!or\b|and\b)\S+){0,3}?)\s+${FAILS}`,
   String.raw`(?:any|every|another|other|no|more|extra)\s+load(?:s|ing)?\b(?!\s+cases?)`, String.raw`(?:tip|root|worst|first|last|weakest|critical|strong|good|fine|safe|enough)\s+(?:load|force)\b(?!\s+cases?)`,
   String.raw`(?<=(?:^|[.!;,:]|\b(?:and|but|as|since|because|though|although|that|say|suppose))\s*)(?:(?:the|a|an|one|two|some|my|our|this|that|its|first|all|${SIDES})\s+)*(?:[-+±]?\d+\s*${TURN}\s*-?\s*)?(?:${PARTS}|${PLIES}(?:\s+\d+)?|it|part|structure)\s+(?:(?:has|have|had|is|are|was|were|already|just|been|now|then|got)\s+)*(?:failed|broken|broke|cracked|split|buckled)\b(?!\s*\?)`,
+  String.raw`(?:stays?|staying|remains?|remaining|kept|keeps?|left|leave)\s+(?:(?:it|(?:the|these|those)\s+loads?)\s+)?(?:on|there|applied|loaded|in\s+place)\b`, String.raw`(?:while|whilst|as\s+long\s+as)\s+(?:(?:the|this|that|these|those|my)\s+)?loads?\s+(?:is|are|stays?|remains?)\s*(?:on|there|applied)?(?=\s*(?:[?.!,;]|$))`,
   String.raw`(?:holds?|safe|ok|okay|fine|enough|pass(?:es)?)\s+(?:up\s+)?(?:here|there)\b`, String.raw`to\s+be\s+an?\b`, String.raw`(?:hold|carr|support|bear|tak)[a-z]*\s+(?:the|an?|my)\s+(?:part|structure|design)\b`, String.raw`(?:i|we|you)\s+hold\b`, String.raw`(?:i|we|you|it|loads?)\s+[a-z]+n['’]t\b`, String.raw`as\s+(?:an?|part)\b`, String.raw`and\s+(?:(?:will|would|does|can)\s+it\s+)?last\b`,
   String.raw`(?:holds?|survives?|fails?|breaks?|safe|ok|okay|fine|enough)\s+(?:how|whichever|whatever|wherever|however)\b(?!\s+(?:much|close|far|near|soon|many)\b)`,
   String.raw`(?:with|on|by|under|to|from|without|using)\s+(?:(?:only|just|all|both|each|any|every|the|an?|one|its|no|more|fewer)\s+)*(?:(?:${NUM}\s*${TURN}|outer|inner|middle|first|last)\s*-?\s*)*${PLIES}\b`,
@@ -80,6 +81,7 @@ function known({ of, holds, member, caps }: WingWay, level: boolean, multiple: b
     String.raw`(?:(?:in|of)\s+)?(?:(?:the|its|any|all|every|which|what)\s+)*(?:of\s+the\s+)?(?:(?:first|second|third|fourth|fifth|zero(?:\s+degree)?|outer(?:most)?|inner(?:most)?|off-axis|angle|weakest|worst${holds ? "|top|bottom" : ""})\s+)*(?:[-+±]?\d{1,2}\s*${TURN}\s*-?\s*)?${PLIES}\b`, String.raw`(?:(?:in|of|by)\s+)?${IT}laminates?\b`,
     // its loads, a level of them, and who set them
     String.raw`(?:with|under|at|to|by|for|up\s+to|and|or)(?=\s+(?:${levels}|${some}${LOAD}|${factor}|margins?\b))`, levels,
+    ...(multiple || held ? [String.raw`(?:need(?:ed|s)?|want(?:ed|s)?|requir(?:e|ed|es)|asks?\s+for)\b(?=\s+(?:${levels}|${factor}))`, String.raw`(?:the\s+)?(?:customer|client|standard|specification|spec|rule)\b(?=\s+(?:asks|wants|needs|requires)\b)`] : []),
     ...(multiple ? [String.raw`(?:to|at|from|between|with)(?=\s+${NUM}\s*(?:(?:to|and|or|-|–)\s*${NUM}\s*)?(?:times|x|×|%))`, String.raw`${NUM}(?=\s*(?:to|and|or|-|–)\s*${NUM}\s*(?:times|x|×|%))`] : []),
     ...(held ? [factor, String.raw`${NUM}\s+(?:safety\s+factor|factor\s+of\s+safety|fos)\b`, String.raw`(?:use|using|add|apply|take)(?=\s+(?:an?\s+)?(?:safety|factor|fos|sf)\b)`, String.raw`(?:need(?:ed|s)?|want(?:ed)?|requir(?:e|ed|es)|meets?|has|have|reach(?:es)?|at\s+least)\b`] : []),
     String.raw`(?:for\s+)?${LOAD}${SET}`, String.raw`(?:fully\s+)?loaded\b(?=\s*(?:[?.!,;]|$|to\s+(?:${levels})))`,
@@ -123,6 +125,7 @@ const STOPS = new RegExp(String.raw`(?<![a-z0-9])(?:${NEVER.join("|")})`, "gi");
  * cannot be read is asked for instead. */
 export function leftOfWing(message: string, way: WingWay): string[] {
   const typed = spelled(message).replace(/[’‘]/g, "'"), level = askedLevel(typed);
+  if (level.change) return [level.unread!];
   if (level.unread !== null) return [];
   const multiple = level.words !== null && (level.safety === null || level.times !== level.safety), held = level.safety !== null;
   const key = [way.of, way.holds, way.member, way.caps, namesLevel(level), multiple, held].join();

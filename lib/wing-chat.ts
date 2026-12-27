@@ -620,7 +620,7 @@ function checkSaid(said: WingSaid, ask: WingAsk, check: WingFeReport | null, win
   const so = ask.topic === "which" || ask.verdict?.so === "first" || ask.decides ? null : ask.verdict ? ask.verdict.so : ask.topic === "verdict" ? "holds" : null;
   const level = ask.verdict?.level, other = level && namesLevel(level) && !(level.of === "ultimate" && level.times === 1); // the check's margins are at ultimate load
   // a wing that holds does so in every case and place, one the check finds short does not: what names one of them ("at cruise") is then not read
-  const unread = said.data.left || !so && !other || !ask.text ? said : unreadSaid(said, leftOfWing(ask.text, { of: partAsked(ask.topic), holds: false, member: null, caps: wing !== null && hasSparCaps(wing) }));
+  const unread = said.data.left || !so && !other || !ask.text ? said : unreadSaid(said, leftOfWing(ask.text, { of: partAsked(ask.topic), holds: false, member: null, caps: wing !== null && hasSparCaps(wing) }), ask.text);
   if (unread.data.left) return { ...unread, lines: [unread.lines[0], `${capital(found)}, at ultimate load.`, ...unread.lines.slice(1)] }; // no yes and no no there either
   const heading = other ? `${capital(found)}, at ultimate load` : so === "holds" ? `No: ${found}` : so === "fails" ? `Yes: ${found}` : capital(found);
   return { ...said, heading, lines: [`By hand, which does not work all the check does: ${said.heading.replace(/^(Yes|No): /, "")}.`, ...said.lines] };
@@ -1025,13 +1025,14 @@ function whollyRead(answer: WingSaid, ask: WingAsk, wing: WingDescription | null
   if (!ask.text || answer.kind !== "result" && !ofLoads || !(SAYS_SO.test(answer.heading) || (judged && typeof answer.data.margin === "number" && !/^Not /.test(answer.heading)))) return answer;
   const margin = typeof answer.data.margin === "number" ? answer.data.margin : null, topic = ask.route === "wing-result" ? ask.topic : "";
   const level = ask.route === "wing-result" && ask.verdict && namesLevel(ask.verdict.level), fails = /\bit fails at\b/i.test(answer.heading) || (!level && margin !== null && margin < 0);
-  return unreadSaid(answer, leftOfWing(ask.text, { of: partAsked(topic), holds: !fails, member: answer.mark?.member ?? null, caps: wing !== null && hasSparCaps(wing) }));
+  return unreadSaid(answer, leftOfWing(ask.text, { of: partAsked(topic), holds: !fails, member: answer.mark?.member ?? null, caps: wing !== null && hasSparCaps(wing) }), ask.text);
 }
 const partAsked = (topic: string) => /^skin/.test(topic) ? "skin" as const : /^(?:web|spar)/.test(topic) ? "web" as const : "wing" as const;
 /** The answer without its yes or no where words of the question were `left` unread. */
-function unreadSaid(answer: WingSaid, left: string[]): WingSaid {
+function unreadSaid(answer: WingSaid, left: string[], text: string): WingSaid {
+  const level = askedLevel(text);
   return !left.length ? answer : { ...answer, heading: "The question may mean another case", data: { ...answer.data, left },
-    lines: [`This page does not know what ${listed(left.map((words) => `“${words}”`))} would mean for this wing, so it gives no yes and no no.`, ...answer.lines] };
+    lines: [level.change ? askForNumber(level)! : `This page does not know what ${listed(left.map((words) => `“${words}”`))} would mean for this wing, so it gives no yes and no no.`, ...answer.lines] };
 }
 
 /** The answer with the wing it was read from, or what is said of a question of another wing. */
