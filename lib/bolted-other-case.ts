@@ -42,7 +42,8 @@ function heldBy(table: BoltedTable, report: BoltedReport | undefined) {
     return [side, NO_NAME.test(name) || /^plate$/i.test(name) && at(table, `members.${side}.name`) === undefined ? "" : name.toLowerCase()];
   })) as Record<BoltedSide, string>;
   const bolt = all(["bolt.diameter"], mm)[0], width = all(["layout.width"], mm)[0], across = numbers(...rows.map((r) => r.bolts)), strip = numbers(report?.strip.width).map((v) => v * scale(report!.units.length));
-  const pitch = [...all(["layout.pitch"], mm), ...(width ? across.map((n) => width / n) : [])], count = rows.length;
+  // the bolts' spacing across the load: the one stated, or with none what the width gives several bolts across it; one bolt across has none, so the width is not it
+  const stated = all(["layout.pitch"], mm), pitch = stated.length || !width ? stated : across.filter((n) => n > 1).map((n) => width / n), count = rows.length;
   const member = (key: string, by: number): Record<BoltedSide, number[]> => ({ inner: all([`members.inner.${key}`], by), outer: all([`members.outer.${key}`], by) });
   const each = across.length ? across : count ? [1] : [], total = across.length ? across.reduce((sum, n) => sum + n, 0) * (across.length === 1 && count > 1 ? count : 1) : count;
   return { units, names, mm, stress, modulus, running, force, bolt, count, each, total, shear: table.shear ?? report?.shear, patch: table.kind === "patch", raw: { length: mm, stress, running, force },
@@ -479,12 +480,18 @@ function loadsOf(held: Held, table: BoltedTable, report: BoltedReport | undefine
 
 // ----------------------------------------------------------------------------------------------- what the chat says
 
-/** The joint an answer is for, in a few of its own values. */
+/** The joint an answer is for, in a few of its own values. Each length is one the joint holds, under what it is there: the spacing across the load, the plate's width and the rows'
+ * spacing along the load are told apart, and none is worked out from another. */
 export function boltedWorkedWords(table: BoltedTable, report?: BoltedReport): string {
   const held = heldBy(table, report), { length } = held.units, of = (v: number) => `${shown(v / held.mm, 4)} ${length}`, load = numbers(at(table, "applied.load"))[0], force = numbers(at(table, "applied.force"))[0], plates = SIDES.flatMap((s) => (held.thickness[s].length ? [`${held.names[s] || (s === "inner" ? "one plate" : "the other")} ${of(held.thickness[s][0])}`] : []));
-  const across = Array.isArray(table.rows) ? (table.rows as { bolts?: unknown }[]).map((r) => r.bolts) : [], each = typeof across[0] === "number" && across.every((n) => n === across[0]) ? across[0] : null;
-  return [held.patch ? "a bolted patch" : held.shear === "double" ? "double shear" : held.shear === "single" ? "single shear" : null, ...plates, held.count ? `${held.count} row${held.count === 1 ? "" : "s"}${held.patch ? " each side" : ""}${held.bolt ? ` of ${each ? `${each} bolt${each === 1 ? "" : "s"} of ${of(held.bolt)}` : `${of(held.bolt)} bolts`}` : ""}` : held.bolt ? `${of(held.bolt)} bolts` : null,
-    held.pitch.length ? `${of(held.pitch[0])} apart` : null, load !== undefined ? `load ${shown(load)} ${held.units.load}` : force !== undefined ? `load ${shown(force)} ${length === "in" ? "lb" : "N"}` : null].filter(Boolean).join(", ");
+  const rows = Array.isArray(table.rows) ? table.rows as { bolts?: unknown; spacing?: unknown }[] : [], bolts = numbers(...rows.map((r) => r.bolts)), counted = bolts.length > 0 && bolts.length === rows.length, alike = counted && bolts.every((n) => n === bolts[0]);
+  const many = !counted ? null : alike ? `${bolts[0]} bolt${bolts[0] === 1 ? "" : "s"}` : `${listed(bolts.map(String))} bolts`;
+  const pitch = numbers(at(table, "layout.pitch")).map((v) => v * held.mm)[0], width = report && report.strip.width === null ? undefined : numbers(at(table, "layout.width")).map((v) => v * held.mm)[0]; // a width the solver had no use for is not said
+  const gaps = numbers(...rows.slice(0, -1).map((r) => r.spacing)).map((v) => v * held.mm), apart = [...new Set(gaps)]; // the last row's own spacing leads to no other row
+  return [held.patch ? "a bolted patch" : held.shear === "double" ? "double shear" : held.shear === "single" ? "single shear" : null, ...plates, held.count ? `${held.count} row${held.count === 1 ? "" : "s"}${held.patch ? " each side" : ""}${held.bolt ? ` of ${many ? `${many} of ${of(held.bolt)}` : `${of(held.bolt)} bolts`}` : ""}` : held.bolt ? `${of(held.bolt)} bolts` : null,
+    pitch === undefined ? null : alike && bolts[0] === 1 ? (width === undefined ? `${of(pitch)} of width to each bolt` : null) : `${of(pitch)} apart across the load`, width === undefined ? null : `${of(width)} wide`,
+    gaps.length && gaps.length === rows.length - 1 ? `rows ${apart.length > 3 ? `${of(Math.min(...apart))} to ${of(Math.max(...apart))}` : listed(apart.map(of))} apart` : null,
+    load !== undefined ? `load ${shown(load)} ${held.units.load}` : force !== undefined ? `load ${shown(force)} ${length === "in" ? "lb" : "N"}` : null].filter(Boolean).join(", ");
 }
 /** The line beside an answer's number that says which joint it was worked for: written from the joint worked and never from the message, so a question of
  * another joint that the reader above misses is still told from the one the number is for. */

@@ -173,7 +173,7 @@ test("a joint stated again in full is itself, and no other joint's statement is"
 test("the refusal says which joint was worked, what is not, and how to ask for it", () => {
   const { table, report, told } = J.row, found = boltedOtherCase("What load does it fail at with 10 mm bolts?", table, { report, asks: ["failure"], told })!;
   assert.deepEqual(boltedOtherCaseLines(found, table, report), { heading: "This result is for the joint as it was worked", lines: ["Nothing here is worked for a bolt diameter of 10 mm, so no number on the page answers that.",
-    "The joint worked: double shear, plate 7 mm, straps 4 mm, 1 row of 8 mm bolts, 36 mm apart.", "To find out, ask for that change with its value (“make the bolts 10 mm”), then ask again."] });
+    "The joint worked: double shear, plate 7 mm, straps 4 mm, 1 row of 8 mm bolts, 36 mm apart across the load.", "To find out, ask for that change with its value (“make the bolts 10 mm”), then ask again."] });
   assert.match(boltedOtherCaseLines({ named: ["another case"], held: [], ask: null, unread: ["washers"] }, table).lines[0], /^“washers” could not be read/);
 });
 
@@ -268,7 +268,41 @@ test("an answer asked for in other units is given in them, or says which it is i
 });
 
 test("every answer names the joint it was solved for", () => {
-  assert.equal(boltedSolvedLine(J.row.table, J.row.report), "Solved for: double shear, plate 7 mm, straps 4 mm, 1 row of 8 mm bolts, 36 mm apart.");
-  assert.equal(boltedSolvedLine(J.rows.table, J.rows.report), "Solved for: double shear, titanium plate 0.3 in, titanium straps 0.15 in, 4 rows of 0.3125 in bolts, 1.563 in apart, load 3,000 lb/in.");
-  assert.match(boltedSolvedLine(J.force.table, J.force.report), /1 row of 5 bolts of 6 mm, 28 mm apart/);
+  assert.equal(boltedSolvedLine(J.row.table, J.row.report), "Solved for: double shear, plate 7 mm, straps 4 mm, 1 row of 8 mm bolts, 36 mm apart across the load.");
+  assert.equal(boltedSolvedLine(J.rows.table, J.rows.report), "Solved for: double shear, titanium plate 0.3 in, titanium straps 0.15 in, 4 rows of 0.3125 in bolts, 1.563 in apart across the load, rows 1.25 in apart, load 3,000 lb/in.");
+  assert.match(boltedSolvedLine(J.force.table, J.force.report), /1 row of 5 bolts of 6 mm, 28 mm apart across the load, 140 mm wide/);
+});
+
+/** The pattern of the bolts, each with the width the solver took for it (engine/src/anisotropy_engine/bolted.py, `_rows`): one, two and three rows, bolts along the load and across it. */
+const along = (n: number, spacing: number, bolts?: number) => Array.from({ length: n }, (_, i) => ({ ...(bolts ? { bolts } : {}), ...(i < n - 1 ? { spacing } : {}) }));
+const PATTERNS: [what: string, layout: Record<string, number>, rows: { bolts?: number; spacing?: number }[], strip: number | null, said: string][] = [
+  ["one bolt", { width: 50 }, along(1, 0, 1), 50, "1 row of 1 bolt of 8 mm, 50 mm wide"],
+  ["two bolts in a line along the load", { width: 50 }, along(2, 25, 1), 50, "2 rows of 1 bolt of 8 mm, 50 mm wide, rows 25 mm apart"],
+  ["three bolts in a line along the load", { width: 50 }, along(3, 25, 1), 50, "3 rows of 1 bolt of 8 mm, 50 mm wide, rows 25 mm apart"],
+  ["three bolts across it", { width: 90, pitch: 25 }, along(1, 0, 3), 90, "1 row of 3 bolts of 8 mm, 25 mm apart across the load, 90 mm wide"],
+  ["three across, no spacing stated", { width: 90 }, along(1, 0, 3), 90, "1 row of 3 bolts of 8 mm, 90 mm wide"],
+  ["three across, no width stated", { pitch: 25 }, along(1, 0, 3), 25, "1 row of 3 bolts of 8 mm, 25 mm apart across the load"],
+  ["two rows of three", { width: 90, pitch: 25 }, along(2, 30, 3), 90, "2 rows of 3 bolts of 8 mm, 25 mm apart across the load, 90 mm wide, rows 30 mm apart"],
+  ["three rows of two", { width: 90, pitch: 40 }, along(3, 30, 2), 90, "3 rows of 2 bolts of 8 mm, 40 mm apart across the load, 90 mm wide, rows 30 mm apart"],
+  ["three rows, one bolt at each spacing", { pitch: 36 }, along(3, 25), 36, "3 rows of 8 mm bolts, 36 mm apart across the load, rows 25 mm apart"],
+  ["three rows of one bolt, each with its width", { pitch: 36 }, along(3, 25, 1), 36, "3 rows of 1 bolt of 8 mm, 36 mm of width to each bolt, rows 25 mm apart"],
+  ["rows that are not alike", { width: 90 }, [{ bolts: 2, spacing: 25 }, { bolts: 3, spacing: 30 }, { bolts: 2 }], 90, "3 rows of 2, 3 and 2 bolts of 8 mm, 90 mm wide, rows 25 mm and 30 mm apart"],
+  ["a last row with a spacing to nothing", { width: 50 }, [{ bolts: 1, spacing: 25 }, { bolts: 1, spacing: 60 }], 50, "2 rows of 1 bolt of 8 mm, 50 mm wide, rows 25 mm apart"],
+  ["a width the solver had no use for", { width: 50 }, along(2, 25), null, "2 rows of 8 mm bolts, rows 25 mm apart"],
+];
+const pattern = (layout: Record<string, number>, rows: object[], strip: number | null) => ({ table: { ...J.row.table, layout, rows } as BoltedTable, report: { ...J.row.report, strip: { ...J.row.report.strip, width: strip } } });
+
+test("the joint solved for is said with each length under what it is", () => {
+  for (const [what, layout, rows, strip, said] of PATTERNS) { const { table, report } = pattern(layout, rows, strip); assert.equal(boltedSolvedLine(table, report), `Solved for: double shear, plate 7 mm, straps 4 mm, ${said}.`, what); }
+});
+
+test("the plate's width is not taken for the bolts' spacing", () => {
+  const asked = (question: string, layout: Record<string, number>, rows: object[]) => { const { table, report } = pattern(layout, rows, 50); return boltedOtherCase(question, table, { report, asks: ["failure"], told: J.row.told }); };
+  const line = along(3, 25, 1), across = along(1, 0, 3);
+  assert.ok(asked("What load does it fail at with the bolts 50 mm apart?", { width: 50 }, line));
+  assert.equal(asked("What load does it fail at with the bolts 25 mm apart?", { width: 50 }, line), null);
+  assert.equal(asked("What load does it fail at with the plate 50 mm wide?", { width: 50 }, line), null);
+  assert.ok(asked("What load does it fail at with the bolts 30 mm apart?", { width: 90, pitch: 25 }, across)); // 90 / 3 is not the spacing stated
+  assert.equal(asked("What load does it fail at with the bolts 25 mm apart?", { width: 90, pitch: 25 }, across), null);
+  assert.equal(asked("What load does it fail at with the bolts 30 mm apart?", { width: 90 }, across), null);
 });
