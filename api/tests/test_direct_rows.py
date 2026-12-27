@@ -114,3 +114,10 @@ def test_a_strength_the_plies_go_towards_and_nobody_stated_is_said_in_the_name()
 def test_a_value_nothing_was_stated_for_gives_no_row():
     found = rows("laminate", "units mm-MPa; laminate.layup [0/90]s; laminate.ply_thickness 0.2 mm; laminate.E1 118 GPa; laminate.E2 8 GPa; laminate.nu12 0.29")
     assert "Ex" in found and "Gxy" not in found and not [key for key in found if key.startswith(("first", "section", "ply"))]
+
+
+def test_a_hole_with_no_width_stated_is_said_not_to_be_counted_in_every_strength():
+    text = PLIES.replace("strip.width 21 mm", "strip.hole 5 mm").replace("applied.force 9 kN", "applied.sx 400 MPa")
+    strengths = [row.name for key, row in rows("laminate", text).items() if key.startswith(("first", "last", "max_")) or key.endswith("_fails")]
+    assert strengths and all("with the hole not counted" in name for name in strengths)
+    assert not [row.name for row in rows("laminate", text.replace("strip.hole 5 mm", "strip.hole 5 mm; strip.width 21 mm")).values() if "hole not counted" in row.name]
