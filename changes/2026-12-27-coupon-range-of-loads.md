@@ -1,0 +1,3 @@
+Fixed: on the coupon and plate pages, a question of a range of loads ("does it hold at 1.5 to 2 times the load?") is judged at the larger one, whichever is written first, and the answer says what holds at the smaller one too (ADR-0099 amendment 20).
+Fixed: on the coupon page, "does it fail in tension or shear?" and "does it hold without the bending?" of a symmetric laminate that is pulled are answered instead of refused (ADR-0099 amendment 20).
+Fixed: on the repair page, a range of loads written from the larger to the smaller ("3 to 1.2 times the load") is no longer answered with a yes at the smaller one (ADR-0099 amendment 20).
