@@ -342,3 +342,22 @@ test("with no end distance stated, the shear-out load says that it is without th
   for (const text of await bars.locator("text").all()) { const at = (await text.boundingBox())!; expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width + 1); }
   if (process.env.SHOT) await bars.locator("..").screenshot({ path: process.env.SHOT });
 });
+
+for (const [name, id] of [["row", "bolted-card"], ["holes", "bolted-compare"], ["ends", "bolted-card"], ["design", "bolted-design"]] as const) {
+  test(`the strengths are named right under the lead, outside any fold, and asked about, on a phone too: ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await play(page, [name]);
+    await open(page);
+    await say(page, fixture(name).proposed.ask);
+    const line = page.getByTestId(`${id}-check`).first(), table = fixture(name).approved.bolted as { members: Record<string, Record<string, number>>; bolt: Record<string, number> };
+    await expect(line).toBeVisible();
+    const text = (await line.innerText()).replace(/\s/g, " "), held = [...Object.values(table.members), table.bolt].flatMap((part) => ["tension", "bearing", "shear"].flatMap((kind) => (typeof part[`${kind}_strength`] === "number" ? [[kind, part[`${kind}_strength`]] as const] : [])));
+    expect(text).toMatch(/^Check that .*these strengths are yours: /);
+    expect(held.length).toBeGreaterThan(0);
+    for (const [kind, value] of held) expect(text).toMatch(new RegExp(`${Number(value.toPrecision(4)).toLocaleString("en-US")} \\S+ in ${kind}`)); // read from the joint's own table
+    expect(await line.evaluate((e) => e.closest("details") === null && e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    const lead = await page.getByTestId(`${id}-lead`).first().boundingBox(), at = await line.boundingBox();
+    expect(at!.y - (lead!.y + lead!.height)).toBeGreaterThanOrEqual(-1);
+    expect(at!.y - (lead!.y + lead!.height)).toBeLessThan(40);
+  });
+}
