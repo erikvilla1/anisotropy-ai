@@ -54,12 +54,44 @@ function withUnits(text: string, unit: string): string {
 /** The loads of a level: its figures that are no movement, no size and no stress. */
 const loadsOf = (level: AskedLevel, text: string): Quantity[] => level.quantities.filter((q) => q.dimension !== "length" && q.dimension !== "mass" && !(q.dimension === "pressure" && OF_MATERIAL.test(text)));
 
+/** Two levels named together: "between 200 and 1400 N/mm", "twice or 3 times the load", "at twice the load and at 1400 N/mm", "at 1400 N/mm and at
+ * half the load". The readers give one of them, or their product, so the page asks for one. A load and what multiplies it, "the load is 200 N/mm
+ * and it must take twice the load", is one level. */
+const MULTIPLE = String.raw`(?:twice|thrice|double|triple|half|(?:${NUMBER_SOURCE}|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*(?:(?:times|x|×)(?![\w])|%|per\s?cent\b))`;
+const LOAD_FIGURE = String.raw`(?:a\s+(?:load|push|pull)\s+of\s+)?${NUMBER_SOURCE}\s*(?:k|m)?(?:n|lbs?|lbf|kips?)\s*(?:/|per\b)\s*(?:mm|m|in\w*|cm)\b`;
+const TOGETHER = String.raw`\s*(?:,\s+(?:(?:and|or|then)\s+)?|(?:and|or|to|then|versus|vs\.?|through)\s+(?:then\s+|also\s+)?)(?:(?:at|under|for|with|to)\s+)?`;
+const TWO_LEVELS = [
+  new RegExp(String.raw`(?<![\w.,/^#-])(?<!\b(?:steps?|pl(?:y|ies)|layers?|cases?)\s+)(${NUMBER_SOURCE})(?:${TOGETHER}|\s*[-–]\s*)(${LOAD_FIGURE})`, "i"),
+  new RegExp(String.raw`(?<![\w.,/^#-])(?<!\b(?:steps?|pl(?:y|ies)|layers?|cases?)\s+)(${NUMBER_SOURCE}|two|three|four|five|six)(?:${TOGETHER}|\s*[-–]\s*)(${MULTIPLE})(?=\s+(?:the|its|this|that|as)\b)`, "i"),
+  new RegExp(String.raw`(?<![\w.,/^#-])(${MULTIPLE}(?:\s+(?:of\s+)?(?:the|its|this)\s+(?:\w+\s+)?loads?)?)${TOGETHER}(${MULTIPLE}(?!\s*(?:it|that)\b)|${LOAD_FIGURE})`, "i"),
+  new RegExp(String.raw`(?<![\w.,/^#-])(${LOAD_FIGURE})${TOGETHER}(${MULTIPLE})(?!\s*(?:it|that)\b)`, "i"),
+];
+/** A figure with its multiple straight before it, "twice 200 N/mm": the figure is what is multiplied. */
+const MULTIPLIED_FIGURE = new RegExp(String.raw`(?<![\w.,/^#-])(${MULTIPLE})\s+(?:of\s+)?(?:(?:the|its|a)\s+(?:(?:present\s+)?load\s+of\s+)?)?${LOAD_FIGURE}`, "i");
+/** A multiple said of the load that no reader reads as one, "twice or more the load": asked for, so it is never left out without a word. */
+const UNREAD_MULTIPLE = new RegExp(String.raw`(?:\b(?:twice|thrice|doubl\w+|tripl\w+|quadrupl\w+)\b|(?:${NUMBER_SOURCE}|\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|several|many|a\s+few))\s+times\b)(?:\s+(?:or\s+(?:more|so)|and\s+more|about|even|of|the|its|this|that|present|stated|design|applied)){0,5}\s+loads?\b|\bload\s+(?:is\s+|were\s+|was\s+|gets?\s+)?(?:doubl|tripl|quadrupl)\w+`, "i");
+const SAID: Record<string, number> = { twice: 2, double: 2, thrice: 3, triple: 3, half: 0.5, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
+const figureOf = (words: string): number => { const m = new RegExp(NUMBER_SOURCE, "i").exec(words); return m ? readNumber(m[0]) : NaN; };
+const multipleOf = (words: string): number => (SAID[/^[a-z]+/i.exec(words.trim())?.[0].toLowerCase() ?? ""] ?? figureOf(words)) * (/^[^a-z]*(?:%|per\s?cent)/i.test(words) ? 0.01 : 1);
+/** The two levels a text names together, as written; null where it names one, or one of them twice ("at 200 N/mm, twice the load"). */
+function twoLevels(text: string, own: number | undefined): [string, string] | null {
+  const size = (words: string): number => (new RegExp(`^${MULTIPLE}`, "i").test(words) && own !== undefined ? multipleOf(words) * Math.abs(own) : figureOf(words));
+  for (const pattern of TWO_LEVELS) {
+    const m = pattern.exec(text);
+    if (m && !same(size(m[1]), size(m[2]))) return [m[1].trim(), m[2].trim()];
+  }
+  return null;
+}
+
+const TWO_NAMED = "You name ";
 type Read = Pick<RepairAt, "plain" | "times" | "named" | "problem">;
 /** A level read against the repair: null where the text names none. */
 function against(level: AskedLevel, text: string, held: RepairHeld): Read | null {
   const report = held.report!, unit = report.units.force, own = report.lap.load, loads = loadsOf(level, text);
   const none = (problem: string): Read => ({ plain: null, times: 1, named: null, problem });
   if (level.unread !== null) return none(askForNumber(level)!);
+  const two = twoLevels(text, own);
+  if (two) return none(`${TWO_NAMED}${two[0]} and ${two[1]}. Ask at one load at a time.`);
   if (!loads.length && level.times === 1) {
     const kind = NAMED_LOAD.exec(text)?.[1].toLowerCase();
     return kind ? none(`The repair states one load${own === undefined ? "" : `, ${shown(own)} ${unitText(unit)}`}, and none by the name of ${kind} load. Give the ${kind} load in ${unitText(unit)}.`) : null;
@@ -69,12 +101,12 @@ function against(level: AskedLevel, text: string, held: RepairHeld): Read | null
     return push ? -Math.abs(load) : load;
   };
   if (!loads.length) return own === undefined ? none("No load is stated, so a multiple of it is no load yet.") : { plain: signed(own * level.times), times: level.times, named: null, problem: null };
-  if (loads.length > 1 && !loads.every((q) => same(q.base, loads[0].base))) return none(`You name ${loads.map((q) => q.words).join(" and ")}. Ask at one load at a time.`);
+  if (loads.length > 1 && !loads.every((q) => same(q.base, loads[0].base))) return none(`${TWO_NAMED}${loads.map((q) => q.words).join(" and ")}. Ask at one load at a time.`);
   const q = loads[0], base = own === undefined ? undefined : quantitiesIn(`${Math.abs(own)} ${unit}`)[0]?.base;
-  if (own !== undefined && level.times === 1 && q.dimension === "running load" && base !== undefined && same(q.base, base)) return { plain: signed(own), times: 1, named: null, problem: null };
+  if (own !== undefined && level.times === 1 && !MULTIPLIED_FIGURE.test(text) && q.dimension === "running load" && base !== undefined && same(q.base, base)) return { plain: signed(own), times: 1, named: null, problem: null };
   if (q.dimension !== "running load") return none(`${q.words} is no load for each unit of width. Give the load in ${unitText(unit)} to compare it.`);
   if (q.unit.replace("lbf/in", "lb/in") !== unit) return none(`Give the load in ${unitText(unit)} to compare it with ${q.words}: the page converts no number.`);
-  const times = own !== undefined && same(q.value, Math.abs(own) * level.times) ? 1 : level.times; // "at 200 N/mm, twice the load" says one load twice
+  const before = MULTIPLIED_FIGURE.exec(text), times = before ? multipleOf(before[1]) : own !== undefined && same(q.value, Math.abs(own) * level.times) ? 1 : level.times; // "at 200 N/mm, twice the load" says one load twice
   return { plain: signed(q.value * times), times, named: signed(q.value), problem: null };
 }
 
@@ -93,6 +125,9 @@ const SUPPOSES = /\b(?:say|suppose|supposing|assume|assuming|imagine|if|must|ha(
 const REQUIRES = /\b(?:must|ha(?:s|ve)\s+to|needs?|should|shall|require\w*|at\s+least|minimum)\b/i;
 /** A sentence that asks for an answer or a run, which it was given then: no statement about the load of a later question. */
 const ASKS = /^(?:(?:so|and|then|ok(?:ay)?|now|please|but)[\s,]+)*(?:does|do|did|is|are|will|would|can|could|has|have|what|how|when|where|which|why|who|show|give|tell|find|sweep|solve|run|follow|compare|plot|list|check|explain|search)\b/i;
+
+/** A message that sets the load the repair is solved at, as the page's own tap says it. */
+const SETS_LOAD = /^\W*(?:(?:please|now|and|then|ok(?:ay)?|so)\W+)*(?:set|change|make|raise|increase|reduce|lower|put|apply|use|solve|run)\b/i;
 
 /** What the person said before that may state a level, message by message, with each sentence as the reader takes it and as it was written. */
 function sayings(before: readonly string[], held: RepairHeld, counts?: number): { read: string; written: string }[][] {
@@ -129,7 +164,8 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   const topic = ask.route === "repair-command" ? null : ask.topic;
   const own = against(askedLevel(asked), asked, held) ?? (topic === "plystress" ? null : bareAt(asked, held));
   if (own) return worded(own, null, []);
-  if (ask.route === "repair-command") return null; // a command is carried out as it is said
+  const left = topic === null && ask.route === "repair-reference" ? null : UNREAD_MULTIPLE.exec(asked);
+  if (left && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `Which load do you mean by “${left[0]}”? Give it in figures, such as 2.5 times the load.` }, null, []);
   const said = sayings(before, held, counts), found = statedLevels(asked, said.map((message) => message.map((s) => s.read).join(" ")).filter(Boolean), ownLoads(held, counts)).filter((s) => s.earlier);
   if (!found.length) return null;
   // told back as it was written: the reader's text has the factors taken out and the units put in
@@ -138,7 +174,11 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
     const text = from?.written.replace(/\s+/g, " ").replace(/[.!?;,\s]+$/, "");
     return text && text.length <= 110 ? { ...s, words: text } : s;
   });
-  const read = told.map((s) => worded((s.level && against(s.level, s.words, held)) || { plain: null, times: 1, named: null, problem: null }, s, []));
+  // a multiple said before the load was set is of the load before it ("say the load is doubled", then "set the load to 200 N/mm"): it is told
+  // back and not multiplied into the new one, which may well hold it already
+  const solvedAt = ownLoads(held, counts), set = said.findLastIndex((message) => message.some(({ read, written }) => { const loads = loadsOf(askedLevel(read), read); return SETS_LOAD.test(written) && loads.length > 0 && solvedAt(loads) === true; }));
+  const older = (s: Stated, i: number): boolean => !s.load && !s.level?.quantities.length && said.findLastIndex((message) => message.some(({ read }) => read.replace(/\s+/g, " ").includes(found[i].words.replace(/^…|…$/g, "")))) < set;
+  const read = told.map((s, i) => worded((s.level && !older(s, i) && against(s.level, s.words, held)) || { plain: null, times: 1, named: null, problem: null }, s, []));
   const at = read.reduce((a, b) => (Math.abs(b.load ?? 0) > Math.abs(a.load ?? 0) ? b : a)); // of two, the larger is judged and the other named
   return { ...at, others: told.filter((s) => s !== at.stated) };
 }
@@ -148,6 +188,10 @@ const PLIES_BREAK = /\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix|laminate)\b[^?]*\b(?
 const CARRIED = /\b(?:carr(?:y|ies)|holds?|tak(?:e|es)|withstands?|supports?|survives?|bears?)\b/i;
 const LIMIT_NAMED = /\b(?:limit|elastic|yield\w*)\b/i, PAST_LIMIT = /\b(?:past|beyond|over|above|exceed\w*|yield\w*|reach\w*|pass(?:es|ed)?)\b/i;
 const BOND_NAMED = /\b(?:bond(?:s|ed|\s?line)?|adhesive|glue(?:\s?line)?)\b/i;
+/** "Is it elastic?", which with no load asks what the word means here, and with one said before asks it of the repair. */
+const IS_IT_ELASTIC = /^\W*(?:(?:so|and|then|but|ok(?:ay)?)\W+)*(?:is|will|would|does|do|are)\s+(?:it|this|that|(?:the|my|our|this)\s+repair)\b[^?]*\belastic\b/i;
+/** "Will the repair take 600 N/mm?", which goes to the pages where it names no load. */
+const REPAIR_HOLDS = /\b(?:will|would|does|do|can|could)\s+(?:it|this|that|(?:the|my|our|this)\s+(?:repair|patch))\s+(?:still\s+)?(?:carry|hold|take|withstand|support|survive|bear|fail|break|give\s+way|come\s+apart)\b/i;
 /** The question an answer at a level is of. Asked yes or no at a load, "does a ply break at 300 N/mm?", "will the bond hold at twice the load?"
  * and "does it carry 900 N/mm?" are of the runs the page holds, where without a load the pages or the hand calculation answer. */
 function askedOfRuns(ask: RepairAsk, held: RepairHeld): RepairAsk {
@@ -157,13 +201,14 @@ function askedOfRuns(ask: RepairAsk, held: RepairHeld): RepairAsk {
   const rest = { route: "repair-result" as const, level: ask.level, ...(ask.safety !== undefined ? { safety: ask.safety } : {}) };
   if (!YES_NO.test(text) || (ask.route === "repair-result" && ask.pushed)) return ask;
   if (ask.topic === null) { // read as a question of what a thing is, where at a load it asks what has become of the bond there
-    if (!BOND_NAMED.test(text)) return ask;
+    if (REPAIR_HOLDS.test(text)) return { ...rest, topic: runs ? "carries" : "verdict" };
+    if (!BOND_NAMED.test(text) && !IS_IT_ELASTIC.test(text)) return ask;
     if (LIMIT_NAMED.test(text)) return { ...rest, topic: "elastic", ...(PAST_LIMIT.test(text) ? { past: true as const } : {}) };
     return HOLDS.test(text) || FAILS.test(text) ? { ...rest, topic: "bond" } : ask;
   }
   if (ask.topic === "carries" && !(ask.route === "repair-result" && ask.failed) && PLIES_BREAK.test(text)) return { ...rest, topic: "carries", ...broken() };
   if (ask.topic === "verdict" && BOND_NAMED.test(text) && (held.bond || runs) && !LIMIT_NAMED.test(text)) return held.bond ? { ...rest, topic: "bond" } : ask;
-  if (ask.topic === "verdict" && CARRIED.test(text) && runs) return { ...rest, topic: "carries" };
+  if (ask.topic === "verdict" && (CARRIED.test(text) || REPAIR_HOLDS.test(text)) && runs) return { ...rest, topic: "carries" };
   return ask.route === "repair-reference" && ["bond", "carries", "peel", "limit", "first", "ply"].includes(ask.topic) ? { ...rest, topic: ask.topic } : ask;
 }
 
@@ -183,8 +228,11 @@ export function putIn(asked: RepairAsk, at: RepairAt | null, held: RepairHeld): 
   const alone = ask.topic === "carries" && !ask.pushed && !held.plies && (held.pliesNeeds ?? null) === null;
   const { counts } = recordOf(ask.safety), judges = ask.topic === "elastic" || ask.topic === "verdict";
   const left = !ask.load && ask.times === undefined && !ask.unread, turned = at.plain !== null && at.plain < 0 && (ask.load?.value ?? -1) > 0; // a load the question names and its reader left, or took without its sense
-  if (!alone && !(judges && (at.stated || left || turned || (counts !== undefined && at.load !== null)))) return ask; // with a factor its multiple is read apart: half the load times 2 is no level left out
+  const unsaid = !at.stated && at.problem !== null && !ask.unread;
+  const read = (ask.load?.value ?? held.report!.lap.load ?? NaN) * (ask.times ?? 1), other = !at.stated && at.named !== null && at.times !== 1 && at.load !== null && !same(Math.abs(read), Math.abs(at.load)); // "1.5 x 200 N/mm", of which its reader takes the 200
+  if (!alone && !(judges && (other || unsaid || at.stated || left || turned || (counts !== undefined && at.load !== null)))) return ask; // with a factor its multiple is read apart: half the load times 2 is no level left out
   const { load: _, times: _t, unread: _u, ...rest } = ask, times = at.times * (counts ?? 1);
+  if (judges && unsaid) return { ...rest, unread: at.problem! }; // of two loads its own reader takes the last, and of a multiple not read none
   if (at.plain === null) return alone ? { ...ask, topic: "verdict", ...(at.stated || !at.problem ? {} : { unread: at.problem }) } : ask;
   const load = at.named !== null ? { load: { value: at.named } } : at.plain < 0 !== (held.report!.lap.load ?? 1) < 0 ? { load: { value: at.plain / at.times } } : {};
   return { ...rest, topic: alone ? "verdict" : ask.topic, ...load, ...(times === 1 && counts === undefined ? {} : { times }) };
@@ -216,6 +264,15 @@ function failedAt(load: number, plies: PliesReport, crack: "fibre" | "matrix" | 
 }
 
 const reached = (load: number, limit: number | null | undefined): boolean | null => (typeof limit !== "number" || (load < 0) !== (limit < 0) ? null : Math.abs(load) >= Math.abs(limit));
+
+/** What a card worked at the load stated says where the question, or the talk before it, names another: a suggestion's, a search's and a sweep's
+ * numbers, which no comparison moves. Null where none is named. */
+export function notAtAsked(question: string, before: readonly string[], held: RepairHeld): string | null {
+  const own = held.report?.lap.load, at = own === undefined ? null : levelOf({ route: "repair-command", command: "solve", level: { question, before } }, held);
+  if (!at || own === undefined || (at.plain !== null && same(at.plain, own))) return null;
+  const force = unitText(held.report!.units.force), told = at.stated ? `${saidBefore(at.stated)} ` : "";
+  return `${told}This is worked at the ${shown(own)} ${force} stated${at.plain === null ? `. ${at.problem ?? ""}`.trimEnd() : `, not at ${shown(at.plain)} ${force}. Set the load to ${shown(at.plain)} ${force} to have it worked there.`}`;
+}
 
 /** What was asked about held against the load. Null where the page holds nothing to compare with. */
 function judge(ask: Extract<RepairAsk, { route: "repair-result" | "repair-reference" }>, held: RepairHeld, load: number): Judged | null {
@@ -269,6 +326,8 @@ const asksWhether = (question: string): "fails" | "holds" | null => {
   return holds === fails ? null : fails ? "fails" : "holds";
 };
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+/** Words that ask for more than the page compares: "is the bond ok?", "is it strong enough?". Told what has not happened, and never Yes. */
+const FOR_A_VERDICT = /\b(?:ok(?:ay)?|safe\w*|enough|fine|sound|good|strong|pass(?:es)?)\b/i;
 /** Answers that do not depend on the load. */
 const LOADLESS: ReadonlySet<string> = new Set(["size", "steps", "layup", "stated"]);
 /** Answers that are a value at the load solved, which no comparison gives at another. */
@@ -285,7 +344,7 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   const set = at.plain === null ? null : { label: `Set the load to ${shown(at.plain)} ${force}`, message: `set the load to ${shown(at.plain).replace(/,/g, "").replace(/−/g, "-")} ${report.units.force}` };
   if (ask.route === "repair-command") {
     if (ask.command !== "solve" || answer.kind !== "solve" || own === undefined || (at.plain !== null && same(at.plain, own))) return answer;
-    return { ...answer, lines: [`It is solved at the ${shown(own)} ${force} stated${at.plain === null ? `. ${at.problem}` : `, not at ${shown(at.plain)} ${force}. Set the load to solve it there.`}`, ...answer.lines], ...(set ? { suggest: set } : {}) };
+    return { ...answer, lines: [`${at.stated ? `${saidBefore(at.stated)} ` : ""}It is solved at the ${shown(own)} ${force} stated${at.plain === null ? `. ${at.problem ?? ""}`.trimEnd() : `, not at ${shown(at.plain)} ${force}. Set the load to solve it there.`}`, ...answer.lines], ...(set ? { suggest: set } : {}) };
   }
   if ((ask.route !== "repair-result" && ask.route !== "repair-reference") || (ask.topic !== null && LOADLESS.has(ask.topic)) || answer.kind === "ask") return answer;
   const withBuckling = (lines: string[]): string[] => (at.load !== null && at.load < 0 && !lines.some((line) => /\bbuckle/.test(line)) ? [...lines, BUCKLING] : lines);
@@ -331,9 +390,12 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   const head = pushed ? `the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}` : found.words;
   const failed = result?.topic === "carries" && result.failed; // its heading is of the largest load held, which is another load
   const leads = whether !== null || failed || YES_NO.test(question);
-  const yes = pushed || whether === null || found.happened === null ? "" : (whether === "fails") === found.happened ? "Yes: " : "No: ";
+  const yes = pushed || whether === null || found.happened === null || (!found.happened && FOR_A_VERDICT.test(question)) ? "" : (whether === "fails") === found.happened ? "Yes: " : "No: ";
   const heading = !leads || answer.kind === "none" ? answer.heading : yes ? `${yes}${head}` : capital(head);
   const lead = heading === answer.heading ? [...first, `${capital(found.words)}. ${found.rests[0] ?? ""}`.trim()] : [...first, ...(pushed ? [`${capital(found.words)}.`] : []), ...(whole && !first.length ? [whole] : []), ...found.rests.filter((r) => !over || r !== over.words)];
   const loads = answer.heading.match(/\d[\d,.]*(?= (?:k?N|lbf?|kips?)\/)/g) ?? [], told = heading === answer.heading || (loads.length > 0 && loads.every((load) => lead.some((line) => line.includes(load))));
-  return wrap(heading, lead, told ? answer.lines : [`${answer.heading}.`, ...answer.lines], { data: judged }); // the heading it had is said under the new one, once
+  // under a heading at the load asked for, "at that load" would be read as that one: it is the load the bond lets go at
+  const rest = ask.topic === "bond" && heading !== answer.heading && loads.length ? answer.lines.map((line) => line.replace(/^(At|Before) that load\b/, `$1 ${loads[0]} ${force}`)) : answer.lines;
+  const once = rest.filter((line) => !/^It holds \d/.test(line) || !lead.some((l) => l.includes(line.slice("It ".length).replace(/\.$/, "")))); // said by the line that judges
+  return wrap(heading, lead, told ? once : [`${answer.heading}.`, ...once], { data: judged }); // the heading it had is said under the new one, once
 }

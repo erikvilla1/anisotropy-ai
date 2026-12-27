@@ -40,7 +40,7 @@ export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid, before: reado
  * to it (amendment 14). One judged at a load is judged at that load times the factor counted; a load that already had it is not guessed at, and
  * the line under the answer says which load the factor multiplies. */
 export function withStated(ask: RepairAsk, question: string, talk: readonly string[]): RepairAsk {
-  if (ask.route === "repair-command") return { ...ask, level: { question, before: [] } };
+  if (ask.route === "repair-command") return { ...ask, level: { question, before: talk.at(-1) === question ? talk.slice(0, -1) : talk } };
   if (ask.route !== "repair-result" && ask.route !== "repair-reference") return ask;
   return { ...withFactors(ask, question, talk), level: { question, before: talk.at(-1) === question ? talk.slice(0, -1) : talk } };
 }
