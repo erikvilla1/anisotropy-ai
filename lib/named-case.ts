@@ -82,7 +82,7 @@ const LEFT_UNIT = /^(?:%|°[cf]?|mm|cm|m|in|inch(?:es)?|ft|feet|foot|met(?:er|re
 const CODE = /\b(?!d\d{4}\b)(?:[a-z]{1,4}-?\d{3,4}[a-z]{0,2}|as4c?|im\d{1,2}|ims\d{2}|m\d{2}j|(?:ea|fm|af|fms?|redux)\s?\d{2,4})(?:\s*\/\s*[a-z]*[\d][\w-]*)?(?!\s*(?:(?:mm|n|m|g)\b|%))\b|\b\d{4}(?:-\d+)?\s*\/\s*[a-z]+\s?\d{2,4}\b/gi;
 const STUFF = /\b(alumini?um|steel|titanium|magnesium|(?:[es]-?)?glass|fib(?:er|re)glass|carbon|kevlar|aramid|flax|boron|balsa|nomex|plywood|wood(?:en)?)\b/gi;
 /** A change said with no value: more or less of something, something in another's place, taken away or put in, or the air it is in. */
-const CHANGED = new RegExp([
+export const CHANGED = new RegExp([
   /\b(?:thicker|thinner|longer|shorter|wider|narrower|deeper|shallower|taller|heavier|lighter|stiffer|softer|faster|slower)\b(?!\s+than\s+the\b)/.source,
   /\b(?:bigger|larger|smaller|higher|lower|greater|more|fewer|less|extra|additional)\s+(?:loads?|weight|speed|span|chord|core|plies|ply|ribs?|spars?|caps?|webs?|steps?|overlap|patch|hole|damage|bondline|adhesive|wing|temperature|load\s+factor)\b/.source,
   /\b(?:twice|thrice|doubl(?:e|ed|ing)|tripl(?:e|ed|ing)|quadrupl(?:e|ed|ing)|halv(?:e|ed|ing))\b(?!\s+(?:lap|strap|shear))/.source,
