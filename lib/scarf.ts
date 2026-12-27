@@ -72,10 +72,12 @@ function reachWords(table: ScarfTable, first: "bond" | ScarfSide, at: Place, als
   return `${mode === "transverse tension" ? `${ply} cracks between its fibres` : mode === "longitudinal tension" ? `the fibres of ${ply} break` : /(?:tension|compression|shear)$/.test(mode) ? `${ply} reaches its strength in ${mode.split(" ").at(-1)}${along}` : `${ply} reaches its strength`} in ${where}`;
 }
 
-const BROKE_LOWER = "both published scarf repair tests compared, which were hot and wet, broke below what this method gives, in the bond or by plies coming apart.";
-export const UPPER = `Treat the load as an upper estimate, not a proven strength: ${BROKE_LOWER}`;
+/** What this method was held against and how it came out (ADR-0243 amendment 3): the limits of its use, said wherever a load or a length is. */
+const COMPARED_WITH = "This method was compared with only two published scarf repairs, a thin and a thick one from one report, both cut right across and tested hot and wet. The load worked was above the tested load every time, by enough to matter";
+export const UPPER = `Treat the load as an upper estimate, and do not use it as the load the repair may carry. ${COMPARED_WITH}.`;
 /** The same of a length: a load read too high makes the length it needs too short. */
-export const LEAST = `Treat this length as the least it needs, not a proven one: ${BROKE_LOWER}`;
+export const LEAST = `Treat this length as the least it needs, and do not build to it. ${COMPARED_WITH}, so a length worked from it can be too short.`;
+export const FIRST = "What gives out first is not proven either: in both tests it was the bond or plies coming apart, where this method had named a ply.";
 export const HOT_WET = "An adhesive's values from dry tests at room temperature read too high for hot, wet service.";
 const LEFT_WORDS: [RegExp, string][] = [[/^plies that part from each other$/, "plies coming apart"], [/^the plies' shear through their own thickness/, "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent"], [/^moisture and heat in service/, "moisture and heat, beyond the values you state"], [/^cover plies$/, "cover plies"]];
 /** What was not checked, of the engine's list: what this scarf's own values leave out, then what the method always does. */
@@ -102,13 +104,14 @@ function strengthSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
   if (!s) return { ...NO_STRENGTH, rest: cautions(report, table) };
   if (report.shape.found && report.load !== null) return lengthSaid(report, table);
   const words = reachWords(table, s.first, s, s.also), carries = `${shown(s.load)} ${unit}`, own = load === null ? "" : `${shown(load)} ${unit}`;
-  const lead = load === null ? `By hand calculation it carries ${carries} in ${report.direction} before ${words}`
+  const lead = load === null ? `By hand calculation it carries up to ${carries} in ${report.direction}, an upper estimate, before ${words}`
     : s.holds === false ? `It does not carry your ${own}: at ${carries} ${words}`
-    : s.holds ? `By hand calculation it holds your ${own}: it carries ${carries} before ${words}`
+    : s.holds ? `What is checked carries your ${own}, but the load worked, ${carries}, is an upper estimate`
     : `Your ${own} is below the ${carries} at which ${words}, but not every strength is stated`;
+  const second = [...(load !== null && s.holds ? [`At ${carries} ${words}.`] : []), ...(s.of_undamaged === null ? [] : [`That is ${percent(s.of_undamaged)} of what ${sideName(table, "laminate")} carries undamaged, by the same check.`])];
   return {
-    lead: cap(lead), second: s.of_undamaged === null ? null : `That is ${percent(s.of_undamaged)} of what ${sideName(table, "laminate")} carries undamaged, by the same check.`,
-    rest: [...(s.reserve !== null && s.holds !== false ? [`That is ${shown(s.reserve, 3)} times your load.`] : []),
+    lead: cap(lead), second: second.join(" ") || null,
+    rest: [...(s.reserve !== null && s.holds !== false ? [`The load worked is ${shown(s.reserve, 3)} times yours. Do not count that as a margin.`] : []),
       ...(bond && s.first !== "bond" ? [bond.failure === null ? `The bond reaches its elastic limit at ${shown(bond.elastic_limit)} ${unit}.` : `The bond by itself fails at ${shown(bond.failure)} ${unit}.`] : []),
       ...fibreLines(report, table), ...cautions(report, table)],
   };
@@ -125,7 +128,7 @@ function yoursSaid(report: ScarfReport, whole: ScarfLength, table: ScarfTable): 
   const { shape, strength: s } = report, { length: unit, load } = unitsOf(table);
   if (shape.found || shape.length === null) return [];
   const longer = shape.length >= whole.length * (1 - 1e-6), yours = `Yours is ${shown(shape.length)} ${unit} long`;
-  return [!longer ? `${yours}, which is too short.` : s?.holds === false ? `${yours}, which is longer, but it carries less: ${shown(s.load)} ${load}.` : `${yours}, which is longer.`];
+  return [!longer ? `${yours}, which is too short.` : s?.holds === false ? `${yours}, which is longer, but it carries less: ${shown(s.load)} ${load}.` : `${yours}, which is longer than that, but this does not show it is enough.`];
 }
 function lengthSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
   const { lengths, load, undamaged } = report, unit = unitsOf(table), of = (l: ScarfLength) => `${shown(l.length)} ${unit.length} (${slopeWords(l.slope)})`;
@@ -141,8 +144,8 @@ function lengthSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
   }
   const differ = bond && !close(bond.length, whole.length);
   return {
-    lead: whole.any ? `Even the steepest scarf looked at, ${slopeWords(whole.slope)}, carries ${own} by hand calculation` : `By hand calculation ${own} needs a scarf at least ${shown(whole.length)} ${unit.length} long, ${slopeWords(whole.slope)}`,
-    second: differ ? `The bond alone needs only ${of(bond)}. The longer scarf also keeps the laminate and the patch under their strength.` : "The bond decides it.",
+    lead: whole.any ? `By hand calculation even the steepest scarf looked at, ${slopeWords(whole.slope)}, carries ${own}, but the load worked is an upper estimate` : `By hand calculation ${own} needs a scarf at least ${shown(whole.length)} ${unit.length} long, ${slopeWords(whole.slope)}`,
+    second: differ ? `The bond alone needs only ${of(bond)}. By this calculation the longer scarf also keeps the laminate and the patch under their strength.` : "The bond decides it.",
     rest: ["This is the shortest that works on paper, with nothing in hand, so a real repair needs a margin.", ...elastic, ...past,
       ...yoursSaid(report, whole, table), ...cautions(report, table)],
   };
@@ -177,7 +180,7 @@ function pliesSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
 /** How far to trust the number, right under it and before anything else, wherever a load is worked: as a length where a length is what leads. */
 function trust(report: ScarfReport, asks: ScarfAsks = "outside"): string[] {
   const { lengths: { whole }, load, shape } = report, length = load !== null && !!whole && !whole.any && (asks === "length" || shape.found && (asks === "strength" || asks === "whole"));
-  return report.strength ? [length ? LEAST : UPPER, HOT_WET] : [];
+  return report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : [];
 }
 /** The words of an answer: what was asked, first and large. */
 export function scarfSaid(asks: ScarfAsks, report: ScarfReport, table: ScarfTable): ScarfSaid {
@@ -245,7 +248,7 @@ export function scarfValues(table: ScarfTable, report: ScarfReport | null): { is
 export function lengthsTable(report: ScarfReport, table: ScarfTable): CompareView["table"] | null {
   const unit = unitsOf(table).length, words: [keyof ScarfReport["lengths"], string][] = [["failure", "The bond carries the load"], ["elastic", "The bond stays elastic at the load"], ["whole", "Everything stays under its strength at the load"], ["adherend", "The laminate or the patch gives out before the bond"], ["fibres", "Fibres break before the bond fails"]];
   const rows = words.flatMap(([key, is]) => { const l = report.lengths[key]; return l ? [{ own: key === "whole", cells: [is, l.any ? `under ${shown(l.length)}` : shown(l.length), slopeWords(l.slope), degrees(l.angle)] }] : []; });
-  return rows.length ? { caption: "The shortest scarf for each", head: ["From this length up", `Length (${unit})`, "Slope", "Angle"], rows } : null;
+  return rows.length ? { caption: "The shortest scarf for each, by this calculation", head: ["From this length up", `Length (${unit})`, "Slope", "Angle"], rows } : null;
 }
 
 const COMPARED: Record<string, string> = { "scarf.slope": "slope", "scarf.length": "scarf length", "scarf.angle": "scarf angle", "scarf.length_per_ply": "length for each ply", "scarf.depth": "depth", "scarf.plies_removed": "plies removed", "damage.length": "damage length",
@@ -271,10 +274,10 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const ways = [...new Set(rows.map((r) => r.direction))], way = ways.length === 1 ? ways[0] : null, loaded = /^applied\.(load|stress)$/.test(compared.path), size = (r: ScarfComparedRow) => (loaded ? Math.abs(Number(r.value)) : Number(r.value)); // a push is kept below zero
   const at = (r: ScarfComparedRow): string => (typeof r.value === "number" && loaded ? `${withUnit(shown(Math.abs(r.value), 6), of)}${way === null && r.direction ? ` in ${r.direction}` : ""}` : typeof r.value === "number" ? withUnit(shown(r.value, 6), of).replace(" °", "°") : r.value), numeric = rows.every((r) => typeof r.value === "number") && (!loaded || way !== null);
   const lengths = rows.every((r) => r.found && r.needed), loads = rows.every((r) => r.strength);
-  const table_ = (own: ScarfComparedRow | null): CompareView["table"] => ({ caption: `The scarf at each ${name}`, head: [cap(name), `Length (${unit.length})`, ...(compared.path === "scarf.slope" ? [] : ["Slope"]), `Carries (${unit.load})`, "First to give out"],
+  const table_ = (own: ScarfComparedRow | null): CompareView["table"] => ({ caption: `The scarf at each ${name}`, head: [cap(name), `Length (${unit.length})`, ...(compared.path === "scarf.slope" ? [] : ["Slope"]), `Carries up to (${unit.load})`, "First to give out"],
     rows: (compared.rows ?? []).map((r) => ({ own: r === own, cells: r.refused ? [String(r.value), r.refused, ...(compared.path === "scarf.slope" ? [] : [""]), "", ""]
       : [compared.path === "scarf.slope" ? at(r).replace(/ /g, "\u00a0") : at(r), r.length ? shown(r.length) : "–", ...(compared.path === "scarf.slope" ? [] : [r.slope ? slopeWords(r.slope) : "–"]), r.strength ? shown(r.strength.load) : "–", r.strength ? cap(reachWords(table, r.strength.first, r.strength, r.strength.also)) : "–"] })) });
-  const rest = [...(loads || lengths ? [lengths ? LEAST : UPPER, HOT_WET] : []), ...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
+  const rest = [...(loads || lengths ? [lengths ? LEAST : UPPER, FIRST, HOT_WET] : []), ...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
   if (!lengths && !loads) return { lead: `The scarf at ${listed(rows.map(at))}`, second: "No load it carries can be worked without the adhesive's shear strength.", rest, method: scarfMethod(report, way), graph: null, table: table_(null) };
   const is = (r: ScarfComparedRow) => (lengths ? r.needed!.length : r.strength!.load), isUnit = lengths ? unit.length : unit.load;
   const best = rows.reduce((b, r) => ((lengths ? is(r) < is(b) : is(r) > is(b)) ? r : b)), least = rows.reduce((b, r) => ((lengths ? is(r) > is(b) : is(r) < is(b)) ? r : b));
@@ -290,7 +293,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
 }
 
 export const SCARF_START = ["Say the layup and its ply values, the slope or the length, the adhesive's thickness, shear modulus and strength, and the load if you have one.",
-  "You get the load it carries by hand calculation, what gives out first, or the length a load needs. A value you leave out is asked for, never filled in.",
+  "You get the load it carries by hand calculation, as an upper estimate, what gives out first, or the length a load needs. A value you leave out is asked for, never filled in.",
   "Give strengths at the temperature and moisture it will see. It does not check patch plies coming apart or cover plies, so test a repair before you rely on it."];
 export const SCARF_EXAMPLES: { title: string; say: string }[] = [
   { title: "What a repair carries", say: "A [45/0/-45/90]2s skin is repaired with a flush scarf of 25 to 1, the same plies put back. Each ply is 0.13 mm: E1 150 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, strengths 2300, 1400, 62, 240 and 88 MPa. The film is 0.2 mm thick, G 700 MPa, 34 MPa in shear, with 30 % plastic strain. What load does it carry in tension, and what fails first?" },
