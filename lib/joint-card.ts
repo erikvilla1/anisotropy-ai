@@ -3,6 +3,7 @@
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
 import { FACTOR_NOT_COUNTED, JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
 import { basisOf, withPeel, type JointQuestion, type JointSaid } from "./joint-chat";
+import { fromMessage } from "./load-stands";
 import { shown, unitText } from "./repair";
 
 /** What an answer was worked with, kept with it: the joint, the engine's report on it and the engine's version. */
@@ -68,10 +69,7 @@ export const withFactorSaid = <A extends { rest: string[] }>(answers: A[]): A[] 
 
 /** The sizes the message gave indirectly, each with the working it was found by ("150 mm + 150 mm − 275 mm = 25 mm"), out of what was read (ADR-0207
  * amendment 3): said beside the answer, as nobody typed them. */
-export function workedOut(read: readonly string[]): string[] {
-  const each = read.flatMap((line) => /Worked out from your message: (.+)$/.exec(line)?.[1].split("; ") ?? []);
-  return each.length ? [`From your message: ${[...new Set(each)].join("; ")}.`] : [];
-}
+export const workedOut = (read: readonly string[]): string[] => fromMessage(read);
 
 /** One value the answer was worked with: what it is, and the value as typed with its unit. */
 export type ValueRow = { is: string; value: string };

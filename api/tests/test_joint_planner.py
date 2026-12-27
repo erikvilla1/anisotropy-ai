@@ -1417,6 +1417,9 @@ def test_a_double_lap_told_whole_is_worked_then_checked_then_changed(joints_api,
     assert round(report["adhesives"][0]["at_load"]["peak_shear"]["value"], 1) == 29.3 and round(report["adhesives"][0]["elastic_limit_load"]) == 717
     assert joint["steps"] == [{"length": 50, "load_in_thickness": 6, "load_out_thickness": 3}]
     contract("joint-double.json", talk)
+    loads = {str(load): {"joint": (at := talk["stated"]["approved"]["joint"] | {"applied": {"load": load}}), "report": joint_report(joint_from_dict(at))} for load in (500, 450)}  # a new load told, then one typed on the joint
+    assert [loads[load]["report"]["load_each"] for load in ("500", "450")] == [250, 225]
+    contract("joint-double-loads.json", loads)
 
 
 THREE_ASK = ("A titanium plate, 110 GPa, meets a carbon laminate, 65 GPa, in three steps of 12 mm each. The plate is 4, 2.5 and 1 mm thick in steps 1 to 3, and the laminate 1, 2.5 and 4 mm. The film is 0.15 mm "

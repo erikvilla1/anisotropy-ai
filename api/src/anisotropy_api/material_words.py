@@ -55,7 +55,7 @@ week weeks day days month months year years hour hours minute minutes yesterday 
 peak maximum minimum max min average mean nominal typical uniform constant variable level levels range ranges set-up setup option options choice choices version versions list summary detail details result effect effects influence reserve remaining rest balance account accounts share error errors mistake mistakes wrongly
 analysis analyse analyze analyses finite element elements fe fea cad 3d 2d view views plot graph chart sweep optimise optimize optimised optimized optimisation optimization summarise summarize summarized formula formulas equation equations theory theories assumption assumptions shortcoming shortcomings boundary boundaries undo redo
 elastic elastically linear nonlinear static tau sigma alpha beta
-lay lays laying laid overlap overlaps gust gusts dynamic dynamically meant gripped
+lay lays laying laid overlap overlaps gust gusts dynamic dynamically meant gripped nearest preload preloads preloaded pretension apiece
 new-line per-bolt half-way halfway midway mid quarter-point outermost innermost inward outward inwards outwards upward downward onwards forward forwards backward backwards sideways lengthwise crosswise around everywhere anywhere somewhere nowhere elsewhere nearby
 big-end huge tiny little bit lot lots plenty couple several various certain particular specific individual respective respectively corresponding relevant related important necessary required needed available ready fine clear unclear obvious interesting strange odd weird funny surprising curious happy sorry worried afraid glad
 able unable due according based regarding concerning except besides plus minus times equals sum total altogether per versus against twice thrice first-row
@@ -230,8 +230,13 @@ def in_doubt(left: Left, sentence: str, entries: list[dict[str, Any]], words: st
                  f"or \"not known\" to leave {'them' if many else 'it'} out.", not re.search(r"\bstrength|\bstrong|\bmodul", sentence, re.I))
 
 
+# An answer that gives the values and says nothing else: "450 MPa in tension and 700 MPa in bearing, the bolts 400 MPa in shear".
+_VALUES_ALONE = re.compile(r"(?=.*\d)(?:(?:\d[\d,]*(?:\.\d+)?\s*(?:[kmg]?pa|[km]?si|n/mm(?:2|²|\^2))(?!\w)|(?:a|an|the|it|its|is|are|they|now|in|of|and|for|at|with|both|each|all|has|have|tension|tensile|bearing|shear|strengths?|modulus|moduli|stiffness|ultimate"
+                           r"|middle|outer|inner|plates?|sheets?|straps?|bolts?|fasteners?)(?!\w))[\s,;:.=]*)+")
+
+
 def without_answer(sentence: str) -> str:
-    """The sentence without the engineer's answers that a material's values still hold or are not known ("The same."), each place in it as it was: they say
+    """The sentence without the engineer's answers that a material's values still hold, are not known or are these ("The same.", "450 MPa in tension"), each place in it as it was: they say
     nothing of the joint's sizes and its load, and a sentence of these is read as if they were not there."""
     out, stop = sentence, len(sentence)
     for question, answer in reversed(asked_so_far()):
@@ -239,7 +244,7 @@ def without_answer(sentence: str) -> str:
         if not said or not sentence[:stop].rstrip().endswith(said):
             break
         start = len(sentence[:stop].rstrip()) - len(said)
-        if _ASKED.search(question) and (_KEPT.fullmatch(text := answer_text(said)) or _GONE.fullmatch(text)):
+        if _ASKED.search(question) and (_KEPT.fullmatch(text := answer_text(said)) or _GONE.fullmatch(text) or _VALUES_ALONE.fullmatch(text)):
             out = out[:start] + " " * (stop - start) + out[stop:]
         stop = start
     return out.rstrip()

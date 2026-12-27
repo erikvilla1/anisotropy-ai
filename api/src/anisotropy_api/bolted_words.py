@@ -151,13 +151,23 @@ _PATH_SAID = {"tension_strength": "a strength in tension", "bearing_strength": "
               "side_distance": "the distance to the plate's side", "width": "the joint's width"}
 
 
+# a pitch said to run with the load is the rows' spacing: "a pitch of 40 mm in the load direction", "a 40 mm pitch, along the load"
+_WITH_LOAD = r"(?:along|parallel\s+(?:to|with)|in\s+line\s+with|in\s+the\s+(?:direction|line)\s+of)\s+(?:the\s+)?(?:\w+\s+)?(?:load\w*|pull|force|tension)\b|\bin\s+(?:the\s+)?(?:load(?:ing)?|pull(?:ing)?|force|tension)(?:['’]s)?\s+direction\b|\blengthwise\b"
+_PITCH_WITH_LOAD = re.compile(rf"\b(?:axial|streamwise|load(?:ing)?[\s-]direction)\s+(?:bolt\s+)?pitch\b|\b{_WITH_LOAD}", re.I)
+_PITCH_WITH_LOAD_NEXT = re.compile(rf"[^,;.\d]{{0,30}},?\s*(?:and\s+)?(?:(?:that\s+is|which\s+(?:is|runs)|measured|taken|running|set)\s+)?(?:{_WITH_LOAD})", re.I)
+
+
 def _said_to_be(sentence: str, place: Written) -> set[str]:
     """What the words right beside a number say it is; empty where they say nothing, or where they are those of a list of several values."""
     clause = _clause(sentence, place)
     before = {name for name, pattern in _BEFORE.items() if pattern.search(clause.before)}
     after = {name for name, pattern in _AFTER.items() if pattern.search(clause.after)}
-    if "the spacing across the load" in before | after and re.search(r"\brows?\b|\balong\b|\bboth\b|\beach\s+way", clause.text, re.I):  # "rows at 25 mm pitch"
-        before, after = before - {"the spacing across the load"}, after - {"the spacing across the load"}
+    if "the spacing across the load" in before | after or re.search(r"\bpitch\b", clause.before, re.I) and _PITCH_WITH_LOAD.search(clause.text):
+        across = {"the spacing across the load"}
+        if _PITCH_WITH_LOAD.search(clause.text) or _PITCH_WITH_LOAD_NEXT.match(sentence, place.stop):
+            before, after = before - across | {"the spacing between the rows"}, after - across
+        elif re.search(r"\brows?\b|\balong\b|\bboth\b|\beach\s+way", clause.text, re.I):  # "rows at 25 mm pitch"
+            before, after = before - across, after - across
     if _ROWS_APART.search(clause.before) and re.match(r"\s*apart\b(?!\s+(?:both|each|in\s+both))", clause.after, re.I):
         after = after | {"the spacing between the rows"}
     if _LISTED.search(sentence[max(0, place.start - 60):place.start]) and before & {"in tension", "in bearing", "in shear", "in compression"}:

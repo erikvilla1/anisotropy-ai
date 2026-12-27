@@ -35,7 +35,7 @@ def test_a_question_about_strength_names_no_other_part(words):
 
 
 @pytest.mark.parametrize("words", ["Lay out the bolts.", "The overlap is 60 mm.", "The gust load is higher.", "The dynamic load is higher.", "A slot is cut in the plate.", "The notch sits at the edge.", "The plate has a groove.", "The plates taper to the end.",
-                                   "The load is offset by 20 mm.", "The load is 9 kN, with a spacer plate 60 mm wide."])
+                                   "The load is offset by 20 mm.", "The load is 9 kN, with a spacer plate 60 mm wide.", "Each bolt is preloaded to 12 kN.", "The bolt nearest the end carries 12 kN.", "The bolts carry 9 kN apiece."])
 def test_a_cut_a_taper_a_layout_or_a_kind_of_load_names_no_material(words):
     assert not material_words.named(words)
 
