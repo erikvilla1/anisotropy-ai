@@ -1350,6 +1350,8 @@ export type LoadProposal = {
   sense: "tension" | "compression" | "as_signed" | null; quote: string;
   /** a pressure spread as a double half-sine, the value at the area's middle (ADR-0101 amendment 6); absent for a uniform one */
   distribution?: "sine";
+  /** how a load per length became the total over its edge (ADR-0101 amendment 20); absent for a load given as a total */
+  working?: string | null;
 };
 /** A value the engineer wrote, for an offered row: as the row takes it, as written, and the words it came from. */
 export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string;
