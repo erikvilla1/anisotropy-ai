@@ -139,3 +139,33 @@ def test_a_number_that_counts_something_is_no_material(words):
 @pytest.mark.parametrize("words", ["What if the rib is a lug?", "What if the ribs are what the lug is?", "Would it hold with a lug for the rib?", "What if we make the rib a lug?", "What if the outer plates are lugs?", "What if both are the lug?"])
 def test_a_question_that_makes_one_part_the_other_is_asked_about(words):
     assert "outer" in asked_of(question(words, held()))
+
+
+ANY = [("the middle plate", (None, None)), ("the lug", ("lug", "rib"))]
+
+
+@pytest.mark.parametrize(("part", "names"), ANY)
+@pytest.mark.parametrize(("words", "path", "new"), [
+    ("Change {p} from 4 to 5 mm.", "members.inner.thickness", 5), ("{P} goes from 4 to 5 mm.", "members.inner.thickness", 5), ("{P} is 5 mm, not 4.", "members.inner.thickness", 5),
+    ("{P} is 5 mm (was 4).", "members.inner.thickness", 5), ("The thickness of {p} was 4, now 5 mm.", "members.inner.thickness", 5), ("{P} is 5 mm instead of 4.", "members.inner.thickness", 5),
+    ("{P} is 5 mm rather than 4 mm.", "members.inner.thickness", 5), ("{P} 4 -> 5 mm.", "members.inner.thickness", 5), ("Reduce {p} from 7 to 5 mm.", "members.inner.thickness", 5),
+    ("{P} is 5 mm, it was 6.", "members.inner.thickness", 5), ("The bolt diameter goes from 8 to 10 mm.", "bolt.diameter", 10), ("Change the load on {p} from 300 to 250 N/mm.", "applied.load", 250),
+    ("The load on {p} is 250 N/mm instead of 300.", "applied.load", 250)])
+def test_the_value_a_size_or_a_load_had_before_is_no_material(words, path, new, part, names):
+    out = planned(words.format(p=part, P=part[0].upper() + part[1:]), [said(path, new, "N/mm" if "load" in path else "mm")], table=held(*names))
+    assert out.ok, (out.asking, out.reasons)
+
+
+@pytest.mark.parametrize(("part", "names"), ANY)
+@pytest.mark.parametrize("words", ["{P} goes from 4 to 36, 5 mm thick.", "{P} is 5 mm, was 4, now 36.", "{P} is 5 mm, not 36 but 80.", "{P} is 5 mm (was 4), A 36.", "{P} is 5 mm instead of 4, 17 4.",
+                                   "{P} goes from 4 to 5 mm and to 36.", "What if {p} was 36, 5 mm thick?", "Change {p} from 4 to 5 mm and the material from 36 to 50.", "Rows 1, 2 and 3 of {p} in 36, 5 mm.",
+                                   "{P} is 5 mm, 36 plate.", "{P} from 4 to 5 mm, brass."])
+def test_a_code_beside_the_old_value_of_a_size_is_still_asked_about(words, part, names):
+    assert planned(words.format(p=part, P=part[0].upper() + part[1:]), FIVE, table=held(*names)).asking
+
+
+@pytest.mark.parametrize(("part", "names"), ANY)
+@pytest.mark.parametrize("words", ["Does {p} fail in row 1 or 3?", "What does {p} see at bolts 1, 2 and 3?", "Is {p} at 0.8 of its strength?", "Does {p} hold with 1 of 3 bolts gone?", "Does {p} hold with 3 rows, or 4?",
+                                   "Does {p} hold with a knockdown of 0.8?", "Which bolt carries more, 1 or 3?"])
+def test_numbers_of_rows_and_bolts_and_a_share_are_no_material(words, part, names):
+    assert question(words.format(p=part), held(*names)).ok
