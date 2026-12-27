@@ -389,8 +389,11 @@ export function PartStage() {
         at: (pointed ?? picked)?.pick.wall ?? null, onAt: (wall) => setPointed(wall ? { pick: { wall }, at: null } : null), onPick: (wall) => setPicked({ pick: { wall }, at: null }) }} /></Slot> : null}
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
-      {answered && damage ? <Slot name="details"><DamageDetails result={answered} map={map} said={damage.said} /></Slot> : null}
-      {runs.length ? <Slot name="details"><PartChanges /></Slot> : null}
+      {runs.length || answered ? <Slot name="details">
+        {runs.length > 1 ? <PartChanges /> : null}
+        {answered && damage ? <DamageDetails result={answered} map={map} said={damage.said} /> : null}
+        {runs.length === 1 ? <PartChanges /> : null}
+      </Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
       {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
       {study && sampled !== null && !designed && !repaired ? <Slot name="details"><SizeStudyDetails study={study} picked={sampled} onPick={onPick} /></Slot> : null}

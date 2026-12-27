@@ -1407,7 +1407,6 @@ test("a reload brings back the damage, the patch and their answer, and a sentenc
   await expect(change.locator("[data-row='damaged']")).toHaveText(`Damaged${DAMAGED_KN}`);
   const listed = (kept.projects.get(id)!.content as { model: { damage_runs: Record<string, unknown>[] } }).model.damage_runs;
   expect(listed.map((r) => Object.keys(r).sort())).toEqual([["ask", "asked", "at", "inches", "job", "n", "reference", "setup", "sizes"]]);
-  await page.getByTestId("details-toggle").click();
   expect(before.tree).toContain("Step patch");
   await expect(page.getByTestId("part-damage-views")).toBeVisible();
   await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);

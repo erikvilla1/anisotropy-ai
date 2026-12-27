@@ -34,6 +34,9 @@ test("a later run names only what differs, its loads beside the ones before, eac
   const wider = answer("b", (r) => { r.patch.across_mm *= 1.1; r.states[2].carries.factor *= 0.9; });
   const changes = changesOf(runsOf(run("a", FIRST), run("b", wider)));
   assert.deepEqual(changes[1].sizes.map((r) => r.id), ["patch"]);
+  assert.deepEqual(changes[1].notes, []);
+  const longer = changesOf(runsOf(run("a", FIRST), run("b", answer("b", (r) => { r.patch.step_length_mm = 25.4; r.patch.adhesive.thickness_mm = 0.3; }))))[1].notes;
+  assert.match(longer.join(), /^The patch's step length went from .* to 1 in \(25\.4 mm\) and adhesive changed\.$/);
   const patched = changes[1].loads.find((r) => r.id === "repaired")!;
   assert.deepEqual([patched.was, patched.is], [`up to ${load(FIRST, "repaired")}`, `up to ${load(wider, "repaired")}`]);
   assert.equal(changes[1].loads.find((r) => r.id === "damaged")!.was, null);

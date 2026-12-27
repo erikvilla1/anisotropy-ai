@@ -5,7 +5,7 @@
  * (ADR-0001). Pure, so `tests/part-changes.test.ts` holds it.
  */
 import {
-  changedSince, damageRefusedWords, damageWords, lengthShown, loadShown, patchLine, readDamageAsk, readReference, said, stateOf,
+  changedSince, damageRefusedWords, damageWords, lengthShown, loadShown, readDamageAsk, readReference, said, stateOf,
   type DamagedPart, type DamagedStateName, type DamagePatch, type DamageSaid, type PartDamageAsk, type PartDamageJob,
 } from "./part-damage";
 import type { ReferenceLoad } from "./part-page";
@@ -116,7 +116,13 @@ function notesOf(before: DamageRun, now: DamageRun, was: DamagedPart, is: Damage
   if (a && b && stepsWords(a) !== stepsWords(b) && b.suggested.steps) {
     notes.push(`Nobody stated the patch's steps, so they were chosen again: ${stepsWords(a)} became ${stepsWords(b)} (${b.suggested.steps}).`
       + `${mostPerStep(b) > mostPerStep(a) ? " Thicker steps put more load on each ledge, so the patched load can fall even where the panel is stronger." : ""}`);
-  } else if (a && b && patchLine(a, true) !== patchLine(b, true) && !named.has("patch")) notes.push("The patch's step length, side, adhesive or cover plies changed.");
+  }
+  if (a && b) {
+    const glue = (p: DamagePatch) => JSON.stringify(p.adhesive), cover = (p: DamagePatch) => JSON.stringify(p.cover);
+    const also = [...(a.stepLength === b.stepLength ? [] : [`step length went from ${said(lengthShown(a.stepLength, now.inches))} to ${said(lengthShown(b.stepLength, now.inches))}`]),
+      ...(a.cutFrom === b.cutFrom ? [] : ["side it is cut from changed"]), ...(glue(a) === glue(b) ? [] : ["adhesive changed"]), ...(cover(a) === cover(b) ? [] : ["cover plies changed"])];
+    if (also.length) notes.push(`The patch's ${list(also)}.`);
+  }
   return notes;
 }
 

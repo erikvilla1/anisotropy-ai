@@ -24,7 +24,7 @@ function OneChange({ change: c, first }: { change: Change; first: boolean }) {
   return (
     <li data-testid="part-change" data-n={c.n} data-state={c.state}>
       <p className="part-change-head"><strong>{first ? "First run" : `Run ${c.n}`}</strong>
-        <span className="studio-muted">{[c.at ? clock(c.at) : null, c.seconds === null ? null : `solved in ${shown(c.seconds, 2)} s`, c.against === null || c.state !== "solved" ? null : `beside run ${c.against}`].filter(Boolean).join(" · ")}</span></p>
+        <span className="studio-muted">{[c.at ? clock(c.at) : null, c.seconds === null ? null : `solved in ${shown(c.seconds, 2)} s`, c.against === null || c.state !== "solved" ? null : `compared with run ${c.against}`].filter(Boolean).join(" · ")}</span></p>
       {c.ask ? <p className="part-change-ask">“{c.ask}”</p> : null}
       {c.state === "solved" ? <><Rows rows={c.sizes} kind="sizes" /><Rows rows={c.loads} kind="loads" /></>
         : <p data-testid="part-change-says">{c.state === "unsolved" ? `Not solved, so it has no loads. ${c.says}` : `${c.says}.`}</p>}
