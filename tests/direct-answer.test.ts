@@ -26,6 +26,8 @@ test("each thing asked is set apart with its results, and no word of the answer 
   for (const name of ["bonded", "rivets"]) {
     const assumed = directBlocks(kept(name).text).filter((b) => b.lines[0]?.name.startsWith("Assumed here, as your message does not say: "));
     assert.ok(assumed.length === 1 && assumed[0].asked === null && assumed[0].lines[0].value === null, `${name}: what was assumed is a line of its own, and no result`);
+    const granted = directBlocks(kept(name).text).filter((b) => b.lines[0]?.name.startsWith("Taken for granted: "));
+    assert.ok(granted.length === 1 && granted[0].asked === null && granted[0].lines[0].value === null, `${name}: what every answer takes for granted is a line of its own, and no result`);
   }
   assert.equal(directBlocks(kept("asks").text)[0].lines[0].value, null, "what is still needed is no result");
 });

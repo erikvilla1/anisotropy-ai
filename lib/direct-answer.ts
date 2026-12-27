@@ -19,7 +19,7 @@ export function directBlocks(text: string): DirectBlock[] {
     if (asked !== undefined) { out.push({ asked: asked.replace(/\s+/g, " "), lines: [] }); continue; }
     if (whole === VALUES) { out.push({ asked: whole, lines: [], used: true }); continue; }
     const last = out.at(-1);
-    const own = last !== undefined && last.asked !== null && !/^(?:(?:[A-Z]\. )?Assumed here, as your message does not say|Not checked|In your message and not used here): /.test(whole);
+    const own = last !== undefined && last.asked !== null && !/^(?:(?:[A-Z]\. )?Assumed here, as your message does not say|Not checked|In your message and not used here|Taken for granted): /.test(whole);
     const at = own && !WORDS.test(whole) ? whole.lastIndexOf(": ") : -1;
     const line: DirectLine = at > 0 ? { name: whole.slice(0, at), value: whole.slice(at + 2) } : { name: whole, value: null };
     if (own) last.lines.push(line);
