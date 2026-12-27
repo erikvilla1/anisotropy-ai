@@ -2,7 +2,7 @@
  * plan's step holds it. This file words and orders what it is given and works out no result (ADR-0001). */
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import type { Improved } from "./improve";
-import type { JointReport } from "./joint";
+import { FACTOR_NOT_COUNTED, type JointReport } from "./joint";
 import { shown, unitText } from "./repair";
 import { CATEGORICAL } from "./studio-colors";
 
@@ -53,7 +53,10 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export const PATCH_LEAVES_OUT = "It leaves out peel at the patch's ends, the bending a one-sided patch brings, buckling where it is pushed, and the load the part itself carries beside the damage.";
 
 export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adherends">): CompareView {
-  if (d.rule) return ruledView(d, d.rule);
+  const view = d.rule ? ruledView(d, d.rule) : strongestView(d, report);
+  return { ...view, rest: [FACTOR_NOT_COUNTED, ...view.rest] };
+}
+function strongestView(d: BondDesign, report?: Pick<JointReport, "adherends">): CompareView {
   const length = unitText(d.units.length), force = unitText(d.units.force), size = (v: number) => withUnit(shown(v, 4), length), { chosen, need } = d, plies = chosen.plies, patch = plies !== null;
   const named = d.options.some((o) => o.name), fails = (o: Bond) => (o.fails ? "it fails at" : "the adhesive reaches its strength at"), last = d.steps[d.steps.length - 1], step = d.steps[0];
   const said = report?.adherends?.load_in?.trim() ?? "part", part = /^(?:the|an?)\b/i.test(said) ? said : `the ${said}`, several = d.by_plies.filter((s) => s.points.length > 1);
