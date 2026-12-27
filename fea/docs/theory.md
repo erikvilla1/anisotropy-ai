@@ -958,6 +958,16 @@ Four things keep the loads from being settled values, and the run counts them at
 
 Where the first softening, or a first in the order, is a break (the fibres' or a woven ply's weft's), the run says where it is and that the load it begins at is not known from this model: a break begins where its most strained point reaches the strength (Section 13.2), and at a corner or the end of a cut that strain grows as the mesh is refined, so the load falls with the mesh without a limit. The load the slice carries is still given; a break's place in the order only says it had begun by the load held at which it was first seen. The words are `BREAK_BEGINS_WORDS`, and a break's entries in the order (`failure_order`) carry `known` false.
 
+Where the repair states a low and a high for a value nobody measured, such as an adhesive's fracture energy, the load is worked at both (ADR-0141 amendment 14). Beside the repair as stated, $`P_s`$, the same repair is carried with every such value at its low, then with every one at its high, and, where two or more have a range, with each alone at its low. Every run is on elements no longer than the stated one's, so a load does not move because its mesh was coarser. The low load is the lowest any run held and the high load the highest, whichever values gave it, since a weaker value can hold more. The values decide the load where
+
+```math
+\frac{P_\text{high} - P_\text{low}}{P_s} > 0.05
+```
+
+and the low load is then the one to go by until the value is measured; of several values, the one whose own low moves the load most is named. The run at the low values counts even where its time ended it, as the least they are known to hold; without that run no low load is given. The earliest load at which the patch starts to come off, and the earliest first softening, are taken over every run. Two runs go at a time, within the one time the job is given. The ends are read by `at_ends`, and the loads are computed by `range_of` and said by `range_words`.
+
+<!-- code: at_ends, range_of, range_words -->
+
 ### 13.5 The patch's plies parting from each other
 
 Where the repair says the patch's plies may part (ADR-0200), the slice is cut along every line the engine gives for it (`engine/docs/theory.md`, Section 17): between every two of the patch's plies and cover plies that lie one on the other, or only between groups. Every node on such a line gets a twin; the elements above the line take the twins, the elements below keep the nodes, and each node and its twin are a pair as the bond's are (Section 12.2), with no gap between them and Simpson's weights along each element's edge. A line's last node, where it ends, is split as well and held by its own pair. The pairs of the plies follow the law the repair states, its stiffness in peel and in shear as stated or, left out, fifty times the plies' modulus through their thickness, and their shear modulus through it, over the thickness beside the line (`engine/docs/theory.md`, Section 17; ADR-0200 amendment 1); the bond's pairs follow the adhesive's. One model holds both, each pair on its own law: the six numbers of the law are kept as arrays, one value a pair, and the index, the tractions and the damage of Section 12.1 are worked pair by pair. The cut, the law and the laws for each pair are computed by `split_interfaces`, `interface_law` and `PairLaws`.

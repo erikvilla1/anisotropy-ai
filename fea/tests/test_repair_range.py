@@ -57,7 +57,7 @@ def test_one_value_that_moves_the_load_is_named_and_the_low_load_is_the_one_to_g
     assert found["moves"] == pytest.approx(0.6)
     assert found["patch_off"] == {"load": 60.0, "after": 55.0} and found["onset"] == 30.0  # the earliest of every run, not the stated one's
     said = words(ranged(), run(100.0), runs)
-    assert "at its low value, 1 N/mm, it carries 70 N/mm, and at its high value, 4 N/mm, it carries 130 N/mm" in said
+    assert "at its low value, 1 N/mm, the slice carries 70 N/mm, and at its high value, 4 N/mm, the slice carries 130 N/mm" in said
     assert "until it is measured, go by the low load, 70 N/mm" in said and "between 55 and 60 N/mm" in said
 
 
@@ -83,6 +83,18 @@ def test_a_run_cut_by_its_time_is_the_low_load_only_where_it_is_the_low_values_o
     assert late["low"]["held"] == 90.0  # a run hardly begun says nothing of the lowest
     assert "does not say whether its values would lower it" in words(ranged(), run(100.0), [beside("low", 90.0), beside("high", 40.0, not_held=None)])
     assert is_open(run(1.0, why="solves")) and not is_open(run(1.0))
+
+
+def test_a_run_cut_before_its_two_loads_were_brought_near_carries_at_least_what_it_held() -> None:
+    """The flush example's own run: its high values held 1,112 N/mm and not 1,279 when the time came, the stated values 1,159."""
+    cut = {**beside("high", 1112.0, ended="time"), "not_held": 1279.0}
+    found = range_of(ranged(), run(1159.0), [beside("low", 998.5), cut])
+    assert is_open(cut) and (found["high"]["held"], found["high"]["which"], found["high"]["open"]) == (1159.0, "stated", True)
+    assert "the slice carries at least 1112 N/mm" in words(ranged(), run(1159.0), [beside("low", 998.5), cut])
+    near = range_of(ranged(), run(1159.0), [beside("low", 998.5), {**beside("high", 1112.0, ended="time"), "not_held": 1150.0}])
+    assert not near["high"]["open"]  # it cannot hold more than the most that was held
+    low = words(ranged(), run(100.0), [{**beside("low", 60.0, ended="time"), "not_held": 69.0}, beside("high", 110.0)])
+    assert "go by the low load, at least 60 N/mm" in low
 
 
 def test_without_the_run_at_the_low_values_no_low_load_is_given() -> None:
@@ -164,6 +176,8 @@ def test_the_command_carries_the_ends_beside_the_stated_repair_and_keeps_them(tm
     report = json.loads((tmp_path / "repair-plies.json").read_text(encoding="utf-8"))
     assert report["load"]["held"] == held and report["range"]["low"]["held"] == 0.5 * held
     assert f"go by the low load, {0.5 * held:.4g} N/mm" in report["headline"]
+    assert report["headline"].startswith("With the adhesive's fracture energy in shear at its low value")  # the stated load comes after the one to go by
+    assert "With its values as stated: " in report["headline"]
     assert json.loads(progress.read_text(encoding="utf-8"))["done"][-1] == "ends"
     assert main([str(path), "--out", str(tmp_path / "finer"), "--finer", "1"]) == 0
     finer = json.loads((tmp_path / "finer" / "repair-plies.json").read_text(encoding="utf-8"))

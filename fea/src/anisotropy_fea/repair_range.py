@@ -160,8 +160,8 @@ class Beside:
 
 
 def is_open(run: dict) -> bool:
-    """Whether a run found no load the slice does not hold: what it held is then the least it carries."""
-    return run["not_held"] is None or run["why"] == "solves"
+    """Whether a run ended before the load it holds and the one it does not were brought near: what it held is then the least it carries."""
+    return run["not_held"] is None or run["why"] == "solves" or run["ended"] != "closed"
 
 
 def range_of(case: dict, stated: dict, runs: list[dict]) -> dict:
@@ -179,7 +179,8 @@ def range_of(case: dict, stated: dict, runs: list[dict]) -> dict:
         return {"held": run["held"], "which": run["which"], "path": run["path"], "open": is_open(run), "of_mesh": run["of_mesh"]}
 
     high = max(carried, key=lambda run: run["held"])
-    out["high"] = of(high)
+    beyond = [run for run in carried if is_open(run) and (run["not_held"] is None or run["why"] == "solves" or run["not_held"] > high["held"])]
+    out["high"] = {**of(high), "open": bool(beyond)}  # a run its time cut may hold more than the most any was seen to hold
     counted = [run for run in carried if run["which"] in ("stated", "low") or not is_open(run)]
     lowest = min(counted, key=lambda run: run["held"])
     if low_run is not None:
@@ -198,6 +199,12 @@ def range_of(case: dict, stated: dict, runs: list[dict]) -> dict:
     softens = [run["onset"] for run in carried if run["onset"] is not None]
     out["onset"] = min(softens) if softens else None
     return out
+
+
+def decides(report: dict) -> bool:
+    """Whether the ranged values decide the load: its low load was worked, and the loads spread by more than `MOVES`."""
+    found = report.get("range") or {}
+    return found.get("low") is not None and found["moves"] > MOVES
 
 
 def listed(names: list[str]) -> str:
@@ -223,7 +230,7 @@ def range_words(report: dict) -> str:
         at = (f"at its {which} value, {value[which]:.4g} {value['unit']}," if one else f"at their {which} values")
         if "refused" in run:
             return f"{at} it was not carried ({run['refused']})"
-        return f"{at} it carries {'at least ' if is_open(run) else ''}{run['held']:.4g} {force}"
+        return f"{at} the slice carries {'at least ' if is_open(run) else ''}{run['held']:.4g} {force}"
 
     line = f"With {names[0] if one else listed(names) + ' all'} {said('low')}, and {said('high')}."
     off, early = found["patch_off"], ""
@@ -241,15 +248,16 @@ def range_words(report: dict) -> str:
         sure = "refused" not in runs[("high", None)] and not is_open(runs[("high", None)])
         return (f"{line} The highest load of these runs is {moves:.1%} of the load above the lowest"
                 + (f", so {'that value does' if one else 'those values do'} not decide it." if sure else ".") + early)
-    line += (f" The loads run from {low['held']:.4g} to {'at least ' if found['high']['open'] else ''}{found['high']['held']:.4g} {force}"
+    least = "at least " if low["open"] else ""
+    line += (f" The loads run from {least}{low['held']:.4g} to {'at least ' if found['high']['open'] else ''}{found['high']['held']:.4g} {force}"
              + (", the lowest with the values as stated" if low["which"] == "stated" else "") + ".")
     by_path = {item["path"]: item["name"] for item in values}
     if one:
-        line += f" The load rests on {names[0]}: until it is measured, go by the low load, {low['held']:.4g} {force}."
+        line += f" The load rests on {names[0]}: until it is measured, go by the low load, {least}{low['held']:.4g} {force}."
     elif found["decides"]:
-        line += (f" It rests most on {by_path[found['decides'][0]]}: until that is measured, go by the low load, {low['held']:.4g} {force}.")
+        line += (f" It rests most on {by_path[found['decides'][0]]}: until that is measured, go by the low load, {least}{low['held']:.4g} {force}.")
     else:
-        line += f" No one of them was seen to decide it alone: until they are measured, go by the low load, {low['held']:.4g} {force}."
+        line += f" No one of them was seen to decide it alone: until they are measured, go by the low load, {least}{low['held']:.4g} {force}."
     return line + early
 
 

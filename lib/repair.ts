@@ -1031,7 +1031,8 @@ function rangeUnsure(report: PliesReport): boolean {
 }
 
 const listed = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-const runOpen = (run: { not_held: number | null; why: string }): boolean => run.not_held === null || run.why === "solves";
+/** A run that ended before the load it holds and the one it does not were brought near: what it held is the least it carries (`is_open`). */
+const runOpen = (run: { not_held: number | null; why: string; ended: string }): boolean => run.not_held === null || run.why === "solves" || run.ended !== "closed";
 /** The value the load rests on, or the values together where no one of them was seen to decide it alone. */
 function restsOn(range: PliesRange): string {
   const one = range.values.length === 1 ? range.values[0] : range.values.find((value) => value.path === range.decides[0]);

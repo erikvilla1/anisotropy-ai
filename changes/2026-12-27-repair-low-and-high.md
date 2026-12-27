@@ -1,0 +1,1 @@
+Added: A repair may state a low and a high for a value nobody measured, such as its adhesive's fracture energy in shear, and carrying it to failure then gives the load at both, names the value the load rests on, and says to go by the low load until it is measured (ADR-0141 amendment 14, proposed).

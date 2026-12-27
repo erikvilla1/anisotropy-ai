@@ -51,7 +51,7 @@ from .repair_bond import PUSHED_REFUSED, BondRunError, RepairBondModel, build_bo
 from .repair_grips import GAUGE_CHORD, LIMIT_SOLVES
 from .repair_model import MOST_ELEMENTS, across, strip_width
 from .repair_panel import PanelSlip, panel_slip
-from .repair_range import Beside, range_of, range_words, run_words
+from .repair_range import Beside, decides, range_of, range_words, run_words
 from .repair_shape import MM, REFUSED, ShapeError, read_repair_file
 
 REPORT = "repair-plies.json"
@@ -914,7 +914,10 @@ def headline(report: dict) -> str:
     whole = whole_words(report)
     line += (f" {whole}" if whole else "") + (f" {off}" if off else "") + (f" {loose}" if loose else "")
     ends = range_words(report)  # the low and the high load, where a value nobody measured states them (amendment 14)
-    line += f" {ends}" if ends else ""
+    if decides(report):  # the load to go by comes first, and the stated run's after it as what it is
+        line = f"{ends} With its values as stated: {line[0].lower()}{line[1:]}"
+    else:
+        line += f" {ends}" if ends else ""
     panel = report.get("unrepaired")
     if panel is None:
         return line
