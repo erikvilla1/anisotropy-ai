@@ -2,7 +2,7 @@
  * fail?", "at what load does it fail?". The page reads the question by fixed patterns, or a model reads a loose one into the kind
  * `failure` (ADR-0100 amendment 1); either way the answer is the package's own first-ply failure (ADR-0085), picked and put in words. No
  * model writes a word of it and the page computes nothing (ADR-0051). */
-import { askedLevel, levelWords, multipleOf, namesLevel, unitOf, type AskedLevel, type Dimension } from "./asked-level";
+import { askedLevel, askForNumber, levelWords, multipleOf, namesLevel, unitOf, type AskedLevel, type Dimension } from "./asked-level";
 import { criterionNamed } from "./result-working";
 import { shown } from "./wing";
 import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, plateStudyWords, type Answer, type AnswerRow } from "./studio-answer";
@@ -137,10 +137,12 @@ export function marginWords(ratio: number, factor: number, criterion: string, pr
 const inSentence = (name: string): string => name.replace(/^Maximum/, "maximum");
 
 /** What a question of a margin of safety is told beside the answer: the margin where the question states its factor of safety
- * (amendment 17), else that the result gives the load factor, not a margin. */
+ * (amendment 17), else that the result gives the load factor, not a margin; and any question whose multiple of the load is not read as
+ * one number is asked for it. */
 export function marginNote(text: string, found: FailureAnswer, print: (value: number) => string): string | null {
+  const asked = askedLevel(text), safety = asked.safety;
+  if (asked.unread !== null) return askForNumber(asked);
   if (!/\bmargins?\b/i.test(text)) return null;
-  const safety = askedLevel(text).safety;
   if (safety !== null && !found.answer.followed && !found.answer.notKnown) return marginWords(found.row.factor, safety, inSentence(found.row.name), print);
   return found.answer.followed // nonlinear geometry: no multiple of the load is the load at failure (ADR-0142)
     ? `No margin of safety is worked out here: the failure index is ${print(found.row.index)} at the applied load, by ${found.row.name}.`
