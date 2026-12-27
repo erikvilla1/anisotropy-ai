@@ -22,9 +22,9 @@ const PLIES = read("example-plies"), PLIES_FINER = read("example-plies-finer");
 // and the run two steps finer that joins the two as the last of a study (ADR-0141 amendment 7)
 const PLIES_SETTLE = read("example-plies-settle");
 const SETTLED = "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,164, 1,178 and 1,189 N/mm: about 11 % of the load on the finest may still move with the mesh.";
-// the chat's (ADR-0136): the engine's previews of two changes, its sweep of the step length to a load, and what the solved slice of
+// the chat's (ADR-0136): the engine's previews of three changes, its sweep of the step length to a load, and what the solved slice of
 // that sweep's pick says of it, as the API puts the two together
-const STEP_CHANGE = read("example-step-change"), LENGTH_CHANGE = read("example-change"), SWEEP = { ...read("example-sweep"), check: read("example-sweep-check") };
+const STEP_CHANGE = read("example-step-change"), LENGTH_CHANGE = read("example-change"), LOAD_CHANGE = read("example-load-change"), SWEEP = { ...read("example-sweep"), check: read("example-sweep-check") };
 /** One change to try for the flush example (ADR-0165 amendment 1), as the API answers it: the engine's pick, written by scripts/repair-choices.py. */
 const SUGGESTION = read("example-suggestion");
 /** A search of the flush example (ADR-0209), as the API answers it: written by scripts/make-optimization-exam-fixtures.py. */
@@ -1195,6 +1195,37 @@ test("“add a step” and “make each step 0.5 in” are previewed by the engi
   const vague = await ask(page, "thicker bondline");
   await expect(vague).toContainText("To what value?");
   expect(changes).toHaveLength(3);
+});
+
+test("a load keeps the unit it is written in: 2 kN/cm is previewed as 200 N/mm, 3 kN/cm is judged at 300 N/mm, and 2 kN is asked about (ADR-0136 amendment 16)", async ({ page }) => {
+  const sent = await playRepairs(page);
+  chat.change = () => ({ status: 200, body: LOAD_CHANGE });
+  await openExample(page);
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const worked = sent.length;
+  // a question is judged at the load it names, on the right side of the limit
+  const past = await ask(page, "is it still elastic at 3 kN/cm?");
+  await expect(past.getByTestId("repair-chat-heading")).toHaveText("No, by hand: past its elastic limit at 300 N/mm");
+  await expect(past).toContainText("237.1 N/mm");
+  // a whole force is no load per width: no Yes or No, nothing sent, and the page asks
+  const force = await ask(page, "is it still elastic at 2 kN?");
+  await expect(force.getByTestId("repair-chat-heading")).not.toHaveText(/^(?:Yes|No)\b/);
+  await expect(force).toContainText("“2 kN” is a whole force");
+  const asked = await ask(page, "set the load to 2 kN");
+  await expect(asked).toContainText("“2 kN” is a whole force, and the load here is a force for each unit of width.");
+  await expect(asked.getByTestId("repair-preview-table")).toHaveCount(0);
+  await expect(asked.getByTestId("repair-apply")).toHaveCount(0);
+  expect(changes).toHaveLength(0);
+  // a load per width in a unit the engine has no name for is sent in one it has, and the preview shows the engine's own numbers
+  const set = await ask(page, "set the load to 2 kN/cm");
+  await expect(set).toHaveAttribute("data-kind", "preview");
+  expect(changes).toHaveLength(1);
+  expect(changes[0].change).toEqual({ action: "set", quantity: "load", value: 200, unit: "N/mm" });
+  await expect(set.getByTestId("repair-preview-words")).toHaveText(LOAD_CHANGE.words);
+  await expect(set.getByTestId("repair-preview-table").locator("tbody tr", { hasText: /^Load/ })).toHaveText("Load (N/mm)100200");
+  expect(sent.length).toBe(worked); // nothing changes before Apply
+  await set.getByTestId("repair-apply").click();
+  await expect.poll(() => (sent.at(-1)?.repair as { applied?: { load?: number } } | undefined)?.applied?.load).toBe(200);
 });
 
 test("a search for better repairs offers what it found in rank with the first limit and the width, previews the first, and Apply works it (ADR-0209)", async ({ page }) => {
