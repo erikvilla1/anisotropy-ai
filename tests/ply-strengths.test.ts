@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { strengthsKept, strengthsKeptWarning } from "../lib/ply-strengths";
+import shared from "./fixtures/setup-tools/ply-strengths.json";
+import { strengthsAnswer, strengthsKept, strengthsKeptWarning, strengthsLeft, strengthsQuestion } from "../lib/ply-strengths";
 import { blankForm, type StudioForm } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
 
@@ -56,4 +57,22 @@ test("a waiting plan is judged on the setup it would leave", () => {
   assert.match(strengthsKeptWarning([you(own)], own, { own_E1: "60000" })!, /F1t \(2501 MPa\)/);
   assert.match(strengthsKeptWarning([you(own)], own, { own_E1: "60000", own_F1t: "2501" })!, /but the F1c \(1700 MPa\) from before is still used/);
   assert.equal(strengthsKeptWarning([you(own)], own, { width: "30" }), null);
+});
+
+test("the page reads a change, asks and reads the answer as the API does", () => {
+  for (const [name, rows, left, question] of shared.changes as [keyof typeof shared.forms, StudioForm, string[], string | null][]) {
+    const before = shared.forms[name] as StudioForm, after = { ...before, ...rows };
+    assert.deepEqual(strengthsLeft(before, after, Object.keys(rows)), left, `${name} ${JSON.stringify(rows)}`);
+    if (left.length) assert.equal(strengthsQuestion(left, after), question);
+  }
+  for (const [said, meant] of shared.answers as [string, string | null][]) assert.equal(strengthsAnswer(said), meant, said);
+});
+
+test("the warning goes quiet once the engineer said that the strengths still hold", () => {
+  const with_ = (why: string) => [you(own), { ...said(softer), why }];
+  for (const why of ["Set E1 to 60000 MPa and run it. the same", "Set E1 to 60000 MPa. They still hold."]) assert.deepEqual(strengthsKept(with_(why), softer), [], why);
+  for (const why of ["Set E1 to 60000 MPa and run it", "Set E1 to 60000 MPa. not known", "the same", "Set E1 to 60000 MPa. The same as the glass one"]) assert.equal(strengthsKept(with_(why), softer).length, 2, why);
+  // another change after it is asked about anew
+  const then = { ...softer, own_E2: "7000" };
+  assert.equal(strengthsKept([...with_("Set E1 to 60000 MPa. the same"), { ...said(then), why: "E2 is 7000 MPa" }], then).length, 2);
 });

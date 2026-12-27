@@ -106,13 +106,10 @@ export type KindFlow = {
   runs: PlanRun[];
   check: WingFeCheck | null;
   left: string | null;
-<<<<<<< HEAD
   /** the strengths of an earlier material that the joint or the repair it left still holds (`keptAfter`) */
   kept?: KeptValue[];
-=======
   /** the run started for the plan left out the damage the part had (ADR-0237 amendment 1) */
   withoutDamage?: boolean;
->>>>>>> origin/claude/project-thread-efb98z
   answers: Record<number, PlanAnswer>;
   reported: Record<number, StepState>;
   /** a part's solve the page started for the plan, as last read, or the words of one it could not start (ADR-0172) */

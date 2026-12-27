@@ -12,10 +12,11 @@ export type ProposalLine = { id: string; label: string; value: string; unit: str
 /** The model's reading of a message, for the engineer to confirm (ADR-0088): every value ticked by default except one that cannot go in,
  * the conditions it would turn on, a question when it asks one, what the source guard did not take, with why, and the words nothing
  * was proposed for (amendment 1). Nothing enters the problem until Apply; the card then keeps what was applied. */
-export function ProposalCard({ lines, conditions, question, dropped, unread = [], onApply }: {
+export function ProposalCard({ lines, conditions, question, note, dropped, unread = [], onApply }: {
   lines: ProposalLine[];
   conditions: { id: string; title: string; quote: string }[];
   question: string | null;
+  note?: string; // what applying it does besides its lines
   dropped: { key: string; reason: string }[];
   unread?: UnreadLine[];
   onApply: (ids: Set<string>) => void;
@@ -44,6 +45,7 @@ export function ProposalCard({ lines, conditions, question, dropped, unread = []
           {conditions.map((c) => row(`condition:${c.id}`, `Add a ${c.title.toLowerCase()}`, null, c.quote))}
         </ul>
       ) : null}
+      {note ? <p className="chat-note" data-testid="proposal-note">{note}</p> : null}
       {question ? <p className="proposal-question" data-testid="proposal-question">{question}</p> : null}
       <UnreadList lines={unread} />
       {dropped.length ? (
