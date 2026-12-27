@@ -488,3 +488,33 @@ def test_a_plate_on_the_others_data_is_asked_about_in_a_change_too():
 @pytest.mark.parametrize("rest", ["and keep the middle plate at 4 mm", "with the middle plate as it is"])
 def test_the_other_plate_kept_as_it_is_asks_nothing(name, rest):
     assert load(designed(f"{name}, 1.5 mm thick, {rest}.", (name, [THIN]))) == pytest.approx(288.0)
+
+
+@pytest.mark.parametrize("too", [", the middle one likewise.", ". Same for the middle plate.", ", the middle plate too.", ", and the middle plate.", ". Do the middle plate the same way.", ". The middle plate follows.", ", for all three.",
+                                 ". The same goes for the middle.", ". The other plate is the same.", ". All three plates are like that."])
+def test_the_like_said_of_the_other_plate_and_left_out_of_the_plan_is_asked_about(too):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    for asks in (designed(f"brass outer plates 3 mm thick with {BRASS_VALUES}{too}", ("brass outer plates", values)), planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}{too}", values, table=STEEL_OUT)):
+        assert not asks.ok and "he middle plate's modulus of 70000 MPa, tension strength of 450 MPa and bearing strength of 600 MPa were given for the material it had" in asks.asking
+
+
+def test_brass_for_all_three_planned_for_the_outer_plates_is_asked_about():
+    assert "he middle plate's modulus" in designed(f"brass for all three, outer 3 mm thick with {BRASS_VALUES}.", ("brass", ALL_OF("outer", 3, (100, 300, 500)))).asking
+
+
+@pytest.mark.parametrize("rest", [", with the middle plate as it is.", ". Keep the middle plate the same.", ". The middle plate stays the same.", ". Also make the middle plate 5 mm thick.", ", on each side of the middle plate.", ". The middle plate is 4 mm thick.",
+                                  ", as wide as the middle plate.", ", with the same middle plate.", ", for the wing skin.", ". Both plates are 200 mm wide.", ". Keep all the bolts the same."])
+def test_the_other_plates_size_place_or_staying_as_it_is_asks_nothing_of_it(rest):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    assert designed(f"brass outer plates 3 mm thick with {BRASS_VALUES}{rest}", ("brass outer plates", values)).ok
+    assert planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}{rest}", values, table=STEEL_OUT).ok
+
+
+@pytest.mark.parametrize("turned", ["Both come from the last joint.", "It was softened.", "They had it before."])
+def test_a_plain_sentence_that_turns_the_likeness_is_asked_about(turned):
+    name = "outer plates of the same alloy as the middle plate"
+    assert designed(f"{name}, 1.5 mm thick. {turned}", (name, [THIN])).asking
+
+
+def test_the_same_metal_with_nothing_said_of_which_is_asked_about():
+    assert designed("outer plates in the same metal, 1.5 mm thick.", ("outer plates in the same metal", [THIN])).asking

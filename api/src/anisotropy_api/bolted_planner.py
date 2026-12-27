@@ -622,13 +622,19 @@ a an the our this these it they we i us me my you that's each every both all and
 make made making set use using take put change choose design size sized give get find show tell work out calculate compute check report want need would like let let's is are be being have having will should must can
 new same one two three four five six seven eight nine ten twelve plate plates sheet sheets strap straps bolt bolts fastener fasteners hole holes row rows column columns joint splice lap repair
 thick thickness wide width long length diameter pitch spacing edge end distance distances net gross section
-load loads force carry carries hold holds take takes fail fails failure tension compression bearing shear strength strengths modulus stiffness margin margins safety factor allowable what how much does do total
+load loads force carry carries hold holds take takes fail fails failure tension compression bearing shear strength strengths modulus stiffness margin margins safety factor allowable what how which much many first does do total
 """.split())
 _FULL_STOP = re.compile(r"[.?!](?=\s|$)")
 _ELSEWHERE = re.compile(r"\s*(?:of|in|on|from|to)\b|.*\bjoints?\s+(?:no\.?\s*|number\s+)?(?:\d|[A-Z]\b)", re.S)  # "the middle plate of joint 2": another one than this joint's
 _TIED = re.compile(r"\b(?:same|alike|likewise|otherwise|identical\w*|equal|equivalent|match\w*|cop(?:y|ies|ied)|its|(?:as|like|to|with)\s+it|grades?|tempers?|spec\w*|stuff|data|propert\w+|strong|stiff|materials?|metals?|alloys?|stock)\b", re.I)
 _AS_NOW = re.compile(rf"\b(?:the\s+)?(?:same|present|current|existing)\s+{_MATERIAL}\s+as\s+(?:now|before|it\s+is|they\s+are)\b|\bas\s+(?:it\s+is|they\s+are)\b", re.I)
-_ALL_ALIKE = re.compile(rf"\b(?:alike|likewise)\b|\b(?:base|parent|native)\s+(?:{_MATERIAL}|metals?)\b", re.I)
+_ALL_ALIKE = re.compile(rf"\b(?:alike|likewise)\b|\bsame\s+(?:materials?|metals?|alloys?|stock|stuff|grade)\b(?!\s+as\b)|\b(?:base|parent|native)\s+(?:{_MATERIAL}|metals?)\b", re.I)
+_ALL_PLATES = re.compile(rf"\b(?:all|both|every|each)\s+(?:of\s+)?(?:the\s+)?(?:(?:two|three)(?=\W*$|\W+(?:{_PLATES}|of)\b)|(?:two\s+|three\s+)?{_PLATES}|of\s+them|them)\b|\b(?:the\s+other|the\s+rest)\b(?!\s+(?:bolts?|holes?|rows?|loads?|side|end)\b)", re.I)
+_AS_WELL = re.compile(r"\b(?:same|similar\w*|alike|likewise|identical\w*|equal\w*|equivalent|match\w*|cop(?:y|ies|ied)|repeat\w*|follow\w*|goes|that|this\s+way|way|so)\b", re.I)
+_TOO = re.compile(r"\b(?:also|too|as\s+well|and|plus)\b", re.I)
+_SIZED_WORDS = r"\b(?:the|our|a|an|for|on|in|one|is|are)\b"
+_SIZES_IT = re.compile(r"\b(?:make|making|set|setting|chang\w+|put|give|giving|keep\w*|thin|thicken|widen|narrow|reduce|increase|is|are|has|have|with)\b", re.I)
+_OF_PLATES = re.compile(rf"\b(?:they|them|these|those|both|it|each|{_PLATES}|{_MATERIAL})\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -659,9 +665,12 @@ def _only_beside(words: str, held: str | None = None) -> bool:
 
 
 def _another_named(message: str, table: dict[str, Any]) -> bool:
-    """Whether a message has a word, in any of its sentences, that may be of a plate's material and is in neither plate's name: "They are annealed."."""
+    """Whether a message has a word, in any of its sentences, that may be of a plate's material and is in neither plate's name, or a sentence of the
+    plates with any word that is not one of `_BESIDE`: "They are annealed.", "Both come from the last joint."."""
     held = _held_names(table)
     message = _without(message, _alike(message, table))
+    if any(_OF_PLATES.search(words) and not _only_beside(words, f"{held['inner'] or ''} {held['outer'] or ''}") for words in _FULL_STOP.split(message)[1:]):
+        return True
     return any(one.parts != ("bolt",) and not any(material_words.is_named(one.name, held[part]) for part in ("inner", "outer")) for one in material_words.named(message, tuple(held.values())))
 
 
@@ -747,7 +756,7 @@ def _tied(name: str, after: str, own: str, held: str | None) -> str | None:
             return clause.strip()
     words = re.sub(rf"\b(?:same|equal)\s+(?={_DIMENSION}\b)", "", f"{name}{after}", flags=re.I)
     left = _AS_NOW.sub(" ", _SIZE_OR_PLACE.sub(" ", words))
-    left = re.sub(rf"\b(?:the\s+)?same\s+({_STUFF})\b", lambda match: " " if material_words.is_named(match[1], held) else match[0], left, flags=re.I)
+    left = re.sub(rf"\b(?:the\s+)?same\s+({_STUFF})\b", lambda match: " " if match[1].lower() != "metal" and material_words.is_named(match[1], held) else match[0], left, flags=re.I)
     if tie := _ALL_ALIKE.search(left) or other(words) and _TIED.search(left):
         return next((piece.strip() for piece in re.split(r"[,;:()]", words) if tie.group().lower() in piece.lower()), name)
     return None
@@ -840,6 +849,37 @@ def _same_as_the_new(sentence: str, entries: list[dict[str, Any]], table: dict[s
     return out
 
 
+def _said_of_the_other(sentence: str, entries: list[dict[str, Any]], table: dict[str, Any], steps: list[Any]) -> list[Alike]:
+    """The places where a message that gives one plate a material says the like of the other, for which the plan states none: "the middle one likewise",
+    "Same for the middle plate.", "brass for all three". A size of its own, a place, or that it stays is not the like."""
+    paths = [str(entry.get("path")) for entry in entries] + [str(entry.get("path")) for step in steps if isinstance(step, dict) and step.get("tool") == "design" and isinstance(step.get("args"), dict)
+                                                             for case in step["args"].get("cases") or [] if isinstance(case, dict) for entry in case.get("stated") or [] if isinstance(entry, dict)]
+    has = {side for side in ("inner", "outer") if any(path.startswith((f"members.{side}.", "members.all.")) and path.rpartition(".")[2] in _OF_A_MATERIAL[:4] for path in paths)}
+    if len(has) == 2:
+        return []
+    names = [one for one in material_words.named(sentence, tuple(_held_names(table).values())) if one.parts != ("bolt",) and not one.which]
+    if not has and not names:
+        return []
+    out, start = [], 0
+    for piece in re.split(r"([,:()]|;|[.?!](?=\s|$))", sentence):
+        span, start = (start, start + len(piece)), start + len(piece)
+        words = _AS_NOW.sub(" ", re.sub(rf"\b(?:same|equal)\s+(?={_DIMENSION}\b|{_A_PART})", "", _SIZE_OR_PLACE.sub(" ", piece), flags=re.I))
+        words = re.sub(r"\b(?:(?:stays?|remains?|keep\w*)\b[^,;]*?\b(?:the\s+same|unchanged)|as\s+(?:it|they)\s+(?:is|are|was|were)|as\s+is|unchanged)\b", " ", words, flags=re.I)
+        spoken = {side for match in re.finditer(_A_PART, words, re.I) if (side := _which(match.group())) in ("inner", "outer")}
+        every = _ALL_PLATES.search(words)
+        own = {part for one in names for part in one.parts if material_words.is_named(one.name, piece)}
+        others = [side for side in ("inner", "outer") if side not in has and (side in spoken or every and not spoken) and (has or names and names[0].parts != (side,)) and not own & {side}]
+        if len(others) != 1:
+            continue
+        sized = material_words._SIZED.search(words) and _SIZES_IT.search(words)
+        bare = not sized and (every or _TOO.search(words)) and not re.search(r"\w", re.sub(rf"{_A_PART}|{_ALL_PLATES.pattern}|{_TOO.pattern}|{_SIZED_WORDS}", " ", words, flags=re.I))
+        named = every and any(one.name.lower() in piece.lower() for one in names)
+        if _AS_WELL.search(words) or bare or named or not sized and re.search(r"\b(?:also|too|as\s+well)\b", words, re.I):
+            quoted = names[0].name if names and spoken - {others[0]} else piece.strip()  # words that speak of both plates would not say which is asked about
+            out.append(Alike((others[0],), None, quoted, span, False))
+    return out
+
+
 def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any], whole: bool, steps: list[Any]) -> tuple[list[dict[str, Any]], dict[str, Any], str, material_words.Doubt | None]:
     """A description's entries once it is settled what the values of the material before are worth: the entries, the joint they make, what the
     step's line says of those values, and the question where the engineer has to be asked first."""
@@ -854,7 +894,7 @@ def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]
             entries = _as_the_other(entries, describe_bolted(table, entries), one.parts[0], of)
     read = _without(sentence, [*alike, *of_options])
     told = {path[:2] for entry in entries if (path := bolted_path(entry["path"])) and path[2] == "name"}
-    unsure = [one for one in [*alike, *_same_as_the_new(read, entries, table)] if "bolt" not in (one.of, *one.parts) or re.search(rf"\b{_MATERIAL}\b", one.words, re.I)]
+    unsure = [one for one in [*alike, *_same_as_the_new(read, entries, table), *_said_of_the_other(read, entries, table, steps)] if "bolt" not in (one.of, *one.parts) or re.search(rf"\b{_MATERIAL}\b", one.words, re.I)]
     unsure = [replace(one, parts=tuple(part for part in one.parts if not told & {_KEYS[part], ("members", "all")})) for one in unsure]
     named, names = _with_the_new_names(entries, read, table, _carried(steps, table), unsure)
     stands = describe_bolted(table, named)
