@@ -5,7 +5,7 @@
 
 import type { ReactNode } from "react";
 import { workedOut } from "@/lib/joint-card";
-import { lengthsTable, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfValues, placeWords, unitsOf, type ScarfAsks, type ScarfCompared, type ScarfReport, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { lengthsTable, notChecked, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfValues, placeWords, unitsOf, type ScarfAsks, type ScarfCompared, type ScarfReport, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
 import { shown } from "@/lib/repair";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { AnswerCard } from "./answer-card";
@@ -42,7 +42,7 @@ export function ScarfAnswerCard({ worked, report, asked, read = [], old, actions
       folds={[
         ...(lengths ? [{ title: "Lengths", testId: "scarf-lengths", body: <CompareTable table={lengths} /> }] : []),
         valuesFold(worked, read),
-        { title: "Assumptions", testId: "scarf-assumptions", body: <><ul>{report.assumptions.map((line) => <li key={line}>{line}</li>)}</ul><p className="ac-rest">Not checked:</p><ul>{report.not_checked.map((line) => <li key={line}>{line}</li>)}</ul></> },
+        { title: "Assumptions", testId: "scarf-assumptions", body: <><ul>{report.assumptions.map((line) => <li key={line}>{line}</li>)}</ul><p className="ac-rest">Not checked:</p><ul>{notChecked(report).map((line) => <li key={line}>{line}</li>)}</ul></> },
       ]} />
   );
 }

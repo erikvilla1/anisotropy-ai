@@ -61,6 +61,7 @@ test("every answer says once, first under the words, that no factor of safety is
     const said = scarfAnswers(asked, report, SLOPE.scarf);
     assert.equal(said[0].rest[0], FACTOR, asked.join());
     assert.equal(said.flatMap((s) => s.rest).filter((l) => l === FACTOR).length, 1, asked.join());
+    assert.equal(said.flatMap((s) => s.rest).filter((l) => l !== STANDING && /factor of safety|two published scarf repairs/.test(l)).length, report.strength ? 2 : 1, asked.join()); // the engine's own lines of the two are not said beside them
   }
   const none = structuredClone(COMPARE.compared["2"]);
   for (const r of none.rows!) Object.assign(r, { strength: null, load: null });
