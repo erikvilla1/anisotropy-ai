@@ -136,3 +136,12 @@ def test_sides_told_before_any_number_of_bolts_still_hold_when_it_is_told_and_a_
     asked = bolted_missing(four)
     assert asked and bolted_missing(changed(four, "members.all.thickness", 6)) == asked  # another value answers nothing
     assert not bolted_missing(changed(four, "layout.width", 160)) and not bolted_missing(changed(four, "layout.width", 138))
+
+
+def test_a_metal_plate_with_no_concentration_counted_is_not_said_to_keep_it_whole():
+    table = joint({"width": 100, "side_distance": 20}, 2)
+    table |= {"members": {"inner": {"thickness": 2, "tension_strength": 100, "material": "metal"}, "outer": {"thickness": 2, "tension_strength": 100, "material": "composite", "edge_distance": 40}}, "concentration": {"relief": 0.25}}
+    said = next(line for line in bolted_report(Bolted(table))["assumptions"] if line.startswith("That relief"))
+    assert "none is counted in the plate the load comes in through" in said and "whole" not in said
+    table["members"]["inner"]["edge_distance"] = 40
+    assert any("the whole concentration stays in the plate the load comes in through." in line for line in bolted_report(Bolted(table))["assumptions"])

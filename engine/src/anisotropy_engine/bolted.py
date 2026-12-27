@@ -806,8 +806,11 @@ def _assumptions(joint: Bolted) -> list[str]:
         left = [side for side in joint.sides if joint.members[side].get("material") == "metal"]
         if took:
             out.append(f"Of the elastic stress concentration's excess over 1, {joint.relief:.3g} is kept in {_both([joint.called(side) for side in took])}, as you state.")
+        whole = [side for side in left if joint.concentrations(side)[1] in (*CONCENTRATIONS, "stated")]  # a metal worked at its average stress has none counted
         if left:
-            out.append(f"That relief is a composite's: the whole concentration stays in {_both([joint.called(side) for side in left])}.")
+            said = [f"the whole concentration stays in {_both([joint.called(side) for side in whole])}"] if whole else []
+            said += [f"none is counted in {_both([joint.called(side) for side in none])}"] if (none := [side for side in left if side not in whole]) else []
+            out.append(f"That relief is a composite's: {', and '.join(said)}.")
     return out
 
 

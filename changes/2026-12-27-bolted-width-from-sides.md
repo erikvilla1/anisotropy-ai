@@ -3,3 +3,4 @@ Changed: A bolted joint's yes says what it stands on: the width where nobody sta
 Changed: What a bolted answer takes for granted also names whole bolts that all carry, plates of one thickness, a load applied once through the middle of the bolts, and strengths at room temperature.
 Fixed: A distance to the end of the plates is never taken as the one to their sides, which made a bolted joint wider than it is, and an "edge" that may be either is asked about (ADR-0236 amendment 14).
 Fixed: A bolted joint keeps its width when its number of bolts or their spacing changes, and the answer says so where nobody stated that width (ADR-0236 amendment 14).
+Fixed: A bolted joint no longer says that the whole stress concentration stays in a metal plate that has none counted.
