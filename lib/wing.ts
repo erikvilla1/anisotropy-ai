@@ -598,12 +598,14 @@ export function feShort(report: WingFeReport): WingFeShort | null {
  * panel that buckles is on, in lower case). The skin's is the skins' and the spar caps' together. */
 export type WingFeShort = { what: string; margin: number; of: string };
 /** All of them, the lowest first. */
-export function feShorts(report: WingFeReport): WingFeShort[] {
+export const feShorts = (report: WingFeReport): WingFeShort[] => feMargins(report).filter((f) => f.margin < 0);
+/** Every margin of the finite element check, short or not, the lowest first. */
+export function feMargins(report: WingFeReport): WingFeShort[] {
   const found: { what: string; margin: number | null; of: string }[] = [
     ...report.cases.flatMap((c) => [{ what: "skin strength", margin: c.skin.fe, of: "skin" }, { what: "spar web strength", margin: c.spar.fe, of: "web" }, { what: "rib strength", margin: c.rib, of: "rib" }, { what: "core shear", margin: c.core, of: "core" }]),
     ...report.buckling.map((b) => ({ what: `${b.part.toLowerCase()} buckling`, margin: b.margin_ultimate, of: `buckling of the ${b.part.toLowerCase()}` })),
   ];
-  return found.filter((f): f is WingFeShort => f.margin !== null && f.margin < 0).sort((a, b) => a.margin - b.margin);
+  return found.filter((f): f is WingFeShort => f.margin !== null).sort((a, b) => a.margin - b.margin);
 }
 
 /** The hand calculation's and the model's values side by side, as a cell prints them: a narrow cell breaks after the dot. */

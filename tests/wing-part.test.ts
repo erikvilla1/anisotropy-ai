@@ -48,7 +48,10 @@ function ask(text: string, { of, check }: { of: Answer; check?: WingFeReport }):
 }
 /** What the page says where a word of the question is one it does not place ("the lower skin" of a wing that fails, amendment 20 of ADR-0099): no yes and no no, with
  * the low margin under it. A part named plainly is always answered. */
-const UNSURE = "The question may mean another case", plain = (name: string, question: string) => !/upper|lower|front|rear/.test(name) && !/not fail/.test(question);
+const plain = (name: string, question: string) => !/upper|lower|front|rear/.test(name) && !/not fail/.test(question);
+/** Whether the answer has to say yes or no: always of a part named plainly. Of one wall ("the upper skin") the check does not always say which of the two
+ * it means, or the two are level: then the answer may give no yes and no no, but never a wrong one. */
+const settled = (said: WingSaid, name: string, question: string) => plain(name, question) || yes(said.heading) !== null;
 const yes = (heading: string): boolean | null => (/^Yes\b/.test(heading) ? true : /^No\b/.test(heading) ? false : null);
 const each = (run: (wing: (typeof WINGS)[string], part: Part, name: string, title: string) => void) => {
   for (const [title, wing] of Object.entries(WINGS)) for (const part of Object.keys(wing.fails) as Part[]) for (const name of NAMES[part]) run(wing, part, name, title);
@@ -59,7 +62,7 @@ test("a part fails where any of its margins does, holds only where all of them d
     const fails = wing.fails[part]!;
     for (const [questions, asksFail] of [[FAILS, true], [HOLDS, false]] as const) for (const question of questions) {
       const text = fill(question, name), said = ask(text, wing);
-      if (said.heading !== UNSURE || plain(name, question)) assert.equal(yes(said.heading), fails === null ? null : asksFail ? fails : !fails, `${title}: ${text}: ${said.heading}`);
+      if (settled(said, name, question)) assert.equal(yes(said.heading), fails === null ? null : asksFail ? fails : !fails, `${title}: ${text}: ${said.heading}`);
       if (fails !== false) assert.ok([said.heading, ...said.lines].some((line) => /−0\./.test(line)), `${title}: ${text}`);
     }
   });
@@ -82,8 +85,9 @@ test("a question of one check names another of the part's margins that falls sho
 
 test("a part fails first only where the lowest margin of all, the check's among them, is its own", () => {
   each((wing, part, name, title) => {
+    if (/upper|lower|front|rear/.test(name)) return; // one wall of a part: below, "is not given the other's margin"
     const own = part === wing.first || (part === "spar" && (wing.first === "web" || wing.first === "caps"));
-    for (const question of ["Does {} fail first?", "Is {} the first to fail?"]) { const text = fill(question, name), said = ask(text, wing); if (said.heading !== UNSURE || plain(name, question)) assert.equal(yes(said.heading), own, `${title}: ${text}: ${said.heading}`); }
+    for (const question of ["Does {} fail first?", "Is {} the first to fail?"]) { const text = fill(question, name), said = ask(text, wing); if (settled(said, name, question)) assert.equal(yes(said.heading), own, `${title}: ${text}: ${said.heading}`); }
   });
 });
 
@@ -102,4 +106,63 @@ test("the skins and the spar caps are checked together, so neither is given the 
   assert.match(ask("Do the spar caps fail?", WINGS["the skins break beside caps"]).heading, /^Not known for the spar caps alone: upper skin −0\.100/);
   assert.equal(ask("Do the spar caps hold?", WINGS.holds).heading, "This wing has no spar caps");
   assert.match(ask("Do the spar caps buckle?", WINGS["holds, with caps"]).heading, /not checked/);
+});
+
+test("of several parts in one question, all have to hold for a yes, and with \"or\" one that fails is a yes to failing", () => {
+  for (const [title, wing] of Object.entries(WINGS)) for (const [a, b] of [["skin", "web"], ["skin", "spar"], ["skin", "caps"]] as const) {
+    const [x, y] = [wing.fails[a], wing.fails[b]];
+    if (x === undefined || y === undefined) continue;
+    // the skins and the caps are checked together: of the two together it is known, whichever of them it is
+    const any = x || y || ((x === null || y === null) && b !== "web") ? true : x === null || y === null ? null : false;
+    for (const p of NAMES[a].slice(0, 2)) for (const q of NAMES[b].slice(0, 1)) {
+      for (const text of [`Do ${p} and ${q} hold?`, `Are ${p} and ${q} ok?`, `Do both ${p} and ${q} hold?`, `Do ${q} and ${p} survive?`]) assert.equal(yes(ask(text, wing).heading), any === null ? null : !any, `${title}: ${text}`);
+      for (const text of [`Does ${p} or ${q} fail?`, `Does either ${p} or ${q} break?`]) assert.equal(yes(ask(text, wing).heading), any, `${title}: ${text}`);
+      if (any && !(x && y)) assert.equal(yes(ask(`Do ${p} and ${q} fail?`, wing).heading), null, `${title}: both fail?`); // one of them does: each is named with its margin
+    }
+  }
+  assert.equal(ask("Do the skin and the spar hold?", WINGS["the skins buckle"]).heading, "No: skin buckling −0.200, at a factor of 1.5");
+  assert.equal(ask("Do the skin and the web fail?", WINGS["the skins buckle"]).heading, "Lowest first: skin −0.200, web +0.238");
+  assert.match(ask("Do the skin and the web hold?", WINGS["a cap breaks"]).heading, /^Not known for the skin alone: lower rear spar cap −0\.100/);
+});
+
+test("which goes first is read from the lowest margins by hand and by the check together, and of the way named", () => {
+  const webThenSkin = { of: failing(W, "web buckling", -0.3), check: checked((k) => k.cases.forEach((c) => { c.skin.fe = -0.1; })) }, skinThenRib = { of: failing(W, "skin buckling", -0.3), check: checked((k) => k.cases.forEach((c) => { c.rib = -0.1; })) };
+  for (const [text, wing, so] of [
+    ["Does the skin fail first?", webThenSkin, false], ["Is the skin the weakest part?", webThenSkin, false], ["Does the web fail first?", webThenSkin, true], ["Does the skin buckle first?", webThenSkin, false],
+    ["Does the web fail first?", skinThenRib, false], ["Does the skin fail first?", skinThenRib, true], ["Does the skin buckle first?", WINGS["the skins break"], false], ["Does the skin buckle first?", WINGS["the skins buckle"], true],
+    ["Will the skin fail before the spar?", WINGS["the webs buckle"], false], ["Will the spar fail before the skin?", WINGS["the webs buckle"], true], ["Does the skin fail after the web?", WINGS["the webs buckle"], true],
+    ["Does the skin fail after the web?", WINGS["the skins buckle"], false], ["Is the skin weaker than the web?", WINGS["the skins break"], true], ["Is the skin stronger than the web?", WINGS["the skins break"], false],
+    ["Does the skin buckle before it breaks?", WINGS["the skins buckle"], true], ["Does the skin buckle before it breaks?", WINGS["the skins break"], false],
+  ] as const) assert.equal(yes(ask(text, wing).heading), so, `${text}: ${ask(text, wing).heading}`);
+  assert.equal(ask("Does the skin fail first?", webThenSkin).heading, "No: web buckling first, −0.300, at a factor of 1.5");
+  // the check gives one margin for the skins and the caps together, so the order of the two is not plain
+  const together = { of: C, check: checked((k) => k.cases.forEach((c) => { c.skin.fe = -0.2; })) };
+  assert.match(ask("Will the skin fail before the spar caps?", together).heading, /^Lowest first: skin strength −0\.200/);
+  assert.match(ask("Which fails first, the skin or the web?", webThenSkin).heading, /^Lowest first: web buckling −0\.300, skin strength −0\.100/);
+});
+
+test("the spar's caps are asked of only where they are the thing asked for", () => {
+  const short = WINGS["the webs buckle"], web = { of: failing(C, "web buckling", -0.2) }, rib = { of: C, check: checked((k) => k.cases.forEach((c) => { c.rib = -0.12; })) };
+  for (const text of ["Do the rib caps hold?", "Does the rib flange hold?", "Is the tip cap ok?", "Is the mounting flange ok?", "Do the caps of the ribs hold?", "Does the wing hold with the tip cap on?", "Does the wing hold with the flanges as given?"]) {
+    for (const wing of [short, web, rib]) assert.notEqual(yes(ask(text, wing).heading), true, `${text}: ${ask(text, wing).heading}`);
+  }
+  assert.notEqual(yes(ask("Does the wing fail at the load cap?", web).heading), false);
+  for (const text of ["What is a cap ply?", "What are the caps for?"]) assert.equal(readWingAsk(text).route, "wing-reference", text);
+  for (const text of ["Do the caps hold?", "Do the spar's flanges hold?", "Do the caps of the spars hold?"]) assert.equal(yes(ask(text, WINGS["a cap breaks"]).heading), false, text);
+});
+
+test("a question of one wall is not given the other's margin as its own", () => {
+  const front = { of: failing(C, "web buckling", -0.2, "front spar") };
+  assert.equal(ask("What is the smallest margin in the rear spar?", WINGS.holds).heading, "Not known for the rear spar alone: front spar +0.238");
+  assert.match(ask("What is the smallest margin in the rear spar?", WINGS.holds).lines[0], /only the lower of the two, here the front spar: the rear spar's own margin is no lower, and is not given/);
+  assert.equal(ask("What is the smallest margin in the front spar?", WINGS.holds).heading, "Spar: lowest margin +0.238");
+  assert.equal(ask("What is the margin of the lower skin?", WINGS.holds).heading, "Not known for the lower skin alone: upper skin +0.061");
+  assert.match(ask("What is the stress in the rear spar?", WINGS.holds).lines[0], /^This is the front web's.*the rear spar's own is not given/);
+  assert.equal(yes(ask("Does the rear spar hold?", WINGS.holds).heading), true); // neither of the two is lower than the one that holds
+  assert.equal(yes(ask("Does the rear spar fail?", front).heading), null);
+  assert.equal(yes(ask("Does the rear spar fail first?", front).heading), false);
+  assert.equal(yes(ask("Does the front spar fail first?", front).heading), true);
+  assert.equal(yes(ask("Will the rear spar fail before the front spar?", front).heading), false);
+  assert.equal(yes(ask("Do the rear spar and the skin hold?", front).heading), null);
+  assert.equal(ask("Do the lower skin and the rear spar hold?", WINGS.holds).heading, "Yes: strength of the upper skin +0.061, none of them lower");
 });
