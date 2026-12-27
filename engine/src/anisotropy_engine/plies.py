@@ -9,7 +9,8 @@ in each ply, the load its first ply fails at, and the load it still carries afte
     [applied]     one of: force (a total one along x, on the strip's width); Nx, Ny, Nxy, Mx, My, Mxy (per unit width); sx, sy, sxy (stresses over
                   the laminate's whole thickness); ex, ey, gxy (strains the laminate is held to)
                   section = "net": the stress over the width left beside the hole is what loads the laminate
-                  direction: tension (when not stated), compression, shear, tension_across or compression_across, only where no load is stated
+                  direction: tension (when not stated), compression, shear, tension_across or compression_across: the way a load with no number acts,
+                  and the sign of the one stated along it (`directed`)
     [temperature] change, or cure and service
     [check]       criterion: max_stress (when not stated), max_strain, tsai_hill or tsai_wu; f12_star; factor (of safety)
 
@@ -57,6 +58,9 @@ STRAINS = {"ex": "strain", "ey": "strain", "gxy": "strain"}
 WAYS = {"force": ("force",), "load": tuple(RESULTANTS), "stress": tuple(STRESSES), "strain": tuple(STRAINS)}
 SECTIONS = ("gross", "net")
 DIRECTIONS = {"tension": ("Nx", 1.0), "compression": ("Nx", -1.0), "shear": ("Nxy", 1.0), "tension_across": ("Ny", 1.0), "compression_across": ("Ny", -1.0)}
+ALONG = {"force": "x", "Nx": "x", "sx": "x", "ex": "x", "Ny": "y", "sy": "y", "ey": "y", "Nxy": "xy", "sxy": "xy", "gxy": "xy"}  # what each load acts along, a moment along none
+AXIS = {"tension": "x", "compression": "x", "tension_across": "y", "compression_across": "y", "shear": "xy"}
+DIRECTION_WORDS = {"tension": "in tension", "compression": "in compression", "shear": "in shear", "tension_across": "in tension along y", "compression_across": "in compression along y"}
 PLIES_CRITERIA = CRITERIA
 F12_TAKEN = -0.5  # Tsai-Wu's F12* where none is stated: Daniel & Ishai's Eq. 6.40, said with the answer
 UNFILLED = 1e6  # how many times a ply's modulus stands for a strength that is not stated
@@ -81,6 +85,25 @@ def _units(units: str) -> dict:
         system |= {"N": UNIT_SYSTEMS["mm-MPa"]["N"], "M": UNIT_SYSTEMS["mm-MPa"]["M"], "kappa": UNIT_SYSTEMS["mm-MPa"]["kappa"], "modulus": UNIT_SYSTEMS["SI"]["modulus"], "force": (1e3, "kN")}
         return system | {key: UNIT_SYSTEMS["mm-MPa"][key] for key in ("A", "B", "D", "a", "b", "d")}
     return system | {"modulus": UNIT_SYSTEMS["US"]["modulus"], "force": (LBF, "lb")}
+
+
+def turned_by(loads: dict, direction: str) -> list[str]:
+    """The loads a direction is about: those along its own axis, or for a pull or a push with none along x, those along y ("80 MPa of compression across it").
+    A load of nought acts along nothing."""
+    acts = {key: ALONG.get(key) for key, value in loads.items() if value}
+    axis = "y" if direction in ("tension", "compression") and "x" not in acts.values() else AXIS[direction]
+    return [key for key, along in acts.items() if along == axis]
+
+
+def directed(loads: dict, direction: str | None) -> dict:
+    """The loads with the direction said of them, which is the sign of the ones it is about. One that is about none of them is refused: the load would be worked as another."""
+    if direction is None or not any(loads.values()):
+        return dict(loads)
+    turned = turned_by(loads, direction)
+    if not turned:
+        raise ValueError(f"The load is said to act {DIRECTION_WORDS[direction]}, and none stated in numbers does: state its size in that direction, or its direction anew. A total force is along x; a load that only bends "
+                         "has no such direction, so state the laminate and its load from the start")
+    return dict(loads) if direction == "shear" else loads | {key: DIRECTIONS[direction][1] * abs(loads[key]) for key in turned}
 
 
 def force_unit(units: str) -> tuple[float, str]:
@@ -134,11 +157,13 @@ class Laminate:
         self.direction = applied.get("direction")
         if self.direction not in (None, *DIRECTIONS):
             raise ValueError(f"The load's direction is one of {', '.join(DIRECTIONS)}, got {self.direction!r}")
-        if self.direction and any(applied.get(key) for keys in WAYS.values() for key in keys):
-            raise ValueError("The load is stated in numbers, whose signs are its direction, or as a direction alone")
         self.way = self._way(applied)
         self.applied = {key: _number(applied[key], f"The load's {key}", False) * self._factor(key) for key in (WAYS[self.way] if self.way else ()) if key in applied}
+        if any(self.applied.values()):  # the signs say it from here on
+            self.applied, self.direction = directed(self.applied, self.direction), None
         self.change_k = self._change(warmth)
+        if self.direction and self.applied and self.change_k:
+            raise MissingValues("The load has a direction and no size", [f"the size of the load {DIRECTION_WORDS[self.direction]}"])
         self.criterion = check.get("criterion") or ("max_strain" if self.held_limits and not self.held_strengths else "max_stress")
         if self.criterion not in PLIES_CRITERIA:
             raise ValueError(f"The criterion is one of {', '.join(PLIES_CRITERIA)}, got {self.criterion!r}")

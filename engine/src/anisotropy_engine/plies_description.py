@@ -6,13 +6,14 @@ words, and one input worked at several values. Nothing here computes a result: `
 A path is a table and a key of `plies.py`. What a new value stands in place of goes: a load of one way (a total force, loads per unit width, stresses,
 strains) for one of another, a total thickness for a ply's, a temperature change for the cure's and the one in use, a library ply for the typed one.
 Another ply, by its name or by both its moduli, takes the strengths, the strains at failure, the expansions and the other constants of the old one off,
-and a layup of more or fewer plies keeps the ply's thickness, not the laminate's. A pushed force is kept below zero. What is not stated is kept.
+and a layup of more or fewer plies keeps the ply's thickness, not the laminate's. A direction once said stays the
+sign of the loads it is about until another is said. What is not stated is kept.
 """
 
 import copy
 
 from .joint import FORCE_UNITS, STRAIN_UNITS, MissingValues, _degrees, _layup, _name, _number, _tidy
-from .plies import DIRECTIONS, LAMINATE_KEYS, PLIES_CRITERIA, PLY_ELASTIC, PLY_EXPANSION, PLY_STRENGTHS, RESULTANTS, SECTIONS, STRAIN_LIMITS, STRAINS, STRESSES, STRIP_KEYS, WAYS, force_unit, plies_left, plies_report
+from .plies import ALONG, DIRECTION_WORDS, DIRECTIONS, LAMINATE_KEYS, PLIES_CRITERIA, PLY_ELASTIC, PLY_EXPANSION, PLY_STRENGTHS, RESULTANTS, SECTIONS, STRAIN_LIMITS, STRAINS, STRESSES, STRIP_KEYS, WAYS, directed, force_unit, plies_left, plies_report, turned_by
 from .units import UNIT_SYSTEMS, to_si, units_of
 
 COMPARED = 12
@@ -32,10 +33,7 @@ _LABELS = {"ply_thickness": "ply thickness", "E1": "E1", "E2": "E2", "G12": "G12
            "gamma12": "shear strain at failure", "alpha1": "expansion along the fibres", "alpha2": "expansion across the fibres", "library": "library material", "hole": "hole",
            "length": "length", "force": "force", "sx": "stress along x", "sy": "stress along y", "sxy": "shear stress", "ex": "strain along x", "ey": "strain along y", "gxy": "shear strain", "f12_star": "F12*",
            "factor": "factor of safety", "change": "change", "cure": "cure", "service": "in use"}
-_WORDS = {"net": "taken over the width left beside the hole", "gross": "over the whole width", "tension": "in tension", "compression": "in compression", "shear": "in shear",
-          "tension_across": "in tension along y", "compression_across": "in compression along y", "max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
-_ALONG = {"force": "x", "Nx": "x", "sx": "x", "ex": "x", "Ny": "y", "sy": "y", "ey": "y", "Nxy": "xy", "sxy": "xy", "gxy": "xy"}  # what each load acts along, a moment along none
-_AXIS = {"tension": "x", "compression": "x", "tension_across": "y", "compression_across": "y", "shear": "xy"}
+_WORDS = {"net": "taken over the width left beside the hole", "gross": "over the whole width", **DIRECTION_WORDS, "max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
 _A_PLY = frozenset("the a an our this ply plies layer layers lamina laminate laminates tape prepreg unidirectional ud material".split())  # words of a name that say no material
 
 
@@ -112,7 +110,7 @@ def _value(path: str, entry: dict, units: str) -> object:
 
 def describe_plies(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The laminate a description gives, as a new table: each entry a path (`plies_path`), a value and the unit it was written in. `whole` starts
-    from none, keeping only the units; otherwise what is not stated is kept. A load of 0 takes that load off, and a strain of 0 beside another is held."""
+    from none, keeping only the units; otherwise what is not stated is kept. A load of 0 takes that load off; a strain of 0 holds the laminate and stays."""
     stated: dict[tuple[str, str], dict] = {}
     for entry in entries:
         path = plies_path(entry.get("path"))
@@ -180,61 +178,39 @@ def _laminate(table: dict, row: dict) -> None:
         table["laminate"] = held | row
 
 
-def _axis(loads: dict, way: str) -> str:
-    """The axis a direction is about: its own, or y for a pull or a push where no load acts along x ("80 MPa of compression across it")."""
-    acts = {_ALONG.get(key) for key in loads}
-    return "y" if way in ("tension", "compression") and "x" not in acts and "y" in acts else _AXIS[way]
-
-
-def _directed(loads: dict, way: str, stated: bool) -> dict:
-    """The loads with the direction said of them: a pull or a push turns the one along its axis, and one that no load stated acts along is refused, since the
-    load would be worked as another. `stated`: whether the numbers were stated with the direction or after it, or stood before it."""
-    axis = _axis(loads, way)
-    turned = [key for key in loads if _ALONG.get(key) == axis]
-    if not turned:
-        raise ValueError(f"The load is said to act {_WORDS[way]}, and the one stated in numbers does not ({', '.join(_LABELS.get(key, key) for key in loads)}): state its size in that direction, or its direction anew. A total force is along x, and a load that only bends has none")
-    if way == "shear":
-        return loads
-    sign = DIRECTIONS[way][1]
-    if stated and sign > 0 and any(loads[key] < 0 for key in turned):
-        raise ValueError(f"The load is said to act {_WORDS[way]}, and its number is below zero, which is a push: state one of them")
-    return loads | {key: sign * abs(loads[key]) for key in turned if loads[key]}
-
-
 def _load(table: dict, loads: dict) -> None:
-    """The load a description states over the one held: one of another way takes the held one off, and a pushed one is kept below zero. A direction is kept
-    only while no load is stated in numbers, whose signs are their direction, and the first ones stated after it are read as if it were said with them."""
+    """The load a description states over the one held. One rule: the load is the one that a single message with the last size of each and the last direction said
+    would state, in whatever order they came. So the numbers are held as they were typed and the direction beside them, and the signs are read from both each
+    time (`plies.directed`); numbers the direction is about none of are refused, and so asked about. A load of another way takes the held one off."""
     if not loads:
         return
     held, way = dict(table.get("applied") or {}), loads.pop("direction", None)
     ways = [name for name, keys in WAYS.items() if set(keys) & set(loads)]
     if len(ways) > 1:
         raise ValueError("The load is stated one way: a total force, loads per unit width, stresses over the laminate, or strains")
-    asked = held.pop("direction", None)
     section = {key: row[key] for row in (held, loads) for key in ("section",) if key in row}
+    asked, now = held.pop("direction", None), {key: value for key, value in loads.items() if key != "section"}
     before = {key: value for key, value in held.items() if key != "section"}
-    now = {key: value for key, value in loads.items() if key != "section" and value != 0}
-    if set(now) & set(WAYS["strain"]):
-        now = {key: value for key, value in loads.items() if key != "section"}  # a strain of nought beside another holds the laminate, and is no load taken off
-    if way is None and asked and any(value == 0 and _ALONG.get(key) == _AXIS[asked] for key, value in loads.items()):
-        asked = None  # no load in that direction, after all
-    if ways:
-        said = way or asked  # "in compression", and how much, in one message or in two
-        # a load that was a push stays one when only its size is stated
-        pushed = {_ALONG[key] for key, value in before.items() if key in _ALONG and value < 0} - {"xy", said and _axis(now, said)}
-        now = {key: -abs(value) if value and _ALONG.get(key) in pushed else value for key, value in now.items()}
-        if now and said:
-            now = _directed(now, said, True)
-        before = {key: value for key, value in before.items() if key in WAYS[ways[0]] and key not in loads}
-    if way and before and not now:
-        before = _directed(before, way, False)
-    before |= now
-    table["applied"] = section | before | ({"direction": way or asked} if (way or asked) and not before else {})
+    said = way or asked
+    kept = {key: value for key, value in before.items() if not ways or key in WAYS[ways[0]]}
+    about = turned_by(kept | now, said) if said else []
+    if asked and said != asked:  # another direction is said: the loads it is not about keep the sign the first one gave them
+        kept |= {key: value for key, value in directed(before, asked).items() if key in kept and key not in about}
+    if said and DIRECTIONS[said][1] > 0 and said != "shear" and any(now.get(key, 0) < 0 for key in about):
+        raise ValueError(f"The load is said to act {_WORDS[said]}, and its number is below zero, which is a push: state one of them")
+    # a load whose number was a push stays one when only its size is stated
+    pushed = {ALONG[key] for key, value in before.items() if key in ALONG and value < 0} - {"xy", *(ALONG[key] for key in about)}
+    # a load of nought is none, and a strain of nought holds the laminate: it stays
+    numbers = {key: -abs(value) if value and ALONG.get(key) in pushed and key in now else value for key, value in (kept | now).items() if value or key in STRAINS}
+    directed(numbers, said)  # refused here if the direction is about none of them
+    table["applied"] = section | numbers | ({"direction": said} if said else {})
 
 
 def plies_words(table: dict, entries: list[dict]) -> list[str]:
     """What a description stated, in words, a part for each thing it is about, each value as it was typed."""
     parts: dict[str, list[str]] = {}
+    applied = table.get("applied") or {}
+    loads = directed({key: value for key, value in applied.items() if key not in ("section", "direction")}, applied.get("direction"))  # each with its sign
     for entry in entries:
         name, key = plies_path(entry["path"])
         kind, value, unit = plies_kind(entry["path"]), entry["value"], entry.get("unit")
@@ -248,7 +224,7 @@ def plies_words(table: dict, entries: list[dict]) -> list[str]:
             said = f"{label} {value}" if kind == "layup" or key == "library" else value
         else:
             if name == "applied":
-                held = (table.get("applied") or {}).get(key)
+                held = loads.get(key)
                 value = -abs(value) if isinstance(held, (int, float)) and held < 0 else value
             own = unit or _own_unit(kind, table["units"])
             said = f"{label} {value:g}{'' if own == '%' else ' '}{own}".strip()

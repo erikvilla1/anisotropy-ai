@@ -11,7 +11,7 @@ from anisotropy_engine.failure import first_ply_failure
 from anisotropy_engine.joint import MissingValues
 from anisotropy_engine.lamina import Lamina, Strengths
 from anisotropy_engine.laminate import Ply
-from anisotropy_engine.plies import plies_left, plies_report
+from anisotropy_engine.plies import directed, plies_left, plies_report
 from anisotropy_engine.plies_description import compare_plies, describe_plies, plies_words
 from anisotropy_engine.response import Loads
 
@@ -328,7 +328,7 @@ def test_the_same_laminate_in_inches_and_pounds():
 
 
 @pytest.mark.parametrize("rows, words", [({"strip": {"width": 5, "hole": 5}}, "as wide as the strip"), ({"check": {"factor": 0.5}}, "1 or more"), ({"check": {"f12_star": 1.2}}, "between -1 and 1"), ({"check": {"criterion": "puck"}}, "one of"),
-                                         ({"laminate": {"eps2t": 0.5}}, "a ratio"), ({"applied": {"sx": 80, "direction": "compression"}}, "a direction alone")])
+                                         ({"laminate": {"eps2t": 0.5}}, "a ratio"), ({"applied": {"sx": 80, "direction": "shear"}}, "said to act")])
 def test_a_table_that_is_no_laminate_is_refused(rows, words):
     with pytest.raises(ValueError, match=words):
         plies_report(table(**rows))
@@ -336,22 +336,84 @@ def test_a_table_that_is_no_laminate_is_refused(rows, words):
 
 # ---- a description, and one value varied
 
+def said(path, value, unit=None):
+    return {"path": path, "value": value, "unit": unit}
+
+
+def acting(table):
+    """The loads a table holds, each with its sign: a direction kept beside them is still to be taken."""
+    applied = {key: value for key, value in table.get("applied", {}).items() if key != "section"}
+    return directed({key: value for key, value in applied.items() if key != "direction"}, applied.get("direction")) or applied
+
+
+def test_a_load_is_the_same_said_at_once_or_bit_by_bit_in_any_order():
+    """Loads of one kind, noughts among them, and a direction, shuffled over one to four messages: the same loads act as in one message, or one of the two is refused."""
+    draw, same = np.random.default_rng(47), 0
+    kinds = [(("Nx", "Ny", "Nxy", "Mx"), "N/mm"), (("sx", "sy", "sxy"), "MPa"), (("ex", "ey", "gxy"), None), (("force",), "kN")]
+    for _ in range(3000):
+        keys, unit = kinds[draw.integers(4)]
+        entries = [said(f"applied.{key}", float(draw.choice([0, 0, 5, 900, -5, -900])) / (1e5 if unit is None else 1), "N*mm/mm" if key == "Mx" else unit) for key in keys if draw.random() < 0.7]
+        entries += [said("applied.direction", str(draw.choice(["tension", "compression", "shear", "tension_across", "compression_across"])))] if draw.random() < 0.8 else []
+        order = [entries[k] for k in draw.permutation(len(entries))]
+        if not order:
+            continue
+        cuts = sorted({0, len(order), *(int(cut) for cut in draw.integers(0, len(order) + 1, 3))})
+        try:
+            once, bits = describe_plies(table(), entries), table()
+            for start, end in zip(cuts, cuts[1:], strict=False):
+                bits = describe_plies(bits, order[start:end])
+        except ValueError:
+            continue
+        assert acting(bits) == acting(once), order
+        same += 1
+    assert same > 1000
+
+
+def test_a_load_stated_again_is_the_one_message_with_the_last_size_of_each():
+    """A direction said once stays said: sizes changed, taken off and put back, in any order, give what one message with the last of each gives."""
+    draw, same = np.random.default_rng(48), 0
+    for _ in range(3000):
+        keys, unit = [(("Nx", "Ny", "Nxy"), "N/mm"), (("sx", "sy", "sxy"), "MPa"), (("ex", "ey", "gxy"), None)][draw.integers(3)]
+        way, last, now = str(draw.choice(["tension", "compression", "shear", "tension_across", "compression_across"])), {}, table()
+        turns = [said(f"applied.{draw.choice(keys)}", float(draw.choice([0, 5, 700, 900])) / (1e5 if unit is None else 1), unit) for _ in range(draw.integers(1, 6))]
+        turns.insert(draw.integers(len(turns) + 1), said("applied.direction", way))
+        for turn in turns:
+            last[turn["path"]] = turn
+        try:
+            for turn in turns:
+                now = describe_plies(now, [turn])
+            once = describe_plies(table(), list(last.values()))
+        except ValueError:
+            continue
+        assert acting(now) == acting(once), turns
+        same += 1
+    assert same > 1000
+
+
+def test_a_direction_said_of_a_strain_of_nought_and_a_temperature_asks_for_the_size():
+    data = table(laminate=STRENGTHS | {"alpha1": 0.0, "alpha2": 3e-5}, applied={"ey": 0, "direction": "compression"}, temperature={"change": -100})
+    assert plies_left(data, ["strength"]) == ["the size of the load in compression"]
+
+
+@pytest.mark.parametrize("first, then", [([said("applied.ex", 0.011)], [said("applied.ey", 0)]), ([said("applied.ey", 0)], [said("applied.ex", 0.011)])])
+def test_a_strain_of_nought_holds_the_laminate_whenever_it_is_said(first, then):
+    now = describe_plies(describe_plies(table("[0]4", laminate=GLASS), first), then)
+    held = plies_report(now)
+    assert held["stress"][1] == pytest.approx(0.27 * 10.6e3 / (1 - 0.27**2 * 10.6 / 41) * 0.011) and held["strength"]["mode"] == "transverse tension" and held["strength"]["holds"] is False
+
+
 def test_a_load_stated_takes_the_place_of_one_of_another_way_and_a_push_stays_one():
     held = describe_plies(table(strip={"width": 20}), [{"path": "applied.force", "value": 5, "unit": "kN"}, {"path": "applied.direction", "value": "compression", "unit": None}])
-    assert held["applied"] == {"force": -5000}
-    assert describe_plies(held, [{"path": "applied.force", "value": 7, "unit": "kN"}])["applied"] == {"force": -7000}
-    assert describe_plies(held, [{"path": "applied.ex", "value": 3000, "unit": "microstrain"}, {"path": "applied.direction", "value": "tension", "unit": None}])["applied"] == {"ex": pytest.approx(0.003)}
+    assert acting(held) == {"force": -5000}
+    assert acting(describe_plies(held, [{"path": "applied.force", "value": 7, "unit": "kN"}])) == {"force": -7000}
+    assert acting(describe_plies(held, [{"path": "applied.ex", "value": 3000, "unit": "microstrain"}, {"path": "applied.direction", "value": "tension", "unit": None}])) == {"ex": pytest.approx(0.003)}
     across = [{"path": "applied.sy", "value": 30, "unit": "MPa"}]
     both = [{"path": "applied.sx", "value": 80, "unit": "MPa"}, *across, {"path": "applied.direction", "value": "compression", "unit": None}]
-    assert describe_plies(table(), both)["applied"] == {"sx": -80, "sy": 30} and describe_plies(table(applied={"sx": -80}), across)["applied"] == {"sx": -80, "sy": 30}
-    assert describe_plies(table(), both[1:])["applied"] == {"sy": -30}
+    assert acting(describe_plies(table(), both)) == {"sx": -80, "sy": 30} and acting(describe_plies(table(applied={"sx": -80}), across)) == {"sx": -80, "sy": 30}
+    assert acting(describe_plies(table(), both[1:])) == {"sy": -30}
     with pytest.raises(ValueError, match="one way"):
         describe_plies(held, [{"path": "applied.force", "value": 5, "unit": "kN"}, {"path": "applied.sx", "value": 5, "unit": "MPa"}])
     assert "force -5 kN" in "; ".join(plies_words(held, [{"path": "applied.force", "value": 5, "unit": "kN"}]))
-
-
-def said(path, value, unit=None):
-    return {"path": path, "value": value, "unit": unit}
 
 
 @pytest.mark.parametrize("first, then", [
@@ -363,7 +425,7 @@ def said(path, value, unit=None):
 def test_a_direction_said_before_or_after_its_load_is_the_one_said_with_it(first, then):
     start = table(strip={"width": 25})
     second, once = describe_plies(describe_plies(start, first), then), describe_plies(start, [*first, *then] if first[0]["value"] != -900 else [said("applied.sx", 900, "MPa")])
-    assert second["applied"] == once["applied"] and "direction" not in second["applied"]
+    assert acting(second) == acting(once) and plies_report(second)["load"] == pytest.approx(plies_report(once)["load"])
 
 
 @pytest.mark.parametrize("first, then", [
@@ -377,10 +439,11 @@ def test_a_direction_that_the_load_does_not_act_in_is_refused(first, then):
 
 def test_a_push_stays_one_beside_a_shear_and_a_strain_of_nought_is_held():
     pushed = describe_plies(table(applied={"sx": -80}), [said("applied.sx", 60, "MPa"), said("applied.sxy", 30, "MPa"), said("applied.direction", "shear")])
-    assert pushed["applied"] == {"sx": -60, "sxy": 30}
+    assert acting(pushed) == {"sx": -60, "sxy": 30}
     assert describe_plies(table(), [said("applied.ex", 0.004), said("applied.ey", 0)])["applied"] == {"ex": 0.004, "ey": 0}
     bent = [said("applied.Mx", 10, "N*mm/mm"), said("applied.Nx", 0, "N/mm")]
-    assert describe_plies(describe_plies(table(), [said("applied.direction", "compression")]), bent)["applied"] == {"Mx": 10}
+    with pytest.raises(ValueError, match="only bends"):
+        describe_plies(describe_plies(table(), [said("applied.direction", "compression")]), bent)
 
 
 def test_tsai_wu_takes_all_five_strengths_and_a_comparison_says_what_a_row_lacks():

@@ -1695,7 +1695,7 @@ The second is Heywood's correction for the strip's width, made for an isotropic 
 
 Checks: `engine/tests/test_plies.py`. Single plies at an angle, cross-ply and angle-ply laminates are held to their closed forms, and every number to Sections 1 to 7 worked apart.
 
-**A change of what is stated.** A layup of more or fewer plies keeps the ply's thickness. Another ply, by its name or by both its moduli, keeps nothing measured on the old one: its strengths, strains at failure and expansions are asked for again. A direction said before or after a load is the load's sign, and one the load does not act in is refused.
+**A change of what is stated.** A layup of more or fewer plies keeps the ply's thickness. Another ply, by its name or by both its moduli, keeps nothing measured on the old one: its strengths, strains at failure and expansions are asked for again. A direction once said is the sign of the loads it is about until another is said, so that a load said bit by bit, in any order, is the one a single message with the last of each value states; one that no load stated acts in is refused. A load of nought is taken off; a strain of nought holds the laminate and stays.
 
 Not covered: plies of different materials in one laminate, plates held at their edges, bending over supports, buckling, moisture, fatigue, free edges.
 
