@@ -667,18 +667,30 @@ def _rules(joint: Bolted) -> list[dict]:
     return out
 
 
+def _bolt_assumptions(joint: Bolted) -> dict[str, str]:
+    """What is taken for granted of each bolt and its hole, whatever the number of bolts, in an engineer's words."""
+    out = {}
+    if not joint.shear_stated and len(joint.sides) == 2:
+        out["shear"] = "The bolts are taken as in single shear, one plate on the other, as nothing says that one plate is between two."
+    if joint.planes == 1 and joint.shear_stated:
+        out["flat"] = f"The plates are held flat: the bending from {'a patch on one side' if joint.kind == 'patch' else 'the offset between the two plates'} is left out, and it lowers the real strength."
+    if "hole_diameter" not in joint.bolt:
+        out["hole"] = "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
+    if joint.bearing_taken:
+        out["bearing"] = f"No bearing strength is stated for {' and '.join(joint.called(side) for side in joint.bearing_taken)}, so it is taken as the metal's strength in tension. " \
+                         "A metal bears at more than that, so bearing is on the safe side."
+    return out
+
+
 def _assumptions(joint: Bolted) -> list[str]:
     """What the answer takes for granted, in an engineer's words."""
-    skin = joint.kind == "patch"
+    skin, of_bolt = joint.kind == "patch", _bolt_assumptions(joint)
     out = []
     if skin:
         out.append("The strip through the middle of the hole is worked: the skin is cut there, so its whole load passes through the bolts into the patch and back. "
                    "The load the skin carries around the hole is left out, which is on the safe side for the patch.")
         out.append("This part has not been checked against a published test of a bolted patch.")
-    if not joint.shear_stated and len(joint.sides) == 2:
-        out.append("The bolts are taken as in single shear, one plate on the other, as nothing says that one plate is between two.")
-    if joint.planes == 1 and joint.shear_stated:
-        out.append(f"The plates are held flat: the bending from {'a patch on one side' if skin else 'the offset between the two plates'} is left out, and it lowers the real strength.")
+    out += [of_bolt[key] for key in ("shear", "flat") if key in of_bolt]
     if joint.one_line:
         out.append("Neither a width nor how many bolts are across it is stated, so the whole force is put on one line of bolts along the load.")
     if joint.open:
@@ -699,11 +711,7 @@ def _assumptions(joint: Bolted) -> list[str]:
         out.append("The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.")
     if max(joint.across) > 1 or (joint.width and joint.width > joint.strip):
         out.append("The bolts in one row share its load equally.")
-    if "hole_diameter" not in joint.bolt:
-        out.append("The holes are taken at the bolts' own diameter, as no hole diameter is stated.")
-    if joint.bearing_taken:
-        out.append(f"No bearing strength is stated for {' and '.join(joint.called(side) for side in joint.bearing_taken)}, so it is taken as the metal's strength in tension. "
-                   "A metal bears at more than that, so bearing is on the safe side.")
+    out += [of_bolt[key] for key in ("hole", "bearing") if key in of_bolt]
     evened = [side for side in joint.sides if joint.concentrations(side)[1] == "yielded" and "tension_strength" in joint.members[side]]
     if evened:
         out.append(f"No distance to the plate's end is stated, so the net section of {' and '.join(joint.called(side) for side in evened)} is worked at its average stress: a metal evens the stress out by yielding at the hole.")
@@ -847,6 +855,46 @@ def bolted_report(joint: Bolted) -> dict:
                "other_load": None if second["failure"] is None else second["failure"]["load"], **({"worst": True} if alike else {})}
         report = first
     return report | {"holes": out}
+
+
+def _one_bolt_table(table: dict) -> dict:
+    """A joint's table with all that turns on how many bolts there are taken out: its width and spacing across, its load, and what each row carries.
+    Every bolt has the same load, of no size that matters, so that no net section is asked about. Rows that are not stated stand as two an unknown
+    distance apart, so that nothing is said of the shear-out between them."""
+    row = lambda value: value if isinstance(value, dict) else {}  # noqa: E731
+    rows = [{key: value for key, value in row(one).items() if key == "spacing"} | {"bolts": row(one).get("bolts") or 1, "bolt_load": 1.0} for one in table.get("rows") or [{}, {}]]
+    layout = {key: value for key, value in row(table.get("layout")).items() if key in ("edge_distance", "side_distance")}
+    halved = {"applied": {"on": "half"}} if row(table.get("applied")).get("on") == "half" else {}
+    return {key: value for key, value in table.items() if key not in ("applied", "stiffness", "concentration")} | {"rows": rows, "layout": layout, "stiffness": {"method": EQUAL}} | halved
+
+
+def one_bolt(table: dict) -> dict:
+    """What one bolt of the joint carries at most, for a table that does not say how many there are (ADR-0236 amendment 9): the force on it at which it
+    shears, at which each plate bears its strength at its hole, and at which it shears out of a plate, from the bolt, its hole and the plates alone.
+    None of them turns on the number of bolts. What does is never here: the net section, a failing load, a margin, and which part of the joint
+    fails first. `missing` is what the joint itself still needs. `least` is the lowest of the forces, with `at_most` where a way of failing is
+    not checked that could come below it. No factor of safety is in any of them; one that is stated is given beside them.
+    Raises `MissingValues` where not even one bolt can be worked."""
+    alone = _one_bolt_table(table)
+    bears = any("bearing_strength" in one or "shear_strength" in one or "tension_strength" in one and one.get("material") == "metal" for one in (table.get("members") or {}).values())
+    if not bears and "shear_strength" not in (table.get("bolt") or {}):
+        raise MissingValues("What one bolt carries needs a strength", ["the plates' strengths in bearing, or the bolts' in shear"])
+    joint = Bolted(alone)
+    report = bolted_report(joint)
+    unknown = [entry for entry in report.get("unchecked", []) if entry["mode"] != "net_section"]
+    open_ends = {entry["member"] for entry in unknown if entry["mode"] == "shear_out"}  # not every hole of it could be checked
+    where = {"bearing": "bearing in {}", "shear_out": "shear-out behind the hole in {}"}
+    checks = [{"mode": check["mode"], "member": check["member"], "words": "shear of the bolt" if check["mode"] == "bolt_shear" else where[check["mode"]].format(joint.called(check["member"])),
+               "force": check["bolt"], "strength": check["strength"]}
+              for check in report["checks"] if check["mode"] in ("bolt_shear", "bearing") or check["mode"] == "shear_out" and check["member"] not in open_ends]
+    left_out, asks = _not_checked(joint, unknown)
+    return {
+        "kind": report["kind"], "shear": report["shear"], "names": report["names"], "units": {key: report["units"][key] for key in ("length", "stress", "force")},
+        "checks": checks, "least": checks[0] if checks else None, "at_most": any(not entry["kept"] for entry in unknown), "not_checked": left_out, "asks": asks,
+        "missing": bolted_missing(table), "assumptions": list(_bolt_assumptions(joint).values()),
+        **({"safety": {"factor": joint.factor}} if joint.factor > 1 else {}), **({"half": True} if joint.half else {}),
+        **({"holes": {key: value for key, value in report["holes"].items() if key != "other_load"}} if "holes" in report else {}),
+    }
 
 
 def _lowest(joint: Bolted) -> float | None:

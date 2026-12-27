@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from anisotropy_engine.bolted import (Bolted, MissingValues, bolted_missing, bolted_path, bolted_report, bolted_words, compare_bolted, describe_bolted, huth_stiffness,
-                                      loaded_hole_concentration, spring_loads)
+                                      loaded_hole_concentration, one_bolt, spring_loads)
 from anisotropy_engine.bolted_design import size_bolted
 
 
@@ -514,6 +514,78 @@ def test_everything_missing_is_named_at_once():
     for side in no_end["members"].values():
         side["concentration"] = 3.0
     assert bolted_missing(no_end) == []
+
+
+# ------------------------------------------------------------------------------------------------- one bolt, with no number of them stated (ADR-0236 amendment 9)
+
+def forces(found: dict) -> dict:
+    return {(check["mode"], check["member"]): check["force"] for check in found["checks"]}
+
+
+def test_what_one_bolt_carries_needs_no_number_of_bolts():
+    table = {"units": "US", "shear": "single", "members": {"inner": {"thickness": 0.08, "bearing_strength": 100.0}, "outer": {"thickness": 0.05, "bearing_strength": 70.0}},
+             "bolt": {"diameter": 0.25, "shear_strength": 40.0}, "applied": {"force": 7000.0}, "safety": {"factor": 1.5}}
+    found = one_bolt(table)
+    assert forces(found) == pytest.approx({("bolt_shear", None): 40000 * math.pi * 0.25**2 / 4, ("bearing", "inner"): 0.25 * 0.08 * 100000, ("bearing", "outer"): 0.25 * 0.05 * 70000})
+    assert found["least"]["words"] == "bearing in the plate the load leaves through" and found["units"]["force"] == "lb"
+    assert found["missing"] and found["missing"] == bolted_missing(table)  # the joint itself still waits for them
+    assert found["at_most"] and found["not_checked"] == ["shear-out behind the holes of both plates"]
+    assert found["safety"] == {"factor": 1.5}  # told beside the forces, and in none of them
+    assert not {"failure", "margin", "rows", "at", "patch", "width"} & (set(found) | set(found["least"]))
+
+
+@pytest.mark.parametrize("shear", ["single", "double"])
+def test_one_bolt_is_that_of_the_joint_however_many_bolts_it_has(shear):
+    bare = one_row(shear=shear, layout={"width": 200.0, "edge_distance": 24.0}, applied={"force": 9000.0})
+    alone = forces(one_bolt(bare))
+    assert set(alone) == {("bolt_shear", None), *((mode, side) for mode in ("bearing", "shear_out") for side in ("inner", "outer"))}  # and no net section
+    for bolts in (1, 2, 5, 9):
+        counted = answer(bare | {"rows": [{"bolts": bolts}]})
+        assert {(check["mode"], check["member"]): check["bolt"] for check in counted["checks"] if check["mode"] != "net_section"} == pytest.approx(alone)
+    assert not one_bolt(bare)["at_most"] and one_bolt(bare)["not_checked"] == []
+
+
+def test_the_shear_out_of_several_rows_is_the_one_with_the_least_plate_behind_it():
+    spaced = one_row(layout={"edge_distance": 24.0}, rows=[{"spacing": 20.0}, {}])
+    assert forces(one_bolt(spaced))[("shear_out", "inner")] == pytest.approx(250 * 2 * 4 * (20 - 8))
+    shares = one_row(layout={"edge_distance": 24.0}, rows=[{"spacing": 20.0, "share": 0.9}, {"share": 0.1}])
+    assert forces(one_bolt(shares)) == pytest.approx(forces(one_bolt(spaced)))  # what a bolt can carry is not what it is given
+    uneven = one_row(layout={"edge_distance": 24.0}, rows=[{"spacing": 6.0, "bolts": 3}, {"bolts": 2}])  # staggered, so not behind each other
+    assert forces(one_bolt(uneven))[("shear_out", "inner")] == pytest.approx(250 * 2 * 4 * (24 - 4))
+
+
+def test_shear_out_is_not_told_where_the_rows_or_their_spacing_are_not():
+    for rows in ({"rows": [{}, {}]}, {"rows": []}):
+        found = one_bolt(one_row(layout={"edge_distance": 24.0}) | rows)
+        assert set(forces(found)) == {("bolt_shear", None), ("bearing", "inner"), ("bearing", "outer")}
+        assert found["at_most"] and found["not_checked"] == ["shear-out behind the holes of both plates"]
+
+
+def test_one_bolt_of_half_a_joint_and_of_a_metal_with_no_bearing_strength():
+    table = one_row(shear="double", layout={})
+    halved = one_bolt(table | {"applied": {"force": 9000.0, "on": "half"}})
+    assert halved["half"] and {key: 2 * force for key, force in forces(halved).items()} == pytest.approx(forces(one_bolt(table)))
+    metal = {"units": "mm-MPa", "shear": "single", "members": {"inner": {"thickness": 2.0, "tension_strength": 300.0, "material": "metal"}}, "bolt": {"diameter": 5.0}}
+    found = one_bolt(metal)
+    assert forces(found) == pytest.approx({("bearing", "inner"): 5 * 2 * 300}) and any("strength in tension" in said for said in found["assumptions"])
+    assert found["at_most"] and "the bolts in shear" in found["not_checked"]
+
+
+def test_one_bolt_with_too_little_stated_says_what_it_needs():
+    with pytest.raises(MissingValues) as lacking:
+        one_bolt({"units": "mm-MPa", "shear": "single", "members": {"inner": {"thickness": 2.0, "tension_strength": 300.0}}, "bolt": {"diameter": 5.0}, "applied": {"force": 100.0}})
+    assert lacking.value.missing == ["the plates' strengths in bearing, or the bolts' in shear"]
+    with pytest.raises(MissingValues) as lacking:
+        one_bolt({"units": "mm-MPa", "bolt": {"shear_strength": 400.0}, "applied": {"force": 100.0}})
+    assert lacking.value.missing[0].startswith("whether the bolts are in single shear") and "the bolts' diameter" in lacking.value.missing
+    alone = one_bolt({"units": "mm-MPa", "shear": "double", "bolt": {"diameter": 5.0, "shear_strength": 400.0}})
+    assert forces(alone) == pytest.approx({("bolt_shear", None): 2 * 400 * math.pi * 25 / 4}) and alone["at_most"]
+
+
+def test_a_new_bolt_in_holes_not_said_to_stay_is_told_for_the_weaker_hole():
+    table = one_row(layout={"edge_distance": 24.0}, bolt={"diameter": 6.0, "hole_diameter": 8.0, "hole_other": 6.0, "holes": "open", "shear_strength": 600.0})
+    found = one_bolt(table)
+    assert forces(found)[("shear_out", "inner")] == pytest.approx(250 * 2 * 4 * (24 - 4)) and found["holes"]["said"] is False
 
 
 def test_a_stated_width_asks_only_for_the_bolts_across_it():

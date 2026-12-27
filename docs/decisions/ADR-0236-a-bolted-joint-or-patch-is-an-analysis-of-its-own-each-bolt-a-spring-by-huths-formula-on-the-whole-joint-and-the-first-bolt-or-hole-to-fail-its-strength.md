@@ -226,3 +226,20 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 **Evidence.** `engine/tests/test_bolted.py` (closed forms: one bolt in single and double shear, the average net section), `tests/bolted.test.ts`, two questions in the bank. No earlier test's number changed.
 
 **How we will know it was wrong.** A composite joint is answered from its average net section without the words that it fails at less.
+
+## Amendment 9, 2026-12-27 (what one bolt carries, with no number of bolts stated; not yet confirmed by the founder)
+
+**Context.** "How many rivets does this lap need?" states a load, two sheets, a rivet and its strengths, and not how many there are, because that is the question. `bolted_missing` then asked for the number, and nothing was worked, though what one rivet carries does not turn on it. ADR-0248 lets the AI ask a solver for exactly such a value.
+
+**Options.** (a) Work the joint with one bolt on a made-up width; rejected: its net section, failing load and margin are then those of a joint nobody described. (b) Work it with two different counts and keep what agrees; rejected: a number may agree by chance, and with several rows the row that comes first may change. (c) Take out of the table everything that turns on the number of bolts, and give only the forces on one bolt (chosen).
+
+**Decision.** `one_bolt` gives the force on one bolt at which it shears, at which each plate bears its strength at its hole, and at which it shears out of a plate, with the lowest of them.
+
+- It gives no net section, no failing load, no margin and nothing of which part of the joint fails first. The joint itself is still refused until the number is stated, and `missing` says so.
+- The shear-out of several rows is the one with the least plate behind its hole. Where the number of rows or the spacing of two of them is not stated, it is named as not checked.
+- A way of failing that is not checked is named, and the lowest force is then "at most". A factor of safety is told beside the forces and is in none of them.
+- How the joint's numbers are worked is unchanged.
+
+**Evidence.** `engine/tests/test_bolted.py`: closed forms, and the same forces as a counted joint of 1, 2, 5 and 9 bolts gives for each of them. 3,975 joints made at random agree with the closed forms to the last digits, with each value left out named.
+
+**How we will know it was wrong.** One of these forces changes when the number of bolts is then stated, or a lowest force is given as settled while a way of failing was not checked.
