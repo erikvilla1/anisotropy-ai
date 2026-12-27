@@ -451,7 +451,7 @@ export function notChecked(report: JointReport, pushed = false): string {
 }
 /** Whether the bending of the overlap and its peel are worked, for one of the answer's adhesives at least. */
 export const bends = (report: JointReport): boolean => report.adhesives.some((a) => a.bent);
-const peelChecked = (report: JointReport): boolean => report.adhesives.every((a) => a.bending?.peel?.checked);
+export const peelChecked = (report: JointReport): boolean => report.adhesives.every((a) => a.bending?.peel?.checked);
 export const peelSoft = (report: JointReport): boolean => report.adhesives.some((a) => a.bending?.peel?.why === "soft");
 /** Of several adhesives, the ones too soft for their peel to be worked, named; nothing where it is every one. */
 function softWith(report: JointReport): string {

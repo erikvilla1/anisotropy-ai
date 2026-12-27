@@ -7,7 +7,7 @@ import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
 import { jointOtherCase, jointOtherCaseLines } from "./joint-other-case";
 import { shown, unitText } from "./repair";
-import { bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointTable, type JointState, type JointBasis } from "./joint";
+import { isPushed, peelChecked, bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointTable, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -385,7 +385,8 @@ const MOST = 1 - 1e-9; // two steps that pass the same load to the last bits pas
 
 /** A question at a place, answered from the engine's answer at that place (`report`, the joint worked with the place asked for): the
  * shear stress there, or each adherend's force when the question asks for the force, under the load stated or at the elastic limit. */
-export function jointPlaceAnswer(report: JointReport, question: string): JointSaid {
+export const jointPlaceAnswer = (report: JointReport, question: string): JointSaid => withPeel(placeAnswer(report, question), report, question);
+function placeAnswer(report: JointReport, question: string): JointSaid {
   // an adherend's force is asked for in many words: "the force in", "how much load is the strap carrying", "what has passed into the
   // skin"; a question that names the shear or the stress asks for that (amendment 11)
   const limit = stateAsked(question);
@@ -932,6 +933,19 @@ export function plannedElsewhere(steps: readonly { tool: string }[], asks: Joint
  * place it reads too high, and a Yes says it of another limit (ADR-0184 amendment 51). When the joint fails is answered as before, with a
  * line of what it is not where the question names a part's stress too. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = "", joint?: JointTable): JointSaid {
+  return withPeel(resultAnswer(asks, report, question, joint), report, question);
+}
+/** What a load is given as, and what says already that the peel is not in it. */
+const GIVEN_AS = /\bfail|\bbreak|\belastic|\byield|\bhold|\bmargin|\breserve/i, PEEL_SAID = /\bpeel\b[^.]*\bnot (?:checked|worked|in (?:it|them))\b|\b(?:not checked|left out)\b[^.]*\bpeel\b/i;
+/** An answer that gives a load a pulled lap fails, breaks, holds or yields at, or a Yes or a No of it, says once that its peel is not checked, where it is not
+ * (amendment 57): every answer read from the result passes here, so none is left to say it by itself. Right under the load, and first where the heading gives it. */
+export function withPeel(said: JointSaid, report: JointReport | null, question: string): JointSaid {
+  if (!report || said.kind !== "answer" || report.loading === "shear" || isPushed(report) || peelChecked(report)) return said;
+  const all = [said.heading, ...said.lines], load = new RegExp(String.raw`\d\s*${force(report).split("/")[0]}\b`);
+  const at = all.findIndex((line, i) => (GIVEN_AS.test(line) && load.test(line)) || (i === 0 && /^(?:yes|no),/i.test(line)));
+  return at < 0 || all.some((line) => PEEL_SAID.test(line)) ? said : { ...said, lines: [...said.lines.slice(0, at), notChecked(bentReport(report), PUSHED.test(question)), ...said.lines.slice(at)] };
+}
+function resultAnswer(asks: JointQuestion | undefined, report: JointReport | null, question: string, joint?: JointTable): JointSaid {
   ({ asks, question } = countedIn(asks, question, report)); // "with the bending counted" asks for the loads the page gives already
   // a question of another joint is not answered from this one; one of the adherends' own stress has no number of it, but for what is said beside it where the joint bends or has a doubler
   const ofPart = !!report && asks === "peak" && asksAdherendStress(question, report);
@@ -1145,7 +1159,7 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
       lines: [...sooner, ...(carried && YES_NO.test(question.trim()) && load !== undefined && (elastic || atEnd) ? [`${several ? "Every adhesive" : "The adhesive"} ${atEnd ? "is still elastic" : "stays elastic"} there. ${notChecked(report, PUSHED.test(question))}`] : []), ...(judged.unlike ? [report.loading === "both" ? `Not compared at ${judged.unlike}: two loads act, so change them in the model tree to compare them.` : `Not compared at ${judged.unlike}: give the load in ${force(report)} to compare it with the limit.`] : []), ...(ways && loadStated(report) === undefined ? [] : [`${jointHeadline(report)}.`]), ...onWidth(report), ...(several ? [] : temperatureLines(report.adhesives[0], report).filter((line) => /^(?:Its|In) /.test(line))), ...(keptSaid && !chosen ? [`${keptSaid}.`] : []), ...highest, ...each,
         ...(first || YIELDS_WHERE.test(question) ? !several && own ? [`It ${yieldsFirst(own, report)}${asked ? ` in ${asked}` : ""}.`] : report.adhesives.flatMap((a, i) => (a.at_limit ? [`${several ? `${adhesiveName(a, i)} ` : "It "}${yieldsFirst(largestAt(a.at_limit), report)}.`] : [])) : []), notAStrength(report)] };
   }
-  if (asks === "place") return jointPlaceAnswer(report, question); // the engine's answer with the place asked for (`withPlaceAsked`)
+  if (asks === "place") return placeAnswer(report, question); // the engine's answer with the place asked for (`withPlaceAsked`)
   if (asks === "steps") {
     const found = stateOf(report, 0, stateAsked(question));
     const loads = found?.state.step_loads;
