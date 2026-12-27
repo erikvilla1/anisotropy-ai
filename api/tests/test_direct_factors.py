@@ -80,3 +80,28 @@ def test_a_second_factor_in_the_clause_of_the_first_is_asked_about(words, factor
                                    "Use a factor of safety of 2 in all, on the load and the strength. ", "Both plates are 2 mm thick, and use a factor of safety of 2. ", "With a factor of safety of 2, what carries the same load? "])
 def test_one_factor_is_not_asked_about(words):
     assert second_factor(PLATE + words, 2.0) == ""
+
+
+HOW_MANY = "How many bolts are needed?"
+OUT = ["The joint has to hold with one bolt failed. ", "The joint must still carry the load with any one bolt failed. ", "The load has to be carried if one bolt fails. ", "If one bolt breaks, the others must carry the load. ",
+       "The joint must survive the failure of one bolt. ", "One bolt may fail and the joint must hold. ", "The joint must carry the full load after the failure of any one bolt. ", "Assume that one bolt has failed. ",
+       "One of the bolts is broken. ", "With one bolt out, the rest must carry the load. ", "One rivet is missing. ", "Design it so that the loss of one bolt is safe. ", "The joint has to be fail-safe. ", "It must hold if we lose a bolt. "]
+
+
+@pytest.mark.parametrize("words", OUT)
+def test_a_number_of_bolts_for_a_joint_that_has_lost_one_is_asked_about(words):
+    found = Direct(BOLTS + words + HOW_MANY).step("count", {"needed": "100 kN", "each": "12 kN"})
+    assert "rows" not in found and "with every bolt whole" in found["needs"] and words.strip(" .") in found["needs"]
+    assert "rows" in Direct(BOLTS + words + "Count it with every bolt whole. " + HOW_MANY).step("count", {"needed": "100 kN", "each": "12 kN"})
+
+
+@pytest.mark.parametrize("words", ["", "One bolt fails at its load. ", "Each bolt fails in shear. ", "The bolts must not fail. ", "It must hold without any bolt failing. ", "No bolt is missing. ", "The joint fails when the bolts fail. ",
+                                   "The failure of one bolt is by shear. ", "One bolt is a spare in case the drawing is wrong. "])
+def test_every_number_of_bolts_says_that_all_are_whole_and_nothing_else_is_asked(words):
+    assert "The number needed is counted with every bolt in place and whole: none is added for one that fails or is missing." in text_of(BOLTS + words, "count", {"needed": "100 kN", "each": "12 kN"}, HOW_MANY).split("\n")
+
+
+def test_what_is_worked_with_bolts_and_no_solver_says_that_all_are_whole():
+    message, question = "Single shear. The total load on the joint is 100 kN, on 4 bolts. One has failed. ", "What is the load on each bolt?"
+    assert "Counted with every bolt in place and whole." in text_of(message, "share", {"total": "100 kN", "count": "4"}, question).split("\n")
+    assert "in place and whole" not in text_of(PLATE, "margin", {"strength": "300 MPa", "stress": "100 MPa"}, "What is the margin of safety?")

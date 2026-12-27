@@ -1,16 +1,18 @@
-"""What every direct answer says whatever the message's words are (ADR-0248): which factor of safety is in its numbers and where, and how many bonds a bonded joint was counted with.
+"""What every direct answer says whatever the message's words are (ADR-0248): which factor of safety is in its numbers and where, how many bonds a bonded joint was counted with, and that
+every bolt was counted as whole.
 
-Both are worked from what the calls did, and not from the message. No reading of free text can be shown complete, so what an answer stands on is written in the answer itself. `Direct.reply`
+They are worked from what the calls did, and not from the message. No reading of free text can be shown complete, so what an answer stands on is written in the answer itself. `Direct.reply`
 is the one place that calls this, and a fixture of the tests holds every answer the tests make to it.
 
-Two doubts that a number alone does not show are asked about before: a second factor given in the clause of the one counted, and a joint whose number of bonds the message leaves open."""
+Three doubts that a number alone does not show are asked about before: a second factor given in the clause of the one counted, a joint whose number of bonds the message leaves open, and a
+number of bolts for a joint that has lost one."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
 
-from .bolted_words import Written, _alike, _as_factors, _numbers_said
+from .bolted_words import _BOLT, _BOLT_NAMED, _alike, _as_factors, _numbers_said
 from .direct_bare import kinds_said
 from .direct_names import factor_said
 
@@ -80,17 +82,17 @@ def second_factor(text: str, factor: float) -> str:
     for place in _numbers_said(text):
         if not factor_said(text, place) or not any(_alike(one, factor) for one in _as_factors(place, text)):
             continue
-        clause = _clause_of(text, place)
+        clause = _clause_of(text, place.start, place.stop)
         before, after = text[clause[0]:place.start], text[place.stop:clause[1]]
         if not _SETTLED.search(before + after) and (_TWO_THINGS.match(after) or _EACH_TAKES.search(before) or _THE_SAME.search(after)):
             return text[clause[0]:clause[1]].strip()
     return ""
 
 
-def _clause_of(text: str, place: Written) -> tuple[int, int]:
-    """The sentence around a number: it ends at a stop that is no decimal point."""
-    start = max((one.end() for one in _CLAUSE_END.finditer(text, 0, place.start)), default=0)
-    end = _CLAUSE_END.search(text, place.stop)
+def _clause_of(text: str, at: int, to: int) -> tuple[int, int]:
+    """The sentence around a number or words: it ends at a stop that is no decimal point."""
+    start = max((one.end() for one in _CLAUSE_END.finditer(text, 0, at)), default=0)
+    end = _CLAUSE_END.search(text, to)
     return start, end.start() if end else len(text)
 
 
@@ -98,4 +100,35 @@ def which_factor(clause: str, factor: float) -> str:
     return f"whether the factor of {factor:g} is counted once or twice, as “{clause}” may give a second one: write the one factor to count in all, {factor:g} or {factor * factor:g}"
 
 
-__all__ = ["BONDS", "BONDS_BUILT", "IN_THE_SOLVER", "NONE_COUNTED", "NO_OTHER", "WHERE", "bonds_line", "factor_line", "second_factor", "which_factor", "which_lap"]
+# ------------------------------------------------------------------------------------------------------------------------ a bolt that is not there or not whole
+
+def whole_line(number: bool, text: str) -> str:
+    """What stands on a number of bolts, whichever way it was worked, and on what was worked from one (`number`: it is the number itself that is shown): none of them has failed or is missing."""
+    each = "bolt" if _BOLT_NAMED.search(text) else "one"
+    return f"The number needed is counted with every {each} in place and whole: none is added for one that fails or is missing." if number else f"Counted with every {each} in place and whole."
+
+
+_ONE_BOLT = rf"(?:any|an?|one|1|two|2|some)\s+(?:(?:of\s+)?(?:the|its|these|those|our)\s+)?(?:(?!(?:of|and|or)\b)[\w-]+\s+){{0,2}}?{_BOLT}"
+_IS = r"(?:(?:has|have|had|is|are|was|were|be|been|being|may|might|can|could|should|will|to|already|then|later|also|get|gets)\s+)*"
+_OUT = r"(?:fail(?:s|ed|ing)?|break(?:s|ing)?|broken?|missing|lost|gone|out|removed|absent|left\s+out|taken\s+out|falls?\s+out|cracked|damaged)"
+_ITS_STRENGTH = r"(?!\s+(?:(?:is|occurs?|happens|takes\s+place)\s+)?(?:at|in|by|under|when|until|once|occurs?|happens)\b)"  # "one bolt fails at 12 kN" is what it carries
+_NOT_A_CASE = r"(?<!\bno\s)(?<!\bnot\s)(?<!\bwithout\s)(?<!\bbefore\s)(?<!\buntil\s)(?<!\bwhich\s)"
+_A_BOLT_OUT = re.compile(rf"{_NOT_A_CASE}\b{_ONE_BOLT}\s+{_IS}{_OUT}\b{_ITS_STRENGTH}|{_NOT_A_CASE}\b(?:loss|failure|removal|absence|breakage|breaking)\s+of\s+{_ONE_BOLT}\b{_ITS_STRENGTH}"
+                         rf"|\b(?:lose|loses|losing|lost|without|missing)\s+{_ONE_BOLT}\b(?!\s+{_IS}{_OUT}\b)|{_NOT_A_CASE}\b(?:missing|broken|failed|lost|damaged|cracked)\s+{_BOLT}\b|\bfail(?:s|ing)?[\s-]?safe\b", re.I)
+_ALL_WHOLE = re.compile(rf"(?<!\bnot\s)\b(?:all|every)\s+(?:of\s+)?(?:the\s+)?{_BOLT}\s+(?:(?:is|are|as|be|being|counted|taken|in\s+place|and)\s+)*(?:whole|intact|in\s+place)\b", re.I)
+
+
+def a_bolt_out(text: str) -> str:
+    """The clause that asks for a joint with a bolt that has failed or is missing, which no number of bolts here is worked for. Nothing where the message says that every bolt is whole.
+    What these words miss is said all the same by `whole_line`."""
+    if not _BOLT_NAMED.search(text) or _ALL_WHOLE.search(text) or not (found := _A_BOLT_OUT.search(text)):
+        return ""
+    start, end = _clause_of(text, *found.span())
+    return text[start:end].strip()
+
+
+def with_all_whole(clause: str) -> str:
+    return f"whether the number is wanted with every bolt whole: “{clause}” speaks of one that is not, and no number is worked for that here. Write “with every bolt whole” for the number with none failed or missing"
+
+
+__all__ = ["BONDS", "BONDS_BUILT", "IN_THE_SOLVER", "NONE_COUNTED", "NO_OTHER", "WHERE", "a_bolt_out", "bonds_line", "factor_line", "second_factor", "which_factor", "which_lap", "whole_line", "with_all_whole"]

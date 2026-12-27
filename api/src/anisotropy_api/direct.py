@@ -19,8 +19,8 @@ from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, desc
 from anisotropy_engine.joint import Joint, MissingValues, describe_joint, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
-from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
-from .direct_always import IN_THE_SOLVER, WHERE, bonds_line, factor_line, second_factor, which_factor, which_lap
+from .bolted_words import _BOLT_NAMED, _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
+from .direct_always import IN_THE_SOLVER, WHERE, a_bolt_out, bonds_line, factor_line, second_factor, which_factor, which_lap, whole_line, with_all_whole
 from .direct_bare import AVERAGE, AVERAGE_STRENGTH, averages, bare_entries, bonds_said, middle_passes, one_bond_open, used_of
 from .direct_across import Across, taken_across
 from .direct_count import TENSION, Holes, Put, worked_back
@@ -194,6 +194,8 @@ class Direct:
                 raise Refused("; ".join(wrong))
             if what.get("factor") and (twice := second_factor(self.text, what["factor"])):
                 raise Asked(which_factor(twice, what["factor"]))
+            if name == "count" and (clause := a_bolt_out(self.text)):
+                raise Asked(with_all_whole(clause))
             self._least(name, what)
             self._one_joint(name, given, what)
             made, sources = self._step_beside(name, given, made, sid)
@@ -300,15 +302,19 @@ class Direct:
         return Answer("\n\n".join([*several, *out, *tail]), [self.calls[one].line for one in behind if self.calls[one].line], list(dict.fromkeys(said for one in behind for said in self.calls[one].assumed)), unused, asks, *self._goes_on(behind, asks))
 
     def _always(self, answers: list[str], most: list[str], behind: list[str], letters: dict[str, str]) -> list[str]:
-        """What every answer with a number in it says, whatever the message's words are: the factor of safety in it and where, and the bonds that a bonded joint was counted with.
+        """What every answer with a number in it says, whatever the message's words are: the factor of safety in it and where, the bonds that a bonded joint was counted with, and that
+        every bolt is counted as whole: on each number of bolts, and on what is worked with bolts and no solver, whose own closing line says it.
         Worked from what the calls did."""
         shown = [*((self.rows[one].name, self._factors_in(one)) for one in answers),
                  *(("number of bolts", frozenset({(call.factor, WHERE[call.kind])} if (call := self.calls[one]).factor else ())) for one in most)]
         lap = [(one, call.bonds) for one in behind if (call := self.calls[one]).bonds]
         plain = bonds_said(self.text) != 0
+        number = bool(most) or any(self.rows[one].kind == "count" for one in answers)
+        bare = not lap and _BOLT_NAMED.search(self.text) and not any(self.calls[one].kind in SOLVERS for one in behind)
+        whole = [whole_line(number, self.text)] if number or bare else []
         if len({bonds for _, bonds in lap}) < 2:
-            return [factor_line(shown), *([bonds_line(lap[0][1], plain)] if lap else [])]
-        return [factor_line(shown), *(f"{letters.get(one, self.calls[one].line)}. {bonds_line(bonds, plain)}" for one, bonds in lap)]
+            return [factor_line(shown), *whole, *([bonds_line(lap[0][1], plain)] if lap else [])]
+        return [factor_line(shown), *whole, *(f"{letters.get(one, self.calls[one].line)}. {bonds_line(bonds, plain)}" for one, bonds in lap)]
 
     def _factors_in(self, row_id: str) -> frozenset[tuple[float, str]]:
         """The factors of safety in a result, its own and those of the results it was made from, each with where it was counted."""
