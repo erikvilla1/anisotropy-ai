@@ -1,0 +1,1 @@
+Added: The calculation of a bonded joint takes a factor of safety on its load (ADR-0184 amendment 50, proposed): it gives the load the joint allows, the margin of safety with the factor in it and whether the factor is kept, for the elastic limit, the failure and the first break. A temperature change is not multiplied, and an overlap laid out for a load carries it with the factor.
