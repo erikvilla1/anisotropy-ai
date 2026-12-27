@@ -332,6 +332,16 @@ export function apartWords(apart: DamageApart, map: PartMap | null): string {
   return `The damage is left out of this answer: ${across} on ${wall}. What is shown is the part without it. ${ASK_DAMAGED}`;
 }
 
+/** The patch's steps and width with whose they are: one line where both are the engineer's or both our rule's, else the stated one apart. */
+function patchRows(patch: DamagePatch, inches: boolean): [string, string, string, "said" | "rule"][] {
+  const across = `${said(lengthShown(patch.across, inches))} across`, steps = `${patch.steps} ${patch.steps === 1 ? "step" : "steps"}`;
+  const ours = (...names: string[]) => names.some((name) => name in patch.suggested);
+  // a width that follows from the stated length of the steps is no choice of ours, nor is a number of steps that follows from the plies stated for each
+  const width = ours("across", "step_length") ? "rule" as const : "said" as const, count = ours("steps", "plies_per_step") ? "rule" as const : "said" as const;
+  return width === count ? [["patch", "Step patch", `${steps}, ${across}`, width]]
+    : [["patch", "Step patch", across, width], ["patch steps", "Its steps", steps, count]];
+}
+
 /** The damage and its patch as the model tree lists them: the damage approved with the patch once solved, and the damage a waiting plan
  * proposes. */
 export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | null; inches: boolean; note?: string | null } | null, waiting: { asked: PartDamageAsk; inches: boolean } | null, map: PartMap | null): TreeRow[] {
@@ -341,7 +351,7 @@ export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | n
   const patch = held?.result?.patch;
   return [
     ...(held ? [row("damage", where(held.asked.damage), size(held.asked.damage, held.inches), { detail: held.note ?? null })] : []),
-    ...(patch ? [row("patch", "Step patch", `${patch.steps} ${patch.steps === 1 ? "step" : "steps"}, ${said(lengthShown(patch.across, held!.inches))} across`, { source: Object.keys(patch.suggested).length ? "rule" : "said" })] : []),
+    ...(patch ? patchRows(patch, held!.inches).map(([id, label, value, source]) => row(id, label, value, { source })) : []),
     ...(waiting ? [row("damage proposed", "Proposed", `${damageSaid(waiting.asked.damage, map, waiting.inches)}`, { proposed: true })] : []),
   ];
 }
@@ -444,6 +454,14 @@ export function materialValueLines(result: DamagedPart): string[] {
       ...(strong.length ? [`Strengths, in MPa: ${strong.join(", ")}.${Object.values(m.strengthBasis).some((b) => /\bmean\b/i.test(b)) ? " A mean is not a design allowable." : ""}`] : []),
       ...(m.source ? [`Source: ${m.source}.`] : [])].join(" ")];
   });
+}
+
+/** Beside a state's colours where their top is not the first crack the table gives: the loads leave the supports and the loaded edges out. */
+export const AT_SUPPORT = "The largest strength used is beside a support or a loaded edge, where the stress belongs to how the edge is held in the model. The loads of the table are read away from there.";
+/** Whether a state's colours reach higher than its first crack allows: `lowestRatio` is the field's, at the load the damaged part carries. */
+export function topAtSupport(result: DamagedPart, state: DamagedStateName, lowestRatio: number | null): boolean {
+  const starts = stateOf(result, state)?.starts.factor ?? null, carries = stateOf(result, "damaged")?.carries.factor ?? null;
+  return starts !== null && carries !== null && carries > 0 && lowestRatio !== null && lowestRatio < 0.99 * (starts / carries);
 }
 
 /** The materials whose strengths the answer rests on, said as what they are: the library's own values or the engineer's, not the part's. */

@@ -10,7 +10,7 @@ import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedW
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
 import { inchesFirst } from "@/lib/part-inches";
-import { apartWords, damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, notSince, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
+import { apartWords, AT_SUPPORT, topAtSupport, damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, notSince, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
 import { changesOf, loadsBefore } from "@/lib/part-changes";
 import { PartChanges } from "./part-changes";
 import { PartReportButton } from "./part-report";
@@ -142,12 +142,13 @@ function useResultField(apiBaseUrl: string, job: string | null, sample: number |
 
 /** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend; with the solve's values by
  * element drawn, their bands and what was left out of them. */
-function Legend({ map, result, field }: { map: PartMap; result: PartResult | null; field: PartField | null }) {
+function Legend({ map, result, field, atSupport = false }: { map: PartMap; result: PartResult | null; field: PartField | null; atSupport?: boolean }) {
   const tones = roleTones(map);
   if (field) {
     return (
       <div className="studio-legend cv-legend part-field-key" data-testid="part-legend" data-shows="field">
         <SceneKey />
+        {atSupport ? <div className="cv-legend-note" data-testid="part-field-at-support">{AT_SUPPORT}</div> : null}
         <div className="cv-legend-note">{(field.elements.length / 4).toLocaleString("en-US")} elements</div>
         {leftOutWords(field).map((line) => <div key={line} className="cv-legend-note" data-testid="part-field-left-out">{line}</div>)}
       </div>
@@ -286,7 +287,7 @@ export function PartStage() {
         <div className="st-view" data-testid="part-card-views">
           <StageTools testId="part-tools">{answered && damage ? <DamageViews result={answered} view={damageShown} onView={(view) => setDamageView({ job: damage.job.job_id, view })} /> : null}<SceneTools /></StageTools>
           <div className="st-key">
-            <Legend map={map} result={placeSaid || answered ? null : result} field={drawnField} />
+            <Legend map={map} result={placeSaid || answered ? null : result} field={drawnField} atSupport={!!answered && damageShown !== "patch" && topAtSupport(answered, damageShown, damageField?.used?.lowestRatio ?? null)} />
             {placeSaid ? (
               <p className="cv-legend-note part-ring-note" data-testid="part-damage-note" data-state={placeSaid.state}><span className="part-ring-swatch part-damage-swatch" aria-hidden="true" />
                 {placeSaid.words}{placeSaid.state === "proposed" ? ". Not solved yet: approve the plan if this is the damage." : damage ? `. ${changed && damage.job.state === "done" ? notSince(changed) : damageStands(damage.job)}` : ""}</p>
@@ -375,7 +376,8 @@ export function PartStage() {
         ) : (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-state="waiting">
             <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}: {roles.join(", ")}.</p>
-            {changed ? null : <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>}
+            {changed ? null : placeSaid?.state === "proposed" && runs.length ? <p className="cv-answer-note" data-testid="part-damage-waits">The changed damage is not solved yet: approve the plan to work it.</p>
+              : <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>}
             {/* after a change not solved, or a run that failed, the runs before it stay in reach: their list says what they do not hold */}
             {runs.length ? <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}<PartReportButton /></div> : null}
           </section>

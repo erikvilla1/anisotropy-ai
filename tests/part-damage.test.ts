@@ -9,7 +9,7 @@ import { partTree } from "../lib/one-tree";
 import { setupMarks } from "../lib/part-links";
 import { bucklingLoadWords } from "../lib/part-page";
 import { displays, markWords, probeLines, readField, scaleOf } from "../lib/part-field";
-import { notReadAgain, readKeptDamage,
+import { notReadAgain, readKeptDamage, topAtSupport,
   apartWords, changedSince,
   circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown, readsHigh,
   readDamageAsk, readDamagedPart, said, saysInches, stateOf, suggestedRows, type DamagedPart, type DamageSaid, type PartDamageAsk, type PartDamageJob,
@@ -198,6 +198,23 @@ test("the model tree lists the damage proposed, then the damage held with its pa
   const asked = PANEL.asked as PartDamageAsk;
   assert.deepEqual(rows(damageTree({ asked, result: null, inches: false }, null, MAP)), [["On W1 (Skin panel)", "24 mm across, 4 plies deep", false, "said"]]);
   assert.deepEqual(rows(damageTree({ asked, result: SHALLOW, inches: false }, null, MAP)), [["On W1 (Skin panel)", "24 mm across, 4 plies deep", false, "said"], ["Step patch", "4 steps, 60 mm across", false, "rule"]]);
+});
+
+test("the tree says the patch's width is the engineer's where they stated it, and only the steps our rule's", () => {
+  const asked = PANEL.asked as PartDamageAsk, { across: _across, step_length: _length, ...why } = HOLE.patch!.suggested;
+  const rows = (suggested: Record<string, string>) => damageTree({ asked, result: { ...HOLE, patch: { ...HOLE.patch!, suggested } }, inches: false }, null, MAP).slice(1).map((r) => [r.label, r.source]);
+  assert.deepEqual(rows(HOLE.patch!.suggested), [["Step patch", "rule"]], "nothing stated of it");
+  assert.deepEqual(rows(why), [["Step patch", "said"], ["Its steps", "rule"]]);
+  const { steps: _steps, plies_per_step: _per, ...rest } = why;
+  assert.deepEqual(rows(rest), [["Step patch", "said"]], "an adhesive nobody named makes neither size ours");
+});
+
+test("the colours of a state say where their top is only when it is higher than the state's first crack allows", () => {
+  const at = (name: "undamaged" | "damaged") => HOLE.states.find((s) => s.is === name)!.starts.factor! / HOLE.states.find((s) => s.is === "damaged")!.carries.factor!;
+  assert.equal(topAtSupport(HOLE, "undamaged", at("undamaged")), false);
+  assert.equal(topAtSupport(HOLE, "undamaged", at("undamaged") / 1.5), true); // the demo's panel: 112 % at the clamped corner, 74 % at its first crack
+  assert.equal(topAtSupport(HOLE, "damaged", at("damaged")), false);
+  assert.equal(topAtSupport(HOLE, "undamaged", null), false);
 });
 
 test("the damage is drawn where it was stated before anything is solved, and each step's ring once the patch is", () => {

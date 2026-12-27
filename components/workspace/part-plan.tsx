@@ -9,6 +9,7 @@ import { partPlanAnswer, refusedWords } from "@/lib/part-page";
 import { designAnswer, designPlanAnswer, designRefusedWords } from "@/lib/part-design";
 import { partRepairAnswer, repairPlanAnswer, repairRefusedWords, type PartRepairJob } from "@/lib/part-repair";
 import { inchesFirst } from "@/lib/part-inches";
+import { EARLIER_RUN } from "@/lib/damage-again";
 import { ASK_DAMAGED, METRIC_LENGTH, saysInches, changedSince, damageAnswer, damageRefusedWords, damageWords, ESTIMATE, NO_WORDS, readsHigh, STATE_WORDS, suggestedRows, type DamageSaid, type PartDamageJob } from "@/lib/part-damage";
 import { beginWith } from "@/lib/conversation";
 import { makeId } from "@/lib/project-store";
@@ -26,10 +27,12 @@ import { usePart } from "./part-context";
  * repair on a wall (amendment 3), or the damaged part (ADR-0237), with the file it holds, follows it stage by stage, reports it with its job as it starts and as it ends,
  * and gives each answer step from the result (a design's from its verifying solve, a repair's from the repair or the part solved for it).
  * A design done is answered here, with Apply and Keep; a repair done, with Open in the repair page. */
-export function PartPlanCard({ flow, again, onFlow, onApprove, onEdit, onPlanAgain, stage: inStage }: {
+export function PartPlanCard({ flow, again, earlier = false, onFlow, onApprove, onEdit, onPlanAgain, stage: inStage }: {
   flow: KindFlow;
   /** whether approving it also works the damaged part again (ADR-0237 amendment 8) */
   again: "last" | "later" | null;
+  /** another run of the damage has followed this plan's */
+  earlier?: boolean;
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
   onApprove: () => void;
   onEdit: () => void;
@@ -168,7 +171,7 @@ export function PartPlanCard({ flow, again, onFlow, onApprove, onEdit, onPlanAga
           <p className="plan-answer-heading"><strong>{damageRefused ? damageRefusedWords(damageRefused) : flow.damageProblem}</strong></p>
         </div>
       ) : null}
-      {damageDone ? <DamageAnswerBlock job={damageDone} said={damageSaid} on={flow.left} /> : null}
+      {damageDone ? <DamageAnswerBlock job={damageDone} said={damageSaid} on={flow.left} earlier={earlier} /> : null}
       {flow.withoutDamage && (flow.solve || flow.design || flow.repair) ? <p className="chat-note studio-alert" data-testid="part-damage-without">Without the damage: this run is of the part as undamaged. {ASK_DAMAGED}</p> : null}
       {flow.solve?.state === "done" ? <p className="chat-note" data-testid="plan-run-solve">The results panel shows the solved part, each wall coloured by its strength used.</p> : null}
       {designed ? <DesignAnswerBlock job={designed} choice={flow.choice ?? null} onChoice={(choice) => onFlow((f) => ({ ...f, choice }))} /> : null}
@@ -257,7 +260,7 @@ function RepairAnswerBlock({ job }: { job: PartRepairJob }) {
 /** A damaged part's answer in the chat (ADR-0237), short and plain first: the load it carries with the damage and its share of the
  * undamaged part's, what a step patch gives as an estimate, the three states side by side, what gives first in each, and the patch with
  * why each suggested size was chosen, every one of which can be changed by saying so. */
-function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said: DamageSaid; on: string | null }) {
+function DamageAnswerBlock({ job, said: words, on, earlier }: { job: PartDamageJob; said: DamageSaid; on: string | null; earlier: boolean }) {
   const { map, setup, damageApart } = usePart();
   // `on` is the setup the plan left, which its run was of: once the part's is another, or its shape is, these loads are said to be old
   const changed = useMemo(() => (on === null ? null : changedSince(JSON.parse(on) as PartSetup, setup)), [on, setup]);
@@ -266,7 +269,8 @@ function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said:
   const answer = damageAnswer(result, map, words);
   return (
     <div className="plan-answer part-damage-answer" data-testid="part-damage-answer" data-states={result.states.length}>
-      {since ? <p className="studio-alert" role="status" data-testid="part-damage-old">Worked before the change of {since}: these are not the loads of the part as it is now.</p> : null}
+      {since ? <p className="studio-alert" role="status" data-testid="part-damage-old">Worked before the change of {since}: these are not the loads of the part as it is now.</p>
+        : earlier ? <p className="chat-note" data-testid="part-damage-earlier">{EARLIER_RUN}</p> : null}
       {readsHigh(result) ? <p className="studio-alert" role="status" data-testid="part-damage-high">{keepUnits(readsHigh(result)!)}</p> : null}
       <p className="plan-answer-heading" data-testid="part-damage-heading"><strong>{keepUnits(answer.heading)}.</strong></p>
       {answer.patch ? <p data-testid="part-damage-patch">{keepUnits(answer.patch)}</p> : null}
@@ -290,7 +294,7 @@ function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said:
         </>
       ) : null}
       <p className="chat-note" data-testid="part-damage-basis">{answer.patch && result.patch ? `${ESTIMATE} ` : ""}{answer.notTheStrength ? `${answer.notTheStrength} ` : ""}{answer.material}</p>
-      {since ? null : <p className="chat-note" data-testid="plan-run-damage">The model shows {result.patch ? "the patch, and each state" : "each state"} at the load the damaged part carries.</p>}
+      {since || earlier ? null : <p className="chat-note" data-testid="plan-run-damage">The model shows {result.patch ? "the patch, and each state" : "each state"} at the load the damaged part carries.</p>}
     </div>
   );
 }

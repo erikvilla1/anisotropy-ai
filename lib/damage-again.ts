@@ -29,6 +29,12 @@ export function worksAgain(plan: Plan, stages: readonly Stage[] | null, n: numbe
   return stages.at(-1)!.n === n ? "last" : "later";
 }
 
+/** Said over the answer of a run that another has followed. */
+export const EARLIER_RUN = "An earlier run. The loads of the last one are further down.";
+/** Whether what was said before the part was opened again gives a damaged part's loads: its answer's first line, in the words of `damageAnswer`. */
+export const gaveLoads = (said: readonly { kind: string; text?: string }[]): boolean =>
+  said.some((b) => b.kind !== "row" && /^(?:With the damage the part carries |The damage takes no load from the part: |These loads break no fibres of the damaged part)/.test(b.text ?? ""));
+
 /** How the loads of a new run are said where no sentence of this conversation gives a unit or a load, as after a reload: as the last run's
  * were, its reference load only while the part is still loaded as that run was; the unit of the part's own words where nothing ran. */
 export function saidBefore(runs: readonly Pick<RunRead, "inches" | "reference" | "setup">[], setup: PartSetup, inches: boolean): DamageSaid {

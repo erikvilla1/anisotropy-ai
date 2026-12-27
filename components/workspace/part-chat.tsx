@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { inchesFirst } from "@/lib/part-inches";
-import { damageWorked, saidBefore, worksAgain } from "@/lib/damage-again";
+import { damageWorked, EARLIER_RUN, gaveLoads, saidBefore, worksAgain } from "@/lib/damage-again";
 import { changedSince, damageSaidIn, readDamageAsk } from "@/lib/part-damage";
 import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, unreadWords, type AgentRequest, type OpenedPage } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
@@ -58,6 +58,12 @@ function solidRefused(entry: Entry): string | null {
 
 /** Whether an entry comes back as it was: a message, or a plan or a request still waiting. */
 const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "plan" && planWaits(e.flow)) || (e.role === "request" && requestWaits(e.request, e.flows));
+
+/** Whether an entry gives a damaged part's loads. */
+const givesLoads = (e: Entry): boolean => {
+  const solved = (flow: KindFlow) => flow.damage?.state === "done" && flow.damage.result !== null;
+  return e.role === "kept" ? e.kept.role !== "user" && gaveLoads(e.kept.said) : e.role === "plan" ? solved(e.flow) : e.role === "request" && Object.values(e.flows).some(solved);
+};
 
 /** What an entry asks back, with the sentence it was asked of; null for one that asks nothing. */
 function questionOf(e: Entry): OpenQuestion | null {
@@ -183,6 +189,9 @@ export function PartChat() {
   const latest = entries.at(-1);
   const answered = latest !== undefined && latest.role !== "user" && (latest.role !== "request" || latest.problem !== null || latest.request.stages.some((s) => s.plan));
   useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked, answered]);
+  // the loads of a run that another has followed say so: every answer with loads but the last (ADR-0237 amendment 8)
+  const withLoads = entries.filter(givesLoads).map((e) => e.id);
+  const earlier = (id: number) => withLoads.includes(id) && id !== withLoads.at(-1);
   const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
 
   const setAside = (id: number, aside: boolean) =>
@@ -631,7 +640,7 @@ export function PartChat() {
           ) : <p className="studio-muted" data-testid="part-chat-empty">{stages
             ? "Bring a part as a STEP file, or describe it with its sizes, then tell me what to do with it."
             : "Bring a part as a STEP file, then tell me what to do with it."}</p>}
-          {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} /> : e.role === "user"
+          {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} note={earlier(e.id) ? EARLIER_RUN : null} /> : e.role === "user"
             ? <div className="chat-user" key={e.id} data-entry={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
             : (
               <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="part-chat-answer" data-kind={e.role}>
@@ -641,12 +650,12 @@ export function PartChat() {
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
                       onRound={(n) => void roundFor(e.id, n)} onChange={(n) => beginChange(e.id, n)} comparing={comparing?.id === e.id ? comparing.n : null}
                       planOf={(stage) => (e.flows[stage.n] ? (
-                        <PartPlanCard flow={e.flows[stage.n]} again={worksAgain(e.flows[stage.n].plan, e.request.stages, stage.n, worked)} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
+                        <PartPlanCard flow={e.flows[stage.n]} earlier={earlier(e.id)} again={worksAgain(e.flows[stage.n].plan, e.request.stages, stage.n, worked)} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
                           onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)}
                           stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />
                       ) : null)} />
                   ) : e.role === "plan" ? (
-                    <PartPlanCard flow={e.flow} again={worksAgain(e.flow.plan, null, null, worked)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
+                    <PartPlanCard flow={e.flow} earlier={earlier(e.id)} again={worksAgain(e.flow.plan, null, null, worked)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
                       onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} />
                   ) : e.role === "reference" ? <FromPages sections={e.sections} />
                   : e.role === "checks" ? (

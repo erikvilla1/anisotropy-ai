@@ -1456,7 +1456,7 @@ test("a damaged part whose layup changed shows none of the old loads as its own:
 });
 
 test("a new material works the damaged part again by itself, once, as the plan said before it was approved (ADR-0237 amendment 8)", async ({ page }) => {
-  const asked = await damagedThen(page, relaid(false));
+  const asked = await damagedThen(page, relaid(false), undefined, keeping);
   await expect.poll(() => asked.damages.length).toBe(2);
   expect(asked.damages[1]).toEqual({ ...asked.damages[0], setup: RELAID }); // the same damage and patch on the new plies, no value added
   await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);
@@ -1465,6 +1465,13 @@ test("a new material works the damaged part again by itself, once, as the plan s
   await expect(page.getByTestId("part-damage-again")).toHaveCount(0);
   await page.waitForTimeout(1500);
   expect(asked.damages).toHaveLength(2);
+  // opened again, the first run's answer says over its loads that a later one follows, and the last one's does not
+  await page.reload();
+  await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
+  const said = page.getByTestId("chat-kept").filter({ hasText: "With the damage the part carries" });
+  await expect(said).toHaveCount(2);
+  await expect(said.first().getByTestId("chat-kept-note")).toHaveText("An earlier run. The loads of the last one are further down.");
+  await expect(said.last().getByTestId("chat-kept-note")).toHaveCount(0);
 });
 
 test("a reload brings back the damage, the patch and their answer, and a sentence then changes them (ADR-0237 amendment 2)", async ({ page }) => {
@@ -1515,6 +1522,8 @@ test("a reload brings back the damage, the patch and their answer, and a sentenc
   await say(page, again.ask);
   await expect.poll(() => asked.plans.length).toBe(2);
   expect(asked.plans[1].damaged).toEqual(DAMAGE_PLAN.steps[4].damage);
+  await expect(page.getByTestId("part-damage-waits")).toContainText("not solved yet"); // the card asks for no layup, support or load that is set (amendment 8)
+  await expect(page.getByTestId("part-card-answer")).not.toContainText("Tell the assistant what to do with it");
   // a run that fails stands in the list and the report with its reason and no load
   const lost = { ...DAMAGE.polls[0], job_id: "00000000-0000-4000-8000-00000000dead" };
   await page.route("**/v1/part-damages", (route) => route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(lost) }));

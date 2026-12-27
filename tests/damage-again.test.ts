@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Stage } from "../lib/agent-requests";
-import { damageWorked, saidBefore, worksAgain } from "../lib/damage-again";
+import { damageWorked, gaveLoads, saidBefore, worksAgain } from "../lib/damage-again";
 import type { RunRead } from "../lib/part-changes";
 import type { PartSetup, Plan } from "../lib/studio-api";
 
@@ -44,4 +44,12 @@ test("a run asked with no unit and no load is said as the last run was, its refe
   assert.deepEqual(saidBefore(last, setup, false), { reference, inches: true });
   assert.deepEqual(saidBefore(last, { ...setup, loads: [] }, false), { reference: null, inches: true });
   assert.deepEqual(saidBefore([], setup, true), { reference: null, inches: true });
+});
+
+test("an answer said before the part was opened again is known by its first line, in each of the words the page gives it", () => {
+  const text = (words: string) => [{ kind: "heading", text: "Done" }, { kind: "text", text: words }];
+  for (const words of ["With the damage the part carries 132,900 lbf (591 kN), 37.2 % of what it carries undamaged.", "The damage takes no load from the part: it carries 190.2 kN, as it does undamaged.",
+    "These loads break no fibres of the damaged part."]) assert.equal(gaveLoads(text(words)), true, words);
+  for (const words of ["Damage in W1: 4 in (101.6 mm) across, right through the wall. Work the load the part carries undamaged, with the damage, and with a step patch.", "The damaged part could not be worked."])
+    assert.equal(gaveLoads(text(words)), false, words);
 });

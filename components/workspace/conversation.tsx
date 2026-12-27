@@ -330,12 +330,16 @@ export function useKeptTalk<E extends PageEntry>(page: string, entries: E[], set
 }
 
 /** An entry this page shows in the words it had. */
-export function KeptEntryView({ kept }: { kept: KeptEntry }) {
+/** `note`: what the page says of it now, over the words it had. */
+export function KeptEntryView({ kept, note = null }: { kept: KeptEntry; note?: string | null }) {
   if (kept.role === "user") return <div className="chat-user" data-testid="chat-kept">{kept.said.map((b) => (b.kind === "row" ? b.cells.join(" ") : b.text)).join("\n")}</div>;
   return (
     <div className="chat-assistant" data-testid="chat-kept">
       <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-      <div><KeptWords said={kept.said} /></div>
+      <div>
+        {note && !kept.said.some((b) => b.kind !== "row" && b.text === note) ? <p className="chat-note" data-testid="chat-kept-note">{note}</p> : null}
+        <KeptWords said={kept.said} />
+      </div>
     </div>
   );
 }
