@@ -18,6 +18,13 @@ test("a load per width in any unit is written in one the engine has, by the unit
     assert.deepEqual(set(load), [value, unit], load);
   }
 });
+test("a unit in brackets, or written before the number, is the load's", () => {
+  for (const said of ["Set the load to 2 (kN/cm)", "Set the load to 2 [kN/cm]", "Set the load in kN/cm to 2", "Set the load (kN/cm) to 2"]) { const ask = readRepairAsk(said); assert.deepEqual(ask.route === "repair-change" && ask.change, { action: "set", quantity: "load", value: 200, unit: "N/mm" }, said); }
+  for (const said of ["Set the load to 2 (kN)", "Set the load (kN) to 2", "Set the load in kN to 2"]) { const ask = readRepairAsk(said); assert.ok(ask.route === "repair-change" && !ask.change && ask.asks, said); }
+  assert.equal(asked("3 (kN/cm)").heading, "No, by hand: past its elastic limit at 300 N/mm");
+  assert.equal(asked("a load in kN/cm of 3").heading, "No, by hand: past its elastic limit at 300 N/mm");
+  const inTension = readRepairAsk("Set the load in tension to 150 N/mm"); assert.ok(inTension.route !== "repair-change" || !inTension.change || (inTension.change as { value?: number }).value === 150);
+});
 test("a number whose unit is no load per width is asked about, never taken without it", () => {
   for (const load of ["2 kN", "2kN", "300 N", "50 lb", "3 kips", "2k", "50 kg", "50 kg/mm", "2 kN/m2", "2 kN/m²", "2 kN/cm²", "20 MPa", "2 kN per ply", "2 N/mm/mm", "2 mN/mm", "2 N·m", "2 stone per foot", "2 kN over 25 mm"]) {
     const ask = readRepairAsk(`Set the load to ${load}`), sweep = readRepairAsk(`sweep the step length from 5 to 20 mm at ${load}`), said = asked(load);

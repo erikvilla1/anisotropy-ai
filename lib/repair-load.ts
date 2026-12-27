@@ -19,10 +19,15 @@ const PER_WIDTH = new RegExp(String.raw`(?<![\w./])(${NUMBER_SOURCE})\s*-?\s*(?:
 
 const forceOf = (word: string) => FORCES.find(([name]) => name.test(word)), widthOf = (word: string) => WIDTHS.find(([name]) => name.test(word));
 
+/** A unit written in brackets after its number, "2 (kN/cm)", or before it, "the load in kN/cm to 2", "load (kN) = 2". */
+const IN_BRACKETS = new RegExp(String.raw`(?<![\w./])(${NUMBER_SOURCE})\s*[([]\s*((?:${FORCE}|k|kg|ppi|pli|plf|klf)(?![a-z])[^)\]\d]*[²³\d]?)\s*[)\]]`, "gi");
+const BEFORE = new RegExp(String.raw`\b(load(?:s|ing)?)\s*,?\s*(?:in\s+|[([]\s*)((?:${FORCE}|k|kg|ppi|pli|plf|klf)(?![a-z])(?:\s*\/\s*[a-z]+[²³\d]?|\s+(?:per|for\s+each|for\s+every)\s+[a-z]+)?)\s*[)\]]?\s*,?(\s*(?:to|=|:|of|is|at|as)?\s*)(${NUMBER_SOURCE})(?![\w.]|\s*(?:${FORCE}|k|kg|mm|cm|m|in)(?![a-z]))`, "gi");
+const besideNumber = (message: string): string => message.replace(IN_BRACKETS, "$1 $2").replace(BEFORE, "$1 $3$4 $2");
+
 /** The message with each load per width in a unit the engine has: "2 kN per metre" as "2 kN/m", "20 N/cm" as "2 N/mm". The number is the
  * person's wherever the unit only needs its engine's name. */
 export function loadsSpelled(message: string): string {
-  return message.replace(PER_WIDTH, (all: string, number: string, slashForce?: string, slashWidth?: string, powerForce?: string, powerWidth?: string, named?: string) => {
+  return besideNumber(message).replace(PER_WIDTH, (all: string, number: string, slashForce?: string, slashWidth?: string, powerForce?: string, powerWidth?: string, named?: string) => {
     const [f, w] = named ? NAMED_LOADS[named.toLowerCase()].split("/") : [slashForce ?? powerForce!, slashWidth ?? powerWidth!];
     const force = forceOf(f), width = widthOf(w), value = readNumber(number);
     if (!force || !width || !Number.isFinite(value)) return all;
