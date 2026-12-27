@@ -468,3 +468,11 @@ def test_a_load_shared_by_rows_is_not_one_bolts():
 def test_a_factor_of_safety_written_nu_is_no_poissons_ratio(words):
     direct = solved(BOND.format(ask=f"Give the margin of safety. {words}."), "bonded_joint", BONDED)
     assert "1.5" in refused(direct.reply([PEAK_ASK, {"quote": "Give the margin of safety", "rows": ["s1.limit_margin"]}]))
+
+
+def test_a_composites_net_section_asks_for_what_it_waits_for():
+    direct = Direct("Single shear, one row of 3 bolts of 6 mm across a 60 mm wide composite plate 3 mm thick, both plates alike. The joint carries 9 kN. Tensile strength 400 MPa. What is the net section margin?")
+    stated = [("shear", "single", None), ("rows.count", "1", None), ("rows.1.bolts", "3", None), ("bolt.diameter", "6", "mm"), ("members.all.thickness", "3", "mm"), ("members.all.material", "composite", None),
+              ("members.all.tension_strength", "400", "MPa"), ("layout.width", "60", "mm"), ("applied.force", "9", "kN")]
+    found = direct.solve("bolted_joint", [{"path": path, "value": value, "unit": unit} for path, value, unit in stated])
+    assert "rows" not in found and "stress concentration Kte" in found["needs"] and "bearing" not in found["needs"]

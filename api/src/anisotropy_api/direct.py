@@ -387,6 +387,8 @@ class Direct:
             except MissingValues:
                 if unclear:
                     raise MissingValues(f"The joint is not settled: {'; '.join(unclear)}", unclear) from None
+                if missing and all("Kte" in one for one in missing):  # a composite's tension across its holes, and not one bolt's strength, is what is waited for
+                    raise MissingValues(f"Tension across the holes of a composite plate needs {'; '.join(missing)}", missing) from None
                 raise
             call.asks, call.factor = asks_for(missing), None  # one bolt's loads have no factor in them, so it is still to be counted
             call.kept = [entry for entry in call.kept if entry["path"] != "safety.factor" and not entry["path"].startswith(("stiffness.", "concentration."))]  # nor any sharing or tension across the holes
