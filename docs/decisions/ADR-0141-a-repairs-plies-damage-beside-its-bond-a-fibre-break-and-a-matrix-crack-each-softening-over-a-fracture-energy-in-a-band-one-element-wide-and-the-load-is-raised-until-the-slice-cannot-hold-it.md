@@ -451,8 +451,18 @@ A report stored before has no `middle_break` and keeps only the place of its wor
 | [0/45/-45/0], strip | 3 | 944.1 | 928.5 | +1.7 % |
 | [45/0/0/-45], strip | 1 to 3 | 975.9 to 998.4 | 974.0 to 994.1 | +0.2 to +0.4 % |
 
-The largest is not known: thicker patches over wider holes have not been tried. Tests: `fea/tests/test_repair_plies.py`, `tests/repair.test.ts`, the question bank's page "repair-middle-break".
+The largest is not known: thicker patches over wider holes had not been tried when this was written (see the correction below). Tests: `fea/tests/test_repair_plies.py`, `tests/repair.test.ts`, the question bank's page "repair-middle-break".
 
 **Consequences.** The warning is taken off only with the correction. If a case reads more than about 6 % high, its words change.
 
-**How we will know it was wrong.** A repair that breaks over the middle of the hole reads more than about 6 % above its whole slice, or one that reads high has no warning.
+**Corrected, 2026-12-27 (the figure; the founder, told of it, chose "Keep the warning").** Thicker patches were tried, on a [0/45/-45/0/0/-45/45/0] panel laid twice, with 40 to 50 mm of overlap and the same comparison:
+
+| Patch | Hole, mm | Bond's fracture energies | Half | Whole | Half reads |
+| --- | --- | --- | --- | --- | --- |
+| [0/45/-45/90]s, strip | 4 | as above | 1,333.3 | 1,214.4 | +9.8 % |
+| [45/90/-45/0]s, round | 6 | as above | 1,377.9 | 1,344.1 | +2.5 % |
+| [45/0/0]s, round | 5 | 5 times as large | 1,943.5 | 1,932.3 | +0.6 % |
+
+So the words are now: "This load may be too high, by about 10 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, where this model gives a break more energy than it has." They say what was found and set no limit: three more patches are not a search, and a larger case may exist. Where the warning shows and every load stay as they were.
+
+**How we will know it was wrong.** A repair that breaks over the middle of the hole reads more than about 10 % above its whole slice (about 6 % until the correction above), or one that reads high has no warning.
