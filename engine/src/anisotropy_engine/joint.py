@@ -147,7 +147,7 @@ from .layup_text import layup_angles
 from .library import library_material
 from .repair.bent_lap import BentLap, bent_states, even_sheet, loads_reaching
 from .repair.combined_lap import CombinedLap, combined_lap, least
-from .another_material import left_behind
+from .another_material import left_behind, says_which
 from .repair.plate_failure import Strength, break_load, taken_load, unstated, whole_load
 from .repair.ply_failure import laminate_modulus, ply_limits, stack_strength
 from .repair.step_lap import (ADHEREND_SHARE, Adhesive, Step, StepLap, at_boundaries, boundary_equations, elastic_limit_load, elastic_range, long_overlap_strength,
@@ -1829,7 +1829,7 @@ def _left(out: dict, read: list) -> tuple[dict[str, object], dict[str, dict[str,
                            lacked=not {"modulus", "E1", "library"} & set(row))
         if another not in keys:
             continue
-        keys.remove(another)
+        keys = [key for key in keys if key != another and not (key == "name" and says_which(row[key]))]
         left |= {f"adherends.{side}.{key}": row[key] for key in keys}
         parts[side] = {f"adherends.{side}.{key}": row[key] for key in stays if key in row and key not in keys and key not in values and "modulus" not in values}
         for n, step in enumerate(out["steps"], 1):
@@ -1842,7 +1842,7 @@ def _left(out: dict, read: list) -> tuple[dict[str, object], dict[str, dict[str,
         keys = left_behind({**row, another: True}, values, set(values), (*_OF_THE_MATERIAL["adhesives"], another), stiffness=("shear_modulus", "tensile_modulus"), stays=("shear_modulus",), lacked=True)
         if another not in keys:
             continue
-        keys.remove(another)
+        keys = [key for key in keys if key != another and not (key == "name" and says_which(row[key]))]
         left |= {f"adhesives.{n}.{key}": row[key] for key in keys}
         parts[f"adhesive {n}"] = {} if "shear_modulus" in {*keys, *values} else {f"adhesives.{n}.shear_modulus": row["shear_modulus"]}
     return left, parts

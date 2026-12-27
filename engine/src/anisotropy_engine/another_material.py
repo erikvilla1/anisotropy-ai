@@ -21,6 +21,11 @@ def _made_of(name: object) -> str:
     return " ".join(word for word in str(name or "").lower().replace("aluminum", "aluminium").split() if word not in _WHICH_PART)
 
 
+def says_which(name: object) -> bool:
+    """Whether a name says only which part it is ("outer plates"), which it still is when its material is another."""
+    return not _made_of(name)
+
+
 def renamed(held: object, stated: object) -> bool:
     """Whether a name stated is another material's: any other than the one held, but for one that is a size and nothing else ("M10 bolts") or only
     says which part it is ("middle plate")."""

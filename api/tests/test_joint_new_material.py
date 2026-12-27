@@ -139,7 +139,7 @@ def test_another_grade_of_the_same_metal_is_another_material(sentence, of):
 
 
 @pytest.mark.parametrize("sentence", ["It is cured at 120 and sees 80 degrees C in service. What load does it fail at?", "What is the largest shear stress for 200 and 300 N/mm?",
-                                      "What load does it fail at if a technician leaves the overlap short?"])
+                                      "What load does it fail at if a technician leaves the overlap short?", "It sees 50 °C colder than the cure temperature. What load does it fail at?"])
 def test_a_temperature_two_loads_and_a_person_are_no_material(sentence):
     assert planned(sentence, answer(sentence)).ok
 

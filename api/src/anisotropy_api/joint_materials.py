@@ -27,7 +27,7 @@ overlap overlaps overlapped overlapping peel peels peeled peeling land lands led
 squeeze-out squeeze fillet fillets spew taper tapers tapered tapering scarf scarfed debond debonds debonded delaminate delamination creep creeps lag shear-lag volkersen hart-smith goland reissner
 cohesive interface interfacial doubler doublers skin skins flange flanges web webs fibre fibres fiber fibers crush crushes expand expands eccentric eccentricity void voids hardest
 pool pools pooled pooling laid lay lays laying layer layers stacked such die dies prep finish finishes gxy
-fly flies mesh meshes meshed remesh fem converge converged converges numerical numerically calculix tau_p gamma_p gamma_e g_xy nxy nx xt xc yt yc e1 e2 g12 g13 g23 nu12 t1 t2 ta tb ti to go gi ga eta lambda 2c c x g e l
+fly flies temperature temperatures hot hotter warm warmer cold colder meant mesh meshes meshed remesh fem converge converged converges numerical numerically calculix tau_p gamma_p gamma_e g_xy nxy nx xt xc yt yc e1 e2 g12 g13 g23 nu12 t1 t2 ta tb ti to go gi ga eta lambda 2c c x g e l
 """.split())
 _PHRASES = (re.compile(r"\[[^\]]*\]\s*\d*[sSTt]*(?!\w)"),  # a layup: `_layup_alone` reads it
             re.compile(r"(?<![\w.])\d*\.?\d+(?:e[+-]?\d+|\s*x\s*10\s*\^?\s*[-−]?\d+)", re.I),
