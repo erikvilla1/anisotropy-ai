@@ -1158,9 +1158,15 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
             "value": float(stress(edge["value"])), "element": edge["element"], "label": element_name(mesh.element_keys[edge["element"]]),
             "xy": length(edge["xy"]).tolist()}
     inside = reading["elements"] if reading else []
-    summary["ply_extremes"] = ply_extremes(stress_12, mises, np.asarray(inside if inside else range(ne), dtype=int), angles, shell,
-                                           lambda e: element_name(mesh.element_keys[e]), lambda e: length(centroids[e]).tolist(), stress)
+
+    def extremes_over(elements: Any) -> dict[str, Any]:
+        return ply_extremes(stress_12, mises, np.asarray(elements, dtype=int), angles, shell, lambda e: element_name(mesh.element_keys[e]),
+                            lambda e: length(centroids[e]).tolist(), stress)
+
+    summary["ply_extremes"] = extremes_over(inside if inside else range(ne))
     summary["ply_extremes"]["basis"] = "gauge" if inside else "whole"
+    if inside and summary["verdict"] is None:  # no criterion reports a failure outside the gauge section, so the higher stresses there are kept
+        summary["ply_extremes"]["whole"] = extremes_over(range(ne))["overall"]
     flexure = flexure_readings(deck, solution, stress_12, angles, units)
     if flexure is not None:  # a bending coupon's readings on its centre line (ADR-0089 amendment 10)
         summary["flexure"] = flexure
