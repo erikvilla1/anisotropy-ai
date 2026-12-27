@@ -70,14 +70,15 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-wide-hole", "repair-unbalanced", "repair-range", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-middle-whole", "repair-wide-hole", "repair-unbalanced", "repair-range", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its bond
  * cannot hold the load, on two meshes, ADR-0141, and "repair-settled" the same settled on three, ADR-0141 amendment 7, and
- * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a break over the middle of the hole, amendment 15, "repair-wide-hole" a hole so wide that the whole
+ * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a stored run's break over the middle of the hole, amendment 15, "repair-middle-whole" the same break in a run
+ * that carried the whole slice from it, amendment 16, "repair-wide-hole" a hole so wide that the whole
  * panel sets the load, amendment 13, "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12, and "repair-range" a patch on top whose adhesive's
  * fracture energy in shear is stated from a low to a high, amendment 14; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
@@ -340,10 +341,16 @@ function panelSets(held: RepairHeld): RepairHeld {
   const load = held.plies && { ...held.plies.load, why: "panel", panel: { load: held.plies.load.not_held as number, line: 45, width: 91 } };
   return { ...held, plies: held.plies && { ...held.plies, unsettled: undefined, load: load! }, pliesFiner: null };
 }
-/** The example's own answer as one that breaks over the middle of the hole (ADR-0141 amendment 15): the words are what is tried. */
+/** The example's own answer as a stored run that breaks over the middle of the hole (ADR-0141 amendment 15): the words are what is tried. */
 function breaksOverHole(held: RepairHeld): RepairHeld {
-  const load = held.plies && { ...held.plies.load, middle_break: true };
+  const load = held.plies && { ...held.plies.load, middle_break: true, whole_slice: undefined };
   return { ...held, plies: held.plies && { ...held.plies, load: load! }, pliesFiner: null };
+}
+/** The same break in a run that carried the whole slice from it (ADR-0141 amendment 16): its worst break is at the middle, and no warning is owed. */
+function wholeSlice(held: RepairHeld): RepairHeld {
+  const plies = held.plies!, row = plies.at_held.plies[0];
+  return { ...held, plies: { ...plies, load: { ...plies.load, middle_break: false, whole_slice: true }, at_held: { ...plies.at_held,
+    plies: [{ ...row, crack: "fibre_tension", worst: { ...row.worst, r: 0 } }] } }, pliesFiner: null };
 }
 /** The example as a laminate that is not balanced is answered (ADR-0141 amendment 12): the engine's words, which its own tests hold. */
 const A_BALANCED = { path: "laminate.layup", words: "a balanced laminate, with as many plies at each angle as at its opposite, since this run keeps the "
@@ -357,6 +364,7 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
   "repair-settled": repairHeld("example-answer", "example-solve", "example-bond", "example-plies", true),
   "repair-thin-bond": coarseForCrack(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-middle-break": breaksOverHole(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
+  "repair-middle-whole": wholeSlice(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-wide-hole": panelSets(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-unbalanced": unbalanced(repairHeld("example-answer")),
   "repair-range": repairHeld("external-range-answer", undefined, undefined, "external-range-plies", false, false),
