@@ -211,6 +211,7 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 **Not in it.** The coupon's, the wing's, the repair's and the joint's chats, which still join the next message to a question.
 
 **Evidence.** `tests/part-start.test.ts` and `tests/own-request.test.ts` on sentences written before the rules (`tests/fixtures/part-page/panel-in-words.json`, `open-question.json`). Of the 2,346 sentences of the question banks, the practice problems and the rewording bank one changes its page, "Draw a flat panel 200 mm by 50 mm with a 10 mm hole in the middle". Four scenarios of `tests/browser/part-start.spec.ts` and `part.spec.ts`, with replies recorded. No real model has read a damaged panel stated in one sentence from the start: UNVERIFIED.
+
 ## Amendment 7, 2026-12-27 (the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate; not yet confirmed by the founder)
 
 **Found.** An engineer's question, why a panel's first ply cracks earlier with its patch than without, was put to the solver. The effect is the model's own: where a step ends, the plies that stop there pass their load to the few left under it, and those stretch more. Its size was not. The first row of elements at a step's end was 0.4 mm for every repair, and it was checked on the adhesive's shear alone, whose peak it reads within a few percent. A ply's stress peaks in a shorter length than that. With the row shortened until nothing moved, twelve made-up repairs and two of a published panel's read, as the page printed them:

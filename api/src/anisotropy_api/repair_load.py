@@ -63,11 +63,14 @@ _ENDS = re.compile(
 _STUDY = (r"(?:of\s+)?(?:(?:the|these|those|this|that|our|my|your|a)\s+)?(?:(?:(?:(?:step|ply|overlap|bond\s*line|adhesive|patch|hole|damage|load)\s+)?(?:lengths?|thickness(?:es)?|sizes?|values?|diameters?|cases?|angles?)|(?:(?:test|design|stress|project|material|customer|client)\s+)?(?:runs?|times?|one|stud(?:y|ies)|sweeps?|solves?|checks?|designs?|iterations?|mesh(?:es)?|"
           r"variants?|options?|materials?|angles?|directions?|sections?|drawings?|spec(?:s|ification)?|reports?|standards?|plan|sheet|figure|table|notes?|manual|request|procedure|test|number|way|discussion|advice|email|astm|iso|din|sacma))\b|(?:unit\s+)?(?:of\s+)?width\b)")
 _THING = r"(?:ply|plies|layers?|laminas?|bolts?|fasteners?|rivets?|patch|sides?|faces?|steps?|ledges?|rows?)"
+# "150 N/mm, each ply": the words end there, or give only the ply's own thickness. "150 N/mm, each ply is 0.2 mm" starts the next item
+_EACH_THING = (r"\s*[,|]\s*(?:(?:for|in|on)\s+)?(?:each|every)\s+(?:(?:ply|plies|layers?|laminas?|bolts?|fasteners?|rivets?|patch|steps?|ledges?)(?=\s*(?:$|[.;)?!](?!\d)|\|(?!\s*\d)))"
+               r"|(?:ply|layer|lamina)(?=\s+of\s+[\d.]))")
 # "per ply", "for each bolt", "a ply", "of width per ply": a share of the load, so the number before it is not the whole load. A word that is neither a
 # part that carries load nor a study's is asked about.
 _SHARE = re.compile(
     r"(?:\s+(?:of\s+(?:(?:the|its|patch|panel|joint|laminate|repair)\s+)*(?:width|edge)|wide|of\s+run|run)\b)?"
-    rf"(?:\s*\(?\s*per\b(?!\s+{_STUDY})|\s*[,|]\s*per\b(?!\s+{_STUDY})(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|(?:\s+|\s*\(\s*)(?:(?:for|in|on)\s+(?:each|every)\b|(?:each|every)\b(?!\s+[^\s,;:?!.)|=]+(?:\s+[^\s,;:?!.)|=]+)?\s*(?:=|:|\s(?:is(?!\s+it\b)|are|has|have)\b)))(?!\s+(?:{_STUDY}|(?:side|end|edge|repair)\b))"
+    rf"(?:{_EACH_THING}|\s*\(?\s*per\b(?!\s+{_STUDY})|\s*[,|]\s*per\b(?!\s+{_STUDY})(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|(?:\s+|\s*\(\s*)(?:(?:for|in|on)\s+(?:each|every)\b|(?:each|every)\b(?!\s+[^\s,;:?!.)|=]+(?:\s+[^\s,;:?!.)|=]+)?\s*(?:=|:|\s(?:is(?!\s+it\b)|are|has|have)\b)))(?!\s+(?:{_STUDY}|(?:side|end|edge|repair)\b))"
     rf"|\s*,\s*(?:for|in|on)\s+(?:each|every)\b(?!\s+(?:{_STUDY}|(?:side|end|edge|repair)\b))(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|\s*[,(]?\s+an?\s+{_THING}\b(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))(?:\s+[^\s,;:?!.)|]+)?", re.I)
 _SHARED = re.compile(rf"\bloads?\s+(?:per|(?:for|in|on)\s+(?:each|every))\s+{_THING}\b[^\d.;]*$", re.I)  # "the load per ply is 50 N/mm"
 _UNLISTED = re.compile(r"(?:mt|te|tonf|cwt|kp|psf|ksf|atm|(?:metric|short|long|us)\s+ton\w*|#\S*|thousand|hundred|million)(?![a-z])(?!\s*(?:=|:|\d)|\s+(?:is|are|of)\b)", re.I)  # after a comma only a unit is looked for: "15, tonnes"
@@ -84,6 +87,16 @@ _LIST = re.compile(rf"(?:\s*(?:,\s*(?:and|or)?|to|and|or|through|-)\s*{_NUMBER.p
 _A_NAME = re.compile(r"\b(?:steps?|ledges?|ply|plies|layers?|cases?|fig(?:ure)?|tables?|problem|example|part|rows?|no|number)\.?\s*#?\s*$", re.I)  # "step 2" is no 2
 _A_COUNT = re.compile(r"\s*-?\s*(?:steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)\b", re.I)
 _LOAD_IN = re.compile(r"\bload(?:s|ing)?\b[^\d.;]{0,30}?(?:\bin\s+|[(\[]\s*)$", re.I)  # "the load in kN/cm is 2", "load (kN) = 2"
+# A unit in words of its own, "units: kN", "the unit of the load is kN/cm", and after it, "kN is the unit", ", kN total": the load is asked about (`_apart`),
+# where no other quantity stands between. The same rule is in lib/repair-load.ts (`unitApart`).
+_UNIT_IS = re.compile(r"""\b(?:load\s+)?units?(?:\s+(?:of|for)\s+(?:the\s+)?(?:load|force))?\b\s*(?:[:=|]|[-–]>?|→|(?:is|are|in|of|being)\b)?\s*(?:total\s+)?[(\['‘“"*]*""", re.I)
+_IS_UNIT = re.compile(r"(?:^|(?<=[\s(]))([^\s,;|()]+(?:\s+per\s+[a-z]+)?)\s+(?:(?:is|are|as|being)\s+(?:(?:the|its|my|our)\s+)?(?:load\s+)?units?\b|units?\b|(?:is|are)\s+meant\b|(?:(?:in\s+)?total|altogether|overall|in\s+all|all\s+told)\b(?=\s*(?:$|[.,;)|?!])))", re.I)
+_ONLY = re.compile(r"(?:[\s.,;:|()\[\]>→–-]|(?:and|with|in|the|its|where|all|measured|given|stated|expressed|are|is|my|our|it|load|force)\b)*", re.I)  # words that name no quantity
+_MARK = re.compile(r"[.,](?!\d)|[;:|()]")
+_LISTED = re.compile(r"\s*(?:[,;/&|·.-]|and\b)?\s*(?:and\s+)?(?:mm|cm|m|in(?!\s+(?:all|total))|inch(?:es)?|ft|feet|(?:milli|centi)?met(?:re|er)s?|s|ms|sec(?:onds?)?|[kmg]?pa|(?:mega|giga|kilo)?pascals?|[km]?si|psi|kg|g|tonnes?|t|[km]?n|newtons?)(?![\w/²³^]|\s*(?:=|:|\d))", re.I)  # "N, MPa, mm": another unit behind a force names a system of units
+_FOR_A_PART = re.compile(r"\s*(?:/\s*(?:mm|cm|m|in)\s*)?(?:/|per\b|for\s+each\b)\s*(?:ply|plies|layer|lamina|bolt|fastener|rivet|side|face|step|ledge|row)\b", re.I)  # "N/ply", "N/mm/ply"
+_HAS_UNIT = re.compile(r"""\s*-?\s*(?:(?:mm|cm|m|in|inch(?:es)?|ft|mils?|µm|um|s|kg|°\s*[cf]?|c|f|k|deg\w*|[kmg]?pa|[km]?si|psi|[km]?n|lbf?|kips?|steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)(?![a-z])|[%\"°])""", re.I)  # "12 mm", "8 plies": a number with a unit or a count of its own
+_A_PLACE = re.compile(r"\b(?:steps?|ledges?|ply|plies|layers?|cases?|fig(?:ure)?|tables?|problem|example|part|rows?|no|number|ref(?:erence)?|page|sheet|section|run)\.?\s*#?\s*$", re.I)  # "table 3", "step 12"
 _STOP = re.compile(r"(?<=[A-Za-z])\.(?=\s+(?!per\b|force\b|of\s+width\b)[^\d\s])")  # "150 N/mm. Each ply is": the stop ends the load; "lb. per in" and "fig. 2" have none
 _DOT = re.compile(r"(?<=[A-Za-z])\.(?=\s*(?:$|[/*·,;:)\]-])|\s)")
 
@@ -228,6 +241,35 @@ def _load_in(sentence: str) -> tuple[Line | str, str] | None:
     return None
 
 
+def _apart(value: Decimal, sentence: str) -> str | None:
+    """A unit in words of its own that may be the load's, as written: "units: kN". It is only ever asked about and sets nothing. None where it is N or N/mm,
+    where the sentence writes N/mm at all, where it names a system of units, and where another quantity stands with it."""
+    text = _clean(sentence)
+    if any((line := _line(found)) and _same(line, ("N", "mm")) for found in _LINE.finditer(text)):
+        return None
+    numbers = [*_NUMBER.finditer(text)]
+    ends = [(listed.end() if (listed := _LIST.match(text, m.end())) else m.end()) for m in numbers if (n := number_of(m.group())) is not None and abs(n) == abs(value)]
+    for match, at in [(m, m.end()) for m in _UNIT_IS.finditer(text)] + [(m, m.start(1)) for m in _IS_UNIT.finditer(text)]:
+        if match.re is _IS_UNIT and re.search(r"\d\s*-?\s*$", text[:at]):  # "2 kg in total"
+            continue
+        if not (found := _LINE.match(text, at)):
+            found = _FORCE_ALONE.match(text, at)
+            if not found or re.fullmatch(r"n|newtons?", found.group(), re.I):
+                continue
+            rest = text[found.end():]
+            if not _FOR_A_PART.match(rest) and (re.match(r"\s*(?:[=:/^²³]|\d)", rest) or (_LISTED.match(rest) and not re.fullmatch(r"kn|kilonewtons?|kips?", found.group(), re.I))):
+                continue  # "kN, mm" is a system too, and no N/mm
+        since = min((end for end in ends if end <= match.start()), default=0)
+        between = text[since:match.start()]
+        clause = between[max((m.end() for m in _MARK.finditer(between)), default=0):]
+        if not _ONLY.fullmatch(clause):  # "toughness units: lbf/in"
+            continue
+        if any(since <= m.start() < match.start() and not _HAS_UNIT.match(text, m.end()) and not _A_PLACE.search(text[:m.start()]) for m in numbers):
+            continue  # "peel strength 4, unit: N/cm"
+        return found.group()
+    return None
+
+
 WHOLE_FORCE = "“{said}” is a whole force, and the load here is a force for each unit of width"
 NO_LOAD = "“{said}” is not read as a load per unit of width"
 ASK_WHOLE = WHOLE_FORCE + ". What is it divided by the width it acts across, with its unit, such as 100 N/mm?"
@@ -256,6 +298,8 @@ def load_read(value: Decimal, unit: str | None, sentence: str) -> LoadRead:
                         (ASK_WHOLE if whole else ASK_LOAD).format(said=wrong.said), whole and not lines)  # a load written elsewhere is the plan's to take first
     if given is None:
         stated = _load_in(sentence)
+        if stated is None and (apart := _apart(value, sentence)):
+            return _refused(value, f"the sentence names {apart} apart from the load, and the step gives the load with no unit", f"Is the load {_said(value, apart)} or {_said(value, 'N/mm')}?", True)
         if stated is None:
             return LoadRead(value, None)
         if isinstance(stated[0], tuple):  # the number stands bare, and the sentence says what the load is in

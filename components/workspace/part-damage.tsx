@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { keepUnits } from "@/lib/number-format";
 import {
-  capital, damageAnswer, damageRows, ESTIMATE, handLine, lengthShown, limitWords, loadName, loadShown, nearLine, patchLine, readsHigh, runningShown, said, stateOf, STATE_WORDS, suggestedRows, upTo,
+  capital, damageAnswer, damageRows, ESTIMATE, handLine, lengthShown, loadName, loadShown, nearLine, patchLine, readsHigh, said, STATE_WORDS, stateOf, suggestedRows, upTo,
   type DamagedPart, type DamagedStateName, type DamagePatch, type DamageSaid,
 } from "@/lib/part-damage";
 import { readField, type PartField } from "@/lib/part-field";

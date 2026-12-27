@@ -5,10 +5,11 @@
 
 import type { ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
-import { shown, statedGroups, unitText, valueAt, type RepairReport, type RepairViews, type SliceReport } from "@/lib/repair";
+import { shown, statedGroups, unitText, valueAt, type RepairDescription, type RepairReport, type RepairViews, type SliceReport } from "@/lib/repair";
 import { sliceWords } from "@/lib/repair";
 import { fromSlice, repairAssumptions, repairCardWords, repairFigures, repairMethod, repairWorkingTable, sliceLines, type RepairCardAnswer, type RepairFigure, type RepairWorked, type SliceLines } from "@/lib/repair-card";
 import type { PlanAnswer } from "@/lib/plan-kinds";
+import { repairSolvedFor } from "@/lib/repair-other-case";
 import { keepUnits } from "@/lib/number-format";
 import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot, useWidth, type PlotSeries } from "./card-plot";
@@ -128,7 +129,7 @@ export function RepairAnswerCard({ worked, answers, prose, old, read, actions }:
   if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
   const table = repairWorkingTable(report), taken = repairAssumptions(worked);
   return (
-    <AnswerCard testId="repair-card" answers={said} method={repairMethod(answers[0]?.asks ?? "shear", worked)} figures={figures.map(draw)} old={old} actions={actions} folds={[
+    <AnswerCard testId="repair-card" answers={said} method={repairMethod(answers[0]?.asks ?? "shear", worked)} solvedFor={repairSolvedFor(worked.repair)} figures={figures.map(draw)} old={old} actions={actions} folds={[
       { title: "Values", testId: "repair-card-fold-values", body: <Values worked={worked} read={read} /> },
       ...(table ? [{ title: "Steps", testId: "repair-card-fold-steps", body: (
         <div className="ac-working">
@@ -145,11 +146,11 @@ export function RepairAnswerCard({ worked, answers, prose, old, read, actions }:
 
 /** The slice solved with finite elements, as an answer: what reaches its limit first, the shear and the peel along the bond beside the
  * hand calculation's shear. */
-export function SliceCard({ solve, worked, check, actions }: { solve: { report: SliceReport; headline: string }; worked: RepairWorked | null; check?: { words: string[]; holds: boolean | null; close?: boolean } | null; actions?: ReactNode }) {
+export function SliceCard({ solve, of, worked, check, actions }: { /** the repair the slice was solved for */ of?: RepairDescription | null; solve: { report: SliceReport; headline: string }; worked: RepairWorked | null; check?: { words: string[]; holds: boolean | null; close?: boolean } | null; actions?: ReactNode }) {
   const words = sliceWords(solve.report), stress = unitText(solve.report.units.stress);
   return (
     <AnswerCard testId="repair-slice-card" answers={[{ lead: (words.first || solve.headline).replace(/\.$/, ""), second: check?.words.join(" ") || words.shear, rest: [...(check?.words.length ? [words.shear] : []), words.peel, ...(solve.report.first_ply ? [words.ply] : [])].slice(0, 4) }]}
-      method="Finite element slice along the load · linear elastic" actions={actions}
+      method="Finite element slice along the load · linear elastic" solvedFor={of ? repairSolvedFor(of) : null} actions={actions}
       figures={worked ? <CardFigure title="Shear and peel in the bond" note={stress} wide><RepairBond worked={worked} slice={sliceLines(solve.report)} testId="repair-slice-plot" /></CardFigure> : null}
       folds={[{ title: "What this is not", body: <p>{words.limit} It is one slice along the load through the middle of the repair, not the whole panel.</p> }]} />
   );
