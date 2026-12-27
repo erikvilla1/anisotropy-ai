@@ -174,19 +174,19 @@ function cautions(report: BoltedReport, table: BoltedTable): string[] {
 const MARGIN = /\bmargins?\b/i, PICKS = /\b(?:which|where|what\s+fails)\b/i;
 const HOLDS = /^\s*(?:is|are|does|do|can|could|will|would)\b(?!.*\b(?:fail|break|too)\b).*\b(?:hold|carry|carries|take|stand|withstand|bear|ok(?:ay)?|all\s+right|safe|enough|strong|survive|sufficient|adequate|pass)\b/i;
 const BREAKS = /^\s*(?:is|are|does|do|will|would)\b.*\b(?:fail|break|overloaded)\b/i;
-/** The failure's words with a yes or a no, or the margin, in front where that is what was asked. */
+/** Beside every margin that is met: a factor of safety is not read yet, so a load that is carried is never a plain yes. */
+const NO_FACTOR = "No factor of safety is counted beyond that load, so hold the margin against the one you need.";
+/** The failure's words with a no, or the margin, in front where that is what was asked. */
 function failureAsked(said: BoltedSaid, report: BoltedReport, question: string): BoltedSaid {
   const { failure, at } = report;
   if (!failure || at?.what !== "applied" || typeof failure.margin !== "number") return said;
-  const unit = unitOf(report), load = loadSaid(report), margin = shown(failure.margin, 3), rest = [`${said.lead}.`, ...said.rest];
+  const unit = unitOf(report), load = loadSaid(report), margin = shown(failure.margin, 3), rest = [`${said.lead}.`, ...said.rest.filter((line) => line !== NO_FACTOR)], holds = failure.margin >= 0, told = holds ? [NO_FACTOR] : [];
   if (report.at_most && failure.margin >= 0 && (HOLDS.test(question) || BREAKS.test(question) || MARGIN.test(question) && !PICKS.test(question)))
-    return MARGIN.test(question) && !HOLDS.test(question) ? { lead: `The margin of safety is at most ${margin} at your ${load}`, second: said.second, rest: rest.filter((line) => !line.startsWith("At your ")) }
-      : { lead: `What is checked carries your ${load}, but not everything is checked`, second: said.second, rest: [`The margin of safety is at most ${margin}.`, ...rest.filter((line) => !line.startsWith("At your "))] };
-  if (HOLDS.test(question) || BREAKS.test(question)) {
-    const holds = failure.margin >= 0, yes = holds === HOLDS.test(question);
-    return { lead: `${yes ? "Yes" : "No"}, it ${holds ? "carries" : "fails before"} your ${load}`, second: `The margin of safety is ${margin}.`, rest };
-  }
-  return MARGIN.test(question) && !PICKS.test(question) ? { lead: `The margin of safety is ${margin} at your ${load}`, second: null, rest } : said;
+    return MARGIN.test(question) && !HOLDS.test(question) ? { lead: `The margin of safety is at most ${margin} at your ${load}`, second: said.second, rest: [...told, ...rest.filter((line) => !line.startsWith("At your "))] }
+      : { lead: `What is checked carries your ${load}, but not everything is checked`, second: said.second, rest: [`The margin of safety is at most ${margin}.`, ...told, ...rest.filter((line) => !line.startsWith("At your "))] };
+  if (HOLDS.test(question) || BREAKS.test(question))
+    return holds ? { lead: `It carries your ${load} with a margin of safety of ${margin}`, second: NO_FACTOR, rest } : { lead: `${HOLDS.test(question) ? "No" : "Yes"}, it fails before your ${load}`, second: `The margin of safety is ${margin}.`, rest };
+  return MARGIN.test(question) && !PICKS.test(question) ? { lead: `The margin of safety is ${margin} at your ${load}`, second: told[0] ?? null, rest } : said;
 }
 
 function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
@@ -201,7 +201,7 @@ function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
       ? `At your ${loadSaid(report)} the margin of safety is ${report.at_most && failure.margin >= 0 ? "at most " : ""}${shown(failure.margin, 3)}${failure.margin < 0 ? ", so it fails" : ""}.`
       : typeof failure.force === "number" ? `That is ${shown(failure.force)} ${unit.force} over its whole width.`
       : report.patch?.of_whole_skin ? `That is ${percent(report.patch.of_whole_skin)} of what the skin carries with no hole in it.` : null;
-  const open = report.at_most ? `It may fail at less: ${openWords(report)}.` : null, beside = [second, half].filter((line) => line !== null);
+  const open = report.at_most ? `It may fail at less: ${openWords(report)}.` : null, beside = [second, at?.what === "applied" && failure.margin! >= 0 ? NO_FACTOR : null, half].filter((line) => line !== null);
   return {
     lead: `${what} fails at ${report.at_most ? "no more than " : ""}${shown(failure.load)} ${unit.load}${onHalf(report)}, by ${twin ? failure.words.replace(report.names[failure.member!], "either plate") : `${failure.words}${atRow(failure, report)}`}`,
     second: open ?? beside[0] ?? null,

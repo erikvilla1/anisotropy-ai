@@ -317,9 +317,16 @@ test("the question's own words choose the stress that leads, and a yes or a no c
   assert.match(of("What is the shear stress in the bolts?").lead, /^The shear stress in each bolt is [\d.]+ MPa$/);
   assert.match(of("What are the stresses?").lead, /^The largest stress at a hole is /);
   const loaded = { ...report, at: { load: 100, what: "applied" as const }, failure: { ...report.failure!, margin: 0.4 } }, said = (question: string, margin = 0.4) => boltedSaid("failure", { ...loaded, failure: { ...loaded.failure, margin } }, ROW.bolted, question).lead;
-  assert.equal(said("Can it carry this load?"), "Yes, it carries your 100 N/mm");
+  // a factor of safety in the message is not read yet, so a load that is carried is no plain yes, and every margin that is met says what is not counted
+  const without = "No factor of safety is counted beyond that load, so hold the margin against the one you need.";
+  assert.equal(said("Can it carry this load?"), "It carries your 100 N/mm with a margin of safety of 0.4");
+  for (const question of ["Can it carry this load?", "Does it fail at this load?", "What is the margin of safety?", ""]) for (const asks of ["failure", "whole"] as const) for (const at_most of [false, true]) {
+    const at = (margin: number) => { const a = boltedSaid(asks, { ...loaded, at_most, failure: { ...loaded.failure, margin } }, ROW.bolted, question); return [a.lead, a.second, ...a.rest]; };
+    assert.equal(at(0.4).filter((line) => line === without).length, 1, `${question} ${asks} ${at_most}`);
+    assert.ok(!at(-0.2).includes(without) && !at(0.4).some((line) => /^(?:Yes|No), it carries/.test(line ?? "")));
+  }
   assert.equal(said("Can it carry this load?", -0.2), "No, it fails before your 100 N/mm");
-  assert.equal(said("Does it fail at this load?"), "No, it carries your 100 N/mm");
+  assert.equal(said("Does it fail at this load?"), "It carries your 100 N/mm with a margin of safety of 0.4");
   assert.equal(said("Does it fail at this load?", -0.2), "Yes, it fails before your 100 N/mm");
   assert.match(said("Which hole is critical and what is its margin?"), /^The joint fails at /);
 });
