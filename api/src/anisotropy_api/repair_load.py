@@ -56,7 +56,7 @@ _JOINING = (r"and|or(?!\s+(?:so|more|less)\s+(?:k?n|k?lbf?s?|kips?|kgf?|k|t|tons
             "units?|longitudinal|one|other|same|did|am|right|correct|maybe|tomorrow|re-?run|re-?solve|redo|get|have|need|plot|preview|put|report|start|such|update|want|whatever|who|why|yes|explain|asap|cheers|mate|ta|ty|sir|thickness|temperature|adhesive|laminate|patch|modulus|width|bondline|overlap|damage|hole|skin"
             r"|design|ultimate|limit|nominal|peak|uniaxial|biaxial|far|away|near|between|due|next|first|just|like|since|unless|except|into|onto|throughout|overall|everywhere|constant|uniform|rather|not|per|taken|given|[a-z]{2,}(?:ing|ly)|(?!hundred)[a-z]{3,}ed")
 _ENDS = re.compile(
-    rf"\s*$|\s*[.,;:?!)\]”’|…](?!\d)|\s+(?:[-–—&+→•=<>]|--|=>)\s(?!\s*(?:{_FORCE}|kg|k|t)\b)|\s*\(\s*[\d~≈=]"
+    rf"\s*$|\s*[.,;:?!)\]”’|…](?!\d)|\s+(?:[-–—&+→•=<>]|--|=>)\s(?!\s*(?:{_FORCE}|kg|k|t)\b(?!\s*(?:=|:|\d)))|\s*\(\s*(?:[\d~≈=]|[a-z]\w*\s*[=:])"
     rf"|(?:\s+|\s*\(\s*)(?:(?:{_JOINING})(?![\w/·*^-])|(?:over|across|by)\b(?!\s+(?:an?\s+)?[\d.])"
     r"|(?:in|of)\s+(?:loads?|loading|tension|compression|pull|shear|bending|the|this|that|its|my|our|both|one|order|which|case|line|place|steps?|total)\b)", re.I)
 # What a study runs over ("each step length", "every time") and a source ("per the drawing"): no share of the load
@@ -67,14 +67,15 @@ _THING = r"(?:ply|plies|layers?|laminas?|bolts?|fasteners?|rivets?|patch|sides?|
 # part that carries load nor a study's is asked about.
 _SHARE = re.compile(
     r"(?:\s+(?:of\s+(?:(?:the|its|patch|panel|joint|laminate|repair)\s+)*(?:width|edge)|wide|of\s+run|run)\b)?"
-    rf"(?:\s*[,(|]?\s*per\b(?!\s+{_STUDY})|(?:\s+|\s*\(\s*)(?:(?:for|in|on)\s+)?(?:each|every)\b(?!\s+(?:{_STUDY}|(?:side|end|edge|repair)\b))"
-    rf"|\s*,\s*(?:for|in|on)\s+(?:each|every)\b(?!\s+(?:{_STUDY}|(?:side|end|edge|repair)\b))|\s*[,(]?\s+an?\s+{_THING}\b)(?:\s+[^\s,;:?!.)|]+)?", re.I)
+    rf"(?:\s*\(?\s*per\b(?!\s+{_STUDY})|\s*[,|]\s*per\b(?!\s+{_STUDY})(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|(?:\s+|\s*\(\s*)(?:(?:for|in|on)\s+(?:each|every)\b|(?:each|every)\b(?!\s+[^\s,;:?!.)|=]+(?:\s+[^\s,;:?!.)|=]+)?\s*(?:=|:|\s(?:is(?!\s+it\b)|are|has|have)\b)))(?!\s+(?:{_STUDY}|(?:side|end|edge|repair)\b))"
+    rf"|\s*,\s*(?:for|in|on)\s+(?:each|every)\b(?!\s+(?:{_STUDY}|(?:side|end|edge|repair)\b))(?=\s+[^\s,;:?!.)|=]+(?![^\s,;:?!.)|=])(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))|\s*[,(]?\s+an?\s+{_THING}\b(?!\s*(?:=|:|\d)|\s+(?:of|is|are|has|have|with)\b))(?:\s+[^\s,;:?!.)|]+)?", re.I)
 _SHARED = re.compile(rf"\bloads?\s+(?:per|(?:for|in|on)\s+(?:each|every))\s+{_THING}\b[^\d.;]*$", re.I)  # "the load per ply is 50 N/mm"
-_UNLISTED = re.compile(r"(?:t|mt|te|tonf|cwt|kp|psf|ksf|atm|(?:metric|short|long|us)\s+ton\w*|#\S*|thousand|hundred|million)(?![a-z])", re.I)  # after a comma only a unit is looked for: "15, tonnes"
+_UNLISTED = re.compile(r"(?:mt|te|tonf|cwt|kp|psf|ksf|atm|(?:metric|short|long|us)\s+ton\w*|#\S*|thousand|hundred|million)(?![a-z])(?!\s*(?:=|:|\d)|\s+(?:is|are|of)\b)", re.I)  # after a comma only a unit is looked for: "15, tonnes"
 _TIMES = re.compile(r"\s*(?:\*{1,2}|×|·)\s*(?:[\d.(]|(?:mm|cm|m|in|ft)\b)[^\s,;:?!]*|\s*(?:x|times|multiplied\s+by)\s*[\d.]+", re.I)  # "3 kN/cm x 25 mm", "2 kN/m**2": more than the load stands there
 _CELL = re.compile(r"\s*\|\s*")  # a table's next cell, or the next line, holds the unit: "| Load | 150 | N/mm |"
-_BREAK = re.compile(r"[ ]*[\n\r\t]\s*(?!\s|per\b|/)")  # the end of a line or a tab ends a number, as a stop does
-_A_UNIT = re.compile(rf"(?:{_FORCE}|kg|k?gf?|tons?|tonnes?|[kmg]?pa|[kmg]?si|bar|mm|cm|%|°\S*)(?![a-z])", re.I)
+_BREAK = re.compile(r"[ ]*[\n\r\t]\s*(?!\s|[Pp]er\b(?!\s+\w+\s*[:=\d])|/)")  # the end of a line or a tab ends a number, as a stop does
+_A_UNIT = re.compile(  # a word after a comma or on the next line is the unit only where no value of its own follows, and a single letter only where it ends there
+    rf"(?:(?!\w\b)(?:{_FORCE}|kg|kgf|tons?|tonnes?|[kmg]?pa|[kmg]?si|bar|mm|cm)(?![a-z])(?!\s*(?:=|:|\d)|\s+(?:is|are|of)\b)|(?:[nkgt]|%|°\S*)(?=\s*(?:[.,;)|?!]|$)))", re.I)
 _APART = re.compile(r"\s*[,(]?\s*(?:(?:measured|given|stated|expressed|written|all|both)\s+)?in\s+|\s*,\s*", re.I)  # "2, in kN", "200 measured in N/mm"
 _FACTOR = re.compile(r"\b(?:factors?(?:\s+of\s+safety)?|ratio|fos|sf|margin)\s*(?:of|is|=|:|at)?\s*$", re.I)  # "a factor of 1.5" writes no load
 _LOADED = re.compile(  # "the load is 50 MPa", never "the step length is 10 mm"
@@ -83,6 +84,7 @@ _LIST = re.compile(rf"(?:\s*(?:,\s*(?:and|or)?|to|and|or|through|-)\s*{_NUMBER.p
 _A_NAME = re.compile(r"\b(?:steps?|ledges?|ply|plies|layers?|cases?|fig(?:ure)?|tables?|problem|example|part|rows?|no|number)\.?\s*#?\s*$", re.I)  # "step 2" is no 2
 _A_COUNT = re.compile(r"\s*-?\s*(?:steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)\b", re.I)
 _LOAD_IN = re.compile(r"\bload(?:s|ing)?\b[^\d.;]{0,30}?(?:\bin\s+|[(\[]\s*)$", re.I)  # "the load in kN/cm is 2", "load (kN) = 2"
+_STOP = re.compile(r"(?<=[A-Za-z])\.(?=\s+(?!per\b|force\b|of\s+width\b)[^\d\s])")  # "150 N/mm. Each ply is": the stop ends the load; "lb. per in" and "fig. 2" have none
 _DOT = re.compile(r"(?<=[A-Za-z])\.(?=\s*(?:$|[/*·,;:)\]-])|\s)")
 
 
@@ -120,7 +122,7 @@ def _clean(text: str) -> str:
     text = _BREAK.sub(" | ", text.strip())
     text = re.sub(r"(/\s*(?:mm|cm|m|in|inch|ft))\s*/\s*unit\s+width\b", r"\1", text, flags=re.I)
     text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", re.sub(r"[−–]", "-", text))
-    return _DOT.sub("", re.sub(r"\s+", " ", text)).strip()
+    return _DOT.sub("", _STOP.sub(" ;", re.sub(r"\s+", " ", text))).strip()
 
 
 def _line(found: re.Match[str]) -> Line | None:
@@ -190,10 +192,12 @@ def places(value: Decimal, sentence: str) -> list[Place]:
         unit, end = _at(text, start)
         if unit in (None, "unknown") and (away := _APART.match(text, start) or _CELL.match(text, start)):
             beyond, after = _at(text, away.end())
-            if away.group().strip() in ("|", ",") and beyond in ("other", "unknown"):  # the next words are the unit only where they are one
+            if away.group().strip() in ("|", ",") and beyond in ("other", "unknown", "force"):  # the next words are the unit only where they are one
                 rest = text[away.end():]
-                cell = "|" in away.group() and re.match(r"[^\s|]{1,3}\s*(?:\||$)", rest)  # "| 15 | t |"
-                beyond = "other" if _A_UNIT.match(rest) or _UNLISTED.match(rest) or cell else "unknown"
+                bar = "|" in away.group()
+                cell = bar and re.match(r"[^\s|]{1,3}\s*(?:\|(?!\s*\d)|$)", rest)  # "| 15 | t |"
+                known = (_A_UNIT.match(rest) and not (bar and re.match(r"\w\b", rest))) or cell
+                beyond = beyond if beyond == "force" and known else "other" if known or _UNLISTED.match(rest) else "unknown"
             if beyond not in (None, "unknown"):
                 unit, end, apart = beyond, after, True
         if unit in (None, "unknown") and (listed := _LIST.match(text, start)):

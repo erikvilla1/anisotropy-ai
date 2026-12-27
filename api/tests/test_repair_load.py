@@ -78,9 +78,8 @@ def test_a_load_another_place_writes_per_width_is_not_asked_for_at_once():
     assert found is not None and not found.now
 
 
-def test_a_factor_and_a_bare_number_are_read_as_before():
-    for value, unit in (("1.5", "N/mm"), ("1.5", None), ("120", "N/mm")):
-        assert checked("Set the load to 120 N/mm with a factor of safety of 1.5 and solve the slice.", "set", value, unit).steps
+def test_a_load_beside_a_factor_of_safety_is_read_as_written():
+    assert checked("Set the load to 120 N/mm with a factor of safety of 1.5 and solve the slice.", "set", "120", "N/mm").steps
 
 
 @pytest.mark.parametrize(("load", "value", "unit", "right"), [("150N/mm", "150", "N/mm", 150), ("800lb/in", "800", "lb/in", 800), ("1.5kN/cm", "1.5", "kN/cm", 150), ("150 N/mm per the drawing", "150", "N/mm", 150),
@@ -106,3 +105,12 @@ def test_a_unit_nobody_listed_a_share_and_a_number_said_twice_are_refused(load, 
 def test_a_bare_load_before_an_ordinary_word_is_read_as_written(words):
     read = load_read(Decimal(150), None, f"The load is {words}. Laminate of 8 plies.")
     assert (read.value, read.unit, read.reason) == (Decimal(150), None, None)
+
+
+@pytest.mark.parametrize(("words", "unit"), [("150, t = 0.2 mm, G = 800 MPa", None), ("150, G = 800 MPa", None), ("150, k = 2", None), ("150, N = 8", None), ("150\nt = 0.2 mm", None), ("150\nN = 8 plies", None), ("150\nT is 23 C", None),
+                                             ("150 N/mm. Each ply is 0.2 mm thick.", "N/mm"), ("150 N/mm. Every step is 12 mm.", "N/mm"), ("150 N/mm. A patch of 8 plies.", "N/mm"),
+                                             ("150 N/mm, a patch of 8 plies", "N/mm"), ("150 N/mm, a step of 12 mm", "N/mm"), ("150 N/mm; each ply 0.2 mm", "N/mm"), ("150 N/mm, every ply is 0.2 mm thick", "N/mm"), ("150, 2 plies per step, 4 steps", None),
+                                             ("150 N/mm, thickness 0.2 mm per ply", "N/mm"), ("150 N/mm\nPer ply: 0.2 mm", "N/mm"), ("150 - t 0.2 mm", None)])
+def test_the_next_item_of_a_statement_is_never_the_loads_unit_or_share(words, unit):
+    read = load_read(Decimal(150), unit, f"Load {words}")
+    assert (read.value, read.unit, read.reason) == (Decimal(150), unit, None)

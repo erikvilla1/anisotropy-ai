@@ -469,7 +469,7 @@ const whole = (said: string) => { const plain = said.replace(/ \| /g, " ").trim(
  * load; null where it is a load per width, or where nothing but the end of a number stands behind it. */
 function unitLost(message: string, { value, unit }: { value: number; unit?: string }): string | null {
   // a line's end or a tab ends a number, as a table's bar does; a unit may still stand in the next cell
-  const text = message.trim().replace(/[ ]*[\n\r\t]\s*(?!\s|per\b|\/)/g, " | ").replace(/\s+/g, " "), low = text.toLowerCase();
+  const text = message.trim().replace(/[ ]*[\n\r\t]\s*(?!\s|per\b(?!\s+\w+\s*[:=\d])|\/)/g, " | ").replace(/\s+/g, " "), low = text.toLowerCase();
   if (low.length !== text.length) return null;
   let unknown: string | null = null, bare = false; // a number with a word nobody listed behind it, and the same number finished elsewhere
   for (const v of written(low)) {
