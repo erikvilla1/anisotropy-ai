@@ -27,11 +27,12 @@
   "unread": [
    {
     "quote": "Use a second factor of safety of 1.5 for heat",
-    "reason": "factor_again",
-    "over": {
-     "held": 1.5,
-     "said": 1.5,
-     "both": false
+    "reason": "factor_stated",
+    "factor": {
+     "value": 1.5,
+     "at": [],
+     "compared": false,
+     "already": false
     }
    }
   ],
@@ -77,11 +78,12 @@
    "unread": [
     {
      "quote": "Use a second factor of safety of 1.5 for heat",
-     "reason": "factor_again",
-     "over": {
-      "held": 1.5,
-      "said": 1.5,
-      "both": false
+     "reason": "factor_stated",
+     "factor": {
+      "value": 1.5,
+      "at": [],
+      "compared": false,
+      "already": false
      }
     }
    ],

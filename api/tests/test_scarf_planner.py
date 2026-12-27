@@ -321,6 +321,16 @@ def a_plan(client, ask: str, table: dict | None = None) -> dict:
     return asked.json()
 
 
+def factors_said(body: dict) -> list[tuple]:
+    """Every factor of safety the answer says the message states: the words, the number and the scarf's values it is in."""
+    return [(part["quote"], part["factor"]["value"], part["factor"]["at"]) for part in body["unread"] if part["reason"] == "factor_stated"]
+
+
+# What the four messages that state one say, written from the messages and not from an answer: a message whose factor is not listed looks to the page like one that states none.
+FACTOR_SAID = {"factor": ("What is the largest load it can carry with a factor of safety of 2", 2), "factor-held": ("The factor of safety is 2", 2),
+               "factor-length": ("with a factor of safety of 1.5", 1.5), "factor-compare": ("with a factor of safety of 2", 2)}
+
+
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("slope", SLOPE_PLAN, SLOPE_ASK), ("length", LENGTH_PLAN, LENGTH_ASK), ("plates", PLATE_PLAN, PLATE_ASK), ("compare", COMPARE_PLAN, COMPARE_ASK),
                                             ("missing", without(SLOPE_PLAN, "scarf.slope", "adhesive.thickness"), SLOPE_ASK),
@@ -341,6 +351,7 @@ def test_a_scarf_is_planned_approved_and_worked(joints_api, monkeypatch, name, r
     assert done.status_code == 200, done.text
     approved = done.json()
     contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
+    assert factors_said(body) == ([(FACTOR_SAID[name][0], FACTOR_SAID[name][1], ["safety.factor"])] if name in FACTOR_SAID else [])
     assert approved["plan"]["state"] == "done" and {s["state"] for s in approved["plan"]["steps"]} == {"done"}
     if name == "missing":
         assert approved["report"] is None and approved["question"].endswith("?") and approved["scarf"]["laminate"]["E1"] == 150000
@@ -368,31 +379,33 @@ def test_a_lowered_strength_left_out_is_said_with_the_value_it_needs_on_the_firs
         assert done.status_code == 200, done.text
         approved = done.json()
         contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
-        assert [(part["reason"], part.get("needs")) for part in body["unread"]] == ([("not_used", {"laminate.tension_strength": [400]})] if name == "left-out" else [])
+        assert [(part["reason"], part.get("needs")) for part in body["unread"]] == ([("not_used", {"laminate.tension_strength": [400]})] if name == "left-out" else [("factor_stated", None)])
+        assert factors_said(body) == ([] if name == "left-out" else [("Now with a factor of safety of 1.5", 1.5, ["safety.factor"])])
         table = approved["scarf"]
         loads.append((approved["report"]["strength"]["load"], approved["report"]["strength"].get("allows")))
     assert loads[0][0] == pytest.approx(1500) and loads[1] == (pytest.approx(1500), pytest.approx(1000)), "the factor alone: with the lowered strength 1200 and 800"
 
 
 @needs_test_database
-def test_a_second_factor_of_safety_is_counted_alone_and_said_so_and_both_as_one_factor_lower_the_load(joints_api, monkeypatch):  # noqa: F811
-    """The page's browser test plays these three: 1.5, then a second 1.5, which counts once and is said, then both given as 2.25."""
+def test_every_factor_of_safety_stated_is_listed_with_the_value_it_is_in_a_second_left_out_is_in_none_and_both_as_one_factor_lower_the_load(joints_api, monkeypatch):  # noqa: F811
+    """The page's browser test plays these three: 1.5, then a second 1.5 that the plan leaves out, listed as in no value though the scarf already holds the same number, then both as 2.25 in the words of the page's button."""
     load, alike = "What is the largest load it can carry?", ALIKE.replace("10 to 1", "20 to 1")
     asks = step("answer", load, question=load, asks="strength")
     scarf = [said(v["path"], "20") if v["path"] == "scarf.slope" else v for v in ALIKE_VALUES]
     first = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 20 to 1", [*scarf, said("safety.factor", "1.5")], True), asks)
     client, table, loads = joints_api.client, {}, []
-    for name, raw, ask, over in (
-            ("over-first", first, f"{alike} The factor of safety is 1.5. {load}", None),
-            ("over-again", plan(asks), f"Use a second factor of safety of 1.5 for heat. {load}", {"held": 1.5, "said": 1.5, "both": False}),
-            ("over-both", plan(step("describe", "Use a factor of safety of 2.25", [said("safety.factor", "2.25")], False), asks), f"Use a factor of safety of 2.25. {load}", {"held": 1.5, "said": 2.25, "both": False})):
+    second, both = "Use a second factor of safety of 1.5 for heat", "Use a factor of safety of 2.25 for all of them"
+    for name, raw, ask, listed in (
+            ("over-first", first, f"{alike} The factor of safety is 1.5. {load}", ("The factor of safety is 1.5", 1.5, ["safety.factor"])),
+            ("over-again", plan(asks), f"{second}. {load}", (second, 1.5, [])),
+            ("over-both", plan(step("describe", both, [said("safety.factor", "2.25")], False)), both, (both, 2.25, ["safety.factor"]))):
         scripted(monkeypatch, raw)
         body = a_plan(client, ask, table)
         done = client.post(f"{SCARF_PLANS}/{body['id']}/approve", json={"scarf": table, "base": body["base"]})
         assert done.status_code == 200, done.text
         approved = done.json()
         contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
-        assert [(part["reason"], part.get("over")) for part in body["unread"]] == ([("factor_again", over)] if over else [])
+        assert factors_said(body) == [listed] and len(body["unread"]) == 1
         table = approved["scarf"]
         loads.append(approved["report"]["strength"]["allows"])
     assert loads == [pytest.approx(1000), pytest.approx(1000), pytest.approx(1500 / 2.25)]

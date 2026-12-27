@@ -108,7 +108,20 @@
   ],
   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
   "question": null,
-  "unread": [],
+  "unread": [
+   {
+    "quote": "with a factor of safety of 2",
+    "reason": "factor_stated",
+    "factor": {
+     "value": 2.0,
+     "at": [
+      "safety.factor"
+     ],
+     "compared": false,
+     "already": false
+    }
+   }
+  ],
   "reason": null,
   "writer": "anthropic",
   "model": "claude-opus-5-5",
@@ -232,7 +245,20 @@
    ],
    "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
    "question": null,
-   "unread": [],
+   "unread": [
+    {
+     "quote": "with a factor of safety of 2",
+     "reason": "factor_stated",
+     "factor": {
+      "value": 2.0,
+      "at": [
+       "safety.factor"
+      ],
+      "compared": false,
+      "already": false
+     }
+    }
+   ],
    "reason": null,
    "writer": "anthropic",
    "model": "claude-opus-5-5",

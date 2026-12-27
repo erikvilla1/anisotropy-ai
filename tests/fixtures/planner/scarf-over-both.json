@@ -3,7 +3,7 @@
   "id": "5d1f2c3a-7777-4888-9999-000000000001",
   "kind": "scarf",
   "project": null,
-  "ask": "Use a factor of safety of 2.25. What is the largest load it can carry?",
+  "ask": "Use a factor of safety of 2.25 for all of them",
   "state": "proposed",
   "steps": [
    {
@@ -11,7 +11,7 @@
     "role": "Setup",
     "tool": "describe",
     "line": "Change the scarf: a factor of safety of 2.25 on the load",
-    "quote": "Use a factor of safety of 2.25",
+    "quote": "Use a factor of safety of 2.25 for all of them",
     "regions": [],
     "change": {
      "action": "describe",
@@ -27,20 +27,6 @@
     "question": null,
     "state": "planned",
     "note": null
-   },
-   {
-    "n": 2,
-    "role": "Report",
-    "tool": "answer",
-    "line": "Answer: what is the largest load it can carry? (read as: the load it carries, and what fails first)",
-    "quote": "What is the largest load it can carry?",
-    "regions": [],
-    "change": {
-     "asks": "strength"
-    },
-    "question": "What is the largest load it can carry?",
-    "state": "planned",
-    "note": null
    }
   ],
   "done": [
@@ -50,12 +36,15 @@
   "question": null,
   "unread": [
    {
-    "quote": "Use a factor of safety of 2.25",
-    "reason": "factor_again",
-    "over": {
-     "held": 1.5,
-     "said": 2.25,
-     "both": false
+    "quote": "Use a factor of safety of 2.25 for all of them",
+    "reason": "factor_stated",
+    "factor": {
+     "value": 2.25,
+     "at": [
+      "safety.factor"
+     ],
+     "compared": false,
+     "already": false
     }
    }
   ],
@@ -77,7 +66,7 @@
    "id": "5d1f2c3a-7777-4888-9999-000000000001",
    "kind": "scarf",
    "project": null,
-   "ask": "Use a factor of safety of 2.25. What is the largest load it can carry?",
+   "ask": "Use a factor of safety of 2.25 for all of them",
    "state": "done",
    "steps": [
     {
@@ -85,7 +74,7 @@
      "role": "Setup",
      "tool": "describe",
      "line": "Change the scarf: a factor of safety of 2.25 on the load",
-     "quote": "Use a factor of safety of 2.25",
+     "quote": "Use a factor of safety of 2.25 for all of them",
      "regions": [],
      "change": {
       "whole": false,
@@ -101,20 +90,6 @@
      "question": null,
      "state": "done",
      "note": null
-    },
-    {
-     "n": 2,
-     "role": "Report",
-     "tool": "answer",
-     "line": "Answer: what is the largest load it can carry? (read as: the load it carries, and what fails first)",
-     "quote": "What is the largest load it can carry?",
-     "regions": [],
-     "change": {
-      "asks": "strength"
-     },
-     "question": "What is the largest load it can carry?",
-     "state": "done",
-     "note": null
     }
    ],
    "done": [
@@ -124,12 +99,15 @@
    "question": null,
    "unread": [
     {
-     "quote": "Use a factor of safety of 2.25",
-     "reason": "factor_again",
-     "over": {
-      "held": 1.5,
-      "said": 2.25,
-      "both": false
+     "quote": "Use a factor of safety of 2.25 for all of them",
+     "reason": "factor_stated",
+     "factor": {
+      "value": 2.25,
+      "at": [
+       "safety.factor"
+      ],
+      "compared": false,
+      "already": false
      }
     }
    ],
