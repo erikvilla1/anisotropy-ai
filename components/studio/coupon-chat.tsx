@@ -36,6 +36,7 @@ import {
 } from "@/lib/studio-chat";
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
+import { otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
@@ -719,7 +720,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * reading goes on. The model is shown the offer alone, never a result. */
   async function readQuestionWithModel(text: string): Promise<boolean> {
     const from = shown;
-    if (!from.fields || !modelAsksResults(text, formRef.current, true)) return false;
+    if (!from.fields || !modelAsksResults(text, formRef.current, true, solvedNow())) return false;
     let reading;
     try { reading = await readResultRequest(apiBaseUrl, resultOffer(from.fields, text, picked)); }
     catch { return false; } // no answer: the setup's reading says so once, as it does today
@@ -843,6 +844,16 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {named && named !== unitsOf(formRef.current) ? <Chips><button type="button" onClick={() => switchTo(named)}>Switch to {unitWords(named)}</button></Chips> : null}
       </div>
     ) });
+  }
+
+  /** What the result shown was solved with; a past run's and an imported model's sizes are not the setup's. */
+  const solvedNow = () => solvedCase(shown.fields, shown.readOnly ? {} : valuesInUse(checked?.checklist ?? null));
+
+  /** A question asked of another case than the one solved (ADR-0099 amendment 18): what the result is for, and the change to say; nothing changes. */
+  function answerOtherCase(text: string, other: OtherCase) {
+    const said = otherCaseLines(other, shown.readOnly);
+    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title,
+      body: <div data-testid="chat-other-case">{said.lines.map((line) => <p key={line}>{line}</p>)}</div> });
   }
 
   /** The Analysis step's switch by talking (ADR-0142): "turn on nonlinear geometry" sets it at once, as ticking it does, the step's tab
@@ -1007,7 +1018,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     proposalAsked.current = null;
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
-      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
+      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, solved: solvedNow(), facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
       modelReads: !!modelRef.current?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
       plates: allTests || plates, plate: plateRef.current, here: here().map((r) => r.name),
       step: current && current.role === "assistant" && current.kind === "ask" ? current.step : null,
@@ -1032,6 +1043,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           body: <p data-testid="chat-stated-test">Set from your message, so the plan below can take its rows.</p> });
         return;
       case "trust": answerTrust(text, shown.fields); return;
+      case "other-case": answerOtherCase(text, routed.other); return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;

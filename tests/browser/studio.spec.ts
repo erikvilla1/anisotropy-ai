@@ -694,6 +694,36 @@ test("editing a library material copies its record into the engineer's own field
   expect(edited.own_E2).toEqual(8963.18448111887); // the rest still the record's
 });
 
+test("a question of another size, load, layup or material is told which case the result is for, and one that states the case solved is answered (ADR-0099 amendment 18)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  const at = "2026-12-01T00:00:00.000Z";
+  const form = { units: "mm-MPa", input: "tension", library: "im7-8552", ply_1: "45", ply_2: "0", ply_3: "-45", ply_4: "90", symmetric: "yes" };
+  await page.addInitScript((project) => window.localStorage.setItem("anisotropy.projects.v1", project),
+    JSON.stringify([{ id: "local-other-case", kind: "fea", name: "Coupon", form, plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon", created: at, updated: at }]));
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("build-button").click();
+  await solvedBesideTree(page);
+  const box = page.getByLabel("Message the coupon assistant", { exact: true });
+  const ask = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  let told = 0;
+  for (const [text, held, change] of [["What is the failure load if the width is 15 mm?", "a width of 25 mm", "make it 15 mm wide and run it"], ["What is the modulus if the layup is [90]8?", "the layup [45/0/-45/90", "change the layup to [90]8 and run it"],
+    ["What is the largest stress at 20 kN?", "the setup as it was solved", "pull it with 20 kN and run it"], ["Which ply fails first with T300/5208?", "IM7 / 8552", "change the material to T300 / 5208 and run it"]]) {
+    await ask(text);
+    await expect(page.getByTestId("chat-other-case")).toHaveCount(++told);
+    await expect(page.getByTestId("chat-other-case").last()).toContainText(change);
+    await expect(page.getByText(`This result is for ${held}`).last()).toBeVisible();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/other-case-${told}.png` });
+  }
+  await expect(page.getByTestId("chat-failure")).toHaveCount(0);
+  await expect(page.getByTestId("chat-extremes")).toHaveCount(0);
+  await ask("What is the largest stress with the width of 25 mm it has?");
+  await expect(page.getByTestId("chat-extremes")).toHaveCount(1);
+  await ask("Does it fail at 20 kN?");
+  await expect(page.getByTestId("chat-failure")).toHaveCount(1);
+  await expect(page.getByTestId("chat-other-case")).toHaveCount(told);
+});
+
 test("the tension screen takes the material and the layup, builds the model, says how it chose the rest, and lists the files (ADR-0089, ADR-0090)", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   await mockApi(page, calls, { allTests: false }); // the switch off, as on the hosted tier: the product's view

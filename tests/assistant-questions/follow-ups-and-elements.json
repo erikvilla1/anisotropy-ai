@@ -1,9 +1,14 @@
 {
   "feature": "follow-ups-and-elements",
   "title": "A follow-up of a few words, and what an element is",
-  "records": ["ADR-0099 amendment 3"],
-  "watches": ["lib/result-question.ts"],
+  "records": ["ADR-0099 amendment 3", "ADR-0099 amendment 18"],
+  "watches": ["lib/result-question.ts", "lib/other-case.ts"],
   "questions": [
+    {"ask": "What is the failure load if the width is 15 mm?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
+    {"ask": "What is the modulus if the layup is [90]8?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
+    {"ask": "What is the largest stress at 20 kN?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
+    {"ask": "Which ply fails first with T300/5208?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
+    {"ask": "What is the largest stress if the coupon is 10% narrower?", "kind": "value", "style": "plain", "page": "results", "route": "other-case", "answer": {"kind": "said"}, "source": "our own check, 2026-12-27"},
     {"ask": "now in ply 5", "kind": "value", "style": "fragment", "page": "results", "route": "follow-up", "after": ["stress in ply 3"], "answer": {"kind": "values", "plies": [5], "element": "123"}, "source": "the founder, 2026-11-17"},
     {"ask": "sigma 1", "kind": "value", "style": "fragment", "page": "results", "route": "follow-up", "after": ["stress in ply 3"], "answer": {"kind": "values", "heading": "σ₁ = 413.9 MPa", "plies": [3]}, "source": "the founder, 2026-11-17"},
     {"ask": "and at element 130", "kind": "value", "style": "fragment", "page": "results", "route": "follow-up", "after": ["S22 in ply 4"], "answer": {"kind": "values", "heading": "σ₂ = 59.15 MPa", "element": "130"}},
