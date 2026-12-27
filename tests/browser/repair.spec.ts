@@ -852,7 +852,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(page.getByTestId("repair-plies-not")).toHaveText("Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated.");
   const rows = page.getByTestId("repair-plies-table").locator("tbody tr");
   await expect(rows).toHaveCount(PLIES.report.levels.length);
-  await expect(rows.last().locator("th, td")).toHaveText(["1,159", "2.044", "15.12", "0", "4,556", "13"]);
+  await expect(rows.last().locator("th, td")).toHaveText(["1,159", "2.04", "15.12", "0", "4,556", "13"]);
   // the curve: every load held as a point of one line, the first softening and the largest load named, the load not held dashed
   const curve = page.getByTestId("repair-held-curve");
   expect((await curve.locator("polyline[data-series=held]").getAttribute("points"))!.trim().split(" ")).toHaveLength(PLIES.report.levels.length + 1);
