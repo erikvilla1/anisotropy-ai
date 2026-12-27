@@ -3,7 +3,7 @@
  * answered by the engine or the solver (ADR-0001); this file words and picks, and computes nothing. Pure, so `tests/repair-card.test.ts`
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
-import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
+import { NOT_MADE, readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
 import { NO_FACTOR, recordOf, saysFactor, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
 import type { JointForm } from "./joint-card";
 
@@ -58,7 +58,7 @@ export function questionAnswered(question: string, form: RepairForm, held: Repai
   const ask = askWithin(question, talk, held);
   if (ask.route === "repair-result") return { found: cardAnswer(ask, held, form, question), explains: form === "explanation" };
   if (ask.route === "repair-reference" && ask.topic) {
-    const found = cardAnswer({ route: "repair-result", topic: ask.topic, ...(ask.safety !== undefined ? { safety: ask.safety } : {}) }, held, "explanation", question);
+    const found = cardAnswer({ route: "repair-result", topic: ask.topic, ...(ask.safety !== undefined ? { safety: ask.safety } : {}), ...(ask.waits ? { waits: ask.waits } : {}) }, held, "explanation", question);
     if (isCard(found)) return { found, explains: true };
   }
   return { found: repairAnswer(ask, held), explains: ask.route === "repair-reference" };
@@ -97,7 +97,7 @@ export function repairCardWords(said: RepairCardAnswer, report: RepairReport, al
 /** An answer's words with what our pages say of it in place of its own lines: the line on the factor of safety stays with the load it leads with
  * (ADR-0136 amendment 14). */
 export const proseUnder = <W extends { rest: string[] }>(words: W, prose: { lines: string[]; from?: string | null }): W =>
-  ({ ...words, rest: [...words.rest.filter(saysFactor), ...prose.lines, ...(prose.from ? [prose.from] : [])] });
+  ({ ...words, rest: [...words.rest.filter((line) => saysFactor(line) || line.startsWith(NOT_MADE)), ...prose.lines, ...(prose.from ? [prose.from] : [])] });
 
 /** What a change did to the value asked for: the answer to the same question before it, or that it is the same. */
 export function beforeSaid(was: RepairReport | null, now: RepairReport, asks: RepairTopic, counted = false): string | null {

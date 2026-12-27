@@ -124,8 +124,14 @@ export function bareNumber(message: string): { text: string; value: number | nul
 /** Whether `message`, after the messages of `talk`, may change the factor they state: the number, and the factor that counts until it is told. */
 export function factorUnsure(message: string, talk: readonly string[]): { text: string; value: number | null; counts: number } | null {
   const { counts } = recordOf(statedFactors("", talk)), bare = counts === undefined ? null : bareNumber(message);
-  return bare && bare.value !== counts ? { ...bare, counts: counts! } : null;
+  if (bare || counts === undefined) return bare && bare.value !== counts ? { ...bare, counts: counts! } : null;
+  // "For the bond 3.", "Double it for the bond.": a few words with such a number and nothing that says a size or a load
+  const text = readable(message).trim(), left = numbersLeft(text);
+  if (!left.length || /[?\n]/.test(text) || text.split(/\s+/).length > SHORT || SAYS_A_SIZE.test(text) || namedIn(text) !== undefined || left.some((run) => run.value !== null && (run.value > 20 || run.value < 1))) return null;
+  return { text: text.replace(/[\s.,;:!]+$/, ""), value: null, counts };
 }
+const SHORT = 12;
+const SAYS_A_SIZE = /\b(?:steps?|ledges?|lengths?|long|wid(?:e|th|er)|thick\w*|thin\w*|deep|depth|overlaps?|bond\s?-?lines?|diameters?|radius|sizes?|holes?|damage|loads?|pull|tension|strengths?|modulus|stiffness|pressure|temperature|layups?|covers?)\b/i;
 /** The page's question after such a number: whether it is the factor of safety, or which one where it is not read ("double it"). */
 export function askUnsure({ text, value, counts }: { text: string; value: number | null; counts: number }): { heading: string; lines: string[] } {
   const until = `Until you say, no load is judged with the factor of safety of ${print(counts)} you stated.`;
@@ -213,7 +219,7 @@ export function statedFactors(own: string, talk: readonly string[]): FactorSaid 
   const from = last === undefined ? 0 : messages.findLastIndex(states) + 1 || messages.length;
   for (const message of messages.slice(from)) { const says = saysOf(message); if (says !== undefined) last = says; }
   const words = [...new Set(messages.flatMap(unreadWords))], quoted = words.length ? { words } : {};
-  if (last === "named") return { others: all.length ? all : ["named"], ...quoted, unread: true };
+  if (last === "named") return { others: all.includes("named") ? all : [...all, "named"], ...quoted, unread: true }; // so that every line names it
   const left = typeof last === "number" ? leftIn(messages, last) : [];
   if (left.length) return { others: all.includes("named") ? all : [...all, "named"], words: [...new Set([...words, ...left])], unread: true };
   if (typeof last === "number") { const at = all.lastIndexOf(last); return { counts: last, others: all.filter((_, i) => i !== at), ...quoted }; }
@@ -228,8 +234,10 @@ export const NO_OTHER = "No other factor is counted.";
 /** The question in place of an answer that would judge or give a load while the factor named is not read, a sweep's in the same words. */
 export const WHICH_FACTOR = "Which factor of safety?";
 export const NOT_ONE_FACTOR = "The factor or the margin you name is not read as one factor of safety.";
+/** A factor's own words with its one number, which need no quoting beside the ones that are not read. */
+const COUNTS_ALONE = new RegExp(String.raw`^${NAME}\s*(?:of|is|=|:)?\s*[0-9]+(?:\.[0-9]+)?$`, "i");
 export function whichFactor(factor: FactorSaid): string[] {
-  const { words = [] } = recordOf(factor), read = [...new Set(recordOf(factor).others.filter((f): f is number => typeof f === "number"))].map(print);
+  const words = (recordOf(factor).words ?? []).filter((w) => !COUNTS_ALONE.test(w)), read = [...new Set(recordOf(factor).others.filter((f): f is number => typeof f === "number"))].map(print);
   return [`${NOT_ONE_FACTOR} State it as one number, “a factor of safety of 2”, or write “no factor of safety”.`,
     ...(words.length ? [`Stated and not counted: ${words.map((w) => `“${w}”`).join("; ")}.`] : []),
     ...(read.length ? [`You also stated ${read.length > 1 ? `${read.slice(0, -1).join(", ")} and ` : ""}${read.at(-1)}, which ${read.length > 1 ? "are" : "is"} not counted until you say.`] : [])];

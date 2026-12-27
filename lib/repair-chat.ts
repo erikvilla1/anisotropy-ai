@@ -14,6 +14,7 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel, askForNumber } from "./asked-level";
+import { factorPhrases, numbersLeft, spaced } from "./factor-words";
 import { askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { CHANGES_IT, ELASTIC_AT, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, SPEAKS_OF_FACTOR } from "./repair-load";
@@ -84,9 +85,11 @@ export type RepairAsk =
       /** A question of the load the bond or the repair carries that asks it under a push: only a pull is followed (ADR-0141 amendment 11). */
       pushed?: true;
       /** The stress of the plies a question names, the part whose plies they are, and the step a shear is asked in (amendment 7). */
-      stress?: AskedStress; of?: "patch" | "cover" | "parent"; step?: number }
+      stress?: AskedStress; of?: "patch" | "cover" | "parent"; step?: number;
+      /** The changes the message holds beside its question, in the person's words: each is said to wait, and none is dropped (amendment 14). */
+      waits?: readonly string[] }
   /** A question of why, how or what a thing is: the reference pages answer it, beside the repair's own number on what it names. */
-  | { route: "repair-reference"; topic: RepairTopic | null; safety?: FactorSaid }
+  | { route: "repair-reference"; topic: RepairTopic | null; safety?: FactorSaid; waits?: readonly string[] }
   | { route: "repair-command"; command: "solve" | "bond" | "plies" | "report" | "shape" | "undo" }
   /** Not read; `safety` where it speaks of a factor of safety, so that the page asks which one (amendment 14). */
   | { route: "repair-unread"; states?: readonly RepairSetup[]; safety?: FactorSaid }
@@ -507,11 +510,37 @@ function questionSaid(message: string, kind: RepairKind): RepairAsk | null {
   }
   return null;
 }
+/** What a message asks whose factor of safety stands beside a number nothing reads ("Use a factor of safety of 2, for the bond 3. Is it still
+ * elastic at 100 N/mm?"): its question, read sentence by sentence without the factor and without the numbers left, so that the page asks
+ * which factor applies and takes no load of the question as a change. A change the message holds too waits, in the person's words. Null
+ * where no sentence asks: a change alone stays one, and its preview names the number. */
+function askedBesideNumbers(message: string, kind: RepairKind, ask: RepairAsk): RepairAsk | null {
+  const parts = message.split(SENTENCES).filter(Boolean).map((sentence) => {
+    const text = spaced(sentence), bare = numbersLeft(text, factorPhrases(text).filter((p) => p.value !== null)).reduceRight((all, run) => `${all.slice(0, run.start)} ${all.slice(run.end)}`, text);
+    const left = plain(SPEAKS_OF_FACTOR.test(bare) ? besideFactor(bare) : bare).replace(/[?!.]+$/, "").trim(), read = readAsk(left, kind);
+    // "1.5 each for heat and for the fitting as a factor of safety" speaks of the factor and asks nothing
+    const states = SPEAKS_OF_FACTOR.test(left) && !/\?\s*$/.test(sentence);
+    return { sentence, read: states && read.route !== "repair-change" ? null : read, changes: read.route === "repair-change" && (read.change !== null || CHANGES_IT.test(left)) };
+  });
+  const waits = parts.filter((p) => p.changes).map((p) => p.sentence.trim().replace(/[\s.,;]+$/, "")), held = waits.length ? { waits } : {};
+  if (ask.route === "repair-result") return waits.length ? { ...ask, ...held } : null;
+  const asks = (route: RepairAsk["route"]) => parts.findLast((p) => p.read?.route === route);
+  if (ask.route === "repair-sweep" && asks("repair-sweep")) return null; // a sweep asks for the factor itself
+  const found = asks("repair-result") ?? asks("repair-reference"), read = found?.read;
+  if (read?.route === "repair-reference") return { ...read, safety: "named", ...held };
+  if (!found || read?.route !== "repair-result") return null;
+  const { load, ...rest } = read, said = isSaid(found.sentence, read);
+  return { ...rest, ...(load && said ? { load } : load ? { unread: notALoad(asWritten(found.sentence, load.value)) } : {}), safety: "named", ...held };
+}
 /** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. A bare number is a
  * load only where the message says so (lib/repair-load.ts): else what the message asks beside it is answered, or the page asks what it is.
  * `talk` is the person's messages of the conversation, where the caller has them: with none that speaks of a factor, "elastic at 200" is a load. */
 export function readRepairAsk(said: string, kind: RepairKind = "flush", before?: RepairAsk, talk?: readonly string[]): RepairAsk {
   const message = loadsSpelled(said), ask = readWithFactor(message, kind, before), taken = numberTaken(ask);
+  if (saidFactor(message) === "named" && ["repair-change", "repair-result", "repair-reference", "repair-sweep"].includes(ask.route)) {
+    const asked = askedBesideNumbers(message, kind, ask);
+    if (asked && (ask.route !== "repair-result" || isSaid(message, asked))) return asked;
+  }
   if (elasticAtBare(message, ask, talk)) return ask;
   // a load set beside another value is never dropped for it: "set the load to 2 kN and the step length to 10 mm"
   if (ask.route === "repair-change" && ask.change && !taken?.load && LOAD_SET.test(plain(message))) return change("One value at a time: send each change as its own message, for example “set the load to 150 N/mm”.", true, "repair-loads");
@@ -1345,8 +1374,12 @@ function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): Repai
 
 /** What the chat says to a message as read, from what the page holds. A change and a sweep are then worked by the API. */
 export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
-  return withFactor(ask, answerOf(ask, held), held);
+  const answer = withFactor(ask, answerOf(ask, held), held), waits = ask.route === "repair-result" || ask.route === "repair-reference" ? ask.waits ?? [] : [];
+  return waits.length ? { ...answer, lines: [...answer.lines, notMade(waits)] } : answer;
 }
+/** The line on a change a message holds beside its question: it is not made, in the person's words. */
+export const NOT_MADE = "Not made yet: ";
+const notMade = (waits: readonly string[]): string => `${NOT_MADE}${waits.map((w) => `“${w}”`).join("; ")}. Send ${waits.length > 1 ? "each" : "it"} as its own message.`;
 function answerOf(ask: RepairAsk, held: RepairHeld): RepairSaid {
   switch (ask.route) {
     case "repair-change":
