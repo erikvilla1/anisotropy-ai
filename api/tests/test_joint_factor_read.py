@@ -79,7 +79,7 @@ def test_what_lowers_a_strength_is_not_settled_by_the_answer():
     assert reasons(out) == [NO_FACTOR]
 
 
-@pytest.mark.parametrize("question", ["What is the factor of safety at twice the load?", "What is the factor of safety?", "Does it hold with no safety factor?", "The paste is a factor of 2 to 3 stiffer than the film. Does it hold?"])
+@pytest.mark.parametrize("question", ["What is the factor of safety at twice the load?", "What is the factor of safety at 200 N/mm?", "Give the factor of safety at 200 N/mm. Does it hold?", "What is the factor of safety?", "Does it hold with no safety factor?", "The paste is a factor of 2 to 3 stiffer than the film. Does it hold?"])
 def test_a_question_for_the_factor_is_not_asked_back(question):
     assert planned(LOADED.replace("{0}. Does it hold?", ". ") + question, lap(LOAD), asks="limit").asking != FACTOR_ASKED
 
