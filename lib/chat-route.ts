@@ -14,6 +14,7 @@ import { applyMessage, caseLayups, isSwitchRequest, isUsUnits, readMessage, stat
 import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
+import { otherCase, type OtherCase, type SolvedCase } from "./other-case";
 import { followsShape, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
@@ -53,7 +54,7 @@ const CHECK = /^\s*(?:check|chek|chekc|cehck|chcek|chck|chk|check\s+setup|check\
 
 /** Every route a message can take, in the order `routeMessage` tries them. A new route is a new way of answering, and the question banks
  * must ask at least one question that takes it (`tests/assistant-questions.test.ts`). */
-export const ROUTES = ["start-over", "model-file", "term", "about", "pull", "followed", "plan", "trust", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
+export const ROUTES = ["start-over", "model-file", "term", "about", "pull", "followed", "plan", "trust", "other-case", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
   "ready", "plate-edit", "setup-fixed", "run", "check", "full-form", "section", "name", "general", "model", "unread", "patterns"] as const;
 export type RouteName = (typeof ROUTES)[number];
 /** What the coupon chat opens when asked for by name (ADR-0124): another section, or the wing's page under FEA (ADR-0118 amendment 1). */
@@ -72,6 +73,7 @@ export type ChatRoute =
   | { route: "followed"; ask: FollowedAsk } // the Analysis step's switch: nonlinear geometry turned on or off, or asked about (ADR-0142)
   // how far the result can be trusted: what its run's study of the mesh settled, and what the model itself leaves out (ADR-0099 amendment 6)
   | { route: "trust" }
+  | { route: "other-case"; other: OtherCase } // a question of the result asked of another size, load, layup or material (ADR-0099 amendment 18)
   | { route: "working" } // the formula or the proof behind the answer (ADR-0103)
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
   | { route: "why-none" } // a question of why with no result (or no API) to answer from
@@ -108,6 +110,8 @@ export type ChatState = {
   pull?: { stiffness: boolean } | null;
   /** Results are on the page. */
   results: boolean;
+  /** What those results were solved with, which a question of another case is told from (ADR-0099 amendment 18). */
+  solved?: SolvedCase | null;
   /** The results carry a fact sheet (`explanation.facts`), which a question of why is answered from. */
   facts: boolean;
   /** The page reaches an API. */
@@ -200,9 +204,10 @@ export const changesRows = (form: StudioForm, text: string): boolean =>
   Object.entries(applyMessage(form, text).rows).some(([key, value]) => form[key] !== value);
 
 /** Whether a model reads a message as a question of the results before it reads it as rows of the setup (ADR-0100): with results on the
- * page, unless the message does not open as a question and the setup's patterns read a change in it. */
-export const modelAsksResults = (text: string, form: StudioForm, results: boolean): boolean =>
-  results && (ASKING.test(text) || !changesRows(form, text));
+ * page, unless the message does not open as a question and the setup's patterns read a change in it, or it names another case than the
+ * one solved (ADR-0099 amendment 18). */
+export const modelAsksResults = (text: string, form: StudioForm, results: boolean, solved: SolvedCase | null = null): boolean =>
+  results && (ASKING.test(text) || !changesRows(form, text)) && otherCase(text, form, solved) === null;
 
 /** A change asked for in words, which no question of trust is: "trust me, change the width to 30 mm" changes the setup. */
 const CHANGE_ASKED = /\b(?:change|make|set|increase|decrease|reduce|raise|lower|add|remove|switch|run|solve)\b/i;
@@ -282,6 +287,22 @@ function readsIntoRows(text: string, s: ChatState): boolean {
 }
 
 export function routeMessage(typed: string, s: ChatState): ChatRoute {
+  const routed = readerOf(typed, s), text = spelled(typed);
+  // whatever reader of the result claims it, a question asked of another case than the one solved is never answered from that result. One
+  // left to a model is told so where it asks of a result; opened as a change, it is read as the change (`modelAsksResults`)
+  if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
+  if (statesSetup(text, s.form, true)) return routed; // a problem stated whole is a new setup, read as one (ADR-0100 amendment 2)
+  const other = otherCase(text, s.form, s.solved);
+  return other ? { route: "other-case", other } : routed;
+}
+
+/** Whether a message asks for something of a result, wherever in it the question stands ("40 mm tabs. Does it still hold?"). */
+const asksOfAny = (text: string): boolean => isQuestion(text) || /\?/.test(text) || readResultQuestion(text) !== null || summaryAsked(text) !== null || asksFailure(text);
+
+/** The routes that answer from the result on the page. */
+const OF_RESULT = new Set<RouteName>(["pull", "place", "summary", "value", "follow-up", "failure", "element", "why", "working"]);
+
+function readerOf(typed: string, s: ChatState): ChatRoute {
   const text = spelled(typed);
   const edits = () => applyMessage(s.form, text).understood.length > 0;
   if (!s.readOnly && /^(start over|reset|new coupon|restart)\b/i.test(text)) return { route: "start-over" };
