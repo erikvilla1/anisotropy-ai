@@ -216,7 +216,7 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 
 - **Every margin** (`asks: margins`): the lowest reserve factor and margin first, then one line for each way of failing that is checked, with the stress at the load and the strength. They hold the factor of safety of amendment 7 where the joint has one, and the lowest is given without it too. What is not checked is named, and the lowest is then "at most".
 - **What one bolt carries** (`asks: per_bolt`): each check on a bolt or its hole gives the load on one bolt of its row as it is reached, $`N_f\,B\,s_r / m_r`$. With a factor of safety the answer says that these are the loads it fails at, and gives the first over the factor.
-- **The net section with neither the end distance nor the material stated** is worked at its average stress, and the answer says so and that a composite fails at less. A member said to be a composite is asked for the distance, as before.
+- **The net section with neither the end distance nor the material stated** is worked at its average stress, and the answer says so and that a composite fails at less. A member said to be a composite is asked for the distance, as before. A plan that leaves out a composite the sentence names (carbon, a laminate, a layup, a prepreg) is sent back for it, and every margin of tension across the holes counted as in a metal is "at most".
 - **The load for each way of failing** is given in all as well, where the joint has a width.
 
 **Evidence.** `engine/tests/test_bolted.py` (closed forms: one bolt in single and double shear, the average net section), `tests/bolted.test.ts`, two questions in the bank. No earlier test's number changed.

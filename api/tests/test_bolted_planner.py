@@ -736,3 +736,19 @@ def test_a_count_is_asked_for_in_words_a_person_would_use():
     assert asks_for(["how many bolts each row has"]) == "How many bolts does each row have?"
     assert asks_for(["how many rows of bolts there are"]) == "How many rows of bolts are there?"
     assert asks_for(["how many rows of bolts there are on each side of the hole"]) == "How many rows of bolts are there on each side of the hole?"
+
+
+@pytest.mark.parametrize("made, sent_back", [("plates", False), ("IM7/8552 laminates", True), ("carbon plates", True), ("[0/45/90/-45]s laminates", True), ("carbon steel plates", False), ("G10 plates", True)])
+def test_a_composite_the_plan_leaves_out_is_sent_back_and_not_worked_as_a_metal(made, sent_back):
+    """With no distance to the plate's end a plate of no stated material has its net section at the average stress, which is too much for a composite (amendment 8)."""
+    ask = (f"One 10 mm bolt laps two 5 mm {made} in single shear, 30 mm wide. The bolt takes 400 MPa in shear and the plates 800 MPa in bearing, 300 MPa in shear and 500 MPa in tension. "
+           "What load does it fail at?")
+    values = [said("shear", "single"), said("members.all.thickness", "5", "mm"), said("rows.count", "One"), said("rows.all.bolts", "One"), said("bolt.diameter", "10", "mm"), said("layout.width", "30", "mm"),
+              said("bolt.shear_strength", "400", "MPa"), said("members.all.bearing_strength", "800", "MPa"), said("members.all.shear_strength", "300", "MPa"), said("members.all.tension_strength", "500", "MPa")]
+    asked = step("answer", "What load does it fail at?", question="What load does it fail at?", asks="failure")
+    first = step("describe", ask.rsplit(". ", 1)[0], values, True)
+    result = bp.check_bolted_plan(plan(first, asked), ask, {})
+    assert result.ok is not sent_back, result.reasons
+    if sent_back:
+        assert any("members.*.material" in reason and "composite" in reason for reason in result.reasons)
+        assert bp.check_bolted_plan(plan(step("describe", ask.rsplit(". ", 1)[0], [*values, said("members.all.material", "composite")], True), asked), ask, {}).ok

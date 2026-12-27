@@ -657,12 +657,16 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
 
 def _along_fibres(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """An adherend whose every ply lies along the load, stated by E1 and not by all four of its ply's constants: under a load along its fibres its modulus is E1 and
-    its strength F1t or F1c, so it is stated by those, and nothing is asked for that the answer does not hold (ADR-0184 amendment 46). A load in the joint's plane shears
+    its strength F1t or F1c, so it is stated by those, and nothing is asked for that the answer does not hold (ADR-0184 amendment 46). One whose layup and stated
+    count of plies differ is left as written, for the engine to refuse. A load in the joint's plane shears
     it, and it is then left as written. A layup of several plies written with its ply's thickness gives the adherend's too, where nothing else does."""
     for side in ("load_in", "load_out"):
         at = {entry["path"].rpartition(".")[2]: entry for entry in entries if entry["path"].startswith(f"adherends.{side}.")}
         angles = layup_angles(str(at["layup"]["value"])) if "layup" in at else None
         if not angles or any(angles) or "E1" not in at or {"E2", "G12", "nu12"} <= set(at) or "modulus" in at or any(entry["path"].startswith("applied.shear") for entry in entries):
+            continue
+        counts = [entry["value"] for entry in entries if entry["path"].rpartition(".")[2] == f"{side}_plies" and isinstance(entry["value"], (int, float))]
+        if len(angles) > 1 and counts and max(counts) != len(angles):
             continue
         thick = [f"{side}_thickness", f"{side}_plies"]
         counted = len(angles) > 1 and "ply_thickness" in at and not any(entry["path"].rpartition(".")[2] in thick for entry in entries) and "plies_per_step" not in at
