@@ -544,6 +544,14 @@ export function comparedLeavesOut(of: LoadsOf | null | undefined, unit: string, 
   const open = [...(soft.length ? [`peel${who(soft)}, as the adhesive is too soft for it to be worked by hand`] : []), ...(unstated.length ? [`peel${who(unstated)}, as no peel strength is stated`] : []), "a part whose strength is not stated"];
   return [`The bending of the overlap is in these loads. Not checked, and any of them can make a joint fail at less: ${open.join("; ")}; and the stress a hole or a cut raises.`, ...(named("checked").length ? [PEEL_IS] : []), ...(least ? [least] : [])];
 }
+/** The end of a main sentence that gives a load of a lap, or the length or patch chosen for one (amendment 58): what that load is of and what it does not
+ * check. `of`: what the loads are of; `flat` where that one is of the bond held flat; `pushed` where the joint is, and there `single` where its overlap bends, which no push is worked with; `adhesive` names each of several. */
+export function loadIsOf(of: LoadsOf | null | undefined, { flat = of?.loads === "flat", pushed = false, single = false, adhesive }: { flat?: boolean; pushed?: boolean; single?: boolean; adhesive?: (k: number) => string } = {}): string {
+  const peel = of?.loads === "bent" && of.peel?.length ? of.peel : null, open = peel?.flatMap((p, k) => (p === "checked" ? [] : [k])) ?? null;
+  const some = open && open.length && open.length < peel!.length && adhesive ? ` with ${open.map(adhesive).join(" and ")}` : "", unchecked = open === null || open.length > 0;
+  const left = [...(pushed && single && !flat ? ["bending"] : []), ...(unchecked ? [`peel${some}`] : []), ...(pushed ? ["buckling"] : [])], said = left.length ? `${left.length > 2 ? `${left.slice(0, -1).join(", ")} and ${left[left.length - 1]}` : left.join(" and ")} not checked` : "";
+  return flat || said ? `, with ${[...(flat ? ["the bond held flat"] : []), ...(said ? [said] : [])].join(left.length > 1 ? ", and " : " and ")}` : "";
+}
 /** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */
 /** What the adherends' shear through their thickness leaves uncertain (amendment 23): near the bond's end the stress is above the answer with it. */
 export const THROUGH_BOUNDS = "Within about an adherend's thickness of the bond's end the stress is above the answer with the adherends' shear and below the one without it: the largest stress and each limit lie between the two. The one without is the safer limit.";
