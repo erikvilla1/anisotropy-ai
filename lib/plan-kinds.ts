@@ -325,7 +325,7 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
   // with a check done, what is left out is what neither works: the core's shear is the check's (ADR-0117 amendment 4)
   const checked = check?.state === "done" && check.report ? { ...report, not_checked: check.report.not_checked ?? report.not_checked } : report;
   const ask = readPlannedAsk(question);
-  const said = withCheck(wingAnswer(ask, checked, wing), ask, check?.state === "done" ? check.report : null, wing);
+  const said = withCheck(wingAnswer(ask, checked, wing), ask, check?.state === "done" ? check.report : null, wing, checked);
   // the check's lowest is read away from the clamped root, the hand calculation's own answer over the whole wing: where goes with it
   const words = check?.state === "done" && check.report ? feWords(check.report) : null;
   const fe = words ? [words.headline, words.where] : [];

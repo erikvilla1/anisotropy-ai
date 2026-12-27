@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { quantitiesIn } from "../lib/asked-level";
+import { askedLevel, askForNumber, quantitiesIn } from "../lib/asked-level";
 import { changeOfLoad, changesOfLoad } from "../lib/load-change";
 
 // A change of load is a difference from the load held, never a load (ADR-0099 amendment 20; register VR-772)
@@ -15,6 +15,14 @@ for (const words of ADDED) test(`added: ${words}`, () => assert.equal(read(words
 for (const words of TAKEN) test(`taken off: ${words}`, () => assert.equal(read(words), -1));
 for (const words of LOADS) test(`a load: ${words}`, () => assert.equal(read(words), null));
 
+test("a question at a load changed by an amount is judged at no level, and is asked for the load it comes to", () => {
+  const level = askedLevel("Does it hold if I raise the load by 5 kN?");
+  assert.deepEqual([level.unread, level.quantities], ["5 kN more", []]);
+  assert.match(askForNumber(level)!, /^“5 kN more” is a change/);
+  assert.equal(askedLevel("Does it hold if I take 40 N\/mm off the load?").unread, "40 N/mm less");
+  assert.equal(askedLevel("Does it hold if I raise the load by 10%?").times, 1.1);
+  assert.equal(askedLevel("Does it hold if I raise the load to 5 kN?").unread, null);
+});
 
 // The repair's own unit, and what the amount is measured from: the load held, or something else, where no load is known (ADR-0136 amendment 15)
 const perWidth = changesOfLoad(String.raw`[0-9]+\s*N/mm`);
