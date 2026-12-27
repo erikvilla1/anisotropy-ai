@@ -845,7 +845,7 @@ def _tied(name: str, after: str, own: str, held: str | None) -> str | None:
     return None
 
 
-def _as_another_part(option: dict[str, Any], table: dict[str, Any], sentence: str, more: str, written: str, after: str) -> tuple[dict[str, Any], material_words.Doubt | None]:
+def _as_another_part(option: dict[str, Any], table: dict[str, Any], sentence: str, more: str, written: str, after: str, stated_whole: bool = False) -> tuple[dict[str, Any], material_words.Doubt | None]:
     """A design's option whose name as the plan has it (`written`), the words `after` it, or `more`, the sentence's words of it, speak of a part it does
     not state. Of that part's material: it has that one's values. Of its size or its place: nothing of the material is said. Of anything else: the
     engineer is asked, since the plate's old values may not be the option's."""
@@ -856,12 +856,12 @@ def _as_another_part(option: dict[str, Any], table: dict[str, Any], sentence: st
     alike = _alike(text, table, own)
     plain = {**option, "name": _without(name, _alike(name, table, own))}
     if len(alike) == 1 and alike[0].sure and _holds_its_own(table, own[0]) and not _something_added(sentence, table) and not material_words.names_one(_not_of_the_plate(plain["name"], table, alike[0].of)):
-        return {**_of_another_material({**plain, "stated": _as_the_other(stated, table, own[0], alike[0].of or "")}, table), "name": option["name"]}, None
+        return {**_of_another_material({**plain, "stated": _as_the_other(stated, table, own[0], alike[0].of or "")}, table, stated_whole), "name": option["name"]}, None
     held = _held_names(table)
     tied = alike[0].words if alike else _tied(written, after, own[0], held[own[0]])
     if not tied and not any(one.name and not any(material_words.is_named(one.name, held[part]) for part in held) for one in material_words.named(sentence, tuple(held.values()))):  # the message's other sentences: "They are cut from the middle plate."
         tied = next((one.words for one in _said_beside(_without(sentence, _alike(sentence, table)), stated, table, []) if one.parts == own), None)
-    named = {**_of_another_material(option if not alike else plain, table), "name": option["name"]}
+    named = {**_of_another_material(option if not alike else plain, table, stated_whole), "name": option["name"]}
     if not tied or "bolt" not in (*own, *(one.of for one in alike)) and not re.search(material_words._PARTS[0][0], tied) and _same_values(table):
         return named, None
     told = {(path[0], path[1]) for entry in named["stated"] if (path := bolted_path(entry["path"])) and path[2] == "name"}
@@ -900,21 +900,29 @@ def _words_of_the_option(sentence: str, steps: list[Any], table: dict[str, Any])
     return out, more
 
 
-def _of_materials(quote: str, path: str, table: dict[str, Any]) -> bool:
-    """Whether a comparison at several moduli is one of materials: its words hold one that is no plain word and not that part's own name."""
+def _only_a_part(name: str, words: str) -> bool:
+    """Whether a name is a word for a part and `words`, where it stands, say nothing more of it ("2 mm ribs", and not "2 mm low strength ribs"). Where
+    the message itself states the whole joint there is no part of another material for it to be: it is the joint's own plate, with the strengths that
+    message gives it. A joint that stood before is asked about."""
+    return material_words.only_a_part(name, words)
+
+
+def _of_materials(quote: str, path: str, table: dict[str, Any], stated_whole: bool = False) -> bool:
+    """Whether a comparison at several moduli is one of materials: its words hold one that is no plain word and not that part's own name.
+    `stated_whole`: the message states the whole joint (`_only_a_part`)."""
     held = _held_names(table)
     parts = [part for part, (name, side) in _KEYS.items() if path in ((f"members.{side}.modulus", "members.all.modulus") if side else ("bolt.modulus",))]
-    return any(not material_words.is_named(one.name, held[part]) for part in parts for one in material_words.named(quote))
+    return any(not material_words.is_named(one.name, held[part]) for part in parts for one in material_words.named(quote) if not (stated_whole and _only_a_part(one.name, quote)))
 
 
-def _of_another_material(option: dict[str, Any], table: dict[str, Any]) -> dict[str, Any]:
+def _of_another_material(option: dict[str, Any], table: dict[str, Any], stated_whole: bool = False) -> dict[str, Any]:
     """A design's option with its name as its plate's material, where it is named as another: the plate's old values are not its, whichever of its
-    own it states."""
+    own it states. `stated_whole`: the message states the whole joint (`_only_a_part`)."""
     stated, held = option["stated"], _held_names(table)
     states = tuple(sorted(_plates_or_bolts([entry["path"] for entry in stated]))) or ("outer",)
     own = {(path[0], path[1]) for entry in stated if (path := bolted_path(entry["path"])) and path[2] == "name"}
     names = [{"path": f"members.{_KEYS[part][1]}.name" if part != "bolt" else "bolt.name", "value": one.name, "unit": None}
-             for one in material_words.named(option["name"]) for part in one.parts or states if not material_words.is_named(one.name, held[part]) and not own & {_KEYS[part], ("members", "all")}]
+             for one in material_words.named(option["name"]) if not (stated_whole and _only_a_part(one.name, option["name"])) for part in one.parts or states if not material_words.is_named(one.name, held[part]) and not own & {_KEYS[part], ("members", "all")}]
     names = list({entry["path"]: entry for entry in reversed(names)}.values())
     new = [*stated, *names]
     one = list({entry["path"]: entry for entry in new}.values())  # an option may have several sizes to choose from
@@ -1118,7 +1126,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
         return out
     kept: list[dict[str, Any]] = []
     seen: set[str] = set()
-    stands = table
+    stands, stated_whole = table, False
     kind_said: dict[str, Any] | None = None
     alike = _like_the_skin(sentence)
     # where one of the materials on offer has values of its own, the skin's go to the one that has none, not to the description they all start from
@@ -1173,7 +1181,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
                 continue
             if stands:
                 more = _words_of_the_option(sentence, steps, stands)[1]
-                settled = [_as_another_part(option, stands, sentence, more.get(n + first, ""), written[n], _words_after(sentence, written, n)) for n, option in enumerate(options)]
+                settled = [_as_another_part(option, stands, sentence, more.get(n + first, ""), written[n], _words_after(sentence, written, n), stated_whole) for n, option in enumerate(options)]
                 if doubt := next((doubt for _, doubt in settled if doubt), None):
                     refuse(doubt.reason)
                     out.asking, out.ask_now = doubt.question, doubt.at_once
@@ -1218,7 +1226,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             path = entries[0]["path"]
             also = [entry for entry in _holes_too([*entries, *also], sentence, stands or {}) if entry["path"] == "bolt.holes"] if path == "bolt.diameter" else []
             said = ", ".join(f"{entry['value']:g}{f' {entry["unit"]}' if entry['unit'] else ''}" if isinstance(entry["value"], (int, float)) else str(entry["value"]) for entry in entries)
-            modulus, materials = path.rpartition(".")[2] == "modulus", path.rpartition(".")[2] == "modulus" and _of_materials(quote, path, stands or {})
+            modulus, materials = path.rpartition(".")[2] == "modulus", path.rpartition(".")[2] == "modulus" and _of_materials(quote, path, stands or {}, stated_whole)
             with_it = "" if not modulus else ", each another material, so with no strength of the one before" if materials else ", with the strengths as they are"
             varied = [] if materials else [{"path": path, "value": None}]
             stay = _strengths_that_stay(stands, stands, varied, "", []) if stands and varied else ""
@@ -1262,6 +1270,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
         note = ""
         try:
             entries, stands, note, doubt = _settled(entries, sentence, table, whole, steps)
+            stated_whole = whole
             if doubt:
                 out.reasons.append(f"step {index}: {doubt.reason}")
                 out.asking, out.ask_now = doubt.question, doubt.at_once
