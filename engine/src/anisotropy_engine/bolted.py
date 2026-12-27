@@ -873,7 +873,8 @@ def one_bolt(table: dict) -> dict:
     shears, at which each plate bears its strength at its hole, and at which it shears out of a plate, from the bolt, its hole and the plates alone.
     None of them turns on the number of bolts. What does is never here: the net section, a failing load, a margin, and which part of the joint
     fails first. `missing` is what the joint itself still needs. `least` is the lowest of the forces, with `at_most` where a way of failing is
-    not checked that could come below it. No factor of safety is in any of them; one that is stated is given beside them.
+    not checked that could come below it: a plate's shear-out that could be worked behind some of its holes and not all is among them, with `some`.
+    `joint_only` names tension across the holes, which no force on one bolt settles: a number of bolts found from `least` has not been checked for it. No factor of safety is in any of them; one that is stated is given beside them.
     Raises `MissingValues` where not even one bolt can be worked."""
     alone = _one_bolt_table(table)
     bears = any("bearing_strength" in one or "shear_strength" in one or "tension_strength" in one and one.get("material") == "metal" for one in (table.get("members") or {}).values())
@@ -882,15 +883,17 @@ def one_bolt(table: dict) -> dict:
     joint = Bolted(alone)
     report = bolted_report(joint)
     unknown = [entry for entry in report.get("unchecked", []) if entry["mode"] != "net_section"]
-    open_ends = {entry["member"] for entry in unknown if entry["mode"] == "shear_out"}  # not every hole of it could be checked
-    where = {"bearing": "bearing in {}", "shear_out": "shear-out behind the hole in {}"}
-    checks = [{"mode": check["mode"], "member": check["member"], "words": "shear of the bolt" if check["mode"] == "bolt_shear" else where[check["mode"]].format(joint.called(check["member"])),
-               "force": check["bolt"], "strength": check["strength"]}
-              for check in report["checks"] if check["mode"] in ("bolt_shear", "bearing") or check["mode"] == "shear_out" and check["member"] not in open_ends]
+    open_ends = {entry["member"] for entry in unknown if entry["mode"] == "shear_out"}  # not every hole of it could be checked; one that could is no less a limit
+    some = lambda check: check["mode"] == "shear_out" and check["member"] in open_ends  # noqa: E731
+    words = lambda check: "shear of the bolt" if check["mode"] == "bolt_shear" else (  # noqa: E731
+        f"{'bearing' if check['mode'] == 'bearing' else 'shear-out behind the holes that could be checked' if some(check) else 'shear-out behind the hole'} in {joint.called(check['member'])}")
+    checks = [{"mode": check["mode"], "member": check["member"], "words": words(check), "force": check["bolt"], "strength": check["strength"], **({"some": True} if some(check) else {})}
+              for check in report["checks"] if check["mode"] in ("bolt_shear", "bearing", "shear_out")]
     left_out, asks = _not_checked(joint, unknown)
     return {
         "kind": report["kind"], "shear": report["shear"], "names": report["names"], "units": {key: report["units"][key] for key in ("length", "stress", "force")},
         "checks": checks, "least": checks[0] if checks else None, "at_most": any(not entry["kept"] for entry in unknown), "not_checked": left_out, "asks": asks,
+        "joint_only": [f"tension across the holes in {_both([joint.called(side) for side in joint.sides]) or 'the plates'}, which turns on how many bolts there are across the width"],
         "missing": bolted_missing(table), "assumptions": list(_bolt_assumptions(joint).values()),
         **({"safety": {"factor": joint.factor}} if joint.factor > 1 else {}), **({"half": True} if joint.half else {}),
         **({"holes": {key: value for key, value in report["holes"].items() if key != "other_load"}} if "holes" in report else {}),
