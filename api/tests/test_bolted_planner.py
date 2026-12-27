@@ -459,7 +459,7 @@ def test_another_bolt_goes_in_the_holes_the_sentence_says_and_else_in_the_weaker
     table = table_of(HOLES_PLAN, HOLES_ASK)["table"]
     checked = bp.check_bolted_plan(hole_plan(ask, SIX, *([said("bolt.holes", holes)] if holes else [])), ask, table)
     line = {"kept": "in the 8.3 mm holes there are", "new": "in new holes of 6.3 mm, the clearance as before", "open": "in the 8.3 mm holes there are or in new ones of 6.3 mm, whichever is weaker, as it is not clear whether the holes stay"}[used]
-    assert checked.steps[0]["line"] == f"Change the joint: the bolts: diameter 6 mm, {line}"
+    assert checked.steps[0]["line"] == f"Change the joint: the bolts: diameter 6 mm, {line}. The bolts' shear strength of 690 MPa stays as given before"
     found = bp.worked(table, checked.steps)
     load = {hole: bp.worked(table, bp.check_bolted_plan(hole_plan(f"Use 6 mm bolts in {hole} mm holes", SIX, said("bolt.hole_diameter", hole, "mm")), f"Use 6 mm bolts in {hole} mm holes", table).steps)["report"]["failure"]["load"] for hole in ("8.3", "6.3")}
     assert found["report"]["failure"]["load"] == pytest.approx({"kept": load["8.3"], "new": load["6.3"], "open": min(load.values())}[used])
@@ -471,9 +471,9 @@ def test_bolts_compared_or_found_go_in_the_holes_the_sentence_says():
     table = table_of(HOLES_PLAN, HOLES_ASK)["table"] | {"applied": {"load": 300.0}}
     ask, eight = "Which is best in the same holes, 6 or 8 mm bolts?", said("bolt.diameter", "8", "mm")
     compared = bp.check_bolted_plan(hole_plan(ask, SIX, eight, said("bolt.holes", "kept"), tool="compare"), ask, table)
-    assert compared.steps[0]["line"] == "Compare the bolts' diameter: 6 mm, 8 mm, in the holes there are" and bp.worked(table, compared.steps)["compared"][1]["rows"][0]["holes"]["is"] == "kept"
+    assert compared.steps[0]["line"] == "Compare the bolts' diameter: 6 mm, 8 mm, in the holes there are. The bolts' shear strength of 690 MPa stays as given before" and bp.worked(table, compared.steps)["compared"][1]["rows"][0]["holes"]["is"] == "kept"
     unsaid = bp.check_bolted_plan(hole_plan(ask, SIX, eight, tool="compare"), ask, table)
-    assert unsaid.steps[0]["line"].endswith("8 mm, in the holes there are and in new ones, whichever is weaker")
+    assert "8 mm, in the holes there are and in new ones, whichever is weaker. The bolts' shear" in unsaid.steps[0]["line"]
     for ask, holes, line in (("What is the smallest bolt I can put in the same holes?", "kept", ", in the holes there are"), ("What is the smallest bolt I can put in the same holes?", None, ", in the holes there are and in new ones, whichever is weaker"),
                              ("What bolt diameter do I need?", None, "")):
         sized = bp.check_bolted_plan(hole_plan(ask, said("bolt.diameter", "needed"), *([said("bolt.holes", holes)] if holes else []), tool="compare"), ask, table)
