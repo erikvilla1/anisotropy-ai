@@ -16,14 +16,16 @@ import type { JointCased, JointCasesAsk } from "@/lib/joint-cases";
 import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
 import { answersGiven, newKindFlow, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
+import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
 import { showsChat, viewAsked } from "@/lib/work-view";
 import { keepUnits } from "@/lib/number-format";
 import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
+import { withUsed } from "@/lib/load-taken";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { answerWithMiddle, askAtPlace, JointCasesCard, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
-import { Doing, explained, OldAnswer } from "./talk-parts";
+import { Doing, explained, OldAnswer, StandingWarning } from "./talk-parts";
 import { useJoint } from "./joint-context";
 import { useJointViews } from "./joint-views";
 import { useNewest } from "./use-newest";
@@ -51,6 +53,8 @@ type Entry =
   /** sizes set on the joint's drawing in CAD, with the joint before and after them (amendment 35) */
   | { id: number; role: "set"; text: string; before: JointTable; after: JointTable }
   | KeptWordsEntry;
+/** Every plan of the conversation with where it stands, in the order made, a request's stage by stage. */
+const flowsOf = (entries: Entry[]): KindFlow[] => entries.flatMap((e) => (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.values(e.flows) : []));
 
 /** An entry said before, as the talk goes on from it (ADR-0235). */
 function entryBack(e: Entry): Entry | null {
@@ -216,7 +220,7 @@ export function JointChat() {
       void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
       return;
     }
-    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said }]);
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: held && !stale ? withUsed(said, held.joint, held.report) : said }]);
   }
 
   /** A sentence planned by the API on the joint the page holds. With no planner here the sentence is read by the page's patterns, and the
@@ -279,7 +283,7 @@ export function JointChat() {
       const approval = await approveJointPlan(apiBaseUrl, plan.id, before, plan.base);
       const left = approval.report ? approval.joint : before; // none in values: the plan only wrote a formula, and the page's table stays as empty as it is
       replace(left);
-      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(left) }));
+      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(left), kept: keptAfter(before, left, plan.steps, lastKept(flowsOf(live.current.entries))) }));
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -514,6 +518,7 @@ export function JointChat() {
           <div className="ac-next">{[JOINT_ASKS, ...(offersOverlap(joint) ? [OVERLAP_ASK] : [])].map((ask) => <button key={ask} type="button" onClick={() => send(ask)}>{ask}</button>)}</div></div>
       ) : null}
       <div className="chat-foot">
+        <StandingWarning lines={keptWarning(lastKept(flowsOf(entries)), joint)} />
         {next3d || nextWhy || nextLong ? (
           <div className="ac-next" data-testid="joint-next">
             {next3d ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="joint-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a 3D model</button> : null}

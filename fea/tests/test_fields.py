@@ -243,6 +243,44 @@ def test_without_criteria_the_explanation_says_so(solved):
     assert out["facts"]["designation"] == "the coupon" and out["setup_sentences"] == []
 
 
+def test_without_criteria_each_largest_stress_is_said_where_it_was_read(solved):
+    """A run with no criterion once said "In the whole model" over the gauge section's stresses, 13 % under the whole model's (ADR-0085):
+    each value is checked here against the element table, the gauge section's under its name and the whole model's under its own."""
+    deck, solution = solved
+    data = field_data(deck, solution, UNITS, criteria=())
+    out = explanation(data["summary"], {}, UNITS, data["labels"])
+    facts, stress = out["facts"], np.asarray(data["element"]["ply"]["stress_12"])
+    inside = gauge_reading(deck, solution)["elements"]
+    assert data["summary"]["verdict"] is None and facts["basis"] == facts["ext_basis"] == "the gauge section"
+    for prefix, table in (("ext", stress[inside]), ("whole", stress)):
+        for name, pick, value in (("S11", "tension", table[..., 0].max()), ("S22", "tension", table[..., 1].max()),
+                                  ("S11", "compression", table[..., 0].min())):
+            assert facts[f"{prefix}_{name}_{pick}"] == pytest.approx(value, rel=5e-4), (prefix, name, pick)
+    assert facts["whole_S22_tension"] > 1.05 * facts["ext_S22_tension"], "the case tells the two places apart"
+    gauge, whole = (next(s for s in out["sentences"] if s.startswith(f"In {place}")) for place in ("the gauge section", "the whole model"))
+    assert f"(sigma_2) is {number(facts['ext_S22_tension'])} MPa" in gauge and f"(sigma_2) is {number(facts['whole_S22_tension'])} MPa" in whole
+    assert any(s.startswith("The gauge section is read at least") for s in out["sentences"])
+
+
+def test_a_result_with_a_criterion_keeps_its_fact_sheet(solved):
+    deck, solution = solved
+    data = field_data(deck, solution, UNITS)
+    facts = fact_sheet(data["summary"], {}, UNITS, data["labels"])
+    assert facts["basis"] == "the gauge section" and "whole" not in data["summary"]["ply_extremes"]
+    assert not [key for key in facts if key.startswith("whole_") or key in ("ext_basis", "max_basis")]
+
+
+def test_without_criteria_a_model_with_no_gauge_section_is_said_over_the_whole_model():
+    from anisotropy_fea.kernel import solve_deck
+    deck = read_deck(paths.deck_path(paths.spec_path("three-point-im7-8552"), "abaqus"), UNITS)
+    data = field_data(deck, solve_deck(deck), UNITS, criteria=())
+    out = explanation(data["summary"], {}, UNITS, data["labels"])
+    stress = np.asarray(data["element"]["ply"]["stress_12"])
+    assert out["facts"]["basis"] == out["facts"]["ext_basis"] == "the whole model"
+    assert out["facts"]["ext_S22_tension"] == pytest.approx(stress[..., 1].max(), rel=5e-4)
+    assert sum(s.startswith("In the whole model") for s in out["sentences"]) == 1 and "gauge" not in " ".join(out["sentences"])
+
+
 def test_the_setup_sentences_follow_the_checklist():
     checklist = {"items": [{"id": "units", "label": "Units consistent", "state": "pass", "message": "every row in mm, MPa and N", "rows": []},
                            {"id": "mesh", "label": "Mesh quality acceptable", "state": "warn", "message": "aspect ratio 12 at worst", "rows": []},

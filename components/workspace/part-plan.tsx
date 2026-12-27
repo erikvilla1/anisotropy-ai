@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Check } from "lucide-react";
-import { reportPartPlanStep, type PartDesignJob } from "@/lib/studio-api";
+import { reportPartPlanStep, type PartDesignJob, type PartSetup } from "@/lib/studio-api";
 import { kindReports, kindViews, PART_RUNS, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
 import { partPlanAnswer, refusedWords } from "@/lib/part-page";
 import { designAnswer, designPlanAnswer, designRefusedWords } from "@/lib/part-design";
 import { partRepairAnswer, repairPlanAnswer, repairRefusedWords, type PartRepairJob } from "@/lib/part-repair";
-import { damageAnswer, damageRefusedWords, ESTIMATE, NO_WORDS, STATE_WORDS, suggestedRows, type DamageSaid, type PartDamageJob } from "@/lib/part-damage";
+import { ASK_DAMAGED, changedSince, damageAnswer, damageRefusedWords, ESTIMATE, NO_WORDS, STATE_WORDS, suggestedRows, type DamageSaid, type PartDamageJob } from "@/lib/part-damage";
 import { beginWith } from "@/lib/conversation";
 import { makeId } from "@/lib/project-store";
 import { keepUnits } from "@/lib/number-format";
@@ -159,7 +159,8 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, sta
           <p className="plan-answer-heading"><strong>{damageRefused ? damageRefusedWords(damageRefused) : flow.damageProblem}</strong></p>
         </div>
       ) : null}
-      {damageDone ? <DamageAnswerBlock job={damageDone} said={damageSaid} /> : null}
+      {damageDone ? <DamageAnswerBlock job={damageDone} said={damageSaid} on={flow.left} /> : null}
+      {flow.withoutDamage && (flow.solve || flow.design || flow.repair) ? <p className="chat-note studio-alert" data-testid="part-damage-without">Without the damage: this run is of the part as undamaged. {ASK_DAMAGED}</p> : null}
       {flow.solve?.state === "done" ? <p className="chat-note" data-testid="plan-run-solve">The results panel shows the solved part, each wall coloured by its strength used.</p> : null}
       {designed ? <DesignAnswerBlock job={designed} choice={flow.choice ?? null} onChoice={(choice) => onFlow((f) => ({ ...f, choice }))} /> : null}
       {plan.steps.filter((s) => s.tool === "answer").map((s) => {
@@ -247,12 +248,16 @@ function RepairAnswerBlock({ job }: { job: PartRepairJob }) {
 /** A damaged part's answer in the chat (ADR-0237), short and plain first: the load it carries with the damage and its share of the
  * undamaged part's, what a step patch gives as an estimate, the three states side by side, what gives first in each, and the patch with
  * why each suggested size was chosen, every one of which can be changed by saying so. */
-function DamageAnswerBlock({ job, said: words }: { job: PartDamageJob; said: DamageSaid }) {
-  const { map } = usePart();
+function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said: DamageSaid; on: string | null }) {
+  const { map, setup, damageApart } = usePart();
+  // `on` is the setup the plan left, which its run was of: once the part's is another, or its shape is, these loads are said to be old
+  const changed = useMemo(() => (on === null ? null : changedSince(JSON.parse(on) as PartSetup, setup)), [on, setup]);
+  const since = changed ?? (damageApart?.is === "lost" ? "shape" : null);
   const result = job.result!;
   const answer = damageAnswer(result, map, words);
   return (
     <div className="plan-answer part-damage-answer" data-testid="part-damage-answer" data-states={result.states.length}>
+      {since ? <p className="studio-alert" role="status" data-testid="part-damage-old">Worked before the change of {since}: these are not the loads of the part as it is now.</p> : null}
       <p className="plan-answer-heading" data-testid="part-damage-heading"><strong>{keepUnits(answer.heading)}.</strong></p>
       {answer.patch ? <p data-testid="part-damage-patch">{keepUnits(answer.patch)}</p> : null}
       {answer.caution ? <p data-testid="part-damage-caution">{answer.caution}</p> : null}
@@ -274,7 +279,7 @@ function DamageAnswerBlock({ job, said: words }: { job: PartDamageJob; said: Dam
         </>
       ) : null}
       <p className="chat-note" data-testid="part-damage-basis">{answer.patch && result.patch ? `${ESTIMATE} ` : ""}{answer.notTheStrength ? `${answer.notTheStrength} ` : ""}{answer.material}</p>
-      <p className="chat-note" data-testid="plan-run-damage">The model shows {result.patch ? "the patch, and each state" : "each state"} at the load the damaged part carries.</p>
+      {since ? null : <p className="chat-note" data-testid="plan-run-damage">The model shows {result.patch ? "the patch, and each state" : "each state"} at the load the damaged part carries.</p>}
     </div>
   );
 }
