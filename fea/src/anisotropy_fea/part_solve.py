@@ -663,6 +663,11 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     if most_elements is not None:
         count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
         most = most_elements_for(most_elements, plies)
+        if count > most and model.along:  # the rows along its fibres take more than a mesh in rings: the part is solved on that, and it is said
+            model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across, along=False)
+            model.not_along = f"laid along them the mesh would take {count:,} elements, and a solve here takes at most {most:,}"
+            count = int(model.mesh.elements.shape[0])
+            most = most_elements_for(most_elements, np.array([len(region.plies) for region in stated.regions])[model.region_of])
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
     if load_cases is not None:  # a setup's load cases, each on this one mesh (ADR-0169 amendment 13)
@@ -1790,7 +1795,7 @@ def _fibre_rows(walls: dict[str, dict], setup: Setup, size_mm: float, round_a_ho
             raise part_along.NotLaid("the wall is bonded to another, or a place on it is meshed finer")
         region = region_of[wall_id]
         softens = part_along.split_length(tuple(reversed(region.plies)), energies_in[region.id]) / MM
-        rows = part_along.rows_of(wall, region.plies, region.zero, pull, size_mm, 2 * math.pi / ROUND_A_HOLE, softens,
+        rows = part_along.rows_of(wall, region.plies, region.zero, pull, size_mm, softens,
                                   round_a_hole / ROUND_A_HOLE, _met(wall, walls))
         if rows is not None:
             out[wall_id] = rows
@@ -1866,8 +1871,8 @@ def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts:
     faces = {wall_id: wall["side_a"]["faces"][0] for wall_id, wall in walls.items()}
     objects = [(2, tag) for tag in sorted(face_of)]
     tools = [(0, occ.addPoint(*p)) for p in cuts]
-    for rows in (fibre_rows or {}).values():  # the lines a wall's elements are laid between, along its fibres (`part_along`)
-        tools += part_along.add_lines(occ, rows)
+    for wall_id, rows in (fibre_rows or {}).items():  # the lines a wall's elements are laid between, along its fibres (`part_along`)
+        tools += part_along.add_lines(occ, walls[wall_id], rows, faces[wall_id])
     area_mm2 = {}
     for piece in boxed:
         low, high = np.asarray(piece.low_mm, dtype=float), np.asarray(piece.high_mm, dtype=float)
@@ -1906,9 +1911,6 @@ def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts:
     copies = {t for k in range(len(objects), len(out)) for _, t in out[k]}
     occ.remove([(2, t) for t in sorted(copies - kept)], recursive=True)
     occ.synchronize()
-    if fibre_rows:  # what of the lines lies off the wall or across its holes
-        occ.remove([(1, t) for _, t in model.getEntities(1) if not model.getAdjacencies(1, t)[0].size], recursive=True)
-        occ.synchronize()
     for connection, shift, _, _, _ in laid:
         under = after[faces[connection.base]]
         for piece in sorted(after[faces[connection.on]]):

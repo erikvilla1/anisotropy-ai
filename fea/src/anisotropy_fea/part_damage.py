@@ -333,7 +333,9 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
     settled = mesh_settled and not coarse
     # pressed along its fibres by loads, as the plates checked were; pulled, or moved, none has been held against another calculation
     pressed = pulls is None and any(e["mode"] == MODES[1] for e in events) and not any(e["mode"] == MODES[0] for e in events)
-    high = round(100 * (ALONG_HIGH if getattr(model, "along", None) and pressed else ONE_PLACE_HIGH))
+    along = getattr(model, "along", None) or {}
+    beside = bool(events) and any(wall in along and part_along.beside_a_tip(along[wall], events[0]["at_mm"]) for wall in events[0]["walls"])
+    high = round(100 * (ALONG_HIGH if beside and pressed else ONE_PLACE_HIGH))
     not_along = getattr(model, "not_along", None)
     if pulls is not None and found.stopped in NOT_ENDED:
         settled = mesh_settled = False  # the part had not broken when the run stopped: what is largest so far is no ultimate
@@ -346,7 +348,7 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         "mesh_settled": mesh_settled,
         "break_starts_at_one_place": one_place,
         "may_read_high_measured_percent": high if one_place else round(100 * MATRIX_TEETH_HIGH) if coarse else None,
-        "elements_along_fibres": bool(getattr(model, "along", None)),
+        "elements_along_fibres": bool(along),
         "not_along_fibres_because": not_along if one_place else None,
         "stopped": found.stopped,
         "events": events[:MOST_EVENTS],

@@ -9,10 +9,11 @@ calculation with the split as a line):
 - The middle of one row lies at `MIDDLE` of the hole's radius, where the split runs easiest: a row half an element lower reads 5 to 10 %
   more. So the row stands across the hole's shoulder, its lower line through the hole and its upper one over it.
 - Its elements are low beside what the split softens over (`SOFTENS_OVER`), or it starts at the stress of one element's middle, late.
-- Its elements are as long as they are high, over the hole's top as beside it: a row squeezed flat there starts the split too early. The plies across the load share the split's shear, and their energy is charged over the
-  element's length along their own crack: elements three times as long as high charged the split a third too little.
+- They are low beside the hole's radius too (`BESIDE_RADIUS`): the stress that starts the split falls away within a small part of it.
+- They are as long as they are high beside the hole, over its top as next to it. Away from it they grow, along the rows and across them:
+  the energy the plies across the load share in the split is charged by the split's length, not theirs (`facet_softening.Splits`).
 
-The wall is cut along every second line of the rows, and Gmsh lays each strip between two lines as a grid two elements high (a
+The wall is cut along every second line of the rows and across them where the elements begin to grow, and Gmsh lays each strip between two lines as a grid two elements high (a
 transfinite surface; its counts are even, since Gmsh's quadrilaterals want an even number of edges round a surface). A layup allows
 it when all its plies' fibres lie along or across one direction. Lengths in mm."""
 
@@ -26,12 +27,13 @@ import numpy as np
 MIDDLE = 0.975  # the split's row has its middle at this share of the hole's radius: the easiest height lies between 0.97 and 0.985
 SOFTENS_OVER = 0.55  # a row's height, at most, over the length a split of the plies' energies softens over (`split_length`): rows 0.85 of it
 # high start their split 12 % late beside a hole, at the stress of one element's middle, rows 0.57 of it high 2 % late
-LEAST_SOFTENS = 0.35  # and it need be no lower than this share of it however small the hole: the split's start is then spread over three rows
+BESIDE_RADIUS = 0.07  # and over the hole's radius: the load reads about 1 % more for each hundredth the row is higher beside it
+LEAST_SOFTENS = 0.2  # but it need be no lower than this share of `split_length` however small the hole: the split's start is then spread over five rows
 LEAST_ROW = 0.03  # a row's height over the smallest hole's radius, at least: a lower one's elements over the hole's top would be slivers
 SAME = 1.0  # fibres this many degrees off one direction, or off square to it, lie along or across it
 HARDER = 1.1  # beside a tip, a split begins at this many times its strength in a row that is not its own (`harder`)
-GROWTH, WIDEST = 1.08, 1.6  # away from the holes each row is this much higher than the one before, up to this many times the first
-
+GROWTH, WIDEST = 0.06, 2.5  # away from the holes each row is higher than the one before by this share, up to this many times the first
+LONGEST = 3.0  # and each element along the rows longer by the same share, up to this many times its height
 
 ODD_STRIP = "the wall's outline leaves a strip between the rows that is not four-sided"
 
@@ -43,7 +45,8 @@ class NotLaid(Exception):
 @dataclass(frozen=True)
 class Rows:
     """One wall's rows: a point of its plane, the unit direction the rows run in and the one across them, the heights of every second
-    line between them from that point, the elements' length along them, the wall's reach along the rows and the tips a split starts beside."""
+    line between them from that point, the elements' length along them, the wall's reach along the rows, the tips a split starts beside,
+    and the places along the rows where the elements begin or cease to grow, each with their length there (`_lengths`)."""
 
     wall: str
     origin: np.ndarray
@@ -53,6 +56,24 @@ class Rows:
     length: float
     reach: float
     tips: tuple[Tip, ...] = ()
+    places: tuple[tuple[float, float], ...] = ()
+
+    def long(self, at: float) -> float:
+        """The elements' length at a place along the rows."""
+        return float(np.interp(at, *zip(*self.places, strict=True))) if self.places else self.length
+
+    def before(self, at: float) -> float:
+        """How many elements lie along the rows up to a place, from a fixed one."""
+        if not self.places:
+            return at / self.length
+        s, long = (np.array(column) for column in zip(*self.places, strict=True))
+        ends = np.concatenate([[min(at, s[0])], s[(s > s[0]) & (s < at)], [at]]) if at > s[0] else np.array([s[0]])
+        size = np.interp(ends, s, long)
+        steps, mean = np.diff(ends), 0.5 * (size[1:] + size[:-1])
+        grows = np.abs(size[1:] - size[:-1]) > 1e-9 * mean
+        with np.errstate(divide="ignore", invalid="ignore"):
+            each = np.where(grows, steps * np.log(size[1:] / size[:-1]) / (size[1:] - size[:-1]), steps / mean)
+        return float(each.sum()) + min(at - s[0], 0.0) / float(long[0])
 
 
 def fibre_direction(plies, zero: np.ndarray, normal: np.ndarray, pull: np.ndarray) -> np.ndarray | None:
@@ -86,14 +107,15 @@ def split_length(plies, energies) -> float:
 @dataclass(frozen=True)
 class Tip:
     """Where a hole's or a notch's edge reaches furthest across the fibres, the wall going on beyond it: a split starts beside it. Its
-    height across the rows, the side the wall goes on at (1 above, -1 below), the radius it is rounded to (nothing at a sharp corner) and
-    its place along the rows, from where it begins to where it ends (one place at a rounded tip)."""
+    height across the rows, the side the wall goes on at (1 above, -1 below), the radius it is rounded to (nothing at a sharp corner), its
+    place along the rows, from where it begins to where it ends (one place at a rounded tip), and the reach along them of the hole or notch."""
 
     height: float
     beyond: int
     radius: float
     begins: float = 0.0
     ends: float = 0.0
+    spans: tuple[float, float] = (0.0, 0.0)
 
     @property
     def middle(self) -> float:
@@ -168,18 +190,24 @@ def reaches(wall: dict, origin: np.ndarray, along: np.ndarray, across: np.ndarra
             beyond = 1 if before < 0 else -1  # a highest place has the wall or nothing above it
             middle = 0.5 * (ring[k] + ring[last % count])
             if _inside(middle + np.array([1.234e-5 * span, beyond * 1e-3 * span]), rings):
+                first, back = k, last  # and both ways along the edge while it goes on away from the tip
+                while beyond * (ring[(first - 1) % count, 1] - ring[first % count, 1]) < -near and first > k - count:
+                    first -= 1
+                while beyond * (ring[(back + 1) % count, 1] - ring[back % count, 1]) < -near and back < last + count:
+                    back += 1
+                of_it = ring[np.arange(first, back + 1) % count, 0]
                 tips.append(Tip(float(height), beyond, max(loop[k][1], loop[last % count][1], loop[k - 1][1] if last > k else 0.0),
-                                *sorted((float(ring[k, 0]), float(ring[last % count, 0])))))
+                                *sorted((float(ring[k, 0]), float(ring[last % count, 0]))), (float(of_it.min()), float(of_it.max()))))
             else:
                 ends.append(float(height))
     return tips, ends
 
 
-def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: float, ring: float, softens_mm: float = math.inf,
+def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: float, softens_mm: float = math.inf,
             finer: float = 1.0, met: np.ndarray | None = None) -> Rows | None:
-    """The rows a flat wall with holes or notches takes: `size_mm` the solve's element size, `ring` a ring's edge over its hole's radius,
-    `softens_mm` the length its plies' splits soften over (`split_length`), `finer` how many times finer than a first mesh a study asks
-    for them, and `met` the corners (n, 3) of the walls that meet it, on its plane. None where no fibre is cut by a hole or a notch."""
+    """The rows a flat wall with holes or notches takes: `size_mm` the solve's element size, `softens_mm` the length its plies' splits soften
+    over (`split_length`), `finer` how many times finer than a first mesh a study asks for them, and `met` the corners (n, 3) of the walls
+    that meet it, on its plane. None where no fibre is cut by a hole or a notch."""
     if (wall.get("shape") or {}).get("is") != "flat":
         raise NotLaid("the wall is not flat")
     normal = np.asarray(wall["normal"], dtype=float)
@@ -191,7 +219,7 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
     if not tips:
         return None
     radius = min(tip.radius for tip in tips)
-    high = max(min(size_mm, min(max(ring * radius, LEAST_SOFTENS * softens_mm), SOFTENS_OVER * softens_mm) / finer), LEAST_ROW * radius)
+    high = max(min(size_mm, min(max(BESIDE_RADIUS * radius, LEAST_SOFTENS * softens_mm), SOFTENS_OVER * softens_mm) / finer), LEAST_ROW * radius)
     fixed = {}  # each height a line must lie at, and whether a tip's row asks for it
     for height in ends + ([] if met is None else list((np.asarray(met) - origin) @ across)):
         fixed[round(float(height), 9)] = False
@@ -207,28 +235,63 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
             continue
         if top - low < high:
             raise NotLaid("two holes or notches, or one and a corner of the wall, ask for rows too near each other")
-        steps = _steps(top - low, 2 * high, fixed[low], fixed[top])
+        steps = _steps(top - low, 2 * high, fixed[low], fixed[top], max(1.0, min(WIDEST, size_mm / high)))
         lines += list(low + np.cumsum(steps))
     corners = np.array([p[end] for loop in wall["loops"] for p in loop["pieces"] for end in ("from_mm", "to_mm") if end in p], dtype=float) - origin
     reach = float(np.abs(corners @ along).max()) + 10 * high
-    return Rows(wall["id"], origin, along, across, np.array(lines), high, reach, tuple(tips))
+    margin = softens_mm if math.isfinite(softens_mm) else 0.0
+    even = [(tip.spans[0] - max(margin, tip.radius / 4), tip.spans[1] + max(margin, tip.radius / 4)) for tip in tips]
+    places = _lengths(even, high, max(high, min(LONGEST * high, size_mm)), reach)
+    return Rows(wall["id"], origin, along, across, np.array(lines), high, reach, tuple(tips), places)
 
 
-def _steps(gap: float, first: float, from_hole: bool, to_hole: bool) -> np.ndarray:
+def _lengths(even: list[tuple[float, float]], first: float, most: float, reach: float) -> tuple[tuple[float, float], ...]:
+    """Where along the rows the elements begin or cease to grow, each place with their length there: `first` in the `even` spans, then each
+    `GROWTH` longer than the one before going away from them, to `most`, out to the wall's `reach` both ways."""
+    joined = []
+    for low, top in sorted(even):
+        if joined and low - joined[-1][1] < 8 * first:
+            joined[-1][1] = max(joined[-1][1], top)
+        else:
+            joined.append([low, top])
+    grows = (most - first) / GROWTH  # the way they take to grow from the one to the other
+    places = [(-reach, min(most, first + GROWTH * max(joined[0][0] + reach, 0.0))), (joined[0][0] - grows, most)]
+    for k, (low, top) in enumerate(joined):
+        places += [(low, first), (top, first)]
+        if k + 1 < len(joined):
+            gap = joined[k + 1][0] - top
+            places += [(top + grows, most), (top + gap - grows, most)] if gap > 2 * grows else [(top + gap / 2, first + GROWTH * gap / 2)]
+    places += [(joined[-1][1] + grows, most), (reach, min(most, first + GROWTH * max(reach - joined[-1][1], 0.0)))]
+    kept = []
+    for at, long in sorted((min(max(at, -reach), reach), long) for at, long in places):
+        if not kept or at - kept[-1][0] > 1e-6 * first:
+            kept.append((at, long))
+    return tuple(kept)
+
+
+def _steps(gap: float, first: float, from_hole: bool, to_hole: bool, most: float = WIDEST) -> np.ndarray:
     """Strips that fill a gap between two fixed lines: of the first's height beside a hole's, each higher going away from it."""
     if gap < 1.5 * first:
         return np.array([gap])
     if from_hole and to_hole and gap >= 3 * first:  # each higher to the middle, and lower again
-        half = _steps(gap / 2, first, True, False)
+        half = _steps(gap / 2, first, True, False, most)
         return np.concatenate([half, half[::-1]])
     if from_hole == to_hole:
         rows = np.full(max(1, round(gap / first)), 1.0)
     else:
         rows = [first]
         while sum(rows) < gap:
-            rows.append(min(rows[-1] * GROWTH, WIDEST * first))
+            rows.append(min(rows[-1] * (1 + GROWTH)**2, most * first))
         rows = np.array(rows if from_hole else rows[::-1])
     return rows * gap / rows.sum()
+
+
+def beside_a_tip(rows: Rows, at_mm) -> bool:
+    """Whether a place of the wall lies beside one of the tips its rows are laid for, within the tip's radius and a few elements of it."""
+    offset = np.asarray(at_mm, dtype=float) - rows.origin
+    s, t = float(offset @ rows.along), float(offset @ rows.across)
+    return any(abs(t - tip.height) <= tip.radius / 2 + 5 * rows.length
+               and max(tip.begins - s, s - tip.ends) <= tip.radius + 5 * rows.length for tip in rows.tips)
 
 
 def harder(rows: Rows, centre_mm: np.ndarray) -> np.ndarray:
@@ -248,13 +311,19 @@ def harder(rows: Rows, centre_mm: np.ndarray) -> np.ndarray:
     return np.where(near & ~own, HARDER, 1.0)
 
 
-def add_lines(occ, rows: Rows) -> list[tuple[int, int]]:
-    """The rows' lines across the wall, the outermost at its edges left out: what the wall is cut along."""
-    made = []
-    for height in rows.lines[1:-1]:
-        ends = [rows.origin + height * rows.across + side * rows.reach * rows.along for side in (-1, 1)]
-        made.append((1, occ.addLine(*(occ.addPoint(*end) for end in ends))))
-    return made
+def add_lines(occ, wall: dict, rows: Rows, face: int) -> list[tuple[int, int]]:
+    """What the wall, `face` of the model, is cut along: the rows' lines, the outermost at its edges left out, and the lines across them
+    where the elements begin or cease to grow, but none so near a corner of the wall that it leaves a sliver. Only what of them lies on
+    the wall is kept, so none cuts into another wall beside it."""
+    low, top = rows.lines[0] - rows.length, rows.lines[-1] + rows.length
+    ends = [[rows.origin + height * rows.across + side * rows.reach * rows.along for side in (-1, 1)] for height in rows.lines[1:-1]]
+    corners = np.array([p[end] for loop in wall["loops"] for p in loop["pieces"] for end in ("from_mm", "to_mm") if end in p], dtype=float)
+    corners = (corners - rows.origin) @ rows.along
+    for at, long in rows.places[1:-1]:
+        if np.abs(corners - at).min(initial=math.inf) > 2 * long:
+            ends.append([rows.origin + at * rows.along + height * rows.across for height in (low, top)])
+    lines = [(1, occ.addLine(*(occ.addPoint(*end) for end in pair))) for pair in ends]
+    return [piece for piece in occ.intersect(lines, occ.copy([(2, face)]))[0] if piece[0] == 1]
 
 
 def lay(gmsh, pieces: list[int], rows: Rows, near: float) -> int:
@@ -272,7 +341,7 @@ def lay(gmsh, pieces: list[int], rows: Rows, near: float) -> int:
             place[point] = (float(offset @ rows.along), float(offset @ rows.across))
         return place[point]
 
-    strips, count, straight = [], {}, {}
+    strips, count, straight, spans = [], {}, {}, {}
     for piece in pieces:
         loops, curves = occ.getCurveLoops(piece)
         if len(loops) != 1:
@@ -280,8 +349,8 @@ def lay(gmsh, pieces: list[int], rows: Rows, near: float) -> int:
         under, over, sides, corners = _four_sides([abs(int(tag)) for tag in curves[0]], ends, lambda p: at(p)[1], near)
         for curve in under + over:
             a, b = sorted(at(p)[0] for p in ends(curve))
-            straight[curve] = model.getType(1, curve) == "Line"
-            count[curve] = max(1, round(b / rows.length) - round(a / rows.length)) if straight[curve] else max(2, round((b - a) / rows.length))
+            straight[curve], spans[curve] = model.getType(1, curve) == "Line", (a, b)
+            count[curve] = max(1, round(rows.before(b)) - round(rows.before(a))) if straight[curve] else max(2, round((b - a) / rows.length))
             count[curve] += count[curve] % 2
         strips.append((piece, under, over, sides, corners))
     for _ in range(4 * len(strips) + 10):
@@ -298,7 +367,14 @@ def lay(gmsh, pieces: list[int], rows: Rows, near: float) -> int:
     else:
         raise NotLaid("the strips' elements could not be made to meet")
     for curve, n in count.items():
-        model.mesh.setTransfiniteCurve(curve, n + 1)
+        first, last = (rows.long(place) for place in spans[curve])
+        ratio = (last / first)**(1 / (n - 1)) if straight[curve] and n > 1 else 1.0
+        if abs(ratio - 1) > 1e-9:  # told along the curve as Gmsh holds it
+            begin = np.asarray(model.getValue(1, curve, [model.getParametrizationBounds(1, curve)[0][0]]), dtype=float) - rows.origin
+            ratio = ratio if abs(float(begin @ rows.along) - spans[curve][0]) < abs(float(begin @ rows.along) - spans[curve][1]) else 1 / ratio
+            model.mesh.setTransfiniteCurve(curve, n + 1, "Progression", ratio)
+        else:
+            model.mesh.setTransfiniteCurve(curve, n + 1)
     for piece, _, _, sides, corners in strips:
         for side in sides:
             for curve in side:

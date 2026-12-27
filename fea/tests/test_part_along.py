@@ -96,8 +96,32 @@ def test_a_slots_rows_run_past_its_tip(tmp_path):
     model = model_of(*plate(tmp_path, slot))
     rows = next(iter(model.along.values()))
     tip = rows.tips[0]
-    middle = (model.mesh.nodes[model.mesh.elements[:, :4]].mean(axis=1) * 1e3 - rows.origin) @ rows.across
-    assert (np.abs(middle - tip.middle) < 1e-3).sum() >= 2 * math.floor(28 / rows.length)
+    corners = model.mesh.nodes[model.mesh.elements[:, :4]] * 1e3 - rows.origin
+    row = np.abs(corners.mean(axis=1) @ rows.across - tip.middle) < 1e-3
+    assert np.ptp(corners[row] @ rows.along, axis=1).sum() == pytest.approx(60.0, rel=0.02)  # past the slot's tip, from end to end
+
+
+def test_the_elements_grow_away_from_a_hole_along_the_rows(tmp_path):
+    model = model_of(*plate(tmp_path, hole(5.0)))
+    rows = next(iter(model.along.values()))
+    assert rows.length == pytest.approx(part_along.BESIDE_RADIUS * 5.0)
+    corners = model.mesh.nodes[model.mesh.elements[:, :4]] * 1e3
+    middle, long = corners.mean(axis=1), np.ptp(corners[:, :, 0], axis=1)
+    row = np.abs(middle[:, 1] - 0.975 * 5.0) < 1e-3
+    x, long = np.abs(middle[row, 0]), long[row]
+    assert long[x < 6].max() < 1.15 * rows.length and long.max() == pytest.approx(1.05, rel=0.05)
+    order = np.argsort(x)
+    assert (long[order][1:] / long[order][:-1]).max() < 1.15
+
+
+def test_two_holes_near_each_other_share_their_even_rows_and_far_ones_do_not():
+    near = part_along._lengths([(-3.0, 1.0), (2.0, 6.0)], 0.4, 1.2, 50.0)
+    assert [at for at, long in near if long == 0.4] == [-3.0, 6.0]
+    apart = part_along._lengths([(-3.0, 1.0), (11.0, 16.0)], 0.4, 1.2, 50.0)
+    assert (6.0, pytest.approx(0.4 + 0.06 * 5)) in apart
+    rows = part_along.Rows("W1", np.zeros(3), np.eye(3)[0], np.eye(3)[1], np.array([0.0, 1.0]), 0.4, 50.0, (), apart)
+    assert rows.before(16.0) - rows.before(11.0) == pytest.approx(5 / 0.4) and rows.before(60.0) - rows.before(50.0) == pytest.approx(10 / 1.2)
+    assert rows.before(6.0) - rows.before(1.0) == pytest.approx(math.log(0.7 / 0.4) / 0.06)
 
 
 @pytest.mark.parametrize(("angles", "why"), [((15, -15, -15, 15), "right angle"), ((0, 45, -45, 90), "right angle")])
@@ -140,6 +164,21 @@ def test_a_wall_another_stands_on_is_laid_too(tmp_path):
     model = model_of(path, found, setup)
     assert model.along, model.not_along
     assert isinstance(part_damage.splits_of(model, _Shell(model)), Splits)
+
+
+def test_a_mesh_past_the_ceiling_is_made_in_rings_instead_and_it_is_said(tmp_path, monkeypatch):
+    path, found, setup = plate(tmp_path, hole(5.0))
+    monkeypatch.setattr(part_damage, "solve_progressive", lambda model, *_: model)
+    laid = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=30_000)
+    assert laid.along and laid.not_along is None
+    rings = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=len(laid.mesh.elements) - 1)
+    assert rings.along == {} and "a solve here takes at most" in rings.not_along
+
+
+def test_a_break_beside_the_hole_is_told_from_one_at_the_grip(tmp_path):
+    rows = next(iter(model_of(*plate(tmp_path, hole(5.0))).along.values()))
+    assert part_along.beside_a_tip(rows, [1.0, 5.2, 0]) and part_along.beside_a_tip(rows, [-4.0, -4.9, 0])
+    assert not part_along.beside_a_tip(rows, [29.0, 5.0, 0]) and not part_along.beside_a_tip(rows, [0.0, 19.0, 0])
 
 
 class _Shell:
