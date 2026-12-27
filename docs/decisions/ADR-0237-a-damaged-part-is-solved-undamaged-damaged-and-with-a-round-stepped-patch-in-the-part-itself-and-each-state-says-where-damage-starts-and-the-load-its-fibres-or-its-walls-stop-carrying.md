@@ -160,6 +160,8 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 - It reports the last solved run: its loads, what gives first, the patch cut through its middle, and the setup that run was started on, with whose words set each thing. Where a thing changed since, its source is "Not recorded" and not the later one's.
 - Every run listed stands beside it, a column each. A run with no answer has no number, and the reason it has none.
 - A change not solved, or a later run that failed or still works, is said above every number.
+- After a change not solved or a run that failed, the card keeps "Details" and "Report", so the list of changes and its warning can be read. Before, that card had neither, and amendment 3's list could not be opened.
+- A layup whose plies or material a later sentence changed carries both sentences as its source.
 - What nobody stated, the adhesive's values and their source, the strengths, the failure criterion, what the loads rest on and what is not worked are each said once, with the runs they belong to.
 - The last table gives each run's id, time, solving time and mesh.
 - Code writes all of it. The report has no words from a model, so it costs nothing and cannot say a number no run gave (ADR-0001).

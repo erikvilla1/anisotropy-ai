@@ -1438,6 +1438,8 @@ test("a reload brings back the damage, the patch and their answer, and a sentenc
   await page.getByTestId("plan-approve").last().click();
   const second = page.locator("[data-testid=part-change][data-n='2']");
   await expect(second).toHaveAttribute("data-state", "unsolved", { timeout: 30_000 });
+  await page.getByTestId("details-toggle").click();
+  await expect(second).toBeVisible();
   await expect(second).toContainText("Not solved, so it has no loads. The patch does not fit on the wall.");
   await expect(second).not.toContainText("kN");
   await page.getByTestId("part-changes").getByTestId("part-report-open").click();
