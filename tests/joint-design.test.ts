@@ -97,5 +97,10 @@ test("a bond sized by the rule its message gives says its shortest length first,
 
 test("what would lower the largest stress, or raise the load, says that no factor of safety is in its numbers", () => {
   const found = readImproved(change(DESIGN.improve.plan, "improve"))!;
-  for (const goal of ["peak", "load"] as const) assert.equal(improvedUnder({ ...found, goal } as typeof found).filter((line) => line.startsWith("The numbers here have no factor of safety in them.")).length, 1, goal);
+  const said = (goal: string, factor?: number) => improvedUnder({ ...found, goal, factor } as typeof found).filter((line) => /factor of safety/i.test(line));
+  assert.deepEqual(said("limit"), ["The numbers here have no factor of safety in them. The order of the changes is the same with any."]);
+  assert.deepEqual(said("peak"), ["No factor of safety is in these stresses: they are at the load stated."]);
+  assert.deepEqual(said("peak", 1.5), ["The factor of safety of 1.5 is in these stresses: they are at the load stated times it."]);
+  assert.deepEqual(said("limit", 1.5), ["The factor of safety of 1.5 is not in these loads. The order of the changes is the same with it."]);
+  assert.equal(improvedUnder(found, "factor")[0], "Part of what you wrote is not counted in this. To settle it, state the factor of safety.");
 });

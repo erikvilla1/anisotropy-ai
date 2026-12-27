@@ -90,13 +90,19 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
     plastic strain stated, and the load is then the one that brings it to its shear strength. `bending`, of a lap that bends as it is pulled: what its
     numbers are of, as `side_by_side` gives it, "flat" in all of them where the joint's own bending can't be worked. A trial then has `no_load` where its own
     can't be (`NOT_WORKED`), where its adhesive is too "soft" for a peel that counts in the joint, where a "peel" counts that does not in the joint, or, for a
-    stress, where it fails before the load ("past")."""
+    stress, where it fails before the load ("past"). With a factor of safety stated, `factor` gives it: a stress is the one under the load
+    times that factor (`at`), and a load is given without it."""
     if goal not in GOALS:
         raise ValueError(f"The goal is one of {', '.join(GOALS)}, got {goal!r}")
     table = copy.deepcopy(data)
     table["adhesives"] = table["adhesives"][:1]
     for key in ("bondline", "stations", "held"):
         table.pop(key, None)
+    # a stress is worked at the load stated times the factor of safety, and a load is given without it: `factor` says which one was stated (ADR-0184 amendment 50)
+    factor = joint_from_dict(table).factor
+    if goal == "peak" and factor > 1:
+        table["applied"] = (table.get("applied") or {}) | {key: table["applied"][key] * factor for key in ("load", "shear") if key in (table.get("applied") or {})}
+        table.pop("safety")
     joint = joint_from_dict(table)
     report = joint_report(joint)
     names, units, own = _names(report), table["units"], report["adhesives"][0]
@@ -126,7 +132,7 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
     if goal == "peak" and not {"load", "shear"} & (table.get("applied") or {}).keys():
         raise MissingValues("The largest shear stress needs a load", ["the load"], table)
     if goal == "peak" and peak_of(own) is None:
-        raise ValueError("The adhesive fails before the load stated, so it has no largest shear stress there to lower. Ask what would raise the load the joint fails at")
+        raise ValueError(f"The adhesive fails before the load stated{f' times the factor of safety of {factor:.6g}' if factor > 1 else ''}, so it has no largest shear stress there to lower. Ask what would raise the load the joint fails at")
     if goal == "failure" and load is None:
         raise MissingValues("A failure load needs a strength", ["the adhesive's shear strength"], table)
     present = load if goal == "failure" else peak_of(own)
@@ -180,7 +186,7 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
     for side, runs in ((said or {}).get("free_length") or {}).items():
         if runs["stated"]:  # the joint's own, which every trial but its own keeps
             runs["length"] = table["adherends"][side]["free_length"]
-    return {"goal": "peak" if goal == "peak" else "failure" if fails else "limit", "present": present, "unit": report["units"]["stress" if goal == "peak" else "force"],
+    return {"goal": "peak" if goal == "peak" else "failure" if fails else "limit", **({"factor": factor} if factor > 1 else {}), "present": present, "unit": report["units"]["stress" if goal == "peak" else "force"],
             "at": None if goal != "peak" else abs(table["applied"]["load"]) if (table.get("applied") or {}).get("load") else None, "first": first if goal == "failure" else None, "rows": rows,
             "bending": said, "steps_not_tried": in_steps and bent, "adherends": names, "length_unit": report["units"]["length"]}
 

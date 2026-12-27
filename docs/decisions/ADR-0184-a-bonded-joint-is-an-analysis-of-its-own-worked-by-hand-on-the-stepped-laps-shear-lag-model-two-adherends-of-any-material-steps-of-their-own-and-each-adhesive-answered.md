@@ -840,6 +840,7 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - The page was walked in a browser with the engine and the API running and the plans written by hand. A bond laid out for 200 N/mm with a factor of 1.5 allowed 133.6 N/mm and did not say that the 200 is not kept, and a question about three overlaps was answered at the one stated. Both are mended above.
 - `tests/browser/joint-factor.spec.ts`, from the answers of `api/tests/test_joint_factor_talk.py`: four conversations, with a factor stated, kept and changed; one missed and then stated; three overlaps compared; an overlap laid out. Writing it found the layout that was said to be both below and above the load it needs.
 - In all of these the plans are written by hand. They do not show how the model reads a message.
+- What lowers the largest stress (`improve_joint`, "peak") is worked at the load stated times the factor, so the stress now and every trial's are at that load, and the answer says so. What raises a load gives the loads without the factor, says so, and keeps its order, as each would be divided by the same number.
 
 **How we will know it was wrong.** A load given as allowed, or a joint said to keep a factor, where the joint worked again under the load times the factor is past its limit. An answer of the page that says yes beside a factor it did not count.
 

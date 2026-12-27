@@ -2,3 +2,4 @@ Added: The calculation of a bonded joint takes a factor of safety on its load (A
 Added: Every answer about a bonded joint gives the load it may carry with the factor of safety stated and whether the load stated keeps it, or says that no factor was applied; the factor can also be typed beside the joint's other values (ADR-0184 amendment 50).
 Changed: The line that a safety factor in a message about a bonded joint may not be counted is gone from the answers, as the factor is now applied; where part of a message is not counted the answer gives no yes and asks for the factor (ADR-0184 amendment 50).
 Fixed: An overlap laid out for a bonded joint is held against the load stated with the joint, and says so where that load is not carried (ADR-0184 amendment 50).
+Fixed: What lowers the largest stress in a bonded joint is worked at the load stated times the factor of safety stated, and says so; it was worked at the load without the factor (ADR-0184 amendment 50).

@@ -35,15 +35,20 @@ export function readImproved(change: unknown): Improved | null {
 const NOT_GIVEN: Record<string, string> = { soft: "the adhesive is too soft there for its peel to be worked by hand, and it may peel first",
   peel: "the adhesive's peel can be worked there and not in the joint as it is, so the two can't be compared", past: "the adhesive fails before the load stated" };
 const partSaid = (found: Improved, side: "load_in" | "load_out"): string => { const name = found.adherends?.[side]?.trim(); return !name ? (side === "load_in" ? "the part the load comes in through" : "the part the load leaves through") : /^(?:the|an?|each)\s/i.test(name) ? name : `the ${name}`; };
+/** Whether the factor of safety is in the numbers of the inputs tried: it is in a stress, worked at the load stated times it, and in no load (amendment 50). A
+ * stress past the load stated need not keep the order of the changes, so that is said of a load alone. */
+export const improvedFactor = ({ goal, factor }: Improved): string => goal === "peak"
+  ? (factor ? `The factor of safety of ${shown(factor)} is in these stresses: they are at the load stated times it.` : "No factor of safety is in these stresses: they are at the load stated.")
+  : factor ? `The factor of safety of ${shown(factor)} is not in these loads. The order of the changes is the same with it.` : "The numbers here have no factor of safety in them. The order of the changes is the same with any.";
 /** What stands under the inputs tried on a bonded joint (ADR-0184 amendment 47): the values with no number and why, the steps not tried, and what the numbers do not check. */
-export function improvedUnder(found: Improved): string[] {
+export function improvedUnder(found: Improved, uncounted: Uncounted = false): string[] {
   const why = new Map<string, string[]>();
   for (const r of found.rows ?? []) for (const o of r.options) if (o.no_load) why.set(o.no_load, [...(why.get(o.no_load) ?? []), `the ${r.name} at ${valueOf(r, o.value)}`]);
   const number = found.goal === "peak" ? "stress" : "load", bends = (w: string) => (WHY_NOT_BENT[w] ? `the bending can't be worked there: ${WHY_NOT_BENT[w]}` : (NOT_GIVEN[w] ?? "the bending can't be worked there"));
-  return [...Array.from(why, ([w, at]) => `No ${number} is given for ${listed(at)}, as ${bends(w)}.`),
+  return [...(uncounted ? [`Part of what you wrote is not counted in this. ${settles(uncounted)}`] : []), ...Array.from(why, ([w, at]) => `No ${number} is given for ${listed(at)}, as ${bends(w)}.`),
     ...(found.steps_not_tried ? ["An overlap cut into steps is not tried: the bending of a stepped one can't be worked here."] : []),
     ...(found.bending ? comparedLeavesOut(found.bending, unitText(found.length_unit ?? "mm"), (side) => partSaid(found, side), () => "the adhesive") : found.goal === "peak" ? [] : [NOT_COMPARED]),
-    "The numbers here have no factor of safety in them. The order of the changes is the same with any."];
+    improvedFactor(found)];
 }
 
 /** The load a bond has to carry: the one asked for, or else the joint's own, times the factor of safety stated. */

@@ -60,6 +60,27 @@ def test_the_load_is_what_fails_first_and_the_peak_is_lowered_by_the_same_inputs
         improve_joint({key: value for key, value in PUSHED.items() if key != "applied"}, "peak")
 
 
+def test_with_a_factor_of_safety_a_stress_is_the_one_at_the_load_times_it_and_a_load_is_given_without_it():
+    """The stress by Volkersen's closed form, at the load stated and at the factor times it (ADR-0184 amendment 50)."""
+    double = {"units": "mm-MPa", "middle": "load_in", "adherends": {side: {"modulus": 71700} for side in ("load_in", "load_out")}, "steps": [{"length": 25, "load_in_thickness": 3, "load_out_thickness": 3}],
+              "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 200}}
+    by_hand = 100 * 35 / limit(25, 71700 * 1.5, 71700 * 3, 800, 0.2, 35)  # half of the joint: half the middle plate and half the load
+    plain, factored = improve_joint(double, "peak"), improve_joint(double | {"safety": {"factor": 1.5}}, "peak")
+    assert plain["present"] == pytest.approx(by_hand) == pytest.approx(15.789, abs=1e-3) and "factor" not in plain
+    assert factored["present"] == pytest.approx(1.5 * by_hand) == pytest.approx(23.684, abs=1e-3) and factored["factor"] == 1.5 and factored["at"] == 300
+    for row, own in zip(factored["rows"], plain["rows"], strict=True):
+        assert [option["result"] for option in row["options"]] == pytest.approx([1.5 * option["result"] for option in own["options"]])
+    # a pull that bends the lap, and a load given as a shear, are the same joint with 1.5 times the load
+    for load in ({"load": 100}, {"shear": 100}, {"load": 60, "width": 30}):
+        table = {**LAP, "adherends": {side: {**row, "shear_modulus": 26000} for side, row in LAP["adherends"].items()}, "applied": load}
+        more = {**table, "applied": load | {key: 1.5 * load[key] for key in ("load", "shear") if key in load}}
+        assert improve_joint(table | {"safety": {"factor": 1.5}}, "peak") == improve_joint(more, "peak") | {"factor": 1.5}
+    # what raises a load gives the loads themselves
+    assert improve_joint(double | {"safety": {"factor": 1.5}}) == improve_joint(double) | {"factor": 1.5}
+    with pytest.raises(ValueError, match="before the load stated times the factor of safety of 1.5"):
+        improve_joint(double | {"applied": {"load": 400}, "safety": {"factor": 1.5}, "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35, "plastic_strain": 0.0001}]}, "peak")
+
+
 def test_a_joint_of_several_steps_has_every_thickness_of_a_part_tried_together():
     stepped = {**PUSHED, "steps": [{"length": 15, "load_in_thickness": 2, "load_out_thickness": 1.5}, {"length": 15, "load_in_thickness": 1, "load_out_thickness": 3}]}
     row = next(row for row in improve_joint(stepped)["rows"] if row["path"] == "load_out.thickness")

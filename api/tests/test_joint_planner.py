@@ -1931,6 +1931,22 @@ def test_a_doubler_with_no_length_is_sized_by_the_rule_the_sentence_gives():
     assert any("4" in reason for reason in jp.check_joint_plan(ruled(said("design.transfer_lengths", "4.5")), RULED_ASK, {}).reasons), "a rule the sentence does not give is refused"
 
 
+LOWER_LAP = {"units": "mm-MPa", "middle": "load_in", "adherends": {"load_in": {"name": "upper plate", "modulus": 71700}, "load_out": {"name": "lower plate", "modulus": 71700}}, "steps": [{"length": 25, "load_in_thickness": 3, "load_out_thickness": 3}],
+             "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 200}}
+
+
+@pytest.mark.parametrize("wording", ["Work it with a factor of 1.5.", "Work it with 1.5 times the load.", "Work it with a margin of 1.5.", "Ultimate factor 1.5."])
+def test_what_lowers_the_largest_stress_counts_the_factor_of_safety_or_says_that_it_is_left_out(wording):
+    """15.79 MPa at the 200 N/mm stated, 23.68 MPa at 1.5 times that (ADR-0184 amendment 50)."""
+    ask = f"{wording} What lowers the largest shear stress in the adhesive?"
+    tried = step("improve", "What lowers the largest shear stress in the adhesive?", question="What lowers the largest shear stress in the adhesive?", asks="peak")
+    made = jp.check_joint_plan(plan(step("describe", wording, stated=[said("safety.factor", "1.5")]), tried), ask, LOWER_LAP)
+    found = next(s["change"]["found"] for s in made.steps if s["tool"] == "improve")
+    assert not made.reasons and found["factor"] == 1.5 and found["present"] == pytest.approx(23.684, abs=1e-3) and not made.unread
+    left = jp.check_joint_plan(plan(tried), ask, LOWER_LAP)
+    assert not left.reasons and [part["reason"] for part in left.unread] == ["no_factor"], "a factor no step states is listed as left out"
+
+
 def test_what_would_raise_the_load_is_every_input_tried_and_takes_the_reasons_it_asks_for():
     made = jp.check_joint_plan(plan(step("describe", RAISE_ASK.split(" (a)")[0], stated=RAISE_LAP, whole=True), step("answer", "What load does it fail at", question="What load does it fail at?", asks="failure"),
                                  step("improve", "How could I raise it?", question="How could I raise the load it fails at?", asks="failure")), RAISE_ASK, {})
