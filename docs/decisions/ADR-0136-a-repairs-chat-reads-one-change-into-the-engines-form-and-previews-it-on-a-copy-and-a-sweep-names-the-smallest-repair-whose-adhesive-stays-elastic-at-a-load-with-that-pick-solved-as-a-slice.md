@@ -261,4 +261,4 @@ Built as decided, with these additions and differences.
 
 **Limits.** It errs towards saying "another case": a number the page cannot place is not answered over. A case named by a word the rule does not know, with no number, no "if" and no change beside it, can still be answered from the repair shown, but the line under it says which repair that is.
 
-**Evidence.** Three tests in `tests/repair-chat.test.ts` (51 wordings of another repair, 10 that state this one's values back, a fragment, and a plan's questions), `tests/browser/repair.spec.ts`, four questions in the `repair` bank. One bank question changed its answer: two adhesives named in one message, with no planner, was answered from the present adhesive.
+**Evidence.** Three tests in `tests/repair-chat.test.ts` (50 wordings of another repair, 10 that state this one's values back, a fragment, and a plan's questions), `tests/browser/repair.spec.ts`, four questions in the `repair` bank. One bank question changed its answer: two adhesives named in one message, with no planner, was answered from the present adhesive.

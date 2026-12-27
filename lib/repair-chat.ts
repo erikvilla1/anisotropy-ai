@@ -483,7 +483,7 @@ export function repairElsewhere(ask: RepairAsk, repair: RepairDescription): Repa
   const load = valueAt(repair, "applied.load");
   // asked under a push of a repair that is pulled: told that only a pull is followed, with no number of this repair
   if (ask.route === "repair-result" && ask.pushed && !(typeof load === "number" && load < 0)) return null;
-  const found = repairOtherCase(ask.text, repair, { compared: ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed, sense: ask.route === "repair-result" && !!ask.stress?.sense });
+  const found = repairOtherCase(ask.text, repair, { compared: ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed, sense: ask.route === "repair-result" && ask.topic === "plystress" && !/\bshe[ae]r/i.test(ask.text) });
   // a sweep names the values it tries, and a question of why or of a better repair may speak of more or less of something
   const other = !found || ask.route === "repair-result" ? found
     : { ...found, held: [], named: found.named.filter((name) => (ask.route === "repair-sweep" ? !VALUE_ALONE.test(name) : name !== "another case")) };
