@@ -125,7 +125,7 @@ const ADDS_BEHIND = [ // whatever stands before the load
   new RegExp(String.raw`^\s+(?:drops?|falls?|goes|comes|gets?|leaks?|bleeds?)\s+(?:out|away|along|off)\b`, "i"),
 ];
 const OF_A_CAUSE = new RegExp(String.raw`^\s+(?:of|from|for|due\s+to|caused\s+by|because\s+of|to\s+cover)\s+(?:(?:the|an?|some)\s+)?(?:residual\s+[a-z]+|(?!(?:loads?|pull|push)\b)${A_CAUSE})\b`, "i");
-const ADDS_BEFORE = new RegExp(String.raw`\b(?:also(?:\s+(?:have|has|gets?|sees?|feels?))?|besides|contribut\w+|brings?(?:\s+in)?|puts?\s+in|chips?\s+in|add(?:s|ed|ing)?|the\s+load(?:\s+[a-z]+){0,2}\s*,?\s*(?:and|then|and\s+then)(?:\s+also)?|(?:surplus|margin|savings?|spare|reserve|share|part)\s+of|${A_CAUSE}['’]s)\s+(?:(?:an?|its|the|another|about|some)\s+)*$`, "i");
+const ADDS_BEFORE = new RegExp(String.raw`\b(?:also(?:\s+(?:have|has|gets?|sees?|feels?))?|besides|contribut\w+|brings?(?:\s+in)?|puts?\s+in|chips?\s+in|add(?:s|ed|ing)?|the\s+load(?:\s+[a-z]+){0,2}\s*,?\s*(?:and|then|and\s+then)(?:\s+also)?|(?:surplus|margin|savings?|spare|reserve|share|part)\s+of|${A_CAUSE}['’]s|(?:extra|additional|added|further|another|second)\s+(?:load|pull|push|tension|force),?)\s+(?:(?:an?|its|the|another|about|some)\s+)*$`, "i");
 /** The first load of a text that such words stand beside, with them, as written; null where there is none. */
 function addedTo(text: string): string | null {
   for (const m of text.matchAll(new RegExp(LOAD_FIGURE, "gi"))) {
