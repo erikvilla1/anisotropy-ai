@@ -19,7 +19,8 @@ import { factorPhrases, spaced } from "./factor-words";
 import { numbersLeft } from "./numbers-left";
 import { askedAgain, askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, withoutUnread, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
-import { atLevel, levelOf, PULL, PUSH, putIn, STAYS_ELASTIC, withoutLoadAsked, YES_NO, type LevelSaid, type RepairAt } from "./repair-level";
+import { TURNED, YES_NO } from "./asked-of";
+import { atLevel, levelOf, PULL, PUSH, putIn, STAYS_ELASTIC, withoutLoadAsked, type LevelSaid, type RepairAt } from "./repair-level";
 import { CHANGES_IT, ELASTIC_AT, loadIn, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, shareAfter, sharedBefore, SPEAKS_OF_FACTOR, unfinished } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -1181,7 +1182,8 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       }
       if (ask.unread) return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [ask.unread, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       const at = (named ?? lap.load ?? 0) * (ask.times ?? 1), elastic = Math.abs(at) <= limit; // a push is below zero, a limit a size
-      return said("result", `${elastic === !ask.past ? "Yes" : "No"}, by hand: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
+      const word = TURNED.test(ask.level?.question ?? "") ? "By hand" : `${elastic === !ask.past ? "Yes" : "No"}, by hand`; // "does it cease to be elastic?" is told the fact
+      return said("result", `${word}: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
         reaches,
         ...(slice?.first ? [`In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.`] : []),
         NOT_THE_STRENGTH, ...(ask.load === undefined || ask.load === null ? report.not_checked ?? [] : []),

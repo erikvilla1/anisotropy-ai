@@ -214,9 +214,19 @@ test("a Yes or a No is of the thing asked, and of the elastic limit and another 
     ["Does the repair carry 240 N/mm elastically?", "The elastic limit is reached and the repair carries 240 N/mm"],
     ["Does the bond let go or yield at 240 N/mm?", "The elastic limit is reached and the bond has not let go at 240 N/mm"],
     ["Does the repair carry 900 N/mm before a ply breaks?", "Plies have cracked at 900 N/mm"],
+    ["Does the bond let go at 900 N/mm before the plies break?", "The bond has not let go at 900 N/mm"],
+    ["Is the adhesive permanently deformed at 240 N/mm before the repair breaks?", "The bond has not let go at 240 N/mm"],
+    ["Is the bond damaged at 240 N/mm?", "The bond has not let go at 240 N/mm"],
+    ["Does the repair avoid yielding at 240 N/mm?", "The elastic limit is reached at 240 N/mm"],
+    ["Does the glue cease to be elastic at 240 N/mm?", "By hand: past its elastic limit at 240 N/mm"],
+    ["Does the repair hold 260 N/mm harmlessly?", "The repair carries 260 N/mm"],
+    ["Does the repair take 260 N/mm with the glue unyielded?", "The repair carries 260 N/mm"],
+    ["Is the glue changed for good at 260 N/mm? Does the bond let go?", "The bond has not let go at 260 N/mm"],
+    ["Does the bond avoid letting go at 240 N/mm?", "The bond has not let go at 240 N/mm"],
+    ["Is the bond free of softening at 240 N/mm?", "The bond has begun to soften at 240 N/mm"],
   ]) assert.equal(ask("repair-plies", question).heading, says, question);
   assert.ok(whole(ask("repair-plies", "Does the adhesive yield at 240 N/mm before the repair breaks?")).includes("By hand, the adhesive reaches its elastic limit in shear at 237.1 N/mm."));
-  for (const [question, says] of [["Does the bond let go at 240 N/mm?", /^No: the bond has not let go/], ["Does the bond let go at 900 N/mm before the plies break?", /^No: the bond has not let go/], ["Does the bond soften at 240 N/mm before it lets go?", /^Yes: the bond has begun to soften/], ["Does the repair carry 240 N/mm?", /^Yes: the repair carries/]] as const)
+  for (const [question, says] of [["Does the bond let go at 240 N/mm?", /^No: the bond has not let go/], ["Does the bond soften at 240 N/mm?", /^Yes: the bond has begun to soften/], ["Does the repair carry 240 N/mm?", /^Yes: the repair carries/], ["Does the repair hold 900 N/mm down the span?", /^Yes: the repair carries/], ["Does the adhesive yield at 200 N/mm or not?", /^No: the elastic limit is not reached/], ["Do the fibres break at 240 N/mm?", /^No: no fibres are broken/], ["Will the bond survive 500 N/mm in the lab?", /^Yes: the bond has not let go/]] as const)
     assert.match(ask("repair-plies", question).heading, says, question);
 });
 

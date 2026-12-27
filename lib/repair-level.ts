@@ -3,6 +3,7 @@
  * engine and the solver already gave: the page compares, and multiplies nothing but the load itself (ADR-0001). A value of the load solved is
  * never given for another load without saying so. Pure, so `tests/repair-level.test.ts` holds it. */
 import { readable } from "./factor-words";
+import { askedOf, YES_NO } from "./asked-of";
 import { askedLevel, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
 import { FRAMED } from "./load-change";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
@@ -348,7 +349,6 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   return { ...at, others: told.filter((s) => s !== at.stated) };
 }
 
-export const YES_NO = /(?:^|[,.;:?!]\s*|\b(?:so|then|and|but|load|loads|n\/mm|lb\/in)\s+)(?:does|do|did|is|are|was|will|would|can|could|has|have|had|should|won't|doesn't|isn't|didn't)\b/i;
 const PLIES_BREAK = /\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix|laminate)\b[^?]*\b(?:fail\w*|break\w*|broke\w*|crack\w*|split\w*|damag\w*)\b/i;
 const CARRIED = /\b(?:carr(?:y|ies)|holds?|tak(?:e|es)|withstands?|supports?|survives?|bears?)\b/i;
 /** "Is it still elastic at 200 N/mm past the hole?" asks whether it is elastic, whatever else is past something. */
@@ -485,32 +485,8 @@ function judge(ask: Extract<RepairAsk, { route: "repair-result" | "repair-refere
 
 const HOLDS = /\b(?:hold(?:s|ing)?|surviv\w*|withstand\w*|ok(?:ay)?|safe\w*|enough|intact|stay\w*|last|tak(?:e|es)|carr(?:y|ies)|fine|resist\w*|keep\w*|sound|good|strong)\b/i;
 const FAILS = /\b(?:let(?:s|ting)?\s+go|lets?\s+loose|fail\w*|break\w*|broke\w*|crack\w*|reach\w*|exceed\w*|past|soften\w*|yield\w*|part(?:s|ed|ing)?|peels?\s+off|debond\w*|damag\w*|delaminat\w*|come\s+(?:off|apart|loose)|give\s+way|separat\w*|disbond\w*|split\w*)\b/i;
-const NOT = /\b(?:not|never|without|no)\b|n't\b/i;
-/** Which way a yes or no question asks: whether it fails, whether it holds, or neither plainly. */
-const asksWhether = (question: string): "fails" | "holds" | null => {
-  if (!YES_NO.test(question) || NOT.test(question)) return null;
-  const holds = HOLDS.test(question), fails = FAILS.test(question);
-  return holds === fails ? null : fails ? "fails" : "holds";
-};
-/** What a question may ask of, in its words, and the topics judged as that thing. */
-const SUBJECTS: readonly (readonly [RegExp, ReadonlySet<string>])[] = [
-  [/\b(?:elastic\w*|plastic\w*|yield\w*)\b/i, new Set(["limit", "shear", "first"])],
-  [/\bsoften\w*/i, new Set(["onset"])],
-  [/\blet(?:s|ting)?\s+(?:go|loose)\b|\b(?:come|comes|coming|peels?|falls?)\s+(?:off|apart|loose)\b|\b(?:de|dis)bond\w*|\b(?:bond|adhesive|glue)\s+(?:line\s+)?(?:to\s+|still\s+)?(?:fail\w*|break\w*|part\w*|hold\w*|crack\w*|surviv\w*)/i, new Set(["bond"])],
-  [/\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix|skin|laminate|cover)\s+(?:[a-z]+\s+)?(?:fail\w*|break\w*|broke\w*|crack\w*|split\w*|damag\w*)/i, new Set(["ply", "failed"])],
-  [/\b(?:repair|joint|panel|it)\s+(?:[a-z]+\s+)?(?:fail\w*|break\w*|carr(?:y|ies)|holds?|takes?|surviv\w*|withstands?|supports?)\b/i, new Set(["carries"])],
-];
-/** Whether a Yes or a No of the thing judged answers the question. "Does the adhesive yield at 240 N/mm before the repair breaks?" may be held against
- * the bond letting go, and a No of that is no answer: the thing judged has to be the one asked of first, with no other joined to it by "or". */
-function answersIt(question: string, judged: string, happened: boolean | null): boolean {
-  const from = YES_NO.exec(question)?.index ?? 0, text = question.slice(from);
-  const named = SUBJECTS.map(([words, topics]) => ({ at: words.exec(text)?.index ?? -1, topics })).filter((s) => s.at >= 0).sort((a, b) => a.at - b.at);
-  if (!named.length || (named.length === 1 && named[0].topics.has(judged))) return true;
-  if (!SUBJECTS[0][1].has(judged) && [SUBJECTS[0], SUBJECTS[1]].some(([words, topics]) => words.test(text) && !topics.has(judged))) return false;
-  if (named.length === 1) return named[0].topics !== SUBJECTS[3][1]; // a ply that breaks, held against the bond
-  return (named[0].topics.has(judged) && (happened === true || !/\bor\b/i.test(text)));
-}
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+const ELASTIC_NAMED = /\b(?:elastic\w*|plastic\w*|yield\w*)\b/i;
 /** Words that ask for more than the page compares: "is the bond ok?", "is it strong enough?". Told what has not happened, and never Yes. */
 const FOR_A_VERDICT = /\b(?:ok(?:ay)?|safe\w*|enough|fine|sound|good|strong|pass(?:es)?)\b/i;
 /** Answers that do not depend on the load. */
@@ -556,7 +532,7 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
     if (!first.length && !at.stated) return { ...answer, lines: withBuckling(answer.lines) };
     return wrap(heading, first, heading === answer.heading ? answer.lines : [`${answer.heading}.`, ...answer.lines], { data: { ...answer.data, level: true } });
   }
-  const question = withoutFactor(ask.level!.question), whether = asksWhether(question), result = ask.route === "repair-result" ? ask : null;
+  const question = withoutFactor(ask.level!.question), result = ask.route === "repair-result" ? ask : null;
   const value = ask.topic !== null && VALUES.has(ask.topic) && !((ask.topic === "peel" || ask.topic === "shear") && YES_NO.test(question) && !(result?.step !== undefined));
   if (value || ask.topic === null) {
     if (own !== undefined && same(at.plain, own)) return first.length ? wrap(answer.heading, first, answer.lines, { data: { ...answer.data, level: true } }) : answer;
@@ -574,14 +550,16 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   }
   const whole = size === at.words ? "" : `${capital(at.words)} is the load judged at.`;
   const pushed = over && found.happened !== true;
-  const asked = result?.topic === "bond" && result.onset ? "onset" : result?.topic === "carries" && result.failed ? "failed" : ask.topic!, fits = answersIt(question, asked, found.happened);
+  const asked = result?.topic === "bond" && result.onset ? "onset" : result?.topic === "carries" && result.failed ? (result.crack ?? "failed") : ask.topic!;
+  // a Yes or a No is of the thing judged, and is given only where the question asks of that and of nothing else
+  const of = askedOf(question), fits = of !== null && of.judged.has(asked);
   // asked of the elastic limit and held against something else: both are said, with no Yes and no No
-  const elastic = !fits && !SUBJECTS[0][1].has(asked) && SUBJECTS[0][0].test(question) ? judge({ ...ask, topic: "limit" } as typeof ask, held, at.load) : null;
+  const elastic = !fits && !["limit", "shear", "first"].includes(asked) && ELASTIC_NAMED.test(question) ? judge({ ...ask, topic: "limit" } as typeof ask, held, at.load) : null;
   const both = elastic && !pushed ? `${elastic.words.replace(` at ${size}`, "")}${found.happened === null ? ` at ${size}` : ` and ${found.words}`}` : null;
   const head = both ?? (pushed ? `the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}` : found.words);
   const failed = result?.topic === "carries" && result.failed; // its heading is of the largest load held, which is another load
-  const leads = whether !== null || failed || YES_NO.test(question);
-  const yes = !fits || pushed || whether === null || found.happened === null || (!found.happened && FOR_A_VERDICT.test(question)) ? "" : (whether === "fails") === found.happened ? "Yes: " : "No: ";
+  const leads = failed || YES_NO.test(question);
+  const yes = !fits || pushed || found.happened === null || (!found.happened && FOR_A_VERDICT.test(question)) ? "" : of.happens === found.happened ? "Yes: " : "No: ";
   const heading = !leads || answer.kind === "none" ? answer.heading : yes ? `${yes}${head}` : capital(head);
   const lead = heading === answer.heading ? [...first, `${capital(found.words)}. ${found.rests[0] ?? ""}`.trim()] : [...first, ...(pushed ? [`${capital(found.words)}.`] : []), ...(whole && !first.length ? [whole] : []), ...(elastic ? [`${pushed ? `${capital(elastic.words)}. ` : ""}${elastic.rests[0]}`] : []), ...found.rests.filter((r) => !over || r !== over.words)];
   const loads = answer.heading.match(/\d[\d,.]*(?= (?:k?N|lbf?|kips?)\/)/g) ?? [], told = heading === answer.heading || (loads.length > 0 && loads.every((load) => lead.some((line) => line.includes(load))));
