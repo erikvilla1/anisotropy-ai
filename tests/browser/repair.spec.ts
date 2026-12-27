@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { openedInChat } from "./views";
 import { bannedIn } from "../../lib/studio-copy";
+import { PATCH_BREAK } from "../../lib/repair";
 import { coloursAt } from "./pixels";
 
 // The patch's model jumps to its next state instead of gliding to it, as on a device that asks for reduced motion, so a test reads the
@@ -830,9 +831,9 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(page.getByTestId("repair-plies-short")).toHaveText("Carrying the repair: raising the load…");
   expect(carries).toHaveLength(1); // not started twice
   carry.looks = 0;
-  await expect(page.getByTestId("repair-plies-short")).toHaveText("Carried with the plies damaging: this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high. Not the repair's strength.");
+  await expect(page.getByTestId("repair-plies-short")).toHaveText(`Carried with the plies damaging: this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high. ${PATCH_BREAK} Not the repair's strength.`);
   await expect(page.getByTestId("repair-plies-here")).toHaveCount(0); // carried for this repair: nothing to carry again here
-  await expect(page.getByTestId("repair-plies-status")).toHaveText("This mesh gives 1,164 N/mm in this model. It does not carry 1,169 N/mm. A break had begun by then, so these loads are what this mesh gives and may read high. Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated.");
+  await expect(page.getByTestId("repair-plies-status")).toHaveText(`This mesh gives 1,164 N/mm in this model. It does not carry 1,169 N/mm. ${PATCH_BREAK} A break had begun by then, so these loads are what this mesh gives and may read high. Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated.`);
   await expect(page.getByTestId("repair-plies-button")).toHaveText("Carry the repair again");
   // the details: the model, the two loads, what had failed, every load held, and that this is one mesh
   await page.getByTestId("details-toggle").click();
@@ -869,7 +870,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   if (!(await solvePanel.evaluate((panel) => (panel as HTMLDetailsElement).open))) await solvePanel.locator("> summary").click();
   carry.looks = 1;
   await page.getByTestId("repair-plies-finer-button").click();
-  await expect(page.getByTestId("repair-plies-finer-status")).toHaveText("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,178 N/mm: the load moves 1.2 % between the two meshes.");
+  await expect(page.getByTestId("repair-plies-finer-status")).toHaveText(`On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,178 N/mm: the load moves 1.2 % between the two meshes. ${PATCH_BREAK}`);
   expect(carries).toHaveLength(2);
   expect(carries[1].finer).toBe(1);
   await expect(page.getByTestId("repair-plies-finer-button")).toHaveText("Carry it on the finer mesh again");
@@ -903,7 +904,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   // the report has it as its own section, with the finer mesh beside it
   await page.goto("/workspace/repair/report");
   await expect(page.getByTestId("repair-report")).toHaveAttribute("data-state", "ready");
-  await expect(page.getByTestId("repair-report-plies-line")).toHaveText("Carried with the plies damaging: this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high. Not the repair's strength.");
+  await expect(page.getByTestId("repair-report-plies-line")).toHaveText(`Carried with the plies damaging: this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high. ${PATCH_BREAK} Not the repair's strength.`);
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Summary", "1. The repair as stated", "2. The repair as measured", "3. The bondline by hand", "4. The repair carried until it cannot hold the load", "5. What these numbers are not"]);
   const printed = page.getByTestId("repair-report-plies");
   await expect(printed.getByTestId("repair-held-curve")).toBeVisible();

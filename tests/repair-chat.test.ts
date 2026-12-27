@@ -6,8 +6,8 @@ import {
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairSweepAnswer,
 } from "../lib/repair-chat";
 import {
-  BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
-  type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
+  BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PATCH_BREAK, withValue,
+  type PliesReport, type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
 import { elasticSentence } from "../lib/repair-card";
@@ -27,8 +27,10 @@ const BOND = read<RepairBond>("example-bond");
 const CAN_FOLLOW: RepairHeld = { ...HAND, bondNeeds: [] };
 const FOLLOWED: RepairHeld = { ...SOLVED, bond: BOND.report, bondNeeds: [] };
 // the repair carried until it cannot hold the load (ADR-0141): the page that can carry it, and the page that has
-const PLIES = read<RepairPliesJob>("example-plies").report!, PLIES_FINER = read<RepairPliesJob>("example-plies-finer").report!,
-  PLIES_SETTLE = read<RepairPliesJob>("example-plies-settle").report!;
+/** A run as one whose patch does not break: the example's does, and says so beside its load (ADR-0141 amendment 17). */
+const unbroken = (report: PliesReport): PliesReport => ({ ...report, load: { ...report.load, patch_break: false } });
+const BROKEN = read<RepairPliesJob>("example-plies").report!, PLIES = unbroken(BROKEN), PLIES_FINER = unbroken(read<RepairPliesJob>("example-plies-finer").report!),
+  PLIES_SETTLE = unbroken(read<RepairPliesJob>("example-plies-settle").report!);
 const CAN_CARRY: RepairHeld = { ...CAN_FOLLOW, pliesNeeds: [] };
 const CARRIED: RepairHeld = { ...FOLLOWED, plies: PLIES, pliesNeeds: [] };
 // the example's run says why its loads are not settled values (ADR-0141 amendments 5 and 6), and the chat says it beside them
@@ -417,6 +419,8 @@ test("the load the repair carries is answered from the run with the plies damagi
   assert.deepEqual(carries.lines, ["It holds 1,164 N/mm and does not hold 1,169 N/mm.", "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED,
     GAVE, UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH]);
   assert.deepEqual(carries.data, { held: PLIES.load.held, not_held: PLIES.load.not_held, onset: PLIES.onset.load });
+  // the example's own patch breaks: the load is said to read high, right beside it (ADR-0141 amendment 17)
+  assert.equal(say("max load", { ...CARRIED, plies: BROKEN }).lines[0], `It holds 1,164 N/mm and does not hold 1,169 N/mm. ${PATCH_BREAK}`);
   // with a second run on a finer mesh, how far the load moved is said
   assert.ok(say("max load", { ...CARRIED, pliesFiner: PLIES_FINER }).lines.includes("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,178 N/mm: the load moves 1.2 % between the two meshes."));
   // settled on three meshes (ADR-0141 amendment 7): the loads on the three and how far the load may still move, after the finer mesh's

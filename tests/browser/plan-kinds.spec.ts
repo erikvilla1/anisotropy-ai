@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Locator, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
+import { PATCH_BREAK } from "../../lib/repair";
 import { answerWords, feWords } from "../../lib/wing";
 
 /** A wing's and a repair's plan on their pages (ADR-0144, step 5), with the API played from the planner's contract
@@ -286,7 +287,7 @@ test.describe("pictured", () => {
     await expect(card).toHaveAttribute("data-state", "approved", { timeout: 15_000 });
     await expect(card.locator("[data-tool=plies]")).toHaveAttribute("data-state", "done", { timeout: 20_000 });
     expect(sent.carried).toEqual([{ repair: approval.repair, finer: 0 }]);
-    await expect(card.locator("[data-tool=plies] [data-testid=plan-step-note]")).toHaveText("This mesh gives 1,164 N/mm in this model. Not the repair's strength.");
+    await expect(card.locator("[data-tool=plies] [data-testid=plan-step-note]")).toHaveText(`This mesh gives 1,164 N/mm in this model. ${PATCH_BREAK} Not the repair's strength.`);
     await expect(card.getByTestId("plan-run-plies")).toContainText("It holds 1,164 N/mm and does not hold 1,169 N/mm.");
     await expect(card.getByTestId("plan-run-bond")).toHaveCount(0);
     await expect(card.locator("[data-tool=answer]")).toHaveAttribute("data-state", "done", { timeout: 15_000 });

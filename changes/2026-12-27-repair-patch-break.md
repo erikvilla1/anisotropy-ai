@@ -1,0 +1,1 @@
+Fixed: a repair whose patch's fibres have begun to break says that its load may be too high wherever in the patch they break, where it said so only over the middle of the hole (ADR-0141 amendment 17).

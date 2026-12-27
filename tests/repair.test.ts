@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  LONG_FOR_CRACK_SHORT, meshGives, middleBreakWords, MIDDLE_BREAK, MIDDLE_BREAK_UNKNOWN,
+  LONG_FOR_CRACK_SHORT, meshGives, patchBreakWords, PATCH_BREAK, PATCH_BREAK_UNKNOWN,
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
   patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, panelSlipWords, pliesWords, wholeWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairRows, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
@@ -15,7 +15,11 @@ const read = <T>(name: string): T => JSON.parse(readFileSync(`tests/fixtures/rep
 const ANSWER = read<RepairAnswer>("example-answer"), EXTERNAL = read<RepairAnswer>("external-answer");
 const SOLVE = read<RepairSolve>("example-solve"), EXTERNAL_SOLVE = read<RepairSolve>("external-solve");
 const BOND = read<RepairBond>("example-bond"), EXTERNAL_BOND = read<RepairBond>("external-bond");
-const PLIES = read<RepairPliesJob>("example-plies"), PLIES_FINER = read<RepairPliesJob>("example-plies-finer"), PLIES_SETTLE = read<RepairPliesJob>("example-plies-settle");
+/** A run as one whose patch does not break: the example's does, and its warning has tests of its own (ADR-0141 amendment 17). */
+const unbroken = (job: RepairPliesJob): RepairPliesJob => ({ ...job, report: job.report && { ...job.report, load: { ...job.report.load, patch_break: false },
+  ...(job.report.study ? { study: { ...job.report.study, meshes: job.report.study.meshes.map((mesh) => ({ ...mesh, patch_break: false })) } } : {}) } });
+const EXAMPLE_PLIES = read<RepairPliesJob>("example-plies");
+const PLIES = unbroken(EXAMPLE_PLIES), PLIES_FINER = unbroken(read<RepairPliesJob>("example-plies-finer")), PLIES_SETTLE = unbroken(read<RepairPliesJob>("example-plies-settle"));
 
 test("each example saves as the repair file the engine reads back as the example (api/tests/test_repairs_api.py reads the same files)", () => {
   assert.equal(repairToml(EXAMPLE_REPAIR), readFileSync("tests/fixtures/repair/example-saved.toml", "utf-8"));
@@ -305,9 +309,9 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.deepEqual([meshGives(coarse), meshGives(report), meshGives(null)], [true, true, false]);
   const short = { ...coarse, unsettled: { ...coarse.unsettled, crack_strength_share: 1 } };
   assert.deepEqual([meshGives(short), pliesWords(short).headline, pliesWords(short).unsettled], [false, "The slice carries 1,164 N/mm in this model", ""]);
-  // a break over the middle of the hole (ADR-0141 amendment 15): every place that gives the load says it may be too high, once
-  const over = { ...report, load: { ...report.load, middle_break: true } }, loud = pliesWords(over);
-  const times = (text: string) => text.split(MIDDLE_BREAK).length - 1;
+  // fibres break in the patch or over the hole (ADR-0141 amendments 15 and 17): every place that gives the load says it may be too high, once
+  const over = { ...report, load: { ...report.load, patch_break: true } }, loud = pliesWords(over);
+  const times = (text: string) => text.split(PATCH_BREAK).length - 1;
   const job = { state: "done", report: over } as RepairPliesJob, calm = { state: "done", report } as RepairPliesJob;
   for (const text of [loud.bracket, loud.short, loud.card, pliesLine(job, false).text, pliesFinerLine(job, calm).text, pliesFinerLine(calm, job).text, pliesFinerLine(job, job).text]) assert.equal(times(text), 1, text);
   assert.match(loud.card, /Not the repair's strength\.$/);
@@ -318,11 +322,14 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   const shares = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 0.7 };
   assert.match(pliesWords({ ...over, unrepaired: shares }).panel, /If the repair's load is too high, this share is too high by as much/);
   assert.doesNotMatch(pliesWords({ ...report, unrepaired: shares }).panel, /too high/);
-  // a run made before it was looked for is read from its breaks: the worst within half an element of the middle does, any other may, a crack along the fibres never
-  const old = (crack: "fibre_tension" | "matrix", r: number) => ({ ...report, load: { ...report.load, middle_break: undefined }, at_held: { ...report.at_held, plies: [{ ...report.at_held.plies[0], crack, worst: { ...report.at_held.plies[0].worst, r } }] } });
-  assert.deepEqual([middleBreakWords(old("fibre_tension", report.model.element_size / 2)), middleBreakWords(old("fibre_tension", report.model.element_size)), middleBreakWords(old("matrix", 0)), middleBreakWords(report)],
-    [MIDDLE_BREAK, MIDDLE_BREAK_UNKNOWN, "", ""]);
-  assert.ok(pliesWords(old("fibre_tension", 1)).bracket.endsWith(MIDDLE_BREAK_UNKNOWN));
+  assert.equal(patchBreakWords(EXAMPLE_PLIES.report!), PATCH_BREAK); // the example's own patch breaks
+  // a run made before it was looked for is read from its breaks: the worst in the patch or within half an element of the middle does, whatever it said of the middle; any other may; a crack along the fibres never
+  const old = (crack: "fibre_tension" | "matrix", kind: "parent" | "patch", r: number, middle?: boolean) => ({ ...report, load: { ...report.load, patch_break: undefined, middle_break: middle }, at_held: { ...report.at_held, plies: [{ ...report.at_held.plies[0], crack, worst: { ...report.at_held.plies[0].worst, kind, r } }] } });
+  const size = report.model.element_size;
+  assert.deepEqual([old("fibre_tension", "patch", 2.29, false), old("fibre_tension", "patch", 2.29), old("fibre_tension", "parent", size / 2), old("matrix", "parent", 9, true)].map(patchBreakWords), Array(4).fill(PATCH_BREAK));
+  assert.deepEqual([old("fibre_tension", "parent", size), old("fibre_tension", "parent", size, false)].map(patchBreakWords), Array(2).fill(PATCH_BREAK_UNKNOWN));
+  assert.deepEqual([old("matrix", "patch", 0), old("matrix", "parent", 0, false), report].map(patchBreakWords), ["", "", ""]);
+  assert.ok(pliesWords(old("fibre_tension", "parent", 1)).bracket.endsWith(PATCH_BREAK_UNKNOWN));
   // the same panel without its repair, carried alike (ADR-0141 amendment 3): the share of it the repair carries, and the two moduli
   const panel = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 1185 / 1650 };
   const withPanel = pliesWords({ ...report, unrepaired: panel }).panel;

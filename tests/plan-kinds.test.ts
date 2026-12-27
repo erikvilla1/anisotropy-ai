@@ -12,7 +12,7 @@ import { toldAndAsked } from "../lib/ask-words";
 import { isQuestion } from "../lib/chat-route";
 import { bannedIn } from "../lib/studio-copy";
 import { feWords, type WingFeCheck } from "../lib/wing";
-import type { RepairDescription, RepairPliesJob } from "../lib/repair";
+import { PATCH_BREAK, type RepairDescription, type RepairPliesJob } from "../lib/repair";
 
 // A wing's and a repair's plan on the page (ADR-0144, step 5): which sentences go to the planner, the contract's answers as the page reads
 // them (tests/fixtures/planner/, written by api/tests/test_planner_kinds.py), and the steps as they tick off.
@@ -171,7 +171,7 @@ test("a repair's plies' run is the page's: planned at the approval, then followe
   assert.deepEqual(kindReports("repair", running, {}), [{ n: 4, state: "running", note: null }], "the job is the page's own: no note while it runs");
   const ended = at(done);
   assert.equal(ended[3].state, "done");
-  assert.equal(ended[3].note, "This mesh gives 1,164 N/mm in this model. Not the repair's strength.");
+  assert.equal(ended[3].note, `This mesh gives 1,164 N/mm in this model. ${PATCH_BREAK} Not the repair's strength.`);
   assert.ok(readyToAnswer(ended, 5));
   assert.deepEqual(kindReports("repair", ended, { 4: "running" }), [{ n: 4, state: "done", note: ended[3].note }]);
   const refused = at({ ...done, state: "refused", report: null, headline: null, message: "To carry the repair it needs: the laminate ply's fracture energies." });

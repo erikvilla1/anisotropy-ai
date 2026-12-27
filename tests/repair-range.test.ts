@@ -10,13 +10,13 @@ import { readRepairAsk, repairAnswer, type RepairHeld } from "../lib/repair-chat
 const read = <T>(name: string): T => JSON.parse(readFileSync(new URL(`./fixtures/repair/${name}.json`, import.meta.url), "utf8"));
 const JOB = read<RepairPliesJob>("example-plies"), ANSWER = read<RepairAnswer>("example-answer");
 const ENERGY = "adhesive.shear_energy", NAME = "the adhesive's fracture energy in shear";
-const STATED: PliesReport = { ...JOB.report!, unsettled: undefined, load: { ...JOB.report!.load, held: 1000, not_held: 1010 } };
+const STATED: PliesReport = { ...JOB.report!, unsettled: undefined, load: { ...JOB.report!.load, held: 1000, not_held: 1010, patch_break: false } };
 const run = (which: RangeRun["which"], held: number, more: object = {}): RangeRun => ({ which, path: null, held, not_held: held + 10, ended: "closed", why: "held", gives: "unsettled", onset: 208,
-  patch_off: null, of_mesh: false, middle_break: false, elements: 10, element_size: 1, seconds: 1, ...more }) as RangeRun;
+  patch_off: null, of_mesh: false, patch_break: false, elements: 10, element_size: 1, seconds: 1, ...more }) as RangeRun;
 const LOW = run("low", 700, { gives: "bond", onset: 80, patch_off: { load: 600, after: 590 } }), HIGH = run("high", 1100);
 const RANGE: PliesRange = { values: [{ path: ENERGY, name: NAME, low: 3, stated: 5, high: 9, unit: "N/mm" }], runs: [LOW, HIGH],
   low: { held: 700, which: "low", path: null, open: false, of_mesh: false }, high: { held: 1100, which: "high", path: null, open: false, of_mesh: false }, moves: 0.4, missed: 0, decides: [ENERGY],
-  patch_off: { load: 600, after: 590 }, onset: 80, middle_break: false };
+  patch_off: { load: 600, after: 590 }, onset: 80, patch_break: false };
 const WIDE: PliesReport = { ...STATED, range: RANGE };
 const CLOSE: PliesReport = { ...STATED, range: { ...RANGE, runs: [run("low", 990), HIGH], low: { ...RANGE.low!, held: 990 }, high: { ...RANGE.high!, held: 1005 }, moves: 0.015, decides: [], patch_off: null, onset: 208 } };
 const UNWORKED: PliesReport = { ...STATED, range: { ...RANGE, runs: [{ which: "low", path: null, refused: "no time was left for it" }, HIGH], low: null, moves: null, decides: [], patch_off: null, onset: 208 } };
@@ -175,9 +175,9 @@ test("the chat gives the low load to the high one wherever it gives the load", (
   }
 });
 
-test("a range warns wherever its loads are given, whichever of its runs breaks over the middle of the hole", () => {
-  const warned = "The low and the high load may be too high, by about 11 % in the worst case found so far and possibly by more", alone = "This load may be too high", elsewhere = "With one of its low or high values the repair breaks over the middle of the hole";
-  const breaks = (report: PliesReport, own: boolean): PliesReport => ({ ...report, load: { ...report.load, middle_break: own }, range: { ...report.range!, middle_break: true } });
+test("a range warns wherever its loads are given, whichever of its runs breaks in the patch or over the hole", () => {
+  const warned = "The low and the high load may be too high, by about 11 % in the worst case found so far and possibly by more", alone = "This load may be too high", elsewhere = "With one of its low or high values fibres break in the patch or over the hole";
+  const breaks = (report: PliesReport, own: boolean): PliesReport => ({ ...report, load: { ...report.load, patch_break: own }, range: { ...report.range!, patch_break: true } });
   const count = (text: string, part: string) => text.split(part).length - 1;
   for (const own of [true, false]) {
     const wide = pliesWords(breaks(WIDE, own)); // the value decides: both loads are given, and the warning is of both
@@ -193,7 +193,7 @@ test("a range warns wherever its loads are given, whichever of its runs breaks o
     }
   }
   for (const report of [WIDE, CLOSE, UNWORKED]) {
-    const words = pliesWords({ ...report, load: { ...report.load, middle_break: false } });
-    assert.doesNotMatch(Object.values(words).flat().join(" "), /middle of the hole/);
+    const words = pliesWords({ ...report, load: { ...report.load, patch_break: false } });
+    assert.doesNotMatch(Object.values(words).flat().join(" "), /over the hole/);
   }
 });

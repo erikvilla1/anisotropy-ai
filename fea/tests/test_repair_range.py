@@ -28,7 +28,7 @@ TWO = {ENERGY: [1.0, 4.0], STRENGTH: [20.0, 40.0]}
 def run(held: float, not_held: float | None = 0.0, **more) -> dict:
     """A run's words with round numbers: closed one above what it held, unless `not_held` is None (its time came)."""
     return {"held": held, "not_held": None if not_held is None else held + 1, "ended": "closed" if not_held is not None else "time",
-            "why": "held", "gives": "bond", "onset": 50.0, "patch_off": None, "of_mesh": False, "middle_break": False, "elements": 10, "element_size": 1.0, "seconds": 1.0} | more
+            "why": "held", "gives": "bond", "onset": 50.0, "patch_off": None, "of_mesh": False, "patch_break": False, "elements": 10, "element_size": 1.0, "seconds": 1.0} | more
 
 
 def beside(which: str, held: float | None = None, path: str | None = None, **more) -> dict:
@@ -332,26 +332,26 @@ def test_a_low_load_that_is_only_what_its_mesh_gives_is_said_to_be() -> None:
 
 def test_the_warning_over_the_middle_of_the_hole_gives_one_figure() -> None:
     """A run's own words and the range's are read in one answer: two worst cases in it would leave the lower one standing."""
-    for said in (repair_plies.MIDDLE_BREAK_WORDS, repair_range.RANGE_MIDDLE_WORDS):
+    for said in (repair_plies.PATCH_BREAK_WORDS, repair_range.RANGE_PATCH_WORDS):
         assert "may be too high, by about 11 % in the worst case found so far and possibly by more: " in said
 
 
 @pytest.mark.parametrize(("stated", "low", "high"), [(True, False, False), (False, True, False), (False, False, True)])
-def test_a_range_warns_beside_its_loads_whichever_run_breaks_over_the_middle_of_the_hole(stated, low, high) -> None:
+def test_a_range_warns_beside_its_loads_whichever_run_breaks_in_the_patch(stated, low, high) -> None:
     """Any of the runs read high may hold less than the lowest one, so the warning is of both loads (ADR-0141 amendment 15)."""
     warned = "The low and the high load may be too high, by about 11 %"
     case = ranged()
     for loads in ((700.0, 1100.0), (990.0, 1010.0)):  # the value decides the load, then it does not
-        runs = [beside("low", loads[0], middle_break=low), beside("high", loads[1], middle_break=high)]
-        said = words(case, run(1000.0, middle_break=stated), runs)
+        runs = [beside("low", loads[0], patch_break=low), beside("high", loads[1], patch_break=high)]
+        said = words(case, run(1000.0, patch_break=stated), runs)
         assert said.count(warned) == 1 and "not decide it" not in said
         assert warned not in words(case, run(1000.0), [beside("low", loads[0]), beside("high", loads[1])])
-    assert words(case, run(1000.0, middle_break=stated), [beside("low", 700.0, middle_break=low), beside("high")]).count(warned) == (0 if high else 1)
+    assert words(case, run(1000.0, patch_break=stated), [beside("low", 700.0, patch_break=low), beside("high")]).count(warned) == (0 if high else 1)
 
 
 def test_the_run_in_one_line_warns_once_where_the_range_gives_the_load(answer) -> None:  # noqa: F811
-    broken = dataclasses.replace(answer, middle_break=True)
-    assert run_words(broken, "mm-MPa")["middle_break"] is True and run_words(dataclasses.replace(answer, middle_break=False), "mm-MPa")["middle_break"] is False
+    broken = dataclasses.replace(answer, patch_break=True)
+    assert run_words(broken, "mm-MPa")["patch_break"] is True and run_words(dataclasses.replace(answer, patch_break=False), "mm-MPa")["patch_break"] is False
     report = plies_report(broken, "mm-MPa")
     held = report["load"]["held"]
     for low in (0.7 * held, 0.99 * held):  # the range's loads come first, then the stated load alone with the range after it

@@ -76,7 +76,7 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its bond
  * cannot hold the load, on two meshes, ADR-0141, and "repair-settled" the same settled on three, ADR-0141 amendment 7, and
- * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a break over the middle of the hole, amendment 15, "repair-wide-hole" a hole so wide that the whole
+ * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a break in the patch or over the hole, amendments 15 and 17, "repair-wide-hole" a hole so wide that the whole
  * panel sets the load, amendment 13, "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12, and "repair-range" a patch on top whose adhesive's
  * fracture energy in shear is stated from a low to a high, amendment 14; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
@@ -337,9 +337,9 @@ function panelSets(held: RepairHeld): RepairHeld {
   const load = held.plies && { ...held.plies.load, why: "panel", panel: { load: held.plies.load.not_held as number, line: 45, width: 91 } };
   return { ...held, plies: held.plies && { ...held.plies, unsettled: undefined, load: load! }, pliesFiner: null };
 }
-/** The example's own answer as one that breaks over the middle of the hole (ADR-0141 amendment 15): the words are what is tried. */
+/** The example's own answer as one whose patch breaks (ADR-0141 amendments 15 and 17): the words are what is tried. */
 function breaksOverHole(held: RepairHeld): RepairHeld {
-  const load = held.plies && { ...held.plies.load, middle_break: true };
+  const load = held.plies && { ...held.plies.load, patch_break: true };
   return { ...held, plies: held.plies && { ...held.plies, load: load! }, pliesFiner: null };
 }
 /** The example as a laminate that is not balanced is answered (ADR-0141 amendment 12): the engine's words, which its own tests hold. */

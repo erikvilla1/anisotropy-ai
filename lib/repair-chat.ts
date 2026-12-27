@@ -9,7 +9,7 @@
  */
 import { asksWhatItShouldBe } from "./compare-view";
 import {
-  ADHESIVE_FIELDS, answerWords, BENDING, bondWords, elasticLimit, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, carriedData, givesOf, givesOtherwise, LET_GO_IS_NOT_THE_STRENGTH, middleBreakWords,
+  ADHESIVE_FIELDS, answerWords, BENDING, bondWords, elasticLimit, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, carriedData, givesOf, givesOtherwise, LET_GO_IS_NOT_THE_STRENGTH, patchBreakWords,
   NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
@@ -1113,7 +1113,7 @@ function carriedFirst(plies: PliesReport, slice: SliceReport | null): RepairSaid
     ...(plies.range && early !== null && early < o.load ? [`Over the low and the high stated, the earliest it starts to soften is at ${shown(early)} ${force}.`] : []),
     ...(cracked ? [] : k < 0 ? ["No ply cracks before the largest load held."]
       : [`The plies first crack ${k === 0 ? `by ${shown(plies.levels[0].load)}` : `between ${shown(plies.levels[k - 1].load)} and ${shown(plies.levels[k].load)}`} ${force}; the run does not keep which ply cracks first.`]),
-    ...(worst.length ? [`At the most it carries${own}, ${shown(plies.load.held)} ${force}, ${worst.map((row) => `the worst ${DAMAGE_NOUN[row.crack]} is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle`).join("; ")}.${middleBreakWords(plies).replace(/^(?=.)/, " ")}`] : []),
+    ...(worst.length ? [`At the most it carries${own}, ${shown(plies.load.held)} ${force}, ${worst.map((row) => `the worst ${DAMAGE_NOUN[row.crack]} is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle`).join("; ")}.${patchBreakWords(plies).replace(/^(?=.)/, " ")}`] : []),
     ...(slice?.first_ply ? [`The elastic slice, which follows no damage, has ${inSentence(slice.first_ply.name)} reach a strength first, at ${shown(slice.first_ply.load)} ${force}.`] : []),
     CARRIES_IS_NOT_THE_STRENGTH,
   ];

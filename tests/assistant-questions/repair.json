@@ -1147,14 +1147,14 @@
     "heading": "This mesh gives 1,164 N/mm in this model",
     "says": [
      "This load may be too high, by about 11 % in the worst case found so far and possibly by more",
-     "the repair breaks over the middle of the hole",
+     "fibres break in the patch or over the hole",
      "Not the repair's strength"
     ],
     "never": [
      "the repair's strength is"
     ]
    },
-   "source": "ADR-0141 amendment 15, 2026-12-27: a load the repair breaks at over the middle of the hole says that it may be too high"
+   "source": "ADR-0141 amendments 15 and 17, 2026-12-27: a load the patch breaks at, or the repair over the hole, says that it may be too high"
   },
   {
    "ask": "max load?",
