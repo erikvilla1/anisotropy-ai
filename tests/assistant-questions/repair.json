@@ -1137,6 +1137,26 @@
    "source": "ADR-0141 amendment 10, 2026-12-26: a load carried through a bond's crack on a coarse mesh is said as what the mesh gives, not as settled"
   },
   {
+   "ask": "how much load can the repair carry before it breaks?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair-middle-break",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "This mesh gives 1,164 N/mm in this model",
+    "says": [
+     "This load may be too high, by up to about 6 % in our checks so far",
+     "the repair breaks over the middle of the hole",
+     "Not the repair's strength"
+    ],
+    "never": [
+     "the repair's strength is"
+    ]
+   },
+   "source": "ADR-0141 amendment 15, 2026-12-27: a load the repair breaks at over the middle of the hole says that it may be too high"
+  },
+  {
    "ask": "max load?",
    "kind": "value",
    "style": "terse",
