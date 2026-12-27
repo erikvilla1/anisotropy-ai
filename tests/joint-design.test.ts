@@ -69,7 +69,8 @@ test("a lap designed says that its length is chosen with the bond held flat, and
     by_transfer: [], most: 900, stiffness: 1, units: { length: "mm", force: "N/mm" }, bends: { load: 340, first: "the plate breaking", fails: true, why: null, peel: "unstated" } } })!, view = bondDesignView(found);
   assert.equal(view.lead, "Overlap the parts by 40 mm: it fails at 900 N/mm, with the bond held flat");
   assert.equal(view.second, "It bends as it is pulled, and with that it fails at 340 N/mm, first by the plate breaking. That is below the 500 N/mm asked for: the length is chosen with the bond held flat. Its peel is not checked.");
-  assert.match(view.rest[0], /^That is above the 500 N\/mm asked for, with the bond held flat\.$/);
+  assert.equal(view.rest[0], FACTOR_NOT_COUNTED);
+  assert.match(view.rest[1], /^That is above the 500 N\/mm asked for, with the bond held flat\.$/);
   assert.match(bondDesignView({ ...found, bends: { load: null, first: null, fails: false, why: "short" } }).second!, /fails at less, and that can't be worked here: the overlap is too short/);
   assert.ok(!bondDesignView({ ...found, bends: undefined }).lead.includes("held flat"));
 });
