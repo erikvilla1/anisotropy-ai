@@ -24,7 +24,7 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, another_width, whole_width
+from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, another_width, each_width, whole_width
 from .bolted_words import NO_FACTOR, change_of_strength, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor, written_in
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
@@ -391,8 +391,13 @@ def _width_is(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any
     doubt = re.search(rf"\b(?:strips?|bays?|unit|representative|typical|segments?|slices?|modules?|(?:(?:on|in|to|by|for|over|across|through)\s+(?:each|every)|per|any)(?!\s+(?:row|line|column|hole|end|side)s?))\b"
                       rf"|\b(?:each|every)\s+{number}\s*-?\s*wide\s+{_WIDE_PARTS}\b|/\s*{number}|{number}\s*(?:of|along)\b|\b{_PIECES}\s+of\b|{number}\s*-?\s*(?:wide\s+|long\s+)?(?:\w+\s+)?{_PIECES}\b", clause, re.I)
     whole = re.search(rf"{number}\s*-?\s*(?:wide\s+(?:(?!of\b|{_PIECES}\b)\w+\s+){{0,2}}?)?{_WIDE_PARTS}\b(?!\s+width)|\b{_WIDE_PARTS}\s+(?:\w+\s+){{0,3}}?{number}\s*-?\s*wide\b|\b(?:its|whole|full|total|{_WIDE_PARTS}(?:'s)?)\s+(?:whole\s+|full\s+)?width\s*(?:of|is|=|:)?\s*{number}", sentence, re.I)
-    if (strip or doubt) and any(whole_width(sentence, place) for place in written_in(sentence) if place.quantity and abs(place.bare - width["value"]) <= 1e-6 * width["value"]):  # "the joint's whole 80 mm of width"
-        strip, doubt, whole = None, None, True
+    alike = on is not None and own is not None and (own["value"], own["unit"]) == (on["value"], on["unit"])
+    places = [place for place in written_in(sentence) if place.quantity and abs(place.bare - width["value"]) <= 1e-6 * width["value"]]
+    if (alike or on is None or own is None) and any(whole_width(sentence, place) for place in places):
+        if alike or on is not None and (strip or doubt) or any(each_width(sentence, place) for place in places):
+            strip, doubt, whole, told = None, None, True, "joint"  # a load on each so much width of a joint just that wide is all of its load
+        elif strip or doubt:
+            strip, doubt, whole = None, None, True  # "the joint's whole 80 mm of width"
     # the number itself is said to be the force's, not only a word of its clause
     few, of_part = r"(?:(?!and\b)\w+\s+){0,2}?", rf"(?:strips?|bays?|unit|{_PIECES})"
     laid = re.search(rf"\b(?:on|over|across|for)\s+(?:an?\s+|the\s+)?{number}", sentence, re.I)
