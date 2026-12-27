@@ -10,10 +10,10 @@ changed since that a load has reached, D what the stiffness changed by there and
     x = K0^-1 (r - D y),    (1 + G D) y = (K0^-1 r) at S,
 
 one substitution with the factors a step, and one for each freedom the first time it is met, for its column of G. A flat part loaded in
-its plane meets only half of its freedoms, the others at rest. The answer is put back into the equations and corrected until the residual is `CLOSE` of the loads', about what the factors themselves
-leave, so it is the direct solve's and not an estimate of it. Where the changes since the factors were taken have grown so many that a
-new factorisation pays, or the corrections do not come, the stiffness is factored again. The first solve is `solve_facet`'s own, with
-every refusal it makes.
+its plane meets only half of its freedoms, the others at rest. The answer is put back into the equations and corrected until the residual
+is `CLOSE` of the loads', about what the factors themselves leave, so it is the direct solve's and not an estimate of it. Where the
+changes since the factors were taken have grown so many that a new factorisation pays, or the corrections do not come, the stiffness is
+factored again. The first solve is `solve_facet`'s own, with every refusal it makes.
 """
 
 from __future__ import annotations
@@ -232,10 +232,9 @@ class SteppedShell:
                 if new.size or turn == 0:
                     D = self._change()
                     dense = lu_factor(np.eye(self.S.size) + self.G @ D, check_finite=False)
-                # the last solve held the equations, so what is left first lies at S, but for rounding the next turn takes
-                there = self.G @ r[self.S] if turn == 0 else self._substitute(r)[self.S]
+                # the last solve held the equations, so what is left lies at S, but for rounding the next turn takes
                 x = r.copy()
-                x[self.S] -= D @ lu_solve(dense, there, check_finite=False)
+                x[self.S] -= D @ lu_solve(dense, self.G @ r[self.S], check_finite=False)
             x = self._substitute(x)
             if not np.isfinite(x).all():
                 break

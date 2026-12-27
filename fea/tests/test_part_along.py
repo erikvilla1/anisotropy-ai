@@ -46,9 +46,9 @@ def hole(radius, x=0.0, y=0.0):
     return lambda occ: [(2, occ.addDisk(x, y, 0, radius, radius))]
 
 
-def slot(occ):
-    """A slot 1 mm wide with a round end, cut 5 mm in from the upper edge of a plate 40 wide."""
-    return occ.fuse([(2, occ.addRectangle(-0.5, 15.5, 0, 1, 5))], [(2, occ.addDisk(0, 15.5, 0, 0.5, 0.5))])[0]
+def slot(occ, depth=5.0):
+    """A slot 1 mm wide with a round end, cut `depth` mm in from the upper edge of a plate 40 wide."""
+    return occ.fuse([(2, occ.addRectangle(-0.5, 20.5 - depth, 0, 1, depth))], [(2, occ.addDisk(0, 20.5 - depth, 0, 0.5, 0.5))])[0]
 
 
 def model_of(path, found, setup, size=1.2):
@@ -113,6 +113,16 @@ def test_a_slots_rows_run_past_its_tip(tmp_path):
     assert np.ptp(corners[row] @ rows.along, axis=1).sum() == pytest.approx(60.0, rel=0.02)  # past the slot's tip, from end to end
 
 
+def test_no_strip_ends_just_past_where_a_slots_round_end_begins(tmp_path, monkeypatch):
+    # a line of the rows 0.03 mm from there squeezed an element flat, and the plate went back to rings and to a load a third too high
+    path, found, setup = plate(tmp_path, lambda occ: slot(occ, 6.6))
+    model = model_of(path, found, setup, 1.5)
+    rows = next(iter(model.along.values()))
+    assert np.abs(rows.lines * rows.across[1] + rows.origin[1] - (20.5 - 6.6)).min() < 1e-9
+    monkeypatch.setattr(part_along, "CORNER", 0.0)
+    assert "misshapen" in model_of(path, found, setup, 1.5).not_along
+
+
 def test_the_elements_grow_away_from_a_hole_along_the_rows(tmp_path):
     model = model_of(*plate(tmp_path, hole(5.0)))
     rows = next(iter(model.along.values()))
@@ -121,7 +131,7 @@ def test_the_elements_grow_away_from_a_hole_along_the_rows(tmp_path):
     middle, long = corners.mean(axis=1), np.ptp(corners[:, :, 0], axis=1)
     row = np.abs(middle[:, 1] - 0.975 * 5.0) < 1e-3
     x, long = np.abs(middle[row, 0]), long[row]
-    assert long[x < 6].max() < 1.15 * rows.length and long.max() == pytest.approx(3 * rows.length, rel=0.05)
+    assert long[x < 6].max() < 1.15 * rows.length and long.max() == pytest.approx(1.2, rel=0.05)  # to the size asked
     order = np.argsort(x)
     assert (long[order][1:] / long[order][:-1]).max() < 1.15
 
@@ -130,10 +140,10 @@ def test_two_holes_near_each_other_share_their_even_rows_and_far_ones_do_not():
     near = part_along._lengths([(-3.0, 1.0), (2.0, 6.0)], 0.4, 1.2, 50.0)
     assert [at for at, long in near if long == 0.4] == [-3.0, 6.0]
     apart = part_along._lengths([(-3.0, 1.0), (11.0, 16.0)], 0.4, 1.2, 50.0)
-    assert (6.0, pytest.approx(0.4 + 0.06 * 5)) in apart
+    assert (6.0, pytest.approx(0.4 + part_along.GROWTH * 5)) in apart
     rows = part_along.Rows("W1", np.zeros(3), np.eye(3)[0], np.eye(3)[1], np.array([0.0, 1.0]), 0.4, 50.0, (), apart)
     assert rows.before(16.0) - rows.before(11.0) == pytest.approx(5 / 0.4) and rows.before(60.0) - rows.before(50.0) == pytest.approx(10 / 1.2)
-    assert rows.before(6.0) - rows.before(1.0) == pytest.approx(math.log(0.7 / 0.4) / 0.06)
+    assert rows.before(6.0) - rows.before(1.0) == pytest.approx(math.log(0.9 / 0.4) / 0.1)
 
 
 @pytest.mark.parametrize(("angles", "why"), [((15, -15, -15, 15), "right angle"), ((0, 45, -45, 90), "right angle")])

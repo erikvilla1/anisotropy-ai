@@ -37,8 +37,10 @@ SPLITS_UNDER = 0.5  # a ply splits only where it is weaker across its fibres or 
 # the stress across the fibres and the shear stay well under half the peak along them
 SAME = 1.0  # fibres this many degrees off one direction, or off square to it, lie along or across it
 HARDER = 1.1  # beside a tip, a split begins at this many times its strength in a row that is not its own (`harder`)
-HIGHER, GROWTH = 0.1, 0.06  # away from the holes each row is higher than the one before by this share, and each element along the rows longer
-FAR = 1.0  # up to the solve's element size, or this many times what a split softens over where that is less: a split that runs there is under way
+HIGHER, GROWTH = 0.15, 0.1  # away from the holes each row is higher than the one before by this share, and each element along the rows longer
+FAR = 1.5  # up to the solve's element size, or this many times what a split softens over where that is less: a split that runs there is under way
+SLIM = 12.0  # and no element is longer than this many times the lowest row's height
+CORNER = 0.25  # a line across a corner of the wall's outline, this share of a strip or less from it, is moved to it: no element is squeezed between
 
 ODD_STRIP = "the wall's outline leaves a strip between the rows that is not four-sided"
 
@@ -258,6 +260,7 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
         steps = _steps(top - low, 2 * high, fixed[low], fixed[top], max(1.0, size_mm / high))
         lines += list(low + np.cumsum(steps))
     corners = np.array([p[end] for loop in wall["loops"] for p in loop["pieces"] for end in ("from_mm", "to_mm") if end in p], dtype=float) - origin
+    lines = _at_corners(lines, corners @ across, heights)
     long = min(LONGER * high, max(size_mm, high))
     reach = float(np.abs(corners @ along).max()) + 10 * long
     margin = softens_mm if math.isfinite(softens_mm) else 0.0
@@ -270,7 +273,7 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
         margin, (low, top) = max(margin, tip.radius / 4), tip.over(high)
         even.append((low - 2 * long * math.ceil((low - tip.spans[0] + margin) / (2 * long)),
                      top + 2 * long * math.ceil((tip.spans[1] + margin - top) / (2 * long))))
-    places = _lengths(even, long, max(long, min(size_mm, FAR * softens_mm)), reach)
+    places = _lengths(even, long, max(long, min(size_mm, FAR * softens_mm / finer, SLIM * high)), reach)
     return Rows(wall["id"], origin, along, across, np.array(lines), long, reach, tuple(tips), places, high)
 
 
@@ -296,6 +299,16 @@ def _lengths(even: list[tuple[float, float]], first: float, most: float, reach: 
         if not kept or at - kept[-1][0] > 1e-6 * first:
             kept.append((at, long))
     return tuple(kept)
+
+
+def _at_corners(lines: list[float], corners: np.ndarray, fixed: list[float]) -> list[float]:
+    """The lines, each that is not `fixed` and lies within `CORNER` of its lower strip of a corner's height moved to that height."""
+    moved = list(lines)
+    for k in range(1, len(lines) - 1):
+        near = corners[np.argmin(np.abs(corners - lines[k]))]
+        if min(abs(lines[k] - height) for height in fixed) > 1e-6 and abs(near - lines[k]) <= CORNER * min(np.diff(lines[k - 1:k + 2])):
+            moved[k] = float(near)
+    return moved
 
 
 def _steps(gap: float, first: float, from_hole: bool, to_hole: bool, most: float) -> np.ndarray:

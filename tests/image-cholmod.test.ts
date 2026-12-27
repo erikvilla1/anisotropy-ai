@@ -16,7 +16,7 @@ test("the image builds the scikit-sparse the fea project locks", () => {
   assert.ok(dockerfile.includes(`scikit_sparse-${version}.tar.gz`), "the same version");
 });
 
-test("the image asks for CHOLMOD for a repair's runs alone", () => {
+test("the image asks for CHOLMOD for the runs of hundreds of solves alone, never for a part's one solve", () => {
   const dockerfile = readFileSync("Dockerfile", "utf8");
   assert.match(dockerfile, /^ENV ANISOTROPY_REPAIR_FACTOR=cholmod$/m);
   assert.doesNotMatch(dockerfile, /^ENV .*ANISOTROPY_FACTOR=/m);
