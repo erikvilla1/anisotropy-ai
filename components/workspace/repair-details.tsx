@@ -1,5 +1,6 @@
 "use client";
 
+import { withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
 import {
   bondModelWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, CRITERION_WORDS, inSentence, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, modelWords, PART_WORDS, pliesModelWords,
   orderWords, pliesWords, plyBefore, shown, sliceWords, unitText, type BondReport, type PliesReport, type RegionKind, type RepairReport, type SliceReport,
@@ -90,7 +91,7 @@ export function LapTable({ report }: { report: RepairReport }) {
 
 /** The solved slice (ADR-0132) in words and tables: the model and its checks, the bondline's two peaks beside the hand calculation,
  * the patch's force at every boundary of the lap by the slice and by hand, and the plies nearest a strength. */
-export function SliceResults({ slice, stale }: { slice: SliceReport; stale: boolean }) {
+export function SliceResults({ slice, stale, factor }: { slice: SliceReport; stale: boolean; /** the factors of safety stated (ADR-0136 amendment 14) */ factor?: FactorSaid }) {
   const u = slice.units, force = unitText(u.force), stress = unitText(u.stress), length = unitText(u.length);
   const words = sliceWords(slice);
   const resin = slice.boundaries.some((b) => b.resin !== undefined);  // a pocket's resin (ADR-0199)
@@ -100,7 +101,7 @@ export function SliceResults({ slice, stale }: { slice: SliceReport; stale: bool
       {stale ? <p className="studio-alert" role="status" data-testid="repair-slice-stale">This is the slice of the repair as it was when it was solved. The repair has changed since: solve the slice again.</p> : null}
       <p className="studio-muted" data-testid="repair-slice-model">{modelWords(slice)}{slice.model.cut_faces === "bonded" ? " The adhesive on the cut faces is bonded." : ""}</p>
       <ul className="repair-lines" data-testid="repair-slice-lines">
-        <li>{words.shear}</li><li>{words.peel}</li><li>{words.limit}</li><li>{words.ply}</li>
+        <li>{words.shear}</li><li>{words.peel}</li><li>{withFactorSaid(words.limit, factor)}</li><li>{words.ply}</li>
         {words.first ? <li><strong>{words.first}</strong></li> : null}
         {words.gauge ? <li data-testid="repair-slice-gauge">{words.gauge}</li> : null}
       </ul>
@@ -140,7 +141,7 @@ export function SliceResults({ slice, stale }: { slice: SliceReport; stale: bool
 /** A bond followed until it lets go (ADR-0140) in words and a table: the model and its checks, where and at what load the bond first
  * softens, the load at which it lets go in this model with how much of it is softening and has parted, and each stretch of the
  * bond at that load. The load is said to be not the repair's strength wherever it is read. */
-export function BondResults({ bond, stale, slice = null }: { bond: BondReport; stale: boolean; slice?: SliceReport | null }) {
+export function BondResults({ bond, stale, slice = null, factor }: { bond: BondReport; stale: boolean; slice?: SliceReport | null; factor?: FactorSaid }) {
   const u = bond.units, stress = unitText(u.stress), length = unitText(u.length);
   const words = bondWords(bond);
   const before = stale ? "" : plyBefore(bond, slice);
@@ -158,7 +159,7 @@ export function BondResults({ bond, stale, slice = null }: { bond: BondReport; s
         {before ? <li data-testid="repair-bond-ply-before">{before}</li> : null}
         <li>{words.law}</li>
       </ul>
-      <p className="studio-hint" data-testid="repair-bond-not">{LET_GO_IS_NOT_THE_STRENGTH}</p>
+      <p className="studio-hint" data-testid="repair-bond-not">{withFactorSaid(LET_GO_IS_NOT_THE_STRENGTH, factor)}</p>
       {state ? (
         <div className="repair-scroll">
           <table className="studio-table" data-testid="repair-bond-table">
@@ -179,7 +180,7 @@ export function BondResults({ bond, stale, slice = null }: { bond: BondReport; s
  * first softens, the load the slice holds and the one it does not, what had failed at the largest load held, how far the load
  * moves on a finer mesh when a second run was made, and every load held on the way. The load is said to be not the repair's strength
  * wherever it is read. */
-export function PliesResults({ plies, finer = null, third = null, stale }: { plies: PliesReport; finer?: PliesReport | null; third?: PliesReport | null; stale: boolean }) {
+export function PliesResults({ plies, finer = null, third = null, stale, factor }: { plies: PliesReport; finer?: PliesReport | null; third?: PliesReport | null; stale: boolean; factor?: FactorSaid }) {
   const force = unitText(plies.units.force), length = unitText(plies.units.length);
   const words = pliesWords(plies, stale ? null : finer, stale ? null : third), gauged = plies.levels.some((level) => level.gauge_strain !== undefined), order = orderWords(plies);
   return (
@@ -205,7 +206,7 @@ export function PliesResults({ plies, finer = null, third = null, stale }: { pli
           <ol className="repair-lines">{order.map((line) => <li key={line}>{line}</li>)}</ol>
         </div>
       ) : null}
-      <p className="studio-hint" data-testid="repair-plies-not">{CARRIES_IS_NOT_THE_STRENGTH}</p>
+      <p className="studio-hint" data-testid="repair-plies-not">{withFactorSaid(CARRIES_IS_NOT_THE_STRENGTH, factor)}</p>
       <div className="repair-scroll">
         <table className="studio-table" data-testid="repair-plies-table">
           <thead><tr><th>Load held, {force}</th><th>The panel&apos;s end moved, {length}</th>{gauged ? <th>Gauge strain, %</th> : null}<th>Bond past its strength, {length}</th><th>Bond parted, {length}</th>

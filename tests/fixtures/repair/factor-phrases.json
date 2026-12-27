@@ -458,5 +458,265 @@
   "message": "a  factor of  safety of\t2",
   "factor": 2,
   "without": ""
+ },
+ {
+  "message": "Try 4 to 12 mm at 150 N/mm with a safety factor of 2 on the adhesive and 1.5 on the plies. Count a factor of safety of 2 and no other.",
+  "factor": 2,
+  "without": "Try 4 to 12 mm at 150 N/mm on the adhesive and 1.5 on the plies."
+ },
+ {
+  "message": "a factor of safety of 2, sorry 3. Count a factor of safety of 3 and no other.",
+  "factor": 3,
+  "without": "sorry 3."
+ },
+ {
+  "message": "with our usual safety factor. Count a factor of safety of 2.5 and no other.",
+  "factor": 2.5,
+  "without": "with our usual safety factor."
+ },
+ {
+  "message": "a factor of safety of 2 or 3. Count a factor of safety of 2 and no other. Count a factor of safety of 3 and no other.",
+  "factor": 3,
+  "without": ""
+ },
+ {
+  "message": "with a safety factor of 2 on the adhesive and 1.5 on the plies. Count no factor of safety.",
+  "factor": null,
+  "without": "on the adhesive and 1.5 on the plies."
+ },
+ {
+  "message": "a factor of safety of 2 or 3. Count a factor of safety of 0.5 and no other.",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "Take a knock-down of 0.8 for heat.",
+  "factor": "named",
+  "without": "Take for heat."
+ },
+ {
+  "message": "a 0.8 knockdown",
+  "factor": "named",
+  "without": ""
+ },
+ {
+  "message": "what is a knock-down?",
+  "factor": null,
+  "without": "what is a knock-down?"
+ },
+ {
+  "message": "Use a factor of safety of 2. For the bond 3.",
+  "factor": "named",
+  "without": "Use. For the bond 3."
+ },
+ {
+  "message": "Use a factor of safety of 2. 3 on the bond.",
+  "factor": "named",
+  "without": "Use. 3 on the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. The adhesive needs 2.5.",
+  "factor": "named",
+  "without": "Use. The adhesive needs 2.5."
+ },
+ {
+  "message": "Use a factor of safety of 2. Fitting: three.",
+  "factor": "named",
+  "without": "Use. Fitting: three."
+ },
+ {
+  "message": "Use a factor of safety of 2. But 3 where the bond is concerned.",
+  "factor": "named",
+  "without": "Use. But 3 where the bond is concerned."
+ },
+ {
+  "message": "Use a factor of safety of 2. And 3 because of the hot case.",
+  "factor": "named",
+  "without": "Use. And 3 because of the hot case."
+ },
+ {
+  "message": "Use a factor of safety of 2. The customer calls for 3.",
+  "factor": "named",
+  "without": "Use. The customer calls for 3."
+ },
+ {
+  "message": "Use a factor of safety of 2. Multiply by 1.15 for the fitting.",
+  "factor": "named",
+  "without": "Use. Multiply by 1.15 for the fitting."
+ },
+ {
+  "message": "Use a factor of safety of 2. On the plies go to 3.",
+  "factor": "named",
+  "without": "Use. On the plies go to 3."
+ },
+ {
+  "message": "Use a factor of safety of 2. With 3 on the bond.",
+  "factor": "named",
+  "without": "Use. With 3 on the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. x3 on the bond.",
+  "factor": "named",
+  "without": "Use. x3 on the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. Double it for the bond.",
+  "factor": "named",
+  "without": "Use. Double it for the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. Add 25 % for the bond.",
+  "factor": "named",
+  "without": "Use. Add 25 % for the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. Half as much again on the bond.",
+  "factor": "named",
+  "without": "Use. Half as much again on the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. Twice that on the bond.",
+  "factor": "named",
+  "without": "Use. Twice that on the bond."
+ },
+ {
+  "message": "Use a factor of safety of 2. Add another half for heat.",
+  "factor": "named",
+  "without": "Use. Add another half for heat."
+ },
+ {
+  "message": "Use a factor of safety of 2. The client asked for 3 on this job.",
+  "factor": "named",
+  "without": "Use. The client asked for 3 on this job."
+ },
+ {
+  "message": "Use a factor of safety of 2. That should have been three.",
+  "factor": "named",
+  "without": "Use. That should have been three."
+ },
+ {
+  "message": "Use a factor of safety of 2. Actually our rule book says 3.",
+  "factor": "named",
+  "without": "Use. Actually our rule book says 3."
+ },
+ {
+  "message": "Use a factor of safety of 2. Case 3.",
+  "factor": "named",
+  "without": "Use. Case 3."
+ },
+ {
+  "message": "Use a factor of safety of 2. For the bond 3, 100 N/mm.",
+  "factor": "named",
+  "without": "Use. For the bond 3, 100 N/mm."
+ },
+ {
+  "message": "Use a factor of safety of 2. A knock-down for heat.",
+  "factor": "named",
+  "without": "Use. A knock-down for heat."
+ },
+ {
+  "message": "Use a factor of safety of 2. Some extra for heat.",
+  "factor": "named",
+  "without": "Use. Some extra for heat."
+ },
+ {
+  "message": "Use a factor of safety of 2. Bond3 please.",
+  "factor": "named",
+  "without": "Use. Bond3 please."
+ },
+ {
+  "message": "Use a factor of safety of 2. 150 % for the fitting.",
+  "factor": "named",
+  "without": "Use. 150 % for the fitting."
+ },
+ {
+  "message": "Use a factor of safety of 2. Take the plies to 3.",
+  "factor": "named",
+  "without": "Use. Take the plies to 3."
+ },
+ {
+  "message": "Use a factor of safety of 2. Set the overlap to 25 mm.",
+  "factor": 2,
+  "without": "Use. Set the overlap to 25 mm."
+ },
+ {
+  "message": "Use a factor of safety of 2. Use 5 steps.",
+  "factor": 2,
+  "without": "Use. Use 5 steps."
+ },
+ {
+  "message": "Use a factor of safety of 2. Two more plies on the patch.",
+  "factor": 2,
+  "without": "Use. Two more plies on the patch."
+ },
+ {
+  "message": "Use a factor of safety of 2. Sweep 15, 20 and 25 mm.",
+  "factor": 2,
+  "without": "Use. Sweep 15, 20 and 25 mm."
+ },
+ {
+  "message": "Use a factor of safety of 2. Which is better, 8, 10 or 15 mm steps?",
+  "factor": 2,
+  "without": "Use. Which is better, 8, 10 or 15 mm steps?"
+ },
+ {
+  "message": "Use a factor of safety of 2. Poisson's ratio is 0.33.",
+  "factor": 2,
+  "without": "Use. Poisson's ratio is 0.33."
+ },
+ {
+  "message": "Use a factor of safety of 2. The plies are 0/90.",
+  "factor": 2,
+  "without": "Use. The plies are 0/90."
+ },
+ {
+  "message": "Use a factor of safety of 2. It is T300 on FM 300.",
+  "factor": 2,
+  "without": "Use. It is T300 on FM 300."
+ },
+ {
+  "message": "Use a factor of safety of 2. The bond line is 0.2 mm.",
+  "factor": 2,
+  "without": "Use. The bond line is 0.2 mm."
+ },
+ {
+  "message": "Use a factor of safety of 2. Is it still elastic at 250?",
+  "factor": 2,
+  "without": "Use. Is it still elastic at 250?"
+ },
+ {
+  "message": "Use a factor of safety of 2. Does it hold 1.5 times the load?",
+  "factor": 2,
+  "without": "Use. Does it hold 1.5 times the load?"
+ },
+ {
+  "message": "Use a factor of safety of 2. It is a double lap.",
+  "factor": 2,
+  "without": "Use. It is a double lap."
+ },
+ {
+  "message": "Use a factor of safety of 2. The panel is 17 in square.",
+  "factor": 2,
+  "without": "Use. The panel is 17 in square."
+ },
+ {
+  "message": "Use a factor of safety of 2, for the bond 3",
+  "factor": "named",
+  "without": "Use, for the bond 3"
+ },
+ {
+  "message": "Use a factor of safety of 2; 3 on the bond",
+  "factor": "named",
+  "without": "Use; 3 on the bond"
+ },
+ {
+  "message": "Use a factor of safety of 2\nFor the bond 3",
+  "factor": "named",
+  "without": "Use For the bond 3"
+ },
+ {
+  "message": "Is it elastic at 100 N/mm with a factor of safety of 2, 3 for the bond?",
+  "factor": "named",
+  "without": "Is it elastic at 100 N/mm, 3 for the bond?"
  }
 ]

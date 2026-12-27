@@ -112,7 +112,7 @@ test("a repair done is answered short and plain first: elastic or not at the wal
   assert.deepEqual([past.elastic, past.heading, past.loads], [false, "The adhesive is past its elastic limit at the lower skin's load at the repair",
     "The load there is 420 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand."]);
   assert.equal(repairedLine(repairOf(DONE), MAP), "The adhesive stays elastic at the lower skin's load at the repair. The load there is 26.25 N/mm; "
-    + "the adhesive's elastic limit load is 228.9 N/mm, by hand.");
+    + "the adhesive's elastic limit load is 228.9 N/mm, by hand. No factor of safety is applied.");
   // a compressive load: its size, the same shear either way, and the buckling not checked
   const compressed = partRepairAnswer(COMPRESSED, MAP);
   assert.equal(compressed.loads, "The load there is 26.25 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.");
@@ -192,7 +192,7 @@ test("no repair's words give a strength, a margin, a ratio of its two loads, or 
     const text = everyWord(result);
     assert.doesNotMatch(text, /\b(carr(y|ies|ied)|pass(es|ed)?|fail(s|ed)?|margin|safety factor|reserve factor|strong enough|strength of the repair)\b/i, text);
     assert.doesNotMatch(text.replace(/elastic limit load/gi, ""), /limit load/i, "the elastic limit load, never the limit load alone");
-    assert.doesNotMatch(text, /%|\btimes\b|\bratio\b|\bfactor\b/i, "no ratio of the two loads");
+    assert.doesNotMatch(text.replaceAll("No factor of safety is applied.", ""), /%|\btimes\b|\bratio\b|\bfactor\b/i, "no ratio of the two loads");
     const load = Math.abs(result.load.running_N_per_mm), limit = result.hand.elastic_limit_load_N_per_mm!;
     for (const ratio of [load / limit, limit / load]) {
       for (const digits of [2, 3, 4]) assert.ok(!text.includes(ratio.toPrecision(digits)), `no ratio ${ratio.toPrecision(digits)} in ${text}`);
@@ -258,4 +258,13 @@ test("the repair file the page hands on is one the repair page reads, and works 
   assert.deepEqual(repairVerdict(report), { lead: "The adhesive is elastic at 26.25 N/mm.", text: "By hand, the adhesive reaches its elastic limit at ",
     value: "228.9 N/mm", after: ".", tone: "holds" });
   assert.equal(answerWords(report).headline, "Largest bondline shear 3.44 MPa under 26.25 N/mm");
+});
+
+test("a factor of safety stated with a repair of the part is said not to be counted, in the question or beside it (ADR-0136 amendment 14)", () => {
+  const line = "The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows. No other factor is counted.";
+  for (const given of [repairPlanAnswer("Will the repair hold with a safety factor of 2?", repairOf(DONE), MAP),
+    repairPlanAnswer("Does the adhesive stay elastic?", repairOf(DONE), MAP, "Repair the lower skin. The factor of safety is 2. Does the adhesive stay elastic?")]) {
+    assert.equal(given.more[0], line);
+    assert.ok(!`${given.more.join(" ")} ${given.note}`.includes("No factor of safety"));
+  }
 });

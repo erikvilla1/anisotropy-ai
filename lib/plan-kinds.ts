@@ -9,10 +9,11 @@ import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
 import type { StepView } from "./plan-steps";
-import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
+import { repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readPlannedAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
-import { kindOf, middleBreakWords, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
-import type { RepairWorked } from "./repair-card";
+import { kindOf, middleBreakWords, NOT_STRENGTH_SHORT, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
+import { askWithin, type RepairWorked } from "./repair-card";
+import { withFactorSaid, type FactorSaid } from "./repair-safety";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
@@ -52,6 +53,8 @@ export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string
   /** a bonded joint's answer in its conversation (ADR-0184 amendment 31): the question, what it asks, the form it takes, and the explanation
    * our pages gave where one was asked for */
   question?: string; asks?: string; form?: string; prose?: { lines: string[]; from: string | null } | null;
+  /** its heading is a load with the factor of safety stated in it (ADR-0136 amendment 14) */
+  counted?: boolean;
   /** a joint's check by the solid model: the hand answer's shear and the model's along the bond, for the graph under its words */
   beside?: JointBeside | null;
   /** a joint's comparison at several values of one input (ADR-0184 amendment 32), with the joint it was worked on */
@@ -90,6 +93,8 @@ export type KindProgress = {
    * given (null before the start) only for a repair's plan */
   plies?: RepairPliesJob | null;
   pliesProblem?: string | null;
+  /** the factors of safety stated up to a repair's plan (ADR-0136 amendment 14) */
+  factor?: FactorSaid;
   /** each answer the page gives, by its step's number */
   answers: Record<number, PlanAnswer>;
 };
@@ -195,7 +200,7 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (p.pliesProblem) { state = "failed"; note = p.pliesProblem; }
       else if (!job) { state = "planned"; note = null; }
       else if (job.state === "queued" || job.state === "running") { state = "running"; note = pliesProgress(job); }
-      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}.${middleBreakWords(job.report).replace(/^(?=.)/, " ")} Not the repair's strength.`; }
+      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = withFactorSaid(`${words.headline}.${middleBreakWords(job.report).replace(/^(?=.)/, " ")} ${NOT_STRENGTH_SHORT}`, p.factor); }
       else if (job.state === "done") { state = "failed"; note = "The run ended, but its answer could not be read. Carry the repair again from the page."; }
       else { state = "failed"; note = job.message ?? "The run ended without an answer. Carry the repair again from the page."; }
     } else if (p.approved && !ENDED.has(step.state) && JOINT_PAGE_RUNS.has(step.tool) && plan.kind === "joint") {
@@ -324,8 +329,9 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
   return { ...answer, more: [...answer.more, ...left], kind: said.kind };
 }
 
-/** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run. */
-export function repairPlanAnswer(question: string, held: RepairHeld): PlanAnswer & { kind: string } {
-  const said = repairAnswer(readRepairAsk(question, kindOf(held.repair)), held);
+/** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run; `message` is
+ * the one the plan was made of, or all the person's messages up to it, whose factor of safety is the question's too. */
+export function repairPlanAnswer(question: string, held: RepairHeld, message: string | readonly string[] = ""): PlanAnswer & { kind: string } {
+  const said = repairAnswer(askWithin(question, typeof message !== "string" ? message : message ? [message] : [], held), held);
   return { ...given(said), kind: said.kind };
 }

@@ -52,4 +52,36 @@ const A_FORCE = /\d\s*-?(?:(?:da|[kM])?n|(?:kilo|mega|deca)?newtons?|k?lbf?s?|(?
 /** What the page says of a number whose unit is no load per width. */
 export const notALoad = (said: string): string => A_FORCE.test(said)
   ? `“${said}” is a whole force, and the load here is a force for each unit of width. Divide it by the width it acts across and write it with its unit, “100 N/mm”.`
-  : `“${said}” is not read as a load. Write a load with its unit, “100 N/mm”.`;
+  : `“${said}” is not read as a load. Write a load with its unit, “100 N/mm”, or with the word load, “a load of 100”. Write a factor as “a factor of safety of 2”.`;
+
+/** A sentence that speaks of a factor or a margin, by whatever name: a number in it with no unit is no load and no size. */
+export const SPEAKS_OF_FACTOR = /\bfactor(?:s|ed|ing)?\b|\bsafety\b|\bmargins?\b|\bknock-?downs?\b|\breserves?\b|\ballowances?\b|\bin hand\b|\bf\.?\s?o\.?\s?s\b|\b[fs]\.?\s?[fs]\b/i;
+
+const LOAD_WORD = String.raw`(?:loads?|loading|pull|tension)`;
+const SAID_BEFORE = new RegExp(String.raw`\b${LOAD_WORD}(?:'s)?(?:\s+(?:per|unit|width|on|in|across|along|the|this|that|its|it|our|my|a|an|plate|panel|repair|laminate|patch|part|slice|is|was|be|should|must|would|will|were|to|at|of|now|up|down|back|about|around|only|just|equals?|value|stated|applied|instead|as))*\s*[=:]?\s*$`);
+const SAID_AFTER = new RegExp(String.raw`^\s*(?:(?:as|for|is|of)\s+)?(?:(?:the|a|its|my|our|this)\s+)?(?:(?:applied|stated|new)\s+)?${LOAD_WORD}\b`);
+/** Whether the bare number standing from `at` to `end` in a sentence is said to be a load, by the word beside it. */
+export const saidAsLoad = (sentence: string, at: number, end: number): boolean =>
+  !SPEAKS_OF_FACTOR.test(sentence) && !OTHER_UNIT.test(sentence.slice(end)) && (SAID_BEFORE.test(sentence.slice(0, at)) || SAID_AFTER.test(sentence.slice(end)));
+
+/** A question or a sweep whose one bare number is the load it is judged at, "is it still elastic at 200?", and nothing of another kind after it. */
+export const ELASTIC_AT = new RegExp(String.raw`\belastic\b(?:\s+(?:limit|even|in|shear|and|safe))*\s+at\s+${NUMBER_SOURCE}\s*(?=$|[?!,;]|\.(?!\d)|(?:now|then|please|too|instead)\b)`, "i");
+
+const SIZE_BESIDE = /\b(?:steps?|ledges?|overlaps?|bond ?lines?|damage|hole|diameter|thickness|lengths?)\b([^,.;:\d]*)$/;
+/** Whether a bare number is a size's: any in a sentence with no factor in it, else only one right after the size it sets. */
+export function saidAsSize(sentence: string, at: number): boolean {
+  if (!SPEAKS_OF_FACTOR.test(sentence)) return true;
+  const beside = sentence.slice(0, at).match(SIZE_BESIDE);
+  return beside !== null && !SPEAKS_OF_FACTOR.test(beside[1]);
+}
+
+/** A change asked for by a verb on the quantity itself, "raise the load", or by a word of its size, "a longer step". */
+export const CHANGES_IT = new RegExp(String.raw`\b(?:set|make|change|increase|decrease|reduce|raise|lower|bump|double|halve|triple|shorten|lengthen|thicken|thin|widen|grow|shrink|add|remove|drop|move|switch)\s+`
+  + String.raw`(?:(?:the|this|that|its|my|our|each|every|all|both|applied|stated|patch|cover|adhesive|bond|a|an|another|one)(?:'s)?\s+)*(?:${LOAD_WORD}|steps?|ledges?|overlaps?|bond\s?-?lines?|damage|hole|diameter)\b(?!\s+(?:factor|safety|margin))`
+  + String.raw`|\b(?:longer|shorter|thicker|thinner|bigger|smaller|wider|narrower)\b`);
+
+/** A bare number put on something, "allow 1.5 for heat", "take 1.5 on wear": a factor said without its name, or a value of nothing the page
+ * holds. A question beside it is not answered as though it were not there. */
+export const PUT_ON = /\b(?:use|using|take|allow|put|apply|hold|keep|assume|with|add|include)\s+(\d+(?:\.\d+)?)\s+(?:each\s+|more\s+|extra\s+)?(?:on|for)\s+(?!(?:each|every|all|the)?\s*(?:steps?|ledges?|overlaps?|loads?|bond ?lines?|damage|hole|diameter)\b)/;
+/** Whether a person's message speaks of a factor, by its name or as a bare number put on something: after it a bare number may be one too. */
+export const mayStateFactor = (message: string): boolean => SPEAKS_OF_FACTOR.test(message) || PUT_ON.test(message.toLowerCase());

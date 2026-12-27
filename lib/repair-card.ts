@@ -4,6 +4,7 @@
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
 import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
+import { NO_FACTOR, recordOf, saysFactor, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
 import type { JointForm } from "./joint-card";
 
 /** The solved slice's stresses along the bond, as an answer read from it keeps them. */
@@ -13,7 +14,8 @@ export type SliceLines = { load: number; lines: { r: number[]; shear: number[]; 
 export type RepairWorked = { repair: RepairDescription; report: RepairReport; views: RepairViews; engine_version: string; slice: SliceLines | null };
 export type RepairForm = JointForm;
 /** One answer of a card: what was said, what it answers, the form it takes and the question as asked. */
-export type RepairCardAnswer = { heading: string; lines: string[]; asks: RepairTopic; form: RepairForm; question: string };
+export type RepairCardAnswer = { heading: string; lines: string[]; asks: RepairTopic; form: RepairForm; question: string;
+  /** its heading is a load with the factor of safety stated in it (amendment 14) */ counted?: boolean };
 
 const six = (values: readonly number[]): number[] => values.map((v) => Number(v.toPrecision(6)));
 /** The answer as it is kept with the conversation: the curves to six figures, which draws the same line in a third of the room. */
@@ -27,21 +29,36 @@ export const sliceLines = (slice: SliceReport): SliceLines => ({ load: slice.loa
 /** A question of the result answered from what the page holds, as a card's answer; or what the page says instead where it has none. */
 export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: RepairHeld, form: RepairForm, question: string): RepairCardAnswer | RepairSaid {
   const said = repairAnswer(ask, held);
-  return said.kind === "none" || said.kind === "redirect" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question };
+  return said.kind === "none" || said.kind === "redirect" || said.kind === "ask" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question, ...(said.data.counted === true ? { counted: true } : {}) };
 }
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
-export const wholeAnswer = (held: RepairHeld): RepairCardAnswer | RepairSaid =>
-  cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit" }, held, "number", "");
+export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid): RepairCardAnswer | RepairSaid =>
+  cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit", ...(safety !== undefined ? { safety } : {}) }, held, "number", "");
+/** A question read, with the record of the factors of safety the person stated: the question's own, else the last one of `talk`, their messages up
+ * to it (amendment 14). One judged at a load is judged at that load times the factor counted; a load that already had it is not guessed at, and
+ * the line under the answer says which load the factor multiplies. */
+export function withStated(ask: RepairAsk, question: string, talk: readonly string[]): RepairAsk {
+  if (ask.route !== "repair-result" && ask.route !== "repair-reference") return ask;
+  const safety = statedFactors(question, talk), { counts } = recordOf(safety), own = recordOf(ask.safety).counts ?? 1; // `times` holds the factor the question itself states
+  const { safety: _, ...rest } = ask, read = safety === undefined ? rest : { ...rest, safety };
+  if (read.route !== "repair-result" || !["elastic", "verdict"].includes(read.topic)) return read;
+  if (read.unread) return read; // the multiple named is asked for: no load is judged with the factor alone
+  const { times: named, ...plain } = read, times = own === (counts ?? 1) ? named ?? own : ((named ?? own) / own) * (counts ?? 1);
+  return times === 1 && counts === undefined ? plain : { ...plain, times };
+}
+export const askWithin = (question: string, talk: readonly string[], held: RepairHeld): RepairAsk => withStated(readRepairAsk(question, kindOf(held.repair), undefined, talk.length ? talk : undefined), question, talk);
 export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCardAnswer => "asks" in found;
 
 /** A question as a card answers it: of the result, or why a value of it is so (`explains`, whose words our pages give); with no question, the
- * whole. A question of something else comes back as the page's own words for it. */
-export function questionAnswered(question: string, form: RepairForm, held: RepairHeld): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
-  if (!question) return { found: wholeAnswer(held), explains: false };
-  const ask = readRepairAsk(question, kindOf(held.repair));
+ * whole. A question of something else comes back as the page's own words for it. `talk` is the message the question is part of, or all the
+ * person's messages up to it: a factor of safety stated in them is the question's too (amendment 14). */
+export function questionAnswered(question: string, form: RepairForm, held: RepairHeld, said: string | readonly string[] = ""): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
+  const talk = typeof said !== "string" ? said : said ? [said] : [];
+  if (!question) return { found: wholeAnswer(held, statedFactors("", talk)), explains: false };
+  const ask = askWithin(question, talk, held);
   if (ask.route === "repair-result") return { found: cardAnswer(ask, held, form, question), explains: form === "explanation" };
   if (ask.route === "repair-reference" && ask.topic) {
-    const found = cardAnswer({ route: "repair-result", topic: ask.topic }, held, "explanation", question);
+    const found = cardAnswer({ route: "repair-result", topic: ask.topic, ...(ask.safety !== undefined ? { safety: ask.safety } : {}) }, held, "explanation", question);
     if (isCard(found)) return { found, explains: true };
   }
   return { found: repairAnswer(ask, held), explains: ask.route === "repair-reference" };
@@ -65,24 +82,31 @@ export function repairCardWords(said: RepairCardAnswer, report: RepairReport, al
   if (said.asks === "shear" && lap && said.heading.includes(" by hand, ")) {
     const own = rest.filter((line) => !/^The largest shear stress in the adhesive under\b/.test(line) && !line.startsWith("Before this change"));
     const was = rest.filter((line) => line.startsWith("Before this change"));
-    return { lead: `The largest shear stress is ${shown(Math.abs(lap.peak_shear.value))} ${stress}, ${peakPlace(report)}`, second: alone ? elasticSentence(report) : null, rest: [...own, ...was] };
+    const yields = alone ? elasticSentence(report) : null; // a load the adhesive reaches, so the factor is said under it (amendment 14)
+    return { lead: `The largest shear stress is ${shown(Math.abs(lap.peak_shear.value))} ${stress}, ${peakPlace(report)}`, second: yields, rest: [...own, ...was, ...(yields && !own.some((line) => /factor of safety/i.test(line)) ? [NO_FACTOR] : [])] };
   }
-  if (said.asks === "limit" && elasticLimit(report) !== null) {
-    return { lead: `The adhesive yields at ${shown(elasticLimit(report))} ${force}`, second: lap ? `It reaches its elastic limit in shear ${peakPlace(report)}.` : "The load at which it reaches its elastic limit in shear.",
-      rest: rest.slice(1) };
+  if (said.asks === "limit" && !said.counted && elasticLimit(report) !== null) {
+    // the card words the load itself, so the line on a factor the message states goes right under it (amendment 14)
+    const stated = rest.find(saysStated), place = lap ? `It reaches its elastic limit in shear ${peakPlace(report)}.` : "The load at which it reaches its elastic limit in shear.";
+    return { lead: `The adhesive yields at ${shown(elasticLimit(report))} ${force}`, second: stated ?? place, rest: [...(stated ? [place] : []), ...rest.filter((line) => line !== stated).slice(1)] };
   }
   const [second, ...more] = rest;
   return { lead: said.heading, second: second ?? null, rest: more };
 }
 
+/** An answer's words with what our pages say of it in place of its own lines: the line on the factor of safety stays with the load it leads with
+ * (ADR-0136 amendment 14). */
+export const proseUnder = <W extends { rest: string[] }>(words: W, prose: { lines: string[]; from?: string | null }): W =>
+  ({ ...words, rest: [...words.rest.filter(saysFactor), ...prose.lines, ...(prose.from ? [prose.from] : [])] });
+
 /** What a change did to the value asked for: the answer to the same question before it, or that it is the same. */
-export function beforeSaid(was: RepairReport | null, now: RepairReport, asks: RepairTopic): string | null {
+export function beforeSaid(was: RepairReport | null, now: RepairReport, asks: RepairTopic, counted = false): string | null {
   const said = (r: RepairReport): string | null => {
     if (asks === "limit") return elasticLimit(r) === null ? null : `${shown(elasticLimit(r))} ${unitText(r.units.force)}`;
     return r.lap.answer ? `${shown(Math.abs(r.lap.answer.peak_shear.value))} ${unitText(r.units.stress)}, ${peakPlace(r)}` : null;
   };
   const before = was && said(was);
-  return !before ? null : before === said(now) ? "Before this change it was the same." : `Before this change: ${before}.`;
+  return !before ? null : before === said(now) ? "Before this change it was the same." : `Before this change${counted ? ", without the factor" : ""}: ${before}.`;
 }
 
 /** The drawings of an answer, the one that answers the question first. */

@@ -43,6 +43,7 @@ import { NO_JOINT } from "../../lib/joint-card";
 import { viewAsked } from "../../lib/work-view";
 import { NO_REPAIR } from "../../lib/repair-card";
 import { EMPTY_REPAIR } from "../../lib/repair";
+import { safetyAsked, type RepairSafety } from "../../lib/repair-factor";
 import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
 import { readWingSuggestion, wingSuggestionLines, type WingSuggestion } from "../../lib/wing-suggestion";
 import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
@@ -388,6 +389,16 @@ const CAD_HELD: Record<string, { shape: ShapeMap | null; plates: boolean }> = {
   "cad-plate": { shape: cadShape("plate"), plates: true }, "cad-tabs": { shape: cadShape("coupon-tabs"), plates: false },
   "cad-open-hole": { shape: cadShape("coupon-open-hole"), plates: false },
 };
+/** A repair held with what the engine works for the factor of safety the message states (ADR-0136 amendment 14), as `heldWithSafety` holds it:
+ * the API's own answers for the example's loads at 1.5 and at 2, which `test_repairs_api.py` holds to the engine. A factor or a load not kept
+ * there is answered as where the engine could not work it. */
+const SAFETY_KEPT: RepairSafety[] = repairFile("example-safety");
+const repairWithSafety = (held: RepairHeld, ask: RepairAsk): RepairHeld => {
+  const asked = "safety" in ask ? safetyAsked(held, ask.safety) : null;
+  const safety = asked && SAFETY_KEPT.find((kept) => kept.factor === asked.factor && kept.stated === asked.stated && Object.entries(asked.loads).every(([name, load]) => kept.loads[name]?.load === load));
+  return safety ? { ...held, safety } : held;
+};
+
 /** One change to try on the wing's and the repair's pages (ADR-0165 and its amendment 1): the API's answers for the example with spar caps
  * and for the two example repairs, which `api/tests/test_wings_api.py` and `api/tests/test_repairs_api.py` hold to the API. The page with
  * the example wing has none stored: its question is asked on "wing-caps". */
@@ -807,7 +818,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads);
       asked = routed.route === "repair-plan" ? undefined : routed; // a plan's sentence is no reading a fragment leans on (repair-chat.tsx)
       // one change to try (ADR-0165 amendment 1): as suggestFor in repair-chat.tsx, the card of the API's answer for the repair on the page
-      last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(routed, held), routed };
+      last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(routed, repairWithSafety(held, routed)), routed };
       continue;
     }
     if (question.page === "repair-new") { // no repair is held: a sentence that states one is planned on none, and a question of the result is told so
@@ -936,7 +947,7 @@ function expected(e: Expected, answer: Said): string[] {
   if (e.heading !== undefined && answer.heading !== e.heading) out.push(`heading “${answer.heading}”, expected “${e.heading}”`);
   if (e.opens !== undefined && !new RegExp(`^${e.opens}\\b`).test(answer.heading)) out.push(`heading “${answer.heading}” does not open with “${e.opens}”`);
   for (const words of e.says ?? []) if (!text.includes(words)) out.push(`does not say “${words}”`);
-  for (const words of e.never ?? []) if (text.toLowerCase().includes(words.toLowerCase())) out.push(`says “${words}”`);
+  for (const words of e.never ?? []) if ((words === "safe" ? text.replace(/\bfactors? of safety\b/gi, "") : text).toLowerCase().includes(words.toLowerCase())) out.push(`says “${words}”`);
   if (e.term !== undefined && data.term !== e.term) out.push(`term ${String(data.term)}, expected ${e.term}`);
   if (e.criterion !== undefined && data.criterion !== e.criterion) out.push(`criterion ${String(data.criterion)}, expected ${e.criterion}`);
   if (e.step !== undefined && data.step !== e.step) out.push(`step ${String(data.step)}, expected ${e.step}`);

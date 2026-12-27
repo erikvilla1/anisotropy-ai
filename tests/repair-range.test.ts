@@ -43,7 +43,7 @@ test("where the value decides the load, the heading, the card and the line give 
   const words = pliesWords(WIDE);
   assert.equal(words.headline, "The slice carries 700 to 1,100 N/mm in this model");
   assert.equal(words.range, `With ${NAME} at its low value, 3 N/mm, it carries 700 N/mm, and at its high value, 9 N/mm, it carries 1,100 N/mm. The load rests on ${NAME}: until it is measured, go by the low load, 700 N/mm, the lowest of the runs made. Only the low and the high were carried: a value between them was not, and may hold less.`);
-  assert.equal(words.card, `it carries 700 to 1,100 N/mm in this model. It rests on ${NAME}: until it is measured, go by the low load, 700 N/mm, the lowest of the runs made, with ${NAME} at its low, 3 N/mm. Not the repair's strength.`);
+  assert.equal(words.card, `it carries 700 to 1,100 N/mm in this model. It rests on ${NAME}: until it is measured, go by the low load, 700 N/mm, the lowest of the runs made, with ${NAME} at its low, 3 N/mm. Not the repair's strength. No factor of safety is applied.`);
   assert.match(pliesLine({ ...JOB, report: WIDE }, false).text, /^The slice carries 700 to 1,100 N\/mm in this model\. It rests on .* go by the low load, 700 N\/mm, the lowest of the runs made, with .* at its low, 3 N\/mm\./);
   assert.match(words.bracket, /^With its values as stated, it holds 1,000 N\/mm and does not hold 1,010 N\/mm\.$/);
   assert.match(words.softens, /^With its values as stated, the first softening is at 208 N\/mm.* The earliest of the runs at the low and the high stated is at 80 N\/mm\.$/);
@@ -56,7 +56,7 @@ test("where the value decides the load, the heading, the card and the line give 
   // either end only what its mesh gives, or cut by its time: said
   const coarse = pliesWords({ ...WIDE, range: { ...RANGE, low: { ...RANGE.low!, of_mesh: true }, high: { ...RANGE.high!, open: true } } });
   assert.equal(coarse.headline, "This mesh gives 700 to at least 1,100 N/mm in this model");
-  assert.match(coarse.card, /One of these loads is what this mesh gives, not a settled value\. Not the repair's strength\.$/);
+  assert.match(coarse.card, /One of these loads is what this mesh gives, not a settled value\. Not the repair's strength\. No factor of safety is applied\.$/);
 });
 
 const PEEL = "adhesive.peel_energy", PEEL_NAME = "the adhesive's fracture energy in peel";
@@ -111,7 +111,7 @@ test("where the value does not decide the load, or its low was not worked, the s
   for (const report of [UNWORKED, FINER]) {
     const words = pliesWords(report);
     assert.equal(words.headline, "The slice carries 1,000 N/mm in this model, with its values as stated");
-    assert.match(words.card, /^with its values as stated, it carries 1,000 N\/mm .* Not every run of its low and high values was made, and it may carry less with them\. Not the repair's strength\.$/);
+    assert.match(words.card, /^with its values as stated, it carries 1,000 N\/mm .* Not every run of its low and high values was made, and it may carry less with them\. Not the repair's strength\. No factor of safety is applied\.$/);
     assert.match(words.short, /Not every run of its low and high values was made, and it may carry less with them\./);
   }
   assert.match(pliesWords(UNWORKED).range, /it was not carried \(no time was left for it\).* no low load is given, and the repair may carry less\.$/);

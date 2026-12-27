@@ -1,0 +1,3 @@
+Added: a factor of safety stated in a question, a sweep or the talk is worked into a repair's loads: the answer leads with the load it allows, and a sweep's pick is held to the load named times the factor (ADR-0136 amendment 14).
+Fixed: every other load the repair page gives says that no factor of safety is applied, or names the one that is not counted; and a message that states a factor of safety no longer sets the repair's load to that factor (ADR-0136 amendment 14).
+Changed: a factor of safety that is not surely read, such as a range or two factors in one sentence, is asked about before the repair page gives a load, a Yes or a No, and a bare number beside a factor is no longer taken for a load (ADR-0136 amendment 14).

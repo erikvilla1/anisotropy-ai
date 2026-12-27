@@ -5,6 +5,7 @@
  * the page shows its numbers. What this file does is keep the description (its fields, its two kinds, its materials), write it out as a
  * repair file, and word the engine's and the solver's answers. */
 import choices from "./repair-choices.json";
+import { NO_FACTOR } from "./repair-safety";
 import { shown, unitText, valueAt, wingToml, withValue, type CardVerdict, type WingDescription, type WingValue } from "./wing";
 
 /** A repair's description: the object a repair file's TOML reads as. Its tables and keys are the engine's
@@ -713,7 +714,10 @@ export const FIRST_WORDS: Record<"adhesive" | "peel" | "ply", string> = {
 };
 export const CRITERION_WORDS: Record<string, string> = { max_stress: "maximum stress", tsai_hill: "Tsai-Hill" };
 /** The sentence that stands beside every limit load of the adhesive (ADR-0130): it is not a strength. */
-export const NOT_THE_STRENGTH = "Not the repair's strength: the adhesive yields before it fails.";
+export const NOT_THE_STRENGTH = `Not the repair's strength: the adhesive yields before it fails. ${NO_FACTOR}`;
+/** The short form, at the end of a run's one line (`card`); `cardAlone` is that line where the sentence is said once for several. */
+export const NOT_STRENGTH_SHORT = `Not the repair's strength. ${NO_FACTOR}`;
+export const cardAlone = (card: string): string => (card.endsWith(` ${NOT_STRENGTH_SHORT}`) ? card.slice(0, -NOT_STRENGTH_SHORT.length - 1) : card);
 
 /** A name of the engine's inside a sentence: "Ledge of step 2" as "the ledge of step 2", "The whole patch" as "the whole patch",
  * "Adhesive on the floor" as "the adhesive on the floor", "Between patch plies 2 and 3" as "between patch plies 2 and 3"; a ply's name ("Laminate ply 6 (−45°)") keeps no article. */
@@ -857,7 +861,7 @@ export function twoAnswersDiffer(slice: SliceReport): string | null {
 }
 
 /** The sentence that stands beside the load at which a followed bond lets go (ADR-0140): it is not a strength either. */
-export const LET_GO_IS_NOT_THE_STRENGTH = "Not the repair's strength: the plies are not checked for damage, and the load follows the fracture energies stated.";
+export const LET_GO_IS_NOT_THE_STRENGTH = `Not the repair's strength: the plies are not checked for damage, and the load follows the fracture energies stated. ${NO_FACTOR}`;
 
 /** What following the bond until it lets go still needs, as one sentence, or empty when it can be followed. */
 export function bondNeedsWords(needs: readonly SolveNeed[]): string {
@@ -866,7 +870,7 @@ export function bondNeedsWords(needs: readonly SolveNeed[]): string {
 }
 
 /** The sentence that stands beside the load a repair carries with its plies damaging (ADR-0141): still not a strength. */
-export const CARRIES_IS_NOT_THE_STRENGTH = "Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated.";
+export const CARRIES_IS_NOT_THE_STRENGTH = `Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated. ${NO_FACTOR}`;
 
 /** What carrying the repair until it cannot hold the load still needs, as one sentence, or empty when it can be carried. The plies'
  * strengths and energies are named as the page's fields name them, not by the repair file's keys. */
@@ -1364,16 +1368,16 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     headline, bracket: asStated(which ? `${bracket} ${which}` : bracket), softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report), range: line, warned,
   };
   if (decides && range) return { ...words, short: `${restingWords(range, force)}${warned}${flag} ${CARRIES_IS_NOT_THE_STRENGTH}`,
-    card: `${ofMesh ? "this mesh gives" : "it carries"} ${spanText(range)} ${force} in this model. ${restingWords(range, force)}${warned}${flag} Not the repair's strength.` };
+    card: `${ofMesh ? "this mesh gives" : "it carries"} ${spanText(range)} ${force} in this model. ${restingWords(range, force)}${warned}${flag} ${NOT_STRENGTH_SHORT}` };
   // no low load is given: the stated one stands alone, and says so
   const alone = (stated && (!range?.low || range.missed) ? " Not every run of its low and high values was made, and it may carry less with them." : "")
     + (range?.middle_break && !high ? ` ${RANGE_MIDDLE_BREAK_ELSEWHERE}` : "");
   return { ...words,
     short: `${open || cutOff ? loads : `It does not carry ${shown(load.not_held as number)} ${force}${slips ? `: ${slips}` : ""}.${cut}`}${high}${flag}${alone} ${CARRIES_IS_NOT_THE_STRENGTH}`,
-    card: (stated ? "with its values as stated, " : "") + (ofMesh ? meshCard(open, cutOff, load, force, breakSet) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
-      : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`
-      : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}${slips ? ", where the panel beside the hole gives" : ""}. Not the repair's strength.`)
-      .replace(/ Not the repair's strength\.$/, (last) => `${high}${alone}${last}`),
+    card: (stated ? "with its values as stated, " : "") + (ofMesh ? meshCard(open, cutOff, load, force, breakSet) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. ${NOT_STRENGTH_SHORT}`
+      : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. ${NOT_STRENGTH_SHORT}`
+      : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}${slips ? ", where the panel beside the hole gives" : ""}. ${NOT_STRENGTH_SHORT}`)
+      .replace(` ${NOT_STRENGTH_SHORT}`, (last) => `${high}${alone}${last}`),
   };
 }
 
@@ -1387,7 +1391,7 @@ function meshCard(open: boolean, cutOff: boolean, load: PliesReport["load"], for
   const gives = open ? `this mesh gives at least ${shown(load.held)} ${force} in this model`
     : cutOff ? `this mesh gives at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell`
       : `this mesh gives ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}`;
-  return `${gives}; ${breakSet ? "a break had begun by then, so it may read high" : "the mesh is coarse for the bond's crack, so it is not a settled value"}. Not the repair's strength.`;
+  return `${gives}; ${breakSet ? "a break had begun by then, so it may read high" : "the mesh is coarse for the bond's crack, so it is not a settled value"}. ${NOT_STRENGTH_SHORT}`;
 }
 
 /** The same panel without its repair, carried alike (ADR-0141 amendment 3), in the page's words: what it carries in this model, the share
@@ -1447,8 +1451,8 @@ export function bondWords(report: BondReport): { headline: string; short: string
   if (!fell) {
     const why = ENDED_WORDS[report.ended] ?? "The run ended before the load fell.";
     return {
-      headline: "No load at which the bond lets go was found", short: `${why} The largest load reached is ${shown(report.largest.load)} ${force}.`,
-      card: `no load at which it lets go was found. ${why} The largest load reached is ${shown(report.largest.load)} ${force}.`, softens, onsetStress,
+      headline: "No load at which the bond lets go was found", short: `${why} The largest load reached is ${shown(report.largest.load)} ${force}. ${NO_FACTOR}`,
+      card: `no load at which it lets go was found. ${why} The largest load reached is ${shown(report.largest.load)} ${force}. ${NO_FACTOR}`, softens, onsetStress,
       letsGo: `${why} The largest load reached is ${shown(report.largest.load)} ${force}, with ${shown(report.largest.softening_length)} ${length} of the bond softening.`,
       extent: "", after: "", law: lawWords,
     };
@@ -1457,7 +1461,7 @@ export function bondWords(report: BondReport): { headline: string; short: string
   return {
     headline: `The bond lets go at ${shown(fell.load)} ${force} in this model`,
     short: `It first softens at ${shown(onset.load)} ${force}. ${LET_GO_IS_NOT_THE_STRENGTH}`,
-    card: `it first softens at ${shown(onset.load)} ${force} and lets go at ${shown(fell.load)} ${force} in this model. Not the repair's strength.`,
+    card: `it first softens at ${shown(onset.load)} ${force} and lets go at ${shown(fell.load)} ${force} in this model. ${NOT_STRENGTH_SHORT}`,
     softens, onsetStress,
     letsGo: `In this model the bond lets go at ${shown(fell.load)} ${force}${overStrip(fell.load, report.model.strip_width, u)}: the load grows no further, and falls as the bond parts. `
       + `The panel's end has then moved ${shown(fell.end_movement)} ${length}`
@@ -1527,7 +1531,7 @@ export function sliceWords(report: SliceReport): { shear: string; peel: string; 
     shear: `Largest shear ${shown(Math.abs(bond.peak_shear.value))} ${stress}, ${where(bond.peak_shear)}; by hand ${shown(report.hand.peak_shear)} ${stress}.`,
     peel: `Largest peel ${shown(bond.peak_peel.value)} ${stress}, ${where(bond.peak_peel)}`
       + (report.peel_limit_load !== null ? `; it reaches the peel strength at ${shown(report.peel_limit_load)} ${force}.` : "; not judged: the adhesive states no peel strength."),
-    limit: report.elastic_limit_load === null ? "The adhesive states no shear strength, so no elastic limit load is given."
+    limit: report.elastic_limit_load === null ? `The adhesive states no shear strength, so no elastic limit load is given.${report.first ? ` ${NO_FACTOR}` : ""}`
       : `The adhesive reaches its elastic limit in shear at ${shown(report.elastic_limit_load)} ${force}; by hand ${shown(report.hand.elastic_limit_load)} ${force}. ${NOT_THE_STRENGTH}`,
     ply: report.first_ply === null ? "No ply is checked: the materials state no strengths."
       : `First ply by ${CRITERION_WORDS[report.criterion] ?? report.criterion}: ${inSentence(report.first_ply.name)}, ${report.first_ply.mode ?? ""}, at ${shown(report.first_ply.load)} ${force}`

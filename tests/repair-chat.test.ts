@@ -9,6 +9,7 @@ import {
   BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
+import { NO_FACTOR } from "../lib/repair-safety";
 import { bannedIn } from "../lib/studio-copy";
 import { elasticSentence } from "../lib/repair-card";
 
@@ -172,7 +173,7 @@ test("a sweep reads its quantity, its range and the load, each with its unit", (
   assert.deepEqual(sweepOf("what is the smallest step length that keeps the adhesive elastic at 230 N/mm?").sweep, { quantity: "step_length", load: 230, load_unit: "N/mm" });
   assert.deepEqual(sweepOf("how many steps do I need for 200 N/mm").sweep, { quantity: "steps", load: 200, load_unit: "N/mm" });
   assert.deepEqual(sweepOf("compare 1, 2 and 4 steps").sweep, { quantity: "steps" });
-  assert.deepEqual(sweepOf("what bondline keeps it elastic at 260").sweep, { quantity: "bondline", load: 260 });
+  assert.deepEqual(sweepOf("what bondline keeps it elastic at 260 N/mm").sweep, { quantity: "bondline", load: 260, load_unit: "N/mm" });
   assert.deepEqual(sweepOf("sweep the overlap from 5 to 20 mm").sweep, { quantity: "cover_overlap", start: 5, end: 20, unit: "mm" });
   assert.deepEqual(sweepOf("sweep the overlap from 5 to 20 mm", "external").sweep, { quantity: "patch_overlap", start: 5, end: 20, unit: "mm" });
   assert.deepEqual(sweepOf("smallest repair that stays elastic at 3000 lb/in").sweep, { quantity: "step_length", load: 3000, load_unit: "lb/in" });
@@ -220,7 +221,7 @@ test("the plan's sweep is run as the smallest repair whose adhesive stays elasti
 test("a question of the result is answered from the report, the answer as the heading and every number the engine's", () => {
   const shear = say("what is the largest shear?");
   assert.equal(shear.heading, "12.65 MPa by hand, at the inner end of the ledge of step 1");
-  assert.deepEqual(shear.lines, ["The largest shear stress in the adhesive under 100 N/mm.", "The solved slice gives it too, with the peel stress."]);
+  assert.deepEqual(shear.lines, ["The largest shear stress in the adhesive under 100 N/mm.", "The solved slice gives it too, with the peel stress.", "No factor of safety is applied."]);
   for (const message of ["where is the shear highest", "peak shear stress", "whta is the peak sheer", "what's the max shear stres", "stress in the adhesive",
     // found on the live site, 2026-12-09: "bondline" beside a stress was read as a question of the bondline's thickness
     "what is the peak shear stress in the bondline?", "tell me the peak shear stress in the bondline", "peak shear in the bondline"]) assert.equal(say(message).heading, shear.heading, message);
@@ -264,7 +265,7 @@ test("what only the solved slice holds is answered from it, and asked for when i
   assert.deepEqual([needs.lines[0], needs.offer], ["The solve of the slice still needs the adhesive's Poisson's ratio.", undefined]);
   const peel = say("what is the peel stress", SOLVED);
   assert.equal(peel.heading, "4.164 MPa in the solved slice");
-  assert.deepEqual(peel.lines, ["The largest peel stress, 62.45 mm from the middle (the adhesive under the cover plies).", "It reaches the peel strength at 960.7 N/mm.", "The hand calculation has no peel stress."]);
+  assert.deepEqual(peel.lines, ["The largest peel stress, 62.45 mm from the middle (the adhesive under the cover plies).", "It reaches the peel strength at 960.7 N/mm.", "The hand calculation has no peel stress.", NO_FACTOR]);
   assert.equal(say("where is the peel stress highest", SOLVED).heading, peel.heading);
   assert.equal(say("which ply fails first", SOLVED).heading, "Laminate ply 6 (−45°) at 460.3 N/mm");
   const first = say("what fails first", SOLVED);
@@ -314,7 +315,7 @@ test("when the bond lets go is answered from the bond followed, never as a stren
   // why it lets go is the pages', with the repair's own loads beside them
   const why = readRepairAsk("why does the bond let go before it has all parted?");
   assert.deepEqual([why.route, why.route === "repair-reference" ? why.topic : null], ["repair-reference", "bond"]);
-  assert.deepEqual(repairAnswer(why, FOLLOWED).lines, ["Here: the bond first softens at 209 N/mm and lets go at 1,321 N/mm in this model."]);
+  assert.deepEqual(repairAnswer(why, FOLLOWED).lines, ["Here: the bond first softens at 209 N/mm and lets go at 1,321 N/mm in this model.", NO_FACTOR]);
 });
 
 test("the bond is followed on a command, when the repair states what that needs (ADR-0140)", () => {
@@ -379,7 +380,7 @@ test("a question that asks for a verdict is told the page gives none, with what 
   const followed = say("is it strong enough?", FOLLOWED);
   assert.deepEqual([followed.kind, followed.heading], ["verdict", "This page gives no strength or verdict"]);
   assert.deepEqual(followed.lines.slice(2), ["With the bond followed, it lets go at 1,321 N/mm in this model.",
-    "None of these is the repair's strength: the plies are not checked for damage, and what the analysis leaves out is listed under the results."]);
+    "None of these is the repair's strength: the plies are not checked for damage, and what the analysis leaves out is listed under the results.", NO_FACTOR]);
   // with a load named in the repair's unit, the page compares it with the engine's limit load: still not a verdict
   assert.equal(say("can it carry 200 N/mm?").lines[0], "By hand, the adhesive is still elastic at 200 N/mm: it reaches that limit at 237.1 N/mm.");
   assert.equal(say("will it fail at 300 N/mm").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
@@ -388,7 +389,7 @@ test("a question that asks for a verdict is told the page gives none, with what 
   // a yes or no about the elastic limit opens with it
   assert.equal(say("is the adhesive still elastic at 200 N/mm?").heading, "Yes, by hand: still elastic at 200 N/mm");
   assert.equal(say("is the adhesive still elastic at 200 N/mm?").lines[0], "The adhesive reaches its elastic limit in shear at 237.1 N/mm, at the inner end of the ledge of step 1.");
-  assert.equal(say("does it stay elastic at 250").heading, "No, by hand: past its elastic limit at 250 N/mm");
+  assert.equal(say("does it stay elastic at 250 N/mm").heading, "No, by hand: past its elastic limit at 250 N/mm");
   assert.equal(say("is the adhesive still elastic?").heading, "Yes, by hand: still elastic at 100 N/mm");
   assert.equal(say("is the adhesive still elastic at 1500 lb/in").heading, "No, by hand: past its elastic limit at 262.7 N/mm");
 });
@@ -396,7 +397,7 @@ test("a question that asks for a verdict is told the page gives none, with what 
 test("a question of why, how or what a thing is goes to the reference pages, beside the repair's own number", () => {
   const why = say("why does the shear peak at the ends of a step?");
   assert.deepEqual([why.kind, why.lines], ["reference", ["Here: 12.65 MPa by hand, at the inner end of the ledge of step 1."]]);
-  assert.deepEqual(say("why is it not the strength").lines, ["Here: the adhesive reaches its elastic limit at 237.1 N/mm by hand."]);
+  assert.deepEqual(say("why is it not the strength").lines, ["Here: the adhesive reaches its elastic limit at 237.1 N/mm by hand.", NO_FACTOR]);
   assert.deepEqual(say("what is peel stress?", SOLVED).lines, ["Here: 4.164 MPa in the solved slice (the adhesive under the cover plies)."]);
   for (const message of ["what is peel stress?", "what are cover plies for", "what does the pick mean", "explain shear lag", "should I add a step?",
     "how does the bondline thickness change the shear", "what is the difference between a flush and an external patch", "is there a rule for step length?"]) {
@@ -492,7 +493,7 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
   const verdict = say("is it strong enough", CARRIED);
   assert.equal(verdict.heading, "This page gives no strength or verdict");
   assert.ok(verdict.lines.includes(`With the plies damaging as well, this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high.`));
-  assert.equal(verdict.lines.at(-1), "None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
+  assert.equal(verdict.lines.at(-2), "None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
   assert.equal(verdict.data.carries, PLIES.load.held);
 });
 
@@ -648,7 +649,7 @@ test("grips, a gauge or a weave stated in a sentence go to the plan, and with no
 test("whether the adhesive stays elastic is judged at the load the question names, a multiple of the load stated too (ADR-0136 amendment 5)", () => {
   // 100 N/mm stated, elastic to 237.1 N/mm
   for (const [text, said] of [["is it still elastic?", "Yes, by hand: still elastic at 100 N/mm"], ["is the adhesive elastic at three times the load?", "No, by hand: past its elastic limit at 300 N/mm"],
-    ["is it still elastic at 1,200 N/mm?", "No, by hand: past its elastic limit at 1,200 N/mm"], ["is it still elastic at 200?", "Yes, by hand: still elastic at 200 N/mm"],
+    ["is it still elastic at 1,200 N/mm?", "No, by hand: past its elastic limit at 1,200 N/mm"], ["is it still elastic at a load of 200?", "Yes, by hand: still elastic at 200 N/mm"],
     ["is it past its elastic limit at 200 N/mm?", "No, by hand: still elastic at 200 N/mm"], ["is it past its elastic limit at three times the load?", "Yes, by hand: past its elastic limit at 300 N/mm"],
     ["is it still elastic at 2 kN?", "The adhesive reaches its elastic limit at 237.1 N/mm by hand"]] as const) assert.equal(say(text).heading, said, text);
   assert.equal(say("does it hold at three times the load?").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
