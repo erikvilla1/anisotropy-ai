@@ -113,7 +113,7 @@ def test_every_read_a_stage_may_run_is_a_read_tool_of_its_agent_that_the_api_can
             assert tool.kind == "reads" and kind in tool.fits and tool_id in specialists.agent(agent).tools
             assert all(tool_list.tool(t).kind == "reads" for t in specialists.agent(agent).tools), "a read-only agent owns only reads"
     assert orchestrator.STATES == REQUEST_STATES and orchestrator.KINDS == REQUEST_KINDS
-    assert set(orchestrator.KINDS) <= set(orchestrator.PLANNER_OF) and set(orchestrator.PLANNER_OF) == set(tool_list.PROJECT_KINDS) - {"bolted"}, "a bolted joint is planned on its own page alone (ADR-0236)"
+    assert set(orchestrator.KINDS) <= set(orchestrator.PLANNER_OF) and set(orchestrator.PLANNER_OF) == set(tool_list.PROJECT_KINDS) - {"bolted", "scarf"}, "a bolted joint and a flush scarf are planned in their own conversations alone (ADR-0236, ADR-0243)"
 
 
 # ------------------------------------------------------------------------------------------- the list's checks
@@ -633,7 +633,8 @@ def test_an_answer_picks_up_the_stages_of_the_request_that_asked():
     assert {k: two[k] for k in ("state", "plan", "run", "facts", "note")} == {"state": "planned", "plan": None, "run": None, "facts": None, "note": None}
     assert not {"again", "replaced", "changes"} & set(two), "the stage starts again as it was listed"
     assert three["words"] == ["check it"] and "answered" not in three and three["id"] != "c"
-    assert orchestrator.resume(earlier(), "the SPAR caps")[1]["words"] == [CHANGE], "an answer a stage already quotes is not added"
+    assert orchestrator.resume(earlier(), "the SPAR caps")[1]["words"] == [CHANGE, "the SPAR caps"], "an answer stands after the words it answers, also where they write it already"
+    assert orchestrator.resume(earlier(), CHANGE)[1]["words"] == [CHANGE], "the same words are not added twice"
     assert orchestrator.resume(earlier(), None) is None
     waiting = earlier()
     waiting[1]["state"] = "waiting"

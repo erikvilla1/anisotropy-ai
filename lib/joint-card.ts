@@ -2,7 +2,7 @@
  * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
 import { FACTOR_NOT_COUNTED, JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
-import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
+import { basisOf, withPeel, type JointQuestion, type JointSaid } from "./joint-chat";
 import { shown, unitText } from "./repair";
 
 /** What an answer was worked with, kept with it: the joint, the engine's report on it and the engine's version. */
@@ -39,14 +39,16 @@ function sameAtBothEnds(report: JointReport): boolean {
 /** The words of an answer as its card sets them: `lead` first and large, `second` under it, then the rest. A largest stress is said with
  * whether the adhesive stays elastic, which the engine's answer holds and the question is nearly always after. */
 export function cardWords(said: JointSaid, report: JointReport | null, alone: boolean): { lead: string; second: string | null; rest: string[] } {
-  const [first, ...rest] = said.lines;
   if (said.kind !== "answer" || !report) return { lead: said.heading, second: null, rest: said.lines };
+  const [first, ...rest] = said.lines;
   if (said.asks === "peak" && report.adhesives.length === 1) {
     const found = /^([\d.,]+ \S+), (.+)$/.exec(said.heading), at = /^The largest shear stress in the adhesive, (.+), by hand\.$/.exec(first ?? "");
     const second = alone && report.adhesives[0].elastic_limit_load !== null ? `${jointHeadline(report)}.` : null;
+    // the load this line adds to the answer brings what is not checked with it (amendment 57)
+    const under = (lines: string[]) => (second === null ? lines : withPeel({ ...said, heading: second, lines }, report, "").lines);
     if (found && at) return { lead: `The largest shear stress is ${found[1]}, ${sameAtBothEnds(report) ? `at both ends of the ${report.adhesives[0].at_load?.boundaries.length === 2 && !report.doubler ? "overlap" : "bond"}` : found[2]}`,
-      second, rest: second?.includes(at[1]) ? rest : said.lines };
-    return { lead: said.heading, second, rest: said.lines };
+      second, rest: under(second?.includes(at[1]) ? rest : said.lines) };
+    return { lead: said.heading, second, rest: under(said.lines) };
   }
   return { lead: said.heading, second: first ?? null, rest };
 }
@@ -89,6 +91,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
     const row = joint.adherends[side], who = cap(name[side]);
     add(`${who}: modulus`, row.modulus, unit.modulus); add(`${who}: in-plane shear modulus`, row.shear_modulus, unit.modulus);
     add(`${who}: strength in tension`, row.tension_strength, unit.stress); add(`${who}: strength in compression`, row.compression_strength, unit.stress);
+    add(`${who}: length outside the overlap`, row.free_length, unit.length);
     layup(`${who}: layup`, row.layup); add(`${who}: ply thickness`, row.ply_thickness, unit.length);
     for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
     if (row.library) rows.push({ is: `${who}: ply`, value: "from the material library" });
@@ -104,7 +107,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
   joint.adhesives.forEach((a, k) => {
     const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive"));
     add(`${who}: shear modulus`, a.shear_modulus, unit.stress); add(`${who}: thickness`, a.thickness, unit.length);
-    add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain);
+    add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain); add(`${who}: peel strength`, a.peel_strength, unit.stress); add(`${who}: modulus in tension`, a.tensile_modulus, unit.stress);
     add(`${who}: shear strain its load is asked at`, a.design_strain); if (typeof a.design_share === "number") rows.push({ is: `${who}: share of its plastic strain its load is asked at`, value: `${shown(100 * a.design_share, 6)} %` });
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);

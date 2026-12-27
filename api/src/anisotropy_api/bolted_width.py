@@ -1,14 +1,17 @@
 """Another width for a bolted joint that already has one (ADR-0236 amendment 15): "the load is 8 kN over the joint's whole 80 mm of width" said of a joint 110 mm wide.
-Neither width is taken without a word: a later message that plainly gives the joint another width is asked which one holds, unless it says that the joint is changed or answers
-that question already. A joint described anew has one statement to go by and is never asked. Widths are compared in millimetres, whatever unit each is written in, and a number is
-a width only where the message says it of the joint or of the load, never where it is a spacing, a thickness or a distance. Nothing here computes a result."""
+Which width holds, and which one the load goes with, are two facts, and an answer that gives one of them leaves the other open. So a later message with another width is asked for
+the joint's width and the whole load on it in one sentence, and only a sentence with both is worked (`both_stated`). Nothing is asked where the load is said to be on each so much
+width, or where the message plainly changes the joint. A joint described anew has one statement to go by and is never asked. Widths are compared in millimetres, whatever unit each
+is written in. Nothing here computes a result."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 
-from anisotropy_engine.bolted import DIAMETERS, across_filled
+from anisotropy_engine.bolted import DIAMETERS, FORCES, across_filled
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bolted_words import Written, _measured, _shown, written_in
@@ -41,37 +44,81 @@ _IT_IS = re.compile(r"\bit(?:['’]s|\s+is)\s+(?:\w+\s+)?$", re.I)
 _PARTS_BEFORE = re.compile(rf"\b{WIDE_PARTS}\s+(?:(?!each\b|every\b|per\b|on\b|over\b)\w+\s+){{0,3}}$", re.I)
 _WIDE_AFTER = re.compile(r"^\s*-?\s*wide\b|^\s+(?:in|of|across\s+the)\s+width\b|^\s+across\b", re.I)
 _PART_AFTER = re.compile(rf"^\s*-?\s*(?:wide\s+(?:(?!of\b|{PIECES}\b)\w+\s+){{0,2}}?)?{WIDE_PARTS}\b|^\s*(?:that\s+)?the\s+{WIDE_PARTS}\s+(?:is|are)\s+wide\b", re.I)
-_LAID = re.compile(rf"\b(?:over|on|across|through)\s+(?:(?:about|only|just)\s+)?(?:an?\s+(?:width\s+of\s+)?|(?:the|this)\s+(?:{WIDE_PARTS}['’]s?\s+)?|its\s+)?$", re.I)
 
-# words that change the joint, in the part of the sentence that gives the width, or an order before it: "make the load 8 kN and the width 80 mm"
-_ORDER = r"make|change|set|use|take|try|reduce|increase|cut|trim|widen|narrow|put"
-_CHANGED = re.compile(rf"\b(?:{_ORDER}|chang(?:ed|es|ing)|now|instead|widen(?:ed|ing|s)|narrowed|narrower|narrowing|wider|reduced|increased|becomes?|trimmed|grows?|shrinks?|if|suppose|let|say|"
-                      r"correct(?:ion|ed)?|should|actually|rather|sorry|mistake|meant|no\s+longer|(?:what|how)\s+about)\b", re.I)
-_ORDERED = re.compile(rf"\b(?:{_ORDER})\b", re.I)
+# where a part of a sentence ends, and a sentence
 _PART = re.compile(r",(?!\d)|\b(?:and|with|while|but)\b", re.I)
-_LOAD = re.compile(r"\b(?:loads?|loaded|forces?|pull\w*|tension|carr\w+|takes\s+\d)\b", re.I)
 _ENDS = re.compile(r"(?<=[.?!;])\s+")
-_NOT = re.compile(r"\b(?:not|isn['’]t|instead\s+of|rather\s+than|no\s+longer|from|was|were)\s+(?:(?:the|at|to)\s+)?$", re.I)
 
-# a width told as such and no load on it: "the width is 80 mm", not "the loaded width is 80 mm"
-_A_WIDTH_IS = re.compile(r"(?<!load )(?<!loaded )(?<!load's )(?<!force's )\bwidth\s+(?:(?!of\b|on\b|under\b|that\b|which\b|load\w*|force|carr\w+|takes?\b)\w+\s+){0,4}?(?:is|are|measures?|=|:)\s+(?:now\s+)?$", re.I)
-_IS_THE_WIDTH = re.compile(r"^\s+is\s+(?:the|its)\s+(?:\w+\s+)?width\b(?!\s+(?:that|which|the|under|of\s+the\s+load))", re.I)
+# a load that is said to be on so much of the joint, each time over: "on each 80 mm", "on an 80 mm strip", "on 80 mm of its width". "The entire 80 mm strip" may be the joint
+_A_STRIP = r"(?:strips?|bays?|runs?)"
+_STRIP_BEFORE = re.compile(rf"\b(?:an?|one|any|each|every|per)\s+(?:\w+\s+)?{_A_STRIP}\s+(?:(?!and\b)\w+\s+){{0,3}}$", re.I)
+_STRIP_ROUND = re.compile(r"\b(?:an?|one|any|each|every|per)\s+(?:\w+\s+)?$", re.I)
+_STRIP_AFTER = re.compile(rf"^\s*-?\s*(?:wide\s+)?{_A_STRIP}\b", re.I)
+_ON_ONE = re.compile(r"^\s*(?:wide\s+)?(?:of|in|on)\s+(?:the\s+)?(?:width\s+(?:of|in)\s+)?(?:each|every)\b", re.I)
 
-# the plain forms an answer is taken in, each from end to end: "@n" is the new width in it, "@h" the one the joint has. Any other word about a width is asked again
-_COURTESY = re.compile(r"^(?:(?:(?:yes|ok(?:ay)?|sorry|oops)\s*[,:]?|(?:no|right|correct)\s*[,:])\s+)+|\s*,?\s+(?:please|sorry|thanks|thank\s+you)$", re.I)
-_ONLY_COURTESY = re.compile(r"(?:yes|no|ok(?:ay)?|sorry|oops|right|correct|please|thanks|thank\s+you)", re.I)
-_HOLDS = (r"(?:(?:now|so)\s+)?(?:(?:it|its\s+width|the\s+(?:whole\s+)?(?:joint|lap|plates?|width)|the\s+joint['’]s\s+width|the\s+width\s+of\s+the\s+joint)(?:['’]s|\s+(?:is|are|stays?|remains?)(?:\s+at)?)\s+(?:(?:now|still)\s+)?"
-          r"|(?:please\s+)?(?:use|take|keep|go\s+with|leave\s+it\s+at)\s+(?:the\s+)?|the\s+)?@([nh])(?:\s*-?\s*wide)?(?:\s+(?:one|joint|width))?"
-          r"(?:\s+(?:it\s+is|is\s+(?:right|correct)|is\s+(?:the|its)\s+(?:whole\s+)?width|holds|now|still))?(?:\s+now)?")
-_PLAIN = [("yes", re.compile(_HOLDS, re.I)), ("yes", re.compile(rf"{_HOLDS}\s*,?\s*\(?(?:and\s+)?not\s+(?:the\s+)?@([nh])\)?", re.I)), ("no", re.compile(r"(?:it\s+is\s+)?not\s+(?:the\s+)?@([nh])(?:\s*-?\s*wide)?", re.I)),
-          ("no", re.compile(r"(?:please\s+)?(?:ignore|forget|drop)\s+(?:the\s+)?@([nh])", re.I)), ("no", re.compile(r"(?:the\s+)?@([nh])\s+(?:is|was)\s+(?:wrong|a\s+typo|a\s+mistake)", re.I)),
-          ("each", re.compile(r"(?:(?:the\s+load|it)\s+is\s+)?(?:(?:on|over|for)\s+)?(?:each|every|per)\s+@(n)(?:\s+(?:wide\s+)?strip)?(?:\s+of\s+(?:it|(?:its\s+|the\s+)?width|the\s+joint))?", re.I))]
-_NEW_ONE = re.compile(r"(?:(?:use|take)\s+)?the\s+new(?:er)?(?:\s+(?:one|width))?(?:\s+holds)?", re.I)
-_OLD_ONE = re.compile(r"(?:(?:use|take|keep)\s+)?the\s+(?:old(?:er)?|original|previous)(?:\s+(?:one|width))?(?:\s+holds)?|(?:it\s+is\s+)?(?:unchanged|as\s+before)|(?:it|the\s+width)\s+stays(?:\s+(?:as\s+it\s+(?:is|was)|the\s+same))?", re.I)
-_WHOLE_ONE = re.compile(rf"(?:it\s+is\s+|on\s+)?(?:the\s+|its\s+){_ALL}(?:\s+(?:joint|width))(?:\s+now)?", re.I)
-_EACH_ONE = re.compile(r"(?:(?:it|the\s+load)\s+is\s+)?(?:on\s+)?(?:each|every|per)(?:\s+(?:strip|one))?(?:\s+of\s+(?:it|its\s+width|the\s+width))?", re.I)
-_OF_A_WIDTH = re.compile(r"\b(?:width|wide|wider|narrow\w*|this|that|these|those|ones?|both|neither|either|old|new|first|second|former|latter|last|other|another)\b", re.I)
-_POINTS_ON = re.compile(r"\b(?:this|these|following|follows|below|next)\b", re.I)
+# a change of the joint: every word from the start of its part of the sentence to the number, and right after it, is one of these. "@n" is the number itself, "@h" the width the
+# joint has, "@x" any other. "Now the width it acts on is 80 mm" is none of them, though it says "now": there the number may be the load's
+_JOINT = r"(?:it|them|(?:both|the|these|our)\s+(?:(?:two|both|whole|bolted|lap|new)\s+)*(?:joint|lap|plates?|sheets?|splice)|(?:each|every)\s+(?:plate|sheet))"
+_ITS_WIDTH = rf"(?:(?:(?:the|its|a)\s+)?(?:(?:whole|full|overall|total|new|joint(?:['’]s)?|lap(?:['’]s)?|plates?['’]?s?)\s+)*width(?:\s+of\s+{_JOINT})?|{_JOINT}['’]s?\s+width)"
+_ORDER = r"(?:make|change|set|reduce|increase|cut|trim|widen|narrow|bring|put|shrink|extend)"
+_DONE = r"(?:cut|trimmed|widened|narrowed|reduced|changed|increased|made|brought)"
+_FROM = r"(?:\s+(?:back|down|up|out))?(?:\s+from\s+@[hx](?:\s+wide)?)?"
+_ABOUT = r"(?:\s+(?:only|just))?"
+_LEAD = r"(?:(?:please|now|then|so|and|but|instead|sorry|correction|actually|no|oops|also|can\s+you|could\s+you|(?:we|i|they)(?:['’]ve|\s+have)?)\s*[,:]?\s+)*"
+_NOW = r"(?:now|actually|really|in\s+fact|instead)"
+_TURNS = rf"(?:becomes?|became|will\s+be|should\s+be|should\s+have\s+been|was\s+meant\s+to\s+be|(?:goes|went|grows|shrinks|changes|changed)(?:\s+from\s+@[hx])?\s+to|(?:is|are|was|were|has\s+been|have\s+been)\s+(?:now\s+)?{_DONE}{_FROM}\s+to)"
+_WHAT_IF = r"(?:(?:and\s+)?(?:what|how)\s+(?:if|about)|if|suppose|say|imagine|assume|let['’]s\s+say|let)(?:\s+that)?"
+_CHANGE = [re.compile(rf"{_LEAD}{form}$", re.I) for form in (
+    rf"(?:{_ORDER}|{_DONE})\s+{_JOINT}{_FROM}(?:\s+to|\s+at)?(?:\s+a\s+width\s+of)?{_ABOUT}\s+@n",
+    rf"(?:{_ORDER}|{_DONE})\s+{_ITS_WIDTH}{_FROM}(?:\s+to|\s+at)?{_ABOUT}\s+@n",
+    rf"(?:make|change|set)\s+[^@.?!;]*(?:@x)?[^@.?!;]*(?:,|\band)\s+{_ITS_WIDTH}(?:\s+(?:to|at|is|be))?{_ABOUT}\s+@n",
+    rf"(?:use|take|try|consider|(?:what|how)\s+about|go\s+(?:to|with|for|down\s+to|up\s+to))(?:\s+a\s+(?:(?:joint|lap|plate)\s+)?width\s+of|\s+(?:an?|the))?{_ABOUT}\s+@n",
+    rf"(?:{_JOINT}|{_ITS_WIDTH})\s+(?:is|are)\s+{_NOW}{_ABOUT}\s+@n",
+    rf"(?:now|instead|sorry|correction|actually|no|oops)\s*[,:]?\s+(?:{_JOINT}|{_ITS_WIDTH})\s+(?:is|are|was|were){_ABOUT}\s+@n",
+    rf"(?:{_JOINT}|{_ITS_WIDTH})\s+{_TURNS}(?:\s+a\s+width\s+of)?{_ABOUT}\s+@n",
+    rf"{_WHAT_IF}\s+(?:{_JOINT}|{_ITS_WIDTH})\s+(?:is|are|was|were|be|had|has|have)(?:\s+a\s+width\s+of)?{_ABOUT}\s+@n",
+    rf"(?:what|how\s+much)\s+(?:load\s+)?(?:would|could|can|will|does)\s+{_JOINT}\s+(?:carry|hold|take|fail\s+at)\s+(?:at|if)(?:\s+(?:it|they)\s+(?:is|are|was|were))?(?:\s+a\s+width\s+of)?\s+@n",
+    rf"(?:it|{_JOINT}|{_ITS_WIDTH})\s+(?:is|are)\s+not\s+@h(?:\s+wide)?,?\s+but\s+@n")]
+_CUT = re.compile(rf"\b{_JOINT}\s*,?\s+(?:(?:which|that)\s+(?:is|are)\s+)?(?:now\s+)?{_DONE}{_FROM}\s+to{_ABOUT}\s+@n$", re.I)  # "on the joint, now cut down to 80 mm wide"
+_TOLD = re.compile(rf"{_LEAD}(?:(?:{_JOINT}|{_ITS_WIDTH})\s+(?:is|are)|i\s+meant|(?:it\s+is\s+)?){_ABOUT}\s*@n$", re.I)  # with the width it has turned down beside it: "80 mm wide, not 110 mm"
+_NOT_THE_OLD = re.compile(r"^(?:\s*-?\s*wide(?:\s+(?:joint|lap|plates?|sheets?|splice))?|\s+(?:joint|lap|plates?))?\s*[,(]?\s*(?:and\s+)?(?:not|instead\s+of|rather\s+than|no\s+longer)\s+(?:the\s+)?@h\b", re.I)
+_THEN = re.compile(r"^(?:\s*-?\s*wide\b|\s+(?:in|of)\s+width\b|\s+across\b)?(?:\s+(?:plates?|joint|lap|sheets?))?(?:\s+(?:now|instead|overall|please|for\s+(?:the|its)\s+(?:joint['’]s\s+)?width|for\s+(?:both|the)\s+plates))*"
+                   r"\s*(?:$|[.,;:?!)]|\b(?:and|with|while|but|not|instead|rather|under|when|does|do|will|can|would|is|are)\b)", re.I)
+_SAID_WIDE = re.compile(r"^\s*-?\s*wide\b|^\s+(?:in|of)\s+width\b|^\s+across\b|^\s+for\s+(?:the|its)\s+(?:joint['’]s\s+)?width\b", re.I)
+_BY_WORKING = re.compile(rf"(?:^|[.,;:?!]\s+|\b(?:and|but|then)\s+){_LEAD}(?:(?:halve|double|widen|narrow|reduce|increase)\s+(?:{_JOINT}|{_ITS_WIDTH})|(?:make|cut)\s+(?:{_JOINT}|{_ITS_WIDTH})\s+(?:half|twice|double)\b)", re.I)
+_SHARED = re.compile(r"\b(?:each|every|per|any|strips?|bays?|half)\b", re.I)
+
+# a width of the joint or of a load, in the words round a number that no step takes
+_ABOUT_WIDTH = re.compile(rf"\b(?:width|wide|wider|narrow\w*|across|(?:edge|side)\s+to\s+(?:edge|side|the\s+other)|free\s+edges|(?:one|each)\s+side\s+to|w\s*=)|\b(?:{WIDE_PARTS})\s+(?:(?:is|are|of|measures?|cut|trimmed|down|to|only|just)\s+)+$|\ball\s+of\s+(?:its|the)\s+$", re.I)
+_LAID = re.compile(rf"\b(?:over|on|across|through|for|at|into|along)\s+(?:(?:about|only|just|nearly)\s+)?(?:an?\s+(?:width\s+of\s+)?|(?:the|this|all)\s+(?:(?:middle|{WIDE_PARTS}['’]s?)\s+)?|its\s+)?$", re.I)
+_LAID_ENDS = re.compile(r"^\s*(?:[.,;?!)]|$|(?:of\s+)?(?:width|plate|joint)\b)", re.I)
+
+# the one answer that is worked: the joint's width and the whole load on it, from the start of a sentence to its end. "@w" is a length, "@f" a force, "@s" a stress, "@x" any other number
+_WHOLE_JOINT = r"(?:it|(?:the|our)\s+(?:(?:whole|bolted)\s+)*(?:joint|lap|splice)|(?:the|both)\s+(?:two\s+)?plates)"
+_CARRIES = r"(?:(?:must|has\s+to|have\s+to|needs?\s+to)\s+)?(?:carr(?:y|ies)|takes?|holds?)"
+_IN_ALL = r"(?:in\s+all|in\s+total|altogether)"
+_BOTH = (rf"[\"“]?(?:(?:yes|ok(?:ay)?|sorry|no|right|correct(?:ion)?)\s*[,:.]\s+)?(?:{_WHOLE_JOINT}\s+(?:is|are)|(?:its|the\s+joint['’]s)\s+width\s+is)\s+@w(?:\s*-?\s*wide|\s+in\s+width)?\s*(?:,?\s+and|[,.;])\s+"
+         rf"(?:(?:(?:it|they|the\s+(?:joint|lap|plates))\s+)?{_CARRIES}\s+(?:@f\s+{_IN_ALL}|a\s+(?:total|whole)\s+(?:load|force)\s+of\s+@f(?:\s+{_IN_ALL})?)"
+         rf"|(?:the|its)\s+(?:whole|total)\s+(?:load|force)(?:\s+on\s+(?:it|the\s+joint))?\s+is\s+@f(?:\s+{_IN_ALL})?|the\s+(?:load|force)(?:\s+on\s+(?:it|the\s+joint))?\s+is\s+@f\s+{_IN_ALL})"
+         r"(?:\s*,?\s+(?:please|thanks|thank\s+you))?\s*(?:[.!]+[\"”]?|[\"”]?$)")
+# what may stand after it: thanks, a strength asked for later, or a plain question, every word of which is one of these. Any other word may take the answer back, or change the load
+_ASKS = (r"(?:does|do|will|can|is|are|what|which|how|where|when|it|they|the|this|that|a|of|at|in|on|and|then|so|ok|okay|joint|lap|plates?|bolts?|holes?|rows?|load|carry|hold|take|takes|fail|fails|failing|break|breaks|"
+         r"first|most|safe|strong|enough|margins?|strength|mode|failure|much|its|has|have|by|share|shared|shares|loaded|highest|lowest|smallest|for|be|with)")
+_REST = (rf"(?:\s*(?:(?:thanks|thank\s+you|please)[.!]*|(?:[^@.:?!]*\b(?:strength|modulus|shear|bearing|tension)\b[^@.:?!]*(?::|\bis\b)\s*)?@s[.!]?|{_ASKS}(?:,?\s+{_ASKS})*\s*\?))*\s*")
+_BOTH_SAID = re.compile(_BOTH + _REST, re.I)
+_BEGINS = re.compile(r"(?:^|(?<=[.?!])\s+|\s*\n\s*)", re.M)
+_NO_END = re.compile(r"\b(?:e\.g|i\.e|cf|vs|approx|say)\.\s*$", re.I)
+_MARKS = {"length": "@w", "force": "@f", "stress": "@s"}
+
+
+@dataclass
+class Both:
+    """The joint's width and the whole load on it, as one sentence of the message states them, and where that sentence starts."""
+
+    width: Written
+    force: Written
+    start: int
+    quote: str
 
 
 def _alike(a: float, b: float) -> bool:
@@ -141,177 +188,148 @@ def whole_width(sentence: str, place: Written) -> bool:
     return not _SOME_OF_IT.match(after) and not _OF_A_STRIP.search(_clause(sentence, place)[0]) and bool(_WIDE_AFTER.match(after) and _PARTS_BEFORE.search(before) or _PART_AFTER.match(after))
 
 
-def _strips(sentence: str, place: Written) -> bool:
-    return not whole_width(sentence, place) and bool(each_width(sentence, place) or _SOME_OF_IT.match(sentence[place.stop:]) or _OF_A_STRIP.search(_clause(sentence, place)[0]))
+def _marked(text: str, written: Iterable[Written], name: Any) -> str:
+    out, at = "", 0
+    for w in written:
+        out, at = f"{out}{text[at:w.start]}{name(w)}", w.stop
+    return out + text[at:]
 
 
-def _left_out(sentence: str, place: Written) -> str | None:
-    """Whether a number that no step takes is a width of the joint ("joint"), or one that a load is said to be on, which may be the joint's ("either")."""
-    before, after = sentence[:place.start], sentence[place.stop:]
-    if _another(sentence, place):
-        return None
-    if whole_width(sentence, place) and (_WIDE_AFTER.match(after) or _ALL_BEFORE.search(before) or _ITS_OWN.search(before) or re.search(r"\bwidth\b[^\d]{0,24}$", before, re.I)):
-        return "joint"
-    if _strips(sentence, place):
-        return None
-    on = _LAID.search(before) and re.match(r"\s*(?:[.,;?!]|$|(?:of\s+)?width\b)", after, re.I)
-    return "either" if on and any(w.quantity == "force" for w in written_in(_clause(sentence, place)[0])) else None
-
-
-def _changes(sentence: str, place: Written, held: float) -> bool:
-    clause, before = _clause(sentence, place)
-    if any(_alike(w.value, held) and _NOT.search(sentence[:w.start]) for w in written_in(sentence) if w.quantity == "length"):
-        return True
-    if _LOAD.search(clause) or any(w.quantity and w.quantity != "length" for w in written_in(clause)) or re.match(r"\s*(?:which|that|whose|being)\b", clause, re.I):
-        return False
-    return bool(_CHANGED.search(clause) or _ORDERED.search(before))
-
-
-def _offers_each(sentence: str, places: list[Written], width: float, held: float) -> bool:
-    """Whether the number may be so much of the joint that a load is on, so that the question offers it. Not where it is told as the joint's width, or as a width and nothing else."""
-    if not places or width >= held or any(whole_width(sentence, w) for w in places):
-        return False
-    before, after = sentence[:places[0].start], sentence[places[0].stop:]
-    return not (_A_WIDTH_IS.search(before) or _IS_THE_WIDTH.match(after) or _SIDES_BEFORE.search(before) and re.match(r"\s*apart\b", after, re.I) or _SIDE_TO_SIDE.match(after))
-
-
-def _vote(part: str, new: Written, mm: float, held: float) -> tuple[str, bool] | None:
-    """What one sentence of an answer settles: "new", "held" or "strip" where it is one of the plain forms from end to end, "open" where it is not. The second: whether it names the
-    width that holds, and not only the one that does not; for "open", whether it speaks of a width. None: it is about something else."""
-    said = part.rstrip(".!;").strip()
-    while (short := _COURTESY.sub("", said)) != said:
-        said = short
-    if not said or _ONLY_COURTESY.fullmatch(said):
-        return None
-    marked, at, widths, others = "", 0, 0, 0
-    for w in written_in(said):
-        if w.quantity not in ("length", "") or _another(said, w):
-            others += 1
+def both_stated(sentence: str) -> Both | None:
+    """The joint's width and the whole load on it, where one sentence states both and nothing after it can change them. The page sends an answer after the message it was asked of, and
+    one more after those before, so that the last such sentence is the one that counts."""
+    written = written_in(sentence)
+    for start in sorted({m.end() for m in _BEGINS.finditer(sentence)}, reverse=True):
+        if start >= len(sentence) or _NO_END.search(sentence[:start]):
             continue
-        name = next((name for name, width in (("n", mm), ("h", held)) if (_alike(w.value, width) if w.quantity else _alike(w.bare, width * new.bare / mm))), None)
-        widths += name is not None or bool(w.quantity)
-        if name:
-            marked, at = f"{marked}{said[at:w.start]}@{name}", w.stop
-    marked += said[at:]
-    if not widths:
-        name = next((name for name, pattern in (("new", _NEW_ONE), ("held", _OLD_ONE), ("new", _WHOLE_ONE), ("strip", _EACH_ONE)) if pattern.fullmatch(said)), None)
-        return (name, True) if name else ("open", bool(_OF_A_WIDTH.search(said))) if not others or _OF_A_WIDTH.search(said) else None
-    for how, pattern in _PLAIN:
-        if (found := pattern.fullmatch(marked)) and len(set(found.groups())) == len(found.groups()):
-            return ("strip", True) if how == "each" else ("new" if (found[1] == "n") == (how == "yes") else "held", how == "yes")
-    return "open", True
+        later = [w for w in written if w.start >= start]
+        marked = _marked(sentence[start:], [Written(w.start - start, w.stop - start, w.quantity, w.value, w.bare) for w in later], lambda w: _MARKS.get(w.quantity, "@x"))
+        if _BOTH_SAID.fullmatch(marked) and later[0].value > 0 and later[1].value > 0:
+            return Both(later[0], later[1], start, sentence[start:later[1].stop])
+    return None
 
 
-def _replies(sentence: str, new: Written) -> tuple[list[str], list[str]]:
-    """The sentences after the one that tells a width, up to the first question and after it. The page sends an answer after the message it was asked of, and one more after those before."""
-    cuts = [m.end() for m in _ENDS.finditer(sentence)]
-    parts = [sentence[start:stop].strip() for start, stop in zip(cuts, [*cuts[1:], len(sentence)]) if start >= new.stop]
-    asked = next((n for n, part in enumerate(parts) if part.endswith("?")), len(parts))
-    return parts[:asked], parts[asked + 1:]
-
-
-def _answer(sentence: str, new: Written | None, mm: float, held: float, either: bool) -> str | None:
-    """What a later part of the message answers to the question asked back: "new", "held" or "strip", "open" where it is not plain which one is meant, None where nothing was
-    answered. Only the plain forms settle it. Anything else about a width is asked again, and one width written after that ends it. `either`: the question offers a load on each so much."""
-    if new is None:
-        return None
-    early, late = _replies(sentence, new)
-    asked = bool(late) or bool(early) and sentence.rstrip().endswith("?")
-    parts = late if asked else early  # a message with no question in it is answered right after it
-    votes = [vote for part in parts if (vote := _vote(part, new, mm, held)) and (asked or vote != ("open", False))]
-    if not votes or all(vote == ("open", False) for vote in votes):  # the joint's width told again before anything was asked, beside a load on so many mm of it
-        told = {vote for part in early if (vote := _vote(part, new, mm, held))} if asked else set()
-        return "held" if told == {("held", True)} and either else None
-    (last, outright), names = votes[-1], [name for name, _ in votes]
-    if last == "open" or not outright and "open" in names:
-        return "open"
-    if last in ("held", "strip") and "strip" in names and "new" not in names:  # the joint keeps its width, and the load is on each so much of it
-        return "strip"
-    others = [name for name in names if name not in (last, "open")]
-    again = any(name == "open" and _POINTS_ON.search(part) for part in parts[:-1] if (vote := _vote(part, new, mm, held)) for name in vote[:1])  # "not this one. 110 mm."
-    return last if names.count(last) > max([others.count(name) for name in others], default=int(again)) else "open"
-
-
-def _ask(new: str, held: str, either: bool, again: bool = False) -> str:
-    write = f' Write "{held}"{"," if either else " or"} "{new}"{f""" or "each {new}" """.rstrip() if either else ""}, and nothing else.' if again else ""
-    if either:
-        return f"The joint is {held} wide so far. Is {new} its whole width now, or is the load on each {new} of it?{write}"
-    return f"Which width holds for the joint: the {held} it has so far, or {new}?{write}"
-
-
-def another_width(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any], given: bool = False) -> tuple[list[dict[str, Any]], str | None, bool]:
-    """The entries of a description, the question to ask back where the message gives the joint another width than it has, and whether whose width a force is on is settled
-    here. `table`: the joint before the message, empty for one described anew. `given`: a comparison or a design of the plan takes a width of the message."""
+def own_width(table: dict[str, Any]) -> float | None:
+    """The width the joint was told with, in mm. One bolt's spacing is no width that was told."""
     layout = across_filled(table).get("layout") or {} if table else {}
-    held = None if layout.get("width_from") == "spacing" else _held(layout.get("width"), table)  # one bolt's spacing is no width that was told
+    return None if layout.get("width_from") == "spacing" else _held(layout.get("width"), table)
+
+
+def _on_each(sentence: str, place: Written) -> bool:
+    """Whether the words beside a width say for certain that a load is on each so much of the joint, and not on all of it."""
+    before, after = sentence[:place.start], sentence[place.stop:]
+    if whole_width(sentence, place):
+        return False
+    wide = re.match(r"\s*-?\s*wide\b", after, re.I) and not _STRIP_AFTER.match(after) and not _ON_ONE.match(after)
+    return bool(_EACH.search(before) and not wide or _EACH_ALL.search(before) or _SOME_OF_IT.match(after) or _ON_ONE.match(after)
+                or _STRIP_ROUND.search(before) and _STRIP_AFTER.match(after) or _STRIP_BEFORE.search(before[max([m.end() for m in _ENDS.finditer(before)], default=0):]))
+
+
+def _changed(sentence: str, places: list[Written], held: float) -> bool:
+    """Whether the message plainly says that the joint is given this width."""
+    if not places:
+        return bool(_BY_WORKING.search(sentence))  # "halve the width": the number is worked, and stands nowhere
+    for place in places:
+        start = max([m.end() for m in _ENDS.finditer(sentence, 0, place.start)], default=0)
+        stop = next((m.start() for m in _ENDS.finditer(sentence, place.stop)), len(sentence))
+        near = [w for w in written_in(sentence) if start <= w.start < stop]
+        def name(w: Written, place: Written = place) -> str:
+            return "@n" if w.start == place.start else "@h" if w.quantity == "length" and _alike(w.value, held) else "@x"
+        marked = _marked(sentence[start:stop], [Written(w.start - start, w.stop - start, w.quantity, w.value, w.bare) for w in near], name)
+        if "@n" not in marked:
+            continue
+        head, _, tail = marked.partition("@n")
+        head += "@n"
+        parts = [head, *(head[m.end():].lstrip() for m in re.finditer(r"[,:]\s|\b(?:and|but|with|then)\b", head))]
+        if _NOT_THE_OLD.match(tail) and (whole_width(sentence, place) or any(_TOLD.fullmatch(part) for part in parts)):
+            return True
+        wide = _SAID_WIDE.match(tail) or re.search(r"\b(?:width|to|at|across)\b[^@]*(?:@[hx][^@]*)?@n$", head, re.I)
+        if wide and _THEN.match(tail) and (_CUT.search(head) or any(form.fullmatch(part) for part in parts for form in _CHANGE) or re.fullmatch(r"(?:.*[,:]\s*)?I\s+meant\s+@n", head, re.I)):
+            return True
+    return False
+
+
+def _of_a_width(sentence: str, place: Written) -> bool:
+    before, after = sentence[:place.start], sentence[place.stop:]
+    laid = _LAID.search(before) and _LAID_ENDS.match(after) and any(w.quantity in ("force", "line") for w in written_in(sentence))
+    return whole_width(sentence, place) or _on_each(sentence, place) or each_width(sentence, place) or bool(laid or _ABOUT_WIDTH.search(before[max([m.end() for m in _ENDS.finditer(before)], default=0):]) or _ABOUT_WIDTH.search(_clause(sentence, place)[0]))
+
+
+def _question(new: str, table: dict[str, Any]) -> str:
+    system = UNIT_SYSTEMS[table["units"]]
+    unit, force = system["length"][1], {"N": "kN"}.get(FORCES[system["N"][1]][1], FORCES[system["N"][1]][1])
+    return (f"The joint is {across_filled(table)['layout']['width']:.6g} {unit} wide so far, and this message gives {new}. How wide is the joint, and what is the whole load on it? "
+            f'Give both in one sentence, like this: "The joint is ... {unit} wide and carries ... {force} in all."')
+
+
+def another_width(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any], others: Iterable[dict[str, Any]] = ()) -> tuple[list[dict[str, Any]], str | None, bool]:
+    """The entries of a description, the question to ask back where the message gives another width than the joint has and does not say for certain what it is the width of, and
+    whether whose width a force is on is settled here. `table`: the joint before the message, empty for one described anew. `others`: the entries of the plan's other steps."""
+    held = own_width(table)
     if held is None:
         return entries, None, False
     at = {entry["path"]: entry for entry in entries}
-    on, own, told, force = at.get("applied.width"), at.get("layout.width"), (at.get("applied.width_is") or {}).get("value"), "applied.force" in at
-    held_said, before = f"{layout['width']:.6g} {UNIT_SYSTEMS[table['units']]['length'][1]}", table.get("applied") or {}
-    on_m, own_m = _mm(on, table, entries), _mm(own, table, entries)
-    new, width, places, rest = None, 0.0, [], [entry for entry in entries if entry not in (on, own) and entry["path"] != "applied.width_is"]
-    if own_m is not None and not _alike(own_m, held):
-        places = _places(sentence, own, own_m)
-        places = _told(sentence, [w for w in places if not _another(sentence, w)] or places)
-        if not places or any(whole_width(sentence, w) for w in places) or not (each_width(sentence, places[0]) or _SOME_OF_IT.match(sentence[places[0].stop:])):
-            new, width = own, own_m
-    elif on_m is not None and not _alike(on_m, held):
-        written = _places(sentence, on, on_m)
-        places = _told(sentence, [w for w in written if not _another(sentence, w)])
-        whole, each = any(whole_width(sentence, w) for w in places), any(each_width(sentence, w) for w in places)
-        first = next(iter(places), None)
-        discussed = "strip" in before and _alike(_held(before["strip"], table) or 0.0, on_m)
-        either = force and _offers_each(sentence, places, on_m, held)
-        if whole or not each and (places or not written) and (first and _answer(sentence, first, on_m, held, either) or told == "joint"
-                                                              or told != "strip" and not discussed and own is None and not (first and _strips(sentence, first))):
-            new, width = on, on_m
-    elif on is None and not given:  # a width that no step takes
-        for w in written_in(sentence):
-            if w.quantity == "length" and not _alike(w.value, held) and (whose := _left_out(sentence, w)):
-                either = whose == "either" and force and _offers_each(sentence, [w], w.value, held)
-                answer = _answer(sentence, w, w.value, held, either)
-                if answer is None and (own is not None or _changes(sentence, w, held)):
-                    continue
-                if answer in (None, "open"):
-                    return entries, _ask(sentence[w.start:w.stop].strip(), held_said, either, bool(_replies(sentence, w)[1])), False
-                if answer == "held" and not either:
-                    continue  # the joint stays as it is, and so does its load
-                new, width, places = {"path": "layout.width", "value": round(w.value, 9), "unit": "mm"}, w.value, [w]  # as the message writes it, and answers
-                own = None
-                break
-    if new is None:
-        return entries, None, False
-    first = places[0] if places else Written(0, 0, "length", width, float(new["value"]))  # a width the message does not write as it is: its answer is read all the same
-    either = force and _offers_each(sentence, places, width, held)
-    answer = _answer(sentence, first, width, held, either)
-    if answer is None and places and _changes(sentence, first, held):
-        if new is own:
-            return entries, None, False  # a force beside it is read as ever
-        answer = "new"
-    if answer in (None, "open"):
-        return entries, _ask(_shown(new), held_said, either, bool(_replies(sentence, first)[1])), False
-    if new is own and on is not None and not _alike(on_m or 0.0, own_m) and answer != "strip":  # the force is on a width of its own
-        return ([entry for entry in entries if entry is not own] if answer == "held" else entries), None, False
-    kept = [{**new, "path": "layout.width"}] if answer == "new" else [own] if own is not None and own is not new else []
-    if not force:
-        return [*rest, *kept, *([{**new, "path": "applied.width"}] if answer == "strip" else [])], None, True
-    # the answer settles the joint's width and nothing else: a load on each so much width, or on so many mm of a wider joint, stays on that much
-    each = any(each_width(sentence, w) for w in _places(sentence[:_asked_at(sentence, first)], new, width) if not _another(sentence, w))
-    if answer == "strip" or answer == "held" and (each or either):
-        return [*rest, *kept, {**new, "path": "applied.width"}, {"path": "applied.width_is", "value": "strip", "unit": None}], None, True
-    return [*rest, *kept, {"path": "applied.width_is", "value": "joint", "unit": None}], None, True
+    own, on = at.get("layout.width"), at.get("applied.width")
+    own_m, on_m = _mm(own, table, entries), _mm(on, table, entries)
+    settled, judged = None, []
+    for entry, mm in ((own, own_m), (on, on_m)):
+        if entry is None or mm is None:
+            continue
+        judged += [w.value for w in written_in(str(entry["worked"]).split("=")[0])] if entry.get("worked") else [mm]
+        if _alike(mm, held) or entry is on and own is not None and not _alike(own_m or 0.0, held):  # beside a joint that is given another width, the load's is read as ever
+            continue
+        found = _places(sentence, entry, mm)
+        places = [w for w in found if not _another(sentence, w)] or found
+        if places and not any(whole_width(sentence, w) for w in places) and all(_on_each(sentence, w) for w in places):
+            continue  # a load on each so much width, wherever the plan puts it
+        discussed = "strip" in (table.get("applied") or {}) and _alike(_held(table["applied"]["strip"], table) or 0.0, mm)
+        if entry is on and discussed and not any(whole_width(sentence, w) for w in places):
+            continue  # what the load now held is on was asked, and this answers it
+        if not _changed(sentence, places, held) or entry is on and any(w.quantity == "force" and _SHARED.search(_clause(sentence, w)[0]) for w in written_in(sentence)):
+            return entries, _question(_shown(entry), table), False
+        if entry is on:  # the joint is changed, though the plan calls the number the load's width
+            settled = [*(one for one in entries if one not in (on, own) and one["path"] != "applied.width_is"), {**on, "path": "layout.width"},
+                       *([{"path": "applied.width_is", "value": "joint", "unit": None}] if "applied.force" in at else [])]
+    # a width that no step takes. One that another value of the plan has is that value, unless the words say that it is the joint's
+    taken = {"width": [], "load": [], "other": []}
+    for entry in [*entries, *others]:
+        path, mm = str(entry.get("path")), _length(entry)
+        kind = "load" if path.startswith("applied.") else "width" if path == "layout.width" else "other"
+        taken[kind] += [w.value if w.quantity else w.bare for w in written_in(str(entry["worked"]).split("=")[0])] if entry.get("worked") else [mm] if mm is not None else []
+    for w in written_in(sentence):
+        if w.quantity != "length" or _alike(w.value, held) or any(_alike(w.value, mm) for mm in judged + taken["width"]) or _another(sentence, w) or not _of_a_width(sentence, w):
+            continue
+        if any(_alike(w.value, mm) for mm in taken["other"]) and not whole_width(sentence, w) or _on_each(sentence, w) and any(_alike(v, one) for v in (w.value, w.bare) for one in taken["load"]):
+            continue
+        return entries, _question(sentence[w.start:w.stop].strip(), table), False
+    return (settled, None, True) if settled else (entries, None, False)
 
 
-def _told(sentence: str, places: list[Written]) -> list[Written]:
-    """The places of a width in the message itself, without those in the answers sent after it."""
-    return [w for w in places if w.start < _asked_at(sentence, places[0])]
+def _length(entry: dict[str, Any]) -> float | None:
+    value, unit = entry.get("value"), entry.get("unit")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not unit:
+        return None
+    quantity, mm = _measured(str(unit), float(value))
+    return mm if quantity == "length" else None
 
 
-def _asked_at(sentence: str, first: Written) -> int:
-    """Where the message ends that the question was asked of: its first question after the width, or all of it."""
-    mark = sentence.find("?", first.stop)
-    return len(sentence) if mark < 0 else mark
+def superseded(sentence: str, both: Both, place: Written, table: dict[str, Any], stated: Iterable[dict[str, Any]]) -> bool:
+    """Whether a number that the plan does not use is one the question was about, which the answer replaces: a width of the joint or of its load, or the load told with it. `stated`:
+    the plan's own entries of them. Any other number stays listed as not used."""
+    if place.start >= both.start:
+        return place.start in (both.width.start, both.force.start)
+    widths, forces = [both.width.value, own_width(table) or 0.0], [both.force.value]
+    for entry in stated:
+        if str(entry.get("path")) in ("layout.width", "applied.width", "applied.force") and entry.get("unit") and not isinstance(entry.get("value"), bool) and isinstance(entry.get("value"), (int, float)):
+            (forces if entry["path"] == "applied.force" else widths).append(_measured(str(entry["unit"]), float(entry["value"]))[1])
+    if place.quantity == "length":
+        return not _another(sentence, place) and (_of_a_width(sentence, place) or any(_alike(place.value, mm) for mm in widths))
+    clause = _clause(sentence, place)[0]
+    beside = any(w.quantity == "length" and not _another(sentence, w) and _of_a_width(sentence, w) for w in written_in(clause)) or re.search(rf"\bloads?\b|\b{_IN_ALL}\b", clause, re.I)
+    return place.quantity == "force" and (any(_alike(place.value, force) for force in forces) or bool(beside) and not _NO_LOAD.search(clause))
 
 
-__all__ = ["PIECES", "WIDE_PARTS", "another_width", "each_width", "whole_width"]
+_NO_LOAD = re.compile(r"\b(?:strength|fails?|failure|allowable|preload\w*|clamp\w*|bolts?|fasteners?|rivets?|pins?|second|another|further|extra|additional|more|plus|also)\b", re.I)
+
+
+__all__ = ["PIECES", "WIDE_PARTS", "Both", "another_width", "both_stated", "each_width", "own_width", "superseded", "whole_width"]

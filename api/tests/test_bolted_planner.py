@@ -111,13 +111,6 @@ WIDTH = [said("shear", "single"), said("rows.count", "one"), said("rows.all.bolt
          said("layout.edge_distance", "40", "mm"), said("members.all.tension_strength", "100", "MPa"), said("members.all.bearing_strength", "900", "MPa"), said("members.all.shear_strength", "260", "MPa"), said("bolt.shear_strength", "600", "MPa"),
          said("concentration.method", "none"), said("applied.force", "18", "kN")]
 WIDTH_PLAN = plan(step("describe", "Two 2 mm plates are lapped in single shear with one row of two 10 mm bolts", WIDTH, True), step("answer", "Does it hold?", question="Does it hold?", asks="failure"))
-LAST_ASK = ("Two 5 mm plates are lapped in single shear with three rows of 10 mm bolts, the rows 40 mm apart, the bolts 60 mm across the load. The plates take 2000 MPa in tension, 3000 MPa in bearing and 900 MPa in shear, "
-            "the bolts 2000 MPa in shear, and there is no stress concentration. The plates have a modulus of 70 GPa and the bolts of 200 GPa. What load does each way of failing take?")  # no distance to the end: the last holes' shear-out is not worked
-LAST = [said("shear", "single"), said("rows.count", "three"), said("members.all.thickness", "5", "mm"), said("bolt.diameter", "10", "mm"), said("rows.all.spacing", "40", "mm"), said("layout.pitch", "60", "mm"),
-        said("members.all.tension_strength", "2000", "MPa"), said("members.all.bearing_strength", "3000", "MPa"), said("members.all.shear_strength", "900", "MPa"), said("bolt.shear_strength", "2000", "MPa"), said("concentration.method", "none"),
-        said("members.all.modulus", "70", "GPa"), said("bolt.modulus", "200", "GPa")]
-LAST_PLAN = plan(step("describe", "Two 5 mm plates are lapped in single shear with three rows of 10 mm bolts", LAST, True),
-                 step("answer", "What load does each way of failing take?", question="What load does each way of failing take?", asks="modes"))
 HOLES_ASK = ("A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates, one row of 8 mm bolts in 8.3 mm holes, 42 mm apart, 48 mm to the ends. The carbon bar takes 410 MPa in tension and "
              "820 MPa in bearing, with Kte = 3.8 and C = 0.3; the steel takes 520 MPa in tension and 900 MPa in bearing, Kte = 3.8 too. The bolts take 690 MPa in shear. Which is best, 6, 8 or 10 mm bolts?")
 HOLES = [said("shear", "double"), said("members.inner.name", "carbon/epoxy bar"), said("members.inner.material", "composite"), said("members.outer.name", "steel cover plates"), said("members.outer.material", "metal"),
@@ -648,7 +641,7 @@ def a_plan(client, ask: str, bolted: dict | None = None, **headers):
 
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("row", ROW_PLAN, ROW_ASK), ("rows", ROWS_PLAN, ROWS_ASK), ("patch", PATCH_PLAN, PATCH_ASK),
-                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK), ("holes", HOLES_PLAN, HOLES_ASK), ("force", FORCE_PLAN, FORCE_ASK), ("width", WIDTH_PLAN, WIDTH_ASK), ("last", LAST_PLAN, LAST_ASK)])
+                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK), ("holes", HOLES_PLAN, HOLES_ASK), ("force", FORCE_PLAN, FORCE_ASK), ("width", WIDTH_PLAN, WIDTH_ASK)])
 def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client

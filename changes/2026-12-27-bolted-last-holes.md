@@ -1,1 +1,0 @@
-Fixed: On a bolted joint with no distance to the plate's end stated, the shear-out load listed with the other ways of failing says that it is without the last holes and is the most it can be, in the list and in the bars; and a long way of failing is written on two lines on a phone, where it was cut off (ADR-0236 amendment 5).
