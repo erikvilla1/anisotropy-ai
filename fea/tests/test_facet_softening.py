@@ -253,30 +253,37 @@ def test_a_step_of_a_break_whose_next_element_begins_elsewhere_is_read_over_its_
     assert over * load[point] < 1.3
 
 
-def test_ends_that_run_at_once_but_begin_a_few_steps_apart_are_read_over_the_energy_of_them_all():
-    """A break's two ends, 1 and 2, begin a point apart and neither has a next beside it. The cracks' work goes to both, so either's step
-    takes both energies: over one end's alone it is half a step, read near its peak, and the load is too high."""
+def test_ends_that_run_at_once_but_begin_a_few_steps_apart_are_read_over_an_element_of_each():
+    """A break runs from both sides of a hole: elements 0 and 1 begin together, then 2 beyond 0 and 3 beyond 1 a point apart, neither
+    right beside. The cracks' work goes to both ends, so either's step takes both energies: over one's alone it is half a step, read
+    near its peak, and the load is too high."""
     load = np.array([1.0, 0.9, 2.0, 1.95, 1.8, 1.6, 1.5, 1.4])
     given = np.full(8, 0.5)
     rise = 2 * given / load**2
-    middles = np.zeros((3, 3))
-    first, one, other = begun(0, 0), begun(2, 1), begun(3, 2)
-    together = np.sqrt(2 * 2.0 / rise[2:6].sum())  # both energies, 2 J, from the first end's beginning
-    assert steps_over(given, [first, one, other])[0] == [2, 6, 6]
-    point, over = breaking_load(load, given, rise, [first, one, other], middles)
-    assert point == 2 and over * load[point] == pytest.approx(together) and together < 1.83 < np.sqrt(2 * 1.0 / rise[2:4].sum())
+    middles = np.array([[2.0, 0, 0], [-2.0, 0, 0], [2.5, 0, 0], [-2.5, 0, 0], [2.9, 0, 0]])
+    first = [begun(0, 0), begun(0, 1)]
+    one, other = begun(2, 2), begun(3, 3)
+    both = np.sqrt(2 * 2.0 / rise[2:6].sum())  # an element of each, 2 J, from the first's beginning
+    ends, running = steps_over(given, [*first, one, other], middles)
+    assert ends == [4, 4, 6, 6] and running == [other, one]
+    point, over = breaking_load(load, given, rise, [*first, one, other], middles)
+    assert point == 2 and over * load[point] == pytest.approx(both) and both < 1.83 < np.sqrt(2 * 1.0 / rise[2:4].sum())
     # begun in one step they are read alike
-    point, over = breaking_load(load, given, rise, [first, one, begun(2, 2)], middles)
-    assert point == 2 and over * load[point] == pytest.approx(together)
-    # and where the load rises past the last end's beginning, the peak is read over the energy of both ends before it
+    point, over = breaking_load(load, given, rise, [*first, one, begun(2, 3)], middles)
+    assert point == 2 and over * load[point] == pytest.approx(both)
+    # an end that goes on a little way off, element 4 beyond 2, is still one end: the step from 2 takes one element of it
+    ends, _ = steps_over(given, [*first, one, other, begun(4, 4)], middles)
+    assert ends[2] == 6
+    # and where the load rises past the last end's beginning, the peak is read over an element of both ends before it
     load = np.array([1.0, 0.9, 1.5, 1.4, 1.6, 1.7, 1.9, 2.0, 1.0])
     given = np.full(9, 0.5)
     rise = 2 * given / load**2
-    starts = [first, begun(2, 1, energy=1.8), begun(3, 2, energy=1.8)]  # each more than the run has left after it
+    starts = [begun(0, 0, energy=0.2), begun(0, 1, energy=0.2), begun(2, 2, energy=1.8), begun(3, 3, energy=1.8)]
     point, over = breaking_load(load, given, rise, starts, middles)
     assert point == 7 and over * load[point] == pytest.approx(np.sqrt(2 * 4.0 / rise[:8].sum()))
     # an end over and done before the last began has no part in it
-    point, over = breaking_load(load, given, rise, [first, begun(2, 1, energy=0.4), begun(4, 2, energy=1.0)], middles)
+    starts = [begun(0, 0, energy=0.2), begun(0, 1, energy=0.2), begun(2, 2, energy=0.4), begun(4, 3, energy=1.0)]
+    point, over = breaking_load(load, given, rise, starts, middles)
     assert point == 7 and over * load[point] == pytest.approx(np.sqrt(2 * 1.0 / rise[6:8].sum()))
 
 
