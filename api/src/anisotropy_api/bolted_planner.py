@@ -24,7 +24,7 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
+from .bolted_words import NO_FACTOR, factor_tried, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
@@ -623,13 +623,6 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
     return out
 
 
-def _factor_tried(raw: Any) -> str | None:
-    """The factor of safety a plan states, as the model wrote it, whether or not the plan stands."""
-    steps = raw.get("steps") if isinstance(raw, dict) else None
-    entries = [entry for step in steps or [] if isinstance(step, dict) for entry in ((step.get("args") or step).get("stated") or []) if isinstance(entry, dict) and entry.get("path") == "safety.factor"] if isinstance(steps, list) else []
-    return next((f"{entry.get('value')} {entry.get('unit') or ''}".strip() for entry in entries if str(entry.get("value") or "").strip() not in ("", "1")), None)
-
-
 def _sized(stated: Any) -> bool:
     """Whether a comparison's one entry, beside which holes a bolt goes in, asks for the value of an input, not for its results at several."""
     asked = [entry for entry in stated if not (isinstance(entry, dict) and entry.get("path") == "bolt.holes")] if isinstance(stated, list) else []
@@ -675,7 +668,7 @@ def make_bolted_plan(assistant: Any, sentence: str, table: dict[str, Any], calls
 
     def check(raw: dict[str, Any]) -> Checked:
         out = check_bolted_plan(raw, sentence, table, tried[0] if tried else None)
-        tried.extend(filter(None, [_factor_tried(raw)]))
+        tried.extend(filter(None, [factor_tried(raw)]))
         return out
 
     return plan_with(assistant, calls, view=lambda refused: bolted_view(sentence, table, refused), schema=bolted_schema(), check=check, system=SPECIALIST.instructions)
