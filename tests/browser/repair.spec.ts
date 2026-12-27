@@ -22,7 +22,7 @@ const BOND = read("example-bond");
 const PLIES = read("example-plies"), PLIES_FINER = read("example-plies-finer");
 // and the run two steps finer that joins the two as the last of a study (ADR-0141 amendment 7)
 const PLIES_SETTLE = read("example-plies-settle");
-const SETTLED = "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,164, 1,178 and 1,189 N/mm: about 11 % of the load on the finest may still move with the mesh.";
+const SETTLED = `On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,164, 1,178 and 1,189 N/mm: about 11 % of the load on the finest may still move with the mesh. ${PATCH_BREAK}`;
 // the chat's (ADR-0136): the engine's previews of two changes, its sweep of the step length to a load, and what the solved slice of
 // that sweep's pick says of it, as the API puts the two together
 const STEP_CHANGE = read("example-step-change"), LENGTH_CHANGE = read("example-change"), SWEEP = { ...read("example-sweep"), check: read("example-sweep-check") };
@@ -885,14 +885,14 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(page.getByTestId("repair-plies-settle-offer")).toHaveCount(0);
   await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("repair-plies-mesh")).toContainText("the load moves 1.2 % between the two meshes");
-  await expect(page.getByTestId("repair-plies-mesh")).toContainText(SETTLED);
+  await expect(page.getByTestId("repair-plies-mesh")).toContainText(SETTLED.replace(` ${PATCH_BREAK}`, "")); // the warning is beside the load already
   await page.getByTestId("details-close").click();
   // the chat answers from the run: the load with what it does not carry, what had failed, a yes or no, and still no verdict
   const most = await ask(page, "what is the largest load it carries");
   await expect(most.getByTestId("repair-chat-heading")).toHaveText("This mesh gives 1,164 N/mm in this model");
   await expect(most).toContainText("It holds 1,164 N/mm and does not hold 1,169 N/mm.");
   await expect(most).toContainText("the load moves 1.2 % between the two meshes");
-  await expect(most).toContainText(SETTLED);
+  await expect(most).toContainText(SETTLED.replace(` ${PATCH_BREAK}`, ""));
   await expect(most).toContainText("Not the repair's strength");
   const fibres = await ask(page, "do the fibres break");
   await expect(fibres.getByTestId("repair-chat-heading")).toHaveText("Yes: fibres are broken in 13 elements at 1,164 N/mm");
@@ -909,7 +909,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   const printed = page.getByTestId("repair-report-plies");
   await expect(printed.getByTestId("repair-held-curve")).toBeVisible();
   await expect(printed.getByTestId("repair-plies-mesh")).toContainText("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,178 N/mm");
-  await expect(printed.getByTestId("repair-plies-mesh")).toContainText(SETTLED);
+  await expect(printed.getByTestId("repair-plies-mesh")).toContainText(SETTLED.replace(` ${PATCH_BREAK}`, ""));
   await expect(page.getByTestId("repair-report-stated")).toContainText("Energy of a fibre break, pulled");
   await expect(page.getByTestId("repair-limits")).toContainText("the load it carries in this model is not the repair's strength");
   expect(bannedIn(await page.locator("main").innerText())).toEqual([]);

@@ -28,7 +28,8 @@ const CAN_FOLLOW: RepairHeld = { ...HAND, bondNeeds: [] };
 const FOLLOWED: RepairHeld = { ...SOLVED, bond: BOND.report, bondNeeds: [] };
 // the repair carried until it cannot hold the load (ADR-0141): the page that can carry it, and the page that has
 /** A run as one whose patch does not break: the example's does, and says so beside its load (ADR-0141 amendment 17). */
-const unbroken = (report: PliesReport): PliesReport => ({ ...report, load: { ...report.load, patch_break: false } });
+const unbroken = (report: PliesReport): PliesReport => ({ ...report, load: { ...report.load, patch_break: false },
+  ...(report.study ? { study: { ...report.study, meshes: report.study.meshes.map((mesh) => ({ ...mesh, patch_break: false })) } } : {}) });
 const BROKEN = read<RepairPliesJob>("example-plies").report!, PLIES = unbroken(BROKEN), PLIES_FINER = unbroken(read<RepairPliesJob>("example-plies-finer").report!),
   PLIES_SETTLE = unbroken(read<RepairPliesJob>("example-plies-settle").report!);
 const CAN_CARRY: RepairHeld = { ...CAN_FOLLOW, pliesNeeds: [] };
