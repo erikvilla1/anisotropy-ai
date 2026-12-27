@@ -217,9 +217,12 @@ def _apart(base: list[dict], option: dict) -> list[dict]:
     read = lambda entry: str(entry["path"]).split(".")  # noqa: E731
     part = lambda path: (path[0], path[1] if path[0] == "adherends" else "") if path[0] in _ITS_MATERIAL and len(path) == 3 else None  # noqa: E731
     stiff = lambda path: path[-1] in ("modulus", "shear_modulus", "E1", "library")  # noqa: E731
-    held = {part(path) for entry in base if stiff(path := read(entry))}
-    other = {part(read(entry)) for entry in option["stated"] if read(entry)[-1] == "name" or stiff(read(entry)) and part(read(entry)) in held}
-    return [entry for entry in base if part(read(entry)) not in other - {None} or not read(entry)[-1].endswith(_ITS_MATERIAL[read(entry)[0]])]
+    # a step's own modulus is its adherend's material's too, however the steps are told
+    stepped = lambda path: next((("adherends", side) for side in ("load_in", "load_out") if path[0] == "steps" and path[-1] == f"{side}_modulus"), None)  # noqa: E731
+    of_step = lambda path: next((("adherends", side) for side in ("load_in", "load_out") if path[0] == "steps" and path[-1].startswith(side) and path[-1].endswith(("modulus", "expansion"))), None)  # noqa: E731
+    held = {stepped(path) or part(path) for entry in base if stiff(path := read(entry)) or stepped(path)}
+    other = {stepped(path) or part(path) for entry in option["stated"] if (path := read(entry))[-1] == "name" or (stiff(path) or stepped(path)) and (stepped(path) or part(path)) in held} - {None}
+    return [entry for entry in base if of_step(path := read(entry)) not in other and (part(path) not in other or not path[-1].endswith(_ITS_MATERIAL[path[0]]))]
 
 
 def _laminate(base: list[dict], option: dict) -> tuple[list[dict], list[float] | None, bool]:

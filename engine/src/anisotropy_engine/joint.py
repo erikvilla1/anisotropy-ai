@@ -1806,7 +1806,8 @@ def _left(out: dict, read: list) -> tuple[dict[str, object], dict[str, dict[str,
     """What each adherend and adhesive of `out`, the joint before a change in the units after it, holds of a material the change makes another
     (`another_material.left_behind`; amendment 49), by path. A ply is another where its library name or its modulus along the fibres is, or where its four
     constants are stated anew; on its modulus along the fibres alone it keeps the other three and its thickness. An adhesive stated by its shear modulus and its
-    thickness is stated whole. With it, each part that is another ("load_in", "adhesive 1") and what it keeps by path, which the change has to say. A step's own modulus, shear moduli and thermal expansion are the adherend's material's too. An adherend's modulus and its plies are two
+    thickness is stated whole. With it, each part that is another ("load_in", "adhesive 1") and what it keeps by path, which the change has to say. A step's own modulus, shear moduli and thermal expansion are the adherend's material's too,
+    and a strength is asked for anew where one step alone is given another modulus. An adherend's modulus and its plies are two
     ways to state it, so one stated in place of the other is not left behind: it is replaced (`_plies_or_plate`)."""
     now: dict[tuple[str, object], dict] = {}
     for (table, index, key), entry in read:
@@ -1815,8 +1816,11 @@ def _left(out: dict, read: list) -> tuple[dict[str, object], dict[str, dict[str,
             now.setdefault((table, index), {})[key] = entry.get("value") if key in ("library", "dataset") else _value(entry, kind, out["units"], _where(table, index, key))
         elif table == "adhesives" and key in _STRAINS["adhesives"]:
             now.setdefault((table, index), {})["plastic_strain"] = None  # stated another way
-        elif table == "steps" and key in ("load_in_modulus", "load_out_modulus") and (index == "all" or len(out["steps"]) == 1):  # in every step there is: the adherend's
-            now.setdefault(("adherends", key.removesuffix("_modulus")), {}).setdefault("modulus", _value(entry, "modulus", out["units"], _where(table, index, key)))
+        elif table == "steps" and key in ("load_in_modulus", "load_out_modulus"):
+            side, value = key.removesuffix("_modulus"), _value(entry, "modulus", out["units"], _where(table, index, key))
+            had = out["steps"][index - 1].get(key, (out["adherends"].get(side) or {}).get("modulus")) if isinstance(index, int) and index <= len(out["steps"]) else None
+            if index == "all" or len(out["steps"]) == 1 or had is not None and had != value:  # another stiffness in one step is another material there, and the strength is the whole adherend's
+                now.setdefault(("adherends", side), {}).setdefault("modulus", value)
     paths, left, parts = {found for found, _ in read}, {}, {}
     another = "another material"  # stands for the part itself: left behind wherever it is another, also where it held no value of its own
     for side in ("load_in", "load_out"):

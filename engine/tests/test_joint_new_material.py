@@ -109,3 +109,13 @@ def test_the_words_say_each_value_once_for_two_alike():
     left = joint_left_behind(held, [said(f"adherends.{side}.modulus", 110, "GPa") for side in ("load_in", "load_out")])
     assert [row[:2] for row in joint_left_words(held, left)] == [("each adherend", "tension strength of 900 MPa")] * 2
 
+
+
+def test_a_modulus_stated_step_by_step_leaves_the_strength_behind():
+    held = {"units": "mm-MPa", "adherends": {side: {"modulus": 70000.0, "tension_strength": 300.0} for side in ("load_in", "load_out")},
+            "steps": [{"length": 12.0, "load_in_thickness": 4.0, "load_out_thickness": 1.0}, {"length": 13.0, "load_in_thickness": 2.0, "load_out_thickness": 2.0}],
+            "adhesives": [{"shear_modulus": 800.0, "thickness": 0.2, "shear_strength": 60.0}]}
+    entry = lambda step, value: {"path": f"steps.{step}.load_out_modulus", "value": value, "unit": "MPa"}  # noqa: E731
+    for stated in ([entry(1, 45000), entry(2, 45000)], [entry(1, 45000)], [entry("all", 45000)]):
+        assert joint_left_behind(held, stated) == {"adherends.load_out.tension_strength": 300.0}
+    assert joint_left_behind(held, [entry(1, 70000)]) == {}

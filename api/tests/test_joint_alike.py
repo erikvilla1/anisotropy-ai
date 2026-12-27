@@ -95,3 +95,63 @@ def test_a_modulus_range_of_another_material_is_not_called_by_the_name_of_the_on
     out = planned(asked, step("compare", asked, question=asked, stated=[said(path, 80, "GPa"), said(path, 120, "GPa")], between=True), table=HELD)
     assert out.ok, (out.reasons, out.asking)
     assert "80 GPa modulus of the load-out part" in out.steps[0]["line"] and "of steel" not in out.steps[0]["line"]
+
+
+# the middle plate is the stronger one: a strength copied where it should not be reads too high
+STRONG = copy.deepcopy(HELD)
+STRONG["adherends"] = {"load_in": copy.deepcopy(HELD["adherends"]["load_out"]), "load_out": copy.deepcopy(HELD["adherends"]["load_in"])}
+TIES = ["of the same alloy as the middle plate, annealed", "of almost the same alloy as the middle plate", "of the same alloy family as the middle plate", "of the same alloy as the middle plate with a lower strength",
+        "of the same alloy as the middle plate had before", "of the same alloy as the middle plate used to be", "of the same alloy as the middle plate of the last joint", "of the same alloy as the middle plate on the other wing",
+        "of the same laminate as the middle plate turned 90 degrees", "in the middle plate's alloy, softened"]
+
+
+def change(words, stated=(), table=STRONG, reply="", asked=None):
+    sentence = f"{words} {FAILS} {reply}".strip()
+    return planned(sentence, *([step("describe", words, stated=list(stated), whole=False)] if stated else []), answer(), asked=(asked, reply) if asked else None, table=table)
+
+
+@pytest.mark.parametrize("part", ["outer plates", "outer plate", "straps"])
+@pytest.mark.parametrize("tie", TIES)
+def test_a_word_beside_the_likeness_is_asked_about_and_the_strong_plates_strength_is_not_taken(tie, part):
+    out = change(f"Make the {part} 2 mm thick, {tie}.", [said("steps.1.load_out_thickness", 2, "mm")])
+    assert not out.ok and "tension strength of 300 MPa" in out.asking and "900" not in out.asking  # of the plate that is changed, not of the one it is likened to
+    same = change(f"Make the {part} 2 mm thick, {tie}.", [said("steps.1.load_out_thickness", 2, "mm")], reply="The same.", asked=out.asking)
+    assert after(same, STRONG)["adherends"]["load_out"]["tension_strength"] == 300.0
+    beside_it = beside(f"3 mm {part} {tie}", table=STRONG)
+    assert not beside_it.ok and "tension strength of 300 MPa" in beside_it.asking
+
+
+@pytest.mark.parametrize("words", ["The outer plates are not of the same alloy as the middle plate.", "The outer plates cannot be of the same alloy as the middle plate.", "The outer plates are of the same alloy as before.",
+                                   "The outer plates are of the same alloy as the ribs.", "Swap the materials of the two plates."])
+def test_a_likeness_denied_or_to_something_else_copies_nothing(words):
+    assert not change(words).ok
+
+
+def test_the_plain_likeness_of_plural_plates_copies_the_middle_plates_values():
+    out = change("Make the outer plates 2 mm thick, of the same alloy as the middle plate.", [said("steps.1.load_out_thickness", 2, "mm")])
+    assert after(out, STRONG)["adherends"]["load_out"]["tension_strength"] == 900.0
+
+
+@pytest.mark.parametrize("words", ["make the outer plates titanium, 110 GPa and 800 MPa in tension", "change the outer straps to titanium, 110 GPa and 800 MPa in tension"])
+def test_a_material_of_the_outer_plates_is_not_asked_of_the_middle_plate(words):
+    out = change(f"{words[0].upper()}{words[1:]}.", [said("adherends.load_out.modulus", 110, "GPa"), said("adherends.load_out.tension_strength", 800, "MPa")])
+    held = after(out, STRONG)["adherends"]
+    assert (held["load_in"]["tension_strength"], held["load_out"]["tension_strength"]) == (900.0, 800.0)
+
+
+@pytest.mark.parametrize("name", ["3 mm strap, matched to the middle plate", "3 mm strap (as the middle plate)", "3 mm strap, like the middle one"])
+def test_words_after_a_comma_or_in_brackets_are_read(name):
+    out = beside(name)
+    assert not out.ok and out.asking
+
+
+@pytest.mark.parametrize("words", ["everything else about them is unknown", "nothing else is known", "all else I will give later", "I doubt the same strength applies", "half the same strength"])
+def test_only_a_plain_clause_says_that_the_strength_stays(words):
+    stated = [said("adherends.load_out.modulus", 45, "GPa")]
+    assert not change(f"Make the outer plates 45 GPa, {words}.", stated).ok
+    assert "still holds" in change("Make the outer plates 45 GPa, same strength.", stated).steps[0]["line"]
+
+
+@pytest.mark.parametrize("words", ["Please make both outer plates 2 mm thick and keep everything else the same.", "Make the outer plates 2 mm thick and leave the middle plate as it is.", "Make the outer plates 2 mm thick, half as thick as the middle plate."])
+def test_a_change_of_size_alone_asks_nothing(words):
+    assert after(change(words, [said("steps.1.load_out_thickness", 2, "mm")]), STRONG)["adherends"] == STRONG["adherends"]

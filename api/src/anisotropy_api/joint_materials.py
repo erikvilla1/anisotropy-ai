@@ -38,27 +38,31 @@ _KINDS = re.compile(r"\b(?:an?|another|into|of|as|for|use)\s+(?:(?!(?:the|our|it
 _NOUN = re.compile(r"(?<!\bfor )(?<!\bto )(?<!\binto )\bthe\s+$", re.I)  # "the titanium at 68 GPa": the one there is
 _OTHER = re.compile(r"(?:stiff|soft|strong|weak|light|heavi|hard|tough|cheap|new|bett)er\b|(?:high|low)(?:er)?[\s-](?:modulus|strength|grade)\b", re.I)  # "the stiffer alloy" is never the one there
 _LAYUP = re.compile(r"\[[^\]]*\d[^\]]*\]\s*\d*[sSTt]*(?!\w)")
-_STRENGTHS_KEPT = re.compile(r"\b(?:leave|keep|same|(?:not|n['’]t)\s+drop)\b[^.;?!]{0,20}\bstrengths?\b", re.I)
-_DENIED = re.compile(r"(?:\b(?:not|never|no\s+longer|cannot)|n['’]t)\b[^.;?!]{0,30}\b(?:leave|keep|same)\b", re.I)  # "it does not have the same strength"
-_REST_KEPT = re.compile(r"\b(?:everything|anything|nothing|all)\s+else\b|\bno\s+other\b|\bthe\s+(?:rest|others)\b", re.I)
+# the only ways an engineer says, unasked, that the values stay: the whole of a clause, so that "everything else is unknown" and "half the same strength" are asked about
+_ITS = r"(?:the|its|their|all|all\s+the|both)"
+_STAYS = r"(?:(?:is|are|stays?|remains?)\s+(?:the\s+same|unchanged|as\s+(?:it\s+(?:is|was)|they\s+(?:are|were)|is|before|given))|the\s+same|unchanged|as\s+(?:it\s+(?:is|was)|they\s+(?:are|were)|is|before|given)|stays?|holds?|still\s+holds?)"
+_CLAUSES = re.compile(r"[.?!](?=\s|$)|[;,:]|\b(?:and|but|with)\b", re.I)
+_STRENGTHS_KEPT = re.compile(rf"(?:(?:please\s+)?(?:leave|keep)\s+(?:{_ITS}\s+)?(?:same\s+)?strengths?(?:\s+{_STAYS})?|(?:do\s+not|don['’]t)\s+drop\s+{_ITS}\s+strengths?|(?:{_ITS}\s+)?strengths?\s+{_STAYS}|(?:at\s+)?(?:the\s+)?same\s+strengths?)", re.I)
+_REST_KEPT = re.compile(rf"(?:(?:please\s+)?(?:leave|keep)\s+(?:everything\s+else|all\s+else|the\s+rest|the\s+others)(?:\s+{_STAYS})?|(?:everything\s+else|all\s+else|the\s+rest|the\s+others)\s+{_STAYS}"
+                        r"|(?:change\s+)?nothing\s+else(?:\s+(?:changes|is\s+changed|is\s+different))?|no\s+other\s+changes?|(?:do\s+not|don['’]t)\s+change\s+anything\s+else)", re.I)
 NO_STRENGTH = frozenset({"peak", "stations", "forces", "steps", "equations", "place", "outside"})  # the answers that ask no strength of an adherend
 
 
 def vocabulary(joint: dict[str, Any]) -> Vocabulary:
     """How this joint's parts are called: by its adherends' own names, by where they are where the joint says it, and otherwise as one of the two."""
     word = lambda words: re.compile(rf"\b(?:{words})\b", re.I)  # noqa: E731
-    side_of = lambda words: word(rf"(?:{words})(?:\s+{_PLATE})?")  # noqa: E731  # "the left plate"
+    side_of = lambda words: word(rf"(?:{words})(?:\s+{_PLATE}(?:e?s)?)?")  # noqa: E731  # "the left plate", "the outer plates"
     rows: list[tuple[re.Pattern[str], tuple[str, ...]]] = [(_GLUE, ("adhesive",))]
     names = {side: set(re.findall(r"[a-z0-9]{2,}", str(((joint.get("adherends") or {}).get(side) or {}).get("name") or "").lower())) for side in SIDES}
     for side, other in (SIDES, SIDES[::-1]):
-        if own := sorted(names[side] - names[other] - {"the", "of", "and", "in", "to"}):
+        if own := sorted(names[side] - names[other] - {f"{word}s" for word in names[other]} - {"the", "of", "and", "in", "to"}):
             rows.append((side_of("|".join(map(re.escape, own))), (side,)))
         rows.append((side_of(side.replace("_", r"[\s-]")), (side,)))
     if joint.get("middle") in MIDDLES:
         rows += [(side_of(_INNER), (joint["middle"],)), (side_of(_OUTER), (next(side for side in SIDES if side != joint["middle"]),))]
     elif joint.get("doubler") == DOUBLER:
         rows += [(side_of(_OVER), ("load_out",)), (side_of(_UNDER), ("load_in",))]
-    rows += [(word(rf"(?:both|each|all)\s+(?:\w+\s+)?{_PLATE}s?|{_PLATE}(?:e?s)"), SIDES), (side_of("left|right|upper|lower"), (ONE,)), (word(_PLATE), (ONE,))]
+    rows += [(word(rf"(?:both|each|all)\s+(?:\w+\s+)?{_PLATE}s?|{_PLATE}(?:e?s)"), SIDES), (word(rf"(?:left|right|upper|lower)(?:\s+{_PLATE})?"), (ONE,)), (word(_PLATE), (ONE,))]
     plates = tuple((pattern, parts, "new plate") for pattern, parts in rows[1:])
     return Vocabulary(tuple(rows), _WORDS, _PHRASES, _KINDS, (*plates, (_GLUE, ("adhesive",), "new adhesive")), frozenset({"adhesive"}))
 
@@ -153,7 +157,8 @@ def settled(entries: list[dict[str, Any]], sentence: str, joint: dict[str, Any],
     named = [*(entry for entry in entries if entry["path"] not in {one["path"] for one in called}), *called]
     left, says = _left(joint, named), told_apart(sentence)
     only_strengths = bool(left) and all(path.endswith("strength") or re.search(r"\.F\d+[tc]?$", path) for _, _, path, _ in left)
-    told = _DENIED.search(says) is None and (only_strengths and _STRENGTHS_KEPT.search(says) is not None or bool(left) and not missed and _REST_KEPT.search(says) is not None and not any(
+    clauses = [clause.strip() for clause in _CLAUSES.split(says)]
+    told = (only_strengths and any(map(_STRENGTHS_KEPT.fullmatch, clauses)) or bool(left) and not missed and any(map(_REST_KEPT.fullmatch, clauses)) and not any(
         entry["path"].endswith((".name", ".library")) for entry in entries))
     asks = [step["args"].get("asks") if step.get("tool") == "answer" else None for step in steps
             if isinstance(step, dict) and step.get("tool") not in ("describe", "derive") and isinstance(step.get("args"), dict)]
