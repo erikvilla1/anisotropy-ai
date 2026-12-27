@@ -265,6 +265,7 @@ Built as decided, with these additions and differences.
 - `NO_FACTOR` in `lib/repair-safety.ts`, "No factor of safety is applied.", ends the sentences that say a load is not the repair's strength, so every card, run, note and report that prints one of them says it. A sweep, a change to try and a search say it too.
 - Where the message states one factor, the line says that this factor is not counted. Where it names a factor or a margin that is not surely read (a range, two factors, a percentage), it says so and how to state it. A factor in another sentence of the message, or stated before a plan is made, counts for the question.
 - A question that names a load and a factor together is judged at their product, as before, and now says that the factor is in it.
+- A change is read from the message without its factor. Before, "at what load does the adhesive yield with a factor of safety of 2" set the repair's load to 2.
 - A typed sweep to a load with a factor beside it picks nothing and asks for the load with the factor in it. A sweep the assistant planned says that its pick is held to the load itself.
 
 **Not in it.** The load the factor allows. The assistant's own tools for outside programs, which give no such line yet.

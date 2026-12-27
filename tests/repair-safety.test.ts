@@ -101,3 +101,17 @@ test("a sweep, a change to try and a search say which factor their loads count: 
   const none = { state: "none", reason: "None.", best: [], worked: 3, rounds: 1, units: suggestion.units } as unknown as RepairSearch;
   assert.deepEqual([repairSearchLines(none).factor, repairSearchLines(none, "named").factor], [NO_FACTOR, factorLine("named")]);
 });
+
+test("a factor of safety is never read as the value of a change: the question is answered, and a change keeps its own value", () => {
+  for (const said of ["with a factor of safety of 2", "with an FOS of 1.5", "with a safety factor of two", "with a factor of 2", "with a 50 % margin"]) {
+    const ask = readRepairAsk(`At what load does the adhesive yield ${said}?`);
+    assert.ok(ask.route === "repair-result" && ask.topic === "limit" && ask.safety !== undefined, `${said}: ${JSON.stringify(ask)}`);
+  }
+  const range = readRepairAsk("At what load does the adhesive yield with a safety factor of 1.5 to 2?"); // two factors: said not to be read, and nothing is set
+  assert.ok(range.route === "repair-result" && range.safety === "named");
+  for (const text of ["set the load to 150 N/mm with a factor of safety of 2", "with a factor of safety of 2, set the load to 150 N/mm", "make each step 15 mm with a safety factor of 1.5", "add a step"]) {
+    const plain = readRepairAsk(text.replace(/,? ?with a (?:factor of safety|safety factor) of [\d.]+,? ?/, ""));
+    assert.ok(plain.route === "repair-change" && plain.change, text);
+    assert.deepEqual(readRepairAsk(text), plain, text);
+  }
+});

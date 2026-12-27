@@ -34,6 +34,12 @@ export function saidFactor(message: string): SaidFactor {
   return NAMED.test(`${text.slice(0, own.index)} ${after}`) ? "named" : factor;
 }
 
+const ANY = String.raw`(?:${NAME}|(?:safety\s+)?margins?(?:\s+of\s+safety)?|(?:(?:reserve|design|load|knock-?down)\s+)?factors?)`;
+const FIGURE = String.raw`\d[\d.,]*(?<![.,])(?:\s*(?::|to|or|and|-|–)\s*\d[\d.]*(?!\s*[\d.]*\s*(?:k?n|lb|kip|mm|in|m|pl(?:y|ies)|steps?)\b))?(?:\s*(?:%|per\s?cent))?`;
+const PHRASE = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?(?:\b${ANY}\s*(?:of|=|is|:|at)?\s*(?:at\s+least\s+|about\s+)?${FIGURE}|(?<![\w.])${FIGURE}\s+(?:as\s+)?(?:the\s+|an?\s+)?${ANY}\b)`, "gi");
+/** The message without its factors and margins, so that no figure of theirs is read as a load, a size or a count. */
+export const withoutFactor = (text: string): string => factorInFigures(text).replace(PHRASE, " ").replace(/\s+([?.!,;])/g, "$1").replace(/ {2,}/g, " ").trim();
+
 const NOT_READ = `${NO_FACTOR} You name a factor or a margin that is not counted here: state it as “a factor of safety of 2”.`;
 const print = (value: number): string => String(Number(value.toPrecision(6)));
 
