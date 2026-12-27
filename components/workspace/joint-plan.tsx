@@ -16,10 +16,10 @@ import { jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
 import { answersGiven, JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, saidOnce, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
-import { variesBy, withUsed } from "@/lib/load-taken";
+import { variesBy } from "@/lib/load-taken";
 import { useJointViews } from "./joint-views";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
-import { AnswerCard } from "./answer-card";
+import { AnswerCard, ValuesShown } from "./answer-card";
 import { CardFigure, CardPlot } from "./card-plot";
 import { jointUsed, jointValuesFold, JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { CompareCard, CompareTable } from "./compare-card";
@@ -92,7 +92,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       const question = step.question ?? plan.ask;
       const asks = askedOf(question, step.change?.asks); // what the plan's reader said it asks, however it is worded (amendment 15)
       const form = formOf(step.change?.form), kept = talk ? { worked: jointWorked(answer) } : {};
-      const ended = (found: JointSaid, prose: PlanAnswer["prose"] = null, said = talk ? found : withUsed(found, joint, answer.report)) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: said.lines, note: null,
+      const ended = (said: JointSaid, prose: PlanAnswer["prose"] = null) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: said.lines, note: null,
         ...(talk ? { question, asks, form, prose } : {}) }, kept);
       if (asks === "place") { // asked of the engine at that place, on the joint the plan left
         answered(onFlow, step.n, RUNNING);
@@ -196,7 +196,7 @@ const formulasOf = (plan: KindFlow["plan"]) => plan.steps.flatMap((s) => { const
 
 /** What a plan worked of the joint as it was made and keeps in its step (ADR-0238 amendment 4): a bond designed, or every input tried. */
 function MadeWithPlan({ plan, only, worked, open = false }: { /** what the plan's joint was worked with */ worked?: Pick<JointWorked, "joint" | "report">; /** no other card of the reply lists the values */ open?: boolean; plan: KindFlow["plan"]; only?: "design" | "improve" }) {
-  const { answer } = useJoint(), report = answer?.report;
+  const report = worked?.report;
   return <>{plan.steps.map((s) => {
     if (only && s.tool !== only) return null;
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
@@ -218,7 +218,12 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
   stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
   const views = useJointPlan(flow, onFlow, false, inStage?.onEnded);
-  const { plan, stage } = flow, reasons = refusalLines(plan.reason);
+  const { plan, stage, own } = flow, reasons = refusalLines(plan.reason);
+  // what tells a load or a stress of the joint: its values stand open under it, once (ADR-0184 amendment 49)
+  const told = plan.steps.filter((s) => { const given = flow.answers[s.n]; return !!given && given.state !== "running" && (given.state === "done" || given.more.length > 0)
+    && (s.tool === "compare" || s.tool === "check" || s.tool === "answer" && askedOf(s.question ?? plan.ask, s.change?.asks) !== "outside"); });
+  const cased = plan.steps.flatMap((s) => { const kept = flow.answers[s.n]?.cased; return kept ? [{ n: s.n, each: eachCase(kept.found.cases) }] : []; }); // the same joints asked for more are listed once
+  const varied = told.length > 0 && told.every((s) => s.tool === "compare"), used = own && told.length ? jointUsed(own.joint, own.report, true, varied ? variesBy(told.map((s) => readCompareAsk(s.change)?.path ?? "")) : undefined, varied) : null;
   return (
     <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} reasons={reasons.length ? reasons : undefined} approveLabel="Approve"
       agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
@@ -228,10 +233,13 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
         const given = flow.answers[s.n];
         return given && given.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={{ ...given, heading: given.heading && keepUnits(given.heading) }}>
           {given.compared ? <CompareTable table={jointCompareView(given.compared).table} /> : null}
-          {given.cased ? withEach({ tables: jointCasesView(given.cased).tables.slice(0, 1) }, given.cased).tables.map((table) => <CasesTableShown key={table.head[0]} table={table} />) : null}</PlanAnswerBlock> : null;
+          {given.cased ? <CasesTableShown table={jointCasesView(given.cased).tables[0]} /> : null}</PlanAnswerBlock> : null;
       })}
+      {cased.filter((c, k) => !cased.slice(0, k).some((b) => JSON.stringify(b.each) === JSON.stringify(c.each))).flatMap((c) => eachJointTables(c.each).map((table) => <CasesTableShown key={`${c.n} ${table.head[0]}`} table={table} />))}
+      {used?.taken ? <p data-testid="joint-plan-taken">{keepUnits(used.taken)}</p> : null}
+      {used ? <ValuesShown used={used} testId="joint-plan" /> : null}
       {stage === "approved" ? formulasOf(plan).map((f) => <JointFormulaCard key={f.n} formula={f.formula} />) : null}
-      {stage === "approved" ? <MadeWithPlan plan={plan} worked={flow.worked ?? undefined} open={!plan.steps.some((s) => s.tool === "answer")} /> : null}
+      {stage === "approved" ? <MadeWithPlan plan={plan} worked={own ?? undefined} open={!told.length} /> : null}
     </PlanFrame>
   );
 }
@@ -301,7 +309,7 @@ export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, onCompare, 
   const undo = described && !old && flow.before && !jointEmpty(flow.before) && JSON.stringify(flow.before) !== flow.left;
   const lines = plan.steps.filter((s) => s.tool === "describe").map((s) => s.line);
   const open = !(flow.worked && answers.some((a) => a.said.asks !== "outside")); // the answer card lists the values, but for an answer that has none
-  const worked = flow.worked ?? (answer && !stale && JSON.stringify(joint) === flow.left ? answer : undefined); // never the values of a joint changed since
+  const worked = flow.worked ?? flow.own ?? undefined; // the plan's own joint: never the values of one changed since
   const notes: ReactNode = wrong.map((a, k) => <div key={k} className="ac-gap" data-testid="joint-gap"><p><strong>{keepUnits(a.heading ?? "")}</strong></p>{a.more.map((line) => <p key={line}>{keepUnits(line)}</p>)}</div>);
   return (
     <>

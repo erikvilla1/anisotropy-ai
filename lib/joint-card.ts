@@ -71,19 +71,22 @@ export function workedOut(read: readonly string[]): string[] {
 /** One value the answer was worked with: what it is, and the value as typed with its unit. */
 export type ValueRow = { is: string; value: string };
 const PLY_VALUES = ["E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6"] as const; // as the joint's panel names them (amendment 29)
+/** What stands for the material of a part nobody named: its values are listed all the same, and which material they are of is not known. */
+export const NOT_NAMED = "not named";
 /** Every value of the joint in words, in the order an engineer states them. */
 export function valueRows(joint: JointTable): ValueRow[] {
   const unit = JOINT_UNIT_LABELS[joint.units], degrees = degreesOf(joint.units);
   const rows: ValueRow[] = [];
   const add = (is: string, value: unknown, of = "") => { if (typeof value === "number") rows.push({ is, value: `${shown(value, 6)}${of ? ` ${of}` : ""}` }); };
   const layup = (is: string, value: string | number[] | undefined) => { if (value !== undefined) rows.push({ is, value: Array.isArray(value) ? `[${value.join("/")}]` : value }); };
+  const unsaid = (who: string, given: string | null | undefined, from: number) => { if (!given?.trim() && rows.length > from) rows.splice(from, 0, { is: `${who}: material`, value: NOT_NAMED }); }; // over the values it is said of
   const double = isDouble(joint), unnamed = (side: "load_in" | "load_out") => (joint.doubler ? (side === "load_in" ? "the part under the doubler" : double ? "each doubler" : "the doubler") : double ? (joint.middle === side ? "the middle part" : "each outer part") : side === "load_in" ? "the part the load comes in through" : "the part the load leaves through");
   const name = { load_in: joint.adherends.load_in.name ?? unnamed("load_in"), load_out: joint.adherends.load_out.name ?? unnamed("load_out") };
   if (joint.doubler) rows.push({ is: double ? "A doubler on each face of" : "The part that runs on under the doubler", value: name.load_in.replace(/^the /, "") });
   else if (double) rows.push({ is: "Double lap, in the middle", value: name[joint.middle!].replace(/^the /, "") });
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   for (const side of ["load_in", "load_out"] as const) {
-    const row = joint.adherends[side], who = cap(name[side]);
+    const row = joint.adherends[side], who = cap(name[side]), from = rows.length;
     add(`${who}: modulus`, row.modulus, unit.modulus); add(`${who}: in-plane shear modulus`, row.shear_modulus, unit.modulus);
     add(`${who}: strength in tension`, row.tension_strength, unit.stress); add(`${who}: strength in compression`, row.compression_strength, unit.stress);
     add(`${who}: length outside the overlap`, row.free_length, unit.length);
@@ -92,6 +95,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
     if (row.library) rows.push({ is: `${who}: ply`, value: "from the material library" });
     if (row.plies_dropped_at) rows.push({ is: `${who}: its plies end`, value: row.plies_dropped_at === "bond" ? "next to the bond" : "at the outside" });
     add(`${who}: transverse shear modulus`, row.transverse_shear_modulus, unit.modulus); add(`${who}: thermal expansion`, row.thermal_expansion, `per ${degrees}`);
+    unsaid(who, row.name, from);
   }
   joint.steps.forEach((s, k) => {
     const at = joint.steps.length > 1 ? `Step ${k + 1}` : joint.doubler ? "Doubler" : "Overlap";
@@ -100,10 +104,11 @@ export function valueRows(joint: JointTable): ValueRow[] {
     add(`${at}: modulus of ${name.load_in} there`, s.load_in_modulus, unit.modulus); add(`${at}: modulus of ${name.load_out} there`, s.load_out_modulus, unit.modulus);
   });
   joint.adhesives.forEach((a, k) => {
-    const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive"));
+    const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive")), from = rows.length;
     add(`${who}: shear modulus`, a.shear_modulus, unit.stress); add(`${who}: thickness`, a.thickness, unit.length);
     add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain); add(`${who}: peel strength`, a.peel_strength, unit.stress); add(`${who}: modulus in tension`, a.tensile_modulus, unit.stress);
     add(`${who}: shear strain its load is asked at`, a.design_strain); if (typeof a.design_share === "number") rows.push({ is: `${who}: share of its plastic strain its load is asked at`, value: `${shown(100 * a.design_share, 6)} %` });
+    unsaid(who, a.name, from);
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);
   joint.held?.forEach((h) => { add("Load along the joint, held", h.load, unit.load); add("Shear load, held", h.shear, unit.load); add("Load along the joint, held at a share of its elastic limit", h.load_share); add("Shear load, held at a share of its elastic limit", h.shear_share); });

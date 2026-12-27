@@ -786,8 +786,16 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 
 **Every value of each joint is listed** under the answer of joints side by side and of a bond chosen among materials (`lib/joint-each.ts`): those that differ in a column a joint, then those the same in all. The list is written from the joints the solver was given, never from the message, so it also shows what no reading of the words can catch.
 
+**An answer on one joint lists its values too**, open, on every card that tells a load or a stress: the answer, a comparison, a design, what would help, the 3D check, and the plan's card beside the model. One joint worked where the message named two is then seen for what it is: "What load does it fail at in brass?", missed by the reading, stands over a list that says 400 MPa.
+
+- A card with no answer card beside it lists the joint its own plan left, kept with the plan as it was approved (`KindFlow.own`), and names its method from that joint. It used to drop the list once another joint was on the page, and its load then stood alone.
+- On the plan's card the list stands under the answers and not inside Details.
+- A part or an adhesive the plan gave no name has the line "material: not named" over its values. The list does not guess the material from the message, and nothing new is asked of the engine or the API.
+
 **Limits of the second joint's rule, which the list shows.** A third joint planned with the second one's values, all of them written in the message, is worked with them. One value stated for two materials named together ("one brass plate and one titanium plate, modulus 110 GPa") goes to both. An adhesive named late, where the first has no name, is taken as the first joint's own. "Strap B, steel." with no verb and no colon is not heard. A name of a firm, a person or a program may cost a needless question where it stands as a material would.
 
-**Evidence of both.** `api/tests/test_joint_second.py`: 62 cases with plans written by hand, most of them wordings on one made-up lap. The rule was built with most of them, so they are no proof on unseen wordings. `tests/browser/joint-answer.spec.ts` for the list. No check with a live model yet.
+**Limits of the list.** It names a part as the plan did: "inner plate" or "straps" says which part, not of which material, and only the values show whose they are. A load told as a multiple in the message that states the joint ("fifteen times the load", "a much higher load", "goes up by half") is not asked about, nor are most such loads in a later message: the answer is for the load stated, which its heading or its list names.
+
+**Evidence of both.** `api/tests/test_joint_second.py`: 62 cases with plans written by hand, most of them wordings on one made-up lap. The rule was built with most of them, so they are no proof on unseen wordings. `tests/joint-each.test.ts` and `tests/browser/joint-answer.spec.ts` for the list. No check with a live model yet.
 
 **How we will know it was wrong.** Engineers are asked for strengths after a change that was no new material, or a joint answers with a strength that was another material's.

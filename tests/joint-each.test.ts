@@ -59,6 +59,19 @@ test("a single and a double lap side by side keep one name for each part, and mo
   assert.deepEqual(four[0].rows, [["Joint 1", "60 mm"], ["Joint 2", "70 mm"], ["Joint 3", "80 mm"], ["Joint 4", "90 mm"]]);
 });
 
+test("a part or an adhesive nobody named says so over its values, in one joint and beside others", () => {
+  const bare = (change: (j: JointTable) => void = () => {}) => lap((j) => { delete j.adherends.load_in.name; change(j); });
+  const [one] = of([bare()]), at = one.rows.findIndex((r) => r[0] === "The part the load comes in through: material");
+  assert.deepEqual(one.rows.slice(at, at + 3), [["The part the load comes in through: material", "not named"], ["The part the load comes in through: modulus", "200,000 MPa"], ["The part the load comes in through: strength in tension", "400 MPa"]]);
+  assert.deepEqual(row([one], "Adhesive: material"), ["Adhesive: material", "not named"]);
+  assert.equal(row([one], "Steel strap: material"), undefined);
+  assert.deepEqual(row(of([bare(), lap()]), "The part the load comes in through")?.slice(1), ["not named", "steel plate"]);
+  assert.deepEqual(row(of([bare(), bare((j) => { j.middle = "load_in"; })]), "The part the load comes in through: material")?.slice(1), ["not named"]);
+  const glued = of([lap(), lap((j) => { j.adhesives[0].name = "FM 300"; j.adhesives.push({ name: "EA 9309", shear_modulus: 700, thickness: 0.2, shear_strength: 25 } as JointTable["adhesives"][number]); })]);
+  assert.deepEqual(row(glued, "Adhesive 1")?.slice(1), ["not named", "FM 300"]);
+  assert.deepEqual(row(glued, "Adhesive 2")?.slice(1), ["–", "EA 9309"]); // no second adhesive there
+});
+
 test("the joints are those of the answer: a refused one has no values, and an answer kept from before has none to show", () => {
   const each = eachCase(FOUND.cases);
   assert.deepEqual(each.map((one) => one.name), ["Joint P", "Joint Q"]);

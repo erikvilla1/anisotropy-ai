@@ -3,7 +3,7 @@
  * however the message was worded. Every number is the engineer's or the engine's. */
 import { cap } from "./compare-view";
 import type { JointTable } from "./joint";
-import { valueRows } from "./joint-card";
+import { NOT_NAMED, valueRows } from "./joint-card";
 import { caseName, type CasesTable, type JointCase } from "./joint-cases";
 
 export type EachJoint = { name: string; joint: JointTable };
@@ -15,11 +15,12 @@ const alike = (all: string[]): boolean => new Set(all.map((one) => one.toLowerCa
 /** The joints under one name for each part, so that a value of it stands on one row, and what each joint calls the part where that is not one name. */
 function underOneName(joints: JointTable[]): { joints: JointTable[]; named: { is: string; values: string[] }[] } {
   const named: { is: string; values: string[] }[] = [], kinds = alike(joints.map((j) => `${j.middle ?? ""}/${j.doubler ? 1 : 0}`));
-  const called = (read: (j: JointTable) => string | null | undefined, place: string, twin: (j: JointTable) => boolean): string | null => {
-    const names = joints.map((j) => plain(read(j)));
+  const called = (read: (j: JointTable) => string | null | undefined, place: string, twin: (j: JointTable) => boolean, has: (j: JointTable) => boolean = () => true): string | null => {
+    const names = joints.map((j) => plain(read(j))), values = joints.map((j, k) => names[k] || (has(j) ? NOT_NAMED : "–"));
+    if (alike(names) && !names[0] && !kinds) named.push({ is: `${cap(place)}: material`, values });
     if (alike(names) && !joints.some(twin)) return names[0] || (kinds ? null : place);
     if (alike(names) && names[0]) return `${names[0]}, ${place}`; // two parts of one name are told apart
-    named.push({ is: cap(place), values: names.map((name) => name || "–") });
+    named.push({ is: cap(place), values });
     return place;
   };
   const side = { load_in: null, load_out: null } as Record<keyof typeof SIDES, string | null>;
@@ -27,7 +28,7 @@ function underOneName(joints: JointTable[]): { joints: JointTable[]; named: { is
     side[which] = called((j) => j.adherends[which].name, SIDES[which], (j) => plain(j.adherends.load_in.name) !== "" && alike([plain(j.adherends.load_in.name), plain(j.adherends.load_out.name)]));
   const most = Math.max(...joints.map((j) => j.adhesives.length));
   const glue = Array.from({ length: most }, (_, k) => called((j) => j.adhesives[k]?.name, most > 1 ? `adhesive ${k + 1}` : "the adhesive",
-    (j) => j.adhesives.some((a, n) => n !== k && plain(a.name) !== "" && alike([plain(a.name), plain(j.adhesives[k]?.name)]))));
+    (j) => j.adhesives.some((a, n) => n !== k && plain(a.name) !== "" && alike([plain(a.name), plain(j.adhesives[k]?.name)])), (j) => !!j.adhesives[k]));
   return { named, joints: joints.map((j) => ({ ...j, adherends: { load_in: { ...j.adherends.load_in, name: side.load_in ?? undefined }, load_out: { ...j.adherends.load_out, name: side.load_out ?? undefined } },
     adhesives: j.adhesives.map((a, k) => ({ ...a, name: glue[k] ?? undefined })) })) as JointTable[] };
 }

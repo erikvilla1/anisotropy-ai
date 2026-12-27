@@ -127,6 +127,9 @@ export type KindFlow = {
   /** what a joint's answers were worked with, kept with them, and the joint before the plan changed it (ADR-0184 amendment 31) */
   worked?: JointWorked | null;
   before?: JointTable | null;
+  /** the joint a joint's plan left and the engine's report on it, as the approval gave them: what a card with no answer beside it lists, whatever
+   * joint the page holds since (ADR-0184 amendment 49) */
+  own?: Pick<JointWorked, "joint" | "report"> | null;
   /** the same of a repair's answers (ADR-0136 amendment 10), with the hand calculation of the repair before, for what a change did */
   repairWorked?: RepairWorked | null;
   repairBefore?: { repair: RepairDescription; report: RepairReport | null } | null;

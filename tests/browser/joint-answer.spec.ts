@@ -188,6 +188,23 @@ test("beside the model the same sentence still waits for Approve", async ({ page
   expect(sent.approved).toEqual([]);
   await card.getByTestId("plan-approve").click();
   await expect(card.getByTestId("plan-answer-heading")).toContainText(peakOf(TALK.stated));
+  await expect(card.getByTestId("joint-plan-values")).toBeVisible(); // under the answer, with nothing pressed
+  await expect(card.getByTestId("joint-plan-values")).toContainText("0.2 mm");
+  await expect(card.getByLabel("Values used")).toHaveCount(1);
+});
+
+test("beside the model a comparison and joints side by side list their values under the answer too, with nothing pressed (ADR-0184 amendment 49)", async ({ page }) => {
+  await play(page, [TALK.compared, SIDE.cases]);
+  await page.route("**/v1/workspace/assistant", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ proposes: true, provider: "anthropic", model: "claude-stand-in" }) }));
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-example")).toBeVisible();
+  const card = page.getByTestId("joint-chat").getByTestId("plan-card").last();
+  await say(page, TALK.compared.plan.ask);
+  await card.getByTestId("plan-approve").click();
+  await expect(card.getByLabel("Your joint's values, before the ones tried here")).toBeVisible();
+  await say(page, SIDE.cases.plan.ask);
+  await card.getByTestId("plan-approve").click();
+  await expect(card.getByRole("table").filter({ hasText: "Values each joint was worked with" })).toBeVisible();
 });
 
 test("on a phone the answer fits the screen and its figures stack", async ({ page }) => {
@@ -504,18 +521,22 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   expect(errors).toEqual([]);
 });
 
-test("what would help keeps to its own joint's values, called the joint's own, and drops them once another joint is on the page (ADR-0184 amendment 54)", async ({ page }) => {
-  const { improve } = JSON.parse(readFileSync("tests/fixtures/planner/joint-design.json", "utf-8")), alone = structuredClone(improve);
-  for (const plan of [alone.plan, alone.approved.plan]) plan.steps = plan.steps.filter((s: { tool: string }) => s.tool !== "answer"); // no answer card beside it
-  await play(page, [alone, DOUBLE.stated]);
-  await open(page);
-  await say(page, improve.plan.ask);
-  const card = page.getByTestId("improve-card"), values = card.getByTestId("improve-card-values");
-  await expect(values).toBeVisible();
-  await expect(card.getByLabel("Your joint's values, before the ones tried here")).toBeVisible();
-  await say(page, "Now a double lap instead, both straps of steel.");
-  await expect(page.getByTestId("joint-card-taken")).toBeVisible();
-  await expect(card).toBeVisible();
-  await expect(values).toHaveCount(0); // never the new joint's values under the old answer
-  await expect(card.getByTestId("improve-card-taken")).toHaveCount(0);
-});
+for (const [tool, testId, told] of [["improve", "improve-card", "values"], ["design", "joint-design", "tables"], ["design", "joint-design", "values"]] as const) {
+  test(`the ${tool} card with its ${told}, with no answer card beside it, keeps its own joint's values once another joint is on the page (ADR-0184 amendment 49)`, async ({ page }) => {
+    const alone = JSON.parse(readFileSync("tests/fixtures/planner/joint-design.json", "utf-8"))[tool];
+    for (const plan of [alone.plan, alone.approved.plan]) plan.steps = plan.steps.filter((s: { tool: string }) => s.tool !== "answer"); // no answer card beside it
+    if (tool === "design" && told === "values") for (const step of alone.approved.plan.steps) delete step.change?.found?.each; // a design that names no joint for each option
+    await play(page, [alone, DOUBLE.stated]);
+    await open(page);
+    await say(page, alone.plan.ask);
+    const card = page.getByTestId(testId);
+    if (told === "values") await expect(card.getByTestId(`${testId}-values`)).toBeVisible(); // open, with nothing pressed
+    else await expect(card.getByRole("table").filter({ hasText: "strength in tension" }).first()).toBeVisible();
+    if (tool === "improve") await expect(card.getByLabel("Your joint's values, before the ones tried here")).toBeVisible();
+    const before = space(await card.innerText());
+    await say(page, "Now a double lap instead, both straps of steel.");
+    await expect(page.getByTestId("joint-card-taken")).toBeVisible();
+    expect(space(await card.innerText())).toBe(before); // its own values and method still, none of the new joint's
+    await expect(card.getByTestId(`${testId}-taken`)).toHaveCount(0);
+  });
+}

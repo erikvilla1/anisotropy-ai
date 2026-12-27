@@ -12,6 +12,10 @@ import { Figured } from "./answer-steps";
 export type CardAnswer = { lead: string; second: string | null; rest: string[] };
 export type CardFold = { title: string; body: ReactNode; testId?: string };
 
+/** The values an answer was worked with, by name and never folded; nothing where another card of the reply lists them. */
+export const ValuesShown = ({ used, testId }: { used: ValuesUsed; testId: string }) => (used.values.length
+  ? <section className="ac-used" aria-label={usedTitle(used)}><p>{usedTitle(used)}</p><dl className="ac-values" data-testid={`${testId}-values`}>{used.values.map((r, n) => <div key={n}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl></section> : null);
+
 export function AnswerCard({ answers, method, figures, folds, old, actions, used, testId = "answer-card" }: {
   /** one for each thing asked, in the order asked; the first leads */
   answers: CardAnswer[];
@@ -36,7 +40,7 @@ export function AnswerCard({ answers, method, figures, folds, old, actions, used
           {a.rest.length > 4 ? <ul>{a.rest.map((line, n) => <li key={n}>{keepUnits(line)}</li>)}</ul> : a.rest.map((line, n) => <p key={n} className="ac-rest">{keepUnits(line)}</p>)}
         </div>
       ))}
-      {used?.values.length ? <section className="ac-used" aria-label={usedTitle(used)}><p>{usedTitle(used)}</p><dl className="ac-values" data-testid={`${testId}-values`}>{used.values.map((r, n) => <div key={n}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl></section> : null}
+      {used ? <ValuesShown used={used} testId={testId} /> : null}
       <p className="ac-method">{method}</p>
       {figures ? <div className="ac-figs">{figures}</div> : null}
       {folds.map((f) => (
