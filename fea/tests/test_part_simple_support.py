@@ -569,8 +569,8 @@ def test_a_couple_that_reaches_the_part_short_at_a_held_node_fails_the_moment_ba
 @needs_ccx
 def test_the_couple_a_support_puts_on_the_node_where_two_walls_meet_is_no_load_gone_astray(tmp_path):
     """ADR-0169 amendment 25: an angle section of 6 mm walls, clamped at one end and simply supported at the other, cut on a slant,
-    pressed on one wall. CalculiX holds each wall's own faces at the node where both meet, so the support turns it about the one direction
-    left free there: 5e-4 of the moments added up, where no load put a couple on, and the answer is right."""
+    pressed on one wall. At the node both walls share CalculiX reads the turnings along the part's axes, not the node's own, so the support
+    puts a couple about the one direction left free: 5e-4 of the moments added up, where no load put a couple on and none is lost."""
     long, slant, wide, high = 120.0, 12.0, 50.0, 40.0
 
     def build(occ):

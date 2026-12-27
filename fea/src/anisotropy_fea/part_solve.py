@@ -4389,8 +4389,8 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         # less the loads put straight onto them, which never pass through the elements
         couples = np.array([expanded[n][1] - applied_couples[n] for n in mine])
         stray += sum(along_free(holds[n], force) for n, force in zip(mine, reaction, strict=True) if n not in joined)
-        # a couple only where a load put one on: where two walls meet, CalculiX holds each wall's own faces, so the support itself turns
-        # the node about the direction left free (5e-4 of the moments on a thick angle section), and no load is lost there
+        # a couple only where a load put one on: at a node two walls share, CalculiX reads the turnings along the part's axes even where
+        # the node has its own, so the support puts a couple about the direction left free (5e-4 of the moments on a thick angle section)
         stray_turn += sum(along_free(holds[n], couple, turns=True) for n, couple in zip(mine, couples, strict=True)
                           if n not in joined and applied_couples[n].any())
         printed_sum = printed_sum + sum(rf[n] - applied.nodal[n] for n in mine)
