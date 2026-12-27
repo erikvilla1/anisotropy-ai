@@ -7,6 +7,7 @@ import { answersGiven, kindReports, kindViews, readyToAnswer, refusalLines, repa
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, pliesProgress, pliesWords, sliceWords, type RepairPliesJob } from "@/lib/repair";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { planCount } from "@/lib/plan-steps";
+import { statedFactors, type FactorSaid } from "@/lib/repair-safety";
 import { beforeSaid, isCard, questionAnswered, repairWorked, type RepairCardAnswer } from "@/lib/repair-card";
 import { formOf } from "@/lib/joint-card";
 import type { RepairSaid, RepairTopic } from "@/lib/repair-chat";
@@ -19,6 +20,7 @@ import { showModel } from "@/lib/work-view";
 import { AnswerCard } from "./answer-card";
 import { heldOf, useRepair } from "./repair-context";
 import { RepairAnswerCard, SliceCard } from "./repair-answer-card";
+import { RunNote, withFactorWorked } from "./repair-run-factor";
 import { Sweep } from "./repair-sweep";
 import { Doing, explained, NotAnswered, OldAnswer } from "./talk-parts";
 
@@ -30,23 +32,27 @@ const ENDS = new Set([...RUNS, "use_pick", "answer"]);
 type OnFlow = (update: (flow: KindFlow) => KindFlow) => void;
 const answered = (onFlow: OnFlow, n: number, given: PlanAnswer, more: Partial<KindFlow> = {}) => onFlow((f) => ({ ...f, ...more, answers: { ...f.answers, [n]: given } }));
 const CHANGED: PlanAnswer = { state: "failed", heading: "The repair changed before this was answered", more: [], note: null };
-const asAnswer = (a: RepairCardAnswer): PlanAnswer => ({ state: "done", heading: a.heading, more: a.lines, note: null, question: a.question, asks: a.asks, form: a.form });
+const asAnswer = (a: RepairCardAnswer): PlanAnswer => ({ state: "done", heading: a.heading, more: a.lines, note: null, question: a.question, asks: a.asks, form: a.form, ...(a.counted ? { counted: true } : {}) });
 /** What could not be answered, named: a result the page has not worked says what it needs, and any other question is said not to be worked here. */
-const gap = (said: RepairSaid): PlanAnswer => ({ state: "failed", ...(said.kind === "none" ? { heading: said.heading, more: said.lines } : { heading: "That question is not worked for a repair yet", more: [] }), note: null });
+const gap = (said: RepairSaid, question = ""): PlanAnswer => ({ state: "failed", ...(said.kind === "ask" && question ? { question } : {}), ...(said.kind === "none" || said.kind === "ask" || said.kind === "other-case" ? { heading: said.heading, more: said.lines } : { heading: "That question is not worked for a repair yet", more: [] }), note: null });
 
 /** Carries an approved plan on the page, and gives its steps as they stand. A plies' run (amendment 8) takes minutes, so the page starts it
  * as its own job once every step before it is done on the repair the plan left, follows it as the page follows its own, and reports it as
  * it starts and ends. Each answer step is answered as the repair's chat would, and reported. In the conversation (`talk`) each answer
  * keeps what it was worked with, and a repair stated or changed with nothing asked is answered for every part of the question before it (`last`), or
- * whole (ADR-0136 amendment 10). */
-function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = [], onRun, onEnded }: { talk?: boolean; last?: RepairCardAnswer[]; onRun?: () => void; onEnded?: () => void }): StepView[] {
+ * whole (ADR-0136 amendment 10). `said` is every message the person sent up to the plan: a factor of safety stated in them is counted
+ * (amendment 14). */
+function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { said, talk = false, last = [], onRun, onEnded }: { said: readonly string[]; talk?: boolean; last?: RepairCardAnswer[]; onRun?: () => void; onEnded?: () => void }): StepView[] {
   const ctx = useRepair();
   const { apiBaseUrl } = ctx;
   const { plan, stage } = flow;
+  const messages = useRef(said);
+  messages.current = said;
   const hasPlies = plan.steps.some((s) => s.tool === "plies");
-  const views = useMemo(() => kindViews(plan, { approved: stage === "approved", check: null, answers: flow.answers,
+  const words = said.join("\n"); // by the messages' words: the list is made anew each time
+  const views = useMemo(() => kindViews(plan, { approved: stage === "approved", check: null, answers: flow.answers, factor: statedFactors("", words ? words.split("\n") : []),
     ...(hasPlies ? { plies: flow.plies ?? null, pliesProblem: flow.pliesProblem ?? null } : {}) }),
-  [plan, stage, flow.answers, hasPlies, flow.plies, flow.pliesProblem]);
+  [plan, stage, flow.answers, hasPlies, flow.plies, flow.pliesProblem, words]);
 
   // each answer, once every step before it is done and the page has worked by hand the repair the plan left
   const asking = useRef(new Set<number>());
@@ -78,14 +84,18 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = []
   useEffect(() => {
     if (stage !== "approved") return;
     // stated or changed in the conversation with nothing asked: answered for the question before it, or whole
-    if (talk && plan.steps.every((s) => !ENDS.has(s.tool)) && !flow.answers[0]) {
+    if (talk && plan.steps.every((s) => !ENDS.has(s.tool)) && !flow.answers[0] && !asking.current.has(0)) {
       if (!leftNow) { answered(onFlow, 0, CHANGED); return; }
       if (!ready || views.some((v) => v.state === "failed")) return;
       const held = heldOf(ctx), before = last.filter((a) => !["carries", "bond"].includes(a.asks));
-      const found = (before.length ? before : [null]).map((again) => questionAnswered(again?.question ?? "", again && again.form !== "explanation" ? again.form : "number", held).found);
-      const lead = found.find(isCard), was = flow.repairBefore && lead ? beforeSaid(flow.repairBefore.report, ctx.answer!.report, lead.asks) : null;
-      const [first, ...also] = saidOnce(found.map((f) => (isCard(f) ? asAnswer(f === lead && was ? { ...f, lines: [...f.lines, was] } : f) : gap(f))), (a) => a.heading);
-      answered(onFlow, 0, also.length ? { ...first, also } : first, { repairWorked: repairWorked(ctx.answer!, held.slice) });
+      const asked: (RepairCardAnswer | null)[] = before.length ? before : [null], now = ctx.answer!, messagesNow = messages.current;
+      asking.current.add(0);
+      withFactorWorked(apiBaseUrl, held, asked.map((again) => again?.question ?? ""), messagesNow, (counted) => {
+        const found = asked.map((again, k) => questionAnswered(again?.question ?? "", again && again.form !== "explanation" ? again.form : "number", counted[k], messagesNow, "again").found);
+        const lead = found.find(isCard), was = flow.repairBefore && lead ? beforeSaid(flow.repairBefore.report, now.report, lead.asks, lead.counted) : null;
+        const [first, ...also] = saidOnce(found.map((f, k) => (isCard(f) ? asAnswer(f === lead && was ? { ...f, lines: [...f.lines, was] } : f) : gap(f, asked[k]?.question))), (a) => a.heading);
+        answered(onFlow, 0, also.length ? { ...first, also } : first, { repairWorked: repairWorked(now, held.slice) });
+      });
       return;
     }
     for (const step of plan.steps) {
@@ -97,22 +107,23 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = []
       }
       if (!ready) continue;
       asking.current.add(step.n);
-      const question = step.question ?? plan.ask;
-      if (talk) {
-        const held = heldOf(ctx), { found, explains } = questionAnswered(question, formOf(step.change?.form), held), kept = { repairWorked: repairWorked(ctx.answer!, held.slice) };
-        if (isCard(found) && !explains) { answered(onFlow, step.n, asAnswer(found), kept); continue; }
-        if (!isCard(found) && !explains) { answered(onFlow, step.n, gap(found)); continue; }
+      const question = step.question ?? plan.ask, changed = plan.steps.some((s) => s.n < step.n && !RUNS.has(s.tool) && s.tool !== "answer"), now = ctx.answer!, messagesNow = messages.current;
+      const held = heldOf(ctx), kept = { repairWorked: repairWorked(now, held.slice) };
+      withFactorWorked(apiBaseUrl, held, [question], messagesNow, ([counted]) => {
+        if (talk) {
+          const { found, explains } = questionAnswered(question, formOf(step.change?.form), counted, messagesNow, changed ? "changed" : true);
+          if (isCard(found) && !explains) { answered(onFlow, step.n, asAnswer(found), kept); return; }
+          if (!isCard(found) && !explains) { answered(onFlow, step.n, gap(found, question)); return; }
+          answered(onFlow, step.n, { state: "running", heading: null, more: [], note: null });
+          void explained(apiBaseUrl, question).then((prose) => answered(onFlow, step.n, isCard(found) ? { ...asAnswer(found), prose }
+            : prose ? { state: "done", heading: null, more: [], note: null, prose, question } : { state: "failed", heading: "Our pages do not cover that yet", more: [], note: null }, kept));
+          return;
+        }
+        const { kind, ...answer } = repairPlanAnswer(question, counted, messagesNow, changed);
+        if (kind !== "reference" || !apiBaseUrl) { answered(onFlow, step.n, kind === "ask" ? { ...answer, question } : answer); return; }
         answered(onFlow, step.n, { state: "running", heading: null, more: [], note: null });
-        void explained(apiBaseUrl, question).then((prose) => answered(onFlow, step.n, isCard(found) ? { ...asAnswer(found), prose }
-          : prose ? { state: "done", heading: null, more: [], note: null, prose, question } : { state: "failed", heading: "Our pages do not cover that yet", more: [], note: null }, kept));
-        continue;
-      }
-      const found = repairPlanAnswer(question, heldOf(ctx));
-      const { kind, ...answer } = found;
-      if (kind !== "reference" || !apiBaseUrl) { onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: answer } })); continue; }
-      onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "running", heading: null, more: [], note: null } } }));
-      repairReferences(apiBaseUrl, question).catch(() => [])
-        .then((sections) => onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: withSection(answer, kind, sections) } })));
+        repairReferences(apiBaseUrl, question).catch(() => []).then((sections) => answered(onFlow, step.n, withSection(answer, kind, sections)));
+      });
     }
   }, [stage, plan, views, flow.answers, flow.left, flow.repairBefore, leftNow, ready, ctx, apiBaseUrl, onFlow, talk, last]);
 
@@ -158,14 +169,16 @@ type CardActions = { onApprove: () => void; onEdit: () => void; onPlanAgain: () 
 /** A repair's plan (ADR-0144, step 5), on the coupon's card: its steps under their roles, Approve and Edit. The approval carries the
  * changes, the sweep, its pick, the solve and the bond inside the request, so the card says what runs and counts the seconds; then the
  * repair it leaves becomes the page's, the sweep is shown with its pick, the solved slice with what it says of the pick, and the bond. */
-export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun, stage: inStage }: CardActions & {
+export function RepairPlanCard({ flow, said, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun, stage: inStage }: CardActions & {
   flow: KindFlow;
+  /** every message the person sent up to the plan */
+  said: readonly string[];
   onFlow: OnFlow;
   /** the plan is a stage's (ADR-0191 amendment 10): its steps under their agents' names, one approval for the stage, and a word to the
    * stage card once every step has ended and been reported, so the request can go on */
   stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
-  const views = useRepairPlan(flow, onFlow, { onRun, onEnded: inStage?.onEnded });
+  const views = useRepairPlan(flow, onFlow, { said, onRun, onEnded: inStage?.onEnded });
   const { plan, stage } = flow;
   const runs = useMemo(() => repairRuns(plan, flow.runs), [plan, flow.runs]);
   const reasons = refusalLines(plan.reason);
@@ -175,7 +188,7 @@ export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, o
       agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
       waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
       onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain} onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
-      {stage === "approved" ? <RepairPlanRuns runs={runs} plies={flow.plies ?? null} /> : null}
+      {stage === "approved" ? <RepairPlanRuns runs={runs} plies={flow.plies ?? null} factor={statedFactors("", said)} left={flow.left} /> : null}
       {plan.steps.filter((s) => s.tool === "answer").map((s) => {
         const answer = flow.answers[s.n];
         return answer && answer.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={answer} /> : null;
@@ -186,9 +199,9 @@ export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, o
 
 /** A repair's plan in its conversation (ADR-0136 amendment 10): what is being done, then the answer itself. A question back is only asked,
  * and what was read of the message is under it. What could not be planned is shown on the plan's card, with its ways on. */
-export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...card }: CardActions & { flow: KindFlow; last: RepairCardAnswer[]; onFlow: OnFlow; onUndo: () => void; onAgain: (answers: RepairCardAnswer[]) => void }) {
-  const views = useRepairPlan(flow, onFlow, { talk: true, last, onRun });
-  const { repair, working, stale, answer, problem } = useRepair();
+export function RepairTalkCard({ flow, said, last, onFlow, onUndo, onAgain, onRun, ...card }: CardActions & { flow: KindFlow; /** every message the person sent up to the plan */ said: readonly string[]; last: RepairCardAnswer[]; onFlow: OnFlow; onUndo: () => void; onAgain: (answers: RepairCardAnswer[]) => void }) {
+  const views = useRepairPlan(flow, onFlow, { said, talk: true, last, onRun });
+  const ctx = useRepair(), { repair, working, stale, answer, problem } = ctx, factor = statedFactors("", said);
   const { plan, stage } = flow, reasons = refusalLines(plan.reason);
   const runs = useMemo(() => repairRuns(plan, flow.runs), [plan, flow.runs]);
   if (plan.state === "question") {
@@ -212,14 +225,14 @@ export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...
   const failed = views.filter((v) => v.state === "failed" && v.tool !== "answer"), stopped = views.filter((v) => v.state === "skipped" && v.tool === "answer").length;
   const waits = given.some((a) => a.state === "running") || given.length < Math.max(steps.length - stopped, plan.steps.every((s) => !ENDS.has(s.tool)) && !failed.length ? 1 : 0);
   const right = given.filter((a) => a.state === "done"), wrong = given.filter((a) => a.state === "failed");
-  const answers = right.filter((a) => a.asks).map((a): RepairCardAnswer => ({ heading: a.heading ?? "", lines: a.more, asks: a.asks as RepairTopic, form: formOf(a.form), question: a.question ?? plan.ask }));
+  const answers = right.filter((a) => a.asks).map((a): RepairCardAnswer => ({ heading: a.heading ?? "", lines: a.more, asks: a.asks as RepairTopic, form: formOf(a.form), question: a.question ?? plan.ask, ...(a.counted ? { counted: true } : {}) }));
   const worked = flow.repairWorked ?? null, old = !!worked && !sameRepair(worked.repair, repair), before = flow.repairBefore?.repair ?? null;
   const undo = described && !old && before && !repairEmpty(before) && JSON.stringify(before) !== flow.left;
   const lines = plan.steps.filter((s) => !ENDS.has(s.tool)).map((s) => s.line), plies = flow.plies ?? null;
   const gaps: { heading: string; more: string[] }[] = [...wrong.map((a) => ({ heading: a.heading ?? "", more: a.more })), ...failed.map((v) => ({ heading: v.line, more: v.note ? [v.note] : [] }))];
   return (
     <>
-      {runs.sweep ? <div className="plan-run" data-testid="plan-run-sweep"><Sweep sweep={runs.sweep} /></div> : null}
+      {runs.sweep ? <div className="plan-run" data-testid="plan-run-sweep"><Sweep sweep={runs.sweep} factor={factor} /></div> : null}
       {waits && problem && !working && (stale || !answer) ? <p className="chat-problem" role="alert" data-testid="repair-not-worked">{problem}</p>
         : waits ? <Doing what="repair" done={read} now={given.some((a) => a.state === "running") && !working ? "Finding why" : "Working it by hand"} /> : (
         <>
@@ -229,8 +242,8 @@ export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...
           {gaps.map((g, k): ReactNode => <div key={k} className="ac-gap" data-testid="repair-gap"><p><strong>{keepUnits(g.heading)}</strong></p>{g.more.map((line) => <p key={line}>{keepUnits(line)}</p>)}</div>)}
         </>
       )}
-      {runs.solve ? <SliceCard solve={runs.solve} check={runs.check} worked={worked ?? (answer && !stale ? repairWorked(answer) : null)} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} /> : null}
-      {runs.bond || plies?.state === "done" ? <RepairPlanRuns runs={{ ...runs, sweep: null, solve: null }} plies={plies} /> : null}
+      {runs.solve ? <SliceCard solve={runs.solve} factor={factor} held={stillLeft(ctx, flow.left) ? { ...heldOf(ctx), slice: runs.solve.report } : null} check={runs.check} worked={worked ?? (answer && !stale ? repairWorked(answer) : null)} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} /> : null}
+      {runs.bond || plies?.state === "done" ? <RepairPlanRuns runs={{ ...runs, sweep: null, solve: null }} plies={plies} factor={factor} left={flow.left} /> : null}
       {tools.has("plies") && plies && plies.state !== "done" && plies.state !== "stopped" && plies.state !== "refused" ? <Doing what="repair" done={[]} now={pliesProgress(plies)} /> : null}
       {waits ? null : <NotAnswered parts={plan.unread} />}
     </>
@@ -243,17 +256,21 @@ export function Explained({ prose, question }: { prose: NonNullable<PlanAnswer["
   return <AnswerCard testId="repair-explained" answers={[{ lead: question.replace(/^./, (c) => c.toUpperCase()), second: null, rest: [first, ...rest] }]} method={prose.from ?? "From our pages"} figures={null} folds={[]} />;
 }
 
+/** Whether the page still holds the repair a plan left, worked, so that what it holds beside the plan's runs is of the same repair. */
+const stillLeft = (ctx: ReturnType<typeof useRepair>, left: string | null): boolean => left !== null && JSON.stringify(ctx.repair) === left && !!ctx.answer && !ctx.stale && !ctx.working;
+
 /** What a repair plan's runs gave, each as the page shows its own: the sweep with its pick, the solved slice (after the pick, what it
  * says of the pick at the load the sweep named, which may be no), the bond followed until it lets go, and the repair carried until it
  * cannot hold the load once that run is done. */
-function RepairPlanRuns({ runs, plies }: { runs: RepairRuns; plies: RepairPliesJob | null }) {
+function RepairPlanRuns({ runs, plies, factor, left }: { runs: RepairRuns; plies: RepairPliesJob | null; factor?: FactorSaid; left: string | null }) {
+  const ctx = useRepair(), page = stillLeft(ctx, left) ? heldOf(ctx) : null;
   const { sweep, solve, check, bond } = runs;
   const slice = solve ? sliceWords(solve.report) : null;
   const followed = bond ? bondWords(bond.report) : null;
   const carried = plies?.state === "done" && plies.report ? pliesWords(plies.report) : null;
   return (
     <>
-      {sweep ? <div className="plan-run" data-testid="plan-run-sweep"><Sweep sweep={sweep} /></div> : null}
+      {sweep ? <div className="plan-run" data-testid="plan-run-sweep"><Sweep sweep={sweep} factor={factor} /></div> : null}
       {solve && slice ? (
         <div className="plan-run" data-testid="plan-run-solve">
           <h4>{slice.first ? slice.first.replace(/\.$/, "") : "The slice is solved"}</h4>
@@ -267,15 +284,15 @@ function RepairPlanRuns({ runs, plies }: { runs: RepairRuns; plies: RepairPliesJ
             <p>{slice.peel}</p>
             <p>{slice.ply}</p>
           </details>
-          <p className="chat-note">{NOT_THE_STRENGTH}</p>
+          <RunNote limit={NOT_THE_STRENGTH} factor={factor} held={page && { ...page, slice: solve.report }} heading={slice.first} lines={[solve.headline, ...(check?.words ?? []), slice.shear, slice.peel, slice.ply]} />
         </div>
       ) : null}
       {bond && followed ? (
         <div className="plan-run" data-testid="plan-run-bond">
           <h4>{followed.headline}</h4>
           <p>{followed.softens}</p>
-          {followed.extent ? <p>{followed.extent}</p> : <p>{followed.short}</p>}
-          {bond.report.let_go ? <p className="chat-note">{LET_GO_IS_NOT_THE_STRENGTH}</p> : null}
+          {followed.extent ? <p>{followed.extent}</p> : null}
+          <RunNote limit={bond.report.let_go ? LET_GO_IS_NOT_THE_STRENGTH : followed.short} factor={factor} held={page && { ...page, bond: bond.report }} heading={followed.headline} lines={[followed.softens]} />
         </div>
       ) : null}
       {carried ? (
@@ -289,7 +306,7 @@ function RepairPlanRuns({ runs, plies }: { runs: RepairRuns; plies: RepairPliesJ
             {carried.gives ? <p>{carried.gives}</p> : null}
             <p>{carried.mesh}</p>
           </details>
-          <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
+          <RunNote limit={CARRIES_IS_NOT_THE_STRENGTH} factor={factor} held={page && { ...page, plies: plies!.report }} heading={carried.headline} lines={[carried.range, carried.bracket, carried.softens]} />
         </div>
       ) : null}
     </>

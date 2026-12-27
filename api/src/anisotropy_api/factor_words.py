@@ -34,7 +34,7 @@ _JOIN = rf"(?:[\s-]+and[\s-]+(?={_PART}|{_GLYPH}|[0-9]+\s*/\s*[0-9]|a\s+(?:bit|f
 RUN = rf"{_ATOM}(?:{_JOIN}{_ATOM})*(?:\s*%|\s*per\s?cent\b|\s*[x×](?![a-z0-9])|\s*-?fold\b)?"
 
 # ---- what stands beside a number
-_UNIT = r"(?:k?n|mn|newtons?|lbf|lbs?|kips?|pounds?|kgf?|mm|cm|m|µm|um|in(?!\s+(?:the|an?|this|that|our|my|its|each|every|all|both|case)\b)|inch(?:es)?|ft|feet|mils?|[kmg]?pa|psi|ksi|pli|deg\w*|degrees?)(?![a-z])|[°º]"
+_UNIT = r"(?:k?n|mn|newtons?|lbf|lbs?|kips?|pounds?|kgf?|mm|cm|m|µm|um|in(?!\s+(?:the|an?|this|that|our|my|its|each|every|all|any|both|case|pure|tension|compression|bending|shear|torsion|service|use|operation|flight|total)\b)|inch(?:es)?|ft|feet|mils?|[kmg]?pa|psi|ksi|pli|deg\w*|degrees?)(?![a-z])|[°º]"
 _COUNTED = r"(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|cases?|repairs?|patch(?:es)?|elements?|sides?|stages?|cycles?|points?)\b"
 _AS_LOAD = r"(?:(?:of\s+)?(?:(?:the|this|that|its|our|my|applied|stated|design|limit|ultimate|proof|working|service|same|full)\s+)*(?:loads?|loading|force|pull|push|tension|limit|ultimate)\b|(?:as\s+much|that|this|it)\b)"
 _LABEL = r"\b(?:cases?|repairs?|pl(?:y|ies)|steps?|layers?|holes?|figures?|fig\.?|tables?|sections?|parts?|options?|versions?|items?|numbers?|no\.?|pages?|chapters?|examples?|problems?|days?|tests?|runs?|far|cfr|cs|ac|amendment|revision|rev|type|grade|class|zone|station|bay|wall|side|region|node|element|patch(?:es)?|laminates?|model|mesh)\s*#?\s*\Z|[#§]\s*\Z|[a-z_]-?\Z|[0-9]-\Z"
@@ -177,7 +177,10 @@ def readable(text: str) -> str:
 
 def factor_phrases(text: str) -> list[FactorPhrase]:
     """Every place a readable text names a factor or a margin with a number beside it. Only a factor of safety is given a value."""
-    runs, found, stops = runs_of(text), [], [s.start() + 1 for s in compiled(_SENTENCE_END).finditer(text)]
+    # "the factor of safety is the one we use" and "the usual one" state no 1
+    the_one = compiled(r"\bthe\s+(?:(?!(?:is|of|was|be|at|to|as|factors?|safety|margin)\b)[a-z-]+\s+){0,2}\Z")
+    runs = [r for r in runs_of(text) if not (r.text.lower() == "one" and the_one.search(text[max(0, r.start - 40):r.start]))]
+    found, stops = [], [s.start() + 1 for s in compiled(_SENTENCE_END).finditer(text)]
     for m in compiled(_ANY).finditer(text):
         begin, to = m.span()
         rest = text[to:to + _NEAR]

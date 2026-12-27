@@ -129,7 +129,7 @@ test("a part picked on the wing is the chat's subject: its own words, and a stre
 
 test("the founder's patch analysis is answered, not read as a change; commands and reports stay what they were", () => {
   for (const message of ["Give me the patch analysis", "give me the patch analysis", "patch analysis", "summarize the repair", "what are the results", "how does the repair look?", "give me an overview"]) {
-    assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "analysis" }, message);
+    assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "analysis", text: message }, message);
   }
   assert.deepEqual(readRepairAsk("run a progressive failure analysis"), { route: "repair-command", command: "bond" });
   assert.deepEqual(readRepairAsk("run a Hashin damage analysis"), { route: "repair-command", command: "plies" });
@@ -163,7 +163,7 @@ test("the patch analysis: the card's verdict, short, as the heading, the numbers
   assert.equal(followed.heading, "Elastic at 100 N/mm; first limit at 209 N/mm");
   assert.equal(followed.lines[0], "The bond starts to soften first, at 209 N/mm.");
   assert.ok(followed.lines.some((l) => l === "With the bond followed, it first softens at 209 N/mm and lets go at 1,321 N/mm in this model."));
-  assert.equal(followed.lines.at(-1), "None of these is the repair's strength: what the analysis leaves out is listed under the results.");
+  assert.deepEqual(followed.lines.slice(-2), ["None of these is the repair's strength: what the analysis leaves out is listed under the results.", "No factor of safety is applied."]);
   for (const said of [hand, solved, followed]) {
     assert.deepEqual(bannedIn([said.heading, ...said.lines, ...(said.steps ?? [])].join("\n")), []);
     assert.ok(said.heading.length <= 60, said.heading);

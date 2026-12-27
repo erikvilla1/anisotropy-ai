@@ -3,14 +3,18 @@
 /** A stepped repair's answer in its conversation (ADR-0136 amendment 10): the words, the repair cut through its middle, the shear along its
  * bond, and the values and the working folded under them. Drawn from what was kept with the answer, so it stays as it was given. */
 
+import { NO_FACTOR, type FactorSaid } from "@/lib/repair-safety";
+import type { RepairHeld } from "@/lib/repair-chat";
 import type { ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
-import { shown, statedGroups, unitText, valueAt, type RepairReport, type RepairViews, type SliceReport } from "@/lib/repair";
+import { shown, statedGroups, unitText, valueAt, type RepairDescription, type RepairReport, type RepairViews, type SliceReport } from "@/lib/repair";
 import { sliceWords } from "@/lib/repair";
-import { fromSlice, repairAssumptions, repairCardWords, repairFigures, repairMethod, repairWorkingTable, sliceLines, type RepairCardAnswer, type RepairFigure, type RepairWorked, type SliceLines } from "@/lib/repair-card";
+import { fromSlice, proseUnder, repairAssumptions, repairCardWords, repairFigures, repairMethod, repairWorkingTable, sliceLines, type RepairCardAnswer, type RepairFigure, type RepairWorked, type SliceLines } from "@/lib/repair-card";
 import type { PlanAnswer } from "@/lib/plan-kinds";
+import { repairSolvedFor } from "@/lib/repair-other-case";
 import { keepUnits } from "@/lib/number-format";
 import { AnswerCard } from "./answer-card";
+import { useRunFactor } from "./repair-run-factor";
 import { CardFigure, CardPlot, useWidth, type PlotSeries } from "./card-plot";
 
 const LAMINATE = "#6b7480", PATCH = "#a7aeb8", COVER = "#c9ced6", RESIN = "#8a7a5c", GLUE = "#d9a03f";
@@ -125,10 +129,10 @@ export function RepairAnswerCard({ worked, answers, prose, old, read, actions }:
     }
   };
   const said = answers.map((a) => repairCardWords(a, report, answers.length === 1));
-  if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
+  if (prose?.lines.length && said[0]) said[0] = proseUnder(said[0], prose);
   const table = repairWorkingTable(report), taken = repairAssumptions(worked);
   return (
-    <AnswerCard testId="repair-card" answers={said} method={repairMethod(answers[0]?.asks ?? "shear", worked)} figures={figures.map(draw)} old={old} actions={actions} folds={[
+    <AnswerCard testId="repair-card" answers={said} method={repairMethod(answers[0]?.asks ?? "shear", worked)} solvedFor={repairSolvedFor(worked.repair)} figures={figures.map(draw)} old={old} actions={actions} folds={[
       { title: "Values", testId: "repair-card-fold-values", body: <Values worked={worked} read={read} /> },
       ...(table ? [{ title: "Steps", testId: "repair-card-fold-steps", body: (
         <div className="ac-working">
@@ -145,12 +149,14 @@ export function RepairAnswerCard({ worked, answers, prose, old, read, actions }:
 
 /** The slice solved with finite elements, as an answer: what reaches its limit first, the shear and the peel along the bond beside the
  * hand calculation's shear. */
-export function SliceCard({ solve, worked, check, actions }: { solve: { report: SliceReport; headline: string }; worked: RepairWorked | null; check?: { words: string[]; holds: boolean | null; close?: boolean } | null; actions?: ReactNode }) {
+export function SliceCard({ solve, of, worked, check, actions, factor, held }: { /** the repair the slice was solved for */ of?: RepairDescription | null; /** the factor of safety stated up to it (ADR-0136 amendment 14) */ factor?: FactorSaid; /** what the page holds with this slice in it, null once its repair has changed */ held: RepairHeld | null; solve: { report: SliceReport; headline: string }; worked: RepairWorked | null; check?: { words: string[]; holds: boolean | null; close?: boolean } | null; actions?: ReactNode }) {
   const words = sliceWords(solve.report), stress = unitText(solve.report.units.stress);
+  const lead = (words.first || solve.headline).replace(/\.$/, ""), rest = [...(check?.words.length ? [words.shear] : []), words.peel, ...(solve.report.first_ply ? [words.ply] : [])].slice(0, 4);
+  const line = useRunFactor(factor, held, lead, [...rest, words.limit]);
   return (
-    <AnswerCard testId="repair-slice-card" answers={[{ lead: (words.first || solve.headline).replace(/\.$/, ""), second: check?.words.join(" ") || words.shear, rest: [...(check?.words.length ? [words.shear] : []), words.peel, ...(solve.report.first_ply ? [words.ply] : [])].slice(0, 4) }]}
-      method="Finite element slice along the load · linear elastic" actions={actions}
+    <AnswerCard testId="repair-slice-card" answers={[{ lead, second: check?.words.join(" ") || words.shear, rest: [...rest, line] }]}
+      method="Finite element slice along the load · linear elastic" solvedFor={of ? repairSolvedFor(of) : null} actions={actions}
       figures={worked ? <CardFigure title="Shear and peel in the bond" note={stress} wide><RepairBond worked={worked} slice={sliceLines(solve.report)} testId="repair-slice-plot" /></CardFigure> : null}
-      folds={[{ title: "What this is not", body: <p>{words.limit} It is one slice along the load through the middle of the repair, not the whole panel.</p> }]} />
+      folds={[{ title: "What this is not", body: <p>{words.limit.replace(` ${NO_FACTOR}`, "")} It is one slice along the load through the middle of the repair, not the whole panel.</p> }]} />
   );
 }

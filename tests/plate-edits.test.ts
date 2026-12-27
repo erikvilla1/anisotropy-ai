@@ -29,8 +29,8 @@ test("a hold is read by the words an engineer uses, and means what it means ever
     ["Please fix the left edge.", [{ region: "Edge-Left", dofs: [1, 2, 3] }]],
   ];
   for (const [text, supports] of cases) assert.deepEqual(sent(text)?.supports, supports, text);
-  assert.deepEqual(read("clamp the top edge")?.done, ["Edge-Top: fixed (encastre)"]);
-  assert.deepEqual(read("fix the left edge")?.done, ["Edge-Left: held along x, y, z (pinned)"]);
+  assert.deepEqual(read("clamp the top edge")?.done, ["Edge-Top: fixed (encastre), on the whole top edge (100 mm)"]);
+  assert.deepEqual(read("fix the left edge")?.done, ["Edge-Left: held along x, y, z (pinned), on the whole left edge (200 mm)"]);
   assert.equal(read("fix the left edge")?.tab, "conditions");
 });
 
@@ -54,7 +54,7 @@ test("a load is read with its unit, its direction and its sense", () => {
     ["100 lbf tension on the right edge", [{ region: "Edge-Right", dof: 1, total: 444.822161526 }]], // into the plate's own units
   ];
   for (const [text, loads] of cases) assert.deepEqual(sent(text)?.loads, loads, text);
-  assert.deepEqual(read("pull the right edge with 2 kN")?.done, ["Edge-Right: force of 2000 N along x (tension)"]);
+  assert.deepEqual(read("pull the right edge with 2 kN")?.done, ["Edge-Right: force of 2000 N along x (tension), on the whole right edge (200 mm)"]);
   assert.equal(read("pull the right edge with 2 kN")?.tab, "loads");
   const inches: StudioForm = { ...plate, units: "in-psi" };
   assert.deepEqual(sent("pull the right edge with 100 lbf", emptyPlate(), inches)?.loads, [{ region: "Edge-Right", dof: 1, total: 100 }]);

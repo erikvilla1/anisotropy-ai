@@ -9,7 +9,9 @@ import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type 
 import type { BoltedWorkedOut, BoltedReport, BoltedTable } from "./bolted";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
-import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
+import type { RepairChange, RepairChangePreview, RepairHeld, RepairSweep, RepairSweepAnswer } from "./repair-chat";
+import { safetyAsked, type RepairSafety } from "./repair-factor";
+import type { FactorSaid } from "./repair-safety";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
 import { readDamagedPart, type DamagedStateName, type PartDamageAsk, type PartDamageJob } from "./part-damage";
@@ -1257,6 +1259,19 @@ export async function sweepRepair(apiBaseUrl: string, repair: RepairDescription,
   return readRepairSweep(await call(`${base(apiBaseUrl)}/v1/repairs/sweeps`, { method: "POST", headers, body, signal }, "the sweep"));
 }
 
+/** What the page holds, with what the factor of safety counted allows of its loads as the engine works it (ADR-0136 amendment 14): unchanged
+ * where none is counted, and where the engine cannot say, so that the answer says the factor is not counted. */
+export async function heldWithSafety(apiBaseUrl: string, held: RepairHeld, factor: FactorSaid, signal?: AbortSignal): Promise<RepairHeld> {
+  const asked = safetyAsked(held, factor);
+  if (!asked || !apiBaseUrl) return held;
+  try {
+    const payload = await call(`${base(apiBaseUrl)}/v1/repairs/safety`, { method: "POST", headers, body: JSON.stringify(asked), signal }, "the factor of safety");
+    const loads = isObject(payload) && isObject(payload.loads) ? Object.values(payload.loads) : [];
+    if (!loads.length || !loads.every((l) => isObject(l) && typeof l.load === "number" && typeof l.allows === "number")) return held;
+    return { ...held, safety: payload as unknown as RepairSafety };
+  } catch { return held; }
+}
+
 /** A sweep as `/v1/repairs/sweeps` answers it, checked; a plan's `sweep` run answers the same, its pick solved by the plan's own solve
  * step (ADR-0144, step 5). */
 export function readRepairSweep(payload: unknown): RepairSweepAnswer {
@@ -1350,6 +1365,8 @@ export type LoadProposal = {
   sense: "tension" | "compression" | "as_signed" | null; quote: string;
   /** a pressure spread as a double half-sine, the value at the area's middle (ADR-0101 amendment 6); absent for a uniform one */
   distribution?: "sine";
+  /** how a load per length became the total over its edge (ADR-0101 amendment 20); absent for a load given as a total */
+  working?: string | null;
 };
 /** A value the engineer wrote, for an offered row: as the row takes it, as written, and the words it came from. */
 export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string;
