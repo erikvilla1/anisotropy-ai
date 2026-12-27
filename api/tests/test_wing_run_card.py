@@ -46,10 +46,12 @@ def test_a_place_in_words_beside_a_change_of_the_whole_span_is_not_marked_and_th
     card = carded("Add 4 plies at 45° to the upper skin near the root and check it hot and wet at 82 °C with a 1.5 ultimate factor.",
                   change("Add 4 plies at 45° to the upper skin near the root", angle="45", count="4"), wing_step("check", "check it hot and wet"))
     assert marked(card) == ["Add", "4 plies", "45°", "skin", "check"]
-    assert marked(card, "noted") == ["hot", "wet", "82 °C", "1.5"]
-    assert said(card, "plan").startswith("From the root to the tip, put beside the plies of the same angle")
+    assert marked(card, "noted") == ["upper", "near the root", "hot", "wet", "82 °C", "1.5"]
+    assert said(card, "differs") == "“upper” and “near the root” changed nothing: this plan adds the plies in the upper and lower skins, from the root to the tip"
+    assert said(card, "plan").startswith("Put beside the plies of the same angle")
     assert "4 plies in the whole laminate, 2 on each side of its middle, at 45°, in the upper and lower skins" in said(card, "message")
-    assert "Ultimate factor 1.5" in said(card, "example") and "dry as fabricated" in said(card, "example")
+    # what the run has in place of words it did not take stays open; what the message does not name is folded with the example's
+    assert "Ultimate factor 1.5" in said(card, "before") and "dry as fabricated" in said(card, "before") and "Gross weight" in said(card, "example")
 
 
 @pytest.mark.parametrize("words,given,marks", [
@@ -214,6 +216,27 @@ def test_a_plan_that_runs_nothing_lists_its_steps_and_what_they_change():
 def test_the_hand_calculation_is_the_plans_choice_where_the_words_ask_for_elements():
     card = carded("run the finite element margins", wing_step("analyze", "run the finite element margins"))
     assert marked(card) == [] and "The hand calculation" in said(card, "plan")
+
+
+@pytest.mark.parametrize("words,given,noted,does", [
+    ("to the lower skin only", {}, ["lower", "only"], "“lower” changed nothing: this plan adds the plies in the upper and lower skins"),
+    ("to the front spar web", {"part": "spar"}, ["front"], "“front” changed nothing: this plan adds the plies in the front and rear spar webs"),
+    ("to the outer half of the skin", {}, ["outer half"], "“outer half” changed nothing: this plan adds the plies from the root to the tip"),
+    ("on each face of the skin", {}, ["on each face"], "“on each face” changed nothing: this plan adds 2 plies in the whole laminate, 1 on each side of its middle"),
+    ("to the skin near the tip", {}, ["near the tip"], "“near the tip” changed nothing: this plan adds the plies from the root to the tip"),
+    ("to the skin outermost", {}, ["outermost"], "“outermost” changed nothing: this plan adds the plies put beside the plies of the same angle, or at the middle where there are none"),
+])
+def test_a_word_that_limits_a_change_is_underlined_and_what_the_plan_does_is_said(words, given, noted, does):
+    card = carded(f"add 2 0° plies {words} and check", change(f"add 2 0° plies {words}", **given), wing_step("check", "check"))
+    assert marked(card, "noted") == noted and said(card, "differs") == does
+
+
+@pytest.mark.parametrize("words,given", [
+    ("to the upper and lower skins", {}), ("to both skins", {}), ("to the front and rear spar webs", {"part": "spar"}), ("to the skin near the root, from the root to 20%", {"from": "root", "to": "20"}),
+    ("to the skin to lower the stress", {}), ("to the skin from the root to 40% of the half span", {"from": "root", "to": "40"}), ("over the outer 30% of the skin", {"from": "30", "to": "tip"})])
+def test_a_word_the_plan_follows_is_no_difference(words, given):
+    card = carded(f"add 2 0° plies {words} and check", change(f"add 2 0° plies {words}", **given), wing_step("check", "check"))
+    assert said(card, "differs") == "" and marked(card, "noted") == []
 
 
 def test_what_a_wing_shares_with_the_example_is_told_from_what_it_does_not():

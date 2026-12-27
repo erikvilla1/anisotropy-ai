@@ -158,20 +158,23 @@ export function runLists(plan: Pick<Plan, "also_uses" | "not_used" | "steps"> & 
 /** What a plan's card says of its run where the page has the run card (ADR-0251 amendment 2): the message in pieces under the lines that say
  * what the marks mean, and the run's values in groups by where they came from. */
 export type RunCardShown = { pieces: PlanRunCard["message"]; says: string; usesHeading: string; groups: { how: string; heading: string; rows: { what: string; value: string }[] }[];
-  folded: { summary: string; groups: RunCardShown["groups"] } | null };
+  /** one closed line each: what this message does not touch, and what no message does */
+  folded: { how: string; summary: string; groups: RunCardShown["groups"] }[] };
 export function runCard(plan: Pick<Plan, "run_card" | "steps" | "kind">): RunCardShown | null {
   const card = plan.run_card;
   if (!card) return null;
   const of = plan.kind, it = plan.steps.some((s) => s.role === "Solver") ? "run" : "plan";
   const headings: Record<PlanRunCard["uses"][number]["how"], string> = {
-    plan: "Set by the plan, not found in your message: check these", message: "From your message", change: `On this ${of} after the plan's changes`,
+    differs: "Different from your message: check this", plan: "Set by the plan, not found in your message: check these", message: "From your message", change: `On this ${of} after the plan's changes`,
     before: `Already on this ${of}`, example: `Already on this ${of}, the same as on the example ${of}`, library: "From the library", software: "Set by the software" };
   const groups = VALUE_HOWS.map((how) => ({ how: how as string, heading: headings[how], rows: card.uses.filter((u) => u.how === how).map(({ what, value }) => ({ what, value })) })).filter((g) => g.rows.length);
-  const folded = groups.filter((g) => FOLDED_HOWS.includes(g.how)), open = groups.filter((g) => !FOLDED_HOWS.includes(g.how));
+  const open = groups.filter((g) => g.how !== "example" && !FOLDED_HOWS.includes(g.how));
+  const line = (how: string, words: string, among: RunCardShown["groups"]) => among.length ? [{ how, summary: `${words} (${among.reduce((n, g) => n + g.rows.length, 0)})`, groups: among }] : [];
   return { pieces: card.message, usesHeading: `This ${it} uses`, groups: open,
-    says: `The ${it} took only the marked words and nothing from the rest. Some numbers and conditions it did not take are underlined. The ${of} may already have the same value: see the list below.`
+    says: `The ${it} took only the marked words and nothing from the rest. Some numbers, conditions and limits it did not take are underlined. The ${of} may already have the same value: see the list below.`
       + (plan.steps.some((s) => s.tool === "answer") ? " Your question is answered from the result and changes nothing in the run." : ""),
-    folded: folded.length ? { summary: `The library's values and the software's settings (${folded.reduce((n, g) => n + g.rows.length, 0)})`, groups: folded } : null };
+    folded: [...line("example", headings.example, groups.filter((g) => g.how === "example")),
+      ...line("fixed", "The library's values and the software's settings", groups.filter((g) => FOLDED_HOWS.includes(g.how)))] };
 }
 const FOLDED_HOWS: readonly string[] = ["library", "software"];
 

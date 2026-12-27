@@ -90,7 +90,15 @@
    },
    {
     "kind": "plain",
-    "text": " near the root and run the "
+    "text": " "
+   },
+   {
+    "kind": "noted",
+    "text": "near the root"
+   },
+   {
+    "kind": "plain",
+    "text": " and run the "
    },
    {
     "kind": "used",
@@ -111,9 +119,14 @@
   ],
   "uses": [
    {
+    "how": "differs",
+    "what": "Step 1",
+    "value": "“near the root” changed nothing: this plan adds the plies from the root to the tip"
+   },
+   {
     "how": "plan",
     "what": "Step 1",
-    "value": "From the root to the tip, put beside the plies of the same angle, or at the middle where there are none"
+    "value": "Put beside the plies of the same angle, or at the middle where there are none"
    },
    {
     "how": "message",
@@ -134,6 +147,11 @@
     "how": "before",
     "what": "Spar caps",
     "value": "No core, front width 0.045 m, rear width 0.045 m"
+   },
+   {
+    "how": "before",
+    "what": "Flight loads",
+    "value": "Gross weight 2700 N, load factor up 3.8, load factor down −1.52, equivalent airspeeds, altitudes 0 and 3000 m"
    },
    {
     "how": "example",
@@ -159,11 +177,6 @@
     "how": "example",
     "what": "Airfoil data",
     "value": "Aerodynamic center at 25 % of the chord, pitching moment coefficient −0.05, lift curve slope 6 per radian"
-   },
-   {
-    "how": "example",
-    "what": "Flight loads",
-    "value": "Gross weight 2700 N, load factor up 3.8, load factor down −1.52, equivalent airspeeds, altitudes 0 and 3000 m"
    },
    {
     "how": "example",

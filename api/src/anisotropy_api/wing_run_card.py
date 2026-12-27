@@ -52,6 +52,16 @@ _TIP_AFTER = re.compile(r"\s*(?:of\s+(?:the\s+)?(?:half[\s-]+)?span\s*)?(?:to|un
 _SWAPS = re.compile(r"\b(?:replac|swap|switch|chang)\w*")  # one step takes plies out and another puts plies in
 _MIDDLE = re.compile(r"\b(?:middle|mid[\s-]?planes?|center|centre)\b(?!\s+(?:of\s+(?:the\s+)?(?:half[\s-]+)?(?:span|wing)|third|half|section|part)\b)")
 _BESIDE = re.compile(r"\b(?:beside|next\s+to|alongside)\b")
+# words that limit a change to less than a step can: one side of a part, a place along the span with no number, each face of the laminate
+_SIDE = {"skin": r"upper|lower|top|bottom", "spar": r"front|rear|forward|aft|leading|trailing", "spar_caps": r"upper|lower|top|bottom|front|rear|forward|aft"}
+_ALL_SIDES = r"both(?:\s+(?:the\s+)?|\s+of\s+the\s+)(?:{sides})?|(?:{sides})\s*(?:and|&|\+|/)\s*(?:the\s+)?(?:{sides})"
+_LOOSE_PLACE = re.compile(
+    r"\b(?:only\s+)?(?:near|close\s+to|around|towards?|at|by|in)\s+(?:the\s+)?(?:wing\s+)?(?:root|tip)\b(?![\s-]+(?:stress\w*|strains?|margins?|moment|bending|deflection|is)\b)"
+    r"|\b(?:inboard|outboard|mid[\s-]?span|locally)\b(?!\s+of\b)"
+    r"|\b(?:(?:in|over|on|along)\s+(?:the\s+)?)?(?:inner|outer|innermost|outermost|middle|first|last)\s+(?:half|third|quarter|part|section|portion|panel|bays?|end)\b"
+    r"|\b(?:between|at|near|around|over|under)\s+(?:the\s+)?(?:first\s+|last\s+|second\s+|third\s+)?ribs?\b(?:\s+\d+(?:\s*(?:and|to|-)\s*\d+)?)?")
+_EACH_FACE = re.compile(r"\b(?:(?:on|at|to|per)\s+)?(?:each|both|every|either)\s+(?:faces?|sides?|surfaces?)\b|\bper\s+(?:face|side)\b")
+_OUTSIDE = re.compile(r"\b(?:(?:outer|inner)most|on\s+the\s+(?:(?:outer|inner)\s+)?(?:surface|outside|inside|face))\b")
 _BY_ELEMENTS = re.compile(r"\bfinite[\s-]+elements?(?:\s+(?:check|model|analysis|run))?\b|\bfe[am]?\b(?:\s+(?:check|model|analysis|run))?")
 # the words a run was planned from, the first that stands: the method by its name, a result it gives, then the order to work it
 _RUN_WORDS = {
@@ -209,7 +219,7 @@ def _change_words(change: dict[str, Any], wing: dict[str, Any]) -> dict[str, str
         return "the root" if share < EDGE else "the tip" if share > 1 - EDGE else f"{number(100 * share)} % of the half span ({number(half * share)} {unit})"
 
     out = {"action": "plies added" if adds else "plies taken out", "count": f"{change['count']} plies in the whole laminate, {each} on each side of its middle",
-           "angle": f"at {number(change['angle'])}°", "part": f"in {PARTS[change['part']]}", "start": f"from {place(change['start'])}", "end": f"to {place(change['end'])}"}
+           "angle": f"at {number(change['angle'])}°", "part": f"{'in' if adds else 'from'} {PARTS[change['part']]}", "start": f"from {place(change['start'])}", "end": f"to {place(change['end'])}"}
     if adds:
         out["placement"] = ("put at the middle of the laminate" if change["placement"] == "middle"
                             else "put beside the plies of the same angle, or at the middle where there are none")
@@ -219,7 +229,8 @@ def _change_words(change: dict[str, Any], wing: dict[str, Any]) -> dict[str, str
 def _step_rows(message: Message, steps: list[dict[str, Any]], wing: dict[str, Any]) -> Iterator[dict[str, str]]:
     """Each step's values under where they came from, and the words they came from marked in the message."""
     last = 0
-    for step in steps:
+    steps = list(steps)
+    for k, step in enumerate(steps):
         tool, change, name = step.get("tool"), step.get("change"), f"Step {step.get('n')}"
         quote = _quoted(message, step.get("quote"), last)
         if tool in RUNS:
@@ -234,11 +245,69 @@ def _step_rows(message: Message, steps: list[dict[str, Any]], wing: dict[str, An
             words, places = _change_words(change, wing), _step_places(message, quote, step, wing)
             message.take(*(span for spans in places.values() for span in spans))
             last = max([last, *(e for spans in places.values() for _, e in spans)])
-            for how, keys in (("plan", [k for k in places if k in words and not places[k]]), ("message", [k for k in places if k in words and places[k]])):
+            following = [p[0] for later in steps[k + 1:] for p in message.where(later.get("quote")) if p[0] >= quote[1]]
+            limits = _limits(message, _around(message, quote, min(following, default=len(message.said))), change, places)
+            if limits:
+                message.limits.update(span for spans in limits.values() for span in spans)
+                yield row("differs", name, _differs(message, limits, change, words))
+            for how, keys in (("plan", [key for key in places if key in words and not places[key] and not (key in limits or "stretch" in limits and key in ("start", "end"))]), ("message", [key for key in places if key in words and places[key]])):
                 if keys:
-                    yield row(how, name, _joined({k: words[k] for k in keys}))
+                    yield row(how, name, _joined({key: words[key] for key in keys}))
             if change["action"] == "remove_plies":
                 yield row("software", "Plies taken out", "those of the angle nearest the middle of the laminate, so the outer plies stay")
+
+
+def _around(message: Message, quote: Span, following: int) -> Span:
+    """The words a change's limits may stand in: its quote, with what comes before it in its sentence and what runs on after it."""
+    before = list(re.finditer(r"[.;:!?](?=\s)|\n", message.said[:quote[0]]))
+    after = re.search(r"[,;:!?\n]|\.(?!\d)|\band\b|\bthen\b", message.said[quote[1]:following])
+    return before[-1].end() if before else 0, quote[1] + after.start() if after else max(quote[1], following)
+
+
+def _limits(message: Message, within: Span, change: dict[str, Any], places: dict[str, list[Span]]) -> dict[str, list[Span]]:
+    """The words that limit a change and the run took nothing from, by the value they would have limited. A side counts only beside the part's own
+    name, a place only where the plan set an end of the stretch itself, and a face only where it goes with the count."""
+    a, b = within
+    said, out = message.said[a:b], dict[str, list[Span]]()
+    sides, part = _SIDE[change["part"]], _PART_WORDS[change["part"]]
+    whole = re.compile(rf"\b({_ALL_SIDES.format(sides=sides)})\s*(?:wing\s+)?(?={part}\b)")
+    every = [m for m in whole.finditer(said)]
+    for m in every:  # "the upper and lower skins": what the run does
+        message.take((a + m.start(1), a + m.start(1) + len(m.group(1).rstrip())))
+    one = [m.span(1) for m in re.finditer(rf"\b({sides})\s+(?:wing\s+)?(?:{part})\b", said)]
+    one += [m.span(1) for m in re.finditer(rf"\b(?:{part})\s*[,(]?\s*(?:on\s+|at\s+)?(?:the\s+)?((?:{sides})(?:\s+(?:side|surface|one))?)\b", said)]
+    one = [s for s in one if not any(m.start() <= s[0] < m.end() for m in every)]
+    if one:
+        one += [m.span(1) for m in re.finditer(rf"\b(?:{part})\s+(only)\b|\bonly\b(?=\s+(?:to\s+|in\s+|on\s+|from\s+)?(?:the\s+)?(?:{sides}))", said) if m.group(1)]
+        out["part"] = one
+    if not (places["start"] and places["end"]):
+        out["stretch"] = [m.span() for m in _LOOSE_PLACE.finditer(said)]
+    if change["action"] == "add_plies" and not places["placement"]:
+        out["placement"] = [m.span() for m in _OUTSIDE.finditer(said)]
+    if places["count"]:
+        near = places["count"][-1][1] - a
+        out["count"] = [m.span() for m in _EACH_FACE.finditer(said) if m.start() >= near and not re.search(r"\d|,|\b(?:two|one|three|four)\b", _less(said, near, m.start(), a, places))]
+    taken = [span for spans in places.values() for span in spans]
+    found = {key: [(a + s, a + e) for s, e in spans if not any(s + a < t[1] and t[0] < e + a for t in taken)] for key, spans in out.items()}
+    return {key: sorted(set(spans)) for key, spans in found.items() if spans}
+
+
+def _less(said: str, start: int, end: int, at: int, places: dict[str, list[Span]]) -> str:
+    """The words between two places without the ply angle's own number."""
+    kept = list(said)
+    for a, b in places["angle"]:
+        kept[a - at:b - at] = " " * (b - a)
+    return "".join(kept[start:end])
+
+
+def _differs(message: Message, limits: dict[str, list[Span]], change: dict[str, Any], words: dict[str, str]) -> str:
+    """What the run does where words of the message limit the change: those words, and the value the run has in their place."""
+    said = [message.text[a:b] for a, b in sorted({span for spans in limits.values() for span in spans})]
+    quoted = [f"“{w}”" for w in dict.fromkeys(said) if w.lower() != "only"]
+    words = {**words, "stretch": f"{words['start']} {words['end']}"}
+    does = " ".join([words["count"] if "count" in limits else "the plies", ", ".join(words[key] for key in ("part", "stretch", "placement") if key in limits)]).strip()
+    return (f"{quoted[0] if len(quoted) == 1 else ', '.join(quoted[:-1]) + ' and ' + quoted[-1]} changed nothing: "
+            f"this plan {'adds' if change['action'] == 'add_plies' else 'takes out'} {does}")
 
 
 def _joined(words: dict[str, str]) -> str:
@@ -454,6 +523,22 @@ def _lower(words: str) -> str:
     return words[:1].lower() + words[1:] if first.isalpha() and first[1:].islower() or first == "A" else words
 
 
+# the words of a held row an engineer may name it by; those of a part or of the span are in most messages and open nothing
+_SUBJECTS = {"Shape": r"chord|airfoil|naca|half[\s-]+span\s+(?:of|is|=)|m\s+(?:half[\s-]+)?span|ribs?|rib\s+spacing|(?:front|rear)\s+spar\s+at", "Airfoil data": r"aerodynamic\s+cent\w+|pitching|lift\s+(?:curve\s+)?slope",
+             "Flight loads": r"load\s+factors?|weight|altitudes?|(?<=\d)\s*g|ft|equivalent|airspeeds?", "Speeds": r"speeds?|stall|cruise|dive|flutter\s+(?:speed|below|above|at)|m/s|knots|kt|kts|mph|km/h",
+             "Strength check": r"(?:ultimate|proof|safety)\b|factor\s+of\s+safety|criteri\w+|tsai\S*|hashin|max(?:imum)?\s+(?:stress|strain)", "Gusts": r"gusts?", "Aileron": r"ailerons?|roll\w*",
+             "Ply material": r"hot|wet|dry|cold|humid\w*|moisture|temperature|°\s*[cf]|(?<=\d)\s*°\s*[cf]|material|carbon|glass|alumin\w+|[bt]-basis|allowables?|strengths?|im\d\S*|t\d{3}\S*|as4\S*|ply\s+thickness|density",
+             "Ribs": r"ribs?", "Skins": r"core|foam|honeycomb"}
+
+
+def _opened(message: Message, rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The rows held as on the example wing, which the card folds, but those the message names in words the run took nothing from: what the run has
+    in their place is to be seen beside them. A row left folded says nothing of the message."""
+    left = message.left()
+    named = {what for what, words in _SUBJECTS.items() if re.search(rf"(?<![a-z])(?:{words})(?![a-z])", left)}
+    return [{**r, "how": "before"} if r["how"] == "example" and r["what"] in named else r for r in rows]
+
+
 def of(sentence: str, wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
     """The card of a wing's plan: the message in pieces and the values. A plan that runs nothing lists its own steps and what they change."""
     message = Message(sentence)
@@ -465,7 +550,7 @@ def of(sentence: str, wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict
     except planner_kinds.REFUSALS as exc:  # a wing no run takes: the run stops at its step with the same reason
         rows.append(row("before", "This wing", f"cannot be run as it is: {exc}"))
     else:
-        held = _grouped(rows_of(stated, envelope, after, wing, "check" in tools))
+        held = _opened(message, _grouped(rows_of(stated, envelope, after, wing, "check" in tools)))
         rows += held if tools else [r for r in held if r["how"] == "change"]
         rows += _software(tools) if tools else []
     return {"message": message.pieces(), "uses": run_card.in_order(rows)}

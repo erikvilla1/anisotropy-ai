@@ -127,9 +127,9 @@ test("a part's plan says what the run also uses and what the message says that i
 test("a wing's card holds the message whole, its values by where they came from, and none where the pieces are not the message (ADR-0251 amendment 2)", () => {
   const kept = planner("wing-plan-run-card"), plan = readPlanOutput(kept), said = runCard(plan)!;
   assert.equal(said.pieces.map((p) => p.text).join(""), plan.ask);
-  assert.deepEqual(said.groups.map((g) => g.how), ["plan", "message", "change", "before", "example"]);
-  assert.deepEqual(said.folded?.groups.map((g) => g.how), ["library", "software"]);
-  assert.equal(said.groups.concat(said.folded!.groups).reduce((n, g) => n + g.rows.length, 0), kept.run_card.uses.length);
+  assert.deepEqual(said.groups.map((g) => g.how), ["differs", "plan", "message", "change", "before"]);
+  assert.deepEqual(said.folded.map((f) => f.groups.map((g) => g.how)), [["example"], ["library", "software"]]);
+  assert.equal(said.groups.concat(...said.folded.map((f) => f.groups)).reduce((n, g) => n + g.rows.length, 0), kept.run_card.uses.length);
   assert.equal(readPlanOutput({ ...kept, ask: `${kept.ask} now` }).run_card, null);
   assert.equal(readPlanOutput({ ...kept, run_card: { ...kept.run_card, uses: [{ how: "a new way", what: "A", value: "B" }] } }).run_card?.uses[0].how, "plan");
   // words the run took a value from are not also said to be left out; words it took nothing from keep their reason

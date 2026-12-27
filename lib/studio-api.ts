@@ -1640,7 +1640,7 @@ export type Plan = {
 };
 export const PIECE_KINDS = ["used", "noted", "plain"] as const;
 /** Where a value of the run came from, in the order its card shows them. */
-export const VALUE_HOWS = ["plan", "message", "change", "before", "example", "library", "software"] as const;
+export const VALUE_HOWS = ["differs", "plan", "message", "change", "before", "example", "library", "software"] as const;
 export type PlanRunCard = { message: { kind: (typeof PIECE_KINDS)[number]; text: string }[]; uses: { how: (typeof VALUE_HOWS)[number]; what: string; value: string }[] };
 /** A value or a setting a run takes that the sentence did not say: the whole line, and how it got there. */
 export const PLAN_HOWS = ["kept", "example", "stand-in", "place", "library", "standard"] as const;

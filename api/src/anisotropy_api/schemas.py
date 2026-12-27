@@ -2521,7 +2521,7 @@ class PlanAlsoUses(Contract):
 
 class PlanMessagePiece(Contract):
     """A piece of the engineer's message as a plan's card shows it (ADR-0251 amendment 2): `used`, words the run took a value from; `noted`, a
-    number or a named condition it took nothing from; `plain`, any other words. The pieces put together are the message."""
+    number, a named condition or a word limiting a change it took nothing from; `plain`, any other words. The pieces put together are the message."""
 
     kind: Literal["used", "noted", "plain"]
     text: str
@@ -2530,7 +2530,7 @@ class PlanMessagePiece(Contract):
 class PlanRunValue(Contract):
     """Values a plan's run is sent, under what they are, and where they came from (`run_card.HOW`)."""
 
-    how: Literal["plan", "message", "change", "before", "example", "library", "software"]
+    how: Literal["differs", "plan", "message", "change", "before", "example", "library", "software"]
     what: str
     value: str
 

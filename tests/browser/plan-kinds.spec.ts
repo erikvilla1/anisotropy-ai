@@ -187,16 +187,19 @@ test.describe("pictured", () => {
     const message = card.getByTestId("run-message").locator("p").first();
     await expect(message).toHaveText(proposed.ask);
     await expect(message.locator("mark")).toHaveText(["Add", "2", "0-degree", "spar caps", "check"]);
-    await expect(message.locator("u")).toHaveText(["3000"]);
-    await expect(card.getByTestId("run-values-plan")).toContainText("From the root to the tip");
-    await expect(card.getByTestId("run-values-example")).toContainText("ross weight 2700 N");
+    await expect(message.locator("u")).toHaveText(["near the root", "3000"]);
+    await expect(card.getByTestId("run-values-differs")).toContainText("“near the root” changed nothing: this plan adds the plies from the root to the tip");
+    await expect(card.getByTestId("run-values-before")).toContainText("ross weight 2700 N"); // the message names a gross weight, so the wing's own is open
+    await expect(card.getByTestId("run-values-example")).toBeHidden();
     await expect(card.getByTestId("run-values-library")).toBeHidden();
     await expect(card.getByTestId("plan-also-uses")).toHaveCount(0);
     await expect(card.getByTestId("plan-check-message")).toHaveCount(0);
     expect(bannedIn(await card.innerText())).toEqual([]);
     await card.scrollIntoViewIfNeeded();
     await shoot(card, "wing-plan-run-card");
-    await card.getByTestId("run-uses-folded").locator("summary").click();
+    await card.getByTestId("run-folded-example").locator("summary").click();
+    await expect(card.getByTestId("run-values-example")).toContainText("Half span 2 m");
+    await card.getByTestId("run-folded-fixed").locator("summary").click();
     await expect(card.getByTestId("run-values-library")).toContainText("E1 158.51 GPa");
   });
 

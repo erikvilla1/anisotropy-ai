@@ -2,7 +2,7 @@
 
 - `message`: the engineer's own message, whole and letter for letter, cut into pieces. A piece is `used` only where the page's own module tied
   its words to a value the run is sent (`Message.take`). Every other piece is plain, and the card says once that the run took nothing from it.
-  A number or a named condition in a plain piece is `noted`, which draws the eye to it and claims nothing more.
+  A number, a named condition or a word that limits a change ("upper", "near the root") in a plain piece is `noted`, which draws the eye to it and claims nothing more.
 - `uses`: every value the run is sent, each with where it came from (`HOW`). The page's module walks the solver's own input records field by
   field (`fields_of`), so a field nobody wrote words for is still printed, under its own name (`plain_name`).
 
@@ -18,13 +18,13 @@ from pydantic import BaseModel
 
 from . import run_lists
 
-# set by the plan and not found in the message; read from the message; a held value this plan's change moves; held before the message; held
+# where the run does another thing than words of the message that limit it ask; set by the plan and not found in the message; read from the message; a held value this plan's change moves; held before the message; held
 # before it and equal to the example the page opens with; the library's; the software's own setting. The card shows them in this order, the
 # last two folded.
-HOW = ("plan", "message", "change", "before", "example", "library", "software")
+HOW = ("differs", "plan", "message", "change", "before", "example", "library", "software")
 
 _ALIKE = str.maketrans({"−": "-", "–": "-", "“": '"', "”": '"', "’": "'", " ": " ", "º": "°"})
-_FIGURES = re.compile(r"[-+±]?(?<![a-z\d])[a-z]*\d+(?:[.,/]\d+|[a-z]+\d*)*(?:\s?%|\s?°(?:\s?[cf]\b)?)?")
+_FIGURES = re.compile(r"(?<![a-z\d])(?:[-+±](?=\d))?[a-z]*\d+(?:[.,/]\d+|[a-z]+\d*)*(?:\s?%|\s?°(?:\s?[cf]\b)?)?")
 
 
 def alike(text: str) -> str:
@@ -36,7 +36,7 @@ class Message:
     """The engineer's message and the places of it the run took."""
 
     def __init__(self, text: str) -> None:
-        self.text, self.said, self.taken = text, alike(text), set[tuple[int, int]]()
+        self.text, self.said, self.taken, self.limits = text, alike(text), set[tuple[int, int]](), set[tuple[int, int]]()
 
     def where(self, quote: Any) -> list[tuple[int, int]]:
         """Every place a step's quote stands in the message. A plan's quotes come from the message with its decimal commas written as points and
@@ -52,10 +52,17 @@ class Message:
     def take(self, *spans: tuple[int, int]) -> None:
         self.taken.update(spans)
 
+    def left(self) -> str:
+        """The words the run took nothing from."""
+        kept = list(self.said)
+        for start, end in self.taken:
+            kept[start:end] = " " * (end - start)
+        return "".join(kept)
+
     def pieces(self) -> list[dict[str, str]]:
         """The message cut into its pieces, which put together are the message."""
         kinds = ["plain"] * len(self.text)
-        noted = [m.span() for m in _FIGURES.finditer(self.said)] + [m.span() for choice in run_lists.CHOICES for m in choice.said.finditer(self.said)]
+        noted = [*self.limits] + [m.span() for m in _FIGURES.finditer(self.said)] + [m.span() for choice in run_lists.CHOICES for m in choice.said.finditer(self.said)]
         for kind, spans in (("noted", noted), ("used", self.taken)):
             for start, end in spans:
                 kinds[start:end] = [kind] * (end - start)

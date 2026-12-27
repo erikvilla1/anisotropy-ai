@@ -649,7 +649,7 @@ def test_a_wings_plan_is_kept_with_its_message_marked_and_every_value_its_run_is
     assert "".join(piece["text"] for piece in body["run_card"]["message"]) == ask
     assert [piece["text"] for piece in body["run_card"]["message"] if piece["kind"] == "used"] == ["Add", "2", "0-degree", "spar caps", "check"]
     assert "also_uses" not in body and "not_used" not in body
-    assert any(u["how"] == "plan" and u["value"].startswith("From the root to the tip") for u in body["run_card"]["uses"])
+    assert any(u["how"] == "differs" and u["value"].endswith("from the root to the tip") for u in body["run_card"]["uses"])
     again = client.get(f"/v1/projects/{pid}/plans/{body['id']}").json()
     assert again["run_card"] == body["run_card"]
     approved = client.post(f"/v1/projects/{pid}/plans/{body['id']}/approve", json={"base": body["base"]})
