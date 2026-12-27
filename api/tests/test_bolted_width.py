@@ -385,7 +385,7 @@ def test_the_strengths_given_in_any_words_do_not_bring_the_width_back(answer, wi
     assert found["report"]["failure"]["margin"] == pytest.approx((80 - 24) * 3 * 90 / 8000 - 1)
 
 
-@pytest.mark.parametrize("load", ["Each bolt takes 3 kN", "One bolt carries 3 kN", "3 kN per bolt"])
+@pytest.mark.parametrize("load", ["Each bolt takes 3 kN", "One bolt carries 3 kN", "3 kN per bolt", "Every bolt sees 3 kN"])
 @pytest.mark.parametrize("wide", ["80", "150"])
 @pytest.mark.parametrize("path", ["applied.width", "layout.width"])
 def test_a_load_on_one_part_and_on_a_strip_is_asked_for_with_the_width(load, wide, path):

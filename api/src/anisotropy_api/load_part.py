@@ -511,7 +511,7 @@ def _one_parts_load(entry: dict[str, Any]) -> tuple[dict[str, Any], int | None]:
 
 def worked_from_a_part(entry: dict[str, Any]) -> bool:
     """Whether an entry is a load on the whole joint worked out from the load on one bolt, one row or one strap."""
-    return entry.get("path") in LOADS and _one_parts_load(entry)[1] is not None
+    return entry.get("path") in LOADS and _one_parts_load({**entry, "worked": str(entry.get("worked") or "").rpartition(": ")[2]})[1] is not None  # "12 bolts, 6 kN on each: 12 × 6 kN = 72 kN"
 
 
 def _times(entry: dict[str, Any], count: int, sentence: str, says: str) -> bool:
