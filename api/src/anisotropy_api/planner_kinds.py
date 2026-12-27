@@ -983,7 +983,7 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
             continue
         if path == "applied.load":  # its unit is never dropped (ADR-0136 amendment 16)
             load = load_read(value, unit, sentence)
-            unkept = load.reason or _factor_as_load(load.value, load.unit, sentence)
+            unkept = load.reason or _factor_as_load(value, unit, sentence)
             reasons += [unkept] if unkept else []
             stated.append({"path": path, "value": float(load.value), "unit": load.unit})
             continue
@@ -1045,8 +1045,9 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
             return None, [f"{quantity or 'no quantity'} is not a quantity a change sets; they are {', '.join(SET_QUANTITIES)}"]
         value, reason = _number(args.get("value"), sentence, "value")
         if quantity == "load" and reason is None:  # its unit is never dropped (ADR-0136 amendment 16)
+            unfactored = _factor_as_load(value, args.get("unit"), sentence)
             value, unit, reason = load_read(value, args.get("unit"), sentence)
-            reason = reason or _factor_as_load(value, unit, sentence)
+            reason = reason or unfactored
             reasons += [reason] if reason else []
         else:
             unit, unit_reason = _unit(args.get("unit"), sentence)
