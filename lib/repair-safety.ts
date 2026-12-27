@@ -1,7 +1,7 @@
 /** The factor of safety under a repair's loads (ADR-0136 amendment 14): which one an answer counts, or that it counts none. Every load the
  * repair's page gives is the load itself, so each stands beside `NO_FACTOR` until a factor is counted, and a wording not read here is still
  * seen. Pure: it reads words and says them, and computes nothing. */
-import { factorPhrases, readable, runsOf, SAFETY_NAME } from "./factor-words";
+import { factorPhrases, numberApart, readable, runsOf, SAFETY_NAME } from "./factor-words";
 
 export const NO_FACTOR = "No factor of safety is applied.";
 /** The factor a message states, as a number; "named" where it names one, or more than one, that is not read; undefined where it names none. */
@@ -154,8 +154,8 @@ export function unreadWords(message: string): string[] {
 /** The one factor a message states, said once or more; null where it states none, or more than one. */
 function factorOf(message: string): number | null {
   const whole = saidFactor(message), each = factorsIn(message);
-  // a sentence that is a bare number may change it: "a factor of safety of 2. No, 3."
-  return typeof whole === "number" ? whole : whole === "named" && typeof each[0] === "number" && each.every((f) => f === each[0]) && !message.split(SENTENCES).some((s) => bareNumber(s)) ? each[0] : null;
+  // a sentence that is a bare number may change it: "a factor of safety of 2. No, 3."; so may a number beside no factor of its own: "of 2; for the bond 3"
+  return typeof whole === "number" ? whole : whole === "named" && typeof each[0] === "number" && each.every((f) => f === each[0]) && !message.split(SENTENCES).some((s) => bareNumber(s) || (saidFactor(s) === undefined && numberApart(readable(s)))) ? each[0] : null;
 }
 /** What a message says of the factor that counts: one, "named" where it is not read, null where none applies, undefined where it says nothing. */
 function saysOf(message: string): number | "named" | null | undefined {

@@ -99,6 +99,8 @@ function elsewhere(run: Run, text: string): boolean {
   if (new RegExp(LABEL, "i").test(before) || /\b(?:at|carry|carries|takes?|holds?|under|loads?(?:\s+(?:of|is|at|to))?)\s+$/i.test(before)) return true;
   return word !== undefined && !NO_NOUN.has(word) && word !== "times";
 }
+/** Whether a text holds a number that does not plainly belong to something else: beside a factor of safety it may be another one. */
+export const numberApart = (text: string): boolean => runsOf(text).some((run) => !elsewhere(run, text));
 
 export type FactorPhrase = {
   /** The factor's name and its number, with nothing before or after them, in the text as it was read. */
