@@ -107,8 +107,8 @@
  "preview": {
   "ok": true,
   "done": [
-   "Edge-Bottom: fixed (encastre)",
-   "Edge-Top: force of 10000 N along y (tension)"
+   "Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)",
+   "Edge-Top: force of 10000 N along y (tension), on the whole top edge (25 mm)"
   ],
   "refused": [],
   "digest": "db65a86c3ef232a32275840d80791a516397c57eb51d39b206d7b69674ca5ab8",
