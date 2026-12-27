@@ -131,6 +131,16 @@ def test_a_knock_down_worked_into_the_strength_is_not_named_as_left_out():
     assert not checked.unread
 
 
+@pytest.mark.parametrize("words, path, values", [("What does it carry with the adhesive's shear strength of 35 MPa, and with it factored by 0.8?", "adhesive.shear_strength", [("35", "MPa"), ("= 35 MPa * 0.8", None)]),
+                                                 ("Compare a bond line's thickness of 0.15 mm with that multiplied by 1.5.", "adhesive.thickness", [("0.15", "mm"), ("= 0.15 mm * 1.5", None)])])
+def test_a_compared_value_worked_out_with_the_number_is_not_named_as_left_out(words, path, values):
+    checked = sp.check_scarf_plan(plan(step("compare", words, [said(path, *value) for value in values], question=words)), words, HELD)
+    assert checked.ok, checked.reasons
+    assert not checked.unread
+    raw = plan(step("compare", words, [said(path, *values[0]), said(path, "30" if "strength" in path else "0.3", values[0][1])], question=words))
+    assert not sp.check_scarf_plan(raw, words, HELD).ok or sp.check_scarf_plan(raw, words, HELD).unread
+
+
 @pytest.mark.parametrize("words", ["It must carry 600 N/mm with the laminate's strength factored by 1.2.", "It must carry 600 N/mm. That is multiplied by 1.2.", "The load on the 2 mm thickness is multiplied by 1.2, and it is 600 N/mm.",
                                    "The laminate sees 600 N/mm, or a stress of 300 MPa, which over its thickness is factored by 1.2."])
 def test_a_number_that_may_be_put_on_the_load_or_on_something_else_is_named_where_it_is_not_counted(words):

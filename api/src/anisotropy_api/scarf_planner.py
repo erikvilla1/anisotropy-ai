@@ -463,11 +463,12 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
     told = next((step["change"] for step in kept if step["tool"] == "describe"), {"stated": [], "whole": False})
     now = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None if told["whole"] else held)
     counted = [n for n in (now, *(value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"])) if n]
-    loads = [entry for entry in (*told["stated"], *loads) if entry["path"].startswith("applied.")]
+    values = [*told["stated"], *loads]  # as the plan states them and compares them, with what each was worked from
+    loads = [entry for entry in values if entry["path"].startswith("applied.")]
     if not out.reasons and not settling() and (unmet := factor_unmet(sentence, counted, held, loads)):
         out.reasons.append(unmet)
     if not out.reasons:
-        unsaid = factor_unsaid(sentence, counted, loads, [*told["stated"], *(value for step in kept if step["tool"] == "compare" for value in step["change"]["values"])])
+        unsaid = factor_unsaid(sentence, counted, loads, values)
         out.unread = [part for part in out.unread if not any(part["quote"] in said["quote"] or said["quote"] in part["quote"] for said in unsaid)] + unsaid
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
     return out
