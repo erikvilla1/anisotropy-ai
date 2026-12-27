@@ -6,13 +6,17 @@ import type { Draft } from "@/lib/draft";
 import { putHandoff } from "@/lib/handoff";
 import { inThisView } from "@/lib/work-view";
 import { tabStorage } from "@/components/studio/project-context";
+import { RunLists } from "@/components/studio/run-lists";
+import { CHECK_YOUR_MESSAGE } from "@/lib/plan-steps";
 
 /** A first draft's plan as the CAD assistant shows it (ADR-0163): the template, each size the sentence gave as the change it makes, and
- * the words FEA is given once the part is applied. */
+ * the words FEA is given once the part is applied; then what the part holds that the sentence did not say and what the draft leaves out (ADR-0251). */
 export function DraftLines({ draft }: { draft: Draft }) {
   return (
     <>
       <ul className="chat-lines" data-testid="cad-draft-lines">{draft.lines.map((line) => <li key={line}>{line}</li>)}</ul>
+      {draft.lists ? <div className="draft-lists"><RunLists said={draft.lists} /></div> : null}
+      <p className="chat-note" data-testid="plan-check-message">{CHECK_YOUR_MESSAGE}</p>
       <p>{draft.changes.length ? "The changes are shown over the part. Apply them, and FEA gets the part next." : "The template's sizes stand as they are."}</p>
     </>
   );

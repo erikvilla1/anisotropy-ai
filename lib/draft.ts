@@ -5,6 +5,7 @@
  * part and the words, and plans the plies, supports, loads and the run, which the engineer approves a second time. With no model, or past
  * the day's planned requests, the start box opens the work as before (ADR-0124). Pure: `tests/draft.test.ts` runs it in Node. */
 
+import { runLists, type RunListsShown } from "./plan-steps";
 import type { Plan } from "./studio-api";
 import { asksToStart, readIntent, readBolted, readJoint, readRepair, sectionOf, statesValues, type WorkTarget, pulledStrip } from "./work-intent";
 
@@ -16,9 +17,10 @@ export const PAGE_OF: Record<DraftTemplate, DraftPage> = { coupon: "coupon", pla
 
 /** A draft as a CAD page takes it: the sentence, the template, its typed changes in order (the shape changes of the page's own kind), every
  * line of the plan as the API wrote it, the words FEA is given once the part is applied (empty when the sentence gives FEA none), and the
- * unit system a blank coupon or plate starts in when its sizes are written in inches (empty for the template's own, ADR-0163 amendment 1). */
+ * unit system a blank coupon or plate starts in when its sizes are written in inches (empty for the template's own, ADR-0163 amendment 1), and what
+ * the part holds that the sentence did not say with what the sentence says that the draft leaves out (ADR-0251), null with neither. */
 export type Draft = { id: string; ask: string; template: DraftTemplate; page: DraftPage; changes: Record<string, unknown>[]; lines: string[]; words: string;
-  units: string };
+  units: string; lists: RunListsShown | null };
 
 /** The draft a proposed plan holds, or null when it is no draft the page can make: no template step, or a template it does not know. */
 export function draftOf(plan: Plan): Draft | null {
@@ -31,7 +33,7 @@ export function draftOf(plan: Plan): Draft | null {
   const fea = plan.steps.find((s) => s.tool === "fea")?.change?.words;
   const units = first?.change?.units;
   return { id: plan.id, ask: plan.ask, template: known, page: PAGE_OF[known], changes, lines: plan.steps.map((s) => s.line),
-    words: typeof fea === "string" ? fea.trim() : "", units: typeof units === "string" ? units : "" };
+    words: typeof fea === "string" ? fea.trim() : "", units: typeof units === "string" ? units : "", lists: runLists(plan) };
 }
 
 /** What the start box does with the API's answer: open the draft on its CAD page, say the question asked back or why there is no draft
@@ -162,7 +164,8 @@ export function takeDraft(storage: SessionLike | null | undefined, page: DraftPa
     if (typeof draft.ask !== "string" || !(DRAFT_TEMPLATES as readonly unknown[]).includes(draft.template) || !Array.isArray(draft.changes)
       || !Array.isArray(draft.lines)) return null;
     return { id: String(draft.id ?? ""), ask: draft.ask, template: draft.template as DraftTemplate, page, changes: draft.changes, lines: draft.lines.map(String),
-      words: typeof draft.words === "string" ? draft.words : "", units: typeof draft.units === "string" ? draft.units : "" };
+      words: typeof draft.words === "string" ? draft.words : "", units: typeof draft.units === "string" ? draft.units : "",
+      lists: draft.lists && Array.isArray(draft.lists.uses) && Array.isArray(draft.lists.unused) ? draft.lists : null };
   } catch {
     return null;
   }

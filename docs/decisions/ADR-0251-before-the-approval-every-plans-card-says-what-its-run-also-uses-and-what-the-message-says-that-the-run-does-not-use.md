@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-27 ("Go", on the brief that puts both lists on every plan's card, the part page first). The rules by which a value is listed, the two wordings named under "As built" and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) (a part's plan), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the sentence states and the checks of it), [ADR-0237](ADR-0237-a-damaged-part-is-solved-undamaged-damaged-and-with-a-round-stepped-patch-in-the-part-itself-and-each-state-says-where-damage-starts-and-the-load-its-fibres-or-its-walls-stop-carrying.md) (a damaged part), `api/src/anisotropy_api/run_lists.py`, `api/src/anisotropy_api/part_run_lists.py`, `components/studio/plan-card.tsx`
 - Area: api, assistant, website
-- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part, the wing and the repair pages first (proposed; numbers and named choices only, and the line on what a list can miss, amendment 1)
+- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part, the wing, the repair and the first draft pages first (proposed; numbers and named choices only, and the line on what a list can miss, amendment 1)
 
 ## Context
 
@@ -66,7 +66,17 @@ Known limits:
 - What the message says that the run does not use stands first, as on the wing page.
 - Known limit: a line where only some values differ from the example's says "kept from before" for the whole line.
 
+### The first draft (2026-12-27)
+
+- `draft_run_lists` makes both lists for a first draft (`draft.with_draft_lists`). A draft runs nothing, so its card says "The draft also has" and "You said, and the draft does not use".
+- The first list gives every size of the wing or the repair that the message left to the example, such as damage of 25 mm, a step length, the panel and the cover plies. What is not shape (laminate, adhesive, load, flight loads) stands in one line as "the example's until set in FEA": FEA's own card lists it in full before a run. A coupon and a plate start blank, so they have no such list.
+- FEA is given only the words of the message that are its own. So the second list is the last place a word that is in no size and in none of those words can be seen ("wet", "tapered", "both sides of the panel"). A size takes its number and nothing said around it, so here a word is not taken as read for standing beside a number or in a quote.
+- What the message says that the draft does not use stands first, as on the wing and the repair page.
+- Known limit: a word FEA is given is not listed here, whether or not FEA can use it. FEA's own card says that.
+
 ## Why (evidence)
+
+- `api/tests/test_run_lists_draft.py` holds both lists on drafts, and `tests/browser/draft.spec.ts` the card.
 
 - `api/tests/test_run_lists_repair.py` holds both lists on repairs' plans, and `tests/browser/plan-kinds.spec.ts` the repair's card.
 

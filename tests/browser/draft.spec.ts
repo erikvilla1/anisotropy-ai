@@ -14,6 +14,23 @@ const plain = (changes: unknown) => JSON.stringify(changes, (key, value) => (key
   : typeof value === "string" && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) ? Number(value) : value));
 
 const SENTENCE = "a wing with a 500 mm chord, carbon skin, check it at 4 g";
+// what the API says beside this draft (ADR-0251), held to these words by api/tests/test_run_lists_draft.py
+const ALSO = [
+  "The wing's shape: half span 2 m, NACA 2412, spars at 25 % and 65 % of the chord, ribs every 0.5 m, the example's",
+  "Skin: [0/45/-45/0]s on a core 6 mm thick (48 kg/m³, modulus 500 MPa, shear modulus 300 MPa, shear strength 1.5 MPa), the example's until set in FEA",
+  "Spar webs: [45/-45/0/0]s, the example's until set in FEA",
+  "Ribs: [45/-45]s, the example's until set in FEA",
+  "Flight loads: gross weight 2700 N, load factors 3.8 and −1.52, altitudes 0 and 3000 m, equivalent airspeeds in m/s: stall with flaps 20, stall clean 23, cruise 50, dive 70, flutter 84, positive maneuver 44.8, negative maneuver 28.4, the example's until set in FEA",
+  "Gusts: 15.24 m/s at cruise and 7.62 m/s at dive, lift slope 5 per radian on a wing area of 1.8 m², the example's until set in FEA",
+  "Aileron from 1.2 to 1.9 m from the root: lift change 0.3 down and −0.3 up, moment change −0.06 and 0.06, 0.6667 of the load factor in a rolling pull-up, the example's until set in FEA",
+  "Airfoil: aerodynamic center at 25 % of the chord, pitching moment coefficient −0.05, lift slope 6 per radian, the example's until set in FEA",
+  "Ultimate factor 1.5, proof factor 1.25, judged by the maximum stress criterion, the example's until set in FEA",
+  "Ply material IM7 / 8552 on its B-basis strengths, the example's until set in FEA",
+];
+const LIBRARY = [
+  "IM7 / 8552, the library's (NCAMP 2019 · normalized means): E1 158.5 GPa, E2 8.963 GPa, G12 4.688 GPa, nu12 0.316; strengths F1t 2228 MPa, F1c 1504 MPa, F2t 52.33 MPa, F2c 251.3 MPa, F6 79.08 MPa (NCAMP 2019 · B-basis); 0.18288 mm a ply; density 1580 kg/m³",
+];
+const WET = "a wet wing with a 500 mm chord, carbon skin, check it at 4 g";
 /** The contract's proposed draft, made for a chord the wing's fixture holds a preview of. */
 function chordDraft() {
   const draft = planner("draft-proposed");
@@ -21,6 +38,7 @@ function chordDraft() {
   draft.ask = SENTENCE;
   draft.steps[1] = { ...draft.steps[1], quote: "a 500 mm chord", line, change: { action: "set", size: "chord", value: "500", unit: "mm" } };
   draft.done = [line];
+  draft.also_uses = [...ALSO.map((says) => ({ how: "example", says })), ...LIBRARY.map((says) => ({ how: "library", says }))];
   return draft;
 }
 
@@ -114,6 +132,20 @@ test("a part and an analysis in one sentence is drafted: the wing's CAD page sho
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   await expect(page.getByTestId("wing-chat").locator(".chat-user")).toHaveText([SENTENCE, "carbon skin, check it at 4 g"]); // the CAD page's talk goes on (ADR-0235), and FEA's assistant reads the words
   expect(scenario.asked).toHaveLength(1);
+});
+
+test("a first draft says which sizes are the example's and what the message says that it leaves out, before Apply (ADR-0251)", async ({ page }) => {
+  await api(page, { proposes: true, drafts: () => ({ ...chordDraft(), ask: WET, not_used: ["wet"] }), asked: [] });
+  await startWith(page, WET);
+  await openedInChat(page, "cad/wing");
+  const draft = page.getByTestId("cad-draft");
+  await expect(draft.getByTestId("plan-not-used")).toHaveText("You said, and the draft does not useWet");
+  await expect(draft.getByTestId("plan-also-uses").getByRole("heading")).toHaveText("The draft also has");
+  await expect(draft.getByTestId("plan-also-uses").locator(":scope > ul > li")).toHaveText(ALSO.map((says) => says.replace(/\s/g, " ")));
+  await expect(draft.getByTestId("plan-also-folded").locator("li")).toHaveCount(LIBRARY.length);
+  await expect(draft.getByTestId("plan-check-message")).toBeVisible();
+  await expect(page.getByTestId("cad-chat-apply")).toBeVisible();
+  if (process.env.PLANNER_SHOTS) await page.screenshot({ path: `${process.env.PLANNER_SHOTS}/draft-run-lists.png` });
 });
 
 test("a question back is said under the start box and answered there; a refusal says why and opens the work without a draft on request (ADR-0163)", async ({ page }) => {

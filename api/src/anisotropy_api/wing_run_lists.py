@@ -136,17 +136,21 @@ def _layup(part: str, table: dict[str, Any], units: dict[str, Any], lines: Itera
     return f"{label}: {where}{core}"
 
 
+def shape_words(shape: dict[str, Any], length: str) -> dict[str, str]:
+    """A wing's shape in words, one for each of its sizes (the first draft's card gives only those its sentence leaves out)."""
+    return {"half_span": f"half span {_n(shape['half_span'])} {length}", "chord": f"chord {_n(shape['chord'])} {length}",
+            "airfoil": str(shape["airfoil"]).upper().replace("-", " ") if isinstance(shape["airfoil"], str) else "the airfoil given by its points",
+            "spars": f"spars at {_n(100 * shape['front_spar'])} % and {_n(100 * shape['rear_spar'])} % of the chord",
+            "ribs": f"ribs every {_n(shape['rib_spacing'])} {length}" if "rib_spacing" in shape
+            else f"ribs at {_listed(round(100 * r, 4) for r in shape['ribs'])} % of the half span" if shape.get("ribs") else "no ribs"}
+
+
 def _wing_lines(wing: dict[str, Any], lines: Iterable[str], tools: Iterable[str]) -> list[tuple[str, tuple[str, ...]]]:
     """What a run takes of the wing itself, one line for each part of its description, with the tables of the wing file each is from."""
     units, lines, tools = WING_UNITS[wing["units"]], list(lines), set(tools)
     length = units["length"][1]
     shape, aero, env = wing["geometry"], wing["aerodynamics"], wing["envelope"]
-    ribs = (f"ribs every {_n(shape['rib_spacing'])} {length}" if "rib_spacing" in shape
-            else f"ribs at {_listed(round(100 * r, 4) for r in shape['ribs'])} % of the half span" if shape.get("ribs") else "no ribs")
-    airfoil = str(shape["airfoil"]).upper().replace("-", " ") if isinstance(shape["airfoil"], str) else "the airfoil given by its points"
-    out: list[tuple[str, tuple[str, ...]]] = [
-        (f"Shape: half span {_n(shape['half_span'])} {length}, chord {_n(shape['chord'])} {length}, {airfoil}, spars at "
-         f"{_n(100 * shape['front_spar'])} % and {_n(100 * shape['rear_spar'])} % of the chord, {ribs}", ("geometry",))]
+    out: list[tuple[str, tuple[str, ...]]] = [(f"Shape: {', '.join(shape_words(shape, length).values())}", ("geometry",))]
     for part in ("skin", "spar", "spar_caps", "rib"):
         if isinstance(wing.get(part), dict) and (says := _layup(part, wing[part], units, lines)):
             out.append((says + (", for the design rules only: the hand calculation puts no load on them" if part == "rib" and "check" not in tools else ""),

@@ -17,6 +17,7 @@ import { customerText } from "@/lib/studio-copy";
 import { leftUnanswered, unreadLines } from "@/lib/proposals";
 import { revealPanel } from "@/components/workspace/panels/step-panel";
 import { UnreadList } from "./proposal-card";
+import { RunLists } from "./run-lists";
 import { useProject } from "./project-context";
 
 /** Where a plan stands on the page (ADR-0144): shown and waiting for the engineer, being approved, approved and running, changed under
@@ -243,35 +244,6 @@ function PastJobsNote({ plan }: { plan: Plan }) {
   return said ? <p className="chat-note" data-testid="plan-past-jobs">{said}</p> : null;
 }
 
-/** What the run really uses, before the approval (ADR-0251): what it takes that the message did not say, and what the message says that it
- * does not take. The library's values and the standard settings stand under one line that opens. */
-function RunLists({ plan }: { plan: Plan }) {
-  const said = runLists(plan);
-  if (!said) return null;
-  const folded = said.folded ? (
-    <details className="chat-details" data-testid="plan-also-folded"><summary>{said.folded.summary}</summary>
-      <ul>{said.folded.lines.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul>
-    </details>
-  ) : null;
-  const unused = said.unused.length ? (
-    <section className="plan-list" data-testid="plan-not-used"><h5>{said.unusedHeading}</h5>
-      <ul>{said.unused.map((line, i) => <li key={`${line}-${i}`}>{keepUnits(line)}</li>)}</ul>
-    </section>
-  ) : null;
-  return (
-    <>
-      {said.unusedFirst ? unused : null}
-      {said.uses.length ? (
-        <section className="plan-list" data-testid="plan-also-uses"><h5>The run also uses</h5>
-          <ul>{said.uses.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul>
-          {folded}
-        </section>
-      ) : folded}
-      {said.unusedFirst ? null : unused}
-    </>
-  );
-}
-
 /** The card a plan is shown on (ADR-0144), the same on every page that plans: a question back, under the steps read when the server asked
  * it on what they leave (ADR-0172 amendment 1); a refused or capped plan with its reason
  * and the ways on; or the steps under their roles, one plain line each, ticking off as they run, with Approve and Edit before the
@@ -369,7 +341,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
       <PastJobsNote plan={plan} />
       {/* what the sentence asked that no step does, shown before the approval as a refused plan shows it (ADR-0144, step 4) */}
       <UnreadList lines={unreadLines(stage === "proposed" || stage === "approving" ? plan.unread : stage === "approved" ? leftUnanswered(plan.unread) : [])} />
-      {stage === "proposed" || stage === "approving" ? <RunLists plan={plan} /> : null}
+      {stage === "proposed" || stage === "approving" ? <RunLists said={runLists(plan)} /> : null}
       {stage === "proposed" || stage === "approving" ? <p className="chat-note" data-testid="plan-check-message">{CHECK_YOUR_MESSAGE}</p> : null}
       {blocked.length ? <ul className="chat-understood" data-testid="plan-blocked">{blocked.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       {problem ? <p className="chat-problem" data-testid="plan-problem">{problem}</p> : null}

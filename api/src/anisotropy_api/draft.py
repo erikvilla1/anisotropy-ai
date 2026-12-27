@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any
@@ -765,6 +765,22 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
 def make_draft(assistant: Any, sentence: str, offered: dict[str, dict[str, Any]], every: bool, calls: list) -> Planned:
     """The draft for a sentence: one call to the model and one more try with the reasons (`planner.plan_with`)."""
     sentence = decimal_points(sentence)
-    return plan_with(assistant, calls, view=lambda refused: draft_view(sentence, offered, every, refused), schema=draft_schema(offered),
+    made = plan_with(assistant, calls, view=lambda refused: draft_view(sentence, offered, every, refused), schema=draft_schema(offered),
                      check=lambda raw: check_draft(raw, sentence, offered, every), system=SPECIALIST.instructions)
+    return with_draft_lists(made, sentence, offered, every)
 
+
+def with_draft_lists(made: Planned, sentence: str, offered: dict[str, dict[str, Any]], every: bool) -> Planned:
+    """A proposed draft with what its card says of the part (ADR-0251): what the part holds that the sentence did not say, and what the
+    sentence says that neither the shape nor the words for FEA take. Nothing of the draft changes."""
+    from . import draft_run_lists  # it reads this module's words
+    if made.state != "proposed":
+        return made
+    change = made.steps[0]["change"]
+    template, start = change["template"], offered[change["template"]]
+    if change.get("units"):
+        start = blank_content(start["form"]["test"], change["units"])
+    shape = shape_of(template, start, every)
+    also = draft_run_lists.also_uses(template, start, made.steps, shape)
+    return replace(made, also_uses=also, not_used=draft_run_lists.not_used(template, sentence, made.steps, [part["quote"] for part in made.unread], shape,
+                                                                           [entry["says"] for entry in also]))
