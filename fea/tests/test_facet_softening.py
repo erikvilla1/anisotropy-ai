@@ -287,6 +287,28 @@ def test_ends_that_run_at_once_but_begin_a_few_steps_apart_are_read_over_an_elem
     assert point == 7 and over * load[point] == pytest.approx(np.sqrt(2 * 1.0 / rise[6:8].sum()))
 
 
+def test_a_break_that_begins_far_off_is_read_at_that_load_only_once_no_other_end_runs():
+    """Element 0's break runs at about 1.5 and its teeth peak at 2.0. Element 1, further from it than its softening length, begins at that
+    peak: were 2.0 read as the load of a part still whole, a coarse tooth would set the strength. Once the first break is over the
+    second has begun by itself, and what it begins at is what the part carries."""
+    load = np.array([1.0, 0.9, 2.0, 1.4, 1.3, 1.2, 1.1, 1.0])
+    given = np.full(8, 0.5)
+    rise = 2 * given / load**2
+    far = np.array([[0.0, 0, 0], [5.0, 0, 0], [0.5, 0, 0]])
+    # two joules to break each: the second begins inside the first's step, so either's is over with four, at the end of the curve
+    starts = [begun(0, 0, energy=2.0), begun(2, 1, energy=2.0)]
+    point, over = breaking_load(load, given, rise, starts, far)
+    assert point == 2 and over * load[point] == pytest.approx(np.sqrt(2 * 3.0 / rise[2:8].sum())) and over * load[point] < 1.5
+    # the point the first is over at is where it goes on, at its next peak: still running
+    for beside in ([], [2]):
+        starts = [begun(0, 0, beside, energy=1.0), begun(2, 1, energy=2.0), *([begun(2, 2, energy=2.0)] if beside else [])]
+        point, over = breaking_load(load, given, rise, starts, far)
+        assert over * load[point] < 1.5
+    # half a joule: over before the second begins, which is then read at its own load
+    point, over = breaking_load(load, given, rise, [begun(0, 0, energy=0.5), begun(2, 1, energy=2.0)], far)
+    assert (point, over) == (2, 1.0)
+
+
 def test_a_tooth_far_down_that_takes_next_to_no_energy_has_not_let_the_load_fall():
     """The load has fallen once the last steps' work says so, over the energy of a step of the break."""
     starts = [begun(0, 0)]

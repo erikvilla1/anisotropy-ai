@@ -284,7 +284,8 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
 
     A break that grows needs a peak of load for each new element, and the load falls while that element softens until the next begins.
     The peaks are the mesh's and shrink with it; the load that does the same work over one step of the break is not. So a fibre break
-    that begins on its own, none begun before it within its softening length, is read at the load it begins at; and every step of a
+    that begins on its own is read at the load it begins at: none begun before it within its softening length, and no end begun before
+    it still running, for the load it would begin at then is a peak of that end's teeth, not the part's. And every step of a
     break is read by its work, from an element's beginning to the next one's beside it, and until the cracks have taken the breaking
     energy of all that began with it (`energy_begun`). However many ends run at once, a step is over when its own end has moved on by
     an element. The next need not begin beside it: where matrix cracks and crushing spread, the break goes on at another place, and the
@@ -306,7 +307,8 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     ends, running = steps_over(given, starts, centre)
     for start, end in zip(starts, ends, strict=True):
         earlier = broken[since < start.point]
-        if not earlier.size or np.linalg.norm(centre[earlier] - centre[start.element], axis=1).min() > start.near:
+        quiet = not any(other.point < start.point <= over for other, over in zip(starts, ends, strict=True))  # no end begun before it runs
+        if quiet and (not earlier.size or np.linalg.norm(centre[earlier] - centre[start.element], axis=1).min() > start.near):
             best = max(best, (float(load[start.point]), start.point))
         if end <= len(given):
             best = max(best, (same_work(load, given, rise, start.point, end), start.point))
