@@ -1,0 +1,1 @@
+Fixed: the breaking load of a flat part with a hole, a notch or a cut-out no longer reads up to 43 % high where its plies split along their fibres: the elements beside the cut-out now lie along the fibres where the layup allows it, and where they cannot the answer says why and keeps its warning (ADR-0205 amendment 13, proposed).

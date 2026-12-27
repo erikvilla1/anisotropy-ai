@@ -382,15 +382,17 @@ def fallen(load: Sequence[float], given: Sequence[float], rise: Sequence[float],
     return False
 
 
+def members_of(base: np.ndarray, count: int) -> list[np.ndarray | slice]:
+    """Each of `count` sections' elements, as an index of them; all of them where one section holds them, which takes no copy."""
+    return [slice(None) if (base == s).all() else np.flatnonzero(base == s) for s in range(count)]
+
+
 def ply_strains(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.ndarray) -> np.ndarray:
     """Each element's plies' strain at their middles at its centroid, in each ply's fibre axes (ne, plies, 3): e1, e2, g12."""
     ne = solution.strain.shape[0]
     count = max(len(stack) for stack in plies)
     out = np.zeros((ne, count, 3))
-    for s, stack in enumerate(plies):
-        members = np.flatnonzero(base == s)
-        if not members.size:
-            continue
+    for stack, members in zip(plies, members_of(base, len(plies)), strict=True):
         z = np.asarray(ply_interfaces(list(stack)))
         for k, ply in enumerate(stack):
             middle = 0.5 * (z[k] + z[k + 1])
@@ -627,6 +629,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     taken: list[tuple] = []  # the teeth each step took: what makes the damage at any curve point again
     # under moves: the largest move reached, the largest force and the move it was at, and a crack of the last step still opening
     furthest, most, at_most, ran = 0.0, 0.0, 0.0, False
+    of = members_of(base, len(plies))
     risen = 0  # the curve's points when the force was last its largest
     while out.solves < MOST_SOLVES:
         # a load path broken: the part is COLLAPSE times softer than at the start (under moves alone, once every crack started has
@@ -643,10 +646,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         strains = ply_strains(unit, plies, base)
         trigger = np.full((ne, count, 4), np.inf)
         sigma_at, delta_at, shear_at = np.zeros((ne, count, 4)), np.zeros((ne, count, 4)), np.zeros((ne, count, 4))
-        for s, stack in enumerate(plies):
-            members = np.flatnonzero(base == s)
-            if not members.size:
-                continue
+        for s, (stack, members) in enumerate(zip(plies, of, strict=True)):
             for k, ply in enumerate(stack):
                 eps = strains[members, k]
                 sig = effective_stress(eps, ply.material, damage[members, k])
@@ -760,13 +760,15 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
                 touching &= np.abs((middles - middles[e]) @ across_them) >= 0.5 * width
                 starts.append(Start(len(out.curve) - 1, int(e), int(k), float(energy[e, k, m] * width * thickness[e, k]), float(near),
                                     np.flatnonzero(touching), float(width)))
-        at = np.zeros_like(trigger)
-        at[now] = delta_at[now] * factor / np.maximum(delta0[now], 1e-300)  # where each tooth taken is, over its onset
-        was = d_of(tooth)
+        now = np.nonzero(now)
+        at = delta_at[now] * factor / np.maximum(delta0[now], 1e-300)  # where each tooth taken is, over its onset
+        was = damage[now]
         tooth[now] = np.where(too_long[now] | shut[now], last[now], tooth[now] + 1)
-        ran = bool((now & (tooth < last)).any())
-        damage = d_of(tooth) * (tooth > 0)
-        taken.append((*np.nonzero(now), tooth[now]))
+        going = tooth[now] < last[now]
+        ran = bool(going.any())
+        damage = damage.copy()
+        damage[now] = d_of(tooth[now], mode[now])
+        taken.append((*now, tooth[now]))
         try:
             unit = solve(damage)
         except KernelError:
@@ -774,29 +776,28 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             break
         # the energy the step gave up, shared among its teeth as each would release it at a fixed strain; each mode's next tooth
         # is placed so that, given up in the same proportion, its energy comes to the line's by that tooth's damage
-        steps = (damage - was)[now]
-        guess = at[now] ** 2 * steps  # over sigma0 delta0 / 2 per unit of crack area
-        local = guess * 0.5 * (sigma_at[now] * trigger[now] / np.maximum(at[now], 1e-300)) * delta0[now] \
-            * (area[np.nonzero(now)[0]] / length[now]) * thickness[np.nonzero(now)[:2]]
+        steps = damage[now] - was
+        guess = at ** 2 * steps  # over sigma0 delta0 / 2 per unit of crack area
+        local = guess * 0.5 * (sigma_at[now] * trigger[now] / np.maximum(at, 1e-300)) * delta0[now] \
+            * (area[now[0]] / length[now]) * thickness[now[:2]]
         gave = given_up(factor, before, compliance(unit))
         out.dissipated += gave
         given.append(gave)
         rise.append(compliance(unit) - before)
         share = gave / max(float(local.sum()), 1e-300) if local.sum() > 0 else 1.0
         released[now] += guess * share
-        going = now & (tooth < last)
-        if going.any():
-            idx = np.nonzero(going)
-            which = mode[going]
-            following = np.minimum(tooth[going] + 1, last[going])
+        if ran:
+            idx = tuple(axis[going] for axis in now)
+            which = mode[idx]
+            following = np.minimum(tooth[idx] + 1, last[idx])
             # the last tooth takes the rest of the line's energy, the residual stiffness only a device of the solve
-            target = line_energy(np.where(following == last[going], 1.0, d_of(following, which)), ratio[going]) - released[going]
-            step_next = d_of(following, which) - d_of(tooth[going], which)
+            target = line_energy(np.where(following == last[idx], 1.0, d_of(following, which)), ratio[idx]) - released[idx]
+            step_next = d_of(following, which) - d_of(tooth[idx], which)
             amplified = max(share, 1.0)  # a tooth at a held strain releases least: the part's unloading only adds to it
             wanted_reach = np.sqrt(np.maximum(target, 0.0) / np.maximum(amplified * step_next, 1e-300))
             # a softening mode never carries its onset's stress again: where nothing unloads into it (one state all over, the
             # share one) the energy alone would place the tooth above its strength
-            wanted_reach = np.minimum(wanted_reach, BELOW / (1.0 - d_of(tooth[going], which)))
+            wanted_reach = np.minimum(wanted_reach, BELOW / (1.0 - d_of(tooth[idx], which)))
             reach[idx] = np.maximum(wanted_reach, at[going])  # never back below where the last tooth was taken
     if out.curve:
         load = np.array(out.pull if loads_moves else [point[0] for point in out.curve])
