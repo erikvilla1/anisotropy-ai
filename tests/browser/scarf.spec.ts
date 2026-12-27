@@ -215,7 +215,7 @@ test("a message lost on the way stays named under every later answer, over a rel
   let drop = true;
   await page.route(/\/v1\/workspace\/scarf-plans$/, (route) => { if (!drop) return route.fallback(); drop = false; return route.abort(); });
   await say(page, lost);
-  await expect(page.getByText("The answer could not be worked. Try again.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Not worked" })).toBeVisible();
   await expect.poll(() => [...server.rows.values()].some((r) => JSON.stringify(r).includes(`"unworked":[{"n":1,"text":"${lost}"}]`))).toBe(true);
   await page.reload();
   await ready(page);
