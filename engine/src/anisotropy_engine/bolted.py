@@ -360,6 +360,10 @@ class Bolted:
         name = self.members[side].get("name")
         if name:
             return name if name.lower().startswith(("the ", "each ")) else f"the {name}"
+        return self.place(side)
+
+    def place(self, side: str) -> str:
+        """What a member is in this joint, whatever it is called."""
         if self.kind == "patch":
             return "the skin" if side == "inner" else "the patch" if self.planes == 1 else "each patch"
         if self.planes == 2:
@@ -1031,12 +1035,19 @@ def _wide(joint: Bolted) -> dict:
 
 
 def _strengths_used(joint: Bolted) -> list[dict]:
-    """Every strength the joint is worked with, and how it was worked where the message does not give it; nothing where all are as written and no change of strength is spoken of."""
+    """Every strength the joint is worked with, whoever gave it, and how it was worked where the message does not give it (ADR-0236 amendment 16). `taken`: a metal's strength in
+    tension that is its strength in bearing too, as none was stated."""
     told, stress = joint.data.get("worked_from") or {}, joint.system["stress"][0]
-    held = [("bolt", "bolt.shear_strength", "shear_strength", joint.bolt.get("shear_strength"))]
-    held += [(side, f"members.{side}.{key}", key, joint.members[side].get(key)) for key in STRENGTHS for side in joint.sides if not (key == "bearing_strength" and side in joint.bearing_taken)]
-    out = [{"of": of, "kind": key.removesuffix("_strength"), "value": value / stress} | ({"from": told[path]} if path in told else {}) for of, path, key, value in held if value is not None]
-    return out if joint.data.get("change_said") is True or any("from" in one for one in out) else []
+    held = [(side, f"members.{side}.{key}", key, joint.members[side].get(key)) for side in joint.sides for key in STRENGTHS if not (key == "bearing_strength" and side in joint.bearing_taken)]
+    held += [("bolt", "bolt.shear_strength", "shear_strength", joint.bolt.get("shear_strength"))]
+    return [{"of": of, "kind": key.removesuffix("_strength"), "value": value / stress} | ({"from": told[path]} if path in told else {})
+            | ({"taken": True} if key == "tension_strength" and of in joint.bearing_taken else {}) for of, path, key, value in held if value is not None]
+
+
+def _parts(joint: Bolted) -> dict:
+    """What each part is in the joint, with the name and the kind of material the plan holds for it, which stand beside its strengths."""
+    rows = [(side, joint.place(side), joint.members[side]) for side in joint.sides] + [("bolt", "the bolts", joint.bolt)]
+    return {of: {"is": place, **{key: row[key] for key in ("name", "material") if row.get(key)}} for of, place, row in rows}
 
 
 def _worked(joint: Bolted, level: float | None = None) -> dict:
@@ -1145,8 +1156,7 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
     if came := _width_came(joint, report.get("settled", {})):
         report["settled"] = came
     report["wide"] = _wide(joint)
-    if used := _strengths_used(joint):
-        report |= {"strengths": used, "change_said": joint.data.get("change_said") is True}
+    report |= {"strengths": _strengths_used(joint), "parts": _parts(joint), "change_said": joint.data.get("change_said") is True}
     evened = [check | {"load": check["load"] * (check["concentration"] if check["mode"] == "net_section" and joint.members[check["member"]].get("material") == "metal"
                                                 and joint.concentrations(check["member"])[1] in CONCENTRATIONS else 1.0)} for check in checks if check["load"] is not None]
     if first is not None and worst(evened)["load"] > first["load"] * (1 + _CLOSE):
@@ -1767,7 +1777,7 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None,
         except ValueError as refused:
             rows.append({"value": value, "refused": str(refused)})
             continue
-        rows.append({"value": value, "failure": report["failure"], "shares": [row["share"] for row in report["rows"]],
+        rows.append({"value": value, "strengths": report["strengths"], "failure": report["failure"], "shares": [row["share"] for row in report["rows"]],
                      "highest_bolt": max(row["share"] / row["bolts"] for row in report["rows"]), "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False],
                      **({"holes": report["holes"]} if "holes" in report else {"holes": {"hole": table["bolt"]["hole_diameter"], "is": "kept", "said": True}} if path == "bolt.diameter" and "hole_diameter" in table["bolt"] else {}),
                      **({"in_all": in_all(data, report)[0]} if report["failure"] and "force" in (applied := data.get("applied") or {}) and "strip" not in applied else {}),

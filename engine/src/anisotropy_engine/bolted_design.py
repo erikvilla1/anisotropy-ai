@@ -244,7 +244,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         out["until"] = until
     if report.get("one_line"):
         out["one_line"] = True
-    out["wide"] = report["wide"]
+    out |= {"wide": report["wide"], "strengths": report["strengths"]}
     if report.get("settled"):
         out["settled"] = report["settled"]
     if wide := width_unsaid(report) or (one[0]["value"] if (one := one_alone(base, path, pick)) else None):
@@ -417,7 +417,7 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     for one in fitting:
         groups.setdefault((one["option"], one["name"], one["table"]["bolt"]["diameter"], one["thickness"]), []).append(one)
     best = [pick(group) for group in groups.values()]
-    line = lambda one: {**{key: one[key] for key in ("name", "thickness", "rows", "across", "bolts", "length", "load")}, "diameter": one["table"]["bolt"]["diameter"], **({"hole": one["table"]["bolt"]["hole_diameter"]} if "hole_diameter" in one["table"]["bolt"] else {}), "first": one["report"]["failure"]["words"], "chosen": one is chosen,
+    line = lambda one: {**{key: one[key] for key in ("name", "thickness", "rows", "across", "bolts", "length", "load")}, "diameter": one["table"]["bolt"]["diameter"], **({"hole": one["table"]["bolt"]["hole_diameter"]} if "hole_diameter" in one["table"]["bolt"] else {}), "first": one["report"]["failure"]["words"], "strengths": one["report"]["strengths"], "chosen": one is chosen,
                         **({"at_most": True} if one["report"].get("at_most") else {})}  # noqa: E731
     if all(one is not chosen for one in best):
         best = [chosen if (one["option"], one["thickness"], one["table"]["bolt"]["diameter"]) == (chosen["option"], chosen["thickness"], chosen["table"]["bolt"]["diameter"]) else one for one in best]
