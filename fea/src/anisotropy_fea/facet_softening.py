@@ -327,7 +327,7 @@ def equivalent(strain: np.ndarray, stress: np.ndarray, length: np.ndarray, along
     the ply's undamaged modulus along its fibres (E1). A fibre mode's displacement is its length times the effective stress over E1:
     the strain along the fibres with the sideways stress's share, -nu12 s2 / E1, taken off. A ply pulled sideways too then reaches its
     strength at the same displacement and softens from its strength itself, not from its strength less nu12 s2."""
-    e1, e2, g = strain[:, 0], strain[:, 1], strain[:, 2]
+    e2, g = strain[:, 1], strain[:, 2]
     s1, s2, t = stress[:, 0], stress[:, 1], stress[:, 2]
     pos = lambda x: np.maximum(x, 0.0)  # noqa: E731
     delta = np.zeros((len(strain), 4))
