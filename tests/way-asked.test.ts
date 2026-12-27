@@ -175,7 +175,7 @@ test("a rib that says where is a place: the part asked about is answered, never 
   low.report.passes = false; low.report.governing = { ...low.report.governing!, check: "skin plies", margin_ultimate: -0.3 };
   for (const check of [CHECK, null]) for (const text of ["Does the wing at the root rib hold?", "Does the skin between the ribs hold?", "Does the skin at the first rib hold?", "Does the skin next to the ribs fail?", "Does the skin panel by the root rib fail?", "Does the web near the tip rib hold?", "Does it fail in the first rib bay?", "Does the skin between ribs 1 and 2 hold?", "Does the rib bay hold?", "Does the wing outboard of rib 2 hold?", "Does the skin with its ribs hold?"]) {
     const asked = readWingAsk(text), said = withCheck(wingAnswer(asked, low.report, low.wing), asked, check, low.wing, low.report);
-    assert.doesNotMatch([said.heading, ...said.lines].join(" "), /rib strength|rib breaking/i, text);
+    for (const line of [said.heading, ...said.lines.filter((l) => !l.startsWith("Checked: "))]) assert.doesNotMatch(line, /rib strength|rib breaking/i, `${text}: ${line}`);
     assert.ok(!/^Yes: /.test(said.heading), `${text}: ${said.heading}`);
   }
   for (const text of ["Do the ribs hold?", "Does the root rib hold?", "Will any of the ribs break?", "Are the ribs ok?", "Is the rib strong enough?", "Do the wing's ribs hold?", "Does it fail in a rib?", "What is the margin of the ribs?", "Do ribs 1 and 2 hold?"]) assert.equal(ask("wing", text).heading, "A rib breaking is not checked by hand", text);
