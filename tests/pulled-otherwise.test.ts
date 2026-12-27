@@ -10,7 +10,7 @@ test("the coupon or the plate pulled another way than solved gets no verdict fro
     "if it is loaded many times", "if it is loaded unevenly", "if the load is off centre", "if the load is higher", "if the load is applied suddenly", "if the load is moved to the corner"])
     for (const page of ["results", "plate-results"]) assert.match(ask(`Does it hold ${how}?`, page), /^This result is for /, `${page}: ${how}`);
   for (const words of ["If I pull it harder, does it hold?", "If I load it off centre does it still hold?"]) for (const page of ["results", "plate-results"]) assert.match(ask(words, page), /^This result is for /, `${page}: ${words}`);
-  for (const how of ["if I pull it", "if I push it"]) assert.match(ask(`Does it hold ${how}?`, "plate-settled"), /^This result is for /, how); // pressed by a pressure
+  assert.match(ask("Does it hold if I pull it?", "plate-settled"), /^This result is for a pressure on its face/);
 });
 
 test("the coupon pulled as it was solved, or to a level that is read, keeps its verdict", () => {
