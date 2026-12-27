@@ -469,7 +469,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
     values = [*told["stated"], *loads]  # as the plan states them and compares them, with what each was worked from
     if not out.reasons and (elsewhere := misplaced(sentence, told["stated"], compared_with, {} if told["whole"] else table, bool(told["whole"]))):  # a value on a side, or in a way, that its words do not name (amendment 7)
         out.reasons.append(elsewhere[0])
-        out.asking = elsewhere[1]
+        out.asking, out.ask_now = elsewhere[1], True  # the words may be read wrongly here, and a second plan that did what the reason says would pass: only the engineer settles it
     loads = [entry for entry in values if entry["path"].startswith("applied.")]
     worked_into = worked_at(sentence, values, _held(table)) if not out.reasons else {}
     if not out.reasons and not settling() and (unmet := factor_unmet(sentence, counted, held, loads, worked_into)):

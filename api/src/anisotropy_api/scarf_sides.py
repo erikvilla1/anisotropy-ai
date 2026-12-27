@@ -53,12 +53,16 @@ _STANDS_FOR = re.compile(r"\b(?:it|its|itself|they|their|themselves)\b|(?:,|\ban
 _ON_THE_SAME = re.compile(r"\s*(?:[,;.]|\band\b|\bwhile\b|\bso\b)+\s*(?:(?:and|the|its|our)\s+)*", re.I), re.compile(r"\s+(?:[\w-]+\s+){0,4}(?:it|them|that|this|too|also|so|suit|likewise|same)\b", re.I)  # "and the patch goes with it"
 _WHERE = re.compile(r"\b(?:under|below|beneath|beside|near|around|outside|behind|above|over|next\s+to|away\s+from)\s+(?:(?:the|a|an|our|its)\s+)?$", re.I)  # "under the patch, the skin is"
 _BULLET = re.compile(r"[ \t]*(?:[-–—*•·+]|\(?\d+[.)])[ \t]+")
-_GOES_ON = re.compile(rf"[ \t]*(?:[()/,;&]|(?:{_FUNCTION}|thick|long|deep|wide)\b)", re.I)  # a line broken in the middle of its sentence
-_UNENDED = re.compile(rf"(?:,|\b(?:{_FUNCTION}))[ \t]*\n\s*$", re.I)
-_TO_A_COMMA = re.compile(r"\s*[^\W\d][^\n,\d]{0,30}?(?:[,.;)(]|\s(?=(?:with|of|on|over|in)\b))")
-_A_VALUE = re.compile(r"(?<![\w./-])\d[\d.]*(?![\w-]*[A-Za-z\d])[^\n]*(?<!:)\s*$")  # a number on a line that is no heading: "slope 30 to 1", but not "Plate 1:" or "7075-T6 skin"
+_GOES_ON = re.compile(rf"[ \t]*(?:[()/,;&]|(?:{_FUNCTION}|thick|long|deep|wide)\b)")  # a line broken in the middle of its sentence
+_UNENDED = re.compile(rf"(?:,|\b(?:{_FUNCTION}))[ \t]*\n[ \t]*$", re.I)
+_TO_A_COMMA = re.compile(r"\s*[a-z][^\n,\d]{0,30}?(?:[,.;)(]|\s(?=(?:with|of|on|over|in)\b))")
+_BETWEEN = re.compile(r"^\s*[,;]")  # a mark right after a way ends what it is said of
+_OPENS = re.compile(r"\s*[^\W\d][^\n,\d]{0,30}?(?:[,.;)(]|\s(?=(?:with|of|on|over|in)\b))")
+_A_VALUE = re.compile(r"(?<![\w./-])\d[\d.]*(?![\w-]*[A-Za-z\d]|\s*(?:plies|layers)\b)[^\n]*(?<!:)\s*$")  # a number on a line that is no heading: "slope 30 to 1", but not "Plate 1:", "7075-T6 skin" or "Skin (24 plies)"
 _DASHED = re.compile(r"[ \t]+[-–—][ \t]+(?=[^\W\d])")  # the bullets of a list that was put on one line
 _NAMES_OF_A_LIST = re.compile(r"[\s,(]*\b(?:for|are|as|is)\s+(?:the\s+)?(.+?)(?:,?\s*\b(?:respectively|in\s+(?:that|this)\s+order))?[\s,)]*(?:\.(?:\s.*)?)?", re.I | re.S)
+_ONE_NAME = re.compile(r"(?:^|\s*(?:,\s*and\b|,|/|\band\b)\s*)((?:(?!\s*,|\s+and\b|\s*/).)+)", re.S)
+_NAMES_BEFORE = re.compile(r"\s*(?:[:=]|\b(?:are|is|of|at)\b)(?:\s+now)?\s*$", re.I)
 _NAMES_SHUT_IN = re.compile(r"[^,;()\d]{0,30}\(([^()]+)\)")  # "54 MPa and 210 MPa (tension, compression)"
 _NEXT_ONE = re.compile(r"[\s:=(]*(?:(?:is|are|of|at|only|now)\s+)*", re.I)
 _JOINED = re.compile(r"(?:[\s,/;|&=()\[\]–—-]|\band\b|\bor\b)*", re.I)  # nothing but marks between two numbers of one list
@@ -150,8 +154,8 @@ class _Sides:
 class _Reader:
     """What each number of a message is said of, where `named(start, stop)` finds the things looked for: the sides, or the ways of a strength."""
 
-    def __init__(self, read: _Read, named: Callable[[int, int], list[tuple[int, int, frozenset[str], bool]]], layups: Iterable[tuple[int, int]] = ()) -> None:
-        self.text, self.named = read.sentence, named
+    def __init__(self, read: _Read, named: Callable[[int, int], list[tuple[int, int, frozenset[str], bool]]], layups: Iterable[tuple[int, int]] = (), sides: Any = None) -> None:
+        self.text, self.named, self.sides = read.sentence, named, sides or named
         self.spans = sorted({*((p.start, p.stop) for p in read.places), *layups})
         self.parts = [line for m in _PARTS.finditer(self.text) for line in self.lines(m.start(), m.end())]
 
@@ -162,15 +166,25 @@ class _Reader:
             a, b = start + m.start(), start + m.end()
             if counted and self.text[a:b].strip() and (_BULLET.match(self.text, a, b) and not any(s[0] < a < s[1] for s in self.spans) or not self.goes_on(begun, a, b)):
                 out, begun, counted = [*out, (begun, a)], a, False
-            counted = counted or any(a <= s[0] < b for s in self.spans) or _A_VALUE.search(_BULLET.sub("", self.text[a:b], count=1)) is not None
+            counted = counted or any(a <= s[0] < b for s in self.spans) or self.a_value(a, b)
         return [cut for one in [*out, (begun, stop)] for cut in self.dashed(*one)]
 
+    def a_value(self, a: int, b: int) -> bool:
+        return any(a <= s[0] < b for s in self.spans) or _A_VALUE.search(re.sub(r"\([^()]*\)", "", _BULLET.sub("", self.text[a:b], count=1))) is not None
+
     def goes_on(self, begun: int, a: int, b: int) -> bool:
-        """Whether a line without a bullet is the rest of the sentence above it, broken for width: "54 GPa and" before it, or it opens with "thick" or, where the sentence did not open so, with "skin,"."""
-        def opens(at: int) -> bool:
-            comma = _TO_A_COMMA.match(self.text, at)
-            return comma is not None and bool(self.named(at, comma.end()))
-        return any(s[0] < a < s[1] for s in self.spans) or bool(_GOES_ON.match(self.text, a, b) or _UNENDED.search(self.text[begun:a]) or opens(a) and not opens(begun))
+        """Whether a line without a bullet is the rest of the sentence above it, broken for width: "54 GPa and" before it, or it opens with "thick" or, where the sentence did not open so, with
+        "skin,". Never a line that heads the ones after it, nor one that opens with a side's name after a bullet, with a capital or where it is a name alone and had room on the line above."""
+        if any(s[0] < a < s[1] for s in self.spans):  # inside a value: "700\nMPa"
+            return True
+        if not self.a_value(a, b) and (re.search(r":\W*$", self.text[a:b]) or _BULLET.match(self.text, b)) or not self.text[self.text.rfind("\n", 0, a - 1) + 1:a].strip():
+            return False
+        if _GOES_ON.match(self.text, a, b) or _UNENDED.search(self.text[begun:a]):
+            return True
+        above, first = self.text[self.text.rfind("\n", 0, a - 1) + 1:a - 1], self.text[a:b].split()[0]
+        room = not (self.a_value(a, b) or re.search(r"[.;]\s*$", self.text[a:b])) and max(map(len, self.text.split("\n"))) - len(above) > len(first)
+        named, opened = _TO_A_COMMA.match(self.text, a), _OPENS.match(self.text, begun)
+        return bool(named and not room and not _BULLET.match(self.text, begun) and self.named(a, named.end()) and not (opened and self.named(begun, opened.end())))
 
     def dashed(self, start: int, stop: int) -> list[tuple[int, int]]:
         """The same for a list whose line ends were lost, "skin 2 mm - patch 3 mm - slope 20 to 1": cut at its dashes where each stands between a number and a name with its own number, and not where only the first names a thing: "Skin: 2 mm - modulus 60 GPa"."""
@@ -182,7 +196,11 @@ class _Reader:
 
     def heading(self, n: int) -> list[tuple[int, int, frozenset[str], bool]] | None:
         """What the lines above a line name for it: the heading they stand under for sure, and a thing on another line, which has a number of its own, perhaps."""
+        def glue(n: int) -> bool:
+            return any(sides == {"adhesive"} for _, _, sides, _ in self.sides(*self.parts[n]))
         while n and self.parts[n - 1][1] == self.parts[n][0]:
+            if glue(n) and not glue(n - 1):  # "Modulus" over the sides' is not over "Adhesive: G = 540 MPa"
+                return None
             n -= 1
             a, b = self.parts[n]
             top = self.text.rfind("\n", a, min([b, *(s[0] for s in self.spans if a <= s[0])])) + 1
@@ -222,7 +240,7 @@ class _Reader:
             if not _AND.fullmatch(self.text[end:a]) and not (out == {"laminate"} and sides == _PLATES and re.fullmatch(r"\s+(?:on|at|in|for)\s+", self.text[end:a])):  # "a 700 MPa laminate on both sides"
                 break
             out, end = out | sides, b
-        if re.match(r"\s*[,;]", between) and stop > end and any(s[0] == stop for s in self.spans) and _NEXT_ONE.fullmatch(self.text[end:stop]):  # "210 MPa, in shear 86 MPa": it is the next number's
+        if re.search(r"[,;]", between) and stop > end and any(s[0] == stop for s in self.spans) and _NEXT_ONE.fullmatch(self.text[end:stop]):  # "210 MPa, in shear 86 MPa": it is the next number's
             return set(), start, False
         return out, end, beside
 
@@ -236,6 +254,8 @@ class _Reader:
         """The numbers of the list a number stands in, with nothing but marks between them."""
         begin, stop = self.part(span[0])
         within = [s for s in self.spans if begin <= s[0] and s[1] <= stop]
+        if span not in within:
+            return [span]
         first = last = within.index(span)
         while first and _JOINED.fullmatch(self.text[within[first - 1][1]:within[first][0]]):
             first -= 1
@@ -250,16 +270,19 @@ class _Reader:
         return own[row.index(span)] if any(own) else None
 
     def names(self, span: tuple[int, int]) -> list[tuple[int, int]]:
-        """The names that follow a list of one unit where there are as many as it has numbers, or none."""
+        """The names that follow a list of one unit, or stand right before it, where there are as many as it has numbers, or none: "for Xt and Xc", "skin and patch are 2.6 mm and 3.2 mm"."""
         row = self.row(span)
         if len(row) < 2 or len({self.unit(one) for one in row} - {""}) > 1:
             return []
         begin, stop = self.gaps(row[-1])[1]
         listed = _NAMES_OF_A_LIST.fullmatch(self.text[begin:stop]) or _NAMES_SHUT_IN.match(self.text[begin:stop])
-        found = [m.span(1) for m in re.finditer(r"(?:^|\s*(?:,\s*and\b|,|/|\band\b)\s*)((?:(?!\s*,|\s+and\b|\s*/).)+)", listed[1], re.S)] if listed else []
-        if len(found) != len(row) or any(len(listed[1][a:b].split()) > 3 for a, b in found):
-            return []
-        return [(begin + listed.start(1) + a, begin + listed.start(1) + b) for a, b in found]
+        found = [(begin + listed.start(1) + m.start(1), begin + listed.start(1) + m.end(1)) for m in _ONE_NAME.finditer(listed[1])] if listed else []
+        if len(found) == len(row) and all(len(self.text[a:b].split()) <= 3 for a, b in found):
+            return found
+        begin, stop = self.gaps(row[0])[0][0]
+        listed = _NAMES_BEFORE.search(self.text[begin:stop])
+        found = [(begin + m.start(1), begin + m.end(1)) for m in _ONE_NAME.finditer(self.text[begin:begin + listed.start()])][-len(row):] if listed else []
+        return found if len(found) == len(row) and all(self.named(a, b) or self.text[a:b] == "S" for a, b in found) and all(len(self.text[a:b].split()) <= 3 for a, b in found[1:]) else []
 
     def unit(self, span: tuple[int, int]) -> str:
         return re.sub(r"[\d.,\s]+", "", self.text[slice(*span)])
@@ -416,8 +439,10 @@ def _way_said(read: _Read, span: tuple[int, int], reader: _Reader, ways: _Ways) 
     if near and len(gaps) > 1:
         taken, end, _ = reader.attached(*gaps[0])
         shut = bool(taken) and read.sentence[end - 1] in ")]"
-        if taken and (shut or _CONNECTS.fullmatch(read.sentence[end:gaps[0][1]])):
-            near = ways.all(end, gaps[0][1]) if shut else []
+        before = max(s for s in reader.spans if s[1] <= span[0])
+        alike = reader.unit(before) == reader.unit(span) and _BETWEEN.search(read.sentence[end:gaps[0][1]]) is not None  # "1210 MPa in compression, across them 54 MPa"
+        if taken and (shut or alike or _CONNECTS.fullmatch(read.sentence[end:gaps[0][1]])):
+            near = ways.all(end, gaps[0][1]) if shut or alike else []
             if not ahead and not near:  # "500 MPa in tension and 400 MPa": of the second nothing is said
                 return _Of()
     if ahead:
@@ -496,7 +521,7 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
     layups = [place for entry in entries if entry["path"].endswith(".layup") for place in _places(read, {**entry, "is": None})]
     reader = _Reader(read, sides.named, layups)
     ways = [(_Ways(read.sentence, group), group) for group in _GROUPS]
-    by_way = [(one, group, _Reader(read, one.all, layups)) for one, group in ways]
+    by_way = [(one, group, _Reader(read, one.all, layups, sides.named)) for one, group in ways]
     answer = [part for part in reader.parts if part[0] and not any(part[0] <= s[0] < part[1] for s in reader.spans) and _alone(read.sentence[slice(*part)])]
     answered = set().union(*(found for part in answer for _, _, found, _ in sides.named(*part)))
     said = {id(own): own for own in read.values}

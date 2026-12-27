@@ -2,6 +2,7 @@
 a side may be named before its number or after it, whatever mark stands between; letters that have their number say nothing of the next one; two things that could both be the laminate are
 two sides; and every question can be answered by one of the two things it offers."""
 
+import copy
 import itertools
 import re
 import textwrap
@@ -9,6 +10,7 @@ import textwrap
 import pytest
 
 from anisotropy_api import scarf_planner as sp
+from anisotropy_api.assistant import Reading
 
 from test_scarf_planner import plan, said, step
 from test_scarf_sides import ALIKE_VALUES, ASK, CASES, HELD, PLIED, WRONG, checked
@@ -270,3 +272,91 @@ def test_a_plys_strengths_in_a_list_are_read_in_its_order(words):
         order = list(paths)
         order[one], order[two] = order[two], order[one]
         assert not planned(order).ok
+
+
+SAID_BESIDE = ["{} (carbon)", "{}, carbon", "{} of carbon", "{} (24 plies)", "{}, AS4/3501-6", "{} with paint", "the {}", "{} (existing):"]
+
+
+def headed(one, two, bullet, between="\n"):
+    rows = ["thickness 2.2 mm|modulus 54 GPa|strength 590 MPa".split("|"), "thickness 2.7 mm|modulus 68 GPa|strength 640 MPa".split("|")]
+    return "Flush scarf.\n" + between.join("\n".join([head, *(bullet + row for row in own)]) for head, own in zip((one, two), rows)) + "\nSlope 30 to 1" + BONDED
+
+
+def two_plates(skin="590", patch="640"):
+    return [("laminate.thickness", "2.2", "mm"), ("patch.thickness", "2.7", "mm"), ("laminate.modulus", "54", "GPa"), ("patch.modulus", "68", "GPa"),
+            ("laminate.tension_strength", skin, "MPa"), ("patch.tension_strength", patch, "MPa"), ("scarf.slope", "30", "")]
+
+
+@pytest.mark.parametrize("bullet, between", [("- ", "\n"), ("* ", "\n"), ("", "\n"), ("", "\n\n")])
+@pytest.mark.parametrize("beside", SAID_BESIDE)
+@pytest.mark.parametrize("cased", [str.capitalize, str.lower])
+def test_a_heading_may_say_more_than_the_sides_name(cased, beside, bullet, between):
+    message = headed(*(cased(beside.format(side)[:1]) + beside.format(side)[1:] for side in ("skin", "patch")), bullet, between)
+    assert checked(message, two_plates(), {}, True).ok
+    assert checked(message, two_plates("640", "590"), {}, True).asking
+
+
+@pytest.mark.parametrize("message, paths", [
+    ("{} MPa and {} MPa for the skin and the patch", ("laminate", "patch")), ("skin and patch have strengths of {} MPa and {} MPa", None), ("skin / patch: {} MPa / {} MPa", ("laminate", "patch")),
+    ("patch and skin are {} MPa and {} MPa", ("patch", "laminate"))])
+def test_names_before_a_list_or_after_it_go_in_its_order(message, paths):
+    def planned(sides):
+        return checked("The strengths in tension: " + message.format("650", "710") + ".", [(f"{side}.tension_strength", value, "MPa") for side, value in zip(sides, ("650", "710"))], HELD)
+    assert planned(paths or ("laminate", "patch")).ok
+    if paths:
+        assert planned(paths[::-1]).asking
+
+
+class Obeys:
+    """A stand-in for the model that plans a message rightly and then does whatever a reason asks: it puts the value where the reason says, and what was there in its place."""
+
+    def __init__(self, raw):
+        self.raw, self.reasons = raw, []
+
+    def plan(self, view, schema, system=None):
+        given = next((part["reasons"] for part in view.values() if isinstance(part, dict) and "reasons" in part), None)
+        if given is None:
+            return Reading(self.raw, "model", "none")
+        self.reasons += given
+        raw = copy.deepcopy(self.raw)
+        told = re.search(r"\b(\w+\.\w+) (?:puts|is) .*?state it where the sentence says, (\w+\.\w+)", " ".join(given))
+        for entry in raw["steps"][0]["args"]["stated"] if told else ():
+            entry["path"] = {told[1]: told[2], told[2]: told[1]}.get(entry["path"], entry["path"])
+        return Reading(raw, "model", "none")
+
+
+def right_statements():
+    """Right statements the tests hold: full ones as they stand or broken for width, line by line, and the ones of a side, a way or a ply on the scarf they change."""
+    for n, (message, values, *_) in enumerate(CASES["full"]):
+        yield message if n % 2 else "\n".join(textwrap.wrap(message, (34, 52, 70)[n % 3], break_long_words=False, break_on_hyphens=False)), values, {}
+    for n, values in enumerate(FULL):
+        yield line_by_line(values, ("", "- ", "* ", "1. ")[n % 4], ("own", "heading", "row")[n % 3]), values, {}
+    for message, value, unit, key, side, _ in CASES["side"][::3]:
+        yield message, [(f"{side}.{key}", value, unit)], HELD
+    for message, value, side, key, _ in CASES["way"][::3]:
+        yield message, [(f"{side}.{key}", value, "MPa")], HELD
+    for message, value, unit, key, _ in CASES["ply"][::3]:
+        yield message, [(f"both.{key}", value, unit)], PLIED
+
+
+def worked_as(message, values, table):
+    who = Obeys(plan(step("describe", message.rstrip(".")[:60], [said(*value) for value in values], not table), step("answer", ASK, question=ASK, asks="strength")))
+    made = sp.make_scarf_plan(who, f"{message} {ASK}", table, [])
+    return made, who, sp.worked(table, made.steps)["table"] if made.state == "proposed" else None
+
+
+def test_doing_what_the_check_says_never_works_a_right_statement_as_another_scarf(monkeypatch):
+    """The words can be read wrongly, so a reason must not turn a right plan into another that then passes: 867 N/mm came out as 1,237. Only the engineer settles which it is."""
+    given_back = [(one, *worked_as(*one)) for one in right_statements()]
+    assert len(given_back) > 130
+    monkeypatch.setattr(sp, "misplaced", lambda *_: None)
+    for one, made, who, table in given_back:
+        if who.reasons and made.state == "proposed":  # with no reason given the plan is the one it was
+            assert table == worked_as(*one)[2], (one[0], who.reasons)
+        assert made.state != "refused" or who.reasons, one[0]
+
+
+@pytest.mark.parametrize("message, values, table", ASKED[::4])
+def test_a_plan_the_words_do_not_bear_out_goes_to_the_engineer_and_not_back_to_the_model(message, values, table):
+    made, who, _ = worked_as(message, values, table)
+    assert made.state == "question" and not who.reasons
