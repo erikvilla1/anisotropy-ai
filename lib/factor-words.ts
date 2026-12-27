@@ -81,7 +81,7 @@ type Run = { start: number; end: number; text: string; value: number | null };
 export function runsOf(text: string): Run[] {
   const open = text.replace(/\[[^\]]*\]/g, (all) => "~".repeat(all.length)), found: Run[] = [];
   for (const m of open.matchAll(new RegExp(RUN, "gi"))) {
-    if (/[a-z_]$/i.test(open.slice(0, m.index)) && /^[0-9.]/.test(m[0])) continue; // "T300", "B07"
+    if (/[a-z_]$/i.test(open.slice(0, m.index)) && /^[0-9.]/.test(m[0])) continue; // "T300", "W18"
     found.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: readRun(m[0]) });
   }
   return found;
