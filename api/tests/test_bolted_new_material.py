@@ -298,3 +298,18 @@ def test_an_answer_names_the_strengths_of_the_plate_its_question_speaks_of():
 def test_a_material_swapped_in_is_the_new_one(change):
     out = planned(change, THICK, table=of("aluminium 7075", "steel", "titanium"))
     assert not out.ok and "“brass”" in out.asking and "outer" not in out.asking
+
+
+@pytest.mark.parametrize("words, parts", [
+    ("Make the middle and the outer plates brass.", {"inner", "outer"}), ("Make brass middle and outer plates.", {"inner", "outer"}), ("The middle and outer brass plates are thicker.", {"inner", "outer"}),
+    ("The middle plate and the outer plates are brass sheets.", {"inner", "outer"}), ("Use brass for the outer plates and the bolts.", {"outer", "bolt"}),
+    ("The bolts, the middle plate and the outer plates are now brass.", {"inner", "outer", "bolt"}),
+    ("Thin the outer plates and make the middle plate brass.", {"inner"}), ("Make the middle plate brass and the outer plates 2 mm thick.", {"inner"})])
+def test_a_material_is_of_every_part_joined_to_the_one_it_stands_beside(words, parts):
+    assert [set(one.parts) for one in material_words.named(words)] == [parts]
+
+
+def test_a_plate_named_with_another_is_asked_for_too():
+    change = "Make the middle and the outer plates brass, with a modulus of 100 GPa, a tension strength of 300 MPa and a bearing strength of 500 MPa."
+    out = planned(change, [said("members.outer.modulus", 100, "GPa"), said("members.outer.tension_strength", 300, "MPa"), said("members.outer.bearing_strength", 500, "MPa")])
+    assert not out.ok and "The middle plate's modulus of 70000 MPa, tension strength of 450 MPa and bearing strength of 600 MPa were given for the material it had" in out.asking
