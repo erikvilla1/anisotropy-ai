@@ -354,6 +354,32 @@ def another_width(entries: list[dict[str, Any]], sentence: str, table: dict[str,
     return (settled, None, True) if settled else (entries, None, False)
 
 
+def design_width(options: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> str | None:
+    """The question to ask back where a design's options give the joint another width than it has: at several widths, or at one that the message does not say is the joint's. One that it
+    does, "Lay out the bolts for an 80 mm wide joint", is the width the design is laid out at. `table`: the joint the design is for."""
+    held = own_width(table)
+    stated = [(entry, _length(entry)) for option in options for entry in option["stated"] if entry["path"] == "layout.width"]
+    other = [(entry, mm) for entry, mm in stated if mm is not None and (held is None or not _alike(mm, held))]
+    if not other:
+        return None
+    if any(not _alike(mm, other[0][1]) for _, mm in stated if mm is not None) or len({len([entry for entry in option["stated"] if entry["path"] == "layout.width"]) for option in options}) > 1:
+        return "A design is laid out at one width of the joint. Which width, and which load? Ask for one of them in a message of its own." if held is None else _question(" and ".join(dict.fromkeys(_shown(entry) for entry, _ in stated)), table)
+    if held is None:
+        return None
+    entry, mm = other[0]
+    places = _places(sentence, entry, mm)
+    marked = _marked(sentence, written_in(sentence), lambda w: "@n" if w.quantity == "length" and _alike(w.value, mm) else _MARKS.get(w.quantity, "@x")).strip()
+    return None if _LAYOUT_FOR.fullmatch(marked) or _changed(sentence, places, held) or _said_whole(sentence, mm, table) else _question(_shown(entry), table)
+
+
+# a layout asked for at a width, the whole message read from end to end: a place, another joint or a "not" beside the width is a word that is not here. After the width stand the load, the bolts to choose from, and what may follow the full sentence
+_LAYOUT_LOAD = rf"(?:(?:that|which|to)\s+{_CARRIES}|(?:carrying|taking|holding)|under|with|for)\s+(?:(?:a|the)\s+(?:(?:total|whole)\s+)?(?:load|force|pull)\s+of\s+)?@f(?:\s+{_IN_ALL})?"
+_LAYOUT_BOLTS = r"(?:with|using|from)\s+(?:@[wx]\s*(?:,|or|and|,\s*or)\s*)*@w\s+(?:(?:steel|titanium|aluminium|aluminum)\s+)?bolts"
+_LAYOUT_FOR = re.compile(rf"(?:(?:please|now|ok(?:ay)?|so|then|and|can\s+you|could\s+you)\s*,?\s+)*(?:lay\s+out|design|find|choose|arrange|give\s+me|propose)\s+(?:the\s+|a\s+|an\s+)?(?:new\s+)?(?:bolts?(?:\s+(?:layout|pattern))?|layout|pattern|rows?|joint|lap)(?:\s+of\s+bolts)?(?:\s+for\s+(?:me|us))?"
+                         rf"\s+for\s+(?:an?|the)\s+(?:new\s+)?(?:@n\s*-?\s*wide\s+(?:joint|lap|splice)|(?:joint|lap|splice)\s+(?:that\s+is\s+)?@n\s*-?\s*wide)"
+                         rf"(?:\s*,?\s+(?:and\s+)?(?:{_LAYOUT_LOAD}|{_LAYOUT_BOLTS})){{0,2}}(?:\s*,?\s+(?:please|thanks))?\s*(?:[.!?]+|$|(?=\n))" + _REST, re.I)
+
+
 def _length(entry: dict[str, Any]) -> float | None:
     value, unit = entry.get("value"), entry.get("unit")
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not unit:
@@ -420,4 +446,4 @@ _ONLY_W = r"(?:the\s+)?@w(?:\s*-?\s*wide|\s+of\s+(?:width|it))?"
 _TAKEN_BACK = re.compile(rf"(?:(?:no|yes|ok|sorry|oops|so|now|actually)\s*[,.]?\s+)*(?:(?:(?:please\s+)?(?:ignore|forget|drop|disregard|use|take|go\s+with|keep)|not|it\s+is|it['’]s|each|every|per|i\s+meant)?\s*{_ONLY_W}"
                          rf"(?:\s*,?\s+(?:not|instead\s+of|rather\s+than|replaces|supersedes)\s+{_ONLY_W}|\s+(?:please|is\s+right|no\s+longer\s+applies|(?:was|is)\s+(?:a\s+|my\s+)?(?:typo|mistake|slip|error|wrong)))?)\s*[.!]?\s*", re.I)
 
-__all__ = ["PIECES", "WIDE_PARTS", "Both", "another_width", "both_stated", "each_width", "own_width", "superseded", "whole_width"]
+__all__ = ["PIECES", "WIDE_PARTS", "Both", "another_width", "both_stated", "design_width", "each_width", "own_width", "superseded", "whole_width"]

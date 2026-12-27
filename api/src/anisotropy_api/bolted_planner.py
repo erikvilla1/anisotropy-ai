@@ -27,7 +27,7 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import joint_words, material_words, specialists, tool_list, typical_values
-from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, Both, another_width, both_stated, each_width, own_width, superseded, whole_width
+from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, Both, another_width, both_stated, design_width, each_width, own_width, superseded, whole_width
 from .bolted_words import NO_FACTOR, change_of_strength, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor, written_in
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
@@ -1147,8 +1147,8 @@ def _steps_with_both(steps: list[Any], both: Both, sentence: str) -> list[Any]:
             held = [entry for entry in step["args"].get("stated") or [] if isinstance(entry, dict)]
             if any(entry.get("path") in ("design.load", "design.force") for entry in held):
                 held = [*(entry for entry in held if entry.get("path") not in ("design.load", "design.force")), {"path": "design.force", "value": force, "unit": unit}]
-            cases = [{**case, "stated": [entry for entry in case.get("stated") or [] if not (isinstance(entry, dict) and str(entry.get("path")).startswith("applied."))]} if isinstance(case, dict) else case
-                     for case in step["args"].get("cases") or []]  # an option laid out for the load of an earlier sentence would read stronger than it is
+            cases = [{**case, "stated": [entry for entry in case.get("stated") or [] if not (isinstance(entry, dict) and (entry.get("path") == "layout.width" or str(entry.get("path")).startswith("applied.")))]} if isinstance(case, dict) else case
+                     for case in step["args"].get("cases") or []]  # an option laid out for the width or the load of an earlier sentence would read stronger than it is
             step = {**step, "args": {**step["args"], "stated": held, "cases": [case for case in cases if not isinstance(case, dict) or case["stated"]]}}
         elif isinstance(step, dict) and step.get("tool") == "describe" and isinstance(step.get("args"), dict):  # what the plan makes of the joint's width and its load gives way, and is not counted as used
             step = {**step, "args": {**step["args"], "stated": [entry for entry in step["args"].get("stated") or [] if not isinstance(entry, dict) or entry.get("path") != "layout.width" and not str(entry.get("path")).startswith("applied.")]}}
@@ -1238,6 +1238,10 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
                 if not left_out(quote):
                     for reason in reasons:
                         refuse(reason)
+                continue
+            if (wide := design_width(options, sentence, stands or {})):
+                out.reasons.append(f"step {index}: the design's options give another width than the joint has, and the message does not say that it is the joint's, or gives several: ask for the joint's width and the whole load on it")
+                out.asking = wide
                 continue
             if stands:
                 more = _words_of_the_option(sentence, steps, stands)[1]
@@ -1437,7 +1441,7 @@ def _design_line(options: list[dict[str, Any]], held: list[dict[str, Any]]) -> s
     named = []
     for option in options:
         sizes = []
-        for path, words in (("members.outer.thickness", "{} thick"), ("members.inner.thickness", "{} thick"), ("bolt.diameter", "{} bolts")):
+        for path, words in (("layout.width", "{} wide"), ("members.outer.thickness", "{} thick"), ("members.inner.thickness", "{} thick"), ("bolt.diameter", "{} bolts")):
             values = [entry for entry in option["stated"] if entry["path"] == path]
             if values:
                 numbers = [f"{entry['value']:g}" if entry["unit"] == values[-1]["unit"] else f"{entry['value']:g} {entry['unit']}" for entry in values]
