@@ -1,0 +1,1 @@
+Fixed: A bolted joint's plate or bolt given another material no longer keeps the strengths of the one before: they are dropped and the new ones are asked for before a failure load is given (ADR-0236 amendment 8, proposed).

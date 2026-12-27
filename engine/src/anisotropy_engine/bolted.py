@@ -56,6 +56,7 @@ import math
 
 import numpy as np
 
+from .another_material import left_behind
 from .joint import FORCE_UNITS, MissingValues, _name, _number, _table, _tidy
 from .units import INCH, UNIT_SYSTEMS, to_si, units_of
 
@@ -1173,7 +1174,40 @@ def as_shares(data: dict) -> dict:
     return out
 
 
-def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
+OF_A_PLATE = ("name", "material", "modulus", "tension_strength", "bearing_strength", "shear_strength", "concentration")
+OF_A_BOLT = ("name", "modulus", "shear_strength", "stiffness")
+
+
+def bolted_left_behind(data: dict | None, table: dict, entries: list[dict], whole: bool = False) -> dict[tuple[str, str | None], dict[str, object]]:
+    """What each plate and the bolts held of the material they had before `entries` made `table` of `data`, by part, in the table's units
+    (`another_material.left_behind`): these values are not the new material's, and are not used."""
+    if whole or not data or data.get("units") not in UNIT_SYSTEMS:
+        return {}
+    before, paths = _in_units(data, table["units"]), [bolted_path(entry["path"]) for entry in entries]
+    lacks = " ".join(bolted_missing(data))
+    out = {}
+    for part, held, now, belongs in (*((("members", side), (before.get("members") or {}).get(side) or {}, (table.get("members") or {}).get(side) or {}, OF_A_PLATE) for side in SIDES),
+                                     (("bolt", None), before.get("bolt") or {}, table.get("bolt") or {}, OF_A_BOLT)):
+        stated = {key for name, index, key in paths if name == part[0] and index in (part[1], "all")}
+        left = left_behind(held, now, stated, belongs, kinds=("material",), lacked="modul" in lacks)
+        if left:
+            out[part] = {key: held[key] for key in left}
+    return out
+
+
+def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False, keep: bool = False) -> dict:
+    """The bolted joint a description gives (`_worked_out`). A plate or a bolt of another material leaves what was given for the one before
+    (`bolted_left_behind`): a strength is one material's, and without one its check is left out and named. `keep` holds those values, for one input
+    varied on purpose while the rest stands still."""
+    table = _worked_out(data, entries, whole)
+    for (name, side), left in ({} if keep else bolted_left_behind(data, table, entries, whole)).items():
+        row = table[name] if side is None else table[name][side]
+        for key in left:
+            row.pop(key, None)
+    return table
+
+
+def _worked_out(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The bolted joint a description gives (`_described`). The parts of the load that were stated for its rows are those of the joint they were
     stated of (ADR-0236 amendment 3): where the rows, the bolts in them or the width each has change and the parts are not stated anew, the
     load stays as it was, each row keeps its share of it, and with another number of rows, or of bolts in one row alone, the shares are no longer
@@ -1379,13 +1413,27 @@ def _hole_words(bolt: dict, unit: str) -> list[str]:
             f"in the {other:.6g} {unit} holes there are or in new ones of {hole:.6g} {unit}, whichever is weaker, as it is not clear whether the holes stay"]
 
 
+def _sides_said(table: dict) -> dict[str, str]:
+    """What each plate of a joint is called."""
+    if table.get("kind") == "patch":
+        return {"inner": "the skin", "outer": "the patch"}
+    return {"inner": "the middle plate", "outer": "each outer plate"} if table.get("shear") == "double" else {"inner": "the plate the load comes in through", "outer": "the plate the load leaves through"}
+
+
+def bolted_left_words(table: dict, left: dict[tuple[str, str | None], dict[str, object]]) -> list[tuple[str, str]]:
+    """What `bolted_left_behind` found, for each value the part and the value in words, as ("the middle plate", "tension strength of 450 MPa"): the
+    values themselves, without the name or the kind of material they were of."""
+    system, sides = UNIT_SYSTEMS[table["units"]], _sides_said(table)
+    said = {"concentration": "stress concentration factor"}
+    return [(sides[side] if side else "the bolts", f"{said.get(key, key.replace('_', ' '))} of {value:.6g} {system[kind][1] if (kind := (MEMBER_KEYS if side else BOLT_KEYS)[key]) in system else ''}".strip())
+            for (_, side), values in left.items() for key, value in values.items() if key not in ("name", "material")]
+
+
 def bolted_words(table: dict, entries: list[dict]) -> list[str]:
     """What a description stated, in words, a part for each thing it is about, each value as the table holds it in its units, with what was
     typed beside it where that was another unit: "the bolts: diameter 0.25 in, shear strength 95 ksi"."""
     system = UNIT_SYSTEMS[table["units"]]
-    patch, double = table.get("kind") == "patch", table.get("shear") == "double"
-    sides = {"inner": "the skin", "outer": "the patch"} if patch else {"inner": "the middle plate", "outer": "each outer plate"} if double else \
-        {"inner": "the plate the load comes in through", "outer": "the plate the load leaves through"}
+    patch, double, sides = table.get("kind") == "patch", table.get("shear") == "double", _sides_said(table)
     parts: dict[str, list[str]] = {}
 
     def held(path: tuple, entry: dict) -> str:
@@ -1467,11 +1515,12 @@ def in_all(data: dict, report: dict) -> tuple[float, str]:
     return (report["failure"]["margin"] + 1) * total / (2 if report.get("half") else 1), report["units"]["force"]
 
 
-def compare_bolted(data: dict, path: str, values: list, unit: str | None = None, beside: list[dict] | None = None) -> dict:
+def compare_bolted(data: dict, path: str, values: list, unit: str | None = None, beside: list[dict] | None = None, keep: bool = True) -> dict:
     """The same joint at several values of one input: the load it fails at, what fails first and how unevenly the bolts share the load at
     each, worked one by one; `not_checked` where a way of failing left out may come before it, and `in_all` the same load as a total force where the
     joint's own is told as one. A value the joint cannot take is kept with the reason. `beside`: entries that go with every value, as where a sentence says
-    that the holes stay. `holes` in a row is the hole its bolt was worked in, and `clearance` the room each bolt has in a new one."""
+    that the holes stay. A modulus is varied on its own, with the strengths there are, unless `keep` is false: then each value is another material's,
+    which has none of them. `holes` in a row is the hole its bolt was worked in, and `clearance` the room each bolt has in a new one."""
     if not isinstance(values, list) or not 2 <= len(values) <= COMPARED:
         raise ValueError(f"2 to {COMPARED} values are compared, one input at a time")
     if bolted_path(path) is None or bolted_path(path)[0] in ("units", "applied"):
@@ -1479,7 +1528,7 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None,
     rows = []
     for value in values:
         try:
-            table = describe_bolted(data, [{"path": path, "value": value, "unit": unit}, *(beside or [])])
+            table = describe_bolted(data, [{"path": path, "value": value, "unit": unit}, *(beside or [])], keep=keep and path.rpartition(".")[2] == "modulus")
             report = bolted_report(Bolted(table))
         except MissingValues as asked:
             if "strip" in (data.get("applied") or {}):  # a force of two readings, set beside itself on other widths

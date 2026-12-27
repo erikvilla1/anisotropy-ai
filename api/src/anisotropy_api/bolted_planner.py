@@ -17,13 +17,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, FORCES, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_path,
-                                      bolted_report, bolted_words, compare_bolted, describe_bolted, force_unclear)
+from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, FORCES, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_left_behind, bolted_left_words,
+                                      bolted_missing, bolted_path, bolted_report, bolted_words, compare_bolted, describe_bolted, force_unclear)
 from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, design_bolted, design_limits, improve_bolted, size_bolted
 from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from . import specialists, tool_list, typical_values
+from . import joint_words, material_words, specialists, tool_list, typical_values
 from .bolted_words import NOT_USED, misread, not_worked, unused
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
@@ -428,7 +428,52 @@ def _bare(entries: list[dict[str, Any]]) -> list[str]:
     return [entry["path"] for entry in entries if entry["unit"] is None and isinstance(bolted_kind(entry["path"]), str) and bolted_kind(entry["path"]) not in ("count", "ratio", "share") and entry["value"]]
 
 
-def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) -> Checked:
+def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], asked: list[tuple[str, str]] | None = None) -> Checked:
+    """`_check_bolted_plan`, with the questions the page has asked of this sentence, each with the text the engineer sent after it."""
+    with joint_words.answers_to(asked):
+        return _check_bolted_plan(raw, sentence, table)
+
+
+# What an answer needs of a material: a plan that asks for nothing else does not wait for the strengths of a new one.
+_OF_NO_STRENGTH = frozenset({"bolts", "movement", "outside"})
+
+
+def _of_the_material_before(stands: dict[str, Any], entries: list[dict[str, Any]], table: dict[str, Any], whole: bool) -> list[tuple[str, str, str, Any]]:
+    """The values another material leaves behind (`bolted_left_behind`), as `material_words` takes them: the part, the value in words, its path and itself."""
+    left = bolted_left_behind(table, stands, entries, whole)
+    paths = [(f"members.{side}.{key}" if side else f"bolt.{key}", value) for (_, side), values in left.items() for key, value in values.items() if key not in ("name", "material")]
+    return [(part, words, path, value) for (part, words), (path, value) in zip(bolted_left_words(stands, left), paths, strict=True)]
+
+
+_SAYS_WHAT = ("name", "material", "modulus")
+
+
+def _with_the_new_name(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries with the name of a material the sentence changes a part to, where the plan leaves it out and what it states of the part is what the
+    part held: 7075 to 5052 at 70 GPa, both aluminium, and nothing else would say that the old strengths are not the new one's."""
+    new = material_words.named_anew(sentence)
+    stated = {(path[0], path[1], path[2]) for entry in entries if (path := bolted_path(entry["path"]))}
+    out = list(entries)
+    for name, side in (("members", "inner"), ("members", "outer"), ("bolt", None)) if new else ():
+        held = (table.get("members") or {}).get(side) or {} if side else table.get("bolt") or {}
+        says = {key for table_, index, key in stated if table_ == name and index in (side, "all") and key in _SAYS_WHAT}
+        if says and "name" not in says and not any(material_words.is_named(one, held.get("name")) for one in new):
+            if (name, side) not in bolted_left_behind(table, describe_bolted(table, entries, keep=True), entries):
+                out.append({"path": f"members.{side}.name" if side else "bolt.name", "value": new[0] if len(new) == 1 else "another material", "unit": None})
+    return out
+
+
+def _new_and_unstated(sentence: str, steps: list[Any], table: dict[str, Any]) -> str | None:
+    """A material the sentence changes a part to that no step states anything of."""
+    told = [entry.get("path") for step in steps if isinstance(step, dict) and isinstance(step.get("args"), dict) for args in (step["args"], *(case for case in step["args"].get("cases") or [] if isinstance(case, dict)))
+            for entry in args.get("stated") or [] if isinstance(entry, dict)]
+    if any((path := bolted_path(entry)) and path[2] in _SAYS_WHAT for entry in told):
+        return None
+    rows = [*(table.get("members") or {}).values(), table.get("bolt") or {}]
+    return next((new for new in material_words.named_anew(sentence) if not any(material_words.is_named(new, row.get("name")) for row in rows)), None)
+
+
+def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) -> Checked:
     """A plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the sentence; one
     description at most, first, every value in it the sentence's; then the answers and the comparisons; at most `MAX_STEPS` steps. Then the
     description made by the engine, which refuses it in its words. Values it leaves out do not refuse it (`worked`)."""
@@ -530,8 +575,10 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
             path = entries[0]["path"]
             also = [entry for entry in _holes_too([*entries, *also], sentence, stands or {}) if entry["path"] == "bolt.holes"] if path == "bolt.diameter" else []
             said = ", ".join(f"{entry['value']:g}{f' {entry["unit"]}' if entry['unit'] else ''}" if isinstance(entry["value"], (int, float)) else str(entry["value"]) for entry in entries)
-            kept.append(_step(0, "Solver", tool, f"Compare {COMPARED_WORDS.get(path.rpartition('.')[2], path)}: {said}{HOLES_WORDS[also[0]['value']] if also else ''}{workings_said(entries)}", quote=quote, question=args["question"].strip(),
-                              change={"action": "compare", "path": path, "values": [{"value": entry["value"], "unit": entry["unit"]} for entry in entries], **({"beside": also} if also else {})}))
+            modulus, materials = path.rpartition(".")[2] == "modulus", path.rpartition(".")[2] == "modulus" and material_words.names_one(quote)
+            with_it = "" if not modulus else ", each another material, so with no strength of the one before" if materials else ", with the strengths as they are"
+            kept.append(_step(0, "Solver", tool, f"Compare {COMPARED_WORDS.get(path.rpartition('.')[2], path)}: {said}{with_it}{HOLES_WORDS[also[0]['value']] if also else ''}{workings_said(entries)}", quote=quote, question=args["question"].strip(),
+                              change={"action": "compare", "path": path, "values": [{"value": entry["value"], "unit": entry["unit"]} for entry in entries], **({"materials": True} if materials else {}), **({"beside": also} if also else {})}))
             continue
         if args.get("question"):
             refuse("a description asks no question: an answer step asks it, after the description")
@@ -567,8 +614,19 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
             out.reasons.append(f"step {index}: the sentence writes no units, so {', '.join(bare)} cannot be read: ask which units its values are in")
             out.asking = "Which units are these values in?"
             continue
+        note = ""
         try:
+            entries = entries if whole else _with_the_new_name(entries, sentence, table)
             stands = describe_bolted(table or None, entries, whole)
+            if left := _of_the_material_before(stands, entries, table, whole):
+                wanted = [s["args"].get("asks") if s.get("tool") == "answer" else None for s in steps if isinstance(s, dict) and s.get("tool") != "describe" and isinstance(s.get("args"), dict)]
+                doubt = None if wanted and _OF_NO_STRENGTH.issuperset(wanted) else material_words.in_doubt(left, sentence)
+                if doubt:
+                    out.reasons.append(f"step {index}: {doubt.reason}")
+                    out.asking, out.ask_now = doubt.question, doubt.at_once
+                    continue
+                entries, note = [*entries, *material_words.kept(left, sentence)], material_words.said(left, sentence)
+                stands = describe_bolted(table, entries, whole)
             if not bolted_missing(stands):
                 bolted_report(Bolted(stands))
         except MissingValues as exc:
@@ -578,7 +636,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
         except REFUSALS as exc:
             refuse(str(exc))
             continue
-        kept.append(_step(0, "Setup", tool, f"{'State the joint' if not table else 'State the joint anew' if whole else 'Change the joint'}: {'; '.join(bolted_words(stands, entries))}{workings_said(entries)}", quote=quote,
+        kept.append(_step(0, "Setup", tool, f"{'State the joint' if not table else 'State the joint anew' if whole else 'Change the joint'}: {'; '.join(bolted_words(stands, entries))}{workings_said(entries)}{note}", quote=quote,
                           change={"action": "describe", "stated": entries, "whole": whole}))
     questions = [step["question"] for step in kept if step.get("question")]
     comparing = any(step["tool"] in ("compare", "design", "improve") for step in kept) or sum(step["tool"] == "answer" for step in kept) > 1
@@ -586,6 +644,9 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
                                                     given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], comparing))
     if left:
         out.reasons.append(left)
+    if table and not out.reasons and (new := _new_and_unstated(sentence, steps, table)):
+        out.reasons.append(f"the sentence changes a material to {new}, and no step states it")
+        out.asking, out.ask_now = material_words.which_part(new), True
     if len(kept) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(kept)} steps; a plan has at most {MAX_STEPS}")
     if not table and kept and "describe" not in seen:
@@ -644,10 +705,10 @@ def bolted_digest(table: dict[str, Any]) -> str:
     return repair_digest(table)
 
 
-def make_bolted_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
+def make_bolted_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list, asked: list[tuple[str, str]] | None = None) -> Planned:
     sentence = inch_marks(fastener_sizes(decimal_points(sentence)))
     return plan_with(assistant, calls, view=lambda refused: bolted_view(sentence, table, refused), schema=bolted_schema(),
-                     check=lambda raw: check_bolted_plan(raw, sentence, table), system=SPECIALIST.instructions)
+                     check=lambda raw: check_bolted_plan(raw, sentence, table, asked), system=SPECIALIST.instructions)
 
 
 def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
@@ -694,7 +755,7 @@ def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
             try:
                 if any(value["unit"] != unit for value in change["values"]):
                     raise ValueError("The values compared are in different units; give them in one")
-                compared[step["n"]] = compare_bolted(table, change["path"], [value["value"] for value in change["values"]], unit, change.get("beside"))
+                compared[step["n"]] = compare_bolted(table, change["path"], [value["value"] for value in change["values"]], unit, change.get("beside"), keep=not change.get("materials"))
             except MissingValues as exc:
                 return {"table": table, "report": None, "missing": exc.missing, "question": asks_for(exc.missing), "compared": {}}
             except ValueError as exc:

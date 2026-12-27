@@ -201,3 +201,22 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 **Evidence.** `api/tests/test_bolted_words.py`: each case is one a hand-written plan passed with before; and as many sentences whose words speak against nothing, which pass as before. `tests/proposals.test.ts`. One question in the bank. No calculation changed.
 
 **How we will know it was wrong.** A right plan is sent back because of a wording taken too strictly: the bank's paid check and the plans kept from earlier runs show it.
+
+## Amendment 8, 2026-12-27 (another material leaves the old strengths behind; the founder asked for the rule, how it is read is not yet confirmed by the founder)
+
+**Problem.** A plate or a bolt given another material and only its stiffness kept the strengths of the one before, and the failure load was then the old material's, with nothing said.
+
+**Decision.**
+
+- **The rule is the engine's** (`another_material.left_behind`, used by `describe_bolted`): what a change states of a part is compared with what the part held. Another name, another kind of material or another modulus is another material, and the strengths, the stress concentration factor and a bolt's own stiffness given before are dropped unless the change states them. A modulus within 0.5 % is the same one in another unit; a name that is a size ("M10 bolts") is no material. No list of materials is needed.
+- **The engineer is asked for the new values before a load is told**, once, with the old ones named. "The same" keeps them; "not known" leaves their checks out, and the answer then says that the joint may fail at less. Any value left behind is said in the plan. A question of how the bolts share the load does not wait for a strength.
+- **A new material the plan does not carry** (the same modulus stated for another alloy, or no value at all) is caught by the words of the sentence (`material_words`). That needs a list of words, and is a net under the rule.
+- **One input varied on purpose** keeps the rest: a modulus compared with no material named, or tried by "what makes it stronger". Materials compared by their modulus have no strength of the one before.
+
+**Rejected.** Dropping the strengths and answering at once: with the weak plate's strength gone the load told is higher than before, however it is hedged. Keeping them with a warning: the number is still wrong.
+
+**Evidence.** `api/tests/test_bolted_new_material.py`: each way of saying it, the answers, and changes that are no new material. No check with a live model yet.
+
+**Limits.** A strength stated alone ("a bearing strength of 500 MPa") is read as that one value changed. Loads stated for each row stay as stated when a plate's stiffness changes. A material no list of words holds, stated with the modulus the part had and no name in the plan, is not noticed.
+
+**How we will know it was wrong.** Engineers are asked for strengths after a change that was no new material, or a joint answers with a strength that was another material's.
