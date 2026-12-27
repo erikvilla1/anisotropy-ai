@@ -625,7 +625,7 @@ def test_a_long_bond_is_one_that_a_longer_one_does_not_change():
     assert lacks.value.missing == ["the adhesive's thickness"] or len(lacks.value.missing) == 1
 
 
-# ---------------------------------------------------- each adherend's own stress and stiffness, and a width with no load (ADR-0184 amendment 46)
+# ---------------------------------------------------- each adherend's own stress and stiffness, and a width with no load (ADR-0184 amendment 47)
 
 def test_each_adherends_average_stress_is_its_load_over_its_thickness():
     stepped = joint_report(joint_from_dict(joint()))["adhesives"][0]["at_load"]

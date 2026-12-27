@@ -812,7 +812,7 @@ test("a joint is never said to hold where bending, peel, a part or buckling is n
   assert.doesNotMatch(jointAnswer("failure", DUCTILE, "Does it hold?").lines.join(" "), /buckl/i);
 });
 
-test("each adherend's own stress, the bond's average and the stiffness ratio are answered in the form asked for (ADR-0184 amendment 46)", () => {
+test("each adherend's own stress, the bond's average and the stiffness ratio are answered in the form asked for (ADR-0184 amendment 47)", () => {
   const read = (name: string): JointReport => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8")).report;
   const lap = read("double-lap"), stepped = read("example-answer"), limit = read("example-limit"), doubler = read("doubler");
   // the one named leads, and one that is stepped is more stressed where it is thin than past the bond
@@ -842,7 +842,7 @@ test("each adherend's own stress, the bond's average and the stiffness ratio are
   assert.ok(!jointAnswer("limit", limit, "What pull brings the glue to 35 MPa?").lines.some((l) => /Not compared/.test(l)), "the strength named is no load to compare");
 });
 
-test("a question at that load is answered at the load the question before it found (ADR-0184 amendment 46)", () => {
+test("a question at that load is answered at the load the question before it found (ADR-0184 amendment 47)", () => {
   assert.equal(atThatLoad("What is the stress in the patch at that load?", ["limit"]), "What is the stress in the patch at that load? (at the elastic limit)");
   assert.equal(atThatLoad("And the average stress at that load?", ["limit", "failure"]), "And the average stress at that load? (at the load it fails at)");
   assert.equal(atThatLoad("What is the stress in the patch?", ["failure"]), "What is the stress in the patch?");
@@ -853,7 +853,7 @@ test("a question at that load is answered at the load the question before it fou
   assert.equal(at.heading, `${shown(ductile.adhesives[0].at_failure!.adherend_stress!.load_in.value)} MPa in the left laminate`);
 });
 
-test("a stress the adhesive is held to that is not its strength is answered at that stress, and never with the strength's load (ADR-0184 amendment 46)", () => {
+test("a stress the adhesive is held to that is not its strength is answered at that stress, and never with the strength's load (ADR-0184 amendment 47)", () => {
   const read = (name: string): JointReport => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8")).report;
   for (const name of ["double-lap", "example-answer", "example-limit", "example-ductile"]) {
     const report = read(name), limit = report.adhesives[0].elastic_limit_load!, at = shown((limit * 20) / 35);
@@ -880,7 +880,7 @@ test("a stress the adhesive is held to that is not its strength is answered at t
   assert.match(warm.kind === "answer" ? warm.lines[0] : "", /^This is not worked at 20 MPa/);
 });
 
-test("that load is the bond's where the bond goes first, and a load the question states is kept (ADR-0184 amendment 46)", () => {
+test("that load is the bond's where the bond goes first, and a load the question states is kept (ADR-0184 amendment 47)", () => {
   const ductile: JointReport = JSON.parse(readFileSync("tests/fixtures/joint/example-ductile.json", "utf8")).report, first = (which: string) => ({ ...ductile, adhesives: [{ ...ductile.adhesives[0], breaks: { direction: "tension", load: 800, first: which, missing: [] } }] }) as unknown as JointReport;
   const asked = "And the strap's stress at that load?";
   assert.match(atThatLoad(asked, ["breaks"], first("adhesive")), /\(at the load it fails at\)$/);

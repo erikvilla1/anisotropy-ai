@@ -193,7 +193,7 @@ test("a factor of safety an answer does not count leaves no plain yes, nor do th
   await play(page, []);
   const loads = JSON.parse(readFileSync("tests/fixtures/planner/bolted-loads.json", "utf-8")), quote = "the safety factor should be 2";
   const of = loads.proposed.steps.find((s: { tool: string }) => s.tool === "describe"), last = loads.proposed.steps.at(-1), asks = { ...last, change: { ...last.change, asks: "failure", question: "Does it hold?" }, quote: "Does it hold?" };
-  const steps = [[of, asks], [asks], [{ ...of, change: { ...of.change, whole: false } }, asks]], unread = [[{ quote, reason: "no_factor" }], [], []];
+  const steps = [[of, asks], [asks], [{ ...of, change: { ...of.change, whole: false, stated: [{ path: "safety.factor", value: 2, unit: null }] } }, asks]], unread = [[{ quote, reason: "no_factor" }], [], []];
   const report = { ...loads.approved.report, at_most: false, unchecked: [], asks: [], not_checked: [] }, stated = { ...report, safety: { factor: 2, allows: 1, margin: 0.225, kept: true } };
   let turn = -1;
   await page.route(/\/v1\/workspace\/bolted-plans(\/[^/]+\/approve)?$/, (route) => {
@@ -206,11 +206,11 @@ test("a factor of safety an answer does not count leaves no plain yes, nor do th
   await open(page);
   const leads = page.getByTestId("bolted-card-lead");
   await say(page, `${loads.proposed.ask} And ${quote}. Does it hold?`);
-  await expect(leads.last()).toHaveText(/^It carries your .*, with no factor of safety counted$/);
+  await expect(leads.last()).toHaveText(/^It carries your .*, but part of your message is not counted$/);
   await expect(page.getByTestId("not-answered")).toContainText(quote);
   await say(page, "Does it hold?");
   await expect(leads).toHaveCount(2);
-  await expect(leads.last()).toHaveText(/^It carries your .*, with no factor of safety counted$/);
+  await expect(leads.last()).toHaveText(/^It carries your .*, but part of your message is not counted$/);
   await say(page, "The safety factor is 2. Does it hold?");
   await expect(leads).toHaveCount(3);
   await expect(leads.last()).toHaveText(/^Yes, it carries your .* with the factor of safety of 2$/);

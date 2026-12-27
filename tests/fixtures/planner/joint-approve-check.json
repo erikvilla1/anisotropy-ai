@@ -1219,6 +1219,10 @@
       150.0
      ]
     },
+    "bending": {
+     "worked": false,
+     "why": "steps"
+    },
     "above_lowest": null
    }
   ]

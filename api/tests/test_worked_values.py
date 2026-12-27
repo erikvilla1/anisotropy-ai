@@ -21,7 +21,7 @@ from anisotropy_api.worked_values import is_working, plain_value, work, worked_e
     ("A 6 mm rivet is good for 8 kN.", "=8 kN/(pi*(6 mm)^2/4)", None, "stress", 8000 / (math.pi * 9), "MPa", None),
     ("The tube is 400 mm round and carries 30 kN.", "=30 kN/400 mm", None, "N", 75, "N/mm", "30 kN / 400 mm = 75 N/mm"),
     ("Patches of 300 mm² bond on a 20 mm strip.", "=300 mm^2/20 mm", None, "length", 15, "mm", None),
-    # the least whole number that is enough (ADR-0184 amendment 46)
+    # the least whole number that is enough (ADR-0184 amendment 47)
     ("How many 0.2 mm plies make at least 2.9 mm?", "=ceil(2.9 mm/(0.2 mm))", None, "count", 15, None, "2.9 mm / (0.2 mm) = 14.5, rounded up to 15"),
     ("How many 0.2 mm plies make 3 mm?", "=ceil(3 mm/(0.2 mm))", None, "count", 15, None, "3 mm / (0.2 mm) = 15, rounded up to 15"),
     # a Poisson's ratio takes no unit from the size that follows it

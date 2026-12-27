@@ -225,7 +225,7 @@ export type JointState = { load: number; shear_load?: number; /** the load over 
   /** of a doubler (amendment 40), in place of the steps' loads: the most it carries, all of it passed by the bond, and where; and each step's transfer length */
   doubler_load?: { load: number; step: number; x: number; at?: number }; doubler_shear?: { load: number; step: number; x: number; at?: number }; transfer_lengths?: number[];
   step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[];
-  /** each adherend's largest average stress along the load, its force over its thickness, and where; and `full`, where it carries the whole load past the bond (amendment 46); absent from an older answer and under two loads at once */
+  /** each adherend's largest average stress along the load, its force over its thickness, and where; and `full`, where it carries the whole load past the bond (amendment 47); absent from an older answer and under two loads at once */
   adherend_stress?: Record<"load_in" | "load_out", { value: number; step: number; x: number; at?: number; full?: number }>;
   /** Of an adhesive with its plastic strain stated (amendment 21): its largest shear strain and where, the lengths that have yielded, the
    * length still elastic, and the shear strain at the curve's points. */
@@ -312,7 +312,7 @@ export type JointReport = {
   loading?: "load" | "shear" | "both";
   /** The temperature change it is worked with (amendment 24), in its own degrees, with the two temperatures where they are stated. */
   temperature?: { change: number; unit: string; cure?: number; service?: number };
-  /** each adherend's modulus times its thickness where it carries the whole load, of a double lap both outer ones together, and the load-out one's over the other's (amendment 46) */
+  /** each adherend's modulus times its thickness where it carries the whole load, of a double lap both outer ones together, and the load-out one's over the other's (amendment 47) */
   stiffness?: { load_in: number; load_out: number; ratio: number };
   length: number;
   divisions: number;

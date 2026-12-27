@@ -2026,7 +2026,7 @@ def test_how_an_answer_is_set_out_is_no_result_left_out():
     assert checked(indirect(OVERLAP, STRESSED), INDIRECT_ASK + " Report the elastic limit load too.", {}).reasons != []
 
 
-# ------------------------------------------------- plies along the load, a width with no load, a count by a rule (ADR-0184 amendment 46)
+# ------------------------------------------------- plies along the load, a width with no load, a count by a rule (ADR-0184 amendment 47)
 
 STIFF_ASK = ("A 2 mm steel strip of 200 GPa is cut right through and gets a one-sided patch of 0.2 mm plies, all along the load, with E1 = 140 GPa and F1t = 1900 MPa. The bond is 30 mm long "
             "on each side with a paste 7 mils thick of 850 MPa shear modulus and 28 MPa shear strength, and the strip is 45 mm wide. How many plies make the patch at least as stiff as the strip? "

@@ -15,7 +15,7 @@ export type JointRoute = (typeof JOINT_ROUTES)[number];
  * much of it has yielded (amendment 21), the load the joint is expected to fail at and what breaks first (amendment 28), how a load along the joint and a shear load in its plane limit each other (amendment 22), what the adherends' shear through their thickness and the bondline's thickness change (amendment 23), what a temperature change does (amendment 24), each adherend's force at the steps'
  * ends, the load each step passes, the shear stress at every station, the values at a place named in words, what the calculation
  * leaves out, or the answer whole; and, as the plan's reader alone says (ADR-0238), the equations the step loads come from, and the load at a shear
- * strain asked for, each adherend's own average stress and stiffness, and the adhesive's average shear stress (ADR-0184 amendment 46). */
+ * strain asked for, each adherend's own average stress and stiffness, and the adhesive's average shear stress (ADR-0184 amendment 47). */
 export type JointQuestion = "peak" | "limit" | "failure" | "design" | "breaks" | "equations" | "yielded" | "combined" | "transverse" | "bondline" | "temperature" | "forces" | "steps" | "stations" | "place" | "outside" | "whole" | "stress" | "average" | "stiffness";
 export type JointAsk = { route: JointRoute; text: string; asks?: JointQuestion };
 export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion };
@@ -286,7 +286,7 @@ export const ASKS_CHECK = /\bfinite[- ]elements?\b|\bfea?\b|\b3[- ]?d\s+(?:model
 /** What would make the joint stronger, or its stress lower, asked of the joint with no value to try: every input is then tried (ADR-0238 amendment 4). */
 export const ASKS_BETTER = /^\s*(?:and\s+|so\s+)?(?:how\s+(?:(?:can|could|do|would|should|might)\s+(?:i|we|you|one|it)|to)|what\s+(?:can|could|would|should|will)(?:\s+(?:i|we|you|one))?)\b[^?]*\b(?:lower|reduce|improve|increase|raise|stronger|strengthen)\b/i;
 
-/** "And the strap's stress at that load?" after an answer on the elastic limit or the load it fails at asks at that answer's load (amendment 46): the question with
+/** "And the strap's stress at that load?" after an answer on the elastic limit or the load it fails at asks at that answer's load (amendment 47): the question with
  * the load named, which its own words then answer at (`stateAsked`). `before`: what the questions before it asked for, in order. A question that states a load of its
  * own keeps it. The load the joint breaks at is the bond's where the bond goes first; where an adherend does, the answer holds no state there (`notThere` says so). */
 const THAT_LOAD = /\b(?:that|this|the\s+same|said)\s+(?:\w+\s+)?(?:load|force|limit|point|level|state)\b/i;
@@ -582,7 +582,7 @@ const ownStress = (report: JointReport, question: string, asked: StateAsked): st
 
 /** A stress the average is not: a ply's own, or the one bending makes. */
 const OF_A_PLY = /\b(?:in|of|on|to)\s+(?:each|the|a|an|any|every|which|what|its|their)\s+(?:[\w°-]+\s+){0,2}(?:pl(?:y|ies)|layers?|fib(?:er|re)s?)\b|\bpl(?:y|ies)['’]?s?\s+(?:own\s+)?stress|\bbending\s+stress|\bstress(?:es)?\s+from\s+bending\b/i;
-/** Each adherend's own stress (amendment 46): a patch's over the cut, a sheet's away from the bond. */
+/** Each adherend's own stress (amendment 47): a patch's over the cut, a sheet's away from the bond. */
 function stressAnswer(report: JointReport, question: string): JointSaid {
   const asks = "stress" as const, several = report.adhesives.length > 1, named = namedAdherend(report, question), kind = report.loading === "shear" ? "average shear stress" : "average stress along the load";
   const all = report.adhesives.map((a, i) => { const found = stateOf(report, i, stateAsked(question)); return { name: adhesiveName(a, i), found, said: found && stressSaid(report, found.state, question) }; }).filter((e) => e.said);
@@ -596,7 +596,7 @@ function stressAnswer(report: JointReport, question: string): JointSaid {
     : [...all.map((e) => `${e.name}, ${e.found!.at}: ${e.said!.each.join(", ")}.`), STRESS_IS(report)] };
 }
 
-/** The adhesive's average shear stress over the bond, and how many times it the largest is (amendment 46). A doubler's bond passes load in and back out, so it has no average. */
+/** The adhesive's average shear stress over the bond, and how many times it the largest is (amendment 47). A doubler's bond passes load in and back out, so it has no average. */
 function averageAnswer(report: JointReport, question: string): JointSaid {
   const asks = "average" as const;
   const all = report.adhesives.map((a, i) => ({ name: adhesiveName(a, i), found: stateOf(report, i, stateAsked(question)) }));
@@ -608,7 +608,7 @@ function averageAnswer(report: JointReport, question: string): JointSaid {
     : { kind: "answer", heading: "The average shear stress with each adhesive", asks, lines: with_.map((e) => `${e.name}: ${said(e)}, ${e.found!.at}; ${most(e)}.`) };
 }
 
-/** Each adherend's modulus times its thickness and the ratio of the two (amendment 46). */
+/** Each adherend's modulus times its thickness and the ratio of the two (amendment 47). */
 function stiffnessAnswer(report: JointReport): JointSaid {
   const asks = "stiffness" as const, own = report.stiffness;
   if (!own) return { kind: "answer", heading: "The adherends' stiffness is not in this answer", asks, lines: ["It is each adherend's modulus times its thickness, of a joint with a load along it."] };
@@ -1154,7 +1154,7 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
     lines: [...report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${adhesiveLine(a, report)}`), ...onWidth(report), ...wholeLines(report)] };
 }
 
-/** What the answer as a whole says of the bond's average and of the adherends beside the adhesive's own line, with one adhesive (amendment 46). */
+/** What the answer as a whole says of the bond's average and of the adherends beside the adhesive's own line, with one adhesive (amendment 47). */
 function wholeLines(report: JointReport): string[] {
   const found = report.adhesives.length === 1 ? stateOf(report, 0) : null, average = found?.state.average, own = found && stressSaid(report, found.state, "");
   return [...(average ? [`The average shear stress over the bond is ${shown(average.shear)} ${stress(report)} ${found!.at}: the largest is ${shown(average.times)} times it.`] : []),

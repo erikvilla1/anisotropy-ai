@@ -657,7 +657,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
 
 def _along_fibres(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """An adherend whose every ply lies along the load, stated by E1 and not by all four of its ply's constants: under a load along its fibres its modulus is E1 and
-    its strength F1t or F1c, so it is stated by those, and nothing is asked for that the answer does not hold (ADR-0184 amendment 46). One whose layup and stated
+    its strength F1t or F1c, so it is stated by those, and nothing is asked for that the answer does not hold (ADR-0184 amendment 47). One whose layup and stated
     count of plies differ is left as written, for the engine to refuse. A load in the joint's plane shears
     it, and it is then left as written. A layup of several plies written with its ply's thickness gives the adherend's too, where nothing else does."""
     for side in ("load_in", "load_out"):

@@ -1935,6 +1935,10 @@
       }
      }
     },
+    "bending": {
+     "worked": false,
+     "why": "double"
+    },
     "above_lowest": null
    }
   ]

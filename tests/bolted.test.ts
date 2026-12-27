@@ -238,7 +238,7 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   const report = ENDS.report!, failure = report.failure!, all = (s: { lead: string; second: string | null; rest: string[] }) => [s.lead, s.second ?? "", ...s.rest].join("\n");
   const at = (margin: number, factor = 1.5, open = false): BoltedReport => { const kept = (1 + margin) / factor - 1; return { ...report, at_most: open, unchecked: open ? report.unchecked!.map((u) => ({ ...u, needed: 100 })) : undefined, at: { load: 200, what: "applied" },
     failure: { ...failure, load: 200 * (1 + margin), margin }, ...(factor > 1 ? { safety: { factor, allows: 200 * (1 + margin) / factor, margin: Math.abs(kept) < 1e-8 ? 0 : kept, kept: kept > -1e-8 } } : {}) }; };
-  const says = (margin: number, question: string, factor = 1.5, open = false, uncounted = false) => boltedSaid("failure", at(margin, factor, open), ENDS.bolted, question, uncounted);
+  const says = (margin: number, question: string, factor = 1.5, open = false, uncounted: Parameters<typeof boltedSaid>[4] = false) => boltedSaid("failure", at(margin, factor, open), ENDS.bolted, question, uncounted);
   // 1.2 times the load is not 1.5 times it: no yes, and the margin with the factor is 1.2 / 1.5 - 1
   const short = says(0.2, "Does it hold?");
   assert.equal(short.lead, "No, it does not keep the factor of safety of 1.5 at your 200 N/mm");
@@ -264,37 +264,40 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   assert.match(all(open), /It carries your load with the factor of safety of 1\.5 only if/);
   assert.doesNotMatch(all(no), /only if/);
   assert.match(all(boltedSaid("modes", at(2, 1.5, true), ENDS.bolted)), /the margin of safety is at most 1 with the factor of safety of 1\.5\./);
-  assert.match(all(boltedSaid("modes", at(2, 1, true), ENDS.bolted, "", true)), /It carries your load, with no factor of safety counted, only if[^]*at most 2, with no factor of safety counted\./);
+  assert.match(all(boltedSaid("modes", at(2, 1, true), ENDS.bolted, "", "factor")), /It carries your load only if[^]*at most 2, but part of your message is not counted\./);
   assert.equal(no.lead, short.lead);
   assert.equal(no.second, "The margin of safety is at most −0.2 with the factor of safety of 1.5.");
   // no load stated: the load the factor allows
   assert.ok(all(boltedSaid("failure", { ...at(2), at: null, failure: { ...failure, load: 600, margin: undefined }, safety: { factor: 1.5, allows: 400 } }, ENDS.bolted, "What load can it take?")).includes("With the factor of safety of 1.5 that allows 400 N/mm."));
-  assert.match(all(boltedSaid("failure", { ...at(2, 1), at: null, failure: { ...failure, load: 600, margin: undefined } }, ENDS.bolted, "What load can it take?", true)), /No factor of safety is counted in this load\./);
+  assert.match(all(boltedSaid("failure", { ...at(2, 1), at: null, failure: { ...failure, load: 600, margin: undefined } }, ENDS.bolted, "What load can it take?", "factor")), /Part of your message is not counted in this load\./);
   // no factor: every word as before
   assert.equal(says(0.2, "Does it hold?", 1).lead, "Yes, it carries your 200 N/mm");
   // one named and not counted: no yes and no "it carries" alone, whatever is asked
-  for (const [question, factor, lead] of [["Does it hold?", 1, "It carries your 200 N/mm, with no factor of safety counted"], ["Will it fail?", 1, "It carries your 200 N/mm, with no factor of safety counted"],
-    ["What is the margin of safety?", 1, "The margin of safety is 0.6 at your 200 N/mm, with no factor of safety counted"], ["Does it hold?", 1.5, "It carries your 200 N/mm with the factor of safety of 1.5, but your message names another factor too"]] as const)
-    assert.equal(says(0.6, question, factor, false, true).lead, lead);
-  assert.equal(says(0.6, "Does it hold?", 1, true, true).lead, "What is checked carries your 200 N/mm, with no factor of safety counted, and not everything is checked");
-  for (const asks of ["failure", "modes", "whole"] as const) assert.match(all(boltedSaid(asks, at(0.6, 1), ENDS.bolted, "", true)), /the margin of safety is 0\.6, with no factor of safety counted\./, asks);
-  assert.equal(says(-0.5, "Does it hold?", 1, false, true).lead, "No, it fails before your 200 N/mm"); // a no needs no factor
-  for (const said of [short, open, no, says(0.6, "Does it hold?", 1, true, true)]) for (const line of all(said).split("\n")) assert.deepEqual(bannedIn(line), [], line);
-  // it stays open from one answer to the next until a factor is stated or the joint is a new one
-  const left = [{ reason: "no_factor" }];
-  assert.ok(factorOpen(left, {}, true, false) && factorOpen([], {}, false, true) && factorOpen(left, { safety: { factor: 1.5 } }, false, false));
-  assert.ok(!factorOpen([], {}, true, true) && !factorOpen([], { safety: { factor: 1.5 } }, false, true) && !factorOpen([{ reason: "not_used" }], {}, false, false));
+  for (const [question, factor, lead] of [["Does it hold?", 1, "It carries your 200 N/mm, but part of your message is not counted"], ["Will it fail?", 1, "It carries your 200 N/mm, but part of your message is not counted"],
+    ["What is the margin of safety?", 1, "The margin of safety is 0.6 at your 200 N/mm, but part of your message is not counted"], ["Does it hold?", 1.5, "It carries your 200 N/mm with the factor of safety of 1.5, but part of your message is not counted"]] as const)
+    assert.equal(says(0.6, question, factor, false, "factor").lead, lead);
+  assert.equal(says(0.6, "Does it hold?", 1, true, "factor").lead, "What is checked carries your 200 N/mm, but part of your message is not counted, and not everything is checked");
+  for (const asks of ["failure", "modes", "whole"] as const) assert.match(all(boltedSaid(asks, at(0.6, 1), ENDS.bolted, "", "factor")), /the margin of safety is 0\.6, but part of your message is not counted\./, asks);
+  assert.equal(says(-0.5, "Does it hold?", 1, false, "factor").lead, "No, it fails before your 200 N/mm"); // a no needs no factor
+  for (const said of [short, open, no, says(0.6, "Does it hold?", 1, true, "factor")]) for (const line of all(said).split("\n")) assert.deepEqual(bannedIn(line), [], line);
+  // it stays open from one answer to the next until another factor than the one held is stated, or the joint is a new one
+  const left = [{ reason: "no_factor" }], told = (whole: boolean, ...stated: [string, number][]) => [{ tool: "describe", change: { whole, stated: stated.map(([path, value]) => ({ path, value })) } }, { tool: "answer", change: { asks: "failure" } }];
+  assert.deepEqual([factorOpen(left, told(true, ["safety.factor", 2]), false), factorOpen([], [], "factor"), factorOpen([], told(false, ["applied.load", 9]), "factor"), factorOpen([], told(false, ["safety.factor", 1.1]), "factor", 1.1)], ["factor", "factor", "factor", "factor"]);
+  assert.deepEqual([factorOpen([], told(true, ["applied.load", 9]), "factor"), factorOpen([], told(false, ["safety.factor", 2]), "factor", 1.1), factorOpen([], [], false)], [false, false, false]);
+  // another value nothing used, whoever says so, takes the yes away too, until a later message states one
+  for (const unread of [{ reason: "not_used" }, { reason: "held_already" }, { reason: "not_offered", quote: "bolts 30 mm long" }]) assert.equal(factorOpen([unread], told(true), false), "value");
+  assert.deepEqual([factorOpen([], [], "value"), factorOpen([], told(false, ["applied.load", 9]), "value"), factorOpen([{ reason: "not_offered", quote: "in blue" }], [], false)], ["value", false, false]);
 });
 
 test("a size and a design found for a load say the factor of safety on it, or that none is counted, and loads compared say it is not in them", () => {
   const report = ENDS.report!, size: BoltedSize = { kind: "size", path: "bolt.diameter", unit: "mm", load: 25000, load_unit: "N", value: 10.93, sense: "least", stated: 12, first: "shear of the bolts", assumed_row: false, rows: [{ value: 10.93, failure: { load: 37500, words: "shear of the bolts" } }], rules_missed: [] };
   assert.equal(boltedSizeView({ ...size, factor: 1.5 }, report)!.lead, "The bolt diameter has to be at least 10.93 mm to carry the 25,000 N with the factor of safety of 1.5");
-  const none = boltedSizeView(size, report, true)!;
-  assert.equal(none.lead, "The bolt diameter has to be at least 10.93 mm to carry the 25,000 N, with no factor of safety counted");
-  assert.ok(none.rest.includes("The 12 mm you gave is enough, with no factor of safety counted."));
+  const none = boltedSizeView(size, report, "factor")!;
+  assert.equal(none.lead, "The bolt diameter has to be at least 10.93 mm to carry the 25,000 N, but part of your message is not counted");
+  assert.ok(none.rest.includes("The 12 mm you gave is enough, but part of your message is not counted."));
   const design = Object.values(FORCE.compared)[0] as BoltedDesign, need = { ...design.need!, factor: 1.5 };
   assert.match(boltedDesignView({ ...design, need }, FORCE.report!).rest.join("\n"), /That is (?:above|below) 1\.5 times the 271\.4 N\/mm \(38,000 N in all\) you asked for, as your factor of safety needs/);
-  assert.match(boltedDesignView(design, FORCE.report!, true).rest.join("\n"), /you asked for, with no factor of safety counted/);
+  assert.match(boltedDesignView(design, FORCE.report!, "factor").rest.join("\n"), /you asked for, but part of your message is not counted/);
   const rows = [8, 10].map((value) => ({ value, failure: { ...report.failure!, load: 30 * value }, highest_bolt: 1, rules_missed: [] }));
   assert.ok(boltedCompareView({ path: "bolt.diameter", unit: "mm", rows }, { ...report, safety: { factor: 2 } })!.rest.includes("These are the loads it fails at, so the factor of safety of 2 is not in them."));
   assert.doesNotMatch(boltedCompareView({ path: "bolt.diameter", unit: "mm", rows }, report)!.rest.join("\n"), /factor of safety/);
@@ -432,7 +435,7 @@ test("margins and what one bolt carries are answered in the form asked for, with
   assert.ok(factored.lead.includes(`${shownAs((first.margin! + 1) / 1.5)} with the factor of safety of 1.5`) && factored.second!.includes("with the factor of safety of 1.5"));
   assert.ok(factored.rest.some((l) => l.startsWith("Without the factor of safety it is ")));
   // a factor the message names and the plan left out is said, here as with every other answer
-  assert.ok(boltedSaid("margins", report, LOADS.bolted, "What are the margins?", true).lead.endsWith(", with no factor of safety counted"));
+  assert.ok(boltedSaid("margins", report, LOADS.bolted, "What are the margins?", "factor").lead.endsWith(", but part of your message is not counted"));
   const each = boltedSaid("per_bolt", report, LOADS.bolted, "What does one bolt carry?"), least = Math.min(...report.checks.flatMap((c) => (typeof c.bolt === "number" ? [c.bolt] : [])));
   assert.ok(each.lead.startsWith(`One bolt carries ${shownAs(least)} `), each.lead);
   assert.ok(boltedSaid("per_bolt", kept, LOADS.bolted).rest.some((l) => l.includes(`the first is ${shownAs(least / 1.5)} `)));
