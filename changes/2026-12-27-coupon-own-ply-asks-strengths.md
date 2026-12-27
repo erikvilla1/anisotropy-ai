@@ -1,0 +1,1 @@
+Fixed: an own ply given another stiffness in words no longer keeps the strengths of the ply before; the planner asks whether they still hold, and an approval or an outside tool that does not say is refused (ADR-0144 amendment 45).

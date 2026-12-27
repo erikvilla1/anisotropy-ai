@@ -723,3 +723,22 @@ The warnings leave with the faults. They do not cover joints compared side by si
 **Not covered.** One constant of an own ply changed alone, such as E1, keeps the ply's strengths. With every test on, the offer is as before.
 
 **Evidence.** `tests/fixtures/setup-tools/run-rows.json`, written by `api/tests/test_run_rows.py` from the API's comparison and held by `tests/run-rows.test.ts`; the page in `tests/browser/studio.spec.ts`.
+
+## Amendment 45, 2026-12-27 (an own ply made another keeps no strength of the ply before unasked; follows the founder's decision of amendment 42)
+
+**Context.** Amendments 43 and 44 cleared the old strengths only for a whole new ply. One constant of an own ply changed alone, such as E1, or its name, still kept the strengths given for the ply before, and the failure load rested on them.
+
+**Decision.** A strength is a measurement of one material, so a change that makes an own ply another has to say what its strengths are.
+
+- `ply_strengths.left` compares what a change states with what the setup held. Another E1, E2, G12, nu12 or name, or one of them left blank, is another ply; a constant that was blank completes the ply it is given to.
+- The planner asks once, naming the old values. "The same" states each of them again on the plan; "not known" leaves them blank and the plan says that no failure load is given; where new ones are stated, those not given are left blank. Any other answer is asked again.
+- An answer is read only from the text sent after that question (`records.questions_answered`), never from the sentence itself, and code carries it out: the model does not read "the same" or "not known".
+- The question is asked at once, with no second call to the model, but where the sentence speaks of a strength, which the model may have missed.
+- Another ply named in words no step takes, beside a change a step makes, is asked about too, since the run would answer for the ply before.
+- An approval and the setup-changes routes cannot ask. They refuse such a change until the strengths are said with it: new, the same, or blank.
+
+**Rejected.** Dropping the strengths and answering at once: on a bolted joint the load told then rose, since what had failed first was no longer checked.
+
+**Shared later.** The forms of the answers are those of a bolted joint's new material (ADR-0236 amendment 8). Once both are on the main branch they are to be read in one place.
+
+**Evidence.** `api/tests/test_ply_strengths.py`: ten made-up wordings, each asked, each kept or left blank as answered. `api/tests/test_planner.py` for the routes.
