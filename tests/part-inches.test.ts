@@ -8,6 +8,7 @@ const DAMAGE = "Damage in W1: 88.9 mm across, right through the wall, centred at
 
 test("an engineer in inches reads them first, the millimetres after, and a coordinate stays as it is", () => {
   assert.equal(inchesFirst(PANEL, true), "A flat panel 40 x 24 in (1016 x 609.6 mm) (a surface: its layup gives its thickness)");
+  assert.equal(inchesFirst("from side A, 3.6779 mm thick before and 4.065 mm now", true), "from side A, 0.1448 in (3.6779 mm) thick before and 0.16004 in (4.065 mm) now");
   assert.equal(inchesFirst(DAMAGE, true), DAMAGE.replace("88.9 mm across", "3.5 in (88.9 mm) across").replace("330.2 mm across", "13 in (330.2 mm) across"));
   assert.equal(inchesFirst("A force of 100 kN pulling (+y) on the end at y = 1016 mm: 1 edge of W1", true), "A force of 100 kN pulling (+y) on the end at y = 1016 mm: 1 edge of W1");
   assert.equal(inchesFirst("A panel 1,016 x 609.6 x 3.2 mm", true), "A panel 40 x 24 x 0.126 in (1,016 x 609.6 x 3.2 mm)");

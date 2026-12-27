@@ -11,10 +11,10 @@ import { shown } from "./wing";
 export const DRAWN_FROM = "geometry";
 
 const NUMBER = String.raw`\d[\d,]*(?:\.\d+)?`;
-/** Sizes together before one unit, "1016 x 609.6 mm", and one size said of a thing, "88.9 mm across". A coordinate ("y = 1016 mm") and
- * millimetres already in brackets after their inches are neither. */
+/** Sizes together before one unit, "1016 x 609.6 mm", and one size said of a thing, "88.9 mm across" or
+ * "4.065 mm now". A coordinate ("y = 1016 mm") and millimetres already in brackets after their inches are neither. */
 const TOGETHER = new RegExp(String.raw`(?<![\d.(=] ?)\b${NUMBER}(?: x ${NUMBER})+ mm\b(?!\))`, "g");
-const SAID_OF = new RegExp(String.raw`(?<![\d.(=x] ?)\b(${NUMBER}) mm(?= (?:across|long|wide|deep|thick|in diameter)\b)`, "g");
+const SAID_OF = new RegExp(String.raw`(?<![\d.(=x] ?)\b(${NUMBER}) mm(?= (?:across|long|wide|deep|thick|in diameter|now)\b)`, "g");
 /** Millimetres as inches, with the fewest digits that give the printed millimetres back. */
 function inches(mm: string): string {
   const plain = mm.replaceAll(",", ""), places = plain.split(".")[1]?.length ?? 0, value = Number(plain) / 25.4;
