@@ -17,10 +17,10 @@ from test_facet_damage import strip as loaded_strip
 from test_facet_ties import grid
 
 from anisotropy_engine.lamina import Strengths
-from anisotropy_fea.facet_shell import DOFS, FacetShell
+from anisotropy_fea.facet_shell import DOFS, FacetShell, solve_facet
 from anisotropy_fea.facet_damage import MODES
 from anisotropy_fea.facet_softening import (
-    LEFT, Energies, Start, breaking_load, characteristic_lengths, equivalent, fallen, soften_to_failure, softened, steps_over,
+    LEFT, Energies, Start, _sections, breaking_load, characteristic_lengths, equivalent, fallen, soften_to_failure, softened, steps_over,
 )
 
 BAR, WIDE = 0.02, 0.004  # the strip, m
@@ -47,6 +47,26 @@ def pulled_strip(size: float, end_move: float = 2e-4, angles=(0, 0)):
         held[(index(along, j), 0)] = end_move
     left = [index(0, j) for j in range(across + 1)]
     return shell, [strong, weak], held, left
+
+
+@pytest.mark.parametrize("high", [2e-3, 1e-4])
+def test_a_row_split_through_holds_nothing_however_far_its_sides_slide(high):
+    """A [0/90/90/0] sheet whose middle row has split along its 0 fibres, its far side moved along the split: nothing holds it but what
+    a ply keeps, in low rows as in square elements. The drilling tie once followed the fibres left whole, and there a split broken
+    through carried a load that grew with its slide: a pressed plate with a hole read 1.9 times what it takes (ADR-0205 amendment 13)."""
+    heights = np.array([0.0, 4e-3, 6e-3, 6e-3 + high, 8e-3 + high, 12e-3 + high])
+    nodes, elements, index = grid(10, 5, lambda s, t: (0.02 * s, float(np.interp(5 * t, range(6), heights)), 0.0))
+    plies = plies_of([0, 90, 90, 0])
+    shell = FacetShell(nodes=nodes, elements=elements, section_of=np.zeros(len(elements), int), sections=(laminate(plies),),
+                       reference=np.array([1.0, 0.0, 0.0]))
+    held = {(index(i, 0), dof): 0.0 for i in range(11) for dof in (0, 1, 2)} | {(index(i, 5), dof): 0.0 for i in range(11) for dof in (1, 2)}
+    held |= {(index(i, 5), 0): 1e-4 for i in range(11)}
+    middle = np.asarray(nodes)[np.asarray(elements)].mean(axis=1)[:, 1]
+    split = np.zeros((len(elements), 4, 4))
+    split[(middle > 6e-3) & (middle < 6e-3 + high), :, 3] = 1 - LEFT
+    whole, broken = (solve_facet(_sections(shell, [plies], shell.section_of, d), dict(held)) for d in (0 * split, split))
+    slide = [abs(sum(s.reaction[index(i, 5), 0] for i in range(11))) for s in (whole, broken)]
+    assert slide[1] < 1e-3 * slide[0]
 
 
 def dissipated(curve: list[tuple[float, float]]) -> float:
