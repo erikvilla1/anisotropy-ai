@@ -771,7 +771,23 @@ def _tried_at(sentence: str, tried: str) -> Written:
     return Written(part.start() + len(part[0]) - len(part[0].lstrip()), part.end(), "", 0.0, 0.0)
 
 
-def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[str]) -> list[dict[str, str]]:
+_PUT_OFF = re.compile(r"\b(?:reduc\w*|lower\w*|los(?:es?|t|ing)|derat\w*|divid\w*|knock\w*|weak\w*|degrad\w*|cut|keeps?|kept|remain\w*|down|off|left)\b", re.I)
+
+
+def _settled_by(sentence: str, place: Written, part: str) -> str | float | None:
+    """What a later message may state that settles a number no step uses: "factor", any factor of safety, where the words name one; the factor it would be, where they name none ("we want
+    1.5 on it"); None, only the whole joint anew, for all else. "Reduced by 20 %" is no factor on the load, and a factor stated after it leaves the strength as high as it was."""
+    comes_to = _as_factors(place, sentence) if place.stop > place.start and place.bare else []
+    if not place.bare:
+        return "factor" if _NAMED.search(part) or re.search(r"\bsafety\b|\bmargins?\b|\breserves?\b", part, re.I) and not _OF_STRENGTH.search(part) else None
+    if not comes_to or min(comes_to) < 1:
+        return None
+    if any(place.start == named.start for named in _of_safety(sentence)):
+        return "factor"
+    return None if len(comes_to) > 1 or _OF_STRENGTH.search(part) or _PUT_OFF.search(part) else round(comes_to[0], 9)
+
+
+def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[str]) -> list[dict[str, Any]]:
     """The words shown for what is left over, once each; what the plan has already said to be unread is not said again, but for a factor, which is always the server's to say."""
     spans, out = _spans(sentence, listed), []
     for place, reason in left:
@@ -779,8 +795,9 @@ def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[s
             continue
         part = next((p[0].strip() for p in _PARTS.finditer(sentence) if p.start() <= place.start < p.end()), "")
         quote = part if reason == NO_FACTOR and 0 < len(part.split()) <= _SHOWN_WORDS else _quoted(sentence, place.start, place.stop)
-        if {"quote": quote, "reason": reason} not in out:  # one part may leave out a factor and a value: each is settled in its own way
-            out.append({"quote": quote, "reason": reason})
+        said = {"quote": quote, "reason": reason} | ({"settled_by": by} if reason == NO_FACTOR and (by := _settled_by(sentence, place, part)) else {})
+        if said not in out:  # one part may leave out a factor and a value: each is settled in its own way
+            out.append(said)
     return out
 
 

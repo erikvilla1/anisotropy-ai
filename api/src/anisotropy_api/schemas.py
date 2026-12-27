@@ -1133,6 +1133,11 @@ class UnreadPart(Contract):
 
     quote: str
     reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor"]
+    settled_by: Literal["factor"] | float | None = None  # for no_factor: any factor of safety stated later, or this one alone; None, only the whole joint stated anew
+
+    @model_serializer(mode="wrap")
+    def _settled_by_only_where_it_is(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return {key: value for key, value in handler(self).items() if key != "settled_by" or value is not None}
 
 
 class ProposalResponse(Contract):
