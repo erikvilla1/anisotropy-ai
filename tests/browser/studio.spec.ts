@@ -1041,7 +1041,7 @@ test.describe("the model tree", () => {
     // a load per length is made the total over its edge, with the working said; a unit the page doesn't read is asked about (amendment 20)
     await message.fill("pull the right edge with 2 kN/cm");
     await message.press("Enter");
-    await expect(page.getByTestId("chat-plate-edit").last()).toContainText("Edge-Right: force of 20000 N along x (tension), 2 kN/cm on 100 mm = 20 kN in total");
+    await expect(page.getByTestId("chat-plate-edit").last()).toContainText("Edge-Right: force of 20000 N along x (tension), 2 kN/cm on 100 mm = 20 kN in total, kept as it is if the plate's size changes later");
     await expect.poll(() => calls.checks.length).toBe(4);
     expect((calls.checks[3] as { values: Record<string, unknown> }).values.loads).toEqual([{ region: "Edge-Right", dof: 1, total: 20000 }]);
     await message.fill("pull the right edge with 200 kg");

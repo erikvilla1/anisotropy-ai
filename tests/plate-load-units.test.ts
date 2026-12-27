@@ -31,11 +31,11 @@ test("a load per length on a straight edge is the load times that edge's length,
 });
 
 test("the line shows how a load per length became the total", () => {
-  assert.deepEqual(read("pull the right edge with 2 kN/cm", { ...plate, length: "250" })?.done, ["Edge-Right: force of 50000 N along x (tension), 2 kN/cm on 250 mm = 50 kN in total"]);
-  assert.deepEqual(read("push the right edge down with 1,200 N/m")?.done, ["Edge-Right: force of -360 N along z, 1200 N/m on 300 mm = 360 N in total"]);
-  assert.deepEqual(read("pull the right edge with 20 lb/in", inches)?.done, ["Edge-Right: force of 240 lbf along x (tension), 20 lbf/in on 12 in = 240 lbf in total"]);
+  assert.deepEqual(read("pull the right edge with 2 kN/cm", { ...plate, length: "250" })?.done, ["Edge-Right: force of 50000 N along x (tension), 2 kN/cm on 250 mm = 50 kN in total, kept as it is if the plate's size changes later"]);
+  assert.deepEqual(read("push the right edge down with 1,200 N/m")?.done, ["Edge-Right: force of -360 N along z, 1200 N/m on 300 mm = 360 N in total, kept as it is if the plate's size changes later"]);
+  assert.deepEqual(read("pull the right edge with 20 lb/in", inches)?.done, ["Edge-Right: force of 240 lbf along x (tension), 20 lbf/in on 12 in = 240 lbf in total, kept as it is if the plate's size changes later"]);
   // of the other system, the total is said in the plate's own unit
-  assert.match(read("pull the right edge with 10 lb/in")!.done[0], /, 10 lbf\/in on 300 mm = 525\.38050486 N in total$|, 10 lbf\/in on 300 mm = 525\.3805\d* N in total$/);
+  assert.match(read("pull the right edge with 10 lb/in")!.done[0], /, 10 lbf\/in on 300 mm = 525\.3805\d* N in total, kept/);
   assert.equal(read("pull the left and top edges with 2 N/mm")?.done.length, 2); // each edge by its own length
   assert.deepEqual(read("pull the left and top edges with 2 N/mm")?.lists.loads.map((l) => (l.kind === "force" ? l.total : "")), ["-600", "400"]);
 });
@@ -78,7 +78,41 @@ test("a plain total stays that total", () => {
   near(force("apply 500 lb in tension on the right edge"), Number((500 * LBF).toPrecision(12)), "lb in tension is no moment");
 });
 
+test("one share on each edge is no load per inch: after each, an in before a direction is the word (solver review, 2026-12-27)", () => {
+  const each = (text: string) => read(text)?.lists.loads.map((l) => (l.kind === "force" ? l.total : ""));
+  assert.deepEqual(each("pull the left and right edges with 2 kN each in tension"), ["-2000", "2000"]);
+  assert.deepEqual(each("put 500 N each in x on the left and right edges"), ["500", "500"]);
+  assert.deepEqual(each("load the top and bottom edges with 3 kN each in the y direction"), ["3000", "3000"]);
+  assert.deepEqual(each("push the right edge with 2 kN for each in x"), ["2000"]);
+  assert.deepEqual(each("pull the left and right edges with 2 kN each way"), ["-2000", "2000"]);
+  assert.deepEqual(each("pull the left and right edges with 2 kN each in opposite directions"), ["-2000", "2000"]);
+  assert.deepEqual(read("move the left and right edges 1 mm each in x")?.lists.supports.map((s) => s.value), ["1", "1"]);
+  // after per or a slash, and where an edge follows, an in is inches; anything else is asked
+  for (const said of ["300 lb/in tension", "300 lbf per in tension", "300 lbf for each in of the edge"]) near(force(`apply ${said} in tension on the right edge`), 300 * LBF / IN * 0.3, said);
+  asked("pull the right edge with 2 kN every in there", /not a load this page reads/);
+});
+
+test("a move is never made a force, and a number that can be either is asked about (solver review, 2026-12-27)", () => {
+  const moved = (text: string) => { const s = read(text, inches)?.lists.supports[0]; return s ? s.value : null; };
+  assert.equal(moved("move the right edge 0.05 in compression"), "-0.05");
+  assert.equal(moved("displace the top edge 0.05 in tension"), "0.05");
+  assert.equal(moved("stretch the right edge 0.05 in tension"), "0.05");
+  for (const text of ["move the right edge 0.05 in compression", "move the right edge 0.1 in x"]) asked(text, /inches, or 0\.\d+ mm\?/); // on a plate in mm it can be either
+  for (const form of [plate, inches]) for (const text of ["apply 0.05 in tension at the top edge", "load the right edge 0.05 in tension", "0.05 in compression, right edge", "put 0.02 in total in x on the right edge"]) asked(text, /a distance or a force\?/, form);
+  assert.equal(force("displace the right edge with a force of 2000 in x"), 2000);
+});
+
+test("words that may mean another load are asked about, whether this page has met them or not (solver review, 2026-12-27)", () => {
+  for (const text of ["put a lineload of 40 N in tension on the right edge", "pull the right edge with 40 N linear", "pull the right edge with 40 N lineic"]) asked(text, /without both its units/);
+  asked("put a force intensity of 2 kN in tension on the right edge", /"intensity" is not clear/);
+  asked("put a load flux of 2 kN in tension on the right edge", /"flux" is not clear/);
+  asked("pull the right edge with 2 kN zigzag", /"zigzag" is not clear/);
+  for (const where of ["near the corner", "at a point", "except at the corners", "by the notch"]) asked(`pull the right edge with 2 kN/cm ${where}`, /may mean another load/);
+  for (const text of ["pull the right edge with 2 kN thanks", "pull the right edge with 2 kN static load", "pull the right edge with a total zigzag force of 2 kN"]) assert.equal(force(text), 2000, text);
+  assert.equal(force("pull the right edge with 2 kN/cm evenly over its whole length please"), 60000);
+});
+
 test("what follows a number is read whole", () => {
   for (const [after, is] of [[" kn/cm", "per length"], [" kn", "force"], [" kn/m2", "stress"], [" n·m", "moment"], [" in along x", "length"], [" in tension", "none"], [" in x", "none"], [" on the edge", "none"], ["", "none"],
-    [" kn/cm/s", "unknown"], [" n per mm per mm", "unknown"], [" kg", "unknown"], [" per mm", "unknown"], [" per edge", "none"], [" deg", "angle"]] as const) assert.equal(unitAfter(after).read.is, is, after);
+    [" kn/cm/s", "unknown"], [" n per mm per mm", "unknown"], [" kg", "unknown"], [" per mm", "unknown"], [" per edge", "none"], [" each way", "none"], [" each in tension", "none"], [" each in", "unknown"], [" deg", "angle"]] as const) assert.equal(unitAfter(after).read.is, is, after);
 });
