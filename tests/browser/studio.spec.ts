@@ -1525,6 +1525,35 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
+  test("a tensile load keeps the hole of an open-hole coupon in the run", async ({ page }) => {
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false });
+    await page.addInitScript(() => {
+      if (window.sessionStorage.getItem("seeded")) return;
+      window.sessionStorage.setItem("seeded", "yes");
+      const now = new Date().toISOString(), plies = Object.fromEntries(["45", "0", "-45", "90"].map((angle, i) => [`ply_${i + 1}`, angle]));
+      window.localStorage.setItem("anisotropy.projects.v1", JSON.stringify([{ id: "local-open-hole", kind: "fea", name: "Open hole",
+        form: { units: "mm-MPa", test: "open-hole tension", standard: "none", library: "im7-8552", ...plies, symmetric: "yes", length: "300", width: "36", tab_length: "50", hole_diameter: "6" },
+        plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon", created: now, updated: now }]));
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true }), note = page.getByTestId("panel-test").locator(".ws-panel-note");
+    const sent = () => (calls.checks.at(-1) as { values: Record<string, unknown> } | undefined)?.values ?? {};
+    await message.fill("tensile load 12 kN");
+    await message.press("Enter");
+    await expect.poll(() => [sent().test, sent().hole_diameter, sent().value]).toEqual(["open-hole tension", 6, 12000]);
+    await expect(note).toHaveText("Open-hole tension, no standard");
+    const chat = page.locator(".chat-assistant");
+    await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(1);
+    // a message that names the plain test changes it, and says that the hole is left out
+    await message.fill("use ASTM D3039");
+    await message.press("Enter");
+    await expect(note).toContainText("Unnotched tension");
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
+    await expect.poll(() => sent().hole_diameter).toBeUndefined();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-kept.png` });
+  });
+
   test("an open-hole coupon sent from CAD shows its hole among the sizes, and the run is sent its test, no standard and the hole (ADR-0089 amendment 9)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
