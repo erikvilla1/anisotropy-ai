@@ -195,6 +195,10 @@ test("a change of the load is worked from the load held and never judged as the 
     "with 40 N/mm of the load removed", "if we ease it by 40 N/mm", "with 40 N/mm less than now"]) assert.match(heading(`Is it still elastic ${words}?`), /^No, by hand: past its elastic limit at 240 N\/mm .*240 N\/mm is the 280 N\/mm stated and 40 N\/mm less\./, words);
   for (const words of ["if we put 40 N/mm more on it", "if we add 40 N/mm", "with the load up by 40 N/mm", "with an increase of 40 N/mm", "at the load plus 40 N/mm", "at 40 N/mm over the load"]) assert.match(heading(`Is it still elastic ${words}?`), /^No, by hand: past its elastic limit at 320 N\/mm /, words);
   assert.match(heading("Is it still elastic if we take 40 N/mm off the load with a factor of safety of 2?"), /^No, by hand: past its elastic limit at 480 N\/mm /);
+  // a whole load, wherever it acts and wherever it comes from, is judged at itself (register VR-861)
+  for (const words of ["at 240 N/mm down the span", "if the panel takes 240 N/mm from cabin pressure", "if we pull 240 N/mm from both ends", "at 240 N/mm lower skin load", "at 240 N/mm taken from the load table", "with 240 N/mm down each side", "if the wing skin takes 240 N/mm from bending"])
+    assert.match(heading(`Is it still elastic ${words}?`), /^No, by hand: past its elastic limit at 240 N\/mm (?!.*stated and)/, words);
+  assert.match(heading("Use a factor of safety of 1.5. Is it still elastic at 240 N/mm down the span?"), /^No, by hand: past its elastic limit at 360 N\/mm /);
   // measured from another load, or a share or a number with no unit: no Yes and no No
   for (const words of ["at 40 N/mm below the elastic limit", "at 40 N/mm less than 300 N/mm", "if we take 40 off the load", "with 40 more", "if we take 40 % off the load", "if we knock a third off the load"]) assert.doesNotMatch(heading(`Is it still elastic ${words}?`), /^(?:Yes|No)\b/, words);
 });
@@ -219,11 +223,15 @@ test("a question at a load named is still held to the repair worked, and the loa
   assert.ok(shear.kind === "other-case" && whole(shear).includes("a load of 60 N/mm") && !whole(shear).includes("12.65"), whole(shear));
 });
 
-test("a word behind the load that no reader takes is quoted and asked about, and words of its place, kind and sense are not", () => {
-  for (const words of ["with 200 N/mm to spare", "with 200 N/mm from heat as well", "when 200 N/mm joins in", "with 40 N/mm not there", "if 200 N/mm is piled on", "with 40 N/mm diverted elsewhere", "with 200 N/mm of overload"]) {
+test("words that put another load or cause to the load are quoted and asked about, and any other word leaves the question judged at that load", () => {
+  for (const words of ["with 200 N/mm to spare", "with 200 N/mm from heat as well", "when 200 N/mm joins in", "with 40 N/mm not there", "if 200 N/mm is piled on", "with 40 N/mm diverted elsewhere", "with 200 N/mm of overload",
+    "at 200 N/mm plus heat", "at 200 N/mm and the gust load", "with the load and also 200 N/mm", "with 200 N/mm due to the gust", "with the gust's 200 N/mm", "with 40 N/mm carried by the stringer"]) {
     const said = ask("repair-solved", `Is it still elastic ${words}?`);
     assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, `${words}: ${said.heading}`);
   }
-  for (const words of ["at 200 N/mm in flight", "at 200 N/mm of tension in the skin", "at 200 N/mm near the hole", "at 200 N/mm along x", "at 200 N/mm uniaxial load", "at 200 N/mm maximum", "when 200 N/mm acts on it", "at 200 N/mm, yes or no", "if 200 N/mm is applied to it"])
+  for (const words of ["at 200 N/mm in flight", "at 200 N/mm of tension in the skin", "at 200 N/mm near the hole", "at 200 N/mm along x", "at 200 N/mm uniaxial load", "at 200 N/mm maximum", "when 200 N/mm acts on it", "at 200 N/mm, yes or no", "if 200 N/mm is applied to it",
+    "at 200 N/mm gust load", "at 200 N/mm along the span", "at 200 N/mm in a gust", "at 200 N/mm from wing bending", "at 200 N/mm due to wing bending", "at 200 N/mm again", "at 200 N/mm right", "at 200 N/mm quasi-static", "at 200 N/mm past the hole", "at 200 N/mm assuming no damage"])
     assert.equal(ask("repair-solved", `Is it still elastic ${words}?`).heading, "Yes, by hand: still elastic at 200 N/mm", words);
+  // what is quoted hides no other repair
+  for (const words of ["at 200 N/mm in a gust with 8 steps", "with 200 N/mm from heat as well with 8 steps"]) assert.equal(ask("repair-solved", `Is it still elastic ${words}?`).kind, "other-case", words);
 });

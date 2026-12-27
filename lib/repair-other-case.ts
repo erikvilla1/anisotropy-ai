@@ -27,13 +27,13 @@ const NO_CHANGE = [
   /\bwith\s+an?\s+(?:\w+\s+){1,2}like\s+(?:this|that)(?:\s+one)?\b/gi,
   /\b(?:without|with\s+no)\s+(?:any\s+|a\s+)?(?:(?:other|further|more)\s+)?chang(?:es?|ing\s+(?:anything|it))\b|\b(?:if|when)\s+nothing\s+(?:is\s+)?chang(?:es|ed)\b|\bif\s+(?:i|we|you)\s+(?:leave|keep)\s+(?:it|this|that|everything|the\s+repair)(?:\s+(?:as\s+it\s+(?:is|stands)|as\s+is|like\s+this|the\s+same|alone|unchanged))?(?=\s*(?:[,?.!;]|$))/gi,
   /\bwithout\s+(?:running|solving|working|repeating|doing|asking|having\s+to\s+(?:run|solve))\b[^,?.;]*/gi,
-  /\bwithout\s+(?:(?:the|its|any|a)\s+)?(?:(?:adhesive|glue|bond(?:line)?|patch|laminate|cover|pl(?:y|ies)|repair|it)\s+)?(?:yielding|failing|breaking|cracking|softening|letting\s+go|coming\s+off|parting|failure|damage)\b/gi,
+  /\b(?:without|assuming\s+no)\s+(?:(?:the|its|any|a)\s+)?(?:(?:adhesive|glue|bond(?:line)?|patch|laminate|cover|pl(?:y|ies)|repair|it)\s+)?(?:yielding|failing|breaking|cracking|softening|letting\s+go|coming\s+off|parting|failure|damage)\b/gi,
 ];
 /** The words that only name a load, or load the repair to it: beside the load itself they are one phrase with it ("with a load of", "if I pull
  * it to", "once the load goes up to"). None of them says anything else of a repair. */
 const LOADS_IT = new Set(("someone somebody anyone if when once even suppose with under at to up by for of a an the its it that this i we you they load loads loaded loading pull pulls pulled pulling tension force applied stated "
   + "design limit proof ultimate working service is are was were be been goes go went rises rise from raise raises raised lower lowers lowered reduce reduces reduced decrease decreases decreased drop drops dropped fall falls fell grow grows grew change changes changed increase increases increased take takes taken took put puts apply applies "
-  + "reaches reach gets get becomes became repair panel strip just only about around now").split(" "));
+  + "reaches reach gets get becomes became repair panel strip just only about around now comes come came down settles").split(" "));
 const AFTER_LOAD = /^(?:\s+(?:of\s+)?(?:(?:the|its|that|this)\s+)?(?:applied\s+|stated\s+)?(?:loads?|pull|tension|force)\b|\s+(?:is\s+)?(?:on|to)\s+(?:it|the\s+(?:repair|panel|strip))\b|\s+applied\b|\s+instead\b)+/i;
 /** What is joined to a load in the same condition: "if the load is 200 N/mm and there is no cover ply" states two things, and the load is
  * only the first. A question asked next ("and what is the peel?") is no part of it, nor is a word that nothing else changes. */

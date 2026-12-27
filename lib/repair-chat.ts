@@ -19,7 +19,7 @@ import { factorPhrases, spaced } from "./factor-words";
 import { numbersLeft } from "./numbers-left";
 import { askedAgain, askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, withoutUnread, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
-import { atLevel, levelOf, PULL, PUSH, putIn, withoutLoadAsked, YES_NO, type LevelSaid, type RepairAt } from "./repair-level";
+import { atLevel, levelOf, PULL, PUSH, putIn, STAYS_ELASTIC, withoutLoadAsked, YES_NO, type LevelSaid, type RepairAt } from "./repair-level";
 import { CHANGES_IT, ELASTIC_AT, loadIn, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, shareAfter, sharedBefore, SPEAKS_OF_FACTOR, unfinished } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -424,6 +424,7 @@ const PART_CARRIES = /\b(?:patch|laminate|cover)\b.*\b(?:carr(?:y|ies)|takes?|pi
 
 /** Asked from the other side: "is it past its elastic limit at 200 N/mm?" is Yes when it is past it, not when it is elastic. */
 const PAST = /\b(?:past|not (?:still )?elastic|no longer elastic)\b/;
+const asksPast = (text: string): boolean => PAST.test(text) && (!STAYS_ELASTIC.test(text) || /\bnot still elastic\b/.test(text));
 
 function topicOf(text: string): RepairTopic | null {
   // a strength or a fracture energy the adhesive states is a value of the file, not the bond's failure
@@ -796,7 +797,7 @@ function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairR
     : level.words !== null ? undefined : written(text).find((v) => v.kind === "load" || (v.kind === null && (/\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at)) || saidAsLoad(text, v.at, v.end))));
   const load = named ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};
   const times = level.unread !== null ? { unread: askForNumber(level)! } : level.times !== 1 ? { times: level.times } : {};
-  if (topic === "elastic") return { route: "repair-result", topic, ...load, ...times, ...(PAST.test(text) ? { past: true } : {}) };
+  if (topic === "elastic") return { route: "repair-result", topic, ...load, ...times, ...(asksPast(text) ? { past: true } : {}) };
   if ((topic === "bond" || topic === "carries") && PUSHED_ASKED.test(text)) return { route: "repair-result", topic, pushed: true };
   if (topic === "bond") {
     if (BOND_OR_PLIES.test(text)) return { route: "repair-result", topic, plies: /^(?:does|do|is|are|will|would|can)\b/.test(text) ? "yes-no" : "which" };

@@ -4,6 +4,7 @@
  * never given for another load without saying so. Pure, so `tests/repair-level.test.ts` holds it. */
 import { readable } from "./factor-words";
 import { askedLevel, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
+import { FRAMED } from "./load-change";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
@@ -110,9 +111,33 @@ function twoLevels(text: string, own: number | undefined): [string, string] | nu
   return null;
 }
 
-/** What may stand behind the load a question is asked at, up to the next clause: where it acts, its kind and its sense, and words that say nothing
- * of its size. Any other word may make it a part of the load, or more than it ("200 N/mm from heat as well", "40 N/mm not there"). */
-const LOAD_ENDS = new RegExp(String.raw`^(?:\s*,?\s*(?:of|in|on|to|along|across|through|over|the|an?|this|that|these|it|its|our|my|both|each|either|any|repair|repaired|patch(?:ed)?|panel|plate|strip|laminate|joint|part|skin|structure|slice|loads?|loading|pull|push|tension|tensile|compression|compressive|force|line|running|applied|stated|static|steady|limit|ultimate|proof|design|working|service|level|case|flow|here|there|now|then|instead|too|still|yet|already|anywhere|everywhere|alone|only|today|total|overall|altogether|say|please|exactly|roughly|or\s+so|width|unit|length|x|y|axis|axial|direction|ends?|edges?|sides?|steps?|ledges?|middle|bond(?:line)?|adhesive|glue|cover|ply|plies|hole|cut|by\s+hand|thanks?|thank\s+you|mate|near|close\s+to|next\s+to|inside|outside|during|flight|cruise|taxi|your|opinion|uniform(?:ly)?|uniaxial(?:ly)?|axially|membrane|remote(?:ly)?|far(?:-field)?|field|nominal|average|mean|max(?:imum)?|peak|acts|acting|act|solved)\b)*\s*(?:$|[^a-z\s]|(?:and|or|but|with|without|if|when|while|where|whether|as|before|after|until|till|because|since|so|that|which|what|how|why|than|against|according|to(?=\s+[0-9])|at|under|for|by|per|times|multiplied|divided|doubled|tripled|quadrupled|halved|plus|minus|does|do|did|(?:is|are|was|be|has\s+been)(?=\s+(?:it|the|this|that|our|my|its|what|applied|put|placed|reached|stated|set|enough|still|on)\b)|will|would|can|could|has(?=\s+(?:it|the))|have(?=\s+(?:we|the))|stays?|holds?|using|given|assuming|both|either|even|rather|in\s+(?:hot|cold|dry|wet|the))\b)`, "i");
+/** Words beside a load that put another load, cause or share to it, or say that it is not all there: it may be the whole load or a part of it, so
+ * the page asks. Any other word says where the load acts or where it comes from, and the question is judged at that load, named in the first line. */
+const WORDS_TO = (n: string) => String.raw`(?:\s+(?!(?:with|without|if|when|while|does|do|is|will|and|or|but|so)\b)[a-z0-9'’-]+){${n}}?`, A_CAUSE = String.raw`(?:gusts?|heat|heating|thermal|bending|pressure|torsion|twist\w*|shear|loads?|pull|push|weight)`;
+const ADDS_BEHIND = [ // whatever stands before the load
+  new RegExp(String.raw`^\s*(?:plus|\+|(?:and|along\s+with|together\s+with|on\s+top\s+of|besides)\s+(?:(?:an?|the|its|our|some|another|also)\s+)*(?:(?!${A_CAUSE}\b)[a-z]+\s+)?${A_CAUSE})(?:\s+(?!\d)[a-z]+)?\b`, "i"),
+  new RegExp(String.raw`^\s+(?:from|due\s+to|caused\s+by|because\s+of|coming\s+from)\b${WORDS_TO("1,5")}\s+(?:as\s+well|too|also|besides|in\s+addition|on\s+top)\b`, "i"),
+  new RegExp(String.raw`^\s+(?:not\s+(?:there|on\s+it|counted|included)|missing|of\s+(?:overload|relief|surplus|savings?|margin|reserve)|(?:in|to|as)\s+(?:reserve|hand|spare)|(?:or\s+so\s+)?besides)\b`, "i"),
+], ADDS_UNFRAMED = [ // "if 200 N/mm is piled on", never "at 200 N/mm"
+  new RegExp(String.raw`^${WORDS_TO("1,6")}\s+(?:as\s+well|too|also|besides|in\s+addition|on\s+top)\b`, "i"),
+  new RegExp(String.raw`^${WORDS_TO("0,5")}(?:\s+(?:is|are|was|has|goes|gets?|got|comes?|being|been))*\s+(?:piled|stacked|tacked|thrown|lumped|combined|included|superimposed|superposed|join(?:s|ed)?|creeps?|added|diverted|bypass\w*|elsewhere|missing)(?:\s+(?:on|in|to|up|along))?\b`, "i"),
+  new RegExp(String.raw`^${WORDS_TO("0,3")}\s+(?:in|into|through|by|on|to)\s+(?:the\s+|an?\s+)?(?:stringers?|stiffeners?|frames?|spars?|ribs?|doublers?|(?:other|next)\s+[a-z]+)\b`, "i"), // another part has it
+  new RegExp(String.raw`^\s+(?:drops?|falls?|goes|comes|gets?|leaks?|bleeds?)\s+(?:out|away|along|off)\b`, "i"),
+];
+const OF_A_CAUSE = new RegExp(String.raw`^\s+(?:of|from|for|due\s+to|caused\s+by|because\s+of|to\s+cover)\s+(?:(?:the|an?|some)\s+)?(?:residual\s+[a-z]+|(?!(?:loads?|pull|push)\b)${A_CAUSE})\b`, "i");
+const ADDS_BEFORE = new RegExp(String.raw`\b(?:also(?:\s+(?:have|has|gets?|sees?|feels?))?|besides|contribut\w+|brings?(?:\s+in)?|puts?\s+in|chips?\s+in|add(?:s|ed|ing)?|the\s+load(?:\s+[a-z]+){0,2}\s*,?\s*(?:and|then|and\s+then)(?:\s+also)?|(?:surplus|margin|savings?|spare|reserve|share|part)\s+of|${A_CAUSE}['’]s)\s+(?:(?:an?|its|the|another|about|some)\s+)*$`, "i");
+/** The first load of a text that such words stand beside, with them, as written; null where there is none. */
+function addedTo(text: string): string | null {
+  for (const m of text.matchAll(new RegExp(LOAD_FIGURE, "gi"))) {
+    const before = text.slice(0, m.index), rest = text.slice(m.index + m[0].length), framed = FRAMED.test(before), lead = framed ? null : ADDS_BEFORE.exec(before);
+    if (lead) return `${lead[0].trimStart()}${m[0]}`.trim();
+    for (const pattern of framed ? ADDS_BEHIND : [...ADDS_BEHIND, ...ADDS_UNFRAMED]) { const behind = pattern.exec(rest); if (behind) return `${m[0]}${behind[0]}`.trim(); }
+    const cause = /\b(?:with|and|plus)\s+(?:about\s+)?$/i.test(before) ? OF_A_CAUSE.exec(rest) : null; // "with 200 N/mm due to the gust", where "at 200 N/mm from bending" is the load
+    if (cause) return `${m[0]}${cause[0]}`;
+    if (!framed && /\b(?:with|have|has|put|get|gets|add)\s+$/i.test(before) && /^\s+(?:as\s+well|too)\b/i.test(rest)) return `${m[0]}${/^\s+(?:as\s+well|too)\b/i.exec(rest)![0]}`;
+  }
+  return null;
+}
 const RANGED = new RegExp(String.raw`\b(?:from|between)\b|(?:${NUMBER_SOURCE}|${MULTIPLE})\s*(?:-|–|(?:down\s+|up\s+)?to)\s*${MULTIPLE}`, "i");
 const TWO_NAMED = "You name ";
 type Read = Pick<RepairAt, "plain" | "times" | "named" | "problem" | "sum" | "range">;
@@ -160,9 +185,9 @@ function readAgainst(level: AskedLevel, text: string, held: RepairHeld): Read | 
     const plain = own < 0 ? -size : size;
     return { plain, times: 1, named: plain, problem: null, sum: `the ${shown(own)} ${unitText(unit)} stated and ${said}` };
   }
-  // a word behind the load that no reader takes, "200 N/mm from heat as well": it may be put on the load stated, so no Yes and no No is given
-  const joined = own === undefined || same(value, Math.abs(own)) ? undefined : [...text.matchAll(new RegExp(LOAD_FIGURE, "gi"))].map((m) => [m[0], text.slice(m.index + m[0].length)]).find(([, behind]) => !LOAD_ENDS.test(behind));
-  if (joined) return none(`“${joined[0].trim()}${/^[^,.;:?!]*/.exec(joined[1])![0].trimEnd()}” is not read: it may be the whole load, or a change of the load stated. Give the load asked for as one number, in ${unitText(unit)}.`);
+  // "200 N/mm from heat as well": it may be put on the load stated, so no Yes and no No is given
+  const joined = own === undefined || same(value, Math.abs(own)) ? null : addedTo(text);
+  if (joined) return none(`“${joined}” is not read: it may be the whole load, or a change of the load stated. Give the load asked for as one number, in ${unitText(unit)}.`);
   const before = MULTIPLIED_FIGURE.exec(text), times = before ? multipleOf(before[1]) : own !== undefined && same(value, Math.abs(own) * level.times) ? 1 : level.times; // "at 200 N/mm, twice the load" says one load twice
   return { plain: signed(value * times), times, named: signed(value), problem: null };
 }
@@ -229,6 +254,8 @@ const TWO_LOADS = new RegExp(String.raw`(?<![\w.,/^#-])(?:${LOAD_FIGURE}|${NUMBE
 /** Where a load was: one plain figure, which the reader of another case takes out with the words round it. */
 const A_LOAD = "200 N/mm", SAID_TWICE = new RegExp(String.raw`(${LOAD_FIGURE})(?:\s*,)?\s*(?:(?:or|and|to|at|is|of)\s+)*${LOAD_FIGURE}`, "gi");
 const TWO_TIMES = new RegExp(String.raw`(?<![\w.,/^#-])(?:between\s+)?(?:${NUMBER_SOURCE}|${MULTIPLE})\s*(?:-|–|and|or|to)\s*(?=${MULTIPLE})`, "gi");
+/** "If the skin takes 240 N/mm": the load, said of what it pulls. */
+const LOADED_WITH = new RegExp(String.raw`\b(?:if|when|once|while)\s+(?:(?:the|our|its|my|this)\s+)?(?:(?:wing|fuselage|tail|lower|upper|outer|inner|bottom|top|repaired|whole|flush)\s+)?(?:skin|panel|laminate|patch|repair|joint|part|plate|strip|structure|grips?|jaws?|clamps?|machine|actuator|jack|rig|ends?|we|i|you|it)\s+(?:(?:has|have)\s+to\s+|must\s+|only\s+|just\s+)?(?:takes?|sees?|gets?|carr(?:y|ies)|feels?|pulls?|puts?|holds?|bears?|is\s+(?:pulled|loaded)\s+(?:at|to|with|by))\s+(${LOAD_FIGURE})(?:\s+(?:away\s+from|out\s+of|from|off)\s+(?:the\s+)?(?:skin|spar|hole|wing|stringers?|frames?|ends?|sides?)\b)?(?!\s+back\b)`, "gi");
 const TIMES_IT = new RegExp(String.raw`(?<![\w.,/^#-])${MULTIPLE}(?:\s+(?:of\s+)?(?:that|it|(?:(?:the|its|this|our|my)\s+)?(?:(?:applied|stated|present)\s+)?load))?(?![\w/])(?!\s+(?:of\s+)?(?:(?:the|its|our|my|this|that|each|every|an?)\s+)?(?!(?:load|pull|push|and|or|with|without|in|if|when|is|are|does|will|instead|then|now|on|under|at|for|applied|by)\b)[a-z])`, "gi");
 /** The words of a question the page answers at the load it names, with that load as one plain figure: its multiple, its sense and what the page
  * quotes as not read are the load reader's, and name no other repair (amendment 13). */
@@ -240,7 +267,7 @@ export function withoutLoadAsked(text: string, quoted: readonly string[], loads 
   if (quoted.length) out = out.replace(/\b(?:if|when)\s+(?:i|we|you)\s+multiply\s+(?:it|that|the\s+load)\s+by\b/i, " ");
   if (!loads) return out.replace(/ {2,}/g, " ");
   out = out.replace(new RegExp(MULTIPLE_BEHIND.source, "gi"), "$1").replace(new RegExp(TURNED_BEHIND.source, "gi"), "$1").replace(new RegExp(SIGNED_BEFORE.source, "gi"), "");
-  return multipliedOut(out).replace(SENSE, " ").replace(FROM_ONE, "").replace(/(?<![\w\d.,])[-−]\s*(?=\d[\d.,]*\s*(?:k?n\/m|lbf?\/in|pli))/gi, "").replace(TWO_TIMES, "").replace(TIMES_IT, A_LOAD).replace(BARE_LOAD, A_LOAD).replace(TWO_LOADS, "").replace(SAID_TWICE, "$1").replace(/\s+(?=[?,.!;])/g, "").replace(/ {2,}/g, " ");
+  return multipliedOut(out).replace(SENSE, " ").replace(FROM_ONE, "").replace(/(?<![\w\d.,])[-−]\s*(?=\d[\d.,]*\s*(?:k?n\/m|lbf?\/in|pli))/gi, "").replace(TWO_TIMES, "").replace(TIMES_IT, A_LOAD).replace(BARE_LOAD, A_LOAD).replace(TWO_LOADS, "").replace(SAID_TWICE, "$1").replace(LOADED_WITH, "at $1").replace(/\s+(?=[?,.!;])/g, "").replace(/ {2,}/g, " ");
 }
 
 /** What the person said before that may state a level, message by message, with each sentence as the reader takes it and as it was written. */
@@ -320,6 +347,8 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
 export const YES_NO = /(?:^|[,.;:?!]\s*|\b(?:so|then|and|but|load|loads|n\/mm|lb\/in)\s+)(?:does|do|did|is|are|was|will|would|can|could|has|have|had|should|won't|doesn't|isn't|didn't)\b/i;
 const PLIES_BREAK = /\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix|laminate)\b[^?]*\b(?:fail\w*|break\w*|broke\w*|crack\w*|split\w*|damag\w*)\b/i;
 const CARRIED = /\b(?:carr(?:y|ies)|holds?|tak(?:e|es)|withstands?|supports?|survives?|bears?)\b/i;
+/** "Is it still elastic at 200 N/mm past the hole?" asks whether it is elastic, whatever else is past something. */
+export const STAYS_ELASTIC = /\b(?:still|stays?|remains?)\s+elastic\b/i;
 const LIMIT_NAMED = /\b(?:limit|elastic|yield\w*)\b/i, PAST_LIMIT = /\b(?:past|beyond|over|above|exceed\w*|yield\w*|reach\w*|pass(?:es|ed)?)\b/i;
 const BOND_NAMED = /\b(?:bond(?:s|ed|\s?line)?|adhesive|glue(?:\s?line)?)\b/i;
 /** "Is it elastic?", which with no load asks what the word means here, and with one said before asks it of the repair. */
@@ -337,7 +366,7 @@ function askedOfRuns(ask: RepairAsk, held: RepairHeld): RepairAsk {
   if (ask.topic === null) { // read as a question of what a thing is, where at a load it asks what has become of the bond there
     if (REPAIR_HOLDS.test(text)) return { ...rest, topic: runs ? "carries" : "verdict" };
     if (!BOND_NAMED.test(text) && !IS_IT_ELASTIC.test(text)) return ask;
-    if (LIMIT_NAMED.test(text)) return { ...rest, topic: "elastic", ...(PAST_LIMIT.test(text) ? { past: true as const } : {}) };
+    if (LIMIT_NAMED.test(text)) return { ...rest, topic: "elastic", ...(PAST_LIMIT.test(text) && !STAYS_ELASTIC.test(text) ? { past: true as const } : {}) };
     return HOLDS.test(text) || FAILS.test(text) ? { ...rest, topic: "bond" } : ask;
   }
   if (ask.topic === "carries" && !(ask.route === "repair-result" && ask.failed) && PLIES_BREAK.test(text)) return { ...rest, topic: "carries", ...broken() };

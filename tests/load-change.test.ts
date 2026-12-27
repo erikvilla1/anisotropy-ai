@@ -77,3 +77,33 @@ for (const [words, sign] of [...MORE.map((w) => [w, 1] as const), ...LESS.map((w
 });
 for (const words of OF_ANOTHER) test(`measured from something else: ${words}`, () => assert.equal(perWidth(`Is it still elastic ${words}?`)?.from, "other"));
 for (const words of THE_LOAD) test(`the load itself: ${words}`, () => assert.equal(perWidth(`Is it still elastic ${words}?`), null));
+
+// What stands before a load says what it is: at, to or of its amount it is the load itself, and "down", "lower", "from", "off" or "taken" behind it belong to
+// what follows. Read as a change, 240 N/mm down the span would be judged at 40 N/mm of the 280 held (register VR-861)
+const amounts = changesOfLoad(String.raw`[0-9]+\s*N/mm`);
+const WHOLE = [
+  "if the skin takes 240 N/mm from bending", "if the skin takes 240 N/mm from the wing bending", "if the panel takes 240 N/mm from cabin pressure", "if the panel gets 240 N/mm from a gust",
+  "if the panel gets 240 N/mm from the stringers", "if the patch gets 240 N/mm from the skin", "if the patch takes 240 N/mm from the skin", "if the patch takes 240 N/mm out of the skin",
+  "if the skin pulls 240 N/mm from the spar", "if we pull 240 N/mm from both ends", "if we pull 240 N/mm from the left end", "if we get 240 N/mm out of the test machine",
+  "if the grips pull 240 N/mm away from the hole", "if the repair has to take 240 N/mm from the wing", "when the skin takes 240 N/mm from the pull-up", "at 240 N/mm away from the hole",
+  "at 240 N/mm down the span", "at 240 N/mm down the panel", "at 240 N/mm down the middle", "at 240 N/mm under the wing", "at 240 N/mm under the fuselage", "at 240 N/mm below the window",
+  "at 240 N/mm lower skin load", "at 240 N/mm lower surface tension", "at 240 N/mm out of the wing box", "at 240 N/mm off the centre of the panel", "at 240 N/mm off the test rig",
+  "with 240 N/mm down each side", "with 240 N/mm down the skin", "with 240 N/mm under the door frame", "with 240 N/mm taken by the skin", "with 240 N/mm taken up by the skin",
+  "at 240 N/mm taken from the load table", "at 240 N/mm taken from the stress report", "at 240 N/mm taken as the design load", "if 240 N/mm is taken by the patch",
+  "once 240 N/mm is taken up", "at the 240 N/mm taken in the hand calculation", "at 240 N/mm down at the root", "at 240 N/mm along the lower skin", "at 240 N/mm on the lower cover",
+  "at 240 N/mm from the flap track", "at 240 N/mm out near the tip", "at 240 N/mm over the door cut", "at 240 N/mm across the lower step", "at 240 N/mm up at the tip",
+  "at 240 N/mm up the span", "at 240 N/mm less than a metre from the root", "at 240 N/mm higher up the wing", "at 240 N/mm lower down the wing", "at 240 N/mm short term",
+  "at 240 N/mm over ten seconds", "at 240 N/mm under a slow pull", "at 240 N/mm off a hydraulic jack", "at 240 N/mm away from the edge", "at 240 N/mm gone over twice by hand",
+  "at the lower 240 N/mm case", "at the reduced 240 N/mm", "at the higher 240 N/mm", "under 240 N/mm down the middle of the panel", "when it is pulled at 240 N/mm down its length",
+  "when the load goes to 240 N/mm down the span", "if the load drops to 240 N/mm from the gust case", "if the load is raised to 240 N/mm over the wing",
+  "if the wing skin takes 240 N/mm from lift", "if the lower skin sees 240 N/mm from fuel weight", "if the panel feels 240 N/mm out of the wing root",
+  "if the joint carries 240 N/mm from the spar", "if the actuator puts 240 N/mm on it", "if the machine pulls 240 N/mm down the coupon", "if the clamps pull 240 N/mm from each side",
+  "if it sees 240 N/mm taken over the panel width", "with 240 N/mm down the span", "with 240 N/mm over the lower skin", "with 240 N/mm on the panel", "with 240 N/mm pulling from the left",
+  "with a pull of 240 N/mm down the span", "for a load of 240 N/mm down the span", "at a load of 240 N/mm from the lower table", "at a line load of 240 N/mm down the skin",
+  "at 240 N/mm removed from the hole", "at 240 N/mm, down from 300 last year", "at 240 N/mm lower wing skin tension", "if the lower skin is loaded by 240 N/mm",
+  "if the cut panel is pulled by 240 N/mm",
+];
+for (const words of WHOLE) test(`the load itself: ${words}`, () => assert.equal(amounts(`Is it still elastic ${words}?`), null));
+test("a word that may be either gives no load to work from", () => {
+  for (const words of ["with a load of 240 N/mm lower than usual", "when it takes 240 N/mm off the wing", "if the load is 240 N/mm less rounding"]) assert.equal(amounts(`Is it still elastic ${words}?`)?.from, "other", words);
+});
