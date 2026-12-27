@@ -852,28 +852,39 @@ function otherStress(message: string, report: JointReport, twoLoads: boolean): s
   return chosen;
 }
 
+/** How the guard reads a question of what the calculation leaves out: not at all where its answer holds no number of the joint. A pulled single lap's
+ * does (amendment 47): "whole" where it is of the bending or the peel, whose values the answer gives; "sizes" of anything else, as the only
+ * numbers under it are the lengths the parts have to run on. "named", of an adherend's own stress: a case it names, not a word left unread. */
+type BendingRead = "whole" | "sizes" | "named" | undefined;
+const bendingRead = (asks: JointQuestion | undefined, question: string, report: JointReport | null | undefined): BendingRead => (asks !== "outside" || !report || !bends(report) ? undefined : OF_BENDING.test(question) ? "whole" : "sizes");
+/** A size named, or more or less of one. */
+const A_SIZE = /\d|\b(?:twice|half|halved|doubled|tripled|thicker|thinner|longer|shorter|stiffer|softer|wider|narrower)\b/i;
+
 /** What is said of a question that names another case than the joint its answer would be read from (`joint`, amendment 55); null where it names
- * none, or asks what the calculation leaves out. `sweep`: it asks how the answer goes with a length or a thickness. */
-export function jointElsewhere(asks: JointQuestion | undefined, joint: JointTable, question: string, sweep = false): JointSaid | null {
-  if (asks === "outside" || !question.trim()) return null;
-  const other = jointOtherCase(question, joint, { asks, sweep: sweep || /^\s*(?:so\s+|and\s+|but\s+)?(?:why|how come|explain)\b|\bexplain (?:why|how)\b/i.test(question) });
-  return other ? { kind: "help", ...jointOtherCaseLines(other, joint) } : null;
+ * none, or asks what the calculation leaves out and is answered with no number. `sweep`: it asks how the answer goes with a length or a
+ * thickness. `bending`: as `bendingRead` says. */
+export function jointElsewhere(asks: JointQuestion | undefined, joint: JointTable, question: string, sweep = false, bending?: BendingRead): JointSaid | null {
+  if ((asks === "outside" && (!bending || (bending === "sizes" && !A_SIZE.test(question)))) || !question.trim()) return null;
+  const other = jointOtherCase(question, joint, { asks, bending: bending === "whole", sweep: sweep || /^\s*(?:so\s+|and\s+|but\s+)?(?:why|how come|explain)\b|\bexplain (?:why|how)\b/i.test(question) });
+  return other && !(other.unread && (bending === "sizes" || bending === "named")) ? { kind: "help", ...jointOtherCaseLines(other, joint) } : null;
 }
 
 /** The same of a plan that only answers, whose question states a case its steps never made (`plan.ask` and each step's own question). A plan that
  * changes, compares or checks the joint has read the case itself. */
-export function plannedElsewhere(steps: readonly { tool: string }[], asks: JointQuestion | undefined, joint: JointTable, question: string, ask: string): JointSaid | null {
+export function plannedElsewhere(steps: readonly { tool: string }[], asks: JointQuestion | undefined, joint: JointTable, question: string, ask: string, report: JointReport | null = null): JointSaid | null {
   if (!steps.every((s) => s.tool === "answer")) return null;
-  // among several answers the message's own load may belong to another of them, so only this step's words hold a load against it
-  return jointElsewhere(asks, joint, question) ?? (ask === question ? null : jointElsewhere(steps.length > 1 ? "limit" : asks, joint, ask));
+  const held = (reads: JointQuestion | undefined, text: string, several = false) => jointElsewhere(reads, joint, text, false, several && report && bends(report) ? "whole" : bendingRead(reads, text, report));
+  // among several answers the message's own load may belong to another of them, so only this step's words hold a load against it, and the peel may be another's too
+  return held(asks, question) ?? (ask === question ? null : steps.length > 1 ? held("limit", ask, true) : held(asks, ask));
 }
 
 /** A stress the question chooses is not worked here yet: every load of the answer is the one at the joint's own strengths, and given in its
  * place it reads too high, and a Yes says it of another limit (ADR-0184 amendment 51). When the joint fails is answered as before, with a
  * line of what it is not where the question names a part's stress too. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = "", joint?: JointTable): JointSaid {
-  // a question of another joint is not answered from this one; one of the adherends' own stress is answered with no number of it
-  const elsewhere = report && joint && !(asks === "peak" && asksAdherendStress(question, report)) ? jointElsewhere(asks, joint, question) : null;
+  // a question of another joint is not answered from this one; one of the adherends' own stress has no number of it, but for what is said beside it where the joint bends or has a doubler
+  const ofPart = !!report && asks === "peak" && asksAdherendStress(question, report);
+  const elsewhere = report && joint && (!ofPart || bends(report) || report.doubler) ? jointElsewhere(asks, joint, question, false, ofPart ? "named" : bendingRead(asks, question, report)) : null;
   if (elsewhere) return elsewhere;
   const loads = asks === "limit" || asks === "combined" || asks === "design" || ((asks === "failure" || asks === "breaks" || asks === "yielded" || asks === "whole") && /\bloads?\b|\bforce\b|\bcarr(?:y|ies)\b|\btake\b|\bhold\b|\bhow\s+much\b/i.test(question));
   const named = report && loads ? otherStress(question, report, asks === "combined") : null;

@@ -406,3 +406,162 @@ test("the joint's own kind is no other: a doubler is a patch, a double lap has s
   assert.equal(said("What is the peak shear stress under each strap?", held("double-lap")), null);
   assert.ok(said("What is the elastic limit load for a strap joint?"));
 });
+
+const BENT = held("lap-bends");
+/** The peel, the bending or the moment of another joint than the pulled single lap worked, 25 mm at 320 N/mm (amendment 56). */
+const BENT_ELSEWHERE = [
+  "What is the peel stress if the overlap is 50 mm?",
+  "How large is the peel with a 40 mm overlap?",
+  "What is the bending moment with a 0.5 mm bondline?",
+  "What is the peel stress if the bondline is thicker?",
+  "What is the peel if the overlap is twice as long?",
+  "What is the largest moment if the plates are 5 mm thick?",
+  "How much peel is there with steel plates?",
+  "What is the peel stress with aluminium adherends?",
+  "What is the bending moment at 500 N/mm?",
+  "What is the peel stress if the load is doubled?",
+  "What is the peel stress in a double lap?",
+  "What peel does a stepped lap see?",
+  "What is the peel stress if it is a scarf joint?",
+  "What is the peel with a softer adhesive?",
+  "What is the peel stress with an epoxy film?",
+  "What is the peel when it is hot and wet?",
+  "What is the bending moment at -50 °C?",
+  "What is the peel stress at a lower load?",
+  "How big is the peel if the plates are thinner?",
+  "What is the peel stress if the adhesive modulus is 1000 MPa?",
+  "What is the largest peel for [0/90]s laminates?",
+  "What is the bending stress in a joint of titanium?",
+  "What is the peel stress if it is bolted too?",
+  "What does the bending do to a 60 mm lap?",
+  "What is the peel stress when it is pushed?",
+  "What peel load can it take?",
+  "Does it hold a bending moment of 50 N·m/m?",
+  "What load does it fail at under bending?",
+  "What is the peel stress if a moment is applied?",
+  "What is the peel of a tapered lap?",
+  "What is the peel stress with rounded corners?",
+  "What is the peel stress in a pipe coupling?",
+  "What is the peel stress at 1 kN/mm?",
+  "What is the bending moment if the overlap is 2 in?",
+  "What is the peel stress with no fillet?",
+  "How does peel look for a joint with a joggle?",
+  "What moment does the upper plate see if it is 6 mm thick?",
+  "What is the peel after ten years outdoors?",
+  "What is the surface stress from bending if the overlap is halved?",
+  "What assumptions does it make on the peel if the overlap is 50 mm?",
+  "Would the peel stress be lower with a 35 mm overlap?",
+  "If I use a 0.1 mm glue line, how much peel do I get?",
+  "Peel stress for 3000 N/mm?",
+  "What is the peel stress in the same joint made of carbon?",
+  "And the moment for a 5 in overlap?",
+  "How much does a 10 mm thick plate bend at the overlap?",
+  "Tell me the peel if both plates were 1 mm.",
+  "What is the bending moment in a butt strap joint?",
+  "What peel stress would a paste adhesive of 5 GPa see?",
+  "What is the peel at half the load?",
+  "What is the moment under three times the load?",
+  "What is the peel stress at 100 °C?",
+  "What is the surface stress with bending for a 4 mm plate?",
+  "Is the peel worse with a brittle adhesive?",
+  "What is the peel stress in the repair patch of a wing?",
+  "Does the peel drop if I taper the ends?",
+  "How much peel does a T-joint see?",
+  "What is the largest bending moment if the plates are made stiffer?",
+  "What is the peel stress if the load is off centre?",
+  "What is the peel stress with only half the bond stuck?",
+];
+/** The same of the lap worked. */
+const BENT_HERE = [
+  "What is the peel stress?",
+  "How large is the peel?",
+  "What is the largest peel stress and where is it?",
+  "What is the bending moment?",
+  "What moment does the upper plate see?",
+  "What moment does the lower plate carry?",
+  "How much does the overlap bend?",
+  "Is the bending included?",
+  "Does it count the bending of the overlap?",
+  "Is peel checked?",
+  "Is peel included in this result?",
+  "What is the peel stress at the end of the overlap?",
+  "What is the peel stress with a 25 mm overlap?",
+  "What is the peel at 320 N/mm?",
+  "How big is the bending moment at the edge of the overlap?",
+  "What is the stress at the surface of the plates with the bending?",
+  "Does the joint peel?",
+  "Will it peel?",
+  "Is the peel a problem here?",
+  "Can the peel make it fail?",
+  "What about peel?",
+  "And the peel?",
+  "What about the bending?",
+  "Show me the peel stress.",
+  "Give me the bending moment in the plates.",
+  "What is the maximum peel in MPa?",
+  "How was the peel worked out?",
+  "How is the bending worked out?",
+  "Why does it bend?",
+  "Why is there peel?",
+  "What is the peel stress in the adhesive?",
+  "What is the cleavage stress at the ends?",
+  "What is the peel stress under the applied load?",
+  "What is the largest moment in the adherends?",
+  "What does the bending do to the stress in the plates?",
+  "Is the peel higher than the shear?",
+  "Which is larger, the peel or the shear stress?",
+  "What is the bending stress in the upper plate?",
+  "Is the bending of the plates taken into account?",
+  "Does the model consider peel and bending?",
+  "Tell me the peel at the overlap's end.",
+  "What peel stress does the glue see?",
+  "Any peel in this joint?",
+  "What is the biggest bending moment beside the overlap?",
+  "How high does the peel stress get?",
+  "Is there a peel stress, and how large is it?",
+  "What is the bending moment per width?",
+  "Where is the peel largest?",
+  "What stress does the bending put at the plate's surface?",
+  "Did you include peel?",
+  "Have you counted the bending?",
+  "What is the peel stress of this lap joint?",
+  "What is the peel stress with the 0.2 mm bondline?",
+  "Is the peel stress above the shear stress?",
+  "How do you work out the peel?",
+  "What is the peel stress under 320 N/mm?",
+  "Explain the bending.",
+  "Does this answer cover peel?",
+  "What is the peel stress for the single lap?",
+];
+test("the peel and the bending of another joint are not answered from the one worked, and those of the one worked are", () => {
+  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, BENT.joint);
+  for (const question of BENT_ELSEWHERE) { const found = ask(question); assert.equal(found.kind, "help", question); assert.doesNotMatch(`${found.heading} ${found.lines.join(" ")}`, /66\.63|317\.3|318\.2|298\.7|54\.1/, question); }
+  for (const question of BENT_HERE) assert.equal(ask(question).kind, "answer", question);
+});
+
+test("what a bent lap leaves out, and a part's own stress, give no length or stress of it for another size", () => {
+  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, BENT.joint).kind;
+  for (const question of ["What assumptions does it make if the overlap is 50 mm?", "What is the peak tensile stress in the upper adherend if the overlap is 50 mm?"]) assert.equal(ask(question), "help", question);
+  for (const question of ["What does it leave out?", "Is fatigue included?", "What are its limitations?", "What is the largest tensile stress in the lower plate?"]) assert.equal(ask(question), "answer", question);
+});
+
+test("a plan's step of the peel is held to its joint, and the peel asked beside another answer does not hold that one back", () => {
+  const one = [{ tool: "answer" }], ask = "What is the peel stress if the overlap is 50 mm?", both = "What is the elastic limit load, and what is the peel stress?";
+  assert.ok(plannedElsewhere(one, "outside", BENT.joint, ask, ask, BENT.report));
+  assert.ok(plannedElsewhere(one, "outside", BENT.joint, "What is the peel stress?", ask, BENT.report));
+  assert.equal(plannedElsewhere([...one, ...one], "limit", BENT.joint, "What is the elastic limit load?", both, BENT.report), null);
+});
+
+test("a stress, a peel, a strain or a force asked for at a multiple of the load is not given at the load stated (VR-342)", () => {
+  // the lap's values at 200 N/mm, 19.82 MPa of shear and 44.75 MPa of peel, were given for twice the load, where 35 and 80.17 are right
+  const { joint, report } = JSON.parse(readFileSync("tests/fixtures/joint/lap-bends-holds.json", "utf8"));
+  const asked = [["peak", "what is the peak shear at twice the load?"], ["outside", "what is the largest peel at twice the load?"], ["yielded", "how much has yielded at 3 times the load?"], ["yielded", "what is the largest shear strain at 3 times the load?"],
+    ["stations", "what is the shear stress at every station at twice the load?"], ["forces", "what force does each plate carry at twice the load?"]] as const;
+  for (const [asks, question] of asked) for (const kind of new Set([asks, jointQuestion(question)])) {
+    const said = jointAnswer(kind, report, question, joint);
+    const lines = [said.heading, ...said.lines].join(" ");
+    assert.equal(said.kind, "help", `${question}: ${said.heading}`);
+    assert.doesNotMatch(lines, /19\.82|44\.75|0\.0248|Nothing has yielded/, question);
+  }
+  assert.match(jointAnswer("peak", report, "what is the peak shear?", joint).heading, /^19\.82 MPa/);
+});
