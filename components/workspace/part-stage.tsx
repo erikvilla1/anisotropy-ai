@@ -9,7 +9,7 @@ import { EXAMPLE_PART, SECOND_RUNNING, partPeakSpot, partSpot, partVerdict, resu
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
-import { damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
+import { apartWords, damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, notSince, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
 import { DamageCard, DamageDetails, DamageViews, useDamageField, type DamageView } from "./part-damage";
 import { patchDrawn } from "./part-damage-3d";
 import { LapTable } from "./repair-details";
@@ -179,7 +179,7 @@ function Legend({ map, result, field }: { map: PartMap; result: PartResult | nul
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, damage, proposals, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, repairedOn, designedOn, damage, damageApart, proposals, shownResult } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
@@ -195,7 +195,9 @@ export function PartStage() {
   // damage on the part (ADR-0237): as a waiting plan says it, drawn before anything is solved; as the run has it; and once solved, the
   // patch or one of the three states, the one picked
   const waiting = useMemo(() => damageWaiting(proposals), [proposals]);
-  const worked = damage?.job.state === "done" ? damage.job.result : null;
+  // an answer worked before the setup changed is no longer the part's: the damage is drawn as one not solved (amendment 1)
+  const changed = damageApart?.is === "changed" ? damageApart.what : null;
+  const worked = damage?.job.state === "done" && !changed ? damage.job.result : null;
   // a plan on other damage takes the model from the answer before it: what is approved is what is drawn
   const answered = worked && (!waiting || JSON.stringify(waiting.asked.damage) === JSON.stringify(damage!.asked.damage)) ? worked : null;
   const [damageView, setDamageView] = useState<{ job: string; view: DamageView } | null>(null);
@@ -256,6 +258,7 @@ export function PartStage() {
   const wall = shownWall && isWall(shownWall.pick) ? map.walls.find((w) => w.id === shownWall.pick.wall) : undefined;
   const feature = shownWall && !isWall(shownWall.pick) ? shownWall.pick : null;
   const said = wall ? wallWords(wall) : null;
+  const apart = damageApart ? apartWords(damageApart, map) : null;
   const solved = wall && result ? result.walls.find((w) => w.id === wall.id) : undefined;
   const box = slots?.places.over?.getBoundingClientRect();
   const place = shownWall?.at && box ? (() => {
@@ -282,7 +285,7 @@ export function PartStage() {
             <Legend map={map} result={placeSaid || answered ? null : result} field={drawnField} />
             {placeSaid ? (
               <p className="cv-legend-note part-ring-note" data-testid="part-damage-note" data-state={placeSaid.state}><span className="part-ring-swatch part-damage-swatch" aria-hidden="true" />
-                {placeSaid.words}{placeSaid.state === "proposed" ? ". Not solved yet: approve the plan if this is the damage." : damage ? `. ${damageStands(damage.job)}` : ""}</p>
+                {placeSaid.words}{placeSaid.state === "proposed" ? ". Not solved yet: approve the plan if this is the damage." : damage ? `. ${changed && damage.job.state === "done" ? notSince(changed) : damageStands(damage.job)}` : ""}</p>
             ) : null}
             {answered && damageAt && damageShown === "patch" ? (
               <p className="cv-legend-note part-ring-note" data-testid="part-patch-note"><span className="part-ring-swatch" aria-hidden="true" />
@@ -297,10 +300,11 @@ export function PartStage() {
       </Slot>
       <StageHint>{field ? "Drag to turn, scroll to zoom, point at an element for its values" : "Drag to turn, scroll to zoom, click a hole to change its size"}</StageHint>
       <Slot name="answer">
-        {answered && damage ? <CardVerdictLine verdict={damageVerdict(answered, damage.said)} stale={damage.setup !== JSON.stringify(setup)} />
-          : repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
-          : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
-          : result ? <CardVerdictLine verdict={partVerdict(result, map, units)} stale={stale} />
+        {apart ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-damage-stands" data-is={damageApart!.is}>{apart}</p> : null}
+        {answered && damage ? <CardVerdictLine verdict={damageVerdict(answered, damage.said)} stale={false} />
+          : repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} asks stale={repairedOn !== null && repairedOn !== JSON.stringify(setup)} />
+          : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} asks stale={applied === design?.job_id ? stale : designedOn !== null && designedOn !== JSON.stringify(setup)} />
+          : result ? <CardVerdictLine verdict={partVerdict(result, map, units)} asks stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
             <span>{capital(map.kind.says)}.</span></p>}
         {answered && damage ? <DamageCard result={answered} said={damage.said} />
@@ -367,7 +371,7 @@ export function PartStage() {
         ) : (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-state="waiting">
             <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}: {roles.join(", ")}.</p>
-            <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>
+            {changed ? null : <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>}
           </section>
         )}
         <PlateOffer plate={plate} onStarted={() => slots?.setDetails(true)} />
@@ -392,6 +396,7 @@ export function PartStage() {
           <section className="studio-panel" data-testid="part-details">
             <p className="cv-eyebrow">Part · static, linear{words.buckling ? ", then linear buckling" : ""}{words.progressive ? ", then followed to failure" : ""}{study ? ` · at ${valueWords(study.samples[study.shown].value, study.unit)}, ${study.best === study.shown ? "the lightest size that passes" : "the first size solved"}` : ""}</p>
             <h2 data-testid="part-details-heading">{words.progressive ? `${words.progressive.pulled ? `Largest force on ${words.progressive.support}` : "Carries at most"} ${words.progressive.largest}` : `Largest displacement ${words.displacement}`}</h2>
+            {apart ? <p className="studio-alert" role="status" data-testid="part-damage-left-out">{apart}</p> : null}
             <p className="studio-muted" data-testid="part-basis">{words.basis}</p>
             {stale ? <p className="studio-alert" role="status">The setup changed since this solve: these numbers are for the setup as it was.</p> : null}
             {words.buckling && words.buckling.modes.length ? (
