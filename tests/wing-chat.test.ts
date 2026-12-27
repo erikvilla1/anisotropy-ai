@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { changeLine, lowestOf, previewBasis, previewRows, previewWarnings, readWingAsk, wingAnswer, withCheck, type PlyChange, type WingChangePreview } from "../lib/wing-chat";
+import { changeLine, lowestOf, previewBasis, previewRows, previewWarnings, readPlannedAsk, readWingAsk, wingAnswer, withCheck, type PlyChange, type WingChangePreview } from "../lib/wing-chat";
 import type { WingAnswer, WingFeReport, WingReport } from "../lib/wing";
 
 // The wing's chat (ADR-0128): what the page reads in a message by its own patterns, and how it answers from the engine's report. The reports
@@ -232,4 +232,42 @@ test("a yes-or-no question of the wing is answered as it is asked, and at the lo
     assert.equal(say(text), said, text);
   }
   assert.ok(wingAnswer(readWingAsk("does it hold at 5 kN?"), EXAMPLE, wing).lines.includes("Skin strength reaches the ply's strength at 1.592 × limit load."));
+});
+
+const OTHER_WING = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
+const answered = (question: string, wing = OTHER_WING) => wingAnswer(readWingAsk(question), EXAMPLE, wing);
+
+test("a question of another wing than the one worked is never answered from this one (ADR-0128 amendment 5)", () => {
+  for (const question of [
+    "How far does the tip bend if the half span is 3 m?", "What is the lowest margin if the half span is 3 m?", "Which part fails first if the span is doubled?", "What is the skin buckling margin with a chord of 0.6 m?",
+    "What is the lowest margin at 6 g?", "What is the lowest margin if the load factor is 6?", "Does it hold at 6 g?", "What is the lowest margin with a gross weight of 4000 N?", "How far does the tip bend if the weight is doubled?",
+    "How far does the tip bend if the skin is T300/5208?", "What is the lowest margin if the material is glass?", "What is the tip deflection if the skin is [0/90]s?", "What is the skin buckling margin with a 10 mm core?",
+    "What is the skin buckling margin without the core?", "What is the divergence speed if the chord is 0.6 m?", "What is the web margin if the ribs are 1 m apart?", "What is the lowest margin at 82 degrees C?", "How heavy is it if the half span is 3 m?",
+    "What is the first natural frequency if the skin is twice as thick?", "Does the skin buckle at 90 m/s?",
+    "What would the tip deflection of a 3 metre wing be?", "What is the lowest margin if I add 2 0 plies to the skin?", "Would a steel skin buckle?", "What is the skin buckling margin with a thicker core?", "What is the tip deflection with a 10 ft half span?",
+    "Which part fails first with eight ribs?", "What is the lowest margin when it is hot and wet?", "What is the lowest margin at six g?", "Does it hold if the dive speed is 50 m/s?", "does it pass if the skin is [45/-45/0/0]s?",
+    "show me the working if the chord is 0.6 m", "What is the lowest margin at twice the load?", "Does it hold at twice the limit load if the chord is 0.6 m?", "What should I change if the half span is 3 m?"]) {
+    const said = answered(question);
+    assert.equal(said.kind, "other-case", question);
+    assert.ok(![said.heading, ...said.lines].join(" ").match(/\+0\.061|\+0\.136|212 mm|291\.4|2\.225|19\.43|\+0\.238/), question);
+  }
+  assert.equal(answered("How far does the tip bend if the half span is 3 m?").heading, "This result is for a half span of 2 m");
+  assert.match(answered("How far does the tip bend if the half span is 3 m?").lines[1], /half span 2 m, chord 0\.45 m/, "the wing it is for is said");
+});
+
+test("a question that names no other wing, or states this one's own values back, keeps its answer", () => {
+  for (const [question, plainly] of [
+    ["What is the lowest margin with the 2 m half span?", "What is the lowest margin?"], ["What is the lowest margin with a half span of 200 cm?", "What is the lowest margin?"], ["What is the lowest margin at 3.8 g?", "What is the lowest margin?"],
+    ["How far does the tip bend with the chord at 450 mm?", "How far does the tip bend?"], ["What is the skin buckling margin with the 6 mm core?", "What is the skin buckling margin?"],
+    ["What is the lowest margin if the material is IM7/8552?", "What is the lowest margin?"], ["If the half span is 2 m, which part fails first?", "Which part fails first?"], ["What is the deflection with ribs 0.5 m apart?", "What is the deflection?"],
+    ["What is the lowest margin at ultimate load?", "What is the lowest margin?"], ["how did you get 212 mm of tip deflection?", "how did you get the tip deflection?"]] as const) {
+    assert.deepEqual([answered(question).kind, answered(question).heading], [answered(plainly).kind, answered(plainly).heading], question);
+    assert.notEqual(answered(question).kind, "other-case", question);
+  }
+});
+
+test("a plan's question of the wing its own steps changed is answered, and one that names a case the steps left out is not", () => {
+  const planned = (question: string) => wingAnswer(readPlannedAsk(question), EXAMPLE, OTHER_WING).kind;
+  assert.equal(planned("What is the lowest margin after adding 2 0° plies to the spar caps?"), "result");
+  assert.equal(planned("What is the lowest margin if the half span is 3 m?"), "other-case");
 });

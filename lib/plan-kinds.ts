@@ -4,12 +4,13 @@
  * the bond); the page follows a wing's check, starts and follows a repair's plies' run (amendment 8), gives each answer, and reports them. Each step's state is read from the plan the approval
  * answered, the check as last read and the answers given. Pure, so `tests/plan-kinds.test.ts` holds it.
  */
+import type { KeptValue } from "./old-values";
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
 import type { StepView } from "./plan-steps";
 import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
-import { readWingAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
+import { readPlannedAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
 import { kindOf, middleBreakWords, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
 import type { RepairWorked } from "./repair-card";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
@@ -105,6 +106,10 @@ export type KindFlow = {
   runs: PlanRun[];
   check: WingFeCheck | null;
   left: string | null;
+  /** the strengths of an earlier material that the joint or the repair it left still holds (`keptAfter`) */
+  kept?: KeptValue[];
+  /** the run started for the plan left out the damage the part had (ADR-0237 amendment 1) */
+  withoutDamage?: boolean;
   answers: Record<number, PlanAnswer>;
   reported: Record<number, StepState>;
   /** a part's solve the page started for the plan, as last read, or the words of one it could not start (ADR-0172) */
@@ -308,7 +313,7 @@ export function withSection(answer: PlanAnswer, kind: string, sections: Referenc
 export function wingPlanAnswer(question: string, report: WingReport, wing: WingDescription, check: WingFeCheck | null): PlanAnswer & { kind: string } {
   // with a check done, what is left out is what neither works: the core's shear is the check's (ADR-0117 amendment 4)
   const checked = check?.state === "done" && check.report ? { ...report, not_checked: check.report.not_checked ?? report.not_checked } : report;
-  const ask = readWingAsk(question);
+  const ask = readPlannedAsk(question);
   const said = withCheck(wingAnswer(ask, checked, wing), ask, check?.state === "done" ? check.report : null, wing);
   // the check's lowest is read away from the clamped root, the hand calculation's own answer over the whole wing: where goes with it
   const words = check?.state === "done" && check.report ? feWords(check.report) : null;
