@@ -16,14 +16,14 @@ from pathlib import Path
 
 import pytest
 
-from anisotropy_api import assistant, bolted_planner, draft, joint_planner, part_planner, part_start, planner, planner_kinds, specialists, tool_list
+from anisotropy_api import assistant, bolted_planner, draft, joint_planner, part_planner, part_start, planner, planner_kinds, scarf_planner, specialists, tool_list
 from anisotropy_api.specialists import SpecialistFileError
 
 ROOT = Path(__file__).resolve().parents[2]
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "words.json"
 BANKS = ROOT / "tests" / "assistant-questions"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
-AGENTS = ("bolted", "coupon-plate", "first-draft", "joint", "part", "part-start", "repair", "wing")  # the planners
+AGENTS = ("bolted", "coupon-plate", "first-draft", "joint", "part", "part-start", "repair", "scarf", "wing")  # the planners
 WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "reader", "repair", "report", "verification")
 # The plan: they start read-only, part of no planner yet; the Report agent reads only, and is asked in a call of its own (ADR-0192).
 # Composite left them when it took a part's material and criterion steps (ADR-0210 amendment 2).
@@ -37,11 +37,11 @@ def now() -> dict:
     return {
         "instructions": {"coupon-plate": assistant.PLAN_SYSTEM, "wing": planner_kinds.WING.instructions,
                          "repair": planner_kinds.REPAIR.instructions, "part": part_planner.SPECIALIST.instructions,
-                         "first-draft": draft.SPECIALIST.instructions, "joint": joint_planner.SPECIALIST.instructions, "bolted": bolted_planner.SPECIALIST.instructions,
+                         "first-draft": draft.SPECIALIST.instructions, "joint": joint_planner.SPECIALIST.instructions, "bolted": bolted_planner.SPECIALIST.instructions, "scarf": scarf_planner.SPECIALIST.instructions,
                          "part-start": part_start.SPECIALIST.instructions},
         "tools": {"coupon-plate": list(planner.OFFERED), "coupon": planner.tool_names({"form": {"test": "unnotched tension"}}),
                   "wing": list(planner_kinds.WING_TOOLS), "repair": list(planner_kinds.REPAIR_TOOLS), "part": list(part_planner.TOOLS),
-                  "first-draft": list(draft.TOOLS), "joint": list(joint_planner.JOINT_TOOLS), "bolted": list(bolted_planner.BOLTED_TOOLS), "part-start": list(part_start.TOOLS)},
+                  "first-draft": list(draft.TOOLS), "joint": list(joint_planner.JOINT_TOOLS), "bolted": list(bolted_planner.BOLTED_TOOLS), "scarf": list(scarf_planner.SCARF_TOOLS), "part-start": list(part_start.TOOLS)},
         "assistant": {k: v for k, v in sorted(vars(assistant).items()) if k.isupper() and isinstance(v, str) and k not in moved},
     }
 
@@ -184,7 +184,7 @@ def test_each_agents_bank_is_the_questions_its_planner_answers_and_each_such_que
                 assert (bank, n) not in claimed, f"{bank} question {n + 1} is {claimed[(bank, n)]}'s and {name}'s"
                 claimed[(bank, n)] = name
     planned = {(bank, n) for bank, qs in banks.items() for n, q in enumerate(qs)
-               if q.get("route") in ("plan", "wing-plan", "repair-plan", "draft", "joint-plan", "bolted-plan", "start")}
+               if q.get("route") in ("plan", "wing-plan", "repair-plan", "draft", "joint-plan", "bolted-plan", "scarf-plan", "start")}
     assert planned == set(claimed), "every question a planner answers is one agent's"
 
 
@@ -204,6 +204,7 @@ OWNERS = {
     "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
     "joint": {"describe": "fea", "answer": "fea", "compare": "fea", "cases": "fea", "improve": "fea", "design": "fea", "derive": "fea", "check": "fea"},
     "bolted": {"describe": "fea", "answer": "fea", "compare": "fea", "improve": "fea", "design": "fea"},
+    "scarf": {"describe": "fea", "answer": "fea", "compare": "fea"},
     "part-start": {"panel": "cad", "hole": "cad", "use_design": "cad", "change_size": "cad"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.

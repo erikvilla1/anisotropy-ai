@@ -46,21 +46,38 @@ test("a pull's answer leads with the largest force and the first ply failure, th
 test("a largest force that has not settled is never said as settled: the heading, the card and the lines under it say so and why", () => {
   const words = progressiveWords(clamped);
   assert.ok(words && !words.settled);
-  assert.match(words.unsettled ?? "", /has not settled: the largest force read .* within 0\.14 % of one another.*free to narrow/);
+  assert.match(words.unsettled ?? "", /may read high, by up to 29 % on the plates checked.*has not settled: the largest force read .* within 0\.14 % of one another.*free to narrow/);
   const answer = partPlanAnswer("what is the ultimate load?", clamped, map);
   assert.match(answer.heading ?? "", /^Largest force on S2 .* N at a move of .* mm, on this mesh: not settled$/);
   assert.ok(answer.more.includes(words.unsettled!));
   const verdict = partVerdict(clamped, map);
   assert.equal(verdict.lead, "Not settled yet.");
-  assert.match(verdict.after, /Not settled on 3 meshes\.$/);
+  assert.match(verdict.after, /Not settled on 3 meshes\. It may read high, as the break starts at one place\.$/);
   // the plan's solve step says the same in one line
-  assert.equal(solvedLine(clamped), `Followed to failure: largest force on S2 ${words.largest}; first ply failure at ${words.first}; the largest force has not settled`);
+  assert.equal(solvedLine(clamped), `Followed to failure: largest force on S2 ${words.largest}; first ply failure at ${words.first}; the largest force has not settled and may read high`);
   assert.equal(solvedLine(free), `Followed to failure: largest force on S3 ${progressiveWords(free)!.largest}; first ply failure at ${progressiveWords(free)!.first}`);
   // the standing's own alert of the ultimate load is the card's line already: said once
   const alerts = standingWords(clamped)?.alerts ?? [];
   assert.ok(alerts.every((line) => !line.includes("largest force")));
   // past the largest force a move can be smaller than the one before: the order is the solve's, not the moves'
   assert.equal(words.order, "matrix tension in the 90° plies, then fibre tension in the 0° plies, then matrix tension in the 0° plies");
+});
+
+test("an answer kept from before it said where its break starts is never shown as settled where the break began in part of the part", () => {
+  const before = (from: PartResult, elements?: number): PartResult => {
+    const kept = structuredClone(from);
+    delete kept.progressive!.break_starts_at_one_place;
+    kept.progressive!.ultimate_settled = true;
+    kept.progressive!.says = "The largest force had settled.";
+    if (elements) for (const e of kept.progressive!.events) e.elements = elements;
+    return kept;
+  };
+  const uneven = progressiveWords(before(free, 3))!, even = progressiveWords(before(free, free.mesh.elements))!;
+  assert.ok(!uneven.settled && uneven.high && /may read high, by up to 29 %/.test(uneven.unsettled ?? "") && !uneven.says.includes("had settled"));
+  assert.ok(even.settled && even.high === null && even.unsettled === null);
+  const holed = before(free, free.mesh.elements);
+  holed.checks = [...holed.checks, { name: "stress at holes", passed: true, says: "" }];
+  assert.ok(!progressiveWords(holed)!.settled, "a part with a hole");
 });
 
 test("a pull written in inches is also said in pounds and inches, by the units' exact sizes", () => {

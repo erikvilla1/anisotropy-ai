@@ -28,6 +28,7 @@ from pathlib import Path
 from anisotropy_engine.library import library_core, library_material, list_datasets
 from anisotropy_engine.repair import (RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change, repair_from_dict,
                                       repair_report, repair_standing, repair_views, solve_needs, sweep_repair)
+from anisotropy_engine.repair.repair_file import RANGED
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "api" / "src"))  # the agents' files are read by the standard library alone (ADR-0185)
@@ -65,7 +66,8 @@ def choices() -> dict:
             continue
         if record.ply_thickness_m:
             materials.append({"id": material_id, "name": record.name, "strengths": record.lamina.strengths is not None, "woven": record.woven})
-    return {"example": example("example"), "external": example("external"), "materials": materials}
+    return {"example": example("example"), "external": example("external"), "materials": materials,
+            "ranged": sorted(RANGED)}  # what may be stated with a low and a high (ADR-0141 amendment 14)
 
 
 def text() -> str:
@@ -114,12 +116,12 @@ def plies(name: str, finer: int = 0, earlier: list[dict] | None = None) -> dict:
     steps finer, as the job's tool picks it. With `earlier` (the jobs on the coarser meshes, finer 2 only), the run joins them as
     the last of a study and says how far the load may still move (ADR-0141 amendment 7). Each run takes minutes, so they are
     written only with `--plies` or `--settle`."""
-    from anisotropy_fea.repair_plies import MESH_STEP, SHORTEN, STAGES, headline, longest_element, plies_report, run_plies, with_earlier
+    from anisotropy_fea.repair_plies import MESH_STEP, SHORTEN, STAGES, headline, longest_element, plies_report, run_lower, with_earlier
 
     data = example(name)
     repair = repair_from_dict(data)[0]
     size = MESH_STEP ** finer * SHORTEN * longest_element(repair) if finer else None
-    report = plies_report(run_plies(repair, element_size_m=size, units=data["units"]), data["units"])
+    report = plies_report(run_lower(repair, element_size_m=size, units=data["units"]), data["units"])
     sys.stdout.write(f"{name}, {finer} finer: {report['model']['elements']} elements, {report['model']['seconds']:.0f} s\n")
     report["model"]["seconds"] = (260.0, 420.0, 540.0)[finer]
     if earlier:

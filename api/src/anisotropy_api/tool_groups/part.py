@@ -64,8 +64,8 @@ STEPS: tuple[Tool, ...] = (
          words=('Add plies to the layup walls have now, where the sentence says what is added and writes no whole new layup: the server '
                 'writes the new layup.'),
          takes={'walls': 'the walls, by id, or ["all"] for every wall',
-                'layup': 'the angle or angles of the plies added at one place, copied as the sentence writes them, such as "45 degree" or '
-                         '[45/-45], from the face inward',
+                'layup': 'the angle or angles of the plies added at one place, copied as the sentence writes them, an angle with '
+                         'its word or a layup between brackets, from the face inward',
                 'quantities': 'how many, each copied as written: plies_added, all of them together (such as "two more"), and plies_each_face, '
                               'those of one face (such as "one on each face"); leave out what it does not write',
                 'place': 'where they go: each_face, side_a, side_b or middle; an empty string when the sentence does not say',

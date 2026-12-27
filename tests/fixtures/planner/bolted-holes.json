@@ -568,6 +568,12 @@
      "used": 1.8399999999999999
     }
    ],
+   "wide": {
+    "each": 42.0,
+    "bolts": [
+     1
+    ]
+   },
    "drawing": {
     "inner_thickness": 7.0,
     "outer_thickness": 5.0,

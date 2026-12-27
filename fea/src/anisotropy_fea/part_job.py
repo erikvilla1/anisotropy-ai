@@ -58,7 +58,7 @@ from .part_files import write_files
 from .part_beam import implied_stiffness
 from .part_beside import not_found, put_beside
 from .part_cases import CASES_STAGE, all_loads, case_setup, has_load_cases, load_case_setups, solve_cases, solve_load_cases
-from .part_damage import NOT_ENDED
+from .part_damage import NOT_ENDED, ONE_PLACE_READS_HIGH
 from .part_field import OUTPUT_KEY as FIELD_KEY
 from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
@@ -186,6 +186,8 @@ def _headline(answer: dict) -> str:
         else:
             said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
                     + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
+        if found.get("break_starts_at_one_place") and first is not None:
+            said += f"; {ONE_PLACE_READS_HIGH}"
         return f"{_headline({**answer, 'analysis': 'static'})}; {said}"
     if answer.get("core_shear"):  # the plies' line, and the cores' shear (ADR-0169 amendment 14)
         rows = answer["core_shear"]

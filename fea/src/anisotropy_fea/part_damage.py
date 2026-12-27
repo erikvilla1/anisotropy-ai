@@ -40,6 +40,16 @@ MOST_EVENTS = 60  # failures the answer lists, the first ones; the rest are coun
 # ultimate load may read high by a few per cent, this much on the one case measured, wherever a matrix crack gathers into part of a
 # wall section: a measurement, never a bound or a margin
 MATRIX_TEETH_HIGH = 0.03
+# Where a break starts at one place (a hole, a notch, a corner, a grip) the ultimate load reads high, on every mesh alike: the
+# elements there can be longer across the crack than the crack band takes them for, so the break is charged more than its energy.
+# Up to this much on the plates held against an independent calculation (ADR-0205 amendment 10): a measurement, never a bound or a
+# margin. The warning goes when the band is put right
+ONE_PLACE_HIGH = 0.29
+EVEN = 1e-3  # a wall is loaded evenly where its elements' forces and bending lie within this share of its largest
+ONE_PLACE_SAYS = ("The break starts at one place, as at a hole, a notch, a corner or a grip, where the {} may read high, by up to "
+                  f"{100 * ONE_PLACE_HIGH:g} % on the plates checked, so it is not settled.")
+ONE_PLACE_READS_HIGH = ("the break starts at one place, as at a hole, a notch, a corner or a grip, where this load may read high, by up to "
+                        f"{100 * ONE_PLACE_HIGH:g} % on the plates checked, and meshes that agree with one another do not show it")
 STOPPED_WORDS = {
     "collapse": f"the work of the loads grew {COLLAPSE:g} times: a load path is broken and the part carries no more",
     "free to move": "the part came free to move: its failed plies left nothing holding it",
@@ -79,7 +89,7 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
                 raise PartSolveRefused(LATER_SAYS)
         answer = solved.answer
         answer["analysis"] = "progressive"
-        answer["progressive"] = crack_band_answer(found, model, stated, ours.shell, used,
+        answer["progressive"] = crack_band_answer(found, model, stated, ours.shell, solved.facet, used,
                                                   pulls_of(found, moved, owned) if pulled else None)
         said = answer["progressive"]
         if pulled:
@@ -87,7 +97,7 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         else:
             answer["checks"].append(ultimate_check(found.ultimate_factor, found.stopped, said["ultimate_settled"], found.first_factor,
                                                    said["element_needed_mm"], law="crack band",
-                                                   high_percent=said["may_read_high_measured_percent"]))
+                                                   high_percent=said["may_read_high_measured_percent"], one_place=said["break_starts_at_one_place"]))
         answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
         answer["seconds"] = round(time.perf_counter() - began, 3)
         return solved
@@ -153,16 +163,17 @@ UNSETTLED_WORDS = ("The ultimate load is not settled: the failure began at a pea
 
 
 def ultimate_check(ultimate: float | None, stopped: str, settled: bool = False, first: float | None = None,
-                   needed_mm: float | None = None, law: str = "ply discount", high_percent: float | None = None) -> dict:
+                   needed_mm: float | None = None, law: str = "ply discount", high_percent: float | None = None,
+                   one_place: bool = False) -> dict:
     """The result's own check of its ultimate load: passed where the part carries more than its loads; `settled` false where the
     failure gathered into some elements of a wall, whose ultimate load the mesh decides (for the crack band, `needed_mm` is the
-    longest element its plies can soften in)."""
+    longest element its plies can soften in; `one_place`, where the break starts at one place, `ONE_PLACE_HIGH`)."""
     if ultimate is None:
         if first is None:
             return {"name": "ultimate load", "passed": True, "factor": None, "settled": False,
                     "says": "no ply failed: " + STOPPED_WORDS.get(stopped, stopped)}
         return {"name": "ultimate load", "passed": False, "factor": None, "settled": False,
-                "says": "the ultimate load was not reached: " + STOPPED_WORDS.get(stopped, stopped)}
+                "says": "the ultimate load was not reached: " + STOPPED_WORDS.get(stopped, stopped) + (f"; {ONE_PLACE_READS_HIGH}" if one_place else "")}
     if ultimate > 1:
         how = ("by its plies softened by their fracture energies" if law == "crack band" else
                "by the plies' failures followed one after another")
@@ -170,11 +181,11 @@ def ultimate_check(ultimate: float | None, stopped: str, settled: bool = False, 
     else:
         says = f"the part gives way at {ultimate:.4g} times its loads: it does not carry them"
     if not settled and law == "crack band":
-        why = []
+        why = [ONE_PLACE_READS_HIGH] if one_place else []
         if needed_mm:
             why.append("some elements where the failure gathers are longer than their plies can soften in, so they failed at once; "
                        f"it needs elements of at most {needed_mm:.3g} mm there")
-        if high_percent:
+        if high_percent and not one_place:
             why.append(f"the matrix cracks soften in coarse steps, which may read it high by a few per cent whatever the mesh ({high_percent:g} % "
                        "measured on one panel, not a limit)")
         says += "; the ultimate load is not settled: " + "; and ".join(why or ["the failure gathers into some elements"])
@@ -207,11 +218,26 @@ def energies_of(stated: Setup) -> tuple[list[list[Energies]], list[dict], list[s
     return per_section, list(used.values()), sorted(lacking)
 
 
-def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, used: list[dict],
+def starts_at_one_place(broke: np.ndarray, wall_of: np.ndarray, shell, before) -> bool:
+    """Whether a wall that broke (`broke`, its elements where some mode began) was loaded unevenly before any ply failed: `before` is
+    the shell's solution then, its forces and its bending at each element's middle. An evenly loaded wall breaks where rounding has it,
+    in some of its elements or all, and its load is the laminate's own on any mesh. Whatever sections the wall is written in, it is read
+    whole: a hole in a wall of one section per element is still a hole."""
+    thickness = np.sqrt(12 * np.array([np.trace(s.D[:2, :2]) / np.trace(s.A[:2, :2]) for s in shell.sections]))[np.asarray(shell.section_of, dtype=int)]
+    state = np.hstack([before.section_force, 6 * before.moment / thickness[:, None]])
+    for wall in np.unique(wall_of[broke]):
+        here = state[wall_of == wall]
+        if np.ptp(here, axis=0).max() > EVEN * np.abs(here).max():
+            return True
+    return False
+
+
+def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, before, used: list[dict],
                       pulls: list[dict] | None = None, from_bottom: bool = False) -> dict:
     """The answer's `progressive` for plies softened by their fracture energies (ADR-0205 amendment 1); `pulls`, where the moves of
     the supports were raised and not the loads, each moved support's `pulls_of` (amendment 3). `from_bottom`, where each region
-    lists its plies bottom first and numbers them so, as a model read from a file does (`imported_pull`), and not from side A."""
+    lists its plies bottom first and numbers them so, as a model read from a file does (`imported_pull`), and not from side A. `before`: the
+    shell's solution with no ply failed, which says whether the break starts at one place (`starts_at_one_place`)."""
     centre = shell.nodes[shell.elements].mean(axis=1)
     base = np.asarray(shell.section_of, dtype=int)
     ultimate, first = found.ultimate_factor, found.first_factor
@@ -266,7 +292,10 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         partial = matrix.any(axis=0) & ~matrix.all(axis=0)
         gathered[members] = (matrix & partial[None, :, :]).any(axis=(1, 2))
     coarse = ultimate is not None and bool(gathered.any())
-    mesh_settled = ultimate is not None and not short.any()
+    # a file's walls are only its sections' names, and the file's model is one flat plate
+    walls = np.zeros(len(base), dtype=int) if from_bottom else np.asarray(model.wall_of)
+    one_place = starts_at_one_place(reached.any(axis=(1, 2)), walls, shell, before)
+    mesh_settled = ultimate is not None and not short.any() and not one_place
     settled = mesh_settled and not coarse
     if pulls is not None and found.stopped in NOT_ENDED:
         settled = mesh_settled = False  # the part had not broken when the run stopped: what is largest so far is no ultimate
@@ -277,7 +306,8 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         "ultimate_factor": None if ultimate is None else _round(ultimate),
         "ultimate_settled": settled,
         "mesh_settled": mesh_settled,
-        "may_read_high_measured_percent": round(100 * MATRIX_TEETH_HIGH) if coarse else None,
+        "break_starts_at_one_place": one_place,
+        "may_read_high_measured_percent": round(100 * ONE_PLACE_HIGH) if one_place else round(100 * MATRIX_TEETH_HIGH) if coarse else None,
         "stopped": found.stopped,
         "events": events[:MOST_EVENTS],
         "events_not_listed": max(0, len(events) - MOST_EVENTS),
@@ -289,7 +319,7 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         "solves": found.solves,
     }
     if pulls is None:
-        out["says"] = crack_band_words(first, ultimate, found.stopped, events, mesh_settled, needed, coarse)
+        out["says"] = crack_band_words(first, ultimate, found.stopped, events, needed is None, needed, coarse, one_place)
         return out
     fibre = next((e for e in events if e["mode"] in MODES[:2]), None)
     fell = bool(found.pull) and found.pull[-1] < FELL * max(found.pull)
@@ -301,7 +331,7 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         "followed_down_to": FELL,
         "force_fell": fell,
     })
-    out["says"] = pulled_words(out, mesh_settled, needed, coarse)
+    out["says"] = pulled_words(out, needed is None, needed, coarse)
     return out
 
 
@@ -414,12 +444,15 @@ def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool,
                  "Past it the part has broken: its cracks have opened, and pulling its remains further apart is not followed.")
     else:
         said += f"Past it {PULLED_STOPPED_WORDS.get(found['stopped'], found['stopped'])}."
+    one_place = " " + ONE_PLACE_SAYS.format("largest force") if found["break_starts_at_one_place"] else ""
     if found["stopped"] in NOT_ENDED:
-        return said
-    teeth = (f" The matrix cracks soften in coarse steps, which may read the largest force high by a few per cent "
-             f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
+        return said + one_place
+    teeth = one_place or (f" The matrix cracks soften in coarse steps, which may read the largest force high by a few per cent "
+                      f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
     if study is not None and settled:
         return said + f" {study[0].upper()}{study[1:]}." + teeth
+    if settled and one_place:
+        return said + one_place
     if settled:
         return said + (" Each crack takes its fracture energy whatever the element's size, so the largest force does not hang on the "
                        "mesh as a ply discount's does; a finer mesh still refines it.") + teeth
@@ -452,15 +485,16 @@ def pulled_check(found: dict) -> dict:
     force, move, stated = pull["largest_force_n"], pull["at_move_mm"], pull["stated_move_mm"]
     if found["stopped"] in NOT_ENDED:
         return {"name": "ultimate load", "passed": False, "factor": found["ultimate_factor"], "settled": False,
-                "says": f"the largest force was not reached: {PULLED_STOPPED_WORDS[found['stopped']]} ({_figures(force)} N at {_figures(move)} mm)"}
+                "says": f"the largest force was not reached: {PULLED_STOPPED_WORDS[found['stopped']]} ({_figures(force)} N at {_figures(move)} mm)"
+                        + (f"; {ONE_PLACE_READS_HIGH}" if found["break_starts_at_one_place"] else "")}
     says = (f"the part carries at most {_figures(force)} N on {pull['support']}, at a move of {_figures(move)} mm "
             f"({'past' if move > stated else 'within'} the {_figures(stated)} mm stated), by its plies softened by their fracture energies")
     if not found["ultimate_settled"]:
-        why = []
+        why = [ONE_PLACE_READS_HIGH] if found["break_starts_at_one_place"] else []
         if found["element_needed_mm"]:
             why.append("some elements where the failure gathers are longer than their plies can soften in, so they failed at once; "
                        f"it needs elements of at most {found['element_needed_mm']:.3g} mm there")
-        if found["may_read_high_measured_percent"]:
+        if found["may_read_high_measured_percent"] and not found["break_starts_at_one_place"]:
             why.append("the matrix cracks soften in coarse steps, which may read it high by a few per cent whatever the mesh "
                        f"({found['may_read_high_measured_percent']:g} % measured on one panel, not a limit)")
         says += "; the largest force is not settled: " + "; and ".join(why or ["the failure gathers into some elements"])
@@ -469,9 +503,10 @@ def pulled_check(found: dict) -> dict:
 
 
 def crack_band_words(first: float | None, ultimate: float | None, stopped: str, events: list[dict], settled: bool,
-                     needed: float | None, coarse: bool = False) -> str:
+                     needed: float | None, coarse: bool = False, one_place: bool = False) -> str:
     """The crack band's analysis in a few sentences; `settled` is the mesh's part, `coarse` where a matrix crack gathered into part
-    of a wall section and its coarse teeth may read the ultimate load high whatever the mesh."""
+    of a wall section and its coarse teeth may read the ultimate load high whatever the mesh, `one_place` where the break starts at one
+    place and its load may read high (`ONE_PLACE_HIGH`)."""
     if first is None:
         return "No ply reached a failure mode: " + STOPPED_WORDS.get(stopped, stopped) + "."
     head = events[0] if events else None
@@ -479,12 +514,15 @@ def crack_band_words(first: float | None, ultimate: float | None, stopped: str, 
     if head:
         said += (f"The plies begin to soften where an element's middle reaches a mode, first at {head['factor']:.4g} times the loads, by "
                  f"{head['mode']} in ply {head['ply']} ({head['angle_degrees']:g} degrees) of {', '.join(head['walls'])}. ")
+    high = " " + ONE_PLACE_SAYS.format("ultimate load") if one_place else ""
     if ultimate is None:
-        return said + STOPPED_WORDS.get(stopped, stopped) + "."
+        return said + STOPPED_WORDS.get(stopped, stopped) + "." + high
     said += (f"The plies soften by their fracture energies past it (a crack band), and the part carries at most {ultimate:.4g} times "
              f"the loads: {STOPPED_WORDS.get(stopped, stopped)}.")
-    teeth = (f" The matrix cracks there soften in coarse steps, which may read the ultimate load high by a few per cent "
-             f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
+    teeth = high or (f" The matrix cracks there soften in coarse steps, which may read the ultimate load high by a few per cent "
+                     f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
+    if settled and one_place:
+        return said + high
     if settled:
         return said + (" Each crack takes its fracture energy whatever the element's size, so this ultimate load does not hang on the "
                        "mesh as a ply discount's does; a finer mesh still refines it.") + teeth

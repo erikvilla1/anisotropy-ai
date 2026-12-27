@@ -105,6 +105,12 @@ DESIGN_PLAN = plan(step("describe", "a carbon/epoxy skin 3.2 mm thick and 160 mm
 
 
 # a composite with its relief beside a stated Kte, and bolts compared in holes with a clearance (amendment 6)
+WIDTH_ASK = ("Two 2 mm plates are lapped in single shear with one row of two 10 mm bolts, 60 mm apart across the load and 20 mm from each side of the plates, 40 mm to the end. The plates take 100 MPa in tension, "
+             "900 MPa in bearing and 260 MPa in shear, the bolts 600 MPa in shear, and there is no stress concentration. It carries 18 kN in all. Does it hold?")  # no width: the engine takes 120 mm, and 60 + 2 x 20 is 100
+WIDTH = [said("shear", "single"), said("rows.count", "one"), said("rows.all.bolts", "two"), said("members.all.thickness", "2", "mm"), said("bolt.diameter", "10", "mm"), said("layout.pitch", "60", "mm"), said("layout.side_distance", "20", "mm"),
+         said("layout.edge_distance", "40", "mm"), said("members.all.tension_strength", "100", "MPa"), said("members.all.bearing_strength", "900", "MPa"), said("members.all.shear_strength", "260", "MPa"), said("bolt.shear_strength", "600", "MPa"),
+         said("concentration.method", "none"), said("applied.force", "18", "kN")]
+WIDTH_PLAN = plan(step("describe", "Two 2 mm plates are lapped in single shear with one row of two 10 mm bolts", WIDTH, True), step("answer", "Does it hold?", question="Does it hold?", asks="failure"))
 HOLES_ASK = ("A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates, one row of 8 mm bolts in 8.3 mm holes, 42 mm apart, 48 mm to the ends. The carbon bar takes 410 MPa in tension and "
              "820 MPa in bearing, with Kte = 3.8 and C = 0.3; the steel takes 520 MPa in tension and 900 MPa in bearing, Kte = 3.8 too. The bolts take 690 MPa in shear. Which is best, 6, 8 or 10 mm bolts?")
 HOLES = [said("shear", "double"), said("members.inner.name", "carbon/epoxy bar"), said("members.inner.material", "composite"), said("members.outer.name", "steel cover plates"), said("members.outer.material", "metal"),
@@ -506,9 +512,10 @@ def test_the_load_an_open_layout_carries_may_be_a_total_force_told_either_way():
 
 
 def _forced(where: str, *more, width="applied.width") -> tuple[dict, str]:
-    ask = f"Two 4 mm plates lapped by one row of 8 mm bolts 40 mm apart, 600 MPa in shear, carry {where}. Does it hold?"
+    two = where in JOINTS  # the joint's own width is then known, so how many bolts are in it has to be
+    ask = f"Two 4 mm plates lapped by one row of {'two ' if two else ''}8 mm bolts 40 mm apart, 600 MPa in shear, carry {where}. Does it hold?"
     return plan(step("describe", ask.partition(". ")[0], [said("shear", "single"), said("members.all.thickness", "4", "mm"), said("rows.count", "one"), said("bolt.diameter", "8", "mm"), said("layout.pitch", "40", "mm"),
-                                                          said("bolt.shear_strength", "600", "MPa"), said("applied.force", "30", "kN"), said(width, "100", "mm"), *more], True),
+                                                          said("bolt.shear_strength", "600", "MPa"), said("applied.force", "30", "kN"), said(width, "100", "mm"), *([said("rows.all.bolts", "two")] if two else []), *more], True),
                 step("answer", "Does it hold?", question="Does it hold?", asks="failure")), ask
 
 
@@ -518,7 +525,8 @@ JOINTS = ("30 kN, the plates being each 100 mm wide", "30 kN with 2 bolts in eac
 UNCLEAR = ("30 kN on a strip 100 mm wide", "30 kN on a strip of 100 mm", "30 kN/100 mm", "30 kN in each bay of 100 mm", "30 kN on each of the 100 mm bays", "30 kN per bay, a bay being 100 mm", "30 kN on 100 mm of the joint",
            "30 kN on a representative 100 mm width", "30 kN on 100 mm", "30 kN on each 100 mm wide plate", "30 kN, taken on a 100 mm unit width", "30 kN on a 100 mm wide section of plate", "30 kN on a 100 mm wide piece of the skin", "30 kN on a 100 mm length of joint",
            "30 kN on a portion of plate 100 mm wide")
-WIDER = "Make the joint 400 mm wide"
+WIDER = "Make the joint 400 mm wide with 10 bolts in each row"  # a width and a spacing alone leave the number of bolts open (amendment 14)
+WIDE = [said("layout.width", "400", "mm"), said("rows.all.bolts", "10")]
 
 
 @pytest.mark.parametrize("where", [*STRIPS, *JOINTS, *UNCLEAR])
@@ -528,7 +536,7 @@ def test_a_force_with_a_width_is_the_joints_or_each_strips_or_asked_about(where)
     assert first["report"]["at"]["load"] == pytest.approx(300)  # whichever it is, at that width
     line = bp.check_bolted_plan(raw, ask, {}).steps[0]["line"].replace("30.0", "30").split("; ")
     assert ("the load: 30 kN on each 100 mm of width (300 N/mm on the whole joint)" if where in STRIPS else "the load: 30 kN in all" if where in JOINTS else "the load: 30 kN on 100 mm of width") in line
-    change = plan(step("describe", WIDER, [said("layout.width", "400", "mm")]))
+    change = plan(step("describe", WIDER, WIDE))
     after = table_of(change, WIDER, first["table"])
     if where in UNCLEAR:
         assert after["report"] is None and after["question"] == "Can you tell me whether the 30 kN is on the whole joint or on each 100 mm of its width?"
@@ -544,7 +552,7 @@ def test_the_question_is_answered_once(answer, stated, load):
     raw, ask = _forced("30 kN on a strip 100 mm wide")
     first = table_of(raw, ask)["table"]
     whole = f"{WIDER}. {answer}"
-    after = table_of(plan(step("describe", WIDER, [said("layout.width", "400", "mm"), *stated])), whole, first)
+    after = table_of(plan(step("describe", WIDER, [*WIDE, *stated])), whole, first)
     assert after["report"]["at"]["load"] == pytest.approx(load) and "strip" not in after["table"]["applied"]
 
 
@@ -570,7 +578,7 @@ def test_an_answer_that_says_the_force_again_is_an_answer(answer, more, load):
     first = table_of(*_forced("30 kN on a strip 100 mm wide"))["table"]
     ask = f"{WIDER}. {answer}"
     again = [said("applied.force", "30", "kN")] if "30 kN" in answer else []
-    raw = plan(step("describe", WIDER, [*again, said("layout.width", "400", "mm"), *(said("applied.width_is", which) for which in more)]))
+    raw = plan(step("describe", WIDER, [*again, *WIDE, *(said("applied.width_is", which) for which in more)]))
     after = table_of(raw, ask, first)
     if load is None:
         assert after["question"] == WHOSE
@@ -633,7 +641,7 @@ def a_plan(client, ask: str, bolted: dict | None = None, **headers):
 
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("row", ROW_PLAN, ROW_ASK), ("rows", ROWS_PLAN, ROWS_ASK), ("patch", PATCH_PLAN, PATCH_ASK),
-                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK), ("holes", HOLES_PLAN, HOLES_ASK), ("force", FORCE_PLAN, FORCE_ASK)])
+                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK), ("holes", HOLES_PLAN, HOLES_ASK), ("force", FORCE_PLAN, FORCE_ASK), ("width", WIDTH_PLAN, WIDTH_ASK)])
 def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client
@@ -732,5 +740,7 @@ def test_a_force_on_each_bolt_in_a_row_is_no_load_per_inch():
 
 def test_a_count_is_asked_for_in_words_a_person_would_use():
     from anisotropy_api.planner import asks_for
+    assert asks_for(["how many bolts each row has across the width"]) == "How many bolts does each row have across the width?"
+    assert asks_for(["how many bolts each row has"]) == "How many bolts does each row have?"
     assert asks_for(["how many rows of bolts there are"]) == "How many rows of bolts are there?"
     assert asks_for(["how many rows of bolts there are on each side of the hole"]) == "How many rows of bolts are there on each side of the hole?"

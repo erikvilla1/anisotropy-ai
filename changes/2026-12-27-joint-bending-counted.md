@@ -1,0 +1,1 @@
+Fixed: on the bonded joint's page, a question that asks for the bending or the peel to be counted, such as “does it hold with the bending counted?”, is answered with the load the joint fails at where the result has them in it, and says they are left out where it has not (ADR-0184 amendment 56).
