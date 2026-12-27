@@ -10,7 +10,6 @@ import dataclasses
 import json
 import tomllib
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -33,7 +32,6 @@ from anisotropy_fea.repair_plies import (
     WHOLE_SETS,
     WITHIN,
     BondRunError,
-    breaks_middle,
     build_plies_model,
     estimate_words,
     study_estimate,
@@ -646,16 +644,15 @@ def test_a_second_run_stopped_short_is_not_said_to_have_found_the_lower_load(ans
     assert "at least" in words and "the lower of the two may be higher than the load given" in words and "the lower load, with" not in words
 
 
-def test_a_repair_carried_twice_warns_where_either_run_breaks_over_the_middle_of_the_hole(answer, parting) -> None:
-    """The load is the lower of the two runs': the run above it, read high for its break, may be the lower one (ADR-0141 amendment 15)."""
-    whole, free = dataclasses.replace(answer, middle_break=False), dataclasses.replace(parting, middle_break=False)
-    for breaks in (set(), {"whole"}, {"free"}, {"whole", "free"}):
-        one, other = dataclasses.replace(whole, middle_break="whole" in breaks), dataclasses.replace(free, middle_break="free" in breaks)
+def test_a_repair_carried_twice_says_where_either_run_was_carried_whole(answer, parting) -> None:
+    """The load is the lower of the two runs', and either of them may have broken over the middle of the hole and been carried on in the
+    whole slice (ADR-0141 amendment 16): the report says so of the load, and the load has no warning."""
+    for carried in (set(), {"whole"}, {"free"}, {"whole", "free"}):
+        one, other = dataclasses.replace(answer, whole_slice="whole" in carried), dataclasses.replace(parting, whole_slice="free" in carried)
         for load in (0.5 * answer.load, 1.5 * answer.load):  # the run with its plies free to part sets the load, then the one with them whole
             report = plies_report(lower_of(one, dataclasses.replace(other, whole=one, held=dataclasses.replace(other.held, load=load))), "mm-MPa")
-            assert report["load"]["middle_break"] is bool(breaks)
-            assert headline(report).count("This load may be too high, by about 11 %") == (1 if breaks else 0)
-
+            assert report["load"]["whole_slice"] is bool(carried) and report["load"]["middle_break"] is False
+            assert "This load may be too high, by about" not in headline(report)
 
 
 def test_a_study_does_not_join_runs_from_before_the_lower_load_to_one_after(answer, parting) -> None:
@@ -733,9 +730,9 @@ def yielding():
 def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(yielding, angled) -> None:
     """A low shear law in the 45 degree plies: the first softening is their shear's, at the load and place the run says, the
     order has their shear yielding later, what had failed counts them, and the slice stretches more under the same load than
-    with linear plies. The fibres along the load set the load both carry, so that hardly moves: it lies within 1 %, about what
-    the load's step moves it by here (ADR-0141 amendment 8: 645.9 and 651.1 N/mm with linear plies, 646.8 and 646.6 with these,
-    at steps of 15 and 5 %)."""
+    with linear plies. The fibres along the load set the load both carry, so it moves by a few percent only. How
+    large the load is, at the steps every run takes, is held to `WHOLE_YIELDING` within 1.5 %, what the size of the load steps moves
+    this small repair's load by: at steps of 10 to 20 % the run reads 624 to 642 N/mm, and 624.1 at its own 15 %."""
     assert yielding.onset_event == "shear_softening" and yielding.onset_crack == "shear_softening"
     assert yielding.onset_words.startswith("the shear softening of ") and abs(yielding.onset_place["angle"]) == 45.0
     assert yielding.onset < angled.onset
@@ -748,8 +745,24 @@ def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(
     load = 0.95 * min(yielding.load, angled.load)
     moved, linear = (float(np.interp(load, [one.load for one in run.levels], [one.end_movement_m for one in run.levels])) for run in (yielding, angled))
     assert moved > 1.005 * linear
-    assert yielding.load == pytest.approx(angled.load, rel=0.01) and yielding.equilibrium_error < 1e-3
+    assert yielding.whole_slice and yielding.load == pytest.approx(WHOLE_YIELDING, rel=0.015)
+    assert 0.96 * angled.load < yielding.load <= angled.load and yielding.equilibrium_error < 1e-3
     json.dumps(plies_report(yielding, "mm-MPa"))
+
+
+# the load (N/m) the repair above holds when its slice is carried whole from the first load, by a script of its own on the code before
+# amendment 16 of ADR-0141, no two elements exactly as strong as each other (within 0.1 %): the mean of three draws at load steps of 5 %
+# and one at 2 %, 630.3 to 633.5 N/mm
+WHOLE_YIELDING = 632.0e3
+
+
+def test_the_slice_whose_shear_softens_holds_what_it_holds_carried_whole_from_the_first_load(monkeypatch) -> None:
+    """The same repair at load steps small enough that they do not set the load: within 1 % of `WHOLE_YIELDING`. The half held 640.6
+    at these steps, 1.4 % high."""
+    monkeypatch.setattr(repair_plies, "RISE", 1.05)
+    monkeypatch.setattr(repair_plies, "WITHIN", 0.001)
+    run = run_plies(repair_from_dict(small(parent={"layup": [0, 45, -45, 0], **SOFT}))[0])
+    assert run.ended == "closed" and run.whole_slice and run.load == pytest.approx(WHOLE_YIELDING, rel=0.01)
 
 
 def _laminate(repair):
@@ -957,40 +970,16 @@ def test_what_keeps_the_loads_from_being_settled_is_counted_and_said(answer) -> 
     assert unsettled_words({}) == ""
 
 
-def test_a_load_the_repair_breaks_at_over_the_middle_of_the_hole_says_it_may_be_too_high(answer) -> None:
-    """ADR-0141 amendment 15: a break in the elements on the cut at the repair's middle, of the fibres or a woven ply's weft, is
-    found at the load held and at the one not held; a matrix crack there, a break in the next column, and the panel without its
-    repair are not it. The load then says it may be too high in the headline, in a study and in a study's join, and the share of
+def test_a_run_made_before_the_whole_slice_was_carried_says_its_load_may_be_too_high(answer) -> None:
+    """ADR-0141 amendments 15 and 16: a run of today is carried on in the whole slice, so its load never has the warning. A stored
+    run that broke on the cut at the repair's middle keeps it: in the headline, in a study and in a study's join, and the share of
     the panel's load says so too; a report made before it was looked for says nothing."""
-    built = answer.built
-    first, count = np.flatnonzero(built.built.mesh.cell[:, 0] == 0), len(built.model.elements)
-    after = int(np.flatnonzero(built.built.mesh.cell[:, 0] == 1)[0])
-
-    def state(place: int, column: int | None, damage: float = 0.01):
-        plies = [np.zeros(count) for _ in range(5)]
-        if column is not None:
-            plies[column][place] = damage
-        return SimpleNamespace(damage=SimpleNamespace(plies=tuple(plies)))
-
-    five = built.plies.five(state(0, None).damage.plies)
-    assert len(five) == 5  # fibres pulled, fibres pushed, matrix, weft pulled, weft pushed
-    for column in range(5):
-        named = built.plies.five(state(int(first[0]), column).damage.plies)
-        breaks = any(named[k][first[0]] > 0 for k in (0, 1, 3, 4))
-        assert breaks_middle(built, state(int(first[-1]), column)) == breaks
-        assert not breaks_middle(built, state(after, column))
-    assert not breaks_middle(built, None) and not breaks_middle(built, state(0, None))
-    snaps = SimpleNamespace(built=built.built, plies=SimpleNamespace(five=built.plies.five, snaps=np.ones(count, dtype=bool)))
-    assert not breaks_middle(snaps, state(int(first[0]), 0))
-    held = answer.held
-    here = [held.fibre_tension, held.fibre_compression, held.crack("weft_tension", built.plies.woven), held.crack("weft_compression", built.plies.woven)]
-    if any((damage[first] > 0).any() for damage in here):
-        assert answer.middle_break
-
-    quiet, loud = (plies_report(dataclasses.replace(answer, middle_break=one), "mm-MPa") for one in (False, True))
-    assert MIDDLE_BREAK_WORDS not in headline(quiet) and loud["load"]["middle_break"] is True
+    quiet = plies_report(answer, "mm-MPa")
+    assert quiet["load"]["middle_break"] is False and quiet["load"]["whole_slice"] is answer.whole_slice
+    loud = {**quiet, "load": {**quiet["load"], "middle_break": True}}
+    assert MIDDLE_BREAK_WORDS not in headline(quiet)
     assert headline(loud).count(MIDDLE_BREAK_WORDS) == 1
-    assert "by about 11 % in the worst case found so far and possibly by more" in MIDDLE_BREAK_WORDS
+    assert "by about 16 % in the worst case found so far and possibly by more" in MIDDLE_BREAK_WORDS
     assert "over the middle of the hole" in MIDDLE_BREAK_WORDS
     panel = {"held": 2 * loud["load"]["held"], "not_held": None, "why": "parted", "share": 0.5}
     assert headline({**loud, "unrepaired": panel}).endswith("carries 50.0% of it, a share as high as that load may be.")
@@ -1079,6 +1068,34 @@ def test_a_run_joins_its_coarser_runs_as_the_last_of_a_study() -> None:
         with_earlier(mine, [{**run(0.5, 1247.0), "units": {"system": "US"}}, run(0.4, 1110.0)])
     with pytest.raises(RepairError, match="coarser"):
         with_earlier(mine, [run(0.5, 1247.0), run(0.32, 1110.0)])
+
+
+@pytest.mark.parametrize("not_held", [1194.0, None])
+def test_a_run_stopped_before_it_found_its_meshs_load_settles_nothing(not_held) -> None:
+    """ADR-0141 amendment 16: a run whose time came holds a load, and its mesh may hold more. On the page's example the finest mesh was
+    stopped at 1,152.5 where it carries 1,183.7 when it finishes; joined as that mesh's load it made a study of three loads that closed,
+    with an estimate, and could be called settled. It is kept in the study as what it is, compared with no other mesh, and nothing is
+    estimated, wherever among the last three it stands."""
+    def run(size: float, held: float, refused, ended: str) -> dict:
+        return {"units": {"system": "SI-mm", "force": "N/mm"}, "model": {"element_size": size, "elements": int(1000 / size)}, "ended": ended,
+                "load": {"held": held, "not_held": refused, "why": "held"}, "onset": {"load": 400.0, "what": "the bond"}}
+    whole = [run(0.5, 1158.7, 1163.9, "closed"), run(0.4, 1162.3, 1167.5, "closed")]
+    joined = with_earlier(run(0.32, 1152.5, not_held, "time"), whole)
+    study = joined["study"]
+    assert study["estimate"]["left"] is None and study["estimate"]["settled"] is False and study["estimate"]["unfinished"] is True
+    assert study["spread"] == pytest.approx((1162.3 - 1158.7) / 1160.5) and [mesh["held"] for mesh in study["meshes"]] == [1158.7, 1162.3, 1152.5]
+    said = repair_plies._headline(joined)
+    assert "0.3% across the 2 of 3 meshes whose runs finished; a mesh's run did not finish, so its load is not known, nor how far the load may still move" in said
+    assert "close one way" not in said and "may still move with the mesh" not in said and "the run's time came before" in said
+    early = with_earlier(run(0.32, 1183.7, 1189.0, "closed"), [run(0.5, 1152.5, not_held, "time"), whole[1]])["study"]
+    assert early["estimate"]["unfinished"] and not early["estimate"]["settled"]
+    # three loads that would have settled, but for the last run's time
+    near = [run(0.5, 1000.0, 1000.1, "closed"), run(0.4, 1000.1, 1000.2, "closed")]
+    assert with_earlier(run(0.32, 1000.1, 1000.2, "closed"), near)["study"]["estimate"]["settled"]
+    assert not with_earlier(run(0.32, 1000.1, not_held, "time"), near)["study"]["estimate"]["settled"]
+    # two meshes, one stopped: no spread between them
+    two = with_earlier(run(0.4, 1152.5, not_held, "time"), whole[:1])
+    assert two["study"]["spread"] is None and two["study"]["estimate"] is None and "1 of 2 meshes' runs finished; a mesh's run did not finish" in repair_plies._headline(two)
 
 
 # ADR-0141 amendment 10: a one-sided patch on a thin sheet whose bond is thin and brittle, invented numbers and nothing of a test or a

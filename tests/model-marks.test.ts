@@ -163,7 +163,7 @@ test("the patch analysis: the card's verdict, short, as the heading, the numbers
   assert.equal(followed.heading, "Elastic at 100 N/mm; first limit at 209 N/mm");
   assert.equal(followed.lines[0], "The bond starts to soften first, at 209 N/mm.");
   assert.ok(followed.lines.some((l) => l === "With the bond followed, it first softens at 209 N/mm and lets go at 1,321 N/mm in this model."));
-  assert.equal(followed.lines.at(-1), "None of these is the repair's strength: what the analysis leaves out is listed under the results.");
+  assert.deepEqual(followed.lines.slice(-2), ["None of these is the repair's strength: what the analysis leaves out is listed under the results.", "No factor of safety is applied."]);
   for (const said of [hand, solved, followed]) {
     assert.deepEqual(bannedIn([said.heading, ...said.lines, ...(said.steps ?? [])].join("\n")), []);
     assert.ok(said.heading.length <= 60, said.heading);

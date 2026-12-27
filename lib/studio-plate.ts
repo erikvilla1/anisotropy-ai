@@ -4,7 +4,7 @@
  * there is a hole, the whole face, the tabs when there are tabs, and the boxes the engineer draws. Nothing here judges a value beyond its
  * shape: `intake.check_form` and the spec refuse by name, through the setup check.
  */
-import { formDefinition, type StudioForm } from "./studio-form";
+import { formDefinition, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 
 export type PlateSupport = { region: string; dofs: number[]; value: string };
 type PlateForce = { region: string; kind: "force"; dof: number; total: string };
@@ -131,4 +131,16 @@ export function shapeWords(shape: ("supports" | "loads")[]): string {
  * edge" must not become one. */
 export function namesPlateEdit(text: string): boolean {
   return /\b(?:hold|held|fix|fixed|clamp|clamped|pin|pinned|support|supported|load|loaded|press|pressure|pull|push|force|tension|compression|edges?|face|hole|tabs?|here|this|that)\b/i.test(text);
+}
+
+/** Where a hold, a move or a load of a plate's region is put, said in the line of every one of them, so a message that meant a part of the
+ * region reads that it was not (ADR-0101 amendment 20): ", on the whole left edge (350 mm)". As `on_whole` in the API's `setup_tools.py`. */
+export function onWhole(region: string, form: StudioForm | null = null): string {
+  const [what, side] = [region.split("-")[0], region.slice(region.indexOf("-") + 1).toLowerCase()];
+  if (/^Edge-(?:Left|Right|Top|Bottom)$/.test(region)) {
+    const length = (form?.[side === "left" || side === "right" ? "length" : "width"] ?? "").trim();
+    return `, on the whole ${side} edge${form && length ? ` (${length} ${unitLabels(unitsOf(form)).length})` : ""}`;
+  }
+  if (what === "Tab") return `, on the whole ${side} tab`;
+  return region === "Face" ? ", on the whole face" : region === "Hole" ? ", all around the hole" : ", on this box alone";
 }
