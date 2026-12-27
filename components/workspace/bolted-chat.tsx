@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { answeredAsk, asksOf, asksWhy, boltedEmpty, boltedNext, boltedParts, boltedTitle, BOLTED_EXAMPLES, BOLTED_START, factorOpen, keptBolted, keptUncounted, sameBolted, type BoltedAsks, type BoltedTable, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
+import { boltedOtherCase, boltedOtherCaseLines, saidBack, stillOpen } from "@/lib/bolted-other-case";
+import { unitsAsked } from "@/lib/bolted-units";
 import { takeHandoff } from "@/lib/handoff";
 import { workedOut } from "@/lib/joint-card";
 import { fromMessage, keptStands, standsAfter, type LoadStands } from "@/lib/load-stands";
@@ -24,7 +26,7 @@ type Entry =
   /** values or words asked for, with the sentence the next message completes and what it is asked for */
   | { id: number; role: "ask"; ask: string; text: string; read: string[]; missing: string[] }
   /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo; `uncounted`: what of the message it does not count */
-  | { id: number; role: "answer"; worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; uncounted?: Uncounted; compared: BoltedWorkedOut[]; read: string[]; /** what its numbers were worked out to, in any step, and what the joint's load stands on from an earlier message */ from?: string[]; before: BoltedTable | null; /** what the load of `before` stood on */ stoodOn?: LoadStands | null; left: UnreadLine[]; /** strengths of an earlier material that the joint still holds */ kept?: KeptValue[] }
+  | { id: number; role: "answer"; worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; uncounted?: Uncounted; compared: BoltedWorkedOut[]; read: string[]; /** what its numbers were worked out to, in any step, and what the joint's load stands on from an earlier message */ from?: string[]; before: BoltedTable | null; /** what the load of `before` stood on */ stoodOn?: LoadStands | null; left: UnreadLine[]; /** strengths of an earlier material that the joint still holds */ kept?: KeptValue[]; /** the messages the joint was stated and changed with */ told?: string[]; /** what is not counted since a later message was held back */ since?: Uncounted; /** the units the message asked for */ units?: string[] }
   | KeptWordsEntry;
 type NewEntry = Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never;
 
@@ -68,7 +70,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
 
   const answers = entries.filter((e): e is Extract<Entry, { role: "answer" }> => e.role === "answer");
   const stands = answers.findLast((e) => sameBolted(e.worked.table, table)); // the last answer for the joint as it is
-  const open = stands ? stands.uncounted ?? false : wasOpen.current;
+  const open = stands ? stands.since ?? stands.uncounted ?? false : wasOpen.current;
   const title = stands ? boltedTitle(stands.worked.report) : "";
   useEffect(() => { onTitle(title || "Bolted joint"); }, [title, onTitle]);
   // kept from the first message on, an empty joint too: until one is worked the conversation is named by its first words
@@ -119,19 +121,38 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
             lines: reasons.length ? reasons : [plan.state === "capped" ? "You can ask again after midnight UTC." : "It could not be done with what is worked here."] });
         return;
       }
+      const answer = plan.steps.filter((s) => s.tool === "answer"), asked = answer.map((s) => asksOf((s.change as { asks?: unknown } | null)?.asks));
+      const told = stands?.told ?? [], isWhole = plan.steps.some((s) => s.tool === "describe" && (s.change as { whole?: unknown } | null)?.whole === true);
+      // a question that changes nothing is answered only where it names this joint (ADR-0236 amendment 13)
+      const asksOnly = !boltedEmpty(table) && !isWhole && answer.length > 0 && plan.steps.every((s) => s.tool === "answer" || s.tool === "describe") && asked.some((a) => a !== "outside");
+      const another = (): boolean => {
+        const other = boltedOtherCase(ask, table, { report: stands?.worked.report, asks: asked, told });
+        if (!other) return false;
+        const { heading, lines: why } = boltedOtherCaseLines(other, table, stands?.worked.report);
+        const since = factorOpen(plan.unread.filter(stillOpen), [], open);
+        if (since !== open) { if (stands) setEntries((list) => list.map((e) => (e.id === stands.id && e.role === "answer" ? { ...e, since } : e))); else wasOpen.current = since; }
+        add({ role: "said", title: heading, lines: why });
+        return true;
+      };
+      const before = asksOnly && answer.length === plan.steps.length; // nothing but answers: read before anything is worked
+      if (before && another()) return;
       setDoing({ done: ["Read the joint"], now: "Working it by hand" });
       const said = await approveBoltedPlan(apiBaseUrl, plan.id, table, plan.base);
       if (!said.report) { add({ role: "ask", ask, text: said.question ?? "Which values does the joint have?", read: lines, missing: said.missing }); return; }
-      const answer = plan.steps.filter((s) => s.tool === "answer"), asked = answer.map((s) => asksOf((s.change as { asks?: unknown } | null)?.asks));
       const questions = answer.map((s) => String((s.change as { question?: unknown } | null)?.question ?? s.quote ?? ""));
       const compared = Object.values(said.compared), changed = !sameBolted(table, said.bolted);
       const asks: BoltedAsks[] = asked.length ? asked : compared.some((c) => c.kind === "design") ? ["failure"] : compared.length ? [] : ["whole"];
-      const uncounted = factorOpen(plan.unread, plan.steps, open, (table.safety as { factor?: number } | undefined)?.factor);
+      const same = asksOnly && !changed;
+      if (same && !before && another()) return;
+      const unread = same ? plan.unread.filter((part) => !saidBack(part)) : plan.unread;
+      const used = unread.reduce((text, part) => text.replace(part.quote, " "), ask); // what was not used says nothing of the joint
+      const uncounted = factorOpen(unread, plan.steps, open, (table.safety as { factor?: number } | undefined)?.factor);
       const standing = standsAfter(loadStands, table, plan.steps, said.bolted);
       setTable(said.bolted);
       setLoadStands(standing);
-      add({ role: "answer", worked: { table: said.bolted, report: said.report, engine_version: said.engine_version }, questions, uncounted, asked: asks, compared, read: lines, from: fromMessage(plan.steps.map((s) => s.line), standing, said.bolted, boltedParts(said.report)),
-        before: changed && !boltedEmpty(table) ? table : null, stoodOn: loadStands, left: notAnswered(plan.unread), kept: keptAfter(table, said.bolted, plan.steps, answers.at(-1)?.kept) });
+      add({ role: "answer", worked: { table: said.bolted, report: said.report, engine_version: said.engine_version }, questions, uncounted, asked: asks, units: unitsAsked(ask), compared, read: lines, from: fromMessage(plan.steps.map((s) => s.line), standing, said.bolted, boltedParts(said.report)),
+        before: changed && !boltedEmpty(table) ? table : null, stoodOn: loadStands, left: notAnswered(unread), kept: keptAfter(table, said.bolted, plan.steps, answers.at(-1)?.kept),
+        told: isWhole ? [used] : changed ? [...told, used] : stands?.told });
     } catch (error) {
       if (noPlanner(error)) add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true });
       else failed("Not worked", error, "The answer could not be worked. Try again.");
@@ -139,7 +160,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
   }
 
   /** Asked again of the answer that stands: read from it, with nothing planned or worked. */
-  const askStanding = (say: string, asks: BoltedAsks) => { if (stands && !doing) add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [asks], uncounted: stands.uncounted, compared: [], read: [], from: loadStands ? fromMessage([], loadStands, table, boltedParts(stands.worked.report)) : saidFrom(stands), before: null, left: [], kept: answers.at(-1)?.kept }); };
+  const askStanding = (say: string, asks: BoltedAsks) => { if (stands && !doing) add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [asks], uncounted: open, compared: [], read: [], from: loadStands ? fromMessage([], loadStands, table, boltedParts(stands.worked.report)) : saidFrom(stands), before: null, left: [], kept: answers.at(-1)?.kept, told: stands.told }); };
   function undo(e: Extract<Entry, { role: "answer" }>) {
     if (!e.before) return;
     setTable(e.before);
@@ -168,7 +189,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
                   ) : (
                     <>
                       {e.compared.map((c, n) => c.kind === "design" ? <BoltedExtraCard key={n} out={c} worked={e.worked} alone={!e.asked.length && n === 0} uncounted={e.uncounted} from={e.asked.length ? [] : saidFrom(e)} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this is the design as it was."} /> : null)}
-                      {e.asked.length ? <BoltedAnswerCard worked={e.worked} asked={e.asked} questions={e.questions} uncounted={e.uncounted} read={e.read} from={saidFrom(e)} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this answer is for the values it had."}
+                      {e.asked.length ? <BoltedAnswerCard worked={e.worked} asked={e.asked} units={e.units} questions={e.questions} uncounted={e.uncounted} read={e.read} from={saidFrom(e)} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this answer is for the values it had."}
                         actions={e.before && sameBolted(e.worked.table, table) && e === answers.at(-1) ? <button type="button" onClick={() => undo(e)} data-testid="bolted-undo">Undo this change</button> : null} /> : null}
                       {e.compared.map((c, n) => c.kind === "design" ? null : <BoltedExtraCard key={n} out={c} worked={e.worked} alone={!e.asked.length && n === 0} uncounted={e.uncounted} from={e.asked.length ? [] : saidFrom(e)} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this comparison is for the values it had."} />)}
                       <NotInAnswer lines={e.left} />

@@ -18,13 +18,13 @@ import re
 from typing import Any
 
 from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, FORCES, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_path,
-                                      bolted_report, bolted_words, compare_bolted, describe_bolted, force_unclear)
+                                      bolted_report, bolted_words, bolts_open, compare_bolted, describe_bolted, force_unclear, side_settles)
 from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, design_bolted, design_limits, improve_bolted, size_bolted
 from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
+from .bolted_words import NO_FACTOR, change_of_strength, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .load_part import loads
@@ -94,6 +94,8 @@ def _held(table: dict[str, Any]) -> dict[str, Any]:
 
     out: dict[str, Any] = {}
     for key, held in table.items():
+        if key in ("worked_from", "change_said"):  # for the answer's words, not the plan's
+            continue
         if key == "members" and isinstance(held, dict):
             out[key] = {side: {k: written(f"members.{side}.{k}", v) for k, v in row.items() if k != "name"} for side, row in held.items() if isinstance(row, dict)}
         elif key == "rows" and isinstance(held, list):
@@ -590,6 +592,10 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
             continue
         try:
             stands = describe_bolted(table or None, entries, whole)
+            if rim := rim_open(entries, sentence) if side_settles(stands) else None:
+                out.reasons.append(f"step {index}: how wide the joint is hangs on layout.side_distance, and the sentence does not say that this distance is to the sides: state it as the distance to the end where it is one, or ask")
+                out.asking = rim
+                continue
             if not bolted_missing(stands):
                 bolted_report(Bolted(stands))
         except MissingValues as exc:
@@ -622,8 +628,11 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
     if unsettled:  # asked at once: no second try of the model settles what the message leaves open
         out.question = unsettled
         return out
+    changing = change_of_strength(sentence)
     for n, step in enumerate(kept, start=1):
         step["n"] = n
+        if changing and step["change"]:
+            step["change"]["change_said"] = True
     out.steps = kept
     told = next((step["change"] for step in kept if step["tool"] == "describe"), {"stated": [], "whole": False})
     held = None if told["whole"] else (table.get("safety") or {}).get("factor")
@@ -702,6 +711,8 @@ def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
     described = next((step for step in steps if step["tool"] == "describe"), None)
     if described:
         table = describe_bolted(table or None, described["change"]["stated"], described["change"]["whole"])
+        if any(step["change"].get("change_said") for step in steps if step.get("change")):  # and stays with the joint: a later answer stands on the same strengths
+            table["change_said"] = True
     done: dict[int, dict[str, Any]] = {}
     for step in steps:
         if step["tool"] == "design":  # the joint is then the one laid out, and every answer after it is that one's
@@ -722,7 +733,8 @@ def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
             if found["stated"] is None:
                 table = found["table"]
             done[step["n"]] = {"kind": "size", **{key: value for key, value in found.items() if key != "table"}}
-    missing = bolted_missing(table)
+    sized = any(step["tool"] == "design" or step["tool"] == "compare" and step["change"]["path"] in ("layout.pitch", "rows.all.bolts") for step in steps)  # how the bolts lie is what is looked for
+    missing = bolted_missing(table) or (["how many bolts each row has"] if not sized and bolts_open(table) else [])
     if missing:
         return {"table": table, "report": None, "missing": missing, "question": asks_for(missing), "compared": {}}
     compared = done
@@ -745,4 +757,5 @@ def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
                 return {"table": table, "report": None, "missing": exc.missing, "question": asks_for(exc.missing), "compared": {}}
             except ValueError as exc:
                 compared[step["n"]] = {"path": change["path"], "refused": str(exc)}
-    return {"table": table, "report": bolted_report(Bolted(table)), "missing": [], "question": None, "compared": compared}
+    spoken = not described and any(step["change"].get("change_said") for step in steps if step.get("change"))  # the joint is as it was, and this answer lists its strengths
+    return {"table": table, "report": bolted_report(Bolted(table | {"change_said": True} if spoken else table)), "missing": [], "question": None, "compared": compared}

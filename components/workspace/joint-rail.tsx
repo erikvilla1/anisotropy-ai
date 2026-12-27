@@ -213,6 +213,8 @@ function Adhesives() {
             { path: `adhesives.${k}.shear_strength`, label: "Shear strength", unit: "stress", optional: true },
             { path: `adhesives.${k}.plastic_strain`, label: "Plastic shear strain", optional: true,
               hint: "What it takes past its elastic limit before it fails, as a ratio: 0.5 is 50 %." },
+            { path: `adhesives.${k}.peel_strength`, label: "Peel strength", unit: "stress", optional: true, hint: "The stress across the bondline it takes. Used in a pulled single lap, which bends." },
+            { path: `adhesives.${k}.tensile_modulus`, label: "Modulus in tension", unit: "stress", optional: true, hint: "Three times the shear modulus where it is not stated." },
             joint.adhesives[k].design_share !== undefined // the strain its load is asked at is stated once: whole, or as a share of the plastic one
               ? { path: `adhesives.${k}.design_share`, label: "Its load at this share of the plastic strain", optional: true, hint: "Past its elastic strain, as a ratio: 0.25 is a quarter." }
               : { path: `adhesives.${k}.design_strain`, label: "Its load at this shear strain", optional: true, hint: "The whole shear strain, as a ratio. The load that brings the adhesive to it is worked out." },
@@ -243,6 +245,7 @@ function MoreOfAdherend({ side }: { side: Side }) {
       {/* one strength along the load, where the adherend is not held against its plies' */}
       {hasPlies(joint, side) ? null : <OptionalSet title="Strengths" unit={units.stress} values={[of("tension_strength"), of("compression_strength")]} testId={`joint-${name}-strengths`}>
         <Grid fields={[{ path: `${at}.tension_strength`, label: "Strength in tension", unit: "stress", optional: true }, { path: `${at}.compression_strength`, label: "Strength in compression", unit: "stress", optional: true, hint: "With them, the load the joint is expected to fail at is worked out, and what breaks first." }]} /></OptionalSet>}
+      <OptionalSet title="Outside the overlap" unit={units.length} values={[of("free_length")]} testId={`joint-${name}-free`}><Grid fields={[{ path: `${at}.free_length`, label: "Length outside the overlap", unit: "length", optional: true, hint: "How far it runs on alone to where it is held. A pulled single lap bends with it." }]} /></OptionalSet>
     </>
   );
 }

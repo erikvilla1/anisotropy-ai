@@ -1,0 +1,201 @@
+{
+ "feature": "scarf",
+ "title": "Stating, changing and asking about a flush scarf repair or a scarf joint worked by hand",
+ "records": [
+  "ADR-0243"
+ ],
+ "watches": [
+  "engine/src/anisotropy_engine/scarf.py",
+  "engine/src/anisotropy_engine/scarf_description.py",
+  "api/src/anisotropy_api/scarf_planner.py",
+  "api/specialists/planners/scarf/specialist.md"
+ ],
+ "questions": [
+  {
+   "ask": "Our 2.2 mm skin is [45/0/-45/0/90/0/-45/0/45/90/0]s of 0.1 mm plies, and we want a flush scarf repair at 30 to 1 with the same plies put back. Ply: E1 142 GPa, E2 8.6 GPa, G12 4.4 GPa, nu12 0.3, strengths 2050/1250 MPa along, 58/210 MPa across and 84 MPa shear. Adhesive 0.15 mm, G 620 MPa, 31 MPa shear, 25 % plastic strain. How much load does it take?",
+   "kind": "change",
+   "style": "units",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step for a scarf of its own: the layup copied whole, the ply's thickness, moduli and five strengths, the slope 30, and the adhesive's thickness, shear modulus, shear strength and plastic strain of 25 %. No patch layup is stated, since the same plies go back. Then an answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "How long does the scarf have to be in a 0.16 in laminate, 9.4 Msi and 71 ksi along the load, to pass 6500 lb/in? Adhesive is 0.007 in, 75 ksi shear modulus, 4.8 ksi, plastic strain 0.4.",
+   "kind": "change",
+   "style": "units",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step in US units: the laminate's thickness, one modulus and tension strength, scarf.find as the length, the load 6500 lb/in, and the adhesive's four values. No slope is stated. Then an answer whose asks is length. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "make it 1 in 40 instead, does that help",
+   "kind": "change",
+   "style": "terse",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that changes only the slope, to 40 (never 0.025 and never 1), keeping the rest of the scarf. Then one answer on the strength; a comparison in its place, or beside it, is also right. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "what if I go 15:1, 25:1 or 50:1?",
+   "kind": "which",
+   "style": "loose",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "compare"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One compare step on the slope with the values 15, 25 and 50. The scarf itself is not changed, so there is no describe step. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "only the top 6 plies are damaged, over about 30 mm",
+   "kind": "change",
+   "style": "fragment",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states 6 plies removed and the damage's length 30 mm, and changes nothing else. Neither 6 nor 30 is read as a slope. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "Titanium to carbon scarf joint, 1/25 taper. Ti is 3 mm, 112 GPa and 900 MPa; the carbon is 3 mm, 61 GPa and 640 MPa. Bond line 0.2 mm, 850 MPa shear modulus, 38 MPa and brittle. Cured at 175 °C, used at 20 °C, expansions 8.8e-6 and 2.4e-6 per °C. Where is the glue worst off?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: two sides, each with its own thickness, modulus, tension strength and expansion, titanium the laminate and carbon the patch; the slope 25; the adhesive with a plastic strain of 0 since it is brittle; the cure at 175 °C and the service at 20 °C as two temperatures and not as a change. Then an answer whose asks is bond. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "the skarf is 1.5 inchs long now, whats the peek shear stres in the glue at 280 N/mm",
+   "kind": "value",
+   "style": "typo",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the scarf's length 1.5 in, in place of its slope, and the load 280 N/mm, and nothing else. Then an answer whose asks is bond. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "Which ply goes first, and is it in the skin or the patch?",
+   "kind": "which",
+   "style": "plain",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One answer whose asks is plies, or strength. The scarf is not described again. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "What does this calculation leave out for a real repair?",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One answer whose asks is outside. The scarf is not described again. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "Flush repair in a 16-ply quasi-isotropic skin, [45/0/-45/90]2s, tapered half an inch per ply. We don't have the glue data yet. What will it hold in compression?",
+   "kind": "change",
+   "style": "loose",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the layup, the length for each ply half an inch (0.5 in, written as a number or worked from the sentence) and compression as the direction, and no ply, glue or thickness value, since none is given. Then an answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  }
+ ]
+}

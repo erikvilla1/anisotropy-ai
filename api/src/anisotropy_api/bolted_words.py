@@ -26,8 +26,8 @@ from .planner_kinds import rows_listed
 _LENGTH = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "inch": 25.4, "inches": 25.4, "mil": .0254, "mils": .0254}
 _FORCE = {"n": 1.0, "kn": 1e3, "mn": 1e6, "lb": 4.4482216152605, "lbs": 4.4482216152605, "lbf": 4.4482216152605, "kip": 4448.2216152605, "kips": 4448.2216152605}
 _STRESS = {"kpa": 1e-3, "mpa": 1.0, "gpa": 1e3, "psi": .006894757293168, "ksi": 6.894757293168, "msi": 6894.757293168}
-_AREA = re.compile(r"(k?n)/(mm|m)(?:\^?2|²)$")
-_UNIT = re.compile(r"\s?-?\s?((?:k?N|lbf?s?|kips?)\.?\s?(?:/|\s?per\s)\s?(?:mm|m|in(?:ch)?)(?:\^?2|²)?|[kMG]Pa|[kM]si|psi|k?N|MN|lbf?s?|kips?|mm|cm|m|in(?:ch(?:es)?)?|mils?"
+_AREA = re.compile(r"([a-z]+)/(?:(mm|cm|m|in|inch)(?:\^?2|²)|sq(?:uare)?(mm|cm|m|in|inch|millimet|centimet|met)(?:es|(?:re|er)s?)?)$")
+_UNIT = re.compile(r"\s?-?\s?((?:[kM]?N|lbf?s?|kips?)\.?\s?(?:/|\s?per\s)\s?(?:sq(?:uare)?\.?\s?(?:mm|cm|m|in(?:ch(?:es)?)?|(?:milli|centi)?met(?:re|er)s?)|(?:mm|cm|m|in(?:ch)?)(?:\s?\^\s?2|2|\s?²)?)|[kMG]Pa|[kM]si|psi|k?N|MN|lbf?s?|kips?|mm|cm|m|in(?:ch(?:es)?)?|mils?"
                    r"|[x×]\s?d|d|(?:bolt\s|fastener\s|hole\s)?diameters?|%|°\s?[CF]|deg(?:rees)?\s[CF]|kg|tonnes?)(?![A-Za-z0-9²^*·]|/\s?[A-Za-z])", re.I)
 _NUMBER = re.compile(r"(?<![\w.,/^#])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?:e([-+]?\d+)|\s?[x×]\s?10\^([-+]?\d+))?(?![\d]|[.,/]\d)")
 _CLAUSE = re.compile(r"[;:()\n]|,(?!\d{3})|\.(?!\d)|\?|!|\s(?:and|but|while|whereas)\s", re.I)
@@ -60,8 +60,8 @@ class Clause:
 
 def _measured(unit: str, number: float) -> tuple[str, float]:
     named = re.sub(r"\s*per\s*", "/", unit.strip().lower()).replace(" ", "").replace(".", "")
-    if area := _AREA.fullmatch(named):
-        return "stress", number * _FORCE[area[1]] / (1.0 if area[2] == "mm" else 1e6)
+    if (area := _AREA.fullmatch(named)) and area[1] in _FORCE:
+        return "stress", number * _FORCE[area[1]] / _LENGTH[area[2] or {"millimet": "mm", "centimet": "cm", "met": "m"}.get(area[3], area[3])] ** 2
     if "/" in named:
         force, _, length = named.partition("/")
         return ("line", number * _FORCE[force] / _LENGTH[length]) if length in _LENGTH else ("", number)
@@ -77,6 +77,8 @@ def written_in(text: str) -> list[Written]:
     """Every number a text writes, in order. Milli and mega are told by their capital: "5 mm" and "5 MN"."""
     found = []
     for m in _NUMBER.finditer(text):
+        if found and m.start() < found[-1].stop:
+            continue  # the 2 of "N/mm ^ 2"
         number = float(m[1].replace(",", "")) * 10.0 ** int(m[2] or m[3] or 0)
         unit = _UNIT.match(text, m.end())
         quantity, value = _measured(unit[1], number) if unit else ("", number)
@@ -189,6 +191,70 @@ def _exchanged(entries: list[dict[str, Any]], sentence: str, written: list[Writt
             continue  # one value the sentence gives for the two of them, or sets one equal to
         reasons.append(f"{_shown(entry)} is written as {' and '.join(named)}, not as {_PATH_SAID[key]} ({entry['path']})")
     return reasons
+
+
+# Which of the two a distance to the plate's rim is said to be. "Edge" alone is either, and never settles how wide a joint is (ADR-0236 amendment 14).
+_TO_A_SIDE = re.compile(r"\b(?:sides?|sideways|lateral(?:ly)?|transverse(?:ly)?|(?:across|perpendicular\s+to|normal\s+to|square\s+to|at\s+right\s+angles\s+to|transverse\s+to)\s+(?:the\s+)?(?:load|pull|force|loading|direction)\w*|(?:left|right)(?:[\s-]+hand)?\s+edges?)\b", re.I)
+_TO_AN_END = re.compile(r"\b(?:ends?|behind|past|longitudinal(?:ly)?|e\s*=|(?:along|in\s+line\s+with|in\s+the\s+direction\s+of|parallel\s+to|in|toward?s?)\s+(?:the\s+)?(?:load|pull|force|loading)\w*(?:\s+direction)?)(?!\w)", re.I)
+_TO_BOTH = re.compile(r"\b(?:ends?\s*(?:,|and|or|&)\s*(?:the\s+|to\s+the\s+|from\s+the\s+)*sides?|sides?\s*(?:,|and|or|&)\s*(?:the\s+|to\s+the\s+|from\s+the\s+)*ends?)\b(?=\s*(?:$|[.,;:)]|of\b|and\b))|\ball\s+(?:round|around|(?:the\s+)?edges|four\s+(?:sides|edges))\b|\b(?:every|each|any)\s+edge\b", re.I)
+_RIM = re.compile(r"\b(?:edges?|rims?|ends?|sides?|borders?|margins?)\b", re.I)
+
+
+def _rim_said(sentence: str, place: Written) -> str:
+    """ "side", "end", "both", or "" where the words of a number do not tell which of the plate's rims it is to."""
+    stop = re.search(r"[;?!\n]|\.(?!\d)|\d", sentence[place.stop:])
+    if _TO_BOTH.search(sentence[place.stop:place.stop + stop.start() if stop else len(sentence)]):
+        return "both"
+    clause = _clause(sentence, place)
+    near = [re.split(r"\d", clause.after)[0], re.split(r"\d", clause.before)[-1]]
+    for words in near if _RIM.search(near[0]) or _TO_A_SIDE.search(near[0]) or _TO_AN_END.search(near[0]) else near[1:]:
+        side, end = _TO_A_SIDE.search(words), _TO_AN_END.search(words)
+        if side or end:
+            return "" if side and end else "side" if side else "end"
+    return ""
+
+
+def _rim_answered(sentence: str, place: Written) -> str:
+    """What a later part of the message with no number in it says of the rim, as the answer to the question asked back does: "to the sides"."""
+    for part in list(_PARTS.finditer(sentence))[::-1]:
+        if part.start() > place.stop and not re.search(r"\d", part[0]) and len(part[0].split()) <= 14 and not re.search(r"\b(?:bolts?|both\s+sides\s+of|side\s+plates?)\b", part[0], re.I):
+            side, end = _TO_A_SIDE.search(part[0]), _TO_AN_END.search(part[0])
+            if bool(side) != bool(end):
+                return "side" if side else "end"
+    return ""
+
+
+def _rim_places(entry: dict[str, Any], sentence: str, written: list[Written]) -> list[Written]:
+    """Where the sentence writes a distance, or the numbers it is worked from that are said to be one to a rim."""
+    if not entry.get("worked"):
+        return _places(entry, written)
+    used = [w for w in written_in(str(entry["worked"]).split("=")[0]) if w.quantity]
+    return [w for w in written if any(w.quantity == u.quantity and _alike(w.value, u.value) for u in used) and _RIM.search(_clause(sentence, w).text)]
+
+
+def _side_or_end(entries: list[dict[str, Any]], sentence: str, written: list[Written]) -> list[str]:
+    """A distance to the plates' end stated as the one to their sides, which widens the joint, or the other way round."""
+    reasons = []
+    for entry in entries:
+        key = str(entry["path"]).rpartition(".")[2]
+        if key not in ("side_distance", "edge_distance") or not (places := _rim_places(entry, sentence, written)):
+            continue
+        said = [_rim_said(sentence, place) or _rim_answered(sentence, place) for place in places]
+        other = "end" if key == "side_distance" else "side"
+        if all(one == other for one in said):
+            reasons.append(f"{_shown(entry)} is written as the distance to the plates' {other}, {'along' if other == 'end' else 'across'} the load, not to their {'side' if other == 'end' else 'end'} ({entry['path']})")
+    return reasons
+
+
+def rim_open(entries: list[dict[str, Any]], sentence: str) -> str | None:
+    """The question asked back where a distance stated as the one to the sides is only written as one to an "edge", or beside no word that tells: how wide the joint is hangs on it."""
+    entry = next((entry for entry in entries if entry["path"] == "layout.side_distance"), None)
+    written = written_in(sentence)
+    if entry is None or entry.get("worked") and not (_rim_places(entry, sentence, written)):
+        return None
+    if any((_rim_said(sentence, place) or _rim_answered(sentence, place)) in ("side", "both") for place in _rim_places(entry, sentence, written)):
+        return None
+    return f"Is the {_shown(entry)} from the holes to the sides of the plates, across the load, or to their end, along the load?"
 
 
 def _shown(entry: dict[str, Any]) -> str:
@@ -443,7 +509,7 @@ def misread(entries: list[dict[str, Any]], sentence: str) -> list[str]:
     written = written_in(sentence)
     clear = _clear_as_spacing(entries, sentence, written)
     return [*_factored(entries, sentence), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
-            *([] if clear else _exchanged(entries, sentence, written)), *_wrong_owner(entries, sentence, written), *_shape_said(entries, sentence, written)]
+            *([] if clear else _exchanged(entries, sentence, written) or _side_or_end(entries, sentence, written)), *_wrong_owner(entries, sentence, written), *_shape_said(entries, sentence, written)]
 
 
 # --------------------------------------------------------------------------------------------------------------------- loads not worked here
@@ -725,6 +791,10 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         if factor is not None and (_NAMED.search(part[0]) or re.search(r"\bsafety\b", part[0], re.I) or factor == 1):
             continue
         out.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), NO_FACTOR))
+    for m in _strengths_whole(sentence, places, placed, kept, held):  # said once where its part is said already
+        part = next((p for p in _PARTS.finditer(sentence) if p.start() <= m.start < p.end()), None)
+        if not any(o.start == m.start or part and not m.quantity and part.start() <= o.start < part.end() for o, _ in out):
+            out.append((Written(m.start, m.stop, "", m.value, m.bare), NOT_USED))
     for m in _NEVER_WORKED.finditer(sentence):  # said once where its part is said already
         part = next((p for p in _PARTS.finditer(sentence) if p.start() <= m.start() < p.end()), m)
         breaks = [b for b in _CLAUSE.finditer(sentence, part.start(), part.end())]
@@ -737,14 +807,107 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     return out
 
 
+_HALVED = re.compile(r"(?<!two )(?<!both )(?:(?<!the )\bhalves\b|\bhalv(?:e|ed|ing)\b)(?!\s+(?:(?:[\w'’]+\s+){0,3}(?:thickness|width|diameter|spacing|pitch|load|force|strengths?)\s+)?to\s+\d)", re.I)  # "halve the load to 5 kN" writes the number it is to be
+_STRENGTH_KINDS = {"tension_strength": re.compile(r"\btens(?:ion|ile)\b", re.I), "bearing_strength": re.compile(r"\bbearing\b", re.I), "shear_strength": re.compile(r"\bshear\b", re.I)}
+_STRENGTH_SAID = re.compile(r"\b(?:strengths?|allowables?|stress(?:es)?|capacit(?:y|ies)|resistances?|properties|strong)\b", re.I)
+_OTHER_SAID = re.compile(r"\b(?:thick\w*|widths?|wide|diameters?|spacings?|pitch|loads?|forces?|pull|distances?|modulus|moduli|stiffness\w*|rows?|number\s+of|gap)\b", re.I)
+_THAT_VALUE = re.compile(r"^\s*(?:of\s+)?(?:that|it|this|its|the\s+(?:tension|tensile|bearing|shear))\b", re.I)
+
+
+def _strengths_whole(sentence: str, places: list[Written], placed: dict[int, _Use], kept: Sequence[dict[str, Any]], held: Any) -> list[Written]:
+    """The words that halve, double or take a share of strengths, where a strength they name is not worked with it: the same change has to be in the working of every one
+    (ADR-0236 amendment 14). Words that name nothing are of every strength, and a length worked by halving counts none of them."""
+    works = {str(entry["path"]): str(entry.get("worked") or "").split("=")[0] for entry in kept}
+    paths = {path for path in works if path.endswith("_strength")}
+    for side, member in ((held or {}).get("members") or {}).items():
+        paths |= {f"members.{side}.{key}" for key in member if key.endswith("_strength") and not {f"members.{side}.{key}", f"members.all.{key}"} & set(works)} if isinstance(member, dict) else set()
+    if "shear_strength" in ((held or {}).get("bolt") or {}):
+        paths.add("bolt.shear_strength")
+    marks = [(Written(m.start(), m.end(), "halved", .5, .5), True) for m in _HALVED.finditer(sentence)]
+    marks += [(p, False) for p in places if p.quantity == "share" or not p.quantity and not sentence[p.start:p.stop][:1].isdigit() and (p.bare in (2.0, 3.0, 4.0) and not _is_count(sentence, p) and p.stop - p.start > 5 or p.bare < 1)]
+    marks.sort(key=lambda mark: mark[0].start)
+    stops = [w.start for w in places] + [m.start for m, _ in marks]
+    needs: dict[str, list[Written]] = {path: [] for path in paths}
+    out = []
+    for mark, always in marks:
+        part = next((p for p in _PARTS.finditer(sentence) if p.start() <= mark.start < p.end()), None)
+        first, last = (part.start(), part.end()) if part else (0, len(sentence))
+        after = sentence[mark.stop:min([last, *(at for at in stops if at >= mark.stop)])]
+        before = sentence[max([first, *(at for at in stops if at < mark.start)]):mark.start]
+        use = placed.get(mark.start)
+        if not always and use is not None and use.path in needs and _THAT_VALUE.match(after):  # "half of that in shear" gives one value and changes none
+            needs[use.path].append(mark)
+            continue
+        telling = lambda words: _STRENGTH_SAID.search(words) or any(kind.search(words) for kind in _STRENGTH_KINDS.values())  # noqa: E731
+        words = after if telling(after) or _OTHER_SAID.search(after) else before if telling(before) or _OTHER_SAID.search(before) else ""
+        if not telling(words) and (words or not always) and not (use is not None and use.path.endswith("_strength")):
+            if always and not any(_halvings(work) for path, work in works.items() if path not in paths):
+                out.append(mark)
+            continue
+        kinds = {key for key, kind in _STRENGTH_KINDS.items() if kind.search(words)}
+        bolt, plate = _BOLT_NAMED.search(words or f"{before} {after}"), _PLATE_NAMED.search(words or f"{before} {after}")
+        named = {path for path in paths if not kinds or path.rpartition(".")[2] in kinds}
+        if bool(bolt) != bool(plate) and (kinds <= {"shear_strength"}):
+            named = {path for path in named if path.startswith("bolt.") == bool(bolt)}
+        if not named:
+            out.append(mark)
+        for path in named:
+            needs[path].append(mark)
+    for path, asked in needs.items():
+        for mark in asked:
+            alike = [m for m in asked if m.quantity == mark.quantity and _alike(m.bare, mark.bare) or {m.bare, mark.bare} == {.5} and not {m.quantity, mark.quantity} & {"share"}]
+            if _changes_in(works.get(path, ""), mark) < len(alike) and mark not in out:
+                out.append(mark)
+    return sorted(out, key=lambda mark: mark.start)
+
+
+# Words that may speak of a change of strength, whatever they belong to: an answer beside them lists the strengths it used (ADR-0236 amendment 14). It is wide on
+# purpose, as a word too many costs one line and a word missed is a strength taken in silence. "Double shear" and a factor of safety to keep are no change.
+_CHANGES = re.compile(
+    r"%|‰|\bper\s?-?cent|\bpercent|\b(?:one\s+|a\s+)?hal(?:f|ves?|ved|ving)\b|[½⅓⅔¼¾]|\btwice\b|\bthrice\b|\bdoubl(?:es?|ed|ing)\b(?!\s*-?\s*(?:shear|lap|strap|row|cover|sided|butt|line))"
+    r"|\btripl(?:es?|ed|ing)\b(?!\s*-?\s*row)|\bquadrupl|\b(?:third|quarter|fifth|sixth|seventh|eighth|ninth|tenth)s?\b|\bfractions?\b|\bdivid|\bmultipl|\btimes\b|\bfold\b"
+    r"|(?<![\d.])0?\.\d+\s*(?:times|[x×*]|of\b)|[x×*/]\s*\(?(?:2|3|4|0?\.\d+)(?![\d.]*\d)|\bfactor(?!\s+of\s+safety|\s+on\s+the\s+load)|\bknock|\bde-?rat|\bre-?rat|\breduc|\blower|\bles(?:s|sen|sens|sened)\b|\bdecreas|\bdiminish"
+    r"|\blos(?:e|es|t|ing|s|ses)\b|\bkeep(?:s|ing)?\b(?!\s+(?:(?:a|the|its|my|our)\s+)?(?:factor|safety|margin))|\bkept\b|\bretain|\bretention|\bremain|\b(?:is|are|be|have|has)\s+left\b|\bleft\s+of\b|\bdrops?\b|\bdropped\b|\bfall(?:s|en|ing)?\b|\bfell\b"
+    r"|\bcuts?\b|\bcutting\b|\bsap|\bcosts?\b|\btakes?\s+(?:off|away)\b|\b(?:off|from)\s+(?:every|each|all|the|its|their)\s+(?:\w+\s+)?strength|\bweak|\bstrong(?:er)\b|\bstrengthen|\bdegrad|\bdeteriorat|\bsoft(?:er|en)|\bincreas|\brais(?:e|es|ed|ing)\b|\brises?\b|\bgain|\bimprov|\bmore\b"
+    r"|\bas\s+(?:strong|weak|much)\b|\bonly\b|\badjust|\bcorrect|\bscal(?:e|ed|es|ing)\b|\ballow(?:able|ance)|\bwet\b|\bhot\b|\bheat|\bwarm|\bcold\b|\bmoist|\bhumid|\btemperature|\bdegrees?\s*(?:[CF]\b|celsius|fahrenheit)|°\s*[CF]\b|\bag(?:ed|ing|eing)\b|\bcorro|\bfatigue|\bcycl|\bdamag|\bworn\b|\bwear", re.I)
+
+
+def change_of_strength(sentence: str) -> bool:
+    """Whether the message may speak of a change of strength, by any word for one."""
+    return bool(_CHANGES.search(sentence))
+
+
+def _halvings(work: str) -> int:
+    """How many times a working halves: "/ 2", "x 0.5", "50 %" and "half" once, "/ 4" and "x 0.25" twice."""
+    return len(_BY_TWO.findall(work)) + 2 * len(re.findall(r"/\s*4(?![\d.])|(?<![\d.])0?\.25(?!\d)|\b25\s*%", work))
+
+
+def _changes_in(work: str, mark: Written) -> int:
+    """How many times a working holds the change a mark of the message writes."""
+    if mark.quantity != "share" and mark.bare == .5:
+        return _halvings(work)
+    by = mark.bare / 100 if mark.quantity == "share" else mark.bare
+    takes = {by, 1 - by, 1 + by, *({100 * by, 100 - 100 * by, 100 + 100 * by} if mark.quantity == "share" else {1 / by})} - {0.0}
+    if mark.quantity == "share" and by == .5:
+        return _halvings(work)
+    return sum(any(_alike(w.bare, one) for one in takes) for w in _numbers_said(work) if w.quantity in ("", "share"))
+
+
+_BY_TWO = re.compile(r"/\s*2(?![\d.])|(?<![\d.])0?\.50?\s*[*×x]|[*×x]\s*\(?0?\.50?(?!\d)|\bhalf\b|\b50\s*%", re.I)
 # What makes a joint weaker and no answer here works, and writes no number (VR-230, VR-231): rows that are not in line, which leave less plate between the holes, a bolt that shears
 # through its thread, and the like. Naming one that does not matter costs a plain answer; missing one gives a strength that is not there.
 _NEVER_WORKED = re.compile(r"\bstagger\w*|\bzig-?\s?zag\w*|\b(?:diamond|triangular|diagonal|quincunx)\s+(?:bolt\s+)?(?:pattern|array|layout|arrangement)|\brows?\b[^.;?!]{0,40}\b(?:offset|shifted|out\s+of\s+line|not\s+in\s+line)\b"
-                           r"|\bfully[\s-]threaded|\bthreads?\b(?=[^,.;?!]{0,60}\b(?:shear|plane|plates?|joint|interface|lap|grip|bearing|holes?)\b)|\b(?:shear|plane|plates?|joint|interface|lap|grip|bearing)\b[^,.;?!]{0,40}\bthreads?\b|\bthreaded\s+(?:holes?|parts?|portions?|lengths?|sections?|ends?)\b"
-                           r"|\bcounter-?\s?s(?:u|i)nk\w*|\bflush[\s-]head\w*|\bslot(?:s|ted)?\b|\b(?:hollow|tubular)\s+(?:bolts?|rivets?|fasteners?|pins?)|\b(?:bolts?|rivets?|fasteners?|pins?)\s+(?:is|are)\s+(?:hollow|tubular)"
-                           r"|\bfatigue\b|\bcyclic\w*|\bcycles\b|\b(?:load|force|pull)\b[^.;?!]{0,30}\brepeated\w*|\brepeated\s+(?:load|force|pull)|\bprying\b|\bshim(?:s|med)?\b|\bgap\s+between\s+the\s+(?:two\s+)?(?:plates|sheets|parts|members)"
-                           r"|\b(?:bolts?|rivets?|fasteners?)\s+(?:also|as\s+well)\s+(?:carr\w+|takes?|sees?|has|have)\s+(?:a\s+|some\s+)?(?:tension|torque|pull)", re.I)
-_IS_NOT = re.compile(r"\b(?:not|no|never|without|neither|nor|none|isn['’]t|aren['’]t|outside|clear\s+of|out\s+of\s+the\s+(?:shear|joint|plates?|grip|holes?|bearing))\b", re.I)
+                           r"|\bfully[\s-]threaded|(?<!mail )(?<!message )(?<!chat )(?<!forum )(?<!discussion )(?<!this )(?<!our )(?<!last )(?<!previous )(?<!earlier )\bthreads?\b(?=[^,.;?!]{0,60}\b(?:shear|plane|plates?|joint|interface|lap|grip|bearing|holes?)\b)|\b(?:shear|plane|plates?|joint|interface|lap|grip|bearing)\b[^,.;?!]{0,40}\bthreads?\b|\bthreaded\s+(?:holes?|parts?|portions?|lengths?|sections?|ends?)\b"
+                           r"|\bcounter-?\s?s(?:u|i)nk\w*|\bcsk\b|\b(?:flush|flat)[\s-]?head\w*|\bslot(?:s|ted)?\b|\belongated\b|\boblong\b|\bover-?\s?sized?\b|\bloose[\s-](?:fit\w*|holes?)|\bhollow\b|\btubular\b"
+                           r"|\bfatigue\b|\bcyclic\w*|\bcycles\b|\brevers(?:es|ed|ing|als?)\b|\balternating\s+(?:load|force|pull|stress)|\bunloaded\b|\bvibrat\w*|\b(?:impact|shock|dynamic)\s+(?:load|force|pull)|\b(?:load|force|pull)\b[^.;?!]{0,30}\brepeated\w*|\brepeated\s+(?:load|force|pull)|\bprying\b|\bshim(?:s|med)?\b|\bgap\s+between\s+the\s+(?:two\s+)?(?:plates|sheets|parts|members)"
+                           r"|\b(?:bolts?|rivets?|fasteners?)\s+(?:also|as\s+well)\s+(?:carr\w+|takes?|sees?|has|have)\s+(?:a\s+|some\s+)?(?:tension|torque|pull)"
+                           # the same told in another way: a bolt by the threaded stock it is made of or by what is cut from its middle, a load by how often it comes, a bolt that is not there, and a thickness that changes
+                           r"|\ball-?\s?thread\b|\bstudding\b|\bthreaded\s+(?:rods?|bars?|studs?|stock|steel|bolts?|fasteners?)\b|\b(?:set|grub)\s?screws?\b"
+                           rf"|\b{_BOLT}\b[^.;?!]{{0,40}}\b(?:hollowed|bored|gun-?drilled|drilled\s+(?:out|through|down|along))\b|\b(?:hollow(?:ed|ing)?|bor(?:e|ed|ing)|drill(?:ed|ing)?)\s+(?:out\s+|through\s+|down\s+|along\s+)?(?:the\s+)?(?:(?:middle|core|centre|center|axis)\s+of\s+)?(?:the\s+|each\s+|every\s+|all\s+)?{_BOLT}\b(?!\s+holes?)|\bhollow(?:ed|ing)\b|\bbore\b[^.;?!]{{0,30}}\b{_BOLT}\b"
+                           r"|\b(?:thousands?|millions?|hundreds?|many|several|\d[\d,. ]*(?:k|million|thousand)?)\s+(?:times\b(?!\s+(?:the|as|that|this|our|its|your|larger|bigger|stronger|more|thicker|wider|over|higher|its|\d))|(?:load(?:ing)?s?|flights?|landings?|repetitions?|repeats|applications?|passes|hits)\b)|\bon\s+and\s+off\b|\bagain\s+and\s+again\b|\bover\s+and\s+over\b|\b(?:every|each|per|a)\s+(?:second|minute|hour|day|flight|landing)\b|\bback\s+and\s+forth\b"
+                           rf"|\b(?:missing|broken|cracked|snapped|sheared[\s-]off|failed|lost|loose|removed|left\s+out|fallen\s+out|absent)\s+(?:\w+\s+)?{_BOLT}\b|\b{_BOLT}\b(?!\s+(?:fail|hole))[^.;?!]{{0,30}}\b(?:(?:is|are|was|were|has|have|had|got|came|come|went|gone|been)\s+(?:\w+\s+)?(?:missing|broken|cracked|snapped|sheared\s+off|failed|lost|loose|removed|left\s+out|fallen\s+out|out|gone|absent|not\s+there)|(?:broke|snapped|fell\s+out|sheared\s+off|is\s+not\s+there))\b|\b(?:without|lacks?|lost|losing|minus)\s+(?:one|two|a|the|1|2)\s+(?:\w+\s+)?{_BOLT}\b|\bempty\s+holes?\b"
+                           r"|\bstepped\b|\bsteps?\s+(?:down|up|in|from|to)\b|\ba\s+step\b|\btaper\w*|\bpocket(?:s|ed)?\b|\bthins?\s+(?:down|out|to)\b|\bthickness\s+(?:changes|drops|varies|falls|goes|steps|runs)\b|\brecess(?:es|ed)?\b|\brebate[sd]?\b|\bjoggled?\b", re.I)
+_IS_NOT = re.compile(r"\b(?:not|no|never|without|neither|nor|none|isn['’]t|aren['’]t|outside|excluded?|unthreaded|clear\s+of|out\s+of\s+the\s+(?:shear|joint|plates?|grip|holes?|bearing))\b", re.I)
 _SHARED_OUT = re.compile(r"^\s+(?:of\s+(?:the\s+|that\s+|its\s+)?(?:(?:load|force|pull|that)\b(?!\s+(?:it|at|that|which|to|of)\b)|\d)|(?!times\b)[a-z]+s\s+(?:share|carry|take|split)\b)", re.I)  # "half of the load", "two brackets share"
 _ONE_MORE = re.compile(r"\b(?:second|another|further|additional|extra|plus(?:\s+an?)?)\s+(?:load\s+|force\s+|pull\s+)?(?:of\s+)?$", re.I)
 _COUNT_BEFORE = re.compile(rf"\b(?:rows?|lines?|columns?|files?|{_BOLT}|holes?)\s*(?:each\s+)?(?:of|:|=|is|are|has|have|with|x|×|by)?\s*$|\d\s*(?:x|×|by)\s*$|\b(?:how\s+many|count|number)\b[^.;?!]*$", re.I)
@@ -839,4 +1002,4 @@ def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[s
     return out
 
 
-__all__ = ["HELD_ALREADY", "NOT_USED", "NO_FACTOR", "PUSH_ASKED", "SIDE_ASKED", "factor_written", "left_over", "misread", "not_worked", "said_left", "sets_a_factor", "written_in"]
+__all__ = ["HELD_ALREADY", "NOT_USED", "NO_FACTOR", "PUSH_ASKED", "SIDE_ASKED", "factor_written", "left_over", "misread", "not_worked", "rim_open", "said_left", "sets_a_factor", "written_in"]
