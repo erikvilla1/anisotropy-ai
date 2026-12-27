@@ -111,7 +111,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     if (!m[2] && (!(size.bare ?? /^/).test(m[0]) || (/\d$/.test(m[0]) && OTHER_UNIT.test(rest.slice(m.index + m[0].length))))) continue; // a bare number beside a noun is no size
     read++;
     blank(m[0]);
-    const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? 1);
+    const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? size.units[size.own] ?? 1);
     if (size.now.some((now) => same(now, said))) continue;
     const unit = m[2] ? (m[2].toLowerCase() in LENGTH_MM ? m[2].toLowerCase() : m[2]) : size.own, words = `${m[1].trim()}${unit ? ` ${unit}` : ""}`;
     put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words) ?? null);
