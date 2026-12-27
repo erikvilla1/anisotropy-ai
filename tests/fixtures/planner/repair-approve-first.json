@@ -167,7 +167,17 @@
   "withheld": false,
   "run_id": null,
   "cases": [],
-  "case": null
+  "case": null,
+  "also_uses": [
+   {
+    "how": "stand-in",
+    "says": "The patch: the laminate's own material in the angles of the plies removed, as your message does not say"
+   },
+   {
+    "how": "library",
+    "says": "IM7 / 8552, the library's (NCAMP 2019 · normalized means): E1 158.5 GPa, E2 8.963 GPa, G12 4.688 GPa, nu12 0.316; 0.18288 mm a ply"
+   }
+  ]
  },
  "repair": {
   "units": "mm-MPa",

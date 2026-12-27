@@ -790,6 +790,28 @@ def test_a_wing_plan_the_engine_cannot_make_is_refused_in_its_words(kinds_api, m
 
 
 @needs_test_database
+def test_a_repairs_plan_is_kept_with_what_its_runs_use_and_leave_out(kinds_api, monkeypatch):
+    """ADR-0251: a new adhesive's plan says that the old one's strength is gone, and the approval sends the slice the changed repair alone."""
+    ask = ("Change the adhesive to a shear modulus of 800 MPa, a bondline of 0.1 mm and a Poisson's ratio of 0.35, then solve it at 82 °C with a "
+           "safety factor of 1.5")
+    named = [{"path": path, "value": value, "unit": unit} for path, value, unit in (
+        ("adhesive.shear_modulus", "800", "MPa"), ("adhesive.thickness", "0.1", "mm"), ("adhesive.poisson", "0.35", None))]
+    scripted(monkeypatch, plan(repair_step("describe", ask.partition(", then")[0], stated=named), repair_step("solve", "solve it at 82 °C with a safety factor of 1.5")))
+    client = kinds_api.client
+    body = a_repair_plan(client, ask=ask).json()
+    contract("repair-plan-run-lists.json", body)
+    assert body["not_used"] == ["82 °C", "safety factor of 1.5"]
+    [gone] = [u["says"] for u in body["also_uses"] if u["how"] == "stand-in"]
+    assert "shear strength 36 MPa" in gone and "no load is given for the adhesive's elastic limit" in gone
+    approved = client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]})
+    assert approved.status_code == 200, approved.text
+    changed = preview_repair_change(repair(), RepairChange(**body["steps"][0]["change"]))["repair"]
+    assert approved.json()["repair"] == changed and "shear_strength" not in changed["adhesive"]
+    [given] = solved(kinds_api.seen)
+    assert given["repair"] == changed
+
+
+@needs_test_database
 def test_the_founders_repair_example_end_to_end(kinds_api, monkeypatch):
     model = scripted(monkeypatch, REPAIR_GOOD)
     client = kinds_api.client

@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-27 ("Go", on the brief that puts both lists on every plan's card, the part page first). The rules by which a value is listed, the two wordings named under "As built" and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) (a part's plan), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the sentence states and the checks of it), [ADR-0237](ADR-0237-a-damaged-part-is-solved-undamaged-damaged-and-with-a-round-stepped-patch-in-the-part-itself-and-each-state-says-where-damage-starts-and-the-load-its-fibres-or-its-walls-stop-carrying.md) (a damaged part), `api/src/anisotropy_api/run_lists.py`, `api/src/anisotropy_api/part_run_lists.py`, `components/studio/plan-card.tsx`
 - Area: api, assistant, website
-- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part page and the wing page first (proposed; numbers and named choices only, and the line on what a list can miss, amendment 1)
+- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part, the wing and the repair pages first (proposed; numbers and named choices only, and the line on what a list can miss, amendment 1)
 
 ## Context
 
@@ -57,7 +57,18 @@ Known limits:
 - A wing's description is long, so on this page what the message says that the run does not use stands first, above it (the drafter's choice; the part's card keeps its order).
 - Known limit: a wing where only some values of one line differ from the example's says "kept from before" for the whole line.
 
+### The repair page (2026-12-27)
+
+- `repair_run_lists` makes both lists for a repair's plan (`planner_kinds.with_repair_lists`). Every value of the description that the message did not give is listed, one line for each of its tables, and only where a run of this plan reads it: the hand calculation reads no panel, and only the runs past the elastic limit read fracture energies.
+- A new shear modulus or a new material starts its table afresh (ADR-0136 amendment 2), so the old one's strengths are not used. The card says so first, with the old values: with no shear strength, no load is given for the adhesive's elastic limit.
+- A value a step only restates as the repair held it, and the message never writes, is still listed as the repair's own.
+- A repair begun from nothing has nothing "from before", so what its message leaves out is listed as not said.
+- What the message says that the run does not use stands first, as on the wing page.
+- Known limit: a line where only some values differ from the example's says "kept from before" for the whole line.
+
 ## Why (evidence)
+
+- `api/tests/test_run_lists_repair.py` holds both lists on repairs' plans, and `tests/browser/plan-kinds.spec.ts` the repair's card.
 
 - `api/tests/test_run_lists_wing.py` holds both lists on wings' plans, and `tests/browser/plan-kinds.spec.ts` the wing's card.
 - `api/tests/test_run_lists.py` and `api/tests/test_run_lists_also.py` hold both lists on parts' plans. `api/tests/test_part_plans_api.py` approves the same plan with and without the lists and compares what is sent: it is the same. `tests/browser/part.spec.ts` holds the card.

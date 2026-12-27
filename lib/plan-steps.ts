@@ -139,7 +139,7 @@ export function planPastJobs(plan: Pick<Plan, "past_jobs">): string | null {
 /** What a plan's card says of the run before the approval (ADR-0251): the values it takes that the sentence did not say, the library's
  * and the standard settings folded under one line that counts them, and what the sentence says that is left out. Null with nothing to say. */
 export type RunListsShown = { uses: string[]; folded: { summary: string; lines: string[] } | null; unusedHeading: string; unused: string[];
-  /** the message's words stand above what the run uses where that is a whole description (a wing's), or they would be off the screen */
+  /** the message's words stand above what the run uses where that is a whole description (a wing's, a repair's), or they would be off the screen */
   unusedFirst: boolean };
 const FOLDED: readonly string[] = ["library", "standard"];
 export function runLists(plan: Pick<Plan, "also_uses" | "not_used" | "steps"> & { kind?: Plan["kind"] }): RunListsShown | null {
@@ -150,7 +150,7 @@ export function runLists(plan: Pick<Plan, "also_uses" | "not_used" | "steps"> & 
   const named = [["library", "the library's values"], ["standard", "standard settings"]].filter(([how]) => folded.some((u) => u.how === how)).map(([, words]) => words);
   const runs = plan.steps.some((s) => s.role === "Solver" && (s.tool !== "check" || plan.kind === "wing"));
   return { uses, folded: folded.length ? { summary: `${uses.length ? "And" : "The run also uses"} ${named.join(" and ")} (${folded.length})`, lines: folded.map((u) => u.says) } : null,
-    unusedFirst: plan.kind === "wing", unusedHeading: `You said, and the ${runs ? "run" : "plan"} does not use`,
+    unusedFirst: plan.kind === "wing" || plan.kind === "repair", unusedHeading: `You said, and the ${runs ? "run" : "plan"} does not use`,
     unused: unused.map((words) => words.replace(/^[a-z]+\b/, (first) => first[0].toUpperCase() + first.slice(1))) };
 }
 

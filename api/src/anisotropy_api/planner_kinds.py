@@ -1359,8 +1359,21 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
 def make_repair_plan(assistant: Any, sentence: str, repair: dict[str, Any], calls: list, cases_done: list[str] | None = None) -> Planned:
     """The plan for a sentence on a repair; a sentence of several cases, the next case after `cases_done` (ADR-0144 amendment 7)."""
     sentence = decimal_points(sentence)
-    return plan_with(assistant, calls, view=lambda refused: repair_view(sentence, repair, refused, cases_done), schema=repair_schema(),
-                     check=lambda raw: check_repair_plan(raw, sentence, repair, cases_done), system=REPAIR.instructions)
+    return with_repair_lists(plan_with(assistant, calls, view=lambda refused: repair_view(sentence, repair, refused, cases_done), schema=repair_schema(),
+                                       check=lambda raw: check_repair_plan(raw, sentence, repair, cases_done), system=REPAIR.instructions), sentence, repair)
+
+
+def with_repair_lists(made: Planned, sentence: str, repair: dict[str, Any]) -> Planned:
+    """A proposed repair plan with what its card says of the run (ADR-0251), read from the plan's steps and the repair they leave; nothing
+    of the plan changes. A plan of one case reads that case's words alone."""
+    from . import repair_run_lists  # it reads this module's words
+    if made.state != "proposed":
+        return made
+    own = own_words(sentence, made.cases, made.case)
+    held = repair_run_lists.held_by(repair, made.steps, own)
+    unused = repair_run_lists.not_used(own, made.steps, [part["quote"] for part in made.unread], [says for says, _ in held],
+                                       repair_run_lists.changed_repair(repair, made.steps), cases=bool(made.cases))
+    return dataclasses.replace(made, not_used=unused, also_uses=repair_run_lists.also_uses(repair, made.steps, held))
 
 
 # ===================================================================================================== what each kind reports and keeps
