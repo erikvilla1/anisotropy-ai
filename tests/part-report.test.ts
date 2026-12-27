@@ -114,14 +114,14 @@ test("the supports and the loads printed are the run's own too, not the page's p
 
 test("what nobody stated is printed with its value: the side cut from, the patch's plies and each material as the run took it", () => {
   const values = { E1: 158510, E2: 8963, G12: 4688, G13: 4688, G23: 2987.7, F1t: 2559, F1c: 1732, F2t: 64, F2c: 286, F6: 91 };
-  const kept = (id: string, change: (result: any) => void) => answer(id, (r) => { r.patch.suggested.cut_from = "either side will do"; r.materials = [{ id: "im7-8552", name: "IM7 / 8552", nu12: 0.316, values_MPa: values, assumed: ["G13", "G23"], source: "A test report · 2019", strength_basis: ["Normalized mean", "Derived lamina mean"] }]; change(r); });
+  const kept = (id: string, change: (result: any) => void) => answer(id, (r) => { r.patch.suggested.cut_from = "either side will do"; r.materials = [{ id: "im7-8552", name: "IM7 / 8552", nu12: 0.316, values_MPa: values, assumed: ["G13", "G23"], source: "A test report · 2019", strength_basis: { F1t: "Normalized mean", F6: "Measured mean, at 5 % strain" } }]; change(r); });
   const first = kept("a", (r) => { r.patch.cut_from = "side_a"; }), second = kept("b", (r) => { r.patch.cut_from = "side_b"; r.patch.cover = null; });
   const made = report(runsOf(run("a", first), run("b", second)))!, of = (id: string) => made.assumed.find((g) => g.id === id)!.lines.map((l) => JSON.stringify(l));
   assert.ok(of("chosen").some((l) => l.includes("side A. Either side will do")) && of("chosen").some((l) => l.includes("side B. Either side will do")));
   assert.ok(of("chosen").some((l) => l.includes("the same material and angles as the plies cut out, with no cover ply over them")));
   const material = of("material").join(" ");
   for (const said of ["IM7 / 8552, the values held in the library, in MPa: E1 158,510, E2 8,963, G12 4,688, with Poisson's ratio 0.316.", "Assumed, as nobody stated them and this record gives none: G13 4,688, taken as G12; G23 2,987.7, taken as a third of E2.",
-    "The source gives them as: normalized mean; derived lamina mean. A mean is not a design allowable. Source: A test report · 2019.", "along the fibers in tension 2,559, in compression 1,732, across them in tension 64, in compression 286, in shear 91."]) assert.ok(material.includes(said), material);
+    "A mean is not a design allowable. Source: A test report · 2019.", "along the fibers in tension 2,559 (normalized mean), in compression 1,732, across them in tension 64, in compression 286, in shear 91 (measured mean, at 5 % strain)."]) assert.ok(material.includes(said), material);
 });
 
 test("the setup says which way 0 degrees runs, which face side A is, and that the plies are listed from it", () => {
@@ -129,7 +129,7 @@ test("the setup says which way 0 degrees runs, which face side A is, and that th
   const map = (along: boolean) => ({ kind: { says: "a panel" }, walls: [{ id, normal: [0, 0, 2], side_a: { along_normal: along } }] }) as unknown as PartMap;
   const row = (r: string, more: Parameters<typeof report>[1], zero = [0, 1, 0]) => { setup.regions[0].zero_degrees = zero; return report(runsOf(run("a", FIRST, { setup })), { setup, ...more })!.setup.find((x) => x.id === r)?.is; };
   const layup = setup.regions[0].id;
-  assert.match(row(layup, {})!, /listed from side A\. 0° runs along \+y in the file's axes, and an angle turns right-handed about the way out of side A$/);
+  assert.match(row(layup, {})!, /read as listed from side A\. 0° runs along \+y in the file's axes, and an angle turns right-handed about the way out of side A$/);
   assert.match(row(layup, {}, [0, -2, 0])!, /0° runs along −y /);
   assert.match(row(layup, {}, [3, 4, 0])!, /0° runs along \(0\.6, 0\.8, 0\) /);
   assert.equal(row("side", { map: map(true) }), `The side of ${id} that faces +z in the file's axes`);

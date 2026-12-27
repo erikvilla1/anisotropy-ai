@@ -353,7 +353,9 @@ def test_the_answer_has_the_three_states_the_patch_and_what_it_rests_on(worked):
     assert used["values_MPa"] == pytest.approx({"E1": held.E1 / 1e6, "E2": held.E2 / 1e6, "G12": held.G12 / 1e6, "G13": held.G12 / 1e6, "G23": held.E2 / 3e6,
                                                 **{key: getattr(held.strengths, key) / 1e6 for key in ("F1t", "F1c", "F2t", "F2c", "F6")}}, rel=1e-5)
     assert used["assumed"] == ["G13", "G23"], "the record gives neither, so the solve's rule stands in for both"
-    assert "NCAMP" in used["source"] and used["strength_basis"] and all("mean" in basis.lower() for basis in used["strength_basis"])
+    assert "NCAMP" in used["source"] and used["strength_basis"] == {
+        "F1t": "Normalized mean", "F1c": "Derived lamina mean · normalized", "F2t": "Measured mean", "F2c": "Measured mean",
+        "F6": "Measured mean, at 5 % strain"}
     assert any("assumption" in line for line in answer["basis"]) and answer["not_worked"]
 
 
