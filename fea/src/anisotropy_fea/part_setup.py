@@ -1381,18 +1381,13 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
                              "yet to take them from the strengths: choose max-stress or tsai-hill")
 
 
-CUT_READS_HIGH = "a break that runs along the cut would read too strong"
-SYMMETRY_FREEDOMS = tuple(held_freedoms({"holds": "symmetry", "normal": axis}) for axis in AXES)
-
-
-def cut_by(support: _Support) -> str | None:
-    """What makes a support a cut through a symmetric part, in words, or None where it is none: a symmetry plane, or the same thing
-    under another name, an edge held still in exactly the freedoms a symmetry plane holds."""
-    if support.holds == "symmetry":
-        return "is a symmetry plane"
-    if support.holds == "held" and support.moves_mm is None and tuple(sorted(support.freedoms)) in SYMMETRY_FREEDOMS:
-        return f"holds its edges in {_and([FREEDOMS[f] for f in sorted(support.freedoms)])}, as a symmetry plane does"
-    return None
+def cut_axis(holds: str, freedoms: tuple[int, ...], moves: bool = False) -> int | None:
+    """The axis (0 to 2) across which a support cuts a symmetric part, or None where it cuts none: a symmetry plane, or the same thing
+    under another name, an edge held still in exactly the freedoms a symmetry plane holds (ADR-0205 amendment 10)."""
+    if moves or holds not in ("symmetry", "held"):
+        return None
+    planes = [held_freedoms({"holds": "symmetry", "normal": axis}) for axis in AXES]
+    return planes.index(tuple(sorted(freedoms))) if tuple(sorted(freedoms)) in planes else None
 
 
 def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> None:
@@ -1426,10 +1421,6 @@ def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> N
                          "its edges: state at least one load, or moves_mm on a support")
     used = {ply.material for region in stated.regions for ply in region.plies}
     if stated.law == "crack band":  # each ply softens by its own material's energies: the setup's, else the library's published ones
-        for support in stated.supports:
-            if plane := cut_by(support):  # a break along the cut would take twice its energy (ADR-0205 amendment 9)
-                problem(support.id, f"{support.id} {plane}, and a breaking load by fracture energies is not answered on part of a "
-                                    f"symmetric part yet: {CUT_READS_HIGH}. Model the whole part")
         lacking = sorted({ply.material for region in stated.regions for ply in region.plies if not ply.core
                           and ply.material not in stated.fracture and ply.material.split("/")[0] not in stated.fracture
                           and ply.material.split("/")[0] not in PUBLISHED_ENERGIES})

@@ -157,7 +157,7 @@ from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
 from .part_map import _area_and_centre
 from .mesh import _shear_of, _shear_profile
-from .part_setup import FREEDOMS, HOLDS, SIMPLY_FREE, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
+from .part_setup import FREEDOMS, HOLDS, SIMPLY_FREE, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, cut_axis, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
 from .part_pressed import said_beside, said_of_cases
 from .part_rigid import held_check, held_whole, set_moves, turns_to_check
@@ -635,6 +635,9 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         # node over node (ADR-0204): the rows' grid and the overlap's copied mesh are not put together yet (`build_model`)
     if most_elements is not None and stated.elements == "solid":  # a brick per ply costs more than a shell's ply (ADR-0201)
         most_elements = max(1, most_elements // SOLID_COSTS)
+    if most_elements is not None and stated.analysis == "progressive" and stated.law == "crack band":
+        # a part cut at a symmetry plane is followed whole, its mirror image joined on (ADR-0205 amendment 10): twice the elements a cut
+        most_elements //= 2 ** len({cut_axis(s.holds, s.freedoms, s.moves_m is not None) for s in stated.supports} - {None})
     pulled = pull_element_size(part_map, stated) if element_size_mm is None and model is None and shell == "ours" else None
     if most_elements is not None:
         plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}

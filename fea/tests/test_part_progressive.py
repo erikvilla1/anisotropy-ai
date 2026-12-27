@@ -25,8 +25,8 @@ from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
 
 def softening(mapped: dict, **more) -> dict:
-    """The strip free to narrow as a whole part: its edge at y = 0 on rollers along y, in place of the symmetry plane a crack band is
-    not answered on (ADR-0205 amendment 9). Its layup is the same about its middle, so nothing turns that edge and the state is one."""
+    """The strip free to narrow as a whole part: its edge at y = 0 on rollers along y, in place of a symmetry plane, where a crack
+    band follows the part joined to its mirror image (ADR-0205 amendment 10). Its layup is the same about its middle, so nothing turns that edge and the state is one."""
     made = free_to_narrow(mapped, analysis="progressive", **more)
     made["supports"][1] = {"id": "S2", "on": made["supports"][1]["on"], "holds": "held", "freedoms": ["y"]}
     return made
@@ -160,23 +160,40 @@ def test_with_fracture_energies_the_strip_softens_its_plies_and_carries_what_the
 
 
 @pytest.mark.parametrize("pulled", [False, True])
-@pytest.mark.parametrize(("cut", "named"), [
-    ({"holds": "symmetry", "normal": "y"}, "S2 is a symmetry plane"),
-    ({"holds": "symmetry", "normal": "x"}, "S2 is a symmetry plane"),
-    ({"holds": "held", "freedoms": ["rz", "y", "rx"]}, "S2 holds its edges in y, rx and rz, as a symmetry plane does"),
-])
-def test_a_crack_band_is_not_answered_on_a_part_cut_at_a_symmetry_plane(strip, cut, named, pulled):  # noqa: F811
-    """A break along the cut would take its energy twice, once in the part and once in its mirror image (ADR-0205 amendment 9). The
-    check says so before any solve, whichever name the cut goes by, and the solve refuses it in the same words."""
+@pytest.mark.parametrize("cut", [{"holds": "symmetry", "normal": "y"}, {"holds": "held", "freedoms": ["rz", "y", "rx"]}])
+def test_a_part_cut_at_a_symmetry_plane_is_followed_whole_and_answers_for_the_part_as_drawn(strip, cut, pulled):  # noqa: F811
+    """The strip's lower edge as the middle of one twice as wide: joined to its mirror image it is in one state all over, so its
+    forces, factors and energy are the strip's on rollers along that edge. A break along a cut is `test_facet_joined`'s."""
     path, mapped = strip
-    made = pulled_by_its_end(mapped) if pulled else softening(mapped, law="crack band")
+    rollers = pulled_by_its_end(mapped) if pulled else softening(mapped, law="crack band")
+    made = copy.deepcopy(rollers)
     made["supports"][1] = {"id": "S2", "on": made["supports"][1]["on"]} | cut
-    checked = check_part_setup(mapped, made)
-    says = {p["where"]: p["says"] for p in checked["problems"]}
-    assert checked["state"] != "ready" and list(says) == ["S2"]
-    assert says["S2"].startswith(named) and "would read too strong" in says["S2"] and says["S2"].endswith("Model the whole part")
-    with pytest.raises(part_solve.PartSolveRefused, match="would read too strong"):
+    assert not check_part_setup(mapped, made)["problems"]
+    theirs, solved = (part_solve.solve(path, mapped, s, element_size_mm=10.0).answer for s in (rollers, made))
+    said, plain = solved["progressive"], theirs["progressive"]
+    for key in ("first_failure_factor", "ultimate_factor", "stopped"):
+        assert said[key] == (pytest.approx(plain[key], rel=6e-3) if isinstance(plain[key], float) else plain[key])
+    assert said["curve"][0]["largest_displacement_mm"] == pytest.approx(plain["curve"][0]["largest_displacement_mm"], rel=1e-4)
+    if pulled:
+        for key in ("start_stiffness_n_per_mm", "largest_force_n", "at_move_mm"):
+            assert said["moved"][0][key] == pytest.approx(plain["moved"][0][key], rel=6e-3)
+    assert "joined to its mirror image at S2" in said["says"] and "followed_whole" not in plain
+    assert ("if it is a grip" in said["says"]) == (cut["holds"] == "held")
+    check = next(c for c in solved["checks"] if c["name"] == "followed as a whole")
+    assert check["passed"] and check["says"] == said["followed_whole"]
+
+
+def test_a_symmetry_plane_that_does_not_cut_the_part_in_half_is_refused_by_the_solve(strip):  # noqa: F811
+    path, mapped = strip
+    made = pulled_by_its_end(mapped)
+    made["supports"][1] = {"id": "S2", "on": made["supports"][1]["on"], "holds": "symmetry", "normal": "x"}
+    with pytest.raises(part_solve.PartSolveRefused, match="S2's edges do not lie in one plane across x.*[Mm]odel the whole part"):
         part_solve.solve(path, mapped, made, element_size_mm=10.0)
+    # with no size given, a ceiling on the elements counts those of the whole that is followed
+    cut = pulled_by_its_end(mapped)
+    cut["supports"][1] = {"id": "S2", "on": cut["supports"][1]["on"], "holds": "symmetry", "normal": "y"}
+    with pytest.raises(part_solve.PartTooLarge, match="at most 100"):
+        part_solve.solve(path, mapped, cut, element_size_mm=2.0, most_elements=200)
 
 
 def test_other_answers_on_a_cut_part_stay_as_they_are(strip):  # noqa: F811

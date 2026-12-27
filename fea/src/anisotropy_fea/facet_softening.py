@@ -272,13 +272,15 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
                       forces: np.ndarray | None = None, pressure: np.ndarray | None = None, ties: Sequence[Tie] = (),
                       glued: Sequence[Glued] = (), stage: Callable[[str], None] | None = None,
                       axes: Mapping[int, np.ndarray] | None = None, fell: float = FELL,
-                      across: Sequence[Sequence[float | None]] | None = None) -> Softening:
+                      across: Sequence[Sequence[float | None]] | None = None,
+                      seen: Callable[[np.ndarray], np.ndarray] | None = None) -> Softening:
     """The loads (and the held values, a moving support's moves) raised until the part can carry no more, its plies softening by
     their fracture energies in teeth, one step at a time (see the module). `plies[s]` are section s's engine plies, bottom first,
     each with its lamina's strengths; `energies[s][k]` is ply k's material's; `axes`, the nodes held in their own
     (`facet_shell.solve_facet`); `fell`, under moves alone, the share of its largest force the curve is followed down to once fibres
     break and the cracks run at a held move; `across[s][k]`, ply k's transverse shear strength where its material states one
-    (`facet_damage.hashin_ratios`)."""
+    (`facet_damage.hashin_ratios`); `seen`, the displacement the curve's largest is read from where it is not the shell's own (a part
+    joined to its mirror image, `facet_joined.Joined.mean`)."""
     base = np.asarray(shell.section_of, dtype=int)
     ne, count = shell.element_count, max(len(stack) for stack in plies)
     for s, stack in enumerate(plies):
@@ -412,7 +414,8 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             break
         # the state just before this step's teeth, at the load that reaches them
         state = scaled(unit, factor)
-        out.curve.append((factor, float(np.linalg.norm(state.displacement[:, :3], axis=1).max()), before))
+        moves = state.displacement if seen is None else seen(state.displacement)
+        out.curve.append((factor, float(np.linalg.norm(moves[:, :3], axis=1).max()), before))
         out.reactions.append(state.reaction.copy())
         out.last = state
         if loads_moves:

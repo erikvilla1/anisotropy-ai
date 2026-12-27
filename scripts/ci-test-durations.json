@@ -115,6 +115,7 @@
   "fea/tests/test_facet_plies.py": 0.7,
   "fea/tests/test_facet_shell.py": 14.7,
   "fea/tests/test_facet_softening.py": 27.6,
+  "fea/tests/test_facet_joined.py": 10,
   "fea/tests/test_facet_steps.py": 0.5,
   "fea/tests/test_facet_ties.py": 0.5,
   "fea/tests/test_factoring.py": 0.0,

@@ -22,14 +22,15 @@ What is the file's and what is ours:
   file holds it (`shell.needs_shell`).
 
 Refused, each in a sentence: a file whose damage is to be followed under forces or pressures, a boundary turned through an
-angle, a material without energies beside one with them, a coupling whose reference node is left free in some direction, and a
-model cut at a symmetry plane, where a break along the cut would take twice its energy (ADR-0205 amendment 9).
+angle, a material without energies beside one with them, and a coupling whose reference node is left free in some direction. A
+model cut at a symmetry plane is joined to its mirror image and followed whole (`facet_joined`, ADR-0205 amendment 10).
 
 SI inside; the answer's moves in mm and forces in N, as a part's.
 """
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,13 +39,13 @@ import numpy as np
 from anisotropy_engine.lamina import Strengths
 from anisotropy_engine.laminate import Ply
 
+from .facet_joined import Cut, cut_of, merged
 from .facet_shell import FacetShell, Laminate, solve_facet
 from .facet_softening import Energies, soften_to_failure
 from .mesh import KernelError, Mesh, mesh_from_deck
 from .model import Boundary, Deck, ShellSection, all_boundaries, coupled_nodes, expanded_layers, reference_node, resolve_nodes
-from .part_damage import NOT_ENDED, crack_band_answer, pulled_check, pulled_words, pulls_of
+from .part_damage import NOT_ENDED, crack_band_answer, follow_joined, pulled_check, pulled_words, pulls_of, whole_words
 from .part_pressed import pressed
-from .part_setup import CUT_READS_HIGH
 from .shell import needs_shell
 
 OUT_OF_PLANE = (2, 3, 4)  # u_z and the turns about x and y, as the facet shell counts a node's dofs from 0
@@ -138,15 +139,18 @@ def shell_of(mesh: Mesh) -> tuple[FacetShell, np.ndarray]:
     return shell, row
 
 
-def holds_of(deck: Deck, mesh: Mesh, row: np.ndarray) -> tuple[dict[tuple[int, int], float], list[_Moved], dict[str, np.ndarray]]:
+def holds_of(deck: Deck, mesh: Mesh, row: np.ndarray, without: Container[int] = ()) -> tuple[dict[tuple[int, int], float], list[_Moved], dict[str, np.ndarray]]:
     """What the file holds and moves, as the facet shell takes it: each held (node, dof) with its value, the boundaries that move
     (each set's name and its move) and the shell nodes each of those holds. A boundary on a coupling's reference node holds the
-    coupled nodes where they follow it as a rigid body, so the reference node must be held in all six directions."""
+    coupled nodes where they follow it as a rigid body, so the reference node must be held in all six directions. The boundaries on the
+    lines `without` are left out."""
     stated: dict[Any, dict[int, float]] = {}
     moves: dict[str, np.ndarray] = {}
     members: dict[str, list[Any]] = {}
     references = {reference_node(deck, coupling): coupling for coupling in deck.couplings}
     for boundary in all_boundaries(deck):
+        if boundary.line in without:
+            continue
         keys = resolve_nodes(deck, boundary.target, boundary.line)
         for key in keys:
             for dof in range(boundary.dof_first, boundary.dof_last + 1):
@@ -192,15 +196,30 @@ def holds_of(deck: Deck, mesh: Mesh, row: np.ndarray) -> tuple[dict[tuple[int, i
     return held, moved, owned
 
 
-def cut_at(deck: Deck) -> Boundary | None:
-    """The boundary that cuts the model at a symmetry plane, or None: a set or node held still in exactly the freedoms XSYMM or YSYMM
-    holds, by that name on one line or by their numbers on several."""
+def cuts_in(deck: Deck, mesh: Mesh, row: np.ndarray, nodes: np.ndarray) -> tuple[list[Cut], set[int]]:
+    """The symmetry planes the file cuts the model at (`facet_joined.Cut`), and the lines that state them: a set or node held still in
+    exactly the freedoms XSYMM or YSYMM holds, by that name on one line or by their numbers on several."""
     held: dict[Any, dict[int, Boundary]] = {}
     for boundary in all_boundaries(deck):
         if boundary.value == 0.0:
             for key in (boundary.target, (boundary.target, boundary.line)):
                 held.setdefault(key, {}).update({dof: boundary for dof in range(boundary.dof_first, boundary.dof_last + 1)})
-    return next((by_dof[min(by_dof)] for by_dof in held.values() if set(by_dof) in SYMMETRY_DOFS), None)
+    cuts, lines = [], set()
+    for by_dof in held.values():
+        if set(by_dof) not in SYMMETRY_DOFS:
+            continue
+        first = by_dof[min(by_dof)]
+        on = row[[mesh.node(key) for key in resolve_nodes(deck, first.target, first.line)]]
+        if (on >= 0).sum() < 2:
+            continue  # one node held so is a hold, and cuts nothing
+        cut = cut_of(nodes, on[on >= 0], SYMMETRY_DOFS.index(set(by_dof)), f"line {first.line}")
+        if not isinstance(cut, Cut):
+            raise KernelError(f"line {first.line} states a symmetry plane that does not cut the model in half: {_model(cut)}. Bring in the "
+                              "whole model")
+        lines |= {boundary.line for boundary in by_dof.values()}
+        if not any(cut.names == other.names for other in cuts):
+            cuts.append(cut)
+    return merged(nodes, cuts), lines
 
 
 def _model(words: str) -> str:
@@ -226,10 +245,6 @@ def follow(deck: Deck) -> dict[str, Any]:
     if step is not None and (step.cloads or step.dloads):
         raise KernelError("the file's plies soften by their fracture energies, and it loads the model by forces or pressures: a model is "
                           "followed to failure here as a boundary moves it, so state the pull as a boundary that moves")
-    cut = cut_at(deck)
-    if cut is not None:
-        raise KernelError(f"line {cut.line}: the file cuts the model at a symmetry plane, and a breaking load by fracture energies is not "
-                          f"answered on part of a symmetric model yet: {CUT_READS_HIGH}. Bring in the whole model")
     mesh = mesh_from_deck(deck, shell=True)
     plies, energies, across, regions, used = stacks_of(deck, mesh)
     shell, row = shell_of(mesh)
@@ -237,13 +252,21 @@ def follow(deck: Deck) -> dict[str, Any]:
     if not moved:
         raise KernelError("the file's plies soften by their fracture energies, and no boundary of it moves: a model is followed to failure "
                           "here as a boundary moves it")
+    cuts, lines = cuts_in(deck, mesh, row, shell.nodes)
+    bare = holds_of(deck, mesh, row, lines)[0] if cuts else {}
     if not needs_shell(deck):  # a symmetric layup that nothing moves out of its plane stays in it: held there, as the membrane solve holds it
         for node in range(shell.node_count):
             for dof in OUT_OF_PLANE:
                 held.setdefault((node, dof), 0.0)
-    found = soften_to_failure(shell, plies, energies, held, across=across)
+                bare.setdefault((node, dof), 0.0)
+    if cuts:
+        found = follow_joined(shell, plies, energies, held, None, cuts, bare, across=across)
+    else:
+        found = soften_to_failure(shell, plies, energies, held, across=across)
     model = _Model(wall_of=np.array([regions[s].name for s in shell.section_of], dtype=object))
     said = crack_band_answer(found, model, _Stated(regions=tuple(regions)), shell, used, pulls_of(found, moved, owned), from_bottom=True)
+    if cuts:
+        said["followed_whole"] = whole_words(cuts)
     own = bool(said["ultimate_settled"])  # what one mesh can say of itself; the file's mesh alone settles nothing
     check = pulled_check(said)
     if check["factor"] is not None and said["stopped"] not in NOT_ENDED:
