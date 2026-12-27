@@ -14,11 +14,12 @@ const answerOf = (turn: { approved: { joint: JointTable; report: JointAnswer["re
 const LAP = answerOf(TALK.stated);
 
 test("an answer to the largest stress leads with it, says once where it is, and whether the adhesive stays elastic", () => {
-  const peak = LAP.report.adhesives[0].at_load!.peak_shear.value, limit = LAP.report.adhesives[0].elastic_limit_load!;
+  const peak = LAP.report.adhesives[0].at_load!.peak_shear.value, limit = LAP.report.adhesives[0].bent!.elastic_limit_load!; // this lap bends (ADR-0184 amendment 47)
   const words = cardWords(jointAnswer("peak", LAP.report, "what is the largest shear stress?"), LAP.report, true);
   assert.equal(words.lead, `The largest shear stress is ${shown(Math.abs(peak))} MPa, at both ends of the overlap`);
-  assert.equal(words.second, `The adhesive stays elastic at 300 N/mm: its elastic limit is ${shown(limit)} N/mm.`);
-  assert.deepEqual(words.rest, [], "the load is said above");
+  assert.equal(words.second, `The adhesive is past its elastic limit at 300 N/mm: the limit is ${shown(limit)} N/mm.`);
+  assert.equal(words.rest.length, 1, "the load is said above");
+  assert.match(words.rest[0], /^This is of the bond held flat\. A single lap bends as it is pulled, and with that the largest shear stress is /);
   // where one end is worked harder, that end is named
   const uneven = structuredClone(LAP.report);
   for (const s of uneven.adhesives[0].at_load!.stations) if (s.x === 0) s.shear *= 0.5;
@@ -125,7 +126,7 @@ test("a card says a line once over all its answers, and the sizes worked out of 
   const report = LAP.report, twice = cardAnswers([jointAnswer("peak", report, "what is the peak?"), jointAnswer("limit", report, "what is the margin of safety?"), jointAnswer("limit", report, "and the limit?")], report);
   const lines = twice.flatMap((a) => [...(a.second ? [a.second] : []), ...a.rest]);
   assert.equal(new Set(lines).size, lines.length);
-  assert.ok(lines.some((l) => /^The margin of safety against the elastic limit is -?[\d.]+\.$/.test(l)));
+  assert.ok(lines.some((l) => /^The margin of safety against the elastic limit is [-−]?[\d.]+\.$/.test(l)));
   assert.deepEqual(workedOut(["State the joint: 30 mm long. Worked out from your message: 2 × 15 mm = 30 mm; 3 × 1 mm = 3 mm", "no working"]), ["From your message: 2 × 15 mm = 30 mm; 3 × 1 mm = 3 mm."]);
   assert.deepEqual(workedOut(["State the joint: 30 mm long"]), []);
 });
