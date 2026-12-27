@@ -1,0 +1,1 @@
+Fixed: the warning on a breaking load by fracture energies whose break starts at one place now says that it may read high by up to 43 % on the plates checked, in place of 29 % (ADR-0205 amendment 10): a pressed plate with a small hole, where the plies split along their fibres, was found to read that much too strong. Answers kept from before say it too.
