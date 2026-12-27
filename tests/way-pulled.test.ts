@@ -161,6 +161,11 @@ test("a margin asked for is no level of the load: the page asks which factor of 
     assert.match(heading, /^Not compared at /, words); assert.match(lines.join(" "), /Which (?:factor of safety|load) do you mean by/, words);
   }
   for (const words of ["Does it hold at twice the load with a reserve of 50%?", "Does it hold at twice the load with 50% in hand?"]) assert.doesNotMatch(ask(words, "bend-settled").heading, VERDICT, words);
+  // whatever the verb, and whatever the amount is of (register VR-967)
+  for (const words of ["Can it handle twice the load with a 1.5x margin?", "Does it cope with twice the load at a 1.5x margin?", "Will it give way at twice the load with a 1.5x margin?", "Will it make it to twice the load with a 1.5x margin?", "Does it hold up at twice the load by 1.5x?", "Does it hold at twice the load with 1.5x extra?", "Does it hold at twice the load with a 1.5x ratio?",
+    "Can it take twice the load with 1.5x as strong?", "Can it handle twice the load with 1.5 times what is needed?"]) assert.match(ask(words, "bend-settled").heading, /^Not compared at /, words);
+  // "by" a length or a force is the pull itself, its number read whole
+  for (const [words, heading] of [["Does it hold if I pull it by 0.9 mm?", /^Yes, .* at 0\.9 mm$/], ["Does it hold if I pull it by 1.5 mm?", /^No, .* at 1\.5 mm$/], ["Does it hold up if I pull it by 0.9 mm?", /^Yes, .* at 0\.9 mm$/], ["Does it hold if I pull it by one millimetre?", /^Yes, .* at 1 mm, /], ["Does it hold when the end moves by 0.9 mm?", /^Yes, .* at 0\.9 mm$/], ["Can it handle twice the load?", /^No, .* at 2 × the load$/], ["Does it make it to twice the load?", /^No, .* at 2 × the load$/]] as const) assert.match(ask(words, "results").heading, heading, words);
   assert.match(ask("Does it hold at twice the load with a 1.5x safety factor?", "bend-settled").heading, /^No, .* at 2 × the load and a factor of safety of 1\.5$/);
   assert.match(ask("Does it hold if I raise the load by 50%?", "bend-settled").heading, /^Yes, .* at 1\.5 × the load$/);
   assert.match(ask("Does it hold at twice the load, and with what margin?", "bend-settled").heading, /^Yes, .* at 2 × the load$/);

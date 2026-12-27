@@ -55,6 +55,8 @@ const SCALES = any(
 /** A question of whether it holds or fails at another load is the verdict's, not a question of scaling: "does it hold at twice the load?"
  * is never answered with a Yes that the answer scales (ADR-0099 amendment 12). */
 const VERDICT = /\b(?:hold(?:s|ing)?|fail(?:s|ed|ure|ing)?|break(?:s|ing)?|crack(?:s|ed)?|surviv\w*|safe(?:ly)?|pass(?:es)?|strong\s+enough|margins?|ok(?:ay)?|good|fine|enough|adequate|acceptable|alright|all\s+right|take|carry|bear|support|handle|withstand\w*|cope\w*)\b/i;
+/** What scales, or is asked of as if it did: a verdict asked in any verb ("does it make it to twice the load?") names none of these. */
+const SCALING = /\b(?:scal\w*|proportional|linear\w*|stress\w*|strain\w*|deflect\w*|displacements?|mov\w*|sag\w*|stretch\w*|reactions?|failure\s+ind(?:ex|ices)|results?|answers?|numbers?|values?|everything|all|chang\w*|increas\w*|grow\w*|go(?:es)?\s+up|ris(?:e|es|ing)|same|happens?|mean|too|also|(?:doubl|halv|tripl)\w*\b[^]*\b(?:doubl|halv|tripl|twice|half)\w*)\b/i;
 /** A value asked for at another load ("what is the largest stress with double the load?") is not a question of scaling either, unless it asks
  * what happens or how much a value goes up (ADR-0099 amendment 22). */
 const VALUE_ASKED = /\b(?:what(?!\s+(?:happens?|if|about|would\s+happen|changes?)\b)|which|where|how\s+(?:much|big|large|high|far))\b/i;
@@ -77,7 +79,7 @@ export function levelAsked(text: string): number | null {
 export function followedAsked(text: string, question: boolean, followed = false): FollowedAsk | null {
   const named = NAMED.test(text);
   if (question) {
-    if (SCALES.test(text) && !VERDICT.test(text) && !(VALUE_ASKED.test(text) && !GROWS.test(text))) return "scales";
+    if (SCALES.test(text) && SCALING.test(text.replace(/\b(?:the\s+)?applied\s+displacement\b/gi, "the load")) && !VERDICT.test(text) && !(VALUE_ASKED.test(text) && !GROWS.test(text))) return "scales";
     if (followed && levelAsked(text) !== null) return "level";
     if (!named && !LINEAR_NAMED.test(text)) return null;
     if (ADVICE.test(text)) return named ? "advice" : null;

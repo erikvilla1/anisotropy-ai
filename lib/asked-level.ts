@@ -430,23 +430,42 @@ function moreAgain(text: string): string | null {
  * and no level of the load. Which factor of safety it comes to is not said, a margin of 0.5 or a factor of 0.5, so the page asks. */
 const MARGIN_WORD = String.raw`(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?|safety|in\s+hand|(?:to\s+)?spare|left|overload\s+capacity)`;
 const AN_AMOUNT = String.raw`(?:(?<![\w./,^-])(?:${NUMBER_SOURCE}|${WORDED_SOURCE}|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?)|one|two|three|four|five|ten)(?:\s*(?:%|per\s?cent\b|times\b|[x×](?![\w])|-?fold\b))?|\b(?:half|twice|double|triple|quadruple|two-?fold|three-?fold|a\s+(?:half|third|quarter)))`;
-const A_MARGIN = new RegExp(String.raw`${AN_AMOUNT}(?:\s+as)?(?:\s+the)?(?:[\s(-]+(?!(?:the|an?|what|which|how|is|are|does|do|will|with|at|and|or|for|by|its|that|this|if|when|to|in|on|of|from|than|plies|ply|mm|kn|n|mpa)\b)[a-z]+\)?){0,3}?[\s-]+${MARGIN_WORD}\b(?!\s+(?:side|edge|end|wall|ply|hand))|\b(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?)(?:\s+(?:of|for)\s+safety)?[\s(:=]+(?:(?:of|is|be|being|at\s+least|at\s+minimum|no\s+less\s+than|not\s+less\s+than|not\s+below|more\s+than|above|over|about|around|roughly|minimum|equal\s+to|a|an|up\s+to|that\s+is)\s+)*${AN_AMOUNT}(?!\s*(?:(?:of|the|this|that|its|applied)\s+)*${LOAD})`, "i");
+const A_MARGIN = new RegExp(String.raw`${AN_AMOUNT}(?:\s+as)?(?:\s+the)?(?:[\s(-]+(?!(?:the|an?|what|which|how|is|are|does|do|will|with|at|and|or|for|by|its|that|this|if|when|to|in|on|of|from|than|plies|ply|mm|kn|n|mpa)\b)[a-z]+\)?){0,3}?[\s-]+${MARGIN_WORD}\b(?!\s+(?:side|edge|end|wall|ply|hand))|\b(?:margins?|reserves?|factors?|allowances?|headroom|buffers?|cushions?|leeway|slack|surplus|contingency|knock-?downs?)(?:\s+(?:of|for)\s+safety)?[\s(:=]+(?:(?:of|is|be|being|at\s+least|at\s+minimum|no\s+less\s+than|not\s+less\s+than|not\s+below|more\s+than|above|over|about|around|roughly|minimum|equal\s+to|a|an|up\s+to|that\s+is)\s+)*${AN_AMOUNT}(?![.,]?\d)(?!\s*(?:(?:of|the|this|that|its|applied)\s+)*${LOAD})`, "i");
 /** "Does it hold at 2x by 1.5x?": by how much it holds, where nothing in the sentence is changed by it. */
-const BY_AMOUNT = new RegExp(String.raw`\bby\s+(?:(?:at\s+least|about|around|over|more\s+than|a\s+factor\s+of|an?)\s+)*${AN_AMOUNT}(?!\s*(?:mm|k?n)\b)`, "i");
+const BY_AMOUNT = new RegExp(String.raw`\bby\s+(?:(?:at\s+least|about|around|over|more\s+than|a\s+factor\s+of|an?)\s+)*${AN_AMOUNT}(?![.,]?\d)(?!\s*(?:an?\s+|of\s+an?\s+)?${UNIT_SOURCE}\b)`, "gi");
 const IS_CHANGED = new RegExp(String.raw`\b(?:${CHANGED}|up|down|off|go(?:es|ing)?|multipl\w+|scal(?:e|es|ed|ing)|chang\w+|boost\w*|bump\w*|exceed\w*|overload\w*|more|less|higher|lower|greater|bigger|larger|smaller|divid\w+|factored|widen\w*|thicken\w*|grow\w*|shrink\w*|push\w*|add\w*|extend\w*)\b`, "i");
-const BEARS = /\b(?:take|carry|withstand|resist|bear|stand|support|break|crack|enough|suffic\w+|ok|good|sound)\b/i;
+/** A question for a value and for nothing that holds or fails, "what is a margin of 1.5?". */
+const FOR_A_VALUE = /\b(?:what|which|how|why|explain|show|tell|mean|give\s+me|list)\b/i, YES_NO = new RegExp(String.raw`(?:^|[?.!,;:]\s*|\b(?:and|or|but|so|then|if|whether)\s+)${OPENS_IT}|\b(?:if|whether)\s+(?:it|the)\b`, "i");
+const HOLDS_UP = /\b(?:hold|stand|keep|held|stood|end)(?:s|ing)?\s+up\b/gi;
+/** What may follow an amount that is a level of the load: the load, a word that counts from it, the end, or a word that begins something else. An
+ * amount before any other word ("1.5x extra", "1.5x as strong", "a 1.5x ratio") is of that word, and is asked about. */
+const AFTER_A_LEVEL = new RegExp(String.raw`^(?:\s*(?:$|[?.!,;:()/&+–—-])|\s+(?:${LOAD}|(?:extra|additional|further)\s+(?:applied\s+)?${LOAD}|(?:load|nominal|now|again|half|twice|double|triple|one|two|three|more|less|higher|lower|greater|bigger|larger|smaller|overload\w*|above|below|over(?!head)|under|too|also|please|thanks|as\s+(?:much|high|big|large|hard|it|we|i|they|you)|first|instead|only|still|either|applied|stated|given|present|current|same|full|whole|limit|ultimate|proof|design|service|working|what\s+(?:i|we|you|it|they)|than|`
+  + String.raw`the|its|this|that|these|those|it|them|my|our|your|their|an?|of|in|on|at|by|to(?!\s+(?:go|spare)\b)|from|with|without|for|under|until|till|through|per|and|or|but|then|plus|minus|while|if|when|once|because|since|so|not|do|does|did|will|would|can|could|is|are|was|were|be|being|has|have|should|shall|may|might|hold\w*|fail\w*|break\w*|surviv\w*|safe|ok|yes|no|pl(?:y|ies)|layers?|times|[x×])\b)|\s*[x×]\s*\d|\s+\d|\s*-?(?:an?\s+)?${UNIT_SOURCE}\b)`, "i");
+/** An amount of the part itself, "half the resin", "at 50% span", "the half wing": the readers of another case and of a place have it. */
+const OF_THE_PART = /^\s*-?\s*(?:as\s+)?(?:many|few|resins?|epoxy|matrix|fib(?:er|re)s?|carbon|glass|material|laminates?|lay-?ups?|stacks?|coupons?|plates?|specimens?|parts?|panels?|strips?|samples?|models?|wings?|spars?|skins?|ribs?|webs?|caps?|cores?|foam|joints?|bonds?|bolts?|holes?|semi-?span|span\w*|chord\w*|thick\w*|wid\w*|long\w*|leng\w*|height|tall\w*|deep\w*|depth|diameter|radius|area|section|grips?|tabs?|mesh|elements?|stiff\w*|modulus|way|cycles?|of\s+(?:the\s+)?way)\b/i;
+const A_LEVEL = new RegExp(String.raw`(?<![\w./,^-])(?:(?:${NUMBER_SOURCE}|two|three|four|five|ten|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?))\s*(?:%|per\s?cent\b|times\b|[x×](?![\w]))|(?:half|twice|double|triple|quadruple)\b)`, "gi");
 function marginAsked(text: string): string | null {
-  if (!HOLDING.test(text) && !BEARS.test(text)) return null;
-  const margin = A_MARGIN.exec(text), by = BY_AMOUNT.exec(text);
+  if (FOR_A_VALUE.test(text) && !HOLDING.test(text) && !YES_NO.test(text)) return null;
+  const margin = A_MARGIN.exec(text), stated = quantitiesIn(text);
   if (margin) return margin[0].trim();
-  return by && !IS_CHANGED.test(text.slice(0, by.index).split(/[?.!;](?!\d)/).pop()!) ? by[0].trim() : null;
+  for (const by of text.matchAll(BY_AMOUNT)) {
+    const end = by.index + by[0].length;
+    if (stated.some((q) => q.at < end && q.end > by.index)) continue; // "pull it by 0.9 mm" is the load
+    if (!IS_CHANGED.test(text.slice(0, by.index).split(/[?.!;](?!\d)/).pop()!.replace(HOLDS_UP, ""))) return by[0].trim();
+  }
+  for (const amount of text.matchAll(A_LEVEL)) {
+    const after = text.slice(amount.index + amount[0].length);
+    if (!AFTER_A_LEVEL.test(after) && !OF_THE_PART.test(after) && !stated.some((q) => q.at < amount.index + amount[0].length && q.end > amount.index)) return `${amount[0]}${/^\s*(?:as\s+)?[\w-]*/.exec(after)![0]}`.trim();
+  }
+  return null;
 }
 
 export function askedLevel(question: string): AskedLevel {
   const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
   const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, stated = quantitiesIn(rest);
   // "raise the load by 5 kN" states no load: 5 kN is what is added to one (`lib/load-change.ts`)
-  const changes = stated.map((q) => changeOfLoad(unitsInFigures(rest), q.at, q.end)), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
+  const steady = unitsInFigures(rest).replace(HOLDS_UP, (words) => "-".repeat(words.length)); // the "up" of "hold up" raises no load
+  const changes = stated.map((q) => changeOfLoad(steady, q.at, q.end)), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
   const changed = i < 0 ? null : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
   const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !stated.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
   const unread = changed ?? factor.unread ?? figures.unread ?? marginAsked(factor.rest) ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found ? moreAgain(rest) ?? countedOn(question) ?? secondLoad(changesInFigures(rest), factor.safety !== null) : null);
