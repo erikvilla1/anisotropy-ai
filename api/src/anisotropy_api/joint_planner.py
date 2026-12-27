@@ -1182,12 +1182,12 @@ def symbols_only(sentence: str) -> bool:
     return not _VALUED.search(sentence) and len({found.group() for found in _SYMBOL.finditer(sentence)}) >= 3
 
 
-def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:
+def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any], alone: bool = False) -> Checked:
     """A joint's plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the
     sentence; one description at most, first, every number in it the sentence's with its unit as written, every name the sentence's
     words; then the answers, the comparisons (one value of the joint each, at values the sentence writes, or none), the joints side by side (each with the sentence's own values), and one check at most, its width and Poisson's ratios the sentence's, every one stated; at most
     `MAX_STEPS` steps. Then the description made by the engine on the joint as it stands, which refuses
-    it in its words when a value is missing or cannot be read."""
+    it in its words when a value is missing or cannot be read. `alone`: the description by itself, for a reply that answers what is asked elsewhere (ADR-0248)."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(joint_view(sentence, joint)))
     if steps is None:
         if out.question and PLY_ASKED.search(out.question):
@@ -1339,7 +1339,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
 
     parts = Parts([steps[index - 1] | {"tool": tool} for index, tool, _, _ in planned], sentence)  # a comparison worked as joints side by side is read as that
     planned.sort(key=lambda step: (step[1] != "describe", step[1] != "design"))  # described first, whatever formula was written before it, then designed: every answer is the chosen joint's
-    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, _taken(steps), parts=True, given=parts.given)  # as a coupon's (ADR-0144 amendment 31)
+    left = None if out.reasons or alone else asked_unplanned(sentence, quotes_of(steps), out.unread, _taken(steps), parts=True, given=parts.given)  # as a coupon's (ADR-0144 amendment 31)
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:

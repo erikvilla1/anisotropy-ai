@@ -438,11 +438,11 @@ def _bare(entries: list[dict[str, Any]]) -> list[str]:
     return [entry["path"] for entry in entries if entry["unit"] is None and isinstance(bolted_kind(entry["path"]), str) and bolted_kind(entry["path"]) not in ("count", "ratio", "share") and entry["value"]]
 
 
-def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], tried: str | None = None) -> Checked:
+def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], tried: str | None = None, alone: bool = False) -> Checked:
     """A plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the sentence; one
     description at most, first, every value in it the sentence's; then the answers and the comparisons; at most `MAX_STEPS` steps. Then the
     description made by the engine, which refuses it in its words. Values it leaves out do not refuse it (`worked`). `tried`: the factor of safety
-    the model stated on a try before this one, as it wrote it."""
+    the model stated on a try before this one, as it wrote it. `alone`: the description by itself, for a reply that answers what is asked elsewhere (ADR-0248)."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(bolted_view(sentence, table)))
     if steps is None:
         if out.question and not settling() and asks_a_value(out.question, sentence):
@@ -596,7 +596,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
                           change={"action": "describe", "stated": entries, "whole": whole}))
     questions = [step["question"] for step in kept if step.get("question")]
     comparing = any(step["tool"] in ("compare", "design", "improve") for step in kept) or sum(step["tool"] == "answer" for step in kept) > 1
-    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True,
+    left = None if out.reasons or alone else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True,
                                                     given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], comparing) or sets_a_factor(sentence, start, stop + 1))
     if left:
         out.reasons.append(left)

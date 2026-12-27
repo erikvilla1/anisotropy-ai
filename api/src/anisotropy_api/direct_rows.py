@@ -210,7 +210,7 @@ def _one_bolt(found: dict, rows: _Rows) -> None:
         rows.add(f"{key}_per_bolt", f"Load one bolt can carry for {check['words']}, with no factor of safety counted{half}", check["force"], force, "force", BOLT)
     if least := found["least"]:
         some = ", counting only what could be checked" if found["at_most"] else ""
-        rows.add("least_per_bolt", f"Least load one bolt can carry{some}, with no factor of safety counted{half}", least["force"], force, "force", BOLT)
+        rows.add("least_per_bolt", f"Least load one bolt can carry{some}, with tension across the holes not checked and no factor of safety counted{half}", least["force"], force, "force", BOLT)
         rows.add("least_by", f"What limits the load on one bolt{some}", least["words"], None, "failure")
 
 

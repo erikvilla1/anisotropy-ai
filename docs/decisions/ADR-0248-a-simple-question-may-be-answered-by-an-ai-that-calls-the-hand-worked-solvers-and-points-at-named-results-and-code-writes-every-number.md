@@ -26,11 +26,15 @@ Option 3. Built in steps, behind a setting that is off by default:
 - Where a factor of safety is stated, only the margin with the factor counted is on offer; else the name says that none is counted. Where a strength was not stated and could govern, the name of the failure load says that only what was stated is counted.
 - The AI's own words hold no number that the message does not.
 
-As built so far: the rows. The calls, the reply's check and the chat follow in pull requests of their own.
+- A simple step is one of a short fixed list in code (`direct_steps.py`): a number needed, an allowable, a margin, a load with its factor, a total, a share, a ratio. The AI writes no formula, and each input is a result or one number of the message with its unit.
+- A factor of safety the message states is counted in every margin, load carried and number needed that is shown, or the reply is refused. Each call is held to this by itself: a factor counted for the bolts does not stand for the bond.
+- Each thing asked has a part of the reply that quotes it. What a quote asks for (a margin, a number, a load on one bolt, an average, a unit) has to be what one of its results is. Values of the message that nothing used, and ways of failing that were not checked, are said under the answer.
+
+As built so far: the rows, the calls of the bonded and the bolted solver, the steps and the reply's check (`direct.py`), with no model in them. The laminate waits for PR 1011's fix. The AI's loop with its limits, the setting and the chat follow in pull requests of their own.
 
 ## Why (evidence)
 
-`api/tests/test_direct_rows.py`: made-up joints and laminates, each row held to a formula worked in the test. No evidence yet of how the whole route answers unseen problems.
+`api/tests/test_direct_rows.py`: made-up joints and laminates, each row held to a formula worked in the test. `api/tests/test_direct.py`: hand-written calls and replies on made-up joints, right ones and wrong ones: a factor dropped, taken twice or made up, a value the message does not write, a part left out, a number from the wrong way of failing. No evidence yet of how the whole route answers unseen problems.
 
 ## Consequences
 
