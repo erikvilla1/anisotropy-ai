@@ -61,6 +61,7 @@ _A_PLACE = re.compile(r"\b(?:at|on|from|since|station|frame|bay|zone|rib|item|se
 _IT_TAKES = re.compile(r"[\s,:]*(?:(?:it|they|is|are|takes?|holds?|has|reach(?:es)?|(?:breaks?|fails?)\s+at)\s*)*", re.I)
 _CELLS = re.compile(r"\||\t| {2,}|;|^\s*,\s*$")
 _CELL = re.compile(r"[^\s|;,](?:(?! {2})[^\n\t|;,])*")
+_UNENDED_LINE = re.compile(r"(?:\b(?:to|of|is|and|at|in|with)|[=,(])\s*$", re.I)  # "a slope of 26 to", with "1." on the next line
 _ITEM = re.compile(r"^[ \t]*(\(?\d{1,2}[.)])(?=[ \t])", re.M)
 _RATIO = re.compile(r"0?\.\d+")
 _ONE_PLATE = re.compile(rf"\b(?:first|left(?:[\s-]hand)?|upper|top|thinner|original|existing|old)\s+(?:{_PLATE}|{_LAMINATE})\b|\b(?:{_PLATE}|{_LAMINATE})\s+(?:A|1|one)\b|\bone\s+(?:is|has|of\s+(?:them|the))\b", re.I)
@@ -175,37 +176,14 @@ class _Reader:
             self.text = f"{self.text[:a]}{'-'.ljust(b - a)}{self.text[b:]}"
         self.spans = sorted({*((p.start, p.stop) for p in read.places if not any(a <= p.start < b for a, b in items)), *layups})
         self.values = [one for one in self.spans if self.unit(one) or not _A_PLACE.search(self.text[self.text.rfind("\n", 0, one[0]) + 1:one[1]])]
-        self.broken = self.broken_for_width()
         self.parts = [line for m in _PARTS.finditer(self.text) for line in self.lines(m.start(), m.end())]
-
-    def broken_for_width(self) -> set[int]:
-        """The line ends of paragraphs that are one text broken for width: every line as full as the next one's first word lets it be, none that starts as a new item does, and one at least
-        broken in the middle of a phrase."""
-        out: set[int] = set()
-        for m in re.finditer(r"(?:[^\n]*\S[^\n]*(?:\n|$))+", self.text):
-            lines = m[0].rstrip("\n").split("\n")
-            if len(lines) < 2 or (width := max(map(len, lines[:-1]))) < 20:
-                continue
-            at, ends, phrase = m.start(), [], False
-            for one, after in zip(lines, lines[1:]):
-                at += len(one) + 1
-                ends.append(at)
-                first = after.split()[0]
-                ended = re.search(r"[.?!:;]\s*$", one) is not None
-                if len(one) + 1 + len(first) <= width or _BULLET.match(after) or after[0] == " " or first[0].isupper() and not ended and not _IN_A_PHRASE.match(first):
-                    break
-                tail = one[max([0, *(s[1] - at + len(one) + 1 for s in self.spans if at - len(one) - 1 <= s[0] and s[1] < at)]):]
-                phrase = phrase or not ended and (any(s[0] < at < s[1] for s in self.spans) or re.search(r"\w", tail) is not None or _GOES_ON.match(after) is not None)
-            else:
-                out |= set(ends) if phrase else set()
-        return out
 
     def lines(self, start: int, stop: int) -> list[tuple[int, int]]:
         """A sentence cut at the end of every line that has a number: such a line stands alone. A line with none is the heading of what follows it, and stays with it."""
         out, begun, counted = [], start, False
         for m in re.finditer(r"[^\n]*(?:\n|$)", self.text[start:stop]):
             a, b = start + m.start(), start + m.end()
-            if counted and self.text[a:b].strip() and (_BULLET.match(self.text, a, b) and a not in self.broken and not any(s[0] < a < s[1] for s in self.spans) or not self.goes_on(begun, a, b)):
+            if counted and self.text[a:b].strip() and (_BULLET.match(self.text, a, b) and not any(s[0] < a < s[1] for s in self.spans) or not self.goes_on(begun, a, b)):
                 out, begun, counted = [*out, (begun, a)], a, False
             counted = counted or any(a <= s[0] < b for s in self.spans) or self.a_value(a, b)
         return [cut for one in [*out, (begun, stop)] for cut in self.dashed(*one)]
@@ -220,7 +198,7 @@ class _Reader:
     def goes_on(self, begun: int, a: int, b: int) -> bool:
         """Whether a line without a bullet is the rest of the sentence above it, broken for width: "54 GPa and" before it, or it opens with "thick" or, where the sentence did not open so, with
         "skin,". Never a line that heads the ones after it, nor one that opens with a side's name after a bullet, with a capital or where it is a name alone and had room on the line above."""
-        if a in self.broken or any(s[0] < a < s[1] for s in self.spans):  # inside a value: "700\nMPa"
+        if any(s[0] < a < s[1] for s in self.spans):  # inside a value: "700\nMPa"
             return True
         if not self.a_value(a, b) and (re.search(r":\W*$", self.text[a:b]) or _BULLET.match(self.text, b)) or not self.text[self.text.rfind("\n", 0, a - 1) + 1:a].strip():
             return False
@@ -645,6 +623,7 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
     """Why a plan is not to be worked yet, and the question that settles it, for the engineer: a value is not where the sentence puts it (`_against_the_words`), or two values could stand in
     each other's place and the sentence does not settle which is which. No reading is a question, and never silence. `stated`: the description's values; `compared`: a comparison's;
     `table`: the scarf before the plan."""
+    sentence = _unbroken(sentence, [(p.start, p.stop) for p in _read_with_lists(sentence, stated, {}).places])
     told = {id(entry): _confirmed(sentence, entry) for entry in stated}
     if any(said is False for said in told.values()):
         otherwise = ", ".join(_value(entry) for entry in stated if told[id(entry)] is False)
@@ -679,6 +658,29 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
     else:
         question = _all_of(sentence, stated, pairs, unsettled)
     return f"the sentence does not settle which is which of {', '.join(map(_value, entries))}, and exchanged they make another scarf", question
+
+
+def _unbroken(text: str, spans: list[tuple[int, int]]) -> str:
+    """A message with the line ends of each paragraph that is one text broken for width as spaces: every line as full as the next one's first word lets it be, none that starts as a new item does, and one at least
+    broken in the middle of a phrase."""
+    out: set[int] = set()
+    for m in re.finditer(r"(?:[^\n]*\S[^\n]*(?:\n|$))+", text):
+        lines = m[0].rstrip("\n").split("\n")
+        if len(lines) < 2 or (width := max(map(len, lines[:-1]))) < 20:
+            continue
+        at, ends, phrase = m.start(), [], False
+        for one, after in zip(lines, lines[1:]):
+            at += len(one) + 1
+            ends.append(at)
+            first = after.split()[0]
+            ended = re.search(r"[.?!:;]\s*$", one) is not None
+            if len(one) + 1 + len(first) <= width or _BULLET.match(after) and not (after[0].isdigit() and _UNENDED_LINE.search(one)) or after[0] == " " or first[0].isupper() and not ended and not _IN_A_PHRASE.match(first):
+                break
+            tail = one[max([0, *(s[1] - at + len(one) + 1 for s in spans if at - len(one) - 1 <= s[0] and s[1] < at)]):]
+            phrase = phrase or not ended and (any(s[0] < at < s[1] for s in spans) or re.search(r"\w", tail) is not None or _GOES_ON.match(after) is not None)
+        else:
+            out |= set(ends) if phrase else set()
+    return "".join(" " if n + 1 in out else c for n, c in enumerate(text))
 
 
 def _all_of(sentence: str, stated: list[dict[str, Any]], pairs: list[tuple[dict[str, Any], dict[str, Any]]], those: list[tuple[dict[str, Any], dict[str, Any]]]) -> str:

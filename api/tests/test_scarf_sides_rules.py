@@ -206,9 +206,10 @@ def test_two_values_the_wrong_way_round_are_asked_back_line_by_line_too(n, layou
 
 
 @pytest.mark.parametrize("kind", ["full", "full_wrong"])
-@pytest.mark.parametrize("width", [28, 60])
-def test_a_message_broken_for_width_reads_as_it_did_on_one_line(kind, width):
-    for message, values, *_ in CASES[kind][width == 60::4]:
+@pytest.mark.parametrize("width", [28, 46, 60, 78])
+def test_a_message_broken_for_width_reads_as_it_did_on_one_line(monkeypatch, kind, width):
+    monkeypatch.setattr(sp, "scarf_report", lambda *_: None)
+    for message, values, *_ in CASES[kind]:
         if "\n" in message:
             continue
         values = list(map(tuple, values))
