@@ -44,14 +44,19 @@ def test_a_factor_in_the_question_is_the_joints_too(question):
 @pytest.mark.parametrize("words", [
     " with a safety factor of 1.5 and an impact factor of 1.3", " with a safety factor of 1.5 and 1.2 for vibration", " with a safety factor of 1.5 and a 20 % overload", " with a safety factor of 1.5 on yield and 2 on ultimate",
     ". Keep the utilisation under 0.7", ". Use no more than two thirds of its strength", ". We want 2 on it", ". It must hold double", ". It must hold twice the joint's load", ". It must hold double the bond load", ". Derate it by 40 %", " with 60 % in hand", ". It has to survive x1.5", ". Keep our standard safety factor",
-    ". It sees 5 g", ". It loses fifty percent when hot", ". A scatter factor of 3 is usual here", ". The knockdown is 1.2"])
+    ". It sees 5 g", ". It loses fifty percent when hot", ". A scatter factor of 3 is usual here", ". The knockdown is 1.2",
+    ". It must hold 1.5 design loads", ". It must hold 2 ultimate loads", ". It must hold 1.5 limit loads", ". It must hold 1.5 joint loads", ". It must hold 2 joint loads", ". It must hold 1.5 its design values",
+    ". It must hold 2 its design values", " (design case 1.5)", ". It is made in 1 step and 1.5 on the load", ". It is made in 1 step and 2 on the load", ". It must hold 2 loads", ". It must hold 1.5 adhesive strengths",
+    ". It must hold 2 design loads without joint failure", ". It must hold one and a half design loads", ". It must hold 1.5 design-loads", ". Size it for 2 limit loads", ". It must reach 1.5 strengths"])
 def test_what_may_be_a_factor_and_is_not_counted_is_said(words):
     stated = [said(SF, "1.5")] if "safety factor of 1.5" in words else []
     assert reasons(planned(LOADED.format(words), lap(LOAD, *stated), asks="limit")) == [NO_FACTOR]
 
 
 @pytest.mark.parametrize("words", [
-    ". Poisson's ratio is 0.33 for the plates and 0.38 for the paste", ". The two plates are clean", ". Answer in 3 significant figures", ". It is the 2nd joint of 4 joints", ". Both of the 2 faces are primed", ". nu12 = 0.3", ". It is bonded over one quarter of its width"])
+    ". Poisson's ratio is 0.33 for the plates and 0.38 for the paste", ". The two plates are clean", ". Answer in 3 significant figures", ". It is the 2nd joint of 4 joints", ". Both of the 2 faces are primed", ". nu12 = 0.3", ". It is bonded over one quarter of its width",
+    ". See figure 1.5", ". This is problem 2.4 of the set", ". There are 2 load cases", ". The 2 strengths are typical values", ". These are 3 measured values", ". The film is in 2 layers", ". The plates run on for 4.5 overlap lengths", ". It is step 1 of 3",
+    ". The 2 plate lengths are equal", ". The two failure loads are asked for later", ". The 2 aluminium plates are primed"])
 def test_a_number_that_counts_or_names_is_no_factor(words):
     assert NO_FACTOR not in reasons(planned(LOADED.format(words), lap(LOAD), asks="limit"))
 

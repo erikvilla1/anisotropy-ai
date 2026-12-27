@@ -922,7 +922,7 @@ export function factorHeadline(report: JointReport): string | null {
   if (!safety || stated === undefined) return null;
   const alone = (a: JointAdhesiveAnswer, key: (typeof HELD_FIRST)[number]) => (key === "breaks" ? a.breaks?.reserve : key === "failure" ? a.failure_reserve : a.reserve)?.factor ?? 1;
   const rows = report.adhesives.flatMap((a, i) => heldKeys(a).filter((key) => a.safety![key]!.kept === false).map((key) => ({ a, i, key })));
-  const worst = HELD_FIRST.flatMap((key) => rows.filter((r) => r.key === key))[0];
+  const held = (r: (typeof rows)[number]) => Math.abs(r.a.safety![r.key]!.allows), worst = HELD_FIRST.flatMap((key) => rows.filter((r) => r.key === key).sort((x, y) => held(x) - held(y)))[0]; // the lowest of the adhesives
   if (!worst || alone(worst.a, worst.key) < 1 || report.adhesives.some((a) => typeof a.past_failure === "number")) return null;
   return `It does not keep the factor of safety of ${shown(safety.factor)} at ${loadSaid(report, stated, shearStated(report))}${report.adhesives.length > 1 ? ` with ${adhesiveName(worst.a, worst.i)}` : ""}: ${heldBy(worst.key, worst.a)} allows ${loadSaid(report, worst.a.safety![worst.key]!.allows, worst.a.safety![worst.key]!.allows_shear)}`;
 }

@@ -155,9 +155,12 @@ export function jointPositions(text: string): JointPlace[] {
 
 const unitOf = (written: string | undefined): string | undefined => written === undefined ? undefined : /^inch/i.test(written) ? "in" : written.toLowerCase();
 
+/** A size the bond is given, never a place along it: "with an overlap at 15, 25 and 60 mm" and not "in the overlap at 15 mm". */
+const SIZE_AT = /\b((?:with|for|of)\s+(?:(?:an?|the|its|their)\s+)?(?:overlaps?|laps?|bonds?|bond\s+lengths?)|\ban\s+overlap|\boverlaps)\s+at\s+(?=\d)/gi;
 /** A place along the joint named in words (amendment 4), as the engine takes it: a step and how far along it, or a distance from the
  * joint's start with the unit written beside it (none: the table's own). `steps` is the joint's number of steps, for its far end. */
 export function jointPlace(text: string, steps: number): JointPlace | undefined {
+  text = text.replace(SIZE_AT, "$1 of ");
   const named = STEP_PLACE.exec(text);
   if (named) return stepPlace(named, steps);
   const end = JOINT_END.exec(text);
@@ -180,6 +183,7 @@ const MEASURED = /^\s*(?:from|along|measured|in\s+from)\b/i;
  * axis), and steps' named places ("midway down the last step"). One place when it names one. `loose` takes bare numbers after "at" as
  * distances too. */
 export function jointPlaces(text: string, steps: number, loose = false): JointPlace[] {
+  text = text.replace(SIZE_AT, "$1 of ");
   const found: { index: number; place: JointPlace }[] = [];
   const listed = jointPositions(text);
   if (listed.length) found.push(...listed.map((place, k) => ({ index: (text.search(POSITION_LIST_ONE) + 1 || 1) - 1 + k * 1e-3, place })));
@@ -863,9 +867,12 @@ export function withFactorSaid(given: JointSaid, report: JointReport | null, que
   const isLoad = said.heading.includes(force(report)), verdict = YES_NO.test(question.trim()) && loadAsked(question, turnedTo).load !== undefined;
   const lines = !loads || !safety ? [...said.lines, ...told] : [...told, ...said.lines];
   if (safety && verdict && !level.quantities.length && level.of === null && (level.words === null || level.times === safety.factor && level.safety === safety.factor)) {
-    const lead = /^(?:No|Yes|Every|What|Nothing|It does not)\b|\bbefore\b/.test(said.heading) ? null : factorHeadline(turnedTo); // asked yes or no of the load stated, and the answer had none to give
+    const lead = /^(?:No|Yes|Every(?! adhesive stays elastic at [^:]+: the lowest)|What|Nothing|It does not)\b|\bbefore\b/.test(said.heading) ? null : factorHeadline(turnedTo); // asked yes or no of the load stated, and the answer had none to give
     if (lead) return { ...said, heading: lead, lines: [...told, `${said.heading}.`, ...said.lines] };
   }
+  // "stays elastic" of the load stated never leads where that load does not keep the factor, whatever load or word the question names
+  const missed = safety && /^(?:Every|The) adhesive stays elastic at [^:]+: /.test(said.heading) ? factorHeadline(turnedTo) : null;
+  if (missed) return { ...said, heading: missed, lines: [...told, `${said.heading}.`, ...said.lines] };
   // with no factor the line that says so stands last: right under a load is what that load rests on (amendments 45 and 47)
   if (!safety || verdict || !loads) return { ...said, lines };
   if (said.asks === undefined || said.asks === "whole") { const lead = factorHeadline(report); return lead ? { ...said, heading: lead, lines: [...told, `${said.heading}.`, ...said.lines] } : { ...said, lines }; }

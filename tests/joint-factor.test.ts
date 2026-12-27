@@ -104,6 +104,12 @@ test("other joints: double laps, both loads, a temperature change, two adhesives
   assert.deepEqual(safetyLines(others["two adhesives"]), ["film: with the factor of safety of 1.5 it allows 419.2 N/mm by its elastic limit (margin of safety 0.048).",
     "paste: with the factor of safety of 1.5 it allows 383 N/mm by its elastic limit, so 400 N/mm does not keep it (margin of safety −0.0424)."]);
   assert.equal(jointLead(others["two adhesives"]), "It does not keep the factor of safety of 1.5 at 400 N/mm with paste: its elastic limit allows 383 N/mm");
+  // both stay elastic at 320 and neither keeps 2: the weaker is named, and no question of the whole joint is led by "stays elastic"
+  const missed = "It does not keep the factor of safety of 2 at 320 N/mm with paste: its elastic limit allows 287.3 N/mm";
+  assert.equal(jointLead(others["two adhesives, neither"]), missed);
+  for (const [asks, question] of [["whole", "Is the joint safe?"], ["whole", "Will the bond hold?"], ["whole", "How does the bond do?"], ["whole", "Is the joint safe at 320 N/mm?"]] as [JointQuestion, string][])
+    assert.equal(lead("two adhesives, neither", asks, question).heading, missed, question);
+  for (const question of ["Is the joint safe?", "Will the bond hold?"]) assert.doesNotMatch(lead("two adhesives, neither", "limit", question).heading, /^(?:Yes|What is checked holds|Every adhesive)/, question);
   assert.deepEqual(safetyLines(others["no strength"]), ["With the factor of safety of 1.5 no load is given: there is none here to hold against it."]);
   for (const asks of ["limit", "whole"] as const) assert.doesNotMatch(words(lead("no strength", asks, "Will the bond hold?")).join(" "), /What is checked holds|keeps it/);
 });
@@ -134,12 +140,23 @@ test("comparisons, joints side by side and a bond laid out say it too", () => {
   assert.ok(unsettled.second!.startsWith("Part of what you wrote") && ![unsettled.lead, ...unsettled.rest].some((line) => /stays? elastic/.test(line)));
   type Design = Parameters<typeof bondDesignView>[0];
   const free = bondDesignView(beside.designed as Design), carries = bondDesignView(beside["designed to carry"] as Design), line = (view: typeof free) => [view.second ?? "", ...view.rest].join(" ");
-  assert.match(line(free), /With the factor of safety of 1\.5 it allows 133\.6 N\/mm\./); // no load is asked of the bond, and the joint holds a factor
+  assert.match(line(free), /With the factor of safety of 1\.5 it allows 133\.6 N\/mm\./);
+  // the joint's own load, where none is asked of the bond, is held against it: 300 N/mm is carried held flat (311.6) and not with the bending (200.4)
+  assert.match(free.second!, /with that the adhesive reaches its strength at 200\.4 N\/mm.*That is below the 300 N\/mm needed, the 200 N\/mm stated with the factor of safety of 1\.5: the length is chosen with the bond held flat\./);
+  assert.match(line(free), /That is above the 300 N\/mm needed, the 200 N\/mm stated with the factor of safety of 1\.5, with the bond held flat\./);
+  assert.doesNotMatch(line(bondDesignView(beside.designed as Design, undefined, "factor")), /That is above/);
+  assert.match(line(bondDesignView(beside["designed, too much"] as Design)), /That is below the 600 N\/mm needed, the 400 N\/mm stated with the factor of safety of 1\.5: nothing tried carries it\./);
+  const plain = line(bondDesignView(beside["designed, no factor"] as Design)); // 200.4 bent and 200 stated
+  assert.match(plain, /That is above the 200 N\/mm stated, with the bond held flat, with no factor of safety applied\./);
+  assert.doesNotMatch(plain, /That is below/);
+  const unloaded = line(bondDesignView(beside["designed, no load"] as Design));
+  assert.match(unloaded, /it allows 133\.6 N\/mm\./);
+  assert.doesNotMatch(unloaded, /That is (?:above|below)/);
   assert.doesNotMatch(line(free), /No factor of safety/);
   assert.match(line(carries), /That is below the 180 N\/mm needed, the 120 N\/mm asked for with the factor of safety of 1\.5: the length is chosen with the bond held flat\./);
   assert.match(line(carries), /it allows 115\.5 N\/mm\./);
   assert.doesNotMatch(line(bondDesignView(beside["designed to carry"] as Design, undefined, "factor")), /That is above/);
-  assert.match(line(bondDesignView({ ...(beside.designed as Design), factor: undefined })), /No factor of safety is applied\./);
+  assert.match(line(bondDesignView({ ...(beside["designed, no load"] as Design), factor: undefined })), /No factor of safety is applied\./);
 });
 
 test("the factor is taken off with the tree's own box, and what was not counted stays open until it is settled", () => {

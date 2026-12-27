@@ -607,9 +607,17 @@ def _ends(steps: Any) -> list[float]:
 # ---- what may be a factor of safety (amendment 50): `bolted_words.left_over`, told what a bonded joint counts
 
 _COUNTS = r"(?:steps?|pl(?:y|ies)|layers?|adhesives?|glues?|adherends?|plates?|sheets?|skins?|straps?|laminates?|doublers?|patch(?:es)?|panels?|bars?|metals?|members?|faces?|surfaces?|sides?|halves|laps?|overlaps?|joints?" \
-          r"|bonds?|bondlines?|specimens?|coupons?|materials?|places?|points?|positions?|stations?|ends?|tips?|parts?|pieces|cases?|options?|choices|designs?|values?|thicknesses|lengths|loads|stresses|strengths|questions?|decimals?|significant|digits|figures|dimensions?|times\s+(?:the|as)\s+(?:stiff|thick|long|wide))"
-_COUNTED = re.compile(rf"^[\s-]+(?:(?!(?:on|for|in|to|at|of|with|the|and|times|x|over|against|by|per|as|safety|factors?|margin)\b)(?:[\d.]+[\s-]?(?:mm|cm|m|in(?:ch)?)(?:\s+(?:thick|wide|long|deep))?,?|[\w./%-]*[\w%])\s+){{0,4}}{_COUNTS}\b", re.I)
-_LABELLED = re.compile(r"\b(?:steps?|pl(?:y|ies)|adhesives?|glues?|adherends?|plates?|cases?|options?|joints?|points?|stations?|parts?|figures?|tables?|questions?|problems?|equations?|types?|modes?)\s*(?:no\.?\s*|#\s*)?(?:\d+\s*(?:,|and|or|to|-|–)\s*)*$", re.I)
+          r"|bonds?|bondlines?|specimens?|coupons?|materials?|places?|points?|positions?|stations?|ends?|tips?|parts?|pieces|cases?|options?|choices|designs?|thicknesses|lengths|questions?|decimals?|significant|digits|figures|dimensions?|times\s+(?:the|as)\s+(?:stiff|thick|long|wide))"
+_FORCES = r"(?:loads|stresses|strengths|limits|forces|allowables|values)"  # so many of them are a multiple ("2 design loads"), but where they are told apart ("at 3 loads")
+_COUNTED = re.compile(rf"^[\s-]+(?:(?!(?:on|for|in|to|at|of|with|the|and|times|x|over|against|by|per|as|its|their|our|my|your|that|this|{_FORCES}|safety|factors?|margin)\b)(?:[\d.]+[\s-]?(?:mm|cm|m|in(?:ch)?)(?:\s+(?:thick|wide|long|deep))?,?|[\w./%-]*[\w%])\s+){{0,4}}{_COUNTS}\b(?!\s+(?:loads?|stress|strength|limit|force|allowable|value|{_FORCES})\b)", re.I)
+_LABELLED = re.compile(r"\b(?:steps?|pl(?:y|ies)|adhesives?|glues?|adherends?|plates?|cases?|options?|joints?|points?|stations?|parts?|figures?|tables?|questions?|problems?|equations?|types?|modes?)\s*(?:no\.?\s*|#\s*)?(?:\d+\s*(?:,|and|or|of|to|-|–)\s*)*$", re.I)
+_TOLD_APART = re.compile(rf"^[\s-]+(?:(?:different|separate|given|stated|other|more|new|such|load|strength|material|known|measured)\s+)?{_FORCES}\b", re.I)
+_THE_SEVERAL = re.compile(r"\b(?:the|these|those|both|all)\s+$", re.I)  # "the ratio of the two failure loads"
+_SEVERAL = re.compile(rf"^[\s-]+(?:[a-z-]+\s+){{0,2}}?{_FORCES}\b", re.I)
+_HELD = re.compile(r"\b(?:hold|carry|carries|take|withstand|stand|reach|survive|resist|bear|support|sustain|see|least|times|at\s+least|up\s+to|for|to)s?\s+$", re.I)
+_PART_SIZES = re.compile(r"^[\s-]+(?:[\w-]+\s+){0,2}?(?:thicknesses|lengths|widths|times\s+(?:the|as)\s+(?:stiff|thick|long|wide))\b", re.I)  # what may be counted in halves
+_NUMBERED = re.compile(r"\b(?:figures?|tables?|questions?|problems?|equations?)\s*(?:no\.?\s*|#\s*)?$", re.I)
+_ON_THE_LOAD = re.compile(r"^\s*(?:times|x|×|on|against|over)\s+(?:(?:the|its|that|this|our|yield|ultimate|design|limit)\s+){0,2}(?:loads?|strengths?|yield|ultimate|limit|failure|it|that|top)\b", re.I)
 _SYMBOL = re.compile(r"\b(?:E|G|nu|v|F|t|L|l|h|eta|tau|sigma|alpha|gamma|lambda|T|D)_?\d{1,2}[tcuyk]?\b|[νητσαγλ]_?\d{1,2}\b|\b10\s?(?:\^|\*\*)\s?[({]?\s?[-+−]?\s?\d+|\b10[⁻⁺]?[⁰¹²³⁴-⁹]+|(?<=[\d.])\s?[eE][-+]?\d+\b|(?<=[a-z])\s?\^\s?[-−]?\d")
 _RATIO = re.compile(r"(?:\bpoisson|\bnu\w{0,3}\b|ν|\bv\d\d\b|\bstrains?\b)(?:[^\d.;?!]|\.(?!\d)|0?\.\d+(?!\s?(?:%|[kMG]?Pa|[mk]?si|mm|in\b|k?N)))*$", re.I)
 _IN_A_LIST = re.compile(rf"\d\s+{_COUNTS}\s*(?:,\s*)?(?:(?:and|or|then|to|and\s+then)\s+)?$", re.I)
@@ -617,6 +625,16 @@ _MARGIN_SAID = re.compile(r"\b(?:margins?|reserves?|safety|factors?)\b", re.I)
 _OF_A_SIZE = re.compile(r"^[\s-]*(?:of\s+)?(?:(?:the|its|their|each|every|that)\s+)?(?:\w+\s+)?(?:lengths?|thickness(?:es)?|overlaps?|laps?|widths?|joints?|bond(?:line|length)?s?|steps?|way|strains?|plastic|pl(?:y|ies)|as\s+(?:thick|long|wide|stiff))\b(?!['’]|\s+(?:loads?|strengths?|limits?|force|capacity|carries|takes|has|must))", re.I)
 _OF_THE_LOAD = re.compile(r"^\s*(?:times|x|×)?\s*(?:(?:the|that|this|its|my|our|as\s+much)\s+)?(?:(?:stated|applied|given|design|elastic|limit|same)\s+){0,2}(?:loads?|limits?|force|pull|much)\b", re.I)
 _COUNT_KEYS = ("count", "divisions", "plies", "plies_per_step", "load_in_plies", "load_out_plies")
+
+
+def _counts_parts(p: Written, sentence: str) -> bool:
+    """Whether the words beside a bare number make it a count of parts, a label or one of a list. Only a whole number counts parts: one and a half is no number of loads,
+    strengths or steps. So many design loads are a multiple of the load, and no count of it (amendment 50)."""
+    head, tail = sentence[:p.start], sentence[p.stop:]
+    if abs(p.bare - round(p.bare)) > 1e-9:
+        return bool(_PART_SIZES.match(tail) or _NUMBERED.search(head))
+    return bool(_COUNTED.match(tail) or _TOLD_APART.match(tail) and not _HELD.search(head) or _THE_SEVERAL.search(head) and _SEVERAL.match(tail) or _LABELLED.search(head) or _IN_A_LIST.search(head) and not _ON_THE_LOAD.match(tail)
+                or re.match(r"(?:st|nd|rd|th|[a-wyz])\b", tail))
 
 
 def _of_bonds(sentence: str, questions: Iterable[str], factor: float | None) -> words.Counting:
@@ -634,8 +652,7 @@ def _of_bonds(sentence: str, questions: Iterable[str], factor: float | None) -> 
             return factor is not None and factor > 1 and any(_alike(f, factor) for f in words._as_factors(p, sentence))
         head, tail = sentence[:p.start], sentence[p.stop:]
         if any(a <= p.start < b for a, b in symbols) or p.quantity == "" and (
-                _COUNTED.match(tail) or _LABELLED.search(head) or _IN_A_LIST.search(head) or re.match(r"(?:st|nd|rd|th|[a-wyz])\b", tail)
-                or p.bare == 1 and re.search(r"=\s*$", head) and not _MARGIN_SAID.search(_clause(sentence, p).text)):
+                _counts_parts(p, sentence) or p.bare == 1 and re.search(r"=\s*$", head) and not _MARGIN_SAID.search(_clause(sentence, p).text)):
             return True
         clause = _clause(sentence, p)
         return any(a <= p.start < b for a, b in asked) and bool(_OF_THE_LOAD.match(tail)) and not words._MENTION.search(clause.text)

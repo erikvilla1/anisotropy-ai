@@ -44,6 +44,8 @@ OTHERS = {"double": DOUBLE, "double at 2": DOUBLE | {"safety": {"factor": 2.0}},
           "colder": DOUBLE | {"adherends": {"load_in": {"modulus": 70000.0, "thermal_expansion": 23e-6}, "load_out": {"modulus": 70000.0, "thermal_expansion": 12e-6}}, "temperature": {"change": -50.0}},
           "colder, no load": {k: v for k, v in DOUBLE.items() if k != "applied"} | {"adherends": {"load_in": {"modulus": 70000.0, "thermal_expansion": 23e-6}, "load_out": {"modulus": 70000.0, "thermal_expansion": 12e-6}}, "temperature": {"change": -50.0}},
           "two adhesives": DOUBLE | {"adhesives": [{"name": "film", **STATED["adhesives"][0]}, {"name": "paste", "shear_modulus": 400.0, "thickness": 0.2, "shear_strength": 25.0}]},
+          # both stay elastic at the load, neither keeps the factor, and the first named is not the weaker
+          "two adhesives, neither": DOUBLE | {"applied": {"load": 320.0}, "safety": {"factor": 2.0}, "adhesives": [{"name": "film", **STATED["adhesives"][0]}, {"name": "paste", "shear_modulus": 400.0, "thickness": 0.2, "shear_strength": 25.0}]},
           "at a strain": DOUBLE | {"adhesives": [STATED["adhesives"][0] | {"plastic_strain": 0.1, "design_share": 0.5}]}, "a hair past": DOUBLE | {"applied": {"load": 419.2164}},
           "no strength": DOUBLE | {"adhesives": [{"shear_modulus": 900.0, "thickness": 0.2}]}}
 
@@ -53,7 +55,11 @@ def beside():
     lengths, factor = [{"value": v, "unit": "mm"} for v in (15, 25, 60)], [{"path": "safety.factor", "value": 2, "unit": None}]
     given = [e for e in VALUES if not e["path"].startswith("applied") and e["path"] != "steps.1.length"] + [said("applied.load", 200, "N/mm"), said("safety.factor", 1.5), *(said(f"adherends.{side}.tension_strength", 300, "MPa") for side in ("load_in", "load_out"))]
     stated = [{"path": "units", "value": "mm-MPa", "unit": None}, *({**e, "value": float(e["value"]), "unit": e["unit"] or None} for e in given)]
-    return {"compared": compare_joint(STATED, "steps.all.length", lengths), "compared double": compare_joint(DOUBLE, "steps.all.length", lengths), "compared with none": compare_joint({k: v for k, v in DOUBLE.items() if k != "safety"}, "steps.all.length", lengths),
+    laid = lambda entries, **more: {k: v for k, v in design_joint(None, entries, **more).items() if k not in ("stated", "table", "report")}  # noqa: E731
+    bare = [e for e in stated if e["path"] != "applied.load"]
+    return {"designed, no load": laid(bare) | {"factor": 1.5}, "designed, no factor": laid([e for e in stated if e["path"] != "safety.factor"]),
+            "designed, too much": laid([*bare, {"path": "applied.load", "value": 400.0, "unit": "N/mm"}]) | {"factor": 1.5},
+            "compared": compare_joint(STATED, "steps.all.length", lengths), "compared double": compare_joint(DOUBLE, "steps.all.length", lengths), "compared with none": compare_joint({k: v for k, v in DOUBLE.items() if k != "safety"}, "steps.all.length", lengths),
             "cases": joint_cases(STATED, [{"name": None, "stated": []}, {"name": "thicker film", "stated": [{"path": "adhesives.1.thickness", "value": 0.4, "unit": "mm"}]}]),
             "cases, own factors": joint_cases(DOUBLE, [{"name": None, "stated": []}, {"name": "at 2", "stated": factor}]),
             "designed": {k: v for k, v in design_joint(None, stated).items() if k not in ("stated", "table", "report")} | {"factor": 1.5}, "designed to carry": {k: v for k, v in design_joint(None, stated, limits=[{"path": "design.load", "value": 120.0, "unit": "N/mm"}]).items() if k not in ("stated", "table", "report")}}
@@ -109,4 +115,5 @@ def test_a_bond_laid_out_keeps_the_factor_also_where_no_load_is_asked_of_it():
     plan = check_joint_plan({"steps": [step("describe", "Two aluminium straps", stated=stated, whole=True), step("design", question, question=question)], "question": None, "unread": []}, ask, {})
     assert plan.ok and not plan.unread, plan.reasons
     found = next(part["change"]["found"] for part in plan.steps if part["tool"] == "design")
-    assert found["factor"] == 1.5 and found["need"] is None and described({}, plan.steps)["safety"] == {"factor": 1.5}
+    assert found["factor"] == 1.5 and found["need"] == {"load": 200.0, "met": True, "any": True, "stated": True, "factor": 1.5, "needs": 300.0} and found["bends"]["met"] is False
+    assert described({}, plan.steps)["safety"] == {"factor": 1.5}
