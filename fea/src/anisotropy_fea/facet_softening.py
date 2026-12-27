@@ -148,20 +148,24 @@ def characteristic_lengths(shell: FacetShell) -> np.ndarray:
 
 
 def band_widths(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray) -> np.ndarray:
-    """Each element's length across each mode's crack, (ne, plies, 4), m: its area over its extent along the crack. A fibre mode's
-    crack runs across its ply's fibres and a matrix mode's along them, whatever the element's own sides."""
+    """Each element's length across each mode's crack, (ne, plies, 4), m: Oliver's length (1989), the distance a crack through the
+    element's middle opens over, which is one over the slope there of the shape functions of the corners ahead of the crack. For a
+    four cornered element that is twice its area over the sum of its two diagonals' extents along the crack. A fibre mode's crack
+    runs across its ply's fibres and a matrix mode's along them, whatever the element's own sides: on a square whose sides lie so it is
+    its side, and on one turned 45 degrees its diagonal, where a row of elements side by side takes the energy of one crack."""
     xyz = shell.nodes[shell.elements]
     area = 0.5 * np.linalg.norm(np.cross(xyz[:, 2] - xyz[:, 0], xyz[:, 3] - xyz[:, 1]), axis=1)
     rotation = element_frames(shell).rotation
     flat = np.einsum("eni,eai->ena", xyz, rotation[:, :2])  # each corner in its element's plane
+    diagonals = np.stack([flat[:, 2] - flat[:, 0], flat[:, 3] - flat[:, 1]], axis=1)
     out = np.ones((shell.element_count, max(len(stack) for stack in plies), 4))
     for s, stack in enumerate(plies):
         members = np.flatnonzero(base == s)
         for k, ply in enumerate(stack):
             c, s_ = np.cos(np.radians(ply.angle_deg)), np.sin(np.radians(ply.angle_deg))
             for modes, along in ((slice(0, 2), (-s_, c)), (slice(2, 4), (c, s_))):
-                extent = np.ptp(flat[members] @ np.asarray(along), axis=1)
-                out[members, k, modes] = (area[members] / extent)[:, None]
+                extents = np.abs(diagonals[members] @ np.asarray(along)).sum(axis=1)
+                out[members, k, modes] = (2 * area[members] / extents)[:, None]
     return out
 
 

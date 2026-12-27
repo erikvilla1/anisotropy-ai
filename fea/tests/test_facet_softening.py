@@ -74,7 +74,7 @@ def test_a_strip_pulled_past_its_strength_takes_its_fracture_energy_on_any_mesh(
 def test_the_equivalent_displacement_and_stress_of_each_mode():
     strain = np.array([[0.01, 0.0, 0.0], [-0.01, 0.0, 0.0], [0.0, 0.003, 0.004], [0.0, -0.003, 0.004]])
     stress = np.array([[1500e6, 0.0, 0.0], [-1500e6, 0.0, 0.0], [0.0, 30e6, 20e6], [0.0, -30e6, 20e6]])
-    delta, sigma, shear = equivalent(strain, stress, np.full((4, 4), 2e-3))
+    delta, sigma, shear = equivalent(strain, stress, np.full((4, 4), 2e-3), 150e9)
     assert delta[0, 0] == pytest.approx(2e-5) and sigma[0, 0] == pytest.approx(1500e6) and delta[0, 1] == 0.0
     assert delta[1, 1] == pytest.approx(2e-5) and sigma[1, 1] == pytest.approx(1500e6)
     assert delta[2, 2] == pytest.approx(2e-3 * 0.005)
@@ -94,6 +94,25 @@ def test_a_softened_ply_keeps_abaqus_damaged_stiffness_and_never_less_than_the_d
 def test_an_elements_characteristic_length_is_the_root_of_its_area():
     shell, _, _, _ = pulled_strip(1e-3)
     assert characteristic_lengths(shell) == pytest.approx(np.full(shell.element_count, 1e-3))
+
+
+@pytest.mark.parametrize(("angle", "mode", "energy"), [(0, "fibre_tension", G_FIBRE), (90, "matrix_mode_one", 300.0)])
+def test_a_square_turned_across_its_crack_takes_the_energy_of_the_crack_it_carries(angle, mode, energy):
+    """A square of 0.5 mm turned 45 degrees to the pull. Squares turned so stand in a row across the pull each half over the next, so
+    each carries half its diagonal of the crack: G times that, its thickness deep. Its area over its whole extent across the pull
+    charged it twice that, and the root of its area 1.41 times. (A matrix mode's few coarse teeth leave 0.3 to 0.5 % of the energy untaken, on a straight square too.)"""
+    half = 0.5e-3 / np.sqrt(2)  # half its diagonal, m
+    nodes = np.array([[-half, 0.0, 0.0], [0.0, -half, 0.0], [half, 0.0, 0.0], [0.0, half, 0.0]])
+    far = Strengths(F1t=1e12, F1c=1e12, F2t=1e12, F2c=1e12, F6=1e12)
+    one = {"fibre_tension": "F1t", "matrix_mode_one": "F2t"}[mode]
+    ply = plies_of([angle], lamina=CARBON.model_copy(update={"strengths": far.model_copy(update={one: getattr(CARBON.strengths, one)})}))
+    shell = FacetShell(nodes=nodes, elements=np.array([[0, 1, 2, 3]]), section_of=np.zeros(1, int), sections=(laminate(ply),),
+                       reference=np.array([1.0, 0.0, 0.0]))
+    energies = Energies(**{"fibre_tension": 1e9, "fibre_compression": 1e9, "matrix_mode_one": 1e9, "matrix_mode_two": 1e9, mode: energy})
+    held = {(n, dof): 0.0 for n in range(4) for dof in range(6)} | {(2, 0): 1e-4}  # one corner pulled away from the other three
+    found = soften_to_failure(shell, [ply], [[energies]], held)
+    assert found.stopped == "traced" and not found.too_long.any()
+    assert found.dissipated == pytest.approx(energy * half * PLY, rel=1e-3 if angle == 0 else 5e-3)
 
 
 def test_the_force_falls_alike_on_two_meshes_where_a_ply_discount_would_not():
