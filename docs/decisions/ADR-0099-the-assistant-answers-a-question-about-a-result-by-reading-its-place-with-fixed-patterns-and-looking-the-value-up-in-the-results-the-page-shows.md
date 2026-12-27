@@ -315,3 +315,13 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 **Limits.** Of a range ("one and a half to two times the load") one multiple is judged, and the answer says which.
 
 **Evidence.** `tests/asked-level.test.ts`: 172 phrases with the value each must be read as, or that the page must ask, the same for a figure beside the load, and the answer of each page for a number with a half, for half the load and for one that can't be read. Every question of the banks is answered as before, and of 34,715 sentences in the tests, the recorded plans and the practice problems no question that was answered rightly is now asked about or refused.
+
+## Amendment 22, 2026-12-27 (the factor of safety asked for is the one answered; a fix of a wrong Yes on the live wing page, not yet confirmed by the founder)
+
+**The fault.** On the wing, "we want a safety factor of three and a half, does it pass" got "Yes: passes", though the wing was worked at a factor of 1.5. The level was read and then dropped, since the sentence did not begin as a question. "A safety factor of three is required. Does it fail?" got a Yes to the wrong question. A tip deflection, a stress or a margin asked for at a factor in words was given at the present load.
+
+**Decided.** A verdict is compared at the level its message names, wherever in the message it stands, and its Yes or No is that of the question's own words. Every other answer of the wing whose number is a load's says it is not worked at the level named, in figures and in words alike, before it gives a number. The tip's deflection and twist say that they are at limit load.
+
+**Considered.** Scaling the deflection or the stress to the level asked for was left out: the page computes no result.
+
+**Evidence.** `tests/asked-factor.test.ts`: twelve levels in figures and words, in six ways of asking for a verdict and seven of asking for a number, and thirteen plain questions that keep their answers. Every question of the banks is answered as before, but for the words "at limit load" beside a tip deflection or twist.

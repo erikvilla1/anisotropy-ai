@@ -144,6 +144,9 @@ function inFigures(text: string): { text: string; mixed: number[]; unread: strin
   }
   return { text: read, mixed, unread: null };
 }
+/** A text with every level it names written in figures, for a reader that looks for another case by its digits: "a safety factor of three
+ * and a half" and "a safety factor of 3.5" are then the same question (ADR-0099 amendment 22). */
+export const levelInFigures = (text: string): string => { const read = inFigures(text); return read.unread === null ? read.text : text; };
 // a mixed number said of the load with nothing that ties it: "at two and a half?", "two and a half the load", or times something that is no size;
 // one a ratio is held to is the ratio's
 const OF_A_SIZE = String.raw`\s+(?:(?:as|the|its|a|their|of|hole|bolt|ply|bond|total)\s+)*(?:thick\w*|diamet\w*|wid\w*|leng\w*|long\w*|deep\w*|depth|tall\w*|height|radius|span|chord|overlap|stiff\w*|size|spacing|pitch)\b`;
