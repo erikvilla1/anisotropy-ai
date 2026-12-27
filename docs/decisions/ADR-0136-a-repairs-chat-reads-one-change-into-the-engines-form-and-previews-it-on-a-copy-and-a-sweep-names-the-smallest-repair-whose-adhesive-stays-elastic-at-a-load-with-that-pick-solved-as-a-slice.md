@@ -268,6 +268,7 @@ Built as decided, with these additions and differences.
 - Where the answer is a load itself or is given at the load named (the elastic limit, "does it stay elastic at 400 N/mm?", the load the bond or the repair carries), a load in the question is no other case. A stress asked at another load is one: it is not scaled.
 - A fragment ("and at 400 N/mm?") asks of the case the message before it named. A plan's question is read on the repair its steps left, and a whole statement of a repair in a plan is that repair.
 - Every answer read from the repair carries "Solved for: ...", made by code from the repair's own values, whoever chose or worded the answer: beside the model, on a card and in a plan. The wing's answers carry theirs too.
+- A question of whether the repair is strong enough may name how a part of it gives ("if its plies split"): that is no other repair, and it keeps the answer that the page gives no strength.
 - In the shared reader, a bare number followed by the unit of something else ("the hole at 100 N/mm") is not that size, and a bare number is read in the page's own unit whatever its capitals.
 
 **Limits.** It errs towards saying "another case": a number the page cannot place is not answered over. A case named by a word the rule does not know, with no number, no "if" and no change beside it, can still be answered from the repair shown, but the line under it says which repair that is.
