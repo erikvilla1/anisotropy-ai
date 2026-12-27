@@ -210,3 +210,11 @@ test("the preview of a change to a wing with a core names the core as not checke
   assert.match(changeChecked(lowest, WING.wing), /such as the core of the skins in shear, /);
   assert.doesNotMatch(changeChecked(lowest, { ...WING.wing, skin: { half_stack: [0, 45] } } as WingDescription), /core/);
 });
+
+test("a part not modelled is said once by its own name, and the aileron of a case that is run is no part asked about", () => {
+  assert.equal(ask("wing", "Do the inserts pull out?").heading, "Bearing and the inserts are not checked for this wing");
+  assert.equal(ask("wing", "Do inserts pull out?").heading, "Bearing and the inserts are not checked for this wing");
+  assert.equal(ask("wing", "Does the potted insert hold?").heading, "The potted insert is not checked for this wing");
+  assert.match(ask("wing", "Does it hold with aileron?").heading, /^Yes: passes the 34 cases run/);
+  assert.equal(ask("wing", "Does the aileron fail?").heading, "The aileron is not checked for this wing");
+});
