@@ -635,3 +635,10 @@ def test_a_bare_number_joined_to_a_size_in_any_way_is_never_part_of_it(joiner):
     for size in ("8 mm bolts", "200 mm wide", "0.25 in bolts"):
         assert not bolted_planner._only_beside(f"tension 43.5{joiner}{size}"), (joiner, size)
     assert bolted_planner._only_beside("1/4 in bolts") and bolted_planner._only_beside("200 mm wide") and bolted_planner._only_beside('3/8" bolts')
+
+
+@pytest.mark.parametrize("more", ["The middle plate follows whatever the workshop has decided for the parts it sent us at the end of the last long week.", "The plates are the same ones that the workshop sent us at the end of the last long week for the other half of the splice."])
+def test_a_long_clause_of_another_part_is_asked_about_and_does_not_send_the_plan_back(more):
+    values = ALL_OF("outer", 3, (100, 300, 500))
+    out = planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}. {more}", values, table=STEEL_OUT)
+    assert out.asking and not any("80 characters" in reason for reason in out.reasons)

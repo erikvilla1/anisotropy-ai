@@ -535,7 +535,7 @@ def _with_the_new_names(entries: list[dict[str, Any]], sentence: str, table: dic
         path = f"members.{side}.name" if side else "bolt.name"
         if (key, side) in bolted_left_behind(table, describe_bolted(table, entries, keep=True), entries):
             continue
-        new = [*(entry for entry in entries if entry["path"] != path), {"path": path, "value": name, "unit": None}]
+        new = [*(entry for entry in entries if entry["path"] != path), {"path": path, "value": name[:80].strip(), "unit": None}]
         left = bolted_left_behind(table, describe_bolted(table, new, keep=True), new).get((key, side)) or {}
         if set(left) - {"name", "material"}:
             entries, names = new, [*names, name]
