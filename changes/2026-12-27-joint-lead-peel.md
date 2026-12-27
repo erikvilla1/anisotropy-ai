@@ -1,0 +1,1 @@
+Fixed: on the bonded joint's page, the main sentence of a comparison, of joints side by side, of the change that helps most and of a length or a patch chosen now says itself that the peel is not checked, where it is not. An answer of a pushed lap says that neither its peel nor its buckling is checked (ADR-0184 amendment 58).

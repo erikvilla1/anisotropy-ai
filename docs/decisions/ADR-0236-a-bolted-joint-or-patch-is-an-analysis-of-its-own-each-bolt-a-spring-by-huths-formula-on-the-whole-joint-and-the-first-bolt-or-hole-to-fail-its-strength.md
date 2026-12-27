@@ -211,6 +211,26 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 
 **How we will know it was wrong.** A right plan is sent back because of a wording taken too strictly: the bank's paid check and the plans kept from earlier runs show it.
 
+## Amendment 8, 2026-12-27 (another material leaves the old strengths behind; the founder asked for the rule, how it is read is not yet confirmed by the founder)
+
+**Problem.** A plate or a bolt given another material and only its stiffness kept the strengths of the one before, and the failure load was then the old material's, with nothing said.
+
+**Decision.**
+
+- **The rule is the engine's** (`another_material.left_behind`, used by `describe_bolted`): what a change states of a part is compared with what the part held. Another name, another kind of material or another modulus is another material, and the strengths, the stress concentration factor and a bolt's own stiffness given before are dropped unless the change states them. A modulus stated again counts even where it equals the one held: nobody states again what stays, and alloys of one metal are equally stiff. A name that is a size with its unit ("M10 bolts") or only says which part it is ("middle plate") is no material; "aluminium 7075" is one. No list of materials is needed.
+- **The engineer is asked for the new values before a load is told**, once, with the old ones named. "The same" keeps them; "not known" leaves their checks out, and the answer then says that the joint may fail at less. A number is an answer only where the plan states it as one of the values; "it is 5052-H32" is asked again. Any value left behind is said in the plan. A question of how the bolts share the load does not wait for a strength.
+- **A new material the plan does not carry** is caught by the words of the sentence (`material_words`). A list of materials was tried twice and always missed one ("5052-h32", "Delrin", "a softer aluminium"), so the list is turned round: it holds the plain words of a load, a size, a count, a layout and everyday English, and any other word may name a material. Such a word is set beside each part it is said of and what that part is known to be, or beside every part where it is said of none; "the steel plates" says which part is meant and changes nothing where what they are is not known. Where a strength of a part would then stay, the engineer is asked once, with the word that was not understood: "the same" leaves the joint as it was.
+- **The strengths that stay are named** at the end of the plan's line, for each plate or bolt that the change or the comparison is about, and an answer names those it uses of each plate or bolt its question speaks of, so that a word the reading missed is still seen.
+- **One input varied on purpose** keeps the rest: a modulus compared with no material named, or tried by "what makes it stronger". Materials compared by their modulus have no strength of the one before, and neither has a design's option that is named as another material: it has only the values stated for it.
+
+**Rejected.** A longer list of materials: none is complete, and what it lacks is answered with the old strength and nothing said. Dropping the strengths and answering at once: with the weak plate's strength gone the load told is higher than before, however it is hedged. Keeping them with a warning: the number is still wrong.
+
+**Evidence.** `api/tests/test_bolted_new_material.py`: each way of saying it, the answers, and changes that are no new material. No check with a live model yet.
+
+**Limits.** A strength stated alone ("a bearing strength of 500 MPa") is read as that one value changed. Loads stated for each row stay as stated when a plate's stiffness changes. A word that is not on the plain list and is no material costs a question: none of the plain follow-ups of the bolted question bank asks, and 6 of 25 chatty ones written afterwards did ("our stress guy insists on 4 mm"). A new material told in plain words alone ("as in the previous joint") is not asked about; the line names the strengths that stay. After a question on how the bolts share the load, which waits for no strength, a load asked for next is told as "no more than", with the checks left out named, and without the question.
+
+**How we will know it was wrong.** Engineers are asked for strengths after a change that was no new material, or a joint answers with a strength that was another material's.
+
 ## Amendment 13, 2026-12-27 (a question of another bolted joint than the one worked is not answered from it; asked for by the founder's rule that a serious fault is fixed before anything else)
 
 **Context.** With a joint on the page, "what load does it fail at if the straps are steel?" may be planned as an answer alone. The page then gave the load of the joint already worked, with nothing to say that its straps are aluminium. Amendment 7 lists a number that no step uses, but a change said in words ("steel", "single shear", "thinner straps", "hot and wet") has no number to list. On the plans tried by hand, most questions of another joint got the first joint's load. It is a wrong number shown as right, the most serious kind of fault.
@@ -267,3 +287,5 @@ The naming moves no number: 6,000 made-up joints, with the changes, sizes, compa
 **Limits.** A conversation saved before this amendment holds no mark of a strength that was changed, so a later answer in it does not name the working until that strength is stated again. A strength worked wrongly, or one of several that a message lowers and the plan does not, is shown and not corrected. Staggered rows, the thread's area and the other words of the list are named and not worked. A joint whose bolts are not midway in its width is taken as if they were.
 
 **How we will know it was wrong.** Engineers are asked for a number of bolts their message settles in another way, or the condition in a yes is read as doubt about the numbers.
+
+A value that code states again, because the engineer said that it still holds, or gives to another part, because that part is said to be as the first or is a patch of the skin's material, keeps the working it had. Only a value that the engineer's own message states is "as you wrote it".
