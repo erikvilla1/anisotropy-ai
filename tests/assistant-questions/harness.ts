@@ -12,7 +12,7 @@ import { otherCaseLines } from "../../lib/other-case";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine } from "../../lib/result-failure";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine } from "../../lib/result-failure";
 import { summaryAnswer } from "../../lib/result-summary";
 import { readQa } from "../../lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "../../lib/trust-answer";
@@ -690,21 +690,21 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       const lines = failureLines(found, printed, text);
       const confirmed = confirmsFailure(text, found, printed) && lines.confirmed !== null;
       const data = { criterion: found.row.criterion, confirmed, element: found.row.label.split(".").pop(), plies: [found.row.ply], marked: true };
-      const margin = marginNote(text, found, printed);
-      const decides = decidesNote(text);
+      const level = judged(text, found, printed, s.state.before), margin = level.margin;
+      const decides = decidesNote(text, found);
       // as the failure card in coupon-chat.tsx: a plate's first failure at a held edge or region is said so, by whichever criterion was
       // asked for (ADR-0108 amendment 6)
       const held = found.row.held ? [found.row.held] : [];
       // and an answer beside a hole that is not known from its mesh says why, under the held edge (ADR-0030 amendments 12 and 13)
       // a criterion asked that the result does not hold is said so under the card (coupon-chat.tsx, `chat-failure-missing`)
       const missing = found.missing ? [missingLine(found.missing)] : [];
-      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(decides ? [decides] : []), ...missing];
-      if (confirmed) return said("failure", "Yes", [lines.confirmed!, ...facts], data);
+      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(level.basis ? [level.basis] : []), ...(decides ? [decides] : []), ...missing];
+      if (confirmed) return said("failure", "Yes", [...level.first, lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No
-      if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [lines.confirmed, ...facts], data);
+      if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [...level.first, lines.confirmed, ...facts], data);
       const verdict = failureVerdict(text, found);
-      if (verdict) return said("failure", verdict, [`${lines.headline}, ${lines.loading.charAt(0).toLowerCase()}${lines.loading.slice(1)}`, ...(lines.applied ? [lines.applied] : []), ...facts], data);
-      return said("failure", lines.headline, [lines.loading, ...(lines.applied ? [lines.applied] : []), ...facts], data);
+      if (verdict) return said("failure", verdict, [...level.first, `${lines.headline}, ${lines.loading.charAt(0).toLowerCase()}${lines.loading.slice(1)}`, ...(lines.applied ? [lines.applied] : []), ...facts], data);
+      return said("failure", lines.headline, [...level.first, lines.loading, ...(lines.applied ? [lines.applied] : []), ...facts], data);
     }
     case "element": {
       const answer = describeElement(s.fields!, routed.element === "last" ? s.state.about : routed.element, s.picked);
@@ -789,6 +789,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
   let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk | ScarfAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
+  const before: string[] = []; // what the engineer said to the wing or the coupon before this message (wing-chat.tsx, coupon-chat.tsx, ADR-0099 amendment 22)
   let worked: WingSaid | null = null; // the wing's last answer with a working, which "show me the working" shows again (wing-chat.tsx, ADR-0160)
   for (const text of [...(question.after ?? []), question.ask]) {
     if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
@@ -863,7 +864,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       const routed = routeWingAsk(text, modelReads);
       const shown = WING_ANSWERS[question.page];
       // one change to try (ADR-0165): as suggestFor in wing-chat.tsx, the card of the API's answer for the wing on the page
-      const answer: WingSaid = routed.route === "wing-suggest" ? wingSuggested(question.page) : workingAgain(routed, worked) ?? wingAnswer(routed, shown.report, shown.wing);
+      const answer: WingSaid = routed.route === "wing-suggest" ? wingSuggested(question.page) : workingAgain(routed, worked, before) ?? wingAnswer(routed, shown.report, shown.wing, before);
+      before.push(text);
       if (answer.working) worked = answer;
       last = { route: routed.route, said: answer, routed };
       continue;
@@ -893,6 +895,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       last = { route: routed.route, said: startAnswer(routed), routed };
       continue;
     }
+    s.state = { ...s.state, before: [...before] }; // what was said before it, as coupon-chat.tsx passes it (ADR-0099 amendment 22)
+    before.push(text);
     const routed = routeMessage(text, s.state);
     const answer = firstSolved(pageAnswer(text, s, routed), s);
     if ((routed.route === "value" || routed.route === "follow-up") && (answer.kind === "values" || answer.kind === "extremes")) {
