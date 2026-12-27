@@ -1,0 +1,1 @@
+Fixed: a question whether the wing's skin, web, spar or spar caps fail or hold is judged on every margin of that part, strength and buckling, by hand and by the finite element check, where "does the skin fail?" said No of a skin that buckles (ADR-0128 amendment 6).

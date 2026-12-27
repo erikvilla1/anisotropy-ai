@@ -49,7 +49,7 @@ test("what is left unread is named, and the margin stands beside it", () => {
 test("a wing that fails in one case and place says nothing of the others", () => {
   assert.match(asked("Does the wing hold?", FAILING).heading, /^No: fails/);
   assert.match(asked("Does the skin buckle?", FAILING).heading, /^Yes: skin buckling −0\.200/);
-  assert.match(asked("Does the upper skin fail?", FAILING).heading, /^Yes: skin strength −0\.300/);
+  assert.match(asked("Does the upper skin fail?", FAILING).heading, /^Yes: skin margin −0\.300/);
   for (const words of ["Does the wing hold at cruise?", "Does the lower skin buckle?", "Does the wing hold at the tip?", "Does it fail in a gust?", "Does the skin buckle near the root?"]) assert.equal(asked(words, FAILING).heading, UNSURE, words);
 });
 

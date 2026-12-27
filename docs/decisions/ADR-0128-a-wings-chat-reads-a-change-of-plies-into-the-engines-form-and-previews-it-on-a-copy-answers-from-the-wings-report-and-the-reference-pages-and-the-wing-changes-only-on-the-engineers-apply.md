@@ -121,3 +121,21 @@
 **Limits.** It errs towards saying "another case": a number the page cannot place is not answered over. A case named by a word the rule does not know, with no number, no "if" and no change beside it, can still be answered from the wing shown.
 
 **Evidence.** Three tests in `tests/wing-chat.test.ts` (34 wordings of another wing, 10 that state this one's values back, and a plan's question), `tests/browser/wing.spec.ts`, four questions in the `wing` bank, and `tests/other-case.test.ts` unchanged.
+
+## Amendment 6, 2026-12-27 (a named part is judged on every margin the page has of it; follows the founder's rule that a serious wrong answer is fixed before anything else)
+
+**Context.** On a wing whose skins buckle, "does the skin fail?" was answered "No: skin strength +0.061" and buckling was not named, while "does the skin hold?" said "No: skin margin −0.200". "Fail" and "break" chose the strength check alone. A finding of the finite element check was left out the same way, and a question of the spar caps was answered with the webs' margin.
+
+**Options.** (1) Add buckling to the answer to "fail" alone. Rejected: "break", a finding of the check and the caps would stay wrong. (2) Chosen: one rule for a part, whatever verb asks.
+
+**Decision.**
+- A question that names a part (the skin, the web, a spar, the spar caps) reads the lowest of all that part's margins: strength and buckling, by hand and by the finite element check of the same wing. "It does not fail" and "it holds" are said only where all of them are zero or more. At a load the question names, each is judged at that load.
+- A spar is its web and, on a wing with caps, its caps.
+- The engine checks the skins and the spar caps together and names the lower of the two. Where that margin falls short, the part named fails; of the other the page says "not known for the skin alone", with no yes and no no. The check's core shear is a part's own only where no other part has a core.
+- A question of one check ("does the skin buckle?", "is its strength enough?") is answered for that check. Where another of the part's margins falls short, the heading names both ("Skin strength +0.061, but skin buckling −0.200") and gives no Yes.
+- "Does it fail first?" is Yes only where the lowest margin of all, the check's among them, is that part's.
+- A wing without caps says so when asked of them, and the caps' own buckling is said not to be checked.
+
+**Limits.** The upper and the lower skin, and the front and the rear spar, are not told apart in the verdict: the line under it says which one is lowest. The rib has no margin by hand.
+
+**Evidence.** `tests/wing-part.test.ts`: fifteen wings, each made to fail in one way by hand or in the check, asked 22 questions of each part under several names. On `main` 468 of 2,528 such answers were a wrong yes or no, and now none is.
