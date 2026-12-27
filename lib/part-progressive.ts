@@ -7,7 +7,7 @@ import type { PartProgressive, PartPulled, PartResult } from "./studio-api";
 
 /** What of an answer the words of a part followed to failure are read from: a part's result, or an imported model's pull (ADR-0105
  * amendment 9), which holds the same three. */
-export type Followed = Pick<PartResult, "analysis" | "progressive" | "checks">;
+export type Followed = Pick<PartResult, "analysis" | "progressive" | "checks"> & { mesh?: { elements: number } };
 /** The laminates the plies' picture draws: a part's setup, or an imported model's sections with their plies as the file lists them. */
 export type Laminates = { regions: { id: string; walls: string[]; plies: { angle_degrees: number; material: string }[] }[] };
 
@@ -65,6 +65,8 @@ export type ProgressiveWords = {
   settled: boolean;
   /** said where the largest force or load has not settled: what the answer's own check says of it */
   unsettled: string | null;
+  /** said on a card where the largest load may read high, where the break starts at one place (ADR-0205 amendment 10) */
+  high: string | null;
   /** said where the part buckles before its plies fail, or that is not known: the largest load can be far above what the part carries;
    * `short` for a card, `first` where it buckles first */
   unbuckled: { line: string; short: string; first: string | null } | null;
@@ -98,6 +100,13 @@ const unbuckledWords = (result: Followed): { line: string; short: string; first:
     short: at ? `It buckles first, at ${at} of ${of}.` : check.run === true ? "Whether it buckles first is not known from this mesh."
       : "It is pushed, and whether it buckles first was not checked." };
 };
+
+/** An answer kept from before it said whether its break starts at one place: read from its check of the stress at holes and from the
+ * modes that began in part of its elements, so that it is never shown as settled (ADR-0205 amendment 10). */
+const ONE_PLACE_WARNING = "The break starts at one place, as at a hole, a notch, a corner or a grip, where the largest load may read high, by up to 46 % on the plates checked, so it is not settled.";
+const keptUneven = (result: Followed, found: PartProgressive): boolean =>
+  found.law === "crack band" && found.break_starts_at_one_place === undefined
+  && (result.checks.some((c) => c.name === "stress at holes") || found.events.some((e) => result.mesh !== undefined && e.elements !== undefined && e.elements < result.mesh.elements));
 
 // a part's matrix energies are a crack's opening and sliding; a file states them for Hashin's tension and compression (ADR-0105 amendment 2)
 const ENERGY_KEYS: [string, string][] = [["fibre_tension_kj_m2", "fibre tension"], ["fibre_compression_kj_m2", "fibre compression"],
@@ -142,10 +151,12 @@ export function progressiveWords(result: Followed, units: ShownIn = null): Progr
   const found = result.analysis === "progressive" ? result.progressive : undefined;
   if (!found) return null;
   const check = result.checks.find((c) => c.name === ULTIMATE_CHECK);
-  const settled = found.ultimate_settled === true;
-  const unsettled = settled ? null : check ? `${capital(check.says)}.` : "The largest load has not settled on this mesh.";
+  const kept = keptUneven(result, found), reached = found.first_failure_factor !== null;
+  const settled = found.ultimate_settled === true && !kept;
+  const unsettled = settled ? null : kept && reached ? ONE_PLACE_WARNING : check ? `${capital(check.says)}.` : "The largest load has not settled on this mesh.";
+  const high = (found.break_starts_at_one_place || kept) && reached ? "It may read high, as the break starts at one place." : null;
   const pulled: PartPulled | undefined = found.raised === "moves" ? found.moved?.[0] : undefined;
-  const base = { settled, unsettled, unbuckled: unbuckledWords(result), plies: pliesOf(found, units), order: orderOf(found), says: found.says, law: found.law,
+  const base = { settled, unsettled, high, unbuckled: unbuckledWords(result), plies: pliesOf(found, units), order: orderOf(found), says: kept && reached ? ONE_PLACE_WARNING : found.says, law: found.law,
     note: PROGRESSIVE_NOTES[found.law] ?? PROGRESSIVE_NOTES["ply discount"], energies: energiesWords(found) };
   if (!pulled) {
     const f = found.first_failure_factor, u = found.ultimate_factor;
@@ -200,7 +211,7 @@ export function pullState(pull: (Followed & { shown_in: ShownIn }) | null): { st
 export function progressiveVerdict(p: ProgressiveWords, factor: number | null): CardVerdict {
   const first = p.first ? ` First ply failure at ${p.first}.` : "";
   const open = (p.settled ? "" : p.meshes.length ? ` Not settled on ${p.meshes.length} meshes.` : " Not settled on this mesh.")
-    + (p.unbuckled ? ` ${p.unbuckled.short}` : "");
+    + (p.high ? ` ${p.high}` : "") + (p.unbuckled ? ` ${p.unbuckled.short}` : "");
   if (p.pulled) {
     return { lead: p.settled ? "Followed to failure." : "Not settled yet.", text: `Largest force on ${p.support} `, value: p.value, after: ` ${p.beside}.${first}${open}`, tone: "none" };
   }

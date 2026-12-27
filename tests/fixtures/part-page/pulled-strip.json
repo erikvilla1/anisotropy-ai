@@ -3093,13 +3093,13 @@
      "passed": true,
      "factor": 0.782866,
      "settled": false,
-     "says": "the part carries at most 36,510 N on S2, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and the three do not move one way with shrinking steps, so the error left cannot be estimated; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; solved too and left out: 11.2 mm (36,571 N), where the elements are longer than the plies can soften in where the failure gathers, or the break spread",
+     "says": "the part carries at most 36,510 N on S2, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; the largest force is not settled: the break starts at one place, as at a hole, a notch, a corner or a grip, where this load may read high, by up to 46 % on the plates checked, and meshes that agree with one another do not show it; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and how near they are to one another does not show how far they are from the right force where a break starts at one place; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; solved too and left out: 11.2 mm (36,571 N), where the elements are longer than the plies can soften in where the failure gathers, or the break spread",
      "meshes": [
       {
        "size_mm": 7.5,
        "rows": 14,
        "elements": 392,
-       "seconds": 0.58,
+       "seconds": 0.66,
        "largest_force_n": 36559.1,
        "at_move_mm": 3.13586,
        "first_fibre_force_n": 36559.1
@@ -3108,7 +3108,7 @@
        "size_mm": 5.0,
        "rows": 22,
        "elements": 880,
-       "seconds": 1.32,
+       "seconds": 1.14,
        "largest_force_n": 36539.7,
        "at_move_mm": 3.1342,
        "first_fibre_force_n": 36539.7
@@ -3117,7 +3117,7 @@
        "size_mm": 3.33333,
        "rows": 32,
        "elements": 1984,
-       "seconds": 5.42,
+       "seconds": 4.24,
        "largest_force_n": 36507.7,
        "at_move_mm": 3.13147,
        "first_fibre_force_n": 36507.7
@@ -3131,12 +3131,7 @@
         36539.7,
         36507.7
        ],
-       "left": null,
-       "order": null,
-       "order_used": null,
-       "safety": null,
-       "monotone": false,
-       "settled": false
+       "monotone": false
       },
       {
        "what": "its move",
@@ -3145,27 +3140,22 @@
         3.1342,
         3.13147
        ],
-       "left": null,
-       "order": null,
-       "order_used": null,
-       "safety": null,
-       "monotone": false,
-       "settled": false
+       "monotone": false
       }
      ],
      "left": null,
      "mark": 0.005,
      "ratio": 1.5,
-     "study_seconds": 6.3,
+     "study_seconds": 5.3,
      "begins_at": "an end of the clamped edge W1 E4"
     }
    ],
    "solver": {
     "name": "our shell",
     "version": "0.1.0",
-    "seconds": 4.679
+    "seconds": 3.59
    },
-   "seconds": 5.421,
+   "seconds": 4.231,
    "analysis": "progressive",
    "progressive": {
     "law": "crack band",
@@ -3173,8 +3163,9 @@
     "first_failure_factor": 0.35287,
     "ultimate_factor": 0.782866,
     "ultimate_settled": false,
-    "mesh_settled": true,
-    "may_read_high_measured_percent": null,
+    "mesh_settled": false,
+    "break_starts_at_one_place": true,
+    "may_read_high_measured_percent": 46.0,
     "stopped": "gave way",
     "events": [
      {
@@ -3712,13 +3703,13 @@
     },
     "followed_down_to": 0.5,
     "force_fell": true,
-    "says": "The moves of S2 are raised until the part has broken; the forces are S2's on the part along its move. The part starts at a stiffness of 12,310 N/mm. The first ply failure, by Hashin at the worst point of a ply, is at a move of 1.411 mm, 17,370 N. The plies begin to soften where an element's middle reaches a mode, first at 1.42 mm, by matrix tension in ply 7 (90 degrees) of W1. The force is largest at 36,510 N, at a move of 3.131 mm, where fibre tension begins in the 0 degree plies. Past it the force fell under 0.5 of its largest with fibres breaking: the part has broken, and the rest of its fall is not followed. Solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and the three do not move one way with shrinking steps, so the error left cannot be estimated; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; solved too and left out: 11.2 mm (36,571 N), where the elements are longer than the plies can soften in where the failure gathers, or the break spread.",
+    "says": "The moves of S2 are raised until the part has broken; the forces are S2's on the part along its move. The part starts at a stiffness of 12,310 N/mm. The first ply failure, by Hashin at the worst point of a ply, is at a move of 1.411 mm, 17,370 N. The plies begin to soften where an element's middle reaches a mode, first at 1.42 mm, by matrix tension in ply 7 (90 degrees) of W1. The force is largest at 36,510 N, at a move of 3.131 mm, where fibre tension begins in the 0 degree plies. Past it the force fell under 0.5 of its largest with fibres breaking: the part has broken, and the rest of its fall is not followed. Solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and how near they are to one another does not show how far they are from the right force where a break starts at one place; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; solved too and left out: 11.2 mm (36,571 N), where the elements are longer than the plies can soften in where the failure gathers, or the break spread. The break starts at one place, as at a hole, a notch, a corner or a grip, where the largest force may read high, by up to 46 % on the plates checked, so it is not settled.",
     "meshes": [
      {
       "size_mm": 7.5,
       "rows": 14,
       "elements": 392,
-      "seconds": 0.58,
+      "seconds": 0.66,
       "largest_force_n": 36559.1,
       "at_move_mm": 3.13586,
       "first_fibre_force_n": 36559.1
@@ -3727,7 +3718,7 @@
       "size_mm": 5.0,
       "rows": 22,
       "elements": 880,
-      "seconds": 1.32,
+      "seconds": 1.14,
       "largest_force_n": 36539.7,
       "at_move_mm": 3.1342,
       "first_fibre_force_n": 36539.7
@@ -3736,7 +3727,7 @@
       "size_mm": 3.33333,
       "rows": 32,
       "elements": 1984,
-      "seconds": 5.42,
+      "seconds": 4.24,
       "largest_force_n": 36507.7,
       "at_move_mm": 3.13147,
       "first_fibre_force_n": 36507.7
@@ -3813,7 +3804,7 @@
      {
       "name": "ultimate load",
       "verdict": "warn",
-      "says": "the part carries at most 36,510 N on S2, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and the three do not move one way with shrinking steps, so the error left cannot be estimated; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; solved too and left out: 11.2 mm (36,571 N), where the elements are longer than the plies can soften in where the failure gathers, or the break spread",
+      "says": "the part carries at most 36,510 N on S2, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; the largest force is not settled: the break starts at one place, as at a hole, a notch, a corner or a grip, where this load may read high, by up to 46 % on the plates checked, and meshes that agree with one another do not show it; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and how near they are to one another does not show how far they are from the right force where a break starts at one place; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; solved too and left out: 11.2 mm (36,571 N), where the elements are longer than the plies can soften in where the failure gathers, or the break spread",
       "walls": [
        "W1"
       ]
@@ -3831,7 +3822,7 @@
       "walls": []
      }
     ],
-    "opening": "Lowest strength ratio 0.353 on W1, ply 7. Pulled by S2: first ply failure by Hashin at a move of 1.411 mm, 17371 N; largest force 36508 N at 3.131 mm on this mesh, not settled. Not to be trusted yet: W1's lowest strength ratio lies at an end of the clamped edge W1 E4: a stress there can rise each time the mesh is refined, so the value may be the mesh's, not the part's; read it a short distance away, refine the mesh there, or give the real radius or bearing area. The part carries at most 36,510 N on S2, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and the three do not move one way with shrinking steps, so the error left cannot be estimated; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; solved too and left out: 11.2 mm (36,571 N), where the elements are longer than the plies can soften in where the failure gathers, or the break spread. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; the deflection is small enough for a linear answer; every wall is thin enough for a shell. Not checked: second solver, hand value and solver warnings.",
+    "opening": "Lowest strength ratio 0.353 on W1, ply 7. Pulled by S2: first ply failure by Hashin at a move of 1.411 mm, 17371 N; largest force 36508 N at 3.131 mm on this mesh, not settled. That load may read high, by up to 46 % on the plates checked, since the break starts at one place. Not to be trusted yet: W1's lowest strength ratio lies at an end of the clamped edge W1 E4: a stress there can rise each time the mesh is refined, so the value may be the mesh's, not the part's; read it a short distance away, refine the mesh there, or give the real radius or bearing area. The part carries at most 36,510 N on S2, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; the largest force is not settled: the break starts at one place, as at a hole, a notch, a corner or a grip, where this load may read high, by up to 46 % on the plates checked, and meshes that agree with one another do not show it; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and how near they are to one another does not show how far they are from the right force where a break starts at one place; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; solved too and left out: 11.2 mm (36,571 N), where the elements are longer than the plies can soften in where the failure gathers, or the break spread. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; the deflection is small enough for a linear answer; every wall is thin enough for a shell. Not checked: second solver, hand value and solver warnings.",
     "situations": [
      "peak-at-singular-point",
      "unsettled"
@@ -4293,7 +4284,7 @@
        "size_mm": 7.5,
        "rows": 14,
        "elements": 392,
-       "seconds": 0.56,
+       "seconds": 0.65,
        "largest_force_n": 36587.7,
        "at_move_mm": 3.13834,
        "first_fibre_force_n": 36587.7
@@ -4302,7 +4293,7 @@
        "size_mm": 5.0,
        "rows": 22,
        "elements": 880,
-       "seconds": 1.28,
+       "seconds": 1.26,
        "largest_force_n": 36587.7,
        "at_move_mm": 3.13834,
        "first_fibre_force_n": 36587.7
@@ -4311,7 +4302,7 @@
        "size_mm": 3.33333,
        "rows": 32,
        "elements": 1984,
-       "seconds": 3.23,
+       "seconds": 2.56,
        "largest_force_n": 36587.7,
        "at_move_mm": 3.13834,
        "first_fibre_force_n": 36587.7
@@ -4350,16 +4341,16 @@
      "left": 0.0,
      "mark": 0.005,
      "ratio": 1.5,
-     "study_seconds": 4.1,
+     "study_seconds": 3.6,
      "begins_at": null
     }
    ],
    "solver": {
     "name": "our shell",
     "version": "0.1.0",
-    "seconds": 2.547
+    "seconds": 2.027
    },
-   "seconds": 3.225,
+   "seconds": 2.553,
    "analysis": "progressive",
    "progressive": {
     "law": "crack band",
@@ -4368,6 +4359,7 @@
     "ultimate_factor": 0.784584,
     "ultimate_settled": true,
     "mesh_settled": true,
+    "break_starts_at_one_place": false,
     "may_read_high_measured_percent": null,
     "stopped": "gave way",
     "events": [
@@ -4682,7 +4674,7 @@
       "size_mm": 7.5,
       "rows": 14,
       "elements": 392,
-      "seconds": 0.56,
+      "seconds": 0.65,
       "largest_force_n": 36587.7,
       "at_move_mm": 3.13834,
       "first_fibre_force_n": 36587.7
@@ -4691,7 +4683,7 @@
       "size_mm": 5.0,
       "rows": 22,
       "elements": 880,
-      "seconds": 1.28,
+      "seconds": 1.26,
       "largest_force_n": 36587.7,
       "at_move_mm": 3.13834,
       "first_fibre_force_n": 36587.7
@@ -4700,7 +4692,7 @@
       "size_mm": 3.33333,
       "rows": 32,
       "elements": 1984,
-      "seconds": 3.23,
+      "seconds": 2.56,
       "largest_force_n": 36587.7,
       "at_move_mm": 3.13834,
       "first_fibre_force_n": 36587.7
