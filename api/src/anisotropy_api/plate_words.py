@@ -124,6 +124,71 @@ _OTHER_MATTER = re.compile(  # a piece that says something else than how the loa
     r"|\b(?:held|fixed|clamped|pinned|supported|encastre|layup|lay-up|laminate|material|modulus|stress(?:es)?|strains?|deflections?|displacements?|fails?|failure|margin|criterion|pressure|thickness|plate|panel|size)\b", re.I)
 _OF_THE_LOAD = re.compile(r"\b(?:it|load|loads|loading|force|forces|tension|pull|push|that|this|which)\b", re.I)
 
+# numbers beside a load that say nothing of where it lies: a temperature, a time, a rate, a count of steps
+_PASSED = re.compile(r"[-+]?\d[\d.,]*\s*(?:°\s*[CF]?|deg(?:rees?|s)?\b(?:\s*[CF]\b)?|[CFK]\b|s\b|sec(?:onds?)?\b|min(?:utes?)?\b|h(?:ours?|rs?)?\b|mm/min\b|(?:\w+\s+)?(?:steps?|increments?|cycles?|times\s+faster|plies|ply|layers?)\b)", re.I)
+_SHARE = re.compile(  # a percent, a fraction, a side of a coordinate or a factor: the load is not the one written, or not on the whole edge
+    r"\d\s*(?:%|percent\b|per\s+cent\b)|[½¼¾⅓⅔⅛]|\d\s+of\s+(?:the|its|it)\b|(?<![\w./])\d+\s*/\s*\d+(?![\w/])|\b[xyz]\s*(?:[<>≤≥]=?|=)\s*[-+]?\d|(?:[x×*]|\btimes|\bmultiplied\s+by|\bdivided\s+by|\bfactor(?:ed)?(?:\s+(?:of|by|is|=))?|\bscaled(?:\s+(?:by|to))?)\s*\d[\d.,]*(?!\s*(?:mm|cm|m|in|inch(?:es)?|ft)\b)"
+    r"|\b(?:twice|doubled?|halved|tripled?|factored|multiplied|scaled)\b|\b(?:plus|minus|less|\+/-|±)\s*\d", re.I)
+_AT_AN_END = re.compile(r"\b(?:at|near|by|on|next|from|below|above|round|around)\s+(?:to\s+)?(?:its|the|one|either)\s+(?P<side>upper|lower|top|bottom|left|right)(?:most)?(?:\s+(?P<what>end|side|edge|tab))?\b(?!\s*(?:-\s*)?hand|\s+(?:and|or|&)\b)", re.I)
+_ACTS = re.compile(  # a piece that does or asks something of its own
+    r"^\s*(?:please\s+|also\s+|then\s+|now\s+)*(?:fix|clamp|pin|hold|support|apply|add|put|remove|delete|free|release|clear|load|pull|push|press|move|set|make|change|give|solve|run|find|compute|calculate|report|show|plot|tell|check|what|which|how|is|does|will|use|take|mesh)\b"
+    r"|\b(?:held|fixed|clamped|pinned|supported|encastre|pressure|stress(?:es)?|strains?|deflections?|displacements?|fails?|failure|margin|criterion|material|modulus)\b", re.I)
+_NO_EDGE = re.compile(r"\s*-?\s*(?:thick|diameter|dia|radius|hole)\b", re.I)  # a size that is no edge's length
+_ANY_SIZE = re.compile(r"\s*-?\s*(?:long|wide|thick|deep|tall|high|diameter|dia|radius|hole|plate|laminate|panel|by|x|×)\b", re.I)
+_LINE_MORE = re.compile(  # what more makes a load per length another one: a thickness, a change, a condition
+    r"(?:\b(?:per|of)|/)\s*(?:\w+\s+){0,2}thickness\b|^\W*(?:that\s+is\s+)?thickness\b|\s{2,}thickness\b(?!\s*(?:of|is|=)?\s*\d)|\btotal\b|\b[xyz]\s+is\b|\bto\s+(?:nothing|zero|\d)|\b(?:in\s+steps|shared|split|where|not|less|nothing|zero|half)\b|\bper\s+(?:hole|laminate|ply|layer|bolt|pin)\b", re.I)
+
+
+_IT_IS = re.compile(r"\s*(?:it|this|that|only|just|not\s+(?:all|at|on|over|the|along)|(?:nothing|zero|less|half)\b.*\b(?:at|on|near|along)|[xyz]\s*(?:[<>=≤≥]|is)|(?:the|this)\s+(?:line\s+)?(?:load|force|tension|pull))\b", re.I)
+
+
+def _by_number(text: str, piece: _Piece, region: str, line: bool, own_at: int, sizes: list[float] | None, named: str = "") -> bool:
+    """Whether a number or an end said with a load puts it on a part of its region or makes it another load ("over 25% of it", "on a length of 50 mm",
+    "at its upper end", "x 2"). Numbers are taken by list, as words are: a size only where it is the plate's own (`sizes`, in metres). `named` is the piece that names the region, where it is another."""
+    words = text[piece.start:piece.end]
+    side = region.split("-")[-1].lower()
+    if region.startswith("Edge-") and re.search(r"\b(?:edges?|sides?)\b|\bedge-", named or words, re.I) and (not named or not re.search(r"\d", words)):
+        for m in _AT_AN_END.finditer(words):
+            if {"upper": "top", "lower": "bottom"}.get(m["side"].lower(), m["side"].lower()) != side and (m["what"] or "").lower() not in ("edge", "side", "tab") and (m["what"] or line):
+                return True
+            if line and (m["what"] or "").lower() in ("edge", "side", "tab") and _names(m.group()) != {region} and region in _names(named or words[:m.start()]):
+                return True
+    layups = [m.span() for m in _LAYUP.finditer(text, piece.start, piece.end)]
+    clear = "".join(" " if any(a <= piece.start + i < b for a, b in layups) else c for i, c in enumerate(words))
+    for m in _PASSED.finditer(clear):
+        clear = clear[:m.start()] + " " * (m.end() - m.start()) + clear[m.end():]
+    if own_at >= piece.start and own_at < piece.end:  # the load's own number and unit are no share
+        unit, number = _unit_beside(text, _NUMBER.match(text, own_at).end()), _NUMBER.match(text, own_at)
+        a, b = own_at - piece.start, (unit[1] if unit else number.end()) - piece.start
+        clear = clear[:a] + " " * (b - a) + clear[b:]
+    if _SHARE.search(clear) or line and _LINE_MORE.search(clear):
+        return True
+    for m in _NUMBER.finditer(clear):
+        at = piece.start + m.end()
+        unit = _unit_beside(text, at)
+        if unit is None or unit[0].dims != _LENGTH or (number := number_of(m.group())) is None or (_NO_EDGE if line else _ANY_SIZE).match(text, unit[1]) or re.search(r"\b(?:thickness|diameter|radius)\s*(?:of|is|=)?\s*$", clear[:m.start()], re.I):
+            continue
+        if not any(abs(float(number) * unit[0].size - size) <= 1e-6 * max(size, 1e-9) for size in sizes or []) and (sizes is not None or line and not re.search(r"\b(?:its|whole|full|entire)\s*$|\b(?:whole|full|entire)\s+(?:length|width)\s+of\s*$", clear[:m.start()], re.I)):
+            return True
+    return False
+
+
+_LINE_NAMED = re.compile(  # a name of a load per length, or a "per" or a "/" before a length, wherever the message says it
+    r"\b(?:line|linear|lineal|lineic|running|smeared)[- ]?(?:loads?|loading|forces?|tension|pull)\b|\b(?:loads?|forces?)\s+(?:intensity|density|flux|per\s+(?:unit\s+)?length)\b|(?:\bper|/)\s*(?:(?:unit|running|linear)\s+)?(?:mm|cm|m|in|inch(?:es)?|ft|foot|(?:milli|centi)?met(?:re|er)|length|width)\b(?!\s*\^?\d)|/\s*[\"']", re.I)
+
+
+def _named_a_line(text: str, pieces: list[_Piece], spot: _Spot) -> bool:
+    """Whether a total stands in a message that calls the load one per length somewhere else ("40 N. That is a line load."); not where the name goes
+    with another number of its own ("2 kN/cm on the top edge"), nor in a sentence before a load that the next one does not go on from."""
+    for piece in pieces:
+        words = text[piece.start:piece.end]
+        if not (found := _LINE_NAMED.search(_NOT_A_LINE.sub(lambda m: " " * len(m.group()), words))):
+            continue
+        its = [m for m in _NUMBER.finditer(text, piece.start, piece.end) if m.start() != spot.at]
+        if not any((unit := _unit_beside(text, m.end())) is not None and (unit[0].dims == _LINE or m.end() <= piece.start + found.start() < unit[1]) for m in its) and not re.search(r"\d\s*\S*$", words[:found.start()] if its else ""):
+            return True
+    return False
+
 
 def _related(unit: Unit, kind: str) -> bool:
     """Whether a unit could be this load's: a length beside a force's number is another value's, and an angle or a share is nobody's load."""
@@ -205,7 +270,7 @@ def _hinted(rest: str, others: list[Unit | None], line: bool) -> str | None:
     return None
 
 
-def plain_reason(value: Decimal, unit: str | None, given: Unit | None, sentence: str, quote: str, kind: str, region: str) -> str | None:
+def plain_reason(value: Decimal, unit: str | None, given: Unit | None, sentence: str, quote: str, kind: str, region: str, sizes: list[float] | None = None) -> str | None:
     """Why a load does not stand in plain words of its own region; None where it does. `given` is `unit` read; `kind` is force, pressure or move."""
     text = _told(sentence)
     pieces = _pieces(text)
@@ -221,15 +286,20 @@ def plain_reason(value: Decimal, unit: str | None, given: Unit | None, sentence:
             return f"the sentence gives {said} as a load per length, and its unit has no length" if kind == "force" else f"the sentence writes {said} over something, and the step gives it with no unit"
         if kind != "force":
             continue
-        if reason := _not_plain(text, pieces, spot, region, line, said):
+        if not line and _named_a_line(text, pieces, spot):
+            return f"the sentence gives {said} as a load per length, and its unit has no length"
+        if reason := _not_plain(text, pieces, spot, region, line, said, sizes):
             return reason
     return None
 
 
-def _not_plain(text: str, pieces: list[_Piece], spot: _Spot, region: str, line: bool, said: str) -> str | None:
+def _not_plain(text: str, pieces: list[_Piece], spot: _Spot, region: str, line: bool, said: str, sizes: list[float] | None = None) -> str | None:
     reasons = {"length": f"the sentence gives {said} as a load per length, and its unit has no length",
                "part": f"the sentence gives {said} on part of the edge or changing along it, and a force here is spread evenly over the whole edge"}
     piece = pieces[spot.piece]
+    home = text[piece.start:piece.end]
+    if _by_number(text, piece, region, line, spot.at, sizes):
+        return reasons["part"]
     rest, others = _around(text, piece.start, piece.end, region, line, spot.at)
     if hint := _hinted(rest, others, line):
         return reasons[hint]
@@ -251,12 +321,16 @@ def _not_plain(text: str, pieces: list[_Piece], spot: _Spot, region: str, line: 
         if i == spot.piece or other.sentence < piece.sentence:
             continue
         part = text[other.start:other.end]
+        if line and i > spot.piece and other.sentence == piece.sentence and not _ACTS.search(part) and _by_number(text, other, region, line, -1, sizes, home):
+            return reasons["part"]
         rest, others = _around(text, other.start, other.end, region, line)
         same, after = other.sentence == piece.sentence, i > spot.piece
         loads = any(unit is not None and _related(unit, "force") for unit in others)
         if same and after and (_OTHER_MATTER.search(part) or loads and _names(part)):
             piece = piece._replace(sentence=-1)  # the sentence has gone on to something else: only what speaks of the load counts from here
         elif same and after:
+            if _by_number(text, other, region, line, -1, sizes, home):
+                return reasons["part"]
             if hint := _hinted(rest, others, line):
                 return reasons[hint]
             if line and (loads or (words := _unread(rest, line))):
@@ -264,6 +338,8 @@ def _not_plain(text: str, pieces: list[_Piece], spot: _Spot, region: str, line: 
         elif i == spot.piece - 1:
             if not _OTHER_MATTER.search(part) and (hint := _hinted(rest, others, line)):
                 return reasons[hint]
+        elif not loads and _IT_IS.match(part) and _by_number(text, other, region, line, -1, sizes, home):
+            return reasons["part"]
         elif line and not loads and re.match(r"\s*(?:it|this|that|(?:the|this)\s+(?:line\s+)?(?:load|force|tension|pull))\b", part, re.I) and not _OTHER_MATTER.search(part) and _unread(rest, line):
             return reasons["part"]
         elif not _OTHER_MATTER.search(part) and not loads and _OF_THE_LOAD.search(part) and (not _names(part) or region in _names(part)) and (hint := _hinted(rest, others, line)):
