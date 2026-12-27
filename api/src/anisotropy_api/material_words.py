@@ -147,16 +147,22 @@ _PAIR_CODE = re.compile(rf"(?<![\w.,/=±+-])(?<!\d\s)(?:(\d{{1,2}})[\s‐‑]+(\
 _TI = re.compile(r"(?<![\w.'’=(/-])Ti\b(?!\s*(?:[=/)]|(?:is|of|at|and|or|to)\s+(?:\d|to\b)|\d[\d.]*\s*(?:mm|in)\b))", re.I)
 _HAS_ITS_UNIT = re.compile(rf"\d\s*{_UNIT}(?:\s+(?:thick|thickness|long|length|wide|width|deep|now|each|instead|too))*\s*,?\s*$", re.I)  # "3 mm thick, 4130": the amount is told, and what follows is no part of it
 _MEASURED = re.compile(r"\s*(?:wide|long|thick|deep|more|less|higher|lower|cycles|times|percent|on\s+each)\b", re.I)
-# A bare number that is the value held now, told as what it was: "from 200 to 250 N/mm", "not 200", "(was 200)", "200 is wrong". One with a part or a material's word after it is none.
-_IT_WAS = re.compile(r"\b(?:from|not|than|instead\s+of|in\s+place\s+of|was|were|ha[sd]\s+been|used\s+to\s+be|previously|originally|formerly|earlier|before|old|over|versus|vs|replac\w+)\b\s*[,:(]?\s*(?:(?:the|an?|our|its|old|present|current|previous|original|earlier|about|at|only|just|(?:load|line\s+load|pull|force|overlap|lap|length|width|thickness|modulus|strength|value)\s+of)\s+)*$", re.I)
-# "made from 301", "if the plates were 301": what follows is the new one, not the old.
-_A_NEW_ONE = re.compile(r"\b(?:ma[dk]e|making|built|build|cut|machined|formed|rolled|if|suppose|imagine|say)\b[^.;!?]*\b(?<!up )(?<!down )(?:from|was|were)\s+(?:\w+\s+){0,2}$", re.I)
+# A bare number that is the value held now, told as what it was. Right after the new value: "250 N/mm, not 200", "(was 200)", "up from 200".
+_AN = r"(?:(?:the|its|our|about|at|only|just)\s+)*"
+_OLD_AFTER_NEW = re.compile(rf"\s*[.,;:(–—-]*\s*(?:(?:up|down|raised|increased|reduced|lowered|changed|and|but|it|now|this|that)\s+)*(?:from|not|rather\s+than|instead\s+of|in\s+place\s+of|was|ha[sd]\s+been|used\s+to\s+be|previously|originally|formerly|earlier|before|old)\b[,:(]?\s*{_AN}$", re.I)
+# In a clause that names the very thing changed: "the load was 200", "raise the load from 200".
+_IT_WAS = re.compile(rf"\b(?:from|not|than|instead\s+of|in\s+place\s+of|was|were|ha[sd]\s+been|used\s+to\s+be|previously|originally|formerly|earlier|before)\b[,:(]?\s*{_AN}$", re.I)
+_WAS_IT = re.compile(r"\s*(?:(?:before|earlier|previously|until\s+now)\s*(?:$|[.,;:!?)])|(?:is|was)\s+(?:(?:the|our|an?)\s+)?(?:wrong|too\s+(?:low|high|small|large|much|little|short|long)|old\s+(?:one|value|load|number|figure)|before|mistake|error|what\s+(?:we|it|I)\s+(?:had|was|gave|said))\b)", re.I)
+_CLAUSE = re.compile(r"[.,;!?(](?!\d)|\b(?:and|but|so|with|while|then|now|for|if|on\s+to)\b", re.I)
+_STUFF = r"(?:plates?|sheets?|straps?|adherends?|laminates?|parts?|members?|metals?|alloys?|materials?|grades?|steels?|alumini?um|titanium|brass|adhesives?|glues?|doublers?|skins?|pl(?:y|ies)|bolts?|fasteners?|pieces?|coupons?|stock|bars?)"
+_MADE_OF = re.compile(r"\b(?:ma[dk]e|making|build|built|cut|machin\w+|mill\w+|form(?:ed)?|roll\w*|bent|saw\w*|stamp\w*|shear\w*|suppose|imagine|wish|should|though)\b", re.I)
+_CALLED = {"load": "line load|loads?|pull|force|tension", "length": "length|overlap|lap", "thickness": r"thickness|thick|gauge|bond\s*line", "modulus": "modulus|stiffness"}  # what a message calls it, by the last word of its key
 _TO_NUMBER = re.compile(r"\s*(?:to|→|->)\s*(?:about\s+)?(\d[\d,]*(?:\.\d+)?|\.\d+)", re.I)
 _ENDS_THERE = re.compile(r"\s*(?:$|[.,;:!?)]|(?:to|and|but|or|as|so|now|then|before|earlier|previously|today|until|it|is|was|up|down)\b|→|->)", re.I)
-_WAS_IT = re.compile(r"\s*(?:(?:before|earlier|previously|until\s+now)\b|(?:is|was)\s+(?:(?:the|our|an?)\s+)?(?:wrong|old|too|what|before|previous|earlier|mistake|error|not)\b)", re.I)
 _OF_A_QUANTITY = re.compile(r"(?:\b(?:loads?|forces?|modulus|moduli|thickness(?:es)?|lengths?|overlaps?|temperatures?|widths?|stiffness|places?|positions?|distances?|stations?|at|steps?|cases?|joints?|options?|figures?|fig|tables?|pages?|parts?|ratio)\s*(?:of|is|are)?|[=(\[/])\s*$", re.I)
 _FOR_IT = re.compile(r"\s*,?\s*(?:for|on|in)\s+(?:the\s+|our\s+|both\s+|all\s+)*", re.I)
-_TOKEN = re.compile(r"\w(?:(?:[\w.'’/-]|(?<=\d),(?=\d{3}(?!\d)))*\w)?")  # "1,000" is one number
+_TOKEN = re.compile(r"\w(?:[\w.'’/-]*\w)?")
+_THOUSANDS = re.compile(r"(?<![\w.,/-])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w/-]|[.,]\d)")
 _WAS = re.compile(r"(?<!why )(?<!Why )\b(?:instead\s+of|in\s+place\s+of|rather\s+than|no\s+longer|not|isn['’]t|aren['’]t|replac\w+|swap\w*|exchang\w+)\s+(?:in\s+)?(?:an?\s+|the\s+|our\s+|of\s+|made\s+)*$", re.I)  # the one there was
 _DENIED = re.compile(r"\b(?:instead|in\s+place|rather|no\s+longer|not|isn|aren)", re.I)
 _FROM = re.compile(r"\bfrom\s+(?:an?\s+|the\s+)?$", re.I)
@@ -369,32 +375,50 @@ def _numbers(table: Any, path: tuple[Any, ...] = ()) -> dict[tuple[Any, ...], fl
     return {place: number for key, value in (table.items() if isinstance(table, dict) else enumerate(table)) for place, number in _numbers(value, (*path, key)).items()}
 
 
+def _told_as_old(sentence: str, start: int, stop: int, new_ones: set[float], called: str) -> bool:
+    """Whether a number is told as the value of before: right after the new value, or in a clause that names the thing changed and no part or material the number could be of."""
+    before = sentence[:start]
+    amounts = list(re.finditer(rf"(?<![\w.,/-])(\d+(?:,\d{{3}})*(?:\.\d+)?|\.\d+)\s*{_UNIT}(?!\w)", before, re.I))
+    since = before[amounts[-1].end():] if amounts else ""
+    if amounts and float(amounts[-1][1].replace(",", "")) in new_ones and (_OLD_AFTER_NEW.fullmatch(since) or re.fullmatch(r"[\s.,;:(–—-]*", since) and _WAS_IT.match(sentence, stop)):
+        return True
+    clause = _CLAUSE.split(since if amounts else before)[-1]
+    names = list(re.finditer(rf"\b(?:{_STUFF}\s+)?(?:{called})\b", clause, re.I))
+    if not names or _MADE_OF.search(clause):
+        return False
+    of_it = re.sub(rf"\b(?:on|in)\s+(?:(?:the|each|both|our|a)\s+)?(?:\w+\s+)?{_STUFF}\s+(?=was\b)", "", clause[names[0].end():], flags=re.I)
+    if re.search(rf"\b{_STUFF}\b", clause[:names[0].start()] + " " + of_it, re.I):
+        return False
+    return bool(_IT_WAS.search(clause) or _WAS_IT.match(sentence, stop))
+
+
 def old_values(sentence: str, entries: list[dict[str, Any]], before: dict[str, Any], after: dict[str, Any]) -> frozenset[float]:
     """The bare numbers of a sentence that are what the change changes, as it was: "from 200 to 250 N/mm" of a load of 200. `before` and `after` are the joint without the change
     and with it, whatever kind of joint it is. Such a number is no material. It has to be the value held, for the very thing the plan changes, in the change's own unit or the
-    table's, and be told as what it was wherever it stands bare: one that a new number follows ("from 7075 to 6061") only where that number is the change's own."""
+    table's, and be told as what it was wherever it stands bare: one that a new number follows ("from 7075 to 6061") only where that number is the change's own, any other one
+    right after the new value or in a clause that names the thing changed ("the plates were 304" is a material, whatever the load was)."""
     was, now = _numbers(before), _numbers(after)
     pairs = [(place[-1], was[place], now[place]) for place in was if place in now and was[place] != now[place]]
     whole = [sum(number for place, number in held.items() if place[-1] == "length" and len(place) == 3) for held in (was, now)]
     pairs += [("length", *whole)] if whole[0] != whole[1] and all(whole) else []  # an overlap of several steps
-    told: set[float] = set()
+    told: list[tuple[float, str]] = []
     new_ones: set[float] = set()
     for entry in entries:
         key, value = str(entry["path"]).split(".")[-1], entry["value"]
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
+        called = _CALLED.get(key.split("_")[-1], re.escape(key.split("_")[-1]))
         for _, old, new in (pair for pair in pairs if pair[0] == key and pair[2]):
-            told |= {old, old * value / new}
+            told += [(old, called), (old * value / new, called)]
             new_ones |= {float(value), new}
     out = set()
     for match in re.finditer(r"(?<![\w.,/-])\d+(?:,\d{3})*(?:\.\d+)?(?![\w/%-]|[.,]\d)", sentence):
         number = float(match[0].replace(",", ""))
-        if any(abs(number - old) <= 1e-4 * abs(old) for old in told) and not re.match(rf"\s*{_UNIT}(?!\w)", sentence[match.end():], re.I):
-            start, follows = sentence[:match.start()], _TO_NUMBER.match(sentence, match.end())
-            if follows:
-                is_old = float(follows[1].replace(",", "")) in new_ones
-            else:
-                is_old = bool(_ENDS_THERE.match(sentence, match.end()) and not _A_NEW_ONE.search(start) and (_IT_WAS.search(start) or _WAS_IT.match(sentence, match.end())))
+        called = "|".join(dict.fromkeys(words for old, words in told if abs(number - old) <= 1e-4 * abs(old)))
+        if called and not re.match(rf"\s*{_UNIT}(?!\w)", sentence[match.end():], re.I):
+            follows = _TO_NUMBER.match(sentence, match.end())
+            sized = follows and (re.match(rf"\s*{_UNIT}(?!\w)", sentence[follows.end():], re.I) or re.search(rf"\b(?:{called})\b", _CLAUSE.split(sentence[:match.start()])[-1], re.I))
+            is_old = bool(sized) and float(follows[1].replace(",", "")) in new_ones if follows else bool(_ENDS_THERE.match(sentence, match.end())) and _told_as_old(sentence, *match.span(), new_ones, called)
             out.add((number, is_old))
     return frozenset(number for number, is_old in out if is_old and (number, False) not in out)
 
@@ -423,6 +447,7 @@ def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary) -> list[tup
     """Where the words stand that are no plain word of a load, a size, a count or a question: each run of them together, with the numbers between.
     `used` are the numbers the plan reads as values."""
     hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED, _SAME_UNIT, *of.phrases) for match in pattern.finditer(sentence)]
+    hidden += [match.span() for match in _THOUSANDS.finditer(sentence) if float(match[0].replace(",", "")) in used]  # "1,000" is one number where it is a value; "304,316" is two steels
     kinds = {match.start(1) for match in of.kinds.finditer(sentence)} if of.kinds else set()
     runs: list[tuple[int, int]] = []
     for match in _TOKEN.finditer(sentence):
@@ -435,7 +460,7 @@ def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary) -> list[tup
             number = float(token.replace(",", "")) if re.fullmatch(r"\d[\d,]*(?:\.\d+)?", token) else None
             if joined and re.fullmatch(r"\d{3,4}(?:-\d+)?|\d{1,2}(?:[.-]\d+)?", token):  # "aluminium 7075", "grade 5"
                 runs[-1] = (runs[-1][0], stop)
-            elif not alone and number not in used and not all(part.isdigit() and float(part) in used for part in token.split(",")) and (not _OF_AN_AMOUNT.search(_SENTENCE.split(sentence[:start])[-1]) or of.codes and _HAS_ITS_UNIT.search(sentence[:start]) and not _MEASURED.match(sentence, stop)):
+            elif not alone and number not in used and (not _OF_AN_AMOUNT.search(_SENTENCE.split(sentence[:start])[-1]) or of.codes and _HAS_ITS_UNIT.search(sentence[:start]) and not _MEASURED.match(sentence, stop)):
                 runs.append((start, stop))
             continue
         if start not in kinds and _plain(token, of.plain):
