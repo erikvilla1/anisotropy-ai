@@ -346,10 +346,10 @@ def test_a_file_whose_break_starts_at_a_hole_or_a_notch_says_its_largest_force_m
     for gone in ({75, 76}, {15}):
         pull = without(gone)
         said, check = pull["progressive"], next(c for c in pull["checks"] if c["name"] == "ultimate load")
-        assert said["break_starts_at_one_place"] is True and said["may_read_high_measured_percent"] == 100 * ONE_PLACE_HIGH
+        assert said["break_starts_at_one_place"] is True and said["may_read_high_measured_percent"] == round(100 * ONE_PLACE_HIGH)
         assert not said["ultimate_settled"] and not said["mesh_settled"]
         for words in (said["says"], check["says"]):
-            assert words.count("may read high, by up to 46 % on the plates checked") == 1 and "had settled" not in words
+            assert words.count("may read high, by up to 29 % on the plates checked") == 1 and "had settled" not in words
     assert without({75, 76}, a_section_each=True)["progressive"]["break_starts_at_one_place"] is True
     even = without(set())
     assert even["progressive"]["break_starts_at_one_place"] is False and "may read high" not in json.dumps(even)

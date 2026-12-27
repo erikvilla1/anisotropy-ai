@@ -44,7 +44,7 @@ MATRIX_TEETH_HIGH = 0.03
 # elements there can be longer across the crack than the crack band takes them for, so the break is charged more than its energy.
 # Up to this much on the plates held against an independent calculation (ADR-0205 amendment 10): a measurement, never a bound or a
 # margin. The warning goes when the band is put right
-ONE_PLACE_HIGH = 0.46
+ONE_PLACE_HIGH = 0.29
 EVEN = 1e-3  # a wall is loaded evenly where its elements' forces and bending lie within this share of its largest
 ONE_PLACE_SAYS = ("The break starts at one place, as at a hole, a notch, a corner or a grip, where the {} may read high, by up to "
                   f"{100 * ONE_PLACE_HIGH:g} % on the plates checked, so it is not settled.")
@@ -307,7 +307,7 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         "ultimate_settled": settled,
         "mesh_settled": mesh_settled,
         "break_starts_at_one_place": one_place,
-        "may_read_high_measured_percent": 100 * ONE_PLACE_HIGH if one_place else round(100 * MATRIX_TEETH_HIGH) if coarse else None,
+        "may_read_high_measured_percent": round(100 * ONE_PLACE_HIGH) if one_place else round(100 * MATRIX_TEETH_HIGH) if coarse else None,
         "stopped": found.stopped,
         "events": events[:MOST_EVENTS],
         "events_not_listed": max(0, len(events) - MOST_EVENTS),

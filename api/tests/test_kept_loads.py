@@ -26,16 +26,21 @@ def test_a_kept_load_whose_break_began_in_part_of_the_part_is_never_handed_out_a
     uneven["progressive"]["events"][0]["elements"] = 3
     holed = kept("free")
     holed["checks"].append({"name": "stress at holes", "passed": True, "says": ""})
-    for before in (uneven, holed):
+    unlisted = kept("free")
+    for event in unlisted["progressive"]["events"]:
+        event["elements"] = unlisted["mesh"]["elements"]
+    unlisted["progressive"]["events_not_listed"] = 1
+    for before in (uneven, holed, unlisted):
         asked = copy.deepcopy(before)
         after = with_the_warning(before)
         found, words = after["progressive"], json.dumps(after)
         assert before == asked, "the kept answer itself is not written over"
         assert found["ultimate_settled"] is found["meshes_settled"] is found["mesh_settled"] is False and "had settled" not in words
-        assert "may read high, by up to 46 %" in found["says"] and "may read high, by up to 46 %" in after["standing"]["opening"]
+        assert "may read high, by up to 29 %" in found["says"] and "may read high, by up to 29 %" in after["standing"]["opening"]
         check = next(c for c in after["checks"] if c["name"] == "ultimate load")
         assert check["settled"] is False and check["left"] is None
         assert next(c for c in after["standing"]["checks"] if c["name"] == "ultimate load")["verdict"] == "warn"
+        assert after["standing"]["trusted"] is False
         assert found["moved"] == before["progressive"]["moved"], "no number changes"
 
 

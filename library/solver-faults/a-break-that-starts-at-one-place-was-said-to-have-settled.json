@@ -2,7 +2,7 @@
   "schema": "anisotropy.solver-fault.v1",
   "id": "a-break-that-starts-at-one-place-was-said-to-have-settled",
   "found": "2026-12-27",
-  "what": "A progressive failure analysis whose plies soften by their fracture energies (the crack band) said that its ultimate load had settled where the break starts at one place, as at a hole, a notch, a corner or a grip. That load can read high on every mesh alike, by up to 46 % on the plates checked. The ply discount was not affected.",
+  "what": "A progressive failure analysis whose plies soften by their fracture energies (the crack band) said that its ultimate load had settled where the break starts at one place, as at a hole, a notch, a corner or a grip. That load can read high on every mesh alike, by up to 29 % on the plates checked. The ply discount was not affected.",
   "touches": {
     "analysis": [
       "progressive"

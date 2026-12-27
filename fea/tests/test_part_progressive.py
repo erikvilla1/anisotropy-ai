@@ -157,10 +157,10 @@ def test_a_breaking_load_whose_break_starts_at_one_place_says_it_may_read_high_a
     found = answer["progressive"]
     check = next(c for c in answer["checks"] if c["name"] == "ultimate load")
     standing = standing_of(answer, mapped, made)
-    assert found["break_starts_at_one_place"] and found["may_read_high_measured_percent"] == 46 and not found["ultimate_settled"] and not check["settled"]
+    assert found["break_starts_at_one_place"] and found["may_read_high_measured_percent"] == 29 and not found["ultimate_settled"] and not check["settled"]
     assert not found["mesh_settled"] and not found.get("meshes_settled") and check.get("left") is None
     for said in (found["says"], check["says"], headline(answer), standing["opening"]):
-        assert "may read high, by up to 46 %" in said and "had settled" not in said and "does not hang on the mesh" not in said, said
+        assert "may read high, by up to 29 %" in said and "had settled" not in said and "does not hang on the mesh" not in said, said
     assert next(c for c in standing["checks"] if c["name"] == "ultimate load")["verdict"] == "warn"
 
 
