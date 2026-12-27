@@ -475,7 +475,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None)
         factors, places = factors_said(sentence, stated, compared, [entry for entry in told["stated"] if entry["path"].startswith("applied.")], worked_into, after)
         unsaid = numbers_unsaid(sentence, places, lambda these: numbers_unused(sentence, values, _held(table), these), lambda left: unused_needs(sentence, values, _held(table), after, left))
-        said = [*unsaid, *factors]  # every factor stated goes on the page's record, counted or not
+        said = [*(part for part in unsaid if part.get("needs") != {}), *factors]  # a value the scarf has, said again, is in the answer; every factor stated goes on the page's record, counted or not
         out.unread = [part for part in out.unread if not any(part["quote"] in one["quote"] or one["quote"] in part["quote"] for one in said)] + said
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
     return out

@@ -2,6 +2,7 @@
 not reads high, whatever words lower it. The model is played by plans written here: nothing calls one."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -221,24 +222,60 @@ HOLDS = {"units": "mm-MPa", "laminate": {"thickness": 3.0, "modulus": 60000.0, "
          "adhesive": {"thickness": 0.15, "shear_modulus": 800.0, "shear_strength": 35.0, "plastic_strain": 0.4}}
 
 
-def left(words: str) -> list[tuple[str, bool]]:
-    """What a message to a scarf that is held leaves out, each with whether the scarf has that value and it is only said again."""
-    checked = sp.check_scarf_plan(plan(step("describe", "Make the slope 25 to 1", [said("scarf.slope", "25")]), step("answer", ASK, question=ASK, asks="strength")), f"Make the slope 25 to 1. {words} {ASK}", HOLDS)
+COMPRESSED = {**HOLDS, "laminate": {**HOLDS["laminate"], "compression_strength": 350.0}, "both": sorted([*HOLDS["both"], "compression_strength"])}
+LOADED, STRESSED = {**HOLDS, "applied": {"load": 1200.0}}, {**HOLDS, "applied": {"stress": 400.0}}
+PLIED = {"units": "mm-MPa", "laminate": {"layup": "[0/45/-45/90]2s", "ply_thickness": 0.13, "E1": 150000.0, "E2": 9200.0, "G12": 4800.0, "nu12": 0.31, "F1t": 2300.0, "F1c": 1400.0, "F2t": 62.0, "F2c": 240.0, "F6": 88.0},
+         "scarf": {"slope": 60.0}, "adhesive": {"thickness": 0.2, "shear_modulus": 700.0, "shear_strength": 34.0, "plastic_strain": 0.3}}
+SLOPE_25 = ("scarf.slope", "25", None)
+
+
+def left(words: str, *stated: tuple, held: dict = HOLDS, compare: list | None = None) -> list[str]:
+    """What a message to a scarf that is held leaves out, with a plan that states these values and no other."""
+    ask, quote = f"{words} {ASK}", words.rstrip(".?")
+    checked = sp.check_scarf_plan(plan(*([step("describe", quote, [said(*value) for value in stated])] if stated else []),
+                                       step("compare", quote, compare, question=quote) if compare else step("answer", ASK, question=ASK, asks="strength")), ask, held)
+    if not checked.ok:  # with nothing stated the model is asked once for the words it left out, and says that it did not read them
+        raw = plan(step("answer", ASK, question=ASK, asks="strength"))
+        raw["unread"] = [{"quote": quote, "reason": "not_read"}]
+        checked = sp.check_scarf_plan(raw, ask, held)
     assert checked.ok, checked.reasons
-    return [(part["quote"], part.get("needs") == {}) for part in checked.unread]
+    return [part["quote"] for part in checked.unread if part["reason"] in ("not_used", "held_already")]
 
 
-@pytest.mark.parametrize("words, quote", [
-    ("Hot and wet, the laminate only holds 135 MPa.", "the laminate only holds 135 MPa"),  # the adhesive's 35 is no part of it
-    ("Hot and wet, the laminate only holds 235 MPa.", "the laminate only holds 235 MPa"),
-    ("Hot and wet, the laminate only holds 35 MPa.", "the laminate only holds 35 MPa"),  # the adhesive's number, and not the adhesive's strength
-    ("The laminate's strength drops to 35 MPa when wet.", "The laminate's strength drops to 35 MPa when wet"),
-    ("The strength drops to 35 MPa when wet.", "The strength drops to 35 MPa when wet")])
-def test_a_number_that_a_plan_leaves_out_is_named_whole_whatever_value_of_the_scarf_it_is_like(words, quote):
-    """Every held value was taken out of the message as a name with a number in it is, so 135 MPa beside a held 35 MPa was a 1, and passed over (VR-703)."""
-    assert left(words) == [(quote, False)]
+@pytest.mark.parametrize("words, held", [
+    ("Hot and wet, the laminate only holds 135 MPa.", HOLDS), ("Hot and wet, the laminate only holds 235 MPa.", HOLDS),  # the adhesive's 35 is no part of it
+    ("Hot and wet, the laminate only holds 35 MPa.", HOLDS), ("The laminate's strength drops to 35 MPa when wet.", HOLDS), ("The strength drops to 35 MPa when wet.", HOLDS),  # the adhesive's number, and not its strength
+    ("The coupons only reached 35 MPa.", HOLDS), ("The composite holds 35 MPa.", HOLDS), ("Hot, 35 MPa.", HOLDS), ("The composite only carries 400 MPa hot.", STRESSED),  # of neither a side nor a kind
+    ("The plate's tension strength is 350 MPa.", COMPRESSED), ("The laminate only holds 350 MPa in tension.", COMPRESSED), ("The plate's strength is 350 MPa.", COMPRESSED),  # the one in compression
+    ("The matrix only holds 34 MPa.", PLIED), ("The ply tension strength is 1400 MPa.", PLIED), ("The ply shear strength is 62 MPa.", PLIED), ("The fibres only hold 62 MPa.", PLIED),
+    ("The plate is 0.15 mm thick.", HOLDS), ("The film is 3 mm thick.", HOLDS)])
+def test_a_number_that_a_plan_leaves_out_is_named_whole_whatever_value_of_the_scarf_it_is_like(words, held):
+    """Every held value was taken out of the message as a name with a number in it is, so 135 MPa beside a held 35 MPa was a 1, and passed over; then one of
+    another strength with the same number was taken for the value said again (VR-703, VR-747)."""
+    number = re.search(r"[\d.]+ (?:MPa|mm)", words)[0]
+    assert len(quotes := left(words, held=held)) == 1 and number in quotes[0], quotes
 
 
-@pytest.mark.parametrize("words", ["The laminate strength is still 500 MPa.", "Keep the 35 MPa adhesive.", "The adhesive's 800 MPa stays.", "The laminate is still 3 mm thick."])
-def test_a_value_the_scarf_has_said_again_of_its_own_side_waits_for_nothing(words):
-    assert all(again for _, again in left(words)), left(words)
+STRENGTH, FILM = "both.tension_strength", ("adhesive.shear_strength", "45", "MPa")
+
+
+@pytest.mark.parametrize("words, stated, held", [
+    ("With the 3 mm plate, make the slope 25 to 1.", [SLOPE_25], HOLDS), ("With the 3 mm plate of 500 MPa, make the slope 25 to 1.", [SLOPE_25], HOLDS), ("Keep the 35 MPa adhesive and make the slope 25 to 1.", [SLOPE_25], HOLDS),
+    ("The strength is still 500 MPa. Make the slope 25 to 1.", [SLOPE_25], HOLDS), ("Same 60 GPa plate, slope 25 to 1.", [SLOPE_25], HOLDS), ("Keep 0.13 mm plies and make the slope 25 to 1.", [SLOPE_25], PLIED),
+    ("Can a slope of 25 to 1 carry 1200 N/mm?", [SLOPE_25], LOADED), ("Can a slope of 25 to 1 carry 400 MPa?", [SLOPE_25], STRESSED), ("How long must the scarf be to carry 1200 N/mm?", [("scarf.find", "length", None)], LOADED),
+    ("Change the adhesive strength from 35 MPa to 45 MPa.", [FILM], HOLDS), ("Raise the strength from 500 MPa to 700 MPa.", [(STRENGTH, "700", "MPa")], HOLDS), ("The strength is 700 MPa, not 500 MPa.", [(STRENGTH, "700", "MPa")], HOLDS),
+    ("Make the plate 4 mm instead of 3 mm.", [("both.thickness", "4", "mm")], HOLDS), ("The 3 mm plate becomes 4 mm thick.", [("both.thickness", "4", "mm")], HOLDS), ("Increase the 35 MPa of the adhesive to 45 MPa.", [FILM], HOLDS),
+    ("The load goes from 1200 N/mm to 1100 N/mm.", [("applied.load", "1100", "N/mm")], LOADED), ("Change F2t from 62 MPa to 90 MPa.", [("both.F2t", "90", "MPa")], PLIED)])
+def test_a_value_said_again_of_the_thing_that_has_it_and_an_old_value_being_changed_are_not_left_out(words, stated, held):
+    assert left(words, *stated, held=held) == []
+
+
+def test_values_compared_beside_one_said_again_leave_nothing_out():
+    assert left("Compare slopes of 20 and 30 for the 3 mm plate.", compare=[said("scarf.slope", "20"), said("scarf.slope", "30")]) == []
+
+
+@pytest.mark.parametrize("words, stated, quote", [
+    ("Use 45 MPa for the adhesive; hot, it holds 35 MPa.", FILM, "35 MPa"), ("The adhesive strength is 45 MPa. Hot it was 35 MPa.", FILM, "35 MPa"),  # stated anew, and not said to be old
+    ("Raise the strength from 35 MPa to 45 MPa.", (STRENGTH, "45", "MPa"), "35 MPa")])  # said to be old, and of another value than the plan states
+def test_an_old_value_is_one_only_where_its_words_say_so_and_the_plan_states_that_very_thing(words, stated, quote):
+    assert any(quote in one for one in left(words, stated))

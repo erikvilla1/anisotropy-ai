@@ -34,6 +34,9 @@ _SIDES = {"adhesive": re.compile(r"\b(?:adhesives?|glues?|films?|bond(?:line|s)?
 _KINDS = {"strength": re.compile(r"\b(?:strengths?|allowables?|F[126][tc]?)\b", re.I), "modulus": re.compile(r"\b(?:modul(?:us|i)|stiffness(?:es)?|E[12]?|G(?:12)?)\b"), "thickness": re.compile(r"\bthick(?:ness(?:es)?)?\b", re.I),
           "strain": re.compile(r"\bstrains?\b", re.I), "nu": re.compile(r"\b(?:poisson\S*|nu\w*|v12)\b|ν", re.I), "expansion": re.compile(r"\bexpansions?\b", re.I), "load": re.compile(r"\b(?:loads?|forces?|stress(?:es)?|pull|push)\b", re.I),
           "slope": re.compile(r"\b(?:slopes?|tapers?|scarfs?)\b", re.I), "length": re.compile(r"\b(?:lengths?|long)\b", re.I)}
+# the kinds a number with a unit can be of, by that unit: a slope is never in mm, and a thickness never in MPa
+_CAN_BE = {"stress": {"strength", "modulus", "load"}, "length": {"thickness", "length"}, "line": {"load"}, "force": {"load"}}
+_A_KEY = re.compile(r"\b(?:F[126][tc]?|E[12]|G12|nu12|v12)\b")  # a ply's value by its name, whose digit is no number
 _ONE_WAY = re.compile(r"\b(?:fib(?:re|er)s?|matrix|transverse|longitudinal|along|across|shear|tens(?:ion|ile)|compress\w*|F[126][tc]?|E[12]|G12)\b", re.I)  # one of a side's strengths, not all of them
 # the words that name one of a side's strengths or moduli, with the ones they name: a direction, an axis, or the value itself
 _WAYS = [[(re.compile(r"\btens(?:ion|ile)\b", re.I), {"tension_strength", "F1t", "F2t"}), (re.compile(r"\bcompress\w*", re.I), {"compression_strength", "F1c", "F2c"}), (re.compile(r"\bshear\b", re.I), {"shear_strength", "shear_modulus", "F6", "G12"})],
@@ -84,7 +87,7 @@ class _Read:
             sentence = re.sub(rf"(?<![\d.]){re.escape(text)}(?!\d)", lambda m: "~" * len(m[0]), sentence, flags=re.I)
         sentence = re.sub(r"\bper\s?cent\b", lambda m: "%" + " " * (len(m[0]) - 1), sentence, flags=re.I)
         self.sentence, self.held = sentence, _held_numbers(held)
-        self.places = [p for p in _numbers_said(_scarf_blind(sentence)) if p.bare != 1 or p.quantity not in ("", "share")]
+        self.places = [p for p in _numbers_said(_A_KEY.sub(lambda m: "~" * len(m[0]), _scarf_blind(sentence))) if p.bare != 1 or p.quantity not in ("", "share")]
         self.names = {side: [str(e["value"]) for e in self.values if e["path"] in (f"{side}.name", "both.name")] for side in ("laminate", "patch", "adhesive")}
         self.own_patch = any(e["path"].startswith("patch.") and e["path"] != "patch.name" for e in self.values)
         for entry in self.values:
@@ -110,7 +113,7 @@ class _Read:
         of_a_load = {kind for kind, words in _KINDS.items() if words.search(before)} <= {"load"}  # "1.5 on the load and 1.25 on the strengths": the second is on what follows it
         for text in (after, before, part) if of_a_load and _ON_A_STRENGTH.match(after) else (before, after, part):
             here = {side for side, words in _SIDES.items() if words.search(text) or any(re.search(rf"\b{re.escape(name)}\b", text, re.I) for name in self.names[side])}
-            of = {kind for kind, words in _KINDS.items() if words.search(text)}
+            of = {kind for kind, words in _KINDS.items() if words.search(text) and kind in _CAN_BE.get(place.quantity, _KINDS)}
             if not said and (here or of):
                 said = text
             sides, kinds = sides or here, kinds or of
@@ -194,6 +197,30 @@ def _named_factor(read: _Read, place: Written) -> bool:
     return bool(not read.subject(place)[1] - {"load"} and _NAMED.search(read.words(place)[2]) and (place.quantity == "share" or 1 < place.bare <= 20))
 
 
+# What says that a value is as it was, and what says that a number was measured on something, or in some state, that the scarf's own value is not of.
+_STAYS = re.compile(r"\b(?:still|stays?|keep(?:s|ing)?|kept|same|remains?|unchanged|as\s+before)\b", re.I)
+_MEASURED = re.compile(r"\b(?:only|hot|warm|cold|wet|dry|moist\w*|humid\w*|soaked|aged|damaged?|test(?:s|ed)?|coupons?|measured|reach\w*|when|after)\b|°", re.I)
+_TO_CARRY = re.compile(r"\b(?:to\s+)?(?:carry|take|withstand|bear)\s+(?:(?:a|the|my|our|its|about|stress|load|of)\s+)*$", re.I)
+_ASKED = re.compile(r"[^.;!?]*\?")
+_A_NAME = r"(?:(?:the|a|an|its|our|my|old|present|current|earlier|previous|about)\s+)*"
+_WAS_BEFORE = re.compile(rf"\b(?:from|instead\s+of|in\s+place\s+of|rather\s+than|not|no\s+longer|replac(?:e|es|ing)|used\s+to\s+be|previously)\s+{_A_NAME}$", re.I)
+_WAS = re.compile(rf"\b(?:was|were)\s+{_A_NAME}$", re.I)
+_BECOMES = re.compile(r"^\s*(?:[a-z-]+\s+){0,3}?(?:to|becomes?|->|→)\s+(?:(?:a|an|the)\s+)?$", re.I)
+
+
+def _is_old(read: _Read, place: Written, held: dict[str, Any]) -> bool:
+    """Whether a number is the old value of the very thing this message states anew, and its words give it as old: "from 35 MPa to 45 MPa", "instead of 3 mm". Both are
+    needed: in "Use 45 MPa; hot, it holds 35 MPa" the 35 is no old value, and a "from 35 MPa" of a value the plan does not state is left out."""
+    anew = [entry for entry in read.values if entry["is"] and entry["is"][0] == place.quantity]
+    was = {path for entry in anew for path in ([entry["path"].replace("both.", side) for side in ("laminate.", "patch.")] if entry["path"].startswith("both.") else [entry["path"]])}
+    if not any(q == place.quantity and _near(abs(n), place.value) for path in was for side, _, key in [path.partition(".")] for q, n in _held_numbers((held.get(side) or {}).get(key))):
+        return False
+    before, after, part = read.words(place)
+    following = next((p for p in read.places if p.start >= place.stop), None)
+    return bool(_WAS_BEFORE.search(before) or _WAS.search(before) and not _MEASURED.search(part)
+                or following and _BECOMES.search(after) and any(entry["is"][0] == following.quantity and _near(abs(entry["is"][1]), following.value) for entry in anew))
+
+
 def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any], counted: Iterable[int] = ()) -> list[tuple[Written, str]]:
     """Every number of a message that no value of its plan uses, with the server's reason. `values`: as the plan states and compares them, with what each was
     worked from; `held`: the scarf as it stood; `counted`: where the numbers stand that are read as a factor on the load, which have an answer of their own."""
@@ -243,6 +270,8 @@ def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[s
         pair = re.match(r"([\d.]+)\s*/\s*([\d.]+)", read.sentence[p.start:p.stop])
         if pair and all(any(_near(n, float(m)) for n in with_unit) for m in pair.groups()):
             continue
+        if _is_old(read, p, held):
+            continue
         out.append((p, HELD_ALREADY if any(q == p.quantity and _near(abs(n), p.value) for q, n in read.held) else NOT_USED))
     known = [abs(n) for _, n in (*stated, *read.held)] + plies
     known += [abs(float(n)) for layup in read.layups for n in re.findall(r"\d+(?:\.\d+)?", layup)]
@@ -288,12 +317,21 @@ def _keys(read: _Read, place: Written, table: dict[str, Any]) -> list[str]:
 
 
 def _said_again(read: _Read, place: Written, table: dict[str, Any], system: dict[str, Any]) -> bool:
-    """Whether a number the scarf has is that value said again, "the 3 mm plate": it is of the side and of the kind its words name. "The laminate only holds 35 MPa" is
-    not the adhesive's 35, and a strength with no side named may be another's."""
+    """Whether a number the scarf has is that value said again, "the 3 mm plate", so that nothing is left out: the value its words name, by its side, its kind and its way,
+    is this one, and no other it can mean is another number. "The laminate only holds 35 MPa" is not the adhesive's 35, a strength in tension not the one in compression,
+    and a stress with neither a side nor a kind may be anything's: it is said again only as the stress that is to be carried."""
     sides, kinds, _ = read.subject(place)
-    has = [f"{name}.{key}" for name, row in table.items() if isinstance(row, dict) for key, value in _written(name, row, system).items()
-           if any(q == place.quantity and _near(abs(v), place.value) for q, v in _held_numbers({name: {key: value}}))]
-    return any(read.of_side(path, sides) and (not kinds or _kind(path) in kinds) and (sides or _kind(path) != "strength" or "strength" not in kinds) for path in has)
+    rows = {name: _written(name, row, system) for name, row in table.items() if isinstance(row, dict)}
+    is_ = {f"{name}.{key}": value for name, row in rows.items() for key, written in row.items() if scarf_path(f"{name}.{key}") for q, value in _held_numbers(written) if q == place.quantity}
+    before, after, part = read.words(place)
+    if place.quantity == "stress" and not sides and not kinds:
+        kinds = {"load"} if _TO_CARRY.search(before) and _ASKED.match(read.sentence[place.stop:]) and not _MEASURED.search(part) else {"nothing"}
+    named = [keys for ways in _WAYS for words, keys in ways if words.search(before) or words.search(after)] or [keys for ways in _WAYS for words, keys in ways if words.search(part)]
+    can = {path: value for path, value in is_.items() if read.of_side(path, sides) and (not kinds or _kind(path) in kinds) and (_kind(path) not in ("strength", "modulus") or all(path.partition(".")[2] in keys for keys in named))}
+    has = [path for path, value in can.items() if _near(abs(value), place.value)]
+    if not has or _kind(has[0]) not in ("strength", "modulus") or _STAYS.search(part) and not _MEASURED.search(part) and (sides or kinds):
+        return bool(has)
+    return all(_near(abs(value), place.value) for path, value in can.items() if _kind(path) in {_kind(one) for one in has})
 
 
 def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any], table: dict[str, Any], left: list[tuple[Written, str]]) -> list[dict[str, list[float]] | None]:
