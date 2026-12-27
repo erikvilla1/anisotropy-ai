@@ -250,13 +250,13 @@ The naming moves no number: 6,000 made-up joints, with the changes, sizes, compa
 - Nothing is asked where the message says that the joint is changed ("make it 80 mm wide", "the joint is now 80 mm wide", "80 mm, not 110 mm"), where the load is on each, every or per so much width, or where the width is the one the joint has, in whatever unit.
 - A joint described anew is never asked: it has one statement to go by, and it is worked as that states it.
 - A number is a width only where the message says it of the joint or of the load, never where it is a spacing, a thickness, an overlap or a distance that happens to be the same number.
-- The answer is read by code, whole. A width it calls a typo, wrong, ignored or dropped is the one that does not hold. Where its sentences name different widths and it is not plain which is meant, it is asked again, and one width named again settles it.
-- The answer settles the joint's width and nothing else. 9 kN on 80 mm of a joint that stays 110 mm wide is on each 80 mm; only a load said to be on the whole joint becomes its total.
+- The answer is read by code, and taken only where it is one of a few plain forms from end to end: "80 mm", "the joint is 80 mm wide", "not 110 mm", "the 110 mm was a typo", "each 80 mm". Any other answer that speaks of a width ("110 mm was the old width") is asked again, and that question says what to write. One plain width written after that settles it.
+- The answer settles the joint's width and never the width a load is on. Where both readings were offered, keeping 110 mm leaves 9 kN on each 80 mm, whatever words stand by the number. Where the message only tells a width ("the width is 80 mm"), a load on each 80 mm is not offered.
 - A load on each so much width of a joint just that wide is the joint's total load, and so is one on "the joint's whole 80 mm of width", in a first message too.
 
 **Alternatives.** Taking the latest width: right for a correction, wrong for a slip, and nothing would say which it was. Leaving it to the yes, which names the width since amendment 14: the engineer would be shown a margin on a joint they did not mean.
 
-**Limits.** A width that the plan calls a strip's against the message's words, or a "specimen" whose width it leaves open, is read as a strip's: the yes and the margin name the joint's width and ask for a look (amendment 14). An answer that names no width ("the narrower one", "yes") is asked again.
+**Limits.** A width that the plan calls a strip's against the message's words, or a "specimen" whose width it leaves open, is read as a strip's: the yes and the margin name the joint's width and ask for a look (amendment 14). A list of the words that turn a width down was tried first and dropped: there is always one more.
 
 **As built.** `bolted_width.py` in the API (`another_width`, `whole_width`, `each_width`), called by `check_bolted_plan`; the engine is unchanged. `tests/test_bolted_width.py`.
 

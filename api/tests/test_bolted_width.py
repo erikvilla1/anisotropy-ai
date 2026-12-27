@@ -55,7 +55,8 @@ EITHER = "The joint is 110 mm wide so far. Is 80 mm its whole width now, or is t
     ("The joint is 80 mm wide.", [OWN], WHICH), ("The plates are 80 mm wide.", [], WHICH), ("The width of the joint is 80 mm.", [OWN], WHICH),
     ("The load is 100 N/mm over the joint's whole 80 mm of width.", [said("applied.load", "100", "N/mm"), ON], WHICH),
     ("The load is now 8 kN, and the joint is 80 mm wide.", [KN, OWN], WHICH), ("The load is 8 kN on the joint's full width of 8 cm.", [KN, said("applied.width", "8", "cm"), WHOLE], WHICH.replace("80 mm", "8 cm")),
-    ("The load is 8 kN; the plates measure 80 mm from side to side.", [KN, ON], EITHER), ("The load is 8 kN. The free edges are 80 mm apart.", [KN, ON], EITHER),
+    ("The load is 8 kN; the plates measure 80 mm from side to side.", [KN, ON], WHICH), ("The load is 8 kN. The free edges are 80 mm apart.", [KN, ON], WHICH),
+    ("The load is 8 kN. The width is 80 mm.", [KN, ON], WHICH), ("The load is 8 kN. The width is 80 mm.", [KN, OWN], WHICH),  # a width and nothing else: no load on each so much is offered
     ("The load is 8 kN over 80 mm of width.", [KN, ON], EITHER), ("The load is 8 kN on 80 mm.", [KN, ON], EITHER),
 ])
 def test_another_width_for_the_joint_is_asked_about_whatever_it_is_given_with(sentence, stated, question):
@@ -141,17 +142,38 @@ def test_a_strip_as_wide_as_the_joint_takes_all_of_its_load(load):
 
 
 @pytest.mark.parametrize("wide, answer, holds", [
-    ("80", "80 mm. The 110 mm was a typo.", 80), ("80", "The 110 mm was a typo. 80 mm.", 80), ("80", "110 mm is wrong.", 80), ("80", "Forget the 110 mm.", 80), ("80", "It was 110 mm, now it is 80 mm.", 80),
-    ("80", "110 mm. The 80 mm was a typo.", 110), ("140", "110 mm. The 140 mm was a typo.", 110), ("140", "Ignore the 140 mm.", 110), ("140", "The 140 mm is not right.", 110), ("140", "110 mm. I misread the drawing. Drop the 140 mm.", 110),
-    # not plain which one is meant: asked again, and one width named again ends it
-    ("80", "80 mm. 110 mm.", None), ("140", "140 mm. That was a typo.", None), ("140", "The 140 mm is not a typo, the 110 mm is not wrong.", None), ("80", "It was 110 mm.", None), ("80", "Neither, it is 90 mm.", None), ("80", "Both.", None),
-    ("80", "80 mm. 110 mm. 110 mm.", 110), ("140", "140 mm. That was a typo. 110 mm. 110 mm.", 110), ("80", "Neither, it is 90 mm. 80 mm.", 80), ("80", "Both. 110 mm.", 110),
+    ("80", "80 mm. The 110 mm was a typo.", 80), ("80", "The 110 mm was a typo. 80 mm.", 80), ("80", "110 mm is wrong.", 80), ("80", "Forget the 110 mm.", 80), ("80", "Sorry, the joint is 80 mm wide.", 80),
+    ("80", "110 mm. The 80 mm was a typo.", 110), ("140", "110 mm. The 140 mm was a typo.", 110), ("140", "Ignore the 140 mm.", 110), ("140", "110 mm. Thanks.", 110),
+    # one more answer comes after those before it, and one plain width ends it
+    ("80", "80 mm. 110 mm. 110 mm.", 110), ("140", "140 mm. That was a typo. 110 mm. 110 mm.", 110), ("80", "Neither, it is 90 mm. 80 mm.", 80), ("80", "Both. 110 mm.", 110), ("80", "110 mm was the old width. 80 mm.", 80), ("80", "Yes. 80 mm.", 80),
 ])
-def test_an_answer_is_never_worked_on_the_width_it_rejects(wide, answer, holds):
+def test_an_answer_in_a_plain_form_is_taken_and_never_on_the_width_it_rejects(wide, answer, holds):
     for stated in ([NINE, said("layout.width", wide, "mm")], [NINE, said("applied.width", wide, "mm"), WHOLE], [NINE]):  # wherever the plan puts the width, or leaves it out
         table, _ = joint()
         asked, table, margin = told(f"The load is 9 kN on the {wide} mm wide joint.{ASK} {answer}", stated, table)
-        assert asked == WHICH.replace("80", wide) if holds is None else asked is None and table["layout"]["width"] == holds and margin == pytest.approx(net(holds, 9000))
+        assert asked is None and table["layout"]["width"] == holds and margin == pytest.approx(net(holds, 9000))
+
+
+@pytest.mark.parametrize("answer", [
+    "110 mm was the old width.", "The 110 mm is obsolete.", "The 110 mm belongs to another part.", "80 mm belongs to another part.", "The 80 mm is only the doubler.", "80 mm would be too narrow.", "Maybe 80 mm.", "80 mm. That was a typo.",
+    "110 mm. That was the old width.", "The 80 mm is not a typo.", "The 80 mm is not right.", "It was 110 mm.", "It was 110 mm, now it is 80 mm.", "80 mm. 110 mm.", "80 mm or 110 mm.", "Neither, it is 90 mm.", "Both.", "Yes.", "Not this one. 110 mm.",
+    "Old width: 110 mm.", "80 mm, not 80 mm.", "I had the 110 mm from an old drawing."])
+def test_any_other_answer_is_asked_again_with_what_to_write(answer):
+    for stated in ([NINE, OWN], [NINE, ON, WHOLE], [NINE, ON], [NINE]):
+        table, _ = joint()
+        assert told(f"The load is 9 kN on the 80 mm wide joint.{ASK} {answer}", stated, table)[0] == WHICH + ' Write "110 mm" or "80 mm", and nothing else.'
+    table, _ = joint()
+    assert told(f"The load is 9 kN on 80 mm.{ASK} {answer}", [NINE, ON], table)[0] == EITHER + ' Write "110 mm", "80 mm" or "each 80 mm", and nothing else.'
+
+
+@pytest.mark.parametrize("load", ["over a width of 80 mm", "on a width of 80 mm", "on only 80 mm", "over just 80 mm of width", "for 80 mm of width", "at 80 mm width", "along 80 mm", "on the middle 80 mm", "on 80 mm"])
+def test_an_answer_never_changes_the_width_a_load_is_on(load):
+    """What was asked offered a load on each 80 mm, so that the old width kept leaves that, whatever words stand by the number and wherever the plan puts it."""
+    for stated in ([NINE, OWN], [NINE, ON], [NINE, ON, WHOLE]):
+        for answer in ("The joint is 110 mm wide.", "110 mm.", "The old one.", "The joint is 80 mm wide. 110 mm. 110 mm."):
+            table, _ = joint()
+            asked, table, margin = told(f"The load is 9 kN {load}.{ASK} {answer}", stated, table)
+            assert asked is None and table["layout"]["width"] == 110 and margin == pytest.approx(net(110, 9000 * 110 / 80))
 
 
 @pytest.mark.parametrize("piece", ["on an 80 mm wide specimen", "on an 80 mm wide part", "on the 80 mm wide piece", "through the 80 mm wide section"])
@@ -169,3 +191,10 @@ def test_a_thickness_an_overlap_and_a_spacer_are_no_width_of_the_joint(sentence,
     table, _ = joint()
     asked, table, _ = told(sentence + ASK, stated, table)
     assert asked is None and table["layout"]["width"] == 110
+
+
+def test_a_load_written_over_its_width_is_on_each_so_much():
+    for answer in ("", " 110 mm."):
+        table, _ = joint()
+        asked, table, margin = told(f"The load is 9 kN/80 mm.{ASK}{answer}", [NINE, ON], table)
+        assert asked is None and table["layout"]["width"] == 110 and margin == pytest.approx(net(110, 9000 * 110 / 80))
