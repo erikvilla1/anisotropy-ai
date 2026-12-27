@@ -49,7 +49,7 @@ sure possible possibly likely certain easy simple different-sized apart together
 swap swaps swapped swapping exchange exchanged switch switched switching replace replaces replaced replacing substitute sit sits sitting open opens opened close closed closing join joins joined lie lies stand stands bring brings brought pass passes passed passing transfer transfers
 transferred reach reaches reached reaching exceed exceeds exceeded govern governs governing control controls controlled result resulting cause causes caused act acts acting lose loses lost save saves saved spend order ordered send sent receive buy bought call called name named refer mark marked
 mounted attach attached connect connected insert inserted locate located arrange arranged align shift shifted extend extends extended round rounded square flat plain bare main full-scale scale scaled spread evened bend bends bent buckle slide pack
-measure measured measures test tests tested testing inspect inspected confirm confirmed note noted see seen notice realise realize remember forget forgot guess doubt wonder hope talk speak say says said word words sentence weight weights mass cost costs price money budget space room access reach shortened savings message number paper drawing drawings sketch picture figure table file folder email document
+measure measured measures test tests tested testing inspect inspected confirm confirmed note noted see seen notice realise realize remember forget forgot guess doubt wonder hope talk speak say says said word words sentence weight weights mass cost costs price money budget space room access reach shortened savings message number drawing drawings sketch picture figure table file folder email document
 page chapter book spec specs specification requirement requirements customer client boss team colleague engineer engineers supervisor friend people person shop floor workshop office project job task programme program flight aircraft airplane plane wing tail fuselage vehicle machine rig fixture lab
 week weeks day days month months year years hour hours minute minutes yesterday tomorrow tonight morning afternoon evening monday tuesday wednesday thursday friday saturday sunday past recent recently earlier late later early soon ago finally anyway anymore ever often usually sometimes generally typically mostly mainly
 peak maximum minimum max min average mean nominal typical uniform constant variable level levels range ranges set-up setup option options choice choices version versions list summary detail details result effect effects influence reserve remaining rest balance account accounts share error errors mistake mistakes wrongly
@@ -74,7 +74,7 @@ discover discuss discussed discussion dispute display distribute distribution di
 economy edit edited educational effective effectively efficiency efficient effort eliminate emergency emphasis employ empty enable encounter encourage engage engineering enjoy ensure enter entered entry environment equation
 establish establishing estimated estimates evaluate evaluated evaluation event events eventually evidence exact example examples exception excess excessive excited execute executive exercise exist existing exists expectation
 expected expecting experience experiment expert explained explains explanation explore export express extent external extreme extremely eye fact facts fair fairly faith fall familiar family famous fashion fast faster fastest fault
-favor favour fear feature features feedback feel feels fellow felt fight fighting fill final finalise finalize finally finding findings finger finished firm firmly fixed fixes fixing flag fleet flight flights flip flow focus
+favor favour fear feature features feedback feel feels fellow fight fighting fill final finalise finalize finally finding findings finger finished firm firmly fixed fixes fixing flag fleet flight flights flip flow focus
 followup following footprint forecast forever formal format former formerly fortunately frankly free freely frequent frequently friday friendly full fully fun function functions fundamental future gain game gap gaps gather
 generate generated gentle genuine giant girl glance global goal goals gonna govt grab gradually graduate grateful group groups grow growing grows growth guarantee guidance guide guideline guidelines guy guys habit hall handle
 handled handling handy hang happy hardly hate havent haha hazard headache heading health hear heard heart hello helpful hence hero hesitate hey hidden hide highly hint history hit hits home honest honestly hour house huge human
@@ -108,7 +108,7 @@ statement statements station status steadily steady stick still story straightfo
 stupid style subject submit submitted subsequent subsequently substantial substantially succeed success successful successfully sudden suddenly sufficient sufficiently suggested suggestion suggestions suggests suit suitable suits
 summer supplier suppliers supplies supply support supported supports supposed supposedly surely surface surprise surprised surrounding survey survive survives survived suspect symmetrical symmetry system systems tackle talked
 talking target targets taught teach team teams technical technically technique technology telling temporarily temporary tend tends term terms terrible territory testing text theoretical theoretically theirs themselves therefore
-thereby thesis thirty thorough thoroughly thoughts thousand thousands threshold threw throughout throw thumb tick tidy tight tighten tightened tighter tightly till timeline tiny tip tired title tolerance tolerances tool tools
+thereby thesis thirty thorough thoroughly thoughts thousand thousands threshold threw throughout throw thumb tick tidy tight tighten tightened tighter tightly till timeline tiny tip tired title tolerance tolerances 
 topic topics totally touch tour toward town track trade tradeoff trade-off traffic train training transition translate travel trend trial trials trick tricky trigger trim trimmed trimming trip trouble true truly trust truth turn
 turned turning turns tweak tweaked tweaking tweaks twenty typed typing typo typos ugly ultimately uncertain uncertainty underlying understand understanding understood undertake unexpected unfortunate unfortunately unhappy uniform
 unique unlikely unnecessary unreal unsure unusual upcoming update updating urgent useful useless user users utilisation utilization utilise utilize utterly valid validate validated validation validity valuable vary varied varying
@@ -118,23 +118,24 @@ zero zone zones
 inch inches foot feet millimetre millimetres millimeter millimeters mm cm m in ft mil mils n kn mn lb lbs lbf pound pounds kip kips newton newtons psi ksi msi pa kpa mpa gpa kg g degree degrees deg percent
 e e1 e2 e3 ex ey g g12 g13 g23 f nu nu12 xt xc yt yc s d w t p k x y z vs etc eg ie
 """.split())
-_TREATED = frozenset("plated plating rolled rolling".split())  # of a plain word, and of a material
-_MADE = re.compile(r"\bmade\s+(?:out\s+)?(?:of|from|in|with)\b|\bwhat\b[^.;!?]*\bmade\s+of\b", re.I)  # says that a material follows, whatever the words are
-_PLAIN_PHRASES = re.compile(r"\b(?:data\s*sheets?|(?:the|its|their|our)?\s*(?:same|present|current|existing)\s+materials?|materials?\s+(?:as\s+(?:before|they\s+are|it\s+is|is)|stays?|unchanged|the\s+same)|free\s+body|new\s+(?=(?:\d\S*\s+(?:mm\s+|in\s+)?)?(?:holes?|loads?|bolts?|fasteners?|rows?|pitch|spacing|width|length|thickness|size|diameter|layout|values?|number|force|distance))"
+_TREATED = frozenset("plated plating rolled rolling bras high-strength low-strength high-tensile 3d-printed".split())  # made of plain words, and of a material
+_MADE = re.compile(r"\b(?:high(?:er)?|low(?:er)?|ultra)\s+(?:strength|tensile)\s+(?=(?:middle\s+|outer\s+|inner\s+)?(?:bolts?|fasteners?|screws?|pins?|plates?|sheets?|straps?|members?)\b)|\bmade\s+(?:out\s+)?(?:of|from|in|with)\b|\bwhat\b[^.;!?]*\bmade\s+of\b", re.I)  # says that a material follows, whatever the words are
+_PLAIN_PHRASES = re.compile(r"\b(?:data\s*sheets?|(?:the|its|their|our)?\s*(?:same|present|current|existing)\s+materials?(?!\s+as\s+(?:the|our|that|those)\b)|materials?\s+(?:as\s+(?:before|they\s+are|it\s+is|is)|stays?|unchanged|the\s+same)|free\s+body|new\s+(?=(?:\d\S*\s+(?:mm\s+|in\s+)?)?(?:holes?|loads?|bolts?|fasteners?|rows?|pitch|spacing|width|length|thickness|size|diameter|layout|values?|number|force|distance))"
                             r"|how\s+(?:strong|hard)\b|strong\s+enough\b|plastic\s+(?:strain|zone|limit)|(?:better|best|good|original|previous|usual|common|wrong|right)\b(?!\s+(?:middle|outer|inner|\d\S*\s+(?:mm|in)|)\s*(?:plates?|straps?|sheets?|members?|bolts?|fasteners?|materials?|ones?)\b)|right\s+(?=plate|sheet|strap|member|bolt)"
                             r"|(?:another|different|new|other)\s+(?=(?:\d\S*|one|two|three|four|five|six)\b(?!\s+(?:plates?|straps?|sheets?)))|another\s+(?=(?:bolts?|fasteners?|rows?|holes?|columns?|case|loads?|time|look)\b)|different\s+(?=(?:holes?|loads?|rows?|pitch\w*|spacings?|widths?|lengths?|thickness\w*|sizes?|diameters?|layouts?|values?|numbers?|forces?|distances?|cases?)\b)"
                             r"|other\s+(?=(?:plates?|straps?|sheets?|members?|sides?|ones?|ends?|rows?|bolts?|fasteners?|holes?|way|face|half|values?|words|sizes?|dimensions?|things?|inputs?|loads?|parts?)\b)|the\s+other\b|anything\s+else|everything\s+else|(?:in|from)\s+turn"
                             r"|(?:joint|splice|it|this|that|which|what)(?:\s+(?:is|be|get|gets|becomes?))?\s+(?:any\s+)?(?:stronger|weaker)(?=[^.;!]*\?)|(?:how|what)\b[^.;!?]*\bstronger(?=[^.;!]*\?)|(?:the|any)\s+(?:stronger|weaker)\s+(?:one|joint|of)\b)", re.I)  # "what would make it stronger?"
 _UNIT = r"(?:mm|cm|m|in(?!\s+(?:the|both|all|place|our|each|every|a|\d)\b)|inch(?:es)?|ft|feet|mils?|k?N|MN|newtons?|lbf?s?|pounds?|kips?|kg|[kKMG]?Pa|psi|[kM]si|%|percent|°\s?[CF]?|degrees?|deg|times|cycles|\"|″)(?:\s*(?:/|per)\s*\w+)*"
-_SIZED = re.compile(rf"(?<![\w.-])(?!\d{{4}}\s+in\b)[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*/\s*\d+)?(?:\s*-\s*(?=mm|in))?\s*{_UNIT}(?![\w])|(?<![\w.-])\d{{1,2}}(?:\.\d+)?\s?D\b|\bM\s?\d{{1,2}}(?:\s*x\s*[\d.]+)?\b(?!\d)", re.I)  # "4 mm", "200 N/mm", "3/8 in", "M10"
+_SIZED = re.compile(rf"(?<![\w.-])(?!300M\b)(?!\d{{4}}\s+in\b)[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*/\s*\d+)?(?:\s*-\s*(?=mm|in))?\s*{_UNIT}(?![\w])|(?<![\w.-])\d{{1,2}}(?:\.\d+)?\s?D\b(?!-)|\bM\s?\d{{1,2}}(?:\s*x\s*[\d.]+)?\b(?!\d)", re.I)  # "4 mm", "200 N/mm", "3/8 in", "M10"
 _PLAIN_NUMBER = re.compile(r"[+-]?(?:\d{1,2}(?:\.\d+)?|\d{1,3}\.\d+|\.\d+|\d{1,3}(?:,\d{3})+)(?:/\d{1,3})*(?:x|d|st|nd|rd|th)?", re.I)
 _CLASS = re.compile(r"(?:4\.6|4\.8|5\.6|5\.8|6\.8|8\.8|9\.8|10\.9|12\.9)")  # a bolt's class: a strength of its own
 _OF_AN_AMOUNT = re.compile(r"\b(?:loads?|forces?|modul\w+|stiffness|strengths?|strains?|carr\w+|takes?|pull\w*|cycles?|stress\w*|tension|bearing|shear|pitch|spacing|width|length|thick\w*|diameter|distance|factor)"
                            r"(?:\s+(?:is|are|was|were|be|to|of|at|by|from|up|down|now|on|it|the|joint|about|only|or|and|between|allowable|allowed|n|x|y)|\s*[,=:]|\s+[\d.,]+(?:\s*[A-Za-z]+/?[A-Za-z]*)?(?=\s*(?:,|or\b|and\b|to\b)))*\s*$", re.I)  # "the load to", "loads of 200, 400 or"
 _SENTENCE = re.compile(r"[.?!](?=\s|$)|;")
-_FOR_IT = re.compile(r"\s*,?\s*(?:for|on|in|as)\s+(?:the\s+|our\s+|both\s+|all\s+)*", re.I)
+_FOR_IT = re.compile(r"\s*,?\s*(?:for|on|in)\s+(?:the\s+|our\s+|both\s+|all\s+)*", re.I)
 _TOKEN = re.compile(r"\w(?:[\w.'’/-]*\w)?")
-_WAS = re.compile(r"(?<!why )(?<!Why )\b(?:instead\s+of|in\s+place\s+of|rather\s+than|no\s+longer|not|isn['’]t|aren['’]t|replac\w+|swap\w*|exchang\w+)\s+(?:an?\s+|the\s+|our\s+|of\s+|made\s+)*$", re.I)  # the one there was
+_WAS = re.compile(r"(?<!why )(?<!Why )\b(?:instead\s+of|in\s+place\s+of|rather\s+than|no\s+longer|not|isn['’]t|aren['’]t|replac\w+|swap\w*|exchang\w+)\s+(?:in\s+)?(?:an?\s+|the\s+|our\s+|of\s+|made\s+)*$", re.I)  # the one there was
+_DENIED = re.compile(r"\b(?:instead|in\s+place|rather|no\s+longer|not|isn|aren)", re.I)
 _FROM = re.compile(r"\bfrom\s+(?:an?\s+|the\s+)?$", re.I)
 _SWAPPED = re.compile(r"\b(?:swap|exchang|replac|substitut)\w*\s+(?:out\s+)?(?:the|our|both|each|that|all)?\s*(?=\w)", re.I)
 _WHICH = re.compile(r"\b(?:the|our|its|both|these|those|this|that|same)\s+$", re.I)
@@ -236,7 +237,7 @@ class Named:
 
 def _parts_near(sentence: str, start: int, stop: int) -> tuple[tuple[str, ...], bool]:
     """The parts a name at `start` to `stop` is said of, and whether the part's own word comes right after it ("steel bolts")."""
-    after = re.split(r"[.?!](?=\s|$)|[;,]|\b(?:and|with|for)\b", sentence[stop:], maxsplit=1)[0]
+    after = re.split(r"[.?!](?=\s|$)|[;,]|\b(?:and|with|for|as)\b", sentence[stop:], maxsplit=1)[0]
     found = [(match.start(), -match.end(), parts) for pattern, parts in _PARTS if (match := pattern.search(after))]
     before = _SENTENCE.split(sentence[:start])[-1]
     if (its := _FOR_IT.match(sentence, stop)) and (found_there := [(match.end() - match.start(), one) for pattern, one in _PARTS if (match := pattern.match(sentence, its.end()))]):
@@ -256,12 +257,12 @@ def _parts_near(sentence: str, start: int, stop: int) -> tuple[tuple[str, ...], 
 def _plain(token: str) -> bool:
     """Whether a word is one of the plain ones, whole or in each of its parts ("half-joint"), or a slip of the keys in a longer one."""
     word = token.lower().replace("’", "'")
+    if word in _TREATED:
+        return False
     if word in _PLAIN or word.removesuffix("'s") in _PLAIN or word.removesuffix("'") in _PLAIN:
         return True
     if len(word) > 5 and word.endswith("ly") and not word.startswith("poly") and not word.endswith("oly"):
         return True
-    if word in _TREATED:
-        return False
     if any(len(stem) > 2 and stem in _PLAIN for end in ("s", "es", "ed", "ing") if word.endswith(end) for cut in (word[:-len(end)],)
            for stem in (cut, cut + "e", cut[:-1] if cut[-2:-1] == cut[-1:] else "")):
         return True
@@ -315,15 +316,17 @@ def names_one(words: str) -> bool:
 def named(sentence: str, held: tuple[object, ...] = (), used: frozenset[float] = frozenset()) -> list[Named]:
     """Every material a sentence may name: each word of it that is not a plain one, but for the one it says something was before. A sentence that says only what
     something is no longer has that one. `held` are the names of the parts there are, whose own words only say which part is meant."""
-    out, before = [], []
+    out, before, moved = [], [], []
     for start, stop in _unplaced(sentence, used):
         ahead, words = sentence[:start], sentence[start:stop].strip()
         parts, attached = _parts_near(sentence, start, stop)
         which = attached and _WHICH.search(ahead) is not None and not _TAKES.search(ahead) and not re.search(r"\binstead\b(?!\s+of)", sentence)
         was = _WAS.search(ahead) or _FROM.search(ahead) and re.match(r"[^.;!?]*?\b(?:in)?to\b", sentence[stop:])
         (before if was else out).append(Named(words, parts, which))
+        if was and not (was.re is _WAS and _DENIED.search(was.group())):
+            moved.append(before[-1])
     if before and all(any(is_named(one.name, name) for name in held) for one in out):
-        out += [Named(one.name, one.parts, False, True) for one in before]
+        out += [Named(one.name, one.parts, False, one not in moved or None in held or not held or any(is_named(one.name, name) for name in held)) for one in before]  # "swap brass in", where nothing is of brass
     for match in _SWAPPED.finditer(sentence) if not out else ():  # "swap the middle plate for one with a bearing strength of 400 MPa"
         out += [Named("new plate", parts, False) for pattern, parts in _PARTS[1:] if pattern.match(sentence, match.end())][:1]
     return out

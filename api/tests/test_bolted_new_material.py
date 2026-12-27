@@ -192,7 +192,7 @@ BOTH = [*THICK, said("members.outer.thickness", 4, "mm")]
 
 
 @pytest.mark.parametrize("words", ["5052-h32", "17-4ph", "a286", "im7/8552", "ti-6al-4v", "al 5052", "Al5052", "2024 T3", "Ti", "4130", "Delrin", "PEEK", "FR4", "Hastelloy", "plywood", "S-glass", "phenolic", "chromoly", "polycarbonate", "EN AW-5083",
-                                   "cast aluminium", "a softer aluminium", "another aluminium", "a different material", "a weaker material", "lead", "bamboo", "316"])
+                                   "cast aluminium", "a softer aluminium", "another aluminium", "a different material", "a weaker material", "lead", "bamboo", "316", "high-strength", "3d-printed", "300M", "paper", "felt", "of the same material as the bolts"])
 def test_a_material_no_list_holds_is_asked_about(words):
     out = planned(f"Make the middle plate {words}, 4 mm thick.", THICK, table=of("aluminium 7075"))
     assert not out.ok and "The middle plate's modulus of 70000 MPa, tension strength of 450 MPa" in out.asking and "outer" not in out.asking
@@ -279,3 +279,22 @@ def test_no_word_of_a_material_is_a_plain_one(word):
 def test_a_design_option_of_another_material_does_not_take_the_strengths_there_are(name, path):
     option = {"name": name, "stated": [{"path": "members.outer.thickness", "value": 2.0, "unit": "mm"}]}
     assert [entry["path"] for entry in _of_another_material(option, of("aluminium 7075", "aluminium 6061"))["stated"][1:]] == ([path] if path else [])
+
+
+def test_an_option_of_another_material_has_only_the_values_stated_for_it():
+    option = {"name": "brass outer plates", "stated": [{"path": "members.outer.thickness", "value": 3.0, "unit": "mm"}, {"path": "members.outer.bearing_strength", "value": 500.0, "unit": "MPa"}]}
+    plate = describe_bolted(JOINT, _of_another_material(option, JOINT)["stated"])["members"]["outer"]
+    assert plate["bearing_strength"] == 500.0 and "tension_strength" not in plate and "modulus" not in plate
+
+
+def test_an_answer_names_the_strengths_of_the_plate_its_question_speaks_of():
+    question = "What load does it fail at if the middle plate matches the bolts?"
+    raw = {"steps": [step("answer", question, question=question, asks="failure")], "question": None, "unread": []}
+    line = check_bolted_plan(raw, question, JOINT).steps[0]["line"]
+    assert "The middle plate's bearing strength of 600 MPa and tension strength of 450 MPa and the bolts' shear strength of 600 MPa stay as given before" in line and "outer" not in line
+
+
+@pytest.mark.parametrize("change", ["Swap brass in for the middle plate, 4 mm.", "Swap in brass for the middle plate, 4 mm.", "Make the middle plate from brass, machined to 4 mm."])
+def test_a_material_swapped_in_is_the_new_one(change):
+    out = planned(change, THICK, table=of("aluminium 7075", "steel", "titanium"))
+    assert not out.ok and "“brass”" in out.asking and "outer" not in out.asking

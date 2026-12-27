@@ -519,6 +519,14 @@ def _strengths_that_stay(table: dict[str, Any], stands: dict[str, Any], entries:
     return material_words.stay([(part, words, "", None) for part, words in bolted_left_words(stands, left)])
 
 
+def _strengths_an_answer_uses(stands: dict[str, Any], words: str, line: str) -> str:
+    """The strengths of each plate or bolt that a question speaks of, for the end of its step's line, but for those `line` says already."""
+    paths = [{"path": f"{'.'.join(filter(None, _KEYS[part]))}.name", "value": None} for part in _KEYS if part in material_words.parts_of(words)]
+    left = [(entry, _strengths_that_stay(stands, stands, [entry], "", [])) for entry in paths]
+    parts = [entry for entry, said in left if said and said.removeprefix(". ").rsplit(" stay", 1)[0].lower() not in line.lower()]
+    return _strengths_that_stay(stands, stands, parts, "", []) if parts else ""
+
+
 def _carried(steps: list[Any], table: dict[str, Any]) -> str:
     """The names of the materials that the plan's comparisons and designs have as their own: they are no change of the joint as it stands."""
     out = []
@@ -541,13 +549,16 @@ def _of_materials(quote: str, path: str, table: dict[str, Any]) -> bool:
 
 
 def _of_another_material(option: dict[str, Any], table: dict[str, Any]) -> dict[str, Any]:
-    """A design's option with its name as its plate's material, where it is named as another and states no value of one: the plate's old strengths are not its."""
-    if not option["name"] or any(material_words.of_a_material(entry["path"]) or entry["path"].endswith(".name") for entry in option["stated"]):
-        return option
-    held = _held_names(table)
+    """A design's option with its name as its plate's material, where it is named as another: the plate's old values are not its, whichever of its
+    own it states."""
+    stated, held = option["stated"], _held_names(table)
+    own = {(path[0], path[1]) for entry in stated if (path := bolted_path(entry["path"])) and path[2] == "name"}
     names = [{"path": f"members.{_KEYS[part][1]}.name" if part != "bolt" else "bolt.name", "value": one.name, "unit": None}
-             for one in material_words.named(option["name"]) for part in one.parts or ("outer",) if not material_words.is_named(one.name, held[part])]
-    return {**option, "stated": [*option["stated"], *names]} if names and bolted_left_behind(table, describe_bolted(table, names, keep=True), names) else option
+             for one in material_words.named(option["name"]) for part in one.parts or ("outer",) if not material_words.is_named(one.name, held[part]) and not own & {_KEYS[part], ("members", "all")}]
+    names = list({entry["path"]: entry for entry in reversed(names)}.values())
+    new = [*stated, *names]
+    one = list({entry["path"]: entry for entry in new}.values())  # an option may have several sizes to choose from
+    return {**option, "stated": new} if names and bolted_left_behind(table, describe_bolted(table, one, keep=True), one) else option
 
 
 def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any], whole: bool, steps: list[Any]) -> tuple[list[dict[str, Any]], dict[str, Any], str, material_words.Doubt | None]:
@@ -758,6 +769,11 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
         out.asking = outside[1]
     if out.reasons:
         return out
+    if table and stands:  # an answer worked with the strengths there are says so, of the plates and bolts its question speaks of
+        line = " ".join(step["line"] for step in kept if step["tool"] == "describe")
+        for step in kept:
+            if step["tool"] == "answer" and step["change"]["asks"] not in _OF_NO_STRENGTH:
+                step["line"] += _strengths_an_answer_uses(stands, f"{step['question']} {step['quote']}", line)
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
