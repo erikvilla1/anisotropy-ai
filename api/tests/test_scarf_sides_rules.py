@@ -455,12 +455,22 @@ REMARKS = ["minimum", "on average", "at room temperature", "or so", "(measured)"
 @pytest.mark.parametrize("form", ["{a} {j} for the skin and {b} {j} for the patch", "{a} {j} in the skin, {b} {j} in the patch", "{a} {j} (skin), {b} {j} (patch)", "{a} {j} for the skin; {b} {j} for the patch",
                                   "{a} for the skin and {b} {j} for the patch", "{a} {j} for the skin and {b} for the patch"])
 def test_words_between_a_value_and_its_side_do_not_shift_it_to_the_next_value(monkeypatch, form):
-    """Of "590 MPa minimum for the skin and 640 MPa minimum for the patch" the second was read as the skin's, and the plan with the two exchanged was worked in silence."""
+    """Of "590 MPa minimum for the skin and 640 MPa minimum for the patch" the second was read as the skin's, and the plan with the two exchanged was worked in silence.
+    The right plan may be asked of too: no rule gives a number the name after it where every number has one, as such a name can open the next clause (amendment 8)."""
     monkeypatch.setattr(sp, "scarf_report", lambda *_: None)
     for remark in REMARKS:
         message = f"Flush scarf, slope 30 to 1. Strength {form.format(a='590 MPa', b='640 MPa', j=remark)}. The skin is 2.2 mm and 54 GPa. The patch is 2.7 mm and 68 GPa. {GLUE}"
         assert never_worked_exchanged(message, [*TWO, *SCARF[1:]]) == 3
-        assert checked(message, [*TWO, *SCARF[1:]], {}, True).ok, message
+
+
+NOT_ITS_OWNER = ["The strength is {a}; the patch, being new cloth, has {b}, not the same as the skin.", "The strength is {a}. The patch, by contrast, has {b}, unlike the skin.", "The strength is {a}, but the patch, as we measured it, has {b}, which differs from the skin."]
+
+
+@pytest.mark.parametrize("words", NOT_ITS_OWNER)
+def test_the_side_that_opens_the_next_values_clause_does_not_own_the_value_before_it(words):
+    """Exchanged, such a statement read 987 N/mm in silence where 766 is right (VR-993)."""
+    message = f"Flush scarf, slope 30 to 1. The skin is 2.2 mm and 54 GPa. The patch is 2.7 mm and 68 GPa. {words.format(a='590 MPa', b='640 MPa')} {GLUE}"
+    assert never_worked_exchanged(message, [*TWO, *SCARF[1:]]) == 3
 
 
 @pytest.mark.parametrize("form", ["{a} {j} in tension and {b} {j} in compression", "{a} {j} (tension), {b} {j} (compression)", "{a} {j} for tension; {b} {j} for compression", "tension {a} {j}, compression {b} {j}"])

@@ -331,6 +331,23 @@ FACTOR_SAID = {"factor": ("What is the largest load it can carry with a factor o
                "factor-length": ("with a factor of safety of 1.5", 1.5), "factor-compare": ("with a factor of safety of 2", 2)}
 
 
+def approve(client, body, table=None, headers=None):
+    """A plan approved as the page does it: a new statement's first answer is its values with no result, and the same plan is approved again with the engineer's yes (amendment 8).
+    Returns the answer and what was shown for the yes, None where nothing was."""
+    at, sent = f"{SCARF_PLANS}/{body['id']}/approve", {"scarf": table or {}, "base": body["base"]}
+    done = client.post(at, json=sent)
+    assert done.status_code == 200, done.text
+    shown = done.json()
+    if shown["confirm"] is None:
+        return done, None
+    assert (shown["report"], shown["compared"], shown["missing"], shown["question"], shown["plan"]["state"]) == (None, {}, [], None, "proposed")
+    assert client.post(at, json=sent).json()["confirm"] == shown["confirm"], "asked again, it still waits for the yes"
+    done = client.post(at, json=sent | {"confirmed": True})
+    assert done.status_code == 200, done.text
+    assert done.json()["confirm"] is None and done.json()["scarf"] == shown["scarf"], "the yes works the values that were shown"
+    return done, shown
+
+
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("slope", SLOPE_PLAN, SLOPE_ASK), ("length", LENGTH_PLAN, LENGTH_ASK), ("plates", PLATE_PLAN, PLATE_ASK), ("compare", COMPARE_PLAN, COMPARE_ASK),
                                             ("missing", without(SLOPE_PLAN, "scarf.slope", "adhesive.thickness"), SLOPE_ASK),
@@ -347,10 +364,12 @@ def test_a_scarf_is_planned_approved_and_worked(joints_api, monkeypatch, name, r
     assert named == "scarf"
     at = f"{SCARF_PLANS}/{body['id']}/approve"
     assert client.post(at, json={"scarf": {}, "base": body["base"]}, headers={access.HEADER: token(email="other@example.com")}).status_code == 404
-    done = client.post(at, json={"scarf": {}, "base": body["base"]})
-    assert done.status_code == 200, done.text
+    done, shown = approve(client, body)
     approved = done.json()
-    contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
+    contract(f"scarf-{name}.json", {"proposed": body, **({"shown": shown} if shown else {}), "approved": approved})
+    assert (shown is None) is (name == "missing"), "a value still missing is asked for first"
+    if name == "length":
+        assert shown["confirm"]["shape"].keys() == {"thickness", "patch_thickness", "depth"}, "the length that was searched for is an answer"
     assert factors_said(body) == ([(FACTOR_SAID[name][0], FACTOR_SAID[name][1], ["safety.factor"])] if name in FACTOR_SAID else [])
     assert approved["plan"]["state"] == "done" and {s["state"] for s in approved["plan"]["steps"]} == {"done"}
     if name == "missing":
@@ -375,10 +394,10 @@ def test_a_lowered_strength_left_out_is_said_with_the_value_it_needs_on_the_firs
     for name, raw, ask in (("left-out", plan(describe, asks), first), ("left-out-factor", plan(step("describe", "with a factor of safety of 1.5", [said("safety.factor", "1.5")], False), asks), second)):
         scripted(monkeypatch, raw)
         body = a_plan(client, ask, table)
-        done = client.post(f"{SCARF_PLANS}/{body['id']}/approve", json={"scarf": table, "base": body["base"]})
-        assert done.status_code == 200, done.text
+        done, shown = approve(client, body, table)
         approved = done.json()
-        contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
+        contract(f"scarf-{name}.json", {"proposed": body, **({"shown": shown} if shown else {}), "approved": approved})
+        assert (shown is None) is bool(table), "a factor said of a scarf that was said yes to is worked at once"
         assert [(part["reason"], part.get("needs")) for part in body["unread"]] == ([("not_used", {"laminate.tension_strength": [400]})] if name == "left-out" else [("factor_stated", None)])
         assert factors_said(body) == ([] if name == "left-out" else [("Now with a factor of safety of 1.5", 1.5, ["safety.factor"])])
         table = approved["scarf"]
@@ -401,10 +420,10 @@ def test_every_factor_of_safety_stated_is_listed_with_the_value_it_is_in_a_secon
             ("over-both", plan(step("describe", both, [said("safety.factor", "2.25")], False)), both, (both, 2.25, ["safety.factor"]))):
         scripted(monkeypatch, raw)
         body = a_plan(client, ask, table)
-        done = client.post(f"{SCARF_PLANS}/{body['id']}/approve", json={"scarf": table, "base": body["base"]})
-        assert done.status_code == 200, done.text
+        done, shown = approve(client, body, table)
         approved = done.json()
-        contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
+        contract(f"scarf-{name}.json", {"proposed": body, **({"shown": shown} if shown else {}), "approved": approved})
+        assert (shown is None) is bool(table), "a factor said of a scarf that was said yes to is worked at once"
         assert factors_said(body) == [listed] and len(body["unread"]) == 1
         table = approved["scarf"]
         loads.append(approved["report"]["strength"]["allows"])

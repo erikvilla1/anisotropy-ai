@@ -351,6 +351,40 @@ export function scarfValues(table: ScarfTable, report: ScarfReport | null): { is
   return out;
 }
 
+/** What the server shows of a new statement before it works a load (`confirm`, ADR-0243 amendment 8): which way it is loaded, the patch's values as they would be worked, the
+ * laminate's where it is what was removed, and the scarf's own size, without a length that was searched for. */
+export type ScarfShown = { direction: ScarfReport["direction"]; patch: Record<string, unknown>; shape: { thickness: number; patch_thickness: number; depth: number; length?: number | null; slope?: number | null; angle?: number | null } | null };
+export type ScarfCheck = { table: CompareView["table"]; rest: { is: string; value: string }[]; follows: string | null };
+export const CONFIRM = "Are these the values you mean? Nothing is worked with them until you say yes.";
+export const CONFIRM_HOW = "If a value is wrong, or is on the wrong side, say which one and what it should be.";
+export const CONFIRM_YES = "Yes, use these values";
+const NONE = "not stated";
+/** Every value a new statement would be worked with, the laminate's beside the patch's, for the engineer's one yes. Written from the plan's own table and never from the message, so an
+ * exchanged value stands here whatever the words were. `compared`: the inputs the plan goes through values of. */
+export function scarfCheck(table: ScarfTable, seen: ScarfShown, compared: readonly { path: string; values: readonly { value: unknown; unit?: string | null }[] }[] = []): ScarfCheck {
+  const unit = unitsOf(table), laminate = row(table, "laminate"), own = row(table, "patch"), follows = !ownSide(own);
+  const write = (value: unknown, of: string): string => (typeof value === "number" ? withUnit(shown(value, 6).replace(/\.?0+(?= ×)/, ""), of) : Array.isArray(value) ? `[${value.join("/")}]` : typeof value === "string" ? value : NONE);
+  const rows: { cells: string[]; own: boolean }[] = seen.shape ? [{ own: false, cells: ["Thickness", write(seen.shape.thickness, unit.length), write(seen.shape.patch_thickness, unit.length)] }] : [];
+  for (const [key, words, kind] of PLY_ROWS) {
+    if (key === "thickness" && seen.shape || laminate[key] === undefined && seen.patch[key] === undefined) continue;
+    const of = kind === "none" ? "" : unit[kind], unused = (key === "tension_strength" || key === "compression_strength") && key !== `${seen.direction}_strength`;
+    rows.push({ own: false, cells: [`${key === "nu12" ? words : cap(words)}${unused ? `, not used in ${seen.direction}` : ""}`, write(laminate[key], of), key === "thickness" && seen.patch[key] === undefined ? "as what was removed" : `${write(seen.patch[key], of)}${!follows && own[key] === undefined && seen.patch[key] !== undefined ? ", as the laminate" : ""}`] });
+  }
+  const units: Record<string, string> = { ...unit, none: "", deg: "°" }, rest: { is: string; value: string }[] = [];
+  for (const [of, key, words, kind] of VALUE_ROWS) {
+    const value = row(table, of)[key];
+    if (value !== undefined && !(of === "applied" && key === "direction")) rest.push({ is: words, value: write(of === "applied" && typeof value === "number" ? Math.abs(value) : value, units[kind]) });
+  }
+  const applied = row(table, "applied"), way = applied.direction !== undefined || typeof applied.load === "number" || typeof applied.stress === "number";
+  rest.push({ is: "Loaded in", value: way ? seen.direction : `${seen.direction}, unless you say the other way` });
+  if (seen.shape?.length && seen.shape.slope && seen.shape.angle) rest.push({ is: "Scarf as worked", value: `${shown(seen.shape.length)} ${unit.length} over ${shown(seen.shape.depth)} ${unit.length}, ${slopeWords(seen.shape.slope)}, ${degrees(seen.shape.angle)}` });
+  for (const { path, values } of compared) rest.push({ is: `Compared: ${comparedName(path, table)}`, value: listed(values.map((v) => write(v.value, v.unit ? unitText(v.unit) : ""))) });
+  return { table: { caption: "The values of the laminate and of the patch", head: ["", cap(sideName(table, "laminate")), cap(sideName(table, "patch"))], rows }, rest,
+    follows: follows ? "The patch is what was removed, put back, so it has the laminate's values." : null };
+}
+/** What the engineer's next message is to the values shown: the yes, a bare no, or words that say what is wrong. */
+export const confirmSaid = (message: string): "yes" | "no" | "words" => (YES.test(message) || message.trim().replace(/[.!]$/, "") === CONFIRM_YES ? "yes" : /^\W*(?:no|nope|not? (?:quite|right|correct)|wrong|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:not (?:right|correct)|wrong))\W*$/i.test(message) ? "no" : "words");
+
 /** What an answer was worked with, beside it and never folded (ADR-0243 amendment 7): which side each thickness is of, and which side and which way each strength is for. A value the
  * plan put on another side than the message names, or a strength in compression taken as one in tension, shows in no other place. Written from the scarf that was worked and never from the
  * message, so it holds however the message was worded. `compared`: the input an answer goes through values of. `alone`: whether no other card beside it lists the values. */

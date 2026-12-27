@@ -7,7 +7,7 @@ import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
 import type { BoltedWorkedOut, BoltedReport, BoltedTable } from "./bolted";
-import type { ScarfCompared, ScarfReport, ScarfTable } from "./scarf";
+import type { ScarfCompared, ScarfReport, ScarfShown, ScarfTable } from "./scarf";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
@@ -1924,23 +1924,25 @@ export async function approveBoltedPlan(apiBase: string, plan: string, bolted: B
 }
 
 /** A flush scarf's plans (ADR-0243 amendment 2), as a bolted joint's: planned with the values the conversation holds and approved once with them. The
- * report is null where a value is missing, and where a comparison is the whole answer. */
+ * report is null where a value is missing, and where a comparison is the whole answer. With `confirm` nothing was worked yet: `scarf` holds the values a new
+ * statement would be worked with, for the engineer's yes, which the same plan is then approved with (amendment 8). */
 const SCARF_PLANS = "/v1/workspace/scarf-plans";
-export type ScarfApproval = { plan: Plan; scarf: ScarfTable; report: ScarfReport | null; missing: string[]; question: string | null; compared: Record<string, ScarfCompared>; engine_version: string };
+export type ScarfApproval = { plan: Plan; scarf: ScarfTable; report: ScarfReport | null; missing: string[]; question: string | null; compared: Record<string, ScarfCompared>; confirm: ScarfShown | null; engine_version: string };
 
 export function readScarfApproval(payload: unknown): ScarfApproval {
   if (!isObject(payload) || !isObject(payload.scarf) || payload.report !== null && (!isObject(payload.report) || !isObject(payload.report.shape) || !isObject(payload.report.lengths) || !Array.isArray(payload.report.not_checked))) throw unreadable("the answer");
   return { plan: readPlanOutput(payload.plan), scarf: payload.scarf as ScarfTable, report: payload.report as unknown as ScarfReport | null,
     missing: Array.isArray(payload.missing) ? payload.missing.filter(isText) : [], question: isText(payload.question) ? payload.question : null,
-    compared: isObject(payload.compared) ? payload.compared as Record<string, ScarfCompared> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
+    compared: isObject(payload.compared) ? payload.compared as Record<string, ScarfCompared> : {},
+    confirm: isObject(payload.confirm) && isObject(payload.confirm.patch) ? payload.confirm as ScarfShown : null, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
 }
 
 export async function askScarfPlan(apiBase: string, ask: string, scarf: ScarfTable, signal?: AbortSignal): Promise<Plan> {
   return readPlanOutput(await call(`${base(apiBase)}${SCARF_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, scarf }), signal }, "the plan"));
 }
 
-export async function approveScarfPlan(apiBase: string, plan: string, scarf: ScarfTable, digest: string | null, signal?: AbortSignal): Promise<ScarfApproval> {
-  return readScarfApproval(await call(`${base(apiBase)}${SCARF_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ scarf, base: digest }), signal }, "working the scarf"));
+export async function approveScarfPlan(apiBase: string, plan: string, scarf: ScarfTable, digest: string | null, confirmed = false, signal?: AbortSignal): Promise<ScarfApproval> {
+  return readScarfApproval(await call(`${base(apiBase)}${SCARF_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ scarf, base: digest, ...(confirmed ? { confirmed } : {}) }), signal }, "working the scarf"));
 }
 
 /** Any part brought in as a STEP file (ADR-0167 to ADR-0172): read into its map with a light drawing beside it, planned from a sentence

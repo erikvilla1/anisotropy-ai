@@ -1,0 +1,1 @@
+Changed: a scarf stated for the first time, or anew, first shows the values it would be worked with, the laminate's beside the patch's, and gives its load, its length or its comparison only after the engineer says yes to them once; a change of one value is still worked at once (ADR-0243 amendment 8).

@@ -112,7 +112,7 @@ from .schemas import (
 from .records import delete_project, fetch_projectless_request, questions_answered, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, scarf_planner, size_study, specialists, tool_list
+from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, scarf_confirm, scarf_planner, size_study, specialists, tool_list
 from . import reading_setup, statement_reader
 from .records import fetch_reading
 from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
@@ -6149,7 +6149,8 @@ def plan_a_scarf(problem: ScarfPlanRequest, actor: Actor, request: Request, resp
 @app.post(SCARF_PLANS + "/{plan_id}/approve", response_model=ScarfApproveOutput)
 def approve_a_scarf_plan(plan_id: uuid.UUID, approval: ScarfApproveRequest, actor: Actor, request: Request, response: Response) -> ScarfApproveOutput:
     """A flush scarf's plan approved, once, with the table the page holds now: 409 as a bolted joint's. The server makes the description with
-    the engine, works the scarf it leaves and every comparison, and answers with them, or with what is still missing and the question for it."""
+    the engine, works the scarf it leaves and every comparison, and answers with them, or with what is still missing and the question for it.
+    A new statement is not approved without the engineer's yes: the answer is then its values to say yes to, and no result (amendment 8)."""
     engine = _records_engine(request)
     try:
         plan = fetch_scarf_plan(engine, plan_id)
@@ -6164,6 +6165,10 @@ def approve_a_scarf_plan(plan_id: uuid.UUID, approval: ScarfApproveRequest, acto
     steps = [dict(step) for step in plan.steps]
 
     def compute() -> ScarfApproveOutput:
+        if not approval.confirmed and (waiting := _scarf_to_confirm(dict(approval.scarf), steps)):
+            table, shown = waiting
+            return ScarfApproveOutput(plan=_plan_output(request, engine, plan), scarf=table, report=None, missing=[], question=None, compared={}, confirm=shown,
+                                      engine_version=version("anisotropy-engine"))
         try:
             approve_scarf_plan(engine, plan.id, base=plan.base, steps=steps, now=dt.datetime.now(dt.timezone.utc))
         except PlanTaken as exc:
@@ -6189,6 +6194,20 @@ def approve_a_scarf_plan(plan_id: uuid.UUID, approval: ScarfApproveRequest, acto
                                    compared=found["compared"], engine_version=version("anisotropy-engine"))
 
     return _deliver(request, response, actor, approval, compute, endpoint=SCARF_PLANS + "/{plan_id}/approve", recorded=_scarf_approval_summary)
+
+
+def _scarf_to_confirm(held: dict[str, Any], steps: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """What a new statement's plan would work, for the engineer's yes, with the plan left as it is (ADR-0243 amendment 8). None where nothing waits for
+    one: a change, a value still missing, or a scarf the engine refuses, which the approval itself says."""
+    if not scarf_confirm.to_confirm(held, steps):
+        return None
+    try:
+        found = scarf_planner.worked(held, steps)
+        if found["missing"] or not _finite(found):
+            return None
+    except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError):
+        return None
+    return found["table"], scarf_confirm.shown_first(found)
 
 
 def _scarf_approval_summary(body: BaseModel) -> dict[str, Any]:

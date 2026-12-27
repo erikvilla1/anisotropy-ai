@@ -361,36 +361,6 @@ class _Reader:
         found = self.named(start, stop)
         return set(found[0][2]) if found and _LOOSE[0].fullmatch(self.text[start:found[0][0]]) and _LOOSE[1].match(self.text, found[0][1], stop) else set()
 
-    def each_after(self, span: tuple[int, int]) -> set[str] | None:
-        """`one_after`, over the clauses a semicolon parts, and else in the number's own."""
-        n = next((n for n, (a, b) in enumerate(self.parts) if a <= span[0] < b), 0)
-        first = last = n
-        while first and self.text[self.parts[first - 1][1]:self.parts[first][0]] == ";":
-            first -= 1
-        while last + 1 < len(self.parts) and self.text[self.parts[last][1]:self.parts[last + 1][0]] == ";":
-            last += 1
-        over = self.one_after(span, self.parts[first][0], self.parts[last][1]) if first != last else None
-        return self.one_after(span, *self.parts[n]) if over is None else over
-
-    def one_after(self, span: tuple[int, int], start: int, stop: int) -> set[str] | None:
-        """What a number is said of where every value, or every list of the same units, is followed by its own thing, whatever stands between: "590 MPa minimum for the skin and 640 MPa minimum
-        for the patch". Nothing is named before the first and something after the last."""
-        within = [s for s in self.spans if start <= s[0] and s[1] <= stop]
-        lists: list[tuple[list[tuple[int, int]], set[str], bool]] = []  # the numbers, the one thing named after them, and whether a mark or an "and" parts it from the next
-        own: list[tuple[int, int]] = []
-        for one, end in zip(within, [*(s[0] for s in within[1:]), stop]):
-            own.append(one)
-            if found := self.named(one[1], end):
-                lists.append((own, set(found[0][2]) if len({sides for _, _, sides, _ in found}) == 1 else set(), end == stop or _PARTED.search(self.text[found[-1][1]:end]) is not None))
-                own = []
-        if own or len(lists) < 2 or not within or self.named(start, within[0][0]):
-            return None
-        first = next(n for n, (numbers, _, _) in enumerate(lists) if span in numbers) if any(span in numbers for numbers, _, _ in lists) else None
-        units = [[self.unit(one) for one in numbers] for numbers, _, _ in lists]
-        same = first is not None and all(one == units[0] for one in units) and all(units[0])
-        names = [name for _, name, _ in lists]
-        return names[first] if same and all(len(name) == 1 for name in names) and len(set().union(*names)) == len(names) and all(parted for _, _, parted in lists) else None
-
     def of_the_one_before(self, span: tuple[int, int], names: set[str]) -> bool:
         """Whether what a number was read as said of, the thing named right before it, may be what the number before it is said of: "590 MPa on average for the skin, 640 MPa", where nothing else says it of 590 MPa."""
         gaps, after = self.gaps(span)
@@ -407,13 +377,11 @@ class _Reader:
         ahead, row = self.attached(*self.gaps(span)[1])[0], self.of_one_unit(span)
         if ahead and len(row) > 1 and span == row[-1] and out.names == ahead and not self.names(span) and re.match(r"\s*[,:;(–—-]", self.text[span[1]:]):  # "395 MPa and 560 MPa, the skin being the weaker": a remark on both numbers
             return _Of(set(), set(_PLATES) | out.may, False)
-        return _Of(set(), out.may, False) if out.names and not self.attached(*self.gaps(span)[1])[0] and self.of_the_one_before(span, out.names) and self.each_after(span) is None else out
+        return _Of(set(), out.may, False) if out.names and not self.attached(*self.gaps(span)[1])[0] and self.of_the_one_before(span, out.names) else out
 
     def read_of(self, span: tuple[int, int]) -> _Of:
         if (own := self.in_order(span)) is not None:
             return _Of(own, set(own), bool(own))
-        if (own := self.each_after(span)) is not None:
-            return _Of(own, set(own), True)
         gaps, after = self.gaps(span)
         ahead, _, beside = self.attached(*after)
         if not ahead and len(gaps) > 1 and _AGAINST.fullmatch(self.text[slice(*gaps[0])]):
@@ -586,15 +554,13 @@ def _way_said(read: _Read, span: tuple[int, int], reader: _Reader, ways: _Ways) 
     if ways.letters and (own := _by_custom(reader, span)):
         return _Of({own}, {own}, True)
     out = _way_read(read, span, reader, ways)
-    return _Of(set(), out.may) if out.names and not reader.attached(*reader.gaps(span)[1])[0] and reader.of_the_one_before(span, out.names) and reader.each_after(span) is None else out
+    return _Of(set(), out.may) if out.names and not reader.attached(*reader.gaps(span)[1])[0] and reader.of_the_one_before(span, out.names) else out
 
 
 def _way_read(read: _Read, span: tuple[int, int], reader: _Reader, ways: _Ways) -> _Of:
     """The ways a number is said of, by one group: those right after it, those named since the number before it, or, for a number of a list, those before the list."""
     if (own := reader.in_order(span)) is not None:
         return _Of(own, set(own), bool(own))
-    if (own := reader.each_after(span)) is not None:
-        return _Of(own, set(own), True)
     gaps, after = reader.gaps(span)
     ahead, _, _ = reader.attached(*after)
     near = ways.all(*gaps[0])
@@ -664,6 +630,14 @@ def _value(entry: dict[str, Any]) -> str:
     return str(entry["value"]) if isinstance(entry["value"], str) else f"{entry['value']:g}{f' {entry["unit"]}' if entry.get('unit') else ''}"
 
 
+_WHICH, _LISTED = "the sentence does not settle which is which", "Is this right: "
+
+
+def shown_anyway(found: tuple[str, str]) -> bool:
+    """Whether what `misplaced` found is asked by the values shown for the engineer's yes too (amendment 8): nothing is said against the plan, and the question only lists its values with their sides."""
+    return found[0].startswith(_WHICH) and found[1].startswith(_LISTED)
+
+
 def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[str, Any]], table: dict[str, Any], whole: bool) -> tuple[str, str] | None:
     """Why a plan is not to be worked yet, and the question that settles it, for the engineer: a value is not where the sentence puts it (`_against_the_words`), or two values could stand in
     each other's place and the sentence does not settle which is which. No reading is a question, and never silence. `stated`: the description's values; `compared`: a comparison's;
@@ -672,7 +646,7 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
     told = {id(entry): _confirmed(sentence, entry) for entry in stated}
     if any(said is False for said in told.values()):
         otherwise = ", ".join(_value(entry) for entry in stated if told[id(entry)] is False)
-        return f"the engineer has said what {otherwise} is, and the plan has it as another value", f"Is this right: {_told([entry for entry in stated if told[id(entry)] is not None])}? If not, please say which is which."
+        return f"the engineer has said what {otherwise} is, and the plan has it as another value", f"{_LISTED}{_told([entry for entry in stated if told[id(entry)] is not None])}? If not, please say which is which."
     pairs = _exchangeable(stated, table, whole)
     if found := _against_the_words(sentence, [entry for entry in stated if not told[id(entry)]], compared, table, whole):
         own = re.search(r", or ([^,?]+)\?$", found[1])
@@ -702,7 +676,7 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
         question = f"Is {_value(entries[0])} the {first}, or {second}?"
     else:
         question = _all_of(sentence, stated, pairs, unsettled)
-    return f"the sentence does not settle which is which of {', '.join(map(_value, entries))}, and exchanged they make another scarf", question
+    return f"{_WHICH} of {', '.join(map(_value, entries))}, and exchanged they make another scarf", question
 
 
 def _unbroken(text: str, spans: list[tuple[int, int]]) -> str:
@@ -732,7 +706,7 @@ def _all_of(sentence: str, stated: list[dict[str, Any]], pairs: list[tuple[dict[
     """The question that lists every value of the kinds that some pairs leave open, so that one "yes" settles them all: strengths with strengths, moduli with moduli, and a side's with the other's."""
     kinds = {_kind(entry["path"]) for pair in those for entry in pair}
     listed = _in_order(_read_with_lists(sentence, stated, {}), [pair for pair in pairs if {_kind(entry["path"]) for entry in pair} & kinds])
-    return f"Is this right: {_told(listed)}? If not, please say which is which."
+    return f"{_LISTED}{_told(listed)}? If not, please say which is which."
 
 
 def _unsettled(sentence: str, stated: list[dict[str, Any]], compared: list[dict[str, Any]], table: dict[str, Any], whole: bool, pairs: list[tuple[dict[str, Any], dict[str, Any]]],

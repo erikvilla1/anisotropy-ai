@@ -5,13 +5,17 @@
 
 import type { ReactNode } from "react";
 import { workedOut } from "@/lib/joint-card";
-import { factorLine, lengthsTable, notChecked, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfUsed, placeWords, unitsOf, type ScarfAsks, type FactorNote, type ScarfCompared, type ScarfReport, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { CONFIRM, CONFIRM_HOW, CONFIRM_YES, factorLine, lengthsTable, scarfCheck, notChecked, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfUsed, placeWords, unitsOf, type ScarfAsks, type FactorNote, type ScarfCompared, type ScarfReport, type ScarfShown, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { keepUnits } from "@/lib/number-format";
+import type { UnreadLine } from "@/lib/proposals";
 import { shown } from "@/lib/repair";
+import type { PlanStep } from "@/lib/studio-api";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot } from "./card-plot";
 import { CompareCard, CompareTable } from "./compare-card";
 import { ScarfDrawing, ScarfLoads } from "./scarf-drawing";
+import { UnreadList } from "@/components/studio/proposal-card";
 
 /** What was read and the solver's version: the values themselves stand in the answer's own text (`scarfUsed`). */
 const readFold = ({ engine_version }: ScarfWorked, read: string[]) => ({ title: read.length ? "Read from your message" : "Solver", testId: "scarf-values", body: (
@@ -52,4 +56,20 @@ export function ScarfCompareCard({ compared, worked, old, read = [], beside = fa
   const view = scarfCompareView(compared, worked.table, beside ? worked.report : null, note);
   if (!view) return <div className="ac-gap" data-testid="scarf-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}{beside ? null : <p data-testid="scarf-gap-factors">{factorLine(note ?? {}, worked.table, undefined, false, "No load is worked here, so no factor of safety is counted.")}</p>}</div>;
   return <CompareCard testId="scarf-compare" view={view} old={old} used={scarfUsed(worked.table, worked.report, compared.path, !beside)} folds={[readFold(worked, read)]} />;
+}
+
+/** A new statement's values before anything is worked with them, the laminate's beside the patch's, with the one yes that works them (ADR-0243 amendment 8). No load, length or
+ * comparison is here: the server gives none before the yes. `onYes` is left out once something was said after it. */
+export function ScarfConfirm({ table, seen, steps, left, again, onYes }: { table: ScarfTable; seen: ScarfShown; steps: PlanStep[]; left: UnreadLine[]; again?: boolean; onYes?: () => void }) {
+  const compared = steps.filter((s) => s.tool === "compare").map((s) => s.change as { path: string; values: { value: unknown; unit?: string | null }[] }), check = scarfCheck(table, seen, compared);
+  return (
+    <div className="ac-ask" data-testid="scarf-confirm">
+      <p>{again ? CONFIRM_HOW : CONFIRM}</p>
+      <div className="ac-check"><CompareTable table={check.table} />{check.follows ? <p>{check.follows}</p> : null}</div>
+            <dl className="ac-values" data-testid="scarf-confirm-rest">{check.rest.map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl>
+      {left.length ? <div className="ac-gap" data-testid="scarf-confirm-left"><p><strong>Not used from your message</strong></p><UnreadList lines={left} /></div> : null}
+      {again ? null : <div className="ac-check"><p>{CONFIRM_HOW}</p></div>}
+      {onYes ? <div className="ac-next"><button type="button" className="ac-next-first" onClick={onYes} data-testid="scarf-yes">{CONFIRM_YES}</button></div> : null}
+    </div>
+  );
 }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { usedTitle } from "../lib/load-taken";
-import { comparedName, picked, sideName, asksOf, asksWhy, keptLeft, keptScarf, leftOpen, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfUsed, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, CHECK, type ScarfAsks, type ScarfReport, type ScarfTable } from "../lib/scarf";
+import { comparedName, CONFIRM_YES, confirmSaid, picked, scarfCheck, type ScarfShown, sideName, asksOf, asksWhy, keptLeft, keptScarf, leftOpen, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfUsed, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, CHECK, type ScarfAsks, type ScarfReport, type ScarfTable } from "../lib/scarf";
 import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, isIn, isKind, keptRecord, KINDS, leavesAlone, mayCount, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord, type Waits } from "../lib/scarf-factors";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -854,4 +854,41 @@ test("an answer that only counts is sent as the thing it means", () => {
   const list = "Is this right: 2.9 mm (laminate thickness), 3.3 mm (patch thickness), 46 GPa (laminate modulus) and 57 GPa (patch modulus)? If not, please say which is which.";
   for (const yes of ["Yes", "yes.", "Yes, that's right", "correct", "That is right.", "ok"]) assert.equal(picked(list, yes), "2.9 mm (laminate thickness), 3.3 mm (patch thickness), 46 GPa (laminate modulus) and 57 GPa (patch modulus).", yes);
   for (const other of ["No", "Yes, but the patch is 57 GPa", "the skin is 3.3 mm"]) assert.equal(picked(list, other), other);
+});
+
+type Shown = { shown: { scarf: ScarfTable; confirm: ScarfShown; plan: { steps: { tool: string; change: unknown }[] } } };
+const comparedOf = (f: Shown) => f.shown.plan.steps.filter((x) => x.tool === "compare").map((x) => x.change as { path: string; values: { value: unknown; unit: string | null }[] });
+
+test("a new statement's values are shown before a load, the laminate's beside the patch's, and an exchanged one stands under the side the plan gave it (ADR-0243 amendment 8)", () => {
+  const { shown } = fixture("plates") as Shown, check = scarfCheck(shown.scarf, shown.confirm), rowOf = (c: typeof check, is: string) => c.table.rows.find((r) => r.cells[0].startsWith(is))?.cells.slice(1);
+  assert.deepEqual(check.table.head, ["", "The laminate (aluminium)", "The patch (titanium)"]);
+  assert.equal(check.follows, null);
+  const swapped = JSON.parse(JSON.stringify(shown)) as Shown["shown"], sides = swapped.scarf as Record<string, Record<string, unknown>>, held = sides.laminate.modulus;
+  sides.laminate.modulus = sides.patch.modulus; sides.patch.modulus = held; swapped.confirm.patch = { ...swapped.confirm.patch, modulus: held };
+  assert.deepEqual(rowOf(check, "Thermal expansion"), ["1.3 × 10⁻⁵ 1/°F", "4.9 × 10⁻⁶ 1/°F"]);
+  assert.notDeepEqual(rowOf(check, "Modulus"), rowOf(scarfCheck(swapped.scarf, swapped.confirm), "Modulus"));
+  assert.deepEqual(rowOf(scarfCheck(swapped.scarf, swapped.confirm), "Modulus"), [...rowOf(check, "Modulus")!].reverse());
+});
+
+test("what is shown before a load says which way it is loaded, that a patch put back has the laminate's values, a length searched for by no number, and what is compared", () => {
+  const slope = (fixture("slope") as Shown).shown, check = scarfCheck(slope.scarf, slope.confirm);
+  assert.match(check.follows!, /^The patch is what was removed/);
+  assert.ok(check.table.rows.length > 8 && check.table.rows.every((r) => r.cells[1] === r.cells[2]));
+  assert.ok(check.table.rows.some((r) => r.cells[0] === "Strength across the fibres, compression"));
+  assert.equal(check.rest.find((r) => r.is === "Loaded in")?.value, "tension, unless you say the other way");
+  const length = (fixture("length") as Shown).shown, searched = scarfCheck(length.scarf, length.confirm);
+  assert.ok(!searched.rest.some((r) => /^(?:Scarf as worked|Scarf length|Slope)/.test(r.is)));
+  const several = fixture("compare") as Shown, of = scarfCheck(several.shown.scarf, several.shown.confirm, comparedOf(several));
+  assert.equal(of.rest.at(-1)?.is, "Compared: slope");
+  assert.match(of.rest.at(-1)!.value, /^\d+, \d+ and \d+$/);
+  const pushed = scarfCheck({ units: "mm-MPa", laminate: { modulus: 57000, tension_strength: 560, compression_strength: 480 }, patch: { modulus: 74000, as_laminate: true }, applied: { load: -300 } },
+    { direction: "compression", patch: { modulus: 74000, tension_strength: 560, compression_strength: 480 }, shape: null });
+  assert.deepEqual(pushed.table.rows.map((r) => r.cells), [["Modulus", "57,000 MPa", "74,000 MPa"], ["Strength in tension, not used in compression", "560 MPa", "560 MPa, as the laminate"], ["Strength in compression", "480 MPa", "480 MPa, as the laminate"]]);
+  assert.deepEqual(pushed.rest, [{ is: "Load", value: "300 N/mm" }, { is: "Loaded in", value: "compression" }]);
+});
+
+test("a yes to the values shown is a yes only where it says nothing else", () => {
+  for (const yes of ["yes", "Yes, that's right.", "ok", "Correct", CONFIRM_YES]) assert.equal(confirmSaid(yes), "yes", yes);
+  for (const no of ["No", "no.", "wrong", "That's wrong", "not right"]) assert.equal(confirmSaid(no), "no", no);
+  for (const words of ["Yes, but the patch is 395 MPa", "No, the skin is 560 MPa", "swap them", "yes and what load does it carry with a factor of 1.5?"]) assert.equal(confirmSaid(words), "words", words);
 });

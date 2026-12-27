@@ -335,6 +335,7 @@
   ],
   "question": "What are the adhesive's thickness; and the scarf's slope, angle or length, or the load it must carry?",
   "compared": {},
+  "confirm": null,
   "engine_version": "0.1.0",
   "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
  }

@@ -29,9 +29,10 @@ from .joint_planner import _BRITTLE, _NO_LOAD, _degree_unit, _name_only, _percen
 from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_a_value, asks_for,
                       decimal_points, left_out, only_set_out, plan_with, quotes_of, settling, shown_numbers)
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .scarf_confirm import to_confirm
 from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factors_said, numbers_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
-from .scarf_sides import misplaced
+from .scarf_sides import misplaced, shown_anyway
 from .scarf_unused import numbers_unused, unused_needs, worked_at
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
@@ -339,10 +340,11 @@ def _is_pushed(table: dict[str, Any]) -> bool:
     return held.get("direction") == "compression" or min(held.get("load") or 0, held.get("stress") or 0) < 0
 
 
-def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) -> Checked:
+def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], shows: bool = False) -> Checked:
     """A plan judged against the sentence and the scarf it was worked out on: only the tools on offer; every quote words of the sentence; one
     description at most, first, every value in it the sentence's; then the answers and the comparisons; at most `MAX_STEPS` steps. Then the
-    description made by the engine, which refuses it in its words. Values it leaves out do not refuse it (`worked`)."""
+    description made by the engine, which refuses it in its words. Values it leaves out do not refuse it (`worked`). `shows`: whether a new statement's
+    values are shown for the engineer's yes after this, so that a question that would only list them is not asked before it (amendment 8)."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(scarf_view(sentence, table)))
     if steps is None:
         if out.question and not settling() and asks_a_value(out.question, sentence):
@@ -467,7 +469,8 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
     counted = [n for n in (now, *(value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"])) if n]
     compared_with = loads
     values = [*told["stated"], *loads]  # as the plan states them and compares them, with what each was worked from
-    if not out.reasons and (elsewhere := misplaced(sentence, told["stated"], compared_with, {} if told["whole"] else table, bool(told["whole"]))):  # a value on a side, or in a way, that its words do not name (amendment 7)
+    if not out.reasons and (elsewhere := misplaced(sentence, told["stated"], compared_with, {} if told["whole"] else table, bool(told["whole"]))) \
+            and not (shows and shown_anyway(elsewhere) and to_confirm(table, kept)):  # a value on a side, or in a way, that its words do not name (amendment 7)
         out.reasons.append(elsewhere[0])
         out.asking, out.ask_now = elsewhere[1], True  # the words may be read wrongly here, and a second plan that did what the reason says would pass: only the engineer settles it
     loads = [entry for entry in values if entry["path"].startswith("applied.")]
@@ -508,7 +511,7 @@ def factors_of(ask: str) -> list[dict[str, Any]]:
 def make_scarf_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
     sentence = read_sentence(sentence)
     return plan_with(assistant, calls, view=lambda refused: scarf_view(sentence, table, refused), schema=scarf_schema(),
-                     check=lambda raw: check_scarf_plan(raw, sentence, table), system=SPECIALIST.instructions)
+                     check=lambda raw: check_scarf_plan(raw, sentence, table, shows=True), system=SPECIALIST.instructions)
 
 
 def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:

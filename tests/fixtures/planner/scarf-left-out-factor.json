@@ -703,6 +703,7 @@
   "missing": [],
   "question": null,
   "compared": {},
+  "confirm": null,
   "engine_version": "0.1.0",
   "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
  }

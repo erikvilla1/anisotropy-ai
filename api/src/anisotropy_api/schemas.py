@@ -2794,10 +2794,12 @@ class ScarfPlanRequest(PlanRequest):
 
 
 class ScarfApproveRequest(Contract):
-    """A flush scarf's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+    """A flush scarf's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`. `confirmed` is
+    the engineer's yes to the values the plan would work, which a new statement waits for (ADR-0243 amendment 8)."""
 
     scarf: dict[str, Any]
     base: Annotated[str, Field(min_length=64, max_length=64)]
+    confirmed: bool = False
 
     @model_validator(mode="after")
     def stated(self) -> Self:
@@ -2808,7 +2810,9 @@ class ScarfApproveRequest(Contract):
 class ScarfApproveOutput(Contract):
     """What the approval did: the plan as it then stands; the table its description leaves, which the page takes as the scarf it holds; the
     scarf worked by hand (`scarf_report`), or null with what is still `missing` and the one `question` that asks for it, or null with nothing
-    missing where the one input left open is the one compared; and each comparison by its step's number (`compare_scarf`, or why it was refused)."""
+    missing where the one input left open is the one compared; and each comparison by its step's number (`compare_scarf`, or why it was refused).
+    With `confirm` nothing was approved and no result is given: it is what the page shows of the plan's values (`scarf_confirm.shown_first`), with
+    `scarf` the table they make, for the engineer's yes (ADR-0243 amendment 8)."""
 
     plan: PlanOutput
     scarf: dict[str, Any]
@@ -2816,6 +2820,7 @@ class ScarfApproveOutput(Contract):
     missing: list[str]
     question: str | None
     compared: dict[int, dict[str, Any]]
+    confirm: dict[str, Any] | None = None
     engine_version: str
     run_id: str | None = None
 

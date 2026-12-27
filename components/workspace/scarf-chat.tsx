@@ -7,13 +7,13 @@ import { takeHandoff } from "@/lib/handoff";
 import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
-import { picked, asksOf, asksWhy, keptScarf, sameScarf, scarfEmpty, scarfNext, scarfTitle, SCARF_EXAMPLES, SCARF_START, type FactorNote, type ScarfAsks, type ScarfCompared, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { picked, asksOf, confirmSaid, CONFIRM_YES, asksWhy, keptScarf, sameScarf, scarfEmpty, scarfNext, scarfTitle, SCARF_EXAMPLES, SCARF_START, type FactorNote, type ScarfAsks, type ScarfCompared, type ScarfShown, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
 import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, factorsNamed, keptRecord, later, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, unworkedSaid, whichOut, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord } from "@/lib/scarf-factors";
-import { approveScarfPlan, askScarfPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo, type UnreadPart } from "@/lib/studio-api";
+import { approveScarfPlan, askScarfPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo, type Plan, type UnreadPart } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
 import { KeptEntryView, useConversation, useKeptTalk, type KeptWordsEntry } from "./conversation";
-import { ScarfAnswerCard, ScarfCompareCard } from "./scarf-answer-card";
+import { ScarfAnswerCard, ScarfCompareCard, ScarfConfirm } from "./scarf-answer-card";
 import { Doing, explained, NotInAnswer } from "./talk-parts";
 import { useNewest } from "./use-newest";
 
@@ -23,6 +23,9 @@ type Entry =
   /** values or words asked for, with the sentence the next message completes and what it is asked for; `factors`: those the sentence states, which go on the
    * record if no message completes it; `sent`: the messages it is made of, which stay on the record as not worked until it is answered (ADR-0243 amendment 6) */
   | { id: number; role: "ask"; ask: string; text: string; read: string[]; missing: string[]; factors?: UnreadPart[]; sent?: number[] }
+  /** a new statement's values, shown for the engineer's one yes before anything is worked with them (amendment 8): the plan that the yes works, as it was shown, with what its
+   * answer needs; the rest as `ask`'s, for words that say what is wrong. `again`: a bare "no" was said to it */
+  | { id: number; role: "confirm"; ask: string; plan: Plan; table: ScarfTable; shown: ScarfShown; read: string[]; factors?: UnreadPart[]; sent?: number[]; joined: number | null; takesOff: boolean; again?: boolean }
   /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo, and `was` its record; `note`: the factors of safety,
    * the numbers left out and the messages not worked so far, as they stood (amendment 6); `left`: what else of its message is not in it */
   | { id: number; role: "answer"; worked: ScarfWorked; asked: ScarfAsks[]; compared: ScarfCompared[]; read: string[]; before: ScarfTable | null; was?: ScarfRecord; note?: FactorNote; left: UnreadLine[] }
@@ -49,7 +52,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   const composer = useRef<HTMLTextAreaElement>(null);
   const nextId = () => { next.current += 1; return next.current; };
   const add = useCallback((...made: NewEntry[]) => setEntries((list) => [...list, ...made.map((e) => ({ ...e, id: nextId() }) as Entry)]), []);
-  const talk = useKeptTalk<Entry>("scarf", entries, setEntries, { nextId, restore: (e) => (["user", "said", "ask", "answer"].includes(e.role) ? e : null) });
+  const talk = useKeptTalk<Entry>("scarf", entries, setEntries, { nextId, restore: (e) => (["user", "said", "ask", "confirm", "answer"].includes(e.role) ? e : null) });
 
   const read = useRef(false);
   useEffect(() => {
@@ -93,21 +96,22 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
     if (!known || !opened) { setInput(message); setEarly(true); return; }
     if (typed === undefined || typed === input) setInput("");
     add({ role: "user", text: message });
-    const last = entries.at(-1);
-    const ends = last?.role === "ask" ? null : takenOff(message, record);
+    const last = entries.at(-1), waits = last?.role === "ask" || last?.role === "confirm" ? last : null;
+    if (last?.role === "confirm" && confirmSaid(message) !== "words") { if (confirmSaid(message) === "yes") await confirm(last); else add({ ...last, again: true }); return; }
+    const ends = waits ? null : takenOff(message, record);
     if (ends === "which") { add({ role: "said", title: "", lines: whichOut(record) }); return; }
     if (ends) { settle(without(record, ends), takenOffSaid(ends)); return; }
-    const sent = withMessage(record, message), these = [...(last?.role === "ask" ? last.sent ?? [] : []), record.next]; // not worked until an answer takes it off, whatever becomes of it
+    const sent = withMessage(record, message), these = [...(waits?.sent ?? []), record.next]; // not worked until an answer takes it off, whatever becomes of it
     setRecord(sent);
-    if (asksWhy(message) && last?.role !== "ask") {
+    if (asksWhy(message) && !waits) {
       setDoing({ done: [], now: "Finding why" });
       const prose = await explained(apiBaseUrl, message, "scarf");
       setDoing(null);
       if (prose) { if (onlyAsks(message)) setRecord(answered(sent, [record.next])); add({ role: "said", title: "", lines: [...prose.lines, ...(prose.from ? [prose.from] : [])] }); return; }
     }
-    if (!apiBaseUrl || !model?.proposes) { if (last?.role === "ask") setRecord(withUnworked(sent, last.factors ?? [])); add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true }); return; }
-    const whole = last?.role === "ask" ? answeredAsk(last.ask, last.missing, picked(last.text, message)) : message, fits = whole.length <= MAX_MESSAGE;
-    await work(sent, fits ? whole : message, fits ? these : [record.next], last?.role === "ask" ? last.factors ?? [] : [], fits, last?.role !== "ask" && message === allCount(record) ? together(record) : null, last?.role !== "ask" && TAKES_OFF.test(message));
+    if (!apiBaseUrl || !model?.proposes) { if (waits) setRecord(withUnworked(sent, waits.factors ?? [])); add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true }); return; }
+    const whole = last?.role === "ask" ? answeredAsk(last.ask, last.missing, picked(last.text, message)) : last?.role === "confirm" ? answeredAsk(last.ask, [], message) : message, fits = whole.length <= MAX_MESSAGE;
+    await work(sent, fits ? whole : message, fits ? these : [record.next], waits?.factors ?? [], fits, !waits && message === allCount(record) ? together(record) : null, !waits && TAKES_OFF.test(message));
   }
 
   /** `held`: the record with the message on it as not worked, and `sent` the messages an answer takes off it. `asked`: the factors of a question before this message. Where the message completes that question (`completes`) the whole sentence is read again with them
@@ -131,20 +135,37 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
         return;
       }
       setDoing({ done: ["Read the scarf"], now: "Working it by hand" });
-      const said = await approveScarfPlan(apiBaseUrl, plan.id, table, plan.base);
-      const compared = Object.values(said.compared);
-      if (!said.report && !compared.length) { add({ role: "ask", ask, text: said.question ?? "Which values does the scarf have?", read: lines, missing: said.missing, factors: factorsIn(came), sent }); setRecord(start); return; }
-      const answer = plan.steps.filter((s) => s.tool === "answer"), asks = answer.map((s) => asksOf((s.change as { asks?: unknown } | null)?.asks));
-      const changed = !sameScarf(table, said.scarf);
-      const was = answered(start, sent), now = afterAnswer(was, came, plan.steps, said.scarf, table, joined, takesOff), others = came.filter((p) => !factorsIn([p]).length && !now.record.left.some((l) => l.quote === p.quote)); // what the answer's first lines name is not said twice
-      setRecord(now.record);
-      setTable(said.scarf);
-      add({ role: "answer", worked: { table: said.scarf, report: said.report, engine_version: said.engine_version }, asked: !said.report ? [] : asks.length ? asks : compared.length ? [] : ["whole"], compared, read: lines,
-        before: changed && !scarfEmpty(table) ? table : null, was, note: noteOf(now.record, now.ended), left: notAnswered(others) });
+      await approve(start, ask, plan, sent, joined, takesOff, false);
     } catch (error) {
       setRecord(withUnworked(start, came ? came : completes ? asked : []));
       if (noPlanner(error)) add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true });
       else failed("Not worked", error, "The answer could not be worked. Try again.");
+    } finally { setDoing(null); }
+  }
+
+  /** A plan approved and answered. A new statement's comes back with its values to say yes to first, and is approved again, the same plan, with the yes (`confirmed`). */
+  async function approve(start: ScarfRecord, ask: string, plan: Plan, sent: number[], joined: number | null, takesOff: boolean, confirmed: boolean) {
+    const came = plan.unread, lines = plan.steps.filter((s) => s.tool === "describe").map((s) => s.line);
+    const said = await approveScarfPlan(apiBaseUrl, plan.id, table, plan.base, confirmed);
+    if (said.confirm) { add({ role: "confirm", ask, plan, table: said.scarf, shown: said.confirm, read: lines, factors: factorsIn(came), sent, joined, takesOff }); setRecord(start); return; }
+    const compared = Object.values(said.compared);
+    if (!said.report && !compared.length) { add({ role: "ask", ask, text: said.question ?? "Which values does the scarf have?", read: lines, missing: said.missing, factors: factorsIn(came), sent }); setRecord(start); return; }
+    const answer = plan.steps.filter((s) => s.tool === "answer"), asks = answer.map((s) => asksOf((s.change as { asks?: unknown } | null)?.asks));
+    const changed = !sameScarf(table, said.scarf);
+    const was = answered(start, sent), now = afterAnswer(was, came, plan.steps, said.scarf, table, joined, takesOff), others = came.filter((p) => !factorsIn([p]).length && !now.record.left.some((l) => l.quote === p.quote)); // what the answer's first lines name is not said twice
+    setRecord(now.record);
+    setTable(said.scarf);
+    add({ role: "answer", worked: { table: said.scarf, report: said.report, engine_version: said.engine_version }, asked: !said.report ? [] : asks.length ? asks : compared.length ? [] : ["whole"], compared, read: lines,
+      before: changed && !scarfEmpty(table) ? table : null, was, note: noteOf(now.record, now.ended), left: notAnswered(others) });
+  }
+  /** The engineer's yes to the values shown: the plan they were shown from is worked, with nothing read again. */
+  async function confirm(e: Extract<Entry, { role: "confirm" }>) {
+    setDoing({ done: ["Read the scarf"], now: "Working it by hand" });
+    try { await approve(record, e.ask, e.plan, e.sent ?? [], e.joined, e.takesOff, true); }
+    catch (error) {
+      add({ role: "said", title: "Not worked", lines: [error instanceof StudioError ? error.message : "The answer could not be worked. Try again."], wrong: true });
+      if (!(error instanceof StudioError) || !error.status || error.status >= 500) { const { id: _, ...again } = e; add(again); } // nothing was approved, so the same yes can be said again
+      else setRecord(withUnworked(record, e.factors ?? []));
     } finally { setDoing(null); }
   }
 
@@ -162,7 +183,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   }
   function undo(e: Extract<Entry, { role: "answer" }>) {
     if (!e.before || doing) return;
-    const last = entries.at(-1), now = last?.role === "ask" ? withUnworked(record, last.factors ?? []) : record, back = e.was ? afterUndo(now, e.was, e.before) : { record: now, gone: [] };
+    const last = entries.at(-1), now = last?.role === "ask" || last?.role === "confirm" ? withUnworked(record, last.factors ?? []) : record, back = e.was ? afterUndo(now, e.was, e.before) : { record: now, gone: [] };
     setTable(e.before);
     setRecord(back.record);
     add({ role: "said", title: "", lines: ["Undone. The scarf is as it was before that change.", ...(back.gone.length ? [`Undone with it, and not counted: ${factorsNamed(back.gone)}.`] : []), ...outSaid(back.record.factors), ...unworkedSaid(back.record.unworked, back.record.factors)] });
@@ -172,7 +193,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   const asked = entries.filter((e) => e.role === "user").length, newestAsk = entries.findLastIndex((e) => e.role === "user");
   const newest = useNewest(asked, `${entries.length} ${doing?.now}`);
   const last = entries.at(-1), chips = last?.role === "answer" && stands === last && last.worked.report && !doing ? scarfNext(last.worked.report, last.asked) : [];
-  const free = last?.role !== "ask" && !doing, all = free ? allCount(record) : null, open = free ? settles(record, table) : [];
+  const free = last?.role !== "ask" && last?.role !== "confirm" && !doing, all = free ? allCount(record) : null, open = free ? settles(record, table) : [];
   return (
     <div className="wing-chat" data-testid="scarf-chat" ref={talk}>
       {entries.length || doing ? (
@@ -185,6 +206,8 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
                 <div>
                   {e.role === "ask" ? (
                     <div className="ac-ask" data-testid="scarf-asks"><p data-testid="plan-question">{keepUnits(e.text)}</p>{e.read.length ? <ul data-testid="plan-read">{e.read.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul> : null}</div>
+                  ) : e.role === "confirm" ? (
+                    <ScarfConfirm table={e.table} seen={e.shown} steps={e.plan.steps} left={notAnswered(e.plan.unread.filter((p) => !factorsIn([p]).length))} again={e.again} onYes={e === last && !doing ? () => { add({ role: "user", text: CONFIRM_YES }); void confirm(e); } : undefined} />
                   ) : e.role === "said" ? (
                     <>{e.title ? <h4>{e.title}</h4> : null}{e.lines.map((line) => <p key={line} className={e.wrong ? "chat-problem" : undefined}>{keepUnits(line)}</p>)}<Unread lines={e.unread ?? []} /></>
                   ) : (
@@ -211,7 +234,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
         {chips.length || all ? <div className="ac-next" data-testid="scarf-next">{all ? <button type="button" onClick={() => void send(all)} data-testid="scarf-over">{all}</button> : null}{chips.map((c) => <button type="button" key={c.asks} onClick={() => askStanding(c.say, c.asks)}>{c.say}</button>)}</div> : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <textarea ref={composer} aria-label="Message the scarf repair assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder={last?.role === "ask" ? "Your answer" : scarfEmpty(table) ? "State the scarf" : "Ask, or say what to change"}
+            placeholder={last?.role === "ask" ? "Your answer" : last?.role === "confirm" ? "Say yes, or what is wrong" : scarfEmpty(table) ? "State the scarf" : "Ask, or say what to change"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
           <div className="composer-footer">
             <span className="chat-note">Every number is worked by our solver</span>
