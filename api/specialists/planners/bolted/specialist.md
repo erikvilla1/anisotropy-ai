@@ -60,9 +60,10 @@ in plates of no stated material leave it out.
 A question of what one input should be among several values, or of how the result changes with it, is one compare step, and a value
 compared is not in the description. A question of how big one of these has to be, or how many are needed, for the load the sentence states, is one compare step too:
 its one entry has the path and the value needed, with no unit, and that value is not in the description. The paths are layout.pitch, layout.edge_distance, bolt.diameter, a member's
-thickness, rows.count and rows.all.bolts; how many bolts in all is rows.all.bolts, and where the sentence says no rows the description leaves rows.count out.
-A factor the joint has to keep on its load, whatever the sentence calls it (an ultimate factor on a limit load, a factor of safety, a load or fitting factor), is applied.factor, for a size to be found as for any
-other question: it changes no load and no strength, the load stays the one the sentence states, and the engine counts the factor in every margin and size. Where the sentence says its strengths hold the factor already, it is left out. The width a spacing is asked for across is layout.width. A question of how to change the joint, what would make it stronger, how to lower the load on its outer bolts, or
+thickness, rows.count and rows.all.bolts; how many bolts in all is rows.all.bolts, and where the sentence says no rows the description leaves rows.count out. A
+load factor or a fitting factor multiplies the load, as its working. A factor of safety the joint has to keep, whatever the sentence calls it, is safety.factor in the description, for a check,
+a size to be found and a design alike, as a number (150 % is 1.5): it multiplies no load and divides no strength. Of two of them it is the one that goes with the strengths the sentence gives, or else the
+larger. It is left out where the sentence says that the load or the strengths hold it already, or puts it on one part alone, and its words are then listed as not read. The width a spacing is asked for across is layout.width. A question of how to change the joint, what would make it stronger, how to lower the load on its outer bolts, or
 which input matters most, with no values to try, is one improve step.
 A sentence that leaves the layout to be decided (design a bolted patch, choose the rows, the size is up to you) is a describe step with what it does
 state, then one design step with the materials and sizes it offers as cases, then the answers it asks for. Values it offers to choose from are the

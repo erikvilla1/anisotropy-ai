@@ -4,7 +4,7 @@ rules kept, the strongest or the lightest chosen, and nothing made up that nobod
 import pytest
 
 from anisotropy_engine.bolted import Bolted, MissingValues, bolted_report, describe_bolted
-from anisotropy_engine.bolted_design import design_bolted, design_limits, improve_bolted, size_bolted
+from anisotropy_engine.bolted_design import design_bolted, design_limits, improve_bolted
 from anisotropy_engine.improve import ranked
 
 from test_bolted import four_rows, one_row, stated
@@ -141,11 +141,11 @@ def test_a_design_carries_a_total_force_wherever_it_is_told():
         design_limits([stated("design.force", 10)], "mm-MPa")
 
 
-def test_a_size_and_a_layout_are_found_for_the_load_times_its_factor():
-    """A factor on the load (amendment 8): what is found carries the load times it, as if that load had been stated."""
-    joint = lap(rows=[{"bolts": 2}], applied={"force": 30000.0, "factor": 1.5}, layout={"width": 140.0, "edge_distance": 30.0})
-    size, plain = size_bolted(joint, "rows.all.bolts"), size_bolted(joint | {"applied": {"force": 45000.0}}, "rows.all.bolts")
-    assert size["value"] == plain["value"] == 3 and size["factor"] == 1.5 and "factor" not in plain
-    asked = design_bolted(lap(applied={"force": 30000.0, "factor": 1.5}))
-    assert asked["chosen"]["bolts"] == design_bolted(lap(applied={"force": 45000.0}))["chosen"]["bolts"]
-    assert asked["need"]["factor"] == 1.5 and asked["need"]["force"] == pytest.approx(30000)
+def test_a_design_carries_its_load_with_the_factor_of_safety():
+    """38 kN with a factor of 1.5 is 57 kN at failure: four bolts of 16.4 kN, where three do for the load alone."""
+    limits = design_limits([stated("design.force", 38, "kN")], "mm-MPa")
+    kept, more = design_bolted(lap(safety={"factor": 1.5}), None, limits), design_bolted(lap(), None, design_limits([stated("design.force", 57, "kN")], "mm-MPa"))
+    assert kept["need"] == {"load": pytest.approx(38000 / 140), "met": True, "any": True, "factor": 1.5, "force": pytest.approx(38000)}
+    assert kept["chosen"]["bolts"] == more["chosen"]["bolts"] == 4 and kept["chosen"]["load"] == pytest.approx(more["chosen"]["load"]) and kept["chosen"]["load"] * 140 >= 57000
+    told = design_bolted(lap(applied={"force": 38000.0}, safety={"factor": 1.5}))
+    assert told["need"] == kept["need"] and told["chosen"]["bolts"] == 4

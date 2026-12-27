@@ -6,7 +6,7 @@ import pytest
 
 from anisotropy_api import account
 from anisotropy_api import bolted_planner as bp
-from anisotropy_api.bolted_words import NOT_USED, PUSH_ASKED, SIDE_ASKED, misread, not_worked, unused, written_in
+from anisotropy_api.bolted_words import NO_FACTOR, NOT_USED, PUSH_ASKED, SIDE_ASKED, factor_left, misread, not_worked, unused, written_in
 from anisotropy_api.numbers_read import fastener_sizes, inch_marks, metric_threads
 from anisotropy_api.planner import decimal_points
 
@@ -154,7 +154,7 @@ BARE = [said("shear", "single"), said("members.all.thickness", "5", "mm"), said(
 
 
 @pytest.mark.parametrize("more, listed", [
-    ("The plates take 260 MPa in shear", "The plates take 260 MPa in shear"), ("With a factor of safety of 2", "With a factor of safety of 2"), ("It runs at 80 °C", "It runs at 80 °C"),
+    ("The plates take 260 MPa in shear", "The plates take 260 MPa in shear"), ("It runs at 80 °C", "It runs at 80 °C"),
     ("The plates carry 60 MPa", "The plates carry 60 MPa"), ("The sheets are aluminium", None), ("The plates are 5 mm thick", None), ("They are 0.5 cm thick", None)])
 def test_a_value_nothing_used_is_listed(more, listed):
     ask = f"Two 5 mm plates lapped in single shear with one row of 8 mm bolts, 40 mm apart. 800 MPa in bearing for the plates, 600 MPa in shear for the bolts. {more}. What load does it fail at?"
@@ -169,30 +169,132 @@ LAPPED = [said("shear", "single"), said("members.all.thickness", "4", "mm"), sai
           said("members.all.bearing_strength", "700", "MPa"), said("bolt.shear_strength", "610", "MPa")]
 
 
-def test_a_factor_of_safety_is_not_put_into_the_load():
-    """The page judges the answer with the factor; the load stays the one stated (the paid check of 2026-12-27, in numbers of our own)."""
+SF = "safety.factor"
+
+
+def worked(out, table=None):
+    assert out.reasons == [], out.reasons
+    return bp.worked(table or {}, out.steps)
+
+
+def test_a_factor_of_safety_is_a_value_of_the_joint_and_not_put_into_the_load():
+    """The load stays the one stated and the engine works the margin with the factor (the paid check of 2026-12-27, in numbers of our own)."""
     ask = FACTORED.format(", with a safety factor of 1.6")
-    times = checked(ask, [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN", "")])
-    assert len(times.reasons) == 1 and "and the factor under applied.factor" in times.reasons[0]
-    plain = checked(ask, [*LAPPED, said("rows.all.bolt_load", "6", "kN")])
-    assert plain.reasons == [] and [p["reason"] for p in plain.unread] == [NOT_USED] and "safety factor of 1.6" in plain.unread[0]["quote"]
+    for more in ([], [said(SF, "1.6")]):  # worked into the load it is sent back, whether the factor is stated beside it or not
+        times = checked(ask, [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN", ""), *more])
+        assert len(times.reasons) == 1 and "the factor once, as safety.factor" in times.reasons[0]
+    out = checked(ask, [*LAPPED, said("rows.all.bolt_load", "6", "kN"), said(SF, "1.6")])
+    done = worked(out)
+    alone = bp.worked({}, checked(ask, [*LAPPED, said("rows.all.bolt_load", "6", "kN")]).steps)["report"]
+    assert out.unread == [] and done["table"]["safety"] == {"factor": 1.6}
+    report = done["report"]
+    assert {k: v for k, v in report.items() if k not in ("safety", "unchecked")} == {k: v for k, v in alone.items() if k != "unchecked"} and "safety" not in alone
+    assert report["safety"]["margin"] == pytest.approx((report["failure"]["margin"] + 1) / 1.6 - 1) and report["safety"]["kept"] == (report["safety"]["margin"] >= 0)
 
 
-@pytest.mark.parametrize("said_so", [", and the load is to be multiplied by a safety factor of 1.6", ", applying a safety factor of 1.6 to the load", ", with a load factor of 1.6"])
-def test_a_factor_the_sentence_puts_on_the_load_is_worked_into_it(said_so):
-    assert checked(FACTORED.format(said_so), [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN", "")]).reasons == []
+ONE = "One 10 mm bolt laps two 5 mm plates in single shear, 60 mm wide. The bolt takes 400 MPa in shear and the plates 800 MPa in bearing and 500 MPa in tension. There is no stress concentration. It carries 25 kN{0}. Does it hold?"
+ONE_IS = [said("shear", "single"), said("rows.count", "one"), said("rows.all.bolts", "1"), said("bolt.diameter", "10", "mm"), said("members.all.thickness", "5", "mm"), said("layout.width", "60", "mm"),
+          said("bolt.shear_strength", "400", "MPa"), said("members.all.bearing_strength", "800", "MPa"), said("members.all.tension_strength", "500", "MPa"), said("concentration.method", "none"), said("applied.force", "25", "kN")]
 
 
-def test_a_count_that_equals_the_factor_is_no_factor():
-    ask = "Two 5 mm bolts, 600 MPa in shear, side by side in one row, single shear. Each side takes 4 kN, with a safety factor of 2. Does it hold?"
-    entries = [{"path": "applied.force", "value": 8.0, "unit": "kN", "worked": "2 × 4 kN = 8 kN"}]
-    assert misread(entries, ask) == []
+@pytest.mark.parametrize("words, stated, factor", [
+    (", with a safety factor of 1.5", "1.5", 1.5), (" with FoS = 1.5", "1.5", 1.5), (" (SF: 1.5)", "1.5", 1.5), (" and the safety factor should be 1.5", "1.5", 1.5), (" and needs a 1.5 FoS", "1.5", 1.5),
+    (" and must have a safety factor of two", "two", 2.0), (" and must have a safety factor of two", "2", 2.0), (" and needs a safety factor of 150%", "150%", 1.5), (" and needs a safety factor of 150 %", "150 %", 1.5),
+    (" and needs a 2:1 safety factor", "2:1", 2.0), (" and needs a 1.5x safety factor", "1.5x", 1.5), (" and needs a factor of 1.5", "1.5", 1.5), ("; the required safety factor should be at least 1.5", "1.5", 1.5),
+    (", including a safety factor of 1.5", "1.5", 1.5), (". Allow for a safety factor of 1.5", "1.5", 1.5), (" with a design factor of 1.5", "1.5", 1.5), (" and has a reserve factor of 1.5 to keep", "1.5", 1.5)])
+def test_a_factor_of_safety_is_read_however_it_is_written_and_missed_never_in_silence(words, stated, factor):
+    """The solver review of 2026-12-27: each of these words left a plain yes at 1.257 times the load."""
+    ask = ONE.format(words)
+    done = worked(checked(ask, [*ONE_IS, said(SF, stated)]))
+    assert done["report"]["safety"]["factor"] == factor and done["report"]["safety"]["kept"] is False
+    left = checked(ask, ONE_IS)
+    assert left.reasons == [] and [p["reason"] for p in left.unread] == [NO_FACTOR], left.unread
 
 
-def test_a_size_keeps_the_factor_of_safety_in_the_load():
-    entries = [{"path": "applied.force", "value": 24.0, "unit": "kN", "worked": "1.6 × 15 kN = 24 kN"}]
-    ask = "How many 6 mm rivets carry 15 kN with a factor of safety of 1.6?"
-    assert misread(entries, ask, sizing=True) == [] and len(misread(entries, ask)) == 1
+@pytest.mark.parametrize("words, stated, left", [
+    (", with a safety factor of 1.5 on yield and 2 on ultimate", "1.5", True), (", with a safety factor of 1.5 on yield and 2 on ultimate", "2", False),
+    (". The strengths have a safety factor of 1.5 in them", None, True)])
+def test_a_factor_left_out_in_part_is_said_too(words, stated, left):
+    out = checked(ONE.format(words), [*ONE_IS, *([said(SF, stated)] if stated else [])])
+    assert out.reasons == [] and any(p["reason"] == NO_FACTOR for p in out.unread) is left
+
+
+@pytest.mark.parametrize("words, listed", [
+    (" and must take 1.5 times that load", True), (" and must take twice that", True), (" and has to stand double the load", True), (" with 50 % in hand", True), (" with a 50% margin", True), (", factor = 1.5", True),
+    ("; a margin of safety of at least 0.5 is required", True), (" with a service factor of 2", True), (" with a safety factor of 1 1/2", True), (" with a safety factor of six", True), (" with a safety coefficient of 1.5", True), (" and the coefficient of safety is 1.5", True), (" and the safety margin should be at least 0.5", True),
+    (" with a load factor of 1.15", True), (" with a fitting factor of 1.15", True),
+    (", with a hole 4 times the thickness from the end", False), (" and an edge margin of 20 mm", False), (", 20 % more than last year", False)])
+def test_what_may_be_a_factor_of_safety_is_said_to_be_left_out(words, listed):
+    """No list of names is complete, so words that raise what the joint must carry are doubted too."""
+    assert any(p["reason"] == NO_FACTOR for p in checked(ONE.format(words), ONE_IS).unread) is listed
+
+
+def test_a_factor_written_as_a_fraction_is_read_whole():
+    for words, stated in (("1 1/2", "1 1/2"), ("3/2", "3/2"), ("1 1/2", "1.5"), ("3/2", "1.5")):
+        assert worked(checked(ONE.format(f" with a safety factor of {words}"), [*ONE_IS, said(SF, stated)]))["report"]["safety"]["factor"] == 1.5
+    assert checked(ONE.format(" with a safety factor of 1 1/2"), [*ONE_IS, said(SF, "1")]).unread != []
+
+
+def test_a_question_for_the_factor_names_none():
+    ask = ONE.format("").replace("Does it hold?", "What factor of safety does it have?")
+    assert checked(ask, ONE_IS).unread == []
+    for asked in ("What load does it fail at, and what is its safety factor?", "What load does it fail at? Give the factor of safety.", "What load does it fail at and what is the margin of safety at 25 kN?"):
+        assert factor_left(read(ONE.format("").replace("Does it hold?", asked)), None, None) == [], asked
+
+
+def test_a_factor_that_equals_a_count_is_not_taken_for_the_count():
+    ask = ONE.format(" with a safety factor of 2").replace("One 10 mm bolt laps two", "Two 10 mm bolts in one row across lap two")
+    is_two = [said("rows.all.bolts", "Two") if e["path"] == "rows.all.bolts" else e for e in ONE_IS]
+    assert worked(checked(ask, [*is_two, said(SF, "2")]))["report"]["safety"]["factor"] == 2
+    assert [p["reason"] for p in checked(ask, is_two).unread] == [NO_FACTOR]
+    entries = [{"path": "applied.force", "value": 8.0, "unit": "kN", "worked": "2 × 4 kN = 8 kN"}]  # and two loads are two loads
+    assert misread(entries, "Two 5 mm bolts, 600 MPa in shear, side by side in one row, single shear. Each side takes 4 kN, with a safety factor of 2. Does it hold?") == []
+
+
+def test_a_factor_of_safety_stays_with_the_joint_until_it_is_taken_off():
+    held = worked(checked(ONE.format(", with a safety factor of 1.5"), [*ONE_IS, said(SF, "1.5")]))["table"]
+    for ask, stated in (("Does it hold?", []), ("The load is 22 kN. Does it hold?", [said("applied.force", "22", "kN")])):
+        out = bp.check_bolted_plan(plan(*([step("describe", "The load is 22 kN", stated, False)] if stated else []), step("answer", "Does it hold?", question="Does it hold?", asks="failure")), ask, held)
+        report = worked(out, held)["report"]
+        assert out.unread == [] and report["safety"]["factor"] == 1.5 and report["safety"]["kept"] is False and report["failure"]["margin"] > 0
+    ask = "Does it hold with a safety factor of 2?"
+    more = bp.check_bolted_plan(plan(step("answer", ask, question=ask, asks="failure")), ask, held)
+    assert [p["reason"] for p in more.unread] == [NO_FACTOR]  # a higher one named and not stated
+    off = checked("Take a factor of safety of 1. Does it hold?", [said(SF, "1")], table=held)
+    assert "safety" not in worked(off, held)["report"] and off.unread == []
+    anew = bp.check_bolted_plan(plan(step("describe", "One 10 mm bolt", ONE_IS, True), step("answer", "Does it hold?", question="Does it hold?", asks="failure")), ONE.format(""), held)
+    assert "safety" not in worked(anew, held)["report"]
+
+
+def test_a_factor_that_is_no_factor_is_refused():
+    assert checked(ONE.format(" with a safety factor of 0.5"), [*ONE_IS, said(SF, "0.5")]).reasons
+    assert checked(ONE.format(", with a safety factor of 1.5"), [*ONE_IS, said(SF, "1.7")]).reasons  # not one the sentence writes
+
+
+def test_a_load_factor_is_worked_into_the_load():
+    out = checked(FACTORED.format(", with a load factor of 1.6"), [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN", "")])
+    assert out.reasons == [] and out.unread == []
+    both = ", with a load factor of 1.6 and a safety factor of 1.5"
+    out = checked(FACTORED.format(both), [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN", ""), said(SF, "1.5")])
+    assert out.reasons == [] and out.unread == [] and worked(out)["report"]["safety"]["factor"] == 1.5
+    for left in ([said("rows.all.bolt_load", "= 1.6 * 6 kN", "")], [said("rows.all.bolt_load", "6", "kN"), said(SF, "1.5")]):  # one of the two left out
+        assert [p["reason"] for p in checked(FACTORED.format(both), [*LAPPED, *left]).unread] == [NO_FACTOR]
+    held, ask = worked(checked(ONE.format(""), ONE_IS))["table"], "The load of 25 kN goes up by a factor of 2. Does it hold?"
+    raised = checked(ask, [said("applied.force", "= 2 * 25 kN", "")], table=held)
+    left = checked(ask, [said("applied.force", "25", "kN")], table=held)
+    assert checked("It has to take 2 times the load of 25 kN. Does it hold?", [said("applied.force", "= 2 * 25 kN", "")], table=held).unread == []
+    assert raised.reasons == [] and raised.unread == [] and [p["reason"] for p in left.unread] == [NO_FACTOR]
+
+
+def test_a_size_is_found_for_the_load_times_the_factor():
+    ask = ONE.format(", with a safety factor of 1.5").replace("One 10 mm bolt laps", "One bolt laps").replace("Does it hold?", "How big must the bolt be?")
+    sized = [e for e in ONE_IS if e["path"] != "bolt.diameter"]
+    size = step("compare", "How big must the bolt be?", [said("bolt.diameter", bp.NEEDED)], question="How big must the bolt be?")
+    out, bare = checked(ask, [*sized, said(SF, "1.5")], extra=[size]), checked(ask, sized, extra=[size])
+    done = worked(out)
+    found, less = next(iter(done["compared"].values())), next(iter(worked(bare)["compared"].values()))
+    assert out.unread == [] and found["factor"] == 1.5 and found["value"] == pytest.approx(less["value"] * 1.5 ** .5, rel=1e-3) and [p["reason"] for p in bare.unread] == [NO_FACTOR]
+    assert done["report"]["safety"]["kept"] is True and done["report"]["safety"]["margin"] == pytest.approx(0, abs=1e-3)  # and what is asked of it next keeps the factor, not twice
 
 
 def test_what_the_joint_holds_or_the_plan_lists_is_not_listed_again():
@@ -218,13 +320,3 @@ def test_a_request_of_several_stages_finds_a_quote_in_either_form():
     """The bolted joint's plan quotes "0.25 in bolts" for the "1/4-20 bolts" the request wrote: the size is not listed as dropped."""
     assert account.not_placed("One row of 1/4-20 bolts, 1 in apart", ["One row of 0.25 in bolts, 1 in apart"]) == []
     assert account.not_placed("One row of 1/4-20 bolts, 1 in apart", ["One row of 1/4-20 bolts"]) == ["1 in"]
-
-
-def test_a_factor_stated_on_the_load_is_the_joints_and_is_not_put_in_twice():
-    """Amendment 8: the factor has a path of its own, a plan that states it leaves no words unread, and one that also works it into the load is refused."""
-    ask = FACTORED.format(", with a safety factor of 1.6")
-    told = checked(ask, [*LAPPED, said("rows.all.bolt_load", "6", "kN"), said("applied.factor", "1.6")], "margins")
-    assert told.ok, told.reasons
-    assert told.steps[0]["change"]["stated"][-1] == {"path": "applied.factor", "value": 1.6, "unit": None}
-    twice = checked(ask, [*LAPPED, said("rows.all.bolt_load", "= 1.6 * 6 kN"), said("applied.factor", "1.6")], "margins")
-    assert not twice.ok

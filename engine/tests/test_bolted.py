@@ -1040,23 +1040,66 @@ def test_with_no_strength_each_stress_is_the_higher_of_the_two_holes():
     assert row["average"] == pytest.approx(max(one["average"] for one in both)) and row["peak"] == pytest.approx(max(one["peak"] for one in both))
 
 
-# --------------------------------------------------------- a factor on the load, what one bolt carries, a plate nothing settles (amendment 8)
+# ------------------------------------------------------------------------------------------------------------------ the factor of safety
 
-def test_a_factor_on_the_load_stays_with_the_joint_and_leaves_its_stresses_alone():
-    plain = one_row(applied={"load": 200.0})
-    table = describe_bolted(plain, [stated("applied.factor", 1.5)])
-    assert table["applied"] == {"load": 200.0, "factor": 1.5} and answer(table)["factor"] == 1.5
-    with_, without = answer(table), answer(plain)
-    assert "factor" not in without
-    assert [check["margin"] for check in with_["checks"]] == [pytest.approx(check["margin"]) for check in without["checks"]]
-    assert [check["load"] for check in with_["checks"]] == [pytest.approx(check["load"]) for check in without["checks"]]
-    kept = describe_bolted(table, [stated("applied.load", 300, "N/mm")])
-    assert kept["applied"]["factor"] == 1.5
-    assert "factor" not in describe_bolted(kept, [stated("applied.factor", 1)])["applied"]
+SAME = ("failure", "checks", "rows", "at", "rules", "not_checked", "asks")
+
+
+def test_a_factor_of_safety_changes_no_load_and_gives_the_margin_with_it():
+    """The margin with the factor is the margin the same joint has under that many times the load, worked as a joint of its own."""
+    for table in (one_row(applied={"load": 100.0}), one_row(shear="double", applied={"force": 9000.0}, layout={"width": 80.0, "edge_distance": 24.0}, rows=[{"bolts": 2}])):
+        bare = answer(table)
+        assert "safety" not in bare and "safety" not in answer(table | {"safety": {"factor": 1}})
+        for factor in (1.25, 1.5, 3.0):
+            kept = answer(table | {"safety": {"factor": factor}})
+            more = answer(table | {"applied": {key: value * factor for key, value in table["applied"].items()}})
+            assert all(kept[key] == bare[key] for key in SAME)
+            assert kept["safety"]["margin"] == pytest.approx(more["failure"]["margin"]) and kept["safety"]["kept"] is (more["failure"]["margin"] >= 0)
+            assert kept["safety"]["allows"] == pytest.approx(bare["failure"]["load"] / factor)
+    assert set(answer(one_row(safety={"factor": 2.0}))["safety"]) == {"factor", "allows"}  # no load stated: what it allows
+
+
+def test_a_factor_of_safety_kept_exactly_is_kept():
+    """Bearing alone decides, at 600 x 8 x 4 / 40 = 480 N/mm: the load is 480 over the factor, whatever its last digit."""
+    joint = one_row(members={"inner": {"thickness": 4.0, "tension_strength": 5000.0, "bearing_strength": 600.0, "shear_strength": 2500.0}, "outer": {"thickness": 30.0, "tension_strength": 5000.0, "bearing_strength": 700.0, "shear_strength": 1000.0}},
+                    bolt={"diameter": 8.0, "shear_strength": 2000.0})
+    assert answer(joint)["failure"]["load"] == pytest.approx(480)
+    for factor in (1.1, 1.25, 1.28, 1.6, 2.0, 2.5, 3.2, 4.0, 5.0, 6.4):
+        assert answer(joint | {"applied": {"load": 480 / factor}, "safety": {"factor": factor}})["safety"] == {"factor": factor, "allows": pytest.approx(480 / factor), "margin": 0.0, "kept": True}
+        over = answer(joint | {"applied": {"load": 480.1 / factor}, "safety": {"factor": factor}})["safety"]
+        assert over["kept"] is False and over["margin"] < 0
+
+
+def test_a_factor_of_safety_is_stated_kept_and_taken_off():
+    table = describe_bolted(one_row(applied={"load": 100.0}), [stated("safety.factor", 1.5)])
+    assert table["safety"] == {"factor": 1.5} and "a factor of safety of 1.5 on the load" in " ".join(bolted_words(table, [stated("safety.factor", 1.5)]))
+    assert describe_bolted(table, [stated("applied.load", 120, "N/mm")])["safety"] == {"factor": 1.5}
+    off = describe_bolted(table, [stated("safety.factor", 1)])
+    assert "safety" not in off and "no factor of safety" in " ".join(bolted_words(off, [stated("safety.factor", 1)]))
     with pytest.raises(ValueError, match="1 or more"):
-        answer(one_row(applied={"load": 200.0, "factor": 0.8}))
-    assert "a factor of 1.5 on the load" in bolted_words(table, [stated("applied.factor", 1.5)])
+        describe_bolted(table, [stated("safety.factor", 0.5)])
+    with pytest.raises(MissingValues, match="150 is not usable"):
+        describe_bolted(table, [stated("safety.factor", 150)])
 
+
+def test_a_size_is_found_for_the_load_times_its_factor_of_safety():
+    """The size at 1.5 times the load, worked as a load of its own, and the joint made with it keeps the factor and no more."""
+    table = one_row(applied={"load": 160.0}, bolt={"shear_strength": 600.0})
+    found, more = size_bolted(table | {"safety": {"factor": 1.5}}, "bolt.diameter"), size_bolted(table | {"applied": {"load": 240.0}}, "bolt.diameter")
+    assert found["value"] == pytest.approx(more["value"]) and found["factor"] == 1.5 and "factor" not in more
+    made = answer(describe_bolted(table | {"safety": {"factor": 1.5}}, [stated("bolt.diameter", found["value"], "mm")]))
+    assert made["safety"]["kept"] is True and made["safety"]["margin"] == pytest.approx(0, abs=1e-3)
+
+
+def test_the_strength_a_load_needs_is_for_the_load_with_its_factor():
+    open_end = {"pitch": 40.0, "edge_distance": 24.0}
+    members = {side: {key: value for key, value in one_row()["members"][side].items() if key != "shear_strength"} for side in ("inner", "outer")}
+    needed = lambda **more: {one["mode"]: one["needed"] for one in answer(one_row(members=members, layout=open_end, applied={"load": 100.0}, **more))["unchecked"] if "needed" in one}  # noqa: E731
+    bare, kept = needed(), needed(safety={"factor": 1.5})
+    assert bare and kept == {mode: pytest.approx(1.5 * value) for mode, value in bare.items()}
+
+
+# --------------------------------------------------------- what one bolt carries, a plate nothing settles (amendment 8)
 
 def test_what_one_bolt_carries_is_its_strength_over_its_own_area():
     checks = {(check["mode"], check.get("member")): check for check in answer(one_row())["checks"]}
