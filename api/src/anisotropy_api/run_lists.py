@@ -239,6 +239,9 @@ _KEYED = re.compile(r"_(mm|cm|m|kn|n|kpa|mpa|gpa|pa|n_mm|kg|g|kj_m2|degrees)$")
 _KEY_UNITS = {"n_mm": ("N*mm", Decimal(1)), "kj_m2": ("N/mm", Decimal(1)), "kg": ("kg", Decimal(1)), "g": ("g", Decimal(1)), "degrees": ("deg", Decimal(1))}
 
 
+_REPEATS = re.compile(r"(?<=\])\d+s\b")  # how often a layup is laid, "[0/90]2s": never two seconds
+
+
 def values_of(sent: Any, key: str = "") -> list[Value]:
     """Every number in what a run is sent, whatever its shape: in text as it reads, and under a key with the key's unit (`thickness_mm`),
     which a table's own key gives what it holds (`strengths_MPa`)."""
@@ -248,7 +251,8 @@ def values_of(sent: Any, key: str = "") -> list[Value]:
     if isinstance(sent, (list, tuple)):
         return [v for inner in sent for v in values_of(inner, key)]
     if isinstance(sent, str):
-        return [n.value for n in _numbers(_plain(sent))]
+        text = _plain(sent)
+        return [n.value for n in _numbers(text, [m.span() for m in _REPEATS.finditer(text)])]
     if isinstance(sent, (int, float, Decimal)) and not isinstance(sent, bool):
         keyed = _KEYED.search(key.lower())
         try:
@@ -504,6 +508,9 @@ def _naming(said: str, number: _Number, known: set[str]) -> tuple[list[tuple[int
 _BARE = re.compile(rf"(?:[\s-]+(?!(?:{'|'.join(sorted(map(re.escape, _JOINS), key=len, reverse=True))})(?![\w'’]))[^\s-]+)*")
 
 
+_SIGN = re.compile(r"(?:^|[\s(=])([-+]|±\s?)$")
+
+
 def _phrases(said: str, loose: list[tuple[int, int]], weak: list[tuple[int, int]]) -> list[str]:
     """The unused words and numbers as phrases of the sentence: neighbours joined over the words that join them, never over a comma, a
     stop or a word the run uses. A `weak` word is taken only with a neighbour that is not."""
@@ -530,6 +537,8 @@ def _phrases(said: str, loose: list[tuple[int, int]], weak: list[tuple[int, int]
         if article := _ARTICLE.search(said, start, first):  # "set a wet 30 mm width": what stands before the article is used
             start = article.end()
         text = said[start:end].strip(" ,.;:-")
+        if text and said.startswith(text, start) and (sign := _SIGN.search(said, 0, start)) and text[0].isdigit():
+            text = sign.group(1) + text  # "-55 °C" is never shown as 55 °C
         if text and text not in out:
             out.append(text)
     return out

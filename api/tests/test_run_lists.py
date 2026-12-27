@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from anisotropy_api import part_run_lists, run_lists
@@ -111,3 +113,12 @@ def test_the_noun_or_the_verb_after_a_number_the_run_takes_is_not_listed(tail):
     from anisotropy_api.run_lists import _naming, _numbers
     number = next(n for n in _numbers(tail) if tail[n.start:].startswith(("2 kg", "12 g")))
     assert _naming(tail, number, set())[1] == set()
+
+
+@pytest.mark.parametrize("beside,listed", [("at -55 °C", "-55 °C"), ("at −55 °C and dry", "−55 °C and dry"), ("±5 %", "±5 %"), ("± 5 %", "± 5 %"), ("every 2 s", "2 s"), ("at 82 °C", "82 °C")])
+def test_a_condition_after_a_load_keeps_its_sign_and_is_no_number_of_the_layup(beside, listed):
+    """The panel is laid up [0/90]2s and pulled with 2 kN: neither is the 2 of "every 2 s"."""
+    steps = copy.deepcopy(PANEL_PLAN["steps"][:3])
+    steps[2]["quote"] = "with 2 kN"
+    ask = HEAD.replace("with 2 kN", f"with 2 kN {beside}") + "solve"
+    assert left(plan(*steps, step("solve", "solve")), ask) == [listed]
