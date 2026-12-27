@@ -22,7 +22,8 @@ const changed = (row: ImproveRow, value: number): string => (row.unit === "times
 export type ImproveBar = { name: string; low: number; high: number; strong: boolean; said: string };
 export type ImproveView = { lead: string; second: string | null; rest: string[]; bars: ImproveBar[]; present: number; unit: string; what: string; table: CompareView["table"] };
 
-export function improveView(found: Improved): ImproveView {
+/** `leavesOut`: what the trials of this kind of joint do not check, said under the change that helps most. */
+export function improveView(found: Improved, leavesOut?: string): ImproveView {
   const goal = GOAL[found.goal], lowers = found.goal === "bolts" || found.goal === "peak", unit = unitText(found.unit), half = found.half ? " on half of the joint" : "", num = (v: number) => withUnit(shown(v), unit);
   const most = (o: { at_most?: boolean }) => (o.at_most ? "no more than " : "");
   const helps = found.rows.filter((r) => r.best), top = helps[0], strong = found.rows.filter((r) => r.matters === "strong"), little = found.rows.filter((r) => r.matters === "little");
@@ -38,7 +39,7 @@ export function improveView(found: Improved): ImproveView {
       ...(found.first && !lowers ? [`It fails first by ${found.first} now, so what is weaker there is what counts.`] : []),
       ...(found.new_holes ? ["Another bolt size is tried in new holes with the same clearance."] : []),
       ...(missed.length ? [`Past a design rule: ${listed(missed.map(({ r, o }) => `${r.name} ${valueOf(r, o.value)}`))}.`] : []),
-      `Each input is tried by itself, about half as much again and a third less, with everything else as it is${at}.`],
+      `Each input is tried by itself, about half as much again and a third less, with everything else as it is${at}.`, ...(leavesOut && !lowers ? [leavesOut] : [])],
     bars: found.rows.map((r) => {
       const results = r.options.flatMap((o) => (typeof o.result === "number" ? [o.result] : []));
       return { name: cap(r.name), low: Math.min(found.present, ...results), high: Math.max(found.present, ...results), strong: r.matters === "strong", said: `${cap(r.name)}: ${r.options.map((o) => `${valueOf(r, o.value)} gives ${o.refused ? "no joint that can be worked" : num(o.result!)}`).join(", ")}` };

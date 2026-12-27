@@ -400,6 +400,7 @@ export const JOINT_LEAVES_OUT: readonly string[] = [
   "The stress a hole or a cut raises in an adherend",
   "The stress peaks through the bondline's thickness at its ends",
   "Anything that changes across the width",
+  "Buckling, of a joint that is pushed",
   "How the adhesive's values change with temperature, and its creep, which lets the stress of a temperature change fade with time",
 ];
 export const NOT_A_STRENGTH = "The elastic limit load is where the adhesive's shear stress first reaches its strength, in this model. It is not the joint's strength: peel and yielding are not in it.";
@@ -407,13 +408,27 @@ export const NOT_A_STRENGTH = "The elastic limit load is where the adhesive's sh
 export const FIRST_PLY_IS = "This is where the laminate's damage begins. It may carry more after its first ply fails, which is not worked out, and the plies' own stresses from the cure are left out.";
 /** What the load a joint is expected to fail at leaves out, said wherever it is (amendment 28). */
 export const BREAKS_LEAVE_OUT = "Left out, and each can make the real load lower: the bending of a joint or a patch bonded on one side, peel, and the stress a hole or a cut raises in an adherend.";
+/** Said of a joint that is pushed (amendment 45). */
+export const BUCKLING_LEFT_OUT = "The joint is pushed, and whether it buckles first is not checked.";
+export const breaksLeaveOut = (report: JointReport): string => `${BREAKS_LEAVE_OUT}${isPushed(report) ? ` ${BUCKLING_LEFT_OUT}` : ""}`;
 export const FAILURE_NOT_A_STRENGTH = "The adhesive first yields at its elastic limit, and fails where its shear strain reaches the most it takes. Neither load is the joint's strength: peel, and an adherend that breaks first, are not in them.";
+/** Whether the load stated pushes the joint, or the answer is for one that does. */
+export const isPushed = (report: JointReport): boolean => (loadStated(report) ?? 0) < 0 || report.adhesives.some((a) => a.breaks?.direction === "compression");
+/** The ways a joint can fail that its answer does not check, in one sentence said right beside a load it is found to carry: never empty, as peel is always
+ * among them (ADR-0184 amendment 45). `pushed`: the question asks of a push the load stated does not say. */
+export function notChecked(report: JointReport, pushed = false): string {
+  const open = SIDES.filter((side) => report.adhesives.some((a) => !a.breaks || a.breaks.not_worked || !a.breaks.adherends?.[side].checked));
+  const each = [...(report.middle ? ["peel"] : ["bending of the overlap", "peel"]), ...(open.length === 2 ? ["whether either part breaks"] : open.map((side) => `whether ${adherendSaid(report, side)} breaks`)), ...(pushed || isPushed(report) ? ["buckling"] : [])];
+  return `Not checked: ${each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : each[0]}. ${each.length > 1 ? "Any of them" : "It"} can make the joint fail at less.`;
+}
+/** The same under loads set side by side, one value or one joint against another, where each may leave out something else (amendment 45). */
+export const NOT_COMPARED = "Not checked, and any of them can make a joint fail at less: bending of a lap with one bond, peel, a part whose strength is not stated, and buckling where the joint is pushed.";
 /** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */
 /** What the adherends' shear through their thickness leaves uncertain (amendment 23): near the bond's end the stress is above the answer with it. */
 export const THROUGH_BOUNDS = "Within about an adherend's thickness of the bond's end the stress is above the answer with the adherends' shear and below the one without it: the largest stress and each limit lie between the two. The one without is the safer limit.";
 /** What the stress of a temperature change is (amendment 24). */
 export const TEMPERATURE_IS = "The stress from the temperature change and the stress from the load add with their signs, so the change can help at one end of the bond and hurt at the other, and the limit in tension is not the limit in compression. The adhesive keeps the values stated at every temperature.";
-export const notAStrength = (report: JointReport): string => (report.adhesives.some((a) => a.breaks?.first) ? BREAKS_LEAVE_OUT : report.adhesives.some((a) => typeof a.failure_load === "number") ? FAILURE_NOT_A_STRENGTH : NOT_A_STRENGTH)
+export const notAStrength = (report: JointReport): string => (report.adhesives.some((a) => a.breaks?.first) ? breaksLeaveOut(report) : `${report.adhesives.some((a) => typeof a.failure_load === "number") ? FAILURE_NOT_A_STRENGTH : NOT_A_STRENGTH}${isPushed(report) ? ` ${BUCKLING_LEFT_OUT}` : ""}`)
   + (report.adhesives.some((a) => a.transverse) ? ` ${withoutLine(report)}` : "")
   + (report.temperature ? " The stress from the temperature change is in every limit here." : "");
 /** The limits without the adherends' shear, said wherever a limit worked with it is. */
@@ -704,7 +719,7 @@ function headline(report: JointReport): string {
     const who = all ? (past === 2 ? "Both adhesives are" : "Every adhesive is") : `${past} of the ${report.adhesives.length} adhesives are`;
     return `${who} past ${all && past > 2 ? "its" : "their"} elastic limit at ${load}: the lowest limit is ${name}'s, ${limit}`;
   }
-  if (fails) return `The adhesive has yielded at ${load} but does not fail: its elastic limit is ${limit}, and it fails at ${fails}`;
+  if (fails) return `The adhesive has yielded at ${load} but does not fail in shear: its elastic limit is ${limit}, and it fails at ${fails}`;
   return `${several ? name : "The adhesive"} is past its elastic limit at ${load}: the limit is ${limit}`;
 }
 
