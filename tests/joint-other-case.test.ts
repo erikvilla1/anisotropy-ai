@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compareAsked } from "../lib/joint-compare";
+import { withSolved } from "../lib/joint-other-case";
 import { jointAnswer, jointElsewhere, jointQuestion, plannedElsewhere } from "../lib/joint-chat";
 import type { JointReport, JointTable } from "../lib/joint";
 
@@ -144,4 +145,13 @@ test("a plan that only answers is held to the message; one that changes the join
   assert.equal(plannedElsewhere([{ tool: "describe" }, ...answer], "peak", LAP.joint, short, ask), null);
   assert.equal(plannedElsewhere(answer, "limit", LAP.joint, "Does it stay elastic at 500 N/mm?", "Does it stay elastic at 500 N/mm?"), null);
   assert.equal(plannedElsewhere([...answer, ...answer], "peak", LAP.joint, short, "What is the peak shear stress, and does it stay elastic at 500 N/mm?"), null);
+});
+
+test("every answer read from the result says which joint was solved; a refusal and what is left out say nothing of it", () => {
+  const line = "Solved for: a single lap of 4 steps, overlap 32 mm, bondline 0.15 mm, load 250 N/mm.", answer = jointAnswer("limit", LAP.report, "What is the elastic limit load?", LAP.joint);
+  assert.equal(withSolved(answer, LAP.joint).lines.at(-1), line);
+  const refused = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", LAP.joint), outside = jointAnswer("outside", LAP.report, "What is the peel stress?", LAP.joint);
+  assert.equal(withSolved(refused, LAP.joint), refused);
+  assert.equal(withSolved(outside, LAP.joint), outside);
+  assert.equal(withSolved(answer, undefined), answer);
 });

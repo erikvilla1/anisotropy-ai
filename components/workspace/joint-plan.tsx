@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { analyzeJoint, casesJoint, checkJoint, compareJoint, readJointCheckAsk, reportJointPlanStep, StudioError } from "@/lib/studio-api";
 import { planCount, type StepView } from "@/lib/plan-steps";
 import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, plannedElsewhere, withMiddle, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { withSolved } from "@/lib/joint-other-case";
 import { besideOf, cardMethod, formOf, jointWorked, stillWorked } from "@/lib/joint-card";
 import { jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCasesView, readCasesAsk, sameCases, togetherView, type JointCased, type JointCasesAsk } from "@/lib/joint-cases";
@@ -91,7 +92,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       const question = step.question ?? plan.ask;
       const asks = askedOf(question, step.change?.asks); // what the plan's reader said it asks, however it is worded (amendment 15)
       const form = formOf(step.change?.form), kept = talk ? { worked: jointWorked(answer) } : {};
-      const ended = (said: JointSaid, prose: PlanAnswer["prose"] = null) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: talk || said.kind !== "answer" || said.asks === "outside" ? said.lines : [FACTOR_NOT_COUNTED, ...said.lines], note: null,
+      const ended = (said: JointSaid, prose: PlanAnswer["prose"] = null) => answered(onFlow, step.n, { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: talk || said.kind !== "answer" || said.asks === "outside" ? said.lines : [FACTOR_NOT_COUNTED, ...withSolved(said, joint).lines], note: null,
         ...(talk ? { question, asks, form, prose } : {}) }, kept);
       const elsewhere = plannedElsewhere(plan.steps, asks, joint, question, plan.ask); // a case the message names and the plan left out (amendment 55)
       if (elsewhere) { ended(elsewhere); continue; }

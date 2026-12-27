@@ -9,6 +9,7 @@ import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type Ag
 import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
 import { JOINT_OPENED, jointAnswer, jointElsewhere, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { withSolved } from "@/lib/joint-other-case";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
@@ -199,7 +200,7 @@ export function JointChat() {
       void askAtPlace(apiBaseUrl, live.current.joint, message).then((said) => {
         setPlacing(null);
         const held = live.current.answer;
-        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held) } : { id: nextId(), role: "assistant", said }]);
+        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held) } : { id: nextId(), role: "assistant", said: withSolved(said, live.current.joint) }]);
       });
       return;
     }
@@ -223,7 +224,7 @@ export function JointChat() {
       void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
       return;
     }
-    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said }]);
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: withSolved(said, held?.joint) }]);
   }
 
   /** A sentence planned by the API on the joint the page holds. With no planner here the sentence is read by the page's patterns, and the

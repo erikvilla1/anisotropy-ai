@@ -716,4 +716,6 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - A load named passes where the answer is itself a load or compares the one named: the elastic limit, the load it fails at, what breaks first. The peak at another load does not pass.
 - A question of how the answer goes with a length or a thickness, or why, may speak of a thicker or a longer one.
 
-**What it leaves.** A plan that makes one change and leaves out another named with it is not caught here.
+- Under every answer read from the result, one line made by code says which joint was solved: its kind, overlap, bondline and load. An answer the reader wrongly lets through can then still be told from the one asked for.
+
+**What it leaves.** Some wordings still pass. On 20 questions of another joint that the builder had not seen, 17 were refused and 3 were answered with the present joint's elastic limit: a changed bondline, a changed kind of joint and changed conditions, each said in words. They carry the line above and nothing else, and are the next change. All 10 questions of the joint itself kept their answer. A plan that makes one change and leaves out another named with it is not caught here.

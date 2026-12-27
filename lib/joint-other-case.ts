@@ -4,7 +4,7 @@
 import { parseLayup } from "./studio-chat";
 import { LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { JOINT_UNIT_LABELS, type JointTable } from "./joint";
-import type { JointQuestion } from "./joint-chat";
+import type { JointQuestion, JointSaid } from "./joint-chat";
 import { shown } from "./repair";
 
 const LBF = 4.4482216152605, LBF_IN = LBF / 25.4, PSI = 6.894757293168361e-3;
@@ -136,14 +136,19 @@ export function jointOtherCase(text: string, joint: JointTable, { asks, sweep = 
   });
 }
 
-/** The joint a result was worked with, in a few words of its own values, for a message that shows none of them: its kind, overlap, bondline and load.
- * Under an answer every value is listed by name instead (amendment 54). */
+/** The joint a result was worked with, in a few words of its own values: its kind, overlap, bondline and load. */
 export function jointWorkedWords(joint: JointTable): string {
   const { length, load: per } = JOINT_UNIT_LABELS[joint.units], count = joint.steps.length, total = joint.steps.reduce((sum, s) => sum + (s.length ?? NaN), 0), { load, shear } = joint.applied ?? {};
   const kind = joint.doubler ? (joint.middle ? "a doubler on each face" : "a doubler") : joint.middle ? "a double lap" : "a single lap", glue = some(joint.adhesives.map((a) => a.thickness));
   return [`${kind}${count > 1 ? ` of ${count} steps` : ""}`, Number.isNaN(total) ? null : `overlap ${shown(total)} ${length}`, glue.length ? `bondline ${glue.map((g) => shown(g)).join(", ")} ${length}` : null,
     load !== undefined ? `load ${shown(load)} ${per}` : null, shear !== undefined ? `shear load ${shown(shear)} ${per}` : null].filter(Boolean).join(", ");
 }
+
+/** The one line under an answer read from a result that says which joint was solved: made by code from the joint worked, whoever chose or worded the
+ * answer, so a case the reader above misses is still told from the one the numbers are for (amendment 55). */
+export const jointSolvedLine = (joint: JointTable): string => `Solved for: ${jointWorkedWords(joint)}.`;
+/** An answer with that line under it; what is no answer of the result, and what the calculation leaves out, stays as it is. */
+export const withSolved = (said: JointSaid, joint: JointTable | undefined): JointSaid => (said.kind === "answer" && said.asks !== "outside" && joint ? { ...said, lines: [...said.lines, jointSolvedLine(joint)] } : said);
 
 /** A change as it can be typed, at a value the joint does not have. */
 function exampleChange(joint: JointTable): string {

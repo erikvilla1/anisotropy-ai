@@ -522,4 +522,5 @@ test("a question of another joint is told which joint was worked, and one of thi
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/joint-other-case.png` });
   await say(page, "What is the peak shear stress?");
   await expect(chat.getByTestId("joint-card")).toHaveCount(2);
+  await expect(chat.getByTestId("joint-card").getByText(/^Solved for: /)).toHaveCount(2); // the plan's answer and the page's own
 });

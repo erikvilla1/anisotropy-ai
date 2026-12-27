@@ -12,6 +12,7 @@ import {
 } from "@/lib/joint";
 import { asksBondlineRatio, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { cardMethod, cardAnswers, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, withFactorSaid, workedOut, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { jointSolvedLine } from "@/lib/joint-other-case";
 import { keepUnits } from "@/lib/number-format";
 import { shown, unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
@@ -224,8 +225,10 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
   const said = cardAnswers(answers.map((a) => a.said), report);
   if (said[0]) said[0] = { ...said[0], rest: [...said[0].rest, ...workedOut(read)] };
   if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
+  const outside = answers.every((a) => a.said.asks === "outside");
+  if (said[0] && !outside) said[0] = { ...said[0], rest: [...said[0].rest, jointSolvedLine(joint)] };
   return (
-    <AnswerCard testId="joint-card" answers={answers.every((a) => a.said.asks === "outside") ? said : withFactorSaid(said)} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
+    <AnswerCard testId="joint-card" answers={outside ? said : withFactorSaid(said)} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
       jointValuesFold(joint, worked.engine_version, read),
       ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
       ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),
