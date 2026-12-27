@@ -1180,6 +1180,8 @@ _IT_NUMBERS = (r"(?:rows?|bolts?|holes?|columns?|cases?|options?|numbers?|no\.?|
                r"loads?|forces?|pitch|spacing|width|length|thickness|diameter|distance|modulus|strength|times|by|x|kte?|[=×*/:+-])\s*(?:is\s+|of\s+|to\s+|=\s*)?$")
 _IS_COUNTED = re.compile(r"\s*-?\s*(?:x\b|×|by\b|times\b|of\s+(?:the|them|our|these|those)\b|rows?\b|columns?\b|(?:\w+[\s-]+){0,2}(?:bolts?|fasteners?|rivets?|screws?|pins?|holes?|cases?|options?|steps?|ways?|loads?|hours?|days?|weeks?|years?|cycles?)\b|(?<=\b[1-9])(?!\d)\s+(?:\w+\s+)?(?:plates|sheets|straps|sides)\b|%|percent\b|degrees?\b|°|\))", re.I)
 _CODE_WITH_A_SPACE = re.compile(r"(?<![\w.])(?:\d{1,4}\s+\d{1,4}(?![\w.]*\s*(?:mm|in\b|N\b|kN|lbf?|[kMG]?Pa|[kM]?si))|(?!M\b)[A-Z]{1,2}\s\d{1,4})(?![\w/]|\.\d)")  # "17 4", "A 36"
+_CODE_OF_A_PAIR = re.compile(r"(?<![\w.,/=±+-])(?:(\d{1,2})-(\d{1,2})|([1-9]\d?)/([1-9]\d?)(?!\s+of\b))(?![\w/=-]|[.,]\d|\s*-?\s*(?:mm|cm|in\b|inch|k?N\b|lbf?|[kMG]?Pa|[kM]?si|\"|″|%))")  # "17-4", "18/8"
+_A_SIZE_THEN_A_SLASH = re.compile(r"(?<=\d)(\s*(?:mm|cm|in|inch(?:es)?)(?:\s+(?:thick|wide|long))?\s+)/(?=\s+\w)")  # "3 mm / 4130": the slash parts them as a comma does
 
 
 # What a message says a size or a load was before: "from 7 to 5 mm", "7 -> 5 mm", "5 mm, not 7", "(was 7)". The new value beside it has its unit, or is one the plan reads.
@@ -1263,6 +1265,10 @@ def _bare_number(text: str, used: frozenset[float]) -> str | None:
         if letter and match.group()[:2] == "A " and len(match.group()) == 3 and _IS_COUNTED.match(after) or not letter and _IS_COUNTED.match(after) and re.search(_IT_NUMBERS, left[:match.start()], re.I):
             continue  # "A 4 bolt joint"
         return match.group()
+    for match in _CODE_OF_A_PAIR.finditer(left):
+        first, second = (match[1], match[2]) if match[1] else (match[3], match[4])
+        if int(first) > int(second) and int(first) + int(second) != 100 and not {float(first), float(second)} <= used and not _IS_COUNTED.match(left, match.end()) and not re.search(_IT_NUMBERS, left[:match.start()], re.I):
+            return match.group()  # a range or a fraction rises: "2-3", "3/4"; two shares make 100: "60/40"
     if _IS_A_RATIO.search(left):
         return None
     for match in re.finditer(r"(?<![\w.,/-])\d+(?:\.\d+)?(?![\w/-]|[.,]\d)", left):
@@ -1392,9 +1398,9 @@ def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]
     by = _by_place(sentence, table) if not material_words._A_LOAD_AT.fullmatch(sentence) else ByPlace(sentence)
     used = _numbers_used(entries, steps)
     held = _held_for(entries, table) - used  # what stays as it is has no value before
-    in_full, by = by, replace(by, text=_without_old_values(by.text, used, held))
+    in_full, by = by, replace(by, text=_A_SIZE_THEN_A_SLASH.sub(r"\1,", _without_old_values(by.text, used, held)))
     sentence, steps = by.text, _steps_by_place(steps, table)
-    steps = [step | {"quote": _without_old_values(str(step["quote"]), used, held)} if isinstance(step, dict) and step.get("quote") else step for step in steps]
+    steps = [step | {"quote": _A_SIZE_THEN_A_SLASH.sub(r"\1,", _without_old_values(str(step["quote"]), used, held))} if isinstance(step, dict) and step.get("quote") else step for step in steps]
     touched = tuple(sorted(_plates_or_bolts([entry["path"] for entry in entries])))
     of_options = _words_of_the_option(sentence, steps, table)[0]
     alike = [one for one in _alike(sentence, table, touched=touched) if one.span not in {each.span for each in of_options} and ("bolt" in (one.of, *one.parts) or not _same_values(table))]

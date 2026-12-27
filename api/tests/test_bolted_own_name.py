@@ -169,3 +169,15 @@ def test_a_code_beside_the_old_value_of_a_size_is_still_asked_about(words, part,
                                    "Does {p} hold with a knockdown of 0.8?", "Which bolt carries more, 1 or 3?"])
 def test_numbers_of_rows_and_bolts_and_a_share_are_no_material(words, part, names):
     assert question(words.format(p=part), held(*names)).ok
+
+
+@pytest.mark.parametrize(("part", "names"), ANY)
+@pytest.mark.parametrize("code", ["4130", "17 4", "17-4", "D 2", "18/8", "A 36"])
+@pytest.mark.parametrize("words", ["Make {p} 5 mm thick, {c}.", "{P} is 5 mm thick {c}.", "{P} is 5 mm thick and {c}.", "{P} is 5 mm / {c}."])
+def test_a_code_after_a_size_with_its_unit_is_asked_about(words, code, part, names):
+    assert planned(words.format(p=part, P=part[0].upper() + part[1:], c=code), FIVE, table=held(*names)).asking
+
+
+@pytest.mark.parametrize("words", ["Is the middle plate at 3/4 of its strength?", "Is the middle plate 60/40 loaded?"])
+def test_a_fraction_and_a_share_are_no_material(words):
+    assert question(words, held(None, None)).ok
