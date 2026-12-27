@@ -10,6 +10,7 @@ A shape change takes its sizes and nothing else, so a word in its quote is no pr
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import Any, Iterable
 
 from anisotropy_engine.wing.shape_changes import change_wing_shape
@@ -26,7 +27,7 @@ MEANS: dict[str, str] = {
     "repair": "repair patch flush stepped step cut damage damaged area hole laminate panel composite bonded",
     "repair_on_top": "repair patch external on top over bonded step stepped damage damaged area hole laminate panel composite",
 }
-SHARED = "design draft draw model create build start new part size sized dimensions long wide length width diameter across thick set change it with"
+SHARED = "design draft draw model create build start new part template example size sized dimensions long wide length width diameter across thick set change it with"
 UNTIL = "the example's until set in FEA"
 # the tables of a repair that are not its shape: FEA sets them
 _REPAIR_REST = ("parent", "adhesive", "applied")
@@ -93,6 +94,19 @@ def _at(repair: dict[str, Any], path: str) -> Any:
     return held.get(key) if key and isinstance(held, dict) else held
 
 
+def _as_asked(step: dict[str, Any]) -> dict[str, Any]:
+    """A step that scales or adds to a size, with its line saying the change the ways a sentence asks for it: "20 % longer", "twice"."""
+    change = step.get("change") or {}
+    if change.get("action") == "add":
+        return {**step, "line": f"{step['line']} longer shorter wider narrower larger smaller bigger thicker thinner more less by"}
+    if change.get("action") != "scale":
+        return step
+    factor = Decimal(str(change["factor"]))
+    ways = [word for word, times in draft.TIMES_WORDS.items() if times == factor]
+    return {**step, "line": f"{step['line']} {abs(factor - 1) * 100:g} %, {factor * 100:g} %, {factor:g} times {' '.join(ways)} "
+                            f"{'longer wider larger bigger thicker more increase' if factor > 1 else 'shorter narrower smaller thinner less reduce'} by"}
+
+
 def also_uses(template: str, start: dict[str, Any], steps: list[dict[str, Any]], shape: dict[str, Any]) -> list[dict[str, str]]:
     """What the drafted part holds that the sentence did not say. `start` is the template's own part and `shape` its shape map."""
     if draft.PAGES[template] == "coupon":
@@ -106,7 +120,7 @@ def not_used(template: str, sentence: str, steps: list[dict[str, Any]], unread: 
     words = next((str(s["change"]["words"]) for s in steps if s.get("tool") == "fea"), "")
     # the words as the sentence writes them, or the spans joined as a list where one could not be found in it (`draft.fea_message`)
     given = [words] if _plain(words) in _plain(sentence) else words.split(", ")
-    own = [s for s in steps if s.get("tool") != "fea"]
+    own = [_as_asked(s) for s in steps if s.get("tool") != "fea"]
     entries = [*shape["sizes"], *(shape.get("counts") or [])]
     taken = {c.get("size") for c in _changes(own)} | _restated(own, entries) | {draft._COUNTS[c["action"]][0] for c in _changes(own) if c["action"] in draft._COUNTS}
     named = [" ".join([str(e.get("label")), *(e.get("names") or [])]) for e in entries if e["key"] in taken]

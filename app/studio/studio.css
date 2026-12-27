@@ -339,6 +339,7 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .plan-note { display: block; font-size: 12px; color: var(--muted); }
 /* what the run also uses, and what the message says that it does not (ADR-0251) */
 .plan-list { display: grid; gap: 6px; padding: 10px 12px; border-radius: 8px; background: rgb(147 197 253 / 0.1); min-width: 0; }
+.draft-lists { display: grid; gap: 8px; margin: 10px 0; }
 .plan-list h5 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
 .plan-list ul, .plan-card [data-testid="plan-also-folded"] ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; line-height: 1.5; color: #d9d9d9; overflow-wrap: anywhere; }
 .plan-card [data-testid="plan-also-folded"] { margin: 0; }

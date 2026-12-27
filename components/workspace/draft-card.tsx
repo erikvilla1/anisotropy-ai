@@ -14,7 +14,7 @@ export function DraftLines({ draft }: { draft: Draft }) {
   return (
     <>
       <ul className="chat-lines" data-testid="cad-draft-lines">{draft.lines.map((line) => <li key={line}>{line}</li>)}</ul>
-      <RunLists said={draft.lists} />
+      {draft.lists ? <div className="draft-lists"><RunLists said={draft.lists} /></div> : null}
       <p>{draft.changes.length ? "The changes are shown over the part. Apply them, and FEA gets the part next." : "The template's sizes stand as they are."}</p>
     </>
   );

@@ -14,6 +14,10 @@ const plain = (changes: unknown) => JSON.stringify(changes, (key, value) => (key
   : typeof value === "string" && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) ? Number(value) : value));
 
 const SENTENCE = "a wing with a 500 mm chord, carbon skin, check it at 4 g";
+// what the API says beside this draft (ADR-0251), held to these words by api/tests/test_run_lists_draft.py
+const ALSO = ["The wing's shape: half span 2 m, NACA 2412, spars at 25 % and 65 % of the chord, ribs every 0.5 m, the example's",
+  "Its layups, ply material (IM7 / 8552), flight loads (gross weight 2700 N, load factors 3.8 and −1.52), safety factors and aerodynamics, the example's until set in FEA"];
+const WET = "a wet wing with a 500 mm chord, carbon skin, check it at 4 g";
 /** The contract's proposed draft, made for a chord the wing's fixture holds a preview of. */
 function chordDraft() {
   const draft = planner("draft-proposed");
@@ -21,6 +25,7 @@ function chordDraft() {
   draft.ask = SENTENCE;
   draft.steps[1] = { ...draft.steps[1], quote: "a 500 mm chord", line, change: { action: "set", size: "chord", value: "500", unit: "mm" } };
   draft.done = [line];
+  draft.also_uses = ALSO.map((says) => ({ how: "example", says }));
   return draft;
 }
 
@@ -114,6 +119,18 @@ test("a part and an analysis in one sentence is drafted: the wing's CAD page sho
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   await expect(page.getByTestId("wing-chat").locator(".chat-user")).toHaveText([SENTENCE, "carbon skin, check it at 4 g"]); // the CAD page's talk goes on (ADR-0235), and FEA's assistant reads the words
   expect(scenario.asked).toHaveLength(1);
+});
+
+test("a first draft says which sizes are the example's and what the message says that it leaves out, before Apply (ADR-0251)", async ({ page }) => {
+  await api(page, { proposes: true, drafts: () => ({ ...chordDraft(), ask: WET, not_used: ["wet wing"] }), asked: [] });
+  await startWith(page, WET);
+  await openedInChat(page, "cad/wing");
+  const draft = page.getByTestId("cad-draft");
+  await expect(draft.getByTestId("plan-not-used")).toHaveText("You said, and the draft does not useWet wing");
+  await expect(draft.getByTestId("plan-also-uses").getByRole("heading")).toHaveText("The draft also has");
+  await expect(draft.getByTestId("plan-also-uses").locator("li")).toHaveText(ALSO.map((says) => says.replace(/\s/g, " ")));
+  await expect(page.getByTestId("cad-chat-apply")).toBeVisible();
+  if (process.env.PLANNER_SHOTS) await page.screenshot({ path: `${process.env.PLANNER_SHOTS}/draft-run-lists.png` });
 });
 
 test("a question back is said under the start box and answered there; a refusal says why and opens the work without a draft on request (ADR-0163)", async ({ page }) => {
