@@ -154,10 +154,11 @@ def test_a_shear_of_no_one_part_is_asked(words):
 @pytest.mark.parametrize("words", [
     "The panel is sheared at 120 N/mm. What overlap do I need?", "The web's shear is 120 N/mm. What overlap do I need?", "The panels rack at 120 N/mm. What overlap do I need?", "Torsion gives the skin a shear flow of 120 N/mm. What overlap do I need?",
     "The bond has to pass the web's shear flow of 120 N/mm. What overlap do I need?", "The adhesive carries an in-plane shear of 120 N/mm. What overlap do I need?", "The load is 120 N/mm (in-plane shear). What overlap do I need?", "Shear flow: 120 N/mm, no pull. What overlap do I need?",
-    "The sheets are sheared in their plane by 120 N/mm. What overlap do I need?", "The skin takes 120 N/mm in shear. What overlap do I need?"])
+    "The sheets are sheared in their plane by 120 N/mm. What overlap do I need?", "The skin takes 120 N/mm in shear. What overlap do I need?",
+    "A shear flow of 120 N/mm runs along the joint. What overlap do I need?", "Along the lap runs an in-plane shear of 120 N/mm. What overlap do I need?"])
 def test_a_shear_said_of_the_sheets_is_one_in_the_plane(words):
     assert found(laid(words, [], 120))["need"]["kind"] == "shear"
-    assert not laid(words, [("load", 120)]).steps  # the plan that calls it a pull is sent back
+    assert laid(words, [("shear", 120)]).steps and not laid(words, [("load", 120)]).steps  # the plan that calls it a pull is sent back
 
 
 @pytest.mark.parametrize("words", ["What overlap carries another 95 N/mm?", "What overlap carries 95 N/mm more?", "What overlap carries 95 N/mm on top of it?", "What overlap carries a load of 95 N/mm as well?", "The second load is 95 N/mm. What overlap carries it?"])

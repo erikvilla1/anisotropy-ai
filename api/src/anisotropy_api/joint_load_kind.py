@@ -185,6 +185,8 @@ def _kind_at(sentence: str, place: Written, written: list[Written], said: list[S
         return {ALONG} if pulled and not _TOGETHER.search(sentence[opens:closes]) else {OTHER}
     if SHEAR in kinds and all(_TWISTS.match(sentence, one.start) for one in near if one.kind == OTHER):
         kinds.discard(OTHER)  # a shear flow that a torque gives is a shear flow
+    if SHEAR in kinds and not any(one.kind == ALONG and _PULLS.match(sentence, one.start) for one in near):
+        kinds.discard(ALONG)  # and so is one that runs along the joint
     return kinds
 
 
