@@ -795,7 +795,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack, "known": answer.onset_event not in BREAK_EVENTS,
                   "place": None if answer.onset_place is None else {**answer.onset_place, "r": answer.onset_place["r"] * length}},
         "load": {"held": state.load * force, "not_held": None if answer.not_held is None else answer.not_held * force, "spread": answer.spread,
-                 "why": answer.why, "end_movement": state.end_movement_m * length, "middle_break": answer.middle_break}
+                 "why": answer.why, "end_movement": state.end_movement_m * length, "middle_break": False, "whole_slice": answer.whole}
                 | ({} if state.gauge_strain is None else {"gauge_strain": state.gauge_strain,
                                                            "nominal_stress": state.load / repair.thickness_m / system["stress"][0]}),
         "ended": answer.ended,
@@ -825,7 +825,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
     if study:
         report["study"] = study_of([{"element_size": one.built.element_size_m * length, "elements": len(one.built.model.elements),
                                      "held": one.load * force, "not_held": None if one.not_held is None else one.not_held * force,
-                                     "ended": one.ended, "middle_break": one.middle_break} for one in study])
+                                     "ended": one.ended, "middle_break": False, "whole_slice": one.whole} for one in study])
     return report
 
 
