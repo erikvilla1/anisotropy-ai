@@ -1661,6 +1661,8 @@ $`\tau`$ is $`G s / \eta`$ up to the adhesive's shear strength $`\tau_p`$ and ho
 
 **Temperature.** Each side has one free strain, its whole stack's $`(A^{-1} N^T)_1`$ or the one stated. The laminate's is that of the plies removed, so the same plies put back have $`m = 0`$.
 
+**A factor of safety** (ADR-0243 amendment 5). With a factor $`FS \ge 1`$ on the load, `scarf_report` gives the load it allows, $`N_{fail} / FS`$, and $`MS = N_{fail} / (FS \cdot N) - 1`$. The same two are given for the bond's elastic limit and its failure by itself. The length a load needs is for $`FS \cdot N`$. The factor is on the load alone: the free strains are not multiplied, and $`N_{fail}`$, what fails first and the stress along the slope are those with no factor.
+
 **A longer scarf can carry less.** Where the two sides or their free strains differ, a yielded bond puts the strain $`\tau_p / K'`$ at a feather edge, and that grows with the length until the side there reaches its strength. The load can also fall with length in a short scarf that a mismatch governs. The answer says so and gives the length from which a side fails first.
 
 **Balance.** A state is an answer only once the forces left over are at most a millionth of what the bond carries, so no bond through the whole thickness is given more than $`\tau_p L`$.

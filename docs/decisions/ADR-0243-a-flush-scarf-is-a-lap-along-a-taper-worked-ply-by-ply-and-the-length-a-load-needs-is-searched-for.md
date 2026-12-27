@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-26 (chose "Start both now" on the brief "Add flush scarf repairs"; each change waits for his yes before it goes live) | Drafted by: Claude Code
 - Related: [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/scarf.py`, `engine/src/anisotropy_engine/repair/taper_lap.py`, `engine/docs/theory.md` Section 20
 - Area: engine
-- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed)
+- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed; a stated factor of safety divides the load it carries, amendment 5)
 
 ## Context
 
@@ -88,3 +88,17 @@ The predicted load of a scarf without cover plies, tested to failure in the cond
 **Decision.** `not_checked` opens with the factor of safety, and, wherever a load is worked, with how the load read against the two published repairs. The page says both already, first and in full, so it leaves these two lines out of its own lists (`notChecked` in `lib/scarf.ts`). No number moves.
 
 **Evidence.** `engine/tests/test_scarf.py` (a report, a searched length, a comparison's rows and an answer with no strength), and `tests/scarf.test.ts` (each is said once on the page).
+
+## Amendment 5, 2026-12-27 (a stated factor of safety is counted on the load; not yet confirmed by the founder)
+
+**Context.** Amendment 3 had no place for a factor of safety. "The largest load with a factor of safety of 2" was answered with the full load, and the page could only say on every answer that a factor may have been missed.
+
+**Options.** Keep the line and count nothing: rejected, since the engineer then divides by hand what was asked for. Multiply the load by the factor in the plan: rejected, since the load on the page would no longer be the one stated, and the bond's stress would be shown at a load nobody gave. Divide the strengths by it: rejected, since a temperature change strains the bond too and is not a load. A value of the scarf, `safety.factor`, that the engine holds against the load alone, as a bolted joint (ADR-0236 amendment 7) and a bonded one (ADR-0184 amendment 50) do: chosen.
+
+**Decision, the calculation.** With a factor stated, `scarf_report` gives the load the factor allows (`allows`, what the repair carries over the factor), the margin of safety with the factor in it (`margin`) and whether the factor is kept (`kept`), for the repair, and for the bond's elastic limit and its failure. `kept` is empty where a side's strength is not stated. A length asked for carries the load times the factor. A temperature change is not multiplied. What the repair carries, what fails first and the stress along the bond stay those of the load stated. A factor of 1 is no factor; one below 1 or above 20 is refused.
+
+**Decision, the sentence.** `scarf_factor.py`. A number is a factor only where the sentence calls it one: by name, as a margin of safety, or as a multiple of or a percentage over the load. One that the plan leaves out is asked of the model once more, then named under the answer as not counted. A load said to have the factor in it already is not multiplied again. "50 % in hand" can be read two ways and a knock-down is on a strength: both are named, neither is counted. The factor stays with the scarf for the next message, and a scarf stated anew ends it, which the page says.
+
+**Decision, the page.** Every answer and every comparison says which factor it was worked with, or that none is counted and how to state one. With a factor the load it allows leads, and "no" is said by `kept`, never by the load alone. While a part of the message that may be a factor is not counted, no answer says that the load is kept. No margin is given where a side's strength is not stated, and where no length keeps the factor that is the answer, and the bond's own length does not lead. The limits of amendment 3 stay on every answer: the load is an upper estimate, and a margin worked from it is said not to be relied on.
+
+**Evidence.** `engine/tests/test_scarf_safety.py`, against numbers worked by hand for two alike sides and by tapered bars joined by springs, outside the engine, for unlike sides with a temperature change; `api/tests/test_scarf_factor.py`, with plans written by hand; `tests/scarf.test.ts` and `tests/browser/scarf.spec.ts`. No real model has read the new instructions yet; three questions with a factor are in `tests/assistant-questions/scarf.json`.

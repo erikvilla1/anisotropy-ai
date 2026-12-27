@@ -1,0 +1,1 @@
+Changed: a factor of safety stated for a flush scarf is counted: the load it allows, the margin of safety with the factor in it, whether the factor is kept and the length a load needs with it, in every answer and every row of a comparison; one that is not counted is named, and the load is still an upper estimate (ADR-0243 amendment 5).
