@@ -47,3 +47,39 @@ test("one load per width is written in the unit of another, and nothing else is"
   assert.equal(loadIn(2, "kN", "N/mm"), null);
   assert.equal(loadIn(2, "kN/m/m", "N/mm"), null);
 });
+test("a word or a sign right after the load's number that is neither a unit known here nor a joining word is asked about", () => {
+  for (const load of ["15 t", "15t", "15 metric tons", "15 MT", "3 kgs", "3 cwt", "800 #/in", "2 thousand lb/in", "2 hundred N/mm", "2 full kN", "2 measured in kN", "2, in kN", "2 or so kN", "2 - kN", "150'000 N/m", "150 N/mil"]) {
+    const ask = readRepairAsk(`Set the load to ${load}`), sweep = readRepairAsk(`sweep the step length from 5 to 20 mm at ${load}`), said = asked(load);
+    assert.ok(ask.route === "repair-change" && !ask.change && ask.asks, load);
+    assert.ok(sweep.route === "repair-sweep" && !sweep.sweep && sweep.asks, load);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, load);
+  }
+  assert.doesNotMatch(asked("2 in kN").heading, /^(?:Yes|No)\b/);
+  assert.doesNotMatch(asked("150 %").heading, /^(?:Yes|No)\b/);
+});
+test("a share of the load, or a load times something, is not the load", () => {
+  for (const load of ["50 N/mm per ply", "50 N/mm for each ply", "50 N/mm each ply", "50 N/mm on every ply", "50 N/mm per bolt", "2 kN per m of width per ply", "50 per ply", "3 kN/cm x 25 mm", "2 kN/m**2", "2 N/mm times 10"]) {
+    assert.doesNotMatch(asked(load).heading, /^(?:Yes|No)\b/, load);
+    assert.equal(set(load), null, load);
+  }
+});
+test("a load before an ordinary word is read as before", () => {
+  for (const [load, value, unit] of [["150N/mm", 150, "N/mm"], ["1.5kN/cm", 150, "N/mm"], ["150 N/mm of width", 150, "N/mm"], ["150 N/mm per unit width", 150, "N/mm"], ["150 N/mm per the drawing", 150, "N/mm"], ["150, in N/mm", 150, "N/mm"], ["2, in kN/cm", 200, "N/mm"], ["150 N/mm and solve it", 150, "N/mm"], ["150 N/mm on each side", 150, "N/mm"]] as const) assert.deepEqual(set(load), [value, unit], load);
+  for (const load of ["150", "150.", "150. Thanks", "150 and solve it", "150 please", "150 instead", "150 or more", "150 for the same patch", "150 across the width", "150 uniaxial tension", "150 applied to the panel", "150 holding the steps", "150 per spec", "150 (limit load)", "150 — solve it"]) assert.deepEqual(set(load), [150, undefined], load);
+});
+test("a line's end or a tab ends a load's number, and a unit in the next cell is its unit", () => {
+  for (const load of ["150\nthickness 0.2 mm", "150\nN steps of the plan", "150\tfrom the test"]) { const ask = readRepairAsk(`is it still elastic at ${load}`); assert.ok(ask.route !== "repair-result" || !/0\.2/.test(ask.unread ?? ""), load); }
+  assert.deepEqual(set("150\nThanks"), [150, undefined]);
+  assert.equal(set("15\tt"), null);
+});
+test("what a study runs over and a source are no share of the load; a thing that carries load is one, in brackets and after a comma too", () => {
+  assert.equal(asked("150 N/mm for each step length").heading, "Yes, by hand: still elastic at 150 N/mm");
+  for (const load of ["150 N/mm in each case", "150 N/mm for each run", "150 N/mm every time", "150 N/mm per design", "150 N/mm per section 3", "150 N/mm per our discussion", "150 (limit load)", "150 N/mm*"]) assert.equal(set(load)?.[0], 150, load);
+  for (const load of ["15 (tonnes)", "15 (t)", "15(t)", "15 (metric tons)", "80 (#/in)", "15, tonnes", "15, t", "15 as tonnes", "50 N/mm (each ply)", "50 N/mm, for each ply", "50 N/mm a ply", "50 N/mm per frame"]) {
+    assert.equal(set(load), null, load);
+    assert.doesNotMatch(asked(load).heading, /^(?:Yes|No)\b/, load);
+  }
+});
+test("the next item of a statement is never the load's unit or share", () => {
+  for (const load of ["150, t = 0.2 mm", "150, k = 2", "150, N = 8", "150, T is 23 C", "150\nt = 0.2 mm", "150\n0.2 mm glue", "150 N/mm. Each ply is 0.2 mm thick.", "150 N/mm. A patch of 8 plies", "150 N/mm, a patch of 8 plies", "150 N/mm, a step of 12 mm", "150 N/mm\nEach ply is 0.2 mm"]) assert.match(asked(load).heading, /^Yes, by hand: still elastic at 150 N\/mm$/, load);
+});

@@ -17,7 +17,7 @@ import { askedLevel, askForNumber } from "./asked-level";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
-import { loadIn, loadsSpelled, MORE_BEHIND, notALoad, OTHER_UNIT } from "./repair-load";
+import { loadIn, loadsSpelled, MORE_BEHIND, notALoad, OTHER_UNIT, shareAfter, sharedBefore, unfinished } from "./repair-load";
 import { asksChangeToTry } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { repairWorking, type ShownWorking } from "./model-working";
@@ -464,22 +464,30 @@ function loadTaken(ask: RepairAsk): { value: number; unit?: string } | null {
   if (ask.route === "repair-result") return ask.load ?? null;
   return ask.route === "repair-sweep" && ask.sweep?.load !== undefined ? { value: ask.sweep.load, unit: ask.sweep.load_unit } : null;
 }
-/** The load as the message writes it, "2 kN", where its unit is not one of a load per width; null where it is, or where none is written. */
+const whole = (said: string) => { const plain = said.replace(/ \| /g, " ").trim(); return plain.includes("(") && !plain.includes(")") ? `${plain})` : plain; };
+/** The load as the message writes it, "2 kN", "15 t", "50 N/mm per ply", where its unit is not one of a load per width or it is a share of the
+ * load; null where it is a load per width, or where nothing but the end of a number stands behind it. */
 function unitLost(message: string, { value, unit }: { value: number; unit?: string }): string | null {
-  const text = message.replace(/\s+/g, " "), low = text.toLowerCase();
+  // a line's end or a tab ends a number, as a table's bar does; a unit may still stand in the next cell
+  const text = message.trim().replace(/[ ]*[\n\r\t]\s*(?!\s|per\b(?!\s+\w+\s*[:=\d])|\/)/g, " | ").replace(/\s+/g, " "), low = text.toLowerCase();
   if (low.length !== text.length) return null;
+  let unknown: string | null = null, bare = false; // a number with a word nobody listed behind it, and the same number finished elsewhere
   for (const v of written(low)) {
     if (v.value !== Math.abs(value) || v.unit !== unit) continue;
-    if (v.kind === "load") return null;
+    if (/\d['’]$/.test(low.slice(0, v.at))) return text.slice(low.slice(0, v.at).search(/[\d'’]+$/), v.end).trim(); // the tail of "150'000 N/m"
+    if (v.kind === "load") { const share = shareAfter(low.slice(v.end)); return share !== null ? whole(text.slice(v.at, v.end + share.length)) : sharedBefore(low.slice(0, v.at)) ? text.slice(low.slice(0, v.at).lastIndexOf("load"), v.end).trim() : null; }
     const other = v.kind === null ? OTHER_UNIT.exec(low.slice(v.end))?.[0] : ""; // a unit the reader has no name for, right after the number
     if (other !== undefined) return `${text.slice(v.at, v.end)}${/^\s*[^\s,;:?!]*/.exec(text.slice(v.end))![0].replace(/\.$/, "")}`.trim();
+    const end = v.at + low.slice(v.at, v.end).replace(/\.?\s*$/, "").length, more = unfinished(low.slice(0, v.at), low.slice(end)); // a sentence's stop and the space are none of the number's
+    if (more === null) bare = true;
+    else if (more !== undefined) unknown ??= whole(text.slice(v.at, end + more.length).replace(/\.$/, ""));
   }
-  return null;
+  return bare ? null : unknown;
 }
 /** A number a sweep or a question is asked at whose unit is no load per width, "at 2 N/mm/mm", which the reading left out; null where none is. */
 function leftOut(message: string, ask: RepairAsk): string | null {
   if (!(ask.route === "repair-sweep" && ask.sweep) && !(ask.route === "repair-result" && (ask.topic === "elastic" || ask.topic === "verdict") && !ask.times && !ask.unread)) return null;
-  const low = message.replace(/\s+/g, " ").toLowerCase(), v = written(low).find((w) => w.kind === "other" && /\b(?:at|under|carry|hold|take)\s*$/.test(low.slice(0, w.at)));
+  const low = message.replace(/\s+/g, " ").toLowerCase(), v = written(low).find((w) => (w.kind === "other" || w.kind === "relative" || (w.unit === "in" && OTHER_UNIT.test(low.slice(w.end)))) && /\b(?:at|under|carry|hold|take)\s*$/.test(low.slice(0, w.at)));
   return v ? unitLost(message, v) : null;
 }
 const LOAD_SET = /\b(?:load|loading|pull|tension)\s*(?:to|=)\s*-?\d/;
@@ -490,7 +498,9 @@ export function readRepairAsk(said: string, kind: RepairKind = "flush", before?:
   const message = loadsSpelled(said), ask = readAsk(message, kind, before), load = loadTaken(ask);
   // a load set beside another value is never dropped for it: "set the load to 2 kN and the step length to 10 mm"
   if (!load && ask.route === "repair-change" && ask.change && LOAD_SET.test(plain(message))) return change("One value at a time: send each change as its own message, for example “set the load to 150 N/mm”.", true, "repair-loads");
-  const lost = load && !(ask.route === "repair-result" && load.unit !== undefined) ? unitLost(message, load) : load ? null : leftOut(message, ask); // a question's load keeps its own unit
+  // a question's load keeps its own unit, "2 kN", which the answer asks about; a load per width said as a share of the load is asked about here
+  const own = ask.route === "repair-result" && load?.unit !== undefined && !LOAD_UNITS.has(load.unit);
+  const lost = load && !own ? unitLost(message, load) : load ? null : leftOut(message, ask);
   if (lost === null) return ask;
   if (ask.route === "repair-change") return change(notALoad(lost), true, "repair-loads");
   if (ask.route === "repair-sweep") return { route: "repair-sweep", sweep: null, problem: notALoad(lost), asks: true };
