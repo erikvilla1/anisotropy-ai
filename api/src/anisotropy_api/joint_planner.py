@@ -35,7 +35,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
-from . import joint_alike, joint_materials, joint_words, specialists, tool_list, typical_values
+from . import joint_alike, joint_materials, joint_second, joint_words, specialists, tool_list, typical_values
 from .joint_parts import Parts
 from .numbers_read import worded_inches
 from .worked_values import is_working, plain_value, worked_entry, workings_said
@@ -1599,6 +1599,12 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
     out.unread += [{"quote": quote, "reason": joint_words.NOT_USED} for quote in
                    joint_words.unused(sentence, given, [step["question"] for step in kept if step.get("question")], stands, [_held(joint), _held(stands)],
                                       [part["quote"] for part in out.unread] + [said for part in out.unread if part["reason"] == CHECK_VALUES for said in re.split(r"(?<=[.?!])\s+", sentence) if part["quote"] in said])]
+    if any(tool == "describe" and typed["whole"] for _, tool, typed, _ in planned):  # a joint and another one in the same message: what is said of the other and not stated is asked for (amendment 49)
+        worked = [*((tool, typed) for _, tool, typed, _ in planned if tool == "design"), *((step["tool"], step["change"]) for step in kept if step["tool"] in ("cases", "compare"))]
+        if doubt := joint_second.unheard(joint_alike.without(sentence, steps, False), described, joint_materials.sketched(described), worked, [part["quote"] for part in out.unread if part["reason"] == joint_words.NOT_USED]):
+            out.reasons.append(doubt.reason)
+            out.asking, out.ask_now = doubt.question, doubt.at_once
+            out.steps = []
     return out
 
 

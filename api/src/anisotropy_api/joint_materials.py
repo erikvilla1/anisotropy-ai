@@ -32,11 +32,14 @@ squeeze-out squeeze fillet fillets spew taper tapers tapered tapering scarf scar
 cohesive interface interfacial doubler doublers skin skins flange flanges web webs fibre fibres fiber fibers crush crushes expand expands eccentric eccentricity void voids hardest
 pool pools pooled pooling laid lay lays laying layer layers stacked such die dies prep finish finishes gxy
 fly flies temperature temperatures hot hotter warm warmer cold colder meant mesh meshes meshed remesh fem converge converged converges numerical numerically calculix tau_p gamma_p gamma_e g_xy nxy nx xt xc yt yc e1 e2 g12 g13 g23 nu12 t1 t2 ta tb ti to go gi ga eta lambda 2c c x g e l
+type types stepped non-stepped unstepped nonstepped step-lap stepped-lap single-step geometry geometries profile profiles tip tips i.e e.g ii iii iv vi sinh cosh tanh coth exp sqrt simplification simplifications expression expressions hint hints pmax pmin tmax resultant resultants adjacent
 """.split())
 _PHRASES = (re.compile(r"\[[^\]]*\]\s*\d*[sSTt]*(?!\w)"),  # a layup: `_layup_alone` reads it
             re.compile(r"(?<![\w.])\d*\.?\d+(?:e[+-]?\d+|\s*x\s*10\s*\^?\s*[-−]?\d+)", re.I),
             re.compile(r"\bplastic\s+(?:shear\s+)?(?:strains?|zones?|regions?|parts?|ranges?|one|flow|deformation)\b|(?<![\w.])\d[tc]\b", re.I),  # "2t thick"
             re.compile(r"\b(?:joint|case|option|design|version|variant)\s+[A-Z0-9]\b"),
+            re.compile(r"\b\d+-step(?:s|ped)?(?:-lap)?\b", re.I), re.compile(r"(?<!\w)[A-Za-z]{0,3}\.?[α-ωΑ-Ω][\w.]*|\b[A-Z][a-z]?\.\w+"),  # "a 4-step lap"; "γe", "Nx.fail" are symbols
+            re.compile(r"\bnormali[sz]ed\s+(?:by|with|to|(?:\w+\s+)?(?:shear|stress|load|distance|position|plot|curve))\b|\bdifferent\s+(?:(?:lap|step|bonded|joint)\s+)?(?:joints?|laps?|splices?|configurations?|arrangements?|designs?|cases?|sizes?|lengths?|overlaps?|loads?|thickness(?:es)?|numbers?)\b|\bunknown\s+(?:loads?|forces?|variables?|quantit\w+)\b", re.I),
             re.compile(r"\b(?:solid|brick)\s+(?=(?:3-?d|fe|fem|finite|models?|elements?|mesh(?:es)?|checks?|analysis|simulations?)\b)", re.I))  # "a solid model"; "a solid laminate" is asked about
 _KINDS = re.compile(r"\b(?:an?|another|into|of|as|for|use)\s+(?:(?!(?:the|our|its|this|that|these|those|each|both|either|every|your)\s)[A-Za-z][\w-]*\s+)?(films?|pastes?|laminates?)\b", re.I)  # "a film" where a paste was; "the film" is the one there is
 _NOUN = re.compile(r"(?<!\bfor )(?<!\bto )(?<!\binto )\bthe\s+$", re.I)  # "the titanium at 68 GPa": the one there is
