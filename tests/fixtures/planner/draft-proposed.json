@@ -69,5 +69,15 @@
  "withheld": false,
  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
  "cases": [],
- "case": null
+ "case": null,
+ "also_uses": [
+  {
+   "how": "example",
+   "says": "The wing's shape: chord 0.45 m, NACA 2412, spars at 25 % and 65 % of the chord, ribs every 0.5 m, the example's"
+  },
+  {
+   "how": "example",
+   "says": "Its layups, ply material (IM7 / 8552), flight loads (gross weight 2700 N, load factors 3.8 and −1.52), safety factors and aerodynamics, the example's until set in FEA"
+  }
+ ]
 }

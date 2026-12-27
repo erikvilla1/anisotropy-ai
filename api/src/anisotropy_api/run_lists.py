@@ -276,13 +276,14 @@ def _in(at: tuple[int, int], spans: Iterable[tuple[int, int]]) -> bool:
 
 def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[str], unread: Iterable[str] = (), sent: Any = None,
              lengths_mm: Iterable[Decimal] = (), run_words: Iterable[str] = (), names: Iterable[str] = (),
-             asks: str = "", phrases: Iterable[str] = ()) -> list[str]:
+             asks: str = "", phrases: Iterable[str] = (), by_name: bool = False) -> list[str]:
     """What the sentence says that the run does not take, in its own words and order (see the module). `runs` names the tools that run,
     `sent` is what the run is sent beside the setup, `lengths_mm` the part's own lengths, `run_words` the descriptions of the run tools
     this plan holds (never of the others: a plan that only solves does not answer a buckling asked) and `names` the words the page itself
     writes for the part and for what this plan's steps do. `asks` holds the words that count in a question alone ("will it break?" is
     answered by a strength ratio, "solve it until it breaks" is not), and `phrases` what the run does under words that alone would ask for
-    more ("first ply failure")."""
+    more ("first ply failure"). With `by_name` a word counts only where `names` or a line holds it, never for standing beside a number that
+    is taken or for being a word of any part's sides: a first draft's sizes take a number and nothing of what is said around it."""
     sentence = decimal_points(sentence)
     said = _plain(sentence)
     runs = set(runs)
@@ -291,7 +292,7 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
     listed = _spans(said, unread)
     lines = [_affirmed(s["line"]) for s in steps if s.get("tool") != "answer" and isinstance(s.get("line"), str)]
     known = _stems([*names, *lines, *map(_affirmed, run_words)])
-    placed = known | _stems([_SIZES])
+    placed = known if by_name else known | _stems([_SIZES])
     receiving = [(s, _spans(said, [s.get("quote")]), values_of([s.get("line") if s.get("tool") != "answer" else None,
                                                                 {k: v for k, v in s.items() if k in ("sweep", "design", "repair", "damage", "progressive")},
                                                                 _setup_of(s.get("change"))]) + _layup_values(s.get("change")))
@@ -315,7 +316,7 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
         holders = [values for _, spans, values in receiving if _in((number.start, number.start + 1), spans)]
         if _set_aside(said, number) or any(_received(replace(number, value=v), said, holders, every, lengths, known, placed)
                                            for v in (number.value, *number.others)):
-            used += [(number.start, number.reach), *_beside(said, number, set())]
+            used += [(number.start, number.end if by_name else number.reach), *([] if by_name else _beside(said, number, set()))]
         else:
             dropped.append(number)
 

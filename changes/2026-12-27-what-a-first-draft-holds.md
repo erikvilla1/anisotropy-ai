@@ -1,0 +1,1 @@
+Added: a first draft made from one sentence says, before you apply it, which sizes are still the example's (the damage, the step length, the panel, the cover plies, a wing's chord and spars) and what your message says that the draft leaves out, such as "wet" or "tapered" (ADR-0251).
