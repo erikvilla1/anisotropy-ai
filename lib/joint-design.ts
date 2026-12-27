@@ -57,7 +57,10 @@ export function improvedUnder(found: Improved, uncounted: Uncounted = false): st
 /** The load a bond has to carry: the one asked for, or else the joint's own, times the factor of safety stated. */
 const needed = (need: NonNullable<BondDesign["need"]>): number => need.needs ?? need.load;
 const askedSaid = (need: NonNullable<BondDesign["need"]>): string => (need.stated ? "stated" : "asked for");
-const neededSaid = (need: NonNullable<BondDesign["need"]>, force: string): string => (need.factor ? `the ${shown(needed(need))} ${force} needed, the ${shown(need.load)} ${force} ${askedSaid(need)}${withFactor(need.factor)}` : `the ${shown(need.load)} ${force} ${askedSaid(need)}`);
+/** A load that is a shear in the joint's plane says so wherever it stands: a pull of the same number needs another length (amendment 60). */
+const IN_PLANE = " of in-plane shear";
+const kindSaid = (need: NonNullable<BondDesign["need"]>): string => (need.kind === "shear" ? IN_PLANE : "");
+const neededSaid = (need: NonNullable<BondDesign["need"]>, force: string): string => (need.factor ? `the ${shown(needed(need))} ${force}${kindSaid(need)} needed, the ${shown(need.load)} ${force} ${askedSaid(need)}${withFactor(need.factor)}` : `the ${shown(need.load)} ${force}${kindSaid(need)} ${askedSaid(need)}`);
 /** The bending of the overlap takes the bond chosen below the load it has to carry, though held flat it carries it. */
 const shortBent = ({ bends, need }: BondDesign): boolean => !!need && typeof bends?.load === "number" && (bends.met === undefined ? bends.load < needed(need) : !bends.met);
 /** Whether the bond chosen carries that load; no yes where part of the message is not counted or the overlap's bending takes it below (said above it). */
@@ -85,7 +88,10 @@ export const pushOf = (report: Pick<JointReport, "loading" | "middle"> & Paramet
 const shearedOf = (d: BondDesign, report?: Partial<Pick<JointReport, "loading">>): Push | undefined => (d.need?.kind === "shear" || report?.loading === "shear" ? { pushed: false, single: false, sheared: true } : undefined);
 /** What the main sentence of a design says of its load (amendment 58): the peel is never in the one a length or a patch is chosen by. Where the lap's bending is worked
  * with its peel checked, the line right under it gives that load instead. */
-const chosenIs = (d: BondDesign, push?: Push): string => (push?.sheared || d.need?.kind === "shear" ? "" : d.bends?.peel === "checked" && d.bends.load !== null ? ", with the bond held flat" : loadIsOf(null, { flat: !!d.bends, ...push }));
+const chosenIs = (d: BondDesign, push?: Push): string => (push?.sheared || d.need?.kind === "shear" ? IN_PLANE : d.bends?.peel === "checked" && d.bends.load !== null ? ", with the bond held flat" : loadIsOf(null, { flat: !!d.bends, ...push }));
+
+/** The same for a length given by a rule, where no load stands beside it. */
+const ruledFor = (d: BondDesign, push?: Push): string => { const said = chosenIs(d, push); return said === IN_PLANE ? ", for a load in in-plane shear" : said; };
 
 const NUMBERS: Record<number, string> = { 2: "two" };
 /** A bond sized by the rule its message gives: its shortest length first, then what each part of it is for. */
@@ -93,7 +99,7 @@ function ruledView(d: BondDesign, rule: NonNullable<BondDesign["rule"]>, uncount
   const length = unitText(d.units.length), force = unitText(d.units.force), size = (v: number) => withUnit(shown(v, 4), length), { chosen } = d, longer = chosen.overlap > rule.each * (rule.doubler ? 2 : 1) * 1.0001;
   const side = rule.doubler ? chosen.overlap / 2 : chosen.overlap, bends = bendsSaid(d, force), flat = d.bends ? ", with the bond held flat" : "";
   return {
-    lead: rule.doubler ? `The doubler needs ${size(side)} from its middle to its edge, ${size(chosen.overlap)} in all${chosenIs(d, push)}` : `The overlap needs to be ${size(side)}${chosenIs(d, push)}`,
+    lead: rule.doubler ? `The doubler needs ${size(side)} from its middle to its edge, ${size(chosen.overlap)} in all${ruledFor(d, push)}` : `The overlap needs to be ${size(side)}${ruledFor(d, push)}`,
     second: `${bends ? `${bends} ` : ""}The plastic zone takes ${size(rule.plastic)} and the elastic zone, ${shown(rule.times, 3)}/λ, takes ${size(rule.elastic)}${longer ? `. The least length asked for is longer than their sum, ${size(rule.each)}` : ""}.`,
     rest: [
       rule.first === null ? `It has to pass ${shown(rule.passes)} ${force}, ${rule.doubler ? `the doubler's share of the ${shown(rule.develops)} ${force} asked for` : "the load asked for"}${d.need?.factor ? `,${withFactor(d.need.factor)}` : ""}.`

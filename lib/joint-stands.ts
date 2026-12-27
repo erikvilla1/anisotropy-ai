@@ -49,9 +49,11 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 /** The line itself. `named`: whether the words above it work a number with the factor of safety, or give all of them without it. */
 export function standsOn({ joints, varied = [], need = [], tried, together }: StandsOn, factor: number | null, named: boolean): string {
   const worked = joints.filter((joint): joint is JointTable => !!joint?.adhesives && !!joint.adherends && JOINT_UNIT_LABELS[joint.units] !== undefined);
-  const strong = strengths(worked), asked = need.map((n) => `${n.shear ? "an in-plane shear" : pullOr(!!n.push)} of ${shown(Math.abs(n.load))} ${n.unit} asked of the bond`), load = [...(loads(worked) ? [loads(worked)!] : []), ...new Set(asked)], beside = heldLoads(worked);
+  // a shear asked of a bond is on the joint as well, to be worked with it: one load, named once
+  const sheared = need.filter((n) => n.shear).map((n) => n.load), asShear = worked.length > 0 && worked.every((joint) => !joint.applied?.load && sheared.includes(joint.applied?.shear ?? NaN)), own = asShear ? null : loads(worked);
+  const strong = strengths(worked), asked = need.map((n) => `${n.shear ? "an in-plane shear" : pullOr(!!n.push)} of ${shown(Math.abs(n.load))} ${n.unit} asked of the bond`), load = [...(own ? [own] : []), ...new Set(asked)], beside = heldLoads(worked);
   const strength = strong.length ? `${strong.length > 1 ? "strengths" : "a strength"} of ${listed(strong)}` : worked.length ? "no stated strength" : "the strengths in the model when they were worked";
-  const own = [...new Set(worked.map((joint) => (joint.safety?.factor && joint.safety.factor > 1 ? joint.safety.factor : null)))], ofEach = varied.some((v) => v.path === "safety.factor") || own.length > 1;
+  const factors = [...new Set(worked.map((joint) => (joint.safety?.factor && joint.safety.factor > 1 ? joint.safety.factor : null)))], ofEach = varied.some((v) => v.path === "safety.factor") || factors.length > 1;
   // with no load stated the engine works a load along the joint as a pull; with a temperature change it gives both ways, and says which is which
   const none = worked.some((joint) => joint.temperature) ? "no stated load" : "no stated load, so that a limit along the joint is for a pull";
   const compared = [...new Set(varied.filter((v) => v.path !== "safety.factor").map((v) => {

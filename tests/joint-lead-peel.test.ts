@@ -89,6 +89,11 @@ test("a bond laid out or made stronger for a shear in its plane alone says nothi
   const design = readBondDesign(step(DESIGN.design, "design"))!, found = readImproved(step(DESIGN.improve, "improve"))!;
   assert.match(bondDesignView(design).lead, /peel not checked/);
   assert.doesNotMatch(bondDesignView({ ...design, need: { load: 100, met: true, any: true, kind: "shear" } }).lead, /peel|buckling/);
+  // the kind stands beside the load in the main sentence and in the yes under it, not only in the line at the end (amendment 60)
+  const sheared = bondDesignView({ ...design, need: { load: 100, met: true, any: true, kind: "shear" } });
+  assert.match(sheared.lead, /N\/mm of in-plane shear$/);
+  assert.match(sheared.rest.join(" "), /is above the 100 N\/mm of in-plane shear asked for/);
+  assert.doesNotMatch(JSON.stringify(bondDesignView({ ...design, need: { load: 100, met: true, any: true, kind: "load" } })), /in-plane shear/);
   assert.doesNotMatch(bondDesignView(design, undefined, false, pushOf({ loading: "shear", adhesives: [] } as never)).lead, /peel|buckling/);
   assert.match(improveView(found, [], { pushed: false, single: true }).lead, /peel/);
   assert.doesNotMatch(improveView(found, [], { pushed: false, single: true, sheared: true }).lead, /peel|buckling/);

@@ -1,6 +1,7 @@
 """Which kind of load a bond to be laid out is asked to carry (ADR-0184 amendment 60): one along the joint, or a shear in its plane. A bond's limit is of the load it was
-worked under, and a load of the other kind says nothing against it, so the kind is read from the words round the number and never from the path the plan put it under. Where
-the words leave it open and a shear in the plane is about, the engineer is asked. Pure words: no number is worked here."""
+worked under, and a load of the other kind says nothing against it, so the kind is read from the words round the number and never from the path the plan put it under. Every
+pull shears the glue: a shear said of the adhesive or the bond, or as the way the joint gives way, is no load in the plane. Only plain words for a load in the plane of the
+sheets make one; a "shear load" with none of them is open, and the engineer is asked. Pure words: no number is worked here."""
 
 from __future__ import annotations
 
@@ -11,36 +12,65 @@ from . import joint_words
 from .bolted_words import Written, written_in
 
 ALONG, SHEAR = "design.load", "design.shear"
-_LOADS = r"(?:loads?|loading|forces?|flows?|pulls?|line\s+loads?)"
+OPEN, OTHER, GLUE = "open", "other", "glue"  # a shear whose words do not say of what, a load that is neither kind, and a shear that is the glue's own or the way the joint gives way
+_THE = r"(?:the\s+|its\s+|their\s+|each\s+|an?\s+|this\s+|that\s+|both\s+)?"
 _STRESS = r"(?:[kMG]?Pa|[kM]?si)\b"
-_GLUE = r"(?:adhesives?|glues?|epox(?:y|ies)|pastes?|films?|resins?|bond\s*-?lines?|glue\s*-?lines?)"
-# a word of shear that is not the load's: a value of a material, a stress, a kind of joint or test, or the calculation itself
-_NOT_A_LOAD = re.compile(r"\b(?:single|double|over|half)?[\s-]*lap[\s-]+shear\b|\bdouble[\s-]+shear\b|\btransverse\s+shear\b|\bshear[\s-]+(?:lag|laps?|joints?|connections?|bonds?|tests?|specimens?|coupons?|strengths?|stress(?:es)?|strains?|modul(?:us|i)|stiffness|allowables?|yield\w*|"
-                         r"failures?|(?:elastic\s+)?limits?(?!\s+loads?))\b|\b(?:strengths?|stress(?:es)?|modul(?:us|i)|strains?)\s+in\s+shear\b|\b(?:fails?|failing|breaks?|yields?)\s+(?:first\s+)?(?:in|by)\s+shear\b"
-                         rf"|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+|of\s+)?(?:in-?plane\s+)?shear\b|\bshear\s*(?:of|is|=|at|:)?\s*\d[\d.,]*\s*{_STRESS}"
-                         r"|\b(?:shears|sheared|shearing|(?:to|not|n['’]t|never|will|would)\s+shear)\s+(?:off|through|apart|at)\b", re.I)
-# a shear of the adhesive itself, which a pull gives it too, and one that is said not to be there; neither where a load's own number is on it ("the glue carries a shear of 80 N/mm")
-_IN_THE_GLUE = re.compile(rf"\b{_GLUE}\s+(?:\w+\s+){{0,2}}(?P<a>shear\w*)|\b{_GLUE}\s+(?:(?!in-?plane\b)[a-z-]+\s+){{1,6}}(?:in|by|through)\s+(?P<b>shear)\b|\b(?P<c>shear)\w*(?:\s+(?:flows?|forces?|loads?))?\s+(?:of|in|on|through)\s+(?:the\s+|its\s+)?{_GLUE}\b"
-                          r"|\b(?:so|thus|hence|therefore)\s+(?:that\s+)?(?:the\s+)?bond\s+(?:[a-z-]+\s+){1,3}in\s+(?P<d>shear)\b"
-                          rf"|\b(?P<e>shear)\s+(?:in|along)\s+the\s+(?:bond|overlap)\b|\b(?:peak|max(?:imum)?|largest|highest|greatest|average|mean)\s+(?P<f>shear)\b(?!\s+{_LOADS})"
-                          r"|(?:^|\b(?:carr|transfer|transmit|pass|tak|held)\w*(?:\s+[a-z-]+){0,4})\s*\b(?:by|through|via)\s+(?P<g>shear)\b", re.I)
-_PLAIN = r"(?:(?:in-?\s?plane\s+)?shear(?:ing)?(?:[\s-]+(?:loads?|loading|flows?|forces?))?|N\s?_?xy)"
-_CLOSES = r"(?=\s*(?:$|[.,;:!?()]|(?:acts?|is\s+(?:acting|applied|present|there)|on|at|here|and\s+no|or\s+(?:peel|bending)|anywhere)\b(?![^.,;:!?]*(?:\d|\b(?:except|but|beyond|above|over|other|apart|more)\b))))"
-_NO_SHEAR = re.compile(rf"\b(?:no|without(?:\s+any)?|zero|nor)\s+{_PLAIN}{_CLOSES}|\b(?:ignor|neglect|disregard)(?:e|es|ing)?\s+(?:any\s+|the\s+|all\s+)?{_PLAIN}{_CLOSES}|\b{_PLAIN}\s+(?:is|=)\s*(?:zero|nil|none|absent|0(?![.,]?\d))", re.I)
-_A_LOAD_FOLLOWS = re.compile(rf"\s*(?:{_LOADS}\s*)?(?:(?:of|is|=|:|by)\s*(?:about\s+|up\s+to\s+)?(?:$|\d)|\d)(?![\d.,]*\s*{_STRESS})", re.I)
-_A_LOAD_LEADS = re.compile(r"(?:^|\d\s*[A-Za-z/]+)\s*of\s+(?:in-?plane\s+)?$|\bin-?\s?plane\s+$", re.I)
+_LOADS = r"(?:loads?|loading|forces?|flows?|pulls?|line\s+loads?)"
+_GLUE = r"(?:adhesives?|glues?|epox(?:y|ies)|pastes?|films?|resins?|bonds?|bond\s*-?lines?|glue\s*-?lines?|(?:bond(?:ed|ing)?|glued?|overlap|lap|contact)\s+(?:areas?|surfaces?|regions?)|interfaces?|faying\s+surfaces?)"
+_PANEL = r"(?:panels?|skins?|webs?|walls?|spars?|ribs?|fuselages?|bulkheads?|box(?:es)?)"
+# words of shear that are never a load's: a value of a material, a stress, a kind of joint or test, or the calculation itself
+_A_VALUE = re.compile(r"\b(?:single|double|over|half)?[\s-]*lap[\s-]+shear(?:\s+(?:loads?|forces?))?\b|\b(?:single|double)[\s-]+shear\b|\btransverse\s+shear\b"
+                      r"|\b(?:in-?\s?plane\s+)?shear[\s-]+(?:lag|laps?|joints?|connections?|bonds?|tests?|specimens?|coupons?|strengths?|stress(?:es)?|strains?|modul(?:us|i)|stiffness|deformations?|allowables?|yield\w*|failures?|(?:elastic\s+)?limits?(?!\s+loads?))\b"
+                      r"|\b(?:strengths?|stress(?:es)?|modul(?:us|i)|strains?)\s+in\s+(?:in-?plane\s+)?shear\b"
+                      rf"|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+|of\s+)?(?:in-?plane\s+)?shear\b|\b(?:in-?plane\s+)?shear\s*(?:of|is|=|at|:)?\s*\d[\d.,]*\s*{_STRESS}"
+                      rf"|\b(?:peak|max(?:imum)?|largest|highest|greatest|average|mean)\s+shear\b(?!\s+{_LOADS}|\s*(?:of|is|=|:)?\s*\d)", re.I)
+# the way a joint gives way, not what loads it
+_GIVES_WAY = re.compile(r"\b(?:fail\w*|break\w*|broke|giv\w+\s+way|let\w*\s+go|yield\w*|ruptur\w*|separat\w*|com\w+\s+(?:apart|off|undone|loose)|slid\w*|slip\w*|debond\w*)(?:\s+[a-z-]+){0,4}?\s+(?:in|by|through|under)\s+(?:pure\s+)?shear\b"
+                        r"|\bshear(?:s|ed|ing)?\s+(?:off|through|apart|loose|away|out|free|past|over\s+each)\b|\bshears\s+at\b"
+                        r"|\b(?:not|n['’]t|never|cannot|can|could|will|would|may|might|must|should|they|sheets|plates|parts|straps|adherends|(?:start\w*|begin\w*|tr(?:y|ies|ying)|tend\w*|going|likely|about|able|allowed|is|are)\s+to)\s+shear\b(?!\s+(?:the|it|a|an|this|that|them|its)\b|[\s-]+(?:loads?|loading|forces?|flows?|webs?|capacity)\b|\s+(?:of|is|=)\b|\s*\d)"
+                        r"|\b(?:it|and|joint|lap|sheet|plate|part|strap|adherend|specimen|coupon)\s+shears\b(?!\s+(?:the|it|a|an|this|that|them|its)\b)"
+                        r"|\b(?:from|without|against|stop\w*|prevent\w*|avoid\w*|keep\w*|start\w*|begin\w*)\s+(?:[a-z-]+\s+){0,3}shearing\b(?!\s+(?:loads?|forces?|flows?)\b)", re.I)
+_PLAIN = r"(?:(?:in-?\s?plane\s+)?shear(?:ed|ing)?(?:[\s-]+(?:loads?|loading|flows?|forces?))?|N\s?_?xy)"
+_CLOSES = r"(?:\s+(?:or|and|nor)\s+(?:bending|peel|twist\w*|torsion))?(?:\s+(?:in|on|across|through)\s+(?:the\s+|its\s+|their\s+)?(?:own\s+)?(?:plane|joint|lap|sheets?|plates?|panels?|skins?)(?:\s+of\s+the\s+\w+)?)?(?=\s*(?:$|[.,;:!?()]|(?:acts?|is\s+(?:acting|applied|present|there)|on|at|here|and\s+no|or\s+(?:peel|bending)|but|only|just|anywhere)\b(?![^.,;:!?]*\b(?:except|beyond|above|over|other|apart|more)\b)(?!\s+(?:but\s+)?(?:a|an|of)\s+(?:in-?plane\s+)?shear)))"
+_NO_SHEAR = re.compile(rf"\b(?:no|not|n['’]t|never|without(?:\s+any)?|zero|nor)\s+(?:in\s+)?{_PLAIN}{_CLOSES}|\b(?:ignor|neglect|disregard)(?:e|es|ing)?\s+(?:any\s+|the\s+|all\s+)?{_PLAIN}{_CLOSES}|\b{_PLAIN}\s+(?:is|=)\s*(?:zero|nil|none|absent|0(?![.,]?\d))", re.I)
 # a word of a direction that is not the load's: how a load is spread over the width, a value of a ply across its fibres, and a twist that is not there
-_NOT_ITS_DIRECTION = re.compile(r"\b(?:uniform|constant|even|equal|spread|distributed|shared|smeared)(?:ly)?(?:\s+[a-z]+){0,2}\s+across\s+(?:the\s+|its\s+)?(?:joint|lap|width|bond)\b|^\s*(?:of\s+load\s+)?across\s+(?:the\s+|its\s+)?width\b"
+_NOT_ITS_DIRECTION = re.compile(r"\b(?:uniform|constant|even|equal|spread|distributed|shared|smeared)(?:ly)?(?:\s+[a-z]+){0,2}\s+across\s+(?:the\s+|its\s+)?(?:joint|lap|width|bond)\b|^\s*(?:of\s+load\s+)?across\s+(?:the\s+|its\s+)?width\b|\d\s*[A-Za-z/]+\s+across\s+(?:the\s+|its\s+)?width\b"
                                 rf"|\btransverse(?:ly)?\s+(?:isotropic|(?:(?:tensile|compressive|elastic|young['’]?s)\s+)?(?:modul(?:us|i)|strengths?|stiffness|plies|ply|cracks?|cracking|direction|value))\b|\d\s*{_STRESS}\s+(?:in\s+the\s+)?transverse(?:ly)?\b"
                                 r"|\b(?:no|not|never|without(?:\s+any)?|n['’]t)\s+(?:twist\w*|torsion\w*|torque\w*|sideways|lateral|transverse)\b", re.I)
-_IN_PLANE = re.compile(r"\bin[\s-]?plane\s+(?:shear|loads?\s+in\s+shear)\b|\bshear\w*\b|\bN\s?_?xy\b|\bracking\b", re.I)
-_ALONG = re.compile(r"\bpull\w*|\bpush\w*|\btensi(?:on|le)\b|\bcompressi\w+|\bcompress\w*|\bsqueez\w+|\bstretch\w*|\baxial(?:ly)?\b|\blengthwise\b|\blongitudinal(?:ly)?\b|\btug\w*|\bN\s?_?xx?\b(?!y)|\balong\s+(?:the\s+|its\s+)?(?:joint|lap|length|plates?|overlap|bond|axis|it)\b"
+# a pull that is a value of the material, or that is said not to be there
+_PULL = r"(?:pull\w*|push\w*|tensi(?:on|le)|compressi\w+|axial(?:ly)?|N\s?_?xx?\b(?!y))"
+_NO_PULL = re.compile(rf"\b(?:tensile|compressive|tension|compression)\s+(?:strengths?|modul(?:us|i)|allowables?|stress(?:es)?|failures?|tests?)\b|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+)?(?:tension|compression)\b|\b(?:fail|break|yield)\w*\s+in\s+(?:tension|compression)\b|\b(?:strengths?|modul(?:us|i)|stiffness|allowables?)\s+(?:in\s+(?:tension|compression)|along\s+(?:the\s+)?\w+)\b"
+                      rf"|\b(?:no|not|nothing|nobody|never|without(?:\s+any)?|zero|nor|rather\s+than|instead\s+of)\s+(?!only|just)(?:(?:in|an?|any|being|under|along)\s+)?{_PULL}(?:\s+(?:loads?|forces?))?|n['’]t\s+(?:being\s+)?{_PULL}", re.I)
+# a load in the plane of the sheets, and nothing else
+_IN_PLANE = re.compile(rf"\bin[\s-]?plane\s+(?:shear(?:ing|ed)?|loads?\s+in\s+shear)\b|\bshear(?:s|ed|ing)?\b(?:\s+(?:loads?|forces?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:it\s+|them\s+)?in\s+(?:the\s+|its\s+|their\s+)(?:own\s+)?plane\b|\bshear(?:ing)?[\s-]+flows?\b|\bN\s?_?xy\b|\brack(?:s|ed|ing)\b|\bshear\s+(?:web|panel)s?(?:['’]s)?\s+flows?\b"
+                       rf"|\b{_PANEL}(?:['’]s?)?\s+(?:(?:is|are|gets?|being|was|were)\s+)?(?:loaded\s+in\s+)?(?:sheared|shear(?!\s+(?:web|panel)))\b|\b{_PANEL}\s+(?:shears|racks?)\b|\bshear(?:s|ed|ing)\s+{_THE}(?:[a-z]+\s+)?{_PANEL}\b(?!\s+(?:off|apart|away|from))|\bshear(?:ed|ing)?(?:\s+(?:loads?|forces?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:from|of|in|through|by)\s+{_THE}(?:[a-z]+\s+)?{_PANEL}\b", re.I)
+_SHEAR = re.compile(r"\bshear\w*\b", re.I)
+_OF_A_PANEL = re.compile(rf"^\s*{_THE}(?:[a-z-]+\s+){{0,2}}{_PANEL}\b", re.I)
+# the glue a shear goes through, told at once ("the paste shears", "shear in the bond", "by shear alone"), or somewhere in its clause
+_TIED = re.compile(rf"\b{_GLUE}\s+(?:\w+\s+){{0,2}}(?P<a>shear\w*)|\b{_GLUE}\s+(?:(?!in-?plane\b)[a-z-]+\s+){{1,6}}(?:in|by|through)\s+(?P<b>shear)\b|\b(?P<c>shear)\w*(?:\s+(?:flows?|forces?|loads?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:of|in|on|through|along|over|across)\s+{_THE}(?:[a-z]+\s+)?(?:{_GLUE}|overlap)\b"
+                   rf"|(?:^|\b(?:carr|transfer|transmit|pass|tak|held|hand)\w*(?:\s+[a-z0-9./-]+){{0,8}})\s*\b(?:by|through|via)\s+(?P<d>shear)\b|\bshear(?:s|ed|ing)\s+(?:the\s+|its\s+)?{_GLUE}\b", re.I)
+_A_GLUE = re.compile(rf"\b{_GLUE}\b", re.I)
+# a bond that is the thing to be sized, or a thickness of adhesive that the lap has, is no part a shear is said of
+_NO_PART = re.compile(rf"\bbond(?:ed|ing)?\s+(?:lengths?|overlaps?|sizes?|widths?|joints?|laps?)\b|\bhow\s+(?:long|wide|big|large)\s+(?:a\s+|an\s+)?(?:[a-z]+\s+){{0,3}}?bonds?\b|\b(?:what|which)\s+(?:(?:length|size|width)\s+of\s+)?{_THE}bonds?\b|\d\s*(?:mm|in|mils?|µm|um|inch(?:es)?)\s+(?:thick\s+)?(?:of\s+)?{_THE}(?:[a-z]+\s+){{0,2}}{_GLUE}\b", re.I)
+_ALONG = re.compile(r"\bpull\w*|\bpush\w*|\btensi(?:on|le)\b|\bcompressi\w+|\bcompress\w*|\bsqueez\w+|\bstretch\w*|\baxial(?:ly)?\b|\blengthwise\b|\blongitudinal(?:ly)?\b|\btug\w*|\bdrag(?:s|ged|ging)?\b|\bhaul\w*|\bN\s?_?xx?\b(?!y)|\balong\s+(?:the\s+|its\s+)?(?:joint|lap|length|plates?|sheets?|overlap|bond|axis|it)\b"
                     r"|\bloads?\s+along\b|\bend\s+loads?\b", re.I)
-_NEITHER = re.compile(r"\bsideways\b|\bsidelong\b|\blateral(?:ly)?\b|\btransverse(?:ly)?\b|\bcrosswise\b|\bacross\s+(?:the\s+|its\s+)?(?:joint|lap|width|bond)\b|\btorsion\w*|\btorque\w*|\btwist\w*|\bshearing\s+and\b", re.I)
-# a shear that can only be a load, wherever in the message it stands
-_A_SHEAR_LOAD = re.compile(r"\bin-?\s?plane\s+shear\b|\bshear(?:ing)?[\s-]+(?:flows?|loads?|forces?)\b|\bN\s?_?xy\b|\bracking\b|\bsheared\b|\bload(?:ed|ing|s)?\s+(?:it\s+)?(?:in|by)\s+shear\b|\bshears\s+it\b", re.I)
+_NEITHER = re.compile(r"\b(?:along|parallel\s+to)\s+(?:the\s+|its\s+)?(?:seam|bond\s*-?line|edge)s?\b|\bsideways\b|\bsidelong\b|\blateral(?:ly)?\b|\btransverse(?:ly)?\b|\bcrosswise\b|\bacross\s+(?:the\s+|its\s+)?(?:joint|lap|width|bond)\b|\btorsion\w*|\btorque\w*|\btwist\w*", re.I)
+_A_LOAD_FOLLOWS = re.compile(rf"\s*(?:{_LOADS}\s*)?(?:(?:of|is|=|:|by)\s*(?:about\s+|up\s+to\s+)?(?:$|\d)|\d)(?![\d.,]*\s*{_STRESS})", re.I)
 _BOUNDARY = re.compile(r"[;:()\n!?]|\.(?!\d)")
+_CLAUSE = re.compile(r"[;:()\n!?,]|\.(?!\d)|\b(?:and|but|so|which|while|when|as|because|if|before|until|after|where)\b", re.I)
 _NEXT = re.compile(r"[;:()\n!?,]|\.(?!\d)|\s(?:and|but|while|with|plus|beside|besides|on\s+top|together|as\s+well|when|where|if)\b", re.I)
+# a pull and a shear named as two things in one breath
+_TOGETHER = re.compile(r"\b(?:both|also|too|as\s+well|besides?|together|at\s+once|at\s+the\s+same\s+time|simultaneous\w*|on\s+top|plus|combin\w+|half|twice|another|more)\b", re.I)
+_PAIRED = re.compile(r"(?:\s|,|/|&|\band\b|\bplus\b|\bin\b|\bof\b|\ba\b|\ban\b|\bor\b|\bthen\b)+", re.I)
+_PAIR_FOLLOWS = re.compile(r"\s*,?\s*(?:and|plus|with|as\s+well\s+as|&)\s+(?:also\s+)?(?:(?:in|of|by|under|as)\s+)?(?:in-?plane\s+)?(?:shear|tension|compression|pull)\b(?![^,.;:?!]*\d)", re.I)
+_PULLS = re.compile(r"\b(?:pull|push|tensi|compress|squeez|stretch|axial|tug|drag|haul|end\s+load|N\s?_?x)", re.I)  # a word of a pull itself, not of its direction alone
+_TWISTS = re.compile(r"tor(?:sion|que)|twist|along|parallel", re.I)  # words that a shear flow may be told with
+# a load said to come beside what is carried already: tied to the number, or somewhere in its clause
+_SECOND_LEADS = re.compile(r"\b(?:another|additional|extra|further|a\s+second|the\s+second)\b(?:\s+[a-z-]+){0,3}\s*$", re.I)
+_SECOND_FOLLOWS = re.compile(r"^\s*(?:of\s+[a-z-]+\s+)?(?:more|extra|further|besides|in\s+addition|on\s+top|additional(?:ly)?|beyond\s+(?:that|it|this))\b", re.I)
+_BESIDE = re.compile(r"\b(?:another|additional\w*|extra|further|more|second|besides?|in\s+addition|on\s+top|as\s+well|also|too|both|other)\b", re.I)
+
+_BOTH_OF = re.compile(r"\bboth(?:\s+(?:loads?|of\s+them))?\s*[?]", re.I)
 
 
 class Doubt(NamedTuple):
@@ -50,81 +80,161 @@ class Doubt(NamedTuple):
     question: str | None
 
 
-def _loads_alone(text: str) -> str:
-    """The text with every shear and every direction blanked out that is not a load's on the joint."""
-    def blank(m: re.Match[str]) -> str:
-        at = next(name for name in "abcdefg" if m[name])
-        return m[0] if _A_LOAD_FOLLOWS.match(text, m.end()) or _A_LOAD_LEADS.search(text[:m.start(at)]) else " " * len(m[0])
-    text = _NOT_A_LOAD.sub(lambda m: " " * len(m[0]), text)
-    text = _NOT_ITS_DIRECTION.sub(lambda m: " " * len(m[0]), text)
-    return _NO_SHEAR.sub(lambda m: " " * len(m[0]), _IN_THE_GLUE.sub(blank, text))
+class Said(NamedTuple):
+    """One word of a load's kind: where it stands and which."""
+
+    start: int
+    stop: int
+    kind: str
 
 
-def _kinds(text: str) -> set[str]:
-    """The kinds of load a stretch of text speaks of; "other" for one that is neither."""
-    text = _loads_alone(text)
-    return {kind for kind, of in ((SHEAR, _IN_PLANE), (ALONG, _ALONG), ("other", _NEITHER)) if of.search(text)}
+def _blank(pattern: re.Pattern[str], text: str) -> str:
+    return pattern.sub(lambda m: " " * len(m[0]), text)
 
 
-def _anywhere(text: str) -> set[str]:
-    """The kinds a longer stretch speaks of, where nothing ties them to a load: a shear that may be of something else is told as "other", so it is asked."""
-    found = _kinds(text)
-    return found if SHEAR not in found or _A_SHEAR_LOAD.search(_loads_alone(text)) else (found - {SHEAR}) | {"other"}
+def _clause(text: str, start: int, stop: int) -> tuple[int, int]:
+    """Where the clause round a word begins and ends."""
+    return max((m.end() for m in _CLAUSE.finditer(text, 0, start)), default=0), (m.start() if (m := _CLAUSE.search(text, stop)) else len(text))
 
 
-def _shear_about(sentence: str) -> bool:
-    """Whether the message speaks of a shear load: by a word that is no other shear's, or by a load that is given as one."""
-    written = written_in(sentence)
-    return bool(_A_SHEAR_LOAD.search(_loads_alone(sentence))) or any(SHEAR in _kind_at(sentence, place, written) for place in written if _is_load(place))
+def _read(text: str) -> list[Said]:
+    """Every word of a load's kind in a text, in its order. A shear is one in the plane where its words are plain, none where it is the glue's or the way the joint gives way, and open else."""
+    whole, text = text, _blank(_NO_SHEAR, _blank(_A_VALUE, text))
+    found, taken = [], []
+    for m in _IN_PLANE.finditer(text):
+        flow = re.search(r"flow", m[0], re.I) and not re.search(r"plane", m[0], re.I)
+        tied = any(t.start() < m.end() and m.start() < t.end() for t in _TIED.finditer(text)) or bool(re.match(rf"\s*(?:of\s+\d[\d.,]*\s*[A-Za-z/]+\s+)?(?:of|in|on|through|along)\s+{_THE}{_GLUE}\b", text[m.end():], re.I))
+        numbered = _A_LOAD_FOLLOWS.match(text, m.end()) or re.search(r"\d\s*[A-Za-z/]+\s*(?:of\s+|in\s+|as\s+)?$", text[:m.start()])
+        taken.append(m.span())
+        opens, closes = _clause(text, *m.span())
+        panel = re.search(rf"\b{_PANEL}\b", text[opens:closes], re.I)
+        if tied and not numbered and not panel:
+            found.append(Said(*m.span(), GLUE))  # "the shear flow in the adhesive peaks at the ends"
+            continue
+        found.append(Said(*m.span(), OPEN if flow and _part_in(whole[opens:closes]) and not panel else SHEAR))
+    rest = "".join(" " if any(a <= i < b for a, b in taken) else c for i, c in enumerate(text))
+    found += [Said(*m.span(), GLUE) for m in _GIVES_WAY.finditer(rest)]
+    rest = _blank(_GIVES_WAY, rest)
+    tied = [(m.start(), m.end(), m["d"] is None) for m in _TIED.finditer(rest)]
+    for m in _SHEAR.finditer(rest):
+        opens, closes = _clause(rest, *m.span())
+        clause = rest[opens:closes]
+        panel = re.search(rf"\b{_PANEL}\b", clause, re.I)
+        at_once = [sure for a, b, sure in tied if a <= m.start() and m.end() <= b]
+        if at_once or _part_in(whole[opens:closes]):
+            found.append(Said(*m.span(), OPEN if panel and not any(at_once) else GLUE))
+            continue
+        found.append(Said(*m.span(), SHEAR if _OF_A_PANEL.search(clause) and not re.match(r"\s+(?:web|panel)s?\b", rest[m.end():], re.I) and not re.search(rf"\bshear\s+{_PANEL}", clause, re.I) else OPEN))
+    aimed = _blank(_NOT_ITS_DIRECTION, _blank(_NO_PULL, whole))
+    found += [Said(*m.span(), kind) for kind, of in ((ALONG, _ALONG), (OTHER, _NEITHER)) for m in of.finditer(_blank(_A_VALUE, aimed) if of is _NEITHER else aimed)]
+    return sorted(found)
+
+
+def _part_in(clause: str) -> bool:
+    """Whether a clause names the glue or the bond as a part, not as the thing to be sized or a thickness of the lap."""
+    return bool(_A_GLUE.search(_blank(_NO_PART, clause)))
 
 
 def _is_load(place: Written) -> bool:
     return place.quantity in ("line", "force")
 
 
-def _kind_at(sentence: str, place: Written, written: list[Written]) -> set[str]:
-    """The kinds the words round one load give it: those that follow it at once ("130 N/mm of shear"), those that lead to it ("a pull of 130 N/mm"), and else the rest of its sentence."""
-    opens = max((m.end() for m in _BOUNDARY.finditer(sentence, 0, place.start)), default=0)
+def _reach(sentence: str, place: Written, written: list[Written]) -> tuple[int, int]:
+    """The part of its sentence a load has to itself: up to the loads written before and after it. "Shear flow: 95 N/mm" is one sentence."""
+    opens = max((m.end() for m in _BOUNDARY.finditer(sentence, 0, place.start) if m[0] != ":" or sentence[m.end():place.start].strip()), default=0)
     closes = m.start() if (m := _BOUNDARY.search(sentence, place.stop)) else len(sentence)
     others = [p for p in written if p is not place and _is_load(p)]
-    before = sentence[max([opens, *(p.stop for p in others if p.stop <= place.start)]):place.start]
-    after = sentence[place.stop:min([closes, *(p.start for p in others if p.start >= place.stop)])]
-    follows = after[:m.start()] if (m := _NEXT.search(after)) else after
-    follows = _kinds(follows) if re.match(rf"\s*,?\s*(?:{_LOADS}\s+)?(?:of|in|as|along|is|pull|push|shear|tension|compression|N\s?_?x|in-?plane|axial|sideways|lateral)", follows, re.I) else set()
-    led = re.split(r"[,]|\s(?:and|but|while|with|plus|beside|besides)\s", before)[-1]
-    leads = _kinds(led)
-    if follows or leads:
-        return follows | leads
-    return _anywhere(before) | _anywhere(after)
+    return max([opens, *(p.stop for p in others if p.stop <= place.start)]), min([closes, *(p.start for p in others if p.start >= place.stop)])
 
 
-def _written_as(entry: dict[str, Any], sentence: str) -> tuple[list[set[str]], list[set[str]]]:
-    """The kinds a load is given each time the sentence writes it: in its questions, and elsewhere."""
-    written, asked, told = written_in(sentence), [], []
+def _near(sentence: str, place: Written, written: list[Written], said: list[Said]) -> list[Said]:
+    """The words that give one load its kind at once: those that follow it ("130 N/mm of shear") and those that lead to it ("a pull of 130 N/mm")."""
+    opens, closes = _reach(sentence, place, written)
+    after, end = sentence[place.stop:closes], place.stop
+    if re.match(rf"\s*,?\s*(?:{_LOADS}\s+)?(?:of|in|as|along|is|pull|push|shear|tension|compression|N\s?_?x|in-?plane|axial|sideways|lateral)", after, re.I):
+        end += m.start() if (m := _NEXT.search(after)) else len(after)
+        if m := _PAIR_FOLLOWS.match(sentence, end, closes):  # "95 N/mm in tension and in shear" is one number for two loads
+            end = m.end()
+    if m := re.match(r"\s*\([^()]{1,40}\)", sentence[place.stop:]):  # "95 N/mm (in-plane shear)"
+        end = place.stop + m.end()
+    if re.match(r"\s*(?:each|apiece)\b", after):  # "a pull and a shear of 95 N/mm each"
+        return [one for one in said if opens <= one.start < closes]
+    led = max((opens + m.end() for m in re.finditer(r"[,]|\s(?:and|but|while|with|plus|beside|besides)\s", sentence[opens:place.start])), default=opens)
+    return [one for one in said if led <= one.start < place.start or place.stop <= one.start < end]
+
+
+def _kind_at(sentence: str, place: Written, written: list[Written], said: list[Said]) -> set[str]:
+    """The kinds the words round one load give it: those near it, and else the rest of its sentence that is no other load's. An open shear in a sentence that says the lap is
+    pulled is that pull, unless the two are named as two."""
+    opens, closes = _reach(sentence, place, written)
+    theirs = [one for p in written if p is not place and _is_load(p) for one in _near(sentence, p, written, said)]
+    near = _near(sentence, place, written, said)
+    every = [one for one in said if opens <= one.start < closes and (one in near or one not in theirs)]
+    near = [one for one in near if one.kind != GLUE] or [one for one in every if one.kind != GLUE] or near or every
+    kinds = {one.kind for one in near}
+    if OPEN in kinds and any(one.kind == ALONG for one in every):
+        pulled = any(one.kind == ALONG and _PULLS.match(sentence, one.start) for one in every)
+        return {ALONG} if pulled and not _named_as_two(sentence[opens:closes], every, opens) else {OTHER}
+    if SHEAR in kinds and all(_TWISTS.match(sentence, one.start) for one in near if one.kind == OTHER):
+        kinds.discard(OTHER)  # a shear flow that a torque gives is a shear flow
+    return kinds
+
+
+def _named_as_two(text: str, said: list[Said], at: int) -> bool:
+    """Whether a sentence names a pull and an open shear as two loads: "in tension and in shear", "pulled, and sheared as well"."""
+    if _TOGETHER.search(text):
+        return True
+    return any({a.kind, b.kind} == {ALONG, OPEN} and _PAIRED.fullmatch(text[a.stop - at:b.start - at]) and re.search(r"and|plus|&|/|,|or|then", text[a.stop - at:b.start - at], re.I) for a, b in zip(said, said[1:], strict=False))
+
+
+class Mention(NamedTuple):
+    """One place where a sentence writes a load: the kinds its words give it, whether they give it as the glue's own shear, whether it is in a question, and whether it is said to come beside another ("tied" to the number, or "near" it)."""
+
+    kinds: set[str]
+    glue: bool
+    asked: bool
+    beside: str
+
+
+def _written_as(entry: dict[str, Any], sentence: str, said: list[Said]) -> list[Mention]:
+    """Every place the sentence writes a load."""
+    written, out = written_in(sentence), []
     for place in written:
         if not isinstance(entry.get("value"), int | float) or abs(place.bare - abs(entry["value"])) > 1e-9 * max(1.0, abs(entry["value"])) or not (_is_load(place) or place.quantity == ""):
             continue
         end = _BOUNDARY.search(sentence, place.stop)
-        (asked if end and sentence[end.start()] == "?" else told).append(_kind_at(sentence, place, written))
-    return asked, told
+        opens, closes = max((m.end() for m in _BOUNDARY.finditer(sentence, 0, place.start)), default=0), end.start() if end else len(sentence)
+        tied = _SECOND_LEADS.search(sentence[opens:place.start]) or _SECOND_FOLLOWS.search(sentence[place.stop:closes])
+        kinds = _kind_at(sentence, place, written, said)
+        near = _BESIDE.search(sentence[opens:closes]) or _BOTH_OF.search(sentence)
+        out.append(Mention(kinds - {GLUE}, kinds == {GLUE}, bool(end and sentence[end.start()] == "?"), "tied" if tied else "near" if near else ""))
+    return out
 
 
-def _as_both(each: list[set[str]]) -> bool:
+def _as_both(each: list[Mention]) -> bool:
     """Whether the same number is written once as a load along the joint and once as a shear in its plane."""
-    return {ALONG} in each and {SHEAR} in each
+    kinds = [one.kinds for one in each]
+    return {ALONG} in kinds and {SHEAR} in kinds
+
+
+def _number(entry: dict[str, Any]) -> str:
+    return f'{entry["value"]:g} {entry.get("unit") or ""}'.strip()
 
 
 def _question(entry: dict[str, Any]) -> str:
-    return f'Is the {entry["value"]:g} {entry.get("unit") or ""} asked of the bond a load along the joint or a shear load in its plane? Answer "along" or "shear".'.replace("  ", " ")
+    return f'Is the {_number(entry)} asked of the bond a load along the joint or a shear load in its plane? Answer "along" or "shear".'
 
 
-_ASKED = re.compile(r"asked of the bond a load along the joint or a shear load in its plane\?")
+def _whole_question(entry: dict[str, Any]) -> str:
+    return f'Does the {_number(entry)} asked of the bond come on top of the load it carries already? Answer "it is the whole load", or give the whole load.'
 
 
 def _answered(entry: dict[str, Any]) -> str | None:
-    """What the engineer, asked for the kind, answers: a path, "unread" where the text says neither or both, None where it was not asked."""
+    """What the engineer, asked for the kind, answers: a path, "both", "unread" where the text says neither, None where it was not asked."""
     if not (answer := joint_words.answer_text(joint_words.told(_question(entry)))):
         return None
+    if re.search(r"\bboth\b", answer):
+        return "both"
     denied = {kind for part in re.findall(r"\b(?:not|no|rather than|instead of)\b[^,.;]*", answer) for kind in _said(part)}
     said = _said(re.sub(r"\b(?:not|no|rather than|instead of)\b[^,.;]*", " ", answer))
     said = said or ({ALONG, SHEAR} - denied if denied else set())
@@ -132,41 +242,82 @@ def _answered(entry: dict[str, Any]) -> str | None:
 
 
 def _said(text: str) -> set[str]:
-    return (_kinds(text) | ({ALONG} if re.search(r"\balong\b", text) else set())) - {"other"}
+    """The kinds an answer names: a shear in it is the one asked for, unless it is the glue's own."""
+    kinds = {ALONG if one.kind == ALONG else SHEAR for one in _read(text) if one.kind not in (OTHER, GLUE)} | ({ALONG} if re.search(r"\balong\b", text) else set())
+    return kinds or ({ALONG} if _SHEAR.search(text) and _part_in(text) else {SHEAR} if _SHEAR.search(text) else set())
 
 
-def _in_the_plane(sentence: str, table: dict[str, Any], stated: list[dict[str, Any]]) -> bool:
-    """Whether a shear in the joint's plane is about: on the joint or held on it, its moduli alone stated, or spoken of in the message."""
+def _whole(entry: dict[str, Any]) -> bool:
+    """Whether the engineer, asked, says that the load asked of the bond is all of it."""
+    answer = joint_words.answer_text(joint_words.told(_whole_question(entry)))
+    return bool(re.match(r"no\b", answer) or re.search(r"\b(?:whole|total|all\s+of\s+it|only\s+load|entire)\b", answer)) and not re.search(r"\bnot\s+(?:the\s+)?(?:whole|total|all|entire)\b|\bon\s+top\s+of\b|\byes\b", answer)
+
+
+def _in_the_plane(table: dict[str, Any], stated: list[dict[str, Any]], said: list[Said]) -> bool:
+    """Whether a shear in the joint's plane is about: on the joint or held on it, its moduli alone stated, or spoken of in the message, openly or not."""
     own, held = table.get("applied") or {}, table.get("held") or []
     paths = {str(entry.get("path")) for entry in stated if entry.get("value") != 0}  # a shear stated as zero is none
     moduli = [key for key in ("modulus", "shear_modulus") if any(path.startswith("adherends.") and path.rpartition(".")[2] == key for path in paths) or any(isinstance(side, dict) and key in side for side in (table.get("adherends") or {}).values())]
     return bool(own.get("shear") or any("shear" in key for one in held for key in one) or paths & {"applied.shear", "applied.shear_force"} or any(path.startswith("held.") and "shear" in path for path in paths)
-                or moduli == ["shear_modulus"] or _shear_about(sentence))
+                or moduli == ["shear_modulus"] or any(one.kind in (SHEAR, OPEN) for one in said))
+
+
+def _one_of(entry: dict[str, Any], each: list[Mention], limits: list[dict[str, Any]], sentence: str, table: dict[str, Any], stated: list[dict[str, Any]], said: list[Said]) -> str | None:
+    """The one kind a load asked of the bond is written as, or None where the words leave it open."""
+    asked, told = [one for one in each if one.asked], [one for one in each if not one.asked]
+    found = set().union(*(one.kinds for one in asked or told))
+    if found <= {OPEN} and asked:  # the question says no more than "shear": what the number is called before it counts
+        found |= set().union(*(one.kinds for one in told))
+    if len(each) > 1 and SHEAR in found and any(one.beside and SHEAR not in one.kinds for one in each):  # "the second load is 95 N/mm" beside a shear of 95
+        return None
+    if not each:  # a load worked out of others: the message speaks of one kind, or it is asked
+        found = {one.kind for one in said} - {OTHER, GLUE}
+    if SHEAR in found:
+        found.discard(OPEN)  # "the shear" of what is called a shear in the plane elsewhere
+    if found == {OPEN} and any(other is not entry and other["path"] in (ALONG, SHEAR) and {ALONG} in [one.kinds for one in _written_as(other, sentence, said)] for other in limits):
+        return SHEAR  # asked beside a pull of its own number: the second load
+    if not found:
+        return None if _in_the_plane(table, stated, said) else ALONG
+    return next(iter(found)) if len(found) == 1 and found <= {ALONG, SHEAR} else None
+
+
+def _on_top(entry: dict[str, Any], kind: str, each: list[Mention], table: dict[str, Any], stated: list[dict[str, Any]], said: list[Said]) -> bool:
+    """Whether a load asked of the bond is said to come on top of one of its own kind, which it is not laid out for."""
+    path = "applied.shear" if kind == SHEAR else "applied.load"
+    already = any(one.get("path") == path and one.get("value") for one in stated) or bool((table.get("applied") or {}).get(path.rpartition(".")[2])) or any(kind in one.kinds for one in each if one.beside != "tied")
+    return already and any(one.beside == "tied" or (one.beside and one.asked and kind == SHEAR and len(each) > 1) for one in each)
 
 
 def settled(limits: list[dict[str, Any]], sentence: str, table: dict[str, Any], stated: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], Doubt | None]:
     """What a bond is held to with each load asked of it under the path of its own kind; or why that can't be told. `table`: the joint as it stood before the message where it
     is not stated anew; `stated`: what the message states of the joint."""
-    out, both = [], False
+    out, both, said = [], False, _read(sentence)
     for entry in limits:
         if entry["path"] not in (ALONG, SHEAR):
             out.append(entry)
             continue
-        asked, told = _written_as(entry, sentence)
-        said = _answered(entry)
-        if said is None:
-            found = set().union(*(asked or told))
-            if not found and asked:
-                found = set().union(*told)
-            both = both or _as_both(asked + told)
-            if not found and not asked and not told:
-                found = ({SHEAR} if _shear_about(sentence) else set()) | (_kinds(sentence) & {ALONG})  # a load worked out of others: the message speaks of one kind, or it is asked
-            said = found.pop() if len(found) == 1 else ALONG if not found and not _in_the_plane(sentence, table, stated) else "unread"
-        if said not in (ALONG, SHEAR) and not both:
-            return limits, Doubt(f"the message does not say whether the {entry['value']:g} {entry.get('unit') or ''} asked of the bond is a load along the joint or a shear load in its plane, and a bond is held against each apart: ask it", _question(entry))
-        out.append({**entry, "path": said if said in (ALONG, SHEAR) else entry["path"]})
-    for entry in stated:  # the same number written as both kinds, and the plan states it once: the other would go unsaid
-        if entry.get("path") in ("applied.load", "applied.shear"):
-            asked, told = _written_as(entry, sentence)
-            both = both or _as_both(asked + told)
+        each, answer = _written_as(entry, sentence, said), _answered(entry)
+        kind = answer if answer is not None else _one_of(entry, each, limits, sentence, table, stated, said)
+        both = both or answer == "both" or (answer is None and _as_both(each)) or any(one.kinds == {other} for one in each for other in (ALONG, SHEAR) if answer in (ALONG, SHEAR) and other != answer)
+        if kind not in (ALONG, SHEAR) and not both:
+            return limits, Doubt(f"the message does not say whether the {_number(entry)} asked of the bond is a load along the joint or a shear load in its plane, and a bond is held against each apart: ask it", _question(entry))
+        if not both and _on_top(entry, kind, each, table, stated, said) and not _whole(entry):
+            return limits, Doubt(f"the {_number(entry)} asked of the bond is said to come on top of a load it carries already, and a bond laid out for it alone would be too short: ask for the whole load", _whole_question(entry))
+        out.append({**entry, "path": kind if kind in (ALONG, SHEAR) else entry["path"]})
+    pulled = any(one["path"] == ALONG for one in out) or any(one.get("path") == "applied.load" and one.get("value") for one in stated)
+    for entry in stated:
+        if entry.get("path") not in ("applied.load", "applied.shear") or not entry.get("value"):
+            continue
+        each, answer = _written_as(entry, sentence, said), _answered(entry)
+        both = both or _as_both(each)  # the same number written as both kinds, and the plan states it once: the other would go unsaid
+        if both or answer in (SHEAR, "both"):
+            continue
+        if entry["path"] == "applied.shear" and each and (answer == ALONG or all(one.glue or one.kinds == {ALONG} for one in each)):
+            return limits, Doubt(f"the {_number(entry)} is a pull or the bond's own shear in the message, not a shear in the joint's plane: state it as applied.load", None)
+        if entry["path"] == "applied.load" and each and all(one.kinds == {SHEAR} for one in each):
+            return limits, Doubt(f"the {_number(entry)} is a shear in the joint's plane in the message, not a load along it: state it as applied.shear", None)
+        if entry["path"] == "applied.shear" and each and not pulled and not any(one["path"] == SHEAR for one in out) and set().union(*(one.kinds for one in each)) == {OPEN}:
+            return limits, Doubt(f"the message does not say whether the {_number(entry)} is a load along the joint or a shear load in its plane, and a bond is laid out for each apart: ask it", _question(entry))
+        if len(each) > 1 and any(one.beside == "tied" for one in each) and not _whole(entry):
+            return limits, Doubt(f"the {_number(entry)} is written twice, once as a load on top of the other, and a bond laid out for it alone would be too short: ask for the whole load", _whole_question(entry))
     return out, Doubt("", None) if both else None

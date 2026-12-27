@@ -53,12 +53,12 @@ BOTH = [  # a shear on the joint and a pull asked of the bond, then the other wa
     ("It carries an in-plane shear of 60 N/mm. What overlap carries 150 N/mm of pull?", "shear", 60, 150),
     ("It carries an in-plane shear of 60 N/mm. What overlap carries an axial load of 150 N/mm?", "shear", 60, 150),
     ("It is pulled with 90 N/mm. What overlap carries an in-plane shear of 90 N/mm as well?", "load", 90, 90),
-    ("It is pulled with 60 N/mm. What overlap carries a shear of 150 N/mm?", "load", 60, 150),
+    ("It is pulled with 60 N/mm. What overlap carries an in-plane shear of 150 N/mm?", "load", 60, 150),
     ("It carries 40 N/mm in tension. Which lap length takes a shear flow of 170 N/mm?", "load", 40, 170),
     ("The load along the joint is 55 N/mm. How long must the lap be for 140 N/mm of in-plane shear?", "load", 55, 140),
     ("Nx is 70 N/mm. How much overlap do I need for an Nxy of 120 N/mm?", "load", 70, 120),
-    ("It is pulled with 45 N/mm. What overlap survives being sheared with 160 N/mm?", "load", 45, 160),
-    ("A pull of 60 N/mm acts on it. What overlap carries a shear load of 150 N/mm?", "load", 60, 150)]
+    ("It is pulled with 45 N/mm. What overlap survives being sheared in its plane with 160 N/mm?", "load", 45, 160),
+    ("A pull of 60 N/mm acts on it. What overlap carries a shear flow of 150 N/mm?", "load", 60, 150)]
 
 
 @pytest.mark.parametrize("factor", [False, True])
@@ -80,7 +80,7 @@ def test_both_in_one_message_are_refused_whatever_the_plan_leaves_out(words, own
 
 
 @pytest.mark.parametrize("words, own", [
-    ("What overlap carries a shear of 120 N/mm?", []), ("What overlap carries a shear of 120 N/mm?", [("shear", 120)]), ("Which lap length takes 120 N/mm of in-plane shear?", []),
+    ("What overlap carries a shear of 120 N/mm in the plane of the sheets?", []), ("What overlap carries Nxy = 120 N/mm?", [("shear", 120)]), ("The web of the spar is sheared by 120 N/mm. What overlap carries 120 N/mm?", []), ("Which lap length takes 120 N/mm of in-plane shear?", []),
     ("It carries an in-plane shear of 120 N/mm. What overlap carries that 120 N/mm?", [("shear", 120)]), ("How long must the lap be for a shear flow of 120 N/mm?", [])])
 @pytest.mark.parametrize("path", ["design.load", "design.shear"])
 def test_a_shear_asked_is_held_against_the_limit_in_shear(words, own, path):
@@ -115,9 +115,63 @@ def test_a_load_whose_kind_the_words_leave_open_is_asked(words):
     assert laid(words, [("shear", 60)], 150, back=(out.asking, "I don't know")).asking == out.asking
 
 
-@pytest.mark.parametrize("words", ["What overlap carries a sideways load of 150 N/mm?", "What overlap carries a pull of 150 N/mm in shear?"])
+@pytest.mark.parametrize("words", ["What overlap carries a sideways load of 150 N/mm?", "What overlap carries 150 N/mm, pulled and sheared at once?"])
 def test_a_load_that_is_neither_or_both_is_asked(words):
     assert "along the joint or a shear load" in (laid(words, [], 150).asking or "")
+
+
+PULLED = [  # a pull shears its bond, and a shear said of the bond, or as the way the joint gives way, is that pull (the review's K1 and K2)
+    "The plates are pulled, so the bond carries {n} in shear. What overlap do I need?", "It is pulled with {n}, so the glue carries {n} in shear. What overlap do I need?", "The pull is {n}. The glue has to carry that {n} in shear. What overlap do I need?",
+    "Pulling with {n} shears the epoxy. What overlap do I need?", "The epoxy has to pass on {n} in shear. What overlap do I need?", "What overlap do I need so that it doesn't shear off under {n}?", "The bond must not shear before {n}. What overlap do I need?",
+    "What overlap keeps the lap from shearing at {n}?", "{n} has to go across the glue in shear. What overlap do I need?", "How long should the lap be if the glue must take {n} of shear?", "The bonded area must resist a shear force of {n}. What overlap do I need?",
+    "The interface carries {n} of shear. What overlap do I need?", "The tension of {n} is passed on in shear. What overlap do I need?", "The lap is loaded in shear by a pull of {n}. What overlap do I need?", "It must not let go in shear below {n}. What overlap do I need?",
+    "What overlap carries a pull of {n} in shear?", "What overlap lets the glue carry a shear of {n}?", "What overlap carries {n} of shear in the glue?", "The bond is loaded in shear. What overlap carries {n}?", "The glue is loaded in shear by 45 N/mm. What overlap carries {n}?",
+    "What overlap do I need for the paste to hold {n} in shear?", "The joint is not racked, it is pulled at {n}. What overlap do I need?", "It is only pulled, at {n}, with no shear in its plane. What overlap do I need?"]
+
+
+@pytest.mark.parametrize("words", PULLED)
+def test_a_shear_of_the_bond_is_the_pull_that_gives_it(words):
+    out = laid(words.format(n="120 N/mm"), [], 120)
+    design = found(out)
+    assert design["need"]["kind"] == "load" and design["chosen"] == found(laid("What overlap carries a pull of 120 N/mm?", [], 120))["chosen"]
+    assert not laid(words.format(n="120 N/mm"), [("shear", 120)]).steps or "{n}" in words.rsplit(". ", 1)[-1]  # the plan that calls it a shear in the plane is sent back
+
+
+@pytest.mark.parametrize("words", ["What overlap carries 120 N/mm in shear?", "What overlap carries a shear load of 120 N/mm?", "The lap has to transfer 120 N/mm in shear. What overlap do I need?", "The lap is subjected to shear, 120 N/mm. What overlap do I need?",
+                                   "Design shear: 120 N/mm. What overlap do I need?", "It is pulled with 60 N/mm and carries 120 N/mm in shear. What overlap do I need?", "The seam load is 120 N/mm, parallel to the seam. What overlap do I need?",
+                                   "What overlap takes 120 N/mm both in tension and in shear?", "It takes 120 N/mm in tension and in shear. What overlap do I need?", "It sees an in-plane shear and a pull of 120 N/mm each. What overlap do I need?"])
+def test_a_shear_of_no_one_part_is_asked(words):
+    out = laid(words, [], 120)
+    assert not out.steps and "along the joint or a shear load in its plane?" in (out.asking or ""), (out.reasons, out.asking)
+    assert found(laid(words, [], 120, back=(out.asking, "along")))["need"]["kind"] == "load" and found(laid(words, [], 120, back=(out.asking, "a shear in its plane")))["need"]["kind"] == "shear"
+    assert any(BOTH_LOADS in reason for reason in laid(words, [], 120, back=(out.asking, "Both.")).reasons)
+
+
+@pytest.mark.parametrize("words", [
+    "The panel is sheared at 120 N/mm. What overlap do I need?", "The web's shear is 120 N/mm. What overlap do I need?", "The panels rack at 120 N/mm. What overlap do I need?", "Torsion gives the skin a shear flow of 120 N/mm. What overlap do I need?",
+    "The bond has to pass the web's shear flow of 120 N/mm. What overlap do I need?", "The adhesive carries an in-plane shear of 120 N/mm. What overlap do I need?", "The load is 120 N/mm (in-plane shear). What overlap do I need?", "Shear flow: 120 N/mm, no pull. What overlap do I need?",
+    "The sheets are sheared in their plane by 120 N/mm. What overlap do I need?", "The skin takes 120 N/mm in shear. What overlap do I need?"])
+def test_a_shear_said_of_the_sheets_is_one_in_the_plane(words):
+    assert found(laid(words, [], 120))["need"]["kind"] == "shear"
+    assert not laid(words, [("load", 120)]).steps  # the plan that calls it a pull is sent back
+
+
+@pytest.mark.parametrize("words", ["What overlap carries another 95 N/mm?", "What overlap carries 95 N/mm more?", "What overlap carries 95 N/mm on top of it?", "What overlap carries a load of 95 N/mm as well?", "The second load is 95 N/mm. What overlap carries it?"])
+def test_a_load_on_top_of_an_equal_one_is_not_held_against_the_first_alone(words):
+    words = "It carries an in-plane shear of 95 N/mm. " + words
+    out = laid(words, [("shear", 95)], 95)
+    assert not out.steps and "along the joint or a shear load" in out.asking
+    assert any(BOTH_LOADS in reason for reason in laid(words, [("shear", 95)], 95, back=(out.asking, "along")).reasons)
+    assert "come on top of the load" in laid(words, [("shear", 95)], 95, back=(out.asking, "shear")).asking
+
+
+def test_another_pull_beside_an_equal_one_asks_for_the_whole_load():
+    words = "It is pulled with 95 N/mm. What overlap carries another 95 N/mm?"
+    out = laid(words, [("load", 95)], 95)
+    assert not out.steps and "come on top of the load" in out.asking and laid(words, [("load", 95)]).asking == out.asking
+    assert found(laid(words, [], 95, back=(out.asking, "It is the whole load.")))["need"]["load"] == 95
+    assert found(laid(words, [], 190, back=(out.asking, "The whole load is 190 N/mm.")))["need"]["load"] == 190
+    assert laid(words, [("load", 95)], 95, back=(out.asking, "Yes, on top.")).asking == out.asking
 
 
 HARMLESS = ["The glue is loaded in shear. ", "The adhesive carries the load in shear. ", "No shear load acts on it. ", "There is no in-plane shear. ", "The in-plane shear is zero. ", "Nxy is zero. ", "Ignore any in-plane shear. ", "The shear flow in the adhesive peaks at the ends. ",
@@ -131,10 +185,10 @@ def test_a_shear_that_is_no_load_on_the_joint_asks_nothing(words):
 
 
 @pytest.mark.parametrize("words", [
-    "What overlap lets the glue carry a shear of 120 N/mm?", "The adhesive carries a shear flow of 60 N/mm. What overlap carries 120 N/mm?", "What overlap carries 120 N/mm of shear in the glue?", "The glue is loaded in shear by 45 N/mm. What overlap carries 120 N/mm?",
+    "The adhesive carries a shear flow of 60 N/mm. What overlap carries 120 N/mm?", 
     "There is no in-plane shear above 60 N/mm. What overlap carries 120 N/mm?", "Ignore the in-plane shear of 60 N/mm. What overlap carries 120 N/mm?", "No shear load acts on it but a shear flow of 60 N/mm. What overlap carries 120 N/mm?", "The in-plane shear is 0.5 kN/m. What overlap carries 120 N/mm?",
-    "The average shear is 60 N/mm. What overlap carries 120 N/mm?", "The maximum in-plane shear is 60 N/mm. What overlap carries 120 N/mm?", "It is loaded by shear. What overlap carries 120 N/mm?", "The bond is loaded in shear. What overlap carries 120 N/mm?", "What overlap carries a transverse load of 120 N/mm?"])
-def test_a_shear_with_a_load_on_it_is_never_taken_for_the_glues(words):
+    "The average shear is 60 N/mm. What overlap carries 120 N/mm?", "The maximum in-plane shear is 60 N/mm. What overlap carries 120 N/mm?", "It is loaded by shear. What overlap carries 120 N/mm?", "What overlap carries a transverse load of 120 N/mm?"])
+def test_a_shear_about_that_may_be_the_joints_is_never_passed_over(words):
     assert settled_as(words) != "design.load"
 
 
