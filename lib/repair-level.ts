@@ -3,7 +3,7 @@
  * engine and the solver already gave: the page compares, and multiplies nothing but the load itself (ADR-0001). A value of the load solved is
  * never given for another load without saying so. Pure, so `tests/repair-level.test.ts` holds it. */
 import { readable } from "./factor-words";
-import { askedOf, YES_NO } from "./asked-of";
+import { askedOf, notJudged, otherLoading, YES_NO } from "./asked-of";
 import { askedLevel, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
 import { FRAMED } from "./load-change";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
@@ -526,11 +526,16 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   const carry = runs && at.load > 0 ? carriedAt(at.load, runs) : null, over = carry && carry.carried !== true ? carry : null;
   const summed = at.sum !== undefined && (ask.topic === "elastic" || ask.topic === "verdict") ? [`${shown(at.plain)} ${force} is ${at.sum}.`] : at.range !== undefined ? [`${shown(at.plain)} ${force} is ${at.range}.`] : [];
   const first = [...(over ? [`The repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${at.words}. ${over.words}`] : []), ...summed]; // said before anything else
+  // another way of loading, or a condition the page doesn't judge, is named before the answer, which is of the load as it was worked
+  const said = withoutFactor(ask.level!.question), loading = otherLoading(said), named = ask.topic === "elastic" || ask.topic === "verdict" ? loading : notJudged(said);
+  const worked = `Worked for one steady ${at.load < 0 ? "push" : "pull"} along the strip, with the material values given and no fasteners.`;
+  const aside = named ? [`“${named}” is not judged. ${worked}`] : [], basis = named ? [] : [worked];
   const judged = { ...answer.data, judged: at.words, level: true };
   if (ask.topic === "elastic" || ask.topic === "verdict") {
     const heading = over && answer.data.elastic === true ? capital(`the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}`) : answer.heading;
-    if (!first.length && !at.stated) return { ...answer, lines: withBuckling(answer.lines) };
-    return wrap(heading, first, heading === answer.heading ? answer.lines : [`${answer.heading}.`, ...answer.lines], { data: { ...answer.data, level: true } });
+    if (!first.length && !aside.length && !at.stated) return { ...answer, lines: withBuckling([...answer.lines, ...basis]) };
+    if (aside.length) return wrap(capital(heading.replace(/^(?:Yes|No)(?:, |: )/, "")), [...aside, ...first], heading === answer.heading ? answer.lines : [`${answer.heading}.`, ...answer.lines], { data: { ...answer.data, level: true } });
+    return wrap(heading, first, [...(heading === answer.heading ? [] : [`${answer.heading}.`]), ...answer.lines, ...basis], { data: { ...answer.data, level: true } });
   }
   const question = withoutFactor(ask.level!.question), result = ask.route === "repair-result" ? ask : null;
   const value = ask.topic !== null && VALUES.has(ask.topic) && !((ask.topic === "peel" || ask.topic === "shear") && YES_NO.test(question) && !(result?.step !== undefined));
@@ -560,11 +565,11 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   const failed = result?.topic === "carries" && result.failed; // its heading is of the largest load held, which is another load
   const leads = failed || YES_NO.test(question);
   const yes = !fits || pushed || found.happened === null || (!found.happened && FOR_A_VERDICT.test(question)) ? "" : of.happens === found.happened ? "Yes: " : "No: ";
-  const heading = !leads || answer.kind === "none" ? answer.heading : yes ? `${yes}${head}` : capital(head);
-  const lead = heading === answer.heading ? [...first, `${capital(found.words)}. ${found.rests[0] ?? ""}`.trim()] : [...first, ...(pushed ? [`${capital(found.words)}.`] : []), ...(whole && !first.length ? [whole] : []), ...(elastic ? [`${pushed ? `${capital(elastic.words)}. ` : ""}${elastic.rests[0]}`] : []), ...found.rests.filter((r) => !over || r !== over.words)];
+  const heading = loading ? `In a ${at.load < 0 ? "push" : "pull"}, ${head}` : !leads || answer.kind === "none" ? answer.heading : yes ? `${yes}${head}` : capital(head);
+  const lead = heading === answer.heading ? [...aside, ...first, `${capital(found.words)}. ${found.rests[0] ?? ""}`.trim()] : [...aside, ...first, ...(pushed ? [`${capital(found.words)}.`] : []), ...(whole && !first.length ? [whole] : []), ...(elastic ? [`${pushed ? `${capital(elastic.words)}. ` : ""}${elastic.rests[0]}`] : []), ...found.rests.filter((r) => !over || r !== over.words)];
   const loads = answer.heading.match(/\d[\d,.]*(?= (?:k?N|lbf?|kips?)\/)/g) ?? [], told = heading === answer.heading || (loads.length > 0 && loads.every((load) => lead.some((line) => line.includes(load))));
   // under a heading at the load asked for, "at that load" would be read as that one: it is the load the bond lets go at
   const rest = ask.topic === "bond" && heading !== answer.heading && loads.length ? answer.lines.map((line) => line.replace(/^(At|Before) that load\b/, `$1 ${loads[0]} ${force}`)) : answer.lines;
   const once = rest.filter((line) => !/^It holds \d/.test(line) || !lead.some((l) => l.includes(line.slice("It ".length).replace(/\.$/, "")))); // said by the line that judges
-  return wrap(heading, lead, told ? once : [`${answer.heading}.`, ...once], { data: judged }); // the heading it had is said under the new one, once
+  return wrap(heading, [...lead, ...basis], told ? once : [`${answer.heading}.`, ...once], { data: judged }); // the heading it had is said under the new one, once
 }

@@ -230,6 +230,24 @@ test("a Yes or a No is of the thing asked, and of the elastic limit and another 
     assert.match(ask("repair-plies", question).heading, says, question);
 });
 
+test("another way of loading, or a condition the page doesn't judge, is named first with no Yes and no No, and every answer says what was worked", () => {
+  const worked = "Worked for one steady pull along the strip, with the material values given and no fasteners.";
+  for (const [question, says, named] of [
+    ["Does the repair carry 240 N/mm in bending?", "In a pull, the repair carries 240 N/mm", "in bending"],
+    ["Will the repair hold 240 N/mm under cabin pressure?", "In a pull, the repair carries 240 N/mm", "under cabin pressure"],
+    ["Does the repair carry 1,000 N/mm in shear?", "In a pull, the repair carries 1,000 N/mm", "in shear"],
+    ["Does the bond let go at 240 N/mm of shear flow?", "In a pull, the bond has not let go at 240 N/mm", "of shear flow"],
+    ["Is it still elastic at 200 N/mm in bending?", "By hand: still elastic at 200 N/mm", "in bending"],
+    ["Does the repair carry 240 N/mm with fasteners?", "The repair carries 240 N/mm", "with fasteners"],
+    ["Does the adhesive yield at 200 N/mm with one ledge debonded?", "The elastic limit is not reached and the bond has not let go at 200 N/mm", "with one ledge debonded"],
+    ["Does the bond let go at 240 N/mm near an edge?", "The bond has not let go at 240 N/mm", "near an edge"],
+  ]) { const said = ask("repair-plies", question); assert.equal(said.heading, says, question); assert.equal(said.lines[0], `“${named}” is not judged. ${worked}`, question); }
+  for (const [question, says] of [["Does the repair carry 240 N/mm from wing bending?", /^Yes: the repair carries/], ["Does the bond let go at 240 N/mm in a gust?", /^No: the bond has not let go/], ["Does the adhesive reach its elastic limit in shear at 240 N/mm?", /^Yes: the elastic limit is reached/],
+    ["Can it carry 300 N/mm? Use a factor of safety of 2.", /^Yes: the repair carries 600/], ["Is it still elastic at 200 N/mm?", /^Yes, by hand/]] as const) {
+    const said = ask("repair-plies", question); assert.match(said.heading, says, question); assert.ok(said.lines.includes(worked), question); assert.ok(!said.lines.some((line) => line.includes("not judged")), question);
+  }
+});
+
 test("a change of the load by an amount sets no load, on the page and in a sweep: the page asks for the value", () => {
   for (const words of ["And if we add 200 N/mm?", "increase the load 40 N/mm", "plus 40 N/mm", "Apply an extra 40 N/mm", "take 40 N/mm off the load"]) {
     const ask = readRepairAsk(words);
