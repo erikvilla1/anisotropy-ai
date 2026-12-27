@@ -132,7 +132,7 @@ _PARTS = re.compile(  # what a load is shared over and no length: "kN/bolt"
 _MANNER = r"(?:pure|direct|simple|plain|static|axial|uniaxial|biaxial|equibiaxial|uniform|positive|negative|plus|minus|straight|total|equal|both|each)"
 _SENSE = r"(?:directions?|senses?|ways|axis|axes)"
 _NO_INCH = re.compile(
-    r"-(?:plane|line|service|situ|phase|house)\b|\s+(?:the|an?|each|every|both|all|this|that|these|those|any|one|its|our|my|total|turn|series|parallel|place|line|plane|front|addition|between|"
+    r"-(?:plane|line|service|situ|phase|house)\b|\s+(?:each|both|all)\b(?!\s*(?:$|[,;:.)\]!?]|(?:and|or|then|with|but|so|for|from)\b))|\s+(?:the|an?|every|this|that|these|those|any|one|its|our|my|total|turn|series|parallel|place|line|plane|front|addition|between|"
     r"tension|tensile|compression|compressive|shear|bearing|bending|torsion|peel|direction|use|service|SI|US|metric|imperial|[xyz]|step|steps|ply|plies|layers?|rows?)\b|\s+(?=\d+\s+(?:rows?|plies|steps?|layers?)\b)"
     rf"|\s+(?:{_MANNER}\s+)+(?:tension|compression|shear|bearing|bending|torsion|peel|loading|pull|push|parts|shares|halves|amounts|[xyz])\b|\s+[xyz1-3]{1,2}[\s-]?plane\b|\s+[-+]\s?[xyz]\b"
     rf"|\s+(?:(?!(?:from|of|to|at|along|on|by|with|and|or|in|over|for|per|long|wide|deep|thick|high|tall|away|apart)\b)[\w°-]+\s+){{1,3}}?{_SENSE}\b", re.I)
@@ -325,6 +325,14 @@ def _headed(text: str, start: int) -> Unit | None:
     return None
 
 
+def _may_be(unit: Unit | None, kinds: Iterable[Dims]) -> bool:
+    """Whether a unit measures one of these kinds, or may: a weight, "t" or "k" stands for a force ("4.5 t/cm2"), and a unit not known here for anything."""
+    if unit is None or unit.soft or unit.said == "":
+        return False
+    known = {"kg": "N", "t": "N", "ton": "N", "k": "N", "oz": "N", "mn": "N", "N": "N", "mm": "mm", "s": "s", "feet and inches": "mm"}
+    return any(name not in known for name, _ in unit.dims) or tuple(sorted((known[name], n) for name, n in unit.dims)) in kinds
+
+
 def _another_kind(unit: Unit, takes: str | None) -> bool:
     """Whether a unit measures some other known kind of value: "a load of 5, 30 mm wide" gives the 5 no millimetres."""
     return takes in _KINDS and unit.dims not in _KINDS[takes] and unit.dims in (_LENGTH, _FORCE, _LINE, _STRESS)
@@ -409,7 +417,7 @@ def unit_reason(value: Decimal | float, unit: str | None, sentence: str, *, quot
             return None
         if takes == "count" or all(not place.unit.soft for place in at if place.unit) and every:
             return None if takes == "count" and not every else _why(hard[0], None)
-        wrong = next((place for place in hard if place.unit and place.unit.dims in wanted and not any(place.unit.same(one) for one in told)), None)
+        wrong = next((place for place in hard if place.unit and _may_be(place.unit, wanted) and not any(place.unit.same(one) for one in told)), None)
         return _why(wrong, None) if wrong else None
     if any(place.unit is not None and (place.unit.same(given) or strips and place.unit.strip and place.unit.first == (given.dims, given.size)) for place in at):
         return None
@@ -417,7 +425,7 @@ def unit_reason(value: Decimal | float, unit: str | None, sentence: str, *, quot
         return _why(hard[0], str(unit))
     if _heads(_tidy(sentence), given):
         return None
-    wrong = next((place for place in hard if place.unit and (place.unit.dims == given.dims or place.unit.first == (given.dims, given.size))), None)
+    wrong = next((place for place in hard if place.unit and (_may_be(place.unit, (given.dims,)) or place.unit.first == (given.dims, given.size))), None)
     return _why(wrong, str(unit)) if wrong else None
 
 

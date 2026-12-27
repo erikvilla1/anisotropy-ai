@@ -138,6 +138,21 @@ def test_a_share_an_angle_or_a_temperature_is_left_to_its_own_check_and_is_never
         assert why("30", "mm", f"take {written} and 5 mm"), written
 
 
+@pytest.mark.parametrize(("written", "number", "takes"), [("45 t/cm2", "45", "modulus"), ("45 million psi", "45", "modulus"), ("45 t", "45", "force"), ("45 kg", "45", "force"),
+                                                           ("45k", "45", "force"), ("45 kN/foo", "45", "N")])
+def test_the_number_standing_bare_elsewhere_hides_no_unit(written, number, takes):
+    sentence = f"a [45/0/-45/90]2s laminate; take {written} for it"
+    for unit in (None, {"modulus": "MPa", "force": "kN", "N": "N/mm"}[takes]):
+        assert written in why(number, unit, sentence, takes=takes), unit
+    assert why("45", None, "a [45/0/-45/90]2s laminate 45 ft long", takes="modulus") is None
+
+
+def test_a_length_in_inches_each_is_in_inches():
+    for sentence in ("make the steps 2 in each", "make the steps 2 in each and run it", "2 in each, please", "the sides are 2 in both, then run it"):
+        assert "2 in" in why("2", "mm", sentence, takes="length"), sentence
+    assert why("450", None, "450 in each direction") is None and why("450", None, "450 in both directions") is None
+
+
 def test_a_force_beside_a_place_is_no_load_per_width():
     assert why("2", "kN", "put 2 kN a metre from the end") is None
     assert why("2", "kN/m", "put 2 kN a metre on it") is None
