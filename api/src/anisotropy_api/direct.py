@@ -21,7 +21,7 @@ from anisotropy_engine.joint import Joint, MissingValues, joint_report
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
 from .direct_across import Across, taken_across
-from .direct_count import TENSION, Put, worked_back
+from .direct_count import TENSION, Holes, Put, worked_back
 from .direct_choices import NO_CONCENTRATION, told, unsaid
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Results, Row, results_of
 from .direct_loads import one_bolts, whole
@@ -43,6 +43,9 @@ def as_read(message: str) -> str:
     return inch_marks(fastener_sizes(decimal_points(message)))
 
 
+_OF_THE_JOINT = ("first", "allowed_")  # the results of the joint as a whole, by their names
+
+
 @dataclass
 class Call:
     """One solver called, or one step taken: what went in, what of the message it left over, and what it still asks for."""
@@ -61,6 +64,7 @@ class Call:
     taken: list[str] = field(default_factory=list)  # each load that went in, and what it was taken to be on
     given: list[dict[str, Any]] = field(default_factory=list)  # every value of the message that went in, for the values said in the answer
     put: Put | None = None  # a number of bolts put back into the joint, and what it was worked with
+    holes: Holes = field(default_factory=Holes)  # what is counted at the holes of each plate
     twice: tuple[str, Written] | None = None  # two values the message gives for one thing, and the one not used
 
 
@@ -282,7 +286,8 @@ class Direct:
             return []
         rows = bare(sorted({row for own in answers for row in self._from(own, put=False)}))
         rows += ["first"] if any(AT_FIRST in self.rows[f"{one}.{row}"].name for row in rows) else []  # a stress at that load moves with all that moves it
-        return taken(call.kind, call.kept, call.assumed, rows, bare(self.rows), self.text)
+        why = call.holes.why() if any(row.startswith(_OF_THE_JOINT) for row in rows) else []
+        return [*taken(call.kind, call.kept, call.assumed, rows, bare(self.rows), self.text), *why]
 
     # ---------------------------------------------------------------------------------------------------------------- the solvers
 
@@ -367,7 +372,8 @@ class Direct:
         call.table, joint = table, Bolted(table)
         even = [side for side in joint.sides if joint.concentrations(side)[1] in ("average", "yielded") and "tension_strength" in joint.members[side]]
         endless = [side for side in joint.sides if None in (behind := joint.behind(side)) and any(behind)]  # the holes of the other rows alone are checked for shear-out
-        return [self._at_ends(self._at_average(row, even), endless) for row in self._read(call, results_of("bolted_joint", bolted_report(joint), call.id))]
+        call.holes = Holes.of(joint)
+        return [self._at_ends(self._at_average(row, even, call.holes), endless) for row in self._read(call, results_of("bolted_joint", bolted_report(joint), call.id))]
 
     @staticmethod
     def _at_ends(row: Row, endless: list[str]) -> Row:
@@ -376,10 +382,12 @@ class Direct:
         return replace(row, name=f"{row.name}, {NOT_THE_LAST}") if any(key.startswith(f"shear_out_{side}") for side in endless) else row
 
     @staticmethod
-    def _at_average(row: Row, even: list[str]) -> Row:
-        """A result that would be lower with the stress concentration at the holes counted, and is worked without it, says so."""
+    def _at_average(row: Row, even: list[str], holes: Holes) -> Row:
+        """A result that would be lower with the stress concentration at the holes counted, and is worked without it, says so; one of the whole joint says which plate has it where one alone has."""
         key = row.id.partition(".")[2]
-        if even and (key.startswith(("first", "allowed_")) or any(key.startswith(f"net_section_{side}") or key.endswith(f"{side}_peak") for side in even)):
+        if holes.apart and key.startswith(_OF_THE_JOINT):
+            return replace(row, name=f"{row.name}, {holes.words()}")
+        if even and (key.startswith(_OF_THE_JOINT) or any(key.startswith(f"net_section_{side}") or key.endswith(f"{side}_peak") for side in even)):
             return replace(row, name=f"{row.name}, {NO_CONCENTRATION}")
         return row
 

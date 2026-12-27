@@ -112,3 +112,39 @@ def test_where_no_number_carries_it_the_most_says_the_same():
     _, text = number(wide=120, pitch=None, load="190 kN")
     assert "no number of bolts carries the load" in text and "with no stress concentration at the holes counted" in text
     assert text.count(BOLTED) == 1 and "more bolts can then be needed" in _line(text, "Assumed here")
+
+
+# ------------------------------------------------------------------------------------------------------------------------ one plate with the concentration counted, and the other without
+
+IN, OUT = "the plate the load comes in through", "the plate the load leaves through"
+FORMULA, VALUE = "NASA CR-144899's formula", "the value stated"
+ONE_PLATE = [(f" The holes are 36 mm from the end of {IN}.", "; members.inner.edge_distance 36 mm", IN, OUT, FORMULA, 16),
+             (f" The holes are 36 mm from the end of {OUT}.", "; members.outer.edge_distance 36 mm", OUT, IN, FORMULA, 16),
+             (f" T{IN[1:]} has a stress concentration of 2.5 at the holes.", "; members.inner.concentration 2.5", IN, OUT, VALUE, 10)]
+
+
+def _names_each(text: str, said: str, counted_in: str, none_in: str, how: str) -> None:
+    assert "with no stress concentration at the holes counted" not in text
+    assert f"with the stress concentration at the holes counted in {counted_in} by {how}, and none counted in {none_in}" in said
+    assumed = _line(text, "Assumed here")
+    assert f"no stress concentration at the holes of {none_in}, as a ductile metal evens it out" in assumed
+    assert (f"counted in {counted_in} because the distance from its holes to its end is stated" in assumed) == (how == FORMULA)  # a value stated is its own reason
+
+
+@pytest.mark.parametrize("metal", [True, False])
+@pytest.mark.parametrize("words, entry, counted_in, none_in, how, bolts", ONE_PLATE)
+def test_a_number_names_the_plate_whose_concentration_is_counted(words, entry, counted_in, none_in, how, bolts, metal):
+    """The bolts come from the concentration in one plate: that none is counted is not said of the joint."""
+    direct, text = number(words, entry, metal)
+    assert direct.rows["s2.count"].value == bolts
+    _names_each(text, _line(text, "Least whole number"), counted_in, none_in, how)
+
+
+@pytest.mark.parametrize("metal", [True, False])
+@pytest.mark.parametrize("words, entry, counted_in, none_in, how, bolts", ONE_PLATE)
+def test_the_joints_own_load_names_that_plate_too(words, entry, counted_in, none_in, how, bolts, metal):
+    message, stated = _joint(5, 12, 12.5, 50, 20, 240, 900, 600)
+    stated = stated if metal else stated.replace("members.all.material metal; ", "")
+    whole = solved(message.replace("one row of bolts", f"one row of {bolts} bolts") + words + f" {ASK}?", "bolted_joint", f"{stated}; rows.all.bolts {bolts}{entry}")
+    text = whole.reply([{"quote": ASK, "rows": ["s1.first_total"]}]).text
+    _names_each(text, _line(text, "Load at which the joint first fails"), counted_in, none_in, how)
