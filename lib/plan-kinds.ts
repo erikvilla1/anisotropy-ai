@@ -4,6 +4,7 @@
  * the bond); the page follows a wing's check, starts and follows a repair's plies' run (amendment 8), gives each answer, and reports them. Each step's state is read from the plan the approval
  * answered, the check as last read and the answers given. Pure, so `tests/plan-kinds.test.ts` holds it.
  */
+import type { KeptValue } from "./old-values";
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
@@ -105,6 +106,8 @@ export type KindFlow = {
   runs: PlanRun[];
   check: WingFeCheck | null;
   left: string | null;
+  /** the strengths of an earlier material that the joint or the repair it left still holds (`keptAfter`) */
+  kept?: KeptValue[];
   answers: Record<number, PlanAnswer>;
   reported: Record<number, StepState>;
   /** a part's solve the page started for the plan, as last read, or the words of one it could not start (ADR-0172) */
