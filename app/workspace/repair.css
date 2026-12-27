@@ -92,3 +92,9 @@
   .repair-report .studio-table tr[data-peak="true"] > * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .repair-report .wing-swatch { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* a value's low and high (ADR-0141 amendment 14), under its own row */
+.studio-field > :is(.repair-range, .repair-range-open) { grid-column: 1 / -1; }
+.repair-range { display: grid; gap: 2px; }
+.repair-range label { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 12px; color: var(--muted); font-size: 12px; }
+.repair-range-open { justify-self: end; color: var(--muted); font-size: 11.5px; }
