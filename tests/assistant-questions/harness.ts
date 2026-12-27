@@ -797,6 +797,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
   let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk | ScarfAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
+  const before: string[] = []; // what the engineer said to the wing before this message (wing-chat.tsx, ADR-0099 amendment 22)
   let worked: WingSaid | null = null; // the wing's last answer with a working, which "show me the working" shows again (wing-chat.tsx, ADR-0160)
   for (const text of [...(question.after ?? []), question.ask]) {
     if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
@@ -871,7 +872,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       const routed = routeWingAsk(text, modelReads);
       const shown = WING_ANSWERS[question.page];
       // one change to try (ADR-0165): as suggestFor in wing-chat.tsx, the card of the API's answer for the wing on the page
-      const answer: WingSaid = routed.route === "wing-suggest" ? wingSuggested(question.page) : workingAgain(routed, worked) ?? wingAnswer(routed, shown.report, shown.wing);
+      const answer: WingSaid = routed.route === "wing-suggest" ? wingSuggested(question.page) : workingAgain(routed, worked, before) ?? wingAnswer(routed, shown.report, shown.wing, before);
+      before.push(text);
       if (answer.working) worked = answer;
       last = { route: routed.route, said: answer, routed };
       continue;
