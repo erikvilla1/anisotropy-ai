@@ -123,3 +123,29 @@ test("a factor of safety stated is counted in the answer, on the figures and in 
   await expect(page.getByTestId("scarf-compare")).toContainText("12 to 1 carries the most in tension: 630");
   await expect(page.getByTestId("scarf-compare")).toContainText("The factor is not kept at your load with 8 to 1 and 10 to 1.");
 });
+
+test("a number the answer left out stays first on every later answer, over a factor stated next and a reload, until the engineer leaves it out", async ({ page }) => {
+  const server = new Conversations(), leads = "Without part of what you wrote", quote = "The laminate's strength is factored by 0.8";
+  const sent = await play(page, ["left-out", "left-out-factor"], true, server);
+  await open(page);
+  await say(page, fixture("left-out").proposed.ask);
+  await expect(page.getByTestId("scarf-card-lead")).toHaveText(new RegExp(`^${leads}`));
+  await expect(cards(page)).toContainText(quote);
+  await expect(page.getByTestId("scarf-leave-out")).toBeVisible();
+  await say(page, fixture("left-out-factor").proposed.ask);
+  await expect(cards(page)).toHaveCount(2);
+  const now = cards(page).last();
+  await expect(now.getByTestId("scarf-card-lead")).toHaveText(new RegExp(`^${leads}.*1,000\\sN/mm`));
+  await expect(now).toContainText(quote);
+  await expect.poll(() => [...server.rows.values()].some((r) => JSON.stringify(r).includes(quote))).toBe(true);
+  await page.waitForTimeout(900); // the conversation is kept a moment after the answer
+  await page.reload();
+  await ready(page);
+  await expect(now.getByTestId("scarf-card-lead")).toHaveText(new RegExp(`^${leads}`));
+  await expect(now).toContainText(quote);
+  await page.getByTestId("scarf-leave-out").click();
+  await expect(page.getByText(/^Left out, as you said:/)).toBeVisible();
+  await expect(cards(page).last().getByTestId("scarf-card-lead")).not.toHaveText(new RegExp(leads));
+  await expect(page.getByTestId("scarf-leave-out")).toHaveCount(0);
+  expect(sent.plans).toHaveLength(2);
+});

@@ -353,6 +353,28 @@ def test_a_scarf_is_planned_approved_and_worked(joints_api, monkeypatch, name, r
 
 
 @needs_test_database
+def test_a_lowered_strength_left_out_is_said_with_the_value_it_needs_on_the_first_answer_and_a_factor_stated_next_is_counted_over_the_same_strength(joints_api, monkeypatch):  # noqa: F811
+    """The page's browser test plays these two: the number the first plan leaves out has to stay named beside the second answer, which is worked with 500 MPa where the message has 400."""
+    lowered, load = "The laminate's strength is factored by 0.8 for hot and wet.", "What is the largest load it can carry?"
+    alike = ALIKE.replace("10 to 1", "20 to 1")
+    first, second = f"{alike} {lowered} {load}", f"Now with a factor of safety of 1.5. {load}"
+    asks = step("answer", load, question=load, asks="strength")
+    describe = step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 20 to 1", [said(v["path"], "20") if v["path"] == "scarf.slope" else v for v in ALIKE_VALUES], True)
+    client, table, loads = joints_api.client, {}, []
+    for name, raw, ask in (("left-out", plan(describe, asks), first), ("left-out-factor", plan(step("describe", "with a factor of safety of 1.5", [said("safety.factor", "1.5")], False), asks), second)):
+        scripted(monkeypatch, raw)
+        body = a_plan(client, ask, table)
+        done = client.post(f"{SCARF_PLANS}/{body['id']}/approve", json={"scarf": table, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        approved = done.json()
+        contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
+        assert [(part["reason"], part.get("needs")) for part in body["unread"]] == ([("not_used", {"laminate.tension_strength": [400]})] if name == "left-out" else [])
+        table = approved["scarf"]
+        loads.append((approved["report"]["strength"]["load"], approved["report"]["strength"].get("allows")))
+    assert loads[0][0] == pytest.approx(1500) and loads[1] == (pytest.approx(1500), pytest.approx(1000)), "the factor alone: with the lowered strength 1200 and 800"
+
+
+@needs_test_database
 def test_a_scarf_changed_since_its_plan_is_409(joints_api, monkeypatch):  # noqa: F811
     scripted(monkeypatch, SLOPE_PLAN)
     client = joints_api.client
