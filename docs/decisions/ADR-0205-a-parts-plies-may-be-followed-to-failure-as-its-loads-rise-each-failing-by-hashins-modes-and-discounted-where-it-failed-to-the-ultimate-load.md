@@ -1,6 +1,6 @@
 # ADR-0205: A part's plies may be followed to failure as its loads rise, each failing by Hashin's modes and discounted where it failed, to the ultimate load
 
-- Status: Proposed; slice F7a of the FEA agent (damage). A new kind of solve: it merges on the founder's word. How a fibre crack starts, and how a pull by a moving support ends, since amendment 2; a setup that pulls a part by a support that moves, answered in moves and forces, since amendment 3; a pull's largest force read on three meshes, since amendment 4; a pull's own default element size, since amendment 6.; a mode reached with no opening of its own fails at once, since amendment 7; a part that bends away, held by plies still whole, is no longer said to be in two, since amendment 8; no breaking load by fracture energies on a part cut at a symmetry plane, since amendment 9; such a part joined to its mirror image and followed whole, since amendment 10
+- Status: Proposed; slice F7a of the FEA agent (damage). A new kind of solve: it merges on the founder's word. How a fibre crack starts, and how a pull by a moving support ends, since amendment 2; a setup that pulls a part by a support that moves, answered in moves and forces, since amendment 3; a pull's largest force read on three meshes, since amendment 4; a pull's own default element size, since amendment 6.; a mode reached with no opening of its own fails at once, since amendment 7; a part that bends away, held by plies still whole, is no longer said to be in two, since amendment 8; no breaking load by fracture energies on a part cut at a symmetry plane, since amendment 9; such a part joined to its mirror image and followed whole, proposed in amendment 10
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 (the FEA agent must do what an analyst does in Abaqus or Ansys; order F4, F8, F3, F6, F5, F7) | Drafted by: Claude Code
 - Related: ADR-0182 (our shell), ADR-0202 (frequencies and buckling, the other analysis kinds), ADR-0203 (a ply's shear may yield), ADR-0204 (bonded walls), ADR-0186 (standing), ADR-0189 (mesh study)
@@ -268,7 +268,7 @@ A cut that the break crosses reads right, and is declined too for now: which way
 
 ## Amendment 10, 2026-12-27 (a part cut at a symmetry plane is joined to its mirror image and followed whole)
 
-- Status: Accepted by the founder, 2026-12-27; lifts amendment 9's refusal.
+- Status: Proposed. Amendment 9's refusal stands until this is accepted: one of the checks set for it before it was built is not met (see Evidence).
 
 Decided by: Founder, 2026-12-27 ("Fix it, refuse the case until then"); how, by Claude Code | Drafted by: Claude Code
 
@@ -289,7 +289,16 @@ The most elements a solve takes counts the whole's: half as many for each plane 
 
 **Evidence.** `fea/tests/test_facet_joined.py`: a sheet with a hole cut along the break, along the pull and both ways breaks within 1 % of the same mesh made whole apart from this code, where the cut part alone reads more than 2 % high; forces, couples, a pressure, ties, an adhesive and edges held in their own axes move the joined part as they move the cut one; the refusals. `fea/tests/test_part_progressive.py` and `fea/tests/test_imported_pull.py`: a strip cut along the pull, from a setup and from a file.
 
-EVIDENCE_LATER
+Measured on made-up plates 60 by 40 mm with a 10 mm hole, 0.6 to 0.8 mm elements, from STEP files:
+
+| Plate | Element | Cut twice | Cut once, along the pull | Whole |
+| --- | --- | --- | --- | --- |
+| One ply, alike both ways | 0.8 mm | 474.6 MPa | not run | 492.7 MPa |
+| The same | 0.7 mm | 465.8 MPa | 483.4 MPa | 495.6 MPa |
+| The same | 0.6 mm | 464.9 MPa | not run | 491.6 MPa |
+| IM7/8552 [0/45/-45/90]s | 0.8 mm | 521.0 MPa | 537.0 MPa | 565.3 MPa |
+
+The check asked for a cut plate within 3 % of the whole one on a mesh of its own. The cut plates read 2.5 to 7.8 % lower, so it is not met. On one mesh the two are the same number, so the difference is the meshes': a cut lays a straight line of element edges where the break runs, and the whole plate's mesh has none. An independent calculation of the one-ply plate gives 435 MPa, so the cut plate reads 7 to 9 % high there and the whole one 13 to 14 %. That is the crack band's own error on a free mesh, with or without a cut, and is open.
 
 **Consequences.** Such a part takes two, four or eight times the elements while its plies are followed, about what modelling the whole part costs. The static answer beside it is still of the part as drawn.
 
