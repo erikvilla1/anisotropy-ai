@@ -1,1 +1,2 @@
 Fixed: "does it hold if I pull it harder?", "with a notch", "at 30 degrees to the fibres" or "if the load is off centre" beside a coupon or a plate no longer gets a yes from the result shown; the answer says the result is for another case (ADR-0099 amendment 20).
+Fixed: the same for "when I pull it harder" and "with the load at 45 degrees", and "does it hold with a force of 12 kN?" is answered again (ADR-0099 amendment 20).

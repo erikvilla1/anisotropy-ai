@@ -18,3 +18,14 @@ test("the coupon pulled as it was solved, or to a level that is read, keeps its 
     ["If I pull it at 10 kN does it hold?", /^Yes, the coupon holds in tension at 10 kN/], ["Does it hold if it is loaded to 20 kN?", /^No, it fails in tension at 20 kN/], ["Does it hold if the load goes up to 2 times the load?", /^No, it fails in tension at 2 × the load/]] as [string, RegExp][]) assert.match(ask(words, "results"), heading, words);
   assert.match(ask("Does it hold if I pull it to 1.5 times the load?", "plate-results"), /^Yes, the plate holds at 1\.5 × the load/);
 });
+
+test("the way a part is pulled names another case whatever word stands before it, and behind a force", () => {
+  for (const words of ["Does it hold when I pull it harder?", "Does it hold once it is pulled harder?", "Does it hold pulled harder?", "Does it hold when it is pulled widthwise?", "Does it hold when loaded at 45 degrees?", "Does it hold with the load at 45 degrees?", "Does it hold with the load applied widthwise?", "When it is pulled with a notch, does it hold?", "Does it hold when pulled and twisted?",
+    "Does it hold when I pull it to 0.5 times the load at an angle?", "Does it hold with a force of 12 kN sideways?", "Does it hold with 12 kN on one corner?", "Does it hold if a force of 12 kN is applied off centre?", "Does it hold 12 kN for a year?"]) assert.match(ask(words, "results"), /^This result is for /, words);
+});
+
+test("a load that is read takes its own words with it", () => {
+  for (const words of ["Does it hold with a force of 12 kN?", "Does it hold with a load of 12 kN?", "Does it hold if a force of 12 kN is applied?", "Does it hold if 12 kN is applied?", "Does it hold if I put 12 kN on it?", "Does it hold if I pull it with a force of 12 kN?", "Does it hold if I pull it with 12 kN of force?", "Does it hold if I pull it in tension to 12 kN?",
+    "Does it hold if I pull it lengthwise with 12 kN?", "Does it hold when it is pulled with a force of 12 kN?", "With a force of about 12 kN does it hold?"]) assert.match(ask(words, "results"), /^Yes, the coupon holds in tension at 12 kN/, words);
+  for (const words of ["Does it hold when it is pulled?", "Does it hold with the load applied?", "Does it hold with the load as it is?", "Is it strong enough when it is loaded as shown?"]) assert.match(ask(words, "results"), /holds in tension at 1 mm/, words);
+});
