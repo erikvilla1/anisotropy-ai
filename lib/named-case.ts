@@ -160,7 +160,8 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
         if (own.some((l) => l.dimension === q.dimension && same(l.base, q.base))) continue;
         put(q.words, null, q.dimension === "force" ? `pull it with ${q.words}` : null);
       }
-      if (!same(times, 1)) put(`${Number(times.toPrecision(4))} × the load`, null, null);
+      if (level.unread !== null) put(level.words!, null, null);
+      else if (!same(times, 1)) put(`${Number(times.toPrecision(4))} × the load`, null, null);
     }
   }
 

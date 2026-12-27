@@ -1,1 +1,0 @@
-Fixed: on the bonded joint's page, a question of the peel, the bending or the moment that names another joint, such as another overlap, bondline, material or load, is no longer answered with the values of the joint shown (ADR-0184 amendment 56).
