@@ -263,7 +263,7 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
 
   const clauses = message.split(CLAUSES).map((part) => part.trim().replace(/^(?:please|also|and)\s+/, "")).filter(Boolean).flatMap((clause) => parts(clause, options, here));
   // "clamp the left edge, leaving 80 mm free at the top", "bolt it down every 50 mm": a part is held, and which is not this reader's to say (VR-558)
-  if (clauses.some((clause) => /^leaving\b.*\d/.test(clause) || /\b(?:every|each)\s+\d/.test(clause))) return null;
+  if (clauses.some((clause) => /^leaving\b.*\d/.test(clause) || /\bevery\s+\d/.test(clause))) return null;
   for (const clause of clauses) {
     const { regions, missing } = regionsIn(clause, options, here);
     if (missing && !regions.length) { notes.push(`This plate has no ${missing}.`); continue; }
