@@ -1133,6 +1133,13 @@ class UnreadPart(Contract):
 
     quote: str
     reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor"]
+    needs: dict[str, list[float]] | None = None  # what the scarf's values have to be for the number to be used (ADR-0243 amendment 6)
+
+    @model_serializer(mode="wrap")
+    def _only_what_is_told(self, handler: Any) -> dict[str, Any]:
+        """No `needs` where none is told, so every other plan's words stay as they were."""
+        told = handler(self)
+        return told if self.needs is not None else {key: value for key, value in told.items() if key != "needs"}
 
 
 class ProposalResponse(Contract):

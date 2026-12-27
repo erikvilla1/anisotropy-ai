@@ -162,10 +162,12 @@ def factor_unmet(sentence: str, counted: Sequence[float], held: float | None, lo
     return None
 
 
-def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]], unused: Callable[[Iterable[int]], list[tuple[Written, str]]] | None = None) -> list[dict[str, str]]:
+def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]], unused: Callable[[Iterable[int]], list[tuple[Written, str]]] | None = None,
+                  needs: Callable[[list[tuple[Written, str]]], list[dict[str, list[float]] | None]] | None = None) -> list[dict[str, Any]]:
     """The factors of safety the sentence speaks of that the plan does not count, in its own words with the server's reason: one it gives a number for, one the load
     is said to have already, and one with no number ("with the usual safety factor"). One that is asked for ("what is the margin?") is no such. Beside them stands
-    every other number no value of the plan uses (`unused`, `scarf_unused.py`), given where the numbers read here stand."""
+    every other number no value of the plan uses (`unused`, `scarf_unused.py`), given where the numbers read here stand, with what
+    the scarf's values have to be for it to be used (`needs`), where that can be told."""
     left = _unmet(sentence, counted, loads)
     called = [w for w, _ in _called(sentence)]
     factored = any(n > 1 for n in counted)
@@ -183,7 +185,14 @@ def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[
         left.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), False))
     others = unused({w.start for w in called}) if unused else []
     left = [one for one in left if not any(w.start <= one[0].start < w.stop or _part(sentence, w) == _part(sentence, one[0]) and one[0].value == 0 for w, reason in others if reason == NO_FACTOR)]
-    return said_left(sentence, sorted([*((w, NO_FACTOR) for w, _ in left), *others], key=lambda one: one[0].start), [])
+    out: list[dict[str, Any]] = [*said_left(sentence, sorted([*((w, NO_FACTOR) for w, _ in left), *others], key=lambda one: one[0].start), [])]
+    if needs and others:
+        told = [(said_left(sentence, [one], [])[0], need) for one, need in zip(others, needs(others), strict=True)]
+        for part in out:  # the words shown may hold two numbers: what each needs, or nothing where one's cannot be told
+            own = [need for said, need in told if said == part]
+            if own and all(need is not None for need in own):
+                part["needs"] = {path: do for need in own for path, do in need.items()}
+    return out
 
 
 __all__ = ["SLOPE_ONE", "SLOPE_TO", "factor_stated", "factor_unmet", "factor_unsaid", "only_a_factor"]

@@ -136,3 +136,64 @@ def test_nothing_is_named_of_a_message_whose_every_value_is_used(start, asks, va
     checked = sp.check_scarf_plan(plan(step("describe", ask[:40], values, True), step("answer", question, question=question, asks=asks)), ask, {})
     assert checked.ok, checked.reasons
     assert not checked.unread
+
+
+def needs(checked) -> list:
+    return [part.get("needs") for part in checked.unread]
+
+
+@pytest.mark.parametrize("words, working", LOWERED)
+def test_what_is_left_out_comes_with_what_the_strength_has_to_be_for_it_to_be_used(words, working):
+    (need,) = needs(planned(words))
+    assert list(need) == ["laminate.tension_strength"] and any(n == pytest.approx(400) for n in need["laminate.tension_strength"]) and 500 not in need["laminate.tension_strength"]
+
+
+def test_two_numbers_left_out_need_each_its_own_strength_or_both_on_one():
+    assert needs(planned("The laminate's strength is factored by 0.8, and the adhesive's strength is factored by 0.9.")) == [{"laminate.tension_strength": [400]}, {"adhesive.shear_strength": [31.5]}]
+    assert needs(planned("The laminate's strength is factored by 0.9 for moisture and by 0.8 for heat.")) == [{"laminate.tension_strength": [360]}] * 2
+    assert needs(planned("All strengths are factored by 0.8.")) == [{"laminate.tension_strength": [400], "adhesive.shear_strength": [28]}]
+
+
+def test_nothing_is_needed_where_the_words_or_the_values_leave_more_than_one_reading():
+    assert needs(planned("The strength is factored by 0.8.")) == [None]  # the laminate's or the adhesive's
+    assert needs(planned("Factored by 0.8.")) == [None]
+    assert needs(planned("The laminate's strength is divided by 1.25.", {LAMINATE: "= 500 MPa * 1.25"})) == [None]  # worked the wrong way round: 625 is no base
+    assert needs(planned("The tensile and compressive strengths are factored by 0.8.")) == [None]  # one of them is not stated
+
+
+def test_a_plys_strengths_need_all_or_the_one_that_is_named():
+    scarf = f"A [45/0/-45/90]2s skin is repaired with a flush scarf of 25 to 1, the same plies put back. {PLY_SAID}"
+    values = [said("laminate.layup", "[45/0/-45/90]2s"), said("scarf.slope", "25"), *PLY]
+    def keys(words): return {path.partition(".")[2]: do for path, do in needs(planned(words, scarf=scarf, values=values))[0].items()}  # noqa: E704
+    assert keys("The ply's strengths are factored by 0.9.") == {"F1t": [2070], "F1c": [1260], "F2t": [55.8], "F2c": [216], "F6": [79.2]}
+    assert keys("The ply's shear strength is factored by 0.9.") == {"F6": [79.2]}
+    assert keys("The tensile strength across the fibres is factored by 0.9.") == {"F2t": [55.8]}
+
+
+@pytest.mark.parametrize("words, need", [("The adhesive's strength is 28 MPa when hot.", {"adhesive.shear_strength": [28]}), ("It has to take 700 N/mm.", {"applied.load": [700]}), ("The plastic strain is 0.3 hot.", {"adhesive.plastic_strain": [0.3]}),
+                                         ("The slope is 1 in 30 elsewhere.", {"scarf.slope": [30]}), ("We want 1.5 on it.", {"safety.factor": [1.5]}), ("The laminate is 200 mm wide.", None)])
+def test_a_value_left_out_needs_itself(words, need):
+    checked = planned(words)
+    assert needs(checked) == [need] and [part["reason"] for part in checked.unread] == ["not_used"]
+
+
+def test_a_lowered_strength_in_american_units_needs_it_in_the_scarfs_own():
+    values = [said("both.thickness", "0.12", "in"), said("both.modulus", "9", "Msi"), said(LAMINATE, "70", "ksi"), said("scarf.slope", "20"), said("adhesive.thickness", "0.006", "in"), said("adhesive.shear_modulus", "110", "ksi"),
+              said(ADHESIVE, "5", "ksi"), said("adhesive.plastic_strain", "0.4")]
+    scarf = "A 0.12 in plate of 9 Msi and 70 ksi is repaired with a flush scarf of 20 to 1, the same plate put back. The adhesive is 0.006 in thick, 110 ksi in shear modulus, 5 ksi in shear strength, with a plastic strain of 0.4."
+    checked = planned("The laminate's strength is factored by 0.8.", scarf=scarf, values=values)
+    assert sp.worked({}, checked.steps)["table"]["units"] == "US" and needs(checked) == [{"laminate.tension_strength": [56]}]
+
+
+@pytest.mark.parametrize("words, need", [("And with the adhesive 20 % weaker?", 28), ("And with the adhesive's strength reduced by 20 %?", 28)])
+def test_a_change_of_the_scarf_that_stands_left_out_of_the_plan_needs_its_value(words, need):
+    held = sp.worked({}, planned("").steps)["table"]
+    checked = sp.check_scarf_plan(plan(step("answer", ASK, question=ASK, asks="strength")), f"{words} {ASK}", held)
+    assert checked.ok, checked.reasons
+    assert any(n == pytest.approx(need) for n in needs(checked)[0]["adhesive.shear_strength"])
+
+
+def test_a_number_the_scarf_has_already_needs_nothing():
+    held = sp.worked({}, planned("").steps)["table"]
+    checked = sp.check_scarf_plan(plan(step("answer", ASK, question=ASK, asks="strength")), f"It is 3 mm. {ASK}", held)
+    assert checked.ok and all(need == {} for need in needs(checked))

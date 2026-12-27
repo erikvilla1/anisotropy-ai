@@ -8,7 +8,10 @@ by 20 %" that the plan states as it stood reads high, and no list of such words 
 - A bare number, a strain or a slope of a list, is used by one value and no more.
 - A slope, a count of plies or an angle is used where a value, a layup or the scarf as it stood has it.
 
-It adds no value to a plan and changes none."""
+It adds no value to a plan and changes none.
+
+What is left out stays said on every later answer until it is used, so each comes with what the scarf's own values have to be for that (`needs`), where the words
+and the values leave one reading of it. Where they do not, only the scarf stated anew or the engineer's word that it is left out ends it."""
 
 from __future__ import annotations
 
@@ -18,7 +21,11 @@ from itertools import combinations, product
 from math import prod
 from typing import Any
 
-from .bolted_words import _LIST_ON, _PARTS, HELD_ALREADY, NO_FACTOR, NOT_USED, Written, _held_numbers, _measured, _numbers_said
+from anisotropy_engine.scarf import patch_row
+from anisotropy_engine.scarf_description import scarf_kind, scarf_path
+from anisotropy_engine.units import UNIT_SYSTEMS
+
+from .bolted_words import _LIST_ON, _NAMED, _PARTS, HELD_ALREADY, NO_FACTOR, NOT_USED, Written, _held_numbers, _measured, _numbers_said
 from .scarf_factor import _CALLS_IT, _OTHER, _scarf_blind
 from .worked_values import layup_angles
 
@@ -28,11 +35,17 @@ _KINDS = {"strength": re.compile(r"\b(?:strengths?|allowables?|F[126][tc]?)\b", 
           "strain": re.compile(r"\bstrains?\b", re.I), "nu": re.compile(r"\b(?:poisson\S*|nu\w*|v12)\b|ν", re.I), "expansion": re.compile(r"\bexpansions?\b", re.I), "load": re.compile(r"\b(?:loads?|forces?|stress(?:es)?|pull|push)\b", re.I),
           "slope": re.compile(r"\b(?:slopes?|tapers?|scarfs?)\b", re.I), "length": re.compile(r"\b(?:lengths?|long)\b", re.I)}
 _ONE_WAY = re.compile(r"\b(?:fib(?:re|er)s?|matrix|transverse|longitudinal|along|across|shear|tens(?:ion|ile)|compress\w*|F[126][tc]?|E[12]|G12)\b", re.I)  # one of a side's strengths, not all of them
+# the words that name one of a side's strengths or moduli, with the ones they name: a direction, an axis, or the value itself
+_WAYS = [[(re.compile(r"\btens(?:ion|ile)\b", re.I), {"tension_strength", "F1t", "F2t"}), (re.compile(r"\bcompress\w*", re.I), {"compression_strength", "F1c", "F2c"}), (re.compile(r"\bshear\b", re.I), {"shear_strength", "shear_modulus", "F6", "G12"})],
+         [(re.compile(r"\b(?:(?<!across )(?<!across the )fib(?:re|er)s?|longitudinal|along)\b", re.I), {"F1t", "F1c", "E1"}), (re.compile(r"\b(?:matrix|transverse|across)\b", re.I), {"F2t", "F2c", "E2"})],
+         [(re.compile(rf"\b{key}\b"), {key}) for key in ("F1t", "F1c", "F2t", "F2c", "F6", "E1", "E2", "G12")]]
+_OF_KIND = {"strength": re.compile(r"\b(?:weak|strong)er\b", re.I), "modulus": re.compile(r"\b(?:soft|stiff)er\b", re.I), "thickness": re.compile(r"\bthi(?:nn|ck)er\b", re.I)}  # "the adhesive 20 % weaker"
 _ALL = re.compile(r"\b(?:strengths|allowables|moduli|stiffnesses|thicknesses|all|every|each|both)\b", re.I)
 _DOWN = re.compile(r"\b(?:reduc\w*|lower\w*|los(?:e|es|t|ing|s)|less|drop\w*|decreas\w*|degrad\w*|cut|minus|knock\w*|weak\w*|derat\w*|down|divided|below|off)\b", re.I)
 _UP = re.compile(r"\b(?:increas\w*|rais\w*|more|higher|plus|stiffer|stronger|thicker|above|extra|gain\w*)\b", re.I)
 _TO = re.compile(r"\b(?:to|at|only|keeps?|retains?|leaves?|leaving)\s+(?:(?:about|only|just|around)\s+)*$", re.I)
 _BY = re.compile(r"\bby\s+(?:(?:a|an|about|another|further|around)\s+)*$", re.I)
+_PUT = re.compile(r"\bby\b|\btimes\b|\bfactor(?:s|ed)?\b|\bof\s+(?:the|its|that)\b", re.I)  # a number put on a value, and not the value
 # a number that counts what the message speaks of, "two plates", "3 slopes", and is no value
 _COUNTS = re.compile(r"^[\s-]*(?:[\d.]+\s*in\s+|(?!(?:for|on|of|to|in|at|and|or|by|times|x)\b)[\w.]+\s+){0,3}(?:plates?|sides?|halves|laminates?|skins?|panels?|slopes?|repairs?|parts?|lengths?|joints?|scarfs?|cases?|ways?|steps?|materials?|values?|sided|answers?|questions?|options?|films?|adhesives?|patch(?:es)?)\b", re.I)
 
@@ -149,6 +162,11 @@ def _whole(read: _Read, place: Written, paths: set[str]) -> bool:
     return all(entry["path"] in paths for entry in read.values if entry["is"] and _kind(entry["path"]) in kinds and read.of_side(entry["path"], sides))
 
 
+def _named_factor(read: _Read, place: Written) -> bool:
+    """Whether a number is in a part of the message that names a factor of safety, and can be one."""
+    return bool(not read.subject(place)[1] - {"load"} and _NAMED.search(read.words(place)[2]) and (place.quantity == "share" or 1 < place.bare <= 20))
+
+
 def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any], counted: Iterable[int] = ()) -> list[tuple[Written, str]]:
     """Every number of a message that no value of its plan uses, with the server's reason. `values`: as the plan states and compares them, with what each was
     worked from; `held`: the scarf as it stood; `counted`: where the numbers stand that are read as a factor on the load, which have an answer of their own."""
@@ -181,8 +199,8 @@ def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[s
                     bare.remove(p)
                     break
     into = _worked_into(read, bare, {p.start: _scales(p, *read.words(p)[:2]) for p in bare})
-    # one put on a strength or a size has a reason of its own: a factor of safety stated later does not settle it
-    out += [(p, NOT_USED if read.subject(p)[1] - {"load"} else NO_FACTOR if p.quantity == "share" or p.bare <= 20 else NOT_USED) for p in bare if not _whole(read, p, into[p.start])]
+    # a factor of safety stated later settles only what the words call one: "factored by 0.8" with nothing named is none
+    out += [(p, NO_FACTOR if _named_factor(read, p) else NOT_USED) for p in bare if not _whole(read, p, into[p.start])]
     worked = {path for paths in into.values() for path in paths}
     for p in read.places:
         if p.quantity in ("", "share") or any(q == p.quantity and _near(abs(n), p.value) for q, n in stated) or any(not e["is"][0] and _near(abs(float(e["value"])), p.bare) for e in read.values if e["is"]):
@@ -202,4 +220,95 @@ def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[s
     return sorted(out, key=lambda one: one[0].start)
 
 
-__all__ = ["numbers_unused"]
+def _at(table: dict[str, Any], path: str) -> float:
+    """A value of the scarf by its path: the patch's own, or the laminate's where it has none of its own."""
+    side, _, key = path.partition(".")
+    rows = [table.get(side), table.get("laminate")] if side == "patch" else [table.get(side)]
+    return abs(float(next((row[key] for row in rows if isinstance(row, dict) and row.get(key) is not None), 0)))
+
+
+def _keys(read: _Read, place: Written, table: dict[str, Any]) -> list[str]:
+    """The values of the scarf a number is said of, each by its path; none where the words can mean one or another."""
+    sides, kinds, said = read.subject(place)
+    kinds = kinds or {kind for kind, words in _OF_KIND.items() if words.search(read.words(place)[2])}
+    rows = {**table, "patch": patch_row(table)}
+    own_patch = bool(set(rows["patch"]) - {"name", "thickness"}) and not (table.get("patch") or {}).get("as_laminate")
+    found = [f"{side}.{key}" for side, row in rows.items() if isinstance(row, dict) for key, value in row.items()
+             if isinstance(value, (int, float)) and not isinstance(value, bool) and scarf_path(f"{side}.{key}") and _kind(f"{side}.{key}") in kinds]
+    if "patch" not in sides and not own_patch:  # the laminate's own put back: what is said of one is said of the other
+        found = [path for path in found if not path.startswith("patch.") or path.partition(".")[2] in (table.get("patch") or {})]
+    elif not own_patch and {"patch", "laminate"} & sides:
+        found += [path.replace("laminate.", "patch.") for path in found if path.startswith("laminate.") and path.replace("laminate.", "patch.") not in found]
+    whole = _ALL.search(said)
+    if sides:
+        own = [path for path in found if path.partition(".")[0] in sides]
+        others = [path for path in found if path.partition(".")[0] not in _SIDES]  # the scarf's slope, the load: no side's
+        found = own or (others if len(others) == 1 else [])
+    if kinds & {"strength", "modulus"}:
+        for ways in _WAYS:
+            named = [keys for words, keys in ways if words.search(said)]
+            if named:
+                found = [path for path in found if any(path.partition(".")[2] in keys for keys in named)]
+        if any(words.search(said) and not any(path.partition(".")[2] in keys for path in found) for ways in _WAYS for words, keys in ways):
+            return []  # it names one that is not among them: "0.8 of the fibre strength and of the shear strength"
+    return found if sides or whole or len(found) == 1 else []
+
+
+def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any], table: dict[str, Any], left: list[tuple[Written, str]]) -> list[dict[str, list[float]] | None]:
+    """For each number left out (`numbers_unused`), what the values of the scarf, by path and in its own units, have to be for it to be used, each a list of
+    what would do; none where that cannot be told. `table`: the scarf after the plan. An empty one is met already: a number the scarf has."""
+    read, system = _Read(sentence, values, held), UNIT_SYSTEMS.get(table.get("units"), UNIT_SYSTEMS["mm-MPa"])
+    worked = [entry["path"] for entry in read.values if entry["from"]]
+    out: list[dict[str, list[float]] | None] = []
+    put: dict[str, list[tuple[int, set[float]]]] = {}  # the numbers put on one value: it is used with all of them in it
+    for n, (p, reason) in enumerate(left):
+        out.append(None)
+        if reason == NO_FACTOR or not p.value:
+            continue
+        kinds, slope = read.subject(p)[1], _OTHER.search(sentence[p.start:p.stop])
+        paths = _keys(read, p, table)
+        if p.quantity not in ("", "share"):
+            if not kinds:
+                if p.quantity == "line":
+                    paths = ["applied.load"]
+                elif reason == HELD_ALREADY and any(q == p.quantity and _near(abs(v), p.value) for q, v in _held_numbers({name: _written(name, row, system) for name, row in table.items()})):
+                    out[n] = {}
+                    continue
+            elif kinds == {"load"} and p.quantity in ("line", "stress"):
+                paths = ["applied.load" if p.quantity == "line" else "applied.stress"]
+            units = {path: _measured(str(system[kind][1]), 1.0) if (kind := scarf_kind(path)) in system else ("", 1.0) for path in paths}
+            if paths and all(quantity == p.quantity for quantity, _ in units.values()):
+                out[n] = {path: [p.value / size] for path, (_, size) in units.items()}
+            continue
+        if any(read.of_side(path, {key.partition(".")[0]}) and path.partition(".")[2] == key.partition(".")[2] for path in worked for key in paths):
+            continue  # what it was worked from is not in the scarf any more
+        before, after, part = read.words(p)
+        # a value with no unit is the number itself, "a plastic strain of 0.3", unless it is put on what the scarf has, "a strain lower by 0.3"
+        itself = paths and kinds and kinds <= {"slope", "strain", "nu"} and not any(words.search(part) for words in (_BY, _DOWN, _UP, _PUT))
+        if slope and kinds != {"slope"}:
+            continue
+        if slope or itself:
+            n_is = p.bare / 100 if p.quantity == "share" else 1 / p.bare if kinds == {"slope"} and p.bare < 1 else p.bare
+            out[n] = {path: [n_is] for path in paths} or None
+        elif paths:
+            out[n] = {}
+            for path in paths:
+                put.setdefault(path, []).append((n, _scales(p, before, after)))
+        elif p.quantity == "" and 1 < p.bare <= 20 and kinds <= {"load"}:
+            out[n] = {"safety.factor": [p.bare]}
+    for path, numbers in put.items():
+        do = sorted({float(f"{_at(table, path) * prod(by):.10g}") for by in product(*(scales for _, scales in numbers))} - {0.0})
+        for n, _ in numbers:
+            out[n][path] = do
+    return out
+
+
+def _written(name: str, row: Any, system: dict[str, Any]) -> Any:
+    """A row of the scarf with its units, so that a number of a message is found in it whatever unit that is in."""
+    if not isinstance(row, dict):
+        return row
+    kinds = {key: scarf_kind(f"{name}.{key}") if scarf_path(f"{name}.{key}") else None for key in row}
+    return {key: f"{value:.10g} {system[kinds[key]][1]}" if kinds[key] in system and isinstance(value, (int, float)) else value for key, value in row.items() if key != "name"}
+
+
+__all__ = ["numbers_unused", "unused_needs"]
