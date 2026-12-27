@@ -139,7 +139,7 @@ test("a value the bending can't be worked at has no load and says why, never the
 
 test("where only some of the values have a lap that bends, the first line says the bond is held flat and the bent load stands under it", () => {
   const warm = jointCompareView(BENT.warm);
-  assert.match(warm.lead, /600 N\/mm.*with the bond held flat$/);
+  assert.match(warm.lead, /600 N\/mm.*with the bond held flat and peel not checked$/);
   assert.match(warm.second!, /^With the bending of the overlap: at 0 degC it fails at 221\.9 N\/mm\.$/);
   assert.ok(warm.rest.some((line) => /^These are of the bond held flat, at every one alike/.test(line)));
 });
