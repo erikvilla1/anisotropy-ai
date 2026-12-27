@@ -176,6 +176,20 @@ def test_a_width_and_a_strength_the_plan_worked_are_kept_with_how_until_they_are
     assert "strengths" in bolted_report(Bolted(first | {"change_said": True})), "all as written, and a change spoken of"
 
 
+@pytest.mark.parametrize("strip", [{"value": 100, "worked": "50 mm + 50 mm = 100 mm"}, {"value": 100}])
+def test_the_strip_a_load_is_given_on_is_never_the_source_of_the_joints_width(strip):
+    """Solver review of PR 1053, fault D: nobody said how wide the joint is, and the answer said it was worked from the strip's 50 mm + 50 mm, also after the load of the strip was gone."""
+    first = joint({"pitch": 100}, 1)
+    table = describe_bolted(first, [{"path": "applied.force", "value": 8, "unit": "kN"}, {"path": "applied.width", "unit": "mm", **strip}, {"path": "applied.width_is", "value": "strip", "unit": None}])
+    whole = describe_bolted(table, [{"path": "applied.force", "value": 20, "unit": "kN"}])
+    closer = describe_bolted(table, [{"path": "layout.pitch", "value": 60, "unit": "mm"}])
+    for told, each in ((table, 100), (whole, 100), (closer, 60)):
+        report = bolted_report(Bolted(told))
+        assert "worked_from" not in told and report["settled"] == {"each": each} and report["wide"]["bolts"] == [1]
+    # a joint kept from before that still holds the strip's working says nothing of it either
+    assert bolted_report(Bolted(whole | {"worked_from": {"applied.width": "50 mm + 50 mm"}}))["settled"] == {"each": 100}
+
+
 def test_every_answer_holds_the_width_and_the_bolts_it_stands_on_whatever_became_of_the_joint():
     alone = size_bolted(joint({"pitch": 50, "side_distance": 40}, None, force=5000), "rows.all.bolts")
     assert alone["value"] == 1 and alone["wide"] == {"width": 80, "bolts": [1]}

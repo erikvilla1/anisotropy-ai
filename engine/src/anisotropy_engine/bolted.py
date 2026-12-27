@@ -591,7 +591,7 @@ def _came_from(table: dict, stated: dict[tuple, dict]) -> None:
     """How the strengths and the width stated here were worked (`worked` of an entry), kept with the joint until they are stated again."""
     told = dict(table.get("worked_from") or {})
     for (name, index, key), entry in sorted(stated.items(), key=lambda one: one[0][1] != "all"):
-        if key in STRENGTHS or (name, key) in (("layout", "width"), ("applied", "width")):
+        if key in STRENGTHS or (name, key) == ("layout", "width"):
             for path in [f"members.{side}.{key}" for side in (SIDES if index == "all" else (index,))] if name == "members" else [f"{name}.{key}"]:
                 told.pop(path, None)
                 if entry.get("worked"):
@@ -1003,9 +1003,10 @@ def _severity(report: dict) -> float:
 
 
 def _width_came(joint: Bolted, settled: dict) -> dict:
-    """`settled` with what else the width, or the bolts across it, hangs on where nobody stated it: the distance to the sides, how it was worked, or a lone bolt's spacing."""
-    told, length = joint.data.get("worked_from") or {}, joint.system["length"][0]
-    work = told.get("layout.width" if "width" in (joint.data.get("layout") or {}) else "applied.width")
+    """`settled` with what else the width, or the bolts across it, hangs on where nobody stated it: the distance to the sides, how it was worked, or a lone bolt's spacing.
+    Only the working of the joint's own width is said to be the width's: the strip a load is given on says nothing of how wide the joint is."""
+    length = joint.system["length"][0]
+    work = (joint.data.get("worked_from") or {}).get("layout.width")
     worked = {} if work is None or joint.width is None else {"worked": _tidy(joint.width / length), "from": work}
     if joint.settled.width is not None or joint.settled.bolts is not None:
         return settled | {"side": _tidy(joint.layout["side_distance"] / length)} | (worked if joint.settled.width is None else {})

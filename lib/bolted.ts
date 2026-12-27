@@ -33,7 +33,7 @@ export type BoltedReport = {
   one_line?: boolean;
   /** what nobody stated of the bolts across the width (amendment 14): `width` or `bolts` worked from the other three values, or `taken`, one spacing for each bolt, where nothing says how far the outer ones are from the sides */
   settled?: { width?: number; bolts?: number; taken?: number; /** the one it had before its bolts changed */ kept?: number; /** the distance to the sides `width` or `bolts` is worked from */ side?: number;
-    /** a width the plan worked, and `from` what */ worked?: number; from?: string; /** a lone bolt's own spacing, taken as its width */ each?: number };
+    /** the joint's own width where the plan worked it, and `from` what; never the strip a load is given on */ worked?: number; from?: string; /** a lone bolt's own spacing, taken as its width */ each?: number };
   /** the width the answer stands on with the bolts in each row across it, whoever gave them, or `each`, one spacing with the bolts on it, where no width is used */
   wide?: { width?: number; each?: number; bolts: number[] };
   /** every strength used, where one was worked (`from` says how) or the message speaks of a change of strength (`change_said`) */
@@ -214,8 +214,8 @@ function judged(report: BoltedReport): { margin: number; kept: boolean; held: st
   if (safety && safety.margin !== undefined) return { margin: safety.margin, kept: safety.kept === true, held: withFactor(safety.factor), factored: true };
   return { margin: Math.abs(alone) < NEARLY ? 0 : alone, kept: alone >= -NEARLY, held: NO_FACTOR_SAID, factored: false };
 }
-/** The width a yes stands on, with the bolts across it, whoever gave them (amendment 14). How it was worked is said where the joint still knows; where not, the engineer is asked to look:
- * a size, a layout or a later message may have written the joint anew. Never empty, so that no yes and no positive margin stands without its width: every one takes it from here. */
+/** The width a yes stands on, with the bolts across it, whoever gave them (amendment 14). The engineer is always asked to look at it: how it was worked, where the joint still knows,
+ * stands beside that and never in its place. Never empty, so that no yes and no positive margin stands without its width: every one takes it from here. */
 type Wide = Pick<BoltedReport, "settled" | "wide">;
 export const CHECK_WIDTH = "check that this is your width";
 function wideSaid(report: BoltedReport, { settled = {}, wide }: Wide = report): string {
@@ -224,9 +224,7 @@ function wideSaid(report: BoltedReport, { settled = {}, wide }: Wide = report): 
   const given = settled.kept ?? settled.taken ?? settled.width ?? settled.worked ?? wide?.width ?? (wide || !report.strip.whole ? undefined : report.strip.width ?? undefined);
   const each = given !== undefined ? undefined : wide?.each ?? settled.each ?? (wide ? undefined : report.strip.width ?? undefined);
   if (given === undefined && each === undefined) return `the plates are wide enough for ${bolts}, as no width is used`;
-  const known = [...(settled.side === undefined ? [] : [`${size(settled.side)} to each side`]), ...(settled.worked !== undefined && settled.from ? [`${settled.side === undefined ? "" : "the width is "}worked from ${settled.from}`] : [])];
-  // the distance to the sides gives the width or the number of bolts: where it gives the bolts, the width is still the engineer's to look at, unless it says how it was worked
-  const said = settled.kept !== undefined || settled.taken !== undefined || (settled.width === undefined && settled.worked === undefined) ? [...known, CHECK_WIDTH] : known;
+  const said = [...(settled.side === undefined ? [] : [`${size(settled.side)} to each side`]), ...(settled.worked !== undefined && settled.from ? [`${settled.side === undefined ? "" : "the width is "}worked from ${settled.from}`] : []), CHECK_WIDTH];
   return given === undefined ? `each ${size(each!)} of the width has ${bolts} (${said.join("; ")})` : `the joint is ${size(given)} wide with ${bolts} (${said.join("; ")})`;
 }
 const ifWide = (report: BoltedReport, wide?: Wide): string => ` if ${wideSaid(report, wide)}`;

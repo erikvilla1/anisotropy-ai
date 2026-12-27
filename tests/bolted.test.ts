@@ -470,13 +470,13 @@ test("a width nobody stated is never a sure yes, and every yes says what it stan
   assert.match(open.lead, /^What is checked carries .* if the joint is 120 mm wide with 2 bolts \(check that this is your width\), .*, but not everything is checked$/);
   assert.match(all(open), /It carries your load with no factor of safety applied only if the joint is 120 mm wide with 2 bolts \(check that this is your width\) and the bolts' shear strength is at least 100 MPa\./);
   assert.match(asked("Does it hold?", { settled: undefined, wide: { width: 100, bolts: [2, 2] } }).lead, / if the joint is 100 mm wide with 2 bolts in each row \(check that this is your width\), /); // stated, or written anew by a size or a layout: said all the same
-  // worked from the sides, by the plan, or a lone bolt's spacing: whatever the words were, the yes and the margin say it
+  // worked from the sides, by the plan, or a lone bolt's spacing: whatever the words were, the yes and the margin say it, and always ask for a look at it
   const check = "check that this is your width", from: [BoltedReport["settled"], BoltedReport["wide"], string][] = [
-    [{ width: 100, side: 30 }, { width: 100, bolts: [2] }, "the joint is 100 mm wide with 2 bolts (30 mm to each side)"],
-    [{ worked: 100, from: "40 mm + 60 mm" }, { width: 100, bolts: [2, 3] }, "the joint is 100 mm wide with 2 and 3 bolts in its rows (worked from 40 mm + 60 mm)"],
+    [{ width: 100, side: 30 }, { width: 100, bolts: [2] }, `the joint is 100 mm wide with 2 bolts (30 mm to each side; ${check})`],
+    [{ worked: 100, from: "40 mm + 60 mm" }, { width: 100, bolts: [2, 3] }, `the joint is 100 mm wide with 2 and 3 bolts in its rows (worked from 40 mm + 60 mm; ${check})`],
     [{ bolts: 3, side: 15 }, { width: 90, bolts: [3] }, `the joint is 90 mm wide with 3 bolts (15 mm to each side; ${check})`],
     // where the width decides the number of bolts, both are said, with what the width was worked from
-    [{ bolts: 4, side: 25, worked: 200, from: "2 × 100 mm" }, { width: 200, bolts: [4] }, "the joint is 200 mm wide with 4 bolts (25 mm to each side; the width is worked from 2 × 100 mm)"],
+    [{ bolts: 4, side: 25, worked: 200, from: "2 × 100 mm" }, { width: 200, bolts: [4] }, `the joint is 200 mm wide with 4 bolts (25 mm to each side; the width is worked from 2 × 100 mm; ${check})`],
     [{ kept: 130 }, { width: 130, bolts: [1] }, `the joint is 130 mm wide with 1 bolt (${check})`],
     [undefined, { width: 80, bolts: [1] }, `the joint is 80 mm wide with 1 bolt (${check})`],
     [{ each: 40 }, { each: 40, bolts: [1] }, `each 40 mm of the width has 1 bolt (${check})`],
@@ -489,7 +489,7 @@ test("a width nobody stated is never a sure yes, and every yes says what it stan
   assert.doesNotMatch(asked("Does it hold?", { failure: { ...r.failure, margin: -0.2 } }).lead, / if /);
   const size: BoltedSize = { kind: "size", path: "bolt.diameter", unit: "mm", load: 18000, load_unit: "N", value: 9, sense: "least", stated: 10, first: "shear of the bolts", assumed_row: false, rows: [{ value: 9, failure: { load: 18000, words: "shear of the bolts" } }], rules_missed: [], width_taken: 120 };
   assert.match(boltedSizeView(size, r)!.lead, /at least 9 mm to carry the 18,000 N with no factor of safety applied if the joint is 120 mm wide with 2 bolts \(check that this is your width\), the row is straight, /);
-  assert.match(boltedSizeView({ ...size, width_taken: 100, wide: { width: 100, bolts: [2] }, settled: { width: 100, side: 30 } }, r)!.lead, / if the joint is 100 mm wide with 2 bolts \(30 mm to each side\), /);
+  assert.match(boltedSizeView({ ...size, width_taken: 100, wide: { width: 100, bolts: [2] }, settled: { width: 100, side: 30 } }, r)!.lead, / if the joint is 100 mm wide with 2 bolts \(30 mm to each side; check that this is your width\), /);
   // several rows are straight one by one; a joint of one bolt has none to be out of line
   assert.match(asked("Does it hold?", { rows: [r.rows[0], r.rows[0]] }).lead, /the rows are straight/);
   assert.doesNotMatch(asked("Does it hold?", { rows: [{ ...r.rows[0], bolts: 1 }], strip: { ...r.strip, whole: true } }).lead, /straight/);
@@ -497,14 +497,14 @@ test("a width nobody stated is never a sure yes, and every yes says what it stan
 
 test("no yes and no positive margin leaves without the width and the bolts it stands on, whoever gave them (ADR-0236 amendment 14)", () => {
   const YES = /\bcarr(?:y|ies) (?:your|the [\d.,]+ \S+ with)|\bmargin of safety is (?:at most )?[\d.]|^Without the factor of safety it is (?:at most )?[\d.]|\bis enough\b|^That is above /m;
-  const WIDTH = /\b(?:the joint is [\d.,]+ \S+ wide with|each [\d.,]+ \S+ of the width has|the plates are wide enough for) [\d, and]+ bolts?\b/;
+  const WIDTH = /\b(?:the joint is [\d.,]+ \S+ wide with|each [\d.,]+ \S+ of the width has) [\d, and]+ bolts?(?: in each row| in its rows)? \([^)]*check that this is your width\)|\bthe plates are wide enough for [\d, and]+ bolts?\b/; // a source never takes the place of the look
   const text = (s: { lead: string; second: string | null; rest: string[] }) => [s.lead, s.second ?? "", ...s.rest].join("\n");
   let yes = 0;
   const holds = (said: string, what: string) => { if (YES.test(said)) { yes += 1; assert.match(said, WIDTH, `${what}: ${said}`); } };
   for (const { bolted, report } of [ROW, ROWS, PATCH, HALF, DESIGN, ENDS, HOLES, FORCE, approved("width"), approved("loads")]) {
     if (!report?.failure) continue;
     // with what the joint knows of its width, with none of it, and as a report kept from before it was written
-    for (const known of [{}, { settled: undefined }, { settled: undefined, wide: undefined }]) for (const margin of [0, 0.2, 2]) for (const at_most of [false, true]) for (const safety of [undefined, { factor: 1.5, margin: (margin + 1) / 1.5 - 1, kept: margin >= 0.5 }]) {
+    for (const known of [{}, { settled: undefined }, { settled: undefined, wide: undefined }, { settled: { worked: 100, from: "40 mm + 60 mm" } }, { settled: { width: 100, side: 25 } }]) for (const margin of [0, 0.2, 2]) for (const at_most of [false, true]) for (const safety of [undefined, { factor: 1.5, margin: (margin + 1) / 1.5 - 1, kept: margin >= 0.5 }]) {
       const r: BoltedReport = { ...report, ...known, at_most, safety, failure: { ...report.failure, margin }, at: { load: 100, what: "applied" } };
       for (const uncounted of [false, "factor", "value", "both"] as const) for (const asks of ALL) for (const question of ["", "Does it hold?", "Will it fail?", "What is the margin of safety?", "Which plate fails first?"]) holds(text(boltedSaid(asks, r, bolted, question, uncounted)), `${asks} ${question}`);
     }
