@@ -13,7 +13,7 @@ import {
 import { asksBondlineRatio, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { cardMethod, cardAnswers, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, workedOut, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { keepUnits } from "@/lib/number-format";
-import { jointLoadTaken, type ValuesUsed } from "@/lib/load-taken";
+import { cardTellsLoad, jointLoadTaken, type ValuesUsed } from "@/lib/load-taken";
 import { shown, unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot, useWidth, type PlotSeries } from "./card-plot";
@@ -225,13 +225,13 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
       case "envelope": return <CardFigure key={key} title="The two loads together" note={force} wide>{report.adhesives.map((a, i) => (combinedLines(a, report).length ? <EnvelopeChart key={i} answer={a} index={i} report={report} /> : null))}</CardFigure>;
     }
   };
-  const outside = answers.every((a) => a.said.asks === "outside");
+  const lists = cardTellsLoad(answers, report);
   const said = cardAnswers(answers.map((a) => a.said), report);
   if (said[0]) said[0] = { ...said[0], rest: [...said[0].rest, ...workedOut(read)] };
   if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
   return (
-    <AnswerCard testId="joint-card" answers={said} used={outside ? undefined : jointUsed(joint, report)} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
-      jointValuesFold(joint, worked.engine_version, read, !outside),
+    <AnswerCard testId="joint-card" answers={said} used={lists ? jointUsed(joint, report) : undefined} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
+      jointValuesFold(joint, worked.engine_version, read, lists),
       ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
       ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),
       { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{report ? jointIs(report) : JOINT_IS}</p>{wholeSaid(report) ? <p>{wholeSaid(report)}</p> : null}<p>Not in it:</p><ul>{(report ? jointLeavesOut(report) : JOINT_LEAVES_OUT).map((line) => <li key={line}>{line}</li>)}</ul></> }]} />

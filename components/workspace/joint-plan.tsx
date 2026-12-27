@@ -16,7 +16,7 @@ import { jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
 import { answersGiven, JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, saidOnce, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
-import { variesBy } from "@/lib/load-taken";
+import { cardTellsLoad, tellsLoad, variesBy } from "@/lib/load-taken";
 import { useJointViews } from "./joint-views";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { AnswerCard, ValuesShown } from "./answer-card";
@@ -221,7 +221,7 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
   const { plan, stage, own } = flow, reasons = refusalLines(plan.reason);
   // what tells a load or a stress of the joint: its values stand open under it, once (ADR-0184 amendment 49)
   const told = plan.steps.filter((s) => { const given = flow.answers[s.n]; return !!given && given.state !== "running" && (given.state === "done" || given.more.length > 0)
-    && (s.tool === "compare" || s.tool === "check" || s.tool === "answer" && askedOf(s.question ?? plan.ask, s.change?.asks) !== "outside"); });
+    && (s.tool === "compare" || s.tool === "check" || s.tool === "answer" && tellsLoad({ heading: given.heading, lines: given.more }, own?.report ?? null)); });
   const cased = plan.steps.flatMap((s) => { const kept = flow.answers[s.n]?.cased; return kept ? [{ n: s.n, each: eachCase(kept.found.cases) }] : []; }); // the same joints asked for more are listed once
   const varied = told.length > 0 && told.every((s) => s.tool === "compare"), used = own && told.length ? jointUsed(own.joint, own.report, true, varied ? variesBy(told.map((s) => readCompareAsk(s.change)?.path ?? "")) : undefined, varied) : null;
   return (
@@ -308,7 +308,7 @@ export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, onCompare, 
   const prose = right.find((a) => a.prose)?.prose, old = flow.worked && !stillWorked(flow.worked, joint);
   const undo = described && !old && flow.before && !jointEmpty(flow.before) && JSON.stringify(flow.before) !== flow.left;
   const lines = plan.steps.filter((s) => s.tool === "describe").map((s) => s.line);
-  const open = !(flow.worked && answers.some((a) => a.said.asks !== "outside")); // the answer card lists the values, but for an answer that has none
+  const open = !(flow.worked && cardTellsLoad(answers, flow.worked.report)); // the answer card lists the values where it tells a load or a stress
   const worked = flow.worked ?? flow.own ?? undefined; // the plan's own joint: never the values of one changed since
   const notes: ReactNode = wrong.map((a, k) => <div key={k} className="ac-gap" data-testid="joint-gap"><p><strong>{keepUnits(a.heading ?? "")}</strong></p>{a.more.map((line) => <p key={line}>{keepUnits(line)}</p>)}</div>);
   return (

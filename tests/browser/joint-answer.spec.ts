@@ -540,3 +540,55 @@ for (const [tool, testId, told] of [["improve", "improve-card", "values"], ["des
     await expect(card.getByTestId(`${testId}-taken`)).toHaveCount(0);
   });
 }
+
+// A lap that bends, asked about its bending: the answer is of the kind that once went without its values (ADR-0184 amendment 49)
+const LAP_BENDS = JSON.parse(readFileSync("tests/fixtures/joint/lap-bends.json", "utf-8")) as { joint: Record<string, unknown>; report: Report };
+const bendingTurn = (question: string, asks = "outside"): Turn => {
+  const steps = [{ ...(TALK.stated.plan as unknown as { steps: { tool: string }[] }).steps.find((s) => s.tool === "describe")!, n: 1 }, { n: 2, kind: "result", tool: "answer", line: "Answer from the result", question, change: { asks, form: "number" }, state: "planned", note: null }];
+  return { plan: { ...TALK.stated.plan, ask: question, steps } as unknown as Turn["plan"],
+    approved: { ...TALK.stated.approved, ...LAP_BENDS, plan: { ...(TALK.stated.approved.plan as object), ask: question, steps: steps.map((s) => (s.tool === "describe" ? { ...s, state: "done" } : s)) } } };
+};
+const TOLD = "Two plates bonded over 60 mm, a single lap, 3 mm thick each, pulled by 100 N/mm.";
+const bends = (page: Page) => page.route("**/v1/joints/analyze", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...LOADED, report: LAP_BENDS.report, joint: (route.request().postDataJSON() as { joint: unknown }).joint }) }));
+const PLANNED_BESIDE = { status: 200, contentType: "application/json", body: JSON.stringify({ proposes: true, provider: "anthropic", model: "claude-stand-in" }) };
+
+for (const question of ["What is the peel stress?", "How large is the bending moment?", "How much does the overlap bend?", "What load does it fail at, with the bending counted?"]) {
+  test(`the values stand open under an answer on the bending: ${question} (ADR-0184 amendment 49)`, async ({ page }) => {
+    await play(page, [bendingTurn(question), bendingTurn(question)]);
+    await bends(page);
+    await open(page);
+    await say(page, `${TOLD} ${question}`);
+    const talk = page.getByTestId("joint-card").last();
+    await expect(talk).toContainText("fail at");
+    await expect(talk.locator("section").filter({ hasText: "Values used" })).toBeVisible();
+    await page.route("**/v1/workspace/assistant", (route) => route.fulfill(PLANNED_BESIDE));
+    await page.goto("/workspace/joint");
+    const card = page.getByTestId("joint-chat").getByTestId("plan-card").last();
+    await say(page, `${TOLD} ${question}`);
+    await card.getByTestId("plan-approve").click();
+    await expect(card.getByTestId("joint-plan-values")).toBeVisible();
+    await expect(card.getByTestId("joint-plan-values")).toContainText("modulus");
+  });
+}
+
+test("what the joint's calculation leaves out tells no load, and stands without the values", async ({ page }) => {
+  await play(page, [bendingTurn("What does it leave out?")]);
+  await bends(page);
+  await open(page);
+  await say(page, `${TOLD} What does it leave out?`);
+  const talk = page.getByTestId("joint-card").last();
+  await expect(talk).toContainText("Not in this calculation");
+  await expect(talk.locator("section").filter({ hasText: "Values used" })).toHaveCount(0);
+});
+
+test("a question at a place answered in text beside the model ends with the values (ADR-0184 amendment 49)", async ({ page }) => {
+  await play(page, []);
+  await page.route("**/v1/workspace/assistant", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ proposes: false, provider: null, model: null }) }));
+  const at = JSON.parse(readFileSync("tests/fixtures/joint/example-at.json", "utf-8"));
+  await page.route("**/v1/joints/analyze", (route) => { const { joint } = route.request().postDataJSON() as { joint: { stations?: unknown } }; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...(joint.stations ? at : LOADED), joint }) }); });
+  await page.goto("/workspace/joint");
+  await page.getByTestId("joint-example").click();
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await say(page, "What is the shear stress at 5 mm?");
+  await expect(page.getByTestId("joint-chat-answer").last()).toContainText("Values used.");
+});

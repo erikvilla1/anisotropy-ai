@@ -130,3 +130,16 @@ test("a card says a line once over all its answers, and the sizes worked out of 
   assert.deepEqual(workedOut(["State the joint: 30 mm long. Worked out from your message: 2 × 15 mm = 30 mm; 3 × 1 mm = 3 mm", "no working"]), ["From your message: 2 × 15 mm = 30 mm; 3 × 1 mm = 3 mm."]);
   assert.deepEqual(workedOut(["State the joint: 30 mm long"]), []);
 });
+
+test("a ply from the library is listed by its name, its data set and the values the engine reads of it, in the joint's units (ADR-0184 amendment 49)", () => {
+  const listed = (row: object, units?: JointTable["units"]) => { const rows = valueRows({ ...LAP.joint, ...(units ? { units } : {}), adherends: { ...LAP.joint.adherends, load_in: { layup: "[0/45/-45/90]2s", ply_thickness: 0.183, ...row } } });
+    return (is: string) => rows.find((r) => r.is === `The part the load comes in through: ${is}`)?.value; };
+  const as4 = listed({ library: "as4-3501", dataset: "daniel-ishai-2006-as4-3501-v2" });
+  assert.deepEqual(["ply", "ply thickness", "ply E1", "ply nu12", "ply F1t", "ply F1c", "ply F2t", "ply F2c", "ply F6"].map(as4),
+    ["AS4 / 3501-6, Daniel & Ishai 2006 · typical values, from the material library", "0.183 mm", "147,000 MPa", "0.27", "2,280 MPa", "1,725 MPa", "57 MPa", "228 MPa", "76 MPa"]);
+  assert.equal(as4("material"), undefined); // the ply says it
+  assert.equal(listed({ library: "as4-3501" })("ply"), as4("ply")); // no data set named: the material's primary one, as the engine takes it
+  assert.equal(listed({ library: "as4-3501" }, "US")("ply F1t"), "330.686 ksi");
+  assert.notEqual(listed({ library: "im7-8552" })("ply F1t"), as4("ply F1t"));
+  assert.equal(listed({ library: "one-we-do-not-hold" })("ply"), "one-we-do-not-hold, from the material library");
+});

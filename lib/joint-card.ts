@@ -3,6 +3,7 @@
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
 import { JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
 import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
+import { libraryPly } from "./library-ply";
 import { shown, unitText } from "./repair";
 
 /** What an answer was worked with, kept with it: the joint, the engine's report on it and the engine's version. */
@@ -90,12 +91,15 @@ export function valueRows(joint: JointTable): ValueRow[] {
     add(`${who}: modulus`, row.modulus, unit.modulus); add(`${who}: in-plane shear modulus`, row.shear_modulus, unit.modulus);
     add(`${who}: strength in tension`, row.tension_strength, unit.stress); add(`${who}: strength in compression`, row.compression_strength, unit.stress);
     add(`${who}: length outside the overlap`, row.free_length, unit.length);
-    layup(`${who}: layup`, row.layup); add(`${who}: ply thickness`, row.ply_thickness, unit.length);
-    for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
-    if (row.library) rows.push({ is: `${who}: ply`, value: "from the material library" });
+    const held = row.library ? libraryPly(row.library, row.dataset, unit) : null; // its name, its data set and the values the engine reads of it
+    layup(`${who}: layup`, row.layup);
+    if (row.library) rows.push({ is: `${who}: ply`, value: held ? `${held.name}, ${held.dataset}, from the material library` : `${row.library}, from the material library` });
+    add(`${who}: ply thickness`, row.ply_thickness ?? held?.thickness, unit.length);
+    for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key] ?? held?.values[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
+    if (held && !held.strengths) rows.push({ is: `${who}: ply strengths`, value: "not all five in the library, so none used" });
     if (row.plies_dropped_at) rows.push({ is: `${who}: its plies end`, value: row.plies_dropped_at === "bond" ? "next to the bond" : "at the outside" });
     add(`${who}: transverse shear modulus`, row.transverse_shear_modulus, unit.modulus); add(`${who}: thermal expansion`, row.thermal_expansion, `per ${degrees}`);
-    unsaid(who, row.name, from);
+    if (!row.library) unsaid(who, row.name, from); // a library ply says its material itself
   }
   joint.steps.forEach((s, k) => {
     const at = joint.steps.length > 1 ? `Step ${k + 1}` : joint.doubler ? "Doubler" : "Overlap";

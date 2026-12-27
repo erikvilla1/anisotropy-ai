@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { boltedValues, type BoltedReport, type BoltedTable } from "../lib/bolted";
 import type { JointReport, JointTable } from "../lib/joint";
-import { jointAnswer } from "../lib/joint-chat";
-import { boltedLoadTaken, jointLoadTaken, variesBy, withUsed } from "../lib/load-taken";
+import { valueRows } from "../lib/joint-card";
+import { jointAnswer, type JointQuestion } from "../lib/joint-chat";
+import { boltedLoadTaken, cardTellsLoad, jointLoadTaken, tellsLoad, variesBy, withUsed } from "../lib/load-taken";
 import { readBoltedApproval } from "../lib/studio-api";
 
 // How the load was taken and the values used, from the values the solver was given and never the message (ADR-0184 amendment 54).
@@ -72,4 +73,44 @@ test("an answer in text ends with how the load was taken and every modulus and s
   for (const each of ["Inner plate: modulus: 70,000 MPa", "Adhesive: shear modulus: 800 MPa", "Adhesive: thickness: 0.2 mm", "Adhesive: shear strength: 35 MPa", "Load along the joint: 600 N/mm"]) assert.ok(values.includes(each), values);
   const outside = jointAnswer("outside", report, "What does it leave out?");
   assert.equal(withUsed(outside, joint, report), outside);
+});
+
+// Every kind of answer there is, by its name: the type asks for a line here for a new one, and each is tried with each question on each joint below.
+const KINDS: Record<JointQuestion | "none", string> = { none: "", peak: "What is the peak shear?", limit: "What is its elastic limit?", failure: "What load does the bond fail at?", design: "What load brings it to a strain of 0.1?",
+  breaks: "What load does it fail at, with the bending counted?", equations: "Show the equations.", yielded: "How much of it has yielded?", combined: "How do the two loads limit each other?", transverse: "What does the adherends' shear change?",
+  bondline: "What does a thicker bondline change?", temperature: "What does the cooling do?", forces: "What force does each part carry?", steps: "What does each step pass?", stations: "What is the shear along the bond?", place: "What is the shear at 5 mm?",
+  outside: "What is the peel stress?", whole: "Give me the result." };
+const BENDING = ["What is the peel stress?", "How large is the bending moment?", "How much does the overlap bend?", "What load does it fail at, with the bending counted?"];
+const JOINTS = ["lap-bends", "lap-bends-peel", "lap-bends-soft", "lap-bends-holds", "lap-unlike", "lap-unlike-free", "double-lap", "double-lap-breaks", "double-strap", "doubler", "example-answer", "example-at", "example-both", "example-breaks", "example-cooled",
+  "example-ductile", "example-limit", "example-plies", "example-shear", "example-transverse", "example-two-adhesives", "example-two-ductile", "example-yields"];
+const LEFT_OUT = "What does it leave out?";
+
+test("every kind of answer that tells a load or a stress lists the joint's values, and only the plain what-it-leaves-out goes without", () => {
+  let listed = 0;
+  for (const name of JOINTS) {
+    const { joint, report } = JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8")) as { joint: JointTable; report: JointReport };
+    assert.ok(valueRows(joint).length > 5, name);
+    for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) for (const question of [KINDS[kind], ...BENDING, "Does it hold 100 N/mm?", LEFT_OUT]) {
+      const asks = kind === "none" ? undefined : kind, said = jointAnswer(asks, report, question), where = `${name}, ${kind}, ${question}: ${said.heading}`;
+      const number = [said.heading, ...said.lines].some((line) => /\d\S* (?:N|lb|kN|MPa|GPa|psi|ksi|Msi)\b/.test(line)); // a number with a unit of load or stress, read apart from the rule
+      if (said.kind !== "answer") { assert.ok(!number, where); continue; }
+      const text = withUsed(said, joint, report).lines.some((line) => line.startsWith("Values used. ")), card = cardTellsLoad([{ said, form: "number" }], report);
+      if (said.heading === "Not in this calculation") { assert.ok(kind === "outside" && !number && !text && !card, where); continue; }
+      assert.ok(text && card, where);
+      listed++;
+    }
+  }
+  assert.ok(listed > 2000, String(listed));
+});
+
+test("the bending of a lap, its peel and its moment stand over the values, in text and on a card", () => {
+  const { joint, report } = JSON.parse(readFileSync("tests/fixtures/joint/lap-bends.json", "utf8")) as { joint: JointTable; report: JointReport };
+  for (const question of BENDING) {
+    const said = jointAnswer("outside", report, question);
+    assert.ok(said.lines.some((l) => /fail/.test(l) && /N\/mm/.test(l)), question);
+    assert.ok(withUsed(said, joint, report).lines.at(-1)!.startsWith("Values used. "), question);
+  }
+  const left = jointAnswer("outside", report, LEFT_OUT); // what it leaves out tells how far the parts run on and what the peel is for, and no load
+  assert.ok(left.lines.some((l) => /\d/.test(l)) && !tellsLoad(left, report));
+  assert.ok(tellsLoad({ heading: left.heading, lines: [...left.lines, "It fails at 467 N/mm."] }, report));
 });
