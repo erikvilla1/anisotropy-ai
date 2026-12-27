@@ -89,3 +89,30 @@ test("the load a question asks for is answered, and what is told back is what wa
   for (const words of ["What load does it fail at?", "Which load does it break at?", "What does it fail at?"]) assert.equal(ask(words).heading, "Ply 4 (90°) fails first", words);
   assert.match(ask("Does it hold after 12 kN?").lines[0], /“after 12 kN”/);
 });
+
+test("a multiple is the load's only where it counts the load, and two of them on one load are read as none", () => {
+  for (const page of ["results", "hole-results", "plate-results"]) for (const words of ["Does it hold at half the load with half the plies?", "Does it hold with half the plies at half the load?", "Does it hold at half the load with a third of its layers?", "Does it hold at half the load with twice the resin?",
+    "Does it hold at 0.5 times the load with half as much matrix?", "Does it fail at twice the load with 50% of the material?", "Does it hold if I use half the laminate at half the load?", "Does it hold at three times half the load?", "Does it hold at half of three times the load?",
+    "Does it hold at half the load doubled?", "Does it hold at twice the load, then halved?"]) {
+    const said = ask(words, page);
+    for (const line of [said.heading, ...said.lines]) assert.doesNotMatch(line.replace(/“[^”]*”/g, ""), VERDICT, `${page} ${words} ${line}`);
+  }
+  assert.match(ask("Does it hold at twice half the load?").heading, /^Not compared at /); // asked which load is meant
+  for (const [words, level] of [["Does it hold at half the load?", "0.5"], ["Does it hold at half of the applied load?", "0.5"], ["Does it hold with the load halved?", "0.5"], ["Does it hold at 50% of the total load?", "0.5"], ["Does it fail at twice the load?", "2"]])
+    assert.match(ask(words).heading, new RegExp(`^(?:Yes|No), .* at ${level.replace(".", "\\.")} × the load$`), words);
+});
+
+test("the hole the result has, or its having none, is the case solved, and whatever else is told of the hole is another", () => {
+  for (const words of ["Does it fail at the hole?", "Will it break at the hole?", "Does it fail at the edge of the hole?", "Does it fail because of the hole?"]) assert.match(ask(words, "hole-results").heading, /^Yes, it fails in tension at 1 mm, /, words);
+  for (const words of ["Does the coupon hold with the hole?", "Does it hold with a hole?", "Does it hold around the hole?", "Does it hold with the open hole in the middle?"]) assert.match(ask(words, "hole-results").heading, /^No, it fails in tension at 1 mm, /, words);
+  assert.match(ask("Is it strong enough around the hole?", "hole-results").heading, /^It fails in tension at 1 mm, /);
+  assert.match(ask("Does it hold 2 kN with the hole?", "hole-results").heading, /^Yes, the coupon holds in tension at 2 kN$/);
+  for (const words of ["Does it hold with no hole?", "Does the coupon hold without a hole?", "Does it hold when there is no hole?"]) assert.match(ask(words).heading, /^Yes, the coupon holds in tension at 1 mm, /, words);
+  // filled, moved, a second one, or loaded by a pin
+  for (const words of ["Does it hold with the hole filled?", "Does it hold with resin in the hole?", "Does it hold with the hole in the tabs?", "Does it hold with a hole? In the tabs.", "Does it hold with the hole twice as big?", "Does it hold with half the hole?", "Does it hold with the hole and a hole?", "Does it hold with the hole loaded?",
+    "Does it hold with the 6 mm hole pulled at 2 kN?", "Does it hold with 2 kN at the hole?", "Does it hold with the load at the 6 mm hole?", "Does it hold with the hole with 2 kN on it?", "Does it hold when I pull it at the hole?", "Does it hold with no hole?"]) {
+    const said = ask(words, "hole-results");
+    for (const line of [said.heading, ...said.lines]) assert.doesNotMatch(line.replace(/“[^”]*”/g, ""), VERDICT, `${words} ${line}`);
+  }
+  for (const words of ["Does it hold with the hole?", "Does it fail at the hole?"]) assert.doesNotMatch(ask(words).heading, VERDICT, words); // the example has none
+});

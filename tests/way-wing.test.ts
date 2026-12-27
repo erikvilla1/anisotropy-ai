@@ -82,6 +82,12 @@ test("a finite element check that finds a part short is shown, and gives no yes 
   for (const words of ["Do the ribs hold in a storm?", "Do the ribs hold after 10 years?"]) assert.doesNotMatch(asked(words, WORKED, SHORT).heading, VERDICT, words);
 });
 
+test("two multiples on one load, or one of a part, are no level of the load", () => {
+  for (const words of ["Does the wing hold at half of twice the limit load?", "Does the wing hold at a third of twice the load?", "Does the wing hold at half the limit load doubled?", "Does the wing hold at half the load with half the skin?"]) assert.doesNotMatch(asked(words).heading, VERDICT, words);
+  assert.match(asked("Does the wing hold at half of the limit load?").heading, /^Yes: it holds at 0\.5 × the limit load$/);
+  assert.match(asked("Does the half wing hold?").heading, /^Yes: /);
+});
+
 test("a long message is read in little time", () => {
   const from = performance.now();
   leftOfWing("Does the wing hold if the load is " + "raised and the load is ".repeat(400) + "applied?", { of: "wing", holds: true, member: null, caps: false });

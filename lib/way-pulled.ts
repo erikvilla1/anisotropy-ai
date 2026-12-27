@@ -10,8 +10,9 @@ import { SHARE_WORDS_SOURCE } from "./numbers";
 import { spelled } from "./spelled";
 
 /** How the result was loaded: its kinds in the names of `otherLoading`, and on a plate the axis of its one load, null where it has several, and
- * which way along it. A coupon has no axis here: it is loaded along its length, y as drawn. */
-export type Way = { kinds: readonly string[]; axis?: "x" | "y" | "z" | null; sign?: 1 | -1 | 0 };
+ * which way along it. A coupon has no axis here: it is loaded along its length, y as drawn. `hole` is whether it was solved with an open hole at
+ * its middle, null where the result does not say. */
+export type Way = { kinds: readonly string[]; axis?: "x" | "y" | "z" | null; sign?: 1 | -1 | 0; hole?: boolean | null };
 
 /** What stands in place of a load that was read. */
 const READ = "¤", NUM = String.raw`[-+−±]?\d+(?:[.,]\d+)*`;
@@ -24,8 +25,14 @@ const OPENS = String.raw`(?:if|when|whenever|once|while|whilst|after|until|till|
 const AUX = String.raw`(?:does|do|did|will|would|can|could|is|are|was|were|has|have|should|shall|may|might)`;
 /** Where a condition ends: at a stop, or where the question itself begins. */
 const ENDS = String.raw`(?=\s*(?:$|[?!,;:]|\.(?!\d)|(?<![a-z0-9])(?:(?:and|but|or|then)\s+)*(?:${AUX}(?:n['’]t)?\s|(?:what|which|where|why|how|by\s+(?:how|what)|or\s+not)\b)|(?<![a-z0-9])(?:and|but|or)\s+(?:${OPENS}|with|at|under|also)\s))`;
+/** A multiple with nothing behind it, "twice", "half", "a third of", "50%". */
+export const TIMES = String.raw`(?:${NUM}\s*(?:%|per\s?cent\b|times\b|[x×](?![a-z]))|\b(?:twice|double|half|triple|thrice)\b|${SHARE_WORDS_SOURCE})`;
+/** A multiple that counts something else than the load: the part or what it is made of ("half the plies", "twice as much resin"), or another
+ * multiple ("three times half the load"). It is no level of the load, and the case is another one. `things` is what the page calls its part, `place` what a share of is a place on it. */
+export const countsElse = (things: string, place = "(?!)"): string => String.raw`${TIMES}(?:\s*(?:more|less|extra|higher|lower)\b)?(?:\s*-?\s*(?:(?:of|the|its|an?|my|our|your|each|every|all|this|that|these|those|as|many|much|more|fewer|less|extra)\s+)*(?:${things}|${TIMES})(?![a-z])|\s+(?:of|the|its|an?|my|our|your|each|every|all|these|those)\b(?!\s+(?:(?:of|the|its|an?|this|that|my|our|total|applied|given|set|stated|solved|present|current|same|full|whole|entire|entered|chosen|actual|static|tensile|axial|limit|proof|ultimate|test|design)\s+)*(?:${LOADS}|pressure|tension|compression|shear|bending|limit|ultimate|proof|this|that|it|${place})\b))`;
+const THINGS = String.raw`${LAYERS}|${PART}|model|sample|strip|stack|design|dogbone|workpiece|sheet|piece|materials?|carbon|glass|matrix|resin|epoxy|fib(?:re|er)s?|holes?|tabs?|grips?|width|length|thickness|size|span`;
 /** A multiple of the load, as `levelInFigures` leaves it, with the load it is of. */
-const MULTIPLE = String.raw`(?:${NUM}\s*(?:%|per\s?cent\b|times\b|[x×](?![a-z]))|${NUM}(?=\s+(?:of\s+)?(?:(?:the|this|that|its)\s+)?(?:applied\s+)?load\b)|\b(?:twice|double|half|triple|thrice)\b|${SHARE_WORDS_SOURCE})(?:\s*(?:more|less|extra|higher|lower)\b)?(?:\s*(?:of\s+)?(?:(?:the|this|that|its)\s+)?(?:(?:applied|same|present|current|solved)\s+)?(?:${LOADS}|pressure|tension)\b|\s*(?:as\s+(?:much|high)(?:\s+as\s+(?:now|this|that))?|this\s+one|that|this|it)\b)?`;
+const MULTIPLE = String.raw`(?:${TIMES}|${NUM}(?=\s+(?:of\s+)?(?:(?:the|this|that|its)\s+)?(?:applied\s+)?load\b))(?:\s*(?:more|less|extra|higher|lower)\b)?(?:\s*(?:of\s+)?(?:(?:the|this|that|its)\s+)?(?:(?:applied|same|present|current|solved)\s+)?(?:${LOADS}|pressure|tension)\b|\s*(?:as\s+(?:much|high)(?:\s+as\s+(?:now|this|that))?|this\s+one|that|this|it)\b)?`;
 const TURNED = String.raw`(?:(?<=\b${LOADS}\s+(?:(?:is|are|was|were|be|gets?|got|being)\s+)?)(?:doubled|tripled|halved|doubles|triples|halves)|(?:doubl|tripl|halv)(?:e|ed|ing)(?=\s+(?:the|this|that|its|my)\s+(?:applied\s+)?(?:${LOADS})\b))\b`;
 /** A word of change said of the load, right before the level it is changed to or by. */
 const RAISED = String.raw`\b(?:rais(?:e|ed)|increas(?:e|es|ed)|reduc(?:e|es|ed)|lower(?:ed)?|goes|go|went|gets?|rises|taken|brought|drops|dropped|falls|scaled?|multipl(?:y|ied)|set)\b\s*(?:(?:it|(?:the|this|that)\s+${LOADS})\b\s*)?(?:(?:up|down)\b\s*)?(?:(?:to|by|from)\b)?(?=\s*(?:${READ}|\d|twice\b|half\b|double\b))`;
@@ -33,6 +40,13 @@ const RAISED = String.raw`\b(?:rais(?:e|ed)|increas(?:e|es|ed)|reduc(?:e|es|ed)|
 /** A word that names another case though the words around it are plain: a crack or a break the part has, the load it breaks at, a load put
  * on one ply. These are looked for first. */
 const NEVER = [
+  // a multiple of something that is no load, or two of them on one load
+  countsElse(THINGS),
+  String.raw`${TIMES}\s+(?:(?:of|the|this|that|its|applied|present|current|same)\s+)*${LOADS}\s*,?\s*(?:(?:and|then|is|but)\s+)*(?:doubled|tripled|halved|doubling|halving)\b`,
+  // a load at the hole, or a hole that is loaded: a pin's
+  String.raw`(?:${LOADS}|${READ})\s+(?:(?:is|it|applied|put|on)\s+)*(?:at|near|around|through|by|in|on|into|from)\s+(?:(?:the|its|an?|edge|of|${NUM}\s*(?:mm|cm|in))\s+)*hole\b`,
+  String.raw`holes?\s+(?:at|with|under|by|and)\s[^.?!;]*?\b(?:on|in|to|through|into)\s+(?:it|(?:the|its)\s+hole)\b`,
+  String.raw`holes?\s+(?:(?:is|are|was|were|being|gets?|itself)\s+)*(?:(?:load|pull|push|stretch|compress|shear|press)(?:e?d|ing)\b|bent\b|(?:in|under)\s+(?:tension|compression|shear|bending|pressure)\b)`,
   String.raw`(?:an?|the|with|after|one|its|this|that)\s+(?:crack|break|fail)\b`,
   String.raw`(?:at|under|with|to|by|near|until)\s+(?:(?:the|its|a|this)\s+)?(?:failure|breaking|break)\s+(?:load|force|pull|point)\b`,
   String.raw`(?:at|after|until|past|to|with|under)\s+(?:the\s+)?first[\s-]*ply\b`,
@@ -89,6 +103,13 @@ function known(way: Way, level: boolean, multiple: boolean, held: boolean, verdi
   const levels = [...([String.raw`${some}(?:${load}\s+of\s+)?${some}(?:${READ})+(?:\s*(?:of\s+)?${some}(?:${adjective}\s+)?(?:${nouns})\b)?`]), ...(multiple ? [String.raw`${some}(?:${load}\s+of\s+)?${MULTIPLE}`] : [])].join("|") || "(?!)";
   const rule = String.raw`(?:the\s+)?(?:tsai[\s-]*(?:wu|hill)|hashin|puck|hoffman|larc\w*|max(?:imum)?[\s-]*(?:stress|strain))(?:\s+(?:failure\s+)?(?:criteri(?:on|a)|rule|theory))?`;
   const it = String.raw`(?:it|this|that|(?:(?:the|this|that|my|our)\s+)?${PART})\b`, who = String.raw`(?:i|we|you|one)\b(?:['’](?:m|re|ll|d|ve)\b)?(?:\s+(?:am|are|will|would|(?:want|need|have|were)\s+to|can|could|just|only)\b)*`, be = String.raw`(?:is|are|was|were|gets?|being|be|['’]s)`;
+  // the hole the result has is the case solved, said plainly and with nothing more told of it; so is having none where it has none. A load at the
+  // hole, or a hole that is loaded, is a pin's
+  const asks = String.raw`(?:(?:and|or|but|so|then)\s+)?(?:${AUX}|what|which|where|how|why)\b`, solvedHole = String.raw`(?:open\s+)?hole(?:(?:['’]s)?\s+edge)?`;
+  const plainly = String.raw`(?=\s*(?:$|[?.!,;:]+\s*(?:$|${asks}|by\s+how\b)|${asks}|first\b|(?:at|with|to)\s+(?:(?:about|only|just|the|an?|its|total|applied|same|full|solved)\s+)*(?:${READ}|[-+]?\d|${LOADS}\b|(?:twice|double|half|triple|thrice)\b|\w+[\s-]+(?:thirds?|quarters?|times)\b)))`;
+  const holes = way.hole === true ? [String.raw`with\s+(?:the|its|this|an?)\s+(?:open\s+)?hole(?:\s+in\s+(?:it|(?:the|its)\s+(?:middle|cent(?:re|er))|(?:the|this|my|our)\s+${PART}))?${plainly}`,
+    String.raw`(?<=\b(?:fail|break|crack|hold|failure|strong|enough|safe|ok|okay|fine|good|margin|first|positive)(?:s|ed|ing)?\s+)(?:right\s+)?(?:at|near|around|beside|next\s+to|close\s+to|from|because\s+of)\s+(?:the\s+edge\s+of\s+)?(?:the|its)\s+${solvedHole}${plainly}`]
+    : way.hole === false ? [String.raw`(?:(?:with|has|having)\s+no|without\s+(?:an?|any|the))\s+holes?(?:\s+in\s+it)?\b`] : [];
   const how = String.raw`(?:\s*(?:${[direction, String.raw`(?:(?:by|to|at|with|under|until|for)\s+)?(?:up\s+to\s+)?(?:${levels})`, String.raw`in\s+the\s+(?:test(?:\s+machine)?|machine)\b`, String.raw`(?:to|at)\s+this\s+level\b`, String.raw`(?:by|with|under|according\s+to|using)\s+${rule}\b`, ...(held ? [String.raw`(?:with|at|to|by)\s+${factor}`] : []), ...(verdict ? [] : [String.raw`to\s+(?:failure|breaking)\b`]), String.raw`(?:by|to|at|with|up\s+to|under)\s+${some}(?:${load})${set}`, String.raw`(?:on|to)\s+${it}`, String.raw`(?:in|under)\s+${kind}\b`,
     ...(along ? [String.raw`(?:(?:by|in|with|at|on|from)\s+)(?:both\s+)?(?:the\s+|its\s+)?(?:ends|grips|tabs)\b`, String.raw`(?:lengthwise|lengthways|axially)\b`, String.raw`along\s+(?:its|the)\s+(?:length|axis)\b`, String.raw`in\s+the\s+0\s*${TURN}\s*-?\s*direction\b`] : []), ...(has("a pressure") ? [String.raw`on\s+(?:its|the)\s+face\b`] : []),
     String.raw`as\s+(?:it\s+is|solved|shown|drawn|given|stated|set(?:\s+up)?)\b`, String.raw`like\s+(?:this|that)\b`, String.raw`(?:this|that)\s+(?:hard|much|way)\b`, String.raw`now\b`].join("|")}))*`;
@@ -98,7 +119,7 @@ function known(way: Way, level: boolean, multiple: boolean, held: boolean, verdi
   const clause = [
     String.raw`before\s+(?:${break_}|${levels})`, String.raw`(?:until|till)\s+(?:${verdict ? "(?!)" : break_}|${levels})`, ...(verdict ? [] : [String.raw`(?:when|once|after|if)\s+${break_}`, String.raw`(?:when|once|if)\s+(?:it\s+)?(?:reach\w*|gets?)\s+(?:${levels}|${NUM}\s*(?:mm|cm|in(?:ch(?:es)?)?)\b)`]),
     String.raw`(?:if|when|whenever|once|while|whilst|provided(?:\s+that)?|as\s+(?:long|soon)\s+as)\s+(?:${[
-      String.raw`(?:so|not|possible|needed|any)\b`,
+      String.raw`(?:so|not|possible|needed|any)\b`, ...(way.hole === false ? [String.raw`(?:there\s+is|${it}\s+has)\s+no\s+hole\b`] : []),
       String.raw`${who}\s+(?:${acts}|(?:appl(?:y|ied|ying)|have\s+applied))\b(?:\s+(?:(?:on\s+)?${it}|${some}(?:${load})${set}|${ends}(?:\s+apart\b)?))?${how}`, String.raw`${ends}\s+(?:${be}\s+)?${acts}(?:\s+(?:${it}|apart))?${how}`, String.raw`${who}\s+(?:put|use|set|reach|go(?:\s+up)?|choose|give\s+it)\s+(?:to\s+)?(?:${levels}|${load})${how}`,
       String.raw`(?:${it}\s*)?(?:${be}\s*)*(?:fully\s+)?${acts}\b${how}`, String.raw`(?:${it}\s*)?(?:${be}\s*)*(?:(?:under|at)\s+${load}${set}|(?:in|under)\s+${kind}\b|(?:tested|solved|run|shown|drawn)\b|in\s+the\s+test\b)${how}`, String.raw`${who}\s+(?:test|run|solve)\w*(?:\s+${it})?${how}`,
 String.raw`${some}(?:${load})${set}(?:\s+${direction})?(?:\s+${be}(?:\s+(?:applied|on|put\s+on|there))?|\s+(?:applied|on))(?:\s+(?:on|to)\s+${it})?${how}`,
@@ -110,6 +131,7 @@ String.raw`${some}(?:${load})${set}(?:\s+${direction})?(?:\s+${be}(?:\s+(?:appli
     ].join("|")})`,
   ].map((form) => `(?:${form})`).join("|");
   return { clause, runsOn: !verdict, phrases: [
+    ...holes,
     // the load: one that was read, a multiple, the one solved, and who set it
     ...(level ? [RAISED, String.raw`(?:${READ})+(?:\s*(?:of\s+)?(?:(?:the|total|applied|${adjective})\s+)*(?:${nouns})\b)?`,
       String.raw`(?:from|between|up\s+to|by|before|until|for|about|around|only|just|exactly|roughly|nearly|almost|at\s+least|at\s+most|total\s+of|given|put|need(?:ed|s)?|want(?:ed)?|requir(?:e|ed|es))(?=\s+(?:(?:an?|the|about|only|total)\s+)*(?:(?:${load}|total)\s+of\s+(?:about\s+)?)?(?:${READ}|\d|twice\b|half\b|double\b))`] : []),
@@ -173,7 +195,7 @@ export type Phrases = { phrases: string[]; clause: string; runsOn?: boolean };
 export const readerOfWords = ({ phrases, clause, runsOn = false }: Phrases): Reader => ({
   phrase: new RegExp(String.raw`(?:${phrases.map((words) => `(?:${words})`).join("|")})(?![\p{L}\p{N}])`, "iyu"), clause: new RegExp(String.raw`(?:${clause})(?![\p{L}\p{N}])(?:${ENDS}${runsOn ? String.raw`|(?=\s+it\s+(?:got|gets?|has|had|carries|carried|gives?|gave)\b)` : ""})`, "iyu") });
 function reader(way: Way, level: boolean, multiple: boolean, held: boolean, verdict: boolean): Reader {
-  const key = [way.kinds.join("+"), way.axis, way.sign, level, multiple, held, verdict].join();
+  const key = [way.kinds.join("+"), way.axis, way.sign, way.hole, level, multiple, held, verdict].join();
   let made = built.get(key);
   if (!made) built.set(key, made = readerOfWords(known(way, level, multiple, held, verdict)));
   return made;
@@ -192,7 +214,7 @@ export function leftUnread(message: string, way: Way, verdict = true): string[] 
   const figures = unitsInFigures(levelInFigures(typed));
   let text = figures;
   for (const q of quantitiesIn(figures)) text = text.slice(0, q.at) + READ.repeat(q.end - q.at) + text.slice(q.end);
-  const read = reader(way, namesLevel(level), level.words !== null && (level.safety === null || level.times !== level.safety), level.safety !== null, verdict);
+  const read = reader({ ...way, hole: /\bhole/i.test(typed) ? way.hole : null }, namesLevel(level), level.words !== null && (level.safety === null || level.times !== level.safety), level.safety !== null, verdict);
   return wordsLeft(text, read, verdict ? STOPS : null, figures);
 }
 

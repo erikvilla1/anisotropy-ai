@@ -5,9 +5,8 @@
  * beside one no yes and no no is said; a condition ("if the ribs are cut") is read whole. A word missing here costs a yes, never a wrong one.
  * Pure: it reads words. */
 import { askedLevel, levelInFigures, namesLevel } from "./asked-level";
-import { SHARE_WORDS_SOURCE } from "./numbers";
 import { spelled } from "./spelled";
-import { ASKING, readerOfWords, wordsLeft, type Phrases, type Reader } from "./way-pulled";
+import { ASKING, countsElse, readerOfWords, TIMES, wordsLeft, type Phrases, type Reader } from "./way-pulled";
 
 /** What the answer is about: the whole wing, its skins or its spar webs; whether it was found to hold, which is then so in every case run
  * and at every place, while one that fails is known to fail in one case, at one place, in one wall (`member`) alone; and whether the wing has
@@ -19,7 +18,6 @@ const ASKS_FAILS = /\b(?:fail|br(?:ea|o)k|crack|buckl|give\s+(?:way|out))/i;
 const NUM = String.raw`[-+−±]?\d+(?:[.,]\d+)*`, IT = String.raw`(?:(?:the|this|that|my|our|your|its|an?|both|all)\s+)*`, SPEED = String.raw`${NUM}\s*(?:m\/s|km\/h|kph|mph|kts?|knots?|ft\/s)`;
 const LOAD = String.raw`(?:(?:(?:all|the|these|those|its|their|this|that|my|our)\s+)*(?:(?:applied|design|flight|air|given|set|stated|current|present|same|full|limit|proof|ultimate)\s+)*(?:loads?|loading)\b)(?!\s*(?:factor|paths?|cases?))`;
 const SET = String.raw`(?:\s+(?:(?:that|which|as)\s+)?(?:i|we|you)(?:['’]ve)?\s+(?:(?:have|had|just)\s+)*(?:set|gave|given|entered|applied|typed|chose|put\s+in|used|stated|defined|specified)\b|\s+(?:given|stated|set|entered)\b)?`;
-const TIMES = String.raw`(?:${NUM}\s*(?:%|per\s?cent\b|times\b|[x×](?![a-z]))|\b(?:twice|double|half|triple|thrice)\b|${SHARE_WORDS_SOURCE})`;
 const CASES = String.raw`(?:(?:load|flight|gust|level|maneuver|manoeuvre|roll)\s+)*cases?`, SAME_MATERIAL = String.raw`(?:strengths?|values|allowables?)`;
 const PLIES = String.raw`(?:pl(?:y|ies)|layers?)`, TURN = String.raw`(?:°|deg(?:ree)?s?\b)?`;
 /** The parts by what they are called; the skins and the webs are told apart by the answer's own subject. */
@@ -30,6 +28,7 @@ const FAILS = String.raw`(?:fail\w*|br(?:ea|o)k\w*|crack\w*|buckl\w*)`;
 /** Plain words that make another case together, looked for first: a part loaded by or beside another, a load put at one place or on one part,
  * something that has failed already, a gust with a figure the page does not compare. */
 const NEVER = [
+  "(?!half[\\s-]+(?:wing|model)\\b)" + countsElse(String.raw`${PARTS}|${PLIES}|structure|design|airframe|materials?|resin|matrix|fib(?:re|er)s?|thickness`, String.raw`(?:(?:wing|half|semi)[\s-]*)*(?:span|chord)`),
   String.raw`(?:an?|the|with|after|one|its|this|that)\s+(?:crack|break|fail|buckle)\b`,
   String.raw`(?:at|under|with|to|by|until)\s+(?:(?:the|its|a|this)\s+)?(?:failure|breaking|break|buckling)\s+(?:load|force|point)\b`,
   String.raw`(?:at|after|until|past|to|with|under)\s+(?:the\s+)?first[\s-]*ply\b`,

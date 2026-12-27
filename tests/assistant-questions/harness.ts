@@ -523,8 +523,10 @@ const PLATE_CORNER = plateStudied("corner");
  * fea/tests/test_transverse_shear.py), with no fact sheet. Its 0° plies run along y, so their τ₁₃ is τyz and their τ₂₃ is −τxz. */
 const PLATE_SHEAR = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-plate-shear/fields.json.gz")).toString("utf8")) as Fields, facts: false,
   explanation: null };
-const HOLE_RESULTS = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields, facts: false,
-  explanation: null };
+const HOLE_FIELDS = JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields;
+/** The fixture holds no title and no test, so it is given those the package writes for its sizes: with none, the page cannot tell that it has a hole. */
+const HOLE_RESULTS = { fields: { ...HOLE_FIELDS, coupon: { ...HOLE_FIELDS.coupon, kind: "open_hole_tension", test: "open-hole tension", title: `IM7-OHT-L1, open-hole tension: IM7 / 8552 [${HOLE_FIELDS.mesh.angles?.join("/")}], 6 mm hole in 36 mm, coupled grips on 30 mm tabs, 1 mm pull` } } as Fields,
+  facts: false, explanation: null };
 
 /** The API's answer for one change to try after a result (ADR-0152), for the setups of the pages that show one: the example coupon under
  * its set travel ("results") and the plate held at one end and pulled at the other ("plate-results"). `api/tests/test_suggestions.py`

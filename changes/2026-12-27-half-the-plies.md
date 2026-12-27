@@ -1,0 +1,1 @@
+Fixed: "does it hold at half the load with half the plies?" and "at three times half the load?" get no yes from the result shown, on the coupon, the plate and the wing, and "does it fail at the hole?" of an open-hole coupon is answered (ADR-0099 amendment 20).

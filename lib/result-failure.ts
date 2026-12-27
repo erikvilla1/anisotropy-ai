@@ -10,7 +10,7 @@ import { ownLoading, type OwnLoading } from "./plate-loading";
 import { leftUnread } from "./way-pulled";
 import { shown } from "./wing";
 import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, plateStudyWords, type Answer, type AnswerRow } from "./studio-answer";
-import type { Fields } from "./studio-api";
+import { IMPORTED_KIND, type Fields } from "./studio-api";
 import { wayAsked, wayWords, type Way } from "./way-asked";
 
 const FAILS = "(?:fail(?:s|ed|ing|ure|ures)?|break(?:s|ing)?|broke|breakage|give(?:s)? (?:out|way)|go(?:es)? first)";
@@ -62,6 +62,7 @@ export type FailureAnswer = {
   loading: string | null;
   /** What a plate or an imported model was loaded with; null for a coupon, or where its result does not say. */
   own?: OwnLoading | null;
+  /** Whether it was solved with an open hole; null where the result does not say. */ hole?: boolean | null;
 };
 
 /** The kind of loading a result was solved in, from the test the package names in it, never from the form or the question. */
@@ -75,6 +76,11 @@ export function missingLine(missing: string): string {
     : `${missing} is not in this result, so the governing criterion is shown.`;
 }
 
+/** Whether the result was solved with an open hole, as its title says; null for one with no title of the package's own, such as an imported file. */
+export function holeOf(fields: Fields): boolean | null {
+  const title = fields.coupon?.kind === IMPORTED_KIND ? null : /^[^:]*:\s+(.+)$/.exec(fields.coupon?.title ?? "")?.[1] ?? null;
+  return title === null ? null : /\d[\d.]*\s*(?:mm|in)\s+hole\b/.test(title);
+}
 /** The width in mm of a coupon as wide at its middle as at its ends; undefined for another shape, a plate or an imported model. */
 function widthOf(fields: Fields): number | undefined {
   if (loadingOf(fields) === null || !fields.mesh?.nodes.length) return undefined;
@@ -92,7 +98,7 @@ export function failureAnswer(fields: Fields, text: string): FailureAnswer | nul
   if (!held) return null;
   const answer = { ...held, widthMm: widthOf(fields) }, named = criterionNamed(text);
   const row = named ? answer.rows.find((r) => r.criterion === named) : undefined;
-  return { answer, row: row ?? answer.earliest, missing: named && !row ? CRITERION_NAMES[named] ?? named : null, loading: loadingOf(fields), own: ownLoading(fields) };
+  return { answer, row: row ?? answer.earliest, missing: named && !row ? CRITERION_NAMES[named] ?? named : null, loading: loadingOf(fields), own: ownLoading(fields), hole: holeOf(fields) };
 }
 
 /** A criterion named by its words ("max stress", "Tsai-Hill"): with a word of failure, the message asks the criterion's first ply, never a
@@ -171,7 +177,7 @@ export function failureVerdict(message: string, found: FailureAnswer, print: (va
 }
 /** The words of a question that name neither the case solved nor a level the page judges ("harder", "widthwise"): beside one no yes, no no and no
  * "holds" is said (ADR-0099 amendment 20). A question that asks no yes or no may speak of the failure itself. */
-const leftOf = (message: string, found: FailureAnswer, verdict = plainVerdict(message, found) !== null): string[] => leftUnread(message, found.loading ? { kinds: [found.loading.toLowerCase()] } : found.own ?? { kinds: [] }, verdict);
+const leftOf = (message: string, found: FailureAnswer, verdict = plainVerdict(message, found) !== null): string[] => leftUnread(message, { ...(found.loading ? { kinds: [found.loading.toLowerCase()] } : found.own ?? { kinds: [] }), hole: found.hole }, verdict);
 /** What is said in place of a verdict beside such words: the load solved and its margin. */
 function mayMeanAnother(asked: string, left: string[], found: FailureAnswer, print: (value: number) => string): string {
   const { answer, row } = found, at = appliedLoading(answer, print) ?? loadWords(answer);
