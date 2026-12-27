@@ -107,7 +107,7 @@ def test_a_bare_load_before_an_ordinary_word_is_read_as_written(words):
     assert (read.value, read.unit, read.reason) == (Decimal(150), None, None)
 
 
-@pytest.mark.parametrize(("words", "unit"), [("150, t = 0.2 mm, G = 800 MPa", None), ("150, G = 800 MPa", None), ("150, k = 2", None), ("150, N = 8", None), ("150\nt = 0.2 mm", None), ("150\nN = 8 plies", None), ("150\nT is 23 C", None),
+@pytest.mark.parametrize(("words", "unit"), [("150, t = 0.2 mm, G = 800 MPa", None), ("150, G = 800 MPa", None), ("150, k = 2", None), ("150, N = 8", None), ("150\nt = 0.2 mm", None), ("150\nN = 8 plies", None), ("150\n0.2 mm glue", None), ("150\nT is 23 C", None),
                                              ("150 N/mm. Each ply is 0.2 mm thick.", "N/mm"), ("150 N/mm. Every step is 12 mm.", "N/mm"), ("150 N/mm. A patch of 8 plies.", "N/mm"),
                                              ("150 N/mm, a patch of 8 plies", "N/mm"), ("150 N/mm, a step of 12 mm", "N/mm"), ("150 N/mm; each ply 0.2 mm", "N/mm"), ("150 N/mm, every ply is 0.2 mm thick", "N/mm"), ("150, 2 plies per step, 4 steps", None),
                                              ("150 N/mm, thickness 0.2 mm per ply", "N/mm"), ("150 N/mm\nPer ply: 0.2 mm", "N/mm"), ("150 - t 0.2 mm", None)])

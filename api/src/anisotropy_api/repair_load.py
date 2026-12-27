@@ -195,7 +195,7 @@ def places(value: Decimal, sentence: str) -> list[Place]:
             if away.group().strip() in ("|", ",") and beyond in ("other", "unknown", "force"):  # the next words are the unit only where they are one
                 rest = text[away.end():]
                 bar = "|" in away.group()
-                cell = bar and re.match(r"[^\s|]{1,3}\s*(?:\|(?!\s*\d)|[.;]|$)", rest)  # "| 15 | t |"
+                cell = bar and re.match(r"[^\s|\d.,;]{1,3}\s*(?:\|(?!\s*\d)|[.;](?!\d)|$)", rest)  # "| 15 | t |"
                 known = (_A_UNIT.match(rest) and not (bar and re.match(r"\w\b", rest))) or cell
                 beyond = beyond if beyond == "force" and known else "other" if known or _UNLISTED.match(rest) else "unknown"
             if beyond not in (None, "unknown"):
