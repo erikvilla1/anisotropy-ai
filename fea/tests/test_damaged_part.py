@@ -29,6 +29,7 @@ from anisotropy_fea.damaged_part import (
     OUTPUT_KEY,
     SCHEMA,
     DamagedPartRefused,
+    end_length,
     even_groups,
     field_load,
     held_by_matrix,
@@ -404,6 +405,49 @@ def test_a_ply_keeps_the_number_it_has_in_the_whole_wall(worked):
 
 
 @needs_gmsh
+def test_the_first_row_at_a_steps_end_follows_the_bending_of_the_plies_that_end_there(flat):
+    """ADR-0237 amendment 7: the length is the beam's on an elastic foundation, worked here by hand for one ply across the fibres; plies no
+    adhesive holds have their own thickness; and the row is a share of the thinner stack's."""
+    _, part_map, setup = flat
+    ply = read_setup(part_map, setup).regions[0].plies[0]
+    E1, E2, nu12, t, k = ply.lamina.E1, ply.lamina.E2, ply.lamina.nu12, ply.thickness_m, 1e14
+    across = E2 / (1 - nu12**2 * E2 / E1) * t**3 / 12
+    assert end_length((ply,), k) == pytest.approx((4 * across / k) ** 0.25, rel=1e-6)
+    assert end_length((ply, ply), k) == pytest.approx(2**0.75 * end_length((ply,), k), rel=1e-6)
+    assert end_length((ply,) * 3, None) == pytest.approx(3 * t) and end_length((ply,), 1e6) == pytest.approx(t)
+
+
+def test_a_repair_with_one_thin_ply_ending_at_a_step_reads_what_rows_four_times_shorter_do(tmp_path, monkeypatch):
+    """ADR-0237 amendment 7. With one length for every repair, 0.4 mm, this one read its first crack 114 % and its load 24 % too high."""
+    path, part_map = plate(tmp_path, 160, 120)
+    asked = path, part_map, pulled(part_map, 160, 120, QUASI, 20e3), damage((80, 60), 24, {"plies": 3, "from": "side_a"}), {"step_length_mm": 8}
+    answer, _ = work_damage(*asked)
+    solved = damaged_part.solve_state
+    monkeypatch.setattr(damaged_part, "solve_state", lambda *a, **k: solved(*a, **{**k, "finer": 4 * k.get("finer", 1.0)}))
+    finer, _ = work_damage(*asked)
+    for state in ("damaged", "repaired"):
+        for limit in ("starts", "carries", "adhesive"):
+            if limit in row(answer, state):
+                assert row(answer, state)[limit]["factor"] == pytest.approx(row(finer, state)[limit]["factor"], rel=0.03), (state, limit)
+    first = row(answer, "repaired")["starts"]
+    assert first["factor"] < row(answer, "damaged")["starts"]["factor"]  # it cracks earlier with the patch, where a step ends
+    assert first["beside_step"] is True and not any("beside_step" in row(answer, s)[at] for s in ("undamaged", "damaged") for at in ("starts", "carries"))
+    assert any(line.startswith("Beside the end of a step") for line in answer["basis"])
+    for state in ("damaged", "repaired"):  # and the answer has checked itself
+        assert row(answer, state)["settle"]["settled"] and not any("has not settled" in line for line in answer["basis"])
+
+
+def test_a_row_too_long_for_the_plies_that_end_there_is_said_not_to_have_settled(tmp_path, monkeypatch):
+    path, part_map = plate(tmp_path, 160, 120)
+    monkeypatch.setattr(damaged_part, "END_SHARE", 0.5)
+    answer, states = work_damage(path, part_map, pulled(part_map, 160, 120, QUASI, 20e3), damage((80, 60), 24, {"plies": 3, "from": "side_a"}), {"steps": 1})
+    settle = row(answer, "repaired")["settle"]
+    assert not settle["settled"] and settle["moves"] > damaged_part.SETTLED and settle["load"] in ("starts", "carries", "adhesive")
+    assert any("has not settled" in line for line in answer["basis"]) and answer["step_rows"] == damaged_part.STEP_ROWS
+    assert "settle" not in row(answer, "undamaged")
+    assert damaged_part.settle_check(states["repaired"], lambda: states["repaired"])["moves"] == 0
+
+
 def test_a_part_and_its_mirror_answer_alike(worked):
     """The same damage counted from side A of the plate laid up the other way round is the plate seen from behind."""
     path, part_map, setup, asked, answer, _ = worked
