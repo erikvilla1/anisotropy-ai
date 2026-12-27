@@ -513,6 +513,24 @@ test("adhesives compared by their stiffness are said to share the strength the j
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
 
+test("a question of another joint is told which joint was worked, and one of this joint is answered (ADR-0184 amendment 55)", async ({ page }) => {
+  await play(page, [TALK.stated]);
+  await open(page);
+  const chat = page.getByTestId("joint-chat");
+  await say(page, TALK.stated.plan.ask);
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1);
+  for (const [n, question] of ["What is the peak shear stress if the overlap is doubled?", "What is the elastic limit load with titanium plates?", "How long should the overlap be if the load is doubled?", "What is the shear stress at the middle with a thicker bondline?"].entries()) {
+    await say(page, question);
+    await expect(chat.getByText(/^The joint worked: /)).toHaveCount(n + 1);
+  }
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1); // no answer card for any of them
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/joint-other-case.png` });
+  await say(page, "What is the peak shear stress?");
+  await expect(chat.getByTestId("joint-card")).toHaveCount(2);
+  await expect(chat.getByTestId("joint-card").last().getByTestId("joint-card-values")).toBeVisible(); // the values used say which joint (amendment 54)
+  await expect(chat.getByText(/^Solved for: /)).toHaveCount(0); // and it is not said twice
+});
+
 test("what would help keeps to its own joint's values, called the joint's own, and drops them once another joint is on the page (ADR-0184 amendment 54)", async ({ page }) => {
   const { improve } = JSON.parse(readFileSync("tests/fixtures/planner/joint-design.json", "utf-8")), alone = structuredClone(improve);
   for (const plan of [alone.plan, alone.approved.plan]) plan.steps = plan.steps.filter((s: { tool: string }) => s.tool !== "answer"); // no answer card beside it
