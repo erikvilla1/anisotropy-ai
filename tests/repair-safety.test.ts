@@ -476,3 +476,14 @@ test("a second number beside the factor of safety is asked about before anything
   }
   assert.match(withFactorSaid(`By hand. ${NO_FACTOR}`, statedFactors("", ["Make each step 15 mm. Use a factor of safety of 2. The bond needs 3."])), /“The bond needs 3”/);
 });
+
+test("a number before the factor's name, or past the end of a long sentence's quote, is quoted too, and the reply settles a sentence that reads as a sweep", () => {
+  const quoted = (message: string) => recordOf(statedFactors("", [message])).words ?? [];
+  assert.deepEqual(quoted("Is it still elastic at 100 N/mm times 3 with a factor of safety of 2?"), ["Is it still elastic at 100 N/mm times 3 with a factor of safety of 2"]);
+  assert.deepEqual(quoted("Is it elastic with 3 on the bond and a factor of safety of 2?"), ["Is it elastic with 3 on the bond and a factor of safety of 2"]);
+  assert.ok(quoted("Use a factor of safety of 2 because the customer has always asked for it on every panel of this kind that we have made here, and 3 for the bond.").some((w) => /3 for the bond$/.test(w)));
+  const message = "Use a factor of safety of 2. The bond wants at least 3. Is it still elastic at 100 N/mm?";
+  const asked = questionAnswered(message, "number", HAND, [message]).found, after = questionAnswered(message, "number", HAND, [message, "a factor of safety of 2"]).found;
+  assert.ok(!isCard(asked) && asked.heading === WHICH_FACTOR && asked.lines.some((l) => l.includes("“The bond wants at least 3”")));
+  assert.ok(isCard(after) && /^Yes, .* 200 N\/mm$/.test(after.heading), after.heading);
+});

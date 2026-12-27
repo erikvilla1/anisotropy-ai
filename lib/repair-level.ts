@@ -2,6 +2,7 @@
  * (ADR-0136 amendment 15): "does the bond let go at twice the load?", "say the load is doubled". The load asked for is held against what the
  * engine and the solver already gave: the page compares, and multiplies nothing but the load itself (ADR-0001). A value of the load solved is
  * never given for another load without saying so. Pure, so `tests/repair-level.test.ts` holds it. */
+import { readable } from "./factor-words";
 import { askedLevel, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
@@ -31,8 +32,8 @@ export type RepairAt = {
 type ResultAsk = Extract<RepairAsk, { route: "repair-result" }>;
 
 const same = (a: number, b: number): boolean => Math.abs(a - b) <= 0.005 * Math.max(Math.abs(a), Math.abs(b));
-const PUSH = /\b(?:push(?:ed|es|ing)?|compress(?:ed|es|ing|ion)|in\s+compression)\b(?!\s+(?:strength|failure|stress))/i;
-const PULL = /\b(?:pull(?:ed|s|ing)?|tension|tensile)\b(?!\s+(?:strength|failure|stress))/i;
+export const PUSH = /\b(?:push(?:ed|es|ing)?|compress(?:ed|es|ing|ion|ive(?:ly)?)|in\s+compression)\b(?!\s+(?:strength|failure|stress|modulus))/i;
+export const PULL = /\b(?:pull(?:ed|s|ing)?|tension|tensile)\b(?!\s+(?:strength|failure|stress))/i;
 /** A load named by what it is for, which the repair states no number of. */
 const NAMED_LOAD = /\b(?:at|under|to|for|hold|holds|carry|take|takes)\s+(?:the\s+|its\s+)?(?:design\s+)?(ultimate|proof|limit)\s+loads?\b/i;
 const OF_MATERIAL = /\b(?:strengths?|stress(?:es)?|modul\w*|stiffness)\b/i;
@@ -84,7 +85,7 @@ function unusedIn(text: string, level: AskedLevel): string[] {
   const read = levelInFigures(text), used: Span[] = quantitiesIn(read).map((q) => ({ start: q.at, end: q.at + q.words.length - q.unit.length - 1 }));
   const multiplied = MULTIPLIED_FIGURE.exec(read), times = multiplied ? multipleOf(multiplied[1]) : level.times;
   if (multiplied) used.push({ start: multiplied.index, end: multiplied.index + multiplied[1].length });
-  const left = numbersLeft(read, used);
+  const left = numbersLeft(read, used, "load");
   if (!multiplied && times !== 1) { // the one the reader took: "3 times the load", "50 % more", "a load halved"
     const makes = (words: string): boolean => { const n = SAID[words.toLowerCase()] ?? TURNED[words.toLowerCase().slice(0, 4)] ?? figureOf(words); return [n, n / 100, 1 + n / 100, 1 - n / 100].some((v) => same(v, times)); };
     const at = left.findIndex((n) => makes(n.text));
@@ -149,7 +150,7 @@ function readAgainst(level: AskedLevel, text: string, held: RepairHeld): Read | 
 function ofTheFactor(question: string): string[] {
   if (saidFactor(question) !== "named") return [];
   const said = question.slice(Math.max(0, question.search(SPEAKS_OF_FACTOR))), load = said.search(new RegExp(LOAD_FIGURE, "i"));
-  return numbersLeft(load < 0 ? said : said.slice(0, load), []).map((n) => n.text);
+  return numbersLeft(load < 0 ? said : said.slice(0, load), [], "load").map((n) => n.text);
 }
 
 /** The bare number a question ends on, "does the bond let go at 200?": a load in the repair's unit, as `ELASTIC_AT` reads one, and asked about
@@ -185,7 +186,7 @@ function besideLoad(read: string): string[] {
 /** What the person said before that may state a level, message by message, with each sentence as the reader takes it and as it was written. */
 function sayings(before: readonly string[], held: RepairHeld, counts?: number): { read: string; written: string }[][] {
   const unit = held.report!.units.force;
-  const all = before.map((message) => message.split(SENTENCES).flatMap((written) => {
+  const all = before.map((message) => readable(message).split(SENTENCES).flatMap((written) => {
     const text = written.trim();
     if (!text || ((/\?$/.test(text) || ASKS.test(text)) && !SUPPOSES.test(text))) return [];
     const read = multipliedOut(withUnits(withoutFactor(text), unit)), level = askedLevel(read);
@@ -219,7 +220,7 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   if (own) return worded(own, null, []);
   const unread = topic === null && ask.route === "repair-reference" ? null : UNREAD_MULTIPLE.exec(asked);
   if (unread && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `Which load do you mean by “${unread[0]}”? Give it in figures, such as 2.5 times the load.` }, null, []);
-  const loose = topic !== null && saidFactor(question) !== "named" && YES_NO.test(asked) && !quantitiesIn(asked).length ? numbersLeft(levelInFigures(asked), []).map((n) => n.text) : [];
+  const loose = topic !== null && saidFactor(question) !== "named" && YES_NO.test(asked) && !quantitiesIn(asked).length ? numbersLeft(levelInFigures(asked), [], "load").map((n) => n.text) : [];
   if (loose.length && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `${loose.map((n) => `“${n}”`).join(" and ")} ${loose.length > 1 ? "are" : "is"} not used. Give a load as one number with its unit, such as “200 ${force}”.` }, null, []);
   const said = sayings(before, held, counts), found = statedLevels(asked, said.map((message) => message.map((s) => s.read).join(" ")).filter(Boolean), ownLoads(held, counts)).filter((s) => s.earlier);
   // the newest load said, with a number beside it that was not used, is no load known: said so, whatever load is solved

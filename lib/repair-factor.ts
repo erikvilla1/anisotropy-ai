@@ -4,7 +4,8 @@ import { carriedData, elasticLimit, shown, unitText } from "./repair";
 import type { KeptEntry } from "./conversation";
 import { answersGiven, type KindFlow } from "./plan-kinds";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
-import { markTaken, numbersLeft, readable, runsOf, spaced } from "./factor-words";
+import { readable, runsOf, spaced } from "./factor-words";
+import { markTaken, numbersLeft } from "./numbers-left";
 import { countedLine, factorLine, factorReply, recordOf, saysNotFactor, WHICH_FACTOR, type FactorSaid } from "./repair-safety";
 
 /** A load held against the factor, as `POST /v1/repairs/safety` answers it. */
@@ -47,11 +48,11 @@ export const repliedTo = <E extends TalkEntry>(entries: readonly E[]): E | undef
 type Took = { values: number[]; counts: number[]; /** the sentence worked, where it joins more than one message */ of?: string };
 function tookOf(entry: TalkEntry): Took {
   const took: Took = { values: [], counts: [] }, number = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
-  const add = (change: unknown) => {
+  const add = (change: unknown) => { // a push is held below zero, and its number is written without the sign
     const { value, count, stated } = (change ?? {}) as { value?: unknown; count?: unknown; stated?: { path?: string; value?: unknown }[] };
-    if (number(value)) took.values.push(value);
+    if (number(value)) took.values.push(Math.abs(value));
     if (number(count)) took.counts.push(count);
-    for (const s of stated ?? []) if (number(s.value) && !s.path?.endsWith(".layup")) (/^steps\.(?:count|plies)$/.test(s.path ?? "") ? took.counts : took.values).push(s.value);
+    for (const s of stated ?? []) if (number(s.value) && !s.path?.endsWith(".layup")) (/^steps\.(?:count|plies)$/.test(s.path ?? "") ? took.counts : took.values).push(Math.abs(s.value));
   };
   const flow = (f: KindFlow) => { if (f.stage === "approved") for (const step of f.plan.steps) if (CHANGES.has(step.tool) && step.state !== "failed" && step.state !== "skipped") add(step.change); };
   if (entry.role === "assistant" && entry.outcome === "applied") add((entry.said as RepairSaid).data.change);

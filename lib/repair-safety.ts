@@ -1,7 +1,8 @@
 /** The factor of safety under a repair's loads (ADR-0136 amendment 14): which one an answer counts, or that it counts none. Every load the
  * repair's page gives is the load itself, so each stands beside `NO_FACTOR` until a factor is counted, and a wording not read here is still
  * seen. Pure: it reads words and says them, and computes nothing. */
-import { factorPhrases, numbersLeft, readable, runsOf, SAFETY_NAME, spaced, TAKEN } from "./factor-words";
+import { factorPhrases, readable, runsOf, SAFETY_NAME, spaced, TAKEN } from "./factor-words";
+import { numbersLeft } from "./numbers-left";
 
 export const NO_FACTOR = "No factor of safety is applied.";
 /** How the line on the library's typical values opens (`typicalLine`, ADR-0240). */
@@ -186,14 +187,21 @@ function factorsIn(message: string): (number | "named")[] {
 }
 /** The most of the person's own words that a line repeats of a factor not read. */
 const QUOTED = 90;
-/** Every factor or margin a message names that is not read, in its own words: from its number or its name to the end of the sentence. */
+/** The clause of a sentence a number stands in, in no more than `QUOTED` signs and always with the number. */
+function clauseOf(sentence: string, run: { start: number; end: number }): { start: number; end: number } {
+  const start = Math.max(0, ...[...sentence.slice(0, run.start).matchAll(/[,;]\s/g)].map((m) => m.index + m[0].length)), stop = sentence.slice(run.end).search(/[,;]\s/), end = stop < 0 ? sentence.length : run.end + stop;
+  return run.end - start > QUOTED ? { start: run.start, end: Math.min(end, run.start + QUOTED) } : { start, end };
+}
+/** Every factor or margin a message names that is not read, in its own words: from its number or its name to the end of the sentence, and from
+ * the clause of a number before them that nothing reads ("elastic at 100 N/mm times 3 with a factor of safety of 2"). */
 export function unreadWords(message: string): string[] {
   if (settledIn(readable(message)) !== undefined) return [];
-  const sentences = readable(message).split(SENTENCES), each = sentences.filter((s) => namedIn(s) === "named");
-  return (sentences.some((s) => namedIn(s) !== undefined) || namedIn(message) !== "named" ? each : [readable(message)]).map((sentence) => {
+  const sentences = readable(message).split(SENTENCES), each = sentences.filter((s) => namedIn(s) === "named"), cut = (said: string) => (said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`);
+  return (sentences.some((s) => namedIn(s) !== undefined) || namedIn(message) !== "named" ? each : [readable(message)]).flatMap((sentence) => {
     const text = sentence.replace(ASKED, (all) => " ".repeat(all.length)), names = [text.search(NAMED), text.search(/\b(?:factors?|knock-?downs?)\b/i), ...factorPhrases(text).map((p) => p.start)].filter((at) => at >= 0);
-    const said = sentence.slice(Math.min(sentence.length, ...names)).replace(/[\s.,;:?!]+$/, "");
-    return said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`;
+    const left = numbersLeft(text, factorPhrases(text)), first = left.length && left[0].start < Math.min(...names) ? clauseOf(sentence, left[0]).start : sentence.length;
+    const from = Math.min(sentence.length, first, ...names), said = cut(sentence.slice(from).replace(/[\s.,;:?!]+$/, "")), shown = from + (said.endsWith("…") ? said.length - 1 : sentence.length);
+    return [said, ...left.filter((run) => run.end > shown).map((run) => { const { start, end } = clauseOf(sentence, run); return cut(sentence.slice(start, end).replace(/[\s.,;:?!]+$/, "")); })]; // a number past the end of a long sentence's quote
   }).concat(stated(message).length ? leftIn([message], stated(message)[0].value!) : []).filter((said, i, all) => said !== "" && !all.some((other, j) => j !== i && other.includes(said) && (other !== said || j < i)));
 }
 /** The one factor a message states, said once or more; null where it states none, or more than one. */

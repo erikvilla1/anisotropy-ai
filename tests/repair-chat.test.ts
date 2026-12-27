@@ -682,3 +682,15 @@ test("what a repair carries under a push is never answered with the load it carr
   assert.match(say("Is the repair strong enough at twice this load?", light).lines[0], /^By hand, the adhesive is still elastic at −/);
   assert.match(elasticSentence(light.report!)!, /^The adhesive stays elastic at −/);
 });
+
+test("a load set in compression is previewed as a push, below zero, and never as a pull (VR-534)", () => {
+  const set = (message: string, before?: RepairAsk) => { const ask = readRepairAsk(message, "flush", before); return ask.route === "repair-change" && ask.change?.action === "set" ? ask.change.value : null; };
+  for (const message of ["Set the load to 150 N/mm in compression", "set a compressive load of 150 N/mm", "make the load a push of 150 N/mm", "push it with 150 N/mm", "set the load to -150 N/mm", "set the load to −150 N/mm", "load 150 N/mm in compression"]) assert.equal(set(message), -150, message);
+  for (const message of ["Set the load to 150 N/mm", "set the load to 150 N/mm in tension", "The compressive strength is 1200 MPa. Set the load to 150 N/mm."]) assert.equal(set(message), 150, message);
+  const both = readRepairAsk("set the load to 150 N/mm in compression, not in tension");
+  assert.ok(both.route === "repair-change" && !both.change && both.asks && /pull or a push/.test(both.problem!));
+  const push = readRepairAsk("set the load to 150 N/mm in compression");
+  assert.equal(set("make it 200 N/mm", push), -200); // the change before it was a push
+  assert.equal(set("set the load to 200 N/mm in tension", push), 200);
+  assert.equal(set("make each step 15 mm in compression"), 15); // a size has no sense
+});

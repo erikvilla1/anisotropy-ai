@@ -14,10 +14,11 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel, askForNumber } from "./asked-level";
-import { factorPhrases, numbersLeft, spaced } from "./factor-words";
+import { factorPhrases, spaced } from "./factor-words";
+import { numbersLeft } from "./numbers-left";
 import { askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
-import { atLevel, levelOf, putIn, type LevelSaid } from "./repair-level";
+import { atLevel, levelOf, PULL, PUSH, putIn, type LevelSaid } from "./repair-level";
 import { CHANGES_IT, ELASTIC_AT, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, SPEAKS_OF_FACTOR } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -528,17 +529,35 @@ function askedBesideNumbers(message: string, kind: RepairKind, ask: RepairAsk): 
   const waits = parts.filter((p) => p.changes).map((p) => p.sentence.trim().replace(/[\s.,;]+$/, "")), held = waits.length ? { waits } : {};
   if (ask.route === "repair-result") return waits.length ? { ...ask, ...held } : null;
   const asks = (route: RepairAsk["route"]) => parts.findLast((p) => p.read?.route === route);
-  if (ask.route === "repair-sweep" && asks("repair-sweep")) return null; // a sweep asks for the factor itself
+  if (ask.route === "repair-sweep" && (parts.some((p) => p.read?.route === "repair-sweep" && p.read.sweep) || !asks("repair-result"))) return null; // a sweep asks for the factor itself; "the bond wants at least 3" is none
   const found = asks("repair-result") ?? asks("repair-reference"), read = found?.read;
   if (read?.route === "repair-reference") return { ...read, safety: "named", ...held };
   if (!found || read?.route !== "repair-result") return null;
   const { load, ...rest } = read, said = isSaid(found.sentence, read);
   return { ...rest, ...(load && said ? { load } : load ? { unread: notALoad(asWritten(found.sentence, load.value)) } : {}), safety: "named", ...held };
 }
+const MINUS_LOAD = /(\b(?:to|of|at|is|load|pull|push|=)\s*)[-−](?=\d[\d.,]*\s*(?:k?N|lbf?|kips?)\s*\/)/i;
+/** A change of the load with the sense it is said with: a push is a load below zero ("set the load to 150 N/mm in compression", "to −150 N/mm"),
+ * as the engine holds one (ADR-0141 amendment 11), and never previewed as a pull. A number alone keeps the sense of the change it follows.
+ * One said both ways is asked about. */
+function withSense(message: string, ask: RepairAsk, before?: RepairAsk): RepairAsk {
+  if (ask.route !== "repair-change" || ask.change?.action !== "set" || ask.change.quantity !== "load") return ask;
+  const { change: set } = ask, below = MINUS_LOAD.test(message), push = PUSH.test(message), pull = PULL.test(message);
+  if ((push || below) && pull) return change("Is the load a pull or a push? The message says both. Send it as one, for example “set the load to 150 N/mm in compression”.", true, "repair-loads");
+  const follows = !push && !pull && before?.route === "repair-change" && before.change?.action === "set" && before.change.quantity === "load" && before.change.value < 0 && !LOAD_WORDS.test(message);
+  return push || below || follows ? { ...ask, change: { ...set, value: -Math.abs(set.value) } } : ask;
+}
+const LOAD_WORDS = /\b(?:loads?|tension)\b/i;
 /** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. A bare number is a
  * load only where the message says so (lib/repair-load.ts): else what the message asks beside it is answered, or the page asks what it is.
  * `talk` is the person's messages of the conversation, where the caller has them: with none that speaks of a factor, "elastic at 200" is a load. */
 export function readRepairAsk(said: string, kind: RepairKind = "flush", before?: RepairAsk, talk?: readonly string[]): RepairAsk {
+  const ask = readUnsigned(said, kind, before, talk);
+  // "set the load to −150 N/mm": the sign is no part of a number the patterns read
+  const read = ask.route === "repair-change" && !ask.change && MINUS_LOAD.test(said) ? readUnsigned(said.replace(MINUS_LOAD, "$1"), kind, before, talk) : ask;
+  return withSense(said, read.route === "repair-change" && read.change ? read : ask, before);
+}
+function readUnsigned(said: string, kind: RepairKind, before?: RepairAsk, talk?: readonly string[]): RepairAsk {
   const message = loadsSpelled(said), ask = readWithFactor(message, kind, before), taken = numberTaken(ask);
   if (saidFactor(message) === "named" && ["repair-change", "repair-result", "repair-reference", "repair-sweep"].includes(ask.route)) {
     const asked = askedBesideNumbers(message, kind, ask);
