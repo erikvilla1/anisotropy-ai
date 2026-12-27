@@ -488,8 +488,8 @@ def _plies_strength(report: dict, rows: _Rows) -> None:
     warm = ", with the stress of the temperature change in it" if report["temperature_change"] else ""
     several = found and len(_parts(found["load"])) > 1
 
-    def failing(key: str, what: str, by: str, load: list | None, mean: list | None, gross: list | None, total: float | None, loads: str = "") -> None:
-        """A load the laminate carries, in all its parts and as a total, and the average stress it makes. `loads`: "_load" where the key does not say it."""
+    def failing(key: str, what: str, by: str, load: list | None, mean: list | None, gross: list | None, total: float | None) -> None:
+        """A load the laminate carries, in all its parts and as a total, and the average stress it makes."""
         parts = _parts(load)
         grow = TOGETHER if len(parts) > 1 else ""
         rows.add(f"{key}_total", f"Load {what}{by}, on the whole width", total, force, "force", WHOLE, True)
