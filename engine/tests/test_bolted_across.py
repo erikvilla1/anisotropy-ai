@@ -145,3 +145,12 @@ def test_a_metal_plate_with_no_concentration_counted_is_not_said_to_keep_it_whol
     assert "none is counted in the plate the load comes in through" in said and "whole" not in said
     table["members"]["inner"]["edge_distance"] = 40
     assert any("the whole concentration stays in the plate the load comes in through." in line for line in bolted_report(Bolted(table))["assumptions"])
+
+
+def test_a_number_of_bolts_looked_for_with_only_the_spacing_and_the_sides_told_is_found():
+    """One bolt is tried first, and has no other to be spaced from: 15 mm to each side is 30 mm of plate. It is no question back."""
+    told = described(("layout.pitch", 60), ("layout.side_distance", 15), ("bolt.shear_strength", 100), thickness=4)
+    size = size_bolted(told, "rows.all.bolts")
+    assert size["value"] == 3 and size["width_taken"] == 150
+    rows = compare_bolted(told, "rows.all.bolts", [1, 2, 3])["rows"]
+    assert [row["width"] for row in rows] == [30, 90, 150] and rows[0]["in_all"] == pytest.approx(min(100 * math.pi * 25, (30 - 10) * 4 * 100))

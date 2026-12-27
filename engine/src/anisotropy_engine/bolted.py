@@ -1614,6 +1614,14 @@ def spread(data: dict) -> dict:
     return data | {"layout": {key: value for key, value in layout.items() if key not in ("pitch", "side_distance")} | {"width": layout.get("width") if held is None else _tidy(held), "width_from": "kept"}}
 
 
+def one_alone(data: dict, path: str, value: object) -> list[dict]:
+    """What goes with one bolt where a number of bolts is looked for and only the spacing and the sides are told: it has no other to be spaced from, so the two sides are its width."""
+    layout = data.get("layout") or {}
+    if path != "rows.all.bolts" or value != 1 or "width" in layout or not {"pitch", "side_distance"} <= set(layout):
+        return []
+    return [{"path": "layout.width", "value": _tidy(2 * layout["side_distance"]), "unit": None}]
+
+
 def width_unsaid(report: dict) -> float | None:
     """The width an answer stands on where nobody stated one."""
     settled = report.get("settled", {})
@@ -1634,7 +1642,8 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None,
         data = spread(data)
     for value in values:
         try:
-            table = describe_bolted(data, [{"path": path, "value": value, "unit": unit}, *(beside or [])])
+            alone = one_alone(data, path, value)
+            table = describe_bolted(data, [{"path": path, "value": value, "unit": unit}, *(beside or []), *alone])
             report = bolted_report(Bolted(table))
         except MissingValues as asked:
             if "strip" in (data.get("applied") or {}):  # a force of two readings, set beside itself on other widths
@@ -1648,7 +1657,7 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None,
                      "highest_bolt": max(row["share"] / row["bolts"] for row in report["rows"]), "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False],
                      **({"holes": report["holes"]} if "holes" in report else {"holes": {"hole": table["bolt"]["hole_diameter"], "is": "kept", "said": True}} if path == "bolt.diameter" and "hole_diameter" in table["bolt"] else {}),
                      **({"in_all": in_all(data, report)[0]} if report["failure"] and "force" in (applied := data.get("applied") or {}) and "strip" not in applied else {}),
-                     **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {}), **({"width": wide} if (wide := width_unsaid(report) or report.get("settled", {}).get("width")) else {})})
+                     **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {}), **({"width": wide} if (wide := width_unsaid(report) or report.get("settled", {}).get("width") or (alone[0]["value"] if alone else None)) else {})})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])
     bolt = data.get("bolt") or {}

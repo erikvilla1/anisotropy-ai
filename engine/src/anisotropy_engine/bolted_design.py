@@ -19,7 +19,7 @@ import copy
 import itertools
 import math
 
-from .bolted import _across, FORCE_UNITS, FORCES, MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, as_shares, bolted_kind, bolted_missing, bolted_report, describe_bolted, in_all, keeps, rule_distances, spread, width_unsaid
+from .bolted import _across, FORCE_UNITS, FORCES, MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, as_shares, bolted_kind, bolted_missing, bolted_report, describe_bolted, in_all, keeps, one_alone, rule_distances, spread, width_unsaid
 from .improve import ranked, tried
 from .units import UNIT_SYSTEMS, to_si, units_of
 
@@ -173,7 +173,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         base["layout"].pop("pitch", None)
 
     def at(value: float) -> tuple[dict, dict]:
-        table = describe_bolted(base, [{"path": path, "value": value, "unit": None}, *also])
+        table = describe_bolted(base, [{"path": path, "value": value, "unit": None}, *also, *one_alone(base, path, value)])
         return table, bolted_report(Bolted(table))
 
     refused: list[str] = []
@@ -244,7 +244,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         out["until"] = until
     if report.get("one_line"):
         out["one_line"] = True
-    if wide := width_unsaid(report) or (report.get("settled", {}).get("width") if path == "layout.pitch" else None):
+    if wide := width_unsaid(report) or (report.get("settled", {}).get("width") if path in ("layout.pitch", "rows.all.bolts") else None) or (one[0]["value"] if (one := one_alone(base, path, pick)) else None):
         out["width_taken"] = wide
     if path == "layout.pitch":
         over = (table.get("layout") or {}).get("width") or loads.get("width")
