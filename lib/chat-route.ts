@@ -1,4 +1,5 @@
 import { aboutAsked, cadValueEdit, type AboutTopic } from "./chat-about";
+import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
 import { asksOfPull } from "./part-progressive";
 import { asksFailure, namesCriterion } from "./result-failure";
 import { statedLevels } from "./stated-level";
@@ -16,7 +17,7 @@ import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
 import { ownFromLibrary } from "./tension-screen";
-import { otherCase, type OtherCase, type SolvedCase } from "./other-case";
+import { LETTERED, otherCase, SHARE_OF_IT, type OtherCase, type SolvedCase } from "./other-case";
 import { followsShape, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
@@ -89,11 +90,12 @@ export type ChatRoute =
   | { route: "element"; element: number | "picked" | "last" | null } // what an element is, or where (ADR-0099 amendment 3)
   | { route: "follow-up"; question: ResultQuestion } // "now in ply 5": the question before it, with one thing changed (ADR-0099 amendment 3)
   | { route: "read-only" } // an imported model or a past run is on the page: nothing is changed by talking (ADR-0105, ADR-0109)
-  | { route: "ready" } // "is it ready to run?": the setup checked, the answer opening with Yes or No (ADR-0121 amendment 2)
+  /** `unused`: the level or the number the message names, which a check of the setup judges nothing at (ADR-0099 amendment 20) */
+  | { route: "ready"; unused?: string } // "is it ready to run?": the setup checked, the answer opening with Yes or No (ADR-0121 amendment 2)
   | { route: "plate-edit" } // a boundary condition or a load on an edge or a face, read by the page and applied at once (ADR-0101 amendment 4)
   | { route: "setup-fixed"; term: FeaTerm } // "add a boundary condition" where the test fixes them (ADR-0110)
   | { route: "run" }
-  | { route: "check" }
+  | { route: "check"; unused?: string }
   | { route: "full-form" }
   | { route: "section"; target: SectionAsked } // another section (Laminate, CAD) or another kind of FEA work (a wing) asked for (ADR-0124)
   | { route: "name" } // the answer to "Who is running it?"
@@ -305,16 +307,45 @@ function readsIntoRows(text: string, s: ChatState): boolean {
 }
 
 export function routeMessage(typed: string, s: ChatState): ChatRoute {
-  const routed = readerOf(typed, s), text = spelled(typed);
+  const text = spelled(typed), routed = atLevel(readerOf(typed, s), text, s);
   // whatever reader of the result claims it, a question asked of another case than the one solved is never answered from that result. One
   // left to a model is told so where it asks of a result; opened as a change, it is read as the change (`modelAsksResults`)
-  if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
+  if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "ready" && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text)) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
   if (statesSetup(text, s.form, true)) return routed; // a problem stated whole is a new setup, read as one (ADR-0100 amendment 2)
   // another ply than the coupon's is a change, whose strengths are asked for; the model that reads it answers nothing from the result (`modelAsksResults`)
   if (routed.route === "model" && !s.readOnly && givesOtherPly(text, s.form)) return routed;
   const other = otherCase(text, s.form, s.solved);
   return other ? { route: "other-case", other } : routed;
 }
+
+/** The routes that check, run or explain and compare no load: a level or a number a message names there is never dropped (ADR-0099 amendment
+ * 20). Beside a result a level is judged where a question of failure is, or the case is said not to be the one solved; a check of the setup
+ * says what it judged nothing at, and nothing is run with a number of the message left out. */
+function atLevel(routed: ChatRoute, text: string, s: ChatState): ChatRoute {
+  const level = askedLevel(text), named = namesLevel(level), share = SHARE_OF_IT.test(text);
+  if (routed.route === "failure" && !s.results && CHECK.test(text)) return { route: "check", unused: levelWords(level) };
+  // "is it ok at half a millimetre?" is no question about units, and at twice the load none of whether a result scales
+  if (s.results && named && routed.route === "about" && asksFailure(text)) return { route: "failure" };
+  const scales = routed.route === "followed" && routed.ask === "scales" && named;
+  const checks = routed.route === "check" || routed.route === "ready" || routed.route === "run" || (routed.route === "about" && named && asksReady(text)) || (scales && asksReady(text));
+  if (scales && !checks && s.results && !ASKS_SCALING.test(text)) { const other = otherCase(text, s.form, s.solved); return other ? { route: "other-case", other } : routed; }
+  if (routed.route === "why" && named && /\b(?:fail|break|broke)/i.test(text) && !saysOwnLoad(level, s.solved)) return { route: "failure" };
+  if (routed.route === "trust" && (named || share || LETTERED.test(text))) { const other = otherCase(text, s.form, s.solved); return other ? { route: "other-case", other } : routed; }
+  if (/\b(?:run|solve)\s+(?:it\s+|this\s+)?(?:\d+|two|three|four|five|ten)\s+times\b/i.test(text)) return routed; // a count of runs, no load
+  if (!checks || !(named || share || /\d/.test(text))) return routed;
+  const unused = named ? levelWords(level) : `“${text.trim().replace(/[.?!\s]+$/, "")}”`;
+  if (s.results && !/\bsetup\b/i.test(text)) {
+    const other = statesSetup(text, s.form, true) ? null : otherCase(text, s.form, s.solved);
+    if (other) return { route: "other-case", other };
+    if (routed.route === "run") return routed; // the load solved, said back
+  }
+  return { route: routed.route === "ready" || routed.route === "followed" || routed.route === "about" ? "ready" : "check", unused };
+}
+/** What a question of whether the answers grow with the load speaks of; "and at twice the load?" speaks of none, and asks for the case itself. */
+const ASKS_SCALING = /\b(?:stress|strain|deflect|displace|mov|reaction|index|linear|scal|grow|proportion|same|if|when|does\s+(?:doubling|twice)|everything|result|answer|value|number)/i;
+/** Whether the loads a question of why names are the result's own, or those its first ply fails at, as read off the page. */
+const saysOwnLoad = (level: AskedLevel, solved: SolvedCase | null | undefined): boolean => level.words === null && level.quantities.length > 0
+  && level.quantities.every((q) => [...(solved?.loads ?? []), ...(solved?.failsAt ?? [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base));
 
 /** Whether a message asks for something of a result, wherever in it the question stands ("40 mm tabs. Does it still hold?"). */
 const asksOfAny = (text: string): boolean => isQuestion(text) || /\?/.test(text) || readResultQuestion(text) !== null || summaryAsked(text) !== null || asksFailure(text);

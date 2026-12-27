@@ -7,8 +7,9 @@ import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading } from "../../lib/studio-api";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
-import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
-import { otherCaseLines } from "../../lib/other-case";
+import { aboutAnswer, checkTitle, unreadWords, unusedLine } from "../../lib/chat-about";
+import { otherCaseLines, solvedCase } from "../../lib/other-case";
+import { caseSentence, solvedForFields } from "../../lib/solved-for";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
@@ -563,7 +564,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: brought, pull, picked: picked >= 0 ? picked : null,
     ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
-      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, facts: !!results?.facts, api: true, modelReads,
+      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields, {}, brought || question.page === "past"), facts: !!results?.facts, api: true, modelReads,
       onPlate: (plateToSetUp(question.page) || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
       about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
@@ -576,7 +577,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
 }
 
 /** What the chat says: the heading and the lines under it, as the page prints them, and what it read. */
-export type Said = { kind: string; heading: string; lines: string[]; data: Record<string, unknown> };
+export type Said = { kind: string; heading: string; lines: string[]; data: Record<string, unknown>; /** What the chat says before the heading: the case a coupon's or a plate's value is of. */ opening?: string };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}): Said => ({ kind, heading, lines, data });
 
@@ -623,6 +624,14 @@ function firstSolved(answer: Said, s: Scene): Said {
 
 /** The page's own answer to a message on a scene, and the route it took: no model writes any of it. */
 export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
+  const answer = answerOf(text, s, routed), line = s.fields && OF_A_RESULT.has(answer.kind) ? solvedForFields(s.fields) : null;
+  const opening = line && answer.kind !== "pull" ? caseSentence(s.fields!, printed, answer.heading) : null;
+  return line ? { ...answer, lines: [...answer.lines, line], ...(opening ? { opening } : {}) } : answer; // as render in coupon-chat.tsx (ADR-0099 amendments 19 and 20)
+}
+/** The answers that hold the result they were read from, under which the chat says the case it was solved for. */
+const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place"]);
+
+function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
   switch (routed.route) {
     case "start-over": return said("said", "A new coupon");
     case "model-file": { // as answerModelFile in coupon-chat.tsx: fixed words, and one button per file offered
@@ -705,7 +714,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       if (confirmed) return said("failure", "Yes", [...level.first, lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No
       if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [...level.first, lines.confirmed, ...facts], data);
-      const verdict = failureVerdict(text, found);
+      const verdict = failureVerdict(text, found, printed);
       if (verdict) return said("failure", verdict, [...level.first, `${lines.headline}, ${lines.loading.charAt(0).toLowerCase()}${lines.loading.slice(1)}`, ...(lines.applied ? [lines.applied] : []), ...facts], data);
       return said("failure", lines.headline, [...level.first, lines.loading, ...(lines.applied ? [lines.applied] : []), ...facts], data);
     }
@@ -721,7 +730,8 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     }
     case "read-only": return s.past ? said("said", "A past run is shown as it was solved") : said("said", "An imported model is read as it stands");
     // the setup check answers; on the page set up and checked it is ready, and a setup not yet checked is checked first
-    case "ready": return s.state.ready ? said("check", checkTitle(true, 0, true), [], { ready: true }) : said("said", "Checking the setup");
+    case "ready": if (routed.unused) return said("check", "The setup is checked as it stands", [unusedLine(routed.unused)]);
+      return s.state.ready ? said("check", checkTitle(true, 0, true), [], { ready: true }) : said("said", "Checking the setup");
     case "plate-edit": { // as editPlateBy in coupon-chat.tsx: a tension coupon is carried over first, the test's grips kept
       const over = s.form.test === PLATE_TEST ? null : plateFromCoupon(s.form, null);
       const edit = readPlateEdit(text, over?.form ?? s.form, over?.lists ?? emptyPlate(), []);
@@ -736,7 +746,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       return said("said", heading, [term.here], { term: term.id });
     }
     case "run": return said("said", "Running the analysis");
-    case "check": return said("said", "Checking the setup");
+    case "check": return routed.unused ? said("check", "The setup is checked as it stands", [unusedLine(routed.unused)]) : said("said", "Checking the setup");
     case "full-form": return said("said", "All inputs");
     // a coupon that holds the engineer's work asks first, with one tap to go (switch-ask.tsx); a blank one opens the section at once. A
     // wing opens its own page under FEA, and no message goes with it (ADR-0118 amendment 1)
@@ -956,7 +966,7 @@ function expected(e: Expected, answer: Said): string[] {
 /** The rules every answer keeps, whatever was asked and whoever read it. */
 function rules(question: Question, answer: Said): string[] {
   const out: string[] = [];
-  const text = [answer.heading, ...answer.lines].join("\n");
+  const text = [...(answer.opening ? [answer.opening] : []), answer.heading, ...answer.lines].join("\n");
   // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100); a
   // point read ("how far does this point move?") adds a place to read the answer at and changes no model (ADR-0171 amendment 3); a part
   // opened as the open-hole coupon goes to the FEA page and changes nothing on the part (ADR-0171 amendment 6); values compared and a formula written leave the joint as
