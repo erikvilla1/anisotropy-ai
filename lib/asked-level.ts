@@ -334,7 +334,7 @@ export function withoutLevel(question: string): string {
 
 /** The level a question names; `times` 1, no quantity and no words where it names none. */
 /** A multiple counted from what was named before it, "half that", "twice as much", "20% more". */
-const FROM_BEFORE = /^(?:\s*(?:of\s+)?(?:that|it|those|this(?!\s+(?:applied\s+|present\s+|same\s+)?(?:loads?|loading|force|pull|push|pressure|displacement)\b))\b|\s*(?:again\s+)?as\s+(?:much|high|big|large|hard)\b(?!\s+(?!(?:loads?|force|pull|and|or|again|as|does|will|is|at|with)\b)[a-z])|\s*(?:more|less|higher|lower|extra)\b)/i;
+const FROM_BEFORE = /^(?:\s*(?:of\s+)?(?:that|it|those|these|them|this(?!\s+(?:applied\s+|present\s+|same\s+)?(?:loads?|loading|force|pull|push|pressure|displacement)\b))\b|\s*(?:again\s+)?as\s+(?:much|high|big|large|hard)\b(?!\s+(?!(?:loads?|force|pull|and|or|again|as|does|will|is|at|with)\b)[a-z])|\s*(?:more|less|higher|lower|extra)\b)/i;
 /** The words that open a question, those that tell a load before one, and those by which a second load can stand beside a first. */
 const OPENS_IT = String.raw`(?:(?:do|does|did|will|would|can|could|is|are|should|shall|may|might|has|have)(?:n['’]t)?)\b`;
 const TELLS_IT = String.raw`(?:(?:the|this|that|its|our|my|your|a|an|which|with|if|when|where|say|suppose|assume|given|for|at|under|and\s+the)\s+)*`;
@@ -369,12 +369,18 @@ function secondLoad(text: string, safety = false): string | null {
   let rest = text;
   for (let found = oneMultiple(rest); found && !("unread" in found) && times.length < 6; found = oneMultiple(rest)) {
     const said = text.slice(found.at, found.end), before = text.slice(0, found.at);
-    const own = THAT_LOAD.test(before) || /\b(?:(?:that|those)(?:\s+(?:same\s+)?(?:loads?|force|pull|level))?|it|this|as\s+much|more|less|higher|lower|extra|additional|greater)\s*$/i.test(said) || GOES_UP.test(before) || (/\bthen\s+(?:at\s+)?$/i.test(before) && /[\d%]|times/i.test(said) && !/\bload\b/i.test(`${said}${text.slice(found.end, found.end + 20)}`));
+    const own = THAT_LOAD.test(before) || (/\b(?:its|the)\s+$/i.test(before) && !NAMES_LOAD.test(text.slice(found.end))) || /\b(?:(?:that|those)(?:\s+(?:same\s+)?(?:loads?|force|pull|level))?|it|this|as\s+much|more|less|higher|lower|extra|additional|greater)\s*$/i.test(said) || GOES_UP.test(before) || (/\bthen\s+(?:at\s+)?$/i.test(before) && /[\d%]|times/i.test(said) && !/\bload\b/i.test(`${said}${text.slice(found.end, found.end + 20)}`));
     times.push({ at: found.at, end: found.end, back: own || FROM_BEFORE.test(text.slice(found.end)) || SAME_LOAD.test(text.slice(found.at)) });
     rest = `${rest.slice(0, found.at)}${"¤".repeat(found.end - found.at)}${rest.slice(found.end)}`;
   }
   // "120% of that", "(and twice that)", "a load twice as high": counted from what was named before, read as no multiple of the load
   for (const { index, 0: said } of text.matchAll(COUNTED_BACK)) if (!(SIZE_OF.test(text.slice(index + said.length)) && !OF_A_LOAD.test(text.slice(0, index))) && !times.some((one) => one.at < index + said.length && one.end > index)) times.push({ at: index, end: index + said.length, back: true });
+  // "if I raise it 50%", "with +50%": a change with neither "by" nor "more"
+  for (const { index, 0: said } of text.matchAll(BARE_CHANGE)) {
+    const end = index + said.length, read = times.find((one) => one.at < end && one.end > index);
+    if (!read) times.push({ at: index, end, back: true });
+    else if (!read.back && !NAMES_LOAD.test(text.slice(read.end)) && !SAYS_LOAD.test(text.slice(read.at, read.end))) Object.assign(read, { at: Math.min(read.at, index), back: true });
+  }
   times.sort((a, b) => a.at - b.at);
   const words = ({ at, end }: { at: number; end: number }): string => `${text.slice(at, end)}${FROM_BEFORE.exec(text.slice(end))?.[0] ?? /^\s*(?:of\s+)?(?:the\s+)?(?:applied\s+)?load\b/i.exec(text.slice(end))?.[0] ?? ""}`.replace(/\s+/g, " ").trim();
   // once any level stands before it, however that one is written, what "that" or "more" counts from is not the load solved
@@ -389,8 +395,12 @@ function secondLoad(text: string, safety = false): string | null {
   for (const q of quantitiesIn(text)) for (const one of times) if (!saidAsOne(text, q, one)) return words(one);
   return null;
 }
+/** A bare change of what was named before, "raise it 50%", "up another 20%", "+50%", "add a half". */
+const BARE_CHANGE = new RegExp(String.raw`(?:\b(?:${CHANGED}|go(?:es|ing)?|went|add(?:s|ed|ing)?|up|down|plus|minus|another|further|extra|additional|on\s+top|take|push(?:ed)?|bring|put|boost(?:ed)?|multipl(?:y|ied)|mak(?:e|es|ing)|made|bump(?:ed)?|scale[ds]?|chang(?:e|ed)|over|above|beyond)\b(?:\s+(?:it|this|that|them|the|its|my|our|a|an|by|up|down|on|off|with|to|another|further|extra|additional|about|roughly|${LOAD}))*\s*|[+±−]\s*)(?:${NUMBER_SOURCE}\s*(?:%|per\s?cent\b|times\b|[x×])|half\b(?!\s+(?:the|of|my|our|its|this)\b))`, "gi");
+/** "at double the load", "at the double of the load": what follows names the load. */
+const NAMES_LOAD = new RegExp(String.raw`^\s*(?:(?:of|the|this|my|our|applied)\s+)*${LOAD}`, "i");
 /** "that load doubled", "the new load halved". */
-const THAT_LOAD = new RegExp(String.raw`\b(?:that|those|such\s+an?|the\s+(?:same|new))\s+(?:${LOAD}\s+(?:(?:is|was|gets|once)\s+)*)?$`, "i");
+const THAT_LOAD = new RegExp(String.raw`\b(?:that|those|these|such\s+an?|the\s+(?:same|new))\s+(?:${LOAD}\s+(?:(?:is|was|gets|once)\s+)*)?$`, "i");
 /** "twice this load", "1.5 times the same load": the load solved, unless another level stands before it that is not said of this load too. */
 const A_SHARE = String.raw`(?:${NUMBER_SOURCE}\s*(?:%|per\s?cent\b|times\b|[x×])|half|twice|thrice|double|triple|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?))\s+(?:of\s+)?(?:this|the\s+same)\s+(?:applied\s+|present\s+)?${LOAD}`;
 const SAME_LOAD = new RegExp(`^${A_SHARE}`, "i"), OF_THIS = new RegExp(A_SHARE, "gi");
@@ -405,7 +415,7 @@ function countedOn(question: string): string | null {
 }
 /** "a hole twice as large" is the size of a hole; "a load twice as large", "and twice as large" of a load. */
 const SIZE_OF = /^\s+(?:again\s+)?as\s+(?:high|big|large|hard)\b/i, OF_A_LOAD = new RegExp(String.raw`(?:${LOAD}|\b(?:at|and|or|then|by|with|if)|[,;?])\s*$`, "i");
-const COUNTED_BACK = new RegExp(String.raw`(?<![\w.])(?:(?:${NUMBER_SOURCE}|two|three|four|five|ten)\s*(?:%|per\s?cent\b|times\b|[x×])|half|twice|thrice|double|triple|quadruple|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?))(?=\s+(?:(?:of\s+)?(?:that|it|those|this(?!\s+(?:applied\s+|present\s+|same\s+)?${LOAD}))\b|(?:again\s+)?as\s+(?:much|high|big|large|hard)\b|more\b|again\b|over\b))`, "gi");
+const COUNTED_BACK = new RegExp(String.raw`(?<![\w.])(?:(?:${NUMBER_SOURCE}|two|three|four|five|ten)\s*(?:%|per\s?cent\b|times\b|[x×])|half|twice|thrice|double|triple|quadruple|(?:an?|one|two|three)\s+(?:half|thirds?|quarters?|fifths?|tenths?))(?=\s+(?:(?:of\s+)?(?:that|it|those|these|them|this(?!\s+(?:applied\s+|present\s+|same\s+)?${LOAD}))\b|(?:again\s+)?as\s+(?:much|high|big|large|hard)\b|more\b|again\b|over\b))`, "gi");
 /** "if the load rises by 50%": a change, which is counted from what was named before it. */
 const GOES_UP = new RegExp(String.raw`\b${CHANGED}\s+(?:(?:the|this|that|it|its|my|our)\s+)?(?:${LOAD}\s+)?(?:(?:by|with|another)\s+)*$`, "i");
 

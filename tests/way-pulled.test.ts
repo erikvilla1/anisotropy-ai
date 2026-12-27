@@ -143,7 +143,9 @@ test("a load beside a multiple is one load only in a closed list of forms, where
   for (const words of ["Does it hold at twice the load? And if the load rises by 50%?", "Does it hold at twice the load and at a load twice as high?", "Does it hold at twice the load? And at 50% more load?", "Does it hold at twice the load? And at a load 50% higher?", "Does it hold at twice the load (and twice that)?",
     // however the first one is written (register VR-942)
     "Does it hold at 2x and at twice that?", "At 2x it holds. Does it hold at twice that?", "Does it hold at 200 percent? And at twice that?", "Does it hold at twice the full load? And at twice that?", "Does it hold at twice what I applied? And at twice that?", "Does it hold at 100% more, and at twice that?",
-    "Does it hold at twice as much? And at twice that?", "Does it hold at 2x? And at half as much again?", "Does it hold at twice the load, and at 150% of that load?", "Does it hold at 2x and at that load doubled?", "Does it hold at twice the load? And at 1.5 times the same load?"])
+    "Does it hold at twice as much? And at twice that?", "Does it hold at 2x? And at half as much again?", "Does it hold at twice the load, and at 150% of that load?", "Does it hold at 2x and at that load doubled?", "Does it hold at twice the load? And at 1.5 times the same load?",
+    // a bare change belongs to the level before it (register VR-955)
+    "Does it hold at 2x? And if I raise it 50%?", "Does it hold at 2x? And if we go up 50%?", "Does it hold at 2x, and at +50%?", "Does it hold at 2x? And if I scale it 1.5 times?", "Does it hold at twice the load? And at 1.5 times these loads?", "Does it hold at 2x? And at its double?", "Does it hold at 2x? And at the double?"])
     assert.match(ask(words, "bend-settled").heading, /^Not compared at /, words);
   assert.doesNotMatch(ask("At 20 kN does it still hold, does it hold at half that?", "results").heading, VERDICT);
   assert.match(ask("Does it hold at half this load and at twice this load?", "bend-settled").heading, /^Yes, .* at 2 × the load$/);
