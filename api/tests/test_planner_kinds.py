@@ -330,6 +330,31 @@ def test_a_factors_figure_is_never_the_load_of_a_sweep_and_one_not_read_is_asked
     assert kept.reasons and "make the patch wider" in kept.reasons[0], "only the factor's own words are taken as read"
 
 
+@pytest.mark.parametrize("said, load, unit, owed", [
+    ("Set the load to 120 N/mm with a factor of safety of 1.5 and solve the slice.", "120", "N/mm", True),
+    ("Set the load to 120 N/mm with a factor of safety of 1.5 and solve the slice.", "1.5", None, False),
+    ("Set the load to 120 N/mm with a factor of safety of 1.5 and solve the slice.", "1.5", "N/mm", False),  # the unit written beside another number
+    ("Use 1.5 each for heat and for the fitting as a factor of safety and solve the slice.", "1.5", None, False),
+    ("Set the load to 1.5 kN/mm with a factor of safety of 1.5 and solve the slice.", "1.5", "kN/mm", True),
+    ("Set the load to 1.5 kN/mm with a factor of safety of 1.5 and solve the slice.", "1.5", None, False),
+    ("Set the load to 130. Use a factor of safety of 1.5 and solve the slice.", "130", None, True),
+    ("Allow 1.5 for heat, set the load to 120 N/mm and solve the slice.", "1.5", None, False),
+    ("Set the load to 800 lb./in. with SF 2 and solve the slice.", "800", "lb./in.", True),
+    ("Set the load to 800 lb/in, reserve factor 2, and solve the slice.", "2", "lb/in", False),
+    ("Set the load to 2 and solve the slice.", "2", None, True),  # no factor is spoken of, so nothing changes
+])
+def test_a_factor_never_passes_as_a_load_in_a_plan(said, load, unit, owed):
+    """By the page's own rule (lib/repair-load.ts), wherever a step takes a load: set, described, or the one a sweep picks at (ADR-0136 amendment 14)."""
+    tried = {"set": kinds._repair_change("set", {"quantity": "load", "value": load, "unit": unit}, said),
+             "describe": kinds._repair_change("describe", {"stated": [{"path": "applied.load", "value": load, "unit": unit}]}, said),
+             "sweep": kinds._sweep({"quantity": "step_length", "load": load, "load_unit": unit}, said)}
+    for tool, (change, reasons) in tried.items():
+        assert (change is not None) == owed, (tool, reasons)
+        assert owed or reasons, tool
+    whole_plan = kinds.check_repair_plan(plan(repair_step("set", "solve the slice", quantity="load", value=load, unit=unit), repair_step("solve", "solve the slice")), said, repair())
+    assert owed or (whole_plan.reasons and not whole_plan.steps), "a load that may be a factor plans nothing"
+
+
 def test_a_sweep_takes_the_values_the_sentence_lists_and_no_other():
     ask = "Compare step lengths of 8, 10 and 15 mm"
     listed = plan(repair_step("sweep", "Compare step lengths of 8, 10 and 15 mm", quantity="step_length", values=["8", "10", "15"], unit="mm"))

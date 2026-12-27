@@ -34,6 +34,35 @@ _ELSE = r"\b(?:loads?|pull\w*|push\w*|forces?|twice|double[ds]?|triple[ds]?|hal(
 _ONLY = frozenset("a all always and any apply applied assume be count every everything for have hold i in include it its keep kept load loads must need on please should take the "
                   "there throughout to us use used using want we with".split())
 
+# what makes a number of a message a load, as the page has it (lib/repair-load.ts): a word that speaks of a factor by whatever name, the word load
+# beside the number, another unit after it, and a bare number put on something ("allow 1.5 for heat")
+_SPEAKS = r"\bfactor(?:s|ed|ing)?\b|\bsafety\b|\bmargins?\b|\bknock-?downs?\b|\breserves?\b|\ballowances?\b|\bin hand\b|\bf\.?\s?o\.?\s?s\b|\b[fs]\.?\s?[fs]\b"
+_LOAD = r"(?:loads?|loading|pull|tension)"
+_LOAD_BEFORE = (rf"\b{_LOAD}(?:'s)?(?:\s+(?:per|unit|width|on|in|across|along|the|this|that|its|it|our|my|a|an|plate|panel|repair|laminate|patch|part|slice|is|was|be|should|must|would|will|were|"
+                r"to|at|of|now|up|down|back|about|around|only|just|equals?|value|stated|applied|instead|as))*\s*[=:]?\s*\Z")
+_LOAD_AFTER = rf"\s*(?:(?:as|for|is|of)\s+)?(?:(?:the|a|its|my|our|this)\s+)?(?:(?:applied|stated|new)\s+)?{_LOAD}\b"
+_OTHER_UNIT = (r"\s*-?(?:(?:(?:da|[kmµμ])?n(?:[·.*]?m{1,2})?|(?:kilo|mega|deca)?newtons?|lbf?s?|pounds?|kips?|k|kgf?|kilos?|kilograms?|tons?|tonnes?|tf|g|grams?|dyn|dynes?|ozf?|ounces?|pa|kpa|bar)(?![\wµμ])|"
+               r"[a-zµμ·.*]+[²³\d]*\s*(?:\/|⁻|\^)|(?:°|deg|degrees|[cf]\b))")
+_PUT_ON = (r"\b(?:use|using|take|allow|put|apply|hold|keep|assume|with|add|include)\s+(\d+(?:\.\d+)?)\s+(?:each\s+|more\s+|extra\s+)?(?:on|for)\s+"
+           r"(?!(?:each|every|all|the)?\s*(?:steps?|ledges?|overlaps?|loads?|bond ?lines?|damage|hole|diameter)\b)")
+
+
+def may_state_factor(message: str) -> bool:
+    """Whether a message speaks of a factor, by whatever name or as a bare number put on something: a number in it may be one, and no load."""
+    text = readable(message)
+    return bool(compiled(_SPEAKS).search(text)) or any(1 <= float(put[1]) <= 20 for put in compiled(_PUT_ON).finditer(text))  # above 20 is no factor
+
+
+def sentences_of(message: str) -> list[str]:
+    return compiled(_SENTENCES).split(readable(message))
+
+
+def said_as_load(sentence: str, at: int, end: int) -> bool:
+    """Whether the bare number from `at` to `end` of a sentence is said to be a load, by the word beside it (`saidAsLoad` on the page)."""
+    before, after = sentence[:at], sentence[end:]
+    return (not compiled(_SPEAKS).search(sentence) and not compiled(_OTHER_UNIT).match(after)
+            and bool(compiled(_LOAD_BEFORE).search(before) or compiled(_LOAD_AFTER).match(after)))
+
 
 def bare_number(message: str) -> str | None:
     """The number of a message, or a sentence, that is a number with no unit and nothing that says what it numbers ("make it 3"): after a factor
