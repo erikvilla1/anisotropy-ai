@@ -1426,7 +1426,10 @@ def _described(data: dict | None, entries: list[dict], whole: bool = False) -> d
                 ((table.get("members") or {}).get(side) or {}).pop("edge_distance", None)
     if not whole and data:
         _width_held(_in_units(data, units), table, {key for name, _index, key in stated if name == "layout"} | ({"width"} if loads.get("width_is") == "joint" and "width" in loads else set()))
-    if not whole and "side_distance" in (table.get("layout") or {}) and ("layout", None, "side_distance") not in stated and _across(table)[2:] != (None, False):
+    told_across = any(name == "layout" and key in ("width", "pitch") or name == "rows" and key == "bolts" for name, _index, key in stated)  # else what does not agree is still to be asked about
+    never_counted = "width" not in (table.get("layout") or {}) and (None in [row.get("bolts") for row in (data or {}).get("rows") or [{}]] or {row.get("bolts") for row in table.get("rows") or []} == {1})
+    # the sides were told of whatever number there is, and one bolt has no other to be spaced from: both hold until they are told anew
+    if not whole and "side_distance" in (table.get("layout") or {}) and ("layout", None, "side_distance") not in stated and told_across and not never_counted and _across(table)[2:] != (None, False):
         table["layout"].pop("side_distance")  # another width, spacing or number of bolts than it was stated with: it is no longer known
     if table.get("rows"):
         table["rows"][-1].pop("spacing", None)  # nothing follows the last row
@@ -1642,7 +1645,7 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None,
                      "highest_bolt": max(row["share"] / row["bolts"] for row in report["rows"]), "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False],
                      **({"holes": report["holes"]} if "holes" in report else {"holes": {"hole": table["bolt"]["hole_diameter"], "is": "kept", "said": True}} if path == "bolt.diameter" and "hole_diameter" in table["bolt"] else {}),
                      **({"in_all": in_all(data, report)[0]} if report["failure"] and "force" in (applied := data.get("applied") or {}) and "strip" not in applied else {}),
-                     **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {}), **({"width": wide} if (wide := width_unsaid(report)) else {})})
+                     **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {}), **({"width": wide} if (wide := width_unsaid(report) or report.get("settled", {}).get("width")) else {})})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])
     bolt = data.get("bolt") or {}

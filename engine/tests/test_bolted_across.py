@@ -125,3 +125,14 @@ def test_a_number_of_bolts_looked_for_is_spread_over_the_width_there_is_and_says
     assert size["value"] == 3 and size["width_taken"] == 90  # each bolt takes 7.85 kN, so three carry the 18; the plates with three holes take 24 kN
     rows = compare_bolted(first, "rows.all.bolts", [1, 2, 3])["rows"]
     assert [row["width"] for row in rows] == [90] * 3 and [row["in_all"] for row in rows] == pytest.approx([100 * math.pi * 25 * n for n in (1, 2, 3)])
+
+
+def test_sides_told_before_any_number_of_bolts_still_hold_when_it_is_told_and_a_conflict_stays_asked():
+    open_ = described(("layout.pitch", 60), ("layout.side_distance", 15))
+    assert bolted_report(Bolted(changed(open_, "rows.all.bolts", 2)))["settled"] == {"width": 90}
+    assert bolted_missing(changed(open_, "rows.all.bolts", 1)) == ["whether the width is 60 mm or the 30 mm that 1 bolt with 15 mm to each side takes"]
+    assert bolted_missing(changed(described(("rows.all.bolts", 1), ("layout.pitch", 30), ("layout.side_distance", 15)), "layout.pitch", 60)) == bolted_missing(changed(open_, "rows.all.bolts", 1))
+    four = described(("rows.all.bolts", 4), ("layout.pitch", 40), ("layout.side_distance", 9), ("layout.width", 160))
+    asked = bolted_missing(four)
+    assert asked and bolted_missing(changed(four, "members.all.thickness", 6)) == asked  # another value answers nothing
+    assert not bolted_missing(changed(four, "layout.width", 160)) and not bolted_missing(changed(four, "layout.width", 138))
