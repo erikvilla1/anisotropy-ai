@@ -4,7 +4,8 @@ schema: the answer, the ids of the sections it rests on, whether they cover the 
 up, from those the page offers, or none. The guard is the why answers' (ADR-0102): the answer stands only when every number in it is the
 question's, since there is no fact sheet; a number of the theory pages is said in words. A ply named by its angle ("the 90-degree ply")
 is the name of a kind of ply, not a value, and stands; so do the name of a material or
-an airfoil shown, the temperature a material shown was tested at, and what an airfoil's name says of its shape (ADR-0242). The sections are named by the page from their
+an airfoil shown, the temperature a material shown was tested at, what an airfoil's name says of its shape,
+and the year and the document number that name a source shown (ADR-0242). The sections are named by the page from their
 ids, and an id or a kind that was not offered is dropped. The page sets nothing up on the model's word: a kind named is offered as a
 button.
 
@@ -74,6 +75,26 @@ def conditions_read_past(text: str, found: list[Section]) -> str:
     return text
 
 
+# What a source is named by: its year, its document's number ("CR-159056", "NCP-RP-2009-028") and a numbered report ("Report 460")
+YEAR = re.compile(r"(?<![\w./-])(?:19|20)\d\d(?![\w/-]|[.,]\d)")
+DOCUMENT = re.compile(r"(?<![\w./-])[A-Za-z]\w*(?:-\w+)+(?![\w/-])|\bReport \d+\b")
+
+
+def sources_read_past(text: str, found: list[Section]) -> str:
+    """The answer without the years and document numbers that name the sources of the sections it was shown (ADR-0242): "the NCAMP 2019
+    means" says which data they are. They are read from a section's source lines and from the line that names a material's dataset, never
+    from a section's own text, and a year with a unit after it is a value."""
+    for section in found:
+        parts = section.shown.split("\n\n")
+        said = "\n".join([part for part in parts if part.startswith("Source: ")]
+                         + [part.split(";")[0].split(": ")[0] for part in parts if section.subject == "materials" and ", dataset " in part])
+        for document in sorted({name for name in DOCUMENT.findall(said) if re.search(r"\d", name)}, key=len, reverse=True):
+            text = re.sub(rf"(?<![\w-]){re.escape(document)}(?![\w-])", " ", text, flags=re.I)
+        for year in set(YEAR.findall(said)):
+            text = re.sub(rf"(?<![\w.,-]){year}(?![\w-]|[.,]\d){UNIT}", " ", text)
+    return text
+
+
 def general_schema(ids: list[str], kinds: list[str]) -> dict[str, Any]:
     """The model's answer: its text, the sections it rests on from those shown, whether they cover the question, and a kind to set up."""
     properties: dict[str, Any] = {"answer": {"type": "string"}, "covered": {"type": "boolean"}}
@@ -110,7 +131,7 @@ def general_guard(raw: dict[str, Any], question: str, found: list[Section], kind
         return KeptGeneral(reason="the model's answer held no text", start=start)
     if len(text) > MAX_ANSWER:
         return KeptGeneral(withheld=True, reason="the model's answer was longer than an answer here may be", start=start)
-    guard = number_guard(PLY_ANGLE.sub(" ", conditions_read_past(names_read_past(text, found), found)), {"the question": question})
+    guard = number_guard(PLY_ANGLE.sub(" ", conditions_read_past(names_read_past(sources_read_past(text, found), found), found)), {"the question": question})
     if not guard.ok:
         return KeptGeneral(withheld=True, reason="the model's answer held numbers that are not in the question: " + ", ".join(guard.offending), start=start)
     words = verdict_guard(text, None)  # no result to hold it to: only that it decides nothing for the engineer (ADR-0139)
