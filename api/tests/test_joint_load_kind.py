@@ -200,3 +200,66 @@ def test_a_shear_about_that_may_be_the_joints_is_never_passed_over(words):
 def settled_as(words):
     limits, doubt = settled([{"path": "design.load", "value": 120.0, "unit": "N/mm"}], LAP + words, {}, [])
     return "asked" if doubt else limits[0]["path"]
+
+
+PULLED = ["a pull of {n}", "{n} in tension", "an axial load of {n}", "Nx = {n}"]
+SHEARED = ["a shear of {n}", "{n} in shear", "a shear load of {n}", "{n} of shear", "an in-plane shear of {n}", "a shear flow of {n}", "Nxy = {n}"]
+FRAMES = ["It carries {x} and {y}.", "It carries {x}. It also carries {y}.", "Loads: {x}; {y}.", "It carries {x}, and the web adds {y}."]
+
+
+@pytest.mark.parametrize("frame", FRAMES)
+@pytest.mark.parametrize("sheared", SHEARED)
+def test_a_pull_and_a_shear_of_one_size_are_never_laid_out_for_one_alone(sheared, frame):
+    """One number for two loads, and a plan that states one of them: asked, or refused where both are named plainly, never laid out in silence (the second review of the factor)."""
+    for pulled in PULLED:
+        for x, y in ((pulled, sheared), (sheared, pulled)):
+            words = frame.format(x=x.format(n="120 N/mm"), y=y.format(n="120 N/mm")) + " What overlap do I need?"
+            for own, asked in (([("load", 120)], None), ([("shear", 120)], None), ([], 120)):
+                out = laid(words, own, asked, factor=True)
+                assert not out.ok or out.asking, (words, own)
+
+
+@pytest.mark.parametrize("words", [
+    "It must hold 120 N/mm. It must hold 120 N/mm in shear too.", "Sized for tension (120 N/mm) and shear (120 N/mm).", "It carries 120 N/mm and an in-plane shear of 120 N/mm.", "From the bending comes 120 N/mm. From the torque comes 120 N/mm of shear.",
+    "A pull of 120 N/mm acts with an equal shear.", "Tension is 120 N/mm; the shear has the same value.", "Tension is 120 N/mm, as is the shear.", "Its end load is 120 N/mm, its shear load too.", "Shear and tension are 120 N/mm.", "It is pulled and sheared, 120 N/mm each.",
+    "It needs to survive 120 N/mm tensile, 120 N/mm shear.", "It holds 120 N/mm when pulled and 120 N/mm when sheared.", "The wind pulls at 120 N/mm. The weight shears at 120 N/mm.", "Loaded by 120 N/mm tension and by 120 N/mm transverse shear.", "Two loads of 120 N/mm, one a pull, the other a shear."])
+def test_a_second_load_of_the_same_size_is_never_passed_over(words):
+    for own, asked in (([("load", 120)], None), ([("shear", 120)], None), ([], 120)):
+        out = laid(words + " What overlap do I need?", own, asked)
+        assert not out.ok or out.asking, own
+
+
+@pytest.mark.parametrize("words", [
+    "The lap is pulled with 120 N/mm and there is no in-plane shear in it.", "The lap is pulled with 120 N/mm and no shear flow runs through it.", "The lap is pulled with 120 N/mm rather than sheared in its plane.", "The lap is pulled with 120 N/mm, not loaded in in-plane shear.",
+    "The lap is pulled with 120 N/mm and is not subjected to in-plane shear.", "The lap is pulled with 120 N/mm and has neither shear flow nor bending.", "With no in-plane shear about, the lap is pulled with 120 N/mm.", "The pull is 120 N/mm. No in-plane shear needs to be looked at.",
+    "The strap is pulled with 120 N/mm and the shear flow into the second sheet follows from that.", "The sheets of the racking system are pulled with 120 N/mm.", "The lap is pulled with 120 N/mm, so it works in shear.", "A lap in shear, pulled with 120 N/mm.", "The pull of 120 N/mm, passed on in shear, loads the second sheet.",
+    "The strips are pulled with 120 N/mm. The bond carries 120 N/mm in shear.", "Tension of 120 N/mm. Shear is all the paste sees.", "Axial load of 120 N/mm on a lap shear joint.", "The end load is 120 N/mm. The skin next door carries the racking."])
+def test_a_shear_denied_or_told_of_the_pull_leaves_the_pull_as_it_is(words):
+    """A plan that rightly states the pull is not refused for a word of shear with no number on it, and a shear said not to be there is none."""
+    for own, asked in (([("load", 120)], None), ([], 120)):
+        plain = found(laid("The lap is pulled with 120 N/mm. What overlap do I need?", own, asked))["chosen"]
+        assert found(laid(words + " What overlap do I need?", own, asked))["chosen"] == plain
+    assert not laid(words + " What overlap do I need?", [("shear", 120)]).ok
+
+
+@pytest.mark.parametrize("words", ["The glue sees in-plane shear when we pull with 120 N/mm.", "The strap is pulled with 120 N/mm, and the shear flow from one sheet to the other is the same 120 N/mm."])
+def test_a_word_of_the_other_kind_asks_at_most(words):
+    out = laid(words + " What overlap do I need?", [("load", 120)])
+    assert "along the joint or a shear load in its plane" in out.asking
+    assert found(laid(words + " What overlap do I need?", [("load", 120)], back=(out.asking, "along")))["chosen"]["overlap"]
+
+
+@pytest.mark.parametrize("words", ["It isn't pulled; it carries 120 N/mm of in-plane shear.", "It carries no load except an in-plane shear of 120 N/mm.", "Its in-plane shear is not more than 120 N/mm.", "It has no shear flow other than 120 N/mm from the web.", "It is not pulled but sheared in its plane with 120 N/mm."])
+def test_a_shear_beside_a_denial_is_still_one(words):
+    assert found(laid(words + " What overlap do I need?", [], 120))["need"]["kind"] == "shear"
+    assert not laid(words + " What overlap do I need?", [("load", 120)]).ok
+
+
+@pytest.mark.parametrize(("answer", "ends"), [("along", "laid"), ("one load", "laid"), ("it is the same load", "laid"), ("both", "refused"), ("two loads", "refused"), ("a pull and a shear", "refused"), ("shear", "refused"), ("yes", "asked")])
+def test_the_answer_to_one_load_or_two_leads_on(answer, ends):
+    words = "It carries a pull of 120 N/mm and a shear of 120 N/mm. What overlap do I need?"
+    for own, asked in (([("load", 120)], None), ([], 120)):
+        first = laid(words, own, asked)
+        assert first.asking == 'Is the 120 N/mm said twice one load along the joint or a shear load in its plane, or are they two loads at once? Answer "along", "shear" or "both".'
+        out = laid(words, own, asked, back=(first.asking, answer))
+        assert ("asked" if out.asking else "laid" if out.ok else "refused") == ends, (out.reasons, out.asking)
