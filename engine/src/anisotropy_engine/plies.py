@@ -11,7 +11,8 @@ in each ply, the load its first ply fails at, and the load it still carries afte
                   section = "net": the stress over the width left beside the hole is what loads the laminate
                   direction: tension (when not stated), compression, shear, tension_across or compression_across: the way a load with no number acts;
                   a number says it by its sign, below zero a push
-                  open: the loads whose number is stated and not whether they pull or push, which is asked for
+                  open: there once anything but a pull was spoken of: the loads whose number is stated and not whether they pull or push, which is asked
+                  for, as is the way of a strength with no load and no direction
     [temperature] change, or cure and service
     [check]       criterion: max_stress (when not stated), max_strain, tsai_hill or tsai_wu; f12_star; factor (of safety)
 
@@ -142,6 +143,7 @@ class Laminate:
         self.applied = {key: _number(applied[key], f"The load's {key}", False) * self._factor(key) for key in (WAYS[self.way] if self.way else ()) if key in applied}
         if self.direction and any(self.applied.values()):
             raise ValueError("The load is stated in numbers, whose signs are its direction, or as a direction alone")
+        self.spoken = "open" in applied  # of a push or a shear, so that a pull is no longer what is meant where nothing is said
         self.open = [key for key in applied.get("open") or [] if self.applied.get(key)]
         self.change_k = self._change(warmth)
         self.criterion = check.get("criterion") or ("max_strain" if self.held_limits and not self.held_strengths else "max_stress")
@@ -268,6 +270,10 @@ class Laminate:
         except MissingValues as exc:
             return list(exc.missing)
         return ["the ply's thermal expansion along and across its fibres"] if self.change_k and self.lamina.thermal_expansion is None else []
+
+    def which_way(self) -> bool:
+        """Whether a strength could be a pull's or a push's: nothing loads the laminate, no direction is said, and more than pulls was spoken of before."""
+        return self.spoken and self.direction is None and not any(self.applied.values()) and not self._warm()
 
     def _warm(self) -> bool:
         return self.change_k is not None and self.change_k != 0 and self.lamina.thermal_expansion is not None
@@ -589,7 +595,7 @@ def _worked(lam: Laminate) -> dict:
             report["stress"] = _list(carried[:3] / h, out["stress"][0])
             report["section"] = {"gross": None, "net": carried[0] / h / out["stress"][0]} if gross is None else {"gross": gross[0] / h / out["stress"][0], "net": gross[0] / h / lam.left / out["stress"][0] if lam.hole_m and lam.width_m else None}
             report["force"] = gross[0] * lam.width_m / out["force"][0] if lam.width_m else None
-    ready = not lam.lacks()  # else a load would be worked without the load or the temperature stated
+    ready = not lam.lacks() and not lam.which_way()  # else a strength would be given of another load than the one spoken of
     report["strength"] = _strength(lam, loads) if ready else None
     report["last"] = _last(lam, loads) if ready else None
     return _plain(report)
@@ -690,6 +696,8 @@ def _needs(lam: Laminate, asks: str) -> list[str]:
     loaded = lam.way is not None
     if asks in ("strength", "last", "stress", "strain", "section") and lam.lacks():
         return lam.lacks()
+    if asks in ("strength", "last") and lam.which_way():
+        return ["which way the strength is wanted, in tension, in compression or in shear"]
     if asks in ("strength", "last", "section") and lam.hole_m is not None and lam.width_m is None and (asks == "section" or lam.section != "net"):
         return ["the strip's width, for the section beside the hole"]
     if asks in ("stress", "strain") and not loaded and not lam._warm() or asks == "section" and not loaded:

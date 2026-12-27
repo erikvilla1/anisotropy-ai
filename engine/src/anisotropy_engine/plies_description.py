@@ -203,7 +203,7 @@ def _load(table: dict, loads: dict) -> None:
     """The load a description states over the one held. A direction is about the loads of its own message and no others: a number is held with its sign, and
     only a message that names the load changes it. While nothing but pulls has been spoken of, a number above zero is a pull. Once a push or a shear has been
     (`open` is there from then on), a number stated with neither a minus nor a direction is held as open, and which way it acts is asked for; a direction said
-    by itself is the answer to that, and of no load already settled. A direction that no load can take is refused, and so is a load that would take the place of
+    by itself is the answer to that, and of no load already settled. With every load taken off, the way a strength is wanted is asked for in the same way. A direction that no load can take is refused, and so is a load that would take the place of
     strains the laminate is held at: neither is dropped without a word."""
     if not loads:
         return
@@ -218,6 +218,8 @@ def _load(table: dict, loads: dict) -> None:
         strained = set(before) <= set(STRAINS)
         if strained and ways[0] != "strain" and (len(before) > 1 or not all(before.values())) or not strained and ways[0] == "strain" and not any(now.values()):
             raise ValueError("The laminate is held at strains, and a load is stated another way: state every strain, or the laminate and its load from the start")
+        if not set(before) & set(WAYS[ways[0]]) and not any(now.values()):
+            raise ValueError(f"The load held is {', '.join(_LABELS.get(key, key) for key in before)}, and the one said to be nought is another: say the one held is 0 to take it off")
     kept = {key: value for key, value in before.items() if (not ways or key in WAYS[ways[0]]) and key not in now}
     still = [key for key in held.get("open") or [] if key in kept]
     direct = [key for key, value in now.items() if value and ALONG.get(key) in ("x", "y")]  # the ones that pull or push

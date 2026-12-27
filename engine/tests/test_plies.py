@@ -409,6 +409,25 @@ def test_which_way_a_load_acts_is_asked_and_answered():
     assert rows[0]["strength"] is None and rows[0]["lacks"] == [WHICH.format("y")] and rows[1]["strength"]["ratio"] and rows[1]["lacks"] == []
 
 
+def test_a_push_taken_off_leaves_no_pull():
+    """Once a push was spoken of, a strength with no load left is asked about: it is another in tension, 1.7 times higher here."""
+    held = table([0] * 4, laminate=STRENGTHS)
+    for way, key in (("compression", "Nx"), ("compression_across", "Ny"), ("shear", "Nxy")):
+        off = describe_plies(describe_plies(held, [said("applied.direction", way), said(f"applied.{key}", 300, "N/mm")]), [said(f"applied.{key}", 0, "N/mm")])
+        for ask in ("strength", "last"):
+            assert plies_left(off, [ask]) == ["which way the strength is wanted, in tension, in compression or in shear"] and plies_report(off)[ask] is None
+        assert plies_left(off, ["stiffness"]) == [] and plies_report(off)["constants"]["Ex"]
+        assert plies_report(describe_plies(off, [said("applied.direction", "compression")]))["strength"]["stress"][0] == pytest.approx(-1280)
+    pulled = describe_plies(describe_plies(held, [said("applied.Nx", 300, "N/mm")]), [said("applied.Nx", 0, "N/mm")])
+    assert plies_report(pulled)["strength"]["stress"][0] == pytest.approx(2150), "nothing but a pull was spoken of"
+
+
+@pytest.mark.parametrize("first, then", [(("Nx", -900, "N/mm"), ("sx", 0, "MPa")), (("Nx", -900, "N/mm"), ("force", 0, "kN")), (("Nx", 1600, "N/mm"), ("sy", 0, "MPa")), (("ex", -0.009, None), ("Nx", 0, "N/mm"))])
+def test_a_nought_of_another_way_drops_no_load(first, then):
+    with pytest.raises(ValueError, match="to take it off|held at strains"):
+        describe_plies(describe_plies(table(), [said(f"applied.{first[0]}", *first[1:])]), [said(f"applied.{then[0]}", *then[1:])])
+
+
 def test_a_strain_of_nought_is_used_or_asked_about_and_never_dropped():
     cooled = table(laminate=STRENGTHS | {"alpha1": 0.0, "alpha2": 3e-5}, applied={"ey": 0, "direction": "compression"}, temperature={"change": -100})
     size = "the size of the load{}, as a strain beside the one held at nought"
