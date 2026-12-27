@@ -128,13 +128,13 @@ test("comparisons, joints side by side and a bond laid out say it too", () => {
   const compare = (name: string, open: "factor" | false = false) => jointCompareView({ ask: { path: "steps.all.length", values: [], between: false, asks: "limit" }, joint, comparison: beside[name], engine_version: "" } as Compared, open);
   const several = compare("compared");
   assert.match(several.lead, /, before the factor of safety$/);
-  assert.equal(several.second, "With the factor of safety of 1.5, its elastic limit allows 122.4 N/mm at 15 mm, 144.5 N/mm at 25 mm and 200.9 N/mm at 60 mm. The load stated does not keep it at 15 mm and at 25 mm, and does at 60 mm.");
+  assert.equal(several.second, "With the factor of safety of 1.5, its elastic limit allows 122.4 N/mm at 15 mm, 144.5 N/mm at 25 mm and 200.9 N/mm at 60 mm. The load stated does not keep it at 15 mm or at 25 mm, and does at 60 mm.");
   assert.equal(compare("compared with none").rest.at(-1), "No factor of safety is applied.");
   const open = compare("compared with none", "factor");
   assert.ok(open.second!.startsWith("Part of what you wrote is not counted in these loads.") && ![open.lead, ...open.rest].some((line) => YES.test(line)));
   type Cases = Parameters<typeof jointCasesView>[0];
   const cases = (name: string, uncounted: "factor" | false = false) => jointCasesView({ ask: { cases: [], against: null, asks: "limit" }, found: beside[name] } as unknown as Cases, uncounted);
-  assert.equal(cases("cases").second, "With the factor of safety of 1.5, its elastic limit allows 144.5 N/mm in the joint as described and 198.6 N/mm in the thicker film. The load stated does not keep it in the joint as described and in the thicker film.");
+  assert.equal(cases("cases").second, "With the factor of safety of 1.5, its elastic limit allows 144.5 N/mm in the joint as described and 198.6 N/mm in the thicker film. The load stated does not keep it in the joint as described or in the thicker film.");
   assert.match(cases("cases, own factors").second!, /^With each joint's own factor of safety, its elastic limit allows 419\.2 N\/mm in the joint as described \(1\.5\) and 314\.4 N\/mm in at 2 \(2\)\. The load stated does not keep it in at 2,/);
   const unsettled = cases("cases", "factor");
   assert.ok(unsettled.second!.startsWith("Part of what you wrote") && ![unsettled.lead, ...unsettled.rest].some((line) => /stays? elastic/.test(line)));
@@ -143,19 +143,20 @@ test("comparisons, joints side by side and a bond laid out say it too", () => {
   assert.match(line(free), /With the factor of safety of 1\.5 it allows 133\.6 N\/mm\./);
   // the joint's own load, where none is asked of the bond, is held against it: 300 N/mm is carried held flat (311.6) and not with the bending (200.4)
   assert.match(free.second!, /with that the adhesive reaches its strength at 200\.4 N\/mm.*That is below the 300 N\/mm needed, the 200 N\/mm stated with the factor of safety of 1\.5: the length is chosen with the bond held flat\./);
-  assert.match(line(free), /That is above the 300 N\/mm needed, the 200 N\/mm stated with the factor of safety of 1\.5, with the bond held flat\./);
-  assert.doesNotMatch(line(bondDesignView(beside.designed as Design, undefined, "factor")), /That is above/);
-  assert.match(line(bondDesignView(beside["designed, too much"] as Design)), /That is below the 600 N\/mm needed, the 400 N\/mm stated with the factor of safety of 1\.5: nothing tried carries it\./);
+  assert.doesNotMatch(line(free), /above the 300/); // no line under it says the opposite
+  assert.match(line(free), /among those that carry it, with the bond held flat, and are within 5 %/);
+  assert.doesNotMatch(line(bondDesignView(beside.designed as Design, undefined, "factor")), / is above the /);
+  assert.match(line(bondDesignView(beside["designed, too much"] as Design)), /311\.6 N\/mm is below the 600 N\/mm needed, the 400 N\/mm stated with the factor of safety of 1\.5: nothing tried carries it\./);
   const plain = line(bondDesignView(beside["designed, no factor"] as Design)); // 200.4 bent and 200 stated
-  assert.match(plain, /That is above the 200 N\/mm stated, with the bond held flat, with no factor of safety applied\./);
-  assert.doesNotMatch(plain, /That is below/);
+  assert.match(plain, /311\.6 N\/mm is above the 200 N\/mm stated, with the bond held flat, with no factor of safety applied\./);
+  assert.doesNotMatch(plain, / is below the /);
   const unloaded = line(bondDesignView(beside["designed, no load"] as Design));
   assert.match(unloaded, /it allows 133\.6 N\/mm\./);
-  assert.doesNotMatch(unloaded, /That is (?:above|below)/);
+  assert.doesNotMatch(unloaded, / is (?:above|below) the /);
   assert.doesNotMatch(line(free), /No factor of safety/);
   assert.match(line(carries), /That is below the 180 N\/mm needed, the 120 N\/mm asked for with the factor of safety of 1\.5: the length is chosen with the bond held flat\./);
   assert.match(line(carries), /it allows 115\.5 N\/mm\./);
-  assert.doesNotMatch(line(bondDesignView(beside["designed to carry"] as Design, undefined, "factor")), /That is above/);
+  assert.doesNotMatch(line(bondDesignView(beside["designed to carry"] as Design, undefined, "factor")), / is above the /);
   assert.match(line(bondDesignView({ ...(beside["designed, no load"] as Design), factor: undefined })), /No factor of safety is applied\./);
 });
 

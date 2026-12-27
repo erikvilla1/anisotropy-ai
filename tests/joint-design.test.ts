@@ -20,13 +20,13 @@ test("a patch designed from its rules says the plies, the steps, the size, the l
   assert.ok(found.need?.met && found.chosen.load >= found.need.load);
   assert.ok(view.lead.startsWith(`Use ${found.chosen.plies} plies, ${found.chosen.name}, in ${found.steps.length} steps on each side of the damage`), view.lead);
   assert.ok(view.lead.includes(shown(found.chosen.load)) && view.second!.includes(shown(found.chosen.long, 4)));
-  assert.match(view.rest.join(" "), /That is above the 150 N\/mm asked for, in what is checked\. It fails first by the adhesive reaching its shear strength\./);
+  assert.match(view.rest.join(" "), /150\.8 N\/mm is above the 150 N\/mm asked for, in what is checked\. It fails first by the adhesive reaching its shear strength\./);
   assert.match(view.rest.join(" "), /It leaves out peel/);
   assert.equal(view.table.rows.filter((r) => r.own).length, 1);
   assert.equal(view.graph!.series.length, 2, "a line for each material offered");
   assert.equal(bondStepsTable(found).rows.length, found.steps.length);
   const short = bondDesignView({ ...found, need: { load: 999, met: false, any: false } });
-  assert.match(short.rest[0], /^That is below the 999 N\/mm asked for: nothing tried carries it\.$/);
+  assert.match(short.rest[0], /^150\.8 N\/mm is below the 999 N\/mm asked for: nothing tried carries it\.$/);
   assert.ok(!view.rest.some((line) => line.includes("its ply's")) && bondDesignView({ ...found, ply_aside: true }).rest.some((line) => line.includes("not by its ply's")));
   assert.equal(readBondDesign({ action: "design", found: { chosen: {} } }), null);
   assert.equal(readBondDesign(null), null);
@@ -68,7 +68,7 @@ test("a lap designed says that its length is chosen with the bond held flat, and
     by_transfer: [], most: 900, stiffness: 1, units: { length: "mm", force: "N/mm" }, bends: { load: 340, first: "the plate breaking", fails: true, why: null, peel: "unstated" } } })!, view = bondDesignView(found);
   assert.equal(view.lead, "Overlap the parts by 40 mm: it fails at 900 N/mm, with the bond held flat");
   assert.equal(view.second, "It bends as it is pulled, and with that it fails at 340 N/mm, first by the plate breaking. That is below the 500 N/mm asked for: the length is chosen with the bond held flat. Its peel is not checked.");
-  assert.match(view.rest[0], /^That is above the 500 N\/mm asked for, with the bond held flat\.$/);
+  assert.doesNotMatch(view.rest.join(" "), /above the 500/); // held flat it carries it, and it bends
   assert.match(bondDesignView({ ...found, bends: { load: null, first: null, fails: false, why: "short" } }).second!, /fails at less, and that can't be worked here: the overlap is too short/);
   assert.ok(!bondDesignView({ ...found, bends: undefined }).lead.includes("held flat"));
 });

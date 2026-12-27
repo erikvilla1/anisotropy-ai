@@ -50,9 +50,11 @@ export function improvedUnder(found: Improved): string[] {
 const needed = (need: NonNullable<BondDesign["need"]>): number => need.needs ?? need.load;
 const askedSaid = (need: NonNullable<BondDesign["need"]>): string => (need.stated ? "stated" : "asked for");
 const neededSaid = (need: NonNullable<BondDesign["need"]>, force: string): string => (need.factor ? `the ${shown(needed(need))} ${force} needed, the ${shown(need.load)} ${force} ${askedSaid(need)}${withFactor(need.factor)}` : `the ${shown(need.load)} ${force} ${askedSaid(need)}`);
-/** Whether the bond chosen carries that load; no yes where part of the message is not counted. */
-const needSaid = (d: BondDesign, force: string, uncounted: Uncounted): string[] => { const { need } = d; return !need ? [] : !need.met ? [`That is below ${neededSaid(need, force)}: nothing tried carries it.`]
-  : uncounted ? [] : [`That is above ${neededSaid(need, force)}, ${d.bends ? "with the bond held flat" : "in what is checked"}${need.factor ? "" : `,${NO_FACTOR_SAID}`}.`]; };
+/** The bending of the overlap takes the bond chosen below the load it has to carry, though held flat it carries it. */
+const shortBent = ({ bends, need }: BondDesign): boolean => !!need && typeof bends?.load === "number" && (bends.met === undefined ? bends.load < needed(need) : !bends.met);
+/** Whether the bond chosen carries that load; no yes where part of the message is not counted or the overlap's bending takes it below (said above it). */
+const needSaid = (d: BondDesign, force: string, uncounted: Uncounted): string[] => { const { need } = d, load = `${shown(d.chosen.load)} ${force}`; return !need ? [] : !need.met ? [`${load} is below ${neededSaid(need, force)}: nothing tried carries it.`]
+  : uncounted || shortBent(d) ? [] : [`${load} is above ${neededSaid(need, force)}, ${d.bends ? "with the bond held flat" : "in what is checked"}${need.factor ? "" : `,${NO_FACTOR_SAID}`}.`]; };
 /** The factor of safety under a bond laid out: what its load allows with it, or that none is applied; and what of the message is not counted, which stands first. */
 function withNeed(view: CompareView, d: BondDesign, force: string, uncounted: Uncounted): CompareView {
   const load = typeof d.bends?.load === "number" ? Math.min(d.bends.load, d.chosen.load) : d.chosen.load, unworked = d.bends?.load === null ? ", with the bond held flat" : "", factor = d.need?.factor ?? (d.factor === 1 ? undefined : d.factor);
@@ -65,7 +67,7 @@ function bendsSaid(d: BondDesign, force: string): string | null {
   const b = d.bends;
   if (!b) return null;
   if (b.load === null) return `A lap with one bond bends as it is pulled and fails at less${b.why && WHY_NOT_BENT[b.why] ? `, and that can't be worked here: ${WHY_NOT_BENT[b.why]}` : ""}.`;
-  const short = d.need && (b.met === undefined ? b.load < needed(d.need) : !b.met) ? ` That is below ${neededSaid(d.need, force)}: the length is chosen with the bond held flat.` : "";
+  const short = shortBent(d) ? ` That is below ${neededSaid(d.need!, force)}: the length is chosen with the bond held flat.` : "";
   return `It bends as it is pulled, and with that ${b.fails ? "it fails at" : "the adhesive reaches its strength at"} ${shown(b.load)} ${force}, first by ${b.first}.${short}${b.peel === "checked" ? "" : " Its peel is not checked."}`;
 }
 
@@ -113,7 +115,7 @@ function chosenView(d: BondDesign, uncounted: Uncounted, report?: Pick<JointRepo
       ...(d.ledge !== null || d.drop !== null || d.longest !== null ? [`It keeps to ${listed([...(d.ledge === null ? [] : [`at least ${size(d.ledge)} past the damage`]), ...(d.drop === null ? [] : [`more than ${size(d.drop)} for each ply dropped`]), ...(d.longest === null ? [] : [`no more than ${size(d.longest)} in all`])])}.`] : []),
       ...(d.by_transfer.length ? [`No rule for the ${listed(d.by_transfer.map((key) => (key === "ledge" ? (patch ? "length past the damage" : "overlap") : "ply drops")))} was given, so it is set by the joint's own transfer length, 1/λ, over which the adhesive hands the load across.`] : []),
       ...(d.ply_aside ? ["Each laminate is worked by its own modulus and strength along the load, not by its ply's."] : []),
-      `It is ${d.aim === "lightest" && need?.any ? `the lightest that carries the load${flat}` : `the one with the least material among those ${need?.met ? "that carry it and are " : ""}within 5 % of the strongest`}, of ${d.worked} worked.`,
+      `It is ${d.aim === "lightest" && need?.any ? `the lightest that carries the load${flat}` : `the one with the least material among those ${need?.met ? `that carry it${flat ? `${flat},` : ""} and are ` : ""}within 5 % of the strongest`}, of ${d.worked} worked.`,
       PATCH_LEAVES_OUT],
     method: `Hand calculation · shear lag · each ${patch ? "patch" : "overlap"} worked on its own · peel not included`,
     graph: several.length ? { title: "Load by number of plies", note: force, unit: force, across: "plies", limit: need ? { value: needed(need), label: `${need.factor ? "needed" : askedSaid(need)}, ${shown(needed(need))}` } : null,

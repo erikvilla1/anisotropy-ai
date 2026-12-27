@@ -812,3 +812,12 @@ test("a joint is never said to hold where bending, peel, a part or buckling is n
   assert.match(jointAnswer("failure", DUCTILE, "Does it hold when it is pushed?").lines[0], /buckling\./);
   assert.doesNotMatch(jointAnswer("failure", DUCTILE, "Does it hold?").lines.join(" "), /buckl/i);
 });
+
+test("a size the bond is given is no place along it (ADR-0184 amendment 50)", () => {
+  for (const asked of ["What load does it fail at with an overlap at 15, 25 and 60 mm?", "Compare the overlaps at 15 and 60 mm.", "What is the largest shear stress for a bond length at 30 mm?", "How does it do with the overlap at 40 mm?"]) {
+    assert.equal(jointPlace(asked, 1), undefined, asked);
+    assert.deepEqual(jointPlaces(asked, 1), [], asked);
+  }
+  assert.deepEqual(jointPlaces("What is the shear stress in the overlap at 15, 25 and 60 mm?", 1).map((p) => ("x" in p ? p.x : p)), [15, 25, 60]);
+  assert.deepEqual(jointPlace("What is the shear stress at 15 mm?", 1), { x: 15, unit: "mm" });
+});

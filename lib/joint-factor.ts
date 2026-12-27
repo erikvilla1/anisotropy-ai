@@ -17,8 +17,8 @@ export function factorRows(rows: FactorRow[], force: string, who: string | null 
   if (!keys.length) return [`${intro}${name} no load is given: there is none here to hold against it.`];
   return keys.map((key) => {
     const has = known(key), none = own.filter((r) => !r.held?.[key]), of = (r: FactorRow) => `${shown(Math.abs(r.held![key]!.allows))} ${force} ${r.at}${same ? "" : ` (${shown(r.factor!)})`}`;
-    const kept = has.filter((r) => r.held![key]!.kept === true), not = has.filter((r) => r.held![key]!.kept === false), ats = (list: FactorRow[]) => listed(list.map((r) => r.at));
-    const verdict = !kept.length && !not.length ? "" : !not.length ? `. The load stated keeps it ${ats(kept)}` : !kept.length ? `. The load stated does not keep it ${ats(not)}` : `. The load stated does not keep it ${ats(not)}, and does ${ats(kept)}`;
+    const kept = has.filter((r) => r.held![key]!.kept === true), not = has.filter((r) => r.held![key]!.kept === false), ats = (list: FactorRow[]) => listed(list.map((r) => r.at)), nor = (list: FactorRow[]) => [list.slice(0, -1).map((r) => r.at).join(", "), list[list.length - 1].at].filter(Boolean).join(" or ");
+    const verdict = !kept.length && !not.length ? "" : !not.length ? `. The load stated keeps it ${ats(kept)}` : !kept.length ? `. The load stated does not keep it ${nor(not)}` : `. The load stated does not keep it ${nor(not)}, and does ${ats(kept)}`;
     return `${intro}${name}, ${heldBy(key)} allows ${listed(has.map(of))}${none.length ? `; not known ${ats(none)}` : ""}${verdict}.${!same && own.length < rows.length ? ` No factor is stated ${ats(rows.filter((r) => r.factor === null))}.` : ""}`;
   });
 }
