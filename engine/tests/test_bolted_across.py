@@ -159,15 +159,16 @@ def test_a_number_of_bolts_looked_for_with_only_the_spacing_and_the_sides_told_i
 
 
 def test_a_width_and_a_strength_the_plan_worked_are_kept_with_how_until_they_are_stated_again():
-    """They move no number: the answer says what it stands on (ADR-0236 amendment 14)."""
+    """They move no number: the answer says what it stands on (ADR-0236 amendments 14 and 16)."""
     first = joint({"width": 120, "pitch": 60})
     plain = bolted_report(Bolted(first))
     entries = [{"path": "layout.width", "value": 120, "unit": "mm", "worked": "60 mm + 60 mm = 120 mm"}, {"path": "members.all.tension_strength", "value": 200, "unit": "MPa", "worked": "400 MPa / 2 = 200 MPa"}]
     table = describe_bolted(first, entries)
     report = bolted_report(Bolted(table))
-    assert report["settled"] == {"worked": 120, "from": "60 mm + 60 mm"} and "strengths" not in plain
+    assert report["settled"] == {"worked": 120, "from": "60 mm + 60 mm"} and all("from" not in s for s in plain["strengths"])
     assert [(s["of"], s["kind"], s["value"], s.get("from")) for s in report["strengths"] if s["kind"] == "tension"] == [("inner", "tension", pytest.approx(200), "400 MPa / 2"), ("outer", "tension", pytest.approx(200), "400 MPa / 2")]
-    assert {key: value for key, value in report.items() if key not in ("settled", "strengths", "change_said")} == bolted_report(Bolted(describe_bolted(first, [{"path": "members.all.tension_strength", "value": 200, "unit": "MPa"}])))
+    same = bolted_report(Bolted(describe_bolted(first, [{"path": "members.all.tension_strength", "value": 200, "unit": "MPa"}])))
+    assert [{key: value for key, value in one.items() if key not in ("settled", "strengths")} for one in (report, same)] == [{key: value for key, value in same.items() if key != "strengths"}] * 2
     later = describe_bolted(table, [{"path": "applied.force", "value": 9, "unit": "kN"}])
     assert bolted_report(Bolted(later))["settled"] == report["settled"] and later["worked_from"] == table["worked_from"]
     one = describe_bolted(table, [{"path": "members.outer.tension_strength", "value": 300, "unit": "MPa"}, {"path": "layout.width", "value": 120, "unit": "mm"}])
