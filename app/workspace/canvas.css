@@ -474,6 +474,7 @@
 .part-damage-dims line { stroke: #a9aea9; stroke-width: 1; }
 .part-damage-dims text { fill: #d5d8d5; font-family: inherit; font-size: 12px; }
 .part-was { color: var(--muted); text-decoration-thickness: 1px; }
+.part-changes-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .part-changes { margin: 12px 0 0; padding: 0; list-style: none; }
 .part-changes > li { padding: 12px 0; border-top: 1px solid var(--line); }
 .part-change-head { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
@@ -553,6 +554,22 @@
 .agent-report-table th, .agent-report-table td { padding: 7px 6px; border-top: 1px solid #e2e2df; vertical-align: top; text-align: left; font-weight: 400; }
 .agent-report-table tr:last-child > * { border-bottom: 1px solid #e2e2df; }
 .agent-report-table td { width: 38%; text-align: right; font-variant-numeric: tabular-nums; }
+/* the report of a damaged part (ADR-0237 amendment 4): the page's own tables and drawing on the same paper */
+.part-report { --text: #26282c; --muted: #6d6f75; --line: #e2e2df; --bg: #fbfbfa; }
+.part-report h3 { margin: 14px 0 4px; font-size: 13.5px; font-weight: 600; color: #111214; }
+.part-report ul, .part-report ol { margin: 0 0 10px; padding: 0 0 0 18px; }
+.part-report li { margin: 0 0 5px; }
+.part-report .part-report-asked { padding: 0; list-style: none; }
+.part-report-runs { color: #6d6f75; }
+.part-report .studio-alert { margin: 16px 0 0; color: #8a1f1f; background: #fbeaea; border-color: #e3b5b5; }
+.part-report .studio-alert p { margin: 0; }
+.part-report .studio-table th, .part-report .studio-table td { background: transparent; color: #26282c; border-color: #e2e2df; white-space: normal; }
+.part-report .agent-report-table td, .part-report .agent-report-table th { width: auto; text-align: left; overflow-wrap: anywhere; }
+.part-report .agent-report-table thead th { font-weight: 600; color: #111214; border-top: 0; }
+.part-report .part-report-columns { table-layout: fixed; margin-bottom: 18px; }
+.part-report .part-report-columns th:first-child { width: 20%; }
+.part-report .part-report-setup th:first-child { width: 24%; }
+.part-report .part-report-setup td:last-child { width: 28%; }
 @media (max-width: 899px) {
   .cv-report { position: fixed; inset: 0; z-index: 45; max-width: none; border: 0; border-radius: 0; }
   .cv-report-scroll { padding: 0 8px 8px; }

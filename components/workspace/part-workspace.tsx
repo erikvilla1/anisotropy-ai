@@ -12,6 +12,7 @@ import { PartChat } from "./part-chat";
 import { PartProvider, usePart } from "./part-context";
 import { CaseBadge } from "./part-case";
 import { PartRail } from "./part-rail";
+import { PartReportProvider, PartReportView } from "./part-report";
 import { PartStage } from "./part-stage";
 import { useSizeStudy } from "./part-size-study";
 
@@ -21,7 +22,7 @@ import { useSizeStudy } from "./part-size-study";
 export function PartWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <PartProvider apiBaseUrl={apiBaseUrl}>
-      <PartColumns />
+      <PartReportProvider><PartColumns /></PartReportProvider>
     </PartProvider>
   );
 }
@@ -58,6 +59,7 @@ function PartColumns() {
       stages={stages}
       tree={<PartRail />}
       stage={<PartStage />}
+      report={<PartReportView />}
       assistant={<ProjectTalk apiBaseUrl={apiBaseUrl} kind="model" id={kept_as}><PartChat /></ProjectTalk>}
     />
   );

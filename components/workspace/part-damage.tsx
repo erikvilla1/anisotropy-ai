@@ -11,6 +11,7 @@ import { readField, type PartField } from "@/lib/part-field";
 import { partDamageField, StudioError, type PartMap } from "@/lib/studio-api";
 import { shown } from "@/lib/wing";
 import { DetailsToggle, useCanvasSlots } from "./canvas-slots";
+import { PartReportButton } from "./part-report";
 import { ToolGroup } from "./stage-tools";
 
 /** A damaged part over the model and on the results card (ADR-0237): which of its states is drawn, the three side by side, and under
@@ -76,7 +77,7 @@ export function DamageCard({ result, said: words, before }: { result: DamagedPar
         {result.patch ? <div data-testid="part-damage-card-row" data-row="patch"><dt>Patch</dt><dd>{keepUnits(patchLine(result.patch, words.inches))}</dd></div> : null}
       </dl>
       <p className="cv-answer-note" data-testid="part-damage-card-note">{result.patch ? ESTIMATE : result.noPatch ?? "The loads the part carries, solved with the damage in it."}</p>
-      <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
+      <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}<PartReportButton /></div>
     </section>
   );
 }
@@ -89,7 +90,7 @@ const WIDTH = 720, SIDE = 58, TOP = 30, TALL = 128, FOOT = 46;
 
 /** The patch cut through its middle: each ply of it as wide as its step, in the colour of its angle, the wall's own plies it was cut from
  * paler beside it, and the adhesive between them. The thickness is drawn larger than the width, and the words under it say by how much. */
-function PatchSection({ result, patch, inches }: { result: DamagedPart; patch: DamagePatch; inches: boolean }) {
+export function PatchSection({ result, patch, inches }: { result: DamagedPart; patch: DamagePatch; inches: boolean }) {
   const total = result.damage.thickness, half = (Math.max(patch.withCover, patch.across) / 2) * 1.12;
   const cover = patch.cover ? patch.cover.angles.length : 0;
   const perCover = patch.plies ? patch.depth / patch.plies : 0; // a cover ply is drawn as thick as the patch's own, on the mean

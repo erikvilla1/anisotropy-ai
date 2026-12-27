@@ -149,3 +149,23 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 **Not in it.** Runs with no damage, a design's and a repair's. A run refused before it starts is said in the chat alone. The 3D view shows the last run only.
 
 **Evidence.** The same 19-ply panel solved with two plies a step in place of one, nothing else changed: the patched load falls from 1,359 to 1,144 kN and the adhesive's limit from 593 to 364 kN, so the thicker steps are what lowers it. `tests/part-changes.test.ts`, `api/tests/test_projects.py` and a scenario of `tests/browser/part.spec.ts` hold the rest, on recorded answers.
+
+## Amendment 4, 2026-12-27 (a damaged part has a report that names the run behind each number and says what was assumed; not yet confirmed by the founder)
+
+**Found.** The loads, the patch and what they rest on were on the page only. An engineer who sends a changed part to a colleague had to copy them, and nothing said which run a number came from.
+
+**Decision.**
+
+- "Report", on the card and beside "Changes so far", opens a report over the model, as a project's report opens (ADR-0192). The browser's print saves it as a PDF.
+- It reports the last solved run: its loads, what gives first, the patch cut through its middle, and the setup that run was started on, with whose words set each thing. Where a thing changed since, its source is "Not recorded" and not the later one's.
+- Every run listed stands beside it, a column each. A run with no answer has no number, and the reason it has none.
+- A change not solved, or a later run that failed or still works, is said above every number.
+- What nobody stated, the adhesive's values and their source, the strengths, the failure criterion, what the loads rest on and what is not worked are each said once, with the runs they belong to.
+- The last table gives each run's id, time, solving time and mesh.
+- Code writes all of it. The report has no words from a model, so it costs nothing and cannot say a number no run gave (ADR-0001).
+
+**Rejected.** The report agent of ADR-0192: its record is made from a project's saved runs, and a part's damage has none there yet. A PDF typeset by the API: the same words twice, to be kept alike.
+
+**Not in it.** A part with no damage. The solver's version: the answer does not carry it.
+
+**Evidence.** `tests/part-report.test.ts` and two scenarios of `tests/browser/part.spec.ts`, on recorded answers.
