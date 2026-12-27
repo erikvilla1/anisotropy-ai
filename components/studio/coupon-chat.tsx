@@ -12,7 +12,7 @@ import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failur
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
 import { readQa } from "@/lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "@/lib/trust-answer";
-import { factsOf, generalLines, headed, readAt, whyLines } from "@/lib/result-why";
+import { factsOf, generalLines, headed, olderNote, readAt, whyLines } from "@/lib/result-why";
 import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@/lib/fea-terms";
 import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
@@ -100,7 +100,7 @@ type Entry = { stage?: boolean } & ( // an answer read from a result holds that 
   // what an element is and where it sits, said from the fields (ADR-0099 amendment 3)
   | { id: number; role: "assistant"; kind: "element"; answer: ElementFacts; from: Fields }
   // a question of why, answered in words from the results' fact sheet and our theory pages (ADR-0102)
-  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; from: Fields; preview: boolean | string; place: string | null }
+  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; from: Fields; preview: boolean | string; place: string | null; older: string | null }
   // another section asked for while the coupon holds work: one tap to go, the coupon kept (ADR-0124)
   | { id: number; role: "assistant"; kind: "switch"; target: Switchable; carried: string }
   // a plan made by the API from the engineer's sentence (ADR-0144), where it stands, and the words it was made from
@@ -903,7 +903,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     setReading(true);
     let answer: ResultAnswer | null = null;
     try { answer = await answerResult(apiBaseUrl, text, facts); } catch { /* said below */ } finally { setReading(false); }
-    if (answer) add({ role: "assistant", kind: "why", answer, from: solved, preview, place: readAt(facts) });
+    if (answer) add({ role: "assistant", kind: "why", answer, from: solved, preview, place: readAt(facts), older: olderNote(facts) });
     else add({ role: "assistant", kind: "text", title: "No answer right now", body: <p data-testid="chat-why-failed">That question could not be answered right now. Try again in a moment.</p> });
   }
 
@@ -1846,7 +1846,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** An answer in words to a question of why (ADR-0102): its first sentence as the heading, the rest under it, and what it rests on in one
    * line with the theory sections by name folded under Details (amendment 1). */
   function whyMessage(entry: Extract<Entry, { kind: "why" }>): ReactNode {
-    const lines = whyLines(entry.answer, entry.preview, entry.place);
+    const lines = whyLines(entry.answer, entry.preview, entry.place, entry.older);
     return (
       <div data-testid="chat-why" data-answered={lines.prose.length ? "yes" : "no"} data-covered={entry.answer.covered ? "yes" : "no"} data-source={entry.preview ? "live" : "run"}>
         <h4 data-testid="chat-why-answer">{lines.heading}</h4>
