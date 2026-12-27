@@ -26,8 +26,8 @@ from .planner_kinds import rows_listed
 _LENGTH = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "inch": 25.4, "inches": 25.4, "mil": .0254, "mils": .0254}
 _FORCE = {"n": 1.0, "kn": 1e3, "mn": 1e6, "lb": 4.4482216152605, "lbs": 4.4482216152605, "lbf": 4.4482216152605, "kip": 4448.2216152605, "kips": 4448.2216152605}
 _STRESS = {"kpa": 1e-3, "mpa": 1.0, "gpa": 1e3, "psi": .006894757293168, "ksi": 6.894757293168, "msi": 6894.757293168}
-_AREA = re.compile(r"([a-z]+)/(?:(mm|cm|m|in|inch)(?:\^?2|²)|sq(?:uare)?(mm|cm|m|in|inch|millimet|centimet|met)(?:re|er)?)$")
-_UNIT = re.compile(r"\s?-?\s?((?:[kM]?N|lbf?s?|kips?)\.?\s?(?:/|\s?per\s)\s?(?:sq(?:uare)?\.?\s?(?:mm|cm|m|in(?:ch)?|(?:milli|centi)?met(?:re|er))|(?:mm|cm|m|in(?:ch)?)(?:\s?\^\s?2|2|\s?²)?)|[kMG]Pa|[kM]si|psi|k?N|MN|lbf?s?|kips?|mm|cm|m|in(?:ch(?:es)?)?|mils?"
+_AREA = re.compile(r"([a-z]+)/(?:(mm|cm|m|in|inch)(?:\^?2|²)|sq(?:uare)?(mm|cm|m|in|inch|millimet|centimet|met)(?:es|(?:re|er)s?)?)$")
+_UNIT = re.compile(r"\s?-?\s?((?:[kM]?N|lbf?s?|kips?)\.?\s?(?:/|\s?per\s)\s?(?:sq(?:uare)?\.?\s?(?:mm|cm|m|in(?:ch(?:es)?)?|(?:milli|centi)?met(?:re|er)s?)|(?:mm|cm|m|in(?:ch)?)(?:\s?\^\s?2|2|\s?²)?)|[kMG]Pa|[kM]si|psi|k?N|MN|lbf?s?|kips?|mm|cm|m|in(?:ch(?:es)?)?|mils?"
                    r"|[x×]\s?d|d|(?:bolt\s|fastener\s|hole\s)?diameters?|%|°\s?[CF]|deg(?:rees)?\s[CF]|kg|tonnes?)(?![A-Za-z0-9²^*·]|/\s?[A-Za-z])", re.I)
 _NUMBER = re.compile(r"(?<![\w.,/^#])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?:e([-+]?\d+)|\s?[x×]\s?10\^([-+]?\d+))?(?![\d]|[.,/]\d)")
 _CLAUSE = re.compile(r"[;:()\n]|,(?!\d{3})|\.(?!\d)|\?|!|\s(?:and|but|while|whereas)\s", re.I)

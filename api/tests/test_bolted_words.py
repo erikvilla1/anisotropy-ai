@@ -431,7 +431,7 @@ def test_a_factor_named_beside_another_is_settled_by_no_later_one():
 
 
 @pytest.mark.parametrize("words, value", [
-    ("43500 lbf/in^2", 299.9), ("43.5 kips/in^2", 299.9), ("43500 lb/in²", 299.9), ("43500 lbf per square inch", 299.9), ("300 MN/m^2", 300), ("30 kN/cm^2", 300), ("300 N/ mm ^ 2", 300), ("300 N per square millimetre", 300), ("12 kips/in^2", 82.74)])
+    ("43500 lbf/in^2", 299.9), ("43.5 kips/in^2", 299.9), ("43500 lb/in²", 299.9), ("43500 lbf per square inch", 299.9), ("300 MN/m^2", 300), ("30 kN/cm^2", 300), ("300 N/ mm ^ 2", 300), ("300 N per square millimetre", 300), ("300 N per square millimeters", 300), ("43.5 kips per square inches", 299.9), ("12 kips/in^2", 82.74)])
 def test_a_force_on_an_area_is_a_stress_in_any_unit(words, value):
     """12 kips/in^2 was a bare 12, so a factor of safety stated later settled it; and one stated in psi was said to be not counted."""
     one = written_in(read(f"The plates take {words} in shear"))
