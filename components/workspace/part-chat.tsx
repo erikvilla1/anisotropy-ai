@@ -175,10 +175,14 @@ export function PartChat() {
     carried.current = null;
     void planFor(statement, statement);
   }, [map, infoRead]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the drawn part's map arrives
-  // a message just sent is brought to the top of the column, so its answer is read from its first line as it arrives
+  // a message just sent is brought to the top of the column, so its answer is read from its first line as it arrives: again when its first
+  // plan or answer is there, since a short column cannot bring the message up until what is under it has grown it. A later stage's plan
+  // and a result move nothing (ADR-0237 amendment 8)
   const newest = useRef<HTMLDivElement>(null);
   const asked = entries.filter((e) => e.role === "user").length;
-  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked]);
+  const latest = entries.at(-1);
+  const answered = latest !== undefined && latest.role !== "user" && (latest.role !== "request" || latest.problem !== null || latest.request.stages.some((s) => s.plan));
+  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked, answered]);
   const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
 
   const setAside = (id: number, aside: boolean) =>

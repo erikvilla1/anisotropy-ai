@@ -1414,6 +1414,7 @@ async function damagedThen(page: Page, next: { plan: { ask: string }; approval: 
   if (next.refused) await page.route("**/v1/part-damages", (route) => route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: { state: "refused", problem: REFUSED, check: null } }) }));
   await say(page, next.plan.ask);
   if (next.refused) await expect(page.getByTestId("part-damage-again")).toBeVisible();
+  await expect(page.getByTestId("plan-approve")).toBeInViewport(); // the plan that has just come is on the screen under its message, with no scrolling
   await page.getByTestId("plan-approve").click();
   await expect.poll(() => asked.approvals.length).toBe(2);
   if (next.refused) { await expect(page.getByTestId("part-damage-refused")).toContainText(REFUSED); await page.unroute("**/v1/part-damages"); }
