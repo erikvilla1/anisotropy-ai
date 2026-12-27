@@ -951,13 +951,13 @@ export function meshGives(report: PliesReport | null | undefined): boolean {
 const after = (words: string): string => (words ? ` ${words}` : "");
 /** Said beside every load of a repair that breaks over the middle of the hole, where the model charges a break too much energy (ADR-0141
  * amendment 15, the fea report's `MIDDLE_BREAK_WORDS`), until that is corrected. */
-export const MIDDLE_BREAK = "This load may be too high, by about 10 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, "
+export const MIDDLE_BREAK = "This load may be too high, by about 11 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, "
   + "where this model gives a break more energy than it has.";
 /** The breaks the model charges so: across the fibres, or across a woven ply's weft. */
 const BREAKS: readonly PliesCrack[] = ["fibre_tension", "fibre_compression", "weft_tension", "weft_compression"];
 
 /** The same beside a run made before that was looked for, whose plies break: it keeps only the worst break's place, so it cannot say. */
-export const MIDDLE_BREAK_UNKNOWN = "This load may be too high, by about 10 % in the worst case found so far and possibly by more, if the repair breaks over the middle of the hole. This run was made "
+export const MIDDLE_BREAK_UNKNOWN = "This load may be too high, by about 11 % in the worst case found so far and possibly by more, if the repair breaks over the middle of the hole. This run was made "
   + "before that was looked for: carry the repair again to see.";
 
 /** The warning beside a ply run's load where the repair breaks over the middle of the hole, or may; empty where it does not. A run made

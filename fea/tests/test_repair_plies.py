@@ -886,7 +886,7 @@ def test_a_load_the_repair_breaks_at_over_the_middle_of_the_hole_says_it_may_be_
     quiet, loud = (plies_report(dataclasses.replace(answer, middle_break=one), "mm-MPa") for one in (False, True))
     assert MIDDLE_BREAK_WORDS not in headline(quiet) and loud["load"]["middle_break"] is True
     assert headline(loud).count(MIDDLE_BREAK_WORDS) == 1
-    assert "by about 10 % in the worst case found so far and possibly by more" in MIDDLE_BREAK_WORDS
+    assert "by about 11 % in the worst case found so far and possibly by more" in MIDDLE_BREAK_WORDS
     assert "over the middle of the hole" in MIDDLE_BREAK_WORDS
     panel = {"held": 2 * loud["load"]["held"], "not_held": None, "why": "parted", "share": 0.5}
     assert headline({**loud, "unrepaired": panel}).endswith("carries 50.0% of it, a share as high as that load may be.")
