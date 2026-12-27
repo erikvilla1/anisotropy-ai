@@ -323,17 +323,28 @@ def _shape_said(entries: list[dict[str, Any]], sentence: str, written: list[Writ
 
 # a factor of safety by any of its names; a load factor and a fitting factor are none, and a stress concentration factor raises no load
 _NAMED = re.compile(r"(?i:\b(?:factors?|coefficients?|ratio|degree|level)\s+of\s+safety\b|\bsafety[\s-]+(?:factors?|coefficients?|ratio|allowance|multiplier|index)\b|\bsafety\s+(?:is|of|=|:)\s*\d|\bF\.?\s?O\.?\s?S\b\.?|\b(?:design|reserve|ultimate|proof)\s+factors?\b)|\bF\.?S\b\.?|\bS\.?F\b\.?|\bRF\b")
-# what raises the load too: "a load factor of 1.5", "a factor of 1.5", "1.5 times the load", "twice that", "50 % in hand", a margin of safety to keep. These only ever make a plan doubted
-_LOADED = r"(?:the|that|this|its|their|our|your|as)\b(?:\s+(?:\w+\s+)?(?:loads?|force|pull|tension|much)\b|(?=\s*(?:$|[.,;?!)]|and\b|with\b|without\b|before\b)))"
-_SAFETY = re.compile(_NAMED.pattern + r"|(?i:(?<!concentration )(?<!relief )(?<!intensity )\bfactor\s*(?:of\s+|=\s*|:\s*|is\s+)?(?:at\s+least\s+)?\d|\d\s+factor\b"
-                     rf"|(?:\d\s*(?:times|x|×)|\btwice|\bdouble|\btriple|\b(?:two|three|four)\s+times)\s+{_LOADED}|\d\s*(?:%|per\s?cent)\s+(?:margin|reserve|overload|extra|spare|more(?!\s+than)|in\s+(?:hand|reserve))\b"
-                     r"|(?<!edge )(?<!end )\b(?:margin(?:\s+of\s+safety)?|reserve)\s*(?:of\s+|=\s*|:\s*|must\s+be\s+|should\s+be\s+|has\s+to\s+be\s+)?(?:at\s+least\s+|above\s+|over\s+)?\d(?![\d.,]*\s?(?:mm|cm|m|in|inch|d)\b))")
-_TIMES = re.compile(rf"(?:\b(twice|double|triple)|(?<![\w.,/^])(\d+(?:\.\d+)?)\s*(?:times|x|×))\s+{_LOADED}", re.I)
-_FACTOR_WORDS = {"two": 2.0, "three": 3.0, "four": 4.0, "five": 5.0, "six": 6.0, "eight": 8.0, "ten": 10.0, "one and a quarter": 1.25, "one and a half": 1.5, "two and a half": 2.5, "one point five": 1.5}
+# what raises the load too: "a load factor of 1.5", "a factor of two", "1.5 times the load", "twice that", "50 % more than that", "50 % in hand", a margin of
+# safety to keep. No list of such words is complete: these only ever make a plan doubted, and never decide what a plan may state (`factor_written`)
+_FACTOR_WORDS = {"two": 2.0, "three": 3.0, "four": 4.0, "five": 5.0, "six": 6.0, "seven": 7.0, "eight": 8.0, "nine": 9.0, "ten": 10.0, "one and a quarter": 1.25, "one and a half": 1.5, "one and three quarters": 1.75, "two and a half": 2.5, "one point five": 1.5}
+_IN_WORDS = "|".join(sorted(_FACTOR_WORDS, key=len, reverse=True))
+_PERCENT = r"\s*(?:%|per\s?cent)"
+_LOADED = (r"(?:(?:the|that|this|its|their|our|your|as)\b(?:\s+(?:\w+\s+)?(?:loads?|force|pull|tension|much)\b|(?=\s*(?:$|[.,;?!)]|and\b|with\b|without\b|before\b)))"
+           r"|(?:limit|design|working|service|applied|nominal|maximum|max|rated|operating|expected)\b)")
+_SAFETY = re.compile(_NAMED.pattern + rf"|(?i:(?<!concentration )(?<!relief )(?<!intensity )\bfactor\s*(?:of\s+|=\s*|:\s*|is\s+)?(?:at\s+least\s+)?(?:\d|(?:{_IN_WORDS})\b)|\d\s+factor\b)")
+_TIMES = re.compile(rf"(?:\b(twice|double|triple)|(?<![\w.,/^])(\d+(?:\.\d+)?)\s*(?:times|x|×)|\b({_IN_WORDS})\s+times)\s+{_LOADED}", re.I)
+_ADDED = re.compile(rf"(?<![\w.,/^])(\d+(?:\.\d+)?){_PERCENT}\s+(?:(?:more|higher|stronger|above|over)\b(?:\s+than)?(?=\s*(?:$|[.,;?!)]|(?:that|this|it|the|its|our|limit|needed|required)\b))|extra\b|spare\b|in\s+(?:hand|reserve)\b"
+                    rf"|(?:\w+\s+){{0,2}}?(?:margin|reserve|overload)\b)|(?<!edge )(?<!end )\b(?:margin(?:\s+of\s+safety)?|reserve)\s*(?:of\s+|=\s*|:\s*|is\s+)?(?:at\s+least\s+|above\s+|over\s+)?(\d+(?:\.\d+)?){_PERCENT}", re.I)
+_MARGIN = re.compile(r"(?<!edge )(?<!end )\b(?:margin(?:\s+of\s+safety)?|reserve)\s*(?:of\s+|=\s*|:\s*|is\s+|must\s+be\s+|should\s+be\s+|has\s+to\s+be\s+)?(?:at\s+least\s+|above\s+|over\s+)?(\d+(?:\.\d+)?)(?![\d.,]*\s?(?:mm|cm|m|in|inch|d|%|per)(?![a-z]))", re.I)
+_OVER_ALL = re.compile(rf"(?<![\w.,/^])(?!100\b)([1-9]\d\d){_PERCENT}", re.I)
+_AGAIN = re.compile(r"\bhalf\s+(?:as\s+much\s+)?again\b", re.I)
+_MEANT = re.compile(r"(?<!margin of )(?<!margins of )\bsafety\b|\bin\s+(?:hand|reserve)\b|\bto\s+spare\b|\breserve\b", re.I)  # with a plain number beside it
 # a number with no unit and nothing it counts after it: "1.5", "150 %", "1.5x", "2:1", "two"
-_PLAIN = re.compile(rf"(?<![\w.,/^])(?:(\d+\s\d/\d|\d/\d|\d+(?:[.,]\d+)?|\.\d+)|({'|'.join(sorted(_FACTOR_WORDS, key=len, reverse=True))}))(\s*(?:%|per\s?cent\b)|\s?[x×](?![\w])|\s?:\s?1\b)?"
+_PLAIN = re.compile(rf"(?<![\w.,/^])(?:(\d+\s\d/\d|\d/\d|\d+(?:[.,]\d+)?|\.\d+)|({_IN_WORDS}))(\s*(?:%|per\s?cent\b)|\s?[x×](?![\w])|\s?:\s?1\b)?"
                     r"(?=\s*(?:$|[.,;?!()\]\[\"”–-](?!\d)|[-–/]\s?\d|(?:and|or|to|on|for|at|against|under|is|as|over|too|also|please|minimum|min|must|has|needs|should|would|will|required|wanted|kept|included|instead|here|there|with|then|now|if|when"
-                    r"|(?:design\s+|reserve\s+)?factors?|safety|FoS|FS|SF)\b|in\s+(?:shear|bearing|tension|all|total|the|every|each|both|any|mind|them|it)\b))", re.I)
+                    r"|(?:design\s+|reserve\s+)?factors?|safety|FoS|FS|SF)\b|in\s+(?:shear|bearing|tension|all|total|the|every|each|both|any|mind|them|it|hand|reserve)\b))", re.I)
+_PARTS = re.compile(r"(?:[^.;?!]|\.(?=\d)|(?<=\b[A-Za-z])\.)+")
+_OFF = re.compile(r"(?<!don't )(?<!don’t )(?<!not )(?<!never )\b(?:no(?!\s+(?:less|lower|smaller|more)\b)|without|ignor\w+|drop\w*|remov\w+|forget|skip|leave\s+out|tak\w+\s+(?:off|away))\b[^.;?!]*?\b(?:factors?|safety|FoS|FS|SF)\b"
+                  r"|(?<!don't )(?<!don’t )(?<!not )(?<!never )\b(?:take|leave|put)\b[^.;?!]*\b(?:factors?|safety|FoS|FS|SF)\b[^.;?!]*\b(?:off|away|out|aside)\b", re.I)
 
 
 def _plain(text: str) -> float:
@@ -344,71 +355,115 @@ def _plain(text: str) -> float:
 
 
 def speaks_of_factor(sentence: str) -> bool:
-    return bool(_SAFETY.search(sentence))
+    return bool(_SAFETY.search(sentence) or _raised(sentence))
+
+
+def sets_a_factor(text: str) -> bool:
+    """Whether a part of a message says no more than a factor on the load: "it must hold at 150 % of that". It asks for no step of its own, and
+    `factor_left` says it where no step states it."""
+    return len(text.split()) <= 14 and not re.search(r"\?|\b(?:what|which|how)\b", text, re.I) and bool(_factors_near(text))
+
+
+def _raised(text: str) -> list[Written]:
+    """What raises the load without the name of a factor, each with the factor it comes to."""
+    said = [(m, 3.0 if (m[1] or "").lower() == "triple" else 2.0 if m[1] else float(m[2]) if m[2] else _FACTOR_WORDS[m[3].lower()]) for m in _TIMES.finditer(text)]
+    said += [(m, 1 + float(m[1] or m[2]) / 100) for m in _ADDED.finditer(text)] + [(m, float(m[1]) / 100) for m in _OVER_ALL.finditer(text)] + [(m, 1.5) for m in _AGAIN.finditer(text)]
+    said += [(m, n if (n := float(m[1])) > 1 else 1 + n) for m in _MARGIN.finditer(text)]
+    return [Written(m.start(), m.end(), "factor", n, n) for m, n in said if n <= 20]
+
+
+def _plains(text: str) -> list[Written]:
+    """The numbers from 1 to 20 a text writes with no unit and nothing they count."""
+    out = []
+    for m in _PLAIN.finditer(text):
+        value = _FACTOR_WORDS[m[2].lower()] if m[2] else _plain(m[1])
+        value = value / 100 if m[3] and re.search(r"%|cent", m[3], re.I) else value
+        if 1 < value <= 20:
+            out.append(Written(m.start(), m.end(), "factor", value, value))
+    return out
 
 
 def _factors_near(sentence: str) -> list[Written]:
-    """The numbers a sentence may mean as a factor of safety: those with no unit, from 1 to 20, in the sentences that name one. Only ever read to doubt a
-    plan, never to put a value into one."""
+    """The numbers a sentence may mean as a factor of safety, in the parts of it that name one or raise the load. Only ever read to doubt a plan, never to put a
+    value into one."""
     out = []
-    for part in re.finditer(r"(?:[^.;?!]|\.(?=\d)|(?<=\b[A-Za-z])\.)+", sentence):
-        if not _SAFETY.search(part[0]):
-            continue
-        out += [Written(part.start() + m.start(), part.start() + m.end(), "factor", n, n) for m in _TIMES.finditer(part[0]) for n in [float(m[2]) if m[2] else 3.0 if m[1].lower() == "triple" else 2.0] if 1 < n <= 20]
-        for m in _PLAIN.finditer(part[0]):
-            value = _FACTOR_WORDS[m[2].lower()] if m[2] else _plain(m[1])
-            value = value / 100 if m[3] and re.search(r"%|cent", m[3], re.I) else value
-            if 1 < value <= 20:
-                out.append(Written(part.start() + m.start(), part.start() + m.end(), "factor", value, value))
+    for part in _PARTS.finditer(sentence):
+        raised = _raised(part[0])
+        plain = [w for w in _plains(part[0]) if not any(r.start <= w.start < r.stop for r in raised)] if raised or _SAFETY.search(part[0]) or _MEANT.search(part[0]) else []
+        out += [Written(part.start() + w.start, part.start() + w.stop, w.quantity, w.value, w.bare) for w in sorted([*raised, *plain], key=lambda w: w.start)]
     return out
 
 
 def factor_written(written: str, unit: str | None, sentence: str) -> float | None:
-    """The factor of safety a step states, as a number: one the sentence writes in figures, in words or as a percentage; None where it writes none like it."""
-    text = written.strip().lower().rstrip("x×").strip()
-    text = text[:-2].strip() if text.endswith(":1") else text
+    """The factor of safety a step states, as a number, or None where the sentence writes none like it. Any number of the sentence may be one, in figures or in
+    words, as a percentage ("150 %") or as what is added ("50 % more", a margin of 0.5): a factor too many errs to the safe side and is said in the answer. 1 takes the factor off, where the sentence does."""
+    text = written.strip().lower().strip("x× ")
+    text = re.sub(r"\s*(?::\s*|to\s+)1$", "", text)
     percent = unit is not None and bool(re.fullmatch(r"%|per\s?cent", unit.strip(), re.I)) or text.endswith("%")
+    if unit is not None and not percent:
+        return None
     try:
         value = _FACTOR_WORDS.get(text) or _plain(text.rstrip("% "))
     except (ValueError, IndexError):
         return None
-    near = [w.value for w in _factors_near(sentence)] + [float(m[1].replace(",", "")) for m in _NUMBER.finditer(sentence)]
-    if (unit is None or percent) and any(_alike(value / 100, n) for n in near) and re.search(rf"{re.escape(f'{value:g}')}\s*(?:%|per\s?cent)", sentence, re.I):
-        return value / 100
-    return value if unit is None and any(_alike(value, n) for n in near) else None
+    if value in (0, 1) and not percent and _OFF.search(sentence):
+        return 1.0
+    given = [w.value for part in _PARTS.finditer(sentence) for w in (*_raised(part[0]), *_plains(part[0]))]
+    given += [n for word, n in _FACTOR_WORDS.items() if re.search(rf"\b{word}\b", sentence, re.I)]
+    for m in re.finditer(rf"(?<![\d.,])(\d+(?:[.,]\d+)?|\.\d+)({_PERCENT})?(?![\d])", sentence):
+        n = float(m[1].replace(",", "."))
+        given += [n / 100, 1 + n / 100] if m[2] else [n]
+    if percent:
+        return next((n for n in ((value / 100, 1 + value / 100) if value > 100 else (1 + value / 100,)) if any(_alike(n, g) for g in given)), None)
+    return value if any(_alike(value, n) for n in given) else None
 
 
 def _of_load(w: Written, sentence: str) -> bool:
     return bool(re.search(r"\b(?:load(?:ing)?|fitting)\s+factor\s*(?:of|=|:|is)?\s*$", sentence[:w.start], re.I))
 
 
-def factor_left(sentence: str, stated: float | None, held: float | None, entries: Sequence[dict[str, Any]] = ()) -> list[str]:
+def factor_left(sentence: str, stated: float | None, held: float | None, entries: Sequence[dict[str, Any]] = (), known: Iterable[float] = (), tried: str | None = None) -> list[str]:
     """The words of a factor of safety that a plan leaves out, wholly or in part: no answer then says a plain yes. `stated` is the plan's own factor and
-    `held` the joint's from before. "Raise the load by a factor of 2" names none of safety, and is not left out where an entry works it in."""
-    if not (said := _SAFETY.search(sentence)):
-        return []
-    near, used, named = _factors_near(sentence), stated if stated is not None else held, _NAMED.search(sentence)
+    `held` the joint's from before. "Raise the load by a factor of 2" names none of safety, and is not left out where an entry works it in. A number such as
+    1.5 with no unit that nothing uses (`known`: the numbers of the plan and of the joint) may be one too, whatever stands beside it, and so is one the model stated on its
+    first try and not on this one (`tried`, as it wrote it)."""
+    said, used, named = _SAFETY.search(sentence), stated if stated is not None else held, _NAMED.search(sentence)
+    near, sized = _factors_near(sentence), [w.bare for w in written_in(sentence) if w.quantity]
+    known = [k for k in known if not any(_alike(k, n) for n in sized)]  # a 1.5 mm plate does not account for a bare 1.5
+    bare = [*_plains(sentence), *(w for w in written_in(sentence) if not w.quantity and 1 < w.bare <= 20)]
+    near += [w for w in bare if w.value % 1 and not any(n.start <= w.start < n.stop for n in near) and not any(_alike(w.value, k) for k in known) and not re.search(r"[x×]\s*$", sentence[:w.start])]
     put_in = [n.bare for entry in entries for n in written_in(str(entry.get("worked") or "").split("=")[0]) if not n.quantity]
     raised = [w for w in near if any(_alike(w.value, n) for n in put_in) and (not named or _of_load(w, sentence))]
     near = [w for w in near if w not in raised]
-    if raised and not near:
+    if _OFF.search(sentence) and (stated == 1 or not near):
         return []
+    if not near and (raised or not said):
+        return [_shortened(sentence, tried)] if tried and used is None and not raised else []
     more = [w for w in near if used is None or w.value > used * (1 + _NEAR) or _of_load(w, sentence)]  # a load factor is no part of the one stated
     if used is not None and not more:
         return []
     at = more[0] if more else Written(said.start(), said.end(), "", 0.0, 0.0)
-    part = next(p for p in re.finditer(r"(?:[^.;?!]|\.(?=\d)|(?<=\b[A-Za-z])\.)+", sentence) if p.start() <= at.start < p.end())[0].strip()
+    part = next(p for p in _PARTS.finditer(sentence) if p.start() <= at.start < p.end())[0].strip()
     # "what is its factor of safety?" and "give the safety factor" ask for one and state none
     if not near and re.search(r"\b(?:what|which|how)\b|\b(?:give|find|get|show|tell|report|calculate|compute|determine|work\s+out)\b.*\b(?:the|its)\s+(?:\w+\s+)?(?:safety|factor|FoS|FS|SF|RF)\b", part, re.I):
         return []
     return [part if len(part.split()) <= _SHOWN_WORDS else _quoted(sentence, at.start, at.stop)]
 
 
+def _shortened(sentence: str, tried: str) -> str:
+    """The words round a number the model took for a factor of safety, or the last part of the sentence that is no question."""
+    if place := next((w for w in written_in(sentence) if w.bare and tried.strip().startswith(f"{w.bare:g}")), None):
+        return _quoted(sentence, place.start, place.stop)
+    parts = [p[0].strip() for p in _PARTS.finditer(sentence) if p[0].strip()]
+    return " ".join((parts[-2] if len(parts) > 1 else parts[-1]).split()[-_SHOWN_WORDS:])
+
+
 def _factored(entries: list[dict[str, Any]], sentence: str) -> list[str]:
     """A factor of safety worked into a load or a strength: the value is then not the one stated, and the factor may be counted twice."""
-    if not _NAMED.search(sentence):
+    stated = [float(entry["value"]) for entry in entries if entry["path"] == "safety.factor"]
+    if not _NAMED.search(sentence) and not stated:
         return []
-    near = [w for w in _factors_near(sentence) if not _of_load(w, sentence)]
+    near = [w for w in _factors_near(sentence) if not _of_load(w, sentence) and (_NAMED.search(sentence) or any(_alike(w.value, n) for n in stated))]
     # a number written elsewhere too, as a figure or a word, may be a count: "two bolts of 5 kN each, a safety factor of 2"
     words = [_COUNTS[word] for word in re.findall(r"[a-z]+", sentence.lower()) if word in _COUNTS]
     words += [number for number, said in ((2, r"\b(?:both|pair|double|half|halves)\b"), (3, r"\bthirds?\b"), (4, r"\bquarters?\b")) if re.search(said, sentence, re.I)]

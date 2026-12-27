@@ -274,16 +274,16 @@ test("a factor of safety is part of the answer, and one the answer does not coun
   assert.equal(says(0.2, "Does it hold?", 1).lead, "Yes, it carries your 200 N/mm");
   // one named and not counted: no yes and no "it carries" alone, whatever is asked
   for (const [question, factor, lead] of [["Does it hold?", 1, "It carries your 200 N/mm, with no factor of safety counted"], ["Will it fail?", 1, "It carries your 200 N/mm, with no factor of safety counted"],
-    ["What is the margin of safety?", 1, "The margin of safety is 0.6 at your 200 N/mm, with no factor of safety counted"], ["Does it hold?", 1.5, "It carries your 200 N/mm with the factor of safety of 1.5, but your message names another factor too"]] as const)
+    ["What is the margin of safety?", 1, "The margin of safety is 0.6 at your 200 N/mm, with no factor of safety counted"], ["Does it hold?", 1.5, "It carries your 200 N/mm with the factor of safety of 1.5, but you named another factor too"]] as const)
     assert.equal(says(0.6, question, factor, false, true).lead, lead);
   assert.equal(says(0.6, "Does it hold?", 1, true, true).lead, "What is checked carries your 200 N/mm, with no factor of safety counted, and not everything is checked");
   for (const asks of ["failure", "modes", "whole"] as const) assert.match(all(boltedSaid(asks, at(0.6, 1), ENDS.bolted, "", true)), /the margin of safety is 0\.6, with no factor of safety counted\./, asks);
   assert.equal(says(-0.5, "Does it hold?", 1, false, true).lead, "No, it fails before your 200 N/mm"); // a no needs no factor
   for (const said of [short, open, no, says(0.6, "Does it hold?", 1, true, true)]) for (const line of all(said).split("\n")) assert.deepEqual(bannedIn(line), [], line);
   // it stays open from one answer to the next until a factor is stated or the joint is a new one
-  const left = [{ reason: "no_factor" }];
-  assert.ok(factorOpen(left, {}, true, false) && factorOpen([], {}, false, true) && factorOpen(left, { safety: { factor: 1.5 } }, false, false));
-  assert.ok(!factorOpen([], {}, true, true) && !factorOpen([], { safety: { factor: 1.5 } }, false, true) && !factorOpen([{ reason: "not_used" }], {}, false, false));
+  const left = [{ reason: "no_factor" }], told = (whole: boolean, ...paths: string[]) => [{ tool: "describe", change: { whole, stated: paths.map((path) => ({ path })) } }, { tool: "answer", change: { asks: "failure" } }];
+  assert.ok(factorOpen(left, told(true, "safety.factor"), false) && factorOpen([], [], true) && factorOpen([], told(false, "applied.load"), true));
+  assert.ok(!factorOpen([], told(true, "applied.load"), true) && !factorOpen([], told(false, "safety.factor"), true) && !factorOpen([{ reason: "not_used" }], [], false));
 });
 
 test("a size and a design found for a load say the factor of safety on it, or that none is counted, and loads compared say it is not in them", () => {

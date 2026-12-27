@@ -193,7 +193,7 @@ test("a factor of safety an answer does not count leaves no plain yes, nor do th
   await play(page, []);
   const loads = JSON.parse(readFileSync("tests/fixtures/planner/bolted-loads.json", "utf-8")), quote = "the safety factor should be 2";
   const of = loads.proposed.steps.find((s: { tool: string }) => s.tool === "describe"), last = loads.proposed.steps.at(-1), asks = { ...last, change: { ...last.change, asks: "failure", question: "Does it hold?" }, quote: "Does it hold?" };
-  const steps = [[of, asks], [asks], [{ ...of, change: { ...of.change, whole: false } }, asks]], unread = [[{ quote, reason: "no_factor" }], [], []];
+  const steps = [[of, asks], [asks], [{ ...of, change: { ...of.change, whole: false, stated: [{ path: "safety.factor", value: 2, unit: null }] } }, asks]], unread = [[{ quote, reason: "no_factor" }], [], []];
   const report = { ...loads.approved.report, at_most: false, unchecked: [], asks: [], not_checked: [] }, stated = { ...report, safety: { factor: 2, allows: 1, margin: 0.225, kept: true } };
   let turn = -1;
   await page.route(/\/v1\/workspace\/bolted-plans(\/[^/]+\/approve)?$/, (route) => {

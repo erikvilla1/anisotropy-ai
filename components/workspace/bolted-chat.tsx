@@ -118,8 +118,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
       const questions = answer.map((s) => String((s.change as { question?: unknown } | null)?.question ?? s.quote ?? ""));
       const compared = Object.values(said.compared), changed = !sameBolted(table, said.bolted);
       const asks: BoltedAsks[] = asked.length ? asked : compared.some((c) => c.kind === "design") ? ["failure"] : compared.length ? [] : ["whole"];
-      const anew = plan.steps.some((s) => s.tool === "describe" && (s.change as { whole?: unknown } | null)?.whole === true);
-      const uncounted = factorOpen(plan.unread, said.bolted, anew, open);
+      const uncounted = factorOpen(plan.unread, plan.steps, open);
       setTable(said.bolted);
       add({ role: "answer", worked: { table: said.bolted, report: said.report, engine_version: said.engine_version }, questions, uncounted, asked: asks, compared, read: lines,
         before: changed && !boltedEmpty(table) ? table : null, left: notAnswered(plan.unread) });

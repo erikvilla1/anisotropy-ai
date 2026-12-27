@@ -229,6 +229,47 @@ def test_what_may_be_a_factor_of_safety_is_said_to_be_left_out(words, listed):
     assert any(p["reason"] == NO_FACTOR for p in checked(ONE.format(words), ONE_IS).unread) is listed
 
 
+@pytest.mark.parametrize("words", [
+    " with a 50 % safety margin", " with a safety margin of 50 %", " by a factor of one and a half", " and must take 1.5 times limit load", " and has to hold 1.5 x limit load without failing", " and we want 1.5 on it",
+    " and must have 1.5 in hand", " with 1.5 safety", " and must be good for half as much again", " and must be good for one and a half times that", " and 1.5 is our safety requirement", " with a 1.5 knockdown on the load",
+    " and it must hold with room to spare, 1.5 at least", " and must take 50 % more than that", " and must hold at 150 % of that", " and the required reserve is 1.5", " at limit, 1.5 to ultimate", " with a safety factor of plus 50 %",
+    " with a safety factor of x1.5", " with a safety factor of 1.5 to 1"])
+def test_the_words_round_a_factor_never_keep_a_plan_from_stating_it(words):
+    """The second look of 2026-12-27: a list of names decided what the model may state, so a right plan was sent back and the plan without the factor got a yes."""
+    report = worked(checked(ONE.format(words), [*ONE_IS, said(SF, "1.5")]))["report"]
+    assert report["safety"]["factor"] == 1.5 and report["safety"]["kept"] is False
+    assert [p["reason"] for p in checked(ONE.format(words), ONE_IS).unread] == [NO_FACTOR]
+
+
+def test_a_factor_the_model_stated_once_is_not_lost_when_it_leaves_it_out():
+    """The first try's factor is sent back, as the message writes no such number, and the second try has none: the answer says so all the same."""
+    from anisotropy_api.assistant import ClaudeAssistant
+    from test_planner import Scripted
+
+    ask, question = ONE.format(" with a good seventy percent on top"), step("answer", "Does it hold?", question="Does it hold?", asks="failure")
+    tries = [plan(step("describe", "One 10 mm bolt laps two 5 mm plates", [*ONE_IS, *more], True), question) for more in ([said(SF, "1.7")], [])]
+    out = bp.make_bolted_plan(ClaudeAssistant("claude-opus-5-5", client=Scripted(*tries)), ask, {}, [])
+    assert out.state == "proposed" and [p["reason"] for p in out.unread] == [NO_FACTOR]
+    assert checked(ask, ONE_IS).unread == []
+
+
+@pytest.mark.parametrize("ask", ["Ignore the safety factor. Does it hold?", "Take the safety factor off. Does it hold?", "Drop the factor. Does it hold?", "Does it hold without the factor of safety?"])
+def test_a_factor_of_safety_is_taken_off_in_plain_words(ask):
+    held = worked(checked(ONE.format(", with a safety factor of 1.5"), [*ONE_IS, said(SF, "1.5")]))["table"]
+    question = ask.split(". ")[-1]
+    out = bp.check_bolted_plan(plan(step("describe", ask.split(". ")[0], [said(SF, "1")], False), step("answer", question, question=question, asks="failure")), ask, held)
+    assert "safety" not in worked(out, held)["report"] and out.unread == []
+    for keeps in ("Don't ignore the safety factor. Does it hold?", "No less than a safety factor of seven. Does it hold?"):
+        assert bp.factor_written("1", None, keeps) is None
+
+
+def test_a_bare_number_the_joint_uses_is_no_factor():
+    ask = "Two 5 mm plates, one row of 8 mm bolts 40 mm apart in single shear, Kte 3.4, the edges 1.5 bolt diameters away. The plates take 500 MPa in tension. What load does it fail at?"
+    out = checked(ask, [*BARE[:5], said("members.all.concentration", "3.4"), said("members.all.tension_strength", "500", "MPa"), said("layout.edge_distance", "1.5", "D")])
+    assert out.reasons == [] and out.unread == []
+    assert [p["reason"] for p in checked(ONE.format(" and we want 1.5 on it").replace("two 5 mm plates", "two 1.5 mm plates"), [*ONE_IS[:4], said("members.all.thickness", "1.5", "mm"), *ONE_IS[5:]]).unread] == [NO_FACTOR]
+
+
 def test_a_factor_written_as_a_fraction_is_read_whole():
     for words, stated in (("1 1/2", "1 1/2"), ("3/2", "3/2"), ("1 1/2", "1.5"), ("3/2", "1.5")):
         assert worked(checked(ONE.format(f" with a safety factor of {words}"), [*ONE_IS, said(SF, stated)]))["report"]["safety"]["factor"] == 1.5

@@ -24,7 +24,7 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, NOT_USED, factor_left, factor_written, misread, not_worked, speaks_of_factor, unused
+from .bolted_words import NO_FACTOR, NOT_USED, factor_left, factor_written, misread, not_worked, sets_a_factor, speaks_of_factor, unused, written_in
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
@@ -207,8 +207,8 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
             continue
         if path == "safety.factor":
             factor = factor_written(written, unit, sentence)
-            if factor is None or not speaks_of_factor(sentence):
-                reasons.append(f"{path}: the sentence writes no factor of safety of {written}")
+            if factor is None:
+                reasons.append(f"{path}: {written} is not a number the sentence writes")
             else:
                 out.append({"path": path, "value": factor, "unit": None})
             continue
@@ -436,10 +436,11 @@ def _bare(entries: list[dict[str, Any]]) -> list[str]:
     return [entry["path"] for entry in entries if entry["unit"] is None and isinstance(bolted_kind(entry["path"]), str) and bolted_kind(entry["path"]) not in ("count", "ratio", "share") and entry["value"]]
 
 
-def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) -> Checked:
+def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], tried: str | None = None) -> Checked:
     """A plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the sentence; one
     description at most, first, every value in it the sentence's; then the answers and the comparisons; at most `MAX_STEPS` steps. Then the
-    description made by the engine, which refuses it in its words. Values it leaves out do not refuse it (`worked`)."""
+    description made by the engine, which refuses it in its words. Values it leaves out do not refuse it (`worked`). `tried`: the factor of safety
+    the model stated on a try before this one, as it wrote it."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(bolted_view(sentence, table)))
     if steps is None:
         if out.question and not settling() and asks_a_value(out.question, sentence):
@@ -591,7 +592,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
     questions = [step["question"] for step in kept if step.get("question")]
     comparing = any(step["tool"] in ("compare", "design", "improve") for step in kept) or sum(step["tool"] == "answer" for step in kept) > 1
     left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True,
-                                                    given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], comparing))
+                                                    given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], comparing) or sets_a_factor(sentence[start:stop + 1]))
     if left:
         out.reasons.append(left)
     if len(kept) > MAX_STEPS:
@@ -611,10 +612,26 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
     out.steps = kept
     told = next((step["change"] for step in kept if step["tool"] == "describe"), {"stated": [], "whole": False})
     stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None)
-    if unkept := factor_left(sentence, stated, None if told["whole"] else (table.get("safety") or {}).get("factor"), told["stated"]):  # said by the server, whatever the plan said of it
+    if unkept := factor_left(sentence, stated, None if told["whole"] else (table.get("safety") or {}).get("factor"), told["stated"], _numbers([table, *([entry for step in kept for entry in step["change"].values()])]), tried):  # said by the server, whatever the plan said of it
         out.unread = [part for part in out.unread if not speaks_of_factor(part["quote"])] + [{"quote": quote, "reason": NO_FACTOR} for quote in unkept]
     out.unread += [{"quote": quote, "reason": NOT_USED} for quote in unused(sentence, kept, [_held(table), _held(stands)], [part["quote"] for part in out.unread])]
     return out
+
+
+def _numbers(held: Any) -> list[float]:
+    """Every number a joint's table or a plan's values hold, those of a working too; the words of a question hold none."""
+    if isinstance(held, dict):
+        return [n for key, value in held.items() for n in (_numbers(value) if key != "worked" else [w.bare for w in written_in(str(value or ""))])]
+    if isinstance(held, (list, tuple)):
+        return [n for value in held for n in _numbers(value)]
+    return [float(held)] if isinstance(held, (int, float)) and not isinstance(held, bool) else []
+
+
+def _factor_tried(raw: Any) -> str | None:
+    """The factor of safety a plan states, as the model wrote it, whether or not the plan stands."""
+    steps = raw.get("steps") if isinstance(raw, dict) else None
+    entries = [entry for step in steps or [] if isinstance(step, dict) for entry in ((step.get("args") or step).get("stated") or []) if isinstance(entry, dict) and entry.get("path") == "safety.factor"] if isinstance(steps, list) else []
+    return next((f"{entry.get('value')} {entry.get('unit') or ''}".strip() for entry in entries if str(entry.get("value") or "").strip() not in ("", "1")), None)
 
 
 def _sized(stated: Any) -> bool:
@@ -658,8 +675,14 @@ def bolted_digest(table: dict[str, Any]) -> str:
 
 def make_bolted_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
     sentence = inch_marks(fastener_sizes(decimal_points(sentence)))
-    return plan_with(assistant, calls, view=lambda refused: bolted_view(sentence, table, refused), schema=bolted_schema(),
-                     check=lambda raw: check_bolted_plan(raw, sentence, table), system=SPECIALIST.instructions)
+    tried: list[str] = []  # a factor of safety the model once stated is not lost where its next try leaves it out
+
+    def check(raw: dict[str, Any]) -> Checked:
+        out = check_bolted_plan(raw, sentence, table, tried[0] if tried else None)
+        tried.extend(filter(None, [_factor_tried(raw)]))
+        return out
+
+    return plan_with(assistant, calls, view=lambda refused: bolted_view(sentence, table, refused), schema=bolted_schema(), check=check, system=SPECIALIST.instructions)
 
 
 def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
