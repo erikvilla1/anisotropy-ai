@@ -22,6 +22,8 @@ way of failing needs, which comes first, and the layout beside the published des
               force       # or a total force, which stays as it is when the joint is given another width
               strip       # the width that force was given with, where nobody has said whether that is the joint's or a strip of it (`force_unclear`)
               on          # "half" where the engineer counts loads on one half of a symmetric joint in double shear: the answer then leads with them
+    [safety]  factor      # 1 or more: the factor of safety the joint must keep on its load. The load and every stress stay those of the load as it is
+              # stated; the margin with the factor, and whether it is kept, are given beside the margin without it (amendment 7)
     [stiffness]     method: whole_joint (when not stated) or half_joint (when not stated and the loads are counted on half); constants: bolted_metal, riveted_metal, bolted_composite
                     held: the point the stiffness matrix is reduced by, last_outer (when not stated) or first_inner
     [concentration] method: end_distance (when not stated) or width_only; relief: 0 to 1, a composite's share of the elastic excess that stays
@@ -56,7 +58,7 @@ import math
 
 import numpy as np
 
-from .joint import FORCE_UNITS, MissingValues, _name, _number, _table, _tidy
+from .joint import FORCE_UNITS, KEPT_CLOSE, SAFETY_KEYS, MissingValues, _factor, _name, _number, _table, _tidy, keeps
 from .units import INCH, UNIT_SYSTEMS, to_si, units_of
 
 SHEARS = ("single", "double")
@@ -87,7 +89,7 @@ PATCH_KEYS = {"hole_diameter": "length"}
 ROW_KEYS = {"spacing": "length", "bolts": "count", "share": "share", "bolt_load": "force"}  # the row's share of the load, or the load on each of its bolts, where it is known
 STIFFNESS_KEYS = {"method": (*METHODS, EQUAL), "constants": tuple(HUTH), "held": HELD}
 CONCENTRATION_KEYS = {"method": (*CONCENTRATIONS, AVERAGE), "relief": "share"}
-TOP_KEYS = {"units", "shear", "kind", "members", "bolt", "layout", "patch", "rows", "applied", "stiffness", "concentration"}
+TOP_KEYS = {"units", "shear", "kind", "members", "bolt", "layout", "patch", "rows", "applied", "safety", "stiffness", "concentration"}
 MAX_ROWS = 20
 FORCES = {"N/m": (1.0, "N"), "N/mm": (1.0, "N"), "lb/in": (FORCE_UNITS["lb"], "lb")}  # the force beside each unit of load, in N
 SUM_CLOSE = 0.02  # how near one the shares of the rows are to add up, as numbers rounded by hand
@@ -209,6 +211,7 @@ class Bolted:
         if self.covers is not None and self.layout.get("width", math.inf) <= self.covers:
             raise ValueError("The patch is no wider than the hole it covers")
         self._rows(data["rows"])
+        self.factor = _factor(_table(data.get("safety") or {}, "The factor of safety", set(SAFETY_KEYS), set()).get("factor", 1.0))
         applied = _table(data.get("applied") or {}, "The load", {"load", "force", "strip", "on"}, set())
         self.half = _choice(applied.get("on", HALVES[0]), "What the loads are counted on", HALVES) == "half"
         if self.half and self.planes == 1:
@@ -726,12 +729,12 @@ def _shear_out_kept(joint: Bolted, side: str, needed: float | None) -> bool:
 def _unchecked(joint: Bolted, checks: list[dict], first: float | None) -> list[dict]:
     """Every way of failing that a value left out keeps from being checked, in SI: its `mode` and `member`, what it `wants`, and whether the layout
     keeps it from coming first (`kept`). `below` is the strength under which it comes before `first`, the lowest load found, and `needed` the least
-    strength that carries the load stated; `end` and `end_needed` the same of the distance to the plate's end, where that is what is not known."""
+    strength that carries the load stated, with its factor of safety; `end` and `end_needed` the same of the distance to the plate's end, where that is what is not known."""
     out: list[dict] = [{"mode": "plate", "member": side, "wants": ["plate"], "kept": False} for side in SIDES if side not in joint.sides]  # nothing is said of it
     groups: dict[tuple, list[dict]] = {}
     for check in checks:
         groups.setdefault((check["mode"], check["member"]), []).append(check)
-    loads = lambda end: [(key, load) for key, load in (("end" if end else "below", first), ("end_needed" if end else "needed", joint.load)) if load is not None]  # noqa: E731
+    loads = lambda end: [(key, load) for key, load in (("end" if end else "below", first), ("end_needed" if end else "needed", None if joint.load is None else joint.load * joint.factor)) if load is not None]  # noqa: E731
     for (mode, side), found in groups.items():
         if all(check["load"] is not None for check in found):
             continue
@@ -949,6 +952,13 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
     if unchecked:
         report["unchecked"] = [{key: value / (stress if key in ("below", "needed") else length) if isinstance(value, float) else value for key, value in entry.items()} for entry in unchecked]
         report["at_most"] = any(not entry["kept"] for entry in unchecked)  # the failure load is then the most it can carry: one of these may come first
+    if joint.factor > 1:
+        report["safety"] = {"factor": joint.factor}
+        if first is not None:
+            report["safety"]["allows"] = first["load"] / joint.factor / unit
+            if joint.load is not None:
+                ratio = first["load"] / joint.load / joint.factor
+                report["safety"] |= {"margin": 0.0 if abs(ratio - 1) < KEPT_CLOSE else ratio - 1, "kept": keeps(ratio)}
     if joint.bearing_taken:
         report["bearing_taken"] = [joint.called(side) for side in joint.bearing_taken]
     lowered = [side for side in joint.sides if joint.relieved(side) and joint.concentrations(side)[1] == "stated" and joint.concentrations(side)[0][0] < joint.members[side]["concentration"]]
@@ -1032,7 +1042,7 @@ def _drawing(joint: Bolted) -> dict:
 # --------------------------------------------------------------------------------------------------------------- a joint stated in values
 
 _GROUPS = {"members": {**MEMBER_KEYS, "half_thickness": "length"}, "bolt": BOLT_KEYS, "layout": LAYOUT_KEYS, "patch": PATCH_KEYS, "rows": ROW_KEYS,
-           "applied": {"load": "N", "force": "force", "width": "length", "width_is": WIDTH_IS, "on": HALVES}, "stiffness": STIFFNESS_KEYS, "concentration": CONCENTRATION_KEYS}
+           "applied": {"load": "N", "force": "force", "width": "length", "width_is": WIDTH_IS, "on": HALVES}, "safety": SAFETY_KEYS, "stiffness": STIFFNESS_KEYS, "concentration": CONCENTRATION_KEYS}
 DIAMETERS = "D"  # a length stated as so many bolt diameters: W = 5d is 5 D
 
 
@@ -1048,7 +1058,7 @@ def bolted_path(path: object) -> tuple[str, object, str] | None:
         return "members", parts[1], parts[2]
     if len(parts) == 3 and parts[0] == "rows" and parts[2] in ROW_KEYS and (parts[1] == "all" or parts[1].isdigit() and 1 <= int(parts[1]) <= MAX_ROWS):
         return "rows", "all" if parts[1] == "all" else int(parts[1]), parts[2]
-    if len(parts) == 2 and parts[0] in ("bolt", "layout", "patch", "applied", "stiffness", "concentration") and parts[1] in _GROUPS[parts[0]]:
+    if len(parts) == 2 and parts[0] in ("bolt", "layout", "patch", "applied", "safety", "stiffness", "concentration") and parts[1] in _GROUPS[parts[0]]:
         return parts[0], None, parts[1]
     return None
 
@@ -1202,7 +1212,7 @@ def _described(data: dict | None, entries: list[dict], whole: bool = False) -> d
     """The bolted joint a description gives, as a new table: each entry a path (`bolted_path`), a value and the unit it was written in
     (None: the table's own). `whole` starts from no joint, keeping only the units; otherwise what is not stated is kept. A length may be
     stated in bolt diameters (the unit "D"), a plate by half its thickness, a load as a force on a width, or on one half of a joint in
-    double shear: each is worked out here, never by whoever reads the sentence. A load of 0 takes the load off. A bolt
+    double shear: each is worked out here, never by whoever reads the sentence. A load of 0 takes the load off, and a factor of safety of 1 the factor. A bolt
     of another diameter goes in the holes there are or in new ones (`_holes`), unless the hole is stated with it."""
     stated: dict[tuple, dict] = {}
     for entry in entries:
@@ -1274,6 +1284,10 @@ def _described(data: dict | None, entries: list[dict], whole: bool = False) -> d
                 table.pop("patch", None)
         elif name == "applied":
             loads[key] = value
+        elif name == "safety":
+            table["safety"] = {"factor": _factor(value)}
+            if value == 1:
+                table.pop("safety")
         elif name == "members":
             for side in SIDES if index == "all" else (index,):
                 member = table.setdefault("members", {}).setdefault(side, {})
@@ -1419,6 +1433,8 @@ def bolted_words(table: dict, entries: list[dict]) -> list[str]:
             parts["shear"] = ["the bolts in double shear, through one plate between two" if double and not patch else "the bolts in double shear, a patch on each side" if double else "the bolts in single shear"]
         elif name == "kind":
             parts["kind"] = ["a bolted patch over a hole" if patch else "a bolted joint"]
+        elif name == "safety":
+            parts["safety"] = [f"a factor of safety of {table['safety']['factor']:.6g} on the load" if table.get("safety") else "no factor of safety"]
         elif name == "applied":
             if key == "width_is":
                 loads = table.get("applied") or {}
@@ -1452,7 +1468,7 @@ def bolted_words(table: dict, entries: list[dict]) -> list[str]:
                 parts[title] += _hole_words(table["bolt"], system["length"][1])
     if any(entry["path"] == "bolt.holes" for entry in entries) and all(entry["path"] != "bolt.diameter" for entry in entries):
         parts.setdefault("the bolts", []).extend(_hole_words(table.get("bolt") or {}, system["length"][1]) or ["in the holes there are"])
-    return [", ".join(values) if title in ("units", "shear", "kind", "applied", "count") else f"{title}: {', '.join(values)}" for title, values in parts.items() if values]
+    return [", ".join(values) if title in ("units", "shear", "kind", "applied", "safety", "count") else f"{title}: {', '.join(values)}" for title, values in parts.items() if values]
 
 
 COMPARED = 12

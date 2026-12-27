@@ -1,5 +1,5 @@
 /** One value of a joint compared at several, in words, a graph and a table (ADR-0184 amendment 32). The comparisons are the API's own, from
- * `tests/fixtures/planner/joint-talk.json`; every number said is looked for in them. */
+ * `tests/fixtures/planner/joint-talk.json` and `tests/fixtures/joint-compared.json`; every number said is looked for in them. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -17,7 +17,9 @@ const kept = (from: Kept, ask: Partial<JointCompareAsk> = {}, change: (c: JointC
   change(comparison);
   return { ask: { ...ASK, ...ask }, joint: from.joint, comparison, engine_version: from.engine_version };
 };
-const about = TALK.about.comparison, listedOnes = TALK.compared.comparison;
+const BENT = JSON.parse(readFileSync("tests/fixtures/joint-compared.json", "utf-8")) as Record<"free" | "peel" | "thick" | "soft" | "warm" | "load" | "pushed", JointCompared>;
+// a pushed lap, whose bending is not worked: compared by the bond held flat, as joints of every other kind are
+const about: Kept = BENT.pushed, listedOnes = TALK.compared.comparison;
 
 test("the answer says where a longer overlap stops mattering, in the engine's own numbers", () => {
   const view = jointCompareView(kept(about)), rows = about.comparison.rows;
@@ -110,4 +112,38 @@ test("a question that names no value is read here, and everything else is left t
 test("a plan's step is read as it was planned, and anything else is not a comparison", () => {
   assert.deepEqual(readCompareAsk(TALK.compared.plan.steps[0].change), { path: "steps.all.length", values: [20, 30, 60].map((value) => ({ value, unit: "mm" })), between: false, asks: "whole" });
   for (const wrong of [null, { action: "check" }, { action: "compare", path: 3, values: [] }, { action: "compare", path: "steps.1.length", values: [{ value: "20" }] }]) assert.equal(readCompareAsk(wrong), null);
+});
+
+
+test("a comparison of a lap that bends is of its loads with the bending in them, and says how far the parts run on and what is not checked", () => {
+  const free = jointCompareView(BENT.free), peel = jointCompareView(BENT.peel);
+  assert.equal(free.lead, "The load it fails at rises from 102.4 N/mm at 20 mm to 231.6 N/mm at 200 mm");
+  assert.match(peel.lead, /^The load it fails at rises from 19\.37 N\/mm at 10 MPa to 211\.4 N\/mm at 60 MPa$/);
+  assert.ok(free.rest.some((line) => /^What fails first changes: the adhesive's peel at 20 mm/.test(line)));
+  assert.ok(free.rest.some((line) => /^The bending of the overlap is in these loads\. Not checked/.test(line)) && !free.rest.some((line) => /bending of a lap with one bond/.test(line)));
+  assert.ok(free.rest.at(-1)!.startsWith("Worked with the length stated outside the overlap: 60 mm for the part the load comes in through. The far end is taken as free to turn"));
+  assert.match(free.method, /with the overlap's bending/);
+  assert.doesNotMatch(free.method, /peel not included/);
+  assert.ok(free.table.head.includes("Smallest, bond held flat, MPa"));
+});
+
+test("a value the bending can't be worked at has no load and says why, never the higher one of the bond held flat", () => {
+  const thick = jointCompareView(BENT.thick), soft = jointCompareView(BENT.soft);
+  assert.deepEqual(thick.table.rows.at(-1)!.cells.slice(-2), ["-", "-"]);
+  assert.ok(thick.rest.some((line) => /^At 4\.1 mm no load is given\. .*state|^At 4\.1 mm no load is given\. .*has to be stated/.test(line)));
+  assert.ok(thick.rest.some((line) => /^These loads hold where the parts run on/.test(line)) && /peel not included/.test(thick.method));
+  assert.match(soft.lead, /^The load it fails at is 25\.\d+ N\/mm at 310 MPa$/);
+  assert.ok(soft.rest.some((line) => /^At 290 MPa the load it fails at is not given: the adhesive is too soft there/.test(line)));
+  for (const view of [thick, soft]) assert.doesNotMatch([view.lead, view.second, ...view.rest, ...view.table.rows.flatMap((r) => r.cells)].join(" "), /\b600\b|null|NaN|undefined/);
+});
+
+test("where only some of the values have a lap that bends, the first line says the bond is held flat and the bent load stands under it", () => {
+  const warm = jointCompareView(BENT.warm);
+  assert.match(warm.lead, /600 N\/mm.*with the bond held flat$/);
+  assert.match(warm.second!, /^With the bending of the overlap: at 0 degC it fails at 221\.9 N\/mm\.$/);
+  assert.ok(warm.rest.some((line) => /^These are of the bond held flat, at every one alike/.test(line)));
+});
+
+test("a load past the one the joint fails at is said not to be carried", () => {
+  assert.ok(jointCompareView(BENT.load).rest.includes("The joint fails at 221.9 N/mm, before 300 N/mm."));
 });

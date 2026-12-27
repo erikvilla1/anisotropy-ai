@@ -4,7 +4,7 @@
  * failing, and the values, every row, the design rules and the assumptions folded under them. Drawn from what was kept with the answer. */
 
 import type { ReactNode } from "react";
-import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut } from "@/lib/bolted";
+import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
 import { workedOut } from "@/lib/joint-card";
 import { unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
@@ -28,9 +28,9 @@ function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedRepo
   return <CardFigure title="Load on each bolt" note={loads ? `${unitText(report.units.force)}, ${report.at?.what === "failure" ? "at the load it fails at" : "at your load"}` : "% of the load"}><BoltLoads report={report} /></CardFigure>;
 }
 
-/** `asked` is what each question asks for, in the order asked, and `questions` its own words where they are kept. */
-export function BoltedAnswerCard({ worked, asked, questions, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
-  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
+/** `asked` is what each question asks for, in the order asked, `questions` its own words where they are kept; `uncounted`: what of the message it does not count. */
+export function BoltedAnswerCard({ worked, asked, questions, uncounted = false, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; uncounted?: Uncounted; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
+  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions, uncounted).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
   const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside"), matrix = asked.includes("movement") ? matrixTables(report) : null;
   return (
     <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions}
@@ -49,15 +49,15 @@ export function BoltedAnswerCard({ worked, asked, questions, read = [], old, act
 }
 
 /** What a plan's step worked beside the answer: what would help, a layout chosen, or several values of one input. */
-export function BoltedExtraCard({ out, worked, old, read = [] }: { out: BoltedWorkedOut; worked: BoltedWorked; old?: ReactNode; read?: string[] }) {
+export function BoltedExtraCard({ out, worked, old, uncounted = false, read = [] }: { out: BoltedWorkedOut; worked: BoltedWorked; old?: ReactNode; uncounted?: Uncounted; read?: string[] }) {
   if (out.kind === "improve") return <ImproveCard found={out} method={boltedMethod(worked.report)} old={old} folds={[valuesFold(worked, [])]} />;
   if (out.kind === "size") {
-    const view = boltedSizeView(out, worked.report);
+    const view = boltedSizeView(out, worked.report, uncounted);
     return view ? <CompareCard testId="bolted-size" view={{ ...view, rest: [...view.rest, ...workedOut(read)] }} old={old}
       folds={[valuesFold(worked, []), ...(out.assumptions?.length ? [assumedFold(out.assumptions)] : [])]} />
       : <div className="ac-gap" data-testid="bolted-gap"><p><strong>That size could not be worked out</strong></p>{out.refused ? <p>{out.refused}</p> : null}</div>;
   }
-  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report)} old={old} />;
+  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report, uncounted)} old={old} />;
   return <BoltedCompareCard compared={out} worked={worked} old={old} />;
 }
 

@@ -38,10 +38,10 @@ function ImproveBars({ view }: { view: ImproveView }) {
   );
 }
 
-export function ImproveCard({ found, leavesOut, method, folds = [], old, actions }: { found: Improved; leavesOut?: string; method: string; folds?: CardFold[]; old?: ReactNode; actions?: ReactNode }) {
+export function ImproveCard({ found, under, method, folds = [], old, actions }: { found: Improved; under?: string[]; method: string; folds?: CardFold[]; old?: ReactNode; actions?: ReactNode }) {
   if (found.refused) return <div className="ac-gap" data-testid="improve-gap"><p><strong>What would help could not be worked</strong></p><p>{found.refused}</p></div>;
-  const view = improveView(found, leavesOut);
+  const view = improveView(found, under);
   return <AnswerCard testId="improve-card" answers={[{ lead: view.lead, second: view.second, rest: view.rest }]} method={method} old={old} actions={actions}
-    figures={<CardFigure title={`What each input does to ${view.what}`} note={view.unit}><ImproveBars view={view} /></CardFigure>}
+    figures={view.bars.length ? <CardFigure title={`What each input does to ${view.what}`} note={view.unit}><ImproveBars view={view} /></CardFigure> : null}
     folds={[{ title: "Every input tried", testId: "improve-table", body: <CompareTable table={view.table} /> }, ...folds]} />;
 }
