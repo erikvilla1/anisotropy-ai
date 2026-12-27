@@ -1,0 +1,65 @@
+# ADR-0251: Before the approval, every plan's card says what its run also uses and what the message says that the run does not use
+
+- Status: Proposed
+- Date: 2026-12-27
+- Decided by: Founder, 2026-12-27 ("Go", on the brief that puts both lists on every plan's card, the part page first). The rules by which a value is listed, the two wordings named under "As built" and what is left out are the drafter's | Drafted by: Claude Code
+- Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) (a part's plan), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the sentence states and the checks of it), [ADR-0237](ADR-0237-a-damaged-part-is-solved-undamaged-damaged-and-with-a-round-stepped-patch-in-the-part-itself-and-each-state-says-where-damage-starts-and-the-load-its-fibres-or-its-walls-stop-carrying.md) (a damaged part), `api/src/anisotropy_api/run_lists.py`, `api/src/anisotropy_api/part_run_lists.py`, `components/studio/plan-card.tsx`
+- Area: api, assistant, website
+- Index: Before the approval, every plan's card says what its run also uses (kept from before, an example's, a stand-in; the library's values and the standard settings folded) and what the message says that the run does not use, both worked out by code; the part page first (proposed)
+
+## Context
+
+- A plan's card lists the steps read from the message. A run takes more than its steps: a load, a support or a layup set earlier, the library's values, a standard criterion and mesh. The card did not say so, and an engineer who approved it could take an answer to be for the message alone.
+- A message can also say what no step takes ("wet", "a safety factor of 1.5"). A step that quotes the whole sentence hid it, because the checks of a plan (ADR-0139) count words inside a step's quote as read.
+- Both are silent assumptions that can change an answer, and either can make it read safer than it is.
+
+## Options considered
+
+1. **Ask the model to list both.** It reads any wording. It costs a call, differs from one time to the next, and can leave out the very thing it misread. Rejected.
+2. **Refuse or ask back wherever a value was not stated or a word was not used.** Nothing is hidden, but the usual way of working, one change after another on the same part, would stop at every message. Rejected; the checks that already stop a plan stay as they are.
+3. **Show everything the run is sent.** Nothing is hidden and nothing is read. Rejected.
+4. **Two short lists made by code from the message, the plan's steps and what the run is sent, shown on the card and refusing nothing.** Chosen.
+
+## Decision
+
+- Every proposed plan's card carries up to two lists, before the approval. An empty list is not shown.
+- **The run also uses**: each value the run takes that the message did not say, in one line with how it got there: kept from before, an example's, a stand-in for something stated that the plan did not take, or a place other than the one picked. The library's values and the standard settings are folded under one line that opens, with their count.
+- **You said, and the run does not use**: what the message says that the run does not receive, in the engineer's own words.
+- Code makes both, from what the run is really sent. No model is asked. Nothing in a plan is changed, asked or refused because of them, so no result moves.
+- A number counts as used only where the run receives it, in its own quantity and beside the run's own words. A quote is never proof that a value was used. There is no list of engineering words.
+- What the card says elsewhere is not repeated: a step's own line, and what the plan already lists as not read.
+- The lists are kept with the plan, so a plan opened again says what it said when it was approved.
+- The pages come one at a time: the part page first, then the wing, the repair, the first draft, the coupon and the plate, bonded and bolted joints, the laminate and the flush scarf.
+
+## As built (2026-12-27)
+
+The part page, end to end.
+
+- `run_lists.not_used` makes the second list for every page; `part_run_lists.also_uses` makes the first for a part, from the setup the approval would make. `part_planner.with_run_lists` puts both on a proposed plan.
+- They are kept in the column `agent_plans.run_lists` (migration 0045) and answered as `also_uses` and `not_used`, each left out when empty.
+- The card is the one every page uses (`PlanFrame`), so another page has only to fill the lists. A kind of value the page does not know is shown among the kept ones and never dropped.
+- A plan with no run in it is headed "You said, and the plan does not use". The folded line reads "And the library's values and standard settings", or "The run also uses the library's values" where nothing stands above it.
+
+Known limits:
+
+- A word with no number, inside the quote of a step that changes the setup, is taken as read by that step ("pull it cyclically with 2 kN").
+- What the software chose on a step's own line stays on that line and is not repeated in a list.
+- A support or a load kept on more than four separate edges is given by their count and their walls, not one by one.
+- In a request worked as stages, each card speaks of its own stage's words, so a load an earlier stage set reads "kept from before".
+
+## Why (evidence)
+
+- `api/tests/test_run_lists.py` and `api/tests/test_run_lists_also.py` hold both lists on parts' plans. `api/tests/test_part_plans_api.py` approves the same plan with and without the lists and compares what is sent: it is the same. `tests/browser/part.spec.ts` holds the card.
+- The rule was made while looking at these cases. A test on requests no builder has seen is not done yet: no evidence yet that the lists are right on a new wording.
+
+## Consequences
+
+- An engineer sees an old load, a missing condition or a stand-in value before the solve and not after it.
+- The card is longer. The two kinds that are nearly always there are folded for that reason.
+- A new setting a part's setup can hold shows by its key until it is given words, so it is never silent. A new tool's words belong in `part_run_lists.MEANS`, or its request may be listed as not used.
+- The lists are no check. A plan that is wrong can still be approved.
+
+## How we will know it was wrong
+
+- A run uses a value, or leaves a stated one out, and its card does not say so.
+- A card lists something that is false, or engineers stop reading the lists because most lines on them do not matter.
