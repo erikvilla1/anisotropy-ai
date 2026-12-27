@@ -120,7 +120,7 @@ test("what nobody stated is printed with its value: the side cut from, the patch
   assert.ok(of("chosen").some((l) => l.includes("side A. Either side will do")) && of("chosen").some((l) => l.includes("side B. Either side will do")));
   assert.ok(of("chosen").some((l) => l.includes("the same material and angles as the plies cut out, with no cover ply over them")));
   const material = of("material").join(" ");
-  for (const said of ["IM7 / 8552, the values held in the library, in MPa: E1 158,510, E2 8,963, G12 4,688, with Poisson's ratio 0.316.", "Assumed, as nobody stated them and the library holds none: G13 4,688, taken as G12; G23 2,987.7, taken as a third of E2.",
+  for (const said of ["IM7 / 8552, the values held in the library, in MPa: E1 158,510, E2 8,963, G12 4,688, with Poisson's ratio 0.316.", "Assumed, as nobody stated them and this record gives none: G13 4,688, taken as G12; G23 2,987.7, taken as a third of E2.",
     "The source gives them as: normalized mean; derived lamina mean. A mean is not a design allowable. Source: A test report · 2019.", "along the fibers in tension 2,559, in compression 1,732, across them in tension 64, in compression 286, in shear 91."]) assert.ok(material.includes(said), material);
 });
 
