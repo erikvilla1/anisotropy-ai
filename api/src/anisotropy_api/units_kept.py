@@ -20,6 +20,7 @@ from .proposals import _NUMBER, number_of
 from .repair_load import _A_COUNT, _A_NAME, _clean
 
 _NEAR = 1e-9
+_NUM = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?![\w.]*\d)"
 _IN, _LB, _KGF = INCH * 1000, LBF, 9.80665  # an inch in mm, a pound force and a kilogram force in N
 Dims = tuple[tuple[str, int], ...]
 
@@ -58,10 +59,10 @@ _KINDS: dict[str, tuple[Dims, ...]] = {"N": (_LINE, _FORCE), "load": (_LINE, _FO
 _READ_IN = ("mm", "N", "N/mm", "MPa")  # what a number with no unit is read in, unless the caller says otherwise
 
 _PREFIX_WORDS = {"": 1.0, "nano": 1e-9, "micro": 1e-6, "milli": 1e-3, "centi": 1e-2, "deci": 0.1, "deca": 10.0, "deka": 10.0, "hecto": 100.0, "kilo": 1e3,
-                 "mega": 1e6, "giga": 1e9}
-_PREFIXES = {"": 1.0, "n": 1e-9, "u": 1e-6, "m": 1e-3, "c": 1e-2, "d": 0.1, "da": 10.0, "h": 100.0, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9}
+                 "mega": 1e6, "giga": 1e9, "tera": 1e12}
+_PREFIXES = {"": 1.0, "n": 1e-9, "u": 1e-6, "m": 1e-3, "c": 1e-2, "d": 0.1, "da": 10.0, "h": 100.0, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "T": 1e12}
 _BASES: dict[str, tuple[Dims, float]] = {"newton": (_FORCE, 1.0), "pascal": (_STRESS, 1e-6), "joule": ((("N", 1), ("mm", 1)), 1e3), "metre": (_LENGTH, 1e3),
-                                         "meter": (_LENGTH, 1e3)}
+                                         "meter": (_LENGTH, 1e3), "bar": (_STRESS, 0.1), "psi": (_STRESS, LBF / (INCH * 1000)**2)}
 _NAMES: dict[str, tuple[Dims, float]] = {prefix + base + plural: (dims, by * size) for prefix, by in _PREFIX_WORDS.items()
                                          for base, (dims, size) in _BASES.items() for plural in ("", "s")}
 
@@ -77,7 +78,7 @@ _named("m", _LENGTH, 1e3)
 _named("km", _LENGTH, 1e6)
 _named("um micron microns", _LENGTH, 1e-3)
 _named("nm", _LENGTH, 1e-6)
-_named("in inch inches", _LENGTH, _IN)
+_named("in ins inch inches", _LENGTH, _IN)
 _named("mil mils thou thous thousandths", _LENGTH, _IN / 1000)
 _named("ft foot feet", _LENGTH, 12 * _IN)
 _named("yd yds yard yards", _LENGTH, 36 * _IN)
@@ -90,7 +91,7 @@ _named("ozf", _FORCE, _LB / 16)
 _named("kip kips klb klbs klbf klbfs kilopound kilopounds", _FORCE, 1000 * _LB)
 _named("psi psia psig", _STRESS, _LB / _IN**2)
 _named("ksi kpsi", _STRESS, 1e3 * _LB / _IN**2)
-_named("msi", _STRESS, 1e6 * _LB / _IN**2)
+_named("msi mpsi", _STRESS, 1e6 * _LB / _IN**2)
 _named("psf", _STRESS, _LB / (12 * _IN)**2)
 _named("ksf", _STRESS, 1000 * _LB / (12 * _IN)**2)
 _named("bar bars", _STRESS, 0.1)
@@ -114,7 +115,7 @@ for _many in _MANY:
     _named(_many, ((_many, 1),), 1.0)
 _named("deg degs degree degrees rad rads radian radians percent pct diameter diameters dia dias celsius fahrenheit kelvin microstrain", (("soft", 1),), 1.0)
 
-_SYMBOL = re.compile(r"(da|[numcdhkKMG]?)(N|Pa)|([kKmMgG]?)(n|pa|PA|pA)|(k?)(J)")
+_SYMBOL = re.compile(r"(da|[numcdhkKMGT]?)(N|Pa)|([kKmMgG]?)(n|pa|PA|pA)|(k?)(J)")
 _MOMENT = re.compile(r"([kKMm]?)([Nn])(mm|cm|m|M|MM)")
 _WORD = re.compile(r"[A-Za-z]+")
 _POWER = re.compile(r"\s?(?:\^|\*\*)\s?\(?\s?([-+]?\s?[1-4])(?:\s?\))?(?!\.?\d)|(-?[1-4])(?![\d.]*\d|\w)")
@@ -132,14 +133,14 @@ _PARTS = re.compile(  # what a load is shared over and no length: "kN/bolt"
 _MANNER = r"(?:pure|direct|simple|plain|static|axial|uniaxial|biaxial|equibiaxial|uniform|positive|negative|plus|minus|straight|total|equal|both|each)"
 _SENSE = r"(?:directions?|senses?|ways|axis|axes)"
 _NO_INCH = re.compile(
-    r"-(?:plane|line|service|situ|phase|house)\b|\s+(?:each|both|all)\b(?!\s*(?:$|[,;:.)\]!?]|(?:and|or|then|with|but|so|for|from)\b))|\s+(?:the|an?|every|this|that|these|those|any|one|its|our|my|total|turn|series|parallel|place|line|plane|front|addition|between|"
+    r"-(?:plane|line|service|situ|phase|house)\b|\s+(?:each|both|all)\b(?!\s*(?:$|[,;:.)\]!?|¦]|(?:and|or|then|with|but|so|for|from)\b))|\s+(?:the|an?|every|this|that|these|those|any|one|its|our|my|total|turn|series|parallel|place|line|plane|front|addition|between|"
     r"tension|tensile|compression|compressive|shear|bearing|bending|torsion|peel|direction|use|service|SI|US|metric|imperial|[xyz]|step|steps|ply|plies|layers?|rows?)\b|\s+(?=\d+\s+(?:rows?|plies|steps?|layers?)\b)"
     rf"|\s+(?:{_MANNER}\s+)+(?:tension|compression|shear|bearing|bending|torsion|peel|loading|pull|push|parts|shares|halves|amounts|[xyz])\b|\s+[xyz1-3]{1,2}[\s-]?plane\b|\s+[-+]\s?[xyz]\b"
     rf"|\s+(?:(?!(?:from|of|to|at|along|on|by|with|and|or|in|over|for|per|long|wide|deep|thick|high|tall|away|apart)\b)[\w°-]+\s+){{1,3}}?{_SENSE}\b", re.I)
 # After "each" the word is an inch only where the phrase ends or goes on to what is measured by the inch ("2 kN each in of width"); with more after it, it is the
 # "in" of "2 kN each in opposite directions" or "each in the first row", whatever the words are. After "/", "per", "an" and "every" nothing but an inch can stand.
 _EACH_INCH = re.compile(
-    r"\.?\s*(?:$|[,;:)\]!?]|\.(?!\d)|[-\s]*\b(?:of|along|across|around|(?:(?:edge|overlap|bond|bondline|joint|seam|weld|plate|specimen|coupon|panel|strip|laminate)\s+)?(?:width|length)|wide|long)\b)", re.I)
+    r"\.?\s*(?:$|[,;:)\]!?|¦]|\.(?!\d)|[-\s]*\b(?:of|along|across|around|(?:(?:edge|overlap|bond|bondline|joint|seam|weld|plate|specimen|coupon|panel|strip|laminate)\s+)?(?:width|length)|wide|long)\b)", re.I)
 
 
 def _atom(word: str) -> tuple[Dims, float] | None:
@@ -260,11 +261,18 @@ def _measured_next(text: str, at: int) -> Unit | None:
     return found[0] if found else None
 
 
+_PREFIX = re.compile(rf"\b({'|'.join(word for word in _PREFIX_WORDS if word)})[\s-]+(?=(?:{'|'.join(_BASES)})s?\b)", re.I)  # "giga pascals", "centi-metres"
+
+
 def _tidy(text: str) -> str:
-    """The message in one kind of each mark, its powers in plain digits; the case is kept."""
+    """The message in one kind of each mark, its powers in plain digits; the case is kept. A line's end is marked "¦" and a tab "|", as a table's cells
+    are, for the unit of a number is not looked for past them (`_unit_beside`)."""
     for marks, plain in (("“”„″", '"'), ("‘’′", "'"), ("∕⁄", "/"), ("µμ", "u"), ("º", "°"), ("‑", "-")):
         text = re.sub(f"[{marks}]", plain, text)
     text = re.sub(r"[⁻¹²³⁴]+", lambda m: "^" + m[0].translate(str.maketrans("⁻¹²³⁴", "-1234")), text)
+    text = _PREFIX.sub(r"\1", text)
+    text = re.sub(r"\s*(?:\r?\n|\r)\s*(?=(?:/|per\s)\s*[A-Za-z])", " ", text)  # "2 kN⏎per cm" is one phrase
+    text = re.sub(r"\t", " | ", re.sub(r"\s*(?:\r?\n|\r)\s*", " ¦ ", text))
     return _clean(text)
 
 
@@ -280,14 +288,13 @@ def read_unit(text: str) -> Unit | None:
 
 _OF_PLIES = re.compile(r"\s+of\s+(?:(?:the|more|extra|new|-?\d+)(?:[\s-]*(?:°|deg(?:rees?)?))?[\s-]+){0,3}(?:pl(?:y|ies)|layers?|laminate|material|carbon|glass)\b", re.I)
 _GAP = re.compile(r"\s*-?\s*[(\[]?\s*")
-_NUM = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?![\w.]*\d)"
 _LISTED = re.compile(rf"(?:\s*(?:,|/|;)\s*{_NUM})*\s*(?:,?\s*\b(?:and|or|to|through|by|then)\b|x|×|-|&|±|\+/-|,|/|;)\s*{_NUM}", re.I)
 _TRIPLE = re.compile(rf"(?:\s*[x×]\s*{_NUM}){{2}}", re.I)
 _DIVIDED = re.compile(r"\s*/\s*(?:2|4|8|16|32|64|128)(?![\d.])")
 _FACTOR = re.compile(r"\b(?:factors?(?:\s+of(?:\s+safety)?)?|safety|FoS|SF|KDF|margin(?:\s+of)?)\s*(?:of|is|=|:)?\s*$", re.I)
-_HEAD = re.compile(r"\bin\s+|[(\[]\s*|,\s*", re.I)
+_HEAD = re.compile(r"\bin\s+|[(\[]\s*|,\s*|\|\s*", re.I)
 _A_NUMBER_BEFORE = re.compile(r"(?<![A-Za-z_\d.])[\d.]+\s*$")  # not the 11 of "E11 (GPa)"
-_HEAD_TO = re.compile(rf"\s*[)\]]?\s*(?:(?:is|are|was|of|equals?|at)\b|=|:|\|)?\s*(?:{_NUM}\s*(?:,|and|or|to|/|\|)\s*)*$", re.I)
+_HEAD_TO = re.compile(rf"\s*[)\]]?\s*(?:(?:is|are|was|of|equals?|at)\b|=|:|[|¦])?\s*(?:{_NUM}\s*(?:,|and|or|to|/|\|)\s*)*$", re.I)
 
 
 def _quoted(text: str, at: int) -> bool:
@@ -301,26 +308,105 @@ def _quoted(text: str, at: int) -> bool:
     return opened > closed
 
 
+# A letter given a value of its own is a name and no unit: the G of "0.15⏎G (MPa): 1100", the t of "9 (t = 5)", the d of "9 - d 11".
+_A_NAME_OF = re.compile(r"[A-Za-z]\d?")
+_VALUE_NEXT = re.compile(rf"\s*(?:[=:≈]\s*(?:about\s+|~\s*)?(?={_NUM})|[(\[][^)\]]*[)\]]\s*[=:|]?\s*(?={_NUM})|\|?\s*(?={_NUM}))")
+_ENDS = re.compile(r"\s*(?:$|[|¦)\],;:!?]|\.(?!\d)|(?:and|or|to|in|of|with|along|at|on|for|from|per|then|but|so|over|by|as)\b)", re.I)
+_CLOSES = re.compile(r"\s*[)\]]")
+_HEADS_NEXT = re.compile(rf"\s*[)\]]\s*[=:|]\s*{_NUM}")
+_ORDINARY = r"(?:and|or|to|for|of|at|with|from|by|as|is|are|was|then|but|so|on|over|in|the|an?|all|both|each)"
+_WEIGHTED = re.compile(rf"\s+(?!{_ORDINARY}\b)([A-Za-z]+)[\s-]+(?=(?:tonnes?|tons?|pounds?|lbs?|ounces?|t)\b)", re.I)  # "metric tonnes", "short tons": no plain tonne
+_COINED = re.compile(r"\s*-?(?!\d)([^\s\d,;:.()\[\]|¦/]{1,12})\s*(?:/|\bper\b)\s*(?=[A-Za-z])", re.I)  # "te/m", "#/in": a unit by its form, whatever its name
+# A fraction or a multiplier between a number and its unit belongs to the number: "6 hundredths of an inch", "1 1/2 in", "6½ kN/cm", "6 and a half kN".
+_PARTLY = re.compile(
+    r"\s*[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚]|\s+\d+\s*/\s*(?:2|3|4|8|16|32|64|128)(?![\d.])|\s+and\s+(?:an?|one|three|two)[\s-]+(?:half|halves|third|quarter|eighth)s?\b"
+    r"|[\s-]+(?:half|halves|(?:(?:twenty|thirty|sixty)[\s-])?(?:third|quarter|four?th|fifth|sixth|seventh|eighth|ninth|tenth|hundredth|sixteenth|second)s)\b"
+    r"|[\s-]+(?:half|third|quarter|tenth|hundredth)\s+(?:of\s+)?an?\b|[\s-]+(?:thousandths?|millionths?)\s+of\s+an?\s+(?!in(?:ch)?\b)", re.I)
+
+
+_LOADS = ("N", "load", "force")
+_UNKNOWN_WORD = re.compile(  # after a load's number, any word but one a sentence goes on with
+    rf"\s+(?!{_ORDINARY}\b|(?:tension|tensile|compress\w*|shear\w*|bearing|bending|axial\w*|pure|total\w*|load\w*|pull\w*|push\w*|per|when|where|while|which|that|what|how|will|does|do|can|"
+    r"if|or|not|only|now|again|instead|please|applied|acting|along|across|through|between|per|before|after|until|at|via|using|under|give|find|tell|show|run|check|work)\b)([A-Za-z]+)", re.I)
+
+
+def _is_name(text: str, at: int, end: int, apart: bool) -> bool:
+    """Whether the letter at a place is the name of a value and no unit. `apart`: a line's end, a tab, a dash or a bracket stands between it and the number."""
+    if not _A_NAME_OF.fullmatch(text[at:end]):
+        return False
+    if given := _VALUE_NEXT.match(text, end):
+        if apart:
+            return True
+        if text[end:given.end()].strip()[:1] in ("=", ":", "≈"):  # "0.15 G = 1100"; "100 N = 22.5 lbf" is one load said twice
+            own, other = _unit_at(text, at), _measured_next(text, given.end())
+            return not (own and other and own[0].dims == other.dims)
+        return False
+    return apart and not _ENDS.match(text, end)
+
+
 def _unit_beside(text: str, end: int) -> tuple[Unit, int] | None:
-    """The unit right after a number, also in brackets ("120 (kN/m)") or named after "in" ("120 in N/mm")."""
-    at = _GAP.match(text, end).end()  # type: ignore[union-attr]
+    """The unit right after a number, also in brackets ("120 (kN/m)"), after a comma, or named after "in" ("120 in N/mm"). A line's end or a tab ends the
+    number: past one, only a unit that stands there alone counts ("0.15 | mm")."""
+    crossed = re.compile(r"\s*([|¦,])\s*").match(text, end)
+    if crossed:
+        at = crossed.end()
+        found = _unit_at(text, at)
+        if found is None or _is_name(text, at, found[1], True):
+            return None
+        if crossed[1] == "¦" and _A_NAME_OF.fullmatch(text[at:found[1]]) and not re.compile(r"\s*(?:$|¦|[.;])").match(text, found[1]):
+            return None  # "0.15⏎G | MPa | 1100"
+        plain = re.fullmatch(r"[a-z]+", text[at:found[1]], re.I) and not _SYMBOL.fullmatch(text[at:found[1]]) or text[at] in "\"'"
+        return found if (_ENDS.match(text, found[1]) if crossed[1] == "," or plain else True) and not found[0].soft else None
+    gap = _GAP.match(text, end)
+    at = gap.end()  # type: ignore[union-attr]
     if _quoted(text, at):
         return None
     if found := _unit_at(text, at):
+        bracket = any(mark in gap[0] for mark in "([")  # type: ignore[index]
+        apart = bracket or gap[0].strip() == "-" and gap[0] != "-"  # type: ignore[index]
+        if bracket and _HEADS_NEXT.match(text, found[1]):  # "Plate 2 (mm) = 3": the unit is the 3's, and the 2 a name
+            return None
+        if _is_name(text, at, found[1], apart) or bracket and _A_NAME_OF.fullmatch(text[at:found[1]]) and not _CLOSES.match(text, found[1]):
+            return None
         return found
     if (named := re.compile(r"\s+in\s+").match(text, end)) and (found := _unit_at(text, named.end())) and {name for name, _ in found[0].dims} <= {"N", "mm"}:
         return found
+    for known in (_WEIGHTED, _COINED):  # a unit by its form and none known here: it equals nothing, so it is asked for
+        if odd := known.match(text, end):
+            last = re.compile(r"[^\s,;:)\]|¦]+").match(text, odd.end())
+            said = text[end:last.end() if last else odd.end()].strip()
+            return Unit(((said.lower(), 1),), 1.0, (((said.lower(), 1),), 1.0), said), last.end() if last else odd.end()
     return None
 
 
 def _headed(text: str, start: int) -> Unit | None:
-    """The unit a heading gives the number at a place: "load (kN/cm): 2", "the load in kN/cm is 2"."""
+    """The unit a heading gives the number at a place: "load (kN/cm): 2", "the load in kN/cm is 2", the head of its own column, or the cell before it."""
     before = text[:start]
+    line = before.rfind("¦") + 1
+    if line and "|" in text[line:(text + "¦").index("¦", line)] and (row := _in_column(text, start, line)):
+        return row
     for head in _HEAD.finditer(before, max(0, start - 60)):
         if _A_NUMBER_BEFORE.search(before[:head.start()]):  # "10 (mm) 20": the bracket is the 10's
             continue
         found = _unit_at(before, head.end())
-        if found and not found[0].soft and _HEAD_TO.match(before, found[1]):
+        if not found or found[0].soft or not _HEAD_TO.match(before, found[1]):
+            continue
+        if (not _CLOSES.match(before, found[1]) if head[0][0] in "([" else head[0][0] in "|,") and _A_NAME_OF.fullmatch(before[head.end():found[1]]):  # "| G | 1100", ", t = 5", "(t = 5)"
+            continue
+        if "¦" in before[found[1]:] and "|" in before[before.rfind("¦", 0, head.start()) + 1:found[1]]:  # the head of another column
+            continue
+        return found[0]
+    return None
+
+
+def _in_column(text: str, start: int, line: int) -> Unit | None:
+    """The unit in brackets at the head of a number's own column, in the nearest line above with as many cells and no number of its own."""
+    place, cells = text[line:start].count("|"), len(text[line:(text + "¦").index("¦", line)].split("|"))
+    for above in reversed(text[:line - 1].split("¦")):
+        heads = above.split("|")
+        if len(heads) != cells:
+            return None
+        if (told := re.search(r"[(\[]\s*", heads[place])) and (found := _unit_at(heads[place], told.end())) and not found[0].soft and _CLOSES.match(heads[place], found[1]):
             return found[0]
     return None
 
@@ -355,6 +441,10 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
                 begin = re.search(r"(?:\d+\s*/\s*)?$", text[:match.start()]).start()  # type: ignore[union-attr]
                 found.append((match.start(), Place(Unit((("a part", 1),), 1.0, ((("a part", 1),), 1.0), ""), text[begin:beside[1]].strip())))
                 continue
+        if not count and takes in _KINDS and (part := _PARTLY.match(text, start)):  # the plan's number is a part of what is written, whatever its unit
+            beside = _unit_beside(text, part.end()) or _unit_beside(text, re.compile(r"\s*(?:of\s+)?(?:an?\s+)?").match(text, part.end()).end() - 1)  # type: ignore[union-attr]
+            found.append((match.start(), Place(Unit((("a part", 1),), 1.0, ((("a part", 1),), 1.0), ""), text[match.start():beside[1] if beside else part.end()].strip())))
+            continue
         beside = _unit_beside(text, start)
         said = match.group() + text[start:beside[1]] if beside else digits
         if count and beside and _OF_PLIES.match(text, beside[1]):  # "2 mm of 0-degree plies": how thick, and never how many
@@ -366,6 +456,9 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
                 unit, said = borrowed[0], f"{digits} {borrowed[0].said}"
         if unit is None and (headed := _headed(text, match.start())):
             unit, said = headed, f"{digits} {headed.said}"
+        if unit is None and takes in _LOADS and not _A_COUNT.match(text, start) and (word := _UNKNOWN_WORD.match(text, start)):  # "6 foo": no unit known here, so ask
+            unit, own = Unit(((word[1].lower(), 1),), 1.0, (((word[1].lower(), 1),), 1.0), word[1]), True
+            said = f"{digits} {word[1]}"
         if unit is None and not count and (_A_COUNT.match(text, start) or _A_NAME.search(text[:match.start()]) or _FACTOR.search(text[:match.start()])):
             continue
         found.append((match.start(), Place(unit, said + (")" if "(" in said and ")" not in said else ""), own)))
@@ -377,7 +470,8 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
             found.append((match.start(), Place(beside[0] if beside else None, text[match.start():beside[1] if beside else match.end()])))
     if plies:
         return plies
-    within = [m.span() for m in re.finditer(re.escape(_tidy(quote)), text, re.I)] if quote.strip() else []
+    words_of = [re.escape(word) for word in re.split(r"[\s|¦]+", _tidy(quote)) if word]  # a quote is copied with a space where the message has a line's end
+    within = [m.span() for m in re.finditer(r"[\s|¦]+".join(words_of), text, re.I)] if words_of else []
     inside = [place for at, place in found if any(a <= at < b for a, b in within)]
     return inside or [place for _, place in found]
 
@@ -430,7 +524,7 @@ def unit_reason(value: Decimal | float, unit: str | None, sentence: str, *, quot
 
 
 def _why(place: Place, unit: str | None) -> str:
-    said = re.sub(r"(?<=[\d\s])um\b", "µm", place.said)
+    said = re.sub(r"\s*[|¦]\s*", " ", re.sub(r"(?<=[\d\s])um\b", "µm", place.said))
     return f"the sentence writes {said}, and the step gives it {'with no unit' if unit is None else f'in {unit}'}"
 
 

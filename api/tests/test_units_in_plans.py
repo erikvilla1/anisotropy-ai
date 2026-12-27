@@ -111,6 +111,14 @@ def test_the_first_number_of_a_range_may_leave_its_unit_to_the_ranges_end(first)
     assert not checked("", "").ok and not checked("in", "").ok, "the end's own unit is never left off"
 
 
+def test_a_pasted_list_with_its_units_in_the_headings_is_taken():
+    words = "Set the paste.\nGlue thickness (mm): 0.15\nG (MPa): 1100\nShear strength (MPa): 40"
+    stated = [said("adhesives.1.thickness", "0.15", "mm"), said("adhesives.1.shear_modulus", "1100", "MPa"), said("adhesives.1.shear_strength", "40", "MPa")]
+    raw = joint_plan(joint_step("describe", words, stated=stated), joint_step("answer", "Tell me the peak shear stress", question="What is the peak shear stress?"))
+    checked = joint_planner.check_joint_plan(raw, f"{words}\nTell me the peak shear stress", held())
+    assert held_as(checked, "adhesives.1.thickness") == (0.15, "mm") and held_as(checked, "adhesives.1.shear_modulus") == (1100, "MPa")
+
+
 # ------------------------------------------------------------------------------------------- the bolted joint
 
 @pytest.mark.parametrize("written, unit, wrong", [
@@ -188,7 +196,10 @@ def test_a_wings_place_is_taken_as_written(words, to, percent):
 @pytest.mark.parametrize("words, to, written", [
     ('out to 20"', "20", '20"'), ("out to 2'", "2", "2'"), ("out to 20”", "20", '20"'), ("out to 30 thou", "30", "30 thou"), ("out to 1 yd", "1", "1 yd"), ("out to 20 dm", "20", "20 dm"),
     ("out to 1/2 of the span", "1", "1/2"), ("out to 3/4 of the half span", "3", "3/4"), ("out to rib 3", "3", "rib 3"), ("out to the 3rd rib", "3", "3rd rib"), ("over the first 3 bays", "3", "3 bays"),
-    ("out to 2 chords", "2", "2 chords"), ("out to 0.5 chords", "0.5", "0.5 chords"), ("out to 20 degrees", "20", "20 degrees"), ("out to 2 kN", "2", "2 kN"),
+    ("out to 2 thirds of the span", "2", "2 thirds"), ("out to 1 half", "1", "1 half"), ("out to 1:3", "1", "1:3"), ("out to 3 out of 4", "3", "3 out"), ("out to rib-3", "3", "rib-3"), ("out to rib (3)", "3", "rib (3"),
+    ("out to rib: 3", "3", "rib: 3"), ("out to rib station 3", "3", "rib station 3"), ("out to zone 3", "3", "zone 3"), ("out to station 30", "30", "station 30"), ("over the first 3 inboard bays", "3", "3 inboard"),
+    ("out to 3 root chords", "3", "3 root"), ("out to 3 times the chord", "3", "3 times"), ("out to 0.6 of a metre", "0.6", "0.6 of a"), ("out to 1 1/2 m", "1", "1 1/2"), ("out to 1½ m", "1", "1½"),
+    ("out to 20 % of the chord", "20", "20 % of the chord"), ("out to 20 % of the full span", "20", "20 % of the full span"), ("out to 30 foo", "30", "30 foo"), ("out to 2 chords", "2", "2 chords"), ("out to 0.5 chords", "0.5", "0.5 chords"), ("out to 20 degrees", "20", "20 degrees"), ("out to 2 kN", "2", "2 kN"),
 ])
 def test_a_wings_place_in_another_measure_is_asked_for_and_never_taken_as_a_percentage(words, to, written):
     checked = wing(f"{PLIES} {words}", to=to)

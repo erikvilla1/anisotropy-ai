@@ -702,9 +702,12 @@ The warnings leave with the faults. Several materials compared by their stiffnes
 - A unit left off, cut short or changed is refused with the number and the unit as written. The plan is made once more. If units are still all that is wrong, the engineer is asked for the value (`plan_with`). A plate's, a repair's or a drafted plan refused in the same words is asked for in the same way.
 - Nothing is converted or guessed. A number written with no unit, and a value the plan worked out, are as before. "t", "k" and "ton" equal only themselves.
 - "in" is read by what stands before it. After "/", "per", "an" and "every" it is an inch. After "each" it is one only where the phrase ends or goes on to a width or a length. After a number it is one unless it begins words such as "in the middle" or "in tension".
+- A line's end or a tab ends a number. Past it, a unit counts only where it stands there alone, as in a table's cell. A unit in a heading ("Glue thickness (mm): 0.15"), or at the head of a table's column, belongs to its number.
+- A single letter that is itself given a value is a name and no unit: the G of "0.15" and then "G (MPa): 1100".
+- A fraction or a multiplier between a number and its unit is part of the number ("6 hundredths of an inch", "1 1/2 in", "6½ kN/cm"). The number alone is refused. A unit not known here but written as one ("6 te/m", "6 metric tonnes"), and any unknown word right after a load, is asked for.
 - A range's first number may leave its unit to the range's end.
-- On a wing, a count of plies takes no unit ("2 mm of plies" is asked for). A place along the span that is part of a fraction ("1/2 of the span"), a count of the wing's parts ("3 bays", "rib 3") or another measure ("2 chords", "20 degrees") is asked for. It was taken as that number of percent.
+- On a wing, a count of plies takes no unit ("2 mm of plies" is asked for). A bare number is a percentage of the half span only where the end, a stop or a word the sentence goes on with follows it and no name stands before it. So "1/2 of the span", "2 thirds", "3 bays", "rib 3", "station 30", "2 chords" and "20 degrees" are asked for. They were taken as that number of percent. So is a share of the full span or of the chord.
 
-**Limits.** A word the check does not know after a number reads as no unit. "Station 30" on a wing is still 30 %. "2 kN each in", with nothing after it, reads as per inch. The page's own readers in `lib/` are not covered.
+**Limits.** A word the check does not know after a length or a stress reads as no unit, unless it has a unit's form. A load per ply or per bolt is read as the joint's. "1 m 20" on a wing is 1 m. "2 kN each in", with nothing after it, reads as per inch. The page's own readers in `lib/` are not covered.
 
 **Evidence.** `api/tests/test_units_kept.py` (the check alone) and `api/tests/test_units_in_plans.py` (through the five planners).
