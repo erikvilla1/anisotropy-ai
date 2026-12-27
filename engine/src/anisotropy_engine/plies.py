@@ -271,9 +271,10 @@ class Laminate:
             return list(exc.missing)
         return ["the ply's thermal expansion along and across its fibres"] if self.change_k and self.lamina.thermal_expansion is None else []
 
-    def which_way(self) -> bool:
-        """Whether a strength could be a pull's or a push's: nothing loads the laminate, no direction is said, and more than pulls was spoken of before."""
-        return self.spoken and self.direction is None and not any(self.applied.values()) and not self._warm()
+    def which_way(self, ask: str) -> bool:
+        """Whether a strength could be a pull's or a push's: nothing loads the laminate, no direction is said, and more than pulls was spoken of before. The first
+        ply's is then the temperature change's alone where there is one; the last load leaves the temperature out, and is always a load's."""
+        return self.spoken and self.direction is None and not any(self.applied.values()) and not (ask == "strength" and self._warm())
 
     def _warm(self) -> bool:
         return self.change_k is not None and self.change_k != 0 and self.lamina.thermal_expansion is not None
@@ -595,9 +596,8 @@ def _worked(lam: Laminate) -> dict:
             report["stress"] = _list(carried[:3] / h, out["stress"][0])
             report["section"] = {"gross": None, "net": carried[0] / h / out["stress"][0]} if gross is None else {"gross": gross[0] / h / out["stress"][0], "net": gross[0] / h / lam.left / out["stress"][0] if lam.hole_m and lam.width_m else None}
             report["force"] = gross[0] * lam.width_m / out["force"][0] if lam.width_m else None
-    ready = not lam.lacks() and not lam.which_way()  # else a strength would be given of another load than the one spoken of
-    report["strength"] = _strength(lam, loads) if ready else None
-    report["last"] = _last(lam, loads) if ready else None
+    for ask, work in (("strength", _strength), ("last", _last)):  # none of another load than the one spoken of
+        report[ask] = None if lam.lacks() or lam.which_way(ask) else work(lam, loads)
     return _plain(report)
 
 
@@ -696,7 +696,7 @@ def _needs(lam: Laminate, asks: str) -> list[str]:
     loaded = lam.way is not None
     if asks in ("strength", "last", "stress", "strain", "section") and lam.lacks():
         return lam.lacks()
-    if asks in ("strength", "last") and lam.which_way():
+    if asks in ("strength", "last") and lam.which_way(asks):
         return ["which way the strength is wanted, in tension, in compression or in shear"]
     if asks in ("strength", "last", "section") and lam.hole_m is not None and lam.width_m is None and (asks == "section" or lam.section != "net"):
         return ["the strip's width, for the section beside the hole"]

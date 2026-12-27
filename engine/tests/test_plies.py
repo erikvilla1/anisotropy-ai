@@ -418,6 +418,11 @@ def test_a_push_taken_off_leaves_no_pull():
             assert plies_left(off, [ask]) == ["which way the strength is wanted, in tension, in compression or in shear"] and plies_report(off)[ask] is None
         assert plies_left(off, ["stiffness"]) == [] and plies_report(off)["constants"]["Ex"]
         assert plies_report(describe_plies(off, [said("applied.direction", "compression")]))["strength"]["stress"][0] == pytest.approx(-1280)
+    # cooled as well, the first ply's strength is the temperature's own; the last load leaves the temperature out, and is asked about
+    cooled = table(laminate=STRENGTHS | {"alpha1": -0.3e-6, "alpha2": 28e-6}, temperature={"change": -100})
+    off = describe_plies(describe_plies(cooled, [said("applied.direction", "compression"), said("applied.Nx", 300, "N/mm")]), [said("applied.Nx", 0, "N/mm")])
+    assert plies_report(off)["strength"]["temperature_change"] and plies_report(off)["last"] is None and plies_left(off, ["strength"]) == [] and "which way" in plies_left(off, ["last"])[0]
+    assert plies_report(cooled)["last"]["stress"][0] > 0
     pulled = describe_plies(describe_plies(held, [said("applied.Nx", 300, "N/mm")]), [said("applied.Nx", 0, "N/mm")])
     assert plies_report(pulled)["strength"]["stress"][0] == pytest.approx(2150), "nothing but a pull was spoken of"
 
