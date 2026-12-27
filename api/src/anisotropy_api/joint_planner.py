@@ -1423,6 +1423,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
     if (outside := joint_words.not_worked(sentence)) and any(tool != "derive" and not (tool == "answer" and typed[1] == "outside") for _, tool, typed, _ in planned):
         out.reasons.append(outside[0])
         out.asking = outside[1]
+    standing = ""  # the strengths that an answer from the joint as it stands is worked with, where the question supposes something of a part
     if joint and planned and "describe" not in seen and not out.reasons and any(tool != "derive" for _, tool, _, _ in planned):  # a material that the sentence's words change, and no step states (amendment 49)
         stand, note, doubt = joint_materials.settled([], sentence, joint, False, steps, carried)
         if doubt:
@@ -1432,6 +1433,8 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
             planned.insert(0, (1, "describe", {"action": "describe", "stated": stand, "whole": False}, planned[0][3]))
             published = [note.removeprefix(". ")] if note else []
             seen.add("describe")
+        else:
+            standing = note
     if out.reasons:
         return out
 
@@ -1475,7 +1478,8 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any])
             kept.append(_step(0, "Solver", tool, IMPROVE_LINE[typed[1]], quote=quote, question=typed[0], change={"action": "improve", "found": {"kind": "improve", **worked}}))
             continue
         if tool == "answer":
-            kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]})", quote=quote, question=typed[0],
+            says, standing = (standing, "") if typed[1] not in joint_materials.NO_STRENGTH else ("", standing)
+            kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]}){says}", quote=quote, question=typed[0],
                               change={"asks": typed[1], "form": typed[2]}))
             continue
         if tool in ("compare", "cases"):

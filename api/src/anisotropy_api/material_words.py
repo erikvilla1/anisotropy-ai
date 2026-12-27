@@ -87,7 +87,7 @@ literally live lived living local location logic logical login lunch luck lucky 
 massive master match matched matches matching math maths matrix maximise maximize meanwhile meeting memo memory mention mentioned mentions menu merely mess message messed met mind minds mine minimal minimise minimize minor missed
 missing mission mistaken mistakenly mode modelled modelling modeled modeling modest modification modifications modify modifying moderate moderately monitor mood moral mostly motion motivation multiple multiply name namely names
 naturally nature neat necessarily negative neglect network nice nicely nobody nominally nonetheless nonsense normal normally north notes nothing notice noticed notification nowadays objective obtain obtained obvious obviously
-occasion occur occurs offer offered offers official officially onwards operate operating operation operational operator opinion opportunity opposed opposite optimal optimum optional orientation orient origin otherwise ought
+occasion occur occurs offer offered offers official officially onwards operate operating operation operational operator technician technicians mechanic mechanics inspector inspectors crew crews opinion opportunity opposed opposite optimal optimum optional orientation orient origin otherwise ought
 ourselves outcome outcomes outline output outputs overlook overlooked overnight oversight owe own owned owner pace package page pages paid pair paragraph parameter parameters pardon partial partially participate particularly
 partly partner passenger patience pause pay peer penalty perfect perfectly perform performance performed performing period permanent permission permit permitted person personal personally perspective phase phone phrase physical
 physically pilot placement plan planned planning plans play player pleasant pleased pleasure plot policy polite poor popular portion pose positive possibility post potential potentially practical practically practice precise
@@ -127,9 +127,10 @@ _PLAIN_PHRASES = re.compile(r"\b(?:data\s*sheets?|(?:the|its|their|our)?\s*(?:sa
                             r"|(?:joint|splice|it|this|that|which|what)(?:\s+(?:is|be|get|gets|becomes?))?\s+(?:any\s+)?(?:stronger|weaker)(?=[^.;!]*\?)|(?:how|what)\b[^.;!?]*\bstronger(?=[^.;!]*\?)|(?:the|any)\s+(?:stronger|weaker)\s+(?:one|joint|of)\b)", re.I)  # "what would make it stronger?"
 _UNIT = r"(?:mm|cm|m|in(?!\s+(?:the|both|all|place|our|each|every|a|\d)\b)|inch(?:es)?|ft|feet|mils?|k?N|MN|newtons?|lbf?s?|pounds?|kips?|kg|[kKMG]?Pa|psi|[kM]si|%|percent|°\s?[CF]?|degrees?|deg|times|cycles|\"|″)(?:\s*(?:/|per)\s*\w+)*"
 _SIZED = re.compile(rf"(?<![\w.-])(?!\d{{4}}\s+in\b)[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*/\s*\d+)?(?:\s*-\s*(?=mm|in))?\s*{_UNIT}(?![\w])|(?<![\w.-])\d{{1,2}}(?:\.\d+)?\s?D\b|\bM\s?\d{{1,2}}(?:\s*x\s*[\d.]+)?\b(?!\d)", re.I)  # "4 mm", "200 N/mm", "3/8 in", "M10"
+_SAME_UNIT = re.compile(r"(?:(?<=\bat )|(?<=\bfor )|(?<=\bunder )|(?<=\bbetween ))(?:\d+(?:\.\d+)?\s*,\s*)*\d+(?:\.\d+)?\s*,?\s*(?:and|or|to)\s+(?=\d[\d.]*\s*(?:k?N|MN|lbf?s?|pounds?|kips?)\b)", re.I)  # "for 200 and 300 N/mm"
 _PLAIN_NUMBER = re.compile(r"[+-]?(?:\d{1,2}(?:\.\d+)?|\d{1,3}\.\d+|\.\d+|\d{1,3}(?:,\d{3})+)(?:/\d{1,3})*(?:x|d|st|nd|rd|th)?", re.I)
 _CLASS = re.compile(r"(?:4\.6|4\.8|5\.6|5\.8|6\.8|8\.8|9\.8|10\.9|12\.9)")  # a bolt's class: a strength of its own
-_OF_AN_AMOUNT = re.compile(r"\b(?:loads?|forces?|modul\w+|stiffness|strengths?|strains?|carr\w+|takes?|pull\w*|cycles?|stress\w*|tension|bearing|shear|pitch|spacing|width|length|thick\w*|diameter|distance|factor)"
+_OF_AN_AMOUNT = re.compile(r"\b(?:loads?|forces?|modul\w+|stiffness|strengths?|strains?|carr\w+|takes?|pull\w*|cycles?|stress\w*|tension|bearing|shear|cured?|curing|heated|cooled|service|temperatures?|pitch|spacing|width|length|thick\w*|diameter|distance|factor)"
                            r"(?:\s+(?:is|are|was|were|be|to|of|at|by|from|up|down|now|on|it|the|joint|about|only|or|and|between|allowable|allowed|n|x|y)|\s*[,=:]|\s+[\d.,]+(?:\s*[A-Za-z]+/?[A-Za-z]*)?(?=\s*(?:,|or\b|and\b|to\b)))*\s*$", re.I)  # "the load to", "loads of 200, 400 or"
 _SENTENCE = re.compile(r"[.?!](?=\s|$)|;")
 _FOR_IT = re.compile(r"\s*,?\s*(?:for|on|in|as)\s+(?:the\s+|our\s+|both\s+|all\s+)*", re.I)
@@ -308,7 +309,7 @@ def _one_letter_off(word: str, right: str) -> bool:
 def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary) -> list[tuple[int, int]]:
     """Where the words stand that are no plain word of a load, a size, a count or a question: each run of them together, with the numbers between.
     `used` are the numbers the plan reads as values."""
-    hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED, *of.phrases) for match in pattern.finditer(sentence)]
+    hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED, _SAME_UNIT, *of.phrases) for match in pattern.finditer(sentence)]
     kinds = {match.start(1) for match in of.kinds.finditer(sentence)} if of.kinds else set()
     runs: list[tuple[int, int]] = []
     for match in _TOKEN.finditer(sentence):
