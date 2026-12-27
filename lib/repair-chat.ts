@@ -504,7 +504,8 @@ export function repairElsewhere(ask: RepairAsk, repair: RepairDescription): Repa
   const other = !found || ask.route === "repair-result" || asksValue ? found
     : { ...found, held: [], named: found.named.filter((name) => (ask.route === "repair-sweep" ? !VALUE_ALONE.test(name) : name !== "another case")) };
   if (!other?.named.length) return null;
-  if (ask.route === "repair-search" || ask.route === "repair-suggest") return said("other-case", "This search takes no goal of its own", [
+  // a load to hold or a value no part of the repair has ("under 10 MPa") is a goal; a size of the repair is another repair, as anywhere else
+  if ((ask.route === "repair-search" || ask.route === "repair-suggest") && other.named.every((name) => UNPLACED.test(name) || /^a load of /.test(name))) return said("other-case", "This search takes no goal of its own", [
     `Nothing was tried for ${listed(other.named)}: it works changes of the repair at the load stated and ranks what it finds.`, "Ask for a better repair or a change to try, or set the load first, then ask this of what it gives."], { named: other.named });
   const words = repairOtherCaseLines(other, repair);
   return ask.route === "repair-reference" ? said("reference", "Answered from our reference pages", [words.lines[0]], { topic: ask.topic })

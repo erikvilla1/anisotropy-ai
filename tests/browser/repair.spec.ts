@@ -1452,18 +1452,21 @@ test("a run asked for in the chat is said of the repair it was solved for, also 
   const field = page.getByTestId("repair-applied-load");
   const set = async (to: string) => { await field.fill(to); await field.blur(); };
   await set("200");
-  const slice = await ask(page, "solve the slice");
+  await ask(page, "solve the slice");
+  const slice = page.getByTestId("repair-chat-answer").first();
   await expect(slice).toContainText("Largest shear 23.1 MPa");
-  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 200 N\/mm\.$/);
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 200\sN\/mm\.$/);
   await set("100"); // the slice follows the load, and its line with it
   await expect(slice).toContainText("Largest shear 11.55 MPa");
-  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 100 N\/mm\.$/);
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 100\sN\/mm\.$/);
   // the bond, followed for the repair as it stands; after a change it shows no number, so no line
   const bond = await ask(page, "follow the bond until it lets go");
   await expect(bond).toContainText("lets go at");
-  await expect(bond.getByTestId("chat-solved-for")).toHaveText(/load 100 N\/mm\.$/);
+  await expect(bond.getByTestId("chat-solved-for")).toHaveText(/load 100\sN\/mm\.$/);
   refused = true;
   await set("200");
   await expect(slice).toContainText("Largest shear 23.1 MPa");
-  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 200 N\/mm\.$/);
+  await expect(slice.getByTestId("chat-solved-for")).toHaveText(/load 200\sN\/mm\.$/);
+  await expect(bond).toContainText("The repair changed since");
+  await expect(bond.getByTestId("chat-solved-for")).toHaveCount(0);
 });

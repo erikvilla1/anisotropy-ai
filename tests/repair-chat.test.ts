@@ -857,3 +857,10 @@ test("a run asked for says nothing of what it is solved for before it is run: th
     assert.ok(!run.lines.includes(STEPS_NOT_WORKED));
   }
 });
+
+test("a search or a change to try is told apart from a goal and from another repair (ADR-0136 amendment 13)", () => {
+  for (const goal of ["What should I change to get the shear under 10 MPa?", "Find a better repair that holds 300 N/mm"]) assert.equal(say(goal, HAND).heading, "This search takes no goal of its own", goal);
+  const other = say("What should I change if the hole is 60 mm?", HAND);
+  assert.equal(other.kind, "other-case");
+  assert.ok(other.lines.some((line) => line.startsWith("The repair worked: a flush repair, deepest cut 25 mm")), other.lines.join(" "));
+});
