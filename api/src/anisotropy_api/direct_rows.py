@@ -25,7 +25,7 @@ OUTER = "the outer parts"  # the two outside parts of a double lap, one name for
 class Row:
     """One result: `id` as the AI names it, `name` as the reader sees it, `value` a number or a word, `unit` None for a plain number or a word, `of`
     what a load is on, and `kind`, the quantity it is. `carries`: it is what can be carried, or what is left of it, so it moves with a factor of safety.
-    `beside`: the ids of the rows that are shown with it, as it reads too strong alone."""
+    `beside`: the ids of the rows that are shown with it, as it reads too strong alone. `open`: the strength that was not stated and could lower it, in words."""
 
     id: str
     name: str
@@ -35,6 +35,7 @@ class Row:
     of: str | None = None
     carries: bool = False
     beside: tuple[str, ...] = ()
+    open: str = ""
 
     def shown(self) -> dict[str, Any]:
         return {key: value for key in ("id", "name", "value", "unit", "kind", "of") if (value := getattr(self, key)) is not None}
@@ -326,6 +327,21 @@ def _halved(rows: _Rows, half: bool, key: str, name: str, value: float | None, u
     rows.add(key, f"{name}{'' if ', on the whole joint' in name else ', counting both halves of the joint'}{tail}", 2 * value, unit, kind, of, carries)
 
 
+def _left_open(asks: list[str]) -> str:
+    """The bolts' strength in shear, or a plate's in bearing, that is not stated: a load found without it is no more than the most there can be."""
+    out = ["the bolts' shear is not checked, as their shear strength is not stated"] if "the bolts' shear strength" in asks else []
+    for one in asks:
+        if one.startswith("the bearing strength of "):
+            out.append(f"bearing in {one.removeprefix('the bearing strength of ')} is not checked, as no bearing strength is stated for {'them' if ' and ' in one or 'both ' in one else 'it'}")
+    return "; ".join(out)
+
+
+def _opened(rows: _Rows, words: str, keys: tuple[str, ...]) -> None:
+    """The rows of these keys with what is left open on their own line."""
+    if words:
+        rows.rows = [replace(row, name=f"{row.name}; {words}", open=words) if row.id.partition(".")[2].startswith(keys) else row for row in rows.rows]
+
+
 def _bolted(report: dict, rows: _Rows) -> None:
     units, at, safety, half = report["units"], report["at"], report.get("safety"), bool(report.get("half"))
     stress, force, per = units["stress"], units["force"], units["load"]
@@ -376,6 +392,7 @@ def _bolted(report: dict, rows: _Rows) -> None:
             by = f"Load allowed with the factor of {safety['factor']:g} counted{only}"
             _halved(rows, half, "allowed_load", f"{by}, for each unit of width", None if opened else safety["allows"], per, "load per width", WIDTH, True)
             _halved(rows, half, "allowed_total", f"{by}, on the whole joint", None if total is None else total / safety["factor"], force, "force", WHOLE, True)
+        _opened(rows, _left_open(report["asks"]), ("first", "allowed_"))
     for row in report["rows"]:
         n = row["row"]
         key, of = ("", "") if one else (f"row{n}_", f" in row {n}")
@@ -404,6 +421,7 @@ def _one_bolt(found: dict, rows: _Rows) -> None:
         some = ", counting only what could be checked" if found["at_most"] else ""
         _halved(rows, half, "least_per_bolt", f"Least load one bolt can carry{some}", least["force"], force, "force", BOLT, True, ", with tension across the holes not checked and no factor of safety counted")
         rows.add("least_by", f"What limits the load on one bolt{some}", least["words"], None, "failure")
+        _opened(rows, _left_open(found["asks"]), ("least_",))
     rows.not_checked += [*found["not_checked"], *found["joint_only"]]
     rows.assumptions += found["assumptions"]
 
