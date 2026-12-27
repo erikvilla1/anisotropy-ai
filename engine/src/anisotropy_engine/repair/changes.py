@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler
 from ..library import cited, find_dataset, library_adhesive, library_material
 from ..units import UNIT_SYSTEMS, to_si
 from .description import GAUGE_FACES, PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, WEAVES, RepairError
+from .ranges import kept_ranges
 from .repair_file import DELAMINATION_LAW, ENERGIES, EVERY_ENERGY, SHEAR_LAW, STRENGTHS, THROUGH, WOVEN_ENERGIES
 
 # What a change may set: the table and key of the repair file, the kind of quantity (units.py) and its name in a sentence.
@@ -247,7 +248,12 @@ def _listed(data: dict) -> list | None:
 
 def change_repair(data: dict, change: RepairChange) -> dict:
     """The repair file a change gives, as a new table. Whether the repair it states can be built is the reader's to say
-    (`repair_from_dict`); what is refused here is a change that cannot be written."""
+    (`repair_from_dict`); what is refused here is a change that cannot be written. A range that no longer holds its value goes with the
+    change (ADR-0141 amendment 14)."""
+    return kept_ranges(_changed(data, change))
+
+
+def _changed(data: dict, change: RepairChange) -> dict:
     if change.action == "describe":
         return describe_repair(data, change.stated)
     system = _system(data)
@@ -321,7 +327,8 @@ def in_units(data: dict, units: str) -> dict:
         if not isinstance(stated, dict):
             continue
         for key, value in stated.items():
-            kind = FILE_KINDS.get(table, {}).get(key)
+            held, name = key.split(".", 1) if table == "range" and "." in key else (table, key)
+            kind = FILE_KINDS.get(held, {}).get(name)
             if kind is None:
                 if key not in NO_UNIT and any(is_number(v) for v in (value if isinstance(value, list) else [value])):
                     raise RepairError(f"[{table}]: {key} cannot be put in other units, so the repair keeps the units it is in")
