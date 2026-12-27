@@ -4,7 +4,7 @@
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
 import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, withoutFactors, withoutLevel } from "./asked-level";
 import { alike, asksOfNow, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
-import { noRunLine, otherLoading } from "./other-loading";
+import { leavesOut, noRunLine, otherLoading } from "./other-loading";
 import { asksAtLevel, asksFailure, loadingOf } from "./result-failure";
 import { answerOf } from "./studio-answer";
 import { asksWhy } from "./result-why";
@@ -218,6 +218,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
   const angles = [...new Set(now.map(Math.abs))], counts = Array.from({ length: now.length }, (_, i) => i + 1).join("|"), angle = String.raw`[-+−±]?(?:\+\/-)?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?`;
   // a factor of safety in a question of failure is judged, or asked again, where that question is answered (amendment 22): its number names no case
   const loading = solved ? solved.loading ?? null : /\b(tension|compression|bending|shear)$/i.exec(form.test ?? "")?.[1] ?? null;
+  const flat = now.length > 0 && now.every((a, i) => a === now[now.length - 1 - i]); // symmetric: a pull along it bends nothing
   // a page that says no loading of its own cannot tell whether "if I pull it" or "if I push it" is the way it was solved: only a level there is compared
   const way = loading !== null || namesLevel(level) || !/\b(?:pull|push|stretch)/i.test(text);
   // "half the pressure" of a coupon that is pulled is half its load: a multiple of the load as it stands names no other loading
@@ -235,7 +236,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     },
     materialWords: material,
     also: (rest, put) => {
-      const other = loading && otherLoading(said, loading.toLowerCase());
+      const other = loading && otherLoading(said, loading.toLowerCase(), flat);
       if (other) put(other, loading, null);
       const test = other || loading ? null : OTHER_TEST.exec(rest)?.[1].toLowerCase(); // a result that says no loading of its own
       if (solved?.noHole && CUT.test(text.replace(new RegExp(NO_HOLE.source, "gi"), "")) && !SIZED_HOLE.test(text)) put("a hole", NONE, null);
@@ -254,7 +255,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     fails, own: about && level.quantities.every((q) => [...loads, ...(/\b(?:fail|break|broke)/i.test(text) ? solved?.failsAt ?? [] : [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base)),
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
       // the level first, then what stands around it, before any other plain word is taken out and could hide what was left
-      plain: [...(solved?.noHole ? [new RegExp(NO_HOLE.source, "gi")] : solved?.sizes.hole_diameter !== undefined && plainlyAHole(text) ? [THE_HOLE] : []), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [PULLING] : [])] : []), ...PLAIN, ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
+      plain: [...(solved?.noHole ? [new RegExp(NO_HOLE.source, "gi")] : solved?.sizes.hole_diameter !== undefined && plainlyAHole(text) ? [THE_HOLE] : []), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [PULLING] : [])] : []), ...PLAIN, ...(loading && leavesOut(text, loading.toLowerCase(), flat) ? [/\bwithout\s+the\s+\w+/gi] : []), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
         ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
           new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
