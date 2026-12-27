@@ -451,8 +451,23 @@ A report stored before has no `middle_break` and keeps only the place of its wor
 | [0/45/-45/0], strip | 3 | 944.1 | 928.5 | +1.7 % |
 | [45/0/0/-45], strip | 1 to 3 | 975.9 to 998.4 | 974.0 to 994.1 | +0.2 to +0.4 % |
 
-The largest is not known: thicker patches over wider holes have not been tried. Tests: `fea/tests/test_repair_plies.py`, `tests/repair.test.ts`, the question bank's page "repair-middle-break".
+The largest is not known: thicker patches over wider holes had not been tried when this was written (see the correction below). Tests: `fea/tests/test_repair_plies.py`, `tests/repair.test.ts`, the question bank's page "repair-middle-break".
 
 **Consequences.** The warning is taken off only with the correction. If a case reads more than about 6 % high, its words change.
 
-**How we will know it was wrong.** A repair that breaks over the middle of the hole reads more than about 6 % above its whole slice, or one that reads high has no warning.
+**Corrected, 2026-12-27 (the figures; the founder, told of a worst case of 9.8 %, chose "Keep the warning").** The whole slices in the table above were a check's own, and left out the slip that a turn of the bondline gives (ADR-0195), which the half has, so two different models were compared. With it, and with thicker patches tried too, on a [0/45/-45/0/0/-45/45/0] panel laid twice with 40 to 50 mm of overlap:
+
+| Patch | Hole, mm | Half | Whole | Half reads |
+| --- | --- | --- | --- | --- |
+| [45/0/0/-45], round | 3 | 1,131.4 | 1,069.4 | +5.8 % |
+| [45/0/0/-45], round | 1 | 1,137.3 | 1,084.0 | +4.9 % |
+| [0/45/-45/0], strip | 2 | 955.1 | 917.3 | +4.1 % |
+| [0/45/-45/0], strip | 3 | 944.1 | 924.8 | +2.1 % |
+| [45/0/0/-45], strip | 1 | 998.4 | 992.4 | +0.6 % |
+| [45/0/0/-45], strip | 3 | 975.9 | 972.2 | +0.4 % |
+| [0/45/-45/90]s, strip, thicker panel | 4 | 1,333.3 | 1,197.2 | +11.4 % |
+| [45/90/-45/0]s, round, thicker panel | 6 | 1,377.9 | 1,343.5 | +2.6 % |
+
+So the words are now: "This load may be too high, by about 11 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, where this model gives a break more energy than it has." They say what was found and set no limit: a few patches are not a search, and a larger case may exist. Where the warning shows, and every load, stay as they were.
+
+**How we will know it was wrong.** A repair that breaks over the middle of the hole reads more than about 11 % above its whole slice (about 6 % until the correction above), or one that reads high has no warning.

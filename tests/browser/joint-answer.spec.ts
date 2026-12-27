@@ -492,3 +492,18 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("adhesives compared by their stiffness are said to share the strength the joint already had (ADR-0144 amendment 42)", async ({ page }) => {
+  const swapped = JSON.parse(JSON.stringify(TALK.compared).replaceAll('"steps.all.length"', '"adhesives.1.shear_modulus"')) as Turn;
+  await play(page, [TALK.stated, swapped]);
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  await expect(page.getByTestId("joint-card")).toHaveCount(1);
+  await expect(page.getByTestId("old-values-warning")).toHaveCount(0);
+  await say(page, "Compare three adhesives by their shear modulus");
+  await expect(page.getByTestId("joint-compare")).toHaveCount(1);
+  const warning = page.getByTestId("old-values-warning");
+  await expect(warning).toContainText("This comparison varies adhesive 1, but uses the shear strength");
+  expect(bannedIn(await warning.innerText())).toEqual([]);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});
