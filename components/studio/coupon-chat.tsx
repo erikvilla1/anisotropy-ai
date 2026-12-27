@@ -25,6 +25,8 @@ import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
   readResultQuestion, resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
+import { notSent, notSentWarning, rowsSet } from "@/lib/old-values";
+import { StandingWarning } from "@/components/workspace/talk-parts";
 import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
@@ -2064,6 +2066,12 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     );
   }
 
+  // rows set in words that the page's run leaves out (ADR-0144 amendment 42): a waiting plan's on the setup it would leave, the rest on the setup as it is
+  const plans = entries.flatMap((e) => (e.role !== "assistant" ? [] : e.kind === "plan" ? [e.flow] : e.kind === "request" ? Object.values(e.flows) : []));
+  const waiting = rowsSet(plans.filter((f) => f.stage === "proposed" || f.stage === "approving").flatMap((f) => f.plan.steps));
+  const inWords = Object.assign({}, ...entries.map((e) => (e.role === "assistant" && e.kind === "proposal" ? couponRowsFrom(e.answer.proposals).rows : {})), rowsSet(plans.filter((f) => f.stage === "approved").flatMap((f) => f.plan.steps)), waiting) as StudioForm;
+  const setup = { ...form, ...waiting }, unsentLine = notSentWarning(notSent(inWords, setup, valuesOf(setup)), setup), unsent = unsentLine ? [unsentLine] : [];
+
   const latestCheck = [...entries].reverse().find((e) => e.role === "assistant" && e.kind === "check")?.id;
   const plateNow = (allTests || plates) && form.test === PLATE_TEST; // the page reads a plain sentence itself (ADR-0101 amendment 4)
   const onPlateNow = plateNow && !!model?.proposes; // looser words are read by a model only
@@ -2095,6 +2103,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       {plateNow && picked !== null && hereNow.length ? (
         <p className="chat-note chat-here" data-testid="chat-here">“Here” is the element you clicked: {hereNow.map((r) => r.name).join(", ")}.</p>
       ) : null}
+      <StandingWarning lines={unsent} />
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea ref={composer} aria-label="Message the coupon assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder={changing ? `Say what to change in stage ${changing.n}` : shown.imported ? "Ask about this model’s results, e.g. “where is the stress highest?”" : shown.past ? "Ask about this run’s results, e.g. “which ply fails first?”" : plateNow ? "Hold or load a region, e.g. “fix the left edge” or “10 kN in tension on the top edge”" : "Describe the coupon or one change, e.g. “make it [0/90]2s”"}
