@@ -1,0 +1,16 @@
+/** The one rule that no number of a text is dropped without a word (ADR-0136 amendment 15). */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { numbersLeft } from "../lib/numbers-left";
+
+const left = (text: string, ...used: string[]) => numbersLeft(text, used.map((u) => ({ start: text.indexOf(u), end: text.indexOf(u) + u.length }))).map((n) => n.text);
+
+test("a number that was not used is left, in figures and in words, whatever sign joins it", () => {
+  for (const [text, want] of [["at 100 N/mm times 3", ["3"]], ["at 100 N/mm x3", ["3"]], ["at 100 N/mm/3", ["3"]], ["at 100 N/mm (3)", ["3"]], ["at 100 N/mm plus 200", ["200"]], ["at 100 N/mm three times over", ["three"]], ["at 100 N/mm with 3 on top", ["3"]],
+    ["1.5 times 3 times 100 N/mm", ["1.5", "3"]], ["twice 100 N/mm", ["twice"]], ["a third of 100 N/mm", ["a third"]], ["100 N/mm for 1000 cycles", ["1000"]], ["is it elastic at 100 N/mm?", []]] as [string, string[]][]) assert.deepEqual(left(text, "100"), want, text);
+});
+
+test("a number with its own unit, count, label or name is another thing's", () => {
+  for (const text of ["the 45 degree ply at 100 N/mm", "0.2 mm of adhesive at 100 N/mm", "step 2 at 100 N/mm", "steps 2 and 3 at 100 N/mm", "100 N/mm on 3 patch plies", "100 N/mm with FM 300", "AS4/3501-6 at 100 N/mm", "[45/0/-45]2 at 100 N/mm", "nu12 = 0.3, 100 N/mm", "100 N/mm on a double lap",
+    "half the bond at 100 N/mm", "is this one elastic at 100 N/mm", "the 2nd ledge at 100 N/mm", "at 100 N/mm for 3 load cases", "30 MPa at 100 N/mm"]) assert.deepEqual(left(text, "100"), [], text);
+});
