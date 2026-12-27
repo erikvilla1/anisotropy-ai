@@ -24,6 +24,7 @@ from .direct_across import Across, taken_across
 from .direct_count import TENSION, Holes, Put, worked_back
 from .direct_choices import NO_CONCENTRATION, told, unsaid
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Results, Row, results_of
+from .direct_fractions import in_decimals, inch_fractions
 from .direct_loads import one_bolts, whole
 from .direct_names import counted_only, factor_said, misnamed, owed, stated_twice, worked_with
 from .direct_taken import GRANTED, GRANTED_BARE, taken
@@ -104,6 +105,7 @@ _FORM = re.compile(r"(?:^|_)(?:load|total|reserve_factor|margin|per_bolt|ratio|p
 class Direct:
     def __init__(self, message: str):
         self.message, self.text = message, as_read(message)
+        self.fractions = inch_fractions(message, as_read)
         self.rows: dict[str, Row] = {}
         self.calls: dict[str, Call] = {}
         self.sources: dict[str, tuple[str, ...]] = {}  # the results each step's own was made from
@@ -115,6 +117,7 @@ class Direct:
         if kind not in SOLVERS:
             return {"refused": [f"{kind!r} is no solver here; they are {', '.join(SOLVERS)}"]}
         raw = [{"path": str(one.get("path") or ""), "value": str(one.get("value") if one.get("value") is not None else ""), "unit": one.get("unit") or None} for one in stated or [] if isinstance(one, dict)]
+        raw = [{**one, "value": in_decimals(one["value"], one["unit"], self.fractions)} for one in raw]
         plan = {"steps": [{"tool": "describe", "quote": self._opening(), "args": {"stated": raw, "whole": True, "question": None}}], "unread": [], "question": None}
         checked = (check_bolted_plan if kind == "bolted_joint" else check_joint_plan)(plan, self.text, {}, alone=True)
         call = Call(f"s{len(self.calls) + 1}", kind)
@@ -159,7 +162,7 @@ class Direct:
 
     def step(self, name: str, given: dict[str, str]) -> dict[str, Any]:
         """A simple step on results and on numbers of the message: its named result, or why there is none."""
-        given = {str(key): str(value) for key, value in (given or {}).items() if value not in (None, "")}
+        given = {str(key): in_decimals(str(value), None, self.fractions) for key, value in (given or {}).items() if value not in (None, "")}
         try:
             sid = f"s{len(self.calls) + 1}"
             made, what = take(name, given, self.rows, self.text, sid, self._entries)
@@ -205,6 +208,7 @@ class Direct:
         for n, part in enumerate(parts or [], start=1):
             quote = str(part.get("quote") or "").strip()
             ids, needs, cannot = [str(one) for one in part.get("rows") or []], part.get("needs"), str(part.get("cannot") or "").strip()
+            words, quote = quote, self._as_quoted(quote)
             if not quote or len(quote) > MAX_QUOTE or not quotes(quote, self.text):
                 wrong.append(f"part {n}: its quote is not words of the message")
                 continue
@@ -237,7 +241,7 @@ class Direct:
                 most += [call.id] if call.put else []
             else:
                 lines = [NOT_WORKED]
-            out.append("\n".join([f"**{quote[0].upper()}{quote[1:]}**", *lines]))
+            out.append("\n".join([f"**{words[0].upper()}{words[1:]}**", *lines]))
         wrong += self._factor_kept(used) + self._passed_over(used)
         if not wrong and (left := asked_unplanned(self.text, asked, [], parts=True, given=lambda start, stop: only_set_out(self.text[start:stop], True) or sets_a_factor(self.text, start, stop + 1))):
             wrong.append(left.replace("the plan leaves out words that ask for a step", "the reply leaves out words that ask for something").split(": plan each")[0] + ": give each a part")
@@ -349,6 +353,10 @@ class Direct:
         """Words of the message for a description's quote: the whole of it, or as much as a quote holds."""
         text = self.text.strip()
         return text if len(text) <= MAX_QUOTE else text[:MAX_QUOTE].rsplit(None, 1)[0]
+
+    def _as_quoted(self, quote: str) -> str:
+        """A quote as the checks read the message: words the engineer wrote with a fraction in them ("5/16 in") are the message's words too."""
+        return as_read(quote) if quote and not quotes(quote, self.text) and quotes(quote, self.message) else quote
 
     def _bolted(self, call: Call, raw: list[dict[str, Any]]) -> list[Row]:
         settled, unclear = Across(call.kept).settle()

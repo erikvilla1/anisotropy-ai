@@ -192,6 +192,9 @@ def misnamed(kept: list[dict[str, Any]], text: str, strong: bool = False) -> lis
             reasons.append(f"{path}: the message writes {_said(entry)} as {' and '.join(sorted(names[0]))}, not as {what}")
             continue
         whose = [_owner(text, place) for place in places]
+        if path == "bolt.diameter" and whose and all(_parts(one) and not re.search(_BOLT, one, re.I) for one in whose) and not any(names) and (its := _diameters(text, numbers)):
+            reasons.append(f"{path}: the message writes {_said(entry)} of “{whose[0].strip()}”, and {its} as the diameter")
+            continue
         side = _side(path)
         if path.startswith("adhesives.") and takes and whose and all(_parts(one) and not _BOND.search(one) for one in whose):
             reasons.append(f"{path}: the message writes {_said(entry)} of “{whose[0].strip()}”, not of the adhesive")
@@ -205,6 +208,12 @@ def misnamed(kept: list[dict[str, Any]], text: str, strong: bool = False) -> lis
                 if middle and ("outer" in own) != ("inner" in own) and ("inner" in own) != (side == middle):
                     reasons.append(f"{path}: the message writes {_said(entry)} of the {'middle' if 'inner' in own else 'outer'} part")
     return reasons or _changed_about(owners)
+
+
+def _diameters(text: str, numbers: list[Written]) -> str:
+    """The lengths the message calls a diameter, where none of them is a hole's."""
+    found = [text[one.start:one.stop].strip() for one in numbers if one.quantity == "length" and named(text, one) == {DIAMETER} and not re.search(r"\bholes?\b", " ".join(_around(text, one)), re.I)]
+    return " and ".join(dict.fromkeys(found))
 
 
 def _changed_about(owners: dict[str, dict[str, tuple[Any, frozenset[str], str]]]) -> list[str]:
