@@ -7,7 +7,7 @@
 type Kind = { name: string; own: string[]; mode: boolean; said: RegExp };
 const OF_A_STRESS = String.raw`(?!\s+(?:stress|strain|strength|modul|allowable|limit|side|face|half|surface|zone|region|pl(?:y|ies)\b|layer|fail|crack|mode|index|direction|component))`;
 const KINDS: Kind[] = [
-  { name: "compression", own: ["compression"], mode: true, said: new RegExp(String.raw`\b(?:compression|compressive)\b${OF_A_STRESS}|\bcompress(?:ed|ing)?\b|\bsque+z(?:ed?|ing)\b|\bcrush(?:ed|ing)?\b`, "i") },
+  { name: "compression", own: ["compression"], mode: true, said: new RegExp(String.raw`\b(?:compression|compressive)\b${OF_A_STRESS}|\bcompress(?:ed|ing)?\b|\bsque+z(?:ed?|ing)\b|\bsquash(?:ed|ing)?\b|\bcrush(?:ed|ing)?\b`, "i") },
   // the nose of a bending test is pushed; "push the load to 30 kN" and "push it to 30 kN" raise the load
   { name: "compression", own: ["compression", "bending"], mode: false, said: /\bpush(?:ed|es|ing)?\b(?!\s+(?:(?:the|that|its)\s+(?:load|force|pull|limit)|(?:it\s+)?(?:up\s+)?to\b))/i },
   { name: "tension", own: ["tension"], mode: true, said: new RegExp(String.raw`\b(?:tension|tensile)\b${OF_A_STRESS}`, "i") },
@@ -19,7 +19,7 @@ const KINDS: Kind[] = [
   { name: "a repeated load", own: [], mode: false, said: /\bfatigue\b|\bcyclic\w*\b|\bcycl(?:es?|ed|ing)\b|\brepeated(?:ly)?\b|\bvibrat\w*\b/i },
   { name: "a pressure", own: [], mode: false, said: /\bpressur(?:e|es|ised|ized)\b/i },
   { name: "buckling", own: [], mode: false, said: /\bbuckl(?:es?|ed|ing)\b/i },
-  { name: "a load across it", own: [], mode: false, said: /\bsideways\b|\bside\s+loads?\b|\b(?:pull|load|stretch|push|hold|surviv|strong)\w*\s+(?:it\s+)?(?:enough\s+)?(?:across|transverse(?:ly)?)\b|\btransverse\s+(?:load|pull|tension|compression)\b(?!\s+(?:stress|strain|strength|fail|crack))|\bout[\s-]of[\s-]plane\s+(?:load|force|pull)/i },
+  { name: "a load across it", own: [], mode: false, said: /\bsideways\b|\bside\s+loads?\b|\b(?:pull|load|stretch|push|hold|surviv|strong)\w*\s+(?:it\s+)?(?:enough\s+)?(?:across(?!\s+(?:the\s+)?(?:top|bottom|left|right|upper|lower|(?:its\s+)?(?:whole|full))\b)|transverse(?:ly)?)\b|\b(?:hold|surviv|strong)\w*\s+(?:enough\s+)?in\s+the\s+transverse\s+direction\b|\btransverse\s+(?:load|pull|tension|compression)\b(?!\s+(?:stress|strain|strength|fail|crack))|\bout[\s-]of[\s-]plane\s+(?:load|force|pull)/i },
 ];
 /** The loadings the coupon page has no run for. */
 const NO_RUN = new Set(KINDS.filter((kind) => !kind.own.length).map((kind) => kind.name));
@@ -66,13 +66,16 @@ export function otherLoading(text: string, own: readonly string[], flat = false)
 const outOfIt = (name: string, own: readonly string[], flat: boolean): boolean => flat && own.length === 1 && (own[0] === "tension" || own[0] === "compression") && (name === "bending" || name === "tension" || name === "compression");
 
 /** The load turned round, or along another axis than the one load a plate was solved with: "does it hold if I pull it along x?" beside a pull
- * along y. A direction of a stress or of a ply is none of the load's. */
-const TURNED = /\b(?:reversed?|(?:the\s+)?other\s+way(?:\s+(?:a?round|up))?|opposite\s+(?:way|direction|sense|side))\b/i;
-const ALONG = /\b(?:along|in)\s+(?:the\s+)?[-+−]?([xyz])\b(?!\s*=)/gi;
+ * along y. A direction is the load's only where it stands right behind the pulling or the load: a support, a size, a movement or a reaction
+ * "in x" names no load, and neither does "no load along x". */
+const LOADED = String.raw`(?:\b(?:(?:pull|push|stretch|press|squeez|compress|carr)\w*|loaded|loading|load(?=\s+(?:it|this|the)\b))(?<!\b(?:no|not|nothing)\s+\w+)|\b(?:holds?|bears?)|\b(?:with|under|if|when|once|by|for|reverse|at|times|half|twice)\s+(?:(?:a|an|the|this|that|its|same)\s+)*(?:loads?|pull|force|pressure))`;
+const BETWEEN = String.raw`(?:\s+(?:it|this|that|the\s+(?:plate|part|coupon|panel|laminate|model|load|force|pull)|is|was|were|goes|acts|acting|applied|carried|only|instead|with|to|at|by|of|a|load|force|pull|times|twice|half|\d[\d.,]*(?:\s*[kM]?N\b)?))*`;
+const TURNED = new RegExp(String.raw`\b(?:load|loading|pull|push|force|pressure|it)\s+(?:is\s+|was\s+|were\s+|gets?\s+)?reversed\b|\brevers(?:e|ed|ing)\s+(?:(?:the|this|that|a)\s+)?(?:load|loading|pull|push|force|pressure|direction)\b|${LOADED}${BETWEEN}\s+(?:(?:in|from)\s+)?(?:the\s+)?(?:other\s+way|opposite\s+(?:way|direction|sense))\b`, "i");
+const ALONG = new RegExp(String.raw`${LOADED}${BETWEEN}\s+(?:along|in)\s+(?:the\s+)?[-+−]?([xyz])\b(?!\s*=)((?:[\s-]+direction)?(?:\s*(?:,|and|or|then)\s*(?:(?:along|in)\s+)?(?:the\s+)?[-+−]?[xyz]\b)*)`, "gi");
 export function otherDirection(text: string, axis: "x" | "y" | "z" | null): string | null {
   if (OF_A_SETUP.test(text) || OF_A_VALUE.test(text) || OF_A_PLACE.test(text) || !(HOLDS.test(text) || FAILS.test(text) || WHOLE.test(text))) return null;
   if (TURNED.test(text)) return "the load the other way";
-  const other = axis && [...text.matchAll(ALONG)].map((said) => said[1].toLowerCase()).find((said) => said !== axis);
+  const other = axis && [...text.matchAll(ALONG)].flatMap((said) => [said[1], ...(said[2].replace(/direction/gi, "").match(/\b[xyz]\b/gi) ?? [])]).map((said) => said.toLowerCase()).find((said) => said !== axis);
   return other ? `a load along ${other}` : null;
 }
 

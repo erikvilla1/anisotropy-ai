@@ -25,6 +25,8 @@ test("the loading a result holds is read from its own load and forces", () => {
   assert.equal(ownLoading(loaded([2, 5, 400], 1, 1))?.words, "shear along x");
   assert.deepEqual(ownLoading(loaded([300, -400, 5], 2))?.kinds, ["tension", "compression"]);
   assert.deepEqual(ownLoading(loaded([300, 5, 5], 2, 1, "z"))?.kinds, ["bending", "a pressure", "a load across it", "tension"]);
+  const between = loaded([0, 300, 0], 1); // a strip pulled between two held ends: half of the plate is pulled and half pushed, and the mean says nothing
+  assert.deepEqual(ownLoading({ ...between, element: { ...between.element, section_force: [[0, 300, 0], [0, -301, 0]] } } as Fields), { kinds: ["tension", "compression"], axis: "y", words: "tension and compression along y" });
   assert.equal(ownLoading({ ...loaded([0, 1, 0], 1), element: undefined } as unknown as Fields), null); // no forces kept: not guessed
 });
 
@@ -44,4 +46,10 @@ test("with several loads, a loading the result does not hold is told so, and a w
   const other = otherCase("Does it hold in compression?", form, solved)!;
   assert.deepEqual([other.named, other.held], [["compression"], ["the loads it was solved with"]]);
   assert.match(otherCaseLines(otherCase("Does it hold under an impact?", form, solved)!, false).lines[1], /^A plate is solved here once and slowly/);
+});
+
+test("an axis or the other side names another load only where it is said of the load", () => {
+  for (const words of ["Is it safe with the bottom edge clamped in x, y and z?", "The plate is clamped at the bottom in x and y and pulled along y. Is it strong enough?", "The left edge is free in x. Is it safe?", "Is the plate, 25 mm along x, strong enough for this pull?", "What is the displacement in the x direction under this load?", "What is the reaction force in x?", "Does it hold with no load along x?",
+    "It is loaded along y, not along x. Does it hold?", "Does it hold with the opposite side clamped?", "Does it hold with the load across the top edge?", "Does it hold with a load along y?", "Does it hold if I pull it along y?"]) assert.doesNotMatch(ask(words, "plate-results").heading, /^This result is for /, words);
+  for (const words of ["Does it hold when it is pulled in the x direction?", "Does it hold with a load along x?", "Does it hold if it is loaded along y and x?", "Does it hold if the force is along z?", "Does it hold if I reverse the load?", "Does it hold if I pull it the other way?", "Does it hold when loaded in the opposite direction?", "Does it hold in the transverse direction?"]) assert.match(ask(words, "plate-results").heading, /^This result is for tension along y/, words);
 });
