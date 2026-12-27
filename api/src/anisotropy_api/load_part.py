@@ -204,7 +204,8 @@ def asks_which(shown: str, bolts: int | None, straps: bool, bonded: bool = False
 
 def _times(entry: dict[str, Any], count: int, sentence: str) -> bool:
     """Works a load on each bolt or row out to the whole joint's, in its place, where the message does not write how many the held joint has and so no working of the model may: "Now each bolt carries 12 kN" on six
-    held bolts. The step's line shows it, as it shows every working. False where the model can write the working itself."""
+    held bolts. The step's line shows it, as it shows every working. False where the model can write the working itself.
+    Only for a load stated alone: of several to compare, the words stand beside the last one."""
     if entry.get("path") not in ("applied.force", "applied.load") or not worked_entry(entry["path"], f"= {count} * {entry['value']} {entry.get('unit') or ''}".strip(), "", "force" if entry["path"].endswith("force") else "N", sentence)[1]:
         return False
     whole_load, unit = count * entry["value"], entry.get("unit") or ""
@@ -253,7 +254,7 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
         out.asking = out.asking or (None if answered(sentence, last=True) else ask)
         if len(found) > 1 or found & {"open", "open strap"}:
             out.open = True
-        elif held.get("applied") and (found == {"bolt"} and count and _times(entry, count, sentence) or found == {"row"} and rows > 1 and _times(entry, rows, sentence)):
+        elif held.get("applied") and sum(one.get("path") in LOADS for one in entries) == 1 and (found == {"bolt"} and count and _times(entry, count, sentence) or found == {"row"} and rows > 1 and _times(entry, rows, sentence)):
             continue
         elif found == {"bolt"}:
             # a joint that holds a whole load takes the new one as a whole too
