@@ -194,7 +194,17 @@
    "withheld": false,
    "run_id": "5d1f2c3a-7777-4888-9999-000000000004",
    "cases": [],
-   "case": null
+   "case": null,
+   "also_uses": [
+    {
+     "how": "stand-in",
+     "says": "The patch: the laminate's own material in the angles of the plies removed, as your message does not say"
+    },
+    {
+     "how": "library",
+     "says": "The stiffness and ply thickness of IM7 / 8552, the library's"
+    }
+   ]
   },
   "approved": {
    "plan": {
@@ -365,7 +375,17 @@
     "withheld": false,
     "run_id": null,
     "cases": [],
-    "case": null
+    "case": null,
+    "also_uses": [
+     {
+      "how": "stand-in",
+      "says": "The patch: the laminate's own material in the angles of the plies removed, as your message does not say"
+     },
+     {
+      "how": "library",
+      "says": "The stiffness and ply thickness of IM7 / 8552, the library's"
+     }
+    ]
    },
    "repair": {
     "units": "mm-MPa",

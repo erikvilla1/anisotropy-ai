@@ -1,0 +1,1 @@
+Added: before you approve a repair's plan, its card says what the run takes of the repair beside your message, says when a new adhesive or material leaves the old one's strengths behind, and says what your message holds that the run does not use, such as a temperature or a safety factor (ADR-0251).

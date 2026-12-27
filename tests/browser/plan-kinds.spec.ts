@@ -212,6 +212,27 @@ test.describe("pictured", () => {
     await shoot(card, "wing-plan-refused");
   });
 
+  test("a repair's card says that a new adhesive has no strength of its own, and which words of the message its run does not use (ADR-0251)", async ({ page }) => {
+    const proposed = planner("repair-plan-run-lists");
+    await page.setViewportSize({ width: 1440, height: 1500 }); // the whole card in its picture
+    await playRepairPlans(page, proposed);
+    await page.goto("/workspace/repair");
+    await page.getByTestId("repair-start-example").click();
+    const box = page.getByLabel("Message the repair assistant");
+    await expect(box).toBeVisible();
+    await box.fill(proposed.ask);
+    await box.press("Enter");
+    const card = page.getByTestId("repair-chat").getByTestId("plan-card").last();
+    await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+    await expect(card.locator(".plan-list h5")).toHaveText(["You said, and the run does not use", "The run also uses"]);
+    await expect(card.getByTestId("plan-not-used").locator("li")).toHaveText(["82 °C with a safety factor of 1.5"]);
+    await expect(card.getByTestId("plan-also-uses").locator(":scope > ul > li").first()).toContainText("A new adhesive with no shear strength");
+    await expect(card.getByTestId("plan-also-folded").locator("li").first()).toBeHidden();
+    expect(bannedIn(await card.innerText())).toEqual([]);
+    await card.scrollIntoViewIfNeeded();
+    await shoot(card, "repair-plan-run-lists");
+  });
+
   test("a repair's sweep, its pick, the solve, the bond and an answer are planned with the repair the page holds, waited for, and shown (ADR-0144, step 5)", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));

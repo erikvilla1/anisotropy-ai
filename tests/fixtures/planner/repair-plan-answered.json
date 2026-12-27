@@ -102,5 +102,51 @@
  "withheld": false,
  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
  "cases": [],
- "case": null
+ "case": null,
+ "also_uses": [
+  {
+   "how": "example",
+   "says": "The repair's shape: a flush patch in a stepped cut, damage 25 mm across, four steps, one ply in each step, round, the example's"
+  },
+  {
+   "how": "example",
+   "says": "The laminate: IM7 / 8552, plies [45/0/−45/90/90/−45/0/45], constants through the thickness nu23 0.45, the example's"
+  },
+  {
+   "how": "example",
+   "says": "The patch: the laminate's own material in the angles of the plies removed, the example's"
+  },
+  {
+   "how": "example",
+   "says": "The cover plies: the patch's own material, plies [45], reaching 12.5 mm past the widest cut, the example's"
+  },
+  {
+   "how": "kept",
+   "says": "The adhesive: shear modulus 1,000 MPa, bondline 0.12 mm, shear strength 36 MPa, Poisson's ratio 0.35, peel strength 40 MPa, fracture energy in peel 0.5 N/mm, fracture energy in shear 2 N/mm, kept from before"
+  },
+  {
+   "how": "example",
+   "says": "The panel: 300 mm long, 200 mm wide, held flat on its back face, the example's"
+  },
+  {
+   "how": "example",
+   "says": "The load: 100 N/mm, the example's"
+  },
+  {
+   "how": "library",
+   "says": "The stiffness, strengths and ply thickness of IM7 / 8552, the library's"
+  },
+  {
+   "how": "standard",
+   "says": "The cut faces of the plies left open: only the bondline carries the load across"
+  },
+  {
+   "how": "standard",
+   "says": "The mesh sizes the software sets"
+  },
+  {
+   "how": "standard",
+   "says": "The range of the sweep the software sets: from a fifth of the value as it stands to twice it"
+  }
+ ]
 }
