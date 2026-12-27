@@ -159,6 +159,9 @@ test("a message that says only the factor asks the question before it again, at 
     [["With a factor of safety of 2?"], 200],
   ] as [string[], number][]) assert.ok(whole(ask("repair-solved", ...talk)).includes(`${load} N/mm`), `${talk.join(" / ")}: ${whole(ask("repair-solved", ...talk))}`);
   assert.doesNotMatch(whole(ask("repair-plies", "How much load can this repair take?", "With a factor of safety of 2?")), /The patch carries/);
+  // taken out again: the same question and the same load, and no change is read from it
+  assert.match(ask("repair-solved", `${asked.slice(0, -1)} with a factor of safety of 2?`, "And without a factor of safety?").heading, /^Yes, by hand: still elastic at 120 N\/mm$/);
+  assert.match(whole(ask("repair-solved", "At what load does the adhesive yield with a factor of safety of 4?", "At what load does the adhesive yield with no factor of safety?")), /237\.1 N\/mm.*No factor of safety is applied/);
   assert.match(ask("repair-plies", "Does it fail at 700 N/mm?", "With a factor of safety of 2?").heading, /does not carry 1,400 N\/mm/);
 });
 

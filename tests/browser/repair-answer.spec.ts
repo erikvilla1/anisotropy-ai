@@ -420,7 +420,8 @@ test("“is it still elastic at 200?” is judged at 200 while no factor is spok
   await expect(cards).toHaveCount(2);
   await expect(cards.last().getByTestId("repair-card-lead")).toContainText("200");
   await say(page, "The factor of safety is 2.");
-  await expect(chat).toContainText("The factor of safety of 2 is in the 200 N/mm (2 times 100 N/mm) judged here.");
+  // the message that says only the factor asks the question before it again, whose bare 200 may now be a factor
+  await expect(chat.getByText(/“200” is not read as a load/)).toHaveCount(1);
   await say(page, "is it still elastic at 200?");
   await expect(chat.getByText(/“200” is not read as a load/).last()).toBeVisible();
   await expect(cards.last().getByTestId("repair-card-lead")).toHaveText(new RegExp(`^The adhesive reaches its elastic limit at ${shown(EXAMPLE.report.lap.answer.elastic_limit_load as number)}\\s`));

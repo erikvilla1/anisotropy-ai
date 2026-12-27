@@ -83,8 +83,13 @@ function leftIn(messages: readonly string[], counts: number): string[] {
 }
 /** The words that start what the page is asked to do, and a short reply: no statement of the loads. */
 const DOES = /^\W*(?:(?:yes|no|ok(?:ay)?|thanks?|thank\s+you|hello|hi|good|great|perfect|fine)(?:\s+(?:so\s+much|a\s+lot|very\s+much|that\s+(?:is|will\s+do)|then|now))?\W*$|(?:please\s+)?(?:(?:undo|redo|stop|start|show|open|compare|sketch|draw|plot|print|export|save|solve|run|carry|sweep|try)(?:\s+(?:it|that|this|me|again|now)\b|\W*$|\s+(?:the|an?|every|each|all)\s+(?:[a-z]+\s+){0,3}(?:repair|changes?|slice|analysis|model|mesh|picture|sketch|drawing|report|layup|working|stress(?:es)?|results?|sweep|steps?|search|numbers|table)\b)))/i;
-/** A strength or a force held back is a statement of the loads, "keep 10 N/mm in hand"; a size is none, nor is the load itself. */
-const HOLDS_BACK = /[0-9]\s*(?:[kmg]?pa|[pkm]si|(?:k?n|lbf?|kips?)\s*(?:\/|per\b))/i, STATES_LOAD = /\b(?:loads?|loading|set|change|elastic|carr(?:y|ies)|takes?)\b/i;
+/** What the numbers of a repair's own statement are: its sizes and counts, angles, temperatures and materials by name. */
+const ITS_SIZES = /[0-9.,]+\s*(?:(?:to|and|or|x|×|-|–|,)\s*[0-9.,]+\s*)*-?\s*(?:mm|cm|m|in|inch(?:es)?|ft|mils?|µm|um)\b(?![/·])|\b[0-9]+[\s-]+(?:[a-z]+\s+)?(?:steps?|pl(?:y|ies)|holes?|bolts?|sides?|ends?)\b|[±+-]*\b[0-9.]+\s*(?:°|deg\w*|%|per\s?cent)(?:\s*[CF]\b)?|\b(?:step|ply|case|hole|section|figure|table)\s+[0-9]+\b/gi;
+/** A load per width said as the load is no factor: "the load is 90 N/mm", "it must take 300 N/mm". */
+const STATES_LOAD = /\b(?:loads?|loading|set|change|elastic|carr(?:y|ies)|takes?|sees?|holds?)\b.*[0-9]\s*(?:k?n|lbf?|kips?)\s*(?:\/|per\b)/i;
+const OF_A_CHANGE = new RegExp(`[0-9.]+${TAKEN}`, "g"); // a number a carried-out change took
+/** Whether a statement has a number that is none of the repair's own sizes nor its load: "3 g manoeuvre", "keep 10 N/mm in hand". */
+const numbersElse = (part: string): boolean => !STATES_LOAD.test(part) && /[0-9]/.test(part.replace(OF_A_CHANGE, " ").replace(/\b[A-Z]{1,5}[\s-]?[0-9]{2,}[\w/-]*/g, " ").replace(ITS_SIZES, " "));
 /** A question or a request written with no question mark, closely: "do it to ultimate" and "give the glue less credit" are statements beside a factor. */
 const ASKS_FOR = /^\W*(?:(?:and|so|then|but|ok(?:ay)?|now|please)\W+)*(?:what|which|how|(?:at|under)\s+(?:what|which)|(?:is|are|can|could|would|should|will|does|did|has|have|had)\s+(?:it|the|this|that|these|those|we|i|you|they|my|our|any|an?|there)|do\s+(?:we|i|you|they)|(?:give|show|tell)\s+(?:me|us)|find\s+(?:me|the|an?|out)|compute|calculate|work\s+out|(?:check|judge|see)\s+(?:if|whether)|estimate|search)\b/i;
 /** Every statement from the message that states the factor `counts` on that nothing reads: no question, no number, no factor and nothing the page
@@ -102,7 +107,7 @@ function besideIt(messages: readonly string[], counts: number): string[] {
       const parts = asks && !phrases.length ? [] : phrases.length ? sentence.split(/[,:]\s+|\s[-–—]\s/).slice(asks ? 1 : 0) : [sentence];
       for (const part of parts) {
         const words = part.toLowerCase().match(/[a-z]+/g) ?? [];
-        if ((/[0-9]/.test(part) && !(HOLDS_BACK.test(part) && !STATES_LOAD.test(part)) && !numbersLeft(spaced(part), multiplesOfLoad(spaced(part))).length) || /\bfactors?\b/i.test(part) || saysNotFactor(part) || factorPhrases(readable(part)).length || part.search(NONE) >= 0 || DOES.test(part) || ASKS_FOR.test(part) || words.every((word) => ONLY.has(word))) continue;
+        if ((/[0-9]/.test(part) && !numbersElse(part) && !numbersLeft(spaced(part), multiplesOfLoad(spaced(part))).length) || /\bfactors?\b/i.test(part) || saysNotFactor(part) || factorPhrases(readable(part)).length || part.search(NONE) >= 0 || DOES.test(part) || ASKS_FOR.test(part) || words.every((word) => ONLY.has(word))) continue;
         const said = part.replace(/^[\s.,;:!?]+|[\s.,;:?!]+$/g, "");
         found.push(said.length <= QUOTED ? said : `${said.slice(0, QUOTED).replace(/\s+\S*$/, "")}…`);
       }
@@ -164,7 +169,7 @@ export function askedAgain(message: string, talk: readonly string[]): string | n
   if (asked === undefined || !asks(asked)) return null;
   const question = bare(asked).replace(/[\s?.!,;]+$/, ""), known = new Set(wordsOf(question)), rest = bare(message);
   if (!question || /[0-9]/.test(rest) || !wordsOf(rest).every((word) => FOLLOWS.has(word) || ONLY.has(word) || known.has(word))) return null;
-  return `${none ? "Use no factor of safety" : `Use a factor of safety of ${print(factor as number)}`}. ${question}?`;
+  return none ? `${question} with no factor of safety?` : `Use a factor of safety of ${print(factor as number)}. ${question}?`;
 }
 
 /** A message, or a sentence, that is a number with no unit and nothing that says what it numbers: "make it 3", "and with 3?", "no, two and a
