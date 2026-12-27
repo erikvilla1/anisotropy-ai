@@ -306,3 +306,11 @@ test("the plate's width is not taken for the bolts' spacing", () => {
   assert.equal(asked("What load does it fail at with the bolts 25 mm apart?", { width: 90, pitch: 25 }, across), null);
   assert.equal(asked("What load does it fail at with the bolts 30 mm apart?", { width: 90 }, across), null);
 });
+
+// ADR-0184 amendment 62: the bolted joint's own parts, said without "the"
+test("a load asked for weaker bolts, straps or plates is not the joint's own, and its weaker plate's is", () => {
+  const asked = (question: string) => boltedOtherCase(question, J.row.table, { report: J.row.report, asks: ["failure"], told: J.row.told });
+  for (const question of ["What load does it fail at for weaker bolts?", "What load does it fail at for stronger bolts?", "What load does it fail at with thin bolts?", "What load does it fail at for weaker fasteners?", "What load does it fail at for weaker straps?",
+    "What load does it fail at in weak cover plates?", "What load does it fail at on thin plates?", "Weaker plates: what load does it fail at?"]) assert.ok(asked(question), question);
+  for (const question of ["What load does it fail at in the weaker plate?", "What load does it fail at?", "Which is weaker, the bolts or the plates?", "Is this load typical of strong bolts?", "What is the force in thin plate?"]) assert.equal(asked(question), null, question);
+});

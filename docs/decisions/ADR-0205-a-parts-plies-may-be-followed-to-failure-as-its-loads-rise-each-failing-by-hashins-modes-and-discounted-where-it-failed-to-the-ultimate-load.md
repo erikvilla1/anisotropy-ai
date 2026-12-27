@@ -287,6 +287,8 @@ Decided by: Founder, 2026-12-27 ("Warn now, then fix", then "Warn on these parts
 
 **How we will know it was wrong.** An evenly loaded part is warned of, or a break that starts at one place is said to have settled.
 
+**The figure raised, 2026-12-27.** The first plates' own calculation let only the fibres break. A laminate of plies along and across a load can also split along its fibres from a hole's side, and elements that lie across that path hold the split back, so the load reads high for a second reason. A made-up [0/90/90/0] plate, 60 by 40 mm with an 8 mm hole, pressed evenly on one end, reads 251 to 285 MPa on seven meshes. An independent calculation that lets the split run reads 200 MPa (257 MPa with the split shut off), so the worst mesh reads 43 % high. Holes of 6, 10, 12, 16, 20 and 24 mm in plates 44 to 200 mm long read up to 33 % high. The warning now says 43 % in place of 29 %, and an answer kept with 29 % says 43 % when it is read (`kept_loads.with_todays_figure`). It is still the most measured, not a bound, and no number of any answer changes.
+
 ## Amendment 12, 2026-12-27 (what a growing break is charged, what it still carries, and the load it is read at; not yet confirmed by the founder)
 
 - Status: Proposed. It merges on the founder's word. The warning of amendment 10 stays until then.

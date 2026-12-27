@@ -642,6 +642,55 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 160.0,
+    "bolts": [
+     6,
+     6
+    ]
+   },
+   "strengths": [
+    {
+     "of": "inner",
+     "kind": "tension",
+     "value": 480.0
+    },
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 510.0
+    },
+    {
+     "of": "outer",
+     "kind": "tension",
+     "value": 880.0
+    },
+    {
+     "of": "outer",
+     "kind": "bearing",
+     "value": 1300.0
+    },
+    {
+     "of": "bolt",
+     "kind": "shear",
+     "value": 660.0
+    }
+   ],
+   "parts": {
+    "inner": {
+     "is": "the skin",
+     "name": "skin",
+     "material": "composite"
+    },
+    "outer": {
+     "is": "the patch",
+     "material": "metal"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
+   "change_said": false,
    "width": 160.0,
    "spread": 1.0161210502401814,
    "shared": "stiffness",
@@ -758,6 +807,33 @@
      "load": 264.80020176544764,
      "diameter": 6.0,
      "first": "tension across the holes in the skin",
+     "strengths": [
+      {
+       "of": "inner",
+       "kind": "tension",
+       "value": 480.0
+      },
+      {
+       "of": "inner",
+       "kind": "bearing",
+       "value": 510.0
+      },
+      {
+       "of": "outer",
+       "kind": "tension",
+       "value": 880.0
+      },
+      {
+       "of": "outer",
+       "kind": "bearing",
+       "value": 1300.0
+      },
+      {
+       "of": "bolt",
+       "kind": "shear",
+       "value": 660.0
+      }
+     ],
      "chosen": true
     },
     "options": [
@@ -771,6 +847,33 @@
       "load": 264.80020176544764,
       "diameter": 6.0,
       "first": "tension across the holes in the skin",
+      "strengths": [
+       {
+        "of": "inner",
+        "kind": "tension",
+        "value": 480.0
+       },
+       {
+        "of": "inner",
+        "kind": "bearing",
+        "value": 510.0
+       },
+       {
+        "of": "outer",
+        "kind": "tension",
+        "value": 880.0
+       },
+       {
+        "of": "outer",
+        "kind": "bearing",
+        "value": 1300.0
+       },
+       {
+        "of": "bolt",
+        "kind": "shear",
+        "value": 660.0
+       }
+      ],
       "chosen": true
      },
      {
@@ -783,6 +886,33 @@
       "load": 264.80020176544764,
       "diameter": 6.0,
       "first": "tension across the holes in the skin",
+      "strengths": [
+       {
+        "of": "inner",
+        "kind": "tension",
+        "value": 480.0
+       },
+       {
+        "of": "inner",
+        "kind": "bearing",
+        "value": 510.0
+       },
+       {
+        "of": "outer",
+        "kind": "tension",
+        "value": 880.0
+       },
+       {
+        "of": "outer",
+        "kind": "bearing",
+        "value": 1300.0
+       },
+       {
+        "of": "bolt",
+        "kind": "shear",
+        "value": 660.0
+       }
+      ],
       "chosen": false
      },
      {
@@ -795,6 +925,33 @@
       "load": 264.80020176544764,
       "diameter": 6.0,
       "first": "tension across the holes in the skin",
+      "strengths": [
+       {
+        "of": "inner",
+        "kind": "tension",
+        "value": 480.0
+       },
+       {
+        "of": "inner",
+        "kind": "bearing",
+        "value": 510.0
+       },
+       {
+        "of": "outer",
+        "kind": "tension",
+        "value": 480.0
+       },
+       {
+        "of": "outer",
+        "kind": "bearing",
+        "value": 510.0
+       },
+       {
+        "of": "bolt",
+        "kind": "shear",
+        "value": 660.0
+       }
+      ],
       "chosen": false
      },
      {
@@ -807,6 +964,33 @@
       "load": 242.73351828499366,
       "diameter": 6.0,
       "first": "tension across the holes in the patch",
+      "strengths": [
+       {
+        "of": "inner",
+        "kind": "tension",
+        "value": 480.0
+       },
+       {
+        "of": "inner",
+        "kind": "bearing",
+        "value": 510.0
+       },
+       {
+        "of": "outer",
+        "kind": "tension",
+        "value": 880.0
+       },
+       {
+        "of": "outer",
+        "kind": "bearing",
+        "value": 1300.0
+       },
+       {
+        "of": "bolt",
+        "kind": "shear",
+        "value": 660.0
+       }
+      ],
       "chosen": false
      }
     ],

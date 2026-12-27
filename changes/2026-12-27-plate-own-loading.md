@@ -1,0 +1,1 @@
+Fixed: beside a plate or an imported model, a question of another kind or direction of load than the one it was solved with ("does it hold when it is pushed?" of a plate that is pulled) is told so instead of getting a yes from that result (ADR-0099 amendment 20).
