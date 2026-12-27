@@ -267,7 +267,11 @@ Built as decided, with these additions and differences.
 - *A question judged at a load named with a factor* is judged at their product, as before, and says so: it is never divided as well.
 - *Sweeps.* A sweep to a load with a factor holds its pick, and the slice that checks the pick, to the load named times the factor. In a planned sweep the factor is read from the sentence in code (`safety_words.py`), never by the model. The page and the API read the same list of phrases (`tests/fixtures/repair/factor-phrases.json`).
 - *Which factor.* The question's own, else the last one stated in the talk. A question answered again after a later message stated another factor, or none, goes by the later one. Every other factor stated is named as not in the load. One stated twice is counted once, and the line says so.
-- *A factor or a margin not surely read* (a range, two factors for two things, a percentage, "a design factor") is never counted: the answer says that none is applied, and how to state one. A sweep asks for it instead.
+- *A factor or a margin not surely read* (a range, two factors in one sentence, a second number after a semicolon, a percentage, "a design factor", a knock-down) is asked about: "Which factor of safety?", with no load, no Yes and no No. A sweep waits for it the same way. The question before is then answered with the reply: "2" gives the factor, and a bare number after a factor already counted ("make it 4") is asked about, where "yes" counts it, "no" keeps the one before and "no, 2.5" gives another. A sentence that settles it, "Count a factor of safety of 2 and no other.", ends the question.
+- *The line* that names the factor counted ends "No other factor is counted.", so a factor the reader does not see is still told to be out.
+- *What makes a number a load.* A load's unit, or the word load beside it, and never in a sentence that speaks of a factor unless a unit says so. Any other bare number is asked about or named as not read as a load. One exception: "is it still elastic at 200?", and a sweep to a bare number, are taken at that number in the repair's own unit, which the answer names, as long as no factor has been spoken of and the number is above 20. At 20 or less it may be a factor, and it is not taken.
+- *Units.* A load per width written with other units is converted ("2 kN/cm" is 200 N/mm); a whole force, a pressure or a number with no such unit ("2 kN", "2 kN/m2", "2k") is asked about, and no unit is dropped.
+- *A planned load* is held to the same rule in code (`_factor_as_load` in `planner_kinds.py`): a plan that gives a factor's figure as the repair's load, or as a sweep's, is sent back.
 - *The factor is no change and no request.* A change is read from the message without the factor's words, and a sentence that only states the factor ("Use a factor of safety of 2.") is left out whole, so the question beside it is answered.
 - `NO_FACTOR`, "No factor of safety is applied.", stands with every other load, so a wording not read is still seen.
 
@@ -276,5 +280,16 @@ Built as decided, with these additions and differences.
 - The tools for outside programs give no line on a factor. So a plan with no sweep that lists the factor's words as not read is sent back, as before, rather than run in silence.
 - A message that writes both the load and the load with the factor in it is multiplied again. That is on the safe side, and the answer says at which load it judges.
 - If the engine cannot be reached, the answer keeps the line that the factor is not counted.
+
+**Limits.** Each was tried on the example repair.
+- *Two sentences that state two factors.* "Use a factor of safety of 2. For the bond 3." counts 2, with "No other factor is counted.": 582 N/mm allowed, where 3 allows 388. With a semicolon in place of the full stop it asks. **On the unsafe side for the bond; open.**
+- *Reserve, RF and MS.* "A reserve of 1.5", "an RF of 1.5" and "an MS of 0.5" are not read as factors. Most such questions get the load without them, and the answer says "No factor of safety is applied." **Open.**
+- "1.5 for A and B each" counts 1.5 once. "The load already includes 1.5" beside a factor of 1.5 counts it, and the line says which load it is over.
+- "Set the load for a factor of safety of 2" asks "To what value?" and sets nothing.
+- Asked though one factor is plain: "not of 2 but 3", "3 not 2", "2 instead of 3", "FS 2 100 N/mm", and "which is better, 8, 10 or 15 mm steps with a factor of safety of 2?".
+- No load, though one is asked for: "at what load does the adhesive yield" with two factors by part starts following the bond; "is it strong enough with minimum factor of safety of 3" asks "Smallest for what load?"; "up from 2 to 3" is taken for a sweep of the load and refused.
+- Where a hole's repair is told "Undamaged it carries 34,750 lb", the page asks "To what value?" about the hole; it used to sweep to 34,750 in the repair's own unit, a whole force taken for a load per width.
+- The labels on the drawings and the first ply's tooltip show a load with no line about the factor. A factor said on another page of the same conversation counts.
+- In a plan only the load is held to the rule: a factor's figure given as a step's length or a bond line is not caught, and a factor said in an earlier message is not known there.
 
 **Evidence.** `engine/tests/test_safety_factor.py`, `engine/tests/test_repair_changes.py`, `api/tests/test_safety_words.py`, `api/tests/test_repairs_api.py`, `api/tests/test_planner_kinds.py`, `tests/repair-safety.test.ts`, the question bank `tests/assistant-questions/repair.json` with the engine's own answers in `tests/fixtures/repair/example-safety.json`, and the browser specs of the repair, its answers and the plans.
