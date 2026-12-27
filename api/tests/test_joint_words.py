@@ -297,7 +297,7 @@ def test_a_new_modulus_beside_a_materials_name_never_drops_a_strength_or_keeps_i
 
 @pytest.mark.parametrize("words, answer", [
     ("Does it hold if the aluminium is 68 GPa? Leave everything else as it is.", None), ("Does it hold with the aluminium at 68 GPa? No other change.", None),
-    ("Does it hold with the aluminium at 68 GPa? Nothing else changes, no new strength.", None), ("Does it hold with the aluminium at 68 GPa? Do not drop the strengths.", None),
+    ("Does it hold with the aluminium at 68 GPa? Nothing else changes.", None), ("Does it hold with the aluminium at 68 GPa? Do not drop the strengths.", None),
     ("Take the aluminium at 68 GPa. Does it hold? Leave the strength as it was.", None), ("Take the aluminium at 68 GPa. Does it hold?", "Leave the strength as it was."),
     ("Take the aluminium at 68 GPa. Does it hold?", "No change."), ("Take the aluminium at 68 GPa. Does it hold?", "Leave it.")])
 def test_a_stated_strength_is_kept_and_said_to_be(words, answer):

@@ -148,8 +148,12 @@ def spoken(words: str, table: dict[str, Any]) -> list[tuple[int, int, tuple[str,
     return sorted(out)
 
 
-def in_forms(message: str, table: dict[str, Any]) -> tuple[frozenset[str], frozenset[str]] | None:
-    """What a message made of the written forms alone says (`joint_forms.fits`), the name that both adherends have, or a metal's where neither has one, read as both."""
+_BOTH_WITH_A_WORD = re.compile(rf"(?:both|each|all)\s+(?!(?:the|two|three)\b)\w+\s+{_PLATE}s?", re.I)  # "both annealed plates"
+
+
+def in_forms(message: str, table: dict[str, Any]) -> tuple[frozenset[str], dict[str, frozenset[str]]] | None:
+    """What a message made of the written forms alone says (`joint_forms.fits`), the name that both adherends have, or a metal's where neither has one, read as both.
+    None too where a word stands inside "both plates": it may say what they are made of."""
     words = [set(re.findall(r"[^\W\d_]{3,}", str((_names(table).get(side)) or "").lower())) for side in SIDES]
     shared = sorted(words[0] & words[1] - {"the", "and"})
     found = spoken(message, table)
@@ -158,6 +162,8 @@ def in_forms(message: str, table: dict[str, Any]) -> tuple[frozenset[str], froze
         there = [match.span() for match in both.finditer(message)]
         found = sorted([*(one for one in found if not any(start < one[1] and one[0] < stop for start, stop in there)), *((start, stop, SIDES) for start, stop in there
                         if not any(start < one[1] and one[0] < stop and len(one[2]) == 1 and one[2] != (ONE,) for one in found))])
+    if any(_BOTH_WITH_A_WORD.fullmatch(message[start:stop]) for start, stop, _ in found):
+        return None
     return fits(message, found)
 
 
@@ -183,7 +189,8 @@ def settled(entries: list[dict[str, Any]], sentence: str, joint: dict[str, Any],
     left, says = _left(joint, named), told_apart(sentence)
     only_strengths = bool(left) and all(path.endswith("strength") or re.search(r"\.F\d+[tc]?$", path) for _, _, path, _ in left)
     form = in_forms(sentence, joint) if left else None  # the whole message, or the engineer is asked
-    told = form is not None and (only_strengths and "strengths" in form[1] or not missed and "rest" in form[1] and not any(entry["path"].endswith((".name", ".library")) for entry in entries))
+    stays = lambda what: form is not None and all(any(side in path for side in form[1][what]) for _, _, path, _ in left)  # noqa: E731  # kept of every part that leaves one
+    told = form is not None and (only_strengths and stays("strengths") or not missed and stays("rest") and not any(entry["path"].endswith((".name", ".library")) for entry in entries))
     asks = [step["args"].get("asks") if step.get("tool") == "answer" else None for step in steps
             if isinstance(step, dict) and step.get("tool") not in ("describe", "derive") and isinstance(step.get("args"), dict)]
     idle = only_strengths and not missed and asks and NO_STRENGTH.issuperset(asks) and all(path.startswith("adherends.") for _, _, path, _ in left)

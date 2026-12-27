@@ -23,18 +23,19 @@ _BE = r"(?:\s+(?:to|is|are|to\s+be))?"
 _ITS = r"(?:the|its|their|all|all\s+the|both)"
 _STAYS = (r"(?:(?:is|are|stays?|remains?)\s+(?:the\s+same|unchanged|as\s+(?:it\s+(?:is|was)|they\s+(?:are|were)|is|before|given))|the\s+same|unchanged"
           r"|as\s+(?:it\s+(?:is|was)|they\s+(?:are|were)|is|before|given)|stays?|holds?|still\s+holds?)")
-_ELSE = r"(?:everything\s+else|all\s+else|the\s+rest|the\s+others)"
+_ELSE = r"(?:everything\s+else|all\s+else|the\s+rest)"
 _STRENGTHS = (rf"(?:(?:please\s+)?(?:leave|keep)\s+(?:{_ITS}\s+)?(?:same\s+)?strengths?(?:\s+{_STAYS})?|(?:do\s+not|don't)\s+drop\s+{_ITS}\s+strengths?"
-              rf"|(?:{_ITS}\s+)?strengths?\s+{_STAYS}|(?:at\s+)?(?:the\s+)?same\s+strengths?|no\s+new\s+strengths?)")
+              rf"|(?:{_ITS}\s+)?strengths?\s+{_STAYS}|(?:at\s+)?(?:the\s+)?same\s+strengths?)")
 _REST = rf"(?:(?:please\s+)?(?:leave|keep)\s+{_ELSE}(?:\s+{_STAYS})?|{_ELSE}\s+{_STAYS}|nothing\s+else\s+(?:changes|is\s+changed)|no\s+other\s+changes?|(?:do\s+not|don't)\s+change\s+anything\s+else)"
 
-# a question of what the joint carries: no word of it speaks of a material, and a number in it is a load
+# a question of what the joint carries: no word of it speaks of a material, and a number in it is a load. A statement of the same words ("It fails at 500 N/mm.") tells
+# what a part holds, so they are a form only where the sentence ends in "?"
 _ASKING = (rf"(?:{_NUMBER}\s*(?:n/mm|kn/m|kn|n|lbf?/in|kips?/in)|as\s+it\s+(?:is|was|stands)|as\s+described"
            r"|(?:what|which|how|much|high|long|an?|overlap|load|loads|force|does|do|will|would|can|is|it|the|joint|fails?|failure|breaks?|first|at|carry|carries|take|takes|hold|holds|now|then|and|where|when))\b")
 
 
 def _like(other: str) -> str:
-    return rf"(?:(?:made|cut|laid)\s+)?(?:(?:of|in|from|is|are)\s+)*+(?:the\s+same\s+{STUFF}\s+(?:as|of)\s+(?:the\s+)?{other}(?:'s?)?|(?:the\s+)?{other}'s?\s+(?:own\s+)?{STUFF})"
+    return rf"(?:(?:made|cut|laid)\s+from\s+|(?:(?:made|cut|laid)\s+)?(?:(?:of|in|is|are)\s+)*+)(?:the\s+same\s+{STUFF}\s+(?:as|of)\s+(?:the\s+)?{other}(?:'s?)?|(?:the\s+)?{other}'s?\s+(?:own\s+)?{STUFF})"
 
 
 def _said_of(part: str, other: str | None) -> str:
@@ -44,10 +45,13 @@ def _said_of(part: str, other: str | None) -> str:
 
 
 _SAID = "|".join([_said_of("@i", "@o"), _said_of("@o", "@i"), _said_of("@s", None), _said_of("(?:overlap|lap)", None)])
-_FORMS = re.compile(rf"(?:{_VERB})?(?:{_SAID})|(?:{_STRENGTHS}|{_REST})(?:{_AND}(?:{_STRENGTHS}|{_REST}))*+|{_ASKING}(?:\s+{_ASKING})*+(?:(?:\s*,)?(?:\s+(?:and|or))?\s+(?:with|if|for)\s+(?:{_SAID}))*+")
+_STATED = re.compile(rf"(?:{_VERB})?(?:{_SAID})|(?:{_STRENGTHS}|{_REST})(?:{_AND}(?:{_STRENGTHS}|{_REST}))*+")
+_ASKED = re.compile(rf"{_ASKING}(?:\s+{_ASKING})*+(?:(?:\s*,)?(?:\s+(?:and|or))?\s+(?:with|if|for)\s+(?:{_SAID}))*+")
 _LIKENED = {side: re.compile(rf"{place}\b(?:(?!@)[^.?!;])*?{_like(_PLACES[other])}") for (side, place), other in zip(_PLACES.items(), reversed(_PLACES), strict=True)}
 _LONGEST = 600  # letters: these are short messages
-_KEPT, _REST_KEPT = re.compile(_STRENGTHS), re.compile(_REST)
+_KEEPS = {"strengths": re.compile(_STRENGTHS), "rest": re.compile(_REST)}
+_MARK, _OF = re.compile(r"@[iosp]"), {"@i": {"load_in"}, "@o": {"load_out"}, "@s": set(_PLACES), "@p": set()}
+_GIVES = re.compile(_STIFF)
 
 
 def _marked(message: str, spoken: list[tuple[int, int, tuple[str, ...]]]) -> str:
@@ -58,14 +62,27 @@ def _marked(message: str, spoken: list[tuple[int, int, tuple[str, ...]]]) -> str
     return re.sub(r"\s+", " ", message.lower().replace("’", "'")).strip()
 
 
-def fits(message: str, spoken: list[tuple[int, int, tuple[str, ...]]]) -> tuple[frozenset[str], frozenset[str]] | None:
-    """What a message made of the forms alone says: the adherends that are of the other one's material, and what is kept, "strengths" and "rest". None where any of
-    it is left over. `spoken` is where it speaks of an adherend, and of which."""
+def fits(message: str, spoken: list[tuple[int, int, tuple[str, ...]]]) -> tuple[frozenset[str], dict[str, frozenset[str]]] | None:
+    """What a message made of the forms alone says: the adherends that are of the other one's material, and of which adherends the "strengths" and the "rest" are kept.
+    None where any of it is left over, where a sentence that says something is a question ("Same strength?"), and where a likeness stands beside a stiffness, a strength
+    that stays or a likeness the other way round, for the two may contradict each other. `spoken` is where it speaks of an adherend, and of which."""
     marked = _marked(message, spoken)
-    if not marked or len(marked) > _LONGEST or not all(_FORMS.fullmatch(sentence.rstrip(".?!;").strip()) for sentence in re.split(r"(?<=[.?!;])\s+", marked)):
+    sentences = re.split(r"(?<=[.?!;])\s+", marked)
+    if not marked or len(marked) > _LONGEST or not all((_ASKED if one.endswith("?") else _STATED).fullmatch(one.rstrip(".?!;").strip()) for one in sentences):
         return None
-    return (frozenset(side for side, pattern in _LIKENED.items() if pattern.search(marked)),
-            frozenset(name for name, pattern in (("strengths", _KEPT), ("rest", _REST_KEPT)) if pattern.search(marked)))
+    likened = frozenset(side for side, pattern in _LIKENED.items() if pattern.search(marked))
+    if likened and (len(likened) > 1 or _GIVES.search(marked) or _KEEPS["strengths"].search(marked)):
+        return None
+    kept, before = {name: set() for name in _KEEPS}, set()
+    for one in sentences:
+        marks = set(_MARK.findall(one))
+        # what is kept is of the one part its sentence names, or, where it names none, of those named before it
+        of = set() if len(marks) > 1 else _OF[min(marks)] if marks else before or set(_PLACES)
+        for name, pattern in _KEEPS.items():
+            if pattern.search(one):
+                kept[name] |= of
+        before |= {side for mark in marks for side in _OF[mark]}
+    return likened, {name: frozenset(sides) for name, sides in kept.items()}
 
 
 def same_as_the_other(reply: str, spoken: list[tuple[int, int, tuple[str, ...]]], side: str) -> bool:

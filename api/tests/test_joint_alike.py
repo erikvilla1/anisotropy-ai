@@ -284,3 +284,35 @@ def test_a_long_message_is_read_against_the_forms_at_once(words):
 def test_a_material_passed_on_to_the_other_plate_in_other_words_is_asked_about(more):
     out = change(f"Make the outer plates titanium, 110 GPa, 800 MPa, {more}.", alloy("load_out", 110, 800))
     assert not out.ok or "tension strength of 900 MPa" in str(out.steps)
+
+
+THIN = {**STRONG, "steps": [{**STRONG["steps"][0], "load_in_thickness": 1.0, "load_out_thickness": 10.0}]}  # the middle plate governs, so a strength it keeps is the joint's
+
+
+@pytest.mark.parametrize("words", ["{}, keep their strength.", "{}. Leave their strength unchanged.", "{}. Don't drop their strength.", "{}, same strength.", "{}, 45 GPa.", "{}. Make the middle plate 45 GPa.", "{}. The middle plate is 45 GPa.",
+                                   "{}. Make the middle plate of the outer plates' alloy.", "{}. It fails at 500 N/mm.", "{}. It breaks at 500 N/mm.", "{}. It can take 500 N/mm.", "{}?"])
+def test_a_likeness_beside_a_form_that_may_contradict_it_and_a_load_that_is_told_ask(words):
+    out = change(words.format("Make the outer plates 2 mm thick, of the same alloy as the middle plate"), [said("steps.1.load_out_thickness", 2, "mm")])
+    assert not out.ok and out.asking, (out.reasons, out.steps)
+
+
+@pytest.mark.parametrize("words", ["Make the middle plate 45 GPa. The outer plates are the same strength.", "Make the middle plate 45 GPa. The outer plates at the same strength.", "Make the middle plate 45 GPa, keep the others as they are.",
+                                   "Make the middle plate 45 GPa. The others stay the same.", "Make the middle plate 45 GPa. Same strength?", "Make the middle plate 45 GPa. The strength stays the same?", "Make the middle plate 45 GPa. Everything else unchanged?",
+                                   "Make the middle plate 45 GPa, no new strength.", "Make the middle plate 45 GPa. Nothing else changes, no new strength."])
+def test_a_strength_kept_of_the_other_plate_or_asked_about_is_not_kept(words):
+    out = change(words, [alloy("load_in")[0]], table=THIN)
+    assert not out.ok and "tension strength of 900 MPa" in out.asking, (out.reasons, out.steps)
+
+
+@pytest.mark.parametrize("words", ["Make the outer plates 45 GPa, keep their strength. Make the middle plate 45 GPa.", "Make the outer plates 45 GPa. Keep the strength. Make the middle plate 45 GPa.",
+                                   *(f"Make both {word} plates 45 GPa, keep everything else." for word in ("annealed", "corroded", "weaker", "brittle", "magnesium"))])
+def test_a_strength_kept_of_one_plate_or_beside_a_word_inside_both_plates_is_asked_of_both(words):
+    out = change(words, [alloy("load_in")[0], alloy("load_out")[0]], table=THIN)
+    assert not out.ok and "tension strength of 900 MPa" in out.asking, (out.reasons, out.steps)
+
+
+@pytest.mark.parametrize("words", ["Make both plates 45 GPa, keep their strengths.", "Make the outer plates 45 GPa. Make the middle plate 45 GPa. Keep the strengths.", "Make the two plates 45 GPa, keep everything else."])
+def test_a_strength_kept_of_both_plates_is_kept_of_both(words):
+    out = change(words, [alloy("load_in")[0], alloy("load_out")[0]], table=THIN)
+    held = after(out, THIN)["adherends"]
+    assert (held["load_in"]["tension_strength"], held["load_out"]["tension_strength"]) == (900.0, 300.0)
