@@ -1,0 +1,148 @@
+"""A wall's elements laid along its plies' fibres past its holes and notches (`part_along`, ADR-0205 amendment 13)."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+from test_plate_step import Drawn
+
+from anisotropy_fea import part_along, part_damage, part_solve
+from anisotropy_fea.facet_shell import FacetShell
+from anisotropy_fea.facet_softening import Splits, band_widths, longer_than_high
+from anisotropy_fea.part_map import read_part_map
+
+PLY = {"id": "M1", "name": "a ply", "E1_MPa": 140000, "E2_MPa": 9000, "G12_MPa": 5000, "nu12": 0.3,
+       "strengths_MPa": {"F1t": 2000, "F1c": 1200, "F2t": 60, "F2c": 200, "F6": 90}}
+ENERGIES = {"material": "M1", "fibre_tension_kj_m2": 80, "fibre_compression_kj_m2": 60, "matrix_mode_one_kj_m2": 0.3, "matrix_mode_two_kj_m2": 1.0}
+LENGTH = min(2 * 0.3 * 9000 / 60**2, 2 * 1.0 * 5000 / 90**2)  # mm: what a split of these plies softens over
+
+
+def plate(tmp_path, cut, angles=(0, 90, 90, 0), half=(30.0, 20.0), more=None):
+    """A flat plate about the origin with `cut(occ)` taken out of it, pressed along x: its file, its map and its setup."""
+    def draw(occ):
+        sheet = occ.addRectangle(-half[0], -half[1], 0, 2 * half[0], 2 * half[1])
+        away = cut(occ)
+        sheet = occ.cut([(2, sheet)], away)[0][0][1] if away else sheet
+        if more is not None:
+            occ.fragment([(2, sheet)], more(occ))
+        return sheet
+
+    path = Drawn(tmp_path).write(draw, "plate.step")
+    found = read_part_map(path)
+    ends = {x: [{"wall": w["id"], "edge": e["id"]} for w in found["walls"] for e in w["edges"] if abs(e["centre_mm"][0] - x) < 1e-6]
+            for x in (-half[0], half[0])}
+    setup = {"schema": "anisotropy.part-setup.v1", "analysis": "progressive", "law": "crack band", "materials": [PLY], "fracture_energies": [ENERGIES],
+             "regions": [{"id": "R1", "walls": [w["id"] for w in found["walls"]], "zero_degrees": [1, 0, 0],
+                          "plies": [{"material": "M1", "angle_degrees": a, "thickness_mm": 0.15} for a in angles]}],
+             "supports": [{"id": "S1", "on": ends[-half[0]], "holds": "held", "freedoms": ["x", "z", "ry"]}],
+             "loads": [{"id": "L1", "is": "edge force", "on": ends[half[0]], "force_N": [-2400, 0, 0]}]}
+    return path, found, setup
+
+
+def hole(radius, x=0.0, y=0.0):
+    return lambda occ: [(2, occ.addDisk(x, y, 0, radius, radius))]
+
+
+def slot(occ):
+    """A slot 1 mm wide with a round end, cut 5 mm in from the upper edge of a plate 40 wide."""
+    return occ.fuse([(2, occ.addRectangle(-0.5, 15.5, 0, 1, 5))], [(2, occ.addDisk(0, 15.5, 0, 0.5, 0.5))])[0]
+
+
+def model_of(path, found, setup, size=1.2):
+    return part_solve.build_model(path, found, part_solve.read_setup(found, setup), size)
+
+
+def reached(found):
+    wall = found["walls"][0]
+    along, across = np.array([1.0, 0, 0]), np.cross(np.asarray(wall["normal"], dtype=float), [1.0, 0, 0])
+    return part_along.reaches(wall, np.asarray(wall["centre_mm"], dtype=float), along, across)
+
+
+def test_a_split_starts_beside_a_hole_and_a_slot_and_nowhere_on_a_plain_plate(tmp_path):
+    _, found, _ = plate(tmp_path, hole(5.0, y=2.0))
+    tips, _ = reached(found)
+    centre = float(found["walls"][0]["centre_mm"][1])
+    up = float(np.sign(np.asarray(found["walls"][0]["normal"])[2]))
+    assert sorted(round(up * tip.height + centre, 6) for tip in tips) == [-3.0, 7.0]
+    assert all(tip.radius == pytest.approx(5.0) for tip in tips)
+    assert {tip.beyond for tip in tips} == {1, -1}
+    _, found, _ = plate(tmp_path, slot)
+    tips, ends = reached(found)
+    assert len(tips) == 1 and tips[0].radius == pytest.approx(0.5) and tips[0].beyond * tips[0].height < 0  # the wall goes on inward from it
+    assert np.ptp(ends) == pytest.approx(40.0)
+    tips, _ = reached(plate(tmp_path, lambda occ: [])[1])
+    assert tips == []
+
+
+def test_one_row_has_its_middle_where_the_split_runs_and_the_rows_are_low_beside_what_it_softens_over(tmp_path):
+    model = model_of(*plate(tmp_path, hole(12.0)))
+    rows = next(iter(model.along.values()))
+    assert model.not_along is None
+    assert rows.length <= part_along.SOFTENS_OVER * LENGTH * (1 + 1e-9)
+    nodes, elements = model.mesh.nodes * 1e3, model.mesh.elements[:, :4]
+    corners = nodes[elements][:, :, :2]
+    middle, beside = corners.mean(axis=1), 0.975 * 12.0
+    row = np.abs(np.abs(middle[:, 1]) - beside) < 1e-3
+    assert row.sum() >= 4 * math.floor((30 - 12) / rows.length)  # it runs from the hole to both ends, over and under
+    assert np.ptp(corners[row][:, :, 1], axis=1) == pytest.approx(rows.length, rel=1e-6)
+    # finer where a finer mesh is asked, so a study's meshes differ
+    finer = next(iter(model_of(*plate(tmp_path, hole(12.0)), size=0.5).along.values()))
+    assert finer.length == pytest.approx(0.5)
+
+
+def test_a_slots_rows_run_past_its_tip(tmp_path):
+    model = model_of(*plate(tmp_path, slot))
+    rows = next(iter(model.along.values()))
+    tip = rows.tips[0]
+    middle = (model.mesh.nodes[model.mesh.elements[:, :4]].mean(axis=1) * 1e3 - rows.origin) @ rows.across
+    assert (np.abs(middle - tip.middle) < 1e-3).sum() >= 2 * math.floor(28 / rows.length)
+
+
+@pytest.mark.parametrize(("angles", "why"), [((15, -15, -15, 15), "right angle"), ((0, 45, -45, 90), "right angle")])
+def test_where_the_layup_has_no_one_direction_the_answer_says_so(tmp_path, angles, why):
+    model = model_of(*plate(tmp_path, hole(5.0), angles))
+    assert model.along == {} and why in model.not_along
+    said = part_damage.one_place_says("ultimate load", 43, model.not_along)
+    assert "do not lie along the plies' fibres" in said and "may carry less" in said
+
+
+def test_beside_a_tip_a_split_begins_later_in_a_row_that_is_not_its_own(tmp_path):
+    model = model_of(*plate(tmp_path, hole(10.0)))
+    rows = next(iter(model.along.values()))
+    at = [[4.0, 9.75, 0], [4.5, 9.75 - rows.length, 0], [3.5, 9.75 + 1.2 * rows.length, 0], [0.0, 10.1, 0], [28.0, 9.0, 0], [4.0, -9.75, 0]]
+    assert part_along.harder(rows, np.array(at)).tolist() == [1.0, part_along.HARDER, part_along.HARDER, 1.0, 1.0, 1.0]
+
+
+def test_the_plies_across_a_split_are_charged_by_its_length_not_the_elements(tmp_path):
+    from anisotropy_engine.laminate import Ply
+
+    lamina = part_solve.read_setup(*plate(tmp_path, hole(5.0))[1:]).regions[0].plies[0].lamina
+    nodes = np.array([[0, 0, 0], [3, 0, 0], [3, 1, 0], [0, 1, 0]], dtype=float) * 1e-3
+    from anisotropy_fea.facet_damage import section_of_plies
+    plies = [Ply(material=lamina, angle_deg=a, thickness_m=1.5e-4) for a in (0.0, 90.0)]
+    shell = FacetShell(nodes, np.array([[0, 1, 2, 3]]), np.zeros(1, dtype=int), (section_of_plies(plies, np.eye(2), plies),), np.array([[1.0, 0, 0]]))
+    length = band_widths(shell, [plies], np.zeros(1, dtype=int))
+    assert length[0, :, 2] == pytest.approx([1e-3, 3e-3])
+    assert longer_than_high(shell, np.array([[1.0, 0, 0]]), length)[0] == pytest.approx([1.0, 3.0])
+    assert longer_than_high(shell, np.zeros((1, 3)), length)[0] == pytest.approx([1.0, 1.0])
+
+
+def test_a_wall_another_stands_on_is_laid_too(tmp_path):
+    """A plate with a hole and a fin standing on it along x: its rows keep a line at the fin's foot, and the two meet node on node."""
+    def fin(occ):
+        line = occ.addLine(occ.addPoint(-30, 14, 0), occ.addPoint(30, 14, 0))
+        return [entity for entity in occ.extrude([(1, line)], 0, 0, 12) if entity[0] == 2]
+
+    path, found, setup = plate(tmp_path, hole(5.0), more=fin)
+    assert len(found["walls"]) >= 2
+    model = model_of(path, found, setup)
+    assert model.along, model.not_along
+    assert isinstance(part_damage.splits_of(model, _Shell(model)), Splits)
+
+
+class _Shell:
+    def __init__(self, model):
+        self.nodes, self.elements = model.mesh.nodes, model.mesh.elements[:, :4]
+        self.element_count = len(self.elements)

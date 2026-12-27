@@ -1632,15 +1632,16 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         ringed = {**part_map, "walls": [{**w, "holes": [*(w.get("holes") or []), circle]} if w["id"] == site.wall else w
                                         for w in part_map["walls"]]}
     pieces_of = _pieces_of(model, pieces, face_of, near) if across or fibre_rows else {}
-    laid, laid_extra = _lay_across(gmsh, {w: p for w, p in pieces_of.items() if w not in fibre_rows}, part_map, element_size_mm,
-                                   across) if across else ({}, 0.0)
-    # Gmsh drops nodes nearer to each other than the size it is given, and the rows' elements beside a hole are shorter than their length
-    size_mm = min([element_size_mm, *(rows.length / 2 for rows in fibre_rows.values())])
+    # a wall that meets one laid along its fibres is meshed freely to the counts of the seam between them, not in rows of its own
+    laid, laid_extra = _lay_across(gmsh, pieces_of, part_map, element_size_mm, across) if across and not fibre_rows else ({}, 0.0)
+    # Gmsh drops nodes nearer to each other than the least size it is given, and the rows' elements beside a hole are shorter than their length
+    size_mm = element_size_mm
+    least_mm = min((rows.length / 2 for rows in fibre_rows.values()), default=math.inf)
     for wall_id, rows in fibre_rows.items():
         laid_extra += part_along.lay(gmsh, pieces_of[wall_id], rows, near) - float(walls[wall_id]["area_mm2"]) / size_mm**2
         ringed = {**ringed, "walls": [{**w, "holes": []} if w["id"] == wall_id else w for w in ringed["walls"]]}
     try:
-        layered = _generate(gmsh, size_mm, rings, ring_elements(ringed, size_mm, round_a_hole, finer) + laid_extra, places)
+        layered = _generate(gmsh, size_mm, rings, ring_elements(ringed, size_mm, round_a_hole, finer) + laid_extra, places, least_mm)
     except SurfacesNotMeshed as exc:  # whose walls, in words (ADR-0169 amendment 16)
         owners = sorted(_pieces_of(model, exc.surfaces, face_of, near))
         said = ", ".join(owners[:-1]) + f" and {owners[-1]}" if len(owners) > 1 else (owners[0] if owners else "some of its pieces")
@@ -1772,21 +1773,52 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
 def _fibre_rows(walls: dict[str, dict], setup: Setup, size_mm: float, round_a_hole: int, site: Site | None) -> dict:
     """The walls whose elements are laid along their plies' fibres, each with its rows (`part_along`): those with a hole in a run that
     softens the plies by their fracture energies."""
+    from .part_damage import energies_of
+
     if setup.analysis != "progressive" or setup.law != "crack band":
         return {}
     pulls = [load.force_N for load in setup.loads if load.force_N is not None]
     pulls += [support.moves_m for support in setup.supports if support.moves_m is not None]
     pull = max((np.nan_to_num(np.asarray(p, dtype=float)) for p in pulls), key=lambda p: float(np.linalg.norm(p)), default=np.zeros(3))
     region_of = {wall: region for region in setup.regions for wall in region.walls}
+    energies_in = dict(zip((region.id for region in setup.regions), energies_of(setup)[0], strict=True))
     out = {}
     for wall_id, wall in walls.items():
-        if not wall.get("holes"):
+        if not wall.get("holes") and not notched(wall):
             continue
-        if len(walls) > 1 or setup.connections or site is not None or setup.refine:
-            raise part_along.NotLaid("the wall meets another, or a place on it is meshed finer")
+        if setup.connections or site is not None or setup.refine:
+            raise part_along.NotLaid("the wall is bonded to another, or a place on it is meshed finer")
         region = region_of[wall_id]
-        out[wall_id] = part_along.rows_of(wall, region.plies, region.zero, pull, size_mm, 2 * math.pi / round_a_hole)
+        softens = part_along.split_length(tuple(reversed(region.plies)), energies_in[region.id]) / MM
+        rows = part_along.rows_of(wall, region.plies, region.zero, pull, size_mm, 2 * math.pi / ROUND_A_HOLE, softens,
+                                  round_a_hole / ROUND_A_HOLE, _met(wall, walls))
+        if rows is not None:
+            out[wall_id] = rows
     return out
+
+
+def notched(wall: dict) -> bool:
+    """Whether a flat wall's outline turns inward anywhere, as at a slot cut in from its edge: it bounds less than the least shape round
+    it that turns only outward."""
+    if (wall.get("shape") or {}).get("is") != "flat":
+        return False
+    pieces = [piece for loop in wall["loops"] if loop["is"] == "outline" for piece in loop["pieces"]]
+    normal, turns = np.asarray(wall["normal"], dtype=float), []
+    points = [np.asarray(p, dtype=float) for piece in pieces for p in (piece["points_mm"][:-1] if "points_mm" in piece else [piece["from_mm"]])]
+    if any(piece["is"] == "arc" and float(piece["turn_degrees"]) < 0 for piece in pieces):
+        return True
+    for before, at, after in zip(points[-1:] + points[:-1], points, points[1:] + points[:1], strict=True):
+        turns.append(float(normal @ np.cross(at - before, after - at)) / max(float(np.linalg.norm(at - before) * np.linalg.norm(after - at)), 1e-300))
+    return min(turns, default=0.0) < -1e-3
+
+
+def _met(wall: dict, walls: dict[str, dict]) -> np.ndarray | None:
+    """The corners of the other walls that lie on a flat wall's plane, mm: where a seam on it begins, ends or turns."""
+    normal, centre = np.asarray(wall["normal"], dtype=float), np.asarray(wall["centre_mm"], dtype=float)
+    points = [point for other in walls.values() if other is not wall for loop in other.get("loops") or [] for piece in loop["pieces"]
+              for point in (piece.get("from_mm"), piece.get("to_mm")) if point is not None]
+    on = [point for point in points if abs(float((np.asarray(point, dtype=float) - centre) @ normal)) <= 1e-3]
+    return np.array(on, dtype=float) if on else None
 
 
 def bonds_answer(model: PartModel) -> dict:
@@ -2210,7 +2242,7 @@ class SurfacesNotMeshed(PartSolveRefused):
 
 
 def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_extra: float = 0.0,
-              places: list[tuple[list[int], float, float]] | None = None) -> bool:
+              places: list[tuple[list[int], float, float]] | None = None, least_mm: float = math.inf) -> bool:
     """Quadrilaterals of about `size_mm`, the first of `MESHINGS` that makes them well: frontal-Delaunay for quadrilaterals with
     full-quad Blossom recombination, then with plain Blossom; then frontal-Delaunay with Blossom, which meshes a closed surface such as
     a tube's that the first two cannot (the first refuses one, the second leaves a few elements wrapped round it); last, the wing's way
@@ -2221,7 +2253,8 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     that size, the elements beside them growing by `RING_GROWTH` of their distance to `size_mm` (ADR-0169 amendment 5), the first of them
     in layers along the hole (`RING_LAYERS`, amendment 6); where no way meshes the layers well, the rings are meshed freely. Answers
     whether the rings were laid in layers. `places` are the curves a setup makes finer, each with its size and length (ADR-0188), each
-    held to its size by a field of its own (`_ring_fields`) and counted as `refined_count` counts it."""
+    held to its size by a field of its own (`_ring_fields`) and counted as `refined_count` counts it. `least_mm`, the shortest elements a
+    surface laid as a grid takes on its own curves, where they are shorter than all of these."""
     option, mesh = gmsh.option, gmsh.model.mesh
     option.setNumber("Mesh.MeshSizeFromPoints", 0)
     option.setNumber("Mesh.MeshSizeFromCurvature", 0)
@@ -2229,7 +2262,7 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     area = sum(float(gmsh.model.occ.getMass(2, tag)) for _, tag in gmsh.model.getEntities(2))
     rings, places = rings or {}, places or []
     expected = refined_count(area, size_mm, places) + ring_extra
-    finest = min([size_mm, *rings.values(), *(s for _, s, _ in places)])
+    finest = min([size_mm, least_mm, *rings.values(), *(s for _, s, _ in places)])
     extend = option.getNumber("Mesh.MeshSizeExtendFromBoundary")
     try:
         for layered, (algorithm, recombination, subdivision) in [(layered, way) for layered in ((True, False) if rings else (False,))

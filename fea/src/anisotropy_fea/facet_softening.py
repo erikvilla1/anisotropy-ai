@@ -92,6 +92,9 @@ from .mesh import KernelError
 
 TOOTH = (0.8, 0.8, 0.3, 0.3)  # each tooth of a mode's saw-tooth leaves it this share of its stiffness (fibre, fibre, matrix, matrix)
 TOGETHER = (0.002, 0.002, 0.03, 0.03)  # a mode's teeth reached within this share above the lowest factor are taken in the same step
+SPLIT_TOOTH, SPLIT_TOGETHER = 0.6, 0.01  # the matrix modes' where the elements lie in rows along the fibres (`splits`): rows side by side reach
+# their strength within a per cent or two of each other beside a hole, and the split is to run in the one it runs in at the least load. With the
+# coarse teeth the row that is taken first loses 70 % of its stiffness at once and the split runs on there, whichever it is
 COLLAPSE = 10.0  # the part has given way once it is this many times softer under its loads than at the start
 GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once its load falls below this share of its largest
 BESIDE = 1.05  # a fibre mode begins at this many times its strength where the same ply's has begun on the same fibres near it (`on_its_fibres`)
@@ -124,6 +127,18 @@ class Energies:
     matrix_mode_one: float
     matrix_mode_two: float
     by_mode: bool = False
+
+
+@dataclass(frozen=True)
+class Splits:
+    """A part whose elements lie in rows along its plies' fibres, for the splits that run between them (ADR-0205 amendment 13): its matrix
+    softens in finer teeth (`SPLIT_TOOTH`), and a split sheared along the rows takes the plies' energy per unit of split. A ply across the rows is
+    sheared in the split's own band, not in cracks of its own an element's length apart, so what it takes there is not to hang on how long
+    the elements are. `along` (ne, 3), each element's rows' unit direction, nothing where it lies in none; `harder` (ne,), how many times
+    its strength a matrix mode begins at: over one beside a tip in the rows a split needs more load to run in than in the tip's own."""
+
+    along: np.ndarray
+    harder: np.ndarray
 
 
 @dataclass
@@ -182,6 +197,15 @@ def band_widths(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray)
                 extents = np.abs(diagonals[members] @ np.asarray(along)).sum(axis=1)
                 out[members, k, modes] = (2 * area[members] / extents)[:, None]
     return out
+
+
+def longer_than_high(shell: FacetShell, along: np.ndarray, length: np.ndarray) -> np.ndarray:
+    """Each element's ply's length across its matrix crack over the element's height across its row (ne, plies): what a split's shear energy
+    in that ply is multiplied by, so that it is taken per unit of split (`Splits`); 1 for a ply along the rows, and where there are none."""
+    xyz = shell.nodes[shell.elements]
+    ahead = sum(np.abs(((xyz[:, a] - xyz[:, b]) * along).sum(axis=1)) for a, b in ((2, 0), (3, 1)))  # the diagonals' reach, as `band_widths`
+    high = 2 * characteristic_lengths(shell) ** 2 / np.where(ahead > 0, ahead, 1.0)
+    return np.where((ahead > 0)[:, None], length[:, :, 2] / high[:, None], 1.0)
 
 
 def on_its_fibres(shell: FacetShell, centre: np.ndarray, e: int, fibres: np.ndarray, across: np.ndarray, width: float, near: float,
@@ -481,13 +505,13 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
                       forces: np.ndarray | None = None, pressure: np.ndarray | None = None, ties: Sequence[Tie] = (),
                       glued: Sequence[Glued] = (), stage: Callable[[str], None] | None = None,
                       axes: Mapping[int, np.ndarray] | None = None, fell: float = FELL,
-                      across: Sequence[Sequence[float | None]] | None = None) -> Softening:
+                      across: Sequence[Sequence[float | None]] | None = None, splits: Splits | None = None) -> Softening:
     """The loads (and the held values, a moving support's moves) raised until the part can carry no more, its plies softening by
     their fracture energies in teeth, one step at a time (see the module). `plies[s]` are section s's engine plies, bottom first,
     each with its lamina's strengths; `energies[s][k]` is ply k's material's; `axes`, the nodes held in their own
     (`facet_shell.solve_facet`); `fell`, under moves alone, the share of its largest force the curve is followed down to once fibres
     break and the cracks run at a held move; `across[s][k]`, ply k's transverse shear strength where its material states one
-    (`facet_damage.hashin_ratios`)."""
+    (`facet_damage.hashin_ratios`); `splits`, where the elements lie in rows along the plies' fibres (`Splits`)."""
     base = np.asarray(shell.section_of, dtype=int)
     ne, count = shell.element_count, max(len(stack) for stack in plies)
     for s, stack in enumerate(plies):
@@ -496,11 +520,11 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     area = characteristic_lengths(shell) ** 2
     length = band_widths(shell, plies, base)
     loads_moves = forces is None and pressure is None and any(value != 0.0 for value in held.values())
-    each = [teeth(t) for t in TOOTH]
+    each = [teeth(t) for t in (*TOOTH[:2], *((SPLIT_TOOTH,) * 2 if splits else TOOTH[2:]))]
     table = np.array([np.pad(d, (0, max(map(len, each)) - len(d)), mode="edge") for d in each])  # (4, teeth) each mode's damages
     mode = np.broadcast_to(np.arange(4), (ne, count, 4))
     last = np.broadcast_to(np.array([len(d) - 1 for d in each]), (ne, count, 4))  # each mode's last tooth
-    together = np.broadcast_to(np.array(TOGETHER, dtype=float), (ne, count, 4))
+    together = np.broadcast_to(np.array((*TOGETHER[:2], *((SPLIT_TOGETHER,) * 2 if splits else TOGETHER[2:])), dtype=float), (ne, count, 4))
 
     def d_of(at: np.ndarray, which: np.ndarray = mode) -> np.ndarray:
         return table[which, at]
@@ -515,6 +539,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     shut = np.zeros((ne, count, 4), dtype=bool)  # modes reached with no opening of their own, failed at once (`OPENS`)
     longest = np.full((ne, count, 4), np.inf)
     energy = np.zeros((ne, count, 4))
+    split_share = np.ones((ne, count)) if splits is None else longer_than_high(shell, splits.along, length)
     mixed = np.ones((ne, count), dtype=bool)  # matrix tension's energy is the share of mode I and mode II its normal and shear work take
     thickness = np.zeros((ne, count))
     angle = np.zeros((ne, count))  # each ply's fibres from its element's x axis, rad
@@ -623,6 +648,8 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         # a tooth stands above the straight line it follows, so what lies beside a break on the same fibres reads more stress than the
         # break passes: it begins only a little over its strength, or row after row would spend their energy on one crack
         trigger[:, :, :2] = np.where((tooth[:, :, :2] == 0) & beside, BESIDE * trigger[:, :, :2], trigger[:, :, :2])
+        if splits is not None:
+            trigger[:, :, 2:] = np.where(tooth[:, :, 2:] == 0, splits.harder[:, None, None] * trigger[:, :, 2:], trigger[:, :, 2:])
         factor = float(trigger.min())
         if not np.isfinite(factor):
             out.stopped = "every ply failed"
@@ -687,6 +714,10 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         if new.any():
             g = energy.copy()
             g[:, :, 2] = np.where(mixed, (1 - shear_at[:, :, 2]) * energy[:, :, 2] + shear_at[:, :, 2] * energy[:, :, 3], energy[:, :, 2])
+            if splits is not None:  # the shear's share of the work, taken per unit of split
+                sheared = np.where(mixed, shear_at[:, :, 2] * energy[:, :, 3], shear_at[:, :, 2] * energy[:, :, 2])
+                g[:, :, 2] += (split_share - 1) * sheared
+                g[:, :, 3] += (split_share - 1) * shear_at[:, :, 3] * energy[:, :, 3]
             d0 = delta_at[new] * trigger[new]
             s0 = sigma_at[new] * trigger[new]
             wanted = 2 * g[new] / np.maximum(s0 * d0, 1e-300)

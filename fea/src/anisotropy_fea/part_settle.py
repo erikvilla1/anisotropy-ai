@@ -346,7 +346,9 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
             return None
         return entry(size, solved[size], time.perf_counter() - started) if pulled(solved[size]) else None
 
-    for step in range(COARSER, 0, -1):  # the coarser meshes, the coarsest first: each a fraction of the answer's cost
+    # a wall laid along its fibres in rows lower than the size asked takes the same rows at a coarser one: the same mesh, which tells nothing
+    alike = any(rows.length < size0 * (1 - 1e-9) for rows in (getattr(first.model, "along", None) or {}).values())
+    for step in range(0 if alike else COARSER, 0, -1):  # the coarser meshes, the coarsest first: each a fraction of the answer's cost
         made = tried(size0 * RATIO**step)
         if made is not None:
             series.append(made)
@@ -357,7 +359,7 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
     most_finer = PULL_FINER + bool(series[-1]["needed_mm"] and not first.answer["progressive"].get("break_starts_at_one_place"))
     # none is tried past a mesh over whose rows the break spread, which a finer one does the more, nor where even the finest that would
     # be tried is longer than the plies can soften in (ADR-0205 amendment 6)
-    while sum(e["softens"] for e in series) < 3 and finer < most_finer and not series[-1]["spread"]:
+    while not alike and sum(e["softens"] for e in series) < 3 and finer < most_finer and not series[-1]["spread"]:
         if series[-1]["needed_mm"] and size / RATIO ** (most_finer - finer) > series[-1]["needed_mm"]:
             break
         size = size / RATIO
