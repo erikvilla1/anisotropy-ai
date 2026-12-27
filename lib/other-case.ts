@@ -2,9 +2,9 @@
  * the failure load if the width is 15 mm?"). The result on the page answers nothing asked of it, so the chat says which case the result
  * is for and how to solve the one asked about, in fixed words (ADR-0099 amendment 18). A value stated back as the result has it is no
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
-import { unitOf } from "./asked-level";
+import { unitOf, withoutFactors } from "./asked-level";
 import { LENGTH_MM, listed, namedCase, same, type OtherCase } from "./named-case";
-import { asksFailure } from "./result-failure";
+import { asksAtLevel, asksFailure } from "./result-failure";
 import { asksWhy } from "./result-why";
 import { asksWorking } from "./result-working";
 import type { Fields } from "./studio-api";
@@ -58,7 +58,9 @@ const SIZED = /^\s*\S*(?:width|length|thickness|span|size|diameter)/i;
 
 /** The case a question names that is not the one solved, or null where it names none. */
 export function otherCase(text: string, form: StudioForm, solved: SolvedCase | null = null): OtherCase | null {
-  const unit = unitLabels(unitsOf(form)).length, own = LENGTH_MM[unit] ?? 1, fails = asksFailure(text);
+  const unit = unitLabels(unitsOf(form)).length, own = LENGTH_MM[unit] ?? 1;
+  // "the largest stress with a safety factor of 3" asks of a stress: the factor's own name makes it no question of failure
+  const fails = asksFailure(text) && (asksFailure(withoutFactors(text)) || asksAtLevel(text));
   const nameOf = (id: string) => libraryOptions.find((m) => m.id === id)?.name ?? id;
   const now = solved?.angles.length ? solved.angles : expanded(form);
   return namedCase(text, {

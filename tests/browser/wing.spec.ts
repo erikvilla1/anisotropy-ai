@@ -675,7 +675,7 @@ test("words carried from the CAD page are asked once the wing's answer is in, so
   const chat = page.getByTestId("wing-chat");
   await expect(chat.locator(".chat-user")).toHaveText(["in IM7/8552, check its margins"]);
   // before, they were answered while the answer was on its way: "The wing is being worked. Ask again once its answer is shown."
-  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run");
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run, at a factor of 1.5");
   await expect(chat).not.toContainText("The wing is being worked");
   expect(sent.length).toBeGreaterThan(0);
   expect(await page.evaluate(() => sessionStorage.getItem("composite-scope-handoff"))).toBeNull(); // read once
