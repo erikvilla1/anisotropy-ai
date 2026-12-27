@@ -675,7 +675,7 @@ test("words carried from the CAD page are asked once the wing's answer is in, so
   const chat = page.getByTestId("wing-chat");
   await expect(chat.locator(".chat-user")).toHaveText(["in IM7/8552, check its margins"]);
   // before, they were answered while the answer was on its way: "The wing is being worked. Ask again once its answer is shown."
-  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run");
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run, at a factor of 1.5");
   await expect(chat).not.toContainText("The wing is being worked");
   expect(sent.length).toBeGreaterThan(0);
   expect(await page.evaluate(() => sessionStorage.getItem("composite-scope-handoff"))).toBeNull(); // read once
@@ -764,4 +764,24 @@ test("the wing workspace names no tool, no machinery and no record, with every p
     return [document.title, main.textContent ?? "", ...attributes, ...hrefs].join("\n");
   });
   expect(bannedIn(words)).toEqual([]);
+});
+
+test("where the newest steps cannot be worked, an answer is said of the wing it was worked from (ADR-0128 amendment 5)", async ({ page }) => {
+  await playWings(page, (body) => ((body.wing?.envelope as Record<string, unknown> | undefined)?.gross_weight === 27000
+    ? { status: 422, body: { detail: "The wing is too heavy to be worked." } } : { status: 200, body: ANSWER }));
+  await page.goto("/workspace/wing");
+  const chat = page.getByTestId("wing-chat"), box = page.getByLabel("Message the wing assistant"), answers = chat.getByTestId("wing-chat-answer");
+  const ask = async (message: string) => { const n = await answers.count(); await box.fill(message); await box.press("Enter"); await expect(answers).toHaveCount(n + 1); return answers.last(); };
+  await expect(page.getByLabel("Gross weight")).toHaveCount(1);
+  await page.waitForLoadState("networkidle");
+  await expect(await ask("What is the lowest margin?")).not.toContainText("The steps have changed since");
+  await page.getByTestId("wing-rail").locator("details").evaluateAll((all) => all.forEach((el) => { (el as HTMLDetailsElement).open = true; }));
+  const weight = page.getByLabel("Gross weight");
+  await weight.fill("27000");
+  await weight.blur();
+  await expect(page.getByText("The wing is too heavy to be worked.").first()).toBeVisible();
+  const said = await ask("What is the lowest margin?");
+  await expect(said).toContainText("The steps have changed since");
+  await expect(said).not.toContainText("27000");
+  await expect(said).not.toContainText("27,000");
 });

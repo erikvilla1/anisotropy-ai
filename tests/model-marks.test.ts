@@ -28,7 +28,7 @@ test("the founder's question of the spar is the web ply's stress nearest its str
   const c = WING.report.cases.find((x) => x.number === 6)!.checks["spar plies"];
   assert.equal(said.kind, "result");
   // the governing ply's stresses at limit load, as the engine keeps them: τ12 −42.58, σ1 −76.22, σ2 16.02 MPa in the front web's 45° ply
-  assert.deepEqual(said.data, { topic: "stress", check: "spar plies", mode: "in-plane shear", value: Math.abs(c.ply_stress![2]), margin: c.margin_ultimate });
+  assert.deepEqual(said.data, { topic: "stress", check: "spar plies", mode: "in-plane shear", value: Math.abs(c.ply_stress![2]), margin: c.margin_ultimate, judged_at: 1.5 });
   assert.equal(said.heading, `${shown(Math.abs(c.ply_stress![2]))} MPa in-plane shear, front spar at the root`);
   assert.equal(said.heading, "42.58 MPa in-plane shear, front spar at the root");
   const lines = said.lines.join(" ");
@@ -115,7 +115,8 @@ test("a part picked on the wing is the chat's subject: its own words, and a stre
   const said = wingSubjectAnswer(subject);
   assert.equal(said.kind, "part");
   assert.equal(said.heading, "Rear spar web");
-  assert.deepEqual(said.lines, words.lines);
+  assert.deepEqual(said.lines, [...words.lines, "Every margin here is at ultimate load."]);
+  assert.equal(wingSubjectAnswer(subject, WING.wing).lines.at(-1), "Every margin here is at the factor of safety of 1.5 this wing was worked at: 1.5 × limit load.");
   assert.deepEqual(said.mark, subject.mark);
   const asked = withSubject(readWingAsk("what is the highest stress?"), subject);
   assert.equal(asked.route === "wing-result" && asked.part, "spar");
@@ -128,7 +129,7 @@ test("a part picked on the wing is the chat's subject: its own words, and a stre
 
 test("the founder's patch analysis is answered, not read as a change; commands and reports stay what they were", () => {
   for (const message of ["Give me the patch analysis", "give me the patch analysis", "patch analysis", "summarize the repair", "what are the results", "how does the repair look?", "give me an overview"]) {
-    assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "analysis" }, message);
+    assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "analysis", text: message }, message);
   }
   assert.deepEqual(readRepairAsk("run a progressive failure analysis"), { route: "repair-command", command: "bond" });
   assert.deepEqual(readRepairAsk("run a Hashin damage analysis"), { route: "repair-command", command: "plies" });
