@@ -13,11 +13,13 @@ axes, with the stress it would carry undamaged (the effective stress):
 - Onset is Hashin's (`facet_damage.hashin_ratios`). For each mode an equivalent displacement and stress, with L the element's
   characteristic length, the square root of its area (gamma12 the engineering shear strain):
 
-      fibre tension       delta = L <e1>                      sigma = <s1>
-      fibre compression   delta = L <-e1>                     sigma = <-s1>
+      fibre tension       delta = L <s1> / E1                 sigma = <s1>
+      fibre compression   delta = L <-s1> / E1                sigma = <-s1>
       matrix tension      delta = L sqrt(<e2>^2 + g12^2)      sigma = L (<s2><e2> + t12 g12) / delta
       matrix compression  delta = L sqrt(<-e2>^2 + g12^2)     sigma = L (<-s2><-e2> + t12 g12) / delta
 
+  A fibre mode's delta is the strain along the fibres with the sideways stress's share, -nu12 s2 / E1, taken off (e1 + nu12 s2 / E1
+  = s1 / E1, s1 the effective stress): with L <e1> a ply also pulled sideways would soften from F - nu12 s2 and not from its strength.
   At onset, delta0 = delta / sqrt(F) and sigma0 = sigma / sqrt(F), F the mode's index, and the displacement it fails at is
   deltaf = 2 G / sigma0, G the mode's fracture energy. In a matrix mode G is the share of the mode I and mode II energies the
   normal and shear work take at onset.
@@ -306,16 +308,19 @@ def effective_stress(strain: np.ndarray, lamina: Lamina, d: np.ndarray) -> np.nd
                      (lamina.E2 * e2 + nu12 * lamina.E2 * e1) / under, lamina.G12 * g], axis=1)
 
 
-def equivalent(strain: np.ndarray, stress: np.ndarray, length: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Each mode's equivalent displacement and stress (n, 4), and the share of a matrix mode's work its shear does (n, 4)."""
+def equivalent(strain: np.ndarray, stress: np.ndarray, length: np.ndarray, along: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each mode's equivalent displacement and stress (n, 4), and the share of a matrix mode's work its shear does (n, 4). `along` is
+    the ply's undamaged modulus along its fibres (E1). A fibre mode's displacement is its length times the effective stress over E1:
+    the strain along the fibres with the sideways stress's share, -nu12 s2 / E1, taken off. A ply pulled sideways too then reaches its
+    strength at the same displacement and softens from its strength itself, not from its strength less nu12 s2."""
     e1, e2, g = strain[:, 0], strain[:, 1], strain[:, 2]
     s1, s2, t = stress[:, 0], stress[:, 1], stress[:, 2]
     pos = lambda x: np.maximum(x, 0.0)  # noqa: E731
     delta = np.zeros((len(strain), 4))
     sigma = np.zeros_like(delta)
     shear = np.zeros_like(delta)
-    delta[:, 0], sigma[:, 0] = length[:, 0] * pos(e1), pos(s1)
-    delta[:, 1], sigma[:, 1] = length[:, 1] * pos(-e1), pos(-s1)
+    delta[:, 0], sigma[:, 0] = length[:, 0] * pos(s1) / along, pos(s1)
+    delta[:, 1], sigma[:, 1] = length[:, 1] * pos(-s1) / along, pos(-s1)
     for m, sign in ((2, 1.0), (3, -1.0)):
         normal_work = pos(sign * s2) * pos(sign * e2)
         shear_work = np.abs(t * g)
@@ -503,7 +508,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             for k, ply in enumerate(stack):
                 eps = strains[members, k]
                 sig = effective_stress(eps, ply.material, damage[members, k])
-                delta, sigma, shear = equivalent(eps, sig, length[members, k])
+                delta, sigma, shear = equivalent(eps, sig, length[members, k], ply.material.E1)
                 sigma_at[members, k], delta_at[members, k], shear_at[members, k] = sigma, delta, shear
                 fresh = tooth[members, k] == 0
                 start_at = hashin_ratios(sig, ply.material.strengths, None if across is None else across[s][k])
