@@ -38,6 +38,7 @@ from anisotropy_engine.joint_compare import compare_joint
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
 from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, from_library, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_unstated, repair_views, solve_needs, sweep_repair
+from anisotropy_engine.safety_factor import factored, safety_factor
 from anisotropy_engine.response import midplane_response, prescribed_curvature_response
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
@@ -56,7 +57,7 @@ from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMid
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .kept_loads import SAYS as KEPT_LOAD_SAYS
-from .kept_loads import unwarned, with_the_warning
+from .kept_loads import unwarned, with_the_warning, with_todays_figure
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
@@ -93,7 +94,7 @@ from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartDamageOutput, PartDamageReceipt, PartDamageRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointCasesAnswer, JointCasesRequest, JointCheckAnswer, JointCheckRequest, JointCompareAnswer, JointCompareRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairScaleRequest, RepairSolveRequest,
-    RepairSweepAnswer, RepairSweepRequest,
+    RepairSafetyAnswer, RepairSafetyRequest, RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
@@ -2009,6 +2010,7 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
         except (KeyError, OSError, ValueError, PermissionError) as exc:
             print(f"{job.inputs.get('kind')} {job.id}: its result could not be read: {exc}", flush=True)
             message, result = unread, None
+        result = with_todays_figure(result)
         if unwarned(result):  # kept from before its breaking load said that it may read high (ADR-0205 amendment 10)
             result, message = with_the_warning(result), "; ".join(said for said in (message, KEPT_LOAD_SAYS) if said)
         standing = result.get("standing") if isinstance(result, dict) else None
@@ -6487,6 +6489,17 @@ def _plies_report(jobs: CouponJobs, job: Job) -> dict | None:
 
 # Why a run cannot be the last of a study of the runs it names (ADR-0141 amendment 7), in the page's words.
 SETTLES_NOT_RUNS = "Settling the load takes the run on this mesh and the run one step finer, both done, of the same repair as it stands."
+# A run says `whole_slice` since ADR-0141 amendment 16. One made before that, whose fibres had begun to break, may read high, and no estimate joins it to a corrected one
+SETTLES_BEFORE_WHOLE = ("A run on a coarser mesh was made before a break across the fibres was corrected, and its load may be too high, so the load is not settled "
+                        "from it. Carry the repair again on its own mesh and one step finer, then settle it.")
+
+
+def _broke_as_half(report: dict) -> bool:
+    """Whether a stored ply run's load may read high: made before the whole slice was carried, with a break across the fibres or a woven ply's weft begun."""
+    load, broken = report.get("load") or {}, (report.get("unsettled") or {}).get("break_set")
+    rows = (report.get("at_held") or {}).get("plies") or []
+    return "whole_slice" not in load and bool(load.get("middle_break") or load.get("patch_break") or broken or load.get("whole") or any(
+        str(row.get("crack")).startswith(("fibre_", "weft_")) for row in rows))
 
 
 def _settles(request: Request, jobs: CouponJobs, problem: RepairPliesRequest, data: dict) -> list[dict] | None:
@@ -6504,6 +6517,8 @@ def _settles(request: Request, jobs: CouponJobs, problem: RepairPliesRequest, da
         report = _plies_report(jobs, job) if state == "done" else None
         if report is None or int(inputs.get("finer") or 0) != finer or inputs.get("description") != data:
             raise HTTPException(status_code=422, detail=SETTLES_NOT_RUNS)
+        if _broke_as_half(report):
+            raise HTTPException(status_code=422, detail=SETTLES_BEFORE_WHOLE)
         earlier.append({key: report.get(key) for key in ("units", "model", "load", "ended")})
     return earlier
 
@@ -6580,6 +6595,7 @@ def repair_plies_run(job_id: uuid.UUID, request: Request) -> RepairPliesOutput:
 REPAIR_CHANGES = "/v1/repairs/changes"
 REPAIR_SUGGESTION = "/v1/repairs/suggestion"
 REPAIR_SWEEPS = "/v1/repairs/sweeps"
+REPAIR_SAFETY = "/v1/repairs/safety"
 PICK_NOT_CHECKED = "The pick's slice could not be solved right now, so the pick is not checked by a solved slice."
 
 
@@ -6681,6 +6697,27 @@ def search_wing_endpoint(problem: WingRequest, actor: Actor, request: Request, r
     return _searched("wing", found, run_id)
 
 
+@app.post(REPAIR_SAFETY, response_model=RepairSafetyAnswer)
+def repair_safety_endpoint(problem: RepairSafetyRequest, actor: Actor, request: Request, response: Response) -> RepairSafetyAnswer:
+    """What a factor of safety allows of the loads a repair reaches (ADR-0136 amendment 14): the engine's `safety_factor` divides each by the
+    factor and, beside a load stated, says whether the factor is kept there and with what margin. The loads are results the page already
+    holds, sent by name and given back by name; nothing is solved. A factor below 1 or above 20 is refused in the engine's words. Recorded
+    with its actor, as every answer the page shows is."""
+    try:
+        factor = safety_factor(problem.factor)
+        loads = {name: factored(load, problem.stated, factor) for name, load in problem.loads.items()}
+        if not _finite(loads):
+            raise ValueError("These loads do not give a finite answer.")
+    except ValueError as exc:
+        run_id = _record(request, actor, problem, error=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc), headers=_run_header(run_id)) from exc
+    run_id = _record(request, actor, problem, response={"factor": factor, "stated": problem.stated, "loads": loads})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return RepairSafetyAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), factor=factor,
+                              stated=problem.stated, loads=loads)
+
+
 @app.post(REPAIR_SWEEPS, response_model=RepairSweepAnswer)
 def sweep_repair_endpoint(problem: RepairSweepRequest, actor: Actor, request: Request, response: Response) -> RepairSweepAnswer:
     """One quantity of a repair swept (ADR-0136): the engine works the repair by hand at every value, in milliseconds, and with a load
@@ -6701,7 +6738,7 @@ def sweep_repair_endpoint(problem: RepairSweepRequest, actor: Actor, request: Re
             ended, report = _slice_solved(found["picked"], problem.cut_faces, REPAIR_SOLVE_TIMEOUT_S)
             if ended == "solved":
                 try:
-                    check = pick_check(found["target"], report) | {"headline": report["headline"]}
+                    check = pick_check(found["target"], report, found["sweep"].get("factor")) | {"headline": report["headline"]}
                 except (KeyError, TypeError, ValueError):  # a report without what the check reads: the pick stays unchecked
                     check = {"state": "failed", "holds": None, "words": [PICK_NOT_CHECKED]}
             elif ended == "refused":
@@ -7165,7 +7202,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
     """A repair plan's steps carried in order on the description, each set in place as it ends: the description they leave and each
     run's answer. A step that cannot be carried stops the plan at it with the reason in the engine's or the tool's words."""
     runs: list[PlanRun] = []
-    found, target = None, None
+    found, target, factor = None, None, None
     for step in steps:
         tool, n = step["tool"], step["n"]
         if step["state"] != "planned" or tool not in (*planner_kinds.REPAIR_CHANGES, "sweep", "use_pick", "solve", "bond"):
@@ -7181,7 +7218,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
                 if found is None or found["pick"] is None:
                     planner.stop_at(steps, n, " ".join(found["answer"]) if found else "The plan's sweep did not run, so there is no pick to use.")
                     break
-                repair, target = found["picked"], found["target"]
+                repair, target, factor = found["picked"], found["target"], found["sweep"].get("factor")
             else:
                 missing = planner_kinds.tool_needs(tool, repair)
                 if missing:
@@ -7200,7 +7237,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
                 answer: dict[str, Any] = {"headline": headline, "report": report}
                 if tool == "solve" and target is not None:
                     try:
-                        answer["check"] = pick_check(target, report) | {"headline": headline}
+                        answer["check"] = pick_check(target, report, factor) | {"headline": headline}
                     except (KeyError, TypeError, ValueError):  # a report without what the check reads: the pick stays unchecked
                         answer["check"] = {"state": "failed", "holds": None, "words": [PICK_NOT_CHECKED]}
                 runs.append(PlanRun(n=n, tool=tool, answer=answer))

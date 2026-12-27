@@ -35,6 +35,7 @@ from .load_part import loads, worked_from_a_part
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
 from .planner import MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, settling, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, only_set_out, plan_with, quotes_of, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
+from .units_kept import unit_reason as kept_reason
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
 SPECIALIST = specialists.load("bolted")
@@ -243,7 +244,7 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
             continue
         converted, unit_reason = _unit(unit, sentence)
         converted = converted if unit_reason else _spelled(converted, kind)
-        missing = None if unit_reason else _no_unit(value, converted, sentence)
+        missing = None if unit_reason else _no_unit(value, converted, sentence) or kept_reason(value, converted, sentence, takes=kind, strips=True)
         if unit_reason or missing:
             reasons.append(f"{path}: {unit_reason or missing}")
             continue

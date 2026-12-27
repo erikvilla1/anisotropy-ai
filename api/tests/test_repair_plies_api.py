@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from anisotropy_api import coupon_jobs
 from anisotropy_api.coupon_jobs import REPAIR_PLIES_OPTIONS, CouponJobs
-from anisotropy_api.main import ENQUEUE_HEADER, PLIES_STOPPED, app, job_recorder
+from anisotropy_api.main import ENQUEUE_HEADER, PLIES_STOPPED, _broke_as_half, app, job_recorder
 from anisotropy_api.records import fetch_job, fetch_run
 from anisotropy_api.storage import job_output_key
 
@@ -265,3 +265,22 @@ def test_through_the_queue_the_per_job_timeout_stops_the_run(queue):
         time.sleep(0.02)
     status = client.get(f"{RUNS}/{job_id}").json()
     assert status["state"] == "stopped" and status["message"] == PLIES_STOPPED and store.objects == {}
+
+
+def test_a_load_is_not_settled_from_a_run_made_before_a_break_was_carried_whole() -> None:
+    """ADR-0141 amendment 16: a stored run says no `whole_slice`. Where its fibres or a woven ply's weft had begun to break, whatever it says of
+    the middle of the hole, its load may read high, and a corrected run is not joined to it; where none had begun, or since, it is."""
+    def report(crack: str, **load) -> dict:
+        return {"load": {"held": 1.0, "middle_break": False, **load}, "at_held": {"plies": [{"crack": crack}]}, "unsettled": {"break_set": False}}
+
+    assert all(_broke_as_half(report(crack)) for crack in ("fibre_tension", "fibre_compression", "weft_tension", "weft_compression"))
+    assert _broke_as_half(report("matrix", middle_break=True)) and _broke_as_half(report("matrix", whole={"held": 2.0}))
+    assert not _broke_as_half(report("matrix")) and not _broke_as_half(report("fibre_tension", whole_slice=True))
+
+
+def test_settling_with_a_stored_run_that_may_read_high_says_to_carry_it_again(here, monkeypatch) -> None:
+    settles = [ended(client.post(RUNS, json={"repair": example(), "finer": finer}).json()["job_id"])["job_id"] for finer in (0, 1)]
+    monkeypatch.setattr("anisotropy_api.main._broke_as_half", lambda report: True)
+    refused = client.post(RUNS, json={"repair": example(), "finer": 2, "settles": settles})
+    assert refused.status_code == 422
+    assert "may be too high" in refused.json()["detail"] and "Carry the repair again on its own mesh and one step finer" in refused.json()["detail"]

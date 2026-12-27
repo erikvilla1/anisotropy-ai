@@ -102,6 +102,10 @@ test("the supports and loads kept from a message are shown in the plate's words 
     { id: "load:1", label: "Pressure on Face", value: "0.01", unit: "MPa", quote: "0.01 MPa on the face", note: "positive presses down on the plate" },
     { id: "load:2", label: "Force on Edge-Left", value: "-200", unit: "N along z", quote: "200 N down on the left edge" },
   ]);
+  // a load per length says how it became the total, in place of the unit it was written in (ADR-0101 amendment 20)
+  const working = "2 kN/cm on 300 mm = 60 kN in total, kept as it is if the plate's size changes later";
+  assert.equal(plateLines({ supports: [], loads: [{ region: "Edge-Right", kind: "force", dof: 1, value: "60000", unit: "N", written_value: "2", written_unit: "kN/cm", sense: "tension", quote: "2 kN/cm", working }] })[0].note,
+    `${working}; tension: pulling outward from the edge`);
   const before = withSupport(emptyPlate(), "Edge-Right");
   const all = plateWith(before, answer, new Set(["support:0", "load:0", "load:1", "load:2"]));
   assert.deepEqual(all.supports, [{ region: "Edge-Right", dofs: [1, 2, 3], value: "" }, { region: "Edge-Bottom", dofs: [1, 2, 3], value: "" }]);

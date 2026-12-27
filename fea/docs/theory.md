@@ -883,7 +883,7 @@ for each of the four cracks of each material, with $`E`$ the modulus and $`X`$ t
 \frac{3\,|d_2|}{(r^{p} - 1)\,|a_3|}
 ```
 
-and never less than the gap between the load held and the load not held, which is as finely as the run finds a load. Where the steps grow, or turn back on three meshes, the meshes do not say how far it may move. On a constructed sharp centre cut in one 0° ply (loads over fracture mechanics 1.247, 1.110 and 1.053 with the elements halved each time, closing at about 0.985) the index is 11.6 % where 6.9 % is left; on the same cut made as a broken column it is 0.6 % where 0.3 % is left. The estimate is computed by `study_estimate` and `estimate_words`, on the hole study's own index.
+and never less than the gap between the load held and the load not held, which is as finely as the run finds a load. Where the steps grow, or turn back on three meshes, the meshes do not say how far it may move. A mesh whose run was stopped before it had found its load is left out of the steps, and then none are judged: the load it had reached is not that mesh's load (ADR-0141 amendment 16). On a constructed sharp centre cut in one 0° ply (loads over fracture mechanics 1.247, 1.110 and 1.053 with the elements halved each time, closing at about 0.985) the index is 11.6 % where 6.9 % is left; on the same cut made as a broken column it is 0.6 % where 0.3 % is left. The estimate is computed by `study_estimate` and `estimate_words`, on the hole study's own index.
 
 <!-- code: study_estimate, estimate_words -->
 
@@ -912,6 +912,8 @@ The slice, the bond, the holds and the strain across the width are Section 12.2'
 ```
 
 and every element and every pair then takes the damage of the strains found, never less than it had. Where the damage stops growing, the state is one the slice can rest in under that load, which is what carrying a load means; where the movement runs away, the slice cannot hold it. The load is raised from the first softening of anything, bond or ply, by 15 % while the slice holds it and the whole panel can (below), and then halved in until the load held and the load not held are within half a percent of each other. The holding of one load and the raising of it are computed by `Holder.hold` and `largest_load`.
+
+From one turn to the next few elements change. An element's stiffness, its share of its station's sums (below) and its terms of $`\mathbf{K}`$ are kept, and worked again only where the damage and the crack's way they are found from differ from the last turn's (ADR-0141 amendment 16). Each is the element's own, so what is kept is what would be worked out, to the last bit; $`\mathbf{K}`$ is summed whole and factored anew at every turn.
 
 <!-- code: Holder.hold, largest_load -->
 
@@ -956,9 +958,9 @@ Four things keep the loads from being settled values, and the run counts them at
 
 <!-- code: unsettled, unsettled_words -->
 
-The slice is half of the repair, cut at its middle. A break on that cut is one with its mirror image, and each half charges it the whole fracture energy, so where the repair breaks over the middle of the hole its load reads high. Where a break has begun in the elements on the cut, at the largest load held or the smallest not held, the run says beside the load that it may be too high (ADR-0141 amendment 15). They are computed by `breaks_middle` and `middle_break_words`.
+The slice is half of the repair, cut at its middle, where it is held along the load as a plane of symmetry. That is exact until a break across the fibres, or across a woven ply's weft, begins. A break on the cut is one with its mirror image, and the half would charge it the whole fracture energy on each side. A break away from the cut, as at the hole's edge, has a twin on the other side, and the half would break both at once, which holds more than one break alone: two springs in a row that soften alike share the movement, and where one is weaker it softens and the other lets go. So from the last load held before the first such break, wherever it begins, the run goes on in the whole slice, the half with its mirror image joined on at the cut, beginning with the half's damage on both sides (ADR-0141 amendment 16). There a break on the cut runs in one column of elements on one side of it and spends its energy once. The image's strengths, of fibres, matrix, shear and weft, are 0.1 % lower than the half's, since no real repair has two sides exactly alike: this settles which of two equal breaks runs. Its stiffnesses, its fracture energies and the bond are the half's. The state is told on the half's own elements, the more damaged of an element and its image. A run made before this says beside its load that it may be too high (amendment 15). They are computed by `whole_slice` and `middle_break_words`.
 
-<!-- code: breaks_middle, middle_break_words -->
+<!-- code: whole_slice, middle_break_words -->
 
 Where the first softening, or a first in the order, is a break (the fibres' or a woven ply's weft's), the run says where it is and that the load it begins at is not known from this model: a break begins where its most strained point reaches the strength (Section 13.2), and at a corner or the end of a cut that strain grows as the mesh is refined, so the load falls with the mesh without a limit. The load the slice carries is still given; a break's place in the order only says it had begun by the load held at which it was first seen. The words are `BREAK_BEGINS_WORDS`, and a break's entries in the order (`failure_order`) carry `known` false.
 
@@ -2257,13 +2259,23 @@ Units: mm, N and N mm in, N mm² out. Checked in `tests/test_part_beam.py` again
 
 <!-- also: open hole strength, point stress criterion, residual strength of a damaged panel, load a damaged part can still carry, step patch, scarf repair, repaired panel strength -->
 
-A part with a round place of damage on one flat wall is solved undamaged, damaged and repaired under the same loads (ADR-0237). The place is left out of the part's own mesh (Section 15) and filled with circles of elements that join it node for node on the place's rim: rows 0.4 mm long at each end of a step, where an adhesive's shear peaks, and beside a hole rows whose middles lie on the distance the fibres are read at. The place's mesh is computed by `lay`.
+A part with a round place of damage on one flat wall is solved undamaged, damaged and repaired under the same loads (ADR-0237). The place is left out of the part's own mesh (Section 15) and filled with circles of elements that join it node for node on the place's rim: rows that start short at each end of a step, and beside a hole rows whose middles lie on the distance the fibres are read at. The place's mesh is computed by `lay`.
 
 <!-- code: lay -->
 
 **The plies.** Damage through the wall leaves a hole. Damage some plies deep leaves the plies under it on their own middle, off the wall's drawn surface, so the load through them bends the wall there. The patch is a second layer of elements over the first, its plies those cut out of each step, on the plies left under it, glued through the adhesive as in Section 19.12 with $`k_t = G/t`$ and $`k_n = 2G(1+\nu)/t`$. A place meshed with no damage in it gives back the plain solve's displacements within 0.2 %. Each state's circles and their plies are computed by `rings_of`.
 
 <!-- code: rings_of -->
+
+**The first row at a step's end.** Where a step ends the load moves from one mid-surface to another, so the plies left under it and those laid over it bend, and the adhesive that holds them together straightens them again as a beam on an elastic foundation,
+
+```math
+\ell = \left(\frac{4 D}{k_n}\right)^{1/4},
+```
+
+$`D`$ the stack's bending stiffness, free to stretch, in its softest direction, and never more than its thickness. For a single ply it is about that. The first row is $`\ell/20`$ deep for the thinner of the two stacks, a twentieth of a stack's thickness where no adhesive holds it, and 0.4 mm at most, where the adhesive's shear is settled. A stress that falls as $`e^{-x/\ell}`$ is then read at the first element's middle within 2.5 % of its value at the end. Within a stack's thickness of a step's end plates cannot follow the stress through the plies, and a load read there is said to be an estimate: solids gave up to 1.9 times the plates' stress across a ply's fibres with up to two plies a step, and up to 3.3 times with four. Each answer is checked: the state is solved once more with those first rows half as long, and a load its linear solve moves by more than 3 % is said not to have settled. These are computed by `end_length`, `beside_step` and `settle_check`.
+
+<!-- code: end_length, beside_step, settle_check -->
 
 **The walls' own pull.** A thin wall pulled in its plane straightens as it deflects, and one pushed bends more, which a linear solve leaves out. Each state is solved with the geometric stiffness of its own in-plane forces (Section 19.10), of the deflection $`w`$ out of the wall's plane alone, as von Karman's plate has it:
 
@@ -2289,7 +2301,7 @@ A laminate whose load no fibres hold, as $`[\pm 45]`$ pulled along 0, carries it
 
 **A pressure** is worked while the undamaged wall leaves its plane by less than half its thickness at the load it carries. Past that a wall held at its edges carries by stretching, which none of these solves follow, and the part is refused.
 
-A published panel (DOT/FAA/TC-24/38, Section 2.2.2: 40 by 24 in, 19 plies, a 3.50 in hole, a stepped patch 12.00 in across), with the library's IM7/8552 for its material, which the report does not give: damaged, its fibres break at 5,580 microstrain, where the report puts notched structure at 4,000 to 6,000; repaired, the adhesive reaches its elastic limit at 4,980 and the fibres break at 11,420, and the panel broke at 7,777. All of it is checked in `fea/tests/test_damaged_part.py`.
+A published panel (DOT/FAA/TC-24/38, Section 2.2.2: 40 by 24 in, 19 plies, a 3.50 in hole, a stepped patch 12.00 in across), with the library's IM7/8552 for its material, which the report does not give: damaged, its fibres break at 5,580 microstrain, where the report puts notched structure at 4,000 to 6,000; repaired, the adhesive reaches its elastic limit at 4,900 and the fibres break at 11,070, and the panel broke at 7,777. All of it is checked in `fea/tests/test_damaged_part.py`.
 
 Not in it: damage at an edge, a support or a load, on a curved wall or in two places; plies that part round the damage; the load the bond lets go at; fatigue, moisture and temperature.
 

@@ -4,7 +4,6 @@ the low and the high load are taken from, what a run cut by its time or refused 
 from __future__ import annotations
 
 import copy
-import dataclasses
 import json
 import threading
 import time
@@ -333,13 +332,13 @@ def test_a_low_load_that_is_only_what_its_mesh_gives_is_said_to_be() -> None:
 def test_the_warning_over_the_middle_of_the_hole_gives_one_figure() -> None:
     """A run's own words and the range's are read in one answer: two worst cases in it would leave the lower one standing."""
     for said in (repair_plies.MIDDLE_BREAK_WORDS, repair_range.RANGE_MIDDLE_WORDS):
-        assert "may be too high, by about 11 % in the worst case found so far and possibly by more: " in said
+        assert "may be too high, by about 16 % in the worst case found so far and possibly by more: " in said
 
 
 @pytest.mark.parametrize(("stated", "low", "high"), [(True, False, False), (False, True, False), (False, False, True)])
 def test_a_range_warns_beside_its_loads_whichever_run_breaks_over_the_middle_of_the_hole(stated, low, high) -> None:
     """Any of the runs read high may hold less than the lowest one, so the warning is of both loads (ADR-0141 amendment 15)."""
-    warned = "The low and the high load may be too high, by about 11 %"
+    warned = "The low and the high load may be too high, by about 16 %"
     case = ranged()
     for loads in ((700.0, 1100.0), (990.0, 1010.0)):  # the value decides the load, then it does not
         runs = [beside("low", loads[0], middle_break=low), beside("high", loads[1], middle_break=high)]
@@ -350,12 +349,13 @@ def test_a_range_warns_beside_its_loads_whichever_run_breaks_over_the_middle_of_
 
 
 def test_the_run_in_one_line_warns_once_where_the_range_gives_the_load(answer) -> None:  # noqa: F811
-    broken = dataclasses.replace(answer, middle_break=True)
-    assert run_words(broken, "mm-MPa")["middle_break"] is True and run_words(dataclasses.replace(answer, middle_break=False), "mm-MPa")["middle_break"] is False
-    report = plies_report(broken, "mm-MPa")
+    """Of a stored range: a run of today never has the warning (ADR-0141 amendment 16)."""
+    assert run_words(answer, "mm-MPa")["middle_break"] is False
+    broken, report = {**run_words(answer, "mm-MPa"), "middle_break": True}, plies_report(answer, "mm-MPa")
+    report["load"]["middle_break"] = True
     held = report["load"]["held"]
     for low in (0.7 * held, 0.99 * held):  # the range's loads come first, then the stated load alone with the range after it
-        found = range_of(ranged(), run_words(broken, "mm-MPa"), [beside("low", low), beside("high", 1.01 * held)])
+        found = range_of(ranged(), broken, [beside("low", low), beside("high", 1.01 * held)])
         line = headline({**report, "range": found})
         assert line.count("The low and the high load may be too high") == 1
         assert line.count("This load may be too high") == (0 if low < 0.9 * held else 1)
