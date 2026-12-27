@@ -1005,13 +1005,27 @@ def _severity(report: dict) -> float:
 def _width_came(joint: Bolted, settled: dict) -> dict:
     """`settled` with what else the width, or the bolts across it, hangs on where nobody stated it: the distance to the sides, how it was worked, or a lone bolt's spacing."""
     told, length = joint.data.get("worked_from") or {}, joint.system["length"][0]
+    work = told.get("layout.width" if "width" in (joint.data.get("layout") or {}) else "applied.width")
+    worked = {} if work is None or joint.width is None else {"worked": _tidy(joint.width / length), "from": work}
     if joint.settled.width is not None or joint.settled.bolts is not None:
-        return settled | {"side": _tidy(joint.layout["side_distance"] / length)}
+        return settled | {"side": _tidy(joint.layout["side_distance"] / length)} | (worked if joint.settled.width is None else {})
     if settled or joint.width is None:
         return settled
-    if work := told.get("layout.width" if "width" in (joint.data.get("layout") or {}) else "applied.width"):
-        return {"worked": _tidy(joint.width / length), "from": work}
+    if worked:
+        return worked
     return {} if joint.width_each is None else {"each": _tidy(joint.width_each / length)}
+
+
+def _wide(joint: Bolted) -> dict:
+    """What every yes says it stands on (ADR-0236 amendment 14), whoever gave it and whatever became of the joint since: the width with the bolts in each row across it, or, where
+    the joint is worked on one spacing and not on a width of its own, that spacing with the bolts on it. No `width` and no `each`: the joint is worked on none."""
+    length, counts = joint.system["length"][0], [row.get("bolts") for row in joint.rows]
+    width = next((value for value in (joint.width, joint.width_kept, joint.width_taken) if value is not None), None)
+    if joint.open:
+        return {"bolts": list(joint.across)}
+    if width is None or joint.width_each is not None or None in counts:
+        return {"each": _tidy(joint.strip / length), "bolts": list(joint.across)}
+    return {"width": _tidy(width / length), "bolts": counts}
 
 
 def _strengths_used(joint: Bolted) -> list[dict]:
@@ -1128,6 +1142,7 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
         report["settled"] = {"taken": joint.width_taken / length} if joint.width_taken is not None else {"width": _tidy(joint.settled.width)} if joint.settled.width is not None else {"bolts": joint.settled.bolts}
     if came := _width_came(joint, report.get("settled", {})):
         report["settled"] = came
+    report["wide"] = _wide(joint)
     if used := _strengths_used(joint):
         report |= {"strengths": used, "change_said": joint.data.get("change_said") is True}
     evened = [check | {"load": check["load"] * (check["concentration"] if check["mode"] == "net_section" and joint.members[check["member"]].get("material") == "metal"

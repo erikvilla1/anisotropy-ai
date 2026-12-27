@@ -479,6 +479,12 @@
     "width": 100.0,
     "side": 20.0
    },
+   "wide": {
+    "width": 100.0,
+    "bolts": [
+     2
+    ]
+   },
    "width": 100.0,
    "drawing": {
     "inner_thickness": 2.0,

@@ -34,6 +34,8 @@ export type BoltedReport = {
   /** what nobody stated of the bolts across the width (amendment 14): `width` or `bolts` worked from the other three values, or `taken`, one spacing for each bolt, where nothing says how far the outer ones are from the sides */
   settled?: { width?: number; bolts?: number; taken?: number; /** the one it had before its bolts changed */ kept?: number; /** the distance to the sides `width` or `bolts` is worked from */ side?: number;
     /** a width the plan worked, and `from` what */ worked?: number; from?: string; /** a lone bolt's own spacing, taken as its width */ each?: number };
+  /** the width the answer stands on with the bolts in each row across it, whoever gave them, or `each`, one spacing with the bolts on it, where no width is used */
+  wide?: { width?: number; each?: number; bolts: number[] };
   /** every strength used, where one was worked (`from` says how) or the message speaks of a change of strength (`change_said`) */
   strengths?: BoltedStrength[]; change_said?: boolean;
   holes?: BoltedHoles;
@@ -71,7 +73,7 @@ export type BoltedDesign = { kind: "design"; refused?: string; chosen: BoltedDes
   taken: string[]; longest: number | null; width: number; row_more: number | null; layout: { words: string; value: number; limit: string }[] };
 /** What a plan's steps worked beside the answer. */
 export type BoltedSize = { kind: "size"; path: string; refused?: string; value: number; unit: string; sense: "least" | "most"; stated: number | null; /** the factor of safety on the load it is for */ factor?: number; first: string; load: number; load_unit: string;
-  /** where, past the size found, the joint fails again */ until?: number; one_line?: boolean; /** on a width nobody stated */ width_taken?: number; settled?: BoltedReport["settled"];
+  /** where, past the size found, the joint fails again */ until?: number; one_line?: boolean; /** on a width nobody stated */ width_taken?: number; settled?: BoltedReport["settled"]; wide?: BoltedReport["wide"];
   assumed_row: boolean; rows: { value: number; failure?: { load: number; words: string; margin?: number }; at_most?: boolean; refused?: string }[]; rules_missed: string[];
   over?: number; /** null: no whole number of bolts across `over` carries the load */ bolts?: number | null; not_checked?: string[]; asks?: string[]; assumptions?: string[];
   holes?: BoltedHoles; /** the bolt found, in the holes there are, where it goes in them */ in_old?: { hole: number; load: number; enough: boolean } };
@@ -146,7 +148,7 @@ function strengthsLeft(report: BoltedReport, uncounted: Uncounted = false): stri
   const all = report.unchecked ?? [], open = all.filter((u) => !u.kept), kept = all.filter((u) => u.kept), out: string[] = [];
   if (open.length) {
     const by = judged(report), carries = report.at?.what === "applied" && by !== null && by.kept, met = carries ? comesFirst(report, open, "needed", "at least") : [], lower = comesFirst(report, open, "below", "under");
-    if (carries && met.length && !uncounted) out.push(`It carries your load${by!.held} only if ${listed([...wideSaid(report), ...met])}.`);
+    if (carries && met.length && !uncounted) out.push(`It carries your load${by!.held} only if ${listed([wideSaid(report), ...met])}.`);
     else if (lower.length) out.push(`It fails at less if ${anyOf(lower)}.`);
     if (report.asks.length) out.push(`State ${listed(report.asks)} for the real load.`);
   }
@@ -212,16 +214,22 @@ function judged(report: BoltedReport): { margin: number; kept: boolean; held: st
   if (safety && safety.margin !== undefined) return { margin: safety.margin, kept: safety.kept === true, held: withFactor(safety.factor), factored: true };
   return { margin: Math.abs(alone) < NEARLY ? 0 : alone, kept: alone >= -NEARLY, held: NO_FACTOR_SAID, factored: false };
 }
-/** The width a number stands on where nobody stated one (amendment 14): `wide` is that width, or null. A load per unit width turns on it too, as fewer or more bolts are then in each. */
-type Wide = { settled?: BoltedReport["settled"]; wide?: number };
-function wideSaid(report: BoltedReport, { settled = {}, wide }: Wide = report): string[] {
-  const size = (v: number) => withUnit(shown(v, 6), unitOf(report).length), sides = settled.side === undefined ? "" : ` (${size(settled.side)} to each side)`;
-  if (settled.bolts !== undefined) return [`each row has ${plural(settled.bolts, "bolt")}${sides}`];
-  if (settled.each !== undefined) return [`each bolt has ${size(settled.each)} of the width`];
-  const is = settled.kept ?? settled.taken ?? settled.width ?? settled.worked ?? wide;
-  return is === undefined ? [] : [`the joint is ${size(is)} wide${sides}${settled.worked !== undefined && settled.from ? ` (worked from ${settled.from})` : ""}`];
+/** The width a yes stands on, with the bolts across it, whoever gave them (amendment 14). How it was worked is said where the joint still knows; where not, the engineer is asked to look:
+ * a size, a layout or a later message may have written the joint anew. Never empty, so that no yes and no positive margin stands without its width: every one takes it from here. */
+type Wide = Pick<BoltedReport, "settled" | "wide">;
+export const CHECK_WIDTH = "check that this is your width";
+function wideSaid(report: BoltedReport, { settled = {}, wide }: Wide = report): string {
+  const size = (v: number) => withUnit(shown(v, 6), unitOf(report).length), rows = wide?.bolts ?? report.rows.map((r) => r.bolts), alike = new Set(rows).size === 1;
+  const bolts = alike ? `${plural(rows[0], "bolt")}${rows.length > 1 ? " in each row" : ""}` : `${listed(rows.map((n) => shown(n)))} bolts in its rows`;
+  const given = settled.kept ?? settled.taken ?? settled.width ?? settled.worked ?? wide?.width ?? (wide || !report.strip.whole ? undefined : report.strip.width ?? undefined);
+  const each = given !== undefined ? undefined : wide?.each ?? settled.each ?? (wide ? undefined : report.strip.width ?? undefined);
+  if (given === undefined && each === undefined) return `the plates are wide enough for ${bolts}, as no width is used`;
+  const known = [...(settled.side === undefined ? [] : [`${size(settled.side)} to each side`]), ...(settled.worked !== undefined && settled.from ? [`${settled.side === undefined ? "" : "the width is "}worked from ${settled.from}`] : [])];
+  // the distance to the sides gives the width or the number of bolts: where it gives the bolts, the width is still the engineer's to look at, unless it says how it was worked
+  const said = settled.kept !== undefined || settled.taken !== undefined || (settled.width === undefined && settled.worked === undefined) ? [...known, CHECK_WIDTH] : known;
+  return given === undefined ? `each ${size(each!)} of the width has ${bolts} (${said.join("; ")})` : `the joint is ${size(given)} wide with ${bolts} (${said.join("; ")})`;
 }
-const ifWide = (report: BoltedReport, wide?: Wide): string => wideSaid(report, wide).map((said) => ` if ${said}`).join("");
+const ifWide = (report: BoltedReport, wide?: Wide): string => ` if ${wideSaid(report, wide)}`;
 /** The strengths in words, those of one kind and one value in both plates as one. `worked`: only those no number of the message gives. */
 function strengthsSaid(report: BoltedReport, worked: boolean): string[] {
   const all = (report.strengths ?? []).filter((s) => !worked || s.from !== undefined), twin = (s: BoltedStrength) => all.find((o) => s.of === "inner" && o.of === "outer" && o.kind === s.kind && o.value === s.value && o.from === s.from);
@@ -231,11 +239,11 @@ function strengthsSaid(report: BoltedReport, worked: boolean): string[] {
 const withStrengths = (report: BoltedReport): string => { const said = strengthsSaid(report, true); return said.length ? `, with ${listed(said)}` : ""; };
 /** Where the message speaks of a change of strength and one was left as written, every strength used, beside the margin: which were changed is then seen. */
 const strengthsUsed = (report: BoltedReport): string[] => (report.change_said && report.strengths?.some((s) => s.from === undefined) ? [`Strengths used: ${listed(strengthsSaid(report, false))}.`] : []);
-/** What a yes stands under, in the yes itself (amendment 14): the width where nobody stated one, and what every answer here takes for granted. A word of the message
+/** What a yes stands under, in the yes itself (amendment 14): the width with its bolts, and what every answer here takes for granted. A word of the message
  * that was missed then never leaves a bare yes. */
 function onlyIf(report: BoltedReport, wide?: Wide): string {
   const rows = report.rows.length > 1 ? ["the rows are straight"] : report.rows[0]?.bolts === 1 && report.strip.whole ? [] : ["the row is straight"];
-  return `${withStrengths(report)}${report.strengths?.some((s) => s.from !== undefined) ? "," : ""} if ${listed([...wideSaid(report, wide), ...rows, "the bolts' plain shank is sheared", "the holes are round and close", "the load is steady"])}`;
+  return `${withStrengths(report)}${report.strengths?.some((s) => s.from !== undefined) ? "," : ""} if ${listed([wideSaid(report, wide), ...rows, "the bolts' plain shank is sheared", "the holes are round and close", "the load is steady"])}`;
 }
 /** A number of the message, or of one before it, that nothing in this answer uses, or a factor of safety it names and does not give: the answer then says no "it carries". */
 const UNCOUNTED = ", but part of what you wrote is not counted";
@@ -563,7 +571,7 @@ export function boltedCompareView(compared: BoltedCompared, report: BoltedReport
 export function boltedSizeView(size: BoltedSize, report: BoltedReport, uncounted: Uncounted = false): CompareView | null {
   if (size.refused || !size.rows?.length) return null;
   const count = size.unit === "", name = comparedName(size.path, report.names), units = unitText(size.unit), total = size.path === "rows.all.bolts" && report.rows.length === 1;
-  const wide: Wide = { settled: size.settled, wide: size.width_taken }, on = uncounted ? `${withStrengths(report)}${ifWide(report, wide)}${UNCOUNTED}` : onlyIf(report, wide);
+  const wide: Wide = { settled: size.settled, wide: size.wide ?? (size.width_taken === undefined ? report.wide : { width: size.width_taken, bolts: report.rows.map((r) => r.bolts) }) }, on = uncounted ? `${withStrengths(report)}${ifWide(report, wide)}${UNCOUNTED}` : onlyIf(report, wide);
   const at = (v: number) => (count ? shown(v) : withUnit(shown(v, 4), units)), load = `${withUnit(shown(size.load), unitText(size.load_unit))}${withFactor(size.factor)}${on}`;
   const comes = size.path === "rows.count" ? plural(size.value, "row") + " of bolts" : size.path === "rows.all.bolts" ? plural(size.value, "bolt") + (total ? "" : " in each row") : `${size.sense === "most" ? "at most" : "at least"} ${at(size.value)}`;
   const lead = uncounted ? `The ${name} comes to ${comes} for the ${load}`
@@ -603,7 +611,7 @@ export function boltedDesignView(design: BoltedDesign, report: BoltedReport, unc
     second: `The ${patch ? "patch" : "overlap"} is ${size(chosen.length)} long and ${size(design.width)} wide, with ${chosen.bolts} bolts of ${size(chosen.diameter)}${chosen.hole && chosen.hole > chosen.diameter ? ` in holes of ${size(chosen.hole)}` : ""}. It fails by ${chosen.first}.`,
     rest: [
       FACTOR_MISSED,
-      ...(need ? [`That is ${need.met ? "above" : "below"} ${need.factor ? `${shown(need.factor)} times ` : ""}the ${shown(need.load)} ${unit.load}${need.force === undefined ? "" : ` (${withUnit(shown(need.force), unit.force)} in all)`} you asked for${need.factor ? ", as your factor of safety needs" : NO_FACTOR_SAID.replace(" with", ", with")}${need.met ? withStrengths(report) : ""}${uncounted ? UNCOUNTED : ""}${need.met ? `${chosen.at_most ? ", in what is checked" : ""}.` : ": nothing on offer carries it."}`] : []),
+      ...(need ? [`That is ${need.met ? "above" : "below"} ${need.factor ? `${shown(need.factor)} times ` : ""}the ${shown(need.load)} ${unit.load}${need.force === undefined ? "" : ` (${withUnit(shown(need.force), unit.force)} in all)`} you asked for${need.factor ? ", as your factor of safety needs" : NO_FACTOR_SAID.replace(" with", ", with")}${!need.met ? "" : uncounted ? `${withStrengths(report)}${ifWide(report)}` : onlyIf(report)}${uncounted ? UNCOUNTED : ""}${need.met ? `${chosen.at_most ? ", in what is checked" : ""}.` : ": nothing on offer carries it."}`] : []),
       ...strengthsUsed(report),
       ...strengthsLeft(report, uncounted),
       `By the design rules: ${listed(design.layout.map((r) => `${r.words} ${shown(r.value, 3)} D (${r.limit})`))}. D is the bolt's diameter.`,

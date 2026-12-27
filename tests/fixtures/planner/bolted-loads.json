@@ -441,6 +441,14 @@
    "settled": {
     "each": 32.0
    },
+   "wide": {
+    "each": 32.0,
+    "bolts": [
+     1,
+     1,
+     1
+    ]
+   },
    "strengths": [
     {
      "of": "inner",

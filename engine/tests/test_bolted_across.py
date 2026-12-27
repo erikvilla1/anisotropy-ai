@@ -9,7 +9,7 @@ import pytest
 
 from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, bolts_open, compare_bolted, describe_bolted
 from anisotropy_engine.bolted_across import Across, settle
-from anisotropy_engine.bolted_design import size_bolted
+from anisotropy_engine.bolted_design import design_bolted, size_bolted
 
 
 def joint(layout: dict, bolts: int | None = 2, **applied) -> dict:
@@ -174,3 +174,23 @@ def test_a_width_and_a_strength_the_plan_worked_are_kept_with_how_until_they_are
     assert one["worked_from"] == {"members.inner.tension_strength": "400 MPa / 2"} and "settled" not in bolted_report(Bolted(one))
     assert "worked_from" not in describe_bolted(table, [{"path": "units", "value": "mm-MPa", "unit": None}, *({k: v for k, v in entry.items() if k != "worked"} for entry in entries)])
     assert "strengths" in bolted_report(Bolted(first | {"change_said": True})), "all as written, and a change spoken of"
+
+
+def test_every_answer_holds_the_width_and_the_bolts_it_stands_on_whatever_became_of_the_joint():
+    alone = size_bolted(joint({"pitch": 50, "side_distance": 40}, None, force=5000), "rows.all.bolts")
+    assert alone["value"] == 1 and alone["wide"] == {"width": 80, "bolts": [1]}
+    later = bolted_report(Bolted(describe_bolted(alone["table"], [{"path": "applied.force", "value": 4000, "unit": "N"}])))
+    assert later["wide"] == {"width": 80, "bolts": [1]} and "settled" not in later, "the size wrote the joint anew: where its width came from is not known, and the width is said all the same"
+    one = changed(joint({"pitch": 50, "side_distance": 40}, 2), "rows.all.bolts", 1)
+    laid = design_bolted(one)
+    assert bolted_report(Bolted(laid["table"]))["wide"] == {"width": 130, "bolts": [1]}
+    # a width the plan worked that decides the number of bolts: both are said, with what the width was worked from
+    both = bolted_report(Bolted(joint({"pitch": 50, "side_distance": 25, "width": 200}, None) | {"worked_from": {"layout.width": "2 × 100 mm"}}))
+    assert both["wide"] == {"width": 200, "bolts": [4]} and both["settled"] == {"bolts": 4, "side": 25, "worked": 200, "from": "2 × 100 mm"}
+    # one spacing with its bolt where the joint is worked on no width of its own, and neither where no width is told
+    assert bolted_report(Bolted(joint({"pitch": 60}, 1)))["wide"] == {"each": 60, "bolts": [1]}
+    assert bolted_report(Bolted(joint({"pitch": 60}, 2)))["wide"] == {"width": 120, "bolts": [2]}
+    bare = joint({}, 2)
+    for plate in bare["members"].values():
+        plate.pop("tension_strength")
+    assert bolted_report(Bolted(bare))["wide"] == {"bolts": [2]}
