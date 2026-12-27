@@ -11,7 +11,9 @@ changed since that a load has reached, D what the stiffness changed by there and
 
 one substitution with the factors a step, and one for each freedom the first time it is met, for its column of G. A flat part loaded in
 its plane meets only half of its freedoms, the others at rest. The answer is put back into the equations and corrected until the residual
-is `CLOSE` of the loads', about what the factors themselves leave, so it is the direct solve's and not an estimate of it. Where the
+is `CLOSE` of the loads', about what the factors themselves leave, so it is the direct solve's and not an estimate of it. The freedoms
+that no load reaches, as those a flat part with the same plies on both its sides would bend by, stay at rest and are not factored: their
+equations are held to the same residual, and factored with the others from where they no longer hold. Where the
 changes since the factors were taken have grown so many that a new factorisation pays, or the corrections do not come, the stiffness is
 factored again. The first solve is `solve_facet`'s own, with every refusal it makes.
 """
@@ -23,6 +25,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 from scipy.linalg import lu_factor, lu_solve
 from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 
 from .facet_shell import (
     DOFS, ELEMENT_DOFS, GAUSS_POINTS, INCOMPATIBLE, PICK, SINGULAR_PIVOT_RATIO, FacetShell, FacetSolution, Glued, Tie, assemble_glue,
@@ -36,6 +39,7 @@ MOST_CORRECTIONS = 6  # past this many the stiffness is factored again
 FACTOR_WORTH = 40.0  # a factorisation's time over one substitution's, about what a plate of 5,000 elements takes
 COLUMN = 0.25  # a column of G's time over one substitution's, many of them taken at once
 DENSE = 1000.0  # the freedoms at S whose equations take as long as one substitution
+LINKED = 1e-13  # two freedoms, each scaled by its own stiffness, whose stiffness together is under this do not move each other
 AT_ONCE = 64  # columns of G worked out at a time
 
 
@@ -75,6 +79,9 @@ class SteppedShell:
             if u is None:  # slow, or lost: factored again as the stiffness stands, summed afresh so no rounding is carried on
                 self._factor()
                 u = self._correct(self.u.copy())
+                if u is None and not self.moving.all():
+                    self._factor(whole=True)
+                    u = self._correct(self.u.copy())
                 if u is None:
                     raise KernelError("the solve produced displacements that do not settle; the stiffness matrix is singular or badly scaled")
         self.u = u
@@ -105,6 +112,7 @@ class SteppedShell:
         held_dofs = np.array(sorted(DOFS * node + dof for node, dof in self.held), dtype=int)
         self.T, self.kept, self.fixed = tied_space(n, held_dofs, self.ties, self.axes)
         self.free = np.setdiff1d(np.arange(self.kept.size), self.fixed)
+        self.is_fixed = np.isin(np.arange(self.kept.size), self.fixed)
         # what each free freedom moves of every node's (one where none is tied or turned)
         self.P = csr_matrix((np.ones(self.free.size), (self.free, np.arange(self.free.size))), shape=(size, self.free.size)) if self.T is None \
             else self.T[:, self.free].tocsr()
@@ -116,7 +124,10 @@ class SteppedShell:
         self.u[self.fixed] = [self.held[(int(self.kept[r]) // DOFS, int(self.kept[r]) % DOFS)] for r in self.fixed]
         self._factor()
         if self.free.size:
-            self.u = self._correct(self.u)
+            start, self.u = self.u, self._correct(self.u.copy())
+            if self.u is None and not self.moving.all():
+                self._factor(whole=True)
+                self.u = self._correct(start.copy())
             if self.u is None:
                 raise KernelError("the solve produced displacements that do not settle; the stiffness matrix is singular or badly scaled")
 
@@ -141,8 +152,9 @@ class SteppedShell:
 
     # --------------------------------------------------------------------------------------------------------------- the solve
 
-    def _factor(self) -> None:
-        """The stiffness summed afresh from its elements and factored, each freedom scaled by its own stiffness as `solve_facet` does."""
+    def _factor(self, whole: bool = False) -> None:
+        """The stiffness summed afresh from its elements and factored, each freedom scaled by its own stiffness as `solve_facet` does: of the
+        freedoms that a load reaches, or of all of them where `whole`."""
         self.K.data[:] = np.bincount(self.where.ravel(), weights=self.k.ravel(), minlength=self.K.data.size)
         if self.glue is not None:
             np.add.at(self.K.data, *self.glue)
@@ -154,8 +166,18 @@ class SteppedShell:
         if (diagonal <= 0.0).any():
             raise KernelError("a freedom has no stiffness; a wall can move as a rigid body. Hold it somewhere")
         self.scale = 1.0 / np.sqrt(diagonal)
+        scaled = K_ff.multiply(self.scale[:, None]).multiply(self.scale[None, :]).tocsc()
+        self.moving = np.ones(self.free.size, dtype=bool)
+        if not whole:
+            linked = scaled.copy()
+            linked.data = (np.abs(linked.data) > LINKED).astype(float)
+            linked.eliminate_zeros()
+            group = connected_components(linked, directed=False)[1]
+            pushed = np.abs(self.scale * (self.load[self.free] - self._times(np.where(self.is_fixed, self.u, 0.0))[self.free]))
+            reached = np.unique(group[(pushed > LINKED * pushed.max()) | (self.u[self.free] != 0.0)])
+            self.moving = np.isin(group, reached)
         try:
-            self.factors = factor((K_ff.multiply(self.scale[:, None]).multiply(self.scale[None, :])).tocsc(), repairs=True)
+            self.factors = factor(scaled if self.moving.all() else scaled[self.moving][:, self.moving], repairs=True)
         except RuntimeError as exc:
             raise KernelError(f"the stiffness matrix is singular ({exc}); a wall can move as a rigid body. Hold it somewhere") from None
         pivots = self.factors.pivots
@@ -201,8 +223,10 @@ class SteppedShell:
 
     def _substitute(self, r: np.ndarray) -> np.ndarray:
         """K0^-1 r, one vector or a column each."""
-        scale = self.scale if r.ndim == 1 else self.scale[:, None]
-        return scale * self.factors.solve(scale * r)
+        scale = (self.scale if r.ndim == 1 else self.scale[:, None])[self.moving]
+        x = np.zeros_like(r)
+        x[self.moving] = scale * self.factors.solve(scale * r[self.moving])
+        return x
 
     def _correct(self, u: np.ndarray) -> np.ndarray | None:
         """The displacements from `u` that hold the equations to `CLOSE`; None where `MOST_CORRECTIONS` do not bring them there."""
@@ -220,9 +244,12 @@ class SteppedShell:
                 return u
             if turn == MOST_CORRECTIONS:
                 break
+            reached = np.abs(left) > CLOSE * rhs / np.sqrt(free.size)
+            if (reached & ~self.moving).any():  # a freedom at rest until now
+                break
             waiting = self.changed.copy()
             waiting[self.S] = False
-            new = np.flatnonzero(waiting & (np.abs(left) > CLOSE * rhs / np.sqrt(free.size)))
+            new = np.flatnonzero(waiting & reached)
             if COLUMN * new.size > FACTOR_WORTH:  # their columns cost more than new factors
                 break
             if new.size:

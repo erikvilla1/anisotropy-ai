@@ -87,6 +87,20 @@ def test_elements_broken_through_and_changed_again_stay_the_direct_solve():
         alike(steps.solve(now), solve_facet(now, dict(held)))
 
 
+def test_freedoms_no_load_reaches_are_left_out_until_a_ply_of_one_side_softens():
+    """A flat strip pulled in its plane does not bend while its laminate is the same from both sides, and bends once an element's is not."""
+    shell, _, held, _ = pulled_strip(1e-3)
+    steps = SteppedShell(held)
+    alike(steps.solve(weakened(shell, [40], 0.5)), solve_facet(weakened(shell, [40], 0.5), dict(held)))
+    assert 0 < steps.moving.sum() <= steps.moving.size / 2
+    whole = shell.sections[shell.section_of[41]]
+    of = np.array(shell.section_of)
+    of[41] = len(shell.sections)
+    now = replace(shell, sections=(*shell.sections, replace(whole, A=0.8 * whole.A, B=1e-4 * whole.A)), section_of=of)
+    alike(steps.solve(now), solve_facet(now, dict(held)))
+    assert steps.moving.sum() > steps.moving.size / 2 and np.abs(steps.solve(now).displacement[:, 2]).max() > 0
+
+
 def test_walls_glued_together_step_as_they_solve():
     shell, held, forces, glued = doubled_strip(6, levers=True)[:4]
     steps = SteppedShell(held, forces, glued=glued)
