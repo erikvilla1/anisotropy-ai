@@ -1,6 +1,7 @@
 /** The level a question of a verdict names: "does it hold at 50 kN?", "at twice the load?", "with a safety factor of 1.5?", "at limit
  * load?". A result is solved at one load, and its Yes or No is that load's; a question that names another level is answered at that
  * level or gets no Yes and no No. The page compares what the result already holds and computes no result. */
+import { factorPhrases, readable, RUN, SAFETY_NAME, type FactorPhrase } from "./factor-words";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, WORDED_SOURCE } from "./numbers";
 
 /** What a unit measures, as far as a load or a movement is stated in one. */
@@ -17,7 +18,8 @@ export type AskedLevel = {
   safety: number | null;
   /** The multiple as said back: "2 × the load", or "a factor of safety of 1.5"; null where none is named. */
   words: string | null;
-  /** The words of a multiple that cannot be read as one number ("a couple and a half times the load"), or null: the page then answers at
+  /** The words of a multiple or a factor of safety that cannot be read as one number ("a couple and a half times the load", "a factor of safety
+   * between 1.5 and 2"), or null: the page then answers at
    * no level and asks for the number (`askForNumber`); `words` holds them too. */
   unread: string | null;
 };
@@ -82,16 +84,11 @@ const TIMES = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE}|half|one|two
 const ONCE_WORD = new RegExp(String.raw`\b(twice|thrice|half|a\s+quarter(?:\s+of)?|doubl(?:e|ed|es|ing)|tripl(?:e|ed|es|ing)|quadrupl(?:e|ed|es|ing)|halv(?:e|ed|es|ing))\b${OF_IT}`, "i");
 const TURNED = new RegExp(String.raw`\b${LOAD}\s+(?:(?:is|was|were|are|gets?|goes|be)\s+)?(doubled|tripled|quadrupled|halved|doubles|triples)\b`, "i");
 const SHARE = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s*(?:%|per\s?cent\b)\s*(?:of\s+(?:the\s+|this\s+|that\s+|its\s+)?${LOAD}|(more|higher|greater|extra|additional|over(?:load)?|above|less|lower|below|under)\b)`, "i");
-const SAFETY = new RegExp(String.raw`\b(?:factors?\s+of\s+safety|safety\s+factors?|f\.?o\.?s\.?|fs|sf)\s*(?:of|=|is|:|at)?\s*(?:at\s+least\s+|about\s+)?(${NUMBER_SOURCE})(?![\w%])|(?<![\w./,^-])(${NUMBER_SOURCE})\s+(?:as\s+)?(?:the\s+|a\s+)?(?:factor\s+of\s+safety|safety\s+factor)\b`, "i");
-
-const SAFETY_NAME = String.raw`(?:factors?\s+of\s+safety|safety\s+factors?|f\.?o\.?s\.?|fs|sf)`;
 const print = (value: number): string => String(Number(value.toPrecision(4)));
 const figure = (said: string): string => { const value = readWorded(said); return Number.isFinite(value) ? print(value) : said; };
 const MIXED_WORDS = new RegExp(MIXED_WORDS_SOURCE, "gi");
-/** A number in words where it is a level's: after or before a factor of safety's name, and before times, percent or a unit of load. */
+/** A number in words where it is a level's: before times, percent or a unit of load. A factor of safety's is read by its own reader. */
 const WORDED_LEVELS = [
-  new RegExp(String.raw`(?<=\b${SAFETY_NAME}\s*(?:(?:of|=|is|:|at)\s*(?:at\s+least\s+|about\s+)?|at\s+least\s+))${WORDED_SOURCE}`, "gi"),
-  new RegExp(String.raw`${WORDED_SOURCE}(?=\s+(?:as\s+)?(?:the\s+|a\s+)?${SAFETY_NAME}(?!\w))`, "gi"),
   new RegExp(String.raw`${WORDED_SOURCE}(?=\s*-?(?:times(?=\s+\w)|per\s?cent|%|k?n|mn|newtons?|lbf|lbs?|pounds|kips?|kgf|pli|[kmg]?pa|psi|ksi)(?![\w/]))`, "gi"),
 ];
 /** Half as much more: "half again as much", "half as much again", "half as much load again", "a load and a half". */
@@ -137,9 +134,33 @@ function inFigures(text: string): { text: string; mixed: number[]; unread: strin
   }
   return { text: read, mixed, unread: null };
 }
+const A_SAFETY_FACTOR = new RegExp(`^(?:${SAFETY_NAME})$`, "i");
+const COUNT_OR_UNIT = new RegExp(String.raw`^(?:\s*-?\s*(?:${UNIT_SOURCE}|°|deg)|\s*-?\s*(?:plies|ply|steps?|layers?|holes?|bolts?|cases?|elements?)\b)`, "i");
+/** Where a readable text states a factor of safety, by the one reader of a factor (`lib/factor-words.ts`). A number beside the name that is a
+ * load, a size or a count is none of it: "what is the safety factor at 50 kN?" states no factor. */
+const factorsIn = (text: string): FactorPhrase[] => factorPhrases(text).filter((phrase) => A_SAFETY_FACTOR.test(phrase.name)
+  && (phrase.value !== null || phrase.before || !COUNT_OR_UNIT.test(text.slice(phrase.end)) && !quantitiesIn(text).some((q) => q.at >= phrase.start && q.at < phrase.end)));
+/** Another number put in the place of the factor in a sentence of its own: "a safety factor of 2. No, 3." */
+const PUT_RIGHT = new RegExp(String.raw`(?:^|[.;?!,]\s*)(?:no|sorry|actually|i\s+mean|rather|or\s+rather|make\s+(?:it|that))\b[\s,:]*(?:${RUN})\s*(?:[.;?!,]|$)`, "i");
+/** The text without its factors of safety; the factor stated, where it is read as one number; and its words where it is not: a range, two
+ * factors, a factor below one. */
+function factorOf(question: string): { rest: string; safety: number | null; unread: string | null } {
+  const text = readable(question), found = factorsIn(text);
+  let rest = text;
+  for (const { start, end } of [...found].reverse()) rest = `${rest.slice(0, start)} ${rest.slice(end)}`;
+  const values = [...new Set(found.map((phrase) => phrase.value))], sure = values.length === 1 && values[0] !== null && !PUT_RIGHT.test(rest);
+  return { rest, safety: sure ? values[0] : null, unread: found.length && !sure ? found.filter((p) => p.value === null || values.length > 1 || found.length === 1).map((p) => text.slice(p.start, p.end).trim()).join("” and “") : null };
+}
 /** A text with every level it names written in figures, for a reader that looks for another case by its digits: "a safety factor of three
  * and a half" and "a safety factor of 3.5" are then the same question (ADR-0099 amendment 22). */
-export const levelInFigures = (text: string): string => { const read = inFigures(text); return read.unread === null ? read.text : text; };
+export function levelInFigures(question: string): string {
+  let text = readable(question);
+  for (const { start, end, value, name } of factorsIn(text).reverse()) if (value !== null) text = `${text.slice(0, start)}${name} of ${print(value)}${text.slice(end)}`;
+  const read = inFigures(text);
+  return read.unread === null ? read.text : text;
+}
+/** A text without the words of its factors of safety, for a reader that leaves them to the answer. */
+export const withoutFactors = (question: string): string => factorOf(question).rest;
 // a mixed number said of the load with nothing that ties it: "at two and a half?", "two and a half the load", or times something that is no size;
 // one a ratio is held to is the ratio's
 const OF_A_SIZE = String.raw`\s+(?:(?:as|the|its|a|their|of|hole|bolt|ply|bond|total)\s+)*(?:thick\w*|diamet\w*|wid\w*|leng\w*|long\w*|deep\w*|depth|tall\w*|height|radius|span|chord|overlap|stiff\w*|size|spacing|pitch)\b`;
@@ -172,15 +193,12 @@ function timesOf(text: string): number | null | { unread: string } {
 
 /** The level a question names; `times` 1, no quantity and no words where it names none. */
 export function askedLevel(question: string): AskedLevel {
-  const figures = inFigures(question), text = figures.text;
-  const safe = SAFETY.exec(text);
-  const safety = safe ? readNumber(safe[1] ?? safe[2]) : null;
-  const rest = safe ? text.replace(safe[0], " ") : text;
+  const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
   const found = timesOf(rest), times = typeof found === "object" ? null : found, quantities = quantitiesIn(rest);
   const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !quantities.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
-  const unread = figures.unread ?? (found && typeof found === "object" ? found.unread : left !== undefined ? print(left) : null);
+  const unread = factor.unread ?? figures.unread ?? (found && typeof found === "object" ? found.unread : left !== undefined ? print(left) : null);
   const of = /\bultimate\b(?!\s+(?:strength|stress|tensile))/i.test(rest) ? "ultimate" : /\bproof\b/i.test(rest) ? "proof" : /\blimit\s+loads?\b|\bthe\s+limit\b/i.test(rest) ? "limit" : null;
-  const held = safety !== null && safety > 0 ? safety : null;
+  const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
   if (unread !== null) return { times: held ?? 1, of, quantities, safety: held, words: `“${unread}”`, unread };
   return { times: (times ?? 1) * (held ?? 1), of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
@@ -189,8 +207,10 @@ export function askedLevel(question: string): AskedLevel {
 /** Whether a question names a level of its own: a multiple, a factor of safety or a load with its unit. */
 export const namesLevel = (level: AskedLevel): boolean => level.words !== null || level.quantities.length > 0;
 
+const NAMES_A_FACTOR = new RegExp(SAFETY_NAME, "i");
 /** What a page asks where the multiple of a question is not read as one number, or null where it is. */
 export const askForNumber = (level: AskedLevel): string | null => (level.unread === null ? null
+  : NAMES_A_FACTOR.test(level.unread) ? `Which factor of safety do you mean by “${level.unread}”? Give one number, such as a factor of safety of 2.`
   : `Which load do you mean by “${level.unread}”? Give it in figures, such as 2.5 times the load or a factor of safety of 2.5.`);
 
 /** Two values one as good as the other, as an engineer types them back: within half a percent. */
