@@ -5,6 +5,7 @@ import re
 
 import pytest
 from anisotropy_api import joint_planner as jp
+from anisotropy_api.joint_load_kind import settled
 from anisotropy_engine.joint import joint_from_dict, joint_report
 from anisotropy_engine.joint_design import BOTH_LOADS
 from test_joint_words import said
@@ -117,3 +118,26 @@ def test_a_load_whose_kind_the_words_leave_open_is_asked(words):
 @pytest.mark.parametrize("words", ["What overlap carries a sideways load of 150 N/mm?", "What overlap carries a pull of 150 N/mm in shear?"])
 def test_a_load_that_is_neither_or_both_is_asked(words):
     assert "along the joint or a shear load" in (laid(words, [], 150).asking or "")
+
+
+HARMLESS = ["The glue is loaded in shear. ", "The adhesive carries the load in shear. ", "No shear load acts on it. ", "There is no in-plane shear. ", "The in-plane shear is zero. ", "Nxy is zero. ", "Ignore any in-plane shear. ", "The shear flow in the adhesive peaks at the ends. ",
+            "The shear force in the glue balances the pull. ", "The joint is loaded in tension, so the bond is loaded in shear. ", "The transverse strength is 40 MPa. ", "The load is uniform across the width. ", "The laminate does not twist. ", "Give the peak shear too. "]
+
+
+@pytest.mark.parametrize("words", [*(one + "What overlap carries 120 N/mm?" for one in HARMLESS), "With no in-plane shear, what overlap carries 120 N/mm?", "What overlap carries 120 N/mm by shear in the adhesive?", "What overlap carries 120 N/mm, and what is the peak shear there?"])
+def test_a_shear_that_is_no_load_on_the_joint_asks_nothing(words):
+    """A pull puts its glue in shear, and a shear may be said not to be there: the load is laid out for as before (question 4 of the review, VR-506)."""
+    assert settled_as(words) == "design.load"
+
+
+@pytest.mark.parametrize("words", [
+    "What overlap lets the glue carry a shear of 120 N/mm?", "The adhesive carries a shear flow of 60 N/mm. What overlap carries 120 N/mm?", "What overlap carries 120 N/mm of shear in the glue?", "The glue is loaded in shear by 45 N/mm. What overlap carries 120 N/mm?",
+    "There is no in-plane shear above 60 N/mm. What overlap carries 120 N/mm?", "Ignore the in-plane shear of 60 N/mm. What overlap carries 120 N/mm?", "No shear load acts on it but a shear flow of 60 N/mm. What overlap carries 120 N/mm?", "The in-plane shear is 0.5 kN/m. What overlap carries 120 N/mm?",
+    "The average shear is 60 N/mm. What overlap carries 120 N/mm?", "The maximum in-plane shear is 60 N/mm. What overlap carries 120 N/mm?", "It is loaded by shear. What overlap carries 120 N/mm?", "The bond is loaded in shear. What overlap carries 120 N/mm?", "What overlap carries a transverse load of 120 N/mm?"])
+def test_a_shear_with_a_load_on_it_is_never_taken_for_the_glues(words):
+    assert settled_as(words) != "design.load"
+
+
+def settled_as(words):
+    limits, doubt = settled([{"path": "design.load", "value": 120.0, "unit": "N/mm"}], LAP + words, {}, [])
+    return "asked" if doubt else limits[0]["path"]

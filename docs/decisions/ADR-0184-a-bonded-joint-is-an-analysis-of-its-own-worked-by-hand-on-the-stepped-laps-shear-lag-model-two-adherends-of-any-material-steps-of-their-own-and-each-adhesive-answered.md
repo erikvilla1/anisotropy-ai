@@ -914,6 +914,7 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - A load asked of a bond is along the joint (`design.load`) or a shear in its plane (`design.shear`). The engine holds it only against a limit of its own kind, and gives the kind with it.
 - A bond is refused, in the words of amendment 59, where the joint's own loads, those held on it and those asked of the bond are of both kinds, and where a message writes one number as both and the plan states it once.
 - The planner settles the kind from the words round the number and puts the load under its own path, whatever the plan said (`joint_load_kind.py`). A number with no word of its kind is along the joint, as everywhere on this page, unless a shear load is on the joint or in the message, or the load is called neither: then it is asked, "along" or "shear".
+- A shear of the adhesive itself ("the glue is loaded in shear", "the peak shear") and a shear said not to be there ("no in-plane shear", "Nxy is zero") are no load on the joint and ask nothing, unless a load's own number stands on them. A load spread over the width is no load across it.
 - A shear asked of a joint with no load is put on the joint, so that every number of the answer is of the same load.
 - The line names the load asked by its kind. A layout kept from before, with a shear on its joint and no kind told, gets no yes and says why.
 
