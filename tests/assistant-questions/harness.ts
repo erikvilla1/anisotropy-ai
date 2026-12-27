@@ -561,7 +561,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: brought, pull, picked: picked >= 0 ? picked : null,
     ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
-      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields, {}, brought || question.page === "past"), facts: !!results?.facts, api: true, modelReads,
+      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields), facts: !!results?.facts, api: true, modelReads,
       onPlate: (plateToSetUp(question.page) || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
       about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a

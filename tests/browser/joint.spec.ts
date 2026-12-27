@@ -304,6 +304,58 @@ test("a joint stated at the FEA start opens the joint's page, and its sentence i
   expect(errors).toEqual([]);
 });
 
+test("a place is answered for the joint last worked, and says so where the page's joint has changed since (ADR-0184 amendment 61)", async ({ page }) => {
+  const AT = read("example-at"), asked: { applied?: { load?: number }; adhesives?: { thickness?: number }[] }[] = [];
+  let slow = false;
+  await page.route(/\/v1\/.*/, async (route: Route) => {
+    const path = new URL(route.request().url()).pathname, reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: false, provider: null, model: null });
+    if (path !== "/v1/joints/analyze") return reply(404, { detail: "not in this scenario" });
+    const { joint } = route.request().postDataJSON() as { joint: (typeof asked)[number] & { stations?: { at?: unknown } } };
+    if (joint.stations?.at) { asked.push(joint); if (slow) await new Promise((done) => setTimeout(done, 1500)); return reply(200, { ...AT, joint }); }
+    return joint.applied?.load === 3000 ? reply(503, { detail: "The service is busy." }) : reply(200, { ...LOADED, joint });
+  });
+  await openExample(page);
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  const chat = page.getByTestId("joint-chat"), box = chat.getByLabel("Message the joint assistant"), last = chat.getByTestId("joint-chat-answer").last();
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  const PLACE = "what is the shear stress at the middle of step 2?", SINCE = "The joint on the page has been changed since, and this is not an answer for it.";
+  await say(PLACE);
+  await expect(last).toContainText("Solved for:");
+  await expect(last).not.toContainText(SINCE);
+  const solved = /Solved for: a single lap of 4 steps, overlap 32\smm, bondline 0\.15\smm, load 250\sN\/mm\./;
+  await expect(last).toContainText(solved);
+
+  slow = true; // the bondline is changed while the place is worked
+  await say(PLACE);
+  await expect.poll(() => asked.length).toBe(2);
+  await page.locator("#joint-adhesives-0-thickness").fill("0.03");
+  await expect(chat.getByTestId("joint-chat-answer")).toHaveCount(2);
+  await expect(last).toContainText(solved);
+  await expect(last).toContainText(SINCE);
+  expect(asked[1].adhesives?.[0].thickness).toBe(0.15);
+  slow = false;
+  await say(PLACE); // the page has worked the change by now: it is the joint answered
+  await expect(last).toContainText(/bondline 0\.03\smm/);
+  await expect(last).not.toContainText(SINCE);
+
+  await page.getByTestId("joint-applied-load").fill("3000"); // the service cannot work this one
+  await expect(page.getByTestId("joint-headline")).toContainText("updating for your last change");
+  await say(PLACE);
+  await expect(last).toContainText(SINCE);
+  await expect(last).toContainText(/load 250\sN\/mm/);
+  await expect(last).not.toContainText("3000");
+  expect(asked.at(-1)?.applied?.load).toBe(250);
+  await say("what is the shear stress at the middle of step 2 now?");
+  await expect(chat.getByTestId("joint-chat-heading").last()).toHaveText("The change has not been worked");
+  await expect(last).not.toContainText("MPa");
+  await say("what is the shear stress at the middle of step 2 at 3000 N/mm?");
+  await expect(last).not.toContainText("MPa");
+  await say("what is the peak shear stress?");
+  await expect(last).toContainText(/load 250\sN\/mm/);
+  await expect(last).toContainText(SINCE);
+});
+
 test("a question at a place is worked out there by hand on the joint the page holds, which stays as it was; a place off the joint says so (ADR-0184 amendment 4)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

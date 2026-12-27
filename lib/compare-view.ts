@@ -5,6 +5,7 @@ import { shown } from "./repair";
 
 export type CompareView = {
   lead: string; second: string | null; rest: string[]; method: string;
+  /** what the reader is asked to check, right under the lead */ check?: string | null;
   graph: { title: string; note: string; series: PlotSeries[]; bounds: { x: number; label: string }[]; unit: string; across: string; limit: { value: number; label: string } | null; marks: PlotMark[]; alt: string } | null;
   table: { caption: string; head: string[]; rows: { cells: string[]; own: boolean }[] };
   /** tables that stand under it, never folded */

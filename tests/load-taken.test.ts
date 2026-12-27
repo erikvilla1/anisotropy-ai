@@ -110,6 +110,8 @@ test("the bending of a lap, its peel and its moment stand over the values, in te
     assert.ok(said.lines.some((l) => /fail/.test(l) && /N\/mm/.test(l)), question);
     assert.ok(withUsed(said, joint, report).lines.at(-1)!.startsWith("Values used. "), question);
   }
+  const said = jointAnswer("outside", report, BENDING[0]), since = withUsed(said, joint, report, false).lines; // the joint on the page has changed since (amendment 61)
+  assert.ok(since.some((l) => l.startsWith("Solved for: ")) && since.some((l) => l.startsWith("Values used. ")) && /has been changed since/.test(since.at(-1)!));
   const left = jointAnswer("outside", report, LEFT_OUT); // what it leaves out tells how far the parts run on and what the peel is for, and no load
   assert.ok(left.lines.some((l) => /\d/.test(l)) && !tellsLoad(left, report));
   assert.ok(tellsLoad({ heading: left.heading, lines: [...left.lines, "It fails at 467 N/mm."] }, report));

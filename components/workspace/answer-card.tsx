@@ -9,17 +9,17 @@ import { usedTitle, type ValuesUsed } from "@/lib/load-taken";
 import { keepUnits } from "@/lib/number-format";
 import { Figured } from "./answer-steps";
 
-export type CardAnswer = { lead: string; second: string | null; rest: string[] };
+export type CardAnswer = { lead: string; second: string | null; rest: string[]; /** what the reader is asked to check, right under the lead and never folded */ check?: string | null };
 export type CardFold = { title: string; body: ReactNode; testId?: string };
 
 /** The values an answer was worked with, by name and never folded; nothing where another card of the reply lists them. */
 export const ValuesShown = ({ used, testId }: { used: ValuesUsed; testId: string }) => (used.values.length
   ? <section className="ac-used" aria-label={usedTitle(used)}><p>{usedTitle(used)}</p><dl className="ac-values" data-testid={`${testId}-values`}>{used.values.map((r, n) => <div key={n}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl></section> : null);
 
-export function AnswerCard({ answers, method, figures, folds, old, actions, used, testId = "answer-card" }: {
+export function AnswerCard({ answers, method, solvedFor, figures, folds, old, actions, used, testId = "answer-card" }: {
   /** one for each thing asked, in the order asked; the first leads */
   answers: CardAnswer[];
-  method: string;
+  method: string; /** the case the answers were read from, said by code (ADR-0099 amendment 19) */ solvedFor?: string | null;
   figures: ReactNode;
   folds: CardFold[];
   /** how the load was taken and every value used, by name: in the answer's own text, never folded */
@@ -35,6 +35,7 @@ export function AnswerCard({ answers, method, figures, folds, old, actions, used
       {answers.map((a, k) => (
         <div key={k} className={k ? "ac-more" : "ac-first"} data-testid={`${testId}-answer`}>
           <h3 data-testid={`${testId}-lead`}><Figured heading={a.lead} large={!k} /></h3>
+          {a.check ? <p className="ac-rest" data-testid={`${testId}-check`}>{keepUnits(a.check)}</p> : null}
           {a.second ? <p className="ac-second">{keepUnits(a.second)}</p> : null}
           {!k && used?.solved ? <p className="ac-rest" data-testid={`${testId}-solved`}>{keepUnits(used.solved)}</p> : null}
           {!k && used?.taken ? <p className="ac-rest" data-testid={`${testId}-taken`}>{keepUnits(used.taken)}</p> : null}
@@ -43,6 +44,7 @@ export function AnswerCard({ answers, method, figures, folds, old, actions, used
       ))}
       {used ? <ValuesShown used={used} testId={testId} /> : null}
       <p className="ac-method">{method}</p>
+      {solvedFor ? <p className="ac-method" data-testid="card-solved-for">{keepUnits(solvedFor)}</p> : null}
       {figures ? <div className="ac-figs">{figures}</div> : null}
       {folds.map((f) => (
         <details key={f.title} className="ac-fold" data-testid={f.testId}><summary><ChevronRight size={15} aria-hidden="true" /> {f.title}</summary><div>{f.body}</div></details>

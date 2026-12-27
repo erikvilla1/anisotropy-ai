@@ -119,7 +119,15 @@ inch inches foot feet millimetre millimetres millimeter millimeters mm cm m in f
 e e1 e2 e3 ex ey g g12 g13 g23 f nu nu12 xt xc yt yc s d w t p k x y z vs etc eg ie
 """.split())
 _TREATED = frozenset("plated plating rolled rolling bras high-strength low-strength high-tensile 3d-printed".split())  # made of plain words, and of a material
-_MADE = re.compile(r"\b(?:high(?:er)?|low(?:er)?|ultra)\s+(?:strength|tensile)\s+(?=(?:middle\s+|outer\s+|inner\s+)?(?:bolts?|fasteners?|screws?|pins?|plates?|sheets?|straps?|members?)\b)|\bmade\s+(?:out\s+)?(?:of|from|in|with)\b|\bwhat\b[^.;!?]*\bmade\s+of\b", re.I)  # says that a material follows, whatever the words are
+# Another strength asked for with no value: "a low strength fitting", whatever the part is called, "a fitting of lower strength", "the fitting has a lower strength now". A word after it that
+# goes on about the strength itself ("the lower strength in bearing", "a low strength margin") says nothing of a part, and one with its value ("a lower strength of 300 MPa") is the plan's to
+# read. What this misses is seen in the line under each answer, which names every strength used: so it stays short.
+_LESS_OR_MORE = r"(?:high(?:er)?|low(?:er)?|ultra|less(?:er)?|more|greater|reduced)"
+_ON_THE_STRENGTH = r"(?:of|in|for|than|and|or|to|at|on|as|by|from|with|if|now|also|still|is|are|was|be|do|does|will|would|could|can|may|has|have|that|which|needed|enough|helps?|holds?|gives?|matters?|counts?|governs?|values?|limits?|margins?|ratios?|loads?)"
+_OF_THAT_STRENGTH = rf"\b{_LESS_OR_MORE}[\s-]+(?:strength|tensile)\s+(?!{_ON_THE_STRENGTH}\b)(?=[a-z])"
+_WITH_THAT_STRENGTH = (rf"\b(?:(?:an?|another|some|new|the|our)\s+(?:[\w-]+\s+){{1,3}}?(?:of|with)|(?:has|have|gets?)(?![^.;!,]*\?))\s+(?:(?:an?|much|now|even|the)\s+)*{_LESS_OR_MORE}\s+"
+                       r"(?:(?:tension|tensile|bearing|shear|yield|ultimate)\s+)?strengths?\b(?![^.;!?]*\d\s*(?:[kKMG]?Pa|psi|[kM]si|%|percent))")
+_MADE = re.compile(rf"{_OF_THAT_STRENGTH}|{_WITH_THAT_STRENGTH}|\bmade\s+(?:out\s+)?(?:of|from|in|with)\b|\bwhat\b[^.;!?]*\bmade\s+of\b", re.I)  # says that a material follows, whatever the words are
 _PLAIN_PHRASES = re.compile(r"\b(?:data\s*sheets?|(?:the|its|their|our)?\s*(?:same|present|current|existing)\s+materials?(?!\s+as\s+(?:the|our|that|those)\b)|materials?\s+(?:as\s+(?:before|they\s+are|it\s+is|is)|stays?|unchanged|the\s+same)|free\s+body|new\s+(?=(?:\d\S*\s+(?:mm\s+|in\s+)?)?(?:holes?|loads?|bolts?|fasteners?|rows?|pitch|spacing|width|length|thickness|size|diameter|layout|values?|number|force|distance))"
                             r"|how\s+(?:strong|hard)\b|strong\s+enough\b|plastic\s+(?:strain|zone|limit)|(?:better|best|good|original|previous|usual|common|wrong|right)\b(?!\s+(?:middle|outer|inner|\d\S*\s+(?:mm|in)|)\s*(?:plates?|straps?|sheets?|members?|bolts?|fasteners?|materials?|ones?)\b)|right\s+(?=plate|sheet|strap|member|bolt)"
                             r"|(?:another|different|new|other)\s+(?=(?:\d\S*|one|two|three|four|five|six)\b(?!\s+(?:plates?|straps?|sheets?)))|another\s+(?=(?:bolts?|fasteners?|rows?|holes?|columns?|case|loads?|time|look)\b)|different\s+(?=(?:holes?|loads?|rows?|pitch\w*|spacings?|widths?|lengths?|thickness\w*|sizes?|diameters?|layouts?|values?|numbers?|forces?|distances?|cases?)\b)"
@@ -134,8 +142,10 @@ _OF_AN_AMOUNT = re.compile(r"\b(?:loads?|forces?|modul\w+|stiffness|strengths?|s
                            r"(?:\s+(?:is|are|was|were|be|to|of|at|by|from|up|down|now|on|it|the|joint|about|only|or|and|between|allowable|allowed|n|x|y)|\s*[,=:]|\s+[\d.,]+(?:\s*[A-Za-z]+/?[A-Za-z]*)?(?=\s*(?:,|or\b|and\b|to\b)))*\s*$", re.I)  # "the load to", "loads of 200, 400 or"
 # A message that is a load, where it comes in and a plain question, and nothing else: "And 25 kN from the lug too. Does it hold?" The part is no plain word, since anywhere else it may stand for
 # another material: "a low strength lug", "the outer plates the same as the lug".
+_PART_WORDS = r"(?:lugs?|clevis|flanges?|brackets?|ribs?|spars?|stringers?|frames?)"
+_A_PART_OF_IT = re.compile(rf"{_PART_WORDS}(?:['’]s?)?", re.I)  # a plate called by what it is a part of, and nothing said of its material
 _A_LOAD_AT = re.compile(r"\s*(?:(?:and|now|also|plus|then|with|another|it\s+(?:now\s+)?(?:sees|carries|takes)|(?:the|our)\s+load\s+is(?:\s+now)?)\s+)*\d[\d,]*(?:\.\d+)?\s*(?:k?N|MN|lbf?|lbs|kips?)(?:\s*/\s*(?:mm|m|in))?"
-                        r"\s+(?:from|at|on|with)\s+(?:an?|the)\s+(?:lugs?|clevis|flanges?|brackets?|ribs?|spars?|stringers?|frames?)(?:\s+(?:too|now|also|as\s+well))?\s*[.!]?"
+                        rf"\s+(?:from|at|on|with)\s+(?:an?|the)\s+{_PART_WORDS}(?:\s+(?:too|now|also|as\s+well))?\s*[.!]?"
                         r"(?:\s*(?:(?:does|do|will|would|is|it|the|joint|still|now|hold|ok|okay|safe|what|which|load|at|fails?|first|how|much|carry|take|survive|break|margin)\b[\s,]*)+\?)?\s*", re.I)
 _SENTENCE = re.compile(r"[.?!](?=\s|$)|;")
 # A material's code whose pieces are each plain when read apart: "A 36", "D 2", "M50", "17 4", "18/8", "Ti". Read only where the vocabulary says so (`codes`), and never where a unit makes
@@ -443,7 +453,7 @@ def _codes(sentence: str, used: frozenset[float]) -> list[tuple[int, int]]:
     return out
 
 
-def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary) -> list[tuple[int, int]]:
+def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary = BOLTED) -> list[tuple[int, int]]:
     """Where the words stand that are no plain word of a load, a size, a count or a question: each run of them together, with the numbers between.
     `used` are the numbers the plan reads as values."""
     hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED, _SAME_UNIT, *of.phrases) for match in pattern.finditer(sentence)]
@@ -475,12 +485,20 @@ def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary) -> list[tup
             continue
         beside = [run for run in runs if run[0] < stop and start < run[1] or not sentence[min(run[1], stop):max(run[0], start)].strip(" -")]
         runs = [run for run in runs if run not in beside] + [(min(start, *(a for a, _ in beside)), max(stop, *(b for _, b in beside))) if beside else (start, stop)]
-    return sorted([*runs, *(match.span() for match in _MADE.finditer(sentence) if not any(start >= match.end() for start, _ in runs))])
+    made = [match.span() for match in _MADE.finditer(sentence)]
+    for start, stop in made:  # "a lower strength lug": one name, so that a lug of that name before is not taken for it
+        runs = [(start, end) if at == stop and re.match(rf"{_LESS_OR_MORE}\b", sentence[start:], re.I) else (at, end) for at, end in runs]
+    return sorted([*runs, *(span for span in made if not any(start >= span[1] or start == span[0] for start, _ in runs))])
 
 
 def names_one(words: str, of: Vocabulary = BOLTED) -> bool:
     """Whether words hold one that may be a material's: any that is not plain."""
     return bool(_unplaced(words, frozenset(), of))
+
+
+def only_a_part(name: str, words: str) -> bool:
+    """Whether a name is a word for what a plate is a part of ("ribs"), and `words`, where it stands, ask for no other strength or make."""
+    return _A_PART_OF_IT.fullmatch(name) is not None and not _MADE.search(words)
 
 
 def named(sentence: str, held: tuple[object, ...] = (), used: frozenset[float] = frozenset(), of: Vocabulary = BOLTED) -> list[Named]:

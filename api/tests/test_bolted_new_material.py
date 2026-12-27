@@ -711,3 +711,26 @@ def test_a_patch_of_the_skins_material_has_the_skins_workings():
     taken = {entry["path"]: entry for entry in bolted_planner._of_the_skins_material([], [], skin)}
     assert taken["members.outer.bearing_strength"]["from"] == "800 MPa / 2" and "from" not in taken["members.outer.tension_strength"]
     assert _taken_from_skin(skin) and skin["worked_from"] == {f"members.{side}.bearing_strength": "800 MPa / 2" for side in ("inner", "outer")}
+
+
+HALF_IN = JOINT | {"members": JOINT["members"] | {"inner": JOINT["members"]["inner"] | {"bearing_strength": 300.0}}, "worked_from": {"members.inner.bearing_strength": "600 MPa / 2"}}
+
+
+def test_a_plate_as_the_other_has_its_workings_too():
+    change = "Make the outer plates 3 mm thick, the same as the middle plate."
+    stated, answer = [said("members.outer.thickness", 3, "mm")], "The same as the middle plate."
+    first = after(planned(change, stated, answer, asked=planned(change, stated, table=HALF_IN).asking, table=HALF_IN), HALF_IN)
+    assert came_from(first) == {"inner": "600 MPa / 2", "outer": "600 MPa / 2"} and came_from(first, "tension") == {"inner": None, "outer": None}
+    new = [said("members.inner.tension_strength", 900, "MPa"), said("members.inner.bearing_strength", 1200, "MPa")]
+    later = after(planned("Now the middle plate takes 900 MPa in tension and 1200 MPa in bearing.", new, table=first["table"]), first["table"])
+    assert came_from(later) == {"inner": None, "outer": "600 MPa / 2"}
+
+
+@pytest.mark.parametrize("name, answer", [("outer plates of the same material as the middle plate", ""), ("outer plates cut from the middle plate", "The same as the middle plate.")])
+def test_an_option_as_another_plate_has_its_workings_too(name, answer):
+    table = HALF_IN | {"layout": JOINT["layout"] | {"width": 200.0}}
+    case = (name, [said("members.outer.thickness", 1.5, "mm")])
+    out = designed(f"{name}, 1.5 mm thick.", case, table=table)
+    assert bool(out.asking) == bool(answer)
+    out = designed(f"{name}, 1.5 mm thick.", case, answer=answer, asked=out.asking, table=table) if answer else out
+    assert came_from(after(out, table)) == {"inner": "600 MPa / 2", "outer": "600 MPa / 2"}

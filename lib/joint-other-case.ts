@@ -185,7 +185,13 @@ export function jointWorkedWords(joint: JointTable): string {
  * answer, so a case the reader above misses is still told from the one the numbers are for (amendment 55). */
 export const jointSolvedLine = (joint: JointTable): string => `Solved for: ${jointWorkedWords(joint)}.`;
 /** An answer with that line under it; what is no answer of the result, and what the calculation leaves out, stays as it is. */
-export const withSolved = (said: JointSaid, joint: JointTable | undefined): JointSaid => (said.kind === "answer" && said.asks !== "outside" && joint ? { ...said, lines: [...said.lines, jointSolvedLine(joint)] } : said);
+export const withSolved = (said: JointSaid, joint: JointTable | undefined, onPage = true): JointSaid =>
+  (said.kind === "answer" && said.asks !== "outside" && joint ? { ...said, lines: [...said.lines, jointSolvedLine(joint), ...(onPage ? [] : [JOINT_CHANGED])] } : said);
+/** Under an answer of a joint that is no longer the one on the page (amendment 61): the newest change was not worked, or came while the answer was. */
+export const JOINT_CHANGED = "The joint on the page has been changed since, and this is not an answer for it.";
+/** What is said of a question of the joint "now", while its newest change is not worked. */
+export const jointNotWorked = (worked: JointTable): JointSaid => ({ kind: "help", heading: "The change has not been worked",
+  lines: [`The numbers on the page are for the joint before it: ${jointWorkedWords(worked)}.`, "Ask again once the page has worked the joint as it is now."] });
 
 /** A change as it can be typed, at a value the joint does not have. */
 function exampleChange(joint: JointTable): string {
