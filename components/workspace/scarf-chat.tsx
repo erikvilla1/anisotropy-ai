@@ -8,7 +8,7 @@ import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
 import { asksOf, asksWhy, keptScarf, sameScarf, scarfEmpty, scarfNext, scarfTitle, SCARF_EXAMPLES, SCARF_START, type FactorNote, type ScarfAsks, type ScarfCompared, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
-import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, factorsNamed, isOut, keptRecord, later, onlyAsks, onlyCounts, outSaid, takenOff, takenOffSaid, TAKES_OFF, together, unworkedSaid, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord, type TakenOff } from "@/lib/scarf-factors";
+import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, factorsNamed, keptRecord, later, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, unworkedSaid, whichOut, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord } from "@/lib/scarf-factors";
 import { approveScarfPlan, askScarfPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo, type UnreadPart } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
@@ -95,7 +95,8 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
     add({ role: "user", text: message });
     const last = entries.at(-1);
     const ends = last?.role === "ask" ? null : takenOff(message, record);
-    if (ends) { leaveOut(ends); return; }
+    if (ends === "which") { add({ role: "said", title: "", lines: whichOut(record) }); return; }
+    if (ends) { settle(without(record, ends), takenOffSaid(ends)); return; }
     const sent = withMessage(record, message), these = [...(last?.role === "ask" ? last.sent ?? [] : []), record.next]; // not worked until an answer takes it off, whatever becomes of it
     setRecord(sent);
     if (asksWhy(message) && last?.role !== "ask") {
@@ -154,11 +155,10 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
     setRecord(now);
     add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [asks], compared: [], read: [], before: null, note: noteOf(now), left: [] });
   }
-  /** The engineer's word that a number, a factor of safety or a message that was not worked is not to count: it is named, and the answer that stands is given again without it. */
-  function leaveOut(these: TakenOff) {
-    const now = without(record, these);
+  /** The engineer's word on one thing: it is said, and the answer that stands is given again with it. */
+  function settle(now: ScarfRecord, says: string) {
     setRecord(now);
-    add({ role: "said", title: "", lines: [takenOffSaid(these)] }, ...(stands ? [{ role: "answer", worked: stands.worked, asked: stands.asked, compared: stands.compared, read: [], before: null, note: noteOf(now), left: [] } satisfies NewEntry] : []));
+    add({ role: "said", title: "", lines: [says] }, ...(stands ? [{ role: "answer", worked: stands.worked, asked: stands.asked, compared: stands.compared, read: [], before: null, note: noteOf(now), left: [] } satisfies NewEntry] : []));
   }
   function undo(e: Extract<Entry, { role: "answer" }>) {
     if (!e.before || doing) return;
@@ -172,7 +172,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   const asked = entries.filter((e) => e.role === "user").length, newestAsk = entries.findLastIndex((e) => e.role === "user");
   const newest = useNewest(asked, `${entries.length} ${doing?.now}`);
   const last = entries.at(-1), chips = last?.role === "answer" && stands === last && last.worked.report && !doing ? scarfNext(last.worked.report, last.asked) : [];
-  const settle = last?.role !== "ask" && !doing, leaves = settle && (record.left.length > 0 || record.unworked.length > 0 || record.factors.some(isOut)), which = settle ? [allCount(record), onlyCounts(record)].filter((words) => words !== null) : [];
+  const free = last?.role !== "ask" && !doing, all = free ? allCount(record) : null, open = free ? settles(record, table) : [];
   return (
     <div className="wing-chat" data-testid="scarf-chat" ref={talk}>
       {entries.length || doing ? (
@@ -206,8 +206,9 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
           <div className="bolted-examples" aria-label="Examples to start from">{SCARF_EXAMPLES.map((x) => <button type="button" key={x.title} onClick={() => fill(x.say)} data-testid="scarf-example"><strong>{x.title}</strong><span>{x.say}</span></button>)}</div></div>
       ) : null}
       <div className="chat-foot">
-        {chips.length || leaves || which.length ? <div className="ac-next" data-testid="scarf-next">{which.map((words) => <button type="button" key={words} onClick={() => void send(words)} data-testid="scarf-over">{words}</button>)}{chips.map((c) => <button type="button" key={c.asks} onClick={() => askStanding(c.say, c.asks)}>{c.say}</button>)}
-          {leaves ? <button type="button" onClick={() => void send("Leave it out")} data-testid="scarf-leave-out">Leave it out</button> : null}</div> : null}
+        {open.length ? <ul className="ac-settle" aria-label="What to settle" data-testid="scarf-settle">{open.map((one) => <li key={one.key}><span>{keepUnits(one.words)}</span><div className="ac-next">
+          {one.presses.map((press) => <button type="button" key={press.label} aria-label={`${press.label}: ${one.words}`} onClick={() => { add({ role: "user", text: `${press.label}: ${one.words}` }); settle(press.record, press.says); }}>{press.label}</button>)}</div></li>)}</ul> : null}
+        {chips.length || all ? <div className="ac-next" data-testid="scarf-next">{all ? <button type="button" onClick={() => void send(all)} data-testid="scarf-over">{all}</button> : null}{chips.map((c) => <button type="button" key={c.asks} onClick={() => askStanding(c.say, c.asks)}>{c.say}</button>)}</div> : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <textarea ref={composer} aria-label="Message the scarf repair assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
             placeholder={last?.role === "ask" ? "Your answer" : scarfEmpty(table) ? "State the scarf" : "Ask, or say what to change"}

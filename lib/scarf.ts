@@ -109,7 +109,7 @@ export function keptLeft(values: unknown): LeftOut[] {
   return !Array.isArray(left) ? [] : left.filter((p): p is LeftOut => !!p && typeof p === "object" && typeof (p as LeftOut).quote === "string").map(({ quote, needs }) => (needs && typeof needs === "object" && Object.keys(needs).length && Object.values(needs).every(Array.isArray) ? { quote, needs } : { quote }));
 }
 export const numbersOf = (text: string): number[] => (text.match(/\d+(?:\.\d+)?|\.\d+/g) ?? []).map(Number);
-const LEAVE_WORD = "(?:please\\s+|ok(?:ay)?,?\\s+|yes,?\\s+|just\\s+)*", LEAVE_IT = "(?:it|that|this|them|those|these|both|all\\s+of\\s+(?:it|them))", LEAVE_NUMBER = "(?:the\\s+|that\\s+)?(?:(?:safety\\s+factor|factor(?:\\s+of\\s+safety)?)\\s+(?:of\\s+)?)?\\d*\\.?\\d+\\s*(?:%|per\\s?cent)?(?:\\s+(?!and\\b|but\\b|then\\b|out\\b)[a-z-]+){0,3}?";
+const LEAVE_WORD = "(?:please\\s+|ok(?:ay)?,?\\s+|yes,?\\s+|just\\s+)*", LEAVE_IT = "(?:it|(?:that|this)(?:\\s+one)?|them|those|these|both|all\\s+of\\s+(?:it|them))", LEAVE_NUMBER = "(?:the\\s+|that\\s+)?(?:(?:safety\\s+factor|factor(?:\\s+of\\s+safety)?)\\s+(?:of\\s+)?)?\\d*\\.?\\d+\\s*(?:%|per\\s?cent)?(?:\\s+(?!and\\b|but\\b|then\\b|out\\b)[a-z-]+){0,3}?";
 /** A whole message such as "leave it out", or with a number, "leave out the 0.8". */
 export const LEAVES_OUT = new RegExp(`^\\s*${LEAVE_WORD}(?:(?:leave|keep)\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER})\\s+out|leave\\s+out\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER})|ignore\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER}))(?:,?\\s+(?:please|thanks|thank you))?[\\s.!]*$`, "i");
 /** Whether every number the engineer names is among these. */
@@ -137,7 +137,7 @@ const COUNTS = ["", "One factor", "Two factors", "Three factors", "Four factors"
 export function factorLine(note: FactorNote, table: ScarfTable, safety: ScarfSafety | undefined, worked: boolean, rows?: string): string {
   const { factors = [], unworked = [], ended = [] } = note, factor = safety?.factor ?? valueAt(table, "safety.factor"), has = factor !== null && factor > 1, out = outSaid(factors), onLoad = has && !!safety && worked && !rows;
   const within = factors.filter((f) => f.at.length && !counted(f)), now = factors.filter((f) => f.compared === "now"), inLoad = within.filter((f) => f.at.some((path) => /^applied/.test(path)));
-  const places = (f: FactorSaid) => `in ${listed(f.at.map((path) => (/^applied/.test(path) ? "the load" : comparedName(path, table).replace(/^(?!the )/, "the "))))}`;
+  const places = (f: FactorSaid) => f.already ? `in ${f.already === "load" ? "the load" : "a strength"} already, by your answer` : `in ${listed(f.at.map((path) => (/^applied/.test(path) ? "the load" : comparedName(path, table).replace(/^(?!the )/, "the "))))}`;
   const told = factors.find((f) => counted(f) && f.quote), named = [...(onLoad ? [`${told ? factorsNamed([{ ...told, value: factor }]) : shown(factor!)}, on the load`] : []), ...within.map((f) => `${factorsNamed([f])}, ${places(f)}`)];
   const load = [...(onLoad ? [factor!] : []), ...inLoad.map((f) => f.value)], comes = load.length > 1 || named.length > 1 && load.includes(null) ? load.includes(null) ? ["One on the load has no number, so what they come to is not known."] : [`On the load they come to ${shown(load.reduce<number>((all, v) => all * v!, 1))}.`]
     : named.length > 1 || !onLoad && !rows && !inLoad.length ? [load.length ? `On the load that is ${shown(load[0]!)}: one in a strength lowers that strength alone.` : "None is on the load."] : [];

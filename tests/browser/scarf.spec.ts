@@ -134,7 +134,7 @@ test("a number the answer left out stays first on every later answer, over a fac
   await say(page, fixture("left-out").proposed.ask);
   await expect(page.getByTestId("scarf-card-lead")).toHaveText(new RegExp(`^${leads}`));
   await expect(cards(page)).toContainText(quote);
-  await expect(page.getByTestId("scarf-leave-out")).toBeVisible();
+  await expect(page.getByTestId("scarf-settle").getByText("Leave it out", { exact: true })).toBeVisible();
   await say(page, fixture("left-out-factor").proposed.ask);
   await expect(cards(page)).toHaveCount(2);
   const now = cards(page).last();
@@ -148,11 +148,11 @@ test("a number the answer left out stays first on every later answer, over a fac
   await ready(page);
   await expect(now.getByTestId("scarf-card-lead")).toHaveText(new RegExp(`^${leads}`));
   await expect(now).toContainText(quote);
-  await page.getByTestId("scarf-leave-out").click();
+  await page.getByTestId("scarf-settle").getByText("Leave it out", { exact: true }).click();
   await expect(page.getByText(/^Left out, as you said:/)).toBeVisible();
   await expect(cards(page).last().getByTestId("scarf-card-lead")).not.toHaveText(new RegExp(leads));
   await expect(cards(page).last()).not.toContainText(NOT_ALL);
-  await expect(page.getByTestId("scarf-leave-out")).toHaveCount(0);
+  await expect(page.getByTestId("scarf-settle").getByText("Leave it out", { exact: true })).toHaveCount(0);
   expect(sent.plans).toHaveLength(2);
 });
 
@@ -169,14 +169,14 @@ test("a second factor of safety that no value has is named under every answer, o
   await expect(now.getByTestId("scarf-card-lead")).toHaveText(/1,000\sN\/mm/);
   await expect(now).toContainText(OUT);
   await expect(now).toContainText(CHECKS);
-  await expect(page.getByTestId("scarf-over")).toHaveText([both, "Only 1.5 counts"]);
+  await expect(page.getByTestId("scarf-over")).toHaveText([both]);
   await expect.poll(() => [...server.rows.values()].some((r) => JSON.stringify(r).includes("Use a second factor of safety of 1.5 for heat"))).toBe(true);
   await page.waitForTimeout(900); // the conversation is kept a moment after the answer
   await page.reload();
   await ready(page);
   await expect(now).toContainText(OUT);
   await expect(now).toContainText(CHECKS);
-  await expect(page.getByTestId("scarf-over")).toHaveText([both, "Only 1.5 counts"]);
+  await expect(page.getByTestId("scarf-over")).toHaveText([both]);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-out.png` });
   await page.getByTestId("scarf-over").first().click();
   await expect(now.getByTestId("scarf-card-lead")).toHaveText(/666\.7\sN\/mm/);
@@ -184,27 +184,33 @@ test("a second factor of safety that no value has is named under every answer, o
   await expect(now).not.toContainText(NOT_ALL);
   await expect(now).not.toContainText("Stated and not counted");
   await expect(page.getByTestId("scarf-over")).toHaveCount(0);
-  await expect(page.getByTestId("scarf-leave-out")).toHaveCount(0);
+  await expect(page.getByTestId("scarf-settle").getByText("Leave it out", { exact: true })).toHaveCount(0);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-all.png` });
   expect(sent.plans.map((p) => p.ask)).toEqual([fixture("over-first").proposed.ask, fixture("over-again").proposed.ask, both]);
   expect(fixture("over-both").proposed.ask).toBe(both); // the answer played is the server's to the button's own words
 });
 
-for (const [says, press] of [["the factor that counts is said to be the only one", "scarf-over"], ["the second is left out", "scarf-leave-out"]] as const)
-  test(`a second factor of safety leaves the record on the engineer's word, with nothing planned: ${says}`, async ({ page }) => {
-    const sent = await play(page, ["over-first", "over-again"]);
+for (const [says, press, words, stays] of [["it is in a strength already", "It is in a strength already", `Held as in a strength already, by your answer: ${SECOND}. When a strength is stated anew, this is asked again.`, "It is not in a strength"], ["it is left out", "Leave it out", `Left out, as you said: the factor of safety ${SECOND}.`, null]] as const)
+  test(`a second factor of safety is settled by its own button, with nothing planned: ${says}`, async ({ page }) => {
+    const sent = await play(page, ["over-first", "over-again"]), rows = page.getByTestId("scarf-settle").getByRole("listitem");
     await open(page);
     await say(page, fixture("over-first").proposed.ask);
     await expect(cards(page)).toHaveCount(1);
+    await expect(rows).toHaveCount(0);
     await say(page, fixture("over-again").proposed.ask);
     await expect(cards(page).last()).toContainText(OUT);
-    await page.getByTestId(press).last().click();
-    await expect(page.getByText(`Left out, as you said: the factor of safety ${SECOND}.`)).toBeVisible();
-    await expect(cards(page).last()).not.toContainText("Stated and not counted");
+    await expect(rows).toHaveCount(1);
+    await say(page, "leave it out"); // those words can be either answer: nothing goes, and the buttons stay
+    await expect(page.getByText(/^Nothing was left out yet: a factor of safety can be in the load already, or not wanted/)).toBeVisible();
+    await expect(rows).toHaveCount(1);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-settle.png` });
+    await rows.getByText(press, { exact: true }).click();
+    await expect(page.getByText(words)).toBeVisible();
     await expect(cards(page).last()).not.toContainText(NOT_ALL);
     await expect(cards(page).last().getByTestId("scarf-card-lead")).toHaveText(/1,000\sN\/mm/);
     await expect(page.getByTestId("scarf-over")).toHaveCount(0);
-    await expect(page.getByTestId("scarf-leave-out")).toHaveCount(0);
+    if (stays) { await expect(cards(page).last()).toContainText("in a strength already, by your answer"); await rows.getByText(stays, { exact: true }).click(); await expect(cards(page).last()).toContainText(OUT); }
+    else await expect(rows).toHaveCount(0);
     expect(sent.plans).toHaveLength(2);
   });
 
@@ -223,7 +229,7 @@ test("a message lost on the way stays named under every later answer, over a rel
   await expect(now).toContainText(line);
   await expect(now).toContainText("One factor of safety is counted: 1.5");
   await expect(now.getByTestId("scarf-card-lead")).toHaveText(/^Without part of what you wrote/);
-  await page.getByTestId("scarf-leave-out").click();
+  await page.getByTestId("scarf-settle").getByText("Leave it out", { exact: true }).click();
   await expect(page.getByText(`Left out, as you said: the message "${lost}".`)).toBeVisible();
   await expect(cards(page).last()).not.toContainText(NOT_ALL);
 });
