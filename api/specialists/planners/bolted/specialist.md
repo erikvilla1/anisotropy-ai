@@ -23,6 +23,9 @@ For a patch bolted over a hole or damage in a skin, kind is patch, the skin is t
 one side of the hole. A patch on one face is single shear and one on each face double. The hole a patch covers is patch.hole_diameter; the hole a
 bolt goes through is bolt.hole_diameter; the bolt itself is bolt.diameter. These three are never mixed up: a hole's diameter given for a bolted
 joint with no other word is the bolt's hole, and the bolt's own diameter is then still missing.
+A joint that stands and is given another bolt says what becomes of its holes in bolt.holes, beside the bolt's diameter, in a description or a comparison: kept where the new
+bolt goes in the holes there are (the same holes, without redrilling, through the holes we have), new where they are drilled again or keep their
+clearance, open where the holes are spoken of and it is not clear. Where the sentence says nothing of the holes it is left out, and nothing is asked.
 shear is stated only where the sentence says it or describes it: one plate on another, or one between two. With only an inner and an outer
 member named it is not known.
 A sentence that states the joint or any part of it in values is one describe step, first, its values each under its path and only the values the
