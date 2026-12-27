@@ -305,8 +305,12 @@ Decided by: Founder, 2026-12-27 ("Warn now, then fix", then "Warn on these parts
 
 **Decision.** In `facet_softening`: `band_widths` gives every mode Oliver's length; a fibre mode's displacement is its stress over E1; `breaking_load` reads a growing break by the load that does the work of one step of it, and a break that begins by itself at the load it begins at; a fibre mode begins at 1.05 times its strength on the same fibres beside one that has begun; a fibre mode's teeth leave 0.8 of its stiffness each, and the last leaves a millionth. A pull whose force still falls after 300 solves is followed until it is under 0.8 of its largest and is not said to hang. A pull whose elements are too long for its fibres to soften in is solved on one finer mesh more, if that is expected to end within 480 s of the job's solve, and stopped at 600 s; both are said.
 
-**Evidence.** EVIDENCE
+**Evidence.** `fea/tests/test_facet_softening.py`: a square turned 45 degrees takes the energy of the crack it carries; a centre crack is held to a line crack with a softening zone, worked apart from the solver, and as it runs each step is held to fracture mechanics for the crack as long as it then is. Of fracture mechanics the line crack is 0.976 at 5 mm and 0.994 at 20 mm. The code reads 0.967, 0.972 and 0.976 at 5 mm on elements of 0.2, 0.1 and 0.05 mm, and 0.991 and 0.995 at 20 mm on 0.2 and 0.1 mm; the steps in even elements lie within 0.8 % of fracture mechanics, where they climbed to 14 % over it. Twelve breaking loads of made-up plates with holes, notches and cut-outs, against an independent calculation of the break along drawn lines: eleven read from 8.4 % under to 0.9 % over, and one 3.2 % over. The code before read up to 22.9 % over on the same meshes. What the last tooth leaves moves none of the twelve: their loads are read before the break has run far.
 
-**Consequences.** Breaking loads of parts with a hole, a notch or a cut-out fall. LIMITS
+**Consequences.** Breaking loads of parts with a hole, a notch or a cut-out fall. What is still known to be off:
+- The first ply of a plate with two unlike slots 4 mm apart reads 3.2 % over. Two loads of a plate whose slot stands beside a small hole read 4.0 and 8.4 % under, and one more of the two slots 3.2 % under. The causes are not known.
+- The 1.05 beside a break is a chosen number. At 1.03 one of the loads tried falls by 1.3 %, and the others move by 0.5 % at most, as at 1.10.
+- A break that has run on into elements more than twice as large reads up to 4.6 % over fracture mechanics there. In the cracks tried the load had fallen by then; in a part whose load still rises as its break grows it could be the load read.
+- The same hole can read up to 0.4 % apart from one run to the next, where mirrored breaks tie.
 
 **How we will know it was wrong.** A longer crack, or a finer mesh, reads a higher load; or a part's breaking load reads more than 3 % over an independent calculation.
