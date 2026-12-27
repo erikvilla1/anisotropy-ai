@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Check, Quote, X } from "lucide-react";
-import type { UnreadLine } from "@/lib/proposals";
+import { isPlateLoad, type UnreadLine } from "@/lib/proposals";
 import type { SuggestionLines } from "@/lib/result-suggestion";
 
 /** One value the model read, as the card shows it: the row, the value with the unit it goes in with, a note (how it was written when the
@@ -49,7 +49,7 @@ export function ProposalCard({ lines, conditions, question, note, dropped, unrea
       {question ? <p className="proposal-question" data-testid="proposal-question">{question}</p> : null}
       <UnreadList lines={unread} />
       {dropped.length ? (
-        <details className="proposal-dropped" data-testid="proposal-dropped">
+        <details className="proposal-dropped" data-testid="proposal-dropped" open={dropped.some((d) => isPlateLoad(d.key))}>
           <summary>Not applied ({dropped.length})</summary>
           <ul>{dropped.map((d, i) => <li key={`${d.key}-${i}`}><strong>{d.key}</strong>: {d.reason}</li>)}</ul>
         </details>

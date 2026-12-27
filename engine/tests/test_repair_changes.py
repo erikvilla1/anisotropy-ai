@@ -522,6 +522,22 @@ def every_value_stated() -> dict:
     }
 
 
+def test_a_sweep_holds_its_pick_to_the_load_named_times_the_factor_of_safety():
+    plain, double = (sweep_repair(EXAMPLE, RepairSweep(quantity="step_length", **stated)) for stated in ({"load": 230}, {"load": 115, "factor": 2}))
+    assert "factor" not in plain["sweep"] and double["sweep"]["factor"] == 2
+    assert (double["target"], double["pick"]) == (230, plain["pick"])  # 115 N/mm with a factor of 2 is held to 230 N/mm
+    assert "still elastic at 230 N/mm, the 115 N/mm named times the factor of safety of 2: " in double["answer"][0]
+    for row, same in zip(double["rows"], plain["rows"], strict=True):
+        assert row == same if same["refused"] else math.isclose(row["allows"], same["elastic_limit_load"] / 2)
+    assert "at 460 N/mm, the 230 N/mm named times the factor of safety of 2. The most is" in " ".join(sweep_repair(EXAMPLE, RepairSweep(quantity="step_length", load=230, factor=2))["answer"])
+    alone = sweep_repair(EXAMPLE, RepairSweep(quantity="step_length", factor=2))  # no load named: what the factor allows is said all the same
+    assert alone["target"] is None and alone["answer"][-1].startswith("With the factor of safety of 2 the most these allow is ")
+    assert math.isclose(alone["most"]["elastic_limit_load"] / 2, max(row["allows"] for row in alone["rows"] if not row["refused"]))
+    for factor in (0.5, 150):
+        with pytest.raises(ValidationError, match="factor of safety"):
+            RepairSweep(quantity="step_length", load=230, factor=factor)
+
+
 def _numbers(value) -> list[float]:
     """Every number a repair holds as the engine reads it, in SI, in order."""
     if dataclasses.is_dataclass(value):
