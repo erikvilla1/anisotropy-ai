@@ -35,14 +35,16 @@ const PULL = /\b(?:pull(?:ed|s|ing)?|tension|tensile)\b(?!\s+(?:strength|failure
 /** A load named by what it is for, which the repair states no number of. */
 const NAMED_LOAD = /\b(?:at|under|to|for|hold|holds|carry|take|takes)\s+(?:the\s+|its\s+)?(?:design\s+)?(ultimate|proof|limit)\s+loads?\b/i;
 const OF_MATERIAL = /\b(?:strengths?|stress(?:es)?|modul\w*|stiffness)\b/i;
-const BARE_AT = new RegExp(String.raw`\b(?:at|under)\s+(${NUMBER_SOURCE})(?=\s*(?:$|[?!,;]|\.(?!\d)|(?:now|then|please|too|instead)\b))`, "i");
+const BARE_AT = new RegExp(String.raw`\b(?:at|under)\s+([-−]?${NUMBER_SOURCE})(?=\s*(?:$|[?!,;]|\.(?!\d)|(?:now|then|please|too|instead)\b))`, "i");
 const BARE = new RegExp(NUMBER_SOURCE, "gi");
 
 /** "The load is 3 times as high": a multiple of the load, whose reader looks for the word load behind it. */
 const TIMES_AS_MUCH = new RegExp(String.raw`(${NUMBER_SOURCE}|two|three|four|five|six|ten)\s*(?:times|x|×)\s+(?:as\s+(?:high|large|big|great|much)(?:\s+as\s+(?:it\s+is|now|this|that))?|(?:higher|larger|bigger|greater|more)|its\s+(?:present\s+)?value|what\s+it\s+is(?:\s+now)?)(?!\s+(?:as\s+)?the\b)`, "gi");
+/** A load written below zero, "at -300 N/mm", "a load of −300": the page's own way of a push, so it is read as one. */
+const BELOW_ZERO = new RegExp(String.raw`(^|[\s(])[-−]\s?(?=${NUMBER_SOURCE}\s*(?:k|m)?(?:n|lbs?|lbf|kips?)\s*(?:/|per\b))|(\bload\s+(?:(?:is|was|of|to|at|becomes?)\s+)?)[-−]\s?(?=\d)`, "gi");
 /** A message with its loads spelled as the engine does and each number said to be a load given the repair's unit, as the page reads one. */
 function withUnits(text: string, unit: string): string {
-  const spelled = loadsSpelled(text).replace(TIMES_AS_MUCH, (all: string, number: string) => (/\bloads?\b/i.test(text) ? `${number} times the load` : all)), found = [...spelled.matchAll(BARE)].filter((m) => {
+  const spelled = loadsSpelled(text.replace(BELOW_ZERO, (_, before = "", load = "") => `${before}${load}a push of `)).replace(TIMES_AS_MUCH, (all: string, number: string) => (/\bloads?\b/i.test(text) ? `${number} times the load` : all)), found = [...spelled.matchAll(BARE)].filter((m) => {
     const end = m.index + m[0].length;
     return !/[\w./,^#-]/.test(spelled[m.index - 1] ?? " ") && /^(?:$|[\s?!,;.)])/.test(spelled.slice(end)) && !/^\s*(?:times|x\b|×|%|percent|per cent|[kmg]?n\b|[kmg]?pa\b|(?:k|m)?n\/|lb|kip|psi|ksi|mm\b|in\b|cm\b|m\b|of\b)/i.test(spelled.slice(end)) && saidAsLoad(spelled.toLowerCase(), m.index, end);
   });
@@ -79,11 +81,11 @@ function against(level: AskedLevel, text: string, held: RepairHeld): Read | null
 /** The bare number a question ends on, "does the bond let go at 200?": a load in the repair's unit, as `ELASTIC_AT` reads one, and asked about
  * where it may as well be a multiple. */
 function bareAt(question: string, held: RepairHeld): Read | null {
-  const m = ELASTIC_AT.test(question) ? null : BARE_AT.exec(question), value = m ? readNumber(m[1]) : NaN;
-  if (!m || !Number.isFinite(value) || /\b(?:ply|plies|angle|degrees?|step|°)\W+(?:\w+\W+){0,2}$/i.test(question.slice(0, m.index))) return null;
+  const m = ELASTIC_AT.test(question) ? null : BARE_AT.exec(question), below = !!m && /^[-−]/.test(m[1]), value = m ? readNumber(m[1].replace(/^[-−]/, "")) : NaN;
+  if (!m || !Number.isFinite(value) || (below && value <= 90 && /\b(?:ply|plies|layers?)\b/i.test(question)) || /\b(?:ply|plies|angle|degrees?|step|°)\W+(?:\w+\W+){0,2}$/i.test(question.slice(0, m.index))) return null;
   const own = held.report!.lap.load, unit = unitText(held.report!.units.force);
   if (value <= 20) return { plain: null, times: 1, named: null, problem: `Is “${m[1]}” a load or a multiple of the load? Write “${m[1]} ${unit}” or “${m[1]} times the load”.` };
-  const load = own !== undefined && own < 0 ? -value : value;
+  const load = below || PUSH.test(question) || (own !== undefined && own < 0 && !PULL.test(question)) ? -value : value;
   return own !== undefined && same(load, own) ? { plain: own, times: 1, named: null, problem: null } : { plain: load, times: 1, named: load, problem: null };
 }
 
@@ -144,6 +146,7 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
 const YES_NO = /(?:^|[,.;:?!]\s*|\b(?:so|then|and|but|load|loads|n\/mm|lb\/in)\s+)(?:does|do|did|is|are|was|will|would|can|could|has|have|had|should|won't|doesn't|isn't|didn't)\b/i;
 const PLIES_BREAK = /\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix|laminate)\b[^?]*\b(?:fail\w*|break\w*|broke\w*|crack\w*|split\w*|damag\w*)\b/i;
 const CARRIED = /\b(?:carr(?:y|ies)|holds?|tak(?:e|es)|withstands?|supports?|survives?|bears?)\b/i;
+const LIMIT_NAMED = /\b(?:limit|elastic|yield\w*)\b/i, PAST_LIMIT = /\b(?:past|beyond|over|above|exceed\w*|yield\w*|reach\w*|pass(?:es|ed)?)\b/i;
 const BOND_NAMED = /\b(?:bond(?:s|ed|\s?line)?|adhesive|glue(?:\s?line)?)\b/i;
 /** The question an answer at a level is of. Asked yes or no at a load, "does a ply break at 300 N/mm?", "will the bond hold at twice the load?"
  * and "does it carry 900 N/mm?" are of the runs the page holds, where without a load the pages or the hand calculation answer. */
@@ -153,10 +156,21 @@ function askedOfRuns(ask: RepairAsk, held: RepairHeld): RepairAsk {
   const broken = (): Partial<ResultAsk> => ({ failed: true, ...(/\bfib(?:er|re)s?\b/i.test(text) ? { crack: "fibre" as const } : /\bmatrix\b|\bcrack/i.test(text) ? { crack: "matrix" as const } : {}) });
   const rest = { route: "repair-result" as const, level: ask.level, ...(ask.safety !== undefined ? { safety: ask.safety } : {}) };
   if (!YES_NO.test(text) || (ask.route === "repair-result" && ask.pushed)) return ask;
+  if (ask.topic === null) { // read as a question of what a thing is, where at a load it asks what has become of the bond there
+    if (!BOND_NAMED.test(text)) return ask;
+    if (LIMIT_NAMED.test(text)) return { ...rest, topic: "elastic", ...(PAST_LIMIT.test(text) ? { past: true as const } : {}) };
+    return HOLDS.test(text) || FAILS.test(text) ? { ...rest, topic: "bond" } : ask;
+  }
   if (ask.topic === "carries" && !(ask.route === "repair-result" && ask.failed) && PLIES_BREAK.test(text)) return { ...rest, topic: "carries", ...broken() };
-  if (ask.topic === "verdict" && BOND_NAMED.test(text) && (held.bond || runs) && !/\b(?:limit|elastic|yield\w*)\b/i.test(text)) return held.bond ? { ...rest, topic: "bond" } : ask;
+  if (ask.topic === "verdict" && BOND_NAMED.test(text) && (held.bond || runs) && !LIMIT_NAMED.test(text)) return held.bond ? { ...rest, topic: "bond" } : ask;
   if (ask.topic === "verdict" && CARRIED.test(text) && runs) return { ...rest, topic: "carries" };
-  return ask.route === "repair-reference" && ask.topic !== null && ["bond", "carries", "peel", "limit", "first", "ply"].includes(ask.topic) ? { ...rest, topic: ask.topic } : ask;
+  return ask.route === "repair-reference" && ["bond", "carries", "peel", "limit", "first", "ply"].includes(ask.topic) ? { ...rest, topic: ask.topic } : ask;
+}
+
+/** A question as the page answers it: of the runs where it names a load that can be read. */
+export function runsAsked(ask: RepairAsk, held: RepairHeld): RepairAsk {
+  const at = levelOf(ask, held);
+  return at && at.load !== null ? askedOfRuns(ask, held) : ask;
 }
 
 /** The question with its level in it: of the runs where they answer it (`askedOfRuns`), a question of the elastic limit or of a verdict judged at
@@ -164,9 +178,12 @@ function askedOfRuns(ask: RepairAsk, held: RepairHeld): RepairAsk {
 export function putIn(asked: RepairAsk, at: RepairAt | null, held: RepairHeld): RepairAsk {
   const ask = at && at.load !== null ? askedOfRuns(asked, held) : asked;
   if (!at || ask.route !== "repair-result") return ask;
+  // the runs that follow a repair to its end raise a pull, so a push named is not answered from them, wherever it was said
+  if ((ask.topic === "bond" || ask.topic === "carries") && at.load !== null && at.load < 0 && !((held.report!.lap.load ?? 1) < 0)) return { ...ask, pushed: true };
   const alone = ask.topic === "carries" && !ask.pushed && !held.plies && (held.pliesNeeds ?? null) === null;
   const { counts } = recordOf(ask.safety), judges = ask.topic === "elastic" || ask.topic === "verdict";
-  if (!alone && !(judges && (at.stated || (counts !== undefined && at.load !== null)))) return ask; // with a factor its multiple is read apart: half the load times 2 is no level left out
+  const left = !ask.load && ask.times === undefined && !ask.unread, turned = at.plain !== null && at.plain < 0 && (ask.load?.value ?? -1) > 0; // a load the question names and its reader left, or took without its sense
+  if (!alone && !(judges && (at.stated || left || turned || (counts !== undefined && at.load !== null)))) return ask; // with a factor its multiple is read apart: half the load times 2 is no level left out
   const { load: _, times: _t, unread: _u, ...rest } = ask, times = at.times * (counts ?? 1);
   if (at.plain === null) return alone ? { ...ask, topic: "verdict", ...(at.stated || !at.problem ? {} : { unread: at.problem }) } : ask;
   const load = at.named !== null ? { load: { value: at.named } } : at.plain < 0 !== (held.report!.lap.load ?? 1) < 0 ? { load: { value: at.plain / at.times } } : {};
@@ -207,8 +224,13 @@ function judge(ask: Extract<RepairAsk, { route: "repair-result" | "repair-refere
   const more = ask.route === "repair-result" ? ask : null;
   const limit = (at: number | null | undefined, yes: string, no: string, rests: (at: string) => string): Judged | null => {
     const past = reached(load, at);
-    return past === null ? null : { happened: past, words: `${past ? yes : no} at ${size}`, rests: [rests(`${shown(at!)} ${force}`)] };
+    return past === null ? null : { happened: past, words: `${past ? yes : no} at ${size}`, rests: [rests(load < 0 ? `a push of ${shown(Math.abs(at!))} ${force}` : `${shown(at!)} ${force}`)] };
   };
+  /** A limit of the solved slice, which the solver gives as a size: it holds in the sense the slice was solved in, and not in the other, where
+   * another ply gives way first and the peel turns over. */
+  const sliced = (at: number | null | undefined): number | null => (!slice || typeof at !== "number" ? null : slice.load < 0 ? -at : at);
+  /** The hand calculation is elastic and its shear is of the same size pushed as pulled, so its limit holds in either sense. */
+  const own = elasticLimit(report), byHand = own === null ? null : load < 0 ? -Math.abs(own) : Math.abs(own);
   switch (ask.topic) {
     case "bond": {
       if (!bond || load < 0) return null;
@@ -221,18 +243,17 @@ function judge(ask: Extract<RepairAsk, { route: "repair-result" | "repair-refere
         : { happened: null, words: `it is not known at ${size}`, rests: [`The bond was followed to ${shown(bond.largest.load)} ${force} and had not let go there.`] };
     }
     case "carries": {
-      if (load < 0) return null;
-      if (more?.failed) return plies ? failedAt(load, plies, more.crack, size) : limit(slice?.first_ply?.load, "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
+      if (load < 0 && !more?.failed) return null;
+      if (more?.failed) return plies && load > 0 ? failedAt(load, plies, more.crack, size) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
       if (!plies) return null;
       const { carried, words } = carriedAt(load, plies);
       return { happened: carried === null ? null : !carried, words: carried === null ? `it is not settled at ${size}` : `the repair ${carried ? "carries" : "does not carry"} ${size}`, rests: [words] };
     }
-    case "ply": return plies && load > 0 ? failedAt(load, plies, undefined, size) : limit(slice?.first_ply?.load, "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
-    case "first": return limit(slice?.first?.load ?? elasticLimit(report), "the first limit is reached", "no limit is reached", (at) => (slice?.first ? `In the solved slice, the first limit is reached at ${at}.` : `By hand, the adhesive reaches its elastic limit in shear at ${at}.`));
-    case "peel": return limit(slice?.peel_limit_load, "the peel strength is reached", "the peel strength is not reached", (at) => `In the solved slice, the peel stress reaches the peel strength at ${at}.`);
+    case "ply": return plies && load > 0 ? failedAt(load, plies, undefined, size) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
+    case "first": return limit(slice?.first ? sliced(slice.first.load) : byHand, "the first limit is reached", "no limit is reached", (at) => (slice?.first ? `In the solved slice, the first limit is reached at ${at}.` : `By hand, the adhesive reaches its elastic limit in shear at ${at}.`));
+    case "peel": return limit(sliced(slice?.peel_limit_load), "the peel strength is reached", "the peel strength is not reached", (at) => `In the solved slice, the peel stress reaches the peel strength at ${at}.`);
     case "shear": case "limit": {
-      const at = elasticLimit(report);
-      return limit(at === null ? null : load < 0 ? -Math.abs(at) : Math.abs(at), "the elastic limit is reached", "the elastic limit is not reached", () => `By hand, the adhesive reaches its elastic limit in shear at ${shown(at!)} ${force}.`);
+      return limit(byHand, "the elastic limit is reached", "the elastic limit is not reached", (at) => `By hand, the adhesive reaches its elastic limit in shear at ${at}.`);
     }
     default: return null;
   }
@@ -252,6 +273,8 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 const LOADLESS: ReadonlySet<string> = new Set(["size", "steps", "layup", "stated"]);
 /** Answers that are a value at the load solved, which no comparison gives at another. */
 const VALUES: ReadonlySet<string> = new Set(["shear", "peel", "plystress", "forces", "analysis", "working"]);
+/** What the engine says of a repair solved under a push, for an answer at one asked for (ADR-0141 amendment 11). */
+const BUCKLING = "The load is a push, and whether the panel buckles before it is reached was not checked.";
 const LOAD_GIVEN = /\d\s*(?:k?N|lbf?|kips?)\/(?:mm|m|in)\b|\d\s*(?:[MG]Pa|psi|ksi|Msi)\b/;
 
 /** An answer at the load asked for: its Yes or No at that load where the page holds the run that gives it; else the answer as it was worked, with
@@ -265,11 +288,13 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
     return { ...answer, lines: [`It is solved at the ${shown(own)} ${force} stated${at.plain === null ? `. ${at.problem}` : `, not at ${shown(at.plain)} ${force}. Set the load to solve it there.`}`, ...answer.lines], ...(set ? { suggest: set } : {}) };
   }
   if ((ask.route !== "repair-result" && ask.route !== "repair-reference") || (ask.topic !== null && LOADLESS.has(ask.topic)) || answer.kind === "ask") return answer;
+  const withBuckling = (lines: string[]): string[] => (at.load !== null && at.load < 0 && !lines.some((line) => /\bbuckle/.test(line)) ? [...lines, BUCKLING] : lines);
   // an earlier message is told back in the person's words, before the line that judges at it
   const wrap = (heading: string, first: string[], rest: readonly string[], more: Partial<RepairSaid> = {}): RepairSaid => {
     const [lead, ...others] = at.stated ? [[saidBefore(at.stated), ...first.slice(0, 1)].join(" "), ...first.slice(1)] : first;
-    return { ...answer, ...more, heading, lines: [...(lead ? [lead] : []), ...others, ...rest, ...at.others.map(notJudgedAt)] };
+    return { ...answer, ...more, heading, lines: withBuckling([...(lead ? [lead] : []), ...others, ...rest, ...at.others.map(notJudgedAt)]) };
   };
+  if (answer.kind === "none" && at.stated && at.load !== null && at.load < 0 && ask.route === "repair-result" && ask.pushed) return wrap(answer.heading, [], answer.lines);
   if (!given && answer.kind !== "result" && answer.kind !== "verdict") return answer; // it gives no value, so none is of another load
   if (at.load === null || at.plain === null) {
     if (at.problem && answer.lines.includes(at.problem)) return answer; // the elastic and the verdict answers say it themselves
@@ -282,7 +307,7 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   const judged = { ...answer.data, judged: at.words, level: true };
   if (ask.topic === "elastic" || ask.topic === "verdict") {
     const heading = over && answer.data.elastic === true ? capital(`the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}`) : answer.heading;
-    if (!first.length && !at.stated) return answer;
+    if (!first.length && !at.stated) return { ...answer, lines: withBuckling(answer.lines) };
     return wrap(heading, first, heading === answer.heading ? answer.lines : [`${answer.heading}.`, ...answer.lines], { data: { ...answer.data, level: true } });
   }
   const question = withoutFactor(ask.level!.question), whether = asksWhether(question), result = ask.route === "repair-result" ? ask : null;
@@ -297,7 +322,8 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   }
   const found = judge(ask, held, at.load);
   if (!found) {
-    const pull = at.load < 0 ? "a push, and the loads here are a pull's" : "not a load this answer can be judged at";
+    const pushed = (own ?? 0) < 0;
+    const pull = at.load < 0 === pushed ? "not a load this answer can be judged at" : pushed ? "a pull, and the loads here are a push's" : "a push, and the loads here are a pull's";
     return wrap(answer.heading, [...first, `${capital(at.words)} is ${pull}.`], answer.lines, { data: { ...answer.data, level: true }, ...(set ? { suggest: set } : {}) });
   }
   const whole = size === at.words ? "" : `${capital(at.words)} is the load judged at.`;

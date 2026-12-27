@@ -4,6 +4,7 @@
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
 import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
+import { runsAsked } from "./repair-level";
 import { NO_FACTOR, recordOf, saysFactor, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
 import type { JointForm } from "./joint-card";
 
@@ -60,7 +61,7 @@ export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCar
 export function questionAnswered(question: string, form: RepairForm, held: RepairHeld, said: string | readonly string[] = ""): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
   const talk = typeof said !== "string" ? said : said ? [said] : [];
   if (!question) return { found: wholeAnswer(held, statedFactors("", talk), talk), explains: false };
-  const ask = askWithin(question, talk, held);
+  const ask = runsAsked(askWithin(question, talk, held), held); // asked yes or no at a load, it is of the runs held (amendment 15)
   if (ask.route === "repair-result") return { found: cardAnswer(ask, held, form, question), explains: form === "explanation" };
   if (ask.route === "repair-reference" && ask.topic) {
     const found = cardAnswer({ route: "repair-result", topic: ask.topic, ...(ask.safety !== undefined ? { safety: ask.safety } : {}), ...(ask.level ? { level: ask.level } : {}) }, held, "explanation", question);
