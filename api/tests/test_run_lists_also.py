@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import copy
+import math
+from pathlib import Path
 
 import pytest
 
@@ -82,12 +85,12 @@ def test_every_kind_of_load_kept_is_said(load, says):
 
 
 def test_a_criterion_a_finer_mesh_and_a_setting_not_known_here_are_said_when_kept():
-    setup = {**as_set_up(), "criterion": "tsai_wu", "f12_star": -0.5, "refine": [{"id": "F1"}], "warp_mm": 2}
+    setup = {**as_set_up(), "criterion": "tsai_wu", "f12_star": -0.5, "refine": [{"id": "F1", "wall": "W1", "hole": "H1", "size_mm": 0.5}], "warp_mm": 2}
     steps = [{"tool": "solve", "line": "", "quote": "solve"}]
     uses = part_run_lists.also_uses("solve", steps, [], offer(PANEL, setup))
-    assert {"The Tsai-Wu criterion with f12* = -0.5, kept from before", "A finer mesh at the places set, kept from before",
-            "The setting warp mm, kept from before"} <= set(of(uses, "kept"))
-    assert of(uses, "standard") == []
+    assert {"The Tsai-Wu criterion with f12* = -0.5, kept from before", "A finer mesh at the places set: 0.5 mm at W1 H1, kept from before",
+            "The setting warp mm: 2, kept from before"} <= set(of(uses, "kept"))
+    assert len(of(uses, "standard")) == 1 and "mm away from those places, which the software sets" in of(uses, "standard")[0]
 
 
 def test_a_load_whose_size_the_cases_set_is_not_said_to_keep_its_size():
@@ -141,3 +144,22 @@ def test_a_place_pointed_at_and_not_named_is_said_with_the_place_the_plan_took()
 def test_only_words_that_point_at_a_place_are_listed(quote, said):
     lines = run_lists.pointed_at(quote, quote, part_run_lists.PLACES, "W1")
     assert lines == [f"“{words}” is taken as W1: what is picked on the model is not read" for words in said]
+
+
+def test_every_value_the_software_sets_is_written_with_its_number():
+    """The element size is the solve's own rule, held here to the solver's two constants, and a library material's line gives what the run takes."""
+    source = ast.parse((Path(__file__).parents[2] / "fea/src/anisotropy_fea/part_solve.py").read_text(encoding="utf-8"))  # read, as the solver's
+    # own packages are not the server's
+    wanted = {"TARGET_ELEMENTS", "ACROSS_NARROWEST", "ROUND_A_HOLE", "default_element_size"}
+    rule: dict = {"math": math}
+    exec(compile(ast.Module([n for n in source.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in wanted
+                             or isinstance(n, ast.FunctionDef) and n.name in wanted], []), "part_solve", "exec"), rule)
+    assert (part_run_lists.TARGET_ELEMENTS, part_run_lists.ACROSS_NARROWEST, part_run_lists.ROUND_A_HOLE) == (
+        rule["TARGET_ELEMENTS"], rule["ACROSS_NARROWEST"], rule["ROUND_A_HOLE"])
+    for part in (PANEL, "wing-box-surfaces", "plate-two-holes", "z-stringer-surfaces"):
+        part_map = offer(part).part_map
+        assert part_run_lists.element_size_mm(part_map) == rule["default_element_size"](part_map)[0]
+    uses = part_run_lists.also_uses("solve", [{"tool": "solve", "line": "", "quote": "solve"}], [], offer(PANEL, as_set_up()))
+    material, = (said for said in of(uses, "library") if "strengths" in said)
+    assert "E1 158.5 GPa" in material and "G23 = E2 / 3 = 2.988 GPa" in material and "F1t 2501 MPa" in material
+    assert all(any(c.isdigit() for c in said) for kind in ("library", "stand-in") for said in of(uses, kind))

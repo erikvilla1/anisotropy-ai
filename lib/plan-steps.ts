@@ -152,6 +152,10 @@ export function runLists(plan: Pick<Plan, "also_uses" | "not_used" | "steps">): 
     unused: unused.map((words) => words.replace(/^[a-z]+\b/, (first) => first[0].toUpperCase() + first.slice(1))) };
 }
 
+/** Said under every plan before its approval, whatever its lists hold: they are made by matching numbers and a few named choices, so a list
+ * with nothing missing on it is no proof that nothing is missing (ADR-0251 amendment 1). */
+export const CHECK_YOUR_MESSAGE = "Check this plan against what you wrote. A condition written without a number may not be shown as left out, and neither may a number that equals another one the plan uses.";
+
 /** Which case of a sentence's several a plan sets up (ADR-0144 amendment 5), as its card says it: its place among them, its words, the
  * cases done once it has run (those up to it, in the sentence's order, as the next request names them) and the case after it. Null for a
  * plan of one case. */

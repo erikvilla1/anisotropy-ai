@@ -1,1 +1,1 @@
-Added: before you approve a part's plan, its card says what the run also uses that your message did not say, such as a load, a support or a layup kept from before, and what your message says that the run does not use (ADR-0251).
+Added: before you approve a part's plan, its card says what the run also uses that your message did not say, such as a load, a support or a layup kept from before, and which numbers and named choices of your message the run does not use. Every value the software sets is written with its number, and the card says what these lists can miss (ADR-0251).

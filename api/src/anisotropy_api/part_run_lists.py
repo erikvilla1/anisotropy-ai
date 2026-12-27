@@ -7,7 +7,7 @@ import re
 from decimal import Decimal
 from typing import Any, Iterable
 
-from . import account, part_planner, run_lists, tool_list
+from . import account, library_lines, part_planner, run_lists, tool_list
 from .part_planner import Offer
 
 # What each step does in the words engineers use for it, where the step's own line writes another: a line says "a move of 4 mm", an
@@ -36,9 +36,6 @@ MEANS: dict[str, str] = {
 }
 
 
-# "will it break?" is answered by the lowest strength ratio; the same words outside a question ask for a run to failure
-ASKS = "break breaks fail fails survive hold holds safe strong enough"
-PHRASES = ("first ply failure", "first ply to fail")
 LOADS = {"edge force": "force", "point force": "point_force", "edge moment": "moment", "pressure": "pressure", "acceleration": "acceleration"}
 
 
@@ -276,6 +273,64 @@ def _pointed(sentence: str, steps: list[dict[str, Any]], after: dict[str, Any], 
     return out
 
 
+def _set_values(key: str, setup: dict[str, Any]) -> str:
+    """What a setting kept holds, in numbers: the sizes of a finer mesh, a count of modes, each case's factors, the fracture energies."""
+    held = setup.get(key)
+    rows = [row for row in held if isinstance(row, dict)] if isinstance(held, list) else []
+    if key == "refine":
+        said = [f"{row.get('size_mm')} mm at {row.get('piece') or ' '.join(str(row[k]) for k in ('wall', 'edge', 'hole') if row.get(k))}" for row in rows]
+    elif key == "cases":
+        loads = {p.get("id"): " and ".join(map(str, p.get("loads") or [])) for p in setup.get("patterns") or [] if isinstance(p, dict)}
+        said = [f"{row.get('name') or row.get('id')} = " + " + ".join(f"{part['factor']:g} x {loads.get(part.get('pattern'), part.get('pattern'))}"
+                                                                  for part in row.get("sum") or [] if isinstance(part, dict)) for row in rows]
+    elif key == "fracture_energies":
+        said = [f"{row.get('material')} " + ", ".join(f"{name.removesuffix('_kj_m2').replace('_', ' ')} {value:g} kJ/m²" for name, value in row.items()
+                                                      if name.endswith("_kj_m2") and isinstance(value, (int, float))) for row in rows]
+    else:
+        said = [str(held)] if isinstance(held, (int, float, str)) and not isinstance(held, bool) else []
+    return f": {'; '.join(said)}" if said else ""
+
+
+def _unsaid(material: dict[str, Any], sentence: str) -> str:
+    """The values of a library material the sentence completed that the sentence does not write."""
+    written = run_lists.values_of(sentence)
+    si = {key.removesuffix("_MPa"): value * 1e6 for key, value in {**material, **(material.get("strengths_MPa") or {})}.items()
+          if isinstance(value, (int, float)) and (key.endswith("_MPa") or key in library_lines.STRENGTHS)}
+    si |= {"nu12": material["nu12"]} if isinstance(material.get("nu12"), (int, float)) else {}
+    return library_lines.constants_line({key: value for key, value in si.items() if not any(
+        v.is_one(run_lists.Value(Decimal(str(value)), "Pa"), account._SAME) or key == "nu12" and v.size == Decimal(str(value)) for v in written)})
+
+
+# The element size the solve takes when the request gives none, as `part_solve.default_element_size` works it (its two constants are held to
+# that module's by a test). A pull to failure takes one from the plies' fracture energies, never above the size at the narrowest wall.
+TARGET_ELEMENTS, ACROSS_NARROWEST, ROUND_A_HOLE = 2000, 4, 64
+
+
+def element_size_mm(part_map: dict[str, Any]) -> float | None:
+    """The solve's own element size for this part, mm, before a ceiling on the count makes it larger; None where the map lacks a wall's size."""
+    walls = [w for w in part_map.get("walls") or [] if isinstance(w, dict)]
+    areas = [part_planner._finite(w.get("area_mm2")) for w in walls]
+    spans = [part_planner._finite(w["size_mm"][1]) if isinstance(w.get("size_mm"), list) and len(w["size_mm"]) > 1 else None for w in walls]
+    if not walls or any(v is None or v <= 0 for v in (*areas, *spans)):
+        return None
+    size = min(math.sqrt(sum(areas) / TARGET_ELEMENTS), min(spans) / ACROSS_NARROWEST)  # type: ignore[arg-type,type-var,operator]
+    exponent = math.floor(math.log10(size)) - 1
+    return float(f"{math.floor(size / 10**exponent)}e{exponent}")
+
+
+def _mesh_words(part_map: dict[str, Any], *, pulled: bool, finer: bool = False) -> str:
+    """The mesh the software sets, with its numbers: what is settled only as the run starts is said to be."""
+    size, holes = element_size_mm(part_map), any(w.get("holes") for w in part_map.get("walls") or [] if isinstance(w, dict))
+    if size is None:
+        return "The element size the software sets as the run starts; the result gives it"
+    if pulled:
+        spans = min(float(w["size_mm"][1]) for w in part_map["walls"]) / ACROSS_NARROWEST
+        return f"An element size of at most {spans:.3g} mm, which the software sets from the plies' fracture energies as the run starts; the result gives it"
+    away = " away from those places" if finer else ""
+    rings = f", at least {ROUND_A_HOLE} elements round each hole" if holes else ""
+    return f"An element size of about {size:g} mm{away}, which the software sets{rings}; larger if the part would take too many elements, and the result gives it"
+
+
 def also_uses(sentence: str, steps: list[dict[str, Any]], unused: Iterable[str], offer: Offer) -> list[dict[str, str]]:
     """What the part's run takes that the sentence did not say, each with how it got there (`run_lists.HOW`). It is read from the setup
     the plan's changes leave, which is the setup its approval makes and the run is sent: whatever is in it that no step made was there
@@ -321,7 +376,7 @@ def also_uses(sentence: str, steps: list[dict[str, Any]], unused: Iterable[str],
     if kind == "solve" and after.get("analysis") not in (None, "static"):
         kept.append(f"The analysis set, {after['analysis']}{KEPT}")
     others = [(key, OTHER_KEPT.get(key)) for key in after if after[key] and (key in OTHER_KEPT or key not in QUIET)]
-    kept += [f"{said[0].upper()}{said[1:]}{KEPT}" for said in (words or f"the setting {key.replace('_', ' ')}" for key, words in others)]
+    kept += [f"{said[0].upper()}{said[1:]}{_set_values(key, after)}{KEPT}" for key, said in ((key, words or f"the setting {key.replace('_', ' ')}") for key, words in others)]
     kept += _damage_words(run, sentence, offer)
     out = [{"how": "kept", "says": says} for says in dict.fromkeys(kept)]
     out += [{"how": "place", "says": says} for says in dict.fromkeys(_pointed(sentence, steps, after, offer))]
@@ -341,17 +396,23 @@ def also_uses(sentence: str, steps: list[dict[str, Any]], unused: Iterable[str],
                 material = next((r["plies"][0]["material"] for r in after.get("regions") or [] if r.get("id") in new and r.get("plies")), material)
             says = f"A ply thickness of {float(thickness):.6g} mm for {_named(material, after, offer)}, the library's"
             out.append({"how": "stand-in", "says": f"{says}: the plan took none from your message"} if left_out else {"how": "library", "says": says})
-    out += [{"how": "library", "says": f"The stiffness and strengths of {_named(m, after, offer)}, the library's"} for m in materials]
+    weighs = any(load.get("is") == "acceleration" for load in after.get("loads") or [] if isinstance(load, dict))
+    for m in materials:
+        sets = {p.get("dataset") for p in plies if p.get("material") == m} or {None}  # a design's own material is laid in no ply yet
+        out += [{"how": "library", "says": library_lines.library_line(_named(m, after, offer), m, named, shear_rule=True, density=weighs)}
+                for named in sorted(sets, key=str)]
     for ident in dict.fromkeys(p.get("material") for p in plies if p.get("material") in own):
         if str(own[ident].get("source") or "").startswith("the library's"):  # a library material the sentence completed (`completed`)
-            out.append({"how": "library", "says": f"The other values of {own[ident].get('name')}, the library's"})
-        rules = [rule for key, rule in (("G13_MPa", "G13 = G12"), ("G23_MPa", "G23 = E2 / 3")) if own[ident].get(key) is None]
+            out.append({"how": "library", "says": f"The other values of {own[ident].get('name')}, the library's: {_unsaid(own[ident], sentence)}"})
+        g12, e2 = (part_planner._finite(own[ident].get(key)) for key in ("G12_MPa", "E2_MPa"))
+        rules = [f"{rule}{'' if value is None else f' = {library_lines.figure(value / 1000)} GPa'}"
+                 for key, rule, value in (("G13_MPa", "G13 = G12", g12), ("G23_MPa", "G23 = E2 / 3", None if e2 is None else e2 / 3))
+                 if own[ident].get(key) is None]
         if rules:
             out.append({"how": "standard", "says": f"{' and '.join(rules)} for {own[ident].get('name')}, as neither is stated" if len(rules) == 2
                         else f"{rules[0]} for {own[ident].get('name')}, as it is not stated"})
     if judged and not after.get("criterion"):
         out.append({"how": "standard", "says": f"The {part_planner.CRITERION_WORDS['max_stress']} criterion, as none was named"})
-    if "refine" not in after:
-        out.append({"how": "standard", "says": "The mesh sizes the software sets"})
+    out.append({"how": "standard", "says": _mesh_words(offer.part_map, pulled=kind == "progressive" and bool(moved), finer=bool(after.get("refine")))})
     unique = {entry["says"]: entry for entry in out}
     return sorted(unique.values(), key=lambda entry: run_lists.HOW.index(entry["how"]))

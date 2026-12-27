@@ -798,6 +798,7 @@ test("a plan's card shows the old load and the words the run leaves out before t
   await expect(uses.locator(":scope > ul > li").first()).toHaveText("A 2 kN pull (+x) on the end at x = 200 mm, kept from before");
   await expect(unused.locator("h5")).toHaveText("You said, and the run does not use");
   await expect(unused.locator("li")).toHaveText(["Wet", "Safety factor of 1.5"]);
+  await expect(card.getByTestId("plan-check-message")).toContainText("A condition written without a number may not be shown as left out");
   const folded = card.getByTestId("plan-also-folded");
   await expect(folded.locator("li").first()).toBeHidden();
   if (process.env.PART_SHOTS) await card.screenshot({ path: `${process.env.PART_SHOTS}/run-lists.png` });
@@ -808,6 +809,7 @@ test("a plan's card shows the old load and the words the run leaves out before t
   await expect.poll(() => asked.approvals.length).toBe(1);
   await expect(card.getByTestId("plan-also-uses")).toHaveCount(0);
   await expect(card.getByTestId("plan-not-used")).toHaveCount(0);
+  await expect(card.getByTestId("plan-check-message")).toHaveCount(0);
 });
 
 test("a question of rules or theory is answered from our pages, a section that names a tool left out; a sentence of a change is still planned (ADR-0127 amendment 1)", async ({ page }) => {

@@ -7,7 +7,7 @@ import { asksPlace, placeAsked, placeShown, placeStepAnswer } from "@/lib/place-
 import { failureStepAnswer } from "@/lib/result-failure";
 import { asksTrust, trustAnswer, trustOf } from "@/lib/trust-answer";
 import { resultOffer } from "@/lib/result-question";
-import { answersDue, planCase, planCount, planDrawing, planPastJobs, runLists, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
+import { answersDue, CHECK_YOUR_MESSAGE, planCase, planCount, planDrawing, planPastJobs, runLists, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, olderNote, readAt, whyLines } from "@/lib/result-why";
 import { keepUnits } from "@/lib/number-format";
@@ -368,6 +368,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
       {/* what the sentence asked that no step does, shown before the approval as a refused plan shows it (ADR-0144, step 4) */}
       <UnreadList lines={unreadLines(stage === "proposed" || stage === "approving" ? plan.unread : stage === "approved" ? leftUnanswered(plan.unread) : [])} />
       {stage === "proposed" || stage === "approving" ? <RunLists plan={plan} /> : null}
+      {stage === "proposed" || stage === "approving" ? <p className="chat-note" data-testid="plan-check-message">{CHECK_YOUR_MESSAGE}</p> : null}
       {blocked.length ? <ul className="chat-understood" data-testid="plan-blocked">{blocked.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       {problem ? <p className="chat-problem" data-testid="plan-problem">{problem}</p> : null}
       {stage === "approving" ? waiting : null}

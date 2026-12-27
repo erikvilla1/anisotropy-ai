@@ -203,7 +203,7 @@
   },
   {
    "how": "library",
-   "says": "The stiffness and strengths of IM7 / 8552, the library's"
+   "says": "IM7 / 8552, the library's (NCAMP 2019 · normalized means): E1 158.5 GPa, E2 8.963 GPa, G12 4.688 GPa, nu12 0.316, G13 = G12 and G23 = E2 / 3 = 2.988 GPa; strengths F1t 2501 MPa, F1c 1716 MPa, F2t 64.05 MPa, F2c 285.7 MPa, F6 91.15 MPa"
   },
   {
    "how": "standard",
@@ -211,7 +211,7 @@
   },
   {
    "how": "standard",
-   "says": "The mesh sizes the software sets"
+   "says": "An element size of about 7.4 mm, which the software sets; larger if the part would take too many elements, and the result gives it"
   }
  ]
 }
