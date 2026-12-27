@@ -2,6 +2,7 @@
  * reader every page shares (`lib/named-case.ts`, ADR-0099 amendment 18), given what this wing was worked with (ADR-0128 amendment 5). */
 import { changeSupposed } from "./changed-part";
 import { parseLayup } from "./studio-chat";
+import { solvedForLine } from "./solved-for";
 import { levelInFigures, withoutFactors } from "./asked-level";
 import { listed, LENGTH_MM, namedCase, type HeldSize, type OtherCase } from "./named-case";
 import { UNIT_LABELS, unitsOf, valueAt, WING_CORES, WING_MATERIALS, type WingDescription } from "./wing";
@@ -81,12 +82,20 @@ export function wingOtherCase(text: string, wing: WingDescription, numbers = tru
   return unread ? { named: ["another case"], held: [], ask: null, unread } : found;
 }
 
+/** What the wing was worked with, in its own values. */
+function workedWith(wing: WingDescription): string[] {
+  const own = UNIT_LABELS[unitsOf(wing)], now = (path: string, words: string, unit = "") => { const v = valueAt(wing, path); return typeof v === "number" ? [`${words} ${print(v)}${unit ? ` ${unit}` : ""}`] : []; };
+  const material = WING_MATERIALS.find((m) => m.id === valueAt(wing, "material.library"))?.name ?? valueAt(wing, "material.name");
+  const skin = valueAt(wing, "skin.half_stack");
+  return [...now("geometry.half_span", "half span", own.length), ...now("geometry.chord", "chord", own.length), ...(Array.isArray(skin) ? [`skin [${skin.join("/")}]s`.replace(/-/g, "−")] : []), ...now("skin.core_thickness", "core", own.thickness),
+    ...now("envelope.gross_weight", "gross weight", own.force), ...now("envelope.positive_load_factor", "limit load factor"), ...(typeof material === "string" && material ? [material] : [])];
+}
+/** The wing an answer was read from, said under it by code (ADR-0099 amendment 19). */
+export const wingSolvedFor = (wing: WingDescription): string | null => solvedForLine(workedWith(wing));
+
 /** What the wing's chat says of a question of another case: which wing the result is for, and where to change it. */
 export function wingOtherCaseLines(other: OtherCase, wing: WingDescription): { heading: string; lines: string[] } {
-  const own = UNIT_LABELS[unitsOf(wing)], now = (path: string, words: string, unit = "") => { const v = valueAt(wing, path); return typeof v === "number" ? [`${words} ${print(v)}${unit ? ` ${unit}` : ""}`] : []; };
-  const material = WING_MATERIALS.find((m) => m.id === valueAt(wing, "material.library"))?.name;
-  const shown = [...now("geometry.half_span", "half span", own.length), ...now("geometry.chord", "chord", own.length), ...now("skin.core_thickness", "core", own.thickness),
-    ...now("envelope.gross_weight", "gross weight", own.force), ...now("envelope.positive_load_factor", "limit load factor"), ...(material ? [`${material}`] : [])];
+  const shown = workedWith(wing);
   if (other.unread) return { heading: "Is this about the wing as it was worked?",
     lines: [`${listed(other.unread.slice(0, 3).map((words) => `“${words}”`))} could not be read as part of a question about the wing worked, so no number is given: it may describe another one.`, ...(shown.length ? [`The wing worked: ${shown.join(", ")}.`] : []),
       "If you mean this wing, ask again without those words. For another one, change it on the wing's steps, work the wing again, then ask again."] };
