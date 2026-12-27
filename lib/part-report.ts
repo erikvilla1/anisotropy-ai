@@ -6,7 +6,7 @@
  */
 import { asSolved, changesOf, list, unsolvedChange, type Change, type DamageRun, type RunRead } from "./part-changes";
 import {
-  changedSince, damageAnswer, ESTIMATE, handLine, lengthShown, materialLine, materialValueLines, nearLine, notSince, outOf, said, stateOf, suggestedRows,
+  capital, changedSince, damageAnswer, ESTIMATE, handLine, lengthShown, materialLine, materialValueLines, nearLine, notSince, outOf, readsHigh, said, stateOf, suggestedRows,
   type DamageAnswer, type DamagedPart, type DamagePatch, type DamageSaid,
 } from "./part-damage";
 import { criterionWords, setupRows } from "./part-page";
@@ -21,9 +21,9 @@ export type ReportGroup = { id: string; heading: string; lines: SaidByRuns[] };
 export type ReportSetupRow = { id: string; name: string; is: string; from: string | null };
 /** A run as a column: its values by the row's id, or why it has none. */
 export type ReportColumn = { n: number; values: Record<string, string> | null; says: string | null };
-export type ReportRun = { n: number; job: string; at: string | null; ask: string; seconds: number | null; elements: string | null; notes: string[]; says: string | null };
+export type ReportRun = { n: number; job: string; at: string | null; ask: string; seconds: number | null; elements: string | null; notes: string[]; high: string | null; says: string | null };
 export type PartReport = {
-  /** the run reported, the last one solved */ run: number; title: string; result: DamagedPart; said: DamageSaid; answer: DamageAnswer; estimate: string | null;
+  /** the run reported, the last one solved */ run: number; title: string; result: DamagedPart; said: DamageSaid; answer: DamageAnswer; estimate: string | null; /** the reported run's loads may read too high */ high: string | null;
   /** what the model reads near a held edge, and the check by hand, as the page's details say them */ near: string | null; hand: string | null;
   /** what the reader must know before any number: a change or a run that these loads do not hold */ stands: string[];
   setup: ReportSetupRow[]; rows: { id: string; name: string }[]; columns: ReportColumn[]; runs: ReportRun[];
@@ -47,7 +47,6 @@ function together(said: readonly { n: number; lines: readonly string[] }[]): Sai
   return [...out].map(([text, runs]) => ({ text, runs }));
 }
 
-const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 const ended = (words: string): string => (/[.?!]$/.test(words) ? words : `${words}.`);
 
 /** The adhesive as the run used it: its values and where they come from; the bond line and Poisson's ratio stand apart, as the source does not give them. */
@@ -137,9 +136,9 @@ export function partReport(given: { runs: readonly RunRead[]; setup: PartSetup; 
   ];
   return {
     run: run.n, title: `Damage and repair of ${given.file?.replace(/\.(step|stp)$/i, "") || "the part"}`, result, said: words, answer: damageAnswer(result, map, words),
-    estimate: stateOf(result, "repaired") ? ESTIMATE : null, near: nearLine(result, words), hand: handLine(result, words), stands: standsOf(runs, changes, at, setup, sizes), setup: [...placeOf(run, result, map, sizes), ...setupOf(run.setup, setup, sources)],
+    estimate: stateOf(result, "repaired") ? ESTIMATE : null, high: readsHigh(result), near: nearLine(result, words), hand: handLine(result, words), stands: standsOf(runs, changes, at, setup, sizes), setup: [...placeOf(run, result, map, sizes), ...setupOf(run.setup, setup, sources)],
     rows: ["damage", "patch", "layup", "material", "mesh", "undamaged", "damaged", "repaired", "adhesive"].flatMap((id) => (rows.has(id) ? [{ id, name: id === "repaired" ? `${rows.get(id)!}, if the bond holds` : rows.get(id)! }] : [])), columns,
-    runs: runs.map((r, i) => ({ n: r.n, job: r.job, at: r.at, ask: r.ask, seconds: changes[i].seconds, elements: columns[i].values?.mesh ?? null, notes: changes[i].notes, says: changes[i].state === "solved" ? null : changes[i].says })),
+    runs: runs.map((r, i) => ({ n: r.n, job: r.job, at: r.at, ask: r.ask, seconds: changes[i].seconds, elements: columns[i].values?.mesh ?? null, notes: changes[i].notes, high: changes[i].high, says: changes[i].state === "solved" ? null : changes[i].says })),
     assumed: groups.filter((g) => g.lines.length), notWorked: each((s) => s.result.notWorked), dropped: runs[0].n - 1,
   };
 }

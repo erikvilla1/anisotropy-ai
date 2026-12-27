@@ -1,0 +1,693 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "Two 5 mm plates are lapped in single shear with three rows of 10 mm bolts, the rows 40 mm apart, the bolts 60 mm across the load. The plates take 2000 MPa in tension, 3000 MPa in bearing and 900 MPa in shear, the bolts 2000 MPa in shear, and there is no stress concentration. The plates have a modulus of 70 GPa and the bolts of 200 GPa. What load does each way of failing take?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in mm-MPa; the bolts in single shear; 3 rows of bolts; both plates: thickness 5 mm, tension strength 2000 MPa, bearing strength 3000 MPa, shear strength 900 MPa, modulus 70.0 GPa (70000 MPa); the bolts: diameter 10 mm, shear strength 2000 MPa, modulus 200.0 GPa (200000 MPa); every row: spacing to the next row 40 mm; the layout: spacing across the load 60 mm; the stress concentration: method none",
+    "quote": "Two 5 mm plates are lapped in single shear with three rows of 10 mm bolts",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "shear",
+       "value": "single",
+       "unit": null
+      },
+      {
+       "path": "rows.count",
+       "value": 3,
+       "unit": null
+      },
+      {
+       "path": "members.all.thickness",
+       "value": 5.0,
+       "unit": "mm"
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 10.0,
+       "unit": "mm"
+      },
+      {
+       "path": "rows.all.spacing",
+       "value": 40.0,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.pitch",
+       "value": 60.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.all.tension_strength",
+       "value": 2000.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.all.bearing_strength",
+       "value": 3000.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.all.shear_strength",
+       "value": 900.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "bolt.shear_strength",
+       "value": 2000.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "concentration.method",
+       "value": "none",
+       "unit": null
+      },
+      {
+       "path": "members.all.modulus",
+       "value": 70.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "bolt.modulus",
+       "value": 200.0,
+       "unit": "GPa"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what load does each way of failing take? (read as: the load for each way of failing)",
+    "quote": "What load does each way of failing take?",
+    "regions": [],
+    "change": {
+     "asks": "modes"
+    },
+    "question": "What load does each way of failing take?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in mm-MPa; the bolts in single shear; 3 rows of bolts; both plates: thickness 5 mm, tension strength 2000 MPa, bearing strength 3000 MPa, shear strength 900 MPa, modulus 70.0 GPa (70000 MPa); the bolts: diameter 10 mm, shear strength 2000 MPa, modulus 200.0 GPa (200000 MPa); every row: spacing to the next row 40 mm; the layout: spacing across the load 60 mm; the stress concentration: method none"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "Two 5 mm plates are lapped in single shear with three rows of 10 mm bolts, the rows 40 mm apart, the bolts 60 mm across the load. The plates take 2000 MPa in tension, 3000 MPa in bearing and 900 MPa in shear, the bolts 2000 MPa in shear, and there is no stress concentration. The plates have a modulus of 70 GPa and the bolts of 200 GPa. What load does each way of failing take?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa; the bolts in single shear; 3 rows of bolts; both plates: thickness 5 mm, tension strength 2000 MPa, bearing strength 3000 MPa, shear strength 900 MPa, modulus 70.0 GPa (70000 MPa); the bolts: diameter 10 mm, shear strength 2000 MPa, modulus 200.0 GPa (200000 MPa); every row: spacing to the next row 40 mm; the layout: spacing across the load 60 mm; the stress concentration: method none",
+     "quote": "Two 5 mm plates are lapped in single shear with three rows of 10 mm bolts",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "shear",
+        "unit": null,
+        "value": "single"
+       },
+       {
+        "path": "rows.count",
+        "unit": null,
+        "value": 3
+       },
+       {
+        "path": "members.all.thickness",
+        "unit": "mm",
+        "value": 5.0
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "mm",
+        "value": 10.0
+       },
+       {
+        "path": "rows.all.spacing",
+        "unit": "mm",
+        "value": 40.0
+       },
+       {
+        "path": "layout.pitch",
+        "unit": "mm",
+        "value": 60.0
+       },
+       {
+        "path": "members.all.tension_strength",
+        "unit": "MPa",
+        "value": 2000.0
+       },
+       {
+        "path": "members.all.bearing_strength",
+        "unit": "MPa",
+        "value": 3000.0
+       },
+       {
+        "path": "members.all.shear_strength",
+        "unit": "MPa",
+        "value": 900.0
+       },
+       {
+        "path": "bolt.shear_strength",
+        "unit": "MPa",
+        "value": 2000.0
+       },
+       {
+        "path": "concentration.method",
+        "unit": null,
+        "value": "none"
+       },
+       {
+        "path": "members.all.modulus",
+        "unit": "GPa",
+        "value": 70.0
+       },
+       {
+        "path": "bolt.modulus",
+        "unit": "GPa",
+        "value": 200.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what load does each way of failing take? (read as: the load for each way of failing)",
+     "quote": "What load does each way of failing take?",
+     "regions": [],
+     "change": {
+      "asks": "modes"
+     },
+     "question": "What load does each way of failing take?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa; the bolts in single shear; 3 rows of bolts; both plates: thickness 5 mm, tension strength 2000 MPa, bearing strength 3000 MPa, shear strength 900 MPa, modulus 70.0 GPa (70000 MPa); the bolts: diameter 10 mm, shear strength 2000 MPa, modulus 200.0 GPa (200000 MPa); every row: spacing to the next row 40 mm; the layout: spacing across the load 60 mm; the stress concentration: method none"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 10.0,
+    "shear_strength": 2000.0,
+    "modulus": 200000.0
+   },
+   "rows": [
+    {
+     "spacing": 40.0
+    },
+    {
+     "spacing": 40.0
+    },
+    {}
+   ],
+   "members": {
+    "inner": {
+     "thickness": 5.0,
+     "tension_strength": 2000.0,
+     "bearing_strength": 3000.0,
+     "shear_strength": 900.0,
+     "modulus": 70000.0
+    },
+    "outer": {
+     "thickness": 5.0,
+     "tension_strength": 2000.0,
+     "bearing_strength": 3000.0,
+     "shear_strength": 900.0,
+     "modulus": 70000.0
+    }
+   },
+   "shear": "single",
+   "layout": {
+    "pitch": 60.0
+   },
+   "concentration": {
+    "method": "none"
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "single",
+   "names": {
+    "inner": "the plate the load comes in through",
+    "outer": "the plate the load leaves through"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 60.0,
+    "across": [
+     1,
+     1,
+     1
+    ],
+    "whole": false
+   },
+   "failure": {
+    "mode": "bearing",
+    "member": "inner",
+    "row": 1,
+    "words": "bearing in the plate the load comes in through",
+    "load": 7173.70730393089,
+    "strength": 3000.0
+   },
+   "checks": [
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the plate the load comes in through",
+     "load": 7173.70730393089,
+     "strength": 3000.0
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the plate the load leaves through",
+     "load": 7173.70730393089,
+     "strength": 3000.0
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 7512.288721677574,
+     "strength": 2000.0
+    },
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the plate the load comes in through",
+     "load": 8333.333333333332,
+     "strength": 2000.0
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 3,
+     "words": "tension across the holes in the plate the load leaves through",
+     "load": 8333.333333333332,
+     "strength": 2000.0
+    },
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "row": 1,
+     "words": "shear-out behind the holes in the plate the load comes in through",
+     "load": 12912.673147075597,
+     "strength": 900.0
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "row": 3,
+     "words": "shear-out behind the holes in the plate the load leaves through",
+     "load": 12912.6731470756,
+     "strength": 900.0
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of both plates"
+   ],
+   "asks": [
+    "the distance from the last holes to the plate's end"
+   ],
+   "at": {
+    "load": 7173.70730393089,
+    "what": "failure",
+    "strip_force": 430422.4382358534
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 1,
+     "share": 0.34849484291477933,
+     "bolt_load": 150000.00000000003,
+     "bolt_shear": 1909.8593171027446,
+     "inner": {
+      "load": 7173.70730393089,
+      "bearing": 3000.0,
+      "average": 1721.6897529434134
+     },
+     "outer": {
+      "load": 2500.0000000000005,
+      "bearing": 3000.0,
+      "average": 600.0
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 1,
+     "share": 0.30301031417044144,
+     "bolt_load": 130422.43823585336,
+     "bolt_shear": 1660.5900588266784,
+     "inner": {
+      "load": 4673.707303930889,
+      "bearing": 2608.448764717067,
+      "average": 1121.6897529434132
+     },
+     "outer": {
+      "load": 4673.707303930891,
+      "bearing": 2608.448764717067,
+      "average": 1121.6897529434136
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 1,
+     "share": 0.3484948429147793,
+     "bolt_load": 150000.0,
+     "bolt_shear": 1909.8593171027442,
+     "inner": {
+      "load": 2499.9999999999995,
+      "bearing": 2999.9999999999995,
+      "average": 599.9999999999999
+     },
+     "outer": {
+      "load": 7173.70730393089,
+      "bearing": 2999.9999999999995,
+      "average": 1721.6897529434134
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 6.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "Each bolt's stiffness is by Huth's formula on the whole joint, with its constants for bolted metal plates, chosen here as no material is stated.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+    "The net section is worked at its average stress, with no stress concentration, as you ask."
+   ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "end"
+     ],
+     "kept": false,
+     "end": 21.666666666666668
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "end"
+     ],
+     "kept": false,
+     "end": 21.66666666666667
+    }
+   ],
+   "at_most": true,
+   "wide": {
+    "each": 60.0,
+    "bolts": [
+     1,
+     1,
+     1
+    ]
+   },
+   "strengths": [
+    {
+     "of": "inner",
+     "kind": "tension",
+     "value": 2000.0
+    },
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 3000.0
+    },
+    {
+     "of": "inner",
+     "kind": "shear",
+     "value": 900.0
+    },
+    {
+     "of": "outer",
+     "kind": "tension",
+     "value": 2000.0
+    },
+    {
+     "of": "outer",
+     "kind": "bearing",
+     "value": 3000.0
+    },
+    {
+     "of": "outer",
+     "kind": "shear",
+     "value": 900.0
+    },
+    {
+     "of": "bolt",
+     "kind": "shear",
+     "value": 2000.0
+    }
+   ],
+   "parts": {
+    "inner": {
+     "is": "the plate the load comes in through"
+    },
+    "outer": {
+     "is": "the plate the load leaves through"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
+   "change_said": false,
+   "spread": 1.045484528744338,
+   "shared": "stiffness",
+   "stiffness": {
+    "method": "whole_joint",
+    "bolt": 78807.14442395316,
+    "words": "Huth's formula on the whole joint",
+    "inner": [
+     525000.0,
+     525000.0
+    ],
+    "outer": [
+     525000.0,
+     525000.0
+    ]
+   },
+   "movement": {
+    "inner": [
+     2.7232329922547143,
+     2.1890950146626125,
+     1.9033807289483264
+    ],
+    "outer": [
+     0.8198522633063876,
+     0.5341379775921018,
+     0.0
+    ]
+   },
+   "matrix": {
+    "held": "last_outer",
+    "half": false,
+    "points": [
+     {
+      "member": "inner",
+      "row": 1
+     },
+     {
+      "member": "outer",
+      "row": 1
+     },
+     {
+      "member": "inner",
+      "row": 2
+     },
+     {
+      "member": "outer",
+      "row": 2
+     },
+     {
+      "member": "inner",
+      "row": 3
+     }
+    ],
+    "rows": [
+     [
+      603807.1444239531,
+      -78807.14442395316,
+      -525000.0,
+      0.0,
+      0.0
+     ],
+     [
+      -78807.14442395316,
+      603807.1444239531,
+      0.0,
+      -525000.0,
+      0.0
+     ],
+     [
+      -525000.0,
+      0.0,
+      1128807.144423953,
+      -78807.14442395316,
+      -525000.0
+     ],
+     [
+      0.0,
+      -525000.0,
+      -78807.14442395316,
+      1128807.144423953,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      -525000.0,
+      0.0,
+      603807.1444239531
+     ]
+    ],
+    "bolt": [
+     78807.14442395316,
+     78807.14442395316,
+     78807.14442395316
+    ],
+    "inner": [
+     525000.0,
+     525000.0
+    ],
+    "outer": [
+     525000.0,
+     525000.0
+    ],
+    "force": 430422.4382358534,
+    "movement": [
+     2.723232992254716,
+     0.819852263306388,
+     2.1890950146626147,
+     0.5341379775921021,
+     1.9033807289483284
+    ]
+   },
+   "drawing": {
+    "inner_thickness": 5.0,
+    "outer_thickness": 5.0,
+    "bolt": 10.0,
+    "hole": 10.0,
+    "rows": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "strip": 60.0,
+    "across": [
+     1,
+     1,
+     1
+    ],
+    "pitch": 60.0,
+    "end": null,
+    "covers": null
+   }
+  },
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

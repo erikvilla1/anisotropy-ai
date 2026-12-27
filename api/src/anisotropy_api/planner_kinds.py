@@ -41,6 +41,7 @@ from . import new_plies, setup_tools, specialists, tool_list, typical_values
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
+from .repair_load import LoadReason, load_read
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
 REFUSALS = (ValueError, TypeError, KeyError, ArithmeticError)
@@ -933,6 +934,11 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
             else:
                 stated.append({"path": path, "value": float(value)})
             continue
+        if path == "applied.load":  # its unit is never dropped (ADR-0136 amendment 16)
+            load = load_read(value, unit, sentence)
+            reasons += [load.reason] if load.reason else []
+            stated.append({"path": path, "value": float(load.value), "unit": load.unit})
+            continue
         converted, unit_reason = _unit(unit, sentence)
         missing = None if unit_reason else _no_unit(value, converted, sentence)
         if unit_reason or missing:
@@ -990,10 +996,14 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
         if quantity not in SET_QUANTITIES:
             return None, [f"{quantity or 'no quantity'} is not a quantity a change sets; they are {', '.join(SET_QUANTITIES)}"]
         value, reason = _number(args.get("value"), sentence, "value")
-        unit, unit_reason = _unit(args.get("unit"), sentence)
-        reasons += [r for r in (reason, unit_reason) if r]
-        if not reasons:
-            reasons += [r for r in (_no_unit(value, unit, sentence),) if r]
+        if quantity == "load" and reason is None:  # its unit is never dropped (ADR-0136 amendment 16)
+            value, unit, reason = load_read(value, args.get("unit"), sentence)
+            reasons += [reason] if reason else []
+        else:
+            unit, unit_reason = _unit(args.get("unit"), sentence)
+            reasons += [r for r in (reason, unit_reason) if r]
+            if not reasons:
+                reasons += [r for r in (_no_unit(value, unit, sentence),) if r]
         if reasons:
             return None, reasons
         fields: dict[str, Any] = {"action": "set", "quantity": quantity, "value": float(value), "unit": unit}
@@ -1029,6 +1039,12 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
         if args.get(name) is None:
             continue
         value, reason = _number(args.get(name), sentence, name)
+        if reason is None and name == "load":  # its unit is never dropped (ADR-0136 amendment 16)
+            value, unit, reason = load_read(value, args.get("load_unit"), sentence)
+            fields.update({} if unit is None else {"load_unit": unit})
+        elif name == "load" and (unwritten := _unit(args.get("load_unit"), sentence)[1]):
+            reasons += [reason, unwritten]
+            continue
         if reason:
             reasons.append(reason)
         else:
@@ -1038,17 +1054,17 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
         reasons += [reason for _, reason in listed if reason]
         if not any(reason for _, reason in listed):
             fields["values"] = tuple(float(value) for value, _ in listed)
-    for name, of in (("unit", "values" if "values" in fields else "start"), ("load_unit", "load")):
-        unit, reason = _unit(args.get(name), sentence)
-        if reason:
-            reasons.append(reason)
-        elif unit is not None:
-            fields[name] = unit
-        elif of in fields:
-            last = fields[of][-1] if of == "values" else fields[of]  # the unit stands beside the last of a list: "8, 10 and 15 mm"
-            missing = _no_unit(Decimal(str(last)), None, sentence)
-            if missing:
-                reasons.append(missing)
+    of = "values" if "values" in fields else "start"
+    unit, reason = _unit(args.get("unit"), sentence)
+    if reason:
+        reasons.append(reason)
+    elif unit is not None:
+        fields["unit"] = unit
+    elif of in fields:
+        last = fields[of][-1] if of == "values" else fields[of]  # the unit stands beside the last of a list: "8, 10 and 15 mm"
+        missing = _no_unit(Decimal(str(last)), None, sentence)
+        if missing:
+            reasons.append(missing)
     if reasons:
         return None, reasons
     try:
@@ -1184,6 +1200,10 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
 
+        def ask_load(reason: str) -> None:  # a load whose unit cannot be taken is asked for (ADR-0136 amendment 16)
+            if isinstance(reason, LoadReason) and reason.asking:
+                out.asking, out.ask_now = reason.asking, out.ask_now or reason.now
+
         if not isinstance(step, dict):
             refuse("it is not a step")
             continue
@@ -1255,6 +1275,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             sweep, reasons = _sweep(args, own)
             for reason in reasons:
                 refuse(reason)
+                ask_load(reason)
             if sweep is not None:
                 planned.append((index, tool, sweep, quote, None))
             continue
@@ -1264,6 +1285,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             change, reasons = None, [reason]
         for reason in reasons:
             refuse(reason)
+            ask_load(reason)
         if change is not None:
             said[index] = named_tables(args.get("stated"), plies) + typical_notes(change, own) if tool == "describe" else []
             planned.append((index, tool, change, quote, None))

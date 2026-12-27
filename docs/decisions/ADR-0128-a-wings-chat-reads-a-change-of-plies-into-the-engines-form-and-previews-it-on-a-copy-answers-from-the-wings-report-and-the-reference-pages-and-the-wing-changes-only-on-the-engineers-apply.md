@@ -116,7 +116,23 @@
 - `wingAnswer` then says which wing the result is for and gives no number of it. A question of why keeps our pages' answer, without this wing's numbers beside it. A change to try and a search are held to the same.
 - A yes or no at a load named is still compared at that load (amendment 2). A question in a plan is read on the wing the plan's steps left, so a case the steps dropped is told there too.
 - The coupon's answers do not change: `lib/other-case.ts` gives the shared reader what it read before.
+- The wing a question is held against, and the one "Solved for" names, is the one the result was worked from. Where the steps state another since, refused or still being worked, the answer says so.
 
 **Limits.** It errs towards saying "another case": a number the page cannot place is not answered over. A case named by a word the rule does not know, with no number, no "if" and no change beside it, can still be answered from the wing shown.
 
 **Evidence.** Three tests in `tests/wing-chat.test.ts` (34 wordings of another wing, 10 that state this one's values back, and a plan's question), `tests/browser/wing.spec.ts`, four questions in the `wing` bank, and `tests/other-case.test.ts` unchanged.
+
+## Amendment 7, 2026-12-27 (a value asked for a wing changed in words is not answered from the one worked; follows the founder's rule that a serious wrong answer that nobody notices blocks the feature; not yet confirmed by the founder)
+
+**Context.** "What is the smallest margin with cracked caps?" was answered with the margin of the wing worked, and so was the tip deflection with weaker plies: 11 of 11 kinds of change that amendment 5 has no word for.
+
+**Options.** (1) A list of changes for the wing. Left out: each new one is found by a wrong answer. (2) Chosen: the reading of ADR-0099 amendment 26, given the words of a wing.
+
+**Decision.**
+- `wingOtherCase` asks `changeSupposed` last, after every value is compared, of every question but a verdict at a load or a factor, which its own reader takes.
+- A word of neither the answer nor the wing worked is a change beside a part of the wing ("with cracked caps", "for weaker skins"), or where it names a condition or a defect ("with icing"). The answer says which words it could not take, and which wing was worked.
+- A word that is only unknown stops no answer.
+
+**Limits.** The class stays open, as for the coupon: "with bent caps" is still answered. The wing worked is named under a number once #1073 is in.
+
+**Evidence.** `tests/changed-wing.test.ts`: 89 questions of a changed wing and 71 of the wing worked. One of the banks' 1,834 questions changes, of another part.

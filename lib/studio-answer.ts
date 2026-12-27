@@ -48,6 +48,8 @@ export type AnswerRow = {
 };
 export type AnswerStress = { value: number; net: number | null; unit: string; area: string };
 export type Answer = {
+  /** The width of a straight coupon in mm, which a load per width is worked over; the page sets it from the mesh (ADR-0099 amendment 20). */
+  widthMm?: number;
   basis: "gauge" | "whole"; basisWords: string; rows: AnswerRow[]; earliest: AnswerRow;
   /** The earlier failure outside the basis, with its failure index as the whole model's table holds it (`summary.fpf`), which a result with
    * nonlinear geometry is worded by; null where that table has none. */

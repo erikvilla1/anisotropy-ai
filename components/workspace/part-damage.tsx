@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { keepUnits } from "@/lib/number-format";
 import {
-  damageAnswer, damageRows, ESTIMATE, handLine, lengthShown, loadName, loadShown, nearLine, patchLine, said, stateOf, STATE_WORDS, suggestedRows,
+  capital, damageAnswer, damageRows, ESTIMATE, handLine, lengthShown, loadName, loadShown, nearLine, patchLine, readsHigh, said, STATE_WORDS, stateOf, suggestedRows, upTo,
   type DamagedPart, type DamagedStateName, type DamagePatch, type DamageSaid,
 } from "@/lib/part-damage";
 import { readField, type PartField } from "@/lib/part-field";
@@ -72,11 +72,12 @@ export function DamageCard({ result, said: words, before }: { result: DamagedPar
       <dl className="part-answer-rows part-repair-rows">
         {result.states.map((s) => (
           <div key={s.is} data-testid="part-damage-card-row" data-row={s.is}><dt>{STATE_WORDS[s.is]}</dt>
-            <dd><Was of={before?.get(s.is)} />{s.is === "repaired" ? "Up to " : ""}{keepUnits(said(loadShown(s.carries, words)))}{s.ofUndamaged === null || s.is === "undamaged" ? "" : `, ${shown(100 * s.ofUndamaged, 3)} %`}</dd></div>
+            <dd><Was of={before?.get(s.is)} />{keepUnits(capital(said(upTo(s, loadShown(s.carries, words)))))}{s.ofUndamaged === null || s.is === "undamaged" ? "" : `, ${shown(100 * s.ofUndamaged, 3)} %`}</dd></div>
         ))}
         {repaired?.adhesive ? <div data-testid="part-damage-card-row" data-row="adhesive"><dt>Adhesive yields at</dt><dd><Was of={before?.get("adhesive")} />{keepUnits(said(loadShown(repaired.adhesive, words)))}</dd></div> : null}
         {result.patch ? <div data-testid="part-damage-card-row" data-row="patch"><dt>Patch</dt><dd>{keepUnits(patchLine(result.patch, words.inches))}</dd></div> : null}
       </dl>
+      {readsHigh(result) ? <p className="studio-alert" role="status" data-testid="part-damage-card-high">{keepUnits(readsHigh(result)!)}</p> : null}
       <p className="cv-answer-note" data-testid="part-damage-card-note">{result.patch ? ESTIMATE : result.noPatch ?? "The loads the part carries, solved with the damage in it."}</p>
       <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}<PartReportButton /></div>
     </section>
@@ -156,7 +157,9 @@ export function DamageDetails({ result, map, said: words }: { result: DamagedPar
       <section className="studio-panel" data-testid="part-damage-details">
         <p className="cv-eyebrow">Damaged part · solved three ways</p>
         <h2>{keepUnits(answer.heading)}.</h2>
+        {readsHigh(result) ? <p className="studio-alert" role="status" data-testid="part-damage-details-high">{keepUnits(readsHigh(result)!)}</p> : null}
         {answer.patch ? <p className="studio-muted">{keepUnits(answer.patch)}</p> : null}
+        {answer.crack ? <p className="studio-muted">{keepUnits(answer.crack)}</p> : null}
         {answer.caution ? <p className="studio-muted">{answer.caution}</p> : null}
         <DamageTable result={result} said={words} />
         {near ? <p className="studio-muted" data-testid="part-damage-near">{near}</p> : null}
