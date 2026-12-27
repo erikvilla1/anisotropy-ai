@@ -409,6 +409,7 @@
 .part-drop .part-pick { margin-top: 6px; }
 .part-drop .studio-hint { max-width: 360px; margin-top: 4px; }
 .part-drop .studio-alert { max-width: 480px; margin-top: 8px; text-align: left; }
+.cv-answer-note[data-testid="part-damage-stands"] { margin-bottom: 12px; }
 .part-roles { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--text); }
 .part-roles li { display: inline-flex; align-items: center; gap: 6px; }
 .part-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
