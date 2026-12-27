@@ -340,7 +340,7 @@ function panelSets(held: RepairHeld): RepairHeld {
 }
 /** The example's own answer as a stored run that breaks over the middle of the hole (ADR-0141 amendment 15): the words are what is tried. */
 function breaksOverHole(held: RepairHeld): RepairHeld {
-  const load = held.plies && { ...held.plies.load, middle_break: true };
+  const load = held.plies && { ...held.plies.load, middle_break: true, whole_slice: undefined };
   return { ...held, plies: held.plies && { ...held.plies, load: load! }, pliesFiner: null };
 }
 /** The same break in a run that carried the whole slice from it (ADR-0141 amendment 16): its worst break is at the middle, and no warning is owed. */

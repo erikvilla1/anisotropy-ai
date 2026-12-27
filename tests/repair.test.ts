@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  LONG_FOR_CRACK_SHORT, meshGives, middleBreakWords, MIDDLE_BREAK, MIDDLE_BREAK_UNKNOWN,
+  LONG_FOR_CRACK_SHORT, meshGives, middleBreakWords, MIDDLE_BREAK, OLD_BREAK, OLD_BREAK_OTHER,
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
   patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, panelSlipWords, pliesWords, wholeWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairRows, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type PliesReport, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -306,7 +306,7 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   const short = { ...coarse, unsettled: { ...coarse.unsettled, crack_strength_share: 1 } };
   assert.deepEqual([meshGives(short), pliesWords(short).headline, pliesWords(short).unsettled], [false, "The slice carries 1,164 N/mm in this model", ""]);
   // a break over the middle of the hole (ADR-0141 amendment 15): every place that gives the load says it may be too high, once
-  const over = { ...report, load: { ...report.load, middle_break: true } }, loud = pliesWords(over);
+  const over = { ...report, load: { ...report.load, middle_break: true, whole_slice: undefined } }, loud = pliesWords(over);
   const times = (text: string) => text.split(MIDDLE_BREAK).length - 1;
   const job = { state: "done", report: over } as RepairPliesJob, calm = { state: "done", report } as RepairPliesJob;
   for (const text of [loud.bracket, loud.short, loud.card, pliesLine(job, false).text, pliesFinerLine(job, calm).text, pliesFinerLine(calm, job).text, pliesFinerLine(job, job).text]) assert.equal(times(text), 1, text);
@@ -324,11 +324,23 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(middleBreakWords(whole), "");
   for (const text of [pliesWords(whole).bracket, pliesWords(whole).short, pliesWords(whole).card, pliesWords(whole).mesh]) assert.doesNotMatch(text, /too high/);
   assert.match(MIDDLE_BREAK, /Carry the repair again for a corrected load\.$/);
-  // a run made before it was looked for is read from its breaks: the worst within half an element of the middle does, any other may, a crack along the fibres never
-  const old = (crack: "fibre_tension" | "matrix", r: number) => ({ ...report, load: { ...report.load, middle_break: undefined }, at_held: { ...report.at_held, plies: [{ ...report.at_held.plies[0], crack, worst: { ...report.at_held.plies[0].worst, r } }] } });
-  assert.deepEqual([middleBreakWords(old("fibre_tension", report.model.element_size / 2)), middleBreakWords(old("fibre_tension", report.model.element_size)), middleBreakWords(old("matrix", 0)), middleBreakWords(report)],
-    [MIDDLE_BREAK, MIDDLE_BREAK_UNKNOWN, "", ""]);
-  assert.ok(pliesWords(old("fibre_tension", 1)).bracket.endsWith(MIDDLE_BREAK_UNKNOWN));
+  // a run stored before the whole slice was carried is read from its breaks, whatever it says of the middle: across the fibres or the weft anywhere warns, along the fibres never
+  const stored = (more: object, crack = "matrix", r = 30) => { const { whole_slice: _, ...load } = report.load;
+    return { ...report, load: { ...load, ...more }, unsettled: { ...report.unsettled!, break_set: crack !== "matrix" },
+      at_held: { ...report.at_held, plies: [{ ...report.at_held.plies[0], crack, worst: { ...report.at_held.plies[0].worst, r } }] } } as PliesReport; };
+  for (const said of [{ middle_break: false }, { middle_break: undefined }]) {
+    for (const crack of ["fibre_tension", "fibre_compression", "weft_tension", "weft_compression"]) {
+      assert.equal(middleBreakWords(stored(said, crack)), OLD_BREAK);
+      assert.equal(middleBreakWords(stored(said, crack, report.model.element_size / 2)), MIDDLE_BREAK);
+    }
+    assert.equal(middleBreakWords(stored(said)), "", "no break had begun: the half was exact up to there");
+  }
+  const edge = stored({ middle_break: false }, "fibre_tension"), edgeWords = pliesWords(edge);
+  for (const text of [edgeWords.bracket, edgeWords.short, edgeWords.card, pliesLine({ state: "done", report: edge } as RepairPliesJob, false).text]) assert.equal(text.split(OLD_BREAK).length - 1, 1, text);
+  assert.match(pliesWords(edge, report).mesh, /^The two meshes were not carried alike: .* may be too high\. Carry the repair again on both meshes/);
+  const other = { held: 1.02 * report.load.held, not_held: 1.03 * report.load.held, ended: "closed", why: "parted", sets: false, seconds: 1 };
+  assert.equal(middleBreakWords(stored({ middle_break: false, whole: other })), OLD_BREAK_OTHER, "the other of two runs, read high, may be the lower one");
+  assert.equal(middleBreakWords({ ...edge, load: { ...edge.load, whole_slice: true } }), "");
   // the same panel without its repair, carried alike (ADR-0141 amendment 3): the share of it the repair carries, and the two moduli
   const panel = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 1185 / 1650 };
   const withPanel = pliesWords({ ...report, unrepaired: panel }).panel;

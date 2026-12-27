@@ -177,7 +177,7 @@ test("the chat gives the low load to the high one wherever it gives the load", (
 
 test("a range warns wherever its loads are given, whichever of its runs breaks over the middle of the hole", () => {
   const warned = "The low and the high load may be too high, by about 11 % in the worst case found so far and possibly by more", alone = "This load may be too high", elsewhere = "With one of its low or high values the repair breaks over the middle of the hole";
-  const breaks = (report: PliesReport, own: boolean): PliesReport => ({ ...report, load: { ...report.load, middle_break: own }, range: { ...report.range!, middle_break: true } });
+  const breaks = (report: PliesReport, own: boolean): PliesReport => ({ ...report, load: { ...report.load, middle_break: own, whole_slice: undefined }, at_held: { ...report.at_held, plies: [] }, unsettled: undefined, range: { ...report.range!, middle_break: true } });
   const count = (text: string, part: string) => text.split(part).length - 1;
   for (const own of [true, false]) {
     const wide = pliesWords(breaks(WIDE, own)); // the value decides: both loads are given, and the warning is of both
@@ -192,6 +192,15 @@ test("a range warns wherever its loads are given, whichever of its runs breaks o
       assert.deepEqual([...new Set(figures)], ["may be too high, by about 11 % in the worst case found so far and possibly by more"]); // one worst case, whoever says it
     }
   }
+  // a range stored before the whole slice was carried (amendment 16), one of whose runs breaks across its fibres away from the middle: it said nothing, and may read high
+  const old = (report: PliesReport, more: object): PliesReport => { const { whole_slice: _, ...load } = report.load;
+    return { ...report, load: { ...load, middle_break: false }, unsettled: { ...report.unsettled!, break_set: false }, at_held: { ...report.at_held, plies: report.at_held.plies.filter((row) => row.crack === "matrix") },
+      range: { ...report.range!, runs: [{ ...(report.range!.runs[1] as object), ...more } as RangeRun, ...report.range!.runs.slice(0, 1)] } }; };
+  const across = "at least one of these runs breaks across its fibres", less = "With one of its low or high values the repair breaks across its fibres";
+  const broke = pliesWords(old(WIDE, { gives: "plies", of_mesh: true }));
+  for (const text of [broke.range, broke.short, broke.card]) assert.deepEqual([count(text, warned), count(text, across)], [1, 1], text);
+  for (const report of [CLOSE, UNWORKED]) for (const text of [pliesWords(old(report, { gives: "plies", of_mesh: true })).short, pliesWords(old(report, { gives: "plies", of_mesh: true })).card]) assert.equal(count(text, less), 1, text);
+  for (const quiet of [{ gives: "bond", of_mesh: true }, { gives: "plies", of_mesh: false }]) assert.doesNotMatch(JSON.stringify(pliesWords(old(WIDE, quiet))), /too high/);
   for (const report of [WIDE, CLOSE, UNWORKED]) {
     const words = pliesWords({ ...report, load: { ...report.load, middle_break: false } });
     assert.doesNotMatch(Object.values(words).flat().join(" "), /middle of the hole/);

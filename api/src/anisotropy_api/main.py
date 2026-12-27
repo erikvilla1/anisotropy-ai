@@ -6368,6 +6368,17 @@ def _plies_report(jobs: CouponJobs, job: Job) -> dict | None:
 
 # Why a run cannot be the last of a study of the runs it names (ADR-0141 amendment 7), in the page's words.
 SETTLES_NOT_RUNS = "Settling the load takes the run on this mesh and the run one step finer, both done, of the same repair as it stands."
+# A run says `whole_slice` since ADR-0141 amendment 16. One made before that, whose fibres had begun to break, may read high, and no estimate joins it to a corrected one
+SETTLES_BEFORE_WHOLE = ("A run on a coarser mesh was made before a break across the fibres was corrected, and its load may be too high, so the load is not settled "
+                        "from it. Carry the repair again on its own mesh and one step finer, then settle it.")
+
+
+def _broke_as_half(report: dict) -> bool:
+    """Whether a stored ply run's load may read high: made before the whole slice was carried, with a break across the fibres or a woven ply's weft begun."""
+    load, broken = report.get("load") or {}, (report.get("unsettled") or {}).get("break_set")
+    rows = (report.get("at_held") or {}).get("plies") or []
+    return "whole_slice" not in load and bool(load.get("middle_break") or broken or load.get("whole") or any(
+        str(row.get("crack")).startswith(("fibre_", "weft_")) for row in rows))
 
 
 def _settles(request: Request, jobs: CouponJobs, problem: RepairPliesRequest, data: dict) -> list[dict] | None:
@@ -6385,6 +6396,8 @@ def _settles(request: Request, jobs: CouponJobs, problem: RepairPliesRequest, da
         report = _plies_report(jobs, job) if state == "done" else None
         if report is None or int(inputs.get("finer") or 0) != finer or inputs.get("description") != data:
             raise HTTPException(status_code=422, detail=SETTLES_NOT_RUNS)
+        if _broke_as_half(report):
+            raise HTTPException(status_code=422, detail=SETTLES_BEFORE_WHOLE)
         earlier.append({key: report.get(key) for key in ("units", "model", "load", "ended")})
     return earlier
 
