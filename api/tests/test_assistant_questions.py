@@ -35,6 +35,9 @@ STARTED = any(q["route"] == "start" for bank in ALL if bank["feature"] == "part-
 # reading is made, settled and confirmed on (ADR-0233).
 READ = any(q["route"] == "read" for bank in ALL if bank["feature"] == "plate-reading" for q in bank["questions"])
 
+# The bank of the direct answers waits while their switch is off (ADR-0248); its numbers are worked by `test_direct_bank.py`.
+DIRECT = any(q["route"] == "direct" for bank in ALL if bank["feature"] == "direct-answers" for q in bank["questions"])
+
 # Every route under /v1/workspace/ and the questions that reach it. A new route fails the last test below until a bank asks something
 # that reaches it and a line here says which.
 REACHED_BY = {
@@ -72,6 +75,8 @@ REACHED_BY = {
     # a bolted joint's or patch's plan (ADR-0236): worked by the server at its approval, so its card reports no step
     "/v1/workspace/bolted-plans": lambda q: q["route"] == "bolted-plan",
     "/v1/workspace/bolted-plans/{plan_id}/approve": lambda q: q["route"] == "bolted-plan",
+    # a joint's question answered at once, before a plan is made of it, where the switch is on (ADR-0248)
+    "/v1/workspace/direct-answers": lambda q: DIRECT,
     # a first draft of a part from one sentence (ADR-0163): the start box, with a model reading, sends a part a template makes and more
     "/v1/workspace/drafts": lambda q: q["route"] == "draft",
     "/v1/workspace/part-starts": lambda q: STARTED,  # a whole problem with no file, read for the shape of its part

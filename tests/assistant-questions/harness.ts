@@ -116,8 +116,11 @@ export const STUDY_ROUTES = ["study"] as const;
 /** The Reader's one call (ADR-0232): a plate or laminate problem stated in words, read into fields an engineer confirms. Its bank waits
  * until the start box sends a statement there. */
 export const READING_ROUTES = ["read"] as const;
+/** A joint's question answered at once by the AI that calls the hand-worked solvers (ADR-0248). Its bank waits while the switch is off;
+ * `api/tests/test_direct_bank.py` works its numbers meanwhile. */
+export const DIRECT_ROUTES = ["direct"] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number]
-  | (typeof VERIFICATION_ROUTES)[number] | (typeof STUDY_ROUTES)[number] | (typeof READING_ROUTES)[number];
+  | (typeof VERIFICATION_ROUTES)[number] | (typeof STUDY_ROUTES)[number] | (typeof READING_ROUTES)[number] | (typeof DIRECT_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];

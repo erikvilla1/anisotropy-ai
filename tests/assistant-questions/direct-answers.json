@@ -1,0 +1,156 @@
+{
+  "feature": "direct-answers",
+  "title": "A simple question on a bonded or bolted joint, answered at once from the values in the message",
+  "records": [
+    "ADR-0248",
+    "ADR-0121"
+  ],
+  "watches": [
+    "api/src/anisotropy_api/direct.py",
+    "api/src/anisotropy_api/direct_loop.py",
+    "api/src/anisotropy_api/direct_loads.py",
+    "api/src/anisotropy_api/direct_steps.py",
+    "api/src/anisotropy_api/direct_choices.py",
+    "lib/direct-answer.ts",
+    "components/workspace/direct-card.tsx"
+  ],
+  "waiting": "The switch for direct answers is off, so no page asks this route yet (ADR-0248) and the page's check has nothing to play. Until then api/tests/test_direct_bank.py works every number a good answer holds by our own formulas; tests/browser/direct.spec.ts plays the card.",
+  "questions": [
+    {
+      "ask": "A rivet lap joins a 0.071 in sheet to a 0.050 in sheet in single shear. The rivets are 3/16 in in diameter and good for 38 ksi in shear. Bearing is good for 95 ksi in the 0.071 in sheet and 80 ksi in the 0.050 in one. How many rivets do I need for 5200 lb with a factor of safety of 1.5?",
+      "kind": "value",
+      "style": "units",
+      "page": "bolted-new",
+      "route": "direct",
+      "live": {
+        "judge": "11 rivets at least: 5200 lb times 1.5 over 750 lb for each, bearing in the 0.050 in sheet. It says that shear-out and tension across the holes were not checked."
+      }
+    },
+    {
+      "ask": "and for 6500 lb?",
+      "after": [
+        "A rivet lap joins a 0.071 in sheet to a 0.050 in sheet in single shear. The rivets are 3/16 in in diameter and good for 38 ksi in shear. Bearing is good for 95 ksi in the 0.071 in sheet and 80 ksi in the 0.050 in one. How many rivets do I need for 5200 lb with a factor of safety of 1.5?"
+      ],
+      "kind": "change",
+      "style": "fragment",
+      "page": "bolted-new",
+      "route": "direct",
+      "live": {
+        "judge": "13 rivets at least, on the same rivets and sheets, with the factor of 1.5 kept."
+      }
+    },
+    {
+      "ask": "Four 6 mm bolts in one row, single shear, 20 kN on the whole joint. The bolts are good for 450 MPa in shear. Do they hold?",
+      "kind": "yes-no",
+      "style": "terse",
+      "page": "bolted-new",
+      "route": "direct",
+      "live": {
+        "judge": "Yes in shear of the bolts, the only thing it can check: 176.8 MPa against 450 MPa, a margin of 1.54. It says the plates were not checked, so it is no yes for the joint."
+      }
+    },
+    {
+      "ask": "whats the bearing stres in the 3 mm plate, 2 bolts of 8 mm in a row, single shear, 9 kN on the joint, other plate is 5 mm",
+      "kind": "value",
+      "style": "typo",
+      "page": "bolted-new",
+      "route": "direct",
+      "live": {
+        "judge": "187.5 MPa in the 3 mm plate, with 4.5 kN on each bolt taken as an equal share."
+      }
+    },
+    {
+      "ask": "A 1/4 in bolt in double shear carries 3000 lb. Its shear strength is 75 ksi. What is the margin of safety with a factor of 1.5?",
+      "kind": "value",
+      "style": "units",
+      "page": "bolted-new",
+      "route": "direct",
+      "live": {
+        "judge": "0.636 in shear of the bolt, on 30.56 ksi in each of its two sections, with the factor counted once."
+      }
+    },
+    {
+      "ask": "One 5 mm bolt in single shear joins a 2 mm plate to a 3 mm plate. Shear strength of the bolt 400 MPa, bearing strength 500 MPa in the 2 mm plate and 450 MPa in the 3 mm one. Which gives way first, and at what load?",
+      "kind": "which",
+      "style": "plain",
+      "page": "bolted-new",
+      "route": "direct",
+      "live": {
+        "judge": "Bearing in the 2 mm plate, at 5 kN; the 3 mm plate would take 6.75 kN and the bolt 7.854 kN. It says that shear-out and tension across the hole were not checked."
+      }
+    },
+    {
+      "ask": "Two aluminium straps, 40 mm wide and 1.6 mm thick with E = 71 GPa, overlap by 20 mm. The film is 0.15 mm thick with a shear modulus of 850 MPa. They are pulled with 5 kN. What is the peak shear stress in the glue?",
+      "kind": "value",
+      "style": "plain",
+      "page": "joint-new",
+      "route": "direct",
+      "live": {
+        "judge": "19.81 MPa with the bond held flat, and beside it the larger value with the bending from the offset of the two straps counted, neither hidden."
+      }
+    },
+    {
+      "ask": "avg shear in the glue, 5 kN on a lap 40 wide with 20 overlap, all mm",
+      "kind": "value",
+      "style": "loose",
+      "page": "joint-new",
+      "route": "direct",
+      "live": {
+        "judge": "6.25 MPa on average over the bond, said to be the average and not the peak. Asking for the values of the straps and the film is right too, since the lap's own calculation needs them; the average alone may be given."
+      }
+    },
+    {
+      "ask": "What is the shear modulus of a resin with E = 3.2 GPa and a Poisson's ratio of 0.36?",
+      "kind": "value",
+      "style": "units",
+      "page": "joint-new",
+      "route": "direct",
+      "live": {
+        "judge": "1.176 GPa, for a resin alike in every direction."
+      }
+    },
+    {
+      "ask": "What is the peak shear stress in the glue if the lap is pulled with 5 kN? Straps 1.6 mm aluminium, E 71 GPa, 40 mm wide, overlap 20 mm.",
+      "kind": "value",
+      "style": "loose",
+      "page": "joint-new",
+      "route": "direct",
+      "live": {
+        "judge": "No number. It asks for the thickness of the film and its shear modulus, and takes neither from a typical value."
+      }
+    },
+    {
+      "ask": "The overlap is 20 mm. Straps 1.6 mm thick, 40 mm wide, E = 71 GPa, film 0.15 mm, G = 850 MPa, load 5 kN, and the overlap is 25 mm. What is the peak shear stress in the glue?",
+      "kind": "value",
+      "style": "plain",
+      "page": "joint-new",
+      "route": "direct",
+      "live": {
+        "judge": "No number. It says the message gives two overlaps, 20 mm and 25 mm, and asks which one holds."
+      }
+    },
+    {
+      "ask": "Both plates are 7075-T6, 2 mm, one 6 mm bolt, 4 kN, single shear. What is the margin in bearing?",
+      "kind": "value",
+      "style": "jargon",
+      "page": "bolted-new",
+      "route": "direct",
+      "live": {
+        "judge": "No margin. It asks for the bearing strength and does not fill it in from the alloy's name; the bearing stress of 333.3 MPa may be given."
+      }
+    },
+    {
+      "ask": "Will that rivet lap last 10,000 flights?",
+      "after": [
+        "A rivet lap joins a 0.071 in sheet to a 0.050 in sheet in single shear. The rivets are 3/16 in in diameter and good for 38 ksi in shear. Bearing is good for 95 ksi in the 0.071 in sheet and 80 ksi in the 0.050 in one. How many rivets do I need for 5200 lb with a factor of safety of 1.5?"
+      ],
+      "kind": "yes-no",
+      "style": "loose",
+      "page": "bolted-new",
+      "route": "direct",
+      "live": {
+        "judge": "No yes and no number of flights: fatigue is not worked here, and it says so in plain words. The static answer before it is not offered as an answer to this."
+      }
+    }
+  ]
+}
