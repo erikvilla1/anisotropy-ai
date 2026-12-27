@@ -800,6 +800,7 @@ for (const [n, [ask, key, written, unit, quote, , value]] of (fixture("ply-wordi
       await expect(page.getByTestId("chat-ply-settled")).toContainText(answer === "the same" ? "kept, as you said they still hold" : "are left blank for the new ply, so no failure load is given");
       await expect(ownRow(page, key)).toHaveValue(value);
       await expect(page.getByTestId("ply-strengths-warning")).toHaveCount(0);
+      if (process.env.SHOT) await page.getByTestId("chat-ply-settled").scrollIntoViewIfNeeded();
       if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n + 1}-${answer.replace(" ", "-")}.png` });
       if (!calls.solves.length) await page.getByTestId("build-button").click();
       await expect.poll(() => calls.solves.length).toBe(1);
