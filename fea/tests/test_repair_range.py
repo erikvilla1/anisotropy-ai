@@ -4,13 +4,14 @@ the low and the high load are taken from, what a run cut by its time or refused 
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import threading
 import time
 
 import pytest
 from anisotropy_fea import repair_plies, repair_range
-from anisotropy_fea.repair_plies import main, plies_report
+from anisotropy_fea.repair_plies import headline, main, plies_report
 from anisotropy_fea.repair_range import Beside, carry, corners, ends_words, gives_of, is_open, range_of, range_words, run_words, tasks_of, together, typical_words, values_of
 from test_repair_plies import SMALL, answer  # noqa: F401 - the small repair and its one run, made once
 
@@ -27,7 +28,7 @@ TWO = {ENERGY: [1.0, 4.0], STRENGTH: [20.0, 40.0]}
 def run(held: float, not_held: float | None = 0.0, **more) -> dict:
     """A run's words with round numbers: closed one above what it held, unless `not_held` is None (its time came)."""
     return {"held": held, "not_held": None if not_held is None else held + 1, "ended": "closed" if not_held is not None else "time",
-            "why": "held", "gives": "bond", "onset": 50.0, "patch_off": None, "of_mesh": False, "elements": 10, "element_size": 1.0, "seconds": 1.0} | more
+            "why": "held", "gives": "bond", "onset": 50.0, "patch_off": None, "of_mesh": False, "middle_break": False, "elements": 10, "element_size": 1.0, "seconds": 1.0} | more
 
 
 def beside(which: str, held: float | None = None, path: str | None = None, **more) -> dict:
@@ -327,3 +328,28 @@ def test_a_low_load_that_is_only_what_its_mesh_gives_is_said_to_be() -> None:
     runs = [beside("low", 70.0, of_mesh=True), beside("high", 130.0)]
     assert "The low load is what its mesh gives, not a settled value" in words(ranged(), run(100.0), runs)
     assert "its mesh gives" not in words(ranged(), run(100.0, of_mesh=True), [beside("low", 70.0), beside("high", 130.0)])
+
+
+@pytest.mark.parametrize(("stated", "low", "high"), [(True, False, False), (False, True, False), (False, False, True)])
+def test_a_range_warns_beside_its_loads_whichever_run_breaks_over_the_middle_of_the_hole(stated, low, high) -> None:
+    """Any of the runs read high may hold less than the lowest one, so the warning is of both loads (ADR-0141 amendment 15)."""
+    warned = "The low and the high load may be too high, by up to about 6 %"
+    case = ranged()
+    for loads in ((700.0, 1100.0), (990.0, 1010.0)):  # the value decides the load, then it does not
+        runs = [beside("low", loads[0], middle_break=low), beside("high", loads[1], middle_break=high)]
+        said = words(case, run(1000.0, middle_break=stated), runs)
+        assert said.count(warned) == 1 and "not decide it" not in said
+        assert warned not in words(case, run(1000.0), [beside("low", loads[0]), beside("high", loads[1])])
+    assert words(case, run(1000.0, middle_break=stated), [beside("low", 700.0, middle_break=low), beside("high")]).count(warned) == (0 if high else 1)
+
+
+def test_the_run_in_one_line_warns_once_where_the_range_gives_the_load(answer) -> None:  # noqa: F811
+    broken = dataclasses.replace(answer, middle_break=True)
+    assert run_words(broken, "mm-MPa")["middle_break"] is True and run_words(dataclasses.replace(answer, middle_break=False), "mm-MPa")["middle_break"] is False
+    report = plies_report(broken, "mm-MPa")
+    held = report["load"]["held"]
+    for low in (0.7 * held, 0.99 * held):  # the range's loads come first, then the stated load alone with the range after it
+        found = range_of(ranged(), run_words(broken, "mm-MPa"), [beside("low", low), beside("high", 1.01 * held)])
+        line = headline({**report, "range": found})
+        assert line.count("The low and the high load may be too high") == 1
+        assert line.count("This load may be too high") == (0 if low < 0.9 * held else 1)

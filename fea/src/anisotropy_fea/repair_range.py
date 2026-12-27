@@ -120,7 +120,8 @@ def gives_of(report: dict) -> str | None:
 
 def run_words(answer, units: str) -> dict:
     """What a run says of its load, in the given units: the load held and the one not held, how the search ended, what gives, the first
-    softening, where the patch starts to come off, and whether the load is only what its mesh gives."""
+    softening, where the patch starts to come off, whether the load is only what its mesh gives, and whether it may read high for a break
+    over the middle of the hole (ADR-0141 amendment 15)."""
     from .repair_plies import plies_report
 
     report = plies_report(answer, units)
@@ -130,7 +131,7 @@ def run_words(answer, units: str) -> dict:
     softens = min([onset["load"]] + ([onset["beside"]["load"]] if "beside" in onset else []))
     return {"held": load["held"], "not_held": load["not_held"], "ended": report["ended"], "why": load["why"], "gives": gives_of(report),
             "onset": softens if onset["known"] else None, "patch_off": None if off is None else {"load": off["load"], "after": off["after"]},
-            "of_mesh": bool(found.get("break_set") or found.get("crack_strength_share", 1.0) < 1), "elements": report["model"]["elements"],
+            "of_mesh": bool(found.get("break_set") or found.get("crack_strength_share", 1.0) < 1), "middle_break": load["middle_break"], "elements": report["model"]["elements"],
             "element_size": report["model"]["element_size"], "seconds": report["model"]["seconds"]}
 
 
@@ -242,9 +243,10 @@ def range_of(case: dict, stated: dict, runs: list[dict]) -> dict:
     """The report's `range`: the ranged `values`; the `runs`; the `low` and the `high` load with the run each is of; `moves`, their
     spread over the stated load; `missed`, how many combinations of the ends are not known to hold the low load, their run not made or cut
     below it; `decides`, the values that on their own move the load by more than `MOVES`, the most first; the lowest load at which
-    any run's bond first parts (`patch_off`) and at which any first softens (`onset`). `stated` is the stated run's words. With no
+    any run's bond first parts (`patch_off`) and at which any first softens (`onset`); and
+    `middle_break`, whether any run carried breaks over the middle of the hole, so that each load may read high. `stated` is the stated run's words. With no
     `runs` (a finer mesh) it lists the values alone; unless every run at the ends that hold less was carried there is no `low`."""
-    out = {"values": values_of(case), "runs": runs, "low": None, "high": None, "moves": None, "missed": 0, "decides": [], "patch_off": None, "onset": None}
+    out = {"values": values_of(case), "runs": runs, "low": None, "high": None, "moves": None, "missed": 0, "decides": [], "patch_off": None, "onset": None, "middle_break": False}
     if not runs:
         return out
     done = {tuple(run["ends"].items()): run for run in runs}
@@ -256,6 +258,7 @@ def range_of(case: dict, stated: dict, runs: list[dict]) -> dict:
     def of(run: dict) -> dict:
         return {"held": run["held"], "which": run["which"], "path": run["path"], "ends": run["ends"], "open": is_open(run), "of_mesh": run["of_mesh"]}
 
+    out["middle_break"] = any(run["middle_break"] for run in carried)
     high = max(carried, key=lambda run: run["held"])
     beyond = [run for run in carried if is_open(run) and (run["not_held"] is None or run["why"] == "solves" or run["not_held"] > high["held"])]
     out["high"] = {**of(high), "open": bool(beyond) or len(at_ends_all) < combinations}  # a run cut, or not made, may hold more than the most any was seen to
@@ -296,6 +299,12 @@ def ends_words(values: list[dict], ends: dict[str, str]) -> str:
     """The ends a run took, in words: "the adhesive's thickness at its high, 0.8 mm, and the laminate's ... at its low, 200 MPa,"."""
     said = [f"{item['name']} at its {ends[item['path']]}, {item[ends[item['path']]]:.4g} {item['unit']}" for item in values if item["path"] in ends]
     return ", and ".join(([", ".join(said[:-1])] if len(said) > 1 else []) + said[-1:]) + ","
+
+
+# said of a range's loads where any of its runs breaks over the middle of the hole (`MIDDLE_BREAK_WORDS` of the run itself, ADR-0141 amendment 15):
+# a run read high may hold less than the one called the lowest, so neither load is free of it
+RANGE_MIDDLE_WORDS = ("The low and the high load may be too high, by up to about 6 % in our checks so far: in at least one of these runs the repair breaks "
+                      "over the middle of the hole, where this model gives a break more energy than it has.")
 
 
 def missed_words(found: dict) -> str:
@@ -340,8 +349,9 @@ def range_words(report: dict) -> str:
     if off is not None:  # said however little the loads move: the patch may start to come off earlier than with the values as stated
         when = f"at {off['load']:.4g}" if off["after"] is None else f"between {off['after']:.4g} and {off['load']:.4g}"
         early = f" The earliest the patch starts to come off in any of these runs is {when} {force}."
+    middle = f" {RANGE_MIDDLE_WORDS}" if found["middle_break"] else ""
     if low is None:
-        return f"{line} Not every run the low load needs was made: no low load is given, and the repair may carry less than the load above.{early}"
+        return f"{line} Not every run the low load needs was made: no low load is given, and the repair may carry less than the load above.{middle}{early}"
     moves = found["moves"]
     if any("refused" not in run and is_open(run) and run["held"] < low["held"] for run in found["runs"]):
         line += " A run whose time came below that load does not say whether its values would lower it."
@@ -349,9 +359,10 @@ def range_words(report: dict) -> str:
     only += f" carried: {'a value' if one else 'values'} between them {'was' if one else 'were'} not, and may hold less." + missed_words(found)
     if low["of_mesh"]:
         only = " The low load is what its mesh gives, not a settled value, and may read high." + only
+    only = middle + only
     if moves <= MOVES:  # and with every combination of the ends carried: said of these runs, which are all that is known
         return (f"{line} The highest load of these runs is {moves:.1%} of the load above the lowest"
-                + (f", so in them {'that value does' if one else 'those values do'} not decide it." if not high["open"] and not found["missed"] else ".") + only + early)
+                + (f", so in them {'that value does' if one else 'those values do'} not decide it." if not high["open"] and not found["missed"] and not middle else ".") + only + early)
     least = "at least " if low["open"] else ""
     of = ", the lowest with the values as stated" if low["which"] == "stated" else ""
     if low["path"] is not None:

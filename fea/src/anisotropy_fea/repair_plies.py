@@ -372,6 +372,7 @@ class PliesAnswer:
     # run has them free to part, and `free` with them free to part, where this one, with them whole, sets the load
     whole: PliesAnswer | None = None
     free: PliesAnswer | None = None
+    middle_break: bool = False  # a break had begun on the cut at the repair's middle, at the load held or the one not held (`breaks_middle`, amendment 15)
 
     @property
     def beside(self) -> PliesAnswer | None:
@@ -508,6 +509,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             event, crack = "delamination_softens", "delamination"
             onset_words = "the patch's plies parting, " + next(one.name for one in built.built.interfaces if pair in one.pairs).lower()
     held, not_held, why, ended = [first], None, "held", "levels"
+    broke = None  # the slice as it stood when it gave under the smallest load it does not hold
     stage("raise")
     for _ in range(most):
         last = held[-1]
@@ -532,7 +534,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
         else:
             if not_held is None:
                 stage("close")
-            not_held, why = now.load, now.why
+            not_held, why, broke = now.load, now.why, now
     if not_held is None and ended != "time":
         raise BondRunError(f"The slice held every load tried, up to {held[-1].load / force:.4g} {label} of width")
     top = held[-1]
@@ -542,7 +544,8 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
                            f"(off by {error:.2e} of it)")
     return PliesAnswer(built, time.perf_counter() - started, holder.onset_load, onset_words, _state(built, top),
                        None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), holder.solves, error,
-                       ended, place, crack, event, pair, chord, unrepaired, holder.flips, slip, whole)
+                       ended, place, crack, event, pair, chord, unrepaired, holder.flips, slip, whole,
+                       middle_break=breaks_middle(built, top) or breaks_middle(built, broke))
 
 
 def run_lower(repair: Repair, *, seconds: float | None = None, on_stage=None, **options) -> PliesAnswer:
@@ -720,6 +723,35 @@ LONG_FOR_CRACK_WORDS = ("Some elements are too long for a crack in the bond to r
                         "gives, not a settled value: a finer mesh says how far it moves.")
 
 
+# the slice is cut at the repair's middle, and a break in the elements on that cut is charged its whole energy there, though its mirror
+# image is the same break (ADR-0141 amendment 15): the load reads high. Said wherever such a load is given, until the run is corrected
+MIDDLE_BREAK_WORDS = ("This load may be too high, by up to about 6 % in our checks so far: the repair breaks over the middle of the hole, "
+                      "where this model gives a break more energy than it has.")
+
+
+def breaks_middle(built: RepairPliesModel, held: Held | None) -> bool:
+    """Whether a break, of the fibres or of a woven ply's weft, has begun in the elements on the cut at the repair's middle at this
+    state. Never for the panel without its repair, whose fibres break there at once and spend no energy (`build_plies_model`)."""
+    if held is None:
+        return False
+    fibre_t, fibre_c, _, weft_t, weft_c = built.plies.five(held.damage.plies)
+    on_cut = (built.built.mesh.cell[:, 0] == 0) & ~np.broadcast_to(built.plies.snaps, len(fibre_t))
+    return bool(any((damage[on_cut] > 0).any() for damage in (fibre_t, fibre_c, weft_t, weft_c)))
+
+
+def middle_break(answer: PliesAnswer) -> bool:
+    """Whether the load given may read high for a break over the middle of the hole. Of a repair carried twice (`run_lower`) either run
+    counts: the load is the lower of the two, and the run above it, read high, may be the lower one."""
+    return answer.middle_break or (answer.beside is not None and answer.beside.middle_break)
+
+
+def middle_break_words(report: dict) -> str:
+    """The warning beside a load the repair broke at over the middle of the hole, on this mesh or on another of its study; empty
+    otherwise, and for a report made before it was looked for."""
+    meshes = (report.get("study") or {}).get("meshes", [])
+    return MIDDLE_BREAK_WORDS if any(one.get("middle_break") for one in (report["load"], *meshes)) else ""
+
+
 def failed_table(answer: PliesAnswer) -> dict:
     """What had failed at the largest load the slice holds, as numbers in SI: the bond's lengths softening and parted, and
     for each of a ply's damages that has begun, how many elements, how many of them through, and where the worst is."""
@@ -827,7 +859,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack, "known": answer.onset_event not in BREAK_EVENTS,
                   "place": None if answer.onset_place is None else {**answer.onset_place, "r": answer.onset_place["r"] * length}},
         "load": {"held": state.load * force, "not_held": None if answer.not_held is None else answer.not_held * force, "spread": answer.spread,
-                 "why": answer.why, "end_movement": state.end_movement_m * length}
+                 "why": answer.why, "end_movement": state.end_movement_m * length, "middle_break": middle_break(answer)}
                 | ({} if state.gauge_strain is None else {"gauge_strain": state.gauge_strain,
                                                            "nominal_stress": state.load / repair.thickness_m / system["stress"][0]}),
         "ended": answer.ended,
@@ -865,7 +897,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
     if study:
         report["study"] = study_of([{"element_size": one.built.element_size_m * length, "elements": len(one.built.model.elements),
                                      "held": one.load * force, "not_held": None if one.not_held is None else one.not_held * force,
-                                     "ended": one.ended} for one in study])
+                                     "ended": one.ended, "middle_break": middle_break(one)} for one in study])
     return report
 
 
@@ -885,11 +917,11 @@ def with_earlier(report: dict, earlier: list[dict]) -> dict:
     if any((one.get("units") or {}).get("system") != report["units"]["system"] for one in earlier):
         raise RepairError("The runs on the coarser meshes were reported in other units than this one")
     mine = {"element_size": report["model"]["element_size"], "elements": report["model"]["elements"], "held": report["load"]["held"],
-            "not_held": report["load"]["not_held"], "ended": report.get("ended", "closed")}
+            "not_held": report["load"]["not_held"], "ended": report.get("ended", "closed"), "middle_break": bool(report["load"].get("middle_break"))}
     if any(("whole" in one["load"]) != ("whole" in report["load"]) for one in earlier):  # one gives the lower of two loads, one does not
         raise RepairError(CARRIED_ANOTHER_WAY)
     theirs = [{"element_size": one["model"]["element_size"], "elements": one["model"]["elements"], "held": one["load"]["held"],
-               "not_held": one["load"].get("not_held"), "ended": one.get("ended", "closed")} for one in earlier]
+               "not_held": one["load"].get("not_held"), "ended": one.get("ended", "closed"), "middle_break": bool(one["load"].get("middle_break"))} for one in earlier]
     if any(mesh["element_size"] <= mine["element_size"] for mesh in theirs):
         raise RepairError("The runs a study joins must be on coarser meshes than this one")
     return {**report, "study": study_of([*theirs, mine])}
@@ -905,15 +937,16 @@ def headline(report: dict) -> str:
     """The run in one line, in the report's units: the load held and the load not held to four figures, so the two can be
     told apart, and never as the repair's strength. With the panel without its repair, the share of its load the repair
     carries follows, and where the bond parts first, the load at which the patch starts to come off (`patch_off_words`), and what
-    keeps the loads from being settled values (`unsettled_words`)."""
-    off, loose = patch_off_words(report), unsettled_words(report)
+    keeps the loads from being settled values (`unsettled_words`). A load that may read high because the repair breaks over the
+    middle of the hole says so next (`middle_break_words`), and the share of the panel's load with it."""
+    off, loose, middle = patch_off_words(report), unsettled_words(report), middle_break_words(report)
     line = _headline(report)
     found = report.get("unsettled") or {}
     if found.get("break_set") or found.get("crack_strength_share", 1.0) < 1:  # what this mesh gives, never the answer (ADR-0141 am. 6, 10)
         line = line.replace("The slice carries", "This mesh gives", 1)
-    whole = whole_words(report)
-    line += (f" {whole}" if whole else "") + (f" {off}" if off else "") + (f" {loose}" if loose else "")
     ends = range_words(report)  # the low and the high load, where a value nobody measured states them (amendment 14)
+    said = "" if decides(report) and report["range"]["middle_break"] else middle  # the range then says it of every load, this one's too
+    line += "".join(f" {words}" for words in (said, whole_words(report), off, loose) if words)
     if decides(report):  # the load to go by comes first, and the stated run's after it as what it is
         line = f"{ends} With its values as stated: {line[0].lower()}{line[1:]}"
     else:
@@ -925,7 +958,7 @@ def headline(report: dict) -> str:
     held = (f"at least {panel['held']:.4g} {u['force']}" if panel["not_held"] is None or panel["why"] == "solves"
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
     of = " with its values as stated" if report.get("range") else ""
-    return f"{line} The same panel without its repair carries {held} in this model; the repair{of} carries {panel['share']:.1%} of it."
+    return f"{line} The same panel without its repair carries {held} in this model; the repair{of} carries {panel['share']:.1%} of it{', a share as high as that load may be' if middle else ''}."
 
 
 

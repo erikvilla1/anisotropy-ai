@@ -10,6 +10,7 @@ import dataclasses
 import json
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -23,6 +24,7 @@ from anisotropy_fea.repair_bond import build_bond_model, run_bond
 from anisotropy_fea.repair_plies import (
     CRACKS,
     BREAK_EVENTS,
+    MIDDLE_BREAK_WORDS,
     EVENTS,
     MESH_STEP,
     OUTPUT_KEY,
@@ -31,6 +33,7 @@ from anisotropy_fea.repair_plies import (
     WHOLE_SETS,
     WITHIN,
     BondRunError,
+    breaks_middle,
     build_plies_model,
     estimate_words,
     study_estimate,
@@ -643,6 +646,18 @@ def test_a_second_run_stopped_short_is_not_said_to_have_found_the_lower_load(ans
     assert "at least" in words and "the lower of the two may be higher than the load given" in words and "the lower load, with" not in words
 
 
+def test_a_repair_carried_twice_warns_where_either_run_breaks_over_the_middle_of_the_hole(answer, parting) -> None:
+    """The load is the lower of the two runs': the run above it, read high for its break, may be the lower one (ADR-0141 amendment 15)."""
+    whole, free = dataclasses.replace(answer, middle_break=False), dataclasses.replace(parting, middle_break=False)
+    for breaks in (set(), {"whole"}, {"free"}, {"whole", "free"}):
+        one, other = dataclasses.replace(whole, middle_break="whole" in breaks), dataclasses.replace(free, middle_break="free" in breaks)
+        for load in (0.5 * answer.load, 1.5 * answer.load):  # the run with its plies free to part sets the load, then the one with them whole
+            report = plies_report(lower_of(one, dataclasses.replace(other, whole=one, held=dataclasses.replace(other.held, load=load))), "mm-MPa")
+            assert report["load"]["middle_break"] is bool(breaks)
+            assert headline(report).count("This load may be too high, by up to about 6 %") == (1 if breaks else 0)
+
+
+
 def test_a_study_does_not_join_runs_from_before_the_lower_load_to_one_after(answer, parting) -> None:
     """ADR-0200 amendment 2: a kept run whose plies were free to part alone gives another load than the lower of two, and the two on
     two meshes would read as a load that moves with the mesh."""
@@ -940,6 +955,50 @@ def test_what_keeps_the_loads_from_being_settled_is_counted_and_said(answer) -> 
                                        "back and so read the load high.")
     assert unsettled_words({"unsettled": {"matrix_side_by_side": 0, "break_path_ratio": 1.0, "break_path_coarser": False}}) == ""
     assert unsettled_words({}) == ""
+
+
+def test_a_load_the_repair_breaks_at_over_the_middle_of_the_hole_says_it_may_be_too_high(answer) -> None:
+    """ADR-0141 amendment 15: a break in the elements on the cut at the repair's middle, of the fibres or a woven ply's weft, is
+    found at the load held and at the one not held; a matrix crack there, a break in the next column, and the panel without its
+    repair are not it. The load then says it may be too high in the headline, in a study and in a study's join, and the share of
+    the panel's load says so too; a report made before it was looked for says nothing."""
+    built = answer.built
+    first, count = np.flatnonzero(built.built.mesh.cell[:, 0] == 0), len(built.model.elements)
+    after = int(np.flatnonzero(built.built.mesh.cell[:, 0] == 1)[0])
+
+    def state(place: int, column: int | None, damage: float = 0.01):
+        plies = [np.zeros(count) for _ in range(5)]
+        if column is not None:
+            plies[column][place] = damage
+        return SimpleNamespace(damage=SimpleNamespace(plies=tuple(plies)))
+
+    five = built.plies.five(state(0, None).damage.plies)
+    assert len(five) == 5  # fibres pulled, fibres pushed, matrix, weft pulled, weft pushed
+    for column in range(5):
+        named = built.plies.five(state(int(first[0]), column).damage.plies)
+        breaks = any(named[k][first[0]] > 0 for k in (0, 1, 3, 4))
+        assert breaks_middle(built, state(int(first[-1]), column)) == breaks
+        assert not breaks_middle(built, state(after, column))
+    assert not breaks_middle(built, None) and not breaks_middle(built, state(0, None))
+    snaps = SimpleNamespace(built=built.built, plies=SimpleNamespace(five=built.plies.five, snaps=np.ones(count, dtype=bool)))
+    assert not breaks_middle(snaps, state(int(first[0]), 0))
+    held = answer.held
+    here = [held.fibre_tension, held.fibre_compression, held.crack("weft_tension", built.plies.woven), held.crack("weft_compression", built.plies.woven)]
+    if any((damage[first] > 0).any() for damage in here):
+        assert answer.middle_break
+
+    quiet, loud = (plies_report(dataclasses.replace(answer, middle_break=one), "mm-MPa") for one in (False, True))
+    assert MIDDLE_BREAK_WORDS not in headline(quiet) and loud["load"]["middle_break"] is True
+    assert headline(loud).count(MIDDLE_BREAK_WORDS) == 1
+    assert "by up to about 6 %" in MIDDLE_BREAK_WORDS and "over the middle of the hole" in MIDDLE_BREAK_WORDS
+    panel = {"held": 2 * loud["load"]["held"], "not_held": None, "why": "parted", "share": 0.5}
+    assert headline({**loud, "unrepaired": panel}).endswith("carries 50.0% of it, a share as high as that load may be.")
+    assert headline({**quiet, "unrepaired": panel}).endswith("carries 50.0% of it.")
+    old = {**quiet, "load": {key: value for key, value in quiet["load"].items() if key != "middle_break"}}
+    assert headline(old) == headline(quiet)
+    coarser = {**loud, "model": {**loud["model"], "element_size": 2 * loud["model"]["element_size"]}}
+    joined = with_earlier(quiet, [coarser])
+    assert [mesh["middle_break"] for mesh in joined["study"]["meshes"]] == [True, False] and MIDDLE_BREAK_WORDS in headline(joined)
 
 
 def test_a_load_a_break_had_begun_by_is_what_this_mesh_gives(answer) -> None:

@@ -1,0 +1,1 @@
+Fixed: a repair that breaks over the middle of the hole says that its load may be too high, by up to about 6 % in our checks so far, wherever that load is shown, until the run is corrected (ADR-0141 amendment 15).
