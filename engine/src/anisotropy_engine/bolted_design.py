@@ -240,7 +240,7 @@ def size_bolted(data: dict, path: str, also: list[dict] | None = None) -> dict:
         out["until"] = until
     if report.get("one_line"):
         out["one_line"] = True
-    if report.get("settled", {}).get("total"):
+    if "taken" in report.get("settled", {}):
         out["width_taken"] = report["settled"]["taken"]
     if path == "layout.pitch":
         over = (table.get("layout") or {}).get("width") or loads.get("width")

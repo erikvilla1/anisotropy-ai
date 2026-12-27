@@ -1025,7 +1025,7 @@ def _worked(joint: Bolted, level: float | None = None) -> dict:
     if joint.one_line:
         report["one_line"] = True
     if joint.width_taken is not None or joint.settled.width is not None or joint.settled.bolts is not None:
-        report["settled"] = {"taken": joint.width_taken / length, "total": joint.load is not None and "load" not in (joint.data.get("applied") or {}) and not joint.on_strip} if joint.width_taken is not None else {"width": _tidy(joint.settled.width)} if joint.settled.width is not None else {"bolts": joint.settled.bolts}
+        report["settled"] = {"taken": joint.width_taken / length} if joint.width_taken is not None else {"width": _tidy(joint.settled.width)} if joint.settled.width is not None else {"bolts": joint.settled.bolts}
     evened = [check | {"load": check["load"] * (check["concentration"] if check["mode"] == "net_section" and joint.members[check["member"]].get("material") == "metal"
                                                 and joint.concentrations(check["member"])[1] in CONCENTRATIONS else 1.0)} for check in checks if check["load"] is not None]
     if first is not None and worst(evened)["load"] > first["load"] * (1 + _CLOSE):
