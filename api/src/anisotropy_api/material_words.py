@@ -453,7 +453,7 @@ def _codes(sentence: str, used: frozenset[float]) -> list[tuple[int, int]]:
     return out
 
 
-def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary) -> list[tuple[int, int]]:
+def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary = BOLTED) -> list[tuple[int, int]]:
     """Where the words stand that are no plain word of a load, a size, a count or a question: each run of them together, with the numbers between.
     `used` are the numbers the plan reads as values."""
     hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED, _SAME_UNIT, *of.phrases) for match in pattern.finditer(sentence)]
