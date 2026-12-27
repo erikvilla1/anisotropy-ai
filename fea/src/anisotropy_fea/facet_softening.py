@@ -24,7 +24,8 @@ axes, with the stress it would carry undamaged (the effective stress):
   deltaf = 2 G / sigma0, G the mode's fracture energy. In a matrix mode G is the share of the mode I and mode II energies the
   normal and shear work take at onset.
 - Damage comes in teeth (sequentially linear analysis, Rots and Invernizzi): tooth i leaves a mode 1 - d_i = `TOOTH`^i of its
-  stiffness, to 1 - `DISCOUNT` at the last, a fibre mode in teeth of 0.6 and a matrix mode in coarser teeth of 0.3. The part is linear at any fixed damage, so each step solves it once at its stated
+  stiffness, to 1 - `LEFT` at the last (amendment 12: what a broken ply keeps pulls across its open crack by the crack's opening over
+  the element's length, so a thousandth, as the ply discount keeps, held a long crack shut the more the finer its elements), a fibre mode in teeth of 0.6 and a matrix mode in coarser teeth of 0.3. The part is linear at any fixed damage, so each step solves it once at its stated
   loads (or moves) and finds the factor on them at which the next tooth is reached anywhere: a fresh mode at Hashin's onset, a
   softening one where its equivalent displacement reaches the place set for its next tooth. Every tooth reached within
   `TOGETHER` of that factor is taken (0.2 % for a fibre mode, whose cracks set the ultimate load; 3 % for a matrix mode, whose
@@ -91,6 +92,8 @@ GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once
 BESIDE = 1.05  # a fibre mode begins at this many times its strength where the same ply's has begun on the same fibres near it (`on_its_fibres`)
 ALONG = np.cos(np.radians(10.0))  # two elements' plies whose fibres lie within 10 degrees are one ply, the same place in the stack and material
 BELOW = 0.999  # a softening mode's later teeth are placed at this share of its onset's stress at most
+LEFT = 1e-6  # of its stiffness, what a ply keeps in what has broken through: so little that a crack wide open pulls nothing across itself
+# (1e-5 and 1e-7 give the same load to 0.01 %)
 PATIENCE = 300  # under moves, with fibres breaking, the solves the curve is followed past its largest force before how far it has fallen is asked,
 # or as many as it took to reach it where that is more: a force that still hangs (`HANGS`) has a break spread over many rows of elements; one
 # that falls is followed on until it is under `GAVE_WAY` of its largest, not to `FELL`, for `LONGEST_FALL` times as many solves at most
@@ -302,7 +305,7 @@ def softened(lamina: Lamina, d: np.ndarray) -> Lamina:
     """The lamina a ply keeps with its four modes' damage `d` (in `MODES` order), as Abaqus's damaged stiffness."""
     df, dm = max(d[0], d[1]), max(d[2], d[3])
     ds = 1 - (1 - d[0]) * (1 - d[1]) * (1 - d[2]) * (1 - d[3])
-    keep = lambda x: max(1 - x, DISCOUNT)  # noqa: E731
+    keep = lambda x: max(1 - x, LEFT)  # noqa: E731
     return lamina.model_copy(update={"E1": lamina.E1 * keep(df), "E2": lamina.E2 * keep(dm), "G12": lamina.G12 * keep(ds),
                                      "nu12": lamina.nu12 * keep(df)})
 
@@ -311,7 +314,7 @@ def effective_stress(strain: np.ndarray, lamina: Lamina, d: np.ndarray) -> np.nd
     """The stress (n, 3) a ply at damage `d` (n, 4) would carry undamaged, as Abaqus reads it: the damaged stiffness's stress, each
     part over what its modulus keeps. A fibre crack's opening then pulls nothing across through the Poisson's ratio it lost."""
     df, dm = np.maximum(d[:, 0], d[:, 1]), np.maximum(d[:, 2], d[:, 3])
-    keep_f, keep_m = np.maximum(1 - df, DISCOUNT), np.maximum(1 - dm, DISCOUNT)
+    keep_f, keep_m = np.maximum(1 - df, LEFT), np.maximum(1 - dm, LEFT)
     nu12, nu21 = lamina.nu12 * keep_f, lamina.nu12 * lamina.E2 * keep_m / lamina.E1
     under = 1 - nu12 * nu21
     e1, e2, g = strain[:, 0], strain[:, 1], strain[:, 2]
@@ -369,9 +372,11 @@ def _sections(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray, d
 
 
 def teeth(tooth: float = 0.6) -> np.ndarray:
-    """The damage of each tooth of a saw-tooth whose teeth each leave `tooth` of the stiffness, 0 (intact) to 1 - `DISCOUNT`."""
+    """The damage of each tooth of a saw-tooth whose teeth each leave `tooth` of the stiffness, 0 (intact) to 1 - `LEFT`: the
+    tooth that would leave `DISCOUNT` or less leaves only `LEFT`, for what is left pulls on an open crack by its opening over the
+    element's length, more the finer the mesh and the further the crack has run."""
     count = int(np.ceil(np.log(DISCOUNT) / np.log(tooth)))
-    return np.minimum(1.0 - tooth ** np.arange(count + 1), 1.0 - DISCOUNT)
+    return np.append(1.0 - tooth ** np.arange(count), 1.0 - LEFT)
 
 
 def reach_of(d: np.ndarray, ratio: np.ndarray) -> np.ndarray:

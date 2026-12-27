@@ -18,8 +18,8 @@ from test_facet_ties import grid
 
 from anisotropy_engine.lamina import Strengths
 from anisotropy_fea.facet_shell import DOFS, FacetShell
-from anisotropy_fea.facet_damage import DISCOUNT, MODES
-from anisotropy_fea.facet_softening import Energies, characteristic_lengths, equivalent, soften_to_failure, softened
+from anisotropy_fea.facet_damage import MODES
+from anisotropy_fea.facet_softening import LEFT, Energies, characteristic_lengths, equivalent, soften_to_failure, softened
 
 BAR, WIDE = 0.02, 0.004  # the strip, m
 G_FIBRE = 400e3  # J/m^2: long enough a softening that the 20 mm strip does not snap back (L < 2 G E1 / sigma0^2)
@@ -83,12 +83,12 @@ def test_the_equivalent_displacement_and_stress_of_each_mode():
     assert delta[3, 3] == pytest.approx(2e-3 * 0.005)
 
 
-def test_a_softened_ply_keeps_abaqus_damaged_stiffness_and_never_less_than_the_discount():
+def test_a_softened_ply_keeps_abaqus_damaged_stiffness_and_a_broken_one_next_to_none():
     ply = softened(CARBON, np.array([0.5, 0.0, 0.2, 0.0]))
     assert ply.E1 == pytest.approx(0.5 * CARBON.E1) and ply.E2 == pytest.approx(0.8 * CARBON.E2)
     assert ply.G12 == pytest.approx(0.5 * 0.8 * CARBON.G12) and ply.nu12 == pytest.approx(0.5 * CARBON.nu12)
     gone = softened(CARBON, np.array([1.0, 1.0, 1.0, 1.0]))
-    assert gone.E1 == pytest.approx(1e-3 * CARBON.E1) and gone.G12 == pytest.approx(1e-3 * CARBON.G12)
+    assert gone.E1 == pytest.approx(LEFT * CARBON.E1) and gone.G12 == pytest.approx(LEFT * CARBON.G12) and LEFT <= 1e-5
 
 
 def test_an_elements_characteristic_length_is_the_root_of_its_area():
@@ -215,6 +215,17 @@ def test_a_centre_crack_grows_at_the_load_fracture_mechanics_gives_on_two_meshes
     found, closed = centre_crack(5e-3, size, 50e3)
     assert found.stopped == "gave way"
     assert found.ultimate_factor == pytest.approx(owed * closed, rel=0.03)
+    # and as it runs it needs less and less load, what fracture mechanics says of a crack as long as it then is: over each element's
+    # length of growth, the load that does the work its energy takes. A broken ply that keeps a thousandth of its stiffness pulls the
+    # open crack shut, and this read 5 % too high at 0.2 mm and 12 % at 0.1 mm by 1.5 mm of growth, and higher the further it ran
+    load, _, soft = np.array(found.curve).T
+    given = 0.5 * load[:-1] ** 2 * soft[:-1] * (1 - soft[:-1] / soft[1:])
+    grown = np.append(0.0, np.cumsum(given)) / (50e3 * PLY)
+    marks = np.searchsorted(grown, np.arange(0.3e-3, 1.1e-3, size))
+    assert len(marks) >= 4 and marks[-1] < len(grown)
+    for begin, end in zip(marks[:-1], marks[1:], strict=True):
+        reads = np.sqrt(2 * given[begin:end].sum() / (soft[end] - soft[begin]))
+        assert reads == pytest.approx(closed * np.sqrt(5e-3 / (5e-3 + 0.5 * (grown[begin] + grown[end]))), rel=0.03)
 
 
 # A laminate pulled by a grip that moves (ADR-0205 amendment 2): a strip 60 mm by 12 mm, one end held and the other moved along it.
@@ -253,7 +264,7 @@ def pulled(angles, size: float, narrowing: bool = True, **more):
 
 def laminate_by_hand(angles, lamina=None, ply: float | None = None) -> list[tuple[float, float, int, str]]:
     """Laminate theory worked on its own for a strip free to narrow, pulled along x: each failure's strain along x, the force per
-    width just before it (N/m), its ply and its mode, to the first fibre failure. A ply whose matrix has failed keeps `DISCOUNT`
+    width just before it (N/m), its ply and its mode, to the first fibre failure. A ply whose matrix has failed keeps `LEFT`
     of E2 and G12 (the elements here are too long for a matrix crack's energy, so it fails at once); a mode is read with the
     stress its ply would carry undamaged. `lamina` and `ply`, the plies' material and thickness (m), are this file's without them."""
     lamina, ply = lamina or CARBON, ply or PLY
@@ -264,7 +275,7 @@ def laminate_by_hand(angles, lamina=None, ply: float | None = None) -> list[tupl
         A = np.zeros((3, 3))
         turned = []
         for a, gone in zip(angles, cracked, strict=True):
-            keep = DISCOUNT if gone else 1.0
+            keep = LEFT if gone else 1.0
             E1, E2, G12, nu12 = lamina.E1, lamina.E2 * keep, lamina.G12 * keep, lamina.nu12
             under = 1 - nu12 * nu12 * E2 / E1
             Q = np.array([[E1 / under, nu12 * E2 / under, 0.0], [nu12 * E2 / under, E2 / under, 0.0], [0.0, 0.0, G12]])
