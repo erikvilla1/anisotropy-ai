@@ -678,7 +678,7 @@ def test_a_change_left_out_of_one_strength_is_never_silent(words):
     assert not out.reasons, out.reasons
     found = worked(out)
     assert found["report"]["change_said"] and [(s["of"], s["kind"], s.get("from")) for s in found["report"]["strengths"]] == [
-        ("bolt", "shear", None), ("inner", "tension", "500 MPa / 2"), ("outer", "tension", "500 MPa / 2"), ("inner", "bearing", None), ("outer", "bearing", None)]
+        ("inner", "tension", "500 MPa / 2"), ("inner", "bearing", None), ("outer", "tension", "500 MPa / 2"), ("outer", "bearing", None), ("bolt", "shear", None)]
     # and in the next answer, which stands on the same strengths; the model is shown none of it
     assert "worked_from" not in bp.bolted_view("x", found["table"])["joint"] and "change_said" not in bp.bolted_view("x", found["table"])["joint"]
     assert found["table"]["change_said"] and "strengths" in bp.bolted_report(bp.Bolted(bp.describe_bolted(found["table"], [{"path": "applied.force", "value": 20, "unit": "kN"}])))

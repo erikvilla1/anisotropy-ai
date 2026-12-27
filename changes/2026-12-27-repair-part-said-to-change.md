@@ -1,0 +1,1 @@
+Fixed: the repair chat no longer answers from the repair shown a question where a part is said to change or to be left out with no value, such as "with the overlap reduced" or "no cover ply" (ADR-0136 amendment 13).

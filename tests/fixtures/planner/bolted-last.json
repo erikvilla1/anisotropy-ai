@@ -503,6 +503,55 @@
      1
     ]
    },
+   "strengths": [
+    {
+     "of": "inner",
+     "kind": "tension",
+     "value": 2000.0
+    },
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 3000.0
+    },
+    {
+     "of": "inner",
+     "kind": "shear",
+     "value": 900.0
+    },
+    {
+     "of": "outer",
+     "kind": "tension",
+     "value": 2000.0
+    },
+    {
+     "of": "outer",
+     "kind": "bearing",
+     "value": 3000.0
+    },
+    {
+     "of": "outer",
+     "kind": "shear",
+     "value": 900.0
+    },
+    {
+     "of": "bolt",
+     "kind": "shear",
+     "value": 2000.0
+    }
+   ],
+   "parts": {
+    "inner": {
+     "is": "the plate the load comes in through"
+    },
+    "outer": {
+     "is": "the plate the load leaves through"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
+   "change_said": false,
    "spread": 1.045484528744338,
    "shared": "stiffness",
    "stiffness": {
