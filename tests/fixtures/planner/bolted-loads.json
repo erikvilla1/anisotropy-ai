@@ -330,7 +330,10 @@
    "asks": [
     "the bolts' shear strength",
     "the thickness and strengths of the other plate",
-    "the tension strength of the plate"
+    "the tension strength of the plate",
+    "the shear strength of the plate",
+    "the spacing between the rows",
+    "the distance from the last holes to the plate's end"
    ],
    "at": {
     "load": 343.75,
@@ -389,6 +392,45 @@
     "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
     "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
    ],
+   "unchecked": [
+    {
+     "mode": "plate",
+     "member": "outer",
+     "wants": [
+      "plate"
+     ],
+     "kept": false
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "below": 292.8450952890874,
+     "needed": 119.52861032207649
+    },
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": false
+    },
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength",
+      "end",
+      "spacing"
+     ],
+     "kept": false
+    }
+   ],
+   "at_most": true,
    "width": 32.0,
    "spread": 1.2545454545454544,
    "shared": "stated",
