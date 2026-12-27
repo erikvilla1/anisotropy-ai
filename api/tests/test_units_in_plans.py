@@ -13,7 +13,7 @@ import anisotropy_api.planner as planner
 import anisotropy_api.planner_kinds as planner_kinds
 import anisotropy_api.scarf_planner as scarf_planner
 from test_bolted_planner import ROW, ROW_ASK, plan as bolted_plan, step as bolted_step
-from test_joint_planner import held, plan as joint_plan, said, step as joint_step
+from test_joint_planner import LAP_M, LAPS, LETTERED, held, plan as joint_plan, said, step as joint_step
 from test_planner import COUPON, plan as coupon_plan, step as coupon_step
 from test_scarf_planner import LENGTH_ASK, LENGTH_PLAN
 from test_wings_api import capped
@@ -93,6 +93,22 @@ def test_a_bonded_joints_length_keeps_its_unit(written, unit, wrong):
         assert not bonded("adhesives.1.thickness", value, given, words).ok, given
     if unit == "mm":
         assert float(held_as(bonded("adhesives.1.thickness", value, unit, words), "adhesives.1.thickness")[0]) == 0.13
+
+
+@pytest.mark.parametrize("first", ["", "in"])
+def test_the_first_number_of_a_range_may_leave_its_unit_to_the_ranges_end(first):
+    asked = "What load does each lap stay elastic to with the paste from 0.001 to 0.05 in?"
+    told = LETTERED.split(" Find")[0]
+
+    def checked(*ends):
+        raw = joint_plan(joint_step("describe", told, stated=LAP_M, whole=True),
+                         joint_step("cases", asked, question=asked, asks="limit", cases=LAPS, stated=[said("bondline.from", "0.001", ends[0]), said("bondline.to", "0.05", ends[1])]))
+        return joint_planner.check_joint_plan(raw, f"{told} {asked}", {})
+
+    kept = checked(first, "in")
+    assert kept.ok, kept.reasons
+    assert kept.steps[1]["change"]["against"] == {"path": "adhesives.all.thickness", "from": {"value": 0.001, "unit": "in"}, "to": {"value": 0.05, "unit": "in"}}
+    assert not checked("", "").ok and not checked("in", "").ok, "the end's own unit is never left off"
 
 
 # ------------------------------------------------------------------------------------------- the bolted joint
