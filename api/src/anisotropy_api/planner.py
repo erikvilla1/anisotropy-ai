@@ -34,7 +34,7 @@ import difflib
 import json
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
@@ -2182,8 +2182,19 @@ def make_plan(assistant: Any, sentence: str, content: dict[str, Any], calls: lis
     questions asked back of this sentence, each with its answer."""
     sentence, strengths = ply_strengths.told(sentence, asked)
     sentence = decimal_points(sentence)
-    return plan_with(assistant, calls, view=lambda refused: plan_view(sentence, content, refused, cases_done, every), schema=plan_schema(content, every),
+    made = plan_with(assistant, calls, view=lambda refused: plan_view(sentence, content, refused, cases_done, every), schema=plan_schema(content, every),
                      check=lambda raw: check_plan(raw, sentence, content, cases_done, every, strengths))
+    return with_setup_lists(made, sentence, content, every)
+
+
+def with_setup_lists(made: Planned, sentence: str, content: dict[str, Any], every: bool = False) -> Planned:
+    """A proposed plan on a coupon or a plate with what its card says of the run (ADR-0251), read from the plan's steps and the setup they
+    leave; nothing of the plan changes. A plan of one case reads that case's words alone."""
+    from . import coupon_run_lists  # it reads this module's words
+    if made.state != "proposed":
+        return made
+    also, unused = coupon_run_lists.lists(own_words(sentence, made.cases, made.case), made.steps, [part["quote"] for part in made.unread], content, every)
+    return replace(made, also_uses=also, not_used=unused)
 
 
 # ----------------------------------------------------------------------------------------------- the values a run takes
