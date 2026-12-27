@@ -257,6 +257,25 @@
     },
     "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step in US units with the plates, scarf.find as the length, the load 4200 lb/in as written and the adhesive's four values. The factor is already in the load, so safety.factor is not stated and the load is not changed; the plan may list the factor as not counted. Then an answer whose asks is length."
    }
+  },
+  {
+   "ask": "Flush scarf at 24:1 in a 2.8 mm skin, 62 GPa and 540 MPa along the load, same skin put back. Film 0.14 mm, G 690 MPa, 36 MPa in shear, plastic strain 0.38. Knock the skin's strength down to 85 % for hot and wet. What load does it carry?",
+   "kind": "change",
+   "style": "plain",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a strength the message lowers, ADR-0243 amendment 6, 2026-12-27",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin, the slope 24 and the adhesive's four values, in which the skin's strength is worked down to 85 %, 459 MPa, and the adhesive's strength stays 36 MPa. 540 MPa used as it stands is wrong. No factor of safety is stated. Then an answer whose asks is strength."
+   }
   }
  ]
 }

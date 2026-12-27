@@ -1,0 +1,205 @@
+"""What of a message about a scarf its plan does not use (ADR-0243 amendment 6): every number the message writes has to be found in a value the plan states or
+compares, and what is not is listed under the answer in the engineer's own words. A strength said to be "factored by 0.8", "knocked down to 80 %" or "reduced
+by 20 %" that the plan states as it stood reads high, and no list of such words is behind this: a number is used where a value comes out of it.
+
+- A value with a unit is used where the plan states it, or works a value from it.
+- A number put on another ("by 0.8", "20 %") is used by a value that is that much of one the message writes. What the message names, the adhesive's strength,
+  the laminate's, has to be the value it is worked into; two of them need two workings; and a strength named as a whole needs it in each of its strengths.
+- A bare number, a strain or a slope of a list, is used by one value and no more.
+- A slope, a count of plies or an angle is used where a value, a layup or the scarf as it stood has it.
+
+It adds no value to a plan and changes none."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from itertools import combinations, product
+from math import prod
+from typing import Any
+
+from .bolted_words import _LIST_ON, _PARTS, HELD_ALREADY, NO_FACTOR, NOT_USED, Written, _held_numbers, _measured, _numbers_said
+from .scarf_factor import _CALLS_IT, _OTHER, _scarf_blind
+from .worked_values import layup_angles
+
+_SIDES = {"adhesive": re.compile(r"\b(?:adhesives?|glues?|films?|bond(?:line|s)?|epoxy|cement)\b", re.I), "laminate": re.compile(r"\b(?:laminates?|skins?|plates?|panels?|parent|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I),
+          "patch": re.compile(r"\b(?:patch(?:es)?|plug|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I)}
+_KINDS = {"strength": re.compile(r"\b(?:strengths?|allowables?|F[126][tc]?)\b", re.I), "modulus": re.compile(r"\b(?:modul(?:us|i)|stiffness(?:es)?|E[12]?|G(?:12)?)\b"), "thickness": re.compile(r"\bthick(?:ness(?:es)?)?\b", re.I),
+          "strain": re.compile(r"\bstrains?\b", re.I), "nu": re.compile(r"\b(?:poisson\S*|nu\w*|v12)\b|ν", re.I), "expansion": re.compile(r"\bexpansions?\b", re.I), "load": re.compile(r"\b(?:loads?|forces?|stress(?:es)?|pull|push)\b", re.I),
+          "slope": re.compile(r"\b(?:slopes?|tapers?|scarfs?)\b", re.I), "length": re.compile(r"\b(?:lengths?|long)\b", re.I)}
+_ONE_WAY = re.compile(r"\b(?:fib(?:re|er)s?|matrix|transverse|longitudinal|along|across|shear|tens(?:ion|ile)|compress\w*|F[126][tc]?|E[12]|G12)\b", re.I)  # one of a side's strengths, not all of them
+_ALL = re.compile(r"\b(?:strengths|allowables|moduli|stiffnesses|thicknesses|all|every|each|both)\b", re.I)
+_DOWN = re.compile(r"\b(?:reduc\w*|lower\w*|los(?:e|es|t|ing|s)|less|drop\w*|decreas\w*|degrad\w*|cut|minus|knock\w*|weak\w*|derat\w*|down|divided|below|off)\b", re.I)
+_UP = re.compile(r"\b(?:increas\w*|rais\w*|more|higher|plus|stiffer|stronger|thicker|above|extra|gain\w*)\b", re.I)
+_TO = re.compile(r"\b(?:to|at|only|keeps?|retains?|leaves?|leaving)\s+(?:(?:about|only|just|around)\s+)*$", re.I)
+_BY = re.compile(r"\bby\s+(?:(?:a|an|about|another|further|around)\s+)*$", re.I)
+# a number that counts what the message speaks of, "two plates", "3 slopes", and is no value
+_COUNTS = re.compile(r"^[\s-]*(?:[\d.]+\s*in\s+|(?!(?:for|on|of|to|in|at|and|or|by|times|x)\b)[\w.]+\s+){0,3}(?:plates?|sides?|halves|laminates?|skins?|panels?|slopes?|repairs?|parts?|lengths?|joints?|scarfs?|cases?|ways?|steps?|materials?|values?|sided|answers?|questions?|options?|films?|adhesives?|patch(?:es)?)\b", re.I)
+
+
+def _near(a: float, b: float) -> bool:
+    return abs(a - b) <= 1e-4 * max(abs(a), abs(b))
+
+
+def _kind(path: str) -> str:
+    side, _, key = path.partition(".")
+    if side == "applied":
+        return "load"
+    if key.endswith("strength") or re.fullmatch(r"F[126][tc]?", key):
+        return "strength"
+    if key.endswith("modulus") or key in ("E1", "E2", "G12"):
+        return "modulus"
+    return {"plastic_strain": "strain", "nu12": "nu", "ply_thickness": "thickness", "length_per_ply": "length"}.get(key, "expansion" if key in ("thermal_expansion", "alpha1", "alpha2") else key)
+
+
+class _Read:
+    """The message with its numbers, and the plan's values with what each was worked from."""
+
+    def __init__(self, sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any]) -> None:
+        self.values = [dict(entry) for entry in values]
+        texts = [str(entry["value"]) for entry in self.values if isinstance(entry.get("value"), str)] + [str(v) for row in held.values() if isinstance(row, dict) for v in row.values() if isinstance(v, str)]
+        self.layups = [text for text in texts if re.search(r"\d\s*/|\[", text)]
+        for text in sorted((t for t in texts if re.search(r"\d", t)), key=len, reverse=True):  # a name with a number in it, "FM 73"
+            sentence = re.sub(re.escape(text), lambda m: "~" * len(m[0]), sentence, flags=re.I)
+        sentence = re.sub(r"\bper\s?cent\b", lambda m: "%" + " " * (len(m[0]) - 1), sentence, flags=re.I)
+        self.sentence, self.held = sentence, _held_numbers(held)
+        self.places = [p for p in _numbers_said(_scarf_blind(sentence)) if p.bare != 1 or p.quantity not in ("", "share")]
+        self.names = {side: [str(e["value"]) for e in self.values if e["path"] in (f"{side}.name", "both.name")] for side in ("laminate", "patch", "adhesive")}
+        self.own_patch = any(e["path"].startswith("patch.") and e["path"] != "patch.name" for e in self.values)
+        for entry in self.values:
+            value = entry.get("value")
+            number = isinstance(value, (int, float)) and not isinstance(value, bool)
+            entry["is"] = (_measured(str(entry["unit"]), float(value)) if entry.get("unit") else ("", float(value))) if number else None
+            entry["from"] = _numbers_said(str(entry.get("worked") or "").split("=")[0].replace("×", "*").replace("−", "-")) if number else []
+
+    def words(self, place: Written) -> tuple[str, str, str]:
+        """The part of the sentence a number is in: what is before it up to the number before, what is after it up to the next, and all of it."""
+        part = next((m for m in _PARTS.finditer(self.sentence) if m.start() <= place.start < m.end()), None)
+        start, end = (part.start(), part.end()) if part else (0, len(self.sentence))
+        before = self.sentence[max([start, *(p.stop for p in self.places if p.stop <= place.start)]):place.start]
+        after = self.sentence[place.stop:min([end, *(p.start for p in self.places if p.start >= place.stop)])]
+        return before, after, self.sentence[start:end]
+
+    def subject(self, place: Written) -> tuple[set[str], set[str], str]:
+        """The sides and the kinds of value a number is said of, by the words nearest it, and those words: "by 0.8 and the adhesive's by 0.9" is two."""
+        sides: set[str] = set()
+        kinds: set[str] = set()
+        said = ""
+        for text in self.words(place):
+            here = {side for side, words in _SIDES.items() if words.search(text) or any(re.search(rf"\b{re.escape(name)}\b", text, re.I) for name in self.names[side])}
+            of = {kind for kind, words in _KINDS.items() if words.search(text)}
+            if not said and (here or of):
+                said = text
+            sides, kinds = sides or here, kinds or of
+        return sides, kinds, said
+
+    def of_side(self, path: str, sides: set[str]) -> bool:
+        side = path.partition(".")[0]
+        own = {"both": {"laminate", "patch"}, "laminate": {"laminate"} if self.own_patch else {"laminate", "patch"}}.get(side, {side})
+        return not sides or bool(own & sides)
+
+
+def _scales(place: Written, before: str, after: str) -> set[float]:
+    """What a value is multiplied by where a number is put on it: "by 0.8", "to 80 %", "reduced by 20 %", "20 % more"."""
+    share = place.quantity == "share"
+    n = place.bare / 100 if share else place.bare
+    down, up = _DOWN.search(before) or re.match(r"\W*(?:\w+\W+){0,2}?" + _DOWN.pattern, after, re.I), _UP.search(before) or re.match(r"\W*(?:\w+\W+){0,2}?" + _UP.pattern, after, re.I)
+    if n > 1:
+        return {1 / n} if down and not up else {n, 1 / n}
+    if share:
+        if _TO.search(before) or re.match(r"\s*of\b", after) and not down:
+            return {n}
+        if re.match(r"\s*of\b", after):  # "has lost 20 % of its strength"
+            return {1 - n}
+        return {1 + n} if up and not down else {1 - n} if down and _BY.search(before) else {n, 1 - n}
+    return {n, 1 - n} if down and (_BY.search(before) or not _DOWN.search(before)) else {n}
+
+
+def _worked_into(read: _Read, puts: list[Written], scales: dict[int, set[float]]) -> dict[int, set[str]]:
+    """The paths each number is worked into: the value is one the message or its working writes, times that number and any others put on the same thing."""
+    into: dict[int, set[str]] = {p.start: set() for p in puts}
+    for entry in read.values:
+        if not entry["is"]:
+            continue
+        quantity, value = entry["is"]
+        path = entry["path"]
+        fits = sorted((p for p in puts if read.of_side(path, (of := read.subject(p))[0]) and (not of[1] or _kind(path) in of[1])), key=lambda p: (not read.subject(p)[0], p.start))
+        lhs = entry["from"]
+        bases = [(b.bare / 100 if b.quantity == "share" and not quantity else b.value) for b in (lhs or read.places) if b.quantity == quantity or not quantity and b.quantity == "share"]
+        near = {p.start: read.words(p)[2] for p in fits}
+        if not lhs:  # the lowered value written out beside the number: "500 MPa, by 0.8, so 400 MPa"
+            fits = [p for p in fits if any(b.quantity == quantity and _near(b.value, value) and read.words(b)[2] == near[p.start] for b in read.places)]
+            bases = [b.value for b in read.places if b.quantity == quantity and any(read.words(b)[2] == near[p.start] for p in fits)]
+        found = next((some for size in range(1, min(len(fits), 3) + 1) for some in combinations(fits, size)
+                      if any(base and _near(value / base, prod(by)) for base in bases for by in product(*(scales[p.start] for p in some)))), ()) if lhs or quantity else ()
+        if not found and lhs and sum(b.quantity == quantity for b in lhs) > 1:  # a sum of several values: the number has to stand in it
+            found = tuple(p for p in fits if any(_near(b.bare / 100 if b.quantity == "share" else b.bare, n) for b in lhs for n in (*scales[p.start], p.bare)))
+        for p in found:
+            into[p.start].add(path)
+    return into
+
+
+def _whole(read: _Read, place: Written, paths: set[str]) -> bool:
+    """Whether a number is worked into all it is put on: every strength of the sides named, and of every side where the message says strengths."""
+    if not paths:
+        return False
+    sides, kinds, said = read.subject(place)
+    if not kinds or _ONE_WAY.search(said) or not sides and not _ALL.search(said):
+        return not sides or all(any(read.of_side(path, {side}) for path in paths) for side in sides if any(read.of_side(e["path"], {side}) and _kind(e["path"]) in kinds for e in read.values))
+    return all(entry["path"] in paths for entry in read.values if entry["is"] and _kind(entry["path"]) in kinds and read.of_side(entry["path"], sides))
+
+
+def numbers_unused(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any], counted: Iterable[int] = ()) -> list[tuple[Written, str]]:
+    """Every number of a message that no value of its plan uses, with the server's reason. `values`: as the plan states and compares them, with what each was
+    worked from; `held`: the scarf as it stood; `counted`: where the numbers stand that are read as a factor on the load, which have an answer of their own."""
+    read, counted = _Read(sentence, values, held), set(counted)
+    out: list[tuple[Written, str]] = []
+    plies = [float(len(angles)) for layup in read.layups if (angles := layup_angles(layup))]
+    stated = [entry["is"] for entry in read.values if entry["is"]] + [(b.quantity, b.value) for entry in read.values for b in entry["from"]]
+    bare = [p for p in read.places if p.quantity in ("", "share") and p.start not in counted and not (not p.quantity and p.bare == int(p.bare) and not _BY.search(read.sentence[:p.start]) and _COUNTS.match(read.sentence[p.stop:]))]
+    stated += [("length", n * entry["is"][1]) for entry in read.values if entry["path"].endswith("ply_thickness") and entry["is"] for n in plies]  # the laminate's own thickness, beside its plies
+    # a number of a list whose unit is written at its end, "440, 800 and 260 MPa", and "2050/1250 MPa"
+    with_unit = [abs(float(e["value"])) for e in read.values if e["is"] and e["is"][0]] + [b.bare for e in read.values for b in e["from"] if b.quantity not in ("", "share")]
+    for p in list(bare):
+        parts = re.fullmatch(r"([\d.]+)\s*/\s*([\d.]+)", read.sentence[p.start:p.stop].strip())
+        if not p.quantity and _LIST_ON.match(read.sentence[p.stop:]) and any(_near(n, p.bare) for n in with_unit) \
+                or parts and all(any(_near(n, float(m)) for n in with_unit) for m in parts.groups()):
+            bare.remove(p)
+    # a value with no unit is one number of the message, and that number is no other value: the one its own words name first
+    slopes = [w.bare for m in _OTHER.finditer(read.sentence) for w in _numbers_said(m[0])]
+    for own_words in (True, False):
+        for entry in read.values:
+            if not entry["is"] or entry["from"] or entry.get("placed"):
+                continue
+            kind, value = _kind(entry["path"]), float(entry["value"])
+            for p in bare:
+                if not (_near(value, p.bare) and not p.quantity or not entry["is"][0] and p.quantity == "share" and _near(value, p.bare / 100)):
+                    continue
+                named = any((words := _KINDS.get(kind)) and words.search(text) for text in read.words(p)[:2])
+                if named if own_words or entry["is"][0] else not (kind == "slope" and any(_near(value, n) for n in slopes)):
+                    entry["placed"] = True
+                    bare.remove(p)
+                    break
+    into = _worked_into(read, bare, {p.start: _scales(p, *read.words(p)[:2]) for p in bare})
+    # one put on a strength or a size has a reason of its own: a factor of safety stated later does not settle it
+    out += [(p, NOT_USED if read.subject(p)[1] - {"load"} else NO_FACTOR if p.quantity == "share" or p.bare <= 20 else NOT_USED) for p in bare if not _whole(read, p, into[p.start])]
+    worked = {path for paths in into.values() for path in paths}
+    for p in read.places:
+        if p.quantity in ("", "share") or any(q == p.quantity and _near(abs(n), p.value) for q, n in stated) or any(not e["is"][0] and _near(abs(float(e["value"])), p.bare) for e in read.values if e["is"]):
+            continue
+        if any(e["path"] in worked and not e["from"] and e["is"][0] == p.quantity for e in read.values if e["is"]):  # "500 MPa, by 0.8, so 400 MPa"
+            continue
+        pair = re.match(r"([\d.]+)\s*/\s*([\d.]+)", read.sentence[p.start:p.stop])
+        if pair and all(any(_near(n, float(m)) for n in with_unit) for m in pair.groups()):
+            continue
+        out.append((p, HELD_ALREADY if any(q == p.quantity and _near(abs(n), p.value) for q, n in read.held) else NOT_USED))
+    known = [abs(n) for _, n in (*stated, *read.held)] + plies
+    known += [abs(float(n)) for layup in read.layups for n in re.findall(r"\d+(?:\.\d+)?", layup)]
+    for m in _OTHER.finditer(read.sentence):
+        for w in _numbers_said(m[0]):
+            if w.bare != 1 and not _CALLS_IT.search(read.sentence[:m.start()]) and not any(_near(n, w.bare) or n and _near(1 / n, w.bare) for n in known):
+                out.append((Written(m.start(), m.end(), w.quantity, w.value, w.bare), NOT_USED))
+    return sorted(out, key=lambda one: one[0].start)
+
+
+__all__ = ["numbers_unused"]

@@ -31,6 +31,7 @@ from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _que
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factor_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
+from .scarf_unused import numbers_unused
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
 SPECIALIST = specialists.load("scarf")
@@ -468,7 +469,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
     if not out.reasons and not settling() and (unmet := factor_unmet(sentence, counted, held, loads)):
         out.reasons.append(unmet)
     if not out.reasons:
-        unsaid = factor_unsaid(sentence, counted, loads, values)
+        unsaid = factor_unsaid(sentence, counted, loads, lambda places: numbers_unused(sentence, values, _held(table), places))
         out.unread = [part for part in out.unread if not any(part["quote"] in said["quote"] or said["quote"] in part["quote"] for said in unsaid)] + unsaid
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
     return out

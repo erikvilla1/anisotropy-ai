@@ -13,7 +13,7 @@ It adds no value to a plan and changes none."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from .bolted_words import _ASKED, _FACTOR_WORDS, _MARGIN, _MARGIN_AFTER, _MENTION, _NAMED, _PARTS, _POSITIVE, _SPARE, NO_FACTOR, Written, _alike, _as_factors, _numbers_said, _taken_off, factor_written, \
@@ -162,27 +162,28 @@ def factor_unmet(sentence: str, counted: Sequence[float], held: float | None, lo
     return None
 
 
-def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]], values: Iterable[dict[str, Any]] = ()) -> list[dict[str, str]]:
+def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]], unused: Callable[[Iterable[int]], list[tuple[Written, str]]] | None = None) -> list[dict[str, str]]:
     """The factors of safety the sentence speaks of that the plan does not count, in its own words with the server's reason: one it gives a number for, one the load
-    is said to have already, and one with no number ("with the usual safety factor"). One that is asked for ("what is the margin?") is no such. So is a number put on a strength or a size, "the strength is factored by 0.8",
-    that none of the `values` the plan states or compares is or was worked with."""
+    is said to have already, and one with no number ("with the usual safety factor"). One that is asked for ("what is the margin?") is no such. Beside them stands
+    every other number no value of the plan uses (`unused`, `scarf_unused.py`), given where the numbers read here stand."""
     left = _unmet(sentence, counted, loads)
     called = [w for w, _ in _called(sentence)]
     factored = any(n > 1 for n in counted)
     # "with 50 % in hand" may be half more than the load or half of the strength: it is no factor here, and it is said
     called += (spare := [w for w in _numbers_said(sentence) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in called)])
     left += [(w, False) for w in spare]
-    used = [n for entry in values for n in (*(w.bare for w in _numbers_said(str(entry.get("worked") or "").split("=")[0])), entry.get("value")) if isinstance(n, (int, float))]
-    left += [(w, False) for w in _numbers_said(_scarf_blind(sentence)) if not w.quantity and w.bare != 1 and _PUT_ON_BY.search(sentence[:w.start])
-             and not any(w.start == other.start for other in called) and not any(_alike(w.bare, n) for n in used)]
     for part in _PARTS.finditer(sentence):
         m = _MENTION.search(part[0])
         if not m or any(part.start() <= w.start < part.end() for w in called) or _ASKED.search(part[0]) or _MARGIN_ASKED.search(part[0]) or _taken_off(part[0]):
             continue
+        if unused and re.match(r"factors?$|knock", m[0], re.I) and any(part.start() <= w.start < part.end() and w.quantity in ("", "share") for w in _numbers_said(sentence)):
+            continue  # "a knock-down factor of 0.8": the number is found used or named by itself
         if re.match(r"margin|reserve", m[0], re.I) and (_POSITIVE.search(part[0]) or factored) or factored and re.search(rf"\bsafety\b|{_NAMED.pattern}", part[0]):
             continue
         left.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), False))
-    return said_left(sentence, [(w, NO_FACTOR) for w, _ in sorted(left, key=lambda one: one[0].start)], [])
+    others = unused({w.start for w in called}) if unused else []
+    left = [one for one in left if not any(w.start <= one[0].start < w.stop or _part(sentence, w) == _part(sentence, one[0]) and one[0].value == 0 for w, reason in others if reason == NO_FACTOR)]
+    return said_left(sentence, sorted([*((w, NO_FACTOR) for w, _ in left), *others], key=lambda one: one[0].start), [])
 
 
 __all__ = ["SLOPE_ONE", "SLOPE_TO", "factor_stated", "factor_unmet", "factor_unsaid", "only_a_factor"]

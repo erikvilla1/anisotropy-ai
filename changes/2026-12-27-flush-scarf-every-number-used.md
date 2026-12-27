@@ -1,0 +1,1 @@
+Fixed: a strength that a message about a flush scarf lowers, such as by a factor of 0.8 or to 80 % for hot and wet, is named under the answer where it was not used, whatever words lower it, and so is every other number of the message that no value uses (ADR-0243 amendment 6).

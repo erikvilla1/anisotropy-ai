@@ -1,0 +1,138 @@
+"""Every number of a message about a scarf is found in a value its plan uses, or is named (ADR-0243 amendment 6): a strength the message lowers and the plan does
+not reads high, whatever words lower it. The model is played by plans written here: nothing calls one."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from anisotropy_api import scarf_planner as sp
+
+from test_scarf_planner import ALIKE, ALIKE_VALUES, PLY, PLY_SAID, plan, said, step
+
+ASK = "What load does it carry?"
+SCARF = ALIKE.replace("10 to 1", "20 to 1")
+LAMINATE, ADHESIVE = "both.tension_strength", "adhesive.shear_strength"
+
+
+def planned(words: str, instead: dict[str, str] | None = None, *more: dict, scarf: str = SCARF, values: list[dict] | None = None):
+    """The scarf and `words`, planned with its values, those of `instead` written another way."""
+    stated = [said(e["path"], (instead or {})[e["path"]]) if e["path"] in (instead or {}) else said("scarf.slope", "20") if e["path"] == "scarf.slope" and values is None else e for e in values or ALIKE_VALUES]
+    checked = sp.check_scarf_plan(plan(step("describe", scarf.partition(",")[0], [*stated, *more], True), step("answer", ASK, question=ASK, asks="strength")), f"{scarf} {words} {ASK}", {})
+    assert checked.ok, checked.reasons
+    return checked
+
+
+def named(checked) -> list[str]:
+    return [part["quote"] for part in checked.unread]
+
+
+LOWERED = [("The laminate's strength is factored by 0.8 for hot and wet.", "= 500 MPa * 0.8"), ("The laminate's strength is knocked down to 80 % for hot and wet.", "= 500 MPa * 80 %"),
+           ("A knock-down factor of 0.8 applies to the laminate's strength.", "= 500 MPa * 0.8"), ("The laminate's strength is reduced by 20 % for hot and wet.", "= 500 MPa * (1 - 20 %)"),
+           ("Only 80 % of the laminate's strength is left when it is hot and wet.", "= 500 MPa * 80 %"), ("Hot and wet, the laminate has lost 20 % of its strength.", "= 500 MPa * (1 - 20 %)"),
+           ("Take 0.8 of the laminate's strength.", "= 500 MPa * 0.8"), ("Divide the laminate's strength by 1.25.", "= 500 MPa / 1.25"), ("The laminate's strength is multiplied by 4/5.", "= 500 MPa * 4/5"),
+           ("The strength of the plate is a fifth lower in the heat.", "= 500 MPa * (1 - 1/5)"), ("Derate the plate's allowable by 20 percent.", "= 500 MPa * (1 - 20 %)")]
+
+
+@pytest.mark.parametrize("words, working", LOWERED)
+def test_a_lowered_strength_is_named_where_the_plan_uses_it_as_it_stood(words, working):
+    without = planned(words)
+    assert sp.worked({}, without.steps)["report"]["strength"]["load"] == pytest.approx(1500, rel=1e-3)
+    assert [part["reason"] for part in without.unread] == ["not_used"] and without.unread[0]["quote"] in words
+
+
+@pytest.mark.parametrize("words, working", LOWERED)
+def test_a_lowered_strength_is_not_named_where_the_plan_works_it_in(words, working):
+    counted = planned(words, {LAMINATE: working})
+    assert sp.worked({}, counted.steps)["report"]["strength"]["load"] == pytest.approx(1200, rel=1e-3)
+    assert not counted.unread
+
+
+@pytest.mark.parametrize("words, wrong", [("The laminate's strength is reduced by 20 %.", "= 500 MPa * (1 + 20 %)"), ("The laminate's strength is divided by 1.25.", "= 500 MPa * 1.25"),
+                                          ("The adhesive's strength is factored by 0.8.", "= 500 MPa * 0.8")])
+def test_a_number_worked_in_the_wrong_way_or_into_another_strength_is_named(words, wrong):
+    assert named(planned(words, {LAMINATE: wrong})) == [words.rstrip(".")]
+
+
+def test_two_numbers_alike_need_two_workings():
+    one, two = "The laminate's strength is factored by 0.8 for hot and wet", "the adhesive's strength is factored by 0.8 too"
+    words = f"{one}, and {two}."
+    lowered = {LAMINATE: "= 500 MPa * 0.8", ADHESIVE: "= 35 MPa * 0.8"}
+    assert not named(planned(words, lowered))
+    assert len(named(planned(words))) == 2
+    assert [("adhesive" in quote, "laminate" in quote) for quote in named(planned(words, {LAMINATE: lowered[LAMINATE]}))] == [(True, False)]
+    assert [("adhesive" in quote, "laminate" in quote) for quote in named(planned(words, {ADHESIVE: lowered[ADHESIVE]}))] == [(False, True)]
+
+
+def test_two_numbers_put_on_one_strength_are_both_worked_in():
+    words = "The laminate's strength is factored by 0.9 for moisture and by 0.8 for heat."
+    assert not named(planned(words, {LAMINATE: "= 500 MPa * 0.9 * 0.8"}))
+    assert named(planned(words, {LAMINATE: "= 500 MPa * 0.9"})) and named(planned(words, {LAMINATE: "= 500 MPa * 0.8"}))
+    assert named(planned("The laminate's strength is factored by 0.8 for moisture and by 0.8 for heat.", {LAMINATE: "= 500 MPa * 0.8"}))
+
+
+def test_strengths_named_together_are_all_lowered():
+    words = "All strengths are factored by 0.8 for hot and wet."
+    assert named(planned(words, {LAMINATE: "= 500 MPa * 0.8"})) and named(planned(words, {ADHESIVE: "= 35 MPa * 0.8"}))
+    assert not named(planned(words, {LAMINATE: "= 500 MPa * 0.8", ADHESIVE: "= 35 MPa * 0.8"}))
+
+
+def test_a_number_that_equals_another_value_of_the_scarf_is_not_taken_for_it():
+    values = [said("adhesive.thickness", "0.2", "mm") if e["path"] == "adhesive.thickness" else said("adhesive.plastic_strain", "0.2") if e["path"] == "adhesive.plastic_strain" else said("scarf.slope", "20") if e["path"] == "scarf.slope" else e
+              for e in ALIKE_VALUES]
+    scarf = SCARF.replace("0.15 mm", "0.2 mm").replace("strain of 0.4", "strain of 0.2")
+    assert named(planned("The laminate's strength is factored by 0.2.", scarf=scarf, values=values)) == ["The laminate's strength is factored by 0.2"]
+    assert not named(planned("", scarf=scarf, values=values))
+
+
+def test_a_strength_already_written_out_lowered_is_used():
+    words = "The laminate's strength of 500 MPa is factored by 0.8, which gives 400 MPa."
+    checked = planned(words, {}, values=[said(LAMINATE, "400", "MPa") if e["path"] == LAMINATE else said("scarf.slope", "20") if e["path"] == "scarf.slope" else e for e in ALIKE_VALUES])
+    assert not checked.unread
+
+
+def test_a_plys_strengths_are_lowered_all_or_the_one_that_is_named():
+    scarf = f"A [45/0/-45/90]2s skin is repaired with a flush scarf of 25 to 1, the same plies put back. {PLY_SAID}"
+    values = [said("laminate.layup", "[45/0/-45/90]2s"), said("scarf.slope", "25"), *PLY]
+    strengths = {f"both.{key}": f"= {n} MPa * 0.9" for key, n in (("F1t", 2300), ("F1c", 1400), ("F2t", 62), ("F2c", 240), ("F6", 88))}
+    every, one = "The ply's strengths are factored by 0.9.", "The ply's shear strength is factored by 0.9."
+    assert not named(planned("", scarf=scarf, values=values))
+    assert not named(planned(every, strengths, scarf=scarf, values=values)) and not named(planned(one, {"both.F6": strengths["both.F6"]}, scarf=scarf, values=values))
+    assert named(planned(every, {"both.F1t": strengths["both.F1t"]}, scarf=scarf, values=values)) and named(planned(one, scarf=scarf, values=values))
+
+
+@pytest.mark.parametrize("words", ["The laminate is 200 mm wide.", "The hole is 25 mm across.", "The service temperature is 80 °C."])
+def test_a_value_with_a_unit_that_the_plan_leaves_out_is_named(words):
+    assert [part["reason"] for part in planned(words).unread] == ["not_used"]
+
+
+BANK = {q["ask"][:24]: q["ask"] for q in json.loads((Path(__file__).parents[2] / "tests/assistant-questions/scarf.json").read_text())["questions"]}
+
+
+def _bank(start: str) -> str:
+    return sp.read_sentence(next(ask for key, ask in BANK.items() if ask.startswith(start)))
+
+
+def _side(side: str, *values: tuple[str, str, str]) -> list[dict]:
+    return [said(f"{side}.{key}", value, unit) for key, value, unit in values]
+
+
+@pytest.mark.parametrize("start, asks, values", [
+    ("Our 2.2 mm skin", "strength", [said("laminate.layup", "[45/0/-45/0/90/0/-45/0/45/90/0]s"), said("scarf.slope", "30"), *_side("both", ("ply_thickness", "0.1", "mm"), ("E1", "142", "GPa"), ("E2", "8.6", "GPa"), ("G12", "4.4", "GPa"),
+        ("nu12", "0.3", ""), ("F1t", "2050", "MPa"), ("F1c", "1250", "MPa"), ("F2t", "58", "MPa"), ("F2c", "210", "MPa"), ("F6", "84", "MPa")),
+        *_side("adhesive", ("thickness", "0.15", "mm"), ("shear_modulus", "620", "MPa"), ("shear_strength", "31", "MPa"), ("plastic_strain", "25", "%"))]),
+    ("How long does the scarf", "length", [said("scarf.find", "length"), said("applied.load", "6500", "lb/in"), *_side("both", ("thickness", "0.16", "in"), ("modulus", "9.4", "Msi"), ("tension_strength", "71", "ksi")),
+        *_side("adhesive", ("thickness", "0.007", "in"), ("shear_modulus", "75", "ksi"), ("shear_strength", "4.8", "ksi"), ("plastic_strain", "0.4", ""))]),
+    ("Titanium to carbon", "bond", [said("scarf.slope", "1/25"), *_side("laminate", ("name", "Ti", ""), ("thickness", "3", "mm"), ("modulus", "112", "GPa"), ("tension_strength", "900", "MPa"), ("thermal_expansion", "8.8e-6", "per °C")),
+        *_side("patch", ("name", "carbon", ""), ("thickness", "3", "mm"), ("modulus", "61", "GPa"), ("tension_strength", "640", "MPa"), ("thermal_expansion", "2.4e-6", "per °C")),
+        *_side("adhesive", ("thickness", "0.2", "mm"), ("shear_modulus", "850", "MPa"), ("shear_strength", "38", "MPa"), ("plastic_strain", "0", "")), said("temperature.cure", "175", "°C"), said("temperature.service", "20", "°C")]),
+    ("A 2.4 mm skin", "strength", [said("scarf.slope", "18"), said("safety.factor", "2"), *_side("both", ("thickness", "2.4", "mm"), ("modulus", "58", "GPa"), ("tension_strength", "460", "MPa")),
+        *_side("adhesive", ("thickness", "0.13", "mm"), ("shear_modulus", "650", "MPa"), ("shear_strength", "38", "MPa"), ("plastic_strain", "0.35", ""))]),
+    ("Will a 1 in 22", "strength", [said("scarf.slope", "22"), said("safety.factor", "1.5"), said("applied.load", "720", "N/mm"), *_side("both", ("thickness", "3.6", "mm"), ("modulus", "64", "GPa"), ("tension_strength", "520", "MPa")),
+        *_side("adhesive", ("thickness", "0.18", "mm"), ("shear_modulus", "720", "MPa"), ("shear_strength", "33", "MPa"), ("plastic_strain", "0.45", ""))])])
+def test_nothing_is_named_of_a_message_whose_every_value_is_used(start, asks, values):
+    ask = _bank(start)
+    question = ask.rpartition(". ")[2] if start != "How long does the scarf" and start != "Will a 1 in 22" else ask.partition("? ")[0] + "?"
+    checked = sp.check_scarf_plan(plan(step("describe", ask[:40], values, True), step("answer", question, question=question, asks=asks)), ask, {})
+    assert checked.ok, checked.reasons
+    assert not checked.unread
