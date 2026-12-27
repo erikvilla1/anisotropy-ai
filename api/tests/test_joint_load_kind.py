@@ -73,6 +73,7 @@ def test_a_load_of_each_kind_is_never_laid_out_for_one_alone(words, kind, own, a
     ("What overlap carries 130 N/mm of pull and 80 N/mm of shear?", [], [130, 80]),
     ("It carries a pull of 130 N/mm and an in-plane shear of 130 N/mm. What overlap should I use?", [("load", 130)], None),  # the plan states one of the two equal loads
     ("It carries a pull of 130 N/mm and an in-plane shear of 130 N/mm. What overlap should I use?", [("shear", 130)], None),
+    ("It takes 130 N/mm in tension and in shear. What overlap should I use?", [("load", 130)], None), ("It sees an in-plane shear and a pull of 130 N/mm each. What overlap should I use?", [("shear", 130)], None),
     ("It carries an in-plane shear of 130 N/mm. What overlap carries a pull of 130 N/mm as well?", [], 130)])
 def test_both_in_one_message_are_refused_whatever_the_plan_leaves_out(words, own, asked):
     out = laid(words, own, asked)

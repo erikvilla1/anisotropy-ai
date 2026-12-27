@@ -180,16 +180,16 @@ def _kind_at(sentence: str, place: Written, written: list[Written], said: list[S
     kinds = {one.kind for one in near}
     if OPEN in kinds and any(one.kind == ALONG for one in every):
         pulled = any(one.kind == ALONG and _PULLS.match(sentence, one.start) for one in every)
-        return {ALONG} if pulled and not _named_as_two(sentence[opens:closes], every, opens) else {OTHER}
+        if pulled and _paired(sentence[opens:closes], every, opens):
+            return {ALONG, SHEAR}
+        return {ALONG} if pulled and not _TOGETHER.search(sentence[opens:closes]) else {OTHER}
     if SHEAR in kinds and all(_TWISTS.match(sentence, one.start) for one in near if one.kind == OTHER):
         kinds.discard(OTHER)  # a shear flow that a torque gives is a shear flow
     return kinds
 
 
-def _named_as_two(text: str, said: list[Said], at: int) -> bool:
-    """Whether a sentence names a pull and an open shear as two loads: "in tension and in shear", "pulled, and sheared as well"."""
-    if _TOGETHER.search(text):
-        return True
+def _paired(text: str, said: list[Said], at: int) -> bool:
+    """Whether a sentence names a pull and an open shear as two loads in one breath: "in tension and in shear", "pulled, and sheared"."""
     return any({a.kind, b.kind} == {ALONG, OPEN} and _PAIRED.fullmatch(text[a.stop - at:b.start - at]) and re.search(r"and|plus|&|/|,|or|then", text[a.stop - at:b.start - at], re.I) for a, b in zip(said, said[1:], strict=False))
 
 
@@ -315,7 +315,7 @@ def settled(limits: list[dict[str, Any]], sentence: str, table: dict[str, Any], 
         if entry.get("path") not in ("applied.load", "applied.shear") or not entry.get("value"):
             continue
         each, answer = _written_as(entry, sentence, said), _answered(entry)
-        both = both or _as_both(each)  # the same number written as both kinds, and the plan states it once: the other would go unsaid
+        both = both or _as_both(each) or (answer is None and any(one.kinds >= {ALONG, SHEAR} for one in each))  # the same number written as both kinds, and the plan states it once: the other would go unsaid
         if both or answer in (SHEAR, "both"):
             continue
         if entry["path"] == "applied.shear" and each and (answer == ALONG or all(one.glue or one.kinds == {ALONG} for one in each)):
