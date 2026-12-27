@@ -100,6 +100,20 @@ def printed(value: float) -> float:
     return float(f"{value:.{DIGITS - 1}e}")
 
 
+def extreme_facts(prefix: str, overall: dict[str, Any]) -> dict[str, Any]:
+    """The largest ply stresses of one set of elements (`fields.ply_extremes`, overall), flat, each with its ply, element, place and face."""
+    facts: dict[str, Any] = {}
+    for name, pick in EXTREME_WORDS:
+        e = overall[name][pick]
+        if e is None:
+            continue
+        key = f"{prefix}_{name}_{pick}"
+        facts.update({key: printed(float(e["value"])), f"{key}_ply": int(e["ply"]), f"{key}_angle": printed(float(e["angle"])),
+                      f"{key}_element": e["label"].rsplit(".", 1)[-1], f"{key}_x": printed(float(e["xy"][0])), f"{key}_y": printed(float(e["xy"][1])),
+                      f"{key}_face": e.get("face")})
+    return facts
+
+
 def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labels: dict[str, str]) -> dict[str, Any]:
     """Every number and word the sentences may use, flat, by name."""
     facts: dict[str, Any] = {
@@ -159,10 +173,15 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
     facts["hole_not_known"] = hole_not_known(summary)
     facts["bend_not_known"] = bend_not_known(summary)
     facts["plate_not_known"] = plate_not_known(summary)
-    verdict = summary.get("verdict")
-    gauge = bool(verdict and verdict["basis"] == "gauge")
+    verdict, extremes = summary.get("verdict"), summary.get("ply_extremes")
+    # without a verdict (no criterion) the place is the one the largest ply stresses were read over, never assumed; an isotropic
+    # coupon's sentence quotes the whole model's stresses, so its basis stays the whole model
+    read_over = extremes["basis"] if extremes else "whole"
+    gauge = verdict["basis"] == "gauge" if verdict else read_over == "gauge" and not facts["isotropic"]
     table = summary.get("fpf_gauge", {}) if gauge else summary["fpf"]
     facts["basis"] = BASIS_WORDS["gauge" if gauge else "whole"]
+    if extremes and (verdict is None or BASIS_WORDS[read_over] != facts["basis"]):  # each set of largest stresses with its own place
+        facts.update(ext_basis=BASIS_WORDS[read_over], max_basis=BASIS_WORDS["whole"])
     facts["criteria"] = list(table)
     facts["earliest"] = verdict["earliest"] if verdict else summary.get("earliest")
     for criterion, f in table.items():
@@ -219,17 +238,10 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
     reading = summary.get("gauge_reading")
     if gauge and reading:  # where the gauge section is read (ADR-0108): the stand-off from each tab line, in the result's length unit
         facts.update(gauge_stand_off=printed(float(reading["stand_off"])), gauge_stand_off_of=reading["of"])
-    extremes = summary.get("ply_extremes")
     if extremes:  # the largest ply stresses on the same basis, tension and compression apart (ADR-0085)
-        for name, picks in (("S11", ("tension", "compression")), ("S22", ("tension", "compression")), ("S12", ("largest",))):
-            for pick in picks:
-                e = extremes["overall"][name][pick]
-                if e is None:
-                    continue
-                key = f"ext_{name}_{pick}"
-                facts.update({key: printed(float(e["value"])), f"{key}_ply": int(e["ply"]), f"{key}_angle": printed(float(e["angle"])),
-                              f"{key}_element": e["label"].rsplit(".", 1)[-1], f"{key}_x": printed(float(e["xy"][0])), f"{key}_y": printed(float(e["xy"][1])),
-                              f"{key}_face": e.get("face")})
+        facts.update(extreme_facts("ext", extremes["overall"]))
+        if extremes.get("whole"):  # and the whole model's, for a gauge section read with no criterion
+            facts.update(extreme_facts("whole", extremes["whole"]))
     flexure = summary.get("flexure")
     if flexure:  # a bending coupon read on its centre line (ADR-0089 amendment 10): what a flexure test reports, at the loading nose
         facts.update(flex_place=flexure["place"], flex_x=printed(float(flexure["x"])), flex_y=printed(float(flexure["y"])),
@@ -328,7 +340,7 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
         return ["The material is isotropic: its yield and failure are not modelled yet, so no failure is reported.", *context, *method_sentences(facts)]
     if not facts["criteria"]:
         return ["No failure criterion was asked for, so first-ply failure is not reported.", *hole_sentences(facts), *bend_sentences(facts),
-                *plate_sentences(facts), *context, *method_sentences(facts)]
+                *plate_sentences(facts), *context, *whole_model_sentences(facts), *stand_off_sentences(facts), *method_sentences(facts)]
     out: list[str] = []
     ordered = sorted(facts["criteria"], key=lambda c: facts[f"{c}_factor"])
     L = facts["length_unit"]
@@ -390,10 +402,35 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                       if facts["outside_touches_grip"] else
                       ": inside the stand-off from a tab line, where the corner of the grip sets the stress and it grows as the mesh is refined, "
                       "so it is reported apart from the answer." if facts.get("outside_near_tab") else "."))
-    if "gauge_stand_off" in facts:
-        out.append(f"The gauge section is read at least {number(facts['gauge_stand_off'])} {facts['length_unit']} from each tab line, a quarter of the "
-                   f"{facts['gauge_stand_off_of']}, the same distance on every mesh.")
-    return out + context + method_sentences(facts)
+    return out + stand_off_sentences(facts) + context + method_sentences(facts)
+
+
+def stand_off_sentences(facts: dict[str, Any]) -> list[str]:
+    """Where the gauge section is read (ADR-0108); none for a result without one."""
+    if "gauge_stand_off" not in facts:
+        return []
+    return [f"The gauge section is read at least {number(facts['gauge_stand_off'])} {facts['length_unit']} from each tab line, a quarter of the "
+            f"{facts['gauge_stand_off_of']}, the same distance on every mesh."]
+
+
+def whole_model_sentences(facts: dict[str, Any]) -> list[str]:
+    """The whole model's largest ply stresses that are higher than the gauge section's, for a result with no criterion: nothing else then
+    says that a stress is higher outside it, as `outside_earlier` does for a criterion. None when no stress is higher."""
+    higher = [(name, pick) for name, pick in EXTREME_WORDS
+              if abs(facts.get(f"whole_{name}_{pick}", 0.0)) > abs(facts.get(f"ext_{name}_{pick}", 0.0))]
+    if facts["isotropic"] or not higher:
+        return []
+    return [f"In {BASIS_WORDS['whole']}, the elements at the grips included, {_extremes_said(facts, 'whole', higher)}, higher than in "
+            f"{BASIS_WORDS['gauge']}; at the clamped edge of a grip a stress grows as the mesh is refined."]
+
+
+def _extremes_said(facts: dict[str, Any], prefix: str, found: list[tuple[str, str]]) -> str:
+    """Each of the largest stresses `found` with its value, ply, face, element and place."""
+    L = facts["length_unit"]
+    return "; ".join(f"{EXTREME_WORDS[(name, pick)]} is {number(facts[key])} {facts['stress_unit']} in ply {facts[f'{key}_ply']} "
+                     f"({number(facts[f'{key}_angle'])} degrees){_face(facts[f'{key}_face'])} at element {facts[f'{key}_element']} "
+                     f"({number(facts[f'{key}_x'])}, {number(facts[f'{key}_y'])} {L})"
+                     for name, pick in found if (key := f"{prefix}_{name}_{pick}"))
 
 
 def hole_sentences(facts: dict[str, Any]) -> list[str]:
@@ -588,13 +625,8 @@ def ply_stress_sentence(facts: dict[str, Any]) -> str:
                 + "; these are element centroids.")
     found = [(name, pick) for name, pick in EXTREME_WORDS if f"ext_{name}_{pick}" in facts]
     if found:  # on the answer's basis, tension and compression apart (ADR-0085)
-        L = facts["length_unit"]
-        return (f"In {facts['basis']}, each ply in its own fibre axes: "
-                + "; ".join(f"{EXTREME_WORDS[(name, pick)]} is {number(facts[f'ext_{name}_{pick}'])} {facts['stress_unit']} in ply "
-                            f"{facts[f'ext_{name}_{pick}_ply']} ({number(facts[f'ext_{name}_{pick}_angle'])} degrees){_face(facts[f'ext_{name}_{pick}_face'])} "
-                            f"at element {facts[f'ext_{name}_{pick}_element']} ({number(facts[f'ext_{name}_{pick}_x'])}, {number(facts[f'ext_{name}_{pick}_y'])} {L})"
-                            for name, pick in found)
-                + "; these are element centroids in the ply's axes.")
+        return (f"In {facts.get('ext_basis', facts['basis'])}, each ply in its own fibre axes: {_extremes_said(facts, 'ext', found)}; these are "
+                "element centroids in the ply's axes.")
     return ("The largest ply stresses, each in its own ply's fibre axes, are "
             + ", ".join(f"{STRESS_WORDS[name]} = {number(facts[f'max_{name}'])} {facts['stress_unit']} in ply {facts[f'max_{name}_ply']} "
                         f"({number(facts[f'max_{name}_angle'])} degrees){_face(facts[f'max_{name}_face'])} at element {facts[f'max_{name}_element']}"

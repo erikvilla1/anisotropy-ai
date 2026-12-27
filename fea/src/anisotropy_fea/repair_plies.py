@@ -38,6 +38,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path as FilePath
 
 import numpy as np
+from anisotropy_engine.repair.changes import from_library
 from anisotropy_engine.repair.description import Repair, RepairError, RepairMaterial
 from anisotropy_engine.repair.repair_file import ply_needs, repair_from_dict
 from anisotropy_engine.repair.solid import ply_compliance, resin_stiffness
@@ -50,6 +51,7 @@ from .repair_bond import PUSHED_REFUSED, BondRunError, RepairBondModel, build_bo
 from .repair_grips import GAUGE_CHORD, LIMIT_SOLVES
 from .repair_model import MOST_ELEMENTS, across, strip_width
 from .repair_panel import PanelSlip, panel_slip
+from .repair_range import Beside, decides, range_of, range_words, run_words
 from .repair_shape import MM, REFUSED, ShapeError, read_repair_file
 
 REPORT = "repair-plies.json"
@@ -67,6 +69,7 @@ WITHIN = 0.005  # of the load: how near the largest load held and the smallest n
 LEVEL = 1e-9  # of the largest: elements this near it are level with it, and the first of them is the one named
 MESH_STEP = 0.8  # each mesh of a study has elements this much shorter than the one before
 EQUILIBRIUM_TOLERANCE = 1e-3  # of the load: how nearly the plies' forces must add up to it at the largest load held
+ENDS_STAGE = "ends"  # after those, a repair that states a low and a high for a value: carried at them too (`repair_range`, amendment 14)
 STAGES = ("build", "soften", "raise", "close")  # a job's steps: the model, the first softening held, the load raised, the largest closed in on
 WHOLE_SETS = "whole"  # why no more than the load held is given: the same repair with its patch's plies whole holds no more (`run_lower`)
 WHOLE_TIME = 2 / 3  # of a run's time, what it is given with the patch's plies whole (`run_lower`): capped at that load, the second is shorter
@@ -941,14 +944,21 @@ def headline(report: dict) -> str:
     found = report.get("unsettled") or {}
     if found.get("break_set") or found.get("crack_strength_share", 1.0) < 1:  # what this mesh gives, never the answer (ADR-0141 am. 6, 10)
         line = line.replace("The slice carries", "This mesh gives", 1)
-    line += "".join(f" {words}" for words in (middle, whole_words(report), off, loose) if words)
+    ends = range_words(report)  # the low and the high load, where a value nobody measured states them (amendment 14)
+    said = "" if decides(report) and report["range"]["middle_break"] else middle  # the range then says it of every load, this one's too
+    line += "".join(f" {words}" for words in (said, whole_words(report), off, loose) if words)
+    if decides(report):  # the load to go by comes first, and the stated run's after it as what it is
+        line = f"{ends} With its values as stated: {line[0].lower()}{line[1:]}"
+    else:
+        line += f" {ends}" if ends else ""
     panel = report.get("unrepaired")
     if panel is None:
         return line
     u = report["units"]
     held = (f"at least {panel['held']:.4g} {u['force']}" if panel["not_held"] is None or panel["why"] == "solves"
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
-    return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it{', a share as high as that load may be' if middle else ''}."
+    of = " with its values as stated" if report.get("range") else ""
+    return f"{line} The same panel without its repair carries {held} in this model; the repair{of} carries {panel['share']:.1%} of it{', a share as high as that load may be' if middle else ''}."
 
 
 
@@ -1070,6 +1080,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--progress", type=FilePath, help="a job's stage, rewritten at every step")
     args = parser.parse_args(argv)
     job = args.result is not None
+    stages = list(STAGES)
+    beside: Beside | None = None  # the runs at the low and the high a repair states (amendment 14)
     done: list[str] = []
     current: list[str | None] = [None]
 
@@ -1078,7 +1090,7 @@ def main(argv: list[str] | None = None) -> int:
             done.append(current[0])
         current[0] = name
         if args.progress is not None:
-            _write(args.progress, {"stage": name, "done": list(done), "stages": list(STAGES), "outputs": {}, "coupon": None, "attempt": None})
+            _write(args.progress, {"stage": name, "done": list(done), "stages": list(stages), "outputs": {}, "coupon": None, "attempt": None})
 
     def end(status: str, message: str, outputs: dict | None = None) -> int:
         stage(None)
@@ -1100,6 +1112,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.finer > 0:
             size = MESH_STEP ** args.finer * min(SHORTEN * longest_element(repair), size or float("inf"))
         options = {"units": units, "seconds": args.seconds, "most_elements": args.most, "on_stage": stage}
+        until = None if args.seconds is None else time.time() + args.seconds
+        carried_too = bool(case.get("range")) and args.meshes == 1 and args.finer == 0  # a finer mesh is of the repair as stated
+        if carried_too:
+            stages.append(ENDS_STAGE)
         panel, not_carried = None, None
         if args.unrepaired:  # first, and quickly: the repair's run then has what is left of the time
             started = time.perf_counter()
@@ -1109,9 +1125,20 @@ def main(argv: list[str] | None = None) -> int:
                 not_carried = (str(error).splitlines() or [type(error).__name__])[0]
             if args.seconds is not None:
                 options["seconds"] = max(args.seconds - (time.perf_counter() - started), 1.0)
+        if carried_too:  # on elements no longer than the stated repair's, so no load moves because its mesh was coarser
+            stated_size = min(SHORTEN * longest_element(repair), size or float("inf"))
+            beside = Beside(case, until, {"units": units, "element_size_m": stated_size, "fine_m": fine, "most_elements": args.most})
+            beside.start()
         study = mesh_study(repair, args.meshes, element_size_m=size, fine_m=fine, **options) if args.meshes > 1 else None
         answer = study[-1] if study else run_lower(repair, element_size_m=size, fine_m=fine, **options)
         report = plies_report(answer, units, study, panel)
+        if beside is not None:
+            stage(ENDS_STAGE)
+            report["range"] = range_of(case, run_words(answer, units), beside.finish())
+        elif case.get("range"):
+            report["range"] = range_of(case, {}, [])
+        elif published := from_library(case):  # worked with typical values, and no range of them stated (ADR-0240)
+            report["typical"] = [item["name"] for item in published if item["of"] == "the adhesive"]
         if not_carried is not None:
             report["unrepaired_not_carried"] = not_carried
         if args.earlier is not None:
@@ -1124,6 +1151,9 @@ def main(argv: list[str] | None = None) -> int:
         if not job:
             raise
         return end("stopped", f"The repair could not be carried: {(str(error).splitlines() or [type(error).__name__])[0]}")
+    finally:
+        if beside is not None:  # a repair refused as stated leaves none of its other runs going
+            beside.stop()
     u, model, load = report["units"], report["model"], report["load"]
     print(case.get("title") or args.repair.stem)
     print(f"{model['elements']} elements {model['fine_size']:.3g} to {model['element_size']:.3g} {u['length']} long (a crack softens in an element "

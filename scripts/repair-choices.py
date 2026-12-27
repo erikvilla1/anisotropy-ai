@@ -28,6 +28,7 @@ from pathlib import Path
 from anisotropy_engine.library import library_core, library_material, list_datasets
 from anisotropy_engine.repair import (RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change, repair_from_dict,
                                       repair_report, repair_standing, repair_views, solve_needs, sweep_repair)
+from anisotropy_engine.repair.repair_file import RANGED
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "api" / "src"))  # the agents' files are read by the standard library alone (ADR-0185)
@@ -65,7 +66,8 @@ def choices() -> dict:
             continue
         if record.ply_thickness_m:
             materials.append({"id": material_id, "name": record.name, "strengths": record.lamina.strengths is not None, "woven": record.woven})
-    return {"example": example("example"), "external": example("external"), "materials": materials}
+    return {"example": example("example"), "external": example("external"), "materials": materials,
+            "ranged": sorted(RANGED)}  # what may be stated with a low and a high (ADR-0141 amendment 14)
 
 
 def text() -> str:

@@ -243,7 +243,8 @@ def follow(deck: Deck) -> dict[str, Any]:
                 held.setdefault((node, dof), 0.0)
     found = soften_to_failure(shell, plies, energies, held, across=across)
     model = _Model(wall_of=np.array([regions[s].name for s in shell.section_of], dtype=object))
-    said = crack_band_answer(found, model, _Stated(regions=tuple(regions)), shell, used, pulls_of(found, moved, owned), from_bottom=True)
+    said = crack_band_answer(found, model, _Stated(regions=tuple(regions)), shell, solve_facet(shell, held), used,
+                             pulls_of(found, moved, owned), from_bottom=True)
     own = bool(said["ultimate_settled"])  # what one mesh can say of itself; the file's mesh alone settles nothing
     check = pulled_check(said)
     if check["factor"] is not None and said["stopped"] not in NOT_ENDED:
@@ -254,7 +255,7 @@ def follow(deck: Deck) -> dict[str, Any]:
         check["says"] += ("; the model is pushed, and whether it buckles before its plies fail was not checked: a thin one can buckle at far "
                           "less than this force")
     check["says"] = _model(check["says"])
-    said["says"] = _model(pulled_words(said, bool(said["mesh_settled"]), said["element_needed_mm"],
+    said["says"] = _model(pulled_words(said, said["element_needed_mm"] is None, said["element_needed_mm"],
                                        said["may_read_high_measured_percent"] is not None, study=ONE_MESH))
     said["ultimate_settled"] = False
     said["meshes_settled"] = False
