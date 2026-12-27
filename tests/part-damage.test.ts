@@ -104,7 +104,7 @@ test("the answer leads with the load the damaged part carries, gives the patch's
     + `The adhesive starts to yield at ${load(repaired.adhesive!)}.`);
   assert.ok(repaired.adhesive!.factor! < damaged.carries.factor! && hole.caution!.startsWith("The adhesive starts to yield below the load the damaged part carries with no patch"));
   assert.ok(undamaged.carries.factor! > repaired.carries.factor! && repaired.carries.factor! > damaged.carries.factor!);
-  assert.equal(hole.notTheStrength, "The adhesive's elastic limit is not the repair's strength: the adhesive yields before it fails.");
+  assert.equal(hole.notTheStrength, "The adhesive's elastic limit is not the repair's strength: the adhesive yields before it fails. No factor of safety is applied.");
   assert.deepEqual(hole.first.map((f) => f.state), ["undamaged", "damaged", "repaired"]);
   assert.match(hole.first[1].line, /^Ply 13 of 16 \(90°\) cracks, wall W1, 0\.125 mm from the damage's edge, at .* lbf .*\. Then the fibres of ply \d+ of 16 \(0°\) break, wall W1, 0\.75 mm from the damage's edge\.$/);
   assert.equal(hole.sizes, "16 steps of 1 ply, each 0.2362 in (6 mm) long, 9.087 in (230.8 mm) across, cut from side A, bonded with FM 300, 0.00787 in (0.2 mm) thick.");

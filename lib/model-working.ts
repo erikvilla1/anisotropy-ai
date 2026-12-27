@@ -6,6 +6,7 @@
 import { givenText } from "./result-working";
 import type { WorkingRow, WorkingStep } from "./studio-api";
 import { CHECK_WORDS, marginText, shown, unitText, type WingCase, type WingCheckName, type WingReport } from "./wing";
+import { NO_FACTOR } from "./repair-safety";
 import { FIRST_WORDS, inSentence, peakPlace, type RepairReport, type SliceReport } from "./repair";
 
 /** An answer's working: what it is of, where, the steps, the same steps in plain words (what the text-only checks read), and a note. */
@@ -138,7 +139,7 @@ export function repairWorking({ report, slice, shearStrength, peelStrength, runs
     substituted: `N_{\\text{shear}} = ${texNumber(n)} \\times \\frac{${texNumber(shearStrength)}}{${texNumber(peak)}} = ${texNumber(limit, RESULT_FIGURES)}`,
     result: { symbol: "N_{\\text{shear}}", value: limit, unit: force } });
   const elasticText = "Elastic, so the stresses grow with the load: the largest shear reaches the shear strength at the load stated times their ratio. "
-    + "The adhesive starts to yield there; it is not the repair's strength.";
+    + "The adhesive starts to yield there; it is not the repair's strength. " + NO_FACTOR;
   const sliced = slice && slice.elastic_limit_load !== null && slice.units.force === report.units.force && slice.units.stress === report.units.stress
     && closes(slice.load * shearStrength / Math.abs(slice.bond.peak_shear.value), slice.elastic_limit_load) ? slice : null;
   if (sliced) {
