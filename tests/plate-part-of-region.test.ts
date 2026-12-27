@@ -40,7 +40,8 @@ test("a drawn box takes a load only where the load's own words name it (VR-558)"
     ["A", "apply a pressure of 5 kPa"], ["Load", "apply a uniform load of 5 kPa"], ["Pressure", "apply a pressure of 5 kPa"], ["Center", "press the plate with 5 kPa and give the deflection at the center"]])
     assert.match(read(name, text)?.done[0] ?? "", /^Face: pressure/, text);
   for (const text of ["apply 5 kPa on the plate, not on the patch", "apply 5 kPa outside the patch", "apply 5 kPa around the patch", "apply 5 kPa everywhere but the patch",
-    "press the patch and the plate with 5 kPa", "apply 5 kPa on the plate except the patch"]) {
+    "press the patch and the plate with 5 kPa", "apply 5 kPa on the plate except the patch",
+    "the patch sees no load, the plate 5 kPa", "press the patch's surroundings with 5 kPa"]) {
     const edit = read("Patch", text);
     assert.ok(!edit?.done.length, `${text}: ${edit?.done.join("; ")}`);
   }

@@ -325,7 +325,7 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
         if reason is None and written is None and (not isinstance(names, list) or not names or any(n not in DIRECTIONS for n in names)):
             reason = "it names no direction a plate holds"
         if reason is None:  # a hold said of a part of a region is never put on all of it (VR-558)
-            reason = part_reason(message, quote, region, "hold")
+            reason = part_reason(message, quote, region, "hold", plate_sizes)
         if reason is not None:
             kept.dropped.append({"key": f"support on {region}" if region in kinds else "support", "reason": reason})
             continue

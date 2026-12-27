@@ -86,7 +86,7 @@ function boxesIn(clause: string, options: Option[]): { taken: string[]; beside: 
     const at = boxName(name).exec(words);
     if (!at) continue;
     const before = words.slice(0, at.index), after = words.slice(at.index + at[0].length);
-    if (LEAVES_OUT.test(before) || /^\s+(?:stays?|remains?|is|are|left)\s+(?:bare|free|clear|unloaded|empty|out)\b/.test(after)) beside = name;
+    if (LEAVES_OUT.test(before) || /^\s+(?:stays?|remains?|is|are|left)\s+(?:bare|free|clear|unloaded|empty|out)\b|^\s+(?:sees|carries|takes|gets|has)\s+(?:no|nothing|none)\b|^['’]s\b/.test(after)) beside = name;
     else if (OPENS_A_PLACE.test(before)) {
       taken.push(name);
       if (/\b(?:on|to|over|press|load|push|and)\s+(?:the\s+)?(?:whole\s+)?(?:plate|panel|laminate|face|rest)\b/.test(before + " " + after.replace(/^\s*(?:on|of|in)\s+the\s+(?:plate|panel|laminate|face)\b/, " "))) beside = name;

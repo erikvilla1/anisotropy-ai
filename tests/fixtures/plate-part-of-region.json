@@ -312,5 +312,18 @@
 ["a 40 mm square block presses the face with 5 kPa", "Face", "pressure", "5", "kPa", 0, "part"],
 ["5 kPa on the face. The left side carries nothing", "Face", "pressure", "5", "kPa", 0, "part"],
 ["5 kPa on the face in the first bay", "Face", "pressure", "5", "kPa", 0, "said"],
-["the left edge is held in a grip shorter than the edge", "Edge-Left", "hold", null, null, 0, "said"]
+["the left edge is held in a grip shorter than the edge", "Edge-Left", "hold", null, null, 0, "said"],
+ ["The left edge (350 mm) is clamped.", "Edge-Left", "hold", null, null, 0, "whole"],
+ ["the left edge, 350 mm, is clamped", "Edge-Left", "hold", null, null, 0, "whole"],
+ ["The left and right edges (350 mm) are simply supported, the 120 mm sides are free.", "Edge-Left", "hold", null, null, 0, "whole"],
+ ["clamp 350 mm of the plate at y = 350 mm on the left edge", "Edge-Left", "hold", null, null, 0, "part"],
+ ["A plate with a 25 mm hole is pressed by 5 kPa on the face", "Face", "pressure", "5", "kPa", 0, "whole"],
+ ["a 40 mm block presses the face with 5 kPa", "Face", "pressure", "5", "kPa", 0, "part"],
+ ["raise the pressure on the face from 3 to 5 kPa", "Face", "pressure", "5", "kPa", 0, "whole"],
+ ["increase the right edge displacement from 0.2 to 0.5 mm along x", "Edge-Right", "move", "0.5", "mm", 1, "whole"],
+ ["raise the pressure on the face from 3 kPa at the bottom to 5 kPa at the top", "Face", "pressure", "5", "kPa", 0, "part"],
+ ["the pressure on the face runs from 3 to 5 kPa", "Face", "pressure", "5", "kPa", 0, "part"],
+ ["a sine pressure on the face, 5 kPa at midspan", "Face", "sine", "5", "kPa", 0, "whole"],
+ ["clamp the left edge where it meets the wall", "Edge-Left", "hold", null, null, 0, "whole"],
+ ["clamp the left edge where it meets the top edge", "Edge-Left", "hold", null, null, 0, "part"]
 ]

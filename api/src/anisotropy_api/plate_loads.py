@@ -67,7 +67,7 @@ def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kin
     if reason := plain_reason(value, unit, given, sentence, quote, kind, region, sizes):
         return reason
     if kind != "force":
-        return part_reason(written, own, region, kind)
+        return part_reason(written, own, region, kind, sizes)
     if kind == "force" and (given is None or given.dims == _FORCE) and _maybe_inches(value, written, own, region):
         return f"the sentence gives {said} each in, which may be the total on each edge or a load for each inch"
     return None

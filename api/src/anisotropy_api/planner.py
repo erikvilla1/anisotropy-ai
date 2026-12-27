@@ -1518,7 +1518,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             unkept = load_reason(number, change.get("unit"), own, quote, tool, str(change.get("region") or ""), plate_sizes) if number is not None else None
             value_reasons = [unkept] if unkept else []
         elif plate and not value_reasons and tool in ("hold", "move"):  # a turn, a move worked out, or a hold: on the whole region or asked (VR-558)
-            partial = part_reason(own, quote, str(change.get("region") or ""), "hold" if tool == "hold" else "turn" if change.get("dof") in (4, 5, 6) else "move")
+            partial = part_reason(own, quote, str(change.get("region") or ""), "hold" if tool == "hold" else "turn" if change.get("dof") in (4, 5, 6) else "move", plate_sizes)
             value_reasons = [partial] if partial else []
         if value_reasons == [TOO_LONG]:  # never the whole plan for one field it could not read: the step is left out and its words listed
             # in the engineer's own words (ADR-0144 amendment 12); the model's value is never shown
