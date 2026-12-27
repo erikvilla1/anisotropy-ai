@@ -122,6 +122,7 @@ MOST_ELEMENTS = 30_000  # the part's own mesh, a hosted solve's ceiling for 8 pl
 AROUND = {"undamaged": 32, "damaged": 64, "repaired": 32}  # elements round the place (64 against 32 moves the adhesive's peak 0.2 %)
 FIRST_ROW_MM = 0.4  # the first row of elements at each end of a step at most, where the adhesive's shear peaks
 END_SHARE = 1 / 20  # and at most this share of the length a stack's bending dies away in from there (`end_length`), where its plies' stress peaks
+STEP_ROWS = "by the plies that end there"
 SETTLED = 0.03  # a load that moves less than this when every first row at a step's end is half as long has settled (`settle_check`)
 ROOM_ROUND = 1.08  # the place's own mesh reaches past the repair by this, or part of the way to the nearest line where that is closer
 AWAY_SHARE = 0.1  # within this share of a wall's narrowest span of a support or a load, what a solve reads belongs to how they are drawn
@@ -635,6 +636,7 @@ class State:
     moves_m: float = 0.0  # how far the damaged wall leaves its own plane at the load the state carries
     pushed_across: bool = False  # whether the loads push the damaged wall across its plane, not only along it
     glue_used: np.ndarray | None = None  # each element of the patch, the most the adhesive under it uses, percent of its shear strength; NaN elsewhere
+    linear: dict = field(default_factory=dict)  # `starts`, `carries` and `glue` as its linear solve reads them, for `settle_check`
 
 
 @dataclass(frozen=True)
@@ -778,10 +780,9 @@ def held_by_matrix(plies: tuple[Ply, ...], force: np.ndarray) -> bool:
 
 
 def solve_state(name: str, model: PartModel, stated: Setup, part_map: dict, damage: Damage, patch: Patch | None, centre_m: np.ndarray, normal: np.ndarray,
-                radius_mm: float, d0_mm: float, matrix: bool | None, finer: float = 1.0, pulled_at: float | None = None) -> State:
+                radius_mm: float, d0_mm: float, matrix: bool | None, finer: float = 1.0, once: bool = False) -> State:
     """One state of the part, solved and read (see the module). `matrix`: whether the wall's laminate is held by its matrix there.
-    `finer` as `rings_of` takes it. With `pulled_at` the state is read once with the walls' pull at that factor, as another solve found it, and
-    the load it carries is not searched for again."""
+    `finer` as `rings_of` takes it. With `once` the state is read from its linear solve alone, without the walls' own pull."""
     rings, drawn = rings_of(name, damage, patch, radius_mm, d0_mm, finer)
     site = lay(model, stated, damage.wall, centre_m, normal, rings, drawn)
     over_hole = np.zeros(len(site.patch), dtype=bool)
@@ -825,7 +826,9 @@ def solve_state(name: str, model: PartModel, stated: Setup, part_map: dict, dama
         modes = buckling_modes(first, list(held), count=1, ties=site.model.ties, glued=site.model.glued, axes=axes)
         return float(modes.factors[0]) if modes.factors.size else None
 
-    solution, found, buckles = load_carried(at, buckling) if pulled_at is None else (*at(pulled_at), None)
+    linear = at(None)
+    solution, found, buckles = (*linear, None) if once else load_carried(lambda factor: linear if factor is None else at(factor), buckling)
+    read_first = {name: dict(linear[1][name] or {}) for name in ("starts", "carries", "glue")}
     if buckles is not None:
         found["carries"] = {"factor": buckles, "is": "buckling", "in": "the part's walls", "at_mm": None}
     mine = np.unique(site.model.mesh.elements[loaded.wall_of == damage.wall][:, :4])
@@ -834,22 +837,20 @@ def solve_state(name: str, model: PartModel, stated: Setup, part_map: dict, dama
     carried = found["carries"].get("factor") or 0.0
     moves = 0.0 if buckles is not None or not math.isfinite(carried) else carried * out_of_plane(site.model.mesh.nodes[mine], solution.displacement[mine, :3], normal)
     return State(name, site, solution, ours, found["starts"], found["carries"], found["glue"], found["near"], found["lowest"], buckles,
-                 moves, pushed, found["glue_used"])
+                 moves, pushed, found["glue_used"], linear=read_first)
 
 
-def settle_check(state: State, again: Callable[[float], State]) -> dict | None:
-    """Whether a state's loads have settled at the ends of its steps: `again(factor)` solves it with every first row there half as long,
-    the walls' pull at the factor the state carries. Answers how far the first ply's crack, the fibres' break and the adhesive's limit
+def settle_check(state: State, again: Callable[[], State]) -> dict | None:
+    """Whether a state's loads have settled at the ends of its steps: `again()` solves it once more with every first row there half as long.
+    The two are compared by their linear solves, which a finer mesh moves as it does the last one's, so one more solve is enough. Answers how far the first ply's crack, the fibres' break and the adhesive's limit
     move, the most of them (`moves`, a share, and `load`, which it is) and whether that is within `SETTLED`. A load the walls buckle at
     has nothing to do with a step's end and is not compared. None where the state has no such load."""
-    carried = state.carries.get("factor")
-    if not carried or not math.isfinite(carried):
+    if not any(found.get("factor") for found in state.linear.values()):
         return None
-    finer = again(carried)
-    pairs = [("starts", state.starts, finer.starts), ("adhesive", state.glue or {}, finer.glue or {})]
-    if state.buckles is None:
-        pairs.append(("carries", state.carries, finer.carries))
-    moved = [(abs(mine["factor"] / theirs["factor"] - 1), name) for name, mine, theirs in pairs if mine.get("factor") and theirs.get("factor")]
+    finer = again().linear
+    names = {"starts": "starts", "glue": "adhesive", **({"carries": "carries"} if state.buckles is None else {})}
+    moved = [(abs(state.linear[name]["factor"] / finer[name]["factor"] - 1), said) for name, said in names.items()
+             if state.linear[name].get("factor") and finer[name].get("factor")]
     if not moved:
         return None
     moves, load = max(moved)
@@ -1190,8 +1191,8 @@ def work_damage(step_path: Path | str, part_map: dict, setup: dict, damage: dict
     states["damaged"] = solve_state("damaged", model, stated, part_map, read, None, spot, normal, radius, d0, matrix)
     settles: dict[str, dict | None] = {}
     if not read.through:  # beside a hole the fibres are read a stated distance from its edge, on rows laid for it
-        settles["damaged"] = settle_check(states["damaged"], lambda factor, model=model, radius=radius: solve_state(
-            "damaged", model, stated, part_map, read, None, spot, normal, radius, d0, matrix, 2.0, factor))
+        settles["damaged"] = settle_check(states["damaged"], lambda model=model, radius=radius: solve_state(
+            "damaged", model, stated, part_map, read, None, spot, normal, radius, d0, matrix, finer=2.0, once=True))
     chosen, no_patch = None, None
     if repaired:
         tell("patch", None)
@@ -1203,8 +1204,8 @@ def work_damage(step_path: Path | str, part_map: dict, setup: dict, damage: dict
         model, radius = circle(chosen.reach_mm(read), "repaired")
         tell("repaired", None)
         states["repaired"] = solve_state("repaired", model, stated, part_map, read, chosen, spot, normal, radius, d0, matrix)
-        settles["repaired"] = settle_check(states["repaired"], lambda factor: solve_state(
-            "repaired", model, stated, part_map, read, chosen, spot, normal, radius, d0, matrix, 2.0, factor))
+        settles["repaired"] = settle_check(states["repaired"], lambda: solve_state(
+            "repaired", model, stated, part_map, read, chosen, spot, normal, radius, d0, matrix, finer=2.0, once=True))
     answer = answer_of(states, read, chosen, stated, spot, there, matrix, d0, room, settles)
     if no_patch is not None:
         answer["no_patch"] = no_patch
@@ -1309,7 +1310,8 @@ def answer_of(states: dict[str, State], damage: Damage, patch: Patch | None, sta
         carried = states[row["is"]].carries.get("factor")
         if whole and carried and math.isfinite(whole) and math.isfinite(carried):
             row["of_undamaged"] = _round(carried / whole)
-    out = {"schema": SCHEMA, "state": "worked", "damage": {**damage.said(), "at_mm": _mm_point(spot), "nearest_line_mm": _round(room_mm)},
+    # `step_rows` tells an answer whose rows at a step's end follow the plies there from one worked before they did, whose loads read high
+    out = {"schema": SCHEMA, "state": "worked", "step_rows": STEP_ROWS, "damage": {**damage.said(), "at_mm": _mm_point(spot), "nearest_line_mm": _round(room_mm)},
            "loads": loads, "at_damage": {unit: _round(size), "sense": "bending" if there.bending else "tension" if there.size > 0 else "compression",
                                          "direction_degrees": _round(there.direction), "strain": _round(abs(there.strain))},
            "states": rows, "criterion": stated.criterion, "held_by_matrix": matrix, "point_distance_mm": d0_mm,
@@ -1351,7 +1353,7 @@ def basis_words(answer: dict, patched: bool) -> list[str]:
                    "wall stiffens as it stretches, which is not in these loads.")
     moving = max((row["settle"] for row in answer["states"] if "settle" in row and not row["settle"]["settled"]), key=lambda s: s["moves"], default=None)
     if moving is not None:
-        out.append(f"A load beside the end of a step has not settled: it still moves by {_shown(100 * moving['moves'])} % when the elements there are "
+        out.append(f"A load where a step of the patch or the damage ends has not settled: it still moves by {_shown(100 * moving['moves'])} % when the elements there are "
                    "made half as long, so it may read too high.")
     if any(row["is"] == "repaired" and (row["starts"].get("beside_step") or row["carries"].get("beside_step")) for row in answer["states"]):
         out.append("Beside the end of a step a ply's stress turns within the plies' own thickness, which the walls worked as plates cannot follow. A "

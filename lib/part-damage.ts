@@ -34,6 +34,7 @@ export type DamagedLimit = {
 export type DamagedLoad = { id: string; is: string; force_N?: number[]; moment_N_mm?: number[]; pressure_kPa?: number; acceleration_m_s2?: number[] };
 export type DamagedState = {
   is: DamagedStateName; starts: DamagedLimit; carries: DamagedLimit; adhesive: DamagedLimit | null; near: DamagedLimit | null; ofUndamaged: number | null; elements: number;
+  /** how far, a share, a load moved when the elements where a step ends were made half as long, where that is more than a settled load does */ moves?: number;
 };
 export type PatchStep = { step: number; outer_radius_mm: number; from_mm: number; to_mm: number; plies: { ply: number; angle: number; material: string; thickness_mm: number }[] };
 export type DamagePatch = {
@@ -49,6 +50,7 @@ export type DamagedPart = {
   there: { running: number; bending: boolean; sense: string; direction: number; strain: number | null };
   loads: DamagedLoad[]; states: DamagedState[]; criterion: string | null; heldByMatrix: boolean; pointDistance: number | null; /** the plies' materials: the library's by name, the setup's own with none */ materials: { id: string; name: string | null }[];
   patch: DamagePatch | null; noPatch: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
+  /** whether the elements where a step ends followed its plies: an answer worked before they did reads those loads high */ fineSteps: boolean;
 };
 /** A damaged part as it stands (`/v1/part-damages`): a job as a part's solve is, its result the answer once done. */
 export type PartDamageJob = Omit<PartSolve, "result"> & { result: DamagedPart | null };
@@ -121,7 +123,8 @@ export function readDamagedPart(d: unknown): DamagedPart | null {
     if (!row) continue;
     const starts = readLimit(row.starts), carries = readLimit(row.carries);
     if (!starts || !carries) return null;
-    states.push({ is: name, starts, carries, adhesive: readLimit(row.adhesive), near: readLimit(row.near_supports), ofUndamaged: num(row.of_undamaged), elements: num(row.elements) ?? 0 });
+    states.push({ is: name, starts, carries, adhesive: readLimit(row.adhesive), near: readLimit(row.near_supports), ofUndamaged: num(row.of_undamaged), elements: num(row.elements) ?? 0,
+      ...(isObject(row.settle) && row.settle.settled === false && num(row.settle.moves) !== null ? { moves: num(row.settle.moves)! } : {}) });
   }
   if (states.length < 2 || states[0].is !== "undamaged" || states[1].is !== "damaged") return null;
   return {
@@ -130,7 +133,7 @@ export function readDamagedPart(d: unknown): DamagedPart | null {
     there: { running, bending: d.at_damage.sense === "bending", sense: String(d.at_damage.sense ?? ""), direction: num(d.at_damage.direction_degrees) ?? 0, strain: num(d.at_damage.strain) },
     loads: readLoads(d.loads), states, criterion: isText(d.criterion) ? d.criterion : null, heldByMatrix: d.held_by_matrix === true, pointDistance: num(d.point_distance_mm),
     materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null,
-    basis: texts(d.basis), notWorked: texts(d.not_worked), seconds: num(d.seconds),
+    fineSteps: isText(d.step_rows), basis: texts(d.basis), notWorked: texts(d.not_worked), seconds: num(d.seconds),
   };
 }
 
@@ -328,6 +331,21 @@ export function limitWords(limit: DamagedLimit): string {
 export function firstToGive(state: DamagedState): DamagedLimit {
   const { starts, adhesive } = state;
   return adhesive && adhesive.factor !== null && (starts.factor === null || adhesive.factor < starts.factor) ? adhesive : starts;
+}
+
+/** The warning beside an answer whose loads may read too high, or null. An answer worked before the elements where a step of the patch ends
+ * followed its plies (`fineSteps`) read those loads on too coarse a mesh, and where damage goes part of the way through the wall too; with
+ * damage through the wall and no patch it read right. An answer worked since says itself where a load has not settled. */
+export function readsHigh(result: DamagedPart): string | null {
+  if (result.fineSteps) {
+    const moves = Math.max(...result.states.map((s) => s.moves ?? 0));
+    return moves > 0 ? `A load where a step of the patch or the damage ends has not settled: it still moves by ${shown(100 * moves, 2)} % on a finer mesh, so it may read too high.` : null;
+  }
+  if (stateOf(result, "repaired")) {
+    return "The loads with the patch can read too high: the load the first ply cracks at by far, up to about twice, and the load carried by up to 26 %. They were worked before this was corrected: ask for the damage to be worked again.";
+  }
+  return result.damage.through ? null
+    : "The loads with the damage can read too high: the load the first ply cracks at by up to 17 % and the load carried by up to 4 %. They were worked before this was corrected: ask for the damage to be worked again.";
 }
 
 /** Whether the damage takes load from the part: less than one part in two hundred is within what the solve can tell. */

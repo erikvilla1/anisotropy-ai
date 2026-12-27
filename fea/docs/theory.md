@@ -2271,9 +2271,9 @@ A part with a round place of damage on one flat wall is solved undamaged, damage
 \ell = \left(\frac{4 D}{k_n}\right)^{1/4},
 ```
 
-$`D`$ the stack's bending stiffness, free to stretch, in its softest direction, and never more than its thickness. For a single ply it is about that. The first row is $`\ell/20`$ deep for the thinner of the two stacks, a twentieth of a stack's thickness where no adhesive holds it, and 0.4 mm at most, where the adhesive's shear is settled. A stress that falls as $`e^{-x/\ell}`$ is then read at the first element's middle within 2.5 % of its value at the end. Within a stack's thickness of a step's end plates cannot follow the stress through the plies, and a load read there is said to be an estimate. The length is computed by `end_length`, and whether a load is read there by `beside_step`.
+$`D`$ the stack's bending stiffness, free to stretch, in its softest direction, and never more than its thickness. For a single ply it is about that. The first row is $`\ell/20`$ deep for the thinner of the two stacks, a twentieth of a stack's thickness where no adhesive holds it, and 0.4 mm at most, where the adhesive's shear is settled. A stress that falls as $`e^{-x/\ell}`$ is then read at the first element's middle within 2.5 % of its value at the end. Within a stack's thickness of a step's end plates cannot follow the stress through the plies, and a load read there is said to be an estimate. Each answer is checked: the state is solved once more with those first rows half as long, and a load its linear solve moves by more than 3 % is said not to have settled. These are computed by `end_length`, `beside_step` and `settle_check`.
 
-<!-- code: end_length, beside_step -->
+<!-- code: end_length, beside_step, settle_check -->
 
 **The walls' own pull.** A thin wall pulled in its plane straightens as it deflects, and one pushed bends more, which a linear solve leaves out. Each state is solved with the geometric stiffness of its own in-plane forces (Section 19.10), of the deflection $`w`$ out of the wall's plane alone, as von Karman's plate has it:
 

@@ -423,7 +423,7 @@ def test_a_repair_with_one_thin_ply_ending_at_a_step_reads_what_rows_four_times_
     asked = path, part_map, pulled(part_map, 160, 120, QUASI, 20e3), damage((80, 60), 24, {"plies": 3, "from": "side_a"}), {"step_length_mm": 8}
     answer, _ = work_damage(*asked)
     solved = damaged_part.solve_state
-    monkeypatch.setattr(damaged_part, "solve_state", lambda *a, **k: solved(*a, **k, finer=4.0))
+    monkeypatch.setattr(damaged_part, "solve_state", lambda *a, **k: solved(*a, **{**k, "finer": 4 * k.get("finer", 1.0)}))
     finer, _ = work_damage(*asked)
     for state in ("damaged", "repaired"):
         for limit in ("starts", "carries", "adhesive"):
@@ -433,6 +433,19 @@ def test_a_repair_with_one_thin_ply_ending_at_a_step_reads_what_rows_four_times_
     assert first["factor"] < row(answer, "damaged")["starts"]["factor"]  # it cracks earlier with the patch, where a step ends
     assert first["beside_step"] is True and not any("beside_step" in row(answer, s)[at] for s in ("undamaged", "damaged") for at in ("starts", "carries"))
     assert any(line.startswith("Beside the end of a step") for line in answer["basis"])
+    for state in ("damaged", "repaired"):  # and the answer has checked itself
+        assert row(answer, state)["settle"]["settled"] and not any("has not settled" in line for line in answer["basis"])
+
+
+def test_a_row_too_long_for_the_plies_that_end_there_is_said_not_to_have_settled(tmp_path, monkeypatch):
+    path, part_map = plate(tmp_path, 160, 120)
+    monkeypatch.setattr(damaged_part, "END_SHARE", 0.5)
+    answer, states = work_damage(path, part_map, pulled(part_map, 160, 120, QUASI, 20e3), damage((80, 60), 24, {"plies": 3, "from": "side_a"}), {"steps": 1})
+    settle = row(answer, "repaired")["settle"]
+    assert not settle["settled"] and settle["moves"] > damaged_part.SETTLED and settle["load"] in ("starts", "carries", "adhesive")
+    assert any("has not settled" in line for line in answer["basis"]) and answer["step_rows"] == damaged_part.STEP_ROWS
+    assert "settle" not in row(answer, "undamaged")
+    assert damaged_part.settle_check(states["repaired"], lambda: states["repaired"])["moves"] == 0
 
 
 def test_a_part_and_its_mirror_answer_alike(worked):

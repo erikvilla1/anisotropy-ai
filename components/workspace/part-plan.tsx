@@ -8,7 +8,7 @@ import { kindReports, kindViews, PART_RUNS, readyToAnswer, refusalLines, waiting
 import { partPlanAnswer, refusedWords } from "@/lib/part-page";
 import { designAnswer, designPlanAnswer, designRefusedWords } from "@/lib/part-design";
 import { partRepairAnswer, repairPlanAnswer, repairRefusedWords, type PartRepairJob } from "@/lib/part-repair";
-import { ASK_DAMAGED, changedSince, damageAnswer, damageRefusedWords, ESTIMATE, NO_WORDS, STATE_WORDS, suggestedRows, type DamageSaid, type PartDamageJob } from "@/lib/part-damage";
+import { ASK_DAMAGED, changedSince, damageAnswer, damageRefusedWords, ESTIMATE, NO_WORDS, readsHigh, STATE_WORDS, suggestedRows, type DamageSaid, type PartDamageJob } from "@/lib/part-damage";
 import { beginWith } from "@/lib/conversation";
 import { makeId } from "@/lib/project-store";
 import { keepUnits } from "@/lib/number-format";
@@ -258,6 +258,7 @@ function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said:
   return (
     <div className="plan-answer part-damage-answer" data-testid="part-damage-answer" data-states={result.states.length}>
       {since ? <p className="studio-alert" role="status" data-testid="part-damage-old">Worked before the change of {since}: these are not the loads of the part as it is now.</p> : null}
+      {readsHigh(result) ? <p className="studio-alert" role="status" data-testid="part-damage-high">{keepUnits(readsHigh(result)!)}</p> : null}
       <p className="plan-answer-heading" data-testid="part-damage-heading"><strong>{keepUnits(answer.heading)}.</strong></p>
       {answer.patch ? <p data-testid="part-damage-patch">{keepUnits(answer.patch)}</p> : null}
       {answer.crack ? <p data-testid="part-damage-crack">{keepUnits(answer.crack)}</p> : null}
