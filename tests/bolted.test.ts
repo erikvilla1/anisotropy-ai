@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { checkYours, type Checks } from "../lib/load-stands";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedImproveCheck, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, factorOpen, keptStrengths, keptUncounted, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, takenAcross, type BoltedAsks, type BoltedTable, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize, FACTOR_MISSED, boltedMethod, TAKEN_FOR_GRANTED } from "../lib/bolted";
@@ -524,7 +525,7 @@ function strengthsIn(table: BoltedTable, unit: string): string[] {
 }
 test("every way out of the page names each strength with its part, in one line under the lead, and asks for a look (ADR-0236 amendment 16)", () => {
   const { bolted, report } = approved("width"), r = { ...report!, failure: { ...report!.failure!, margin: 0.111 } };
-  const checked = (said: { check: string | null }, table: BoltedTable, unit: string, what: string) => { const want = strengthsIn(table, unit); assert.ok(want.length, what); for (const one of want) assert.ok(said.check!.includes(one), `${what}: ${one} in ${said.check}`); assert.match(said.check!, /^Check that (?:this width and )?these strengths are yours: /); assert.deepEqual(bannedIn(said.check!), []); };
+  const checked = (named: { check: Checks | null }, table: BoltedTable, unit: string, what: string) => { const said = { check: named.check && checkYours(named.check) }; const want = strengthsIn(table, unit); assert.ok(want.length, what); for (const one of want) assert.ok(said.check!.includes(one), `${what}: ${one} in ${said.check}`); assert.match(said.check!, /^Check that (?:this width and )?these strengths are yours: /); assert.deepEqual(bannedIn(said.check!), []); };
   for (const f of [ROW, ROWS, PATCH, HALF, ENDS, HOLES, approved("width"), approved("loads"), approved("last")]) for (const margin of [-0.2, 0.2]) for (const at of [null, { load: 100, what: "applied" as const }]) {
     if (!f.report?.failure) continue;
     const now = { ...f.report, at, failure: { ...f.report.failure, margin: at ? margin : undefined } }, unit = unitText(now.units.stress);
@@ -538,23 +539,23 @@ test("every way out of the page names each strength with its part, in one line u
   }
   assert.equal(boltedAnswers(["outside"], ROW.report!, ROW.bolted)[0].check, null);
   // a yes asks for the width in the same line; a no, which names none, does not; and a strength looked for is not said to be the reader's
-  assert.match(boltedAnswers(["failure"], { ...r, at: { load: 100, what: "applied" } }, bolted, ["Does it hold?"])[0].check!, /^Check that this width and these strengths are yours: /);
-  assert.match(boltedAnswers(["failure"], { ...r, at: { load: 100, what: "applied" }, failure: { ...r.failure, margin: -0.2 } }, bolted, ["Does it hold?"])[0].check!, /^Check that these strengths are yours: /);
+  assert.match(checkYours(boltedAnswers(["failure"], { ...r, at: { load: 100, what: "applied" } }, bolted, ["Does it hold?"])[0].check!)!, /^Check that this width and these strengths are yours: /);
+  assert.match(checkYours(boltedAnswers(["failure"], { ...r, at: { load: 100, what: "applied" }, failure: { ...r.failure, margin: -0.2 } }, bolted, ["Does it hold?"])[0].check!)!, /^Check that these strengths are yours: /);
   const size: BoltedSize = { kind: "size", path: "bolt.shear_strength", unit: "MPa", load: 100, load_unit: "N/mm", value: 300, sense: "least", stated: null, first: "bearing", assumed_row: false, rows: [{ value: 300, failure: { load: 100, words: "bearing" } }], rules_missed: [] };
-  const looked = boltedSizeView(size, r)!.check!;
+  const looked = checkYours(boltedSizeView(size, r)!.check!)!;
   assert.doesNotMatch(looked, /the bolts/); assert.match(looked, /^Check that this width and these strengths are yours: .* in bearing/);
 });
 test("a part's material is said beside its strengths, a worked one says from what, and options of other strengths each say theirs (ADR-0236 amendment 16)", () => {
   const base = approved("width"), strengths: NonNullable<BoltedReport["strengths"]> = [{ of: "inner", kind: "tension", value: 450, taken: true }, { of: "outer", kind: "tension", value: 225, from: "450 MPa / 2" }, { of: "bolt", kind: "shear", value: 420 }];
   const r: BoltedReport = { ...base.report!, strengths, parts: { inner: { is: "the middle plate", name: "aluminium 7075" }, outer: { is: "each outer plate", name: "straps", material: "metal" }, bolt: { is: "the bolts" } } };
-  const check = (over: Partial<BoltedReport> = {}) => boltedAnswers(["failure"], { ...r, at: null, ...over }, base.bolted)[0].check!;
+  const check = (over: Partial<BoltedReport> = {}) => checkYours(boltedAnswers(["failure"], { ...r, at: null, ...over }, base.bolted)[0].check!)!;
   assert.equal(check(), "Check that these strengths are yours: the middle plate (aluminium 7075) 450 MPa in tension, used in bearing too (as you wrote it); the straps (metal) 225 MPa in tension (worked from 450 MPa / 2); the bolts (no material read) 420 MPa in shear (as you wrote it).");
   assert.match(check({ strengths: strengths.map((s) => ({ ...s, from: undefined })) }), /: the middle plate \(aluminium 7075\) 450 MPa in tension, used in bearing too; the straps/);
   assert.match(check({ strengths: strengths.map((s) => ({ ...s, from: undefined })), change_said: true }), /420 MPa in shear \(as you wrote it\)/);
   const plain = strengths.map(({ of, kind, value }) => ({ of, kind, value })), row = (value: string, outer: number) => ({ value, failure: r.failure!, shares: [1], highest_bolt: 1, strengths: plain.map((s) => (s.of === "outer" ? { ...s, value: outer } : s)) });
-  assert.match(boltedCompareView({ path: "members.outer.thickness", rows: [row("thin", 300), row("thick", 700)] }, r)!.check!, /yours: the middle plate \(aluminium 7075\) 450 MPa in tension; the bolts \(no material read\) 420 MPa in shear; with thin, each outer plate 300 MPa in tension; with thick, each outer plate 700 MPa in tension\.$/);
-  assert.doesNotMatch(boltedCompareView({ path: "members.outer.tension_strength", unit: "MPa", rows: [row("300", 300), row("700", 700)] }, r)!.check!, /outer plate/); // its own rows give them
-  assert.match(boltedImproveCheck({ kind: "improve", goal: "failure", present: 1, unit: "N/mm", rows: [] }, r, base.bolted)!, /^Check that these strengths are yours: /);
+  assert.match(checkYours(boltedCompareView({ path: "members.outer.thickness", rows: [row("thin", 300), row("thick", 700)] }, r)!.check!)!, /yours: the middle plate \(aluminium 7075\) 450 MPa in tension; the bolts \(no material read\) 420 MPa in shear; with thin, each outer plate 300 MPa in tension; with thick, each outer plate 700 MPa in tension\.$/);
+  assert.doesNotMatch(checkYours(boltedCompareView({ path: "members.outer.tension_strength", unit: "MPa", rows: [row("300", 300), row("700", 700)] }, r)!.check!)!, /outer plate/); // its own rows give them
+  assert.match(checkYours(boltedImproveCheck({ kind: "improve", goal: "failure", present: 1, unit: "N/mm", rows: [] }, r, base.bolted)!)!, /^Check that these strengths are yours: /);
 });
 
 test("a shear-out load worked without the last holes says so beside the number, in the list, in the line of what is next and in the bars (ADR-0236 amendment 5)", () => {

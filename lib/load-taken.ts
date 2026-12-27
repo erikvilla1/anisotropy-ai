@@ -1,4 +1,4 @@
-/** How the load an answer rests on was taken, in one sentence, and the values it was worked with: said beside the answer and never folded, as a load
+/** How the load an answer rests on was taken, said right under the answer's lead (`checkYours`), and the values it was worked with, beside it and never folded: a load
  * told for one bolt or one strap, or a value put under another's name, shows in no other place. Written from the values the solver was given and
  * never from the message, so it holds however the message was worded. Every number is the engineer's or the engine's. */
 import type { BoltedReport, BoltedTable } from "./bolted";
@@ -6,35 +6,52 @@ import { withUnit } from "./compare-view";
 import { JOINT_UNIT_LABELS, type JointReport, type JointTable } from "./joint";
 import type { JointSaid } from "./joint-chat";
 import { valueRows } from "./joint-card";
+import { checkYours, type Checks } from "./load-stands";
 import { shown, unitText } from "./repair";
 
 /** What an answer was worked with, as its card shows it under the answer. `before`: the answer tries other values of one of them, so they are the joint's own
- * and not what every row was worked with. */
-export type ValuesUsed = { /** the joint the numbers are for, in one line */ solved?: string; taken: string | null; values: readonly { is: string; value: string }[]; before?: boolean };
+ * and not what every row was worked with. `from`: what the message's own numbers were worked out to, and on what (`workedOut`). Every card has to say it, so it is
+ * never left out by default: empty only where another card of the same reply says it, or where no message was read. */
+export type ValuesUsed = { /** the joint the numbers are for, in one line */ solved?: string; taken: Checks | null; from: readonly string[]; values: readonly { is: string; value: string }[]; before?: boolean };
 export const usedTitle = ({ before }: ValuesUsed): string => (before ? "Your joint's values, before the ones tried here" : "Values used");
 
 type Varies = { load?: boolean; bolts?: boolean };
 const num = (value: unknown): number | null => (typeof value === "number" ? value : null);
 
-/** Of a bolted joint or patch: null where no load is stated for it, or where it has one bolt in single shear and nothing can be mistaken. `varies`: what the
- * answer goes through values of, which is then not said as one number. */
-export function boltedLoadTaken(table: BoltedTable, report: BoltedReport, varies: Varies = {}): string | null {
+/** Of a bolted joint or patch, there for every answer. `varies`: what the answer goes through values of, which is then not said as one number. */
+export function boltedLoadTaken(table: BoltedTable, report: BoltedReport, varies: Varies = {}): Checks {
   const applied = (table.applied ?? {}) as Record<string, unknown>, load = num(applied.load), force = num(applied.force), strip = num(applied.strip);
-  if (load === null && force === null) return null;
-  const units = report.units, patch = report.kind === "patch", double = report.shear === "double", onStrip = load === null && strip !== null && report.strip.width !== null;
+  const units = report.units, patch = report.kind === "patch", double = report.shear === "double", onStrip = load === null && force !== null && strip !== null && report.strip.width !== null;
   const counted = report.strip.width === null || report.one_line || report.strip.whole; // else the bolts across the whole width are not told
   const count = !varies.bolts && counted ? report.rows.reduce((sum, r) => sum + r.bolts, 0) : null;
   const told = (Array.isArray(table.rows) ? table.rows as { bolts?: number }[] : []).every((r) => typeof r.bolts === "number");
-  const said = varies.load ? "Each load" : load !== null ? withUnit(shown(load, 6), unitText(units.load)) : withUnit(shown(force!, 6), unitText(units.force));
-  const plates = double && !patch ? " and both outer plates" : "", side = patch ? " on each side of the hole" : "";
-  if (count === 1 && !double && told) return null;
+  const plates = double && !patch ? " and both outer plates" : "", side = patch ? " on each side of the hole" : "", together = count === 1 && !(double && !patch) ? "" : " together";
   const all = count === null ? (onStrip ? `all the bolts in it${side}${plates}` : `all its bolts${side}${plates}`)
-    : count === 1 ? (double && !patch ? "both shear planes of its one bolt" : `taken as one bolt${side}`)
+    : count === 1 ? (double && !patch ? "both shear planes of its one bolt" : told ? `its one bolt${side}` : `counted as one bolt${side}`)
     : report.one_line ? `one line of ${count} bolts${side}${plates}` : `all ${count} bolts${side}${plates}`;
-  const together = count === 1 && !(double && !patch) ? "" : " together";
-  const on = onStrip ? `each ${withUnit(shown(strip!, 6), unitText(units.length))} of the ${patch ? "patch" : "joint"}'s width` : `the whole ${patch ? "patch" : "joint"}`;
-  return `${said} taken as the load on ${on}, ${all}${together}.${report.half ? " The answer gives loads on half of it." : ""}`;
+  const the = `the whole ${patch ? "patch" : "joint"}`, half = report.half ? ", and the loads in this answer are on half of it" : "";
+  if (load === null && force === null) return (varies.load ? null : boltLoadsTaken(table, report, varies)) ?? { every: report.half ? "half of the joint" : `${the}, ${all}${together}` };
+  if (varies.load) return { every: `${onStrip ? `each ${withUnit(shown(strip!, 6), unitText(units.length))} of the ${patch ? "patch" : "joint"}'s width` : the}, ${all}${together}${half}` };
+  const said = load !== null ? withUnit(shown(load, 6), unitText(units.load)) : withUnit(shown(force!, 6), unitText(units.force));
+  const on = onStrip ? `each ${withUnit(shown(strip!, 6), unitText(units.length))} of the ${patch ? "patch" : "joint"}'s width` : the;
+  // what that makes on each bolt, however the load was worded: a load given for each bolt, row or plane and taken for another shows here
+  const whole = onStrip ? null : load === null ? force : report.at?.what === "applied" && report.strip.whole ? report.at.force ?? null : null;
+  const each = count !== null && count > 1 && whole !== null ? ` (${withUnit(shown(whole / count, 6), unitText(units.force))} on each bolt on average${double ? ", through both its shear planes" : ""})` : "";
+  return { load: `${said} on ${on}, ${all}${together}${each}${half}` };
 }
+
+/** Of a joint whose load is stated on its bolts: what each carries, through how many shear planes, and the whole load it makes. */
+function boltLoadsTaken(table: BoltedTable, report: BoltedReport, varies: Varies): Checks | null {
+  const loads = (Array.isArray(table.rows) ? table.rows as { bolt_load?: number }[] : []).map((r) => num(r.bolt_load)), stated = loads.filter((v) => v !== null);
+  if (!stated.length) return null;
+  const double = report.shear === "double", counted = !varies.bolts && (report.strip.width === null || report.one_line || report.strip.whole), every = stated.length === report.rows.length;
+  const count = counted ? report.rows.reduce((sum, r) => sum + r.bolts, 0) : null;
+  const force = (v: number) => withUnit(shown(v, 6), unitText(report.units.force)), alike = every && stated.every((v) => v === stated[0]);
+  const planes = double ? ", through both its shear planes together" : "", on = `the whole ${report.kind === "patch" ? "patch" : "joint"}`;
+  const total = every && count !== null ? `, which makes ${force(stated.reduce((sum, v, k) => sum + v * report.rows[k].bolts, 0))} on ${on}, ${count === 1 ? "its one bolt" : `all ${count} bolts together`}` : "";
+  return { load: `${alike ? `${force(stated[0])} on each bolt` : `${listed(stated.map((v) => force(v)))} on each bolt of ${every ? "its rows, in their order" : "the rows it is stated for"}`}${planes}${total}` };
+}
+const listed = (list: readonly string[]): string => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
 
 const OUTER = [/\b(strap)s?\b/i, /\b(doubler)s?\b/i, /\b(splice plate)s?\b/i, /\b(patch)(?:es)?\b/i, /\b(plate)s?\b/i, /\b(skin)s?\b/i];
 /** The two outside parts of a double lap, by the word the engineer has for one: "straps", "outer parts" where there is none. */
@@ -44,22 +61,23 @@ function outerWord(joint: JointTable): string {
   return !word ? "outer parts" : word === "strap" || word === "doubler" ? `${word}s` : `outer ${word}${word === "patch" ? "es" : "s"}`;
 }
 
-/** Of a bonded joint: null where no load is stated, or where it has one bond. `report`, where the answer keeps one, gives the total on the width and each
- * side's part; `varies`, as above, or `bonds` where the answer holds joints of several kinds. */
-export function jointLoadTaken(joint: JointTable, report?: JointReport | null, varies: { load?: boolean; bonds?: boolean } = {}): string | null {
+/** Of a bonded joint, there for every answer. `report`, where the answer keeps one, gives the total on the width and each side's part; `varies`, as above, or
+ * `bonds` where the answer holds joints of several kinds. */
+export function jointLoadTaken(joint: JointTable, report?: JointReport | null, varies: { load?: boolean; bonds?: boolean } = {}): Checks {
   const { load, shear } = joint.applied ?? {}, stated = load !== undefined || shear !== undefined;
-  if (varies.bonds) return stated || varies.load ? "Each load is taken as the load on the whole of its joint, every bond together." : null;
-  if (!joint.middle || !(stated || varies.load)) return null;
-  const on = joint.doubler ? "the part and both doublers together" : `the whole joint, both ${outerWord(joint)} together`;
-  if (varies.load) return `Each load taken as the load on ${on}.`;
+  if (varies.bonds) return EVERY_BOND;
+  const on = !joint.middle ? "the whole joint, its one bond" : joint.doubler ? "the part and both doublers together" : `the whole joint, both ${outerWord(joint)} together`;
+  if (varies.load || !stated) return { every: on };
   const unit = unitText(JOINT_UNIT_LABELS[joint.units].load), one = load !== undefined && shear === undefined || load === undefined;
-  const total = one && report?.total && report.total.load ? report.total : null, each = one && !joint.doubler ? report?.load_each : null;
+  const total = one && report?.total && report.total.load ? report.total : null, each = one && joint.middle && !joint.doubler ? report?.load_each : null;
   const value = (v: number, of: string) => withUnit(shown(Math.abs(v), 6), of);
   const words = [...(load === undefined ? [] : [`${total ? `${value(total.load, unitText(total.unit))} (${value(load, unit)})` : value(load, unit)}${load < 0 ? " in compression" : ""}`]),
     ...(shear === undefined ? [] : [`${total && load === undefined ? `${value(total.load, unitText(total.unit))} (${value(shear, unit)})` : value(shear, unit)} of shear`])];
-  const part = typeof each === "number" ? `: ${total && report?.bonds ? value(total.load / report.bonds, unitText(total.unit)) : value(each, unit)} on each` : "";
-  return `${words.join(" and ")} taken as the load on ${on}${part}.`;
+  const part = typeof each === "number" ? ` (${total && report?.bonds ? value(total.load / report.bonds, unitText(total.unit)) : value(each, unit)} on each)` : "";
+  return { load: `${words.join(" and ")} on ${on}${part}` };
 }
+/** Where the answer holds joints of several kinds, or the joint it was worked on is no longer kept. */
+export const EVERY_BOND: Checks = { every: "the whole of its joint, every bond together" };
 
 /** Whether the paths an answer goes through values of change its load, its bolts or its bonds. */
 export function variesBy(paths: readonly string[]): { load: boolean; bolts: boolean; bonds: boolean } {
@@ -67,10 +85,10 @@ export function variesBy(paths: readonly string[]): { load: boolean; bolts: bool
   return { load: has(/\bapplied\b/), bolts: has(/\brows\b|\bpitch\b|\bwidth\b/), bonds: has(/\b(?:middle|doubler)\b/) };
 }
 
-/** The same as lines, for an answer shown as text and not on a card. */
-export const usedLines = ({ taken, values }: ValuesUsed): string[] => [...(taken ? [taken] : []), ...(values.length ? [`Values used. ${values.map((v) => `${v.is}: ${v.value}`).join("; ")}.`] : [])];
+/** What was worked out and the values as lines, for an answer shown as text and not on a card. */
+export const usedLines = ({ from, values }: Omit<ValuesUsed, "taken">): string[] => [...from, ...(values.length ? [`Values used. ${values.map((v) => `${v.is}: ${v.value}`).join("; ")}.`] : [])];
 
-/** A bonded joint's answer given as text, with how its load was taken and its values after it. */
-export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null): JointSaid {
-  return said.kind !== "answer" || said.asks === "outside" ? said : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), values: valueRows(joint) })] };
+/** A bonded joint's answer given as text, with how its load was taken first, what that load was worked out from (`from`, empty only where the card around it says it) and its values after it. */
+export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null, from: readonly string[]): JointSaid {
+  return said.kind !== "answer" || said.asks === "outside" ? said : { ...said, lines: [checkYours(jointLoadTaken(joint, report))!, ...said.lines, ...usedLines({ from, values: valueRows(joint) })] };
 }

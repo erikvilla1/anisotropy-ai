@@ -31,6 +31,7 @@ from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, Both, an
 from .bolted_words import NO_FACTOR, change_of_strength, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor, written_in
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
+from .load_part import loads
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
 from .planner import MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, settling, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, only_set_out, plan_with, quotes_of, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
@@ -1184,6 +1185,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
     seen: set[str] = set()
     stands, stated_whole = table, False
     kind_said: dict[str, Any] | None = None
+    unsettled: str | None = None  # the question on what a load is on, where its words leave that open (amendment 12)
     alike = _like_the_skin(sentence)
     # where one of the materials on offer has values of its own, the skin's go to the one that has none, not to the description they all start from
     offers_own = any(str(entry.get("path") if isinstance(entry, dict) else "").startswith("members.outer.") and str(entry["path"]).rpartition(".")[2] in _OF_A_MATERIAL[:4]
@@ -1192,6 +1194,14 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
+
+        def one_parts(entries: list[dict[str, Any]], beside: list[dict[str, Any]] | None = None, held: dict[str, Any] = stands) -> list[str]:
+            """Why a load among the entries is not the whole joint's by its own words; what its words leave open is asked at the end."""
+            nonlocal unsettled
+            found = loads(entries, sentence, held, beside=beside)
+            out.asking = found.asking or out.asking
+            unsettled = unsettled or (found.asking if found.open else None)
+            return found.reasons
 
         if not isinstance(step, dict):
             refuse("it is not a step")
@@ -1218,10 +1228,12 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
         if tool == "design":
             held, reasons = _stated(args.get("stated"), sentence, design=True) if args.get("stated") else ([], [])
             options, written, first = [], [], len(_options(steps[:index - 1]))
+            reasons += one_parts(held)
+            options = []
             for n, case in enumerate(args.get("cases") or [], start=1):
                 name = str((case if isinstance(case, dict) else {}).get("name") or "").strip()
                 entries, wrong = _stated(case.get("stated"), sentence) if isinstance(case, dict) and case.get("stated") else ([], [])
-                reasons += [f"option {n}: {reason}" for reason in wrong]
+                reasons += [f"option {n}: {reason}" for reason in [*wrong, *one_parts(entries, held)]]
                 if alike and offers_own:  # the one with no value of its own is the skin's in all it leaves out, which the engine fills in and the answer says
                     said = {entry["path"] for entry in entries}
                     if said.isdisjoint(f"members.outer.{key}" for key in _OF_A_MATERIAL[:4]):
@@ -1273,7 +1285,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             reason = _question_reason(args.get("question"), sentence)
             if not reasons and (len(entries) < 2 or len({entry["path"] for entry in entries}) > 1):
                 reasons = ["a comparison has two values or more, all under the one path that is varied"]
-            reasons = [*([reason] if reason else []), *reasons]
+            reasons = [*([reason] if reason else []), *reasons, *one_parts(entries)]
             if reasons:
                 if not left_out(quote):
                     for reason in reasons:
@@ -1304,7 +1316,8 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             for reason in reasons:
                 refuse(reason)
             continue
-        against = misread(entries, sentence)  # a value the sentence writes, under a path its own words speak against (amendment 7)
+        parts = one_parts(entries, held={} if whole else table)
+        against = [*parts, *(reason for reason in misread(entries, sentence) if not (parts and "written as the load on each bolt" in reason))]  # a value the sentence writes, under a path its own words speak against (amendment 7)
         if against:
             for reason in against:
                 refuse(reason)
@@ -1386,6 +1399,9 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
         out.reasons.append(outside[0])
         out.asking = outside[1]
     if out.reasons:
+        return out
+    if unsettled:  # asked at once: no second try of the model settles what the message leaves open
+        out.question = unsettled
         return out
     if table and stands:  # an answer worked with the strengths there are says so, of the plates and bolts its question speaks of
         line = " ".join(step["line"] for step in kept if step["tool"] == "describe")

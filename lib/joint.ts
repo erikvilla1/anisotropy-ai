@@ -2,6 +2,7 @@
  * lap's shear-lag model (ADR-0130). This module holds the table the page edits, the answer's shape and the words the page shows; every
  * number in an answer is the engine's (ADR-0001). */
 
+import { keptStands, type LoadStands } from "./load-stands";
 import example from "./joint-example.json";
 import { REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, shown, unitText } from "./repair";
 
@@ -76,7 +77,9 @@ export type JointValue = number | string;
  * its is said (`exampleJointSaid`): a value the engineer stated is theirs, also where the example has the same. */
 export type KeptJoint = { title: string; joint: JointTable; example?: boolean;
   /** the width its last 3D check was given, in the units it was given in (amendment 35): it is drawn that wide in CAD, and no answer reads it */
-  width?: CheckedWidth };
+  width?: CheckedWidth;
+  /** what its load was worked out from in the conversation, for every later card to say */
+  stands?: LoadStands };
 export type CheckedWidth = { value: number; units: JointUnits };
 
 export const MAX_STEPS = 50;
@@ -114,7 +117,9 @@ export function keptJoint(value: unknown): KeptJoint | null {
   const joint = value.joint;
   if (!JOINT_UNITS.includes(joint.units as JointUnits) || !isObject(joint.adherends) || !isObject(joint.adherends.load_in) || !isObject(joint.adherends.load_out)
     || !Array.isArray(joint.steps) || !joint.steps.every(isObject) || !Array.isArray(joint.adhesives) || !joint.adhesives.every(isObject)) return null;
+  const stands = keptStands(value);
   return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable, ...(typeof value.example === "boolean" ? { example: value.example } : {}),
+    ...(stands ? { stands } : {}),
     ...(isObject(value.width) && typeof value.width.value === "number" && value.width.value > 0 && JOINT_UNITS.includes(value.width.units as JointUnits) ? { width: { value: value.width.value, units: value.width.units as JointUnits } } : {}) };
 }
 
@@ -616,6 +621,8 @@ export const wholeSaid = (report: Pick<JointReport, "middle" | "doubler">): stri
   ? report.doubler ? "There is a doubler on each face, so half of it is worked: every load given is the whole joint's, and the shear stress is in each of its two bonds."
     : "It is a double lap, the same on both sides, so half of it is worked: every load given is the whole joint's, and the shear stress is in each of its two bonds." : null);
 /** The same as one word before a joint's kind: "double lap". */
+/** Its straps, as a load worked out from one strap's counts them. */
+export const jointParts = (joint: Pick<JointTable, "middle">): { strap: number } => ({ strap: isDouble(joint) ? 2 : 1 });
 export const isDouble = (joint: Pick<JointTable, "middle">): boolean => joint.middle === "load_in" || joint.middle === "load_out";
 
 /** A place's position as the engineer measures it (amendment 12): the engine's `at`, or the distance from the start in an older answer. */
