@@ -12,9 +12,10 @@ const INNER = "#8c97a5", OUTER = "#c5ccd5", EDGE = "#46505c", BOLT = "#3b434d", 
 export function BoltedDrawing({ report, drawing: d }: { report: BoltedReport; drawing: Drawn }) {
   const [box, W] = useWidth();
   const { kind, shear, names } = report, patch = kind === "patch", unit = unitText(report.units.length), double = shear === "double";
-  const end = d.end ?? 1.5 * d.bolt, along = d.rows[d.rows.length - 1];
+  const stated = d.end ?? d.outer_end ?? null, inner = d.end ?? stated ?? 1.5 * d.bolt, end = d.outer_end ?? stated ?? 1.5 * d.bolt, along = d.rows[d.rows.length - 1];
   // the rows' places: on a joint from the end the middle plate is pulled at; on a patch in from its edge, then the same again past the hole
-  const overlap = along + 2 * end, half = overlap + (d.covers ?? 2 * end) / 2, long = patch ? 2 * half : overlap;
+  // the outer plate ends `end` before the first row, the inner one `inner` past the last
+  const overlap = along + end + inner, half = overlap + (d.covers ?? 2 * inner) / 2, long = patch ? 2 * half : overlap;
   const places = d.rows.map((x) => x + end), all = patch ? [...places, ...places.map((x) => long - x)] : places;
   const counted = Math.max(...d.across) > 1 || report.strip.whole, gap = d.pitch ?? d.strip / Math.max(...d.across);
   const wide = counted ? d.strip : Math.max(2 * gap, patch && d.covers ? Math.ceil(d.covers / gap + 1) * gap : 0);
@@ -32,8 +33,9 @@ export function BoltedDrawing({ report, drawing: d }: { report: BoltedReport; dr
     <text x={(x1 + x2) / 2} y={y + 15} textAnchor="middle">{text}</text></g>);
   const bare = (name: string) => name.replace(/^the /, ""), innerEnd = patch ? W - 34 : X(long), outerEnd = patch ? X(long) : W - 34, from = X(0);
   const sizes = [ // the sizes along the load, each once, where its words fit
-    ...(d.end === null ? [] : [{ from: 0, to: end, value: d.end }]),
+    ...((d.outer_end === undefined ? d.end : d.outer_end) === null ? [] : [{ from: 0, to: end, value: end }]),
     ...d.rows.slice(1).map((x, k) => ({ from: d.rows[k] + end, to: x + end, value: x - d.rows[k] })),
+    ...(d.outer_end === undefined || d.end === null ? [] : [{ from: along + end, to: overlap, value: inner }]),
     ...(patch && d.covers ? [{ from: half - d.covers / 2, to: half + d.covers / 2, value: d.covers }] : []),
   ].filter((z, k, list) => list.findIndex((o) => Math.abs(o.value - z.value) < 1e-9 * long && (o.from === 0) === (z.from === 0)) === k);
   let reach = -Infinity;
