@@ -187,25 +187,79 @@ def _shown(entry: dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------------------------------------------------------------- one check each
 
-_PER_BOLT_AFTER = re.compile(rf"^\s*(?:(?:load|force)\s+)?(?:per|(?:on|in|to|for|through|at)\s+(?:each|every|any\s+one))\s+(?:single\s+)?{_BOLT}\b(?!\s+(?:group|row|pattern|line))", re.I)
-_PER_BOLT_BEFORE = re.compile(rf"\b(?:each|every)\s+(?:of\s+the\s+)?(?:single\s+)?{_BOLT}\s+(?:\w+\s+){{0,2}}?(?:carr(?:y|ies)|takes?|sees?|transfers?|bears?|passes|pass|transmits?|is\s+loaded\s+(?:to|with|by))\s*(?:(?:a\s+)?(?:load|force)\s+of\s*|about\s+|up\s+to\s+)?$"
-                             rf"|\b(?:load|force)\s+(?:on|in|per|of)\s+(?:each|every|a)?\s*{_BOLT}\s*(?:of|is|=|:)?\s*$|\b(?:bolt|fastener|rivet)\s+load\s*(?:of|is|=|:)?\s*$", re.I)
-_IN_ALL = re.compile(r"\b(?:in\s+all|in\s+total|total|altogether|overall|whole\s+joint)\b", re.I)
+_A_BOLT = rf"(?:{_BOLT}|holes?)\b(?!\s+(?:groups?|patterns?|lines?|rows?|columns?|joints?|laps?|splices?|connections?|circles?|pitch(?:es)?|spacings?|diameters?)\b)"
+_AN_ADJECTIVE = r"(?:(?!(?:of|and|or|in|on|at|to|for|with|by|from|the|is|are|has|have|does|do|carr(?:y|ies)|takes?)\b)[\w.%-]+\s+)"  # "each of the four 8 mm steel bolts"
+_OF_THEM = r"(?:of\s+)?(?:(?:the|these|those|its|their|your|our|my)\s+)?"
+_EACH_BOLT = (rf"(?:(?:(?:each|every|any)(?:\s+(?:single|one))?|(?:one|a)\s+single)\s+{_OF_THEM}|one\s+of\s+{_OF_THEM}){_AN_ADJECTIVE}{{0,3}}{_A_BOLT}"
+              rf"|{_BOLT}\s+(?:(?:is|are|have|has|will|must|can|should)\s+)?each\b")
+_ONE_BOLT = rf"(?:the|a|an|one|any|another)\s+{_AN_ADJECTIVE}{{0,2}}(?!holes?\b)(?!\w+s\b){_A_BOLT}(?!['’]?s?\s+holes?\b)"  # "the most loaded bolt", and not "the bolts"
+_EACH_ROW = rf"(?:(?:each|every)(?:\s+one)?|any\s+one)\s+{_OF_THEM}{_AN_ADJECTIVE}{{0,2}}(?:rows?|lines?|columns?)\b"
+_ON_ONE_AFTER = {what: re.compile(rf"^(?:(?!\d|\b(?:{_BOLT}|joint|splice|lap|connection|whole|total|share[ds]?|split|spread|divided|distributed|equally|evenly|between|among(?:st)?|if|when|with|what|how|which|does|do|will)\b)[^,;])"
+                                  rf"{{0,40}}?\b(?:per|on|onto|in|into|to|for|through|at|by|across|over|from|via)\s+(?:{words})", re.I) for what, words in (("bolt", f"{_EACH_BOLT}|{_ONE_BOLT}"), ("row", _EACH_ROW))}
+_PER = {what: re.compile(rf"^\s*(?:(?:k?N|lbf?s?|kips?|load|force|shear)\s*)?(?:/|per\b|each\b)\s*{_AN_ADJECTIVE}{{0,2}}(?:{words})", re.I) for what, words in (("bolt", _A_BOLT), ("row", r"(?:rows?|lines?|columns?)\b"))}
+_BOLT_LOAD = re.compile(rf"\b(?:{_BOLT}\s+(?:load|force)s?|(?:load|force|shear)\s+per\s+{_AN_ADJECTIVE}{{0,2}}{_A_BOLT})\s*(?:of|is|are|=|:|comes?\s+to)?\s*(?:about\s+|up\s+to\s+)?$", re.I)
+_APIECE = re.compile(r"^\s*(?:(?:of\s+)?(?:load|force|shear)\s+)?(?:each|apiece|a\s+piece)\b(?!\s+(?!way|time|in|with|at|on|under|as|when|if|for|from|through)[a-z])", re.I)
+_LAST_NAMED = re.compile(rf"\b(?:(?P<row>rows?|lines?|columns?)|(?P<bolt>{_BOLT}|holes?)|(?P<other>plates?|sheets?|skins?|straps?|members?|sides?|ends?|legs?|lugs?|flanges?|covers?|cheeks?|faces?))\b", re.I)
+# between a bolt and its load: no other number, no joint, nothing that shares the load out and no word that only sets the bolt beside the load
+_NO_LINK = re.compile(r"\d|\b(?:joints?|splices?|laps?|connections?|whole|total|if|when|where|because|since|as|(?<!designed )(?<!sized )(?<!rated )for|without|from|share[ds]?|split|it|they|others?|rest|lost|missing|gone|br(?:eaks?|oken)|fails?|remov\w+|of\s+(?:the|a|an|this|that)|plates?|(?:is|are|has|have|made)\s+(?:of\s+)?(?:an?\s+)?"
+                      rf"{_METALS})\b|(?<!is )(?<!are )(?<!works )(?<!loaded )\b(?:under|with)\b", re.I)
+_LOADED = re.compile(r"^\s+(?:\w+\s+){0,2}?(?:carr(?:y|ies|ying)|tak(?:es?|ing)|sees?|feels?|transfers?|bears?|pass(?:es)?|transmits?|loaded|gets?|reacts?|supports?|works?|is|has)\b", re.I)
+_ASKED_FOR = re.compile(r"\b(?:what|which|how|find|calculate|compute|work\s+out|determine|tell|give|show|want|need)\b(?:(?!\b(?:if|when|where|with|that|given|assuming|once)\b).)*$", re.I)
+_ASKED_AFTER = re.compile(rf"\b(?:does|do|did|will|would|can|could|should|must|is|are|shares?\s+(?:of|on|in|for))\s+$|{_ASKED_FOR.pattern}", re.I)
+_IN_ALL = re.compile(r"(?<!of the )(?<!of a )\b(?:in\s+all|in\s+total|total|altogether|overall|whole\s+joint)\b", re.I)
 
 
-def _whole_or_each(entries: list[dict[str, Any]], sentence: str, written: list[Written]) -> list[str]:
-    """A load the sentence gives of each bolt stated as the joint's, or the joint's total as each bolt's."""
+def _on_one(sentence: str, place: Written) -> str | None:
+    """What a load's own words put it on where that is not the whole joint: "bolt" for each bolt, one of them or its hole, "row" for each row; None where they do not say."""
+    clause = _clause(sentence, place)
+    before, after = clause.before, clause.after
+    if _IN_ALL.search(clause.text):
+        return None
+    if _APIECE.match(after):
+        near = [*_LAST_NAMED.finditer(sentence, sentence.rfind(". ", 0, place.start) + 1, place.start)][-1:] or [*_LAST_NAMED.finditer(after)][:1]
+        if near and near[0].lastgroup != "other":
+            return near[0].lastgroup
+    if not before.strip() and (named := re.search(r"([^.;:?!,]*):\s*$", sentence[:place.start])):
+        before = f"{named[1]} "  # "Load on each bolt: 10 kN"
+    if aside := re.search(r"(?:^|[.;:?!]\s)([^.;:?!,]*),[^.;:?!,]*,\s*$", sentence[:place.start - len(before)]):
+        before = f"{aside[1]} {before}" if _LOADED.match(f" {before.lstrip()}") else before  # "Each bolt, an 8 mm one, carries 10 kN"
+    if (load := _BOLT_LOAD.search(before)) and not _ASKED_AFTER.search(before[:load.start()]) or re.match(rf"\s*{_BOLT}\s+(?:load|force)s?\b", after, re.I):
+        return "bolt"
+    for what, words in (("bolt", rf"{_EACH_BOLT}|^per\s+{_AN_ADJECTIVE}{{0,2}}{_A_BOLT}"), ("row", _EACH_ROW)):
+        if _PER[what].match(after) or re.match(rf"\s*(?:is|goes)\s+(?:what\s+)?(?:{words})", after, re.I) or _ON_ONE_AFTER[what].match(after) and not _ASKED_FOR.search(before):
+            return what
+        for m in re.finditer(rf"\b(?:{words})", before, re.I):  # what it is a part of and whose load it is stand between it and its load: "each bolt in the joint", "each bolt's share"
+            link = re.sub(r"^(?:['’]s\s+(?:own\s+)?(?:load|force|share|shear)\b|\s+(?:of|in|on)\s+(?:the|this|that|each|a)\s+(?:\w+\s+)?(?:joint|splice|lap|connection|row|patch|group|pattern)\b)", "", before[m.end():], flags=re.I)
+            counted = re.search(rf"{_BOLT}\s+(?:in|on|to|per|across|along|for)\s+$", before[:m.start()], re.I) or re.search(r"\brows?\s+(?:of|with)\s+[\w.-]+\s+(?:[\w.-]+\s+)?$", before[:m.start()], re.I)  # "two bolts in each row", "2 rows of 2 bolts each"
+            beside = link.strip().lower() == "at" and before[:m.start()].strip()  # "check each bolt at 10 kN"
+            if not counted and not beside and not _NO_LINK.search(link) and not _ASKED_AFTER.search(before[:m.start()]):
+                return what
+    one = re.search(rf"(?:^\s*(?:(?:so|then|now|here|if|when|where|only|say|suppose|assume|that)\s+)*|(?P<load>\b(?:load|force|shear)\s+(?:on|in|of|per|at|for|through|into)\s+))(?:{_ONE_BOLT})", before, re.I)
+    if one and not _NO_LINK.search(before[one.end():]) and not _ASKED_AFTER.search(before[:one.start()]) and (one["load"] or _LOADED.match(before[one.end():])):
+        return "bolt"
+    return None
+
+
+def _whole_or_each(entries: list[dict[str, Any]], sentence: str, written: list[Written], held: dict[str, Any] | None = None) -> list[str]:
+    """A load the sentence gives of each bolt or of each row stated as the joint's, or the joint's total as each bolt's. `held`: the joint the entries change."""
     stated = {str(entry["path"]): entry["value"] for entry in entries}
-    one = stated.get("rows.all.bolts", stated.get("rows.1.bolts", 1)) == 1 and stated.get("rows.count", 1) == 1
+    rows = [row for row in (held or {}).get("rows") or [] if isinstance(row, dict)]
+    count = stated.get("rows.count", len(rows) or 1)
+    across = max([value for path, value in stated.items() if re.fullmatch(r"rows\.\w+\.bolts", path) and isinstance(value, (int, float))] or [row.get("bolts") or 1 for row in rows] or [1])
+    # a joint that holds a whole load already takes the new one as a whole too
+    instead = "state the whole load as a working, the number of bolts times it" if (held or {}).get("applied") else "state it as rows.all.bolt_load, or for its own row"
     reasons = []
     for entry in entries:
         path, places = str(entry["path"]), _places(entry, written)
-        clauses = [_clause(sentence, place) for place in places]
-        if not places:
+        if not places or across == count == 1:
             continue
-        if path in ("applied.force", "applied.load") and not one and all((_PER_BOLT_AFTER.search(c.after) or _PER_BOLT_BEFORE.search(c.before)) and not _IN_ALL.search(c.text) for c in clauses):
-            reasons.append(f"{_shown(entry)} is written as the load on each bolt, not on the whole joint: state it as rows.all.bolt_load, or for its own row")
-        if path.endswith(".bolt_load") and not one and all(_IN_ALL.search(c.text) for c in clauses):
+        if path in ("applied.force", "applied.load"):
+            on = {_on_one(sentence, place) for place in places}
+            if on == {"bolt"}:
+                reasons.append(f"{_shown(entry)} is written as the load on each bolt, not on the whole joint: {instead}")
+            elif on == {"row"} and across > 1 and count != 1:  # with one bolt across, "each line of bolts" may be the whole width worked
+                reasons.append(f"{_shown(entry)} is written as the load on each row, not on the whole joint: state the whole load as a working, the number of rows times it")
+        if path.endswith(".bolt_load") and all(_IN_ALL.search(_clause(sentence, place).text) for place in places):
             reasons.append(f"{_shown(entry)} is written as a total, not as the load on each bolt: state it as applied.force")
     return reasons
 
@@ -427,12 +481,17 @@ def _factored(entries: list[dict[str, Any]], sentence: str) -> list[str]:
             if entry["path"] != "safety.factor" and any(not w.quantity and any(_alike(w.bare, f) for f in factors) for w in written_in(str(entry.get("worked") or "").split("=")[0]))]
 
 
-def misread(entries: list[dict[str, Any]], sentence: str) -> list[str]:
+def each_as_whole(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any]) -> list[str]:
+    """What `misread` says of the loads alone, for values to compare or to choose from on the joint `held`."""
+    return _whole_or_each(entries, sentence, written_in(sentence), held)
+
+
+def misread(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | None = None) -> list[str]:
     """Why the values of a description are not what the sentence says they are, each in words for the model's one more try; empty where nothing speaks
     against them."""
     written = written_in(sentence)
     clear = _clear_as_spacing(entries, sentence, written)
-    return [*_factored(entries, sentence), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
+    return [*_factored(entries, sentence), *_whole_or_each(entries, sentence, written, held), *_hole_as_bolt(entries, sentence, written), *clear,
             *([] if clear else _exchanged(entries, sentence, written)), *_wrong_owner(entries, sentence, written), *_shape_said(entries, sentence, written)]
 
 

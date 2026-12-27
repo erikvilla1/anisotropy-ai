@@ -24,7 +24,7 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
+from .bolted_words import NO_FACTOR, each_as_whole, factor_written, left_over, misread, not_worked, said_left, sets_a_factor
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
@@ -483,11 +483,12 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
             continue
         if tool == "design":
             held, reasons = _stated(args.get("stated"), sentence, design=True) if args.get("stated") else ([], [])
+            reasons += each_as_whole(held, sentence, stands)
             options = []
             for n, case in enumerate(args.get("cases") or [], start=1):
                 name = str((case if isinstance(case, dict) else {}).get("name") or "").strip()
                 entries, wrong = _stated(case.get("stated"), sentence) if isinstance(case, dict) and case.get("stated") else ([], [])
-                reasons += [f"option {n}: {reason}" for reason in wrong]
+                reasons += [f"option {n}: {reason}" for reason in [*wrong, *each_as_whole([*(entry for entry in held if entry["path"].startswith("rows.")), *entries], sentence, stands)]]
                 if alike and offers_own:  # the one with no value of its own is the skin's in all it leaves out, which the engine fills in and the answer says
                     said = {entry["path"] for entry in entries}
                     if said.isdisjoint(f"members.outer.{key}" for key in _OF_A_MATERIAL[:4]):
@@ -530,7 +531,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
             reason = _question_reason(args.get("question"), sentence)
             if not reasons and (len(entries) < 2 or len({entry["path"] for entry in entries}) > 1):
                 reasons = ["a comparison has two values or more, all under the one path that is varied"]
-            reasons = [*([reason] if reason else []), *reasons]
+            reasons = [*([reason] if reason else []), *reasons, *each_as_whole(entries, sentence, stands)]
             if reasons:
                 if not left_out(quote):
                     for reason in reasons:
@@ -554,7 +555,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
             for reason in reasons:
                 refuse(reason)
             continue
-        against = misread(entries, sentence)  # a value the sentence writes, under a path its own words speak against (amendment 7)
+        against = misread(entries, sentence, None if whole else table)  # a value the sentence writes, under a path its own words speak against (amendment 7)
         if against:
             for reason in against:
                 refuse(reason)
