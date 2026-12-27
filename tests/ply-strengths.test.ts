@@ -4,7 +4,8 @@ import shared from "./fixtures/setup-tools/ply-strengths.json";
 import { strengthsAnswer, strengthsKept, strengthsKeptWarning, strengthsLeft, strengthsQuestion } from "../lib/ply-strengths";
 import { blankForm, type StudioForm } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
-import { givesOtherPly } from "../lib/chat-route";
+import { givesOtherPly, routeMessage, type ChatState } from "../lib/chat-route";
+import { emptyPlate } from "../lib/studio-plate";
 
 const own: StudioForm = { ...blankForm(), own_E1: "165000", own_E2: "9000", own_G12: "5000", own_nu12: "0.3", own_F1t: "2501", own_F1c: "1700" };
 const you = (form: StudioForm) => ({ by: "you" as const, form });
@@ -85,4 +86,14 @@ test("a question that gives the ply another constant or strength is no question 
   const library = { ...blankForm(), library: "im7-8552" }; // its E1 is 158.5 GPa
   assert.equal(givesOtherPly("with E1 at 60 GPa, does it hold?", library), true);
   assert.equal(givesOtherPly("with E1 at 158.5 GPa, does it hold?", library), false);
+});
+
+test("on the page that question is read as a change, whose strengths are asked for", () => {
+  const form = { ...own, units: "mm-MPa", width: "25" };
+  const at = (over: Partial<ChatState>): ChatState => ({ form, solved: null, readOnly: false, results: true, facts: true, api: true, modelReads: true, onPlate: false, plates: false,
+    plate: emptyPlate(), here: [], ready: true, step: null, about: null, thread: null, sections: true, kept: false, ...over });
+  for (const said of ["Does it fail with an E1 of 60 GPa?", "what is the failure load if E1 is 60 GPa?"]) {
+    assert.equal(routeMessage(said, at({})).route, "model", said);
+    assert.equal(routeMessage(said, at({ kept: true })).route, "plan", said);
+  }
 });

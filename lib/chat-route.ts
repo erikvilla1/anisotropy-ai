@@ -307,6 +307,8 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // left to a model is told so where it asks of a result; opened as a change, it is read as the change (`modelAsksResults`)
   if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
   if (statesSetup(text, s.form, true)) return routed; // a problem stated whole is a new setup, read as one (ADR-0100 amendment 2)
+  // another ply than the coupon's is a change, whose strengths are asked for; the model that reads it answers nothing from the result (`modelAsksResults`)
+  if (routed.route === "model" && !s.readOnly && givesOtherPly(text, s.form)) return routed;
   const other = otherCase(text, s.form, s.solved);
   return other ? { route: "other-case", other } : routed;
 }
