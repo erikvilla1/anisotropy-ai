@@ -10,7 +10,7 @@ import { MAX_MESSAGE, approvePlan, askPlan, assistantInfo, noPlanner, previewWin
   type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { NO_WING_RESULT, suggestionPreview, wingSuggestionLines, type WingSuggestion } from "@/lib/wing-suggestion";
 import { wingFoundPreview, wingSearchLines, type WingFound, type WingSearch } from "@/lib/design-search";
-import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withCheck, withSubject, workingAgain, type WingAsk, type WingChangePreview,
+import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, wingElsewhere, withCheck, withSubject, workingAgain, type WingAsk, type WingChangePreview,
   asksWingPlan, WING_ASKS, WING_BEGIN, type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
 import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, wingRuns, type KindFlow } from "@/lib/plan-kinds";
@@ -60,6 +60,9 @@ type Entry =
 
 /** Whether an entry comes back as it was: a message, or a plan or a request still waiting. */
 const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "plan" && planWaits(e.flow)) || (e.role === "request" && requestWaits(e.request, e.flows));
+
+/** What the engineer said before, oldest first: a factor of safety named there is told from the one the wing was judged at. */
+const saidBefore = (entries: readonly Entry[]): string[] => entries.flatMap((e) => (e.role === "user" ? [e.text] : []));
 
 /** The answer to words that only asked for a wing: the page they opened is it. */
 const OPENED: WingSaid = { kind: "opened", heading: "Wing analysis", lines: ["Say what to change in the wing shown here, or ask about it."], data: {} };
@@ -169,7 +172,7 @@ export function WingChat() {
     next.current += 2;
     const id = next.current;
     setEntries((list) => [...list, { id: id - 1, role: "user", text: `Tell me about the ${asked.subject.title.charAt(0).toLowerCase()}${asked.subject.title.slice(1)}` },
-      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject) }]);
+      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject, wing, saidBefore(live.current.entries)) }]);
   }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
 
   function send(typed?: string) {
@@ -179,10 +182,10 @@ export function WingChat() {
     if (changing) { void changeFor(message, changing); return; }
     const read = readWingAsk(message);
     const stress = read.route === "wing-result" && read.topic === "stress"; // "the stress here" is its check's ply stress, answered below for the part
-    if (subject && !stress && (pointsAtPick(message) || read.route === "wing-unread")) { // "its margin", "tell me more": the part picked
+    if (subject && !stress && !wingElsewhere({ ...read, text: message }, wing) && (pointsAtPick(message) || read.route === "wing-unread")) { // "its margin", "tell me more": the part picked
       next.current += 2;
       const id = next.current;
-      const said = subjectAnswer(subject);
+      const said = subjectAnswer(subject, wing, saidBefore(live.current.entries));
       setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said }]);
       if (said.mark) marks.show(said.mark);
       return;
@@ -198,11 +201,12 @@ export function WingChat() {
 
   /** A message read by the page's own patterns, as before the planner. */
   function answerUsual(message: string, ask: WingAsk = withSubject(readWingAsk(message), subject)) {
-    if (ask.route === "wing-search") { searchFor(message, wing); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
-    if (ask.route === "wing-suggest") { suggestFor(message, wing, true); return; } // one change to try (ADR-0165), worked by the engine
+    const elsewhere = answer?.report ? wingElsewhere(ask, wing) : null; // asked of another wing than the one worked (ADR-0128 amendment 5)
+    if (!elsewhere && ask.route === "wing-search") { searchFor(message, wing); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
+    if (!elsewhere && ask.route === "wing-suggest") { suggestFor(message, wing, true); return; } // one change to try (ADR-0165), worked by the engine
     // "show me the working" after an answer that has one is that answer's working (ADR-0160)
     const last = [...live.current.entries].reverse().find((e): e is Extract<Entry, { role: "assistant" }> => e.role === "assistant" && !!e.said.working);
-    const said = workingAgain(ask, last?.said ?? null) ?? withCheck(wingAnswer(ask, answer?.report ?? null, wing), ask,
+    const said = elsewhere ?? workingAgain(ask, last?.said ?? null, saidBefore(live.current.entries)) ?? withCheck(wingAnswer(ask, answer?.report ?? null, wing, saidBefore(live.current.entries)), ask,
       feCheck?.state === "done" && !feCheckStale ? feCheck.report : null, wing); // a check of this wing that finds it short leads
     if (said.mark) marks.show(said.mark); // the part it names, picked on the model with its numbers
     next.current += 2;
@@ -521,7 +525,7 @@ function Answer({ entry, stale, onApply, onDismiss, onPick, onShow, onSuggest }:
       <AnswerSteps steps={said.steps} />
       <h4 data-testid="wing-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
-      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{keepUnits(line)}</p>)}
+      {(said.kind === "working" ? said.lines.filter((line) => line !== said.working?.where && !said.working?.words.includes(line)) : said.lines).map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{keepUnits(line)}</p>)}
       <AnswerWorking working={said.working} open={said.kind === "working"} />
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask about a design rule, a test method or an allowable, for example “what ply drop ratio should I use?”.</p> : null}
       {first ? (

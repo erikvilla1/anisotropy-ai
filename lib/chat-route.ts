@@ -1,6 +1,8 @@
 import { aboutAsked, cadValueEdit, type AboutTopic } from "./chat-about";
+import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
 import { asksOfPull } from "./part-progressive";
 import { asksFailure, namesCriterion } from "./result-failure";
+import { statedLevels } from "./stated-level";
 import { summaryAsked, type SummaryQuantity } from "./result-summary";
 import { asksElement, readFollowUp, readResultQuestion, type ResultQuestion } from "./result-question";
 import { asksWhy } from "./result-why";
@@ -14,6 +16,7 @@ import { applyMessage, caseLayups, isSwitchRequest, isUsUnits, readMessage, stat
 import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
+import { LETTERED, otherCase, SHARE_OF_IT, type OtherCase, type SolvedCase } from "./other-case";
 import { followsShape, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
@@ -53,7 +56,7 @@ const CHECK = /^\s*(?:check|chek|chekc|cehck|chcek|chck|chk|check\s+setup|check\
 
 /** Every route a message can take, in the order `routeMessage` tries them. A new route is a new way of answering, and the question banks
  * must ask at least one question that takes it (`tests/assistant-questions.test.ts`). */
-export const ROUTES = ["start-over", "model-file", "term", "about", "pull", "followed", "plan", "trust", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
+export const ROUTES = ["start-over", "model-file", "term", "about", "pull", "followed", "plan", "trust", "other-case", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
   "ready", "plate-edit", "setup-fixed", "run", "check", "full-form", "section", "name", "general", "model", "unread", "patterns"] as const;
 export type RouteName = (typeof ROUTES)[number];
 /** What the coupon chat opens when asked for by name (ADR-0124): another section, or the wing's page under FEA (ADR-0118 amendment 1). */
@@ -72,6 +75,7 @@ export type ChatRoute =
   | { route: "followed"; ask: FollowedAsk } // the Analysis step's switch: nonlinear geometry turned on or off, or asked about (ADR-0142)
   // how far the result can be trusted: what its run's study of the mesh settled, and what the model itself leaves out (ADR-0099 amendment 6)
   | { route: "trust" }
+  | { route: "other-case"; other: OtherCase } // a question of the result asked of another size, load, layup or material (ADR-0099 amendment 18)
   | { route: "working" } // the formula or the proof behind the answer (ADR-0103)
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
   | { route: "why-none" } // a question of why with no result (or no API) to answer from
@@ -85,11 +89,12 @@ export type ChatRoute =
   | { route: "element"; element: number | "picked" | "last" | null } // what an element is, or where (ADR-0099 amendment 3)
   | { route: "follow-up"; question: ResultQuestion } // "now in ply 5": the question before it, with one thing changed (ADR-0099 amendment 3)
   | { route: "read-only" } // an imported model or a past run is on the page: nothing is changed by talking (ADR-0105, ADR-0109)
-  | { route: "ready" } // "is it ready to run?": the setup checked, the answer opening with Yes or No (ADR-0121 amendment 2)
+  /** `unused`: the level or the number the message names, which a check of the setup judges nothing at (ADR-0099 amendment 20) */
+  | { route: "ready"; unused?: string } // "is it ready to run?": the setup checked, the answer opening with Yes or No (ADR-0121 amendment 2)
   | { route: "plate-edit" } // a boundary condition or a load on an edge or a face, read by the page and applied at once (ADR-0101 amendment 4)
   | { route: "setup-fixed"; term: FeaTerm } // "add a boundary condition" where the test fixes them (ADR-0110)
   | { route: "run" }
-  | { route: "check" }
+  | { route: "check"; unused?: string }
   | { route: "full-form" }
   | { route: "section"; target: SectionAsked } // another section (Laminate, CAD) or another kind of FEA work (a wing) asked for (ADR-0124)
   | { route: "name" } // the answer to "Who is running it?"
@@ -103,11 +108,15 @@ export type ChatState = {
   form: StudioForm;
   /** An imported model or a past run has the stage. */
   readOnly: boolean;
+  /** What the engineer said before this message, oldest first: a factor of safety stated there makes "is it ok?" a question of the result. */
+  before?: readonly string[];
   /** The imported model on the stage was followed to failure (ADR-0105 amendment 2); `stiffness`, whether its pull has a stiffness it
    * starts at to say. */
   pull?: { stiffness: boolean } | null;
   /** Results are on the page. */
   results: boolean;
+  /** What those results were solved with, which a question of another case is told from (ADR-0099 amendment 18). */
+  solved?: SolvedCase | null;
   /** The results carry a fact sheet (`explanation.facts`), which a question of why is answered from. */
   facts: boolean;
   /** The page reaches an API. */
@@ -200,9 +209,10 @@ export const changesRows = (form: StudioForm, text: string): boolean =>
   Object.entries(applyMessage(form, text).rows).some(([key, value]) => form[key] !== value);
 
 /** Whether a model reads a message as a question of the results before it reads it as rows of the setup (ADR-0100): with results on the
- * page, unless the message does not open as a question and the setup's patterns read a change in it. */
-export const modelAsksResults = (text: string, form: StudioForm, results: boolean): boolean =>
-  results && (ASKING.test(text) || !changesRows(form, text));
+ * page, unless the message does not open as a question and the setup's patterns read a change in it, or it names another case than the
+ * one solved (ADR-0099 amendment 18). */
+export const modelAsksResults = (text: string, form: StudioForm, results: boolean, solved: SolvedCase | null = null): boolean =>
+  results && (ASKING.test(text) || !changesRows(form, text)) && otherCase(text, form, solved) === null;
 
 /** A change asked for in words, which no question of trust is: "trust me, change the width to 30 mm" changes the setup. */
 const CHANGE_ASKED = /\b(?:change|make|set|increase|decrease|reduce|raise|lower|add|remove|switch|run|solve)\b/i;
@@ -282,6 +292,51 @@ function readsIntoRows(text: string, s: ChatState): boolean {
 }
 
 export function routeMessage(typed: string, s: ChatState): ChatRoute {
+  const text = spelled(typed), routed = atLevel(readerOf(typed, s), text, s);
+  // whatever reader of the result claims it, a question asked of another case than the one solved is never answered from that result. One
+  // left to a model is told so where it asks of a result; opened as a change, it is read as the change (`modelAsksResults`)
+  if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "ready" && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text)) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
+  if (statesSetup(text, s.form, true)) return routed; // a problem stated whole is a new setup, read as one (ADR-0100 amendment 2)
+  const other = otherCase(text, s.form, s.solved);
+  return other ? { route: "other-case", other } : routed;
+}
+
+/** The routes that check, run or explain and compare no load: a level or a number a message names there is never dropped (ADR-0099 amendment
+ * 20). Beside a result a level is judged where a question of failure is, or the case is said not to be the one solved; a check of the setup
+ * says what it judged nothing at, and nothing is run with a number of the message left out. */
+function atLevel(routed: ChatRoute, text: string, s: ChatState): ChatRoute {
+  const level = askedLevel(text), named = namesLevel(level), share = SHARE_OF_IT.test(text);
+  if (routed.route === "failure" && !s.results && CHECK.test(text)) return { route: "check", unused: levelWords(level) };
+  // "is it ok at half a millimetre?" is no question about units, and at twice the load none of whether a result scales
+  if (s.results && named && routed.route === "about" && asksFailure(text)) return { route: "failure" };
+  const scales = routed.route === "followed" && routed.ask === "scales" && named;
+  const checks = routed.route === "check" || routed.route === "ready" || routed.route === "run" || (routed.route === "about" && named && asksReady(text)) || (scales && asksReady(text));
+  if (scales && !checks && s.results && !ASKS_SCALING.test(text)) { const other = otherCase(text, s.form, s.solved); return other ? { route: "other-case", other } : routed; }
+  if (routed.route === "why" && named && /\b(?:fail|break|broke)/i.test(text) && !saysOwnLoad(level, s.solved)) return { route: "failure" };
+  if (routed.route === "trust" && (named || share || LETTERED.test(text))) { const other = otherCase(text, s.form, s.solved); return other ? { route: "other-case", other } : routed; }
+  if (/\b(?:run|solve)\s+(?:it\s+|this\s+)?(?:\d+|two|three|four|five|ten)\s+times\b/i.test(text)) return routed; // a count of runs, no load
+  if (!checks || !(named || share || /\d/.test(text))) return routed;
+  const unused = named ? levelWords(level) : `“${text.trim().replace(/[.?!\s]+$/, "")}”`;
+  if (s.results && !/\bsetup\b/i.test(text)) {
+    const other = statesSetup(text, s.form, true) ? null : otherCase(text, s.form, s.solved);
+    if (other) return { route: "other-case", other };
+    if (routed.route === "run") return routed; // the load solved, said back
+  }
+  return { route: routed.route === "ready" || routed.route === "followed" || routed.route === "about" ? "ready" : "check", unused };
+}
+/** What a question of whether the answers grow with the load speaks of; "and at twice the load?" speaks of none, and asks for the case itself. */
+const ASKS_SCALING = /\b(?:stress|strain|deflect|displace|mov|reaction|index|linear|scal|grow|proportion|same|if|when|does\s+(?:doubling|twice)|everything|result|answer|value|number)/i;
+/** Whether the loads a question of why names are the result's own, or those its first ply fails at, as read off the page. */
+const saysOwnLoad = (level: AskedLevel, solved: SolvedCase | null | undefined): boolean => level.words === null && level.quantities.length > 0
+  && level.quantities.every((q) => [...(solved?.loads ?? []), ...(solved?.failsAt ?? [])].some((l) => l.dimension === q.dimension && Math.abs(l.base - q.base) <= 0.03 * l.base));
+
+/** Whether a message asks for something of a result, wherever in it the question stands ("40 mm tabs. Does it still hold?"). */
+const asksOfAny = (text: string): boolean => isQuestion(text) || /\?/.test(text) || readResultQuestion(text) !== null || summaryAsked(text) !== null || asksFailure(text);
+
+/** The routes that answer from the result on the page. */
+const OF_RESULT = new Set<RouteName>(["pull", "place", "summary", "value", "follow-up", "failure", "element", "why", "working"]);
+
+function readerOf(typed: string, s: ChatState): ChatRoute {
   const text = spelled(typed);
   const edits = () => applyMessage(s.form, text).understood.length > 0;
   if (!s.readOnly && /^(start over|reset|new coupon|restart)\b/i.test(text)) return { route: "start-over" };
@@ -376,7 +431,8 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // an imported model's rows are the file's (ADR-0105) and a past run is shown as it was solved (ADR-0109): nothing below reads a message into either
   if (s.readOnly) return { route: "read-only" };
   // whether the setup is ready is the setup check's answer, said as Yes or No (ADR-0121 amendment 2)
-  if (asksReady(text)) return { route: "ready" };
+  // but beside a result, with a factor of safety or a load stated before, "is it ok?" is whether it holds (ADR-0099 amendment 22)
+  if (asksReady(text)) return { route: s.results && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text) && statedLevels(text, s.before ?? []).length ? "failure" : "ready" };
   // a boundary condition or a load on an edge or a face, said so the page itself reads all of it, is applied at once, with no model to
   // wait for (ADR-0101 amendment 4): on a plate into its lists; on a tension coupon the coupon is first carried over to boundary conditions
   // of the engineer's own, the test's grips kept (ADR-0089 amendment 8). The coupon's own pull ("pull it with 2 kN") stays the coupon's,

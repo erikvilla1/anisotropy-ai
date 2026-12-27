@@ -451,7 +451,7 @@ export function notChecked(report: JointReport, pushed = false): string {
 }
 /** Whether the bending of the overlap and its peel are worked, for one of the answer's adhesives at least. */
 export const bends = (report: JointReport): boolean => report.adhesives.some((a) => a.bent);
-const peelChecked = (report: JointReport): boolean => report.adhesives.every((a) => a.bending?.peel?.checked);
+export const peelChecked = (report: JointReport): boolean => report.adhesives.every((a) => a.bending?.peel?.checked);
 export const peelSoft = (report: JointReport): boolean => report.adhesives.some((a) => a.bending?.peel?.why === "soft");
 /** Of several adhesives, the ones too soft for their peel to be worked, named; nothing where it is every one. */
 function softWith(report: JointReport): string {
@@ -527,6 +527,11 @@ function bentNotChecked(report: JointReport, pushed = false): string {
   if (!each.length) return `The bending of the overlap, its peel, the adhesive${unknown ? " up to its elastic limit" : ""} and both parts are checked; the stress a hole or a cut raises in a part is not.${push}`;
   return `Not checked: ${each.length > 1 ? `${each.slice(0, -1).join("; ")}; and ${each[each.length - 1]}` : each[0]}. ${each.length > 2 ? "Any of them" : each.length > 1 ? "Either" : "It"} can make the joint fail at less.${push}`;
 }
+/** On every card of a bonded joint's result, whatever the message says and however it words a factor: the joint has no place for a factor of safety yet.
+ * Only a yes or no whose own question names one counts it, and says so. It goes on the load applied: a load the joint can take is lowered by it, never raised. */
+export const FACTOR_NOT_COUNTED = "No factor of safety is in these numbers unless the answer names one. To count yours, multiply the load you apply by it and ask again.";
+/** The same under the page's own values, which come from no message: none of them ever counts one. */
+export const NO_FACTOR_HERE = "No factor of safety is in these numbers. To count yours, multiply the load you apply by it.";
 /** The same under loads set side by side, one value or one joint against another, where each may leave out something else (amendment 45). */
 export const NOT_COMPARED = "Not checked, and any of them can make a joint fail at less: bending of a lap with one bond, peel, a part whose strength is not stated, and buckling where the joint is pushed.";
 /** What loads set side by side are of (`loads_of`, amendment 47), as a comparison and joints side by side give it; an answer kept from before has none. */
@@ -540,6 +545,14 @@ export function comparedLeavesOut(of: LoadsOf | null | undefined, unit: string, 
   const soft = named("soft"), unstated = named("unstated"), least = of.free_length ? runsOnSaid(of.free_length, unit, called) : null;
   const open = [...(soft.length ? [`peel${who(soft)}, as the adhesive is too soft for it to be worked by hand`] : []), ...(unstated.length ? [`peel${who(unstated)}, as no peel strength is stated`] : []), "a part whose strength is not stated"];
   return [`The bending of the overlap is in these loads. Not checked, and any of them can make a joint fail at less: ${open.join("; ")}; and the stress a hole or a cut raises.`, ...(named("checked").length ? [PEEL_IS] : []), ...(least ? [least] : [])];
+}
+/** The end of a main sentence that gives a load of a lap, or the length or patch chosen for one (amendment 58): what that load is of and what it does not
+ * check. `of`: what the loads are of; `flat` where that one is of the bond held flat; `pushed` where the joint is, and there `single` where its overlap bends, which no push is worked with; `adhesive` names each of several. */
+export function loadIsOf(of: LoadsOf | null | undefined, { flat = of?.loads === "flat", pushed = false, single = false, adhesive }: { flat?: boolean; pushed?: boolean; single?: boolean; adhesive?: (k: number) => string } = {}): string {
+  const peel = of?.loads === "bent" && of.peel?.length ? of.peel : null, open = peel?.flatMap((p, k) => (p === "checked" ? [] : [k])) ?? null;
+  const some = open && open.length && open.length < peel!.length && adhesive ? ` with ${open.map(adhesive).join(" and ")}` : "", unchecked = open === null || open.length > 0;
+  const left = [...(pushed && single && !flat ? ["bending"] : []), ...(unchecked ? [`peel${some}`] : []), ...(pushed ? ["buckling"] : [])], said = left.length ? `${left.length > 2 ? `${left.slice(0, -1).join(", ")} and ${left[left.length - 1]}` : left.join(" and ")} not checked` : "";
+  return flat || said ? `, with ${[...(flat ? ["the bond held flat"] : []), ...(said ? [said] : [])].join(left.length > 1 ? ", and " : " and ")}` : "";
 }
 /** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */
 /** What the adherends' shear through their thickness leaves uncertain (amendment 23): near the bond's end the stress is above the answer with it. */

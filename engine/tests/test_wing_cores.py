@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 from anisotropy_engine.wing import analyze_wing, wing_from_dict, wing_report
-from anisotropy_engine.wing.wing_file import CORE_WITHHELD, CORE_WORKED, PANELS_WITHHELD, core_withheld
+from anisotropy_engine.wing.wing_file import (
+    CORE_WITHHELD, CORE_WORKED, LONG_PANELS_WITHHELD, PANELS_WITHHELD, PANELS_WORKED, core_withheld, panels_withheld,
+)
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "example-wing.toml"
 
@@ -91,3 +93,20 @@ def test_a_stored_check_loses_its_core_margins_and_its_panels_buckling_and_a_new
     assert core_withheld(plain, {"skin": {"half_stack": [0], "core_thickness": 6.0}})["buckling"] == []
     new = {**old, CORE_WORKED: True}
     assert core_withheld(new, {"skin": {"core_thickness": 6.0}}) is new
+
+
+def test_a_stored_check_loses_the_buckling_of_a_panel_longer_than_it_is_wide():
+    old = {"cases": [], "buckling": [{"case": 6, "part": "Upper skin", "factor": 5.0, "margin_ultimate": 2.3}], "not_checked": ["A sentence."]}
+
+    def none(data):
+        del data["geometry"]["rib_spacing"], data["rib"]
+
+    def close(data):
+        data["geometry"]["rib_spacing"] = 0.025
+    for wing in (changed(none), changed(lambda data: None), None, {"skin": {}}):  # no ribs, ribs 2.8 widths apart, not known, not read
+        read = panels_withheld(old, wing)
+        assert read["buckling"] == [] and read["not_checked"] == ["A sentence.", LONG_PANELS_WITHHELD]
+        assert panels_withheld(read, wing) is read
+    assert panels_withheld(old, changed(close)) is old
+    new = {**old, PANELS_WORKED: True}
+    assert panels_withheld(new, changed(none)) is new

@@ -1,0 +1,68 @@
+# ADR-0243: A flush scarf is a lap along a taper, worked ply by ply, and the length a load needs is searched for
+
+- Status: Proposed
+- Date: 2026-12-26
+- Decided by: Founder, 2026-12-26 (chose "Start both now" on the brief "Add flush scarf repairs"; each change waits for his yes before it goes live) | Drafted by: Claude Code
+- Related: [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/scarf.py`, `engine/src/anisotropy_engine/repair/taper_lap.py`, `engine/docs/theory.md` Section 20
+- Area: engine
+- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed)
+
+## Context
+
+A repair or a joint could be stated with ledges only. A flush scarf, the most common structural repair of a thin laminate, was named as something the product cannot state. Its bond has no closed form once the two adherends differ, a temperature change is added, or the plies are stated.
+
+## Options considered
+
+1. The textbook scarf, an even shear stress of the load over the length: right for two like adherends only, and on the unsafe side for others.
+2. The stepped lap with many short steps: needs no new solver, and comes to the scarf from below, but its elastic limit is still about 7 % low with 96 steps.
+3. A lap along the taper, solved by finite elements in one dimension: one more kernel to keep.
+
+For the plies at a section: (a) each stack held by its own compliance, which gives a lone 45 degree ply at a feather edge far too much strain; (b) the section's strains, the plies stretching and contracting together.
+
+## Decision
+
+Option 3 with (b).
+
+- **What is stated.** The laminate and the patch each by one modulus or by plies; the patch left out is the plies removed, put back. The slope as N to 1, an angle, a length or a length for each ply; through the whole thickness, or part of it over a flat bottom.
+- **The answer** is the least of three loads: the adhesive's failure, or its elastic limit where no plastic strain is stated, and the laminate's and the patch's strength or first ply. The load that breaks fibres stands beside it. It is said to hold only where both sides' strengths were checked.
+- **The length** a load needs is searched from the shortest up, because it does not rise evenly with the load when the adherends or their expansions differ. For the same reason a longer scarf can carry less than the one found, and the answer says so.
+- **Temperature** is one free strain a side. The laminate's is that of the plies removed, so a patch of the same plies has no mismatch at any depth.
+- **What is left out** is listed in every answer: the pull across the bond (its average is given), bending of a part-depth repair, cover plies, moisture, fatigue, plies that part, and load that goes round a patch. With no shear strength for the adhesive no load is worked, and the answer names the sides' strengths it did not use.
+- **An answer is a balanced lap.** The forces left over, summed along the lap, are at most a millionth of what the bond carries, so no load is above the adhesive's strength times the length; a lap that cannot be brought there is refused.
+
+## Why (evidence)
+
+- NASA CR-112238 (1973), Example 4: the length printed is 3.780 in, and the search returns 3.781 in. Example 6: 56,700 psi printed, within 1 % (`engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`).
+- For Example 4 in tension this gives 35,768 lb/in where NASA prints 29,691. It is the bond's load alone, with neither adherend's strength looked at. NASA's figure turns the sign of the thermal term and is a safe one, not a failure load.
+- Two like adherends give the closed form exactly; adherends exchanged give the same loads; a very long scarf takes what the laminate takes.
+- Tested repairs: no evidence yet. They carry cover plies and moisture, which this leaves out.
+
+## Consequences
+
+A scarf can be worked before any page shows it: nothing in the product calls this yet. A laminate of 50 plies takes about two seconds with its needed lengths. The page, the chat and the 3D comparison are later changes.
+
+## How we will know it was wrong
+
+The predicted load of a scarf without cover plies, tested to failure in the condition its properties were measured in, lies above the test by more than the test's scatter; or the 3D model of the same scarf puts the bond's elastic limit more than 10 % below this one.
+
+## Amendment 1, 2026-12-26 (a scarf is described value by value; not yet confirmed by the founder)
+
+**Context.** The page and the chat hold a scarf as one table and change it a sentence at a time. A scarf's length has four ways of being stated and its load three, and a new one has to stand in place of the old.
+
+**Options.** Let whoever reads the sentence rewrite the whole table: rejected, since a value nobody typed could then change. Refuse a second way of stating the length until the first is taken off: rejected, since "make it 30 to 1" after a length in inches is one plain request. A path for each value, with the engine converting it and taking off what it stands in place of: chosen, as for a bolted joint (ADR-0236).
+
+**Decision.** `engine/src/anisotropy_engine/scarf_description.py`. The patch is what was removed, put back, while nothing is said of it, and a value said of the laminate alone leads it. A value said of both sides stays the patch's when the laminate's alone is changed, in the same sentence or a later one: the table lists the keys said of both, and a patch that has kept some is marked `as_laminate`, which the engine reads as the plies removed but for those values, and says so among its assumptions. A patch given a material or a layup of its own follows nothing, and starts from what was said of both. A layup or a thickness said of both is the whole laminate's: a patch that holds one has it listed under `both` still, and the engine takes from it what the cut does when the table is read, the top plies or the depth, and says so. So the same facts give one answer whichever is said first and in however many messages; settling it when the patch's value was said was tried first, and a cut said later then met a patch as thick as the laminate. A load given a new size keeps the way it acted, so a repair that is pushed stays pushed until tension is said, and each row of a comparison says its direction, what was assumed and what was not checked; a push and a pull written side by side are each read by their sign. An expansion stated for a side goes with the material or the layup it was stated for. A ply value typed over a library material takes the library's others off, and they are asked for. "Find the length" takes the stated length off. A cure temperature with no service temperature is asked about, not refused.
+
+**Evidence.** `engine/tests/test_scarf_description.py`. For Section "Why": NASA CR-159056's thin 16-ply scarf, cut right through and tested hot and wet, broke at .327 of its undamaged laminate with its patch delaminating, and this calculation, with values at room temperature, gives more. The report blames a taper cut too steep in places. Plies that part, an uneven taper, and values at the service temperature and moisture that nobody states are outside this calculation.
+
+## Amendment 2, 2026-12-26 (a sentence about a scarf is planned by a planner of its own; not yet confirmed by the founder)
+
+**Context.** The engine takes a scarf value by value, and nothing read an engineer's sentence into those values. A slope is written at least six ways, some of them upside down, and its number stands beside ply counts, angles and lengths that look like it.
+
+**Options.** Add the scarf to the bonded joint's or the stepped repair's planner: rejected, since each already shows the model some sixty paths and a scarf shares few of them. A tool of its own for the length a load needs: rejected, since it is the same scarf with its length left open, and one more tool is one more way to choose wrongly. A planner of its own on the bolted joint's pattern (ADR-0236), with three tools: chosen.
+
+**Decision.** `api/src/anisotropy_api/scarf_planner.py`, with `describe`, `answer` and `compare`; `POST /v1/workspace/scarf-plans` and its approval; migration 0043. A slope is taken from "20 to 1", "1:20", "1 in 20", "1/20" and the like as the length over the depth, and refused where the sentence gives that number to plies, degrees or a length, or where it is the wrong way up. A patch that only repeats the laminate is the plies removed, put back. What is missing is asked for by the server, in one question, with what was stated kept. Where the one thing left open is the input compared, the comparison is the whole answer. Typical values are the library's, and only where the sentence asks for them (ADR-0240).
+
+**Evidence.** `api/tests/test_scarf_planner.py`, with a scripted model. No real model has read these instructions yet, and no page uses the planner. Ten questions are in `tests/assistant-questions/scarf.json`; the one paid check of them comes with the page.
+
+**Added with it: the first of equal places.** A scarf the same both ways reaches its strength at two ends of the bond, in the laminate and in the patch at once. Rounding picked the one that was named, so two processors could name different ones. The report now names the first of the places within 1e-7 of the largest; no load, stress or length changes. A scarf with a side stated in plies also says that the plies' shear through their own thickness is left out, which can lower the load the bond fails at by several percent, and, where its bond yields, that each side contracts across the width on its own. Both were measured against our own slice model on made-up scarfs of eight plies at 20 to 1. The slice's plies made a hundred times stiffer in shear raised the bond's load by 2 to 5 % in three of them, so leaving that shear out reads high. This calculation given one width strain for both sides carried 2 % more in a spread layup and 10 % more with the 0 degree plies in one block, so that reads low. No load is changed for either.

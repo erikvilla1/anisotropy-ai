@@ -21,6 +21,7 @@ import { formOf, formSaid } from "@/lib/joint-card";
 import { showModel, showsChat } from "@/lib/work-view";
 import { pointsAtPick } from "@/lib/ask-words";
 import { answersGiven, newKindFlow, repairRuns, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
+import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
 import { planCase } from "@/lib/plan-steps";
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, repairEmpty, sameRepair, sliceWords,
   type RepairDescription, type RepairReport } from "@/lib/repair";
@@ -38,7 +39,7 @@ import { Explained, RepairPlanCard, RepairTalkCard } from "./repair-plan";
 import { StageCard } from "./stage-card";
 import { STEPS_ASK } from "@/lib/repair-compare";
 import { Outcome, Sweep, type Worked } from "./repair-sweep";
-import { Doing, explained, OldAnswer } from "./talk-parts";
+import { Doing, explained, OldAnswer, StandingWarning } from "./talk-parts";
 import { useNewest } from "./use-newest";
 import { useTalkView } from "./view-switch";
 import { openPanel, showPanel } from "./panels/step-panel";
@@ -81,6 +82,8 @@ type Entry =
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string }
   | KeptWordsEntry;
+/** Every plan of the conversation with where it stands, in the order made, a request's stage by stage. */
+const flowsOf = (entries: Entry[]): KindFlow[] => entries.flatMap((e) => (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.values(e.flows) : []));
 type Said = Extract<Entry, { role: "assistant" }>;
 
 const CUT_SHORT = "The page was closed before this was worked. Ask it again.";
@@ -456,7 +459,7 @@ export function RepairChat() {
       const approval = await approveRepairPlan(apiBaseUrl, plan.id, before.repair, plan.base);
       const runs = repairRuns(approval.plan, approval.runs);
       adoptPlan({ repair: approval.repair, solve: runs.solve ? { cutFaces: runs.cutFaces, solve: runs.solve } : null, bond: runs.bond });
-      updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, runs: approval.runs, repairBefore: before, left: JSON.stringify(approval.repair) }));
+      updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, runs: approval.runs, repairBefore: before, left: JSON.stringify(approval.repair), kept: keptAfter(before.repair, approval.repair, plan.steps, lastKept(flowsOf(live.current.entries))) }));
       if (stageN === undefined && !(entry?.role === "plan" && entry.talk)) suggestFor("One change to try", approval.repair, false); // the plan's result, then one change to try (ADR-0165 amendment 1)
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
@@ -697,6 +700,7 @@ export function RepairChat() {
           <div className="ac-next">{[REPAIR_ASKS, ...([STEPS_ASK])].map((ask) => <button key={ask} type="button" onClick={() => send(ask)}>{ask}</button>)}</div></div>
       ) : null}
       <div className="chat-foot">
+        <StandingWarning lines={keptWarning(lastKept(flowsOf(entries)), repair)} />
         {stands ? (
           <div className="ac-next" data-testid="repair-next">
             {nextCheck ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="repair-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a finite element model</button> : null}
@@ -846,6 +850,7 @@ function Carried({ entry }: { entry: Said }) {
   return (
     <div data-testid="repair-chat-carried">
       <h4>{keepUnits(words.headline)}</h4>
+      {words.range ? <p data-testid="repair-chat-range">{keepUnits(words.range)}</p> : null}
       <p>{keepUnits(words.bracket)}</p>
       <p>{keepUnits(words.softens)}</p>
       {words.gives ? <p>{keepUnits(words.gives)}</p> : null}

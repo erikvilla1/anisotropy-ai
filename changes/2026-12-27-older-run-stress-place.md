@@ -1,0 +1,1 @@
+Fixed: a coupon run solved without a failure criterion before its largest ply stresses named their place says "In the gauge section" when it is opened, asked why or reported, not the whole model, and that a stress can be higher elsewhere until it is solved again; a report without a criterion also gives each stress that is higher outside the gauge section (ADR-0085).

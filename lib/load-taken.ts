@@ -5,12 +5,13 @@ import type { BoltedReport, BoltedTable } from "./bolted";
 import { withUnit } from "./compare-view";
 import { JOINT_UNIT_LABELS, PEEL_IS, runsOnLine, type JointReport, type JointTable } from "./joint";
 import type { JointSaid } from "./joint-chat";
+import { withSolved } from "./joint-other-case";
 import { jointFigures, valueRows, type JointForm } from "./joint-card";
 import { shown, unitText } from "./repair";
 
 /** What an answer was worked with, as its card shows it under the answer. `before`: the answer tries other values of one of them, so they are the joint's own
  * and not what every row was worked with. */
-export type ValuesUsed = { taken: string | null; values: readonly { is: string; value: string }[]; before?: boolean };
+export type ValuesUsed = { /** the joint the numbers are for, in one line */ solved?: string; taken: string | null; values: readonly { is: string; value: string }[]; before?: boolean };
 export const usedTitle = ({ before }: ValuesUsed): string => (before ? "Your joint's values, before the ones tried here" : "Values used");
 
 type Varies = { load?: boolean; bolts?: boolean };
@@ -81,7 +82,7 @@ export function tellsLoad({ heading, lines }: { heading: string | null; lines: r
 export const cardTellsLoad = (answers: readonly { said: JointSaid; form: JointForm }[], report: JointReport): boolean =>
   answers.some((a) => tellsLoad(a.said, report) || jointFigures(a.said.asks, a.form, report).length > 0);
 
-/** A bonded joint's answer given as text, with how its load was taken and its values after it. `report` is null where the joint's own is not at hand. */
+/** A bonded joint's answer given as text, with how its load was taken and its values after it, or, where it tells no load, the joint it is of. `report` is null where the joint's own is not at hand. */
 export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null): JointSaid {
-  return said.kind !== "answer" || !tellsLoad(said, report) ? said : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), values: valueRows(joint) })] };
+  return said.kind !== "answer" ? said : !tellsLoad(said, report) ? withSolved(said, joint) : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), values: valueRows(joint) })] };
 }
