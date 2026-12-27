@@ -1385,7 +1385,9 @@ export type AssistantInfo = { proposes: boolean; provider: string | null; model:
    * the three sections are offered as before */
   start_on_model?: boolean;
   /** whether a stated plate problem is read into fields the engineer confirms before it is set up (ADR-0233) */
-  readings?: boolean };
+  readings?: boolean;
+  /** a joint's question stated whole is asked of the direct route first (ADR-0248); absent or false, every message is planned as before */
+  direct_answers?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
