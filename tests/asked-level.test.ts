@@ -49,3 +49,13 @@ test("a load named is compared with the result's own of its kind, or not at all"
   assert.equal(of("under the 2 kN and the 1 kPa", two, false), 1, "the result's own loads said back");
   assert.equal(of("at twice the loads", two, false), 2);
 });
+
+test("a share of the load, a change of it and a movement are read in words as in figures, and no other thing's change is a load's", () => {
+  for (const [text, times] of [["at three quarters of the load", 0.75], ["at two thirds of this load", 0.6667], ["at a tenth of the pull", 0.1], ["at one and a half times the load", 1.5], ["at 0.75 of the load", 0.75],
+    ["at half the load", 0.5], ["if the load goes up by a third", 1.3333], ["if the load goes up by half", 1.5], ["with the load cut by a third", 0.6667], ["if we raise the load by 20%", 1.2], ["with half as much load again", 1.5],
+    ["with a third more load", 1.3333], ["with the load reduced to two thirds", 0.6667], ["if the load is three quarters of this", 0.75], ["at twice the load", 2]] as const) assert.ok(Math.abs(askedLevel(`does it fail ${text}?`).times - times) < 1e-4, `${text}: ${askedLevel(text).times}`);
+  for (const text of ["if the width is cut by a third", "if the width is cut by half", "with the width reduced to two thirds", "if the modulus goes up by 20%", "with a third more plies", "in a third ply", "with a third of the plies turned"]) assert.equal(askedLevel(`does it fail ${text}?`).words, null, text);
+  assert.deepEqual(quantitiesIn("does it fail at half a millimetre, or when pulled two millimetres?").map((q) => [q.value, q.unit]), [[0.5, "mm"], [2, "mm"]]);
+  const typed = "is it safe at one millimetre and at 50 kN?";
+  assert.equal(quantitiesIn(typed)[1].at, typed.indexOf("50"), "a place is the place in the text as typed");
+});

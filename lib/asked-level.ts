@@ -57,9 +57,29 @@ const PLACED = /^\s*(?:from|off|away|above|below|along|across|in(?:to|side)?|out
 // a mass is a level only as a weight borne: "hold 50 kg"
 const BORNE = /\b(?:hold|carry|take|bear|support|withstand|at|under|with)\s+(?:an?\s+)?$/i;
 
+const COUNTS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const PARTS: Record<string, number> = { half: 2, halve: 2, third: 3, quarter: 4, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
+const COUNT = "(?:one|two|three|four|five|six|seven|eight|nine|ten)", PART = "(?:half|halves|third|quarter|fourth|fifth|sixth|seventh|eighth|ninth|tenth)s?";
+const SHARE_IN_WORDS = String.raw`(?:(?:${COUNT}|\d+)\s+and\s+(?:an?|${COUNT})[\s-]+${PART}|(?:an?|${COUNT})[\s-]+${PART}|half)`;
+/** The value of a number or a share in words: "one and a half", "two thirds", "half", "three". */
+function inWords(written: string): number {
+  const words = written.toLowerCase().split(/[\s-]+/).filter((w) => w !== "and");
+  const count = (w: string) => COUNTS[w] ?? Number(w), part = (w: string) => 1 / PARTS[w.replace(/s$/, "")];
+  if (words.length === 3) return count(words[0]) + count(words[1]) * part(words[2]);
+  return words.length === 2 ? count(words[0]) * part(words[1]) : PARTS[words[0]] ? part(words[0]) : count(words[0]);
+}
+const figure = (value: number): string => String(Number(value.toFixed(4)));
+
+const UNIT_WORDS: [RegExp, string][] = [[/^millimet(?:er|re)s?$/i, "mm"], [/^centimet(?:er|re)s?$/i, "cm"], [/^kilonewtons?$/i, "kN"]];
+const IN_WORDS = new RegExp(String.raw`(?<![\w./-])(?:(${SHARE_IN_WORDS}|${COUNT})[\s-]+(?:of\s+)?(?:an?\s+)?)?\b(millimet(?:er|re)s?|centimet(?:er|re)s?|kilonewtons?|newtons?|mm|cm|kn|kips?|inch(?:es)?)\b(?!\s*\/)`, "gi");
+/** The text with a load or a movement written in words put in figures ("half a millimetre" is "0.5 mm"), as long as before, so a place in
+ * it is the same place in the text as typed. */
+export const inFigures = (text: string): string => text.replace(IN_WORDS, (whole, said: string | undefined, unit: string) =>
+  `${said ? `${figure(inWords(said))} ` : ""}${UNIT_WORDS.find(([word]) => word.test(unit))?.[1] ?? unit}`.padEnd(whole.length));
+
 /** Every load, or movement, a text states with a unit, in the order written. */
-export function quantitiesIn(text: string): Quantity[] {
-  const found: Quantity[] = [];
+export function quantitiesIn(typed: string): Quantity[] {
+  const text = inFigures(typed), found: Quantity[] = [];
   for (const m of text.matchAll(QUANTITY)) {
     const value = readNumber(m[1]), unit = unitOf(m[2]);
     if (!unit || !Number.isFinite(value)) continue;
@@ -73,14 +93,28 @@ export function quantitiesIn(text: string): Quantity[] {
 
 const WORDS: Record<string, number> = { half: 0.5, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const LOAD = String.raw`(?:(?:applied|stated|present|current|design|given|same|limit|proof|ultimate|total|service|working|operating)\s+)*(?:loads?|loading|pressure|force|pull|push|tension|compression|displacement|moment|limit|ultimate|proof)\b`;
-const OF_IT = String.raw`(?=\s*(?:(?:as\s+much|as\s+high|as\s+big|the|this|that|its|my|our|of\s+the|of\s+this|of\s+that|of)\s+)*(?:${LOAD}|as\s+much\b|(?:that|this|it|now)\s*(?:[?.!,;]|$)|[?.!,;]|$))`;
+const OF_IT = String.raw`(?=\s*(?:(?:as\s+much|as\s+high|as\s+big|as\s+hard|the|this|that|its|my|our|of\s+the|of\s+this|of\s+that|of)\s+)*(?:${LOAD}|as\s+much\b|(?:that|this|it|now)\s*(?:[?.!,;]|$)|[?.!,;]|$))`;
 const TIMES = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE}|half|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:times\b|[x×](?!\s*\d))${OF_IT}`, "i");
-const ONCE_WORD = new RegExp(String.raw`\b(twice|thrice|half|a\s+quarter(?:\s+of)?|doubl(?:e|ed|es|ing)|tripl(?:e|ed|es|ing)|quadrupl(?:e|ed|es|ing)|halv(?:e|ed|es|ing))\b${OF_IT}`, "i");
+const ONCE_WORD = new RegExp(String.raw`(?<!\bby\s)\b(twice|thrice|half|a\s+quarter(?:\s+of)?|doubl(?:e|ed|es|ing)|tripl(?:e|ed|es|ing)|quadrupl(?:e|ed|es|ing)|halv(?:e|ed|es|ing))\b${OF_IT}`, "i");
 const TURNED = new RegExp(String.raw`\b${LOAD}\s+(?:(?:is|was|were|are|gets?|goes|be)\s+)?(doubled|tripled|quadrupled|halved|doubles|triples)\b`, "i");
 const SHARE = new RegExp(String.raw`(?<![\w./,^-])(${NUMBER_SOURCE})\s*(?:%|per\s?cent\b)\s*(?:of\s+(?:the\s+|this\s+|that\s+|its\s+)?${LOAD}|(more|higher|greater|extra|additional|over(?:load)?|above|less|lower|below|under)\b)`, "i");
 const SAFETY = new RegExp(String.raw`\b(?:factors?\s+of\s+safety|safety\s+factors?|f\.?o\.?s\.?|fs|sf)\s*(?:of|=|is|:|at)?\s*(${NUMBER_SOURCE})(?![\w%])|(?<![\w./,^-])(${NUMBER_SOURCE})\s+(?:as\s+)?(?:the\s+|a\s+)?(?:factor\s+of\s+safety|safety\s+factor)\b`, "i");
 
-function timesOf(text: string): number | null {
+const AMOUNT = String.raw`(?:${SHARE_IN_WORDS}|${NUMBER_SOURCE}\s*(?:%|per\s?cent\b))`, UP = String.raw`(?:up|increas\w+|rais\w+|grow\w*|ris\w+|higher|greater|bigger|larger|more)`, DOWN = String.raw`(?:down|decreas\w+|reduc\w+|lower\w*|cut|drop\w*|fall\w*|less|smaller)`;
+const percent = (amount: string): string => /%|cent/i.test(amount) ? amount.replace(/\s*(?:%|per\s?cent)/i, "%") : `${figure(100 * inWords(amount))}%`;
+const BY = new RegExp(String.raw`(\b${LOAD}\s+(?:\w+\s+){0,3}?|\b)(${UP}|${DOWN})\s+((?:the\s+|this\s+|that\s+|its\s+)?${LOAD}\s+)?by\s+(${AMOUNT})(?!\s*(?:mm|k?n)\b)`, "gi"), RISES = new RegExp(`^${UP}$`, "i");
+const AGAIN = new RegExp(String.raw`(?<![\w./-])(${SHARE_IN_WORDS})\s+(?:as\s+(?:much|big|high|hard)(?:\s+${LOAD})?\s+again|again\s+as\s+(?:much|big|high|hard))\b`, "gi");
+const MORE = new RegExp(String.raw`(?<![\w./-])(${SHARE_IN_WORDS})\s+(?:of\s+)?(?=(?:more|higher|greater|extra|additional|less|lower)\s*(?:${LOAD}|than\b|[?.!,;]|$))`, "gi");
+const SAYS_LOAD = new RegExp(String.raw`\b${LOAD}`, "i"), SHARE_OF = new RegExp(String.raw`(?<![\w./-]|\bby\s)(${SHARE_IN_WORDS})(?:\s+(?:times|of))?${OF_IT}`, "gi");
+const FIGURE_OF = new RegExp(String.raw`(?<![\w./,^-])(\d*\.\d+|\d+\s*\/\s*\d+|[½¼¾⅓⅔⅛⅜⅝⅞])\s+(?:of\s+)?(?=(?:the\s+|this\s+|that\s+|its\s+)?${LOAD})`, "gi");
+/** The text with a share of the load, or a change of it, put as "0.6667 times the load" or "33.33% more". */
+const sharesInFigures = (text: string): string => text
+  .replace(BY, (whole, before: string, way: string, after: string | undefined, amount: string) => before || after ? `${before}${percent(amount)} ${RISES.test(way) ? "more" : "less"}` : whole)
+  .replace(AGAIN, (_, amount: string) => `${percent(amount)} more`).replace(MORE, (_, amount: string) => `${percent(amount)} `)
+  .replace(SHARE_OF, (whole, amount: string, at: number, all: string) => SAYS_LOAD.test(all) || /\b(?:as|this|that|it|now)\b/i.test(all.slice(at + whole.length)) ? `${figure(inWords(amount))} times` : whole).replace(FIGURE_OF, "$1 times ");
+
+function timesOf(typed: string): number | null {
+  const text = sharesInFigures(typed);
   const times = TIMES.exec(text);
   if (times) return WORDS[times[1].toLowerCase()] ?? readNumber(times[1]);
   const once = (ONCE_WORD.exec(text)?.[1] ?? TURNED.exec(text)?.[1])?.toLowerCase();
