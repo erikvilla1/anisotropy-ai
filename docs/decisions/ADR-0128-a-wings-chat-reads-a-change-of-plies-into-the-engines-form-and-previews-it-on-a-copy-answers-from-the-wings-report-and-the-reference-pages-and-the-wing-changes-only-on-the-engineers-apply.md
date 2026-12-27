@@ -143,3 +143,18 @@
 **Limits.** The margin of the wall that is not the lower in a case is not in the report, so it is not given; the engine would have to report it. The rib has no margin by hand, and a rib beside a named part ("do the skin and the ribs hold?") gets no yes and no no.
 
 **Evidence.** `tests/wing-part.test.ts`: fifteen wings, each made to fail in one way by hand or in the check, asked 22 questions of each part under several names. On `main` 468 of 2,528 such answers were a wrong yes or no, and now none is. Of 14,288 questions of two parts, or of which goes first, on 37 wings made by the reviewer, whose margins were read from the reports by a separate script, none is answered against them. These lists were built with, so they are not unseen.
+
+## Amendment 7, 2026-12-27 (a value asked for a wing changed in words is not answered from the one worked; follows the founder's rule that a serious wrong answer that nobody notices blocks the feature; not yet confirmed by the founder)
+
+**Context.** "What is the smallest margin with cracked caps?" was answered with the margin of the wing worked, and so was the tip deflection with weaker plies: 11 of 11 kinds of change that amendment 5 has no word for.
+
+**Options.** (1) A list of changes for the wing. Left out: each new one is found by a wrong answer. (2) Chosen: the reading of ADR-0099 amendment 26, given the words of a wing.
+
+**Decision.**
+- `wingOtherCase` asks `changeSupposed` last, after every value is compared, of every question but a verdict at a load or a factor, which its own reader takes.
+- A word of neither the answer nor the wing worked is a change beside a part of the wing ("with cracked caps", "for weaker skins"), or where it names a condition or a defect ("with icing"). The answer says which words it could not take, and which wing was worked.
+- A word that is only unknown stops no answer.
+
+**Limits.** The class stays open, as for the coupon: "with bent caps" is still answered. The wing worked is named under a number once #1073 is in.
+
+**Evidence.** `tests/changed-wing.test.ts`: 89 questions of a changed wing and 71 of the wing worked. One of the banks' 1,834 questions changes, of another part.

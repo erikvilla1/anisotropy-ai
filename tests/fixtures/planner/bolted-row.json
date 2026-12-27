@@ -464,6 +464,59 @@
      1
     ]
    },
+   "strengths": [
+    {
+     "of": "inner",
+     "kind": "tension",
+     "value": 450.0
+    },
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 850.0
+    },
+    {
+     "of": "inner",
+     "kind": "shear",
+     "value": 270.0
+    },
+    {
+     "of": "outer",
+     "kind": "tension",
+     "value": 450.0
+    },
+    {
+     "of": "outer",
+     "kind": "bearing",
+     "value": 850.0
+    },
+    {
+     "of": "outer",
+     "kind": "shear",
+     "value": 270.0
+    },
+    {
+     "of": "bolt",
+     "kind": "shear",
+     "value": 640.0
+    }
+   ],
+   "parts": {
+    "inner": {
+     "is": "the middle plate",
+     "name": "plate",
+     "material": "metal"
+    },
+    "outer": {
+     "is": "each outer plate",
+     "name": "straps",
+     "material": "metal"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
+   "change_said": false,
    "yielded": {
     "load": 1322.2222222222222,
     "words": "bearing in the plate"

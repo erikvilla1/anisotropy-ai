@@ -2,6 +2,7 @@
  * the failure load if the width is 15 mm?"). The result on the page answers nothing asked of it, so the chat says which case the result
  * is for and how to solve the one asked about, in fixed words (ADR-0099 amendment 18). A value stated back as the result has it is no
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
+import { ONCE_FAILED, changeSupposed } from "./changed-part";
 import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, withoutFactors, withoutLevel } from "./asked-level";
 import { alike, asksOfNow, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { ownLoading, type OwnLoading } from "./plate-loading";
@@ -21,6 +22,7 @@ import { leftUnread } from "./way-pulled";
  * been changed since, and the change not run (ADR-0099 amendment 25). */
 export type SolvedCase = { sizes: Record<string, number>; angles: number[]; loads: { dimension: "force" | "length"; base: number }[]; unit?: string; material?: string | null;
   /** Whether elements of a size, in `unit`, are the ones it was solved with, as its own mesh tells. */ meshedAt?: (size: number) => boolean;
+  /** How its title says the grips hold it ("coupled"). */ grips?: string;
   /** The result says it has no hole, so a question of one is of another case. */ noHole?: boolean;
   /** What the setup on the page now says that this result was not solved with (`notRun`), so "does it hold now?" asks of that. */ notRun?: string[];
   /** The kind of loading the result was solved in, by its own test; null for a plate or an imported model, whose loads are its own. */ loading?: string | null;
@@ -45,6 +47,7 @@ export function solvedCase(fields: Fields | null): SolvedCase | null {
     const read = new RegExp(String.raw`(\d[\d.]*)\s*(?:mm|in)\s+${words}\b`).exec(title ?? "");
     if (read) sizes[key] = Number(read[1]);
   }
+  const grips = /\b([a-z]+) grips\b/.exec(title ?? "")?.[1];
   const noHole = holeOf(fields) === false, meshed = elementsOf(fields, !noHole);
   if (meshed) sizes.element_size = meshed.size;
   const inBase = (stated: [unknown, unknown][]) => stated.flatMap(([value, unit]): SolvedCase["loads"] => {
@@ -55,7 +58,7 @@ export function solvedCase(fields: Fields | null): SolvedCase | null {
   const loads = inBase([[applied.value, applied.unit], [reaction.value, fields.labels.force ?? ""]]);
   const failsAt = answer && first && first.applied !== null ? inBase([[first.applied, answer.appliedUnit], ...(first.reaction !== null ? [[first.reaction, answer.forceUnit] as [unknown, unknown]] : [])]) : [];
   return { sizes, failsAt, angles: mesh.angles ?? [], loads, unit: fields.labels.length ?? undefined, material: title ? /^(.*?)\s*(?:\[|\d[\d.]*\s*(?:mm|in)\s+thick\b)/.exec(title)?.[1] || null : null,
-    meshedAt: meshed?.fits, noHole, loading: loadingOf(fields), own: ownLoading(fields) };
+    meshedAt: meshed?.fits, noHole, loading: loadingOf(fields), own: ownLoading(fields), ...(grips ? { grips } : {}) };
 }
 
 /** The size of a flat mesh across and along; null for none, or one bent in space. */
@@ -237,7 +240,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
   // "half the pressure" of a coupon that is pulled is half its load: a multiple of the load as it stands names no other loading
   const said = level.words !== null && !level.quantities.length ? text.replace(/\b(the|this|that|its)\s+pressure\b/gi, "$1 load") : text;
   // and the words of the one level it was read at are that answer's too, so only what the reader left is looked through for another case
-  const found = namedCase(fails ? withoutLevel(withoutFactors(text)) : text, {
+  const compare = (): OtherCase | null => namedCase(fails ? withoutLevel(withoutFactors(text)) : text, {
     sizes, layups: [now], layupWords: now.length ? `the layup [${now.join("/")}]` : null, layupAsk: (words) => `change the layup to ${words}`,
     plies: (written) => {
       const stack = parseLayup(written);
@@ -275,10 +278,11 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
         ...(counts ? [new RegExp(String.raw`\b(?:the|these|those|which|all|both|in|of|its)\s+(?:${counts})\s+(?:pl(?:y|ies)|layers?)\b`, "gi"), new RegExp(String.raw`\b${now.length}[\s-]*(?:pl(?:y|ies)|layers?)\b`, "gi")] : [])] },
   });
+  const unread = (): OtherCase | null => { const words = solved && (!fails || ONCE_FAILED.test(text)) ? changeSupposed(typed, `${material ?? ""} ${solved.grips ?? ""}`) : null; return words && { named: ["another case"], held: [], ask: null, unread: words }; };
   // a change said in words the page knows, "with a force of 12 kN", "if 12 kN is put on it", is the load it judges and no other case; on a page
   // that says no loading of its own a pull with a load is left to the answer, which compares it or says it cannot tell
-  const unsure = found !== null && (fails || asksVerdict(text)) && /^(?:another case|[\d.,]+ (?:x|×|times))$/i.test(found.named.join());
-  const read = unsure && !leftUnread(typed, { ...(kinds.length ? { kinds, axis: plate?.axis, sign: plate?.sign } : { kinds: namesLevel(level) ? ["tension"] : [] }), hole: solved?.noHole ? false : solved?.sizes.hole_diameter === undefined ? null : true }).length ? null : found;
+  const apart = compare(), unsure = apart !== null && (fails || asksVerdict(text)) && /^(?:another case|[\d.,]+ (?:x|×|times))$/i.test(apart.named.join());
+  const read = apart === null ? unread() : unsure && !leftUnread(typed, { ...(kinds.length ? { kinds, axis: plate?.axis, sign: plate?.sign } : { kinds: namesLevel(level) ? ["tension"] : [] }), hole: solved?.noHole ? false : solved?.sizes.hole_diameter === undefined ? null : true }).length ? null : apart;
   // "does it hold now?" after a change that was not run asks of the change, whatever else it leaves unsaid
   const vague = !read || read.named.every((name) => name === "another case" || name === "another size" || name === "another layup" || name === "another load");
   const waiting = solved?.notRun?.length ? solved.notRun : undefined;
@@ -312,6 +316,8 @@ export const notRunLine = (words: string[]): string | null => (words.length ? `T
 /** What the chat says of a question asked of another case: what the result is for, and the change to say, where the setup can be changed. */
 export function otherCaseLines(c: OtherCase, readOnly: boolean): { title: string; lines: string[] } {
   if (c.waiting && c.named === c.waiting) return { title: "The change has not been run", lines: [`The result on the page was solved before the setup said ${listed(c.waiting)}, so no number on the page answers that.`, "Run the setup, then ask again."] };
+  if (c.unread) return { title: "Is this about the case solved?", lines: [`${listed(c.unread.slice(0, 3).map((words) => `“${words}”`))} could not be read as part of a question about the case solved, so no number is given: it may describe another one.`,
+    `If you mean the case solved, ask again without those words. For another one, ${readOnly ? "set it up as a new run" : "change the setup and run it"}, then ask again.`, ...(c.waiting ? [notRunLine(c.waiting)!] : [])] };
   const none = noRunLine(c.named, c.plate);
   return { title: c.held.length ? `This result is for ${listed(c.held)}` : "This result is for the setup as it was solved",
     lines: [`Nothing here is solved for ${listed(c.named)}, so no number on the page answers that.`,

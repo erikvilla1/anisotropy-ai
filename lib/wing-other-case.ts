@@ -1,5 +1,6 @@
 /** The case a question of a wing names that is not the wing on the page ("what is the lowest margin if the half span is 3 m?"): the
  * reader every page shares (`lib/named-case.ts`, ADR-0099 amendment 18), given what this wing was worked with (ADR-0128 amendment 5). */
+import { changeSupposed } from "./changed-part";
 import { parseLayup } from "./studio-chat";
 import { solvedForLine } from "./solved-for";
 import { levelInFigures, withoutFactors } from "./asked-level";
@@ -68,7 +69,7 @@ export function wingOtherCase(text: string, wing: WingDescription, numbers = tru
   const id = valueAt(wing, "material.library"), typed = valueAt(wing, "material.name"), core = valueAt(wing, "skin.core");
   const material = WING_MATERIALS.find((m) => m.id === id)?.name ?? (typeof typed === "string" ? typed : null);
   const glass = /7781|glass/i.test(material ?? ""), angles = [...new Set(PARTS.flatMap(([name]) => layupsOf(wing, name).flat()).map(Math.abs))];
-  return namedCase(levelInFigures(compared ? withoutFactors(text) : text), {
+  const found = namedCase(levelInFigures(compared ? withoutFactors(text) : text), {
     sizes: numbers ? sizes : [], layups, layupWords: part && layups.length ? `the layup [${layups[0].join("/")}]s` : null,
     plies: (written) => { const stack = parseLayup(written); return stack && (stack.symmetric ? [...stack.plies, ...[...stack.plies].reverse()] : stack.plies); },
     material: () => null, materialWords: material, loads: null, fails: false,
@@ -76,6 +77,9 @@ export function wingOtherCase(text: string, wing: WingDescription, numbers = tru
       plain: [...PLAIN, ...(compared ? LEVELS : []), ...(angles.length ? [new RegExp(String.raw`(?<![\w.])[-+−±]?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?\s*-?\s*(?:plies|ply|layers?)\b`, "gi")] : []),
         ...(numbers ? [] : [/\d[\d.]*/g])] },
   });
+  // a change of the wing in words nobody listed: "the smallest margin with cracked caps" (amendment 7)
+  const unread = !found && numbers && !compared ? changeSupposed(text, `${material ?? ""} ${WING_CORES.find((c) => c.id === core)?.name ?? ""}`, true) : null;
+  return unread ? { named: ["another case"], held: [], ask: null, unread } : found;
 }
 
 /** What the wing was worked with, in its own values. */
@@ -92,6 +96,9 @@ export const wingSolvedFor = (wing: WingDescription): string | null => solvedFor
 /** What the wing's chat says of a question of another case: which wing the result is for, and where to change it. */
 export function wingOtherCaseLines(other: OtherCase, wing: WingDescription): { heading: string; lines: string[] } {
   const shown = workedWith(wing);
+  if (other.unread) return { heading: "Is this about the wing as it was worked?",
+    lines: [`${listed(other.unread.slice(0, 3).map((words) => `“${words}”`))} could not be read as part of a question about the wing worked, so no number is given: it may describe another one.`, ...(shown.length ? [`The wing worked: ${shown.join(", ")}.`] : []),
+      "If you mean this wing, ask again without those words. For another one, change it on the wing's steps, work the wing again, then ask again."] };
   const named = other.named.filter((name) => name !== "another case"), heading = other.held.length === 1 ? `This result is for ${other.held[0]}` : "";
   return { heading: heading && heading.length <= 60 ? heading : "This result is for the wing as it was worked",
     lines: [named.length ? `Nothing here is worked for ${listed(named)}, so no number on the page answers that.` : "The question names another case, and no number on the page answers that.",

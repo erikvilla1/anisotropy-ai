@@ -421,3 +421,20 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 **Limits.** A constant named in a question ("with E1 of 100 GPa"), a clamped edge or "once drilled" is still answered from the coupon solved, as before; the constants come next. After a reload a change of an own material's constant, of a plate's supports or loads, or of the element size is not listed, as the result does not state them. An imported model does not say whether it has a hole. "With 2 mm elements" is refused after a run that refined its mesh past 2 mm. Beside a hole the element size is read at the coupon's ends alone, so a size near the one solved can pass for it. The chat's own reading of "use a 6 mm hole" still sets no open-hole test; the page now says that the hole was not run.
 
 **Evidence.** `tests/solved-case.test.ts`: 69 questions of each of four results read the same whichever of seven setups is typed, 16 questions of a hole beside results with none, the element sizes of four meshes, and the change listed with and without the rows. `tests/browser/studio.spec.ts`: a hole said, its preview refused, and six questions of it. One question of the banks, "what's the Kt at the hole?" of a coupon with no hole, is now told so without a model.
+
+## Amendment 26, 2026-12-27 (a value asked for a part changed in words is not answered from the one solved; follows the founder's rule that a serious wrong answer that nobody notices blocks the feature; not yet confirmed by the founder)
+
+**Context.** "What is the largest stress with weaker plies?" was answered with the stress of the coupon solved, and so were worse grips, voids, a lower E2 and a failed ply. Amendment 20 looks for words of change, and no list holds them all.
+
+**Options.** (1) More words of change alone. Left out: each new one is found by a wrong answer. (2) Take every word the page does not know as a change. Tried, and left out: it refused 64 of 212 plain questions ("with my inputs", "using FEA"). (3) Chosen: read what a question puts after "with", "using", "when", "after" or "for", and refuse it where a word that is of neither the answer nor the case solved stands beside a thing of the part, or names a condition or a defect.
+
+**Decision.**
+- `changeSupposed` (`lib/changed-part.ts`) knows the words of an answer ("with its sign", "with the ply it is in") and of the case solved ("with the current mesh", "with the load I gave"). Another word beside plies, resin, grips, the load or another thing of the part gets no number ("with weaker plies", "with the tabs debonded"), and so does a condition or a defect ("with voids", "after ageing").
+- Known words put together into another case are named: "only one ply", "lower E2", "with the top ply failed".
+- A word that is only unknown stops no answer. The number is given, and the case solved stands under it (amendment 19).
+- The answer says which words it could not take: "“with weaker plies” could not be read as part of a question about the case solved, so no number is given: it may describe another one."
+- It is asked last, after every value is compared, of values, whys and workings on the coupon and plate pages. A question of failure keeps its own reader.
+
+**Limits.** The class stays open: a change in a word of no list, beside no thing of the part, is answered with the case solved named under it ("in a real aircraft skin"). "The weaker plies" is read as plies of this laminate. "If I ignore the edges" is refused, as before.
+
+**Evidence.** `tests/changed-part.test.ts`: 174 changes on three results, with three setups typed, and 172 questions of the case solved. Of 16,506 readings of the banks' questions, 9 change, of two questions about another part.
