@@ -633,7 +633,7 @@ _ALL_ALIKE = re.compile(rf"\b(?:alike|likewise)\b|\bsame\s+(?:materials?|metals?
 _CENTRE = re.compile(r"\bcent(?:re|er)\b(?!\s*(?:-|to\b|line|distance|spacing|plate|sheet|member|bar|one))|\b(?:the\s+)?(?:one\s+)?in\s+the\s+cent(?:re|er)\b", re.I)
 _CUTS = re.compile(r"[,;:()]|[.?!](?=\s|$)|\b(?:and|but|while|whereas|then|with)\b", re.I)
 _STOPS = re.compile(r"[,;:()]|[.?!](?=\s|$)|\b(?:and|but|while|whereas|then)\b", re.I)
-_LENGTH_OR_LOAD = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?:\s*/\s*\d+)?(?:\s*(?:,|or|and|to|x)\s*\d[\d.]*)*\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|mils?|k?N|MN|lbf?s?|kips?|\"|″)(?:\s*(?:/|per)\s*(?:mm|cm|m|in(?:ch)?|ft))?(?![\w/]|\s*(?:[/^*×·]|\d|per\s+(?!(?:bolts?|fasteners?|rivets?|screws?|rows?|columns?|holes?|plates?|sides?)\b)))|\bM\s?\d{1,2}\b", re.I)
+_LENGTH_OR_LOAD = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?:\s*/\s*\d+)?(?:\s*(?:,|or|and|to|x)\s*\d[\d.]*)*\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|mils?|k?N|MN|lbf?s?|kips?|\"|″)(?:\s*(?:/|per)\s*(?:mm|cm|m|in(?:ch)?|ft))?(?![\w/]|\s*(?:[/^*×·]|\d|per\s+(?!(?:bolts?|fasteners?|rivets?|screws?|rows?|columns?|holes?|plates?|sides?)\b)))|\bM\s?\d{1,2}(?=\s+(?:steel\s+)?(?:bolts?|fasteners?|screws?))|(?<=bolts\sare\s)M\s?\d{1,2}\b|(?<=bolts\sof\s)M\s?\d{1,2}\b|(?<=bolt\sis\s)M\s?\d{1,2}\b", re.I)
 _A_SIGN = re.compile(r"[^\w\s.,;:?!()'’\"“”″-]")  # "%", "^", "/", "+", "=", "~": what is left of a sum, a share or a unit that was not read
 _SAFETY = re.compile(r"\b(?:safety\s+factor|factor\s+of\s+safety)(?:\s+(?:of|is|=|at)\s*)?\s*\d+(?:\.\d+)?\b", re.I)
 _VALUE = re.compile(r"\b(?:an?\s+|the\s+)?(?:(?:tension|tensile|bearing|shear)\s+)?(?:strength|modulus|stiffness)\s+(?:of|is|=)?\s*\d[\d,.]*\s*(?:[kMG]?Pa|[kM]?si)\b|\b\d[\d,.]*\s*(?:[kMG]?Pa|[kM]?si)(?:\s+in\s+(?:tension|bearing|shear))?\b", re.I)
@@ -692,16 +692,17 @@ def _which(words: str, target: str | None = None) -> str | None:
     return next((of[0] for pattern, of in material_words._PARTS[:3] if pattern.search(words)), None)
 
 
-_A_FEW = r"(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|twelve)"
-_A_COUNT = re.compile(rf"(?<![\w.,/]){_A_FEW}(?:\s*(?:x|by|or)\s*{_A_FEW})?\s+(?:bolts?|fasteners?|rivets?|screws?|pins?|rows?|columns?|holes?|(?:outer\s+|middle\s+|inner\s+|cover\s+)?(?:plates?|sheets?|straps?))\b(?:\s+of\s+{_A_FEW}(?=\s*(?:[.,;?!)]|$)))?"
+_A_FEW = r"(?:[1-9]|1[0-2]|two|three|four|five|six|seven|eight|nine|ten|twelve)"
+_A_COUNT = re.compile(rf"(?<![\w.,/]){_A_FEW}(?:\s*(?:x|by|or)\s*{_A_FEW})?\s+(?:(?:rows?|columns?)\b(?:\s+of\s+{_A_FEW}(?=\s*(?:[.,;?!)]|$)))?|(?:bolts?|fasteners?|rivets?|screws?|pins?|holes?)\b)"
+                      rf"|(?<![\w.,/])(?:2|3|two|three)\s+(?:outer\s+|middle\s+|inner\s+|cover\s+)?(?:plates?|sheets?|straps?)\b"
                       rf"|\b(?:rows?|columns?)\s*[:=]\s*{_A_FEW}(?![\w/]|[.,]\d)", re.I)  # a bare number that counts something; any other may be a strength without its unit
 
 
 def _measured(match: re.Match[str]) -> str:
-    """What is left of a length or a load once it is read: nothing, or a sign where a number in it may be another thing's, as "43, 1.5 mm thick" and
-    "43 in tension" may be a strength without its unit. A list of sizes stands right after its plate."""
-    said, before, after = match.group(), match.string[:match.start()], match.string[match.end():]
-    several = re.search(r",(?!\d{3}(?!\d))|\band\b", said, re.I) and not re.search(rf"{_A_PART}\s*$", before, re.I)
+    """What is left of a length or a load once it is read: nothing, or a sign where a number in it may be another thing's, as "43, 1.5 mm thick",
+    "43 or 200 mm wide" and "43 in tension" may be a strength without its unit."""
+    said, after = match.group(), match.string[match.end():]
+    several = re.search(r",(?!\d{3}(?!\d))|\b(?:and|or|to)\b|\d\s*x\s*\d", said, re.I)
     inches = re.search(r"\d\s*in$", said, re.I) and re.match(rf"\s+(?!(?:{_DIMENSION}|diameter|apart|bolts?|holes?|pitch|spacing|and|or)\b)[a-z]", after, re.I)
     return " = " if several or inches else " "  # a sign, which `_only_beside` never takes
 
@@ -713,6 +714,8 @@ _BOLTS_STAY = re.compile(r"\W*(?:(?:and|please)\s+)*(?:(?:keep|leave|use|with)\s
 def _only_beside(words: str, held: str | None = None) -> bool:
     """Whether words are only those of `_BESIDE`, of a count, a length, a load or a safety factor, of the parts, and of the name `held`. A share, a stress
     or a number of nothing ("80 %", "300 MPa", "43500 lbf/in^2", "0.8 of it") is none of them, and no more is a sign beside a number that is not punctuation."""
+    if "\n" in words.strip():  # a line is a sentence of its own, with or without its full stop
+        return all(_only_beside(line, held) for line in words.splitlines())
     sized = _LENGTH_OR_LOAD.sub(_measured, _SAFETY.sub(" ", words))
     left = re.sub(_A_PART, " ", _A_COUNT.sub(" ", sized), flags=re.I)
     return all(token.lower().replace("’", "'") in _BESIDE or held and material_words.is_named(token, held) for token in material_words._TOKEN.findall(left)) and not _A_SIGN.search(left)

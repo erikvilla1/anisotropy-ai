@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from anisotropy_api import material_words
+from anisotropy_api import bolted_planner, material_words
 from anisotropy_api.bolted_planner import _of_another_material, check_bolted_plan, worked
 from anisotropy_engine.bolted import bolted_report, compare_bolted, describe_bolted, Bolted
 
@@ -608,3 +608,23 @@ def test_a_plate_that_is_the_source_of_the_other_is_asked_about_in_a_design_and_
 @pytest.mark.parametrize("more", ["The middle plate cracked.", "Both plates are 200 mm wide.", "The middle plate is 4 mm thick and it stays."])
 def test_a_plain_word_of_the_other_plate_after_a_size_asks_nothing(more):
     assert not planned(f"Make the outer plates 2 mm thick. {more}", [said("members.outer.thickness", 2, "mm")], table=STEEL_OUT).asking
+
+
+def test_a_bare_number_between_any_two_listed_words_is_never_let_by():
+    """Every pair of the words that may stand beside a likeness, with a number between them: it is a size, an inch at the end (which is named as not used), or it asks."""
+    listed = ["", *sorted(bolted_planner._BESIDE)]
+    for number in ("43", "43.5", "43 and 60", "43 or 60"):
+        assert {f"{a} {number} {b}".strip() for a in listed for b in listed if b != "in" and bolted_planner._only_beside(f"{a} {number} {b}")} == set()
+
+
+@pytest.mark.parametrize("more", [".\nTension 43\nBolts 8 mm", ".\nTension: 43\nPlates 200 mm wide", ". Tension 43 outer plates, 65 middle plate.", ". Two outer plates of 43.", ". Outer plates 43, 200 mm wide.", ". Tension 43 or 200 mm wide.", ". Tension M43."])
+def test_a_bare_strength_before_words_of_something_else_is_asked_about(more):
+    name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
+    assert designed(f"{name}{more}", (name, [THIN]), table=STRONG_MIDDLE).asking
+    assert planned(f"Make the outer plates 1.5 mm thick, of the same alloy as the middle plate{more}", [THIN], table=STRONG_MIDDLE).asking
+
+
+def test_a_number_that_may_be_a_strength_or_inches_is_named_where_it_is_taken_for_inches():
+    name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
+    out = designed(f"{name}. They hold 43 in: tension.", (name, [THIN]), table=STRONG_MIDDLE)
+    assert out.asking or any("43 in" in part["quote"] for part in out.unread)
