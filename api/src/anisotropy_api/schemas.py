@@ -1128,26 +1128,27 @@ class LoadProposal(Contract):
     distribution: Literal["sine"] | None = None
 
 
-class FactorOver(Contract):
-    """A factor of safety given to a scarf that has one already (ADR-0243 amendment 6)."""
+class FactorStated(Contract):
+    """A factor of safety a message about a scarf states, for the page's record of all of them (ADR-0243 amendment 6)."""
 
-    held: float
-    said: float
-    both: bool
+    value: float | None  # none where the words give no number, or leave open what it comes to
+    at: list[str]  # the values of the scarf it is in, by path; none where it is not counted
+    compared: bool  # in a comparison alone, in its own row
+    already: bool  # the message says its load, or its strengths, have it in them already
 
 
 class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_again"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated"]
     needs: dict[str, list[float]] | None = None  # what the scarf's values have to be for the number to be used (ADR-0243 amendment 6)
-    over: FactorOver | None = None  # with `factor_again` alone: the factor of safety the scarf had, the one this message gives, and whether both count
+    factor: FactorStated | None = None  # with `factor_stated` alone: what it comes to and where it is counted
 
     @model_serializer(mode="wrap")
     def _only_what_is_told(self, handler: Any) -> dict[str, Any]:
-        """No `needs` and no `over` where none is told, so every other plan's words stay as they were."""
-        return {key: value for key, value in handler(self).items() if value is not None or key not in ("needs", "over")}
+        """No `needs` and no `factor` where none is told, so every other plan's words stay as they were."""
+        return {key: value for key, value in handler(self).items() if value is not None or key not in ("needs", "factor")}
 
 
 class ProposalResponse(Contract):

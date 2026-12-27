@@ -6,21 +6,21 @@ the load or as so many times the load.
 - `factor_stated`: the factor a step states, where the sentence calls that number one.
 - `factor_unmet`: a factor the sentence asks for that the plan does not count, takes off, or counts though the load is said to have it already.
 - `only_a_factor`: a part of a message that says no more than a factor, and so asks for no step.
-- `factor_unsaid`: what is left of it once the plan stands, listed under the answer in the engineer's own words.
-- `factor_again`: a factor given to a scarf that has one already, and whether it took its place or is on top of it.
+- `factors_said`: every factor a message states and the value its plan put it in, for the record the page keeps over the whole conversation.
+- `numbers_unsaid`: every other number the plan does not use, listed under the answer in the engineer's own words.
 
 It adds no value to a plan and changes none."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from .bolted_words import _ASKED, _FACTOR_WORDS, _MARGIN, _MARGIN_AFTER, _MENTION, _NAMED, _PARTS, _POSITIVE, _SPARE, NO_FACTOR, NOT_USED, Written, _alike, _as_factors, _numbers_said, _taken_off, factor_written, \
+from .bolted_words import _FACTOR_WORDS, _MARGIN, _MARGIN_AFTER, _MENTION, _NAMED, _NOT, _OFF, _PARTS, _POSITIVE, _SPARE, NO_FACTOR, NOT_USED, Written, _alike, _as_factors, _numbers_said, _taken_off, factor_written, \
     named_factors, said_left
 
-FACTOR_AGAIN = "factor_again"  # the server's own reason: a factor of safety given to a scarf that has one already
+FACTOR_STATED = "factor_stated"  # the server's own reason: a factor of safety the message states, for the page's record of all of them
 
 # a slope as engineers write it: "20 to 1", "20:1", "20-to-1", "20 in 1", "1:20", "1 in 20", "1/20", "20h:1v", "twenty to one", "20 times the depth"
 SLOPE_TO = r"\s*(?:h(?:oriz(?:ontal)?)?\.?)?\s*(?:[-\s]*to[-\s]*|:|/|[-\s]+in[-\s]+)\s*"
@@ -57,7 +57,11 @@ _NOT_IN = re.compile(r"(?:\b(?:not|never|without)|n['’]t)\s+(?:\w+\s+){0,2}?(?
 _AGAIN = re.compile(r"\b(?:again|twice|second\s+time|once\s+more)\b", re.I)
 
 
-_MARGIN_ASKED = re.compile(r"\b(?:give|find|get|show|tell|report|calculate|compute|determine|work\s+out)\b.*\b(?:margin|reserve)", re.I)
+# "what is the margin", "find the load and the factor of safety": what a question asks for follows its word with no more than these between. After any other, "with", "plus the usual", it is stated.
+_ASKS = re.compile(r"\b(?:what|which|how|give|find|get|show|tell|report|check|calculate|compute|determine|work\s+out)\b", re.I)
+_BETWEEN = frozenset("""is are was be s the its it that this me us we do does did can will would of for much many big large high low and or load loads force length slope strength stress largest highest maximum max
+    lowest least smallest minimum allowable failure breaking resulting actual overall real current remaining available margin margins reserve reserves safety factor factors""".split())
+_IN_STRENGTHS = re.compile(r"\b(?:in|into|to|on|off)\s+(?:\w+\s+){0,3}?(?:strengths?|allowables?)\b(?!\s+(?:loads?|forces?))|\b(?:strengths?|allowables?)\s+(?:already\s+)?(?:has|have|had|includes?|contains?)\b", re.I)
 
 
 def _scarf_blind(sentence: str) -> str:
@@ -148,12 +152,11 @@ def factor_stated(written: str, unit: str | None, sentence: str, held: float | N
 
 
 # A second mention of the factor that is counted, "keep that factor of safety on the load", says no more than these words. Any other ("usual", "strengths", "fitting") may make it another one.
-_SAME_AGAIN = frozenset("""a an the our your my this that it its of with to for and or at by on so then now still if is are be have must should shall can could would will may does do we i you us me
+_SAME_AGAIN = frozenset("""the our your my this that it its of with to for and or at by on so then now still if is are be have must should shall can could would will may does do we i you us me
     please use using want need needs apply take keep hold holds carry carries give find show check load loads force repair scarf joint applied safely safe safety margin margins reserve reserves n kn mm m in inch ft lb lbf kip kips per one""".split())
 # "a safety factor of 1.25 on the strengths", "off the laminate's strength", "the strengths are divided by a safety factor of 1.25"; "1.5 on strength" and "for the strength of the repair" are said of the whole.
 _ON_A_STRENGTH = re.compile(rf"^\s*(?:on|for|to|off|over|in)\s+(?!strength\b)(?:(?!loads?\b|forces?\b|joints?\b|repairs?\b|scarfs?\b|its\b|overall\b|strength\s+of\s+the\s+(?:joint|repair|scarf)\b)[\w'’]+\s+){{0,4}}?"
                             rf"(?!strength\s+of\s+the\s+(?:joint|repair|scarf)\b){_NO_LOAD.pattern}", re.I)
-_STRENGTH_BY = re.compile(rf"{_NO_LOAD.pattern}[^,;]*\bby\s+(?:an?\s+|the\s+|our\s+)?(?:\w+\s+)?(?:{_NAMED.pattern})\s*(?:of\s+)?$")
 
 
 def _same_again(part: str) -> bool:
@@ -183,86 +186,116 @@ def factor_unmet(sentence: str, counted: Sequence[float], held: float | None, lo
     return None
 
 
-def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]], unused: Callable[[Iterable[int]], list[tuple[Written, str]]] | None = None,
-                  needs: Callable[[list[tuple[Written, str]]], list[dict[str, list[float]] | None]] | None = None, worked: Collection[int] = ()) -> list[dict[str, Any]]:
-    """The factors of safety the sentence speaks of that the plan does not count, in its own words with the server's reason: one it gives a number for, one the load
-    is said to have already, and one with no number ("with the usual safety factor"). One that is asked for ("what is the margin?") is no such. Beside them stands
-    every other number no value of the plan uses (`unused`, `scarf_unused.py`), given where the numbers read here stand, with what
-    the scarf's values have to be for it to be used (`needs`), where that can be told.
+def _asked_for(before: str) -> bool:
+    """Whether the words before a factor with no number ask for it, "what is the load and the factor of safety", and put none on: "with the usual one" does."""
+    asked = list(_ASKS.finditer(before))
+    return bool(asked) and all(word in _BETWEEN for word in re.findall(r"[a-z]+", before[asked[-1].end():].lower()))
 
-    What words put a factor on is not decided here: "Use a safety factor of 1.25. It is for the strengths." reads as one on the load, and a factor stated later would
-    seem to replace it. So a factor left out is a number not used like any other, and stays said until its values have it in them, or the factor counted is that very
-    number, or the engineer leaves it out. Beside a factor that is counted, or another one named, no factor on the load settles it. One the load is said to have
-    already is alone listed as a factor (`NO_FACTOR`). `worked`: where the numbers stand that are in a strength or a size already."""
-    left = [one for one in _unmet(sentence, counted, loads) if one[0].start not in worked]
-    called = [w for w, _ in _called(sentence)]
-    factored = any(n > 1 for n in counted)
-    # one put on a strength is not in the values where the plan counts that number on the load: the next factor on the load would take its place
-    left += [(w, False) for w, named in _called(sentence) if named and w.start not in worked and (_ON_A_STRENGTH.match(sentence[w.stop:]) or _STRENGTH_BY.search(_part(sentence, w)[:w.start - _start(sentence, w)]))
-             and not any(w.start == one.start for one, _ in left)]
-    # the number that is counted, called a factor a second time by more than "keep that factor of safety": one on the load is counted once
-    again = [w for w in called if any(_alike(f, n) for f in _as_factors(w, sentence) for n in counted if n > 1) and w.start not in worked and not any(w.start == one.start for one, _ in left)]
-    left += [(w, False) for k, w in enumerate(again) if any(_alike(w.bare, other.bare) for other in again[:k]) and not _same_again(_part(sentence, w))]
-    # "with 50 % in hand" may be half more than the load or half of the strength: it is no factor here, and it is said
-    called += (spare := [w for w in _numbers_said(sentence) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in called)])
-    left += [(w, False) for w in spare]
+
+def _with_no_number(sentence: str, called: list[tuple[Written, bool]], factored: bool) -> list[Written]:
+    """The factors a sentence speaks of that no number belongs to, "and the usual safety factor on the strengths", each where its words stand. Not one that is asked for,
+    taken off, or no more than the one that is counted, "that factor of safety"."""
+    out: list[Written] = []
     for part in _PARTS.finditer(sentence):
-        # "a factor of 2 on the load and the usual safety factor on the strengths": the second has no number, and is none of the first
-        left += [(Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), False) for m in _NAMED.finditer(part[0])
-                 if _ON_A_STRENGTH.match(part[0][m.end():]) and any(part.start() <= w.start < part.end() for w in called) and not re.search(r"\d\s*$", part[0][:m.start()])]
-        m = _MENTION.search(part[0])
-        if not m or any(part.start() <= w.start < part.end() for w in called) or _ASKED.search(part[0]) or _MARGIN_ASKED.search(part[0]) or _taken_off(part[0]):
-            continue
-        if unused and re.match(r"factors?$|knock", m[0], re.I) and any(part.start() <= w.start < part.end() and w.quantity in ("", "share") for w in _numbers_said(sentence)):
-            continue  # "a knock-down factor of 0.8": the number is found used or named by itself
-        if re.match(r"margin|reserve", m[0], re.I) and (_POSITIVE.search(part[0]) or factored) or factored and re.search(rf"\bsafety\b|{_NAMED.pattern}", part[0]) and _same_again(part[0]):
-            continue
-        left.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), False))
-    stay = [w for w, already in left if already is not True] if unused else []
-    has_it = {w.start for w, already in left if already is True}
-    others = unused({w.start for w in called} - {w.start for w in stay}) if unused else []
-    others = sorted([*((w, NOT_USED if reason == NO_FACTOR else reason) for w, reason in others if w.start not in has_it),
-                     *((w, NOT_USED) for w in stay if not any(w.start == other.start for other, _ in others))], key=lambda one: one[0].start)
-    left = [(w, already) for w, already in left if already is True or not unused]
-    out: list[dict[str, Any]] = [*said_left(sentence, sorted([*((w, NO_FACTOR) for w, _ in left), *others], key=lambda one: one[0].start), [])]
-    if needs and others:
-        alone = not factored and len({w.bare for w in called if w.start not in has_it}) <= 1
-
-        def settled_by(w: Written, need: dict[str, list[float]] | None) -> dict[str, list[float]] | None:
-            if need is None and any(w is one for one in stay) and w.value and len(own := _as_factors(w, sentence)) == 1 and not _ON_A_STRENGTH.match(sentence[w.stop:]):
-                need = {"safety.factor": [own[0]]}
-            return need if alone or not need or "safety.factor" not in need else None
-
-        told = [(said_left(sentence, [one], [])[0], settled_by(one[0], need)) for one, need in zip(others, needs(others), strict=True)]
-        for part in out:  # the words shown may hold two numbers: what each needs, or nothing where one's cannot be told
-            own = [need for said, need in told if said == part]
-            if own and all(need is not None for need in own):
-                part["needs"] = {path: do for need in own for path, do in need.items()}
+        text, spans = part[0], []
+        for m in _MENTION.finditer(text):
+            if spans and not text[spans[-1][1]:m.start()].strip():
+                spans[-1] = (spans[-1][0], m.end())  # "safety margin", "knock-down factor"
+            else:
+                spans.append((m.start(), m.end()))
+        own = set()  # each number called a factor by its name has the words nearest it
+        for w in (w for w, named in called if named and part.start() <= w.start < part.end()):
+            start, stop = w.start - part.start(), w.stop - part.start()
+            if spans:
+                own.add(min(spans, key=lambda one: max(one[0] - stop, start - one[1])))
+        off = [m.span() for m in _OFF.finditer(text) if not _NOT.search(text[:m.start()])]
+        for a, b in spans:
+            words, before, after = text[a:b], text[:a], text[b:]
+            margin = bool(re.match(r"margin|reserve|safety\s+(?:margin|reserve)", words, re.I))
+            if (a, b) in own or any(start <= a < stop for start, stop in off) or _asked_for(before) or margin and _POSITIVE.search(text):
+                continue
+            if not _NAMED.search(words) and re.match(r"factors?\b|knock", words, re.I) and (re.match(r"\s*(?:(?:of|is|=|:|by|to)\s*)*[\d.]", after) or re.search(r"\d\s*%?\s*(?:for\s+the\s+|the\s+)?$", before)):
+                continue  # "a knock-down factor of 0.8": the number is found used or named by itself
+            the_one = factored and not margin and not _AGAIN.search(text) and re.search(r"\b(?:the|that|this|its|our|my)\s+$", before, re.I)
+            if the_one and (_ASKS.search(before) or _same_again(before)) and _same_again(after):
+                continue
+            out.append(Written(part.start() + a, part.start() + b, "", 0.0, 0.0))
     return out
 
 
-def factor_again(sentence: str, held: float | None, stated: float | None, compared: Sequence[float], loads: Iterable[dict[str, Any]], elsewhere: Collection[int] = ()) -> dict[str, Any] | None:
-    """What a message's factor of safety did to the one the scarf has (`held`): the server's note for the page, or None where the message gives none. One rule for every wording:
-    a scarf holds one factor, so the one given (`stated`, by the plan, or an equal one the plan leaves out) is counted alone, and only one the load has in it already is on top of it.
-    Whether the engineer means both is not read from the words here: the page says which it was and asks. `compared`: the factors a comparison works, each in its own row;
-    `elsewhere`: where the numbers stand that are worked into a strength or a size, or named as left out already."""
-    if not held or held <= 1:
-        return None
-    called = [(w, named) for w, named in _called(sentence) if w.start not in elsewhere]
-    worked = [w.bare for w in _numbers_said(" ".join(str(entry.get("worked") or "").split("=")[0] for entry in loads))]
-    for w, named in called:
-        inside = any(_alike(f, held) for f in _as_factors(w, sentence)) and _has_it_already(sentence, w) is True  # one the load has that is not the held one is named as not counted
-        if stated is None and (inside or not named and any(_alike(w.bare, n) for n in worked)):  # "1.5 times the load", worked into the load the plan states
-            return {**said_left(sentence, [(w, FACTOR_AGAIN)], [])[0], "over": {"held": held, "said": max(_as_factors(w, sentence)), "both": True}}
-    said = stated if stated is not None else held
-    if said <= 1 or stated is None and any(_alike(said, n) for n in compared):
-        return None
-    places = [w for w, _ in called if any(_alike(f, said) for f in _as_factors(w, sentence))]
-    if not places and stated is not None:
-        places = [w for w in _numbers_said(sentence) if any(_alike(f, said) for f in _as_factors(w, sentence))]  # "and with 2?"
-    if not places:
-        return None
-    return {**said_left(sentence, [(places[0], FACTOR_AGAIN)], [])[0], "over": {"held": held, "said": said, "both": False}}
+def factors_said(sentence: str, stated: float | None = None, compared: Sequence[float] = (), loads: Iterable[dict[str, Any]] = (), worked: Mapping[int, list[str]] | None = None,
+                 table: Mapping[str, Any] | None = None, strengths: Sequence[str] = ()) -> tuple[list[dict[str, Any]], set[int]]:
+    """Every factor of safety a message states, one entry for each place it is written in, never two as one, for the record the page keeps over the conversation
+    (ADR-0243 amendment 6); and where the numbers of them stand. `at`: the values by path the plan put it in, none where it is in none. `value`: what it
+    comes to, none where the words leave that open or give no number. What is in a value is what the plan did and what the person said of their own load:
+    `stated`, the factor the plan states, has one place; `compared`, those a comparison works, one each; `worked` (`worked_at`), the strengths and
+    sizes; `loads`, those the plan states with what each was worked from; `table`, the scarf after the plan, with its `strengths`. Given the sentence alone, as for a message that is
+    not worked, none is in anything."""
+    worked, table = worked or {}, table or {}
+    seen, called = _scarf_blind(sentence), _called(sentence)
+    places = [w for w, _ in called]
+    places += [w for w in _numbers_said(sentence) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in places)]  # "with 50 % in hand"
+    may_be = {w.start: _as_factors(w, sentence) for w in places}
+    places = [w for w in places if not may_be[w.start] or any(f > 1 for f in may_be[w.start])]  # 1 takes the factor off, and what is below it is a number like any other
+    named = {w.start for w, by_name in called if by_name}
+    at: dict[int, list[str]] = {w.start: list(worked[w.start]) for w in places if worked.get(w.start)}
+    value: dict[int, float] = {}
+    already: set[int] = set()
+    for part in _PARTS.finditer(sentence):
+        here = [w for w in places if part.start() <= w.start < part.end() and w.start not in at]
+        said = _IN_THE_LOAD.search(part[0])
+        if said and (true := [w for w in here if _has_it_already(sentence, w) is True]):
+            start, stop = part.start() + said.start(), part.start() + said.end()
+            one = min(true, key=lambda w: max(w.start - stop, start - w.stop))  # the one those words stand beside, and no other of the same part
+            of_strengths = _IN_STRENGTHS.search(part[0])
+            at[one.start] = list(strengths) if of_strengths else [f"applied.{key}" for key in ("load", "stress") if (table.get("applied") or {}).get(key) is not None]
+            already.add(one.start)
+
+    def take(number: float, among: list[Written]) -> Written | None:
+        return next((w for w in among if w.start not in at and w.start not in beside and any(_alike(f, number) for f in _as_factors(w, sentence))), None)
+
+    beside: set[int] = set()  # in a comparison, each in its own row
+    for number, where in [*([(stated, "safety.factor")] if stated and stated > 1 else []), *((n, "") for n in compared if n > 1)]:
+        w = take(number, places)
+        if w is None and (w := take(number, [n for n in _numbers_said(seen) if not any(n.start == p.start for p in places)])):  # "and with 2?"
+            places.append(w)
+            may_be[w.start] = _as_factors(w, sentence)
+        if w is None:
+            continue
+        value[w.start] = number
+        if where:
+            at[w.start] = [where]
+        else:
+            beside.add(w.start)
+    for entry in loads:  # "1.5 times the load", worked into the load the plan states: each number of a working is one place's
+        left = str(entry.get("worked") or "").split("=")[0]
+        for m in re.finditer(r"(?<![\d.])\d+(?:\.\d+)?", left):
+            if re.search(r"[/÷]\s*$", left[:m.start()]):
+                continue
+            w = next((w for w in places if w.start not in named and w.start not in at and w.start not in beside and any(_alike(n, float(m[0])) for n in (w.bare, *may_be[w.start]) if n > 1)), None)
+            if w:
+                at[w.start] = [entry["path"]]
+    without = [(w, None) for w in _with_no_number(sentence, called, any(n > 1 for n in (stated or 0, *compared, *((table.get("safety") or {}).get("factor") or 0,))))]
+    out = []
+    for w, by in sorted([*((w, may_be[w.start]) for w in places), *without], key=lambda one: one[0].start):
+        above = sorted({f for f in by or () if f > 1})
+        factor = {"value": value.get(w.start, above[0] if len(above) == 1 else None), "at": at.get(w.start, []) if by is not None else [], "compared": w.start in beside, "already": w.start in already}
+        out.append({"quote": said_left(sentence, [(w, NOT_USED)], [])[0]["quote"], "reason": FACTOR_STATED, "factor": factor})
+    return out, {w.start for w in places}
 
 
-__all__ = ["FACTOR_AGAIN", "SLOPE_ONE", "SLOPE_TO", "factor_again", "factor_stated", "factor_unmet", "factor_unsaid", "only_a_factor"]
+def numbers_unsaid(sentence: str, factors: Collection[int], unused: Callable[[Collection[int]], list[tuple[Written, str]]],
+                   needs: Callable[[list[tuple[Written, str]]], list[dict[str, list[float]] | None]]) -> list[dict[str, Any]]:
+    """Every number of a message that no value of its plan uses and that is no factor of the record (`factors`, where those stand), in the engineer's own words with what the
+    scarf's values have to be for it to be used, where that can be told."""
+    left = [(w, NOT_USED if reason == NO_FACTOR else reason) for w, reason in unused(factors)]
+    out: list[dict[str, Any]] = [*said_left(sentence, left, [])]
+    told = [(said_left(sentence, [one], [])[0], need) for one, need in zip(left, needs(left), strict=True)] if left else []
+    for part in out:  # the words shown may hold two numbers: what each needs, or nothing where one's cannot be told
+        own = [need for said, need in told if said == part]
+        if own and all(need is not None for need in own):
+            part["needs"] = {path: do for need in own for path, do in need.items()}
+    return out
+
+
+__all__ = ["FACTOR_STATED", "SLOPE_ONE", "SLOPE_TO", "factor_stated", "factor_unmet", "factors_said", "numbers_unsaid", "only_a_factor"]

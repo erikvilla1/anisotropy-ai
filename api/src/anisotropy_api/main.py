@@ -102,7 +102,7 @@ from .schemas import (
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     DRAWN_PART_LIMIT_BYTES, PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
-    BoltedApproveOutput, BoltedApproveRequest, BoltedPlanRequest, ScarfApproveOutput, ScarfApproveRequest, ScarfPlanRequest, JointApproveOutput, JointApproveRequest, JointPlanRequest,
+    BoltedApproveOutput, BoltedApproveRequest, BoltedPlanRequest, ScarfApproveOutput, ScarfApproveRequest, ScarfPlanRequest, UnreadPart, JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
@@ -6102,9 +6102,13 @@ def plan_a_scarf(problem: ScarfPlanRequest, actor: Actor, request: Request, resp
             scarf_planner.scarf_view(problem.ask, table)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise HTTPException(status_code=422, detail=UNREADABLE_SCARF) from exc
-        return _plan_and_keep(request, actor, engine, problem.ask, kind="scarf", project_id=None, base=scarf_planner.scarf_digest(table),
+        said = _plan_and_keep(request, actor, engine, problem.ask, kind="scarf", project_id=None, base=scarf_planner.scarf_digest(table),
                               make=lambda assistant: scarf_planner.make_scarf_plan(assistant, problem.ask, table, calls), calls=calls,
                               specialist=scarf_planner.SPECIALIST)
+        if said.state == "proposed":
+            return said
+        # not worked, asked back or past the day's limit: a factor of safety it states is on the page's record all the same, as one that is not counted
+        return said.model_copy(update={"unread": [*said.unread, *(UnreadPart.model_validate(part) for part in scarf_planner.factors_of(problem.ask))]})
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=SCARF_PLANS)
 

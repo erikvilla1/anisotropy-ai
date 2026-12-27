@@ -50,6 +50,10 @@ _PUT = re.compile(r"\bby\b|\btimes\b|\bfactor(?:s|ed)?\b|\bof\s+(?:the|its|that)
 _COUNTS = re.compile(r"^[\s-]*(?:[\d.]+\s*in\s+|(?!(?:for|on|of|to|in|at|and|or|by|times|x)\b)[\w.]+\s+){0,3}(?:plates?|sides?|halves|laminates?|skins?|panels?|slopes?|repairs?|parts?|lengths?|joints?|scarfs?|cases?|ways?|steps?|materials?|values?|sided|answers?|questions?|options?|films?|adhesives?|patch(?:es)?)\b", re.I)
 
 
+# What a number can be put on so that the value shows it. A slope, a size or a load that comes to the old one divided by it is another value the engineer chose.
+_PUT_ON = frozenset({"strength", "modulus", "strain", "nu", "expansion"})
+
+
 def _near(a: float, b: float) -> bool:
     return abs(a - b) <= 1e-4 * max(abs(a), abs(b))
 
@@ -171,12 +175,20 @@ def _whole(read: _Read, place: Written, paths: set[str]) -> bool:
     return all(entry["path"] in paths for entry in read.values if entry["is"] and _kind(entry["path"]) in kinds and read.of_side(entry["path"], sides))
 
 
-def worked_in(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any]) -> set[int]:
-    """Where the numbers stand that are worked into every value they are put on, whatever the message calls them."""
+def worked_at(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any]) -> dict[int, list[str]]:
+    """Where each number stands that is worked into every value it is put on, whatever the message calls it, with those values by path: one stated for both
+    sides is the laminate's and the patch's."""
     read = _Read(sentence, values, held)
     bare = [p for p in read.places if p.quantity in ("", "share")]
     into = _worked_into(read, bare, {p.start: _scales(p, *read.words(p)[:2]) for p in bare})
-    return {p.start for p in bare if read.subject(p)[1] - {"load"} and _whole(read, p, into[p.start])}
+    return {p.start: sorted({own for path in into[p.start] for own in ([path.replace("both.", side) for side in ("laminate.", "patch.")] if path.startswith("both.") else [path])})
+            for p in bare if read.subject(p)[1] - {"load"} and _whole(read, p, into[p.start])}
+
+
+def strengths_of(table: dict[str, Any]) -> list[str]:
+    """Every strength the scarf states, by path."""
+    return [f"{side}.{key}" for side, row in table.items() if isinstance(row, dict) for key, value in row.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and scarf_path(f"{side}.{key}") and _kind(f"{side}.{key}") == "strength"]
 
 
 def _named_factor(read: _Read, place: Written) -> bool:
@@ -275,7 +287,7 @@ def _keys(read: _Read, place: Written, table: dict[str, Any]) -> list[str]:
 
 def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str, Any], table: dict[str, Any], left: list[tuple[Written, str]]) -> list[dict[str, list[float]] | None]:
     """For each number left out (`numbers_unused`), what the values of the scarf, by path and in its own units, have to be for it to be used, each a list of
-    what would do; none where that cannot be told. `table`: the scarf after the plan. An empty one is met already: a number the scarf has."""
+    what would do; none where that cannot be told, as of a number put on a slope, a size or a load. `table`: the scarf after the plan. An empty one is met already: a number the scarf has."""
     read, system = _Read(sentence, values, held), UNIT_SYSTEMS.get(table.get("units"), UNIT_SYSTEMS["mm-MPa"])
     worked = [entry["path"] for entry in read.values if entry["from"]]
     out: list[dict[str, list[float]] | None] = []
@@ -309,12 +321,10 @@ def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str
         if slope or itself:
             n_is = p.bare / 100 if p.quantity == "share" else 1 / p.bare if kinds == {"slope"} and p.bare < 1 else p.bare
             out[n] = {path: [n_is] for path in paths} or None
-        elif paths:
+        elif paths and all(_kind(path) in _PUT_ON for path in paths):
             out[n] = {}
             for path in paths:
                 put.setdefault(path, []).append((n, _scales(p, before, after)))
-        elif p.quantity == "" and 1 < p.bare <= 20 and kinds <= {"load"}:
-            out[n] = {"safety.factor": [p.bare]}
     for path, numbers in put.items():
         do = sorted({float(f"{_at(table, path) * prod(by):.10g}") for by in product(*(scales for _, scales in numbers))} - {0.0})
         for n, _ in numbers:
@@ -330,4 +340,4 @@ def _written(name: str, row: Any, system: dict[str, Any]) -> Any:
     return {key: f"{value:.10g} {system[kinds[key]][1]}" if kinds[key] in system and isinstance(value, (int, float)) else value for key, value in row.items() if key != "name"}
 
 
-__all__ = ["numbers_unused", "unused_needs", "worked_in"]
+__all__ = ["numbers_unused", "strengths_of", "unused_needs", "worked_at"]

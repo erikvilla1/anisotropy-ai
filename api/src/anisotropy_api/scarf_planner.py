@@ -29,9 +29,9 @@ from .joint_planner import _BRITTLE, _NO_LOAD, _degree_unit, _name_only, _percen
 from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_a_value, asks_for,
                       decimal_points, left_out, only_set_out, plan_with, quotes_of, settling, shown_numbers)
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
-from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_again, factor_stated, factor_unmet, factor_unsaid, only_a_factor
+from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factors_said, numbers_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
-from .scarf_unused import numbers_unused, unused_needs, worked_in
+from .scarf_unused import numbers_unused, strengths_of, unused_needs, worked_at
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
 SPECIALIST = specialists.load("scarf")
@@ -466,18 +466,17 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
     counted = [n for n in (now, *(value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"])) if n]
     values = [*told["stated"], *loads]  # as the plan states them and compares them, with what each was worked from
     loads = [entry for entry in values if entry["path"].startswith("applied.")]
-    if not out.reasons and not settling() and (unmet := factor_unmet(sentence, counted, held, loads, worked_in(sentence, values, _held(table)))):
+    worked_into = worked_at(sentence, values, _held(table)) if not out.reasons else {}
+    if not out.reasons and not settling() and (unmet := factor_unmet(sentence, counted, held, loads, worked_into)):
         out.reasons.append(unmet)
     if not out.reasons:
-        unsaid = factor_unsaid(sentence, counted, loads, lambda places: numbers_unused(sentence, values, _held(table), places),
-                               lambda left: unused_needs(sentence, values, _held(table), describe_scarf(table or None, told["stated"], told["whole"]) if told["stated"] else table, left),
-                               worked_in(sentence, values, _held(table)))
-        out.unread = [part for part in out.unread if not any(part["quote"] in said["quote"] or said["quote"] in part["quote"] for said in unsaid)] + unsaid
+        after = describe_scarf(table or None, told["stated"], told["whole"]) if told["stated"] else table
         compared = [value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"]]
         stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None)
-        over = None if told["whole"] else factor_again(sentence, held, stated, compared, loads, worked_in(sentence, values, _held(table)))
-        if over and (stated is not None or not any(part["quote"] in over["quote"] or over["quote"] in part["quote"] for part in unsaid)):
-            out.unread.append(over)  # a factor given to a scarf that has one: which of them counts is said, and asked
+        factors, places = factors_said(sentence, stated, compared, [entry for entry in told["stated"] if entry["path"].startswith("applied.")], worked_into, after, strengths_of(after))
+        unsaid = numbers_unsaid(sentence, places, lambda these: numbers_unused(sentence, values, _held(table), these), lambda left: unused_needs(sentence, values, _held(table), after, left))
+        said = [*unsaid, *factors]  # every factor stated goes on the page's record, counted or not
+        out.unread = [part for part in out.unread if not any(part["quote"] in one["quote"] or one["quote"] in part["quote"] for one in said)] + said
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
     return out
 
@@ -494,6 +493,11 @@ def read_sentence(sentence: str) -> str:
     """The sentence as the model is shown it and the checks read it: its numbers as every planner's (`decimal_points`), and a part of an inch said in words
     in digits, "half an inch per ply" as "0.5 inch per ply", as a taper is often given. "One and a half inches" is left as it is."""
     return decimal_points(_PART_OF_AN_INCH.sub(lambda found: f"{'0.5' if found['h'] else '0.75' if found['t'] else '0.25'} inch", sentence))
+
+
+def factors_of(ask: str) -> list[dict[str, Any]]:
+    """The factors of safety a message states that is not worked, as `unread` holds them: each is in no value, and the page's record keeps it."""
+    return factors_said(read_sentence(ask))[0]
 
 
 def make_scarf_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
