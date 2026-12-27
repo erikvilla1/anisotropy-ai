@@ -5,6 +5,7 @@ import { ArrowUp, MessagesSquare } from "lucide-react";
 import { answeredAsk, asksOf, asksWhy, boltedEmpty, boltedNext, boltedTitle, BOLTED_EXAMPLES, BOLTED_START, keptBolted, sameBolted, type BoltedAsks, type BoltedTable, type BoltedWorked, type BoltedWorkedOut } from "@/lib/bolted";
 import { takeHandoff } from "@/lib/handoff";
 import { keepUnits } from "@/lib/number-format";
+import { keptAfter, keptWarning, type KeptValue } from "@/lib/old-values";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
 import { approveBoltedPlan, askBoltedPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo } from "@/lib/studio-api";
@@ -12,7 +13,7 @@ import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
 import { BoltedAnswerCard, BoltedExtraCard } from "./bolted-answer-card";
 import { KeptEntryView, useConversation, useKeptTalk, type KeptWordsEntry } from "./conversation";
-import { Doing, explained, NotInAnswer } from "./talk-parts";
+import { Doing, explained, NotInAnswer, StandingWarning } from "./talk-parts";
 import { useNewest } from "./use-newest";
 
 type Entry =
@@ -21,7 +22,7 @@ type Entry =
   /** values or words asked for, with the sentence the next message completes and what it is asked for */
   | { id: number; role: "ask"; ask: string; text: string; read: string[]; missing: string[] }
   /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo */
-  | { id: number; role: "answer"; worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; compared: BoltedWorkedOut[]; read: string[]; before: BoltedTable | null; left: UnreadLine[] }
+  | { id: number; role: "answer"; worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; compared: BoltedWorkedOut[]; read: string[]; before: BoltedTable | null; left: UnreadLine[]; /** strengths of an earlier material that the joint still holds */ kept?: KeptValue[] }
   | KeptWordsEntry;
 type NewEntry = Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never;
 
@@ -117,7 +118,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
       const compared = Object.values(said.compared), changed = !sameBolted(table, said.bolted);
       setTable(said.bolted);
       add({ role: "answer", worked: { table: said.bolted, report: said.report, engine_version: said.engine_version }, questions, asked: asked.length ? asked : compared.some((c) => c.kind === "design") ? ["failure"] : compared.length ? [] : ["whole"], compared, read: lines,
-        before: changed && !boltedEmpty(table) ? table : null, left: notAnswered(plan.unread) });
+        before: changed && !boltedEmpty(table) ? table : null, left: notAnswered(plan.unread), kept: keptAfter(table, said.bolted, plan.steps, answers.at(-1)?.kept) });
     } catch (error) {
       if (noPlanner(error)) add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true });
       else failed("Not worked", error, "The answer could not be worked. Try again.");
@@ -125,7 +126,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
   }
 
   /** Asked again of the answer that stands: read from it, with nothing planned or worked. */
-  const askStanding = (say: string, asks: BoltedAsks) => { if (stands && !doing) add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [asks], compared: [], read: [], before: null, left: [] }); };
+  const askStanding = (say: string, asks: BoltedAsks) => { if (stands && !doing) add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [asks], compared: [], read: [], before: null, left: [], kept: answers.at(-1)?.kept }); };
   function undo(e: Extract<Entry, { role: "answer" }>) {
     if (!e.before) return;
     setTable(e.before);
@@ -170,6 +171,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
           <div className="bolted-examples" aria-label="Examples to start from">{BOLTED_EXAMPLES.map((x) => <button type="button" key={x.title} onClick={() => fill(x.say)} data-testid="bolted-example"><strong>{x.title}</strong><span>{x.say}</span></button>)}</div></div>
       ) : null}
       <div className="chat-foot">
+        <StandingWarning lines={keptWarning(answers.at(-1)?.kept ?? [], table)} />
         {chips.length ? <div className="ac-next" data-testid="bolted-next">{chips.map((c) => <button type="button" key={c.asks} onClick={() => askStanding(c.say, c.asks)}>{c.say}</button>)}</div> : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <textarea ref={composer} aria-label="Message the bolted joint assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}

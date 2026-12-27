@@ -1,0 +1,1 @@
+Added: the engine works out the bending and the peel of a pulled single lap, and gives the load each plate's surface, the adhesive's shear and its peel reach their strengths at (ADR-0184 amendment 46).
