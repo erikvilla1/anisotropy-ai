@@ -12,29 +12,19 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from .proposals import _NUMBER, _written, coupon_converted, number_of, unit_named
-from .units_kept import _FORCE, _LENGTH, _LINE, _STRESS, Unit, _tidy, _unit_beside, places, read_unit, unit_question, unit_reason
+from .plate_words import plain_reason
+from .units_kept import _FORCE, _LENGTH, _LINE, _STRESS, Unit, _tidy, places, read_unit, unit_question, unit_reason
 
 _TAKES = {"force": "force", "pressure": "stress", "move": "length"}
 _DIMS = {"force": (_FORCE, _LINE), "pressure": (_STRESS,), "move": (_LENGTH,)}
 LENGTH_OF = {"Edge-Left": "length", "Edge-Right": "length", "Edge-Bottom": "width", "Edge-Top": "width"}  # the row a straight edge's own length is
 
-# "each in tension" is a share on each edge and no load per inch: said as "along", which nothing reads as a unit
-_EACH_IN = re.compile(r"\b(each|every)(\s+)in(?=\s+(?:(?:both|total|positive|negative|plus|minus|pure|direct|axial|uniaxial|uniform|tension|tensile|compression|compressive|shear"
-                      r"|bending|plane|opposite|turn)\b|[-+−]?\s?[xyz]\b|(?:the|a|an|its|this|that)\s+(?:[a-z+−-]+\s+){0,2}?(?:directions?|sense|axis|plane|way|total)\b))", re.I)
-_WHOLE = (r"(?:of\s+)?(?:the\s+)?(?:(?:two|three|four|both|straight|opposite|left|right|top|bottom|loaded|free|vertical|horizontal|long|short|whole)\s+)*"
-          r"(?:edge|side|end|face|tab|hole|way|direction|time|plate|panel|specimen|coupon|part|(?:load\s+)?case)s?\b")
-_PER_LENGTH = re.compile(r"\b(?:line|running)[- ]?(?:loads?|loading|forces?)\b|\bline(?:al|ic)\w*|\blinear(?:[- ]?(?:loads?|loading|forces?))?\b(?!\s+(?:elastic|static|analysis|material|solve))"
-                         r"|\b(?:force|load)\s+(?:intensity|density)\b|\b(?:intensity|density)\s+of\s+(?:the\s+)?(?:force|load)\b"
-                         r"|\bper[- ](?:unit[- ](?:of[- ])?)?(?:length|width)\b|\bn_?(?:x|y|xy)\s*(?:=|of|is)\s*$", re.I)
-_UNIT_OF_LENGTH = r"(?:mm|cm|m|(?:milli|centi)?met(?:re|er)s?|in|inch|ft|foot|yard|unit|length|width)\b"
-# a length joined to the load another way than in its unit: "2 kN, per cm", "2 kN of load per cm", "for each cm, 2 kN", "2 kN to the cm"
-_JOINED_AFTER = re.compile(rf"[\s,()\-]*(?:(?:of\s+)?(?:load|force|tension|compression|pull|push)[\s,]+)?(?:(?:per|pr)[\s\-]+(?!\s*{_WHOLE})|(?:for\s+)?(?:each|every)\s+(?:(?:unit|single|running)\s+(?:of\s+)?)?(?!in\b){_UNIT_OF_LENGTH}|to\s+the\s+{_UNIT_OF_LENGTH})", re.I)
-_JOINED_BEFORE = re.compile(rf"(?:^|[,;.(]\s*|\b(?:and|with|edges?|sides?|it)\s+)(?:per|for\s+(?:each|every)|each|every)\s+(?:\w+\s+)?{_UNIT_OF_LENGTH}(?:\s+of\s+(?:its|the)?\s*(?:edge|width|length))?[\s,]*(?:(?:with|of|by)\s+)?$", re.I)
-_PART = re.compile(r"\b(?:half|thirds?|quarters?|part(?:ly|ial|ially)?|portion|segment|stretch\s+of|middle|cent(?:re|er|ral)|first|last|between|near|close\s+to|next\s+to|corners?|point|"
-                   r"concentrated|locally|except|excluding|only|varying|varies|taper(?:ed|ing)|triangular|linearly|parabolic|sin(?:e|usoidal|usoidally)|peak|maximum)\b"
-                   r"|\bover\s+(?=[\d.])|\bfrom\s+(?=[-+]?\d)", re.I)
-_NAMES_A_PLACE = re.compile(r"\b(?:middle|cent(?:re|er|ral)|first|last)\s+(?:(?:round|circular|open)\s+)?(?:holes?|tabs?)\b", re.I)
-_BREAK = re.compile(r";|\.(?!\d)|\n|,(?!\d)(?!\s*(?:per|pr|for\s+(?:each|every)|each|every)\b)|\b(?:and|then|while|with\s+a|where)\b", re.I)
+# "2 kN each in" and "each in tension" are a share on each edge and no load per inch: said as "along", which nothing reads as a unit. Inches where the
+# edge's own length follows ("each in of the edge"), and where "for" stands before it, unless a direction or a sense follows; "/in" and "per in" always are
+_A_SENSE = (r"(?=\s+(?:(?:both|total|positive|negative|plus|minus|pure|direct|simple|outward|inward|axial|uniaxial|uniform|tension|tensile|compression|compressive|shear"
+            r"|bending|plane|opposite|turn)\b|[-+−]?\s?[xyz]\b|(?:the|a|an|its|this|that)\s+(?:[a-z+−-]+\s+){0,2}?(?:directions?|sense|axis|plane|way|total)\b))")
+_EACH_IN = re.compile(rf"(?<!\bfor )(?<!\bper )(?<!/)\b(each)(\s+)in\b(?!\s+of\b|\s+(?:length|width)\b(?!\s*direction))|\b(each|every)(\s+)in{_A_SENSE}", re.I)
+_AN_INCH = re.compile(r"(/\s*|\bper\s+)in\b(?=\.?\s+(?:in\s+)?(?:tension|tensile|compress|shear))", re.I)  # "300 lb/in tension"
 
 _FORCE_LABELS = {"N": 1.0, "kN": 1e3, "MN": 1e6, "mN": 1e-3, "daN": 10.0, "kgf": 9.80665, "lbf": 4.4482216152605, "kip": 4448.2216152605}
 _LENGTH_LABELS = {"mm": 1.0, "cm": 10.0, "m": 1e3, "in": 25.4, "ft": 304.8}
@@ -51,35 +41,15 @@ def _digits(value: float) -> str:
     return _written(Decimal(f"{value:.12g}"))
 
 
-def _around(value: Decimal, sentence: str, quote: str) -> list[tuple[str, str, bool]]:
-    """The clause each place of the number stands in, the same without its numbers and their units, and whether a length
-    is joined to the load beside it; those in the step's own words where they hold it."""
-    text = _tidy(sentence)
-    within = [m.span() for m in re.finditer(re.escape(_tidy(quote)), text, re.I)] if quote.strip() else []
-    found = []
-    for match in _NUMBER.finditer(text):
-        number = number_of(match.group())
-        if number is None or abs(number) != abs(value):
-            continue
-        before = [m.end() for m in _BREAK.finditer(text, 0, match.start())]
-        after = _BREAK.search(text, match.end())
-        start, end = before[-1] if before else 0, after.start() if after else len(text)
-        rest, at = "", start
-        for one in _NUMBER.finditer(text, start, end):
-            if one.start() < at:
-                continue
-            unit = _unit_beside(text, one.end())
-            rest, at = rest + text[at:one.start()] + " ", min(unit[1], end) if unit else one.end()
-        unit = _unit_beside(text, match.end())
-        joined = bool(_JOINED_AFTER.match(text, unit[1] if unit else match.end()) or _JOINED_BEFORE.search(text[:match.start()]))
-        found.append((match.start(), (text[start:end], rest + text[at:end], joined)))
-    inside = [one for at, one in found if any(a <= at < b for a, b in within)]
-    return inside or [one for _, one in found]
+def each_along(words: str) -> str:
+    """A message whose "each in" is a way and no inch, with "along" in its place: "2 kN each in" is 2 kN on each edge, inward."""
+    return _EACH_IN.sub(lambda m: f"{m[1] or m[3]}{m[2] or m[4]}along", words)
 
 
-def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kind: str) -> str | None:
-    """Why a force's, a pressure's or a move's number cannot be taken as the step gives it; None where it can. `kind` is force, pressure or move."""
-    sentence, quote = _EACH_IN.sub(r"\1\2along", sentence), _EACH_IN.sub(r"\1\2along", quote)
+def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kind: str, region: str) -> str | None:
+    """Why a force's, a pressure's or a move's number cannot be taken as the step gives it; None where it can. `kind` is force, pressure or move,
+    and `region` the one the step loads: the number is held to the words said of it, never to the whole message."""
+    sentence, quote = _AN_INCH.sub(r"\1inch", each_along(sentence)), _AN_INCH.sub(r"\1inch", each_along(quote))
     unit = str(unit).strip() if unit is not None and str(unit).strip() else None
     said = f"{_digits(abs(float(value)))} {unit}" if unit else _digits(abs(float(value)))
     given = read_unit(unit) if unit else None
@@ -89,15 +59,7 @@ def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kin
         return reason
     if unit is None and (odd := _odd_unit(value, sentence, quote, kind)):  # "2.5 stone", "0.5 mm/mm", "2 %": a unit all the same
         return f"the sentence writes {odd}, and the step gives it with no unit"
-    if kind != "force":
-        return None
-    around = _around(value, sentence, quote)
-    line = given is not None and given.dims == _LINE
-    if around and not line and all(joined or _PER_LENGTH.search(rest) for _, rest, joined in around):
-        return f"the sentence gives {said} as a load per length, and its unit has no length"
-    if around and line and all(_PART.search(_NAMES_A_PLACE.sub(" ", clause)) for clause, _, _ in around):
-        return f"the sentence gives {said} on part of the edge or changing along it, and a force here is spread evenly over the whole edge"
-    return None
+    return plain_reason(value, unit, given, sentence, quote, kind, region)
 
 
 def _odd_unit(value: Decimal, sentence: str, quote: str, kind: str) -> str | None:
@@ -164,6 +126,7 @@ def _label(line: Unit) -> tuple[str, str | None]:
 _NOT_A_KIND = re.compile(r"(?:^|: )(?P<said>\S+(?: .+?)?) is not a (?P<kind>force|pressure|distance) this plate takes$")
 _NO_LENGTH = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) as a load per length, and its unit has no length$")
 _ON_PART = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) on part of the edge or changing along it, and a force here")
+_NOT_KNOWN = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) with words this does not know \((?P<words>.+?)\), and a force here")
 _NO_SIZE = re.compile(r"(?:^|: )(?P<said>\S+ .+?) is a load per length, and (?:the plate has no (?P<row>length|width) yet|(?P<region>\S+) has no one length)")
 _IN_WHICH = {"force": "What is the load as a force, in N or in lbf?", "pressure": "What is the pressure, in MPa or in psi?", "distance": "What is the distance, in mm or in inches?"}
 
@@ -178,6 +141,8 @@ def load_question(reasons: Iterable[str]) -> str | None:
             asked.append(f"Your message gives “{found['said']}” as a load per length, but not with both its units. What is it in N/mm or in lb/in, or what is the total force?")
         elif found := _ON_PART.search(reason):
             asked.append(f"Your message gives “{found['said']}” on part of the edge or changing along it, and a force here is spread evenly over the whole edge. What is the load for the whole edge?")
+        elif found := _NOT_KNOWN.search(reason):
+            asked.append(f"Your message gives “{found['said']}” with “{found['words']}”. Is it the total force, spread evenly over the whole edge? If it is a load per length, give both its units, such as N/mm or lb/in.")
         elif found := _NO_SIZE.search(reason):
             asked.append(f"“{found['said']}” is a load per length. " + (f"What is the plate's {found['row']}, or the total force?" if found["row"] else f"What is the total force on {found['region']}?"))
         elif unit_question([reason]) is None:

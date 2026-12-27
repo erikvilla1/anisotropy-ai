@@ -351,7 +351,7 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
         sine = str(item.get("distribution") or "uniform") == "sine"
         # the unit the message writes is held whole, and one the coupon's rows have no name for is converted here (ADR-0101 amendment 20)
         number = _decimal(value)
-        unkept = load_reason(number, unit_text, message, quote, kind) if number is not None else None
+        unkept = load_reason(number, unit_text, message, quote, kind, region) if number is not None else None
         if unkept is not None:
             drop(unkept)
             continue

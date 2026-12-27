@@ -85,7 +85,7 @@ def test_a_load_per_length_with_no_one_length_is_refused_and_asked():
     ("pull the right edge with 200 kg", "200", "kg", "as a force"), ("pull the right edge with 200 kg", "200", "N", None), ("pull the right edge with 2.5 stone", "2.5", None, None),
     ("pull the right edge with 2 mn", "2", "mn", "as a force")])
 def test_a_load_whose_words_or_unit_are_not_a_total_is_asked_about(text, value, unit, asks):
-    reason = load_reason(Decimal(value), unit, text, text, "force")
+    reason = load_reason(Decimal(value), unit, text, text, "force", "Edge-Right")
     assert reason, text
     if asks:
         assert asks in load_question([f"step 1: {reason}"])
@@ -98,7 +98,7 @@ def test_a_load_whose_words_or_unit_are_not_a_total_is_asked_about(text, value, 
     ("a linear elastic plate is pulled on the right edge with 2 kN", "2", "kN"), ("the plate with a central hole is pulled on its right edge with 2 kN/cm", "2", "kN/cm"),
     ("clamp the left edge first, then pull the right edge with 2 kN/cm", "2", "kN/cm"), ("apply a load of 2000 in tension on the right edge", "2000", None)])
 def test_what_is_plainly_a_total_or_over_the_whole_edge_stands(text, value, unit):
-    assert load_reason(Decimal(value), unit, text, text, "force") is None
+    assert load_reason(Decimal(value), unit, text, text, "force", "Edge-Right") is None
 
 
 def test_a_pressure_in_any_unit_is_that_pressure_and_a_capital_tells_milli_from_mega():
@@ -109,6 +109,49 @@ def test_a_pressure_in_any_unit_is_that_pressure_and_a_capital_tells_milli_from_
     assert guarded("press the face with 2 kN/m²", "2", "kN", region="Face", kind="pressure").loads == []
     assert guarded("pull the right edge with 2 mN", "2", "mN").loads[0]["value"] == "0.002"
     assert guarded("pull the right edge with 2 MN", "2", "MN").loads[0]["value"] == "2000000"
+
+
+@pytest.mark.parametrize(("text", "region", "unit", "newtons"), [
+    ("pull the right edge with 2 kN/cm and the top edge with 2 kN", "Edge-Right", "kN/cm", 60000), ("pull the right edge with 2 kN/cm and the top edge with 2 kN", "Edge-Right", "kN", None),
+    ("pull the right edge with 2 kN/cm and the top edge with 2 kN", "Edge-Top", "kN", 2000), ("pull the right edge with 2 kN/cm and the top edge with 2 kN", "Edge-Top", "kN/cm", None),
+    ("On the left edge 2 kN/m acts in tension, on the top edge 2 kN.", "Edge-Left", "kN", None), ("Pull the left and right edges with 2 N/mm. Pull the top edge with 2 N.", "Edge-Left", "N", None)])
+def test_one_number_with_two_units_is_held_to_the_words_of_its_own_edge(text, region, unit, newtons):
+    checked, kept = planned(text, "2", unit, region=region), guarded(text, "2", unit, region=region)  # each step quotes the whole message
+    if newtons is None:
+        assert not checked.ok and kept.loads == [] and "the sentence writes 2 " in kept.dropped[0]["reason"] and load_question(checked.reasons)
+    else:
+        assert checked.ok and float(kept.loads[0]["value"]) == newtons
+
+
+@pytest.mark.parametrize("words", ["40/mm", "40 N in x per mm", "40 N tension/mm", "40 N per edge millimetre", "40 N p/mm", "40 N by mm", "40 N times its length", "a load per mm of 40 N", "a load flux of 40 N",
+                                   "a shear flow of 40 N", "a traction of 40 N", "a running tension of 40 N", "a stress resultant of 40 N", "40 N at every node", "40 N zigzag", "40 N. That is per millimetre."])
+def test_a_total_is_taken_only_in_words_that_are_known(words):
+    text = f"pull the right edge with {words}"
+    checked = planned(text, "40", "N" if " N" in words else None)
+    assert not checked.ok and load_question(checked.reasons) and guarded(text, "40", "N" if " N" in words else None).loads == []
+
+
+@pytest.mark.parametrize("place", ["rising to 4 kN/cm", "for 100 mm", "up to the hole", "below the hole", "on a strip of it", "on the upper region", "towards the bottom", "at mid-height", "peaking at the top",
+                                   "along alternate portions", ", fading out at the top", "from y = 100 to y = 200", "staggered", ". It drops to zero at the bottom."])
+def test_a_load_per_length_on_a_part_of_the_edge_is_asked_about(place):
+    text = f"pull the right edge with 2 kN/cm {place}"
+    checked = planned(text, "2", "kN/cm")
+    assert not checked.ok and load_question(checked.reasons) and guarded(text, "2", "kN/cm").loads == []
+
+
+@pytest.mark.parametrize("text", ["A tensile force of 2 kN acts on the right edge of the plate.", "pull the right edge with 2 kN net", "pull the right edge with 2 kN per the drawing", "pull the right edge with 2 kN until failure",
+                                  "squeeze the left and right edges with 2 kN each in", "push the left and right edges with 2 kN each in to the plate", "pull the left and right edges with 2 kN each in simple tension",
+                                  "Clamp the left edge. The right edge sees a pull of 2 kN per the test plan. Report the maximum stress at the middle of the plate.",
+                                  "[45/-45/0/90]s plate of T300/5208, 2.1 mm thick, pulled on the right edge with 2 kN", "pull the right edge with a total of 2 kN spread evenly along its 300 mm length"])
+def test_a_total_said_in_ordinary_words_stands(text):
+    checked = planned(text, "2", "kN")
+    assert checked.ok, checked.reasons
+    assert guarded(text, "2", "kN").loads[0]["value"] == "2000"
+
+
+def test_a_total_on_a_part_of_the_edge_is_asked_about():
+    for text in ("pull the right edge with 2 kN over half of it", "pull the middle of the right edge with 2 kN", "pull the right edge at its upper corner with 2 kN"):
+        assert not planned(text, "2", "kN").ok and guarded(text, "2", "kN").loads == [], text
 
 
 def test_other_reasons_ask_nothing_of_a_unit():
