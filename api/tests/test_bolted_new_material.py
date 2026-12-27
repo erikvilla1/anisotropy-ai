@@ -291,7 +291,13 @@ def test_an_answer_names_the_strengths_of_the_plate_its_question_speaks_of():
     question = "What load does it fail at if the middle plate matches the bolts?"
     raw = {"steps": [step("answer", question, question=question, asks="failure")], "question": None, "unread": []}
     line = check_bolted_plan(raw, question, JOINT).steps[0]["line"]
-    assert "The middle plate's bearing strength of 600 MPa and tension strength of 450 MPa and the bolts' shear strength of 600 MPa stay as given before" in line and "outer" not in line
+    assert line.endswith("The answer uses the middle plate's bearing strength of 600 MPa and tension strength of 450 MPa and the bolts' shear strength of 600 MPa") and "outer" not in line
+
+
+def test_an_answer_after_new_strengths_does_not_say_that_they_were_given_before():
+    out = planned("Make the middle plate brass, modulus 100 GPa, tension strength 230 MPa, bearing strength 400 MPa.", [said("members.inner.modulus", 100, "GPa"), said("members.inner.tension_strength", 230, "MPa"),
+                  said("members.inner.bearing_strength", 400, "MPa")], question="What load does the middle plate fail at?")
+    assert out.ok and "The answer uses the middle plate's bearing strength of 400 MPa and tension strength of 230 MPa" in out.steps[1]["line"] and "given before" not in out.steps[1]["line"]
 
 
 @pytest.mark.parametrize("change", ["Swap brass in for the middle plate, 4 mm.", "Swap in brass for the middle plate, 4 mm.", "Make the middle plate from brass, machined to 4 mm."])

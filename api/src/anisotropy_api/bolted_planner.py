@@ -524,7 +524,8 @@ def _strengths_an_answer_uses(stands: dict[str, Any], words: str, line: str) -> 
     paths = [{"path": f"{'.'.join(filter(None, _KEYS[part]))}.name", "value": None} for part in _KEYS if part in material_words.parts_of(words)]
     left = [(entry, _strengths_that_stay(stands, stands, [entry], "", [])) for entry in paths]
     parts = [entry for entry, said in left if said and said.removeprefix(". ").rsplit(" stay", 1)[0].lower() not in line.lower()]
-    return _strengths_that_stay(stands, stands, parts, "", []) if parts else ""
+    used = _strengths_that_stay(stands, stands, parts, "", []).removeprefix(". ").rsplit(" stay", 1)[0] if parts else ""
+    return f". The answer uses {used[0].lower()}{used[1:]}" if used else ""
 
 
 def _carried(steps: list[Any], table: dict[str, Any]) -> str:
