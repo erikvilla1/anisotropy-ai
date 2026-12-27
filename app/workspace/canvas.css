@@ -275,6 +275,8 @@
   box-shadow: 0 16px 0 0 var(--cv-panel-solid), 0 -14px 14px -4px var(--cv-panel-solid); }
 .cv-shell .cv-chat .wing-chat .chat-foot .chat-studio-composer { margin: 0; }
 .cv-shell .cv-chat .wing-chat .chat-foot .chat-subject { margin: 0 2px 8px; }
+/* a long layup has no space to break at: without this it widens the card past the column */
+.cv-shell .cv-chat .part-chat .chat-assistant { overflow-wrap: anywhere; }
 /* a question that a request went by, over the message box until it is answered or left (ADR-0237 amendment 6) */
 .cv-shell .cv-chat .part-still-open { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 8px; font-size: 12.5px; }
 .cv-shell .cv-chat .part-still-open p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
