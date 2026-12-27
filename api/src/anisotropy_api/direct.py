@@ -18,9 +18,9 @@ from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, desc
 from anisotropy_engine.joint import Joint, MissingValues, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
-from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, left_over, said_left, sets_a_factor
+from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _numbers_said, _places, left_over, said_left, sets_a_factor
 from .direct_rows import BOLT, Results, Row, results_of
-from .direct_steps import STEPS, Refused, counts_factor, is_capacity, moves, shown, take
+from .direct_steps import STEPS, Refused, counts_factor, is_capacity, moves, of_a_part, shown, take
 from .joint_planner import check_joint_plan, described
 from .planner import asked_unplanned, asks_for, decimal_points, only_set_out, quotes
 from .proposals import MAX_QUOTE
@@ -100,6 +100,8 @@ class Direct:
         call.kept, call.line = step["change"]["stated"], step.get("text") or step.get("summary") or step.get("line") or ""
         if kind == "bonded_joint" and (wrong := _factored(call.kept, self.text)):
             return {"refused": wrong + ["state the value as the message writes it; a factor of safety goes into a step afterwards"]}
+        if kind == "bolted_joint" and (wrong := self._not_the_wholes(call.kept)):
+            return {"refused": wrong}
         call.factor = next((float(entry["value"]) for entry in call.kept if entry["path"] == "safety.factor"), None)
         try:
             rows = self._bolted(call, raw) if kind == "bolted_joint" else self._bonded(call, checked.steps)
@@ -197,6 +199,15 @@ class Direct:
 
     # ---------------------------------------------------------------------------------------------------------------- the solvers
 
+    def _not_the_wholes(self, kept: list[dict[str, Any]]) -> list[str]:
+        """A load the message puts on one bolt, one hole or one of several, stated as the whole joint's, where the joint is not stated to have one bolt alone."""
+        given, written = {entry["path"]: entry["value"] for entry in kept}, _numbers_said(self.text)
+        counts = [value for path, value in given.items() if path.startswith("rows.") and path.endswith(".bolts")]
+        if counts and all(value == 1 for value in counts) and given.get("rows.count", 1) == 1:
+            return []
+        return [f"{shown(entry['value'], entry.get('unit'))} is not written as the load on the whole joint: state it as rows.all.bolt_load where it is one bolt's, or state one bolt in the joint where it has one"
+                for entry in kept if entry["path"] == "applied.force" and of_a_part(_places(entry, written), self.text)]
+
     def _opening(self) -> str:
         """Words of the message for a description's quote: the whole of it, or as much as a quote holds."""
         text = self.text.strip()
@@ -264,30 +275,42 @@ class Direct:
         for call in self.calls.values():
             for entry in call.kept if call.kind in SOLVERS else ():
                 if isinstance(entry["value"], (int, float)) and entry.get("unit") and (unit := unit_of(str(entry["unit"]))) and unit[1] == dims and math.isclose(entry["value"] * unit[0], value, rel_tol=1e-6):
-                    out.add(entry["path"])
+                    out |= {entry["path"], *(["applied.on"] if any(one["path"] == "applied.on" and one["value"] == "half" for one in call.kept) else [])}
         return frozenset(out)
 
     def _one_joint(self, name: str, given: dict[str, str], what: dict[str, Any]) -> None:
-        """A margin sets what a joint can carry against the load on that joint: not another call's, and not a load of the message it was not worked under."""
+        """A margin sets what a joint can carry against the load on that joint: not another call's, and not a load of the message it was not worked under, a
+        factor on that load or not."""
         if name != "margin" or "strength" not in given:
             return
         solved = [{one for row in self._from(given[key].strip()) if self.calls[one := row.split(".")[0]].kind in SOLVERS} for key in ("strength", "stress")]
         if solved[0] and solved[1] and solved[0] != solved[1]:
             raise Refused("strength and stress are of two joints: use two results of the same call")
         strength, stress = what["strength"], what["stress"]
-        if stress.row is None and strength.row:
-            there = [row for row in self.rows.values() if row.id.split(".")[0] in solved[0] and row.kind == strength.row.kind != "stress" and row.of == strength.row.of and not moves(row)]
-            if there and not any(math.isclose(row.value * (unit_of(row.unit) or (1.0,))[0], stress.value, rel_tol=1e-6) for row in there):
-                raise Refused(f"{stress.said} is not the load that {', '.join(solved[0])} was worked under ({', '.join(row.id for row in there)}): call the solver with the load that is meant")
+        if not solved[0] or solved[1] or strength.row.kind == "stress":
+            return
+        there = [row for row in self.rows.values() if row.id.split(".")[0] in solved[0] and row.kind == strength.row.kind and row.of == strength.row.of and not moves(row)
+                 and any(entry["path"].startswith("applied.") or entry["path"].endswith(".bolt_load") for entry in self.calls[row.id.split(".")[0]].kept)]
+        bare = stress.value / self._factor_in(given["stress"].strip(), "design_load")
+        if there and not any(math.isclose(row.value * (unit_of(row.unit) or (1.0,))[0], bare, rel_tol=1e-6) for row in there):
+            raise Refused(f"{stress.said} is not the load that {', '.join(solved[0])} was worked under ({', '.join(row.id for row in there)}): call the solver with the load that is meant")
+        if not there and strength.row.of != BOLT:
+            raise Refused(f"{', '.join(solved[0])} was not worked under {stress.said}: call the solver with that load, as what the message says it is on")
+
+    def _factor_in(self, row_id: str, step: str) -> float:
+        """The factor of safety that steps of one name put into a result."""
+        calls = {one.split(".")[0] for one in self._from(row_id)}
+        return math.prod(self.calls[one].factor or 1.0 for one in calls if self.calls[one].kind == step)
 
     def _least(self, name: str, what: dict[str, Any]) -> None:
-        """A number of bolts is found from the weakest way of failing, and never from one of the others."""
+        """A number of bolts is found from the weakest way of failing, and never from one of the others, nor from one of them over the factor."""
         each = getattr(what.get("each"), "row", None)
         if name != "count" or each is None or each.of != BOLT:
             return
-        rivals = [row for row in self.rows.values() if row.id.split(".")[0] == each.id.split(".")[0] and row.of == BOLT and is_capacity(row)]
-        least = min(rivals, key=lambda row: row.value, default=None)
-        if least is not None and least.value < each.value * (1 - 1e-9):
+        solved = {one.split(".")[0] for one in self._from(each.id)}
+        rivals = [row for row in self.rows.values() if row.id.split(".")[0] in solved and self.calls[row.id.split(".")[0]].kind in SOLVERS and row.of == BOLT and is_capacity(row)]
+        least = min(rivals, key=lambda row: row.value * unit_of(row.unit)[0], default=None)
+        if least is not None and least.value * unit_of(least.unit)[0] < what["each"].value * self._factor_in(each.id, "allowed") * (1 - 1e-9):
             raise Refused(f"{each.id} is not the least load one bolt can carry: {next((row.id for row in rivals if row.id.endswith('least_per_bolt')), least.id)} is")
 
     # ---------------------------------------------------------------------------------------------------------------- the reply's checks
@@ -319,7 +342,12 @@ class Direct:
 
     def _factors(self, call: Call) -> list[tuple[Written, str]]:
         """What the message writes that may be a factor of safety and a call did not count."""
-        return [(place, reason) for place, reason in call.left if reason == NO_FACTOR and place.bare and not _POISSON.search(self.text[:place.start])]
+        return [(place, reason) for place, reason in call.left if reason == NO_FACTOR and place.bare and not self._poissons(place)]
+
+    def _poissons(self, place: Written) -> bool:
+        """A number below 1 behind nu is a Poisson's ratio, unless the words before it are a factor of safety's."""
+        found = _POISSON.search(self.text[:place.start])
+        return bool(found and place.bare < 1 and not re.search(r"\b(?:factor|safety)\W*$", self.text[:found.start()], re.I))
 
     def _factor_kept(self, used: list[str]) -> list[str]:
         """A factor of safety the message states is in every margin and every load carried that is shown, or beside it in a result that counts it on that very one: a

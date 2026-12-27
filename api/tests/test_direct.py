@@ -169,7 +169,7 @@ def test_a_value_nothing_used_is_said():
     ("weigh", {"modulus": "3.1 GPa"}, None, None, None),
 ])
 def test_a_step_works_one_simple_thing_on_the_messages_numbers(name, given, key, value, unit):
-    direct = Direct("A strip 45 mm wide and 3 mm thick is at 80 MPa or 210 N/mm or 9 kN, on 6 pins with a factor of safety of 1.6; the resin has E = 3.1 GPa and nu = 0.37.")
+    direct = Direct("A strip 45 mm wide and 3 mm thick is at 80 MPa or 210 N/mm or 9 kN in all, on 6 pins with a factor of safety of 1.6; the resin has E = 3.1 GPa and nu = 0.37.")
     found = direct.step(name, given)
     if key is None:
         assert "refused" in found
@@ -379,3 +379,91 @@ def test_the_ais_own_words_are_never_shown(words):
     answer = direct.reply([PEAK_ASK, {"quote": "How many load cycles does it last", "cannot": words}])
     assert isinstance(answer, Answer) and answer.text.count("This is not calculated here.") == 1
     assert words.lower() not in answer.text.lower() and not any(words.lower() in line.lower() for line in [*answer.working, *answer.assumptions, *answer.not_used, *answer.asks])
+
+
+# ------------------------------------------------------------------------- one bolt's load is never set against the whole joint's, however it got there
+
+SHEARED = 290 * math.pi * 49 / 4  # what one bolt of LAP holds, N; its bearing, 510 * 7 * 3.4, is more
+SAFE = "What is the margin of safety with a factor of 2"
+NEEDS = "How many bolts are needed with a factor of 2"
+UNLOADED = LAPPED.replace("; applied.force 22 kN", "")
+ONE_BOLTS = ["Each of four bolts carries 10 kN", "Each bolt carries 10 kN", "The bolts carry 10 kN each", "The bolt load is 10 kN", "The most loaded bolt takes 10 kN", "The load on a single 7 mm bolt is 10 kN",
+             "10 kN goes into each hole", "10 kN arrives at every hole", "The load is 10 kN a bolt", "Any one of the bolts sees 10 kN", "A bolt gets 10 kN", "10 kN passes through the first fastener"]
+
+
+def lapped(load: str, ask: str, entries: str = UNLOADED) -> Direct:
+    return solved(LAP.format(ask=ask + "?").replace("The joint carries 22 kN", load), "bolted_joint", entries)
+
+
+@pytest.mark.parametrize("load", [*ONE_BOLTS, "The load is 10 kN", "Another joint carries 10 kN"])
+def test_a_load_that_is_not_said_to_be_the_whole_joints_is_not_set_against_it(load):
+    """Right for ten kilonewtons on each bolt: 11.16 / 10 / 2 - 1 = -0.442. The whole joint over one bolt read 1.232."""
+    direct = lapped(load, SAFE)
+    refused(direct.step("margin", {"strength": "s1.first_total", "stress": "10 kN", "factor": "2"}))
+    direct.step("design_load", {"load": "10 kN", "factor": "2"})
+    refused(direct.step("margin", {"strength": "s1.first_total", "stress": "s2.load"}))
+    refused(direct.step("ratio", {"of": "s1.first_total", "over": "s2.load"}))
+
+
+@pytest.mark.parametrize("load", ONE_BOLTS)
+def test_one_bolts_load_is_not_the_whole_that_a_number_of_bolts_has_to_carry(load):
+    """Right for the four at ten kilonewtons each: 40 * 2 / 11.16, so 8. One bolt's load as the whole gave 2."""
+    direct = lapped(load, NEEDS)
+    direct.step("design_load", {"load": "10 kN", "factor": "2"})
+    refused(direct.step("count", {"needed": "10 kN", "each": "s1.bolt_shear_per_bolt", "factor": "2"}))
+    refused(direct.step("count", {"needed": "s2.load", "each": "s1.bolt_shear_per_bolt"}))
+    refused(direct.step("share", {"total": "10 kN", "count": "4"}))
+    refused(direct.step("share", {"total": "s2.load", "count": "4"}))
+    refused(direct.step("per_width", {"total": "10 kN", "width": "120 mm"}))
+
+
+@pytest.mark.parametrize("load", ONE_BOLTS)
+def test_the_solver_does_not_take_one_bolts_load_for_the_joints_either(load):
+    direct = Direct(LAP.format(ask=SAFE + "?").replace("The joint carries 22 kN", load))
+    refused(direct.solve("bolted_joint", stated(LAPPED.replace("22 kN", "10 kN"))))
+
+
+def test_one_bolts_load_is_set_against_what_one_bolt_holds():
+    direct = lapped("Each bolt carries 10 kN", SAFE)
+    direct.step("design_load", {"load": "10 kN", "factor": "2"})
+    direct.step("margin", {"strength": "s1.bolt_shear_per_bolt", "stress": "s2.load"})
+    assert direct.rows["s3.margin"].value == pytest.approx(SHEARED / 20000 - 1, rel=1e-3)
+
+
+def test_a_load_with_its_factor_on_is_still_held_to_the_load_the_joint_was_worked_under():
+    direct = lapped("The joint carries 22 kN. Another joint carries 5 kN", SAFE, LAPPED)
+    direct.step("design_load", {"load": "5 kN", "factor": "2"})
+    assert "worked under" in refused(direct.step("margin", {"strength": "s1.first_total", "stress": "s2.load"}))
+    direct.step("design_load", {"load": "22 kN", "factor": "2"})
+    direct.step("margin", {"strength": "s1.first_total", "stress": "s3.load"})
+    assert direct.rows["s4.margin"].value == pytest.approx(4 * SHEARED / 44000 - 1, rel=1e-3)
+    direct.step("share", {"total": "22 kN", "count": "4"})
+    direct.step("margin", {"strength": "s1.bolt_shear_per_bolt", "stress": "s5.share", "factor": "2"})
+    assert direct.rows["s6.margin"].value == pytest.approx(4 * SHEARED / 44000 - 1, rel=1e-3)
+
+
+@pytest.mark.parametrize("load", ["How many bolts are needed for 40 kN with a factor of 2", "The splice carries 40 kN. " + NEEDS, "The bolts carry 40 kN in all. " + NEEDS])
+def test_a_number_of_bolts_is_found_for_the_whole_load(load):
+    direct = Direct(LAP.format(ask="").replace("The joint carries 22 kN. ", load + "?"))
+    direct.solve("bolted_joint", stated(UNLOADED))
+    direct.step("count", {"needed": "40 kN", "each": "s1.bolt_shear_per_bolt", "factor": "2"})
+    assert direct.rows["s2.count"].value == 8
+
+
+def test_the_factor_does_not_hide_that_a_way_of_failing_is_not_the_first():
+    """Bearing over the factor is less than shear without it, and is still not what one bolt holds."""
+    direct = lapped("The joint carries 22 kN", NEEDS, LAPPED)
+    direct.step("allowed", {"of": "s1.bearing_inner_per_bolt", "factor": "2"})
+    assert "not the least" in refused(direct.step("count", {"needed": "22 kN", "each": "s2.allowed"}))
+
+
+def test_a_load_shared_by_rows_is_not_one_bolts():
+    direct = lapped("The joint carries 22 kN on 2 plates", NEEDS, LAPPED)
+    direct.step("share", {"total": "s1.first_total", "count": "2"})
+    refused(direct.step("count", {"needed": "22 kN", "each": "s2.share", "factor": "2"}))
+
+
+@pytest.mark.parametrize("words", ["Use a factor of safety nu = 1.5", "The safety factor nu is 1.5", "Use a safety factor ν of 1.5", "Design it with ν = 1.5"])
+def test_a_factor_of_safety_written_nu_is_no_poissons_ratio(words):
+    direct = solved(BOND.format(ask=f"Give the margin of safety. {words}."), "bonded_joint", BONDED)
+    assert "1.5" in refused(direct.reply([PEAK_ASK, {"quote": "Give the margin of safety", "rows": ["s1.limit_margin"]}]))

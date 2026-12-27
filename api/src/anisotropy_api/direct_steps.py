@@ -14,8 +14,8 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Any
 
-from .bolted_words import _BOLT, _alike, _clause, _numbers_said, factor_written
-from .direct_rows import BOLT, HALF_BOLT, WHOLE, WIDTH, Row
+from .bolted_words import _BOLT, _BOLTS_COUNTED, _IN_ALL, Written, _alike, _clause, _numbers_said, factor_written
+from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Row
 from .worked_values import NONE, SAID, NotWorked, _read, unit_of
 
 _dim = lambda force, length: (Fraction(force), Fraction(length), Fraction(0))  # noqa: E731
@@ -40,6 +40,7 @@ class Amount:
     of: str | None = None  # what a load is on: a row's own, or for a number of the message what its words or a solver's entry say
     strong: bool = False  # a strength, or a result that can be carried: it takes the factor
     entry: frozenset[str] = frozenset()  # for a number of the message, the solver's entries it went into
+    bolts: bool = False  # a number the message writes of bolts
 
     @property
     def factored(self) -> bool:
@@ -75,7 +76,42 @@ def of_row(row: Row) -> Amount:
 
 
 _STRENGTH = re.compile(r"\b(?:strengths?|allowables?|allowed|yields?|ultimate)\b", re.I)
-_EACH_BOLT = re.compile(rf"\b(?:each|per|one|a|an|every|single|any)\s+(?:of\s+(?:the|these|its)\s+)?(?:[\w-]+\s+)?{_BOLT}\b|\b{_BOLT}\s+(?:each|apiece)\b", re.I)
+_ONE = r"(?:bolt|fastener|rivet|pin|screw)\b(?!\s+(?:rows?|groups?|patterns?|joints?|laps?|splices?|connections?|lines?|circles?)\b)"  # one of them, and not a joint of them
+_EACH_BOLT = re.compile(rf"\b(?:each|per|one|a|an|every|single|any)\s+(?:(?!of\b)[\w.-]+\s+){{0,2}}{_ONE}|\b(?:each|every|any|one)\s+(?:one\s+)?of\s+(?:(?:the|these|those|its)\s+)?(?:[\w.-]+\s+){{0,2}}{_BOLT}\b"
+                        rf"|\b{_BOLT}\s+(?:each|apiece)\b", re.I)
+_EACH = re.compile(r"\b(?:each|every|per|apiece)\b", re.I)
+_IN_PART = re.compile(rf"(?<!and a )\bhalf\b|\b(?:side|hole)\b|\b{_ONE}", re.I)  # words that put a load on a part of the joint, though not which
+_ANY_BOLT = re.compile(rf"\b{_BOLT}\b", re.I)
+_JOINT = re.compile(r"\b(?:joint|splice|connection|lap)\b", re.I)
+_HOW_MANY = re.compile(r"\bhow\s+many\b|\bnumber\s+of\b", re.I)
+EACH_ONE = "one of several"  # the message says each, and not of what
+
+
+def on_what(places: list[Written], sentence: str, dims: Any) -> str | None:
+    """What a load of the message is on, by its own words, or None where they do not say. A load is the whole joint's only where the words say so, or where the message
+    has no bolts whose load it could be: a load that may be one bolt's is never taken for the whole."""
+    said = set()
+    for place in places:
+        clause = _clause(sentence, place)
+        if _EACH_BOLT.search(clause.text) or _ANY_BOLT.search(clause.text) and re.match(r"\s*(?:each|apiece)\b", clause.after, re.I):
+            said.add(None if re.search(r"\bhalf\b", clause.text, re.I) else BOLT)
+        elif dims == LINE:
+            said.add(None if re.search(r"\bhalf\b|\b(?:each|every|either)\s+(?!(?:unit|mm|cm|m|in|inch|millimet\w+|met\w+)\b)", clause.text, re.I) else WIDTH)
+        elif _EACH.search(clause.text):
+            said.add(EACH_ONE)
+        elif _IN_PART.search(clause.text):
+            said.add(None)
+        elif not _ANY_BOLT.search(sentence) or _IN_ALL.search(clause.text) or _HOW_MANY.search(clause.text) or _JOINT.search(clause.text) and not _ANY_BOLT.search(clause.text):
+            said.add(WHOLE)
+        else:
+            said.add(None)
+    return said.pop() if len(said) == 1 else None
+
+
+def of_a_part(places: list[Written], sentence: str) -> bool:
+    """Whether a load's own words put it on one bolt, one hole, one side or one of several, so that it is not the whole joint's."""
+    clauses = [_clause(sentence, place) for place in places]
+    return bool(clauses) and all((_EACH_BOLT.search(one.text) or _EACH.search(one.text) or _IN_PART.search(one.text)) and not _IN_ALL.search(one.text) for one in clauses)
 
 
 def of_message(text: str, sentence: str, known: Known = lambda value, dims: frozenset()) -> Amount:
@@ -90,11 +126,18 @@ def of_message(text: str, sentence: str, known: Known = lambda value, dims: froz
         raise Refused(f"{written!r} is not one number of the message: a step works it, so give each number under its own name")
     unit = reader.units[0] if reader.units else None
     entry = known(value, dims)
-    places = [_clause(sentence, place) for place in _numbers_said(sentence) if any(_alike(place.bare, own.bare) for own in _numbers_said(written))]
-    strong = any("strength" in path for path in entry) or not entry and dims == STRESS and any(_STRENGTH.search(place.text) for place in places)
-    each = bool(places) and all(_EACH_BOLT.search(place.text) or re.match(r"\s*(?:each|apiece)\b", place.after, re.I) for place in places)
-    of = BOLT if dims == FORCE and each else WHOLE if "applied.force" in entry else None
-    return Amount(value, dims, unit, written, None, of, strong, entry)
+    places = [place for place in _numbers_said(sentence) if any(_alike(place.bare, own.bare) for own in _numbers_said(written))]
+    strong = any("strength" in path for path in entry) or not entry and dims == STRESS and any(_STRENGTH.search(_clause(sentence, place).text) for place in places)
+    half = "applied.on" in entry
+    if any(path.endswith(".bolt_load") for path in entry):
+        of = HALF_BOLT if half else BOLT
+    elif "applied.force" in entry:
+        of = HALF if half else WHOLE
+    elif "applied.load" in entry:
+        of = HALF_WIDTH if half else WIDTH
+    else:
+        of = on_what(places, sentence, dims) if dims in (FORCE, LINE) else None
+    return Amount(value, dims, unit, written, None, of, strong, entry, any(_BOLTS_COUNTED.match(sentence[place.stop:]) for place in places))
 
 
 def factor_of(text: str, sentence: str) -> float:
@@ -148,10 +191,11 @@ def _count(what: dict[str, Any], sid: str) -> list[Row]:
         raise Refused("both have a factor of safety in them already: it is counted once")
     if needed.value <= 0 or each.value <= 0:
         raise Refused("both have to be more than nothing")
-    if needed.row and needed.row.of == BOLT or each.row and each.row.of == WHOLE:
-        raise Refused("needed is the whole, and each is what one of them carries")
-    if needed.row and each.row and ("half" in (needed.row.of or "")) != ("half" in (each.row.of or "")) or each.row and each.row.of == HALF_BOLT and not needed.row:
-        raise Refused("one of them is of half of the joint and the other of the whole: use the results of the whole joint")
+    if needed.dims == FORCE:
+        if (needed.of, each.of) not in ((WHOLE, BOLT), (HALF, HALF_BOLT)) and not (needed.of == WHOLE and each.of == EACH_ONE and each.row is None):
+            raise Refused(f"needed is the load on the whole joint, and each is what one of them carries; {_stands(needed)}, and {_stands(each)}. {ASK_THE_SOLVER}")
+    elif needed.dims == LINE:
+        _alike_of(needed, each)
     ratio = needed.value * (factor or 1.0) / each.value
     counted = f"with the factor of {factor:g} counted" if factor else "with the factor counted as named" if needed.factored or each.factored else "with no factor of safety counted"
     some = each.row is not None and ("could be checked" in each.row.name or "not checked" in each.row.name)  # what is not checked can only make it more
@@ -167,10 +211,17 @@ def _allowed(what: dict[str, Any], sid: str) -> list[Row]:
     return [Row(f"{sid}.allowed", f"Allowed {_with(factor)}: {of.row.name[0].lower()}{of.row.name[1:].replace(', with no factor of safety counted', '')}, divided by {factor:g}", _out(of.value / factor, of.unit), of.unit, of.row.kind, of.row.of, True)]
 
 
+ASK_THE_SOLVER = "Where the message does not say it, give the load to the solver under the entry it is meant as (applied.force for the whole joint, a row's bolt_load for one bolt) and use its results"
+
+
+def _stands(one: Amount) -> str:
+    return f"{one.said} is on {one.of or 'nothing the message names'}"
+
+
 def _alike_of(one: Amount, other: Amount) -> None:
-    """Two loads that are set against each other are on the same thing: the whole joint, half of it, one bolt, or a unit of width."""
-    if one.of != other.of and (one.of and other.of or BOLT in (one.of, other.of)):
-        raise Refused(f"{one.said} is on {one.of or 'nothing named'}, and {other.said} on {other.of or 'nothing named'}: use two that are on the same")
+    """Two loads that are set against each other are on the same thing, and both say on what: the whole joint, half of it, one bolt, or a unit of width."""
+    if one.of != other.of or one.of is None and one.dims in (FORCE, LINE):
+        raise Refused(f"{_stands(one)}, and {_stands(other)}: use two that are on the same. {ASK_THE_SOLVER}")
 
 
 def _margin(what: dict[str, Any], sid: str) -> list[Row]:
@@ -216,7 +267,7 @@ def _design_load(what: dict[str, Any], sid: str) -> list[Row]:
         raise Refused(f"{load.row.id} is what can be carried: a factor divides it, in the step allowed")
     if load.strong:
         raise Refused(f"{load.said} is a strength: a factor divides it, and is given to the step margin")
-    return [Row(f"{sid}.load", f"Load with the factor of {factor:g} on it: {load.said}, times {factor:g}", _out(load.value * factor, load.unit), load.unit, KIND_OF[load.dims], load.row.of if load.row else None)]
+    return [Row(f"{sid}.load", f"Load with the factor of {factor:g} on it: {load.said}, times {factor:g}", _out(load.value * factor, load.unit), load.unit, KIND_OF[load.dims], load.of)]
 
 
 def _unit_like(force: str | None, inches: bool) -> bool:
@@ -238,8 +289,8 @@ def _product(name: str, one: str, two: str, first: Any, second: Any, gives: Any,
         a, b = what[one], what[two]
         _is(what, one, *(first if isinstance(first, list) else [first]))
         _is(what, two, second)
-        if one == "per_width" and a.row and a.row.of != WIDTH or one == "total" and a.row and a.row.of != WHOLE:
-            raise Refused(f"{a.row.id} is not a load on {'each unit of width' if one == 'per_width' else 'the whole joint'}")
+        if one == "per_width" and a.of != WIDTH or one == "total" and a.of != WHOLE:
+            raise Refused(f"{one} is a load on {'each unit of width' if one == 'per_width' else 'the whole joint'}, and {_stands(a)}. {ASK_THE_SOLVER}")
         if b.value <= 0:
             raise Refused(f"{two} has to be more than nothing")
         value, unit = _made(a.value / b.value if over else a.value * b.value, gives, a, b)
@@ -251,11 +302,11 @@ def _share(what: dict[str, Any], sid: str) -> list[Row]:
     total, count = what["total"], what["count"]
     _is(what, "total", FORCE)
     _is(what, "count", NONE)
-    if total.row and total.row.of != WHOLE:
-        raise Refused(f"{total.row.id} is not a load on the whole joint")
+    if total.of != WHOLE:
+        raise Refused(f"total is a load on the whole joint, and {_stands(total)}. {ASK_THE_SOLVER}")
     if count.value < 1 or abs(count.value - round(count.value)) > 1e-9:
         raise Refused("count is a whole number")
-    return [Row(f"{sid}.share", f"Load on each of {count.value:.0f}, shared alike: {total.said}, divided by {count.value:.0f}", _out(total.value / count.value, total.unit), total.unit, "force", BOLT)]
+    return [Row(f"{sid}.share", f"Load on each of {count.value:.0f}, shared alike: {total.said}, divided by {count.value:.0f}", _out(total.value / count.value, total.unit), total.unit, "force", BOLT if count.bolts or count.row and BOLT in count.row.name else EACH_ONE)]
 
 
 def _shear_modulus(what: dict[str, Any], sid: str) -> list[Row]:
@@ -279,6 +330,7 @@ def _ratio(what: dict[str, Any], sid: str) -> list[Row]:
     if of.strong:
         if of.factored != over.factored:
             raise Refused("one has a factor of safety in it and the other has none: set two alike against each other")
+    if of.dims in (FORCE, LINE) and of.dims == over.dims:
         _alike_of(of, over)
     # a number of the message that nothing says the kind of may be an allowable: its ratio is held to the factor as a margin is
     unnamed = any(one.row is None and not one.strong and not any("modulus" in path for path in one.entry) for one in (of, over)) and of.dims in (FORCE, LINE, STRESS)
@@ -336,4 +388,4 @@ def take(name: str, given: dict[str, str], rows: dict[str, Row], sentence: str, 
     return made, what
 
 
-__all__ = ["Amount", "Refused", "STEPS", "Step", "counts_factor", "is_capacity", "moves", "shown", "take"]
+__all__ = ["Amount", "Refused", "STEPS", "Step", "counts_factor", "is_capacity", "moves", "of_a_part", "shown", "take"]
