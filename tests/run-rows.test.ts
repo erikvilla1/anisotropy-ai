@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { couponOffer } from "../lib/proposals";
-import { notUsed, rowsThatRun, whyNotUsed } from "../lib/run-rows";
+import { heldNotRun, notUsed, rowsThatRun, whyNotUsed } from "../lib/run-rows";
+import { applyMessage } from "../lib/studio-chat";
 import { bannedIn } from "../lib/studio-copy";
 import { blankForm, mergeRows, type StudioForm } from "../lib/studio-form";
 import { workspaceValues } from "../lib/tension-screen";
@@ -61,4 +62,45 @@ test("a row another test takes names that test, and goes in with it; a row no ru
 test("a standard said before a test is picked brings the tension test with it, as the screen's two choices do", () => {
   const { rows, stopped } = read({ ...COUPON, test: "", standard: "" }, { standard: "none" });
   assert.deepEqual([stopped, run(mergeRows({ ...COUPON, test: "", standard: "" }, rows)).standard], [[], "none"]);
+});
+
+const HOLED: StudioForm = { ...COUPON, test: "open-hole tension", standard: "none", hole_diameter: "6", width: "36" };
+const BENT: StudioForm = { ...COUPON, test: "three-point bending", standard: "none", span: "160", tab_length: "" };
+const after = (form: StudioForm, text: string) => mergeRows(form, read(form, applyMessage(form, text).rows).rows);
+
+test("a load or a size said with the word tension keeps the hole in an open-hole coupon's run (ADR-0144 amendment 47)", () => {
+  for (const text of ["tensile load 12 kN", "change the tension to 12 kN", "tension 12 kN", "a tension test at 12 kN", "pull in tension 12 kN", "IM7/8552 tension, 40 mm wide", "increase the tensile force to 12 kN", "tension of 12 kN, 50 mm tabs", "set the tension to 12 kN",
+    "make the tension 12 kN", "tensile stress at the edge, 40 mm wide", "40 mm wide in tension"]) {
+    const next = after(HOLED, text), sent = run(next);
+    assert.deepEqual([sent.test, sent.hole_diameter], ["open-hole tension", 6], text);
+    assert.ok(!applyMessage(HOLED, text).understood.some((line) => line.startsWith("test:")), text);
+  }
+  for (const text of ["make it an unnotched tension test", "make it a tension test", "change the test to tension", "switch to tension", "ASTM D3039", "tension with no hole", "unnotched tension, 12 kN", "change it to a plain tension coupon",
+    "a 200 mm by 20 mm tension coupon of AS4/8552, [0/90]2s", "250x25mm, IM7/8552 [45/0/-45/90]2s in tension, 30 kN", "need a strip 15 mm wide under 1 kN tension"]) { // a coupon stated anew has no hole, and the hole held is said
+    assert.equal(after(HOLED, text).test, "unnotched tension", text);
+    assert.deepEqual(heldNotRun(after(HOLED, text), run(after(HOLED, text))).map((row) => row.keys[0]), ["hole_diameter"], text);
+  }
+  assert.equal(after(HOLED, "three-point bending, 80 mm span").test, "three-point bending");
+});
+
+test("a bent strip's tensile stress is no tension test, and a tensile load is", () => {
+  for (const text of ["tensile stress at the bottom, 30 mm wide", "30 mm wide, the tension side cracks"]) assert.equal(after(BENT, text).test, "three-point bending", text);
+  for (const text of ["tensile load 12 kN", "a tension test at 12 kN", "make it tension"]) assert.equal(after(BENT, text).test, "unnotched tension", text);
+});
+
+test("what the setup still holds and its run leaves out is listed, with its value and why, and nothing else is", () => {
+  const left = (form: StudioForm) => heldNotRun(form, run(form)).map((row) => row.named);
+  for (const form of [COUPON, HOLED, BENT, blankForm(), { ...COUPON, library: "", ...OWN, own_F1t: "2400" }, { ...COUPON, tab_length: "0" }, { ...BENT, tab_length: "0" }]) assert.deepEqual(left(form), []);
+  assert.deepEqual(heldNotRun({ ...COUPON, hole_diameter: "6" }, run({ ...COUPON, hole_diameter: "6" })),
+    [{ keys: ["hole_diameter"], named: "Hole diameter, 6 mm", reason: "the unnotched tension test takes none. The open-hole tension test does" }]);
+  assert.deepEqual(left(after(HOLED, "ASTM D3039")), ["Hole diameter, 6 mm"]);
+  assert.deepEqual(left(after({ ...HOLED, tab_length: "50" }, "three-point bending, 80 mm span")).sort(), ["Hole diameter, 6 mm", "Tab length, 50 mm"]);
+  assert.deepEqual(left(after(BENT, "make it a tension test")), ["Support span, 160 mm"]);
+  assert.deepEqual(left({ ...COUPON, own_E1: "150000", own_F1t: "1800" }), ["Your own ply’s E1 150000, F1t 1800"]);
+  // whatever a test leaves behind is on the list: every row of the four that no run of the setup sends
+  for (const form of [COUPON, HOLED, BENT]) for (const key of ["hole_diameter", "span", "tab_length", "own_E1", "own_F6"]) {
+    const next = { ...form, [key]: "7" };
+    assert.equal(heldNotRun(next, run(next)).some((row) => row.keys.includes(key)), !(key in run(next)), `${form.test} ${key}`);
+  }
+  assert.deepEqual(bannedIn(JSON.stringify(heldNotRun({ ...COUPON, hole_diameter: "6", span: "80", own_E1: "150000" }, run(COUPON)))), []);
 });

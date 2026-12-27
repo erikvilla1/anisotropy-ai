@@ -18,10 +18,12 @@ import { FeaStartChat, FeaStartRail, FeaStartStage } from "./fea-start";
 import { goTo } from "./go-to";
 import { ImportRail } from "./import-rail";
 import { PastRail } from "./past-rail";
+import { workspaceValues } from "@/lib/tension-screen";
 import { TensionScreen } from "./tension-screen";
 import { CanvasShell, type Stage } from "./canvas-shell";
 import { isActive, putProject } from "@/lib/studio-api";
 import { shownResults } from "@/components/studio/use-coupon-run";
+import { heldNotRun } from "@/lib/run-rows";
 import { stillUnset, unsetName } from "@/lib/stated-unset";
 import { labelOf } from "@/lib/studio-chat";
 import { unitsOf, unitWords } from "@/lib/studio-form";
@@ -105,14 +107,15 @@ function stagesOf(run: ReturnType<typeof useProject>["run"]): Stage[] {
 /** What the project is at, under its name in the results card (ADR-0134): the next step before a run; the run's own steps take over once
  * it starts. */
 function ProjectStatus({ blank }: { blank: boolean }) {
-  const { run, imported, past, form } = useProject();
+  const { run, imported, past, form, plate } = useProject();
   if (imported.open || past.open || run.job) return null;
   // a value the message stated and its card did not apply: not ready, though every check passes (ADR-0088 amendment 12)
   const unset = run.checked?.state === "ready" ? stillUnset(run.unset, form) : [];
   const names = unset.map((u) => unsetName(u.key, (key) => labelOf(key, unitsOf(form))).toLowerCase()).join(" and ");
+  const left = run.checked?.state === "ready" ? heldNotRun(form, workspaceValues(form, plate, false)).map((row) => row.named).join("; ") : "";
   const words = blank ? "Say what you want to analyse, or pick it in the model tree."
     : unset.length ? `Set the ${names} your message states first: a run now uses the setup’s own.`
-      : run.checked?.state === "ready" ? "Ready to run: Run analysis, at the top of the model tree, or say “run”."
+      : run.checked?.state === "ready" ? `Ready to run: Run analysis, at the top of the model tree, or say “run”.${left ? ` Left out of the run: ${left}.` : ""}`
         : run.checked ? "Fix what the model tree marks, then run again."
           : "Set the model up in the tree or in the chat, then Run analysis.";
   return <p className="cv-status" data-testid="project-status" data-state={blank ? "blank" : unset.length ? "unset" : run.checked?.state ?? "setup"}>{words}</p>;

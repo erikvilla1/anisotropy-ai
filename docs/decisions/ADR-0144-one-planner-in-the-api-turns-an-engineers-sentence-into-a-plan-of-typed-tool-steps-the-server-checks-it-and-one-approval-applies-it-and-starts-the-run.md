@@ -724,3 +724,18 @@ The warnings leave with the faults. Several materials compared by their stiffnes
 **Not covered.** One constant of an own ply changed alone, such as E1, keeps the ply's strengths. With every test on, the offer is as before.
 
 **Evidence.** `tests/fixtures/setup-tools/run-rows.json`, written by `api/tests/test_run_rows.py` from the API's comparison and held by `tests/run-rows.test.ts`; the page in `tests/browser/studio.spec.ts`.
+
+## Amendment 47, 2026-12-27 (a load keeps the coupon's test, and what the setup holds and its run leaves out is said before the run; follows the founder's decision of amendment 43)
+
+**Context.** Amendments 43 and 44 stop a value that its run would not take when it is said. Two ways were left. On an open-hole coupon the page's own patterns read "tensile load 12 kN" or "change the tension to 12 kN" as the unnotched tension test, so the hole left the run under "Ready to run". And a row that was already held, by a test changed later or in a project from before, was left out with no word.
+
+**Options.** (1) Clear the hole, the supports or the tabs when the test changes. Left out: an engineer who tries the other test and comes back would have to give them again. (2) Chosen: keep them, and say before the run that it leaves them out.
+
+**Decision.**
+- Beside a hole, a message changes the test to unnotched tension only by "unnotched", "no hole", D3039, a change to a tension test, or a coupon stated anew (a coupon or a strip, a layup, or a length and a width). On a bending coupon a tensile stress, strain or face is not a test asked for; a tensile load still is.
+- `heldNotRun` (`lib/run-rows.ts`) lists the hole, the supports, the tabs and the constants of an own ply that the setup holds and its run does not send, each with its value and why. The setup check shows them above Run analysis, and the page's status names them. A blank form's defaults and tabs of zero length are not listed.
+- What a run is sent does not change, apart from the test kept.
+
+**Limits.** The planner needed no change: it refuses a hole on a coupon whose test takes none, and sets the open-hole test where the sentence allows it. The rows the full form alone shows are not listed.
+
+**Evidence.** `tests/run-rows.test.ts`: 12 loads and sizes that keep the hole, 11 messages that name the plain test, and every such row on three tests. `tests/browser/studio.spec.ts`: "tensile load 12 kN" sends the hole; "use ASTM D3039" says it is left out.

@@ -1,0 +1,1 @@
+Fixed: on an open-hole coupon, a load said as "tensile load 12 kN" no longer takes the hole out of the run, and the setup check says before a run what the setup still holds that the run leaves out (ADR-0144 amendment 47).

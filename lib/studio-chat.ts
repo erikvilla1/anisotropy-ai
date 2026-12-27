@@ -377,6 +377,25 @@ export function impliedTest(text: string): string | null {
   return null;
 }
 
+/** Whether a message that says tension names the plain tension test, for a coupon that has the test `held`. Beside a hole it does by
+ * "unnotched", "no hole", D3039 or a change to a tension test: "tensile load 12 kN" and "change the tension to 12 kN" speak of the pull an
+ * open-hole coupon has, and once took the hole out of the run (ADR-0144 amendment 47). A message that states a coupon anew, by a coupon or
+ * strip of its own, its layup or its length and width, is the plain one, and the setup check says the hole is left out. A bent strip is not pulled, so there it does,
+ * except by the stress, the strain or the face it speaks of ("tensile stress at the bottom"). */
+function namesPlainTension(text: string, held: string, rows: StudioForm): boolean {
+  if (/\bun-?notched\b|\bunt\b|d3039|\b(?:no|without(?:\s+(?:an?|the))?|remove\s+the|take\s+out\s+the)\s+holes?\b|\bhole[\s-]?free\b/.test(text)) return true;
+  if (held !== OPEN_HOLE_TEST) return /\b(?:tension|tensile)\b(?!\s+(?:stress(?:es)?|strains?|side|face|surface|zone)\b)/.test(text);
+  if ("ply_1" in rows || ("length" in rows && "width" in rows) || /\b(?:coupons?|specimens?|strips?|samples?)\b/.test(text)) return true;
+  return /\b(?:make|turn|change|switch|set|convert)\s+(?:it|this|that|(?:the\s+)?(?:test|coupon|setup))?\s*(?:back\s+)?(?:be\s+|to\s+|into\s+)?(?:an?\s+|the\s+)?(?:plain\s+|simple\s+|standard\s+|straight\s+)?(?:tension|tensile)(?:\s+(?:test|coupon|specimen|strip)\b|\s*(?:[.,;!?]|$|and\b|with\b|instead\b))/.test(text);
+}
+/** The rows read, less a tension test that only a load's or a stress's word named, on a coupon that has its test. */
+function keepsItsTest(form: StudioForm, text: string, read: { rows: StudioForm; understood: string[] }): { rows: StudioForm; understood: string[] } {
+  const held = (form.test ?? "").trim();
+  if (read.rows.test !== "unnotched tension" || (held !== OPEN_HOLE_TEST && held !== "three-point bending") || namesPlainTension(text.toLowerCase(), held, read.rows)) return read;
+  const { test, ...rows } = read.rows;
+  return { rows, understood: read.understood.filter((line) => line !== `test: ${test}`) };
+}
+
 /** What a typed message states, as form rows, with a few words for each thing understood; the numbers are read in the coupon's units
  * (mm-MPa unless another is given); `onPlate` is whether the setup it is said to is a plate, unless it names a test. Unknown words are left
  * alone. */
@@ -594,7 +613,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
   const current = unitsOf(form);
   const named = isSwitchRequest(text) ? unitsNamed(text) : statedSystem(text, current);
   if (named === null || named === current) {
-    const read = readMessage(text, current, form.test === PLATE_TEST);
+    const read = keepsItsTest(form, text, readMessage(text, current, form.test === PLATE_TEST));
     // a coupon with no test yet takes the test its statement makes without naming it (the rewording bank, ADR-0121 amendment 18)
     const implied = read.rows.test || (form.test ?? "").trim() ? null : impliedTest(text);
     if (implied) { read.rows.test = implied; read.understood.unshift(`test: ${implied}`); }
@@ -609,7 +628,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
       + `to restate it (its ${stated.length} dimensioned row${stated.length === 1 ? "" : "s"} would be cleared), or type the values in ${unitWords(current)}.` };
   }
   const switched = switchUnits(form, named);
-  const read = readMessage(text, named, form.test === PLATE_TEST);
+  const read = keepsItsTest(form, text, readMessage(text, named, form.test === PLATE_TEST));
   const rows: StudioForm = { units: named, element_size: switched.form.element_size, ...Object.fromEntries(switched.cleared.map((key) => [key, ""])), ...read.rows };
   const labels = switched.cleared.map((key) => labelOf(key, current).replace(/ \(.*\)$/, ""));
   const cleared = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;
