@@ -127,7 +127,7 @@ def runs_of(text: str) -> list[Run]:
     """Every run of a text; what is written in brackets is a layup and is none."""
     opened, found = re.sub(r"\[[^\]]*\]", lambda m: "~" * len(m[0]), text), []
     for m in compiled(RUN).finditer(opened):
-        if compiled(r"[a-z_]\Z").search(opened[:m.start()]) and re.match(r"[0-9.]", m[0]):  # "T300", "B07"
+        if compiled(r"[a-z_]\Z").search(opened[:m.start()]) and re.match(r"[0-9.]", m[0]):  # "T300", "W18"
             continue
         found.append(Run(m.start(), m.end(), m[0], read_run(m[0])))
     return found
