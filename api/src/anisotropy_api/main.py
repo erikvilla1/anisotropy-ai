@@ -56,7 +56,7 @@ from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMid
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .kept_loads import SAYS as KEPT_LOAD_SAYS
-from .kept_loads import unwarned, with_the_warning
+from .kept_loads import unwarned, with_the_warning, with_todays_figure
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
@@ -2009,6 +2009,7 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
         except (KeyError, OSError, ValueError, PermissionError) as exc:
             print(f"{job.inputs.get('kind')} {job.id}: its result could not be read: {exc}", flush=True)
             message, result = unread, None
+        result = with_todays_figure(result)
         if unwarned(result):  # kept from before its breaking load said that it may read high (ADR-0205 amendment 10)
             result, message = with_the_warning(result), "; ".join(said for said in (message, KEPT_LOAD_SAYS) if said)
         standing = result.get("standing") if isinstance(result, dict) else None
@@ -5912,11 +5913,11 @@ def a_reports_pdf(project_id: uuid.UUID, report_id: uuid.UUID, actor: Actor, req
 JOINT_PLANS = "/v1/workspace/joint-plans"
 
 
-def _joint_answers(request: Request, engine, actor: str, ask: str) -> list[tuple[str, str]]:
+def _joint_answers(request: Request, engine, actor: str, ask: str, kind: str = "joint") -> list[tuple[str, str]]:
     """The questions asked back of this sentence, each with what the engineer sent after it (ADR-0184 amendment 48). None where they cannot be read:
     nothing is then taken for an answer, and what is in doubt is asked again."""
     try:
-        return questions_answered(engine, "joint", _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, ask)
+        return questions_answered(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, ask)
     except SQLAlchemyError:
         return []
 
@@ -6057,7 +6058,7 @@ def plan_a_bolted_joint(problem: BoltedPlanRequest, actor: Actor, request: Reque
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise HTTPException(status_code=422, detail=UNREADABLE_BOLTED) from exc
         return _plan_and_keep(request, actor, engine, problem.ask, kind="bolted", project_id=None, base=bolted_planner.bolted_digest(table),
-                              make=lambda assistant: bolted_planner.make_bolted_plan(assistant, problem.ask, table, calls), calls=calls,
+                              make=lambda assistant: bolted_planner.make_bolted_plan(assistant, problem.ask, table, calls, _joint_answers(request, engine, actor, problem.ask, "bolted")), calls=calls,
                               specialist=bolted_planner.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=BOLTED_PLANS)

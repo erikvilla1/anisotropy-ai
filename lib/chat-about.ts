@@ -497,6 +497,9 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
   }
 }
 
+/** What a check of the setup says of a level or a number the message names and the check does not use (ADR-0099 amendment 20). */
+export const unusedLine = (unused: string): string => (unused.startsWith("“") ? `Not used: the number in ${unused}. The setup is checked with its own values.`
+  : `Nothing is judged at ${unused}: this checks the setup with its own load. Once it has run, ask “does it hold at ${unused}?”`);
 /** The heading of a setup check (ADR-0121 amendment 2): asked whether it is ready ("is my setup ok?"), it opens with Yes or No. */
 export function checkTitle(ready: boolean, toFix: number, asked: boolean, unset = 0): string {
   const fix = `${toFix} thing${toFix === 1 ? "" : "s"} to fix before running`;
