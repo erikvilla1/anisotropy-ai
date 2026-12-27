@@ -775,7 +775,8 @@ def test_a_plain_sentence_that_gives_one_plate_its_material_leaves_the_bolts(cha
 
 @pytest.mark.parametrize("change", ["Swap the middle plate and the hardware for {m}.", "The middle plate is {m}, and so is the hardware.", "The middle plate is {m}, along with its neighbours.", "The middle plate is {m}, use it for the joint.",
                                     "The middle plate is {m}, a single alloy joint.", "The joint is {m} now, the middle plate first.", "Swap the middle plate, and what it sits between, for {m}.",
-                                    "The middle plate is x3 {m}.", "The middle plate is hardware {m}."])
+                                    "The middle plate is x3 {m}.", "The middle plate is hardware {m}.",
+                                    "Swap the middle plate for steel, bolts, E 29 Msi.", "Swap the middle plate for steel; bolts, E 29 Msi."])
 @pytest.mark.parametrize("question", ["Do the bolts hold?", "How do the straps share it now?"])
 def test_a_sentence_that_may_give_more_than_the_one_plate_its_material_is_asked_about(change, question):
     assert planned(change.format(m=GIVES), SWAP[1], question=question, asks="bolts", table=ROWS).asking

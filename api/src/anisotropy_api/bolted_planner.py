@@ -995,7 +995,7 @@ _ASKS_OF_THE_LOAD = re.compile("|".join(rf"(?:{one})" for one in (
 )), re.I)
 # The whole sentences that give one part a material and say nothing of another one. The part stands as "<p>", the material as "<m>", a value of it or a size as "<v>".
 _ITS_VALUES = r"(?:\s+(?:(?:and|with|of|at|has|having|(?:and\s+)?it\s+(?:has|is))\s+)?<v>)*"
-_THE_NEW = rf"(?:(?:an?|the|some|new)\s+)*<m>(?:\s+(?:plate|bolts?|sheet|one|alloy|metal))?(?:\s+now)?{_ITS_VALUES}(?:\s+(?:now|instead|please|from\s+now\s+on))*"
+_THE_NEW = rf"(?:(?:an?|the|some|new)\s+)*<m>(?:\s+(?:plate|sheet|one|alloy|metal))?(?:\s+now)?{_ITS_VALUES}(?:\s+(?:now|instead|please|from\s+now\s+on))*"
 _GIVES_ONE = re.compile("|".join(rf"(?:{one})" for one in (
     rf"(?:swap|change|replace|switch|turn)\s+(?:out\s+)?<p>\s+(?:over\s+)?(?:for|to|with|by|into)\s+{_THE_NEW}",
     rf"<p>{_ITS_VALUES}\s+(?:is|are|becomes?|will\s+be|should\s+be|goes\s+to|changes?\s+to)(?:\s+now)?(?:\s+(?:made\s+)?(?:of|from|in|out\s+of))?\s+{_THE_NEW}",
