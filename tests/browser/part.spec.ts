@@ -1468,14 +1468,15 @@ test("a new material works the damaged part again by itself, once, as the plan s
   // opened again, the first run's answer says over its loads that a later one follows, and the last one's does not
   await page.reload();
   await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
-  const said = page.getByTestId("chat-kept").filter({ hasText: "With the damage the part carries" });
+  const said = page.getByTestId("chat-kept").filter({ hasText: "The damage takes no load from the part" });
   await expect(said).toHaveCount(2);
   await expect(said.first().getByTestId("chat-kept-note")).toHaveText("An earlier run. The loads of the last one are further down.");
   await expect(said.last().getByTestId("chat-kept-note")).toHaveCount(0);
 });
 
 test("a reload brings back the damage, the patch and their answer, and a sentence then changes them (ADR-0237 amendment 2)", async ({ page }) => {
-  const again = { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000005", ask: "Make the patch 90 mm across" };
+  const wider = { ...DAMAGE_PLAN.steps[4], damage: { ...DAMAGE_PLAN.steps[4].damage, damage: { ...DAMAGE_PLAN.steps[4].damage.damage, diameter_mm: 30 } } };
+  const again = { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000005", ask: "The damage is 30 mm across", steps: DAMAGE_PLAN.steps.map((s: object, i: number) => (i === 4 ? wider : s)) };
   const asked = await api(page, DAMAGED_PANEL, [DAMAGE_PLAN, again], [DAMAGE_APPROVAL], PANEL.polls, undefined, undefined, { polls: DAMAGE.polls, fields: DAMAGE.fields });
   const kept = await keeping(page);
   await drop(page, "panel.step");
