@@ -648,11 +648,16 @@ def _of_bonds(sentence: str, questions: Iterable[str], factor: float | None) -> 
     return words.Counting(counted, takes)
 
 
+_SIZE_CHANGED = re.compile(r"\b(?:thickness(?:es)?|overlaps?|lengths?|widths?|modul(?:us|i)|stiffness|bondlines?|taper)\s+(?:(?:is|are|was|were|be|gets?|has|have|been|only)\s+){0,2}$", re.I)  # "if the bond thickness is doubled"
+
+
 def _is_a_size(sentence: str, p: Written) -> bool:
     """Whether the words beside a number nothing used say it is a Poisson's ratio, a strain or a part of a length, which raises no load. Asked last: such a number may be
     a value the plan states, and one put aside first would leave that value free to stand for another number."""
     head, tail = sentence[:p.start], sentence[p.stop:]
     if p.quantity == "" and p.bare < 1 and (near := _RATIO.search(head)) and not _MARGIN_SAID.search(near[0] + " | " + tail[:30]):
+        return True
+    if p.quantity == "" and _SIZE_CHANGED.search(head):
         return True
     if sentence[p.start:p.stop].lower() == "half" and not re.match(r"\s+(?:again|more|extra|on\s+top|as\s+much|(?:of\s+)?(?:the|its|their)\s+(?:\w+\s+)?(?:strengths?|allowables?|limits?|loads?))\b", tail, re.I):
         return True

@@ -98,11 +98,11 @@ def test_a_question_at_a_multiple_of_the_load_is_worked_there_by_the_page():
     assert reasons(planned(ask + "It must take twice the load. Is it still elastic?", lap(LOAD), asks="limit")) == [NO_FACTOR]
 
 
-def test_a_question_the_plan_does_not_answer_is_said_to_be_that():
-    ask = LAP + "It carries 200 N/mm. What if the load doubles? Is it still elastic?"
-    assert reasons(planned(ask, lap(LOAD), asks="limit")) in (["not_planned"], [NO_FACTOR])
-    ask = LAP + "It carries 200 N/mm. What if it needs a safety factor of 2? Is it still elastic?"
-    assert NO_FACTOR in reasons(planned(ask, lap(LOAD), asks="limit"))
+def test_a_supposed_change_of_a_size_is_no_factor_and_one_of_the_load_is_said():
+    ask = LAP + "It carries 200 N/mm. "
+    assert NO_FACTOR not in reasons(planned(ask + "What if the bond thickness is doubled? Is it still elastic?", lap(LOAD), asks="limit"))
+    for more in ("What if the load doubles?", "What if it needs a safety factor of 2?"):
+        assert NO_FACTOR in reasons(planned(f"{ask}{more} Is it still elastic?", lap(LOAD), asks="limit"))
 
 
 def test_a_value_with_a_unit_nothing_uses_is_still_said():

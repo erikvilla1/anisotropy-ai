@@ -1552,18 +1552,12 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
     return out
 
 
-_SUPPOSED = re.compile(r"^\W*(?:(?:and|also|then)\s+)?(?:what\s+(?:if|happens)|how\s+(?:does|do|would|much)|(?:what|which)\b.*\bif)\b(?!.*\b(?:safety|factors?|margins?|reserves?)\b)", re.I)
-
-
 def _factor_left(out: Checked, raw: dict[str, Any], sentence: str, joint: dict[str, Any], stands: dict[str, Any], planned: list[Any], tried: str | None) -> None:
     """What of the message may be a factor of safety and is not counted, listed as that alone: no answer then says that a load is carried (amendment 50)."""
     quoted = {step["quote"] for step in out.steps}
     written = _entries_of([step for step in raw["steps"] if isinstance(step, dict) and str(step.get("quote") or "").strip() in quoted])
     kept = [entry for typed in planned if isinstance(typed, dict) and typed.get("action") == "describe" for entry in typed["stated"]]
     left = joint_words.factors_left(sentence, written, kept, [step["question"] for step in out.steps if step.get("question")], _held(joint), (stands.get("safety") or {}).get("factor"), tried)
-    # a question of its own that the plan does not answer ("What if the load doubles?") is said to be that, and asks nothing of the answers given
-    supposed = [(at, at + len(part["quote"])) for part in out.unread if part["reason"] == "not_planned" and _SUPPOSED.search(part["quote"]) and (at := sentence.find(part["quote"])) >= 0]
-    left = [(place, reason) for place, reason in left if not any(a <= place.start < b for a, b in supposed)]
     out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= place.start < at + len(part["quote"]) for place, _ in left)]
     out.unread += said_left(sentence, left, [])
 
