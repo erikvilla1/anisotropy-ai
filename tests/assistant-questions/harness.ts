@@ -40,7 +40,7 @@ import type { JointReport, JointTable } from "../../lib/joint";
 import { asksWhy, type BoltedTable } from "../../lib/bolted";
 import { NO_JOINT } from "../../lib/joint-card";
 import { viewAsked } from "../../lib/work-view";
-import { NO_REPAIR } from "../../lib/repair-card";
+import { NO_REPAIR, withStated } from "../../lib/repair-card";
 import { EMPTY_REPAIR } from "../../lib/repair";
 import { safetyAsked, type RepairSafety } from "../../lib/repair-factor";
 import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
@@ -800,15 +800,17 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
   let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk | ScarfAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
-  const before: string[] = []; // what the engineer said to the wing or the coupon before this message (wing-chat.tsx, coupon-chat.tsx, ADR-0099 amendment 22)
+  const before: string[] = []; // what the engineer said to the wing, the coupon or the repair before this message (wing-chat.tsx, coupon-chat.tsx, ADR-0099 amendment 22; repair-chat.tsx, ADR-0136 amendment 15)
   let worked: WingSaid | null = null; // the wing's last answer with a working, which "show me the working" shows again (wing-chat.tsx, ADR-0160)
   for (const text of [...(question.after ?? []), question.ask]) {
     if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
       const held = REPAIR_HELD[question.page];
       const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads);
       asked = routed.route === "repair-plan" ? undefined : routed; // a plan's sentence is no reading a fragment leans on (repair-chat.tsx)
+      before.push(text);
+      const stated = withStated(routed, text, before);
       // one change to try (ADR-0165 amendment 1): as suggestFor in repair-chat.tsx, the card of the API's answer for the repair on the page
-      last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(routed, repairWithSafety(held, routed)), routed };
+      last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(stated, repairWithSafety(held, stated)), routed };
       continue;
     }
     if (question.page === "repair-new") { // no repair is held: a sentence that states one is planned on none, and a question of the result is told so

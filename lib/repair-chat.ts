@@ -16,6 +16,7 @@ import {
 import { askedLevel, askForNumber } from "./asked-level";
 import { askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
+import { atLevel, levelOf, putIn, type LevelSaid } from "./repair-level";
 import { CHANGES_IT, ELASTIC_AT, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, SPEAKS_OF_FACTOR } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -79,6 +80,8 @@ export type RepairAsk =
       failed?: boolean; crack?: "fibre" | "matrix"; times?: number; past?: true;
       /** The factor of safety the message states, which `times` holds too, or "named" where it is not read (amendment 14). */
       safety?: FactorSaid;
+      /** The words the load or the multiple asked for is read from (amendment 15). */
+      level?: LevelSaid;
       /** What to ask where the multiple named is not read as one number. */
       unread?: string;
       /** A question of the load the bond or the repair carries that asks it under a push: only a pull is followed (ADR-0141 amendment 11). */
@@ -86,8 +89,8 @@ export type RepairAsk =
       /** The stress of the plies a question names, the part whose plies they are, and the step a shear is asked in (amendment 7). */
       stress?: AskedStress; of?: "patch" | "cover" | "parent"; step?: number }
   /** A question of why, how or what a thing is: the reference pages answer it, beside the repair's own number on what it names. */
-  | { route: "repair-reference"; topic: RepairTopic | null; safety?: FactorSaid }
-  | { route: "repair-command"; command: "solve" | "bond" | "plies" | "report" | "shape" | "undo" }
+  | { route: "repair-reference"; topic: RepairTopic | null; safety?: FactorSaid; level?: LevelSaid }
+  | { route: "repair-command"; command: "solve" | "bond" | "plies" | "report" | "shape" | "undo"; level?: LevelSaid }
   /** Not read; `safety` where it speaks of a factor of safety, so that the page asks which one (amendment 14). */
   | { route: "repair-unread"; states?: readonly RepairSetup[]; safety?: FactorSaid }
   /** A change or a sweep and, in the same sentence, a sweep, the solve, the bond or an answer: the API plans it (ADR-0144, step 5). */
@@ -1297,7 +1300,12 @@ export function partSaid<P extends { lines: string[] }>(part: P, factor?: Factor
   return lines.some((line) => /\breaches a strength\b.* at -?\d/.test(line)) ? { ...part, lines: withFactorLine(lines, factor === undefined ? null : factorLine(factor)) } : part;
 }
 /** The chat's answer about the part picked: its title and its own values, as the model's words give them. */
-export const subjectAnswer = (subject: RepairSubject, factor?: FactorSaid): RepairSaid => said("part", subject.title, partSaid(subject, factor).lines, { part: subject.key });
+export function subjectAnswer(subject: RepairSubject, factor?: FactorSaid, held?: RepairHeld, level?: LevelSaid): RepairSaid {
+  const own = said("part", subject.title, partSaid(subject, factor).lines, { part: subject.key });
+  if (!held || !level) return own;
+  const ask: RepairAsk = { route: "repair-reference", topic: null, level }; // its values are of the load solved, which it says where another is named (amendment 15)
+  return atLevel(ask, own, held, levelOf(ask, held));
+}
 
 /** The repair's own number on what a question of why or how names, to stand beside the pages' words. */
 function whyFacts(topic: RepairTopic, held: RepairHeld): string[] {
@@ -1344,7 +1352,8 @@ function withFactor(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): Repai
 
 /** What the chat says to a message as read, from what the page holds. A change and a sweep are then worked by the API. */
 export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
-  return withFactor(ask, answerOf(ask, held), held);
+  const at = levelOf(ask, held), put = putIn(ask, at, held); // the load or the multiple the question or the talk names (amendment 15)
+  return withFactor(put, atLevel(put, answerOf(put, held), held, at), held);
 }
 function answerOf(ask: RepairAsk, held: RepairHeld): RepairSaid {
   switch (ask.route) {

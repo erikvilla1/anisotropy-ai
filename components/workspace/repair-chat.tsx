@@ -183,7 +183,7 @@ export function RepairChat() {
     next.current += 2;
     const id = next.current;
     setEntries((list) => [...list, { id: id - 1, role: "user", text: `Tell me about ${inSentence(asked.subject.title)}` },
-      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject, statedFactors("", messagesOf(list))) }]);
+      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject, statedFactors("", messagesOf(list)), live.current.held, { question: "", before: messagesOf(list) }) }]);
   }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
   // the engineer's newest message at the top of the talk, with its answer under it as it comes
   const newest = useNewest(entries.filter((e) => e.role === "user").length, `${entries.length} ${planning} ${finding} ${entries.map((e) => (e.role === "plan" ? `${e.flow.stage}${Object.values(e.flow.answers).map((a) => a.state)}`
@@ -287,7 +287,7 @@ export function RepairChat() {
     if (subject && (pointsAtPick(message) || !(planner && talking()) && readRepairAsk(message, kindOf(repair), last.current, messagesOf(live.current.entries)).route === "repair-unread")) { // "the shear here": the part picked
       next.current += 2;
       const id = next.current;
-      setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said: subjectAnswer(subject, statedFactors(message, messagesOf([...list, { id: id - 1, role: "user", text: message }]))) }]);
+      setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said: subjectAnswer(subject, statedFactors(message, messagesOf([...list, { id: id - 1, role: "user", text: message }])), live.current.held, { question: message, before: messagesOf(list) }) }]);
       return;
     }
     // a plan's question back is answered by this message; another question instead of the values a check needs is answered as itself
