@@ -221,3 +221,22 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 **Limits.** A strength stated alone ("a bearing strength of 500 MPa") is read as that one value changed. Loads stated for each row stay as stated when a plate's stiffness changes. A word that is not on the plain list and is no material costs a question: none of the plain follow-ups of the bolted question bank asks, and 6 of 25 chatty ones written afterwards did ("our stress guy insists on 4 mm"). A new material told in plain words alone ("as in the previous joint") is not asked about; the line names the strengths that stay. After a question on how the bolts share the load, which waits for no strength, a load asked for next is told as "no more than", with the checks left out named, and without the question.
 
 **How we will know it was wrong.** Engineers are asked for strengths after a change that was no new material, or a joint answers with a strength that was another material's.
+
+## Amendment 9, 2026-12-27 (a part said to be as another part is, and a material said of two plates; the founder asked for the fix, how it is read is not yet confirmed by the founder)
+
+**Context.** The review of amendment 8 found two cases of a design that still kept a plate's old strengths and said nothing. Outer plates "of the same material as the middle plate" kept the steel's strengths: 288 N/mm was told for a joint that carries 216. And a design whose brass was said of both plates, planned for the outer ones alone, kept the middle plate's old strength: 288 N/mm for 192.
+
+**Decision.**
+
+- **An option's name should speak only of the parts it states.** Where it speaks of another part, and not only for a size ("half as thick as the middle plate") or a place ("on each side of the middle plate"), the plate's material hangs on that part. The sizes and places are what is listed, so a likeness in words nobody foresaw is asked about.
+- **Said plainly, the values are the other plate's.** "Of the same material as the middle plate" and "in the middle plate's material" give the plate that one's name, kind, modulus and strengths, but for those stated beside them, in a design and in a plain change. What the other plate lacks is not kept from before.
+- **Anything else is asked about**: "like", "matching", "nearly the same", "in the bolts' material". "The same" keeps the old values, "the same as the middle plate" takes that plate's, and "not known" leaves them out.
+- **A material's name is an option's own only for the parts that option states.** Said of another plate too, or throughout, that plate's old values are asked about. A plate that is only what the design goes on ("for the aluminium middle plate: brass or steel"), or that stays as it is, is not asked about.
+
+**Rejected.** Asking in every case: "the same" as an answer to "of the same material as the middle plate" would keep the steel's strengths. A list of the ways to say a likeness: what it lacks is answered with the old strength.
+
+**Evidence.** `api/tests/test_bolted_new_material.py`: 216 and 192 N/mm equal what the same joint gives with every value written out; likenesses in other words, the answers, and sizes, places and materials on offer that ask nothing. Plans written by hand; no check with a live model yet.
+
+**Limits.** Bolts said to be of a plate's material are asked about. In a plain change, as opposed to a design, a likeness is found by its own words ("like", "match", "same as", "identical to"); one in other words is only named by the line of the strengths that stay.
+
+**How we will know it was wrong.** Engineers are asked for strengths after a size or a place given by another plate, or a design answers with a strength that was another material's.
