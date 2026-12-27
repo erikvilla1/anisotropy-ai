@@ -1802,11 +1802,11 @@ def _held_whole(held: dict, units: str) -> dict:
     return _in_units({**held, "adherends": held.get("adherends") or {}, "steps": held.get("steps") or [], "adhesives": held.get("adhesives") or []}, units)
 
 
-def _left(out: dict, read: list) -> dict[str, object]:
+def _left(out: dict, read: list) -> tuple[dict[str, object], dict[str, dict[str, object]]]:
     """What each adherend and adhesive of `out`, the joint before a change in the units after it, holds of a material the change makes another
     (`another_material.left_behind`; amendment 49), by path. A ply is another where its library name or its modulus along the fibres is, or where its four
     constants are stated anew; on its modulus along the fibres alone it keeps the other three and its thickness. An adhesive stated by its shear modulus and its
-    thickness is stated whole. A step's own modulus, shear moduli and thermal expansion are the adherend's material's too. An adherend's modulus and its plies are two
+    thickness is stated whole. With it, each part that is another ("load_in", "adhesive 1") and what it keeps by path, which the change has to say. A step's own modulus, shear moduli and thermal expansion are the adherend's material's too. An adherend's modulus and its plies are two
     ways to state it, so one stated in place of the other is not left behind: it is replaced (`_plies_or_plate`)."""
     now: dict[tuple[str, object], dict] = {}
     for (table, index, key), entry in read:
@@ -1817,32 +1817,35 @@ def _left(out: dict, read: list) -> dict[str, object]:
             now.setdefault((table, index), {})["plastic_strain"] = None  # stated another way
         elif table == "steps" and key in ("load_in_modulus", "load_out_modulus") and (index == "all" or len(out["steps"]) == 1):  # in every step there is: the adherend's
             now.setdefault(("adherends", key.removesuffix("_modulus")), {}).setdefault("modulus", _value(entry, "modulus", out["units"], _where(table, index, key)))
-    paths, left = {found for found, _ in read}, {}
+    paths, left, parts = {found for found, _ in read}, {}, {}
+    another = "another material"  # stands for the part itself: left behind wherever it is another, also where it held no value of its own
     for side in ("load_in", "load_out"):
         row, values = out["adherends"].get(side), now.get(("adherends", side))
         if not isinstance(row, dict) or not values:
             continue
         stays = (*(key for key in PLY_ELASTIC if key != "E1"), "ply_thickness")
         ways = PLY_ELASTIC if set(PLY_ELASTIC) <= set(values) else ("E1",)
-        another = "another material"  # stands for the part itself: left behind wherever it is another, also where it held no value of its own
         keys = left_behind({**row, another: True}, values, set(values), (*_OF_THE_MATERIAL["adherends"], another), stiffness=("modulus", *ways), names=("name", "library"), stays=stays,
                            lacked=not {"modulus", "E1", "library"} & set(row))
         if another not in keys:
             continue
         keys.remove(another)
         left |= {f"adherends.{side}.{key}": row[key] for key in keys}
+        parts[side] = {f"adherends.{side}.{key}": row[key] for key in stays if key in row and key not in keys and key not in values and "modulus" not in values}
         for n, step in enumerate(out["steps"], 1):
             left |= {f"steps.{n}.{key}": step[key] for own in ("modulus", "shear_modulus", "transverse_shear_modulus", "thermal_expansion")
                      if (key := f"{side}_{own}") in step and not {("steps", n, key), ("steps", "all", key)} & paths}
     for n, row in enumerate(out["adhesives"], 1):
-        values = now.get(("adhesives", "all"), {}) | (one := now.get(("adhesives", n), {}))
+        values = now.get(("adhesives", "all"), {}) | now.get(("adhesives", n), {})
         if not isinstance(row, dict) or not values:
             continue
-        whole = _WHOLE["adhesives"] <= set(one) and any(row.get(key) != one[key] for key in _WHOLE["adhesives"])
-        keys = [key for key in _OF_THE_MATERIAL["adhesives"] if key in row and key not in values] if whole else \
-            left_behind(row, values, set(values), _OF_THE_MATERIAL["adhesives"], stiffness=("shear_modulus", "tensile_modulus"), stays=("shear_modulus",), lacked=True)
+        keys = left_behind({**row, another: True}, values, set(values), (*_OF_THE_MATERIAL["adhesives"], another), stiffness=("shear_modulus", "tensile_modulus"), stays=("shear_modulus",), lacked=True)
+        if another not in keys:
+            continue
+        keys.remove(another)
         left |= {f"adhesives.{n}.{key}": row[key] for key in keys}
-    return left
+        parts[f"adhesive {n}"] = {} if "shear_modulus" in {*keys, *values} else {f"adhesives.{n}.shear_modulus": row["shear_modulus"]}
+    return left, parts
 
 
 def _drop(out: dict, left: dict[str, object]) -> None:
@@ -1860,7 +1863,16 @@ def joint_left_behind(data: dict | None, entries: list[dict], whole: bool = Fals
     out, told = _held_whole(held, units), {found for found, _ in read}
     plies = {side for table, side, key in told if table == "adherends" and key in PLY_KEYS and key != "ply_thickness"}
     replaced = lambda side, key: key in PLY_KEYS and ("adherends", side, "modulus") in told or side in plies and key in ("modulus", "tension_strength", "compression_strength")  # noqa: E731
-    return {path: value for path, value in _left(out, read).items() if not path.startswith("adherends.") or not replaced(*path.split(".")[1:])}
+    return {path: value for path, value in _left(out, read)[0].items() if not path.startswith("adherends.") or not replaced(*path.split(".")[1:])}
+
+
+def joint_other_parts(data: dict | None, entries: list[dict], whole: bool = False) -> dict[str, dict[str, object]]:
+    """The adherends and adhesives a change gives another material ("load_in", "load_out", "adhesive 1"), each with what it still holds of the one before by path,
+    as a ply stated by another modulus along its fibres alone holds the other three constants: whoever shows the change says that these stand."""
+    if whole or not data:
+        return {}
+    held, read, units = _entries_read(data, entries)
+    return _left(_held_whole(held, units), read)[1]
 
 
 def joint_left_words(table: dict, left: dict[str, object]) -> list[tuple[str, str, str, object]]:
@@ -1909,7 +1921,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False, 
     else:
         out = _held_whole(held, units)
         if not keep:
-            _drop(out, _left(out, read))
+            _drop(out, _left(out, read)[0])
     for (table, _, _), entry in read:
         if table == "middle":
             if entry.get("value") not in (*MIDDLES, SINGLE) or entry.get("unit") is not None:

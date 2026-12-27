@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from anisotropy_engine.joint import MissingValues, describe_joint, joint_from_dict, joint_left_behind, joint_left_words, joint_report
+from anisotropy_engine.joint import MissingValues, describe_joint, joint_from_dict, joint_left_behind, joint_left_words, joint_other_parts, joint_report
 from anisotropy_engine.joint_cases import joint_cases
 from anisotropy_engine.joint_compare import compare_joint
 
@@ -34,7 +34,7 @@ def of_plies():
 
 
 @pytest.mark.parametrize("stated", [[out("modulus", 110, "GPa")], [out("modulus", 110, "GPa"), out("name", "right laminate titanium")], [out("modulus", 60, "GPa"), out("name", "glass laminate")],
-                                    [said("steps.all.load_out_modulus", 110, "GPa")]])
+                                    [said("steps.all.load_out_modulus", 110, "GPa")], [out("modulus", 60, "GPa")], [out("modulus", 8.702, "Msi")]])  # as stiff as the one before: nobody states again what stays
 def test_another_adherend_leaves_its_strength_and_its_expansion(stated):
     assert {"adherends.load_out.tension_strength", "adherends.load_out.thermal_expansion"} <= set(joint_left_behind(LAP, stated))
     made = describe_joint(LAP, stated)
@@ -43,8 +43,8 @@ def test_another_adherend_leaves_its_strength_and_its_expansion(stated):
     assert "load_out" in joint_report(joint_from_dict(made))["adhesives"][0]["breaks"]["missing"]
 
 
-@pytest.mark.parametrize("stated", [[said("steps.1.length", 30, "mm")], [out("modulus", 60, "GPa")], [out("modulus", 8.702, "Msi")], [out("tension_strength", 500, "MPa")],
-                                    [glue("thickness", 0.3, "mm")], [glue("shear_modulus", 700, "MPa"), glue("thickness", 0.15, "mm")], [said("units", "US")]])
+@pytest.mark.parametrize("stated", [[said("steps.1.length", 30, "mm")], [out("tension_strength", 500, "MPa")],
+                                    [glue("thickness", 0.3, "mm")], [said("units", "US")]])
 def test_what_is_no_other_material_leaves_nothing(stated):
     assert joint_left_behind(LAP, stated) == {}
 
@@ -54,7 +54,7 @@ def test_a_name_alone_leaves_the_modulus_too_and_asks_for_it():
         describe_joint(LAP, [out("name", "titanium")])
 
 
-@pytest.mark.parametrize("stated", [[glue("shear_modulus", 400, "MPa")], [glue("name", "paste adhesive")], [glue("shear_modulus", 700, "MPa"), glue("thickness", 0.3, "mm")], [said("adhesives.all.shear_modulus", 400, "MPa")]])
+@pytest.mark.parametrize("stated", [[glue("shear_modulus", 400, "MPa")], [glue("name", "paste adhesive")], [glue("shear_modulus", 700, "MPa"), glue("thickness", 0.3, "mm")], [glue("shear_modulus", 700, "MPa")], [said("adhesives.all.shear_modulus", 400, "MPa")]])
 def test_another_adhesive_leaves_its_strengths_and_its_strains(stated):
     assert {f"adhesives.1.{key}" for key in ("shear_strength", "peel_strength", "plastic_strain", "tensile_modulus")} <= set(joint_left_behind(LAP, stated))
 
@@ -72,6 +72,12 @@ def test_another_ply_leaves_its_strengths_and_keeps_what_it_cannot_be_worked_wit
     four = [out("E1", 140, "GPa"), out("E2", 8, "GPa"), out("G12", 5, "GPa"), out("nu12", 0.3)]
     assert joint_left_behind(of_plies(), four) == {"adherends.load_out.F1t": 2000.0}
     assert joint_left_behind(of_plies(), [out("layup", "[0/0/0/0]")]) == {}
+
+
+def test_what_a_new_modulus_leaves_standing_is_told_to_whoever_shows_the_change():
+    assert joint_other_parts(of_plies(), [out("E1", 160, "GPa")]) == {"load_out": {f"adherends.load_out.{key}": PLY[key] for key in ("E2", "G12", "nu12", "ply_thickness")}}
+    assert joint_other_parts(LAP, [glue("tensile_modulus", 2500, "MPa")]) == {"adhesive 1": {"adhesives.1.shear_modulus": 700.0}}
+    assert joint_other_parts(LAP, [out("modulus", 110, "GPa"), glue("thickness", 0.3, "mm")]) == {"load_out": {}} and joint_other_parts(LAP, [out("free_length", 60, "mm")]) == {}
 
 
 def test_plies_in_place_of_a_modulus_leave_the_rest_of_the_plate():
