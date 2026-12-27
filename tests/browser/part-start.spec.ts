@@ -364,7 +364,7 @@ test("a shape stage stated as a library design names the design on the drawn mod
   await expect.poll(() => saved.length).toBeGreaterThan(0);
   expect(saved[0].model.design).toEqual({ id: "flat-wing-rib", sizes: description.sizes });
   expect(saved[0].model.drawn).toEqual(description);
-  expect(saved[0].model.sources).toEqual(use.change.sources);
+  expect(saved[0].model.sources).toEqual({ ...use.change.sources, geometry: { source: "said", quote: contract.staged.ask } }); // and the sentence it was drawn from (ADR-0237 amendment 8)
 });
 
 test("a sentence that changes a named size of the model's design is a stage of its own: approved, the part is drawn again on the same model, its set-up carried and what could not be carried said (ADR-0215)", async ({ page }) => {
