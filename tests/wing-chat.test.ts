@@ -220,7 +220,7 @@ test("the preview's table and warnings are the engine's numbers, which way each 
 test("a yes-or-no question of the wing is answered as it is asked, and at the load it names (ADR-0128 amendment 2)", () => {
   const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
   const say = (message: string) => wingAnswer(readWingAsk(message), EXAMPLE, wing).heading;
-  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.136, at a factor of 1.5"], ["Will the spar break?", "No: spar web strength +0.238, at a factor of 1.5"], ["Does the wing fail?", "No: passes the 34 cases run, at a factor of 1.5"],
+  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.136, at a factor of 1.5"], ["Will the spar break?", "No: web margin +0.238, at a factor of 1.5"], ["Does the wing fail?", "No: passes the 34 cases run, at a factor of 1.5"],
     ["does it pass?", "Yes: passes the 34 cases run, at a factor of 1.5"], ["is the web ok?", "Yes: web margin +0.238, at a factor of 1.5"], ["does the skin hold without buckling?", "Yes: skin buckling +0.136, at a factor of 1.5"], ["is the skin margin negative?", "No: skin margin +0.061, at a factor of 1.5"],
     ["does it pass or fail?", "Passes the 34 cases run, at a factor of 1.5"], ["does the web fail first?", "No: skin strength first, +0.061, at a factor of 1.5"],
     // first ply failure is at 1.592 × limit load, and ultimate is 1.5 × it
