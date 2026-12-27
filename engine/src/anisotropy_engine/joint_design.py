@@ -31,11 +31,14 @@ from .joint import NOT_WORKED, PLY_KEYS, MissingValues, _layup, describe_joint, 
 from .units import UNIT_SYSTEMS
 
 PAST_BY_HEAT = "The temperature change alone takes the adhesive past its elastic limit, and what the joint carries after that is not worked"
+BOTH_LOADS = "A bond is not laid out under a load along the joint and a shear load in its plane at once. State the overlap, and the joint is worked under both"
 GOALS = ("failure", "peak")
 AIMS = ("strongest", "lightest")
 # What a design is held to, under the path a sentence states it by.
 DESIGN_PATHS = {"design.damage": "length", "design.longest": "length", "design.width": "length", "design.ledge": "length", "design.ledge_thicknesses": "times", "design.drop": "length",
-                "design.transfer_lengths": "times", "design.load": "N", "design.aim": AIMS}
+                "design.transfer_lengths": "times", "design.load": "N", "design.shear": "N", "design.aim": AIMS}  # `load`: asked along the joint; `shear`: in its plane
+# The keys of a load along the joint and of a shear load in its plane, among the loads held beside another.
+_HELD_KINDS = {"load": ("load", "load_share"), "shear": ("shear", "shear_share")}
 MOST_PLIES = 16
 NEAR = 0.05  # joints within this of the strongest are taken as strong as it is: the one of the least material is chosen
 STIFFEST = 1.5  # no patch is tried much stiffer than the part it is bonded to: it draws the load to itself and bends the more
@@ -288,10 +291,17 @@ def _bends(table: dict) -> dict | None:
     return {"load": load, "first": first, "fails": fails, "why": None, "peel": peel_of(answer)}
 
 
+def _loaded(table: dict, asked: dict) -> set[str]:
+    """The kinds of load a bond to be laid out is under, "load" along the joint and "shear" in its plane: the joint's own, one held beside them, and the one `asked` of the bond."""
+    own, beside = table.get("applied") or {}, table.get("held") or []
+    return {kind for kind, keys in _HELD_KINDS.items() if own.get(kind) or asked.get(kind) or any(one.get(key) for one in beside for key in keys)}
+
+
 def design_joint(data: dict | None, stated: list[dict], options: list[dict] | None = None, limits: list[dict] | None = None, whole: bool = True) -> dict:
     """The bond of a joint whose materials are stated and whose lengths, and plies where it is a patch, are open: see the module's own words.
     `stated`: a description's entries, but for what is open; the repaired part is the load-in adherend and the patch the load-out one. `options`: the materials on offer, each
-    a name and entries of its own. `limits`: entries under `DESIGN_PATHS`. A bond under a load along it and a shear load in its plane at once is refused. Returns the entries of the whole joint chosen (`stated`), its table and
+    a name and entries of its own. `limits`: entries under `DESIGN_PATHS`. A bond under a load along it and a shear load in its plane at once is refused, whether each is the
+    joint's own, held or asked of the bond (`design.load`, `design.shear`): a load is held only against a limit of its own kind. A shear asked of a joint with none is put on it. Returns the entries of the whole joint chosen (`stated`), its table and
     report, the layout, the joints it was chosen from, and the whole table of each material's best (`each`) where there is more than one."""
     base = [entry if not str(entry["path"]).startswith("steps.") else entry | {"path": "steps.all." + str(entry["path"]).rpartition(".")[2]} for entry in stated if entry["path"] != "steps.count"]
     ladder, lengths_open = _open(stated)
@@ -304,6 +314,9 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     held = design_limits(limits or [], units)
     if held.get("longest") is not None and held.get("damage") is not None and held["longest"] <= held["damage"]:
         raise ValueError("The patch may be no longer than the damage it covers, so no bond is left")
+    asked = {kind: held[kind] for kind in _HELD_KINDS if held.get(kind) is not None}
+    kind = "shear" if "shear" in asked else "load"
+    in_plane = [{**entry, "path": "applied.shear"} for entry in limits or [] if entry["path"] == "design.shear"][-1:]
     choices, rows, taken = options or [{"name": "", "stated": []}], [], 0
     materials = [_laminate(base, option) for option in choices] if ladder else [([*_apart(base, option), *option["stated"]], None, False) for option in choices]
     half = lambda value: None if value is None else (value - held.get("damage", 0.0)) / (2 if held.get("damage") is not None else 1)  # noqa: E731
@@ -322,7 +335,13 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
                 entries.append({"path": f"steps.{k}.load_out_plies", "value": k, "unit": None})
                 if angles and len(set(angles)) > 1:
                     entries.append({"path": f"steps.{k}.load_out_layup", "value": stack(k), "unit": None})
-        return {"entries": entries, "table": describe_joint(data, entries, whole)}
+        table = describe_joint(data, entries, whole)
+        if len(asked) > 1 or len(_loaded(table, asked)) > 1:  # its load would be of the one alone, with the other unsaid and no part checked for its break
+            raise ValueError(BOTH_LOADS)
+        if in_plane and not (table.get("applied") or {}).get("shear"):
+            entries += in_plane
+            table = describe_joint(data, entries, whole)
+        return {"entries": entries, "table": table}
 
     # the load it has to carry is the one asked of it times the factor of safety (ADR-0184 amendment 50)
     factor_of = lambda table: (table.get("safety") or {}).get("factor", 1.0)  # noqa: E731
@@ -330,8 +349,11 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     def answered(option: dict, plies: int | None, lengths: list[float]) -> dict:
         made = laid(option, plies, lengths)
         joint = joint_from_dict(made["table"])
-        if joint.loading == "both":  # its load would be the pull alone, with the shear beside it unsaid and no part checked for its break
-            raise ValueError("A bond is not laid out under a load along the joint and a shear load in its plane at once. State the overlap, and the joint is worked under both")
+        if joint.loading == "both":
+            raise ValueError(BOTH_LOADS)
+        if "load" in asked and joint.loading != "load":  # the moduli stated are those of a shear alone, and so would its limit be
+            needs = ["each adherend's modulus along the load"]
+            raise MissingValues(f"A load along the joint is worked with it. The design is missing: {needs[0]}", needs, made["table"])
         report = joint_report(joint, bending=False)  # a patch over a cut bends otherwise than a lap does
         answer = report["adhesives"][0]
         if _past_by_heat(answer):
@@ -362,7 +384,7 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
         long = answered(option, None, [_neat(LONG / near["report"]["adhesives"][0]["equations"]["constants"][0]["lambda"])])
         if long["report"]["adhesives"][0]["breaks"]["load"] is None:
             raise MissingValues("The design is missing: the adhesive's plastic shear strain", ["the adhesive's plastic shear strain, or how many times the elastic one it is"], long["table"])
-        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], None if held.get("load") is None else held["load"] * factor_of(long["table"]), held["transfer_lengths"])
+        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], None if kind not in asked else asked[kind] * factor_of(long["table"]), held["transfer_lengths"])
         overlap = max(rule["each"], held.get("ledge") or 0.0) * (2 if rule["doubler"] else 1)
         if room is not None and overlap > room * (1 + 1e-9):
             refused = f"The shortest overlap by that rule is {overlap:.4g} {UNIT_SYSTEMS[units]['length'][1]}, which is longer than there is room for"
@@ -398,8 +420,8 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
         raise ValueError(refused or "No bond could be laid out within the limits stated")
     # a load stated with the joint and none asked of the bond is held against the bond all the same; it does not choose the layout by itself
     applied = (rows[0]["table"].get("applied") or {}).get("load")
-    own = held.get("load") is None and bool(applied)
-    need = abs(applied) if own else held.get("load")
+    own = not asked and bool(applied)
+    need = abs(applied) if own else asked.get(kind)
     factor = factor_of(rows[0]["table"])
     carries = [row for row in rows if need is not None and keeps(row["load"], need * factor)]
 
@@ -424,7 +446,7 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
             **({} if len(choices) < 2 else {"each": [{"name": row["name"], "joint": row["table"]} for row in (chosen, *others)]}),  # every value each material's best was worked with
             "steps": [{"length": step["length"], "plies": None if chosen["plies"] is None else k, "thickness": step["load_out_thickness"]} for k, step in enumerate(steps, 1)],
             "bends": bends,
-            "need": None if need is None else {"load": need, "met": keeps(chosen["load"], need * factor), "any": bool(carries), **({"stated": True} if own else {}), **({} if factor == 1 else {"factor": factor, "needs": need * factor})}, "aim": aim,
+            "need": None if need is None else {"load": need, "kind": kind, "met": keeps(chosen["load"], need * factor), "any": bool(carries), **({"stated": True} if own else {}), **({} if factor == 1 else {"factor": factor, "needs": need * factor})}, "aim": aim,
             "damage": held.get("damage"), "longest": held.get("longest"), "width": held.get("width"), "ledge": held.get("ledge"), "drop": held.get("drop"),
             "units": {"length": UNIT_SYSTEMS[units]["length"][1], "force": UNIT_SYSTEMS[units]["N"][1]},
             "by_plies": [{"name": name, "points": [{"plies": plies, "load": max(row["load"] for row in group)} for (own_name, plies), group in groups.items() if own_name == name]} for name in dict.fromkeys(key[0] for key in groups)] if ladder else [],

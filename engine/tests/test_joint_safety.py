@@ -227,8 +227,8 @@ def test_a_bond_laid_out_for_a_load_carries_it_with_the_factor():
               state("steps.all.load_in_thickness", 4), state("steps.all.load_out_thickness", 4), *(state(f"adhesives.1.{key}", value) for key, value in (GLUE | {"plastic_strain": 0.1}).items())]
     asked = [state("design.load", 600)]
     bare, kept = design_joint(None, stated, limits=asked), design_joint(None, [*stated, state("safety.factor", 1.5)], limits=asked)
-    assert bare["need"] == {"load": 600, "met": True, "any": True}
-    assert kept["need"] == {"load": 600, "met": True, "any": True, "factor": 1.5, "needs": 900} and kept["chosen"]["load"] >= 900 > bare["chosen"]["load"]
+    assert bare["need"] == {"load": 600, "kind": "load", "met": True, "any": True}
+    assert kept["need"] == {"load": 600, "kind": "load", "met": True, "any": True, "factor": 1.5, "needs": 900} and kept["chosen"]["load"] >= 900 > bare["chosen"]["load"]
     assert kept["chosen"]["overlap"] > bare["chosen"]["overlap"] and kept["report"]["safety"]["factor"] == 1.5
     assert bare["bends"]["met"] is (bare["bends"]["load"] >= 600) and kept["bends"]["met"] is (kept["bends"]["load"] >= 900)
     over = design_joint(None, [*stated, state("safety.factor", 5)], limits=asked)

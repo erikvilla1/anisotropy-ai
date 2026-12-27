@@ -10,7 +10,7 @@ import { CATEGORICAL } from "./studio-colors";
 type Bond = { name: string; plies: number | null; lengths: number[]; overlap: number; long: number; load: number; first: string; fails: boolean; area: number; chosen: boolean };
 export type BondDesign = {
   chosen: Bond; options: Bond[]; worked: number; steps: { length: number; plies: number | null; thickness: number }[]; by_plies: { name: string; points: { plies: number; load: number }[] }[];
-  need: { load: number; met: boolean; any: boolean; /** the load is the joint's own, stated with it, and none was asked of the bond */ stated?: boolean; /** the factor of safety stated, and the load times it (ADR-0184 amendment 50) */ factor?: number; needs?: number } | null; aim: "strongest" | "lightest"; damage: number | null; longest: number | null; width: number | null; ledge: number | null; drop: number | null;
+  need: { load: number; met: boolean; any: boolean; /** "load" along the joint or "shear" in its plane, the kind of limit it is held against (ADR-0184 amendment 60); none in one kept from before */ kind?: "load" | "shear"; /** the load is the joint's own, stated with it, and none was asked of the bond */ stated?: boolean; /** the factor of safety stated, and the load times it (ADR-0184 amendment 50) */ factor?: number; needs?: number } | null; aim: "strongest" | "lightest"; damage: number | null; longest: number | null; width: number | null; ledge: number | null; drop: number | null;
   /** the factor of safety the joint holds, also where no load is asked of the bond */ factor?: number;
   /** what a lap fails at with the bending of its overlap in it, or why that can't be worked: it is chosen with its bond held flat; null for a joint this does not concern, none in one kept from before */
   bends?: { load: number | null; first: string | null; fails: boolean; why: string | null; /** whether that carries the load asked for, with its factor of safety */ met?: boolean; peel?: "checked" | "soft" | "unstated" } | null;
@@ -104,7 +104,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** What a hand calculation on the shear lag leaves out of a bonded patch, beside what every answer says. */
 export const PATCH_LEAVES_OUT = "It leaves out peel at the patch's ends, the bending a one-sided patch brings, buckling where it is pushed, and the load the part itself carries beside the damage.";
 
-export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adherends">, uncounted: Uncounted = false): CompareView {
+export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adherends" | "loading">, uncounted: Uncounted = false): CompareView {
+  if (d.need && !d.need.kind && report?.loading === "shear") { // kept from before the kind was told apart: the load asked may be a pull, held against the limit in shear
+    const view = bondDesignView({ ...d, need: null }, report, uncounted);
+    return { ...view, rest: [`The ${shown(d.need.load)} ${unitText(d.units.force)} asked for was held against the limit in in-plane shear alone, so nothing is said of it here. Ask again, and say whether it is a load along the joint or a shear.`, ...view.rest] };
+  }
   return withNeed(d.rule ? ruledView(d, d.rule, uncounted) : chosenView(d, uncounted, report), d, unitText(d.units.force), uncounted);
 }
 function chosenView(d: BondDesign, uncounted: Uncounted, report?: Pick<JointReport, "adherends">): CompareView {

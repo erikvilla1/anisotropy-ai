@@ -90,3 +90,14 @@ test("a message worked in two plans names both joints, and a bond laid out in on
   const single = { ...design, change: { ...design.change, found: { ...found, options: found.options.filter((o: { name: string }) => o.name === found.options[0].name) } } };
   assert.match(lastOf(flowWords(flow(PLAIN, [], { steps: [single] }))), /and on the values stated for each material tried/);
 });
+
+test("the line names a load asked of a bond by the kind its limit is of, and one kept from before the kind was told apart gets no yes", () => {
+  const step = read("planner/joint-design.json").design.plan.steps.find((s: { tool: string }) => s.tool === "design"), sheared = { ...PLAIN, joint: { ...PLAIN.joint, applied: { shear: 120 } }, report: { ...PLAIN.report, loading: "shear" } } as Kept;
+  const asked = (kind?: string) => ({ ...step, change: { ...step.change, found: { ...step.change.found, need: { load: 120, met: true, any: true, ...(kind ? { kind } : {}) } } } });
+  const said = (kept: Kept, kind?: string) => flowWords(flow(kept, [], { steps: [asked(kind)] }))!;
+  assert.match(lastOf(said(sheared, "shear")), /120 N\/mm of in-plane shear and an in-plane shear of 120 N\/mm asked of the bond/);
+  assert.match(lastOf(said(PLAIN, "load")), /a pull of 120 N\/mm asked of the bond/);
+  assert.match(said(sheared, "shear").words, / is above the 120 N\/mm /);
+  assert.ok(!/ is above the /.test(said(sheared).words) && /held against the limit in in-plane shear alone, so nothing is said of it here/.test(said(sheared).words));
+  assert.doesNotMatch(lastOf(said(sheared)), /a pull of/);
+});

@@ -31,7 +31,7 @@ export function flowWords(flow: KindFlow): Reply | null {
     const design = s.tool === "design" ? readBondDesign(s.change) : null, improved = s.tool === "improve" ? readImproved(s.change) : null;
     if (design) {
       views.push(bondDesignView(design, report, flow.uncounted));
-      if (design.need && !design.need.stated) need.push({ load: design.need.load, unit: unitText(design.units.force), push: (joint?.applied?.load ?? 0) < 0 });
+      if (design.need && !design.need.stated) need.push({ load: design.need.load, unit: unitText(design.units.force), push: (joint?.applied?.load ?? 0) < 0, shear: (design.need.kind ?? report.loading) === "shear" });
       on.tried ||= design.options.some((o) => o.name); // one material by name has values of its own too
     }
     if (improved) lines.push(...improvedUnder(improved, flow.uncounted));

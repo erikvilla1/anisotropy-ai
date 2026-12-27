@@ -8,7 +8,7 @@ import { shown, unitText } from "./repair";
 
 /** The joints an answer was worked on, the one it is of first; and what else was tried in it. */
 export type StandsOn = { joints: (JointTable | null | undefined)[]; /** each value compared, in the engine's words and by its path, with what it was compared at */ varied?: { name: string; path: string; rows?: readonly { value: number }[] }[];
-  /** the loads asked of a bond laid out, where they are not the joint's own */ need?: { load: number; unit: string; push?: boolean }[]; /** materials tried beside the joint's own */ tried?: boolean;
+  /** the loads asked of a bond laid out, where they are not the joint's own */ need?: { load: number; unit: string; push?: boolean; /** a shear in the joint's plane, and no pull or push */ shear?: boolean }[]; /** materials tried beside the joint's own */ tried?: boolean;
   /** whether the reply works two loads together, one held while the other is raised: no other answer uses a load held */ together?: boolean };
 
 const SIDES = ["load_in", "load_out"] as const;
@@ -49,7 +49,7 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 /** The line itself. `named`: whether the words above it work a number with the factor of safety, or give all of them without it. */
 export function standsOn({ joints, varied = [], need = [], tried, together }: StandsOn, factor: number | null, named: boolean): string {
   const worked = joints.filter((joint): joint is JointTable => !!joint?.adhesives && !!joint.adherends && JOINT_UNIT_LABELS[joint.units] !== undefined);
-  const strong = strengths(worked), asked = need.map((n) => `${pullOr(!!n.push)} of ${shown(Math.abs(n.load))} ${n.unit} asked of the bond`), load = [...(loads(worked) ? [loads(worked)!] : []), ...new Set(asked)], beside = heldLoads(worked);
+  const strong = strengths(worked), asked = need.map((n) => `${n.shear ? "an in-plane shear" : pullOr(!!n.push)} of ${shown(Math.abs(n.load))} ${n.unit} asked of the bond`), load = [...(loads(worked) ? [loads(worked)!] : []), ...new Set(asked)], beside = heldLoads(worked);
   const strength = strong.length ? `${strong.length > 1 ? "strengths" : "a strength"} of ${listed(strong)}` : worked.length ? "no stated strength" : "the strengths in the model when they were worked";
   const own = [...new Set(worked.map((joint) => (joint.safety?.factor && joint.safety.factor > 1 ? joint.safety.factor : null)))], ofEach = varied.some((v) => v.path === "safety.factor") || own.length > 1;
   // with no load stated the engine works a load along the joint as a pull; with a temperature change it gives both ways, and says which is which

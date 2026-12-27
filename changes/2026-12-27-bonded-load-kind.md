@@ -1,0 +1,1 @@
+Fixed: a bond laid out for a load asked of it is held against the limit of that kind of load alone, along the joint or shear in its plane. With one kind on the joint and the other asked, it is refused in words that say what is worked, where it was laid out for one and said to carry the other; where the kind is not told, it is asked (ADR-0184).

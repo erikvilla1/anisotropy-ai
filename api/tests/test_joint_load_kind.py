@@ -1,0 +1,119 @@
+"""The kind of the load a bond is asked to carry (ADR-0184 amendment 60): along the joint, or a shear in its plane. A limit is of the load it was worked under, so a load of the
+other kind is refused beside it, and one whose kind the words leave open is asked. The plans are written by hand, with the load under `design.load` as a model writes it."""
+
+import re
+
+import pytest
+from anisotropy_api import joint_planner as jp
+from anisotropy_engine.joint import joint_from_dict, joint_report
+from anisotropy_engine.joint_design import BOTH_LOADS
+from test_joint_words import said
+
+FIRST = "Two aluminium plates, each 3 mm thick with E = 70 GPa and G = 26 GPa, are lapped and glued with 0.2 mm of epoxy; its shear modulus is 1200 MPa and its shear strength 35 MPa"
+LAP = FIRST + ". Each breaks at 310 MPa in tension. "
+STATED = [said(f"adherends.{side}.{key}", *value) for side in ("load_in", "load_out") for key, value in (("modulus", (70, "GPa")), ("shear_modulus", (26, "GPa")), ("tension_strength", (310, "MPa")))]
+STATED += [said(f"steps.1.{side}_thickness", 3, "mm") for side in ("load_in", "load_out")]
+STATED += [said("adhesives.1.shear_modulus", 1200, "MPa"), said("adhesives.1.thickness", 0.2, "mm"), said("adhesives.1.shear_strength", 35, "MPa")]
+FACTOR = "Use a factor of safety of 1.4. "
+
+
+def laid(words, own=(), asked=None, unit="N/mm", factor=False, back=None, path="design.load"):
+    """The plan checked: the lap with the loads `own` on it, and a layout that is asked to carry `asked`."""
+    message = LAP + (FACTOR if factor else "") + words
+    question = [part for part in re.split(r"(?<=[.?!])\s+", message) if part.endswith("?")][-1]
+    if back:
+        message += f" {back[1]}"
+    step = lambda tool, quote, **args: {"tool": tool, "quote": quote, "args": {"stated": [], "whole": None, "question": None, "asks": None, "form": None, "between": None, "cases": None} | args}  # noqa: E731
+    stated = [*STATED, *(said(f"applied.{key}", value, "N/mm") for key, value in own), *([said("safety.factor", 1.4)] if factor else [])]
+    asks = [said(path, one, unit) for one in (asked if isinstance(asked, list) else [asked]) if one is not None]
+    return jp.check_joint_plan({"steps": [step("describe", FIRST, stated=stated, whole=True), step("design", question, question=question, stated=asks)], "question": None, "unread": []}, message, {}, [back] if back else None)
+
+
+def found(out):
+    assert out.ok and not out.asking, (out.reasons, out.asking)
+    return next(step["change"]["found"] for step in out.steps if step["tool"] == "design")
+
+
+def limit(overlap, kind, load=10):
+    """The engine's own limit of the lap with its overlap stated, under one load alone."""
+    side = {"modulus": 70000, "shear_modulus": 26000, "tension_strength": 310}
+    return joint_report(joint_from_dict({"units": "mm-MPa", "adherends": {"load_in": side, "load_out": side}, "steps": [{"length": overlap, "load_in_thickness": 3, "load_out_thickness": 3}],
+                                         "adhesives": [{"shear_modulus": 1200, "thickness": 0.2, "shear_strength": 35}], "applied": {kind: load}}), bending=False)["adhesives"][0]["elastic_limit_load"]
+
+
+BOTH = [  # a shear on the joint and a pull asked of the bond, then the other way round
+    ("It carries an in-plane shear of 90 N/mm. What overlap carries a pull of 90 N/mm as well?", "shear", 90, 90),
+    ("It carries an in-plane shear of 60 N/mm. What overlap carries a pull of 150 N/mm?", "shear", 60, 150),
+    ("A shear flow of 40 N/mm runs through it. Which lap length takes 170 N/mm in tension?", "shear", 40, 170),
+    ("The skin shears it with 55 N/mm. How long must the lap be for a tensile load of 140 N/mm?", "shear", 55, 140),
+    ("Nxy is 70 N/mm. How much overlap do I need to pull it with 120 N/mm?", "shear", 70, 120),
+    ("It is loaded in shear by 45 N/mm. What overlap survives 160 N/mm along the joint?", "shear", 45, 160),
+    ("It carries an in-plane shear of 60 N/mm. What overlap carries a push of 150 N/mm?", "shear", 60, 150),
+    ("It carries an in-plane shear of 60 N/mm. What overlap carries 150 N/mm of pull?", "shear", 60, 150),
+    ("It carries an in-plane shear of 60 N/mm. What overlap carries an axial load of 150 N/mm?", "shear", 60, 150),
+    ("It is pulled with 90 N/mm. What overlap carries an in-plane shear of 90 N/mm as well?", "load", 90, 90),
+    ("It is pulled with 60 N/mm. What overlap carries a shear of 150 N/mm?", "load", 60, 150),
+    ("It carries 40 N/mm in tension. Which lap length takes a shear flow of 170 N/mm?", "load", 40, 170),
+    ("The load along the joint is 55 N/mm. How long must the lap be for 140 N/mm of in-plane shear?", "load", 55, 140),
+    ("Nx is 70 N/mm. How much overlap do I need for an Nxy of 120 N/mm?", "load", 70, 120),
+    ("It is pulled with 45 N/mm. What overlap survives being sheared with 160 N/mm?", "load", 45, 160),
+    ("A pull of 60 N/mm acts on it. What overlap carries a shear load of 150 N/mm?", "load", 60, 150)]
+
+
+@pytest.mark.parametrize("factor", [False, True])
+@pytest.mark.parametrize("words, kind, own, asked", BOTH)
+def test_a_load_of_each_kind_is_never_laid_out_for_one_alone(words, kind, own, asked, factor):
+    out = laid(words, [(kind, own)], asked, factor=factor)
+    assert not out.steps and not out.asking and any(BOTH_LOADS in reason for reason in out.reasons), (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("words, own, asked", [
+    ("What overlap carries a pull of 130 N/mm and an in-plane shear of 80 N/mm?", [], [130, 80]),
+    ("What overlap carries 130 N/mm of pull and 80 N/mm of shear?", [], [130, 80]),
+    ("It carries a pull of 130 N/mm and an in-plane shear of 130 N/mm. What overlap should I use?", [("load", 130)], None),  # the plan states one of the two equal loads
+    ("It carries a pull of 130 N/mm and an in-plane shear of 130 N/mm. What overlap should I use?", [("shear", 130)], None),
+    ("It carries an in-plane shear of 130 N/mm. What overlap carries a pull of 130 N/mm as well?", [], 130)])
+def test_both_in_one_message_are_refused_whatever_the_plan_leaves_out(words, own, asked):
+    out = laid(words, own, asked)
+    assert not out.steps and any(BOTH_LOADS in reason for reason in out.reasons), (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("words, own", [
+    ("What overlap carries a shear of 120 N/mm?", []), ("What overlap carries a shear of 120 N/mm?", [("shear", 120)]), ("Which lap length takes 120 N/mm of in-plane shear?", []),
+    ("It carries an in-plane shear of 120 N/mm. What overlap carries that 120 N/mm?", [("shear", 120)]), ("How long must the lap be for a shear flow of 120 N/mm?", [])])
+@pytest.mark.parametrize("path", ["design.load", "design.shear"])
+def test_a_shear_asked_is_held_against_the_limit_in_shear(words, own, path):
+    out = laid(words, own, 120, path=path)
+    design = found(out)
+    assert design["need"]["kind"] == "shear" and jp.described({}, out.steps)["applied"] == {"shear": 120}
+    assert design["chosen"]["load"] == pytest.approx(limit(design["chosen"]["overlap"], "shear"), rel=1e-3)
+    assert "120 N/mm of in-plane shear" in out.steps[-1]["line"]
+
+
+@pytest.mark.parametrize("words", ["What overlap carries a pull of 120 N/mm?", "What overlap carries 120 N/mm?", "How long must this single lap shear joint be to carry 120 N/mm?", "Which overlap takes 120 N/mm in tension?",
+                                   "What overlap carries 120 N/mm before it fails in shear?", "How long must the lap be so that the shear stress stays below its strength at 120 N/mm?", "What overlap carries 120 N/mm with the glue in shear?",
+                                   "The paste takes 35 MPa in shear. What overlap carries 120 N/mm?", "How long must it be to not shear off at 120 N/mm?"])
+@pytest.mark.parametrize("path", ["design.load", "design.shear"])
+def test_a_pull_asked_is_held_against_the_limit_along_the_joint(words, path):
+    out = laid(words, [], 120, path=path)
+    design = found(out)
+    assert design["need"]["kind"] == "load" and "applied" not in jp.described({}, out.steps)
+    assert design["chosen"]["load"] == pytest.approx(limit(design["chosen"]["overlap"], "load"), rel=1e-3)
+
+
+OPEN = ["It carries an in-plane shear of 60 N/mm. What overlap carries 150 N/mm?", "It carries an in-plane shear of 60 N/mm. What overlap holds a load of 150 N/mm?"]
+
+
+@pytest.mark.parametrize("words", OPEN)
+def test_a_load_whose_kind_the_words_leave_open_is_asked(words):
+    out = laid(words, [("shear", 60)], 150)
+    assert not out.steps and out.asking == 'Is the 150 N/mm asked of the bond a load along the joint or a shear load in its plane? Answer "along" or "shear".'
+    assert found(laid(words, [("shear", 60)], 150, back=(out.asking, "Shear.")))["need"]["kind"] == "shear"
+    assert any(BOTH_LOADS in reason for reason in laid(words, [("shear", 60)], 150, back=(out.asking, "along")).reasons)
+    assert any(BOTH_LOADS in reason for reason in laid(words, [("shear", 60)], 150, back=(out.asking, "It is a pull, not a shear.")).reasons)
+    assert laid(words, [("shear", 60)], 150, back=(out.asking, "I don't know")).asking == out.asking
+
+
+@pytest.mark.parametrize("words", ["What overlap carries a sideways load of 150 N/mm?", "What overlap carries a pull of 150 N/mm in shear?"])
+def test_a_load_that_is_neither_or_both_is_asked(words):
+    assert "along the joint or a shear load" in (laid(words, [], 150).asking or "")

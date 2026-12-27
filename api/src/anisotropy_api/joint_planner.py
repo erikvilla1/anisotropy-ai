@@ -27,7 +27,7 @@ from anisotropy_engine.joint import (joint_from_dict, AXIS_ENDS, ADHEREND_KEYS, 
                                       SINGLE, STEP_KEYS, STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.joint_cases import MAX_CASES, joint_cases
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind, compared_name
-from anisotropy_engine.joint_design import AIMS, DESIGN_PATHS, GOALS, design_joint, improve_joint
+from anisotropy_engine.joint_design import AIMS, BOTH_LOADS, DESIGN_PATHS, GOALS, design_joint, improve_joint
 from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES as MIDDLE_SIDES, ORIGINS, SYMBOLS, adherend_shear_effect, joint_formula, symbol, symbol_in
 from anisotropy_engine.joint_formula_steps import stepped_formula
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
@@ -35,7 +35,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
-from . import joint_alike, joint_factor, joint_materials, joint_second, joint_words, specialists, tool_list, typical_values
+from . import joint_alike, joint_factor, joint_load_kind, joint_materials, joint_second, joint_words, specialists, tool_list, typical_values
 from .bolted_words import factor_tried, factored_values, said_left, sets_a_factor
 from .joint_parts import Parts
 from .numbers_read import worded_inches
@@ -409,7 +409,7 @@ IMPROVE_LINE = {"failure": "Try each input higher and lower, and rank what raise
 def _design_line(options: list[dict[str, Any]], held: list[dict[str, Any]]) -> str:
     """A design step in words: what is chosen from, and what it is held to, as the sentence wrote them."""
     said = {"damage": "over damage {} long", "longest": "no longer than {}", "width": "{} wide", "ledge": "at least {} past the damage", "ledge_thicknesses": "at least {} thicknesses past the damage",
-            "drop": "at least {} for each ply dropped", "load": "to carry at least {}", "aim": "the {} of them", "transfer_lengths": "the plastic zone and {}/λ long"}
+            "drop": "at least {} for each ply dropped", "load": "to carry at least {}", "shear": "to carry at least {} of in-plane shear", "aim": "the {} of them", "transfer_lengths": "the plastic zone and {}/λ long"}
     named = [option["name"] for option in options if option["name"]]
     limits = [said[entry["path"].rpartition(".")[2]].format(f"{entry['value']:g} {entry['unit'] or ''}".strip() if isinstance(entry["value"], (int, float)) else entry["value"]) for entry in held]
     ruled = any(entry["path"] == "design.transfer_lengths" for entry in held)
@@ -1499,8 +1499,14 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
                     out.reasons.append(doubt.reason)
                     out.asking, out.ask_now = doubt.question, doubt.at_once
                     return out
+            held, doubt = joint_load_kind.settled(design[0][2], sentence, {} if whole else joint or {}, stated)  # a load asked of a bond is held against a limit of its own kind alone (amendment 60)
+            if doubt:
+                out.reasons.append(f"step {index}: {doubt.reason or BOTH_LOADS}")
+                out.asking = doubt.question
+                return out
+            design = ((*design[0][:2], held), design[1])
             try:
-                chosen = design_joint(joint or None, stated, options, design[0][2], whole)
+                chosen = design_joint(joint or None, stated, options, held, whole)
             except MissingValues as exc:
                 out.reasons.append(f"step {index}: {exc}. The design still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
                 out.asking = typical_values.none_held(asks_for(exc.missing), exc.missing, sentence)
@@ -1517,7 +1523,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
             found = {key: value for key, value in (chosen or {}).items() if key not in ("table", "report", "stated")}
             if factor := ((chosen or {}).get("table", {}).get("safety") or {}).get("factor"):
                 found["factor"] = factor  # said with the load of the bond chosen, also where no load is asked of it (ADR-0184 amendment 50)
-            kept.append(_step(0, "Solver", tool, _design_line(typed[1], typed[2]) + workings_said([*(entry for option in typed[1] for entry in option["stated"]), *typed[2]]), quote=quote, question=typed[0], change={"action": "design", "found": found}))
+            kept.append(_step(0, "Solver", tool, _design_line(typed[1], design[0][2]) + workings_said([*(entry for option in typed[1] for entry in option["stated"]), *typed[2]]), quote=quote, question=typed[0], change={"action": "design", "found": found}))
             continue
         if tool == "improve":  # worked as the plan is made and kept in its step, as a formula is
             try:

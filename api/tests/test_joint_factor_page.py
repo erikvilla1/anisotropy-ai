@@ -116,5 +116,5 @@ def test_a_bond_laid_out_keeps_the_factor_also_where_no_load_is_asked_of_it():
     plan = check_joint_plan({"steps": [step("describe", "Two aluminium straps", stated=stated, whole=True), step("design", question, question=question)], "question": None, "unread": []}, ask, {})
     assert plan.ok and not plan.unread, plan.reasons
     found = next(part["change"]["found"] for part in plan.steps if part["tool"] == "design")
-    assert found["factor"] == 1.5 and found["need"] == {"load": 200.0, "met": True, "any": True, "stated": True, "factor": 1.5, "needs": 300.0} and found["bends"]["met"] is False
+    assert found["factor"] == 1.5 and found["need"] == {"load": 200.0, "kind": "load", "met": True, "any": True, "stated": True, "factor": 1.5, "needs": 300.0} and found["bends"]["met"] is False
     assert described({}, plan.steps)["safety"] == {"factor": 1.5}
