@@ -5,7 +5,7 @@
 
 import type { ReactNode } from "react";
 import { workedOut } from "@/lib/joint-card";
-import { lengthsTable, notChecked, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfValues, placeWords, unitsOf, type ScarfAsks, type FactorNote, type ScarfCompared, type ScarfReport, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { factorLine, lengthsTable, notChecked, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfValues, placeWords, unitsOf, type ScarfAsks, type FactorNote, type ScarfCompared, type ScarfReport, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
 import { shown } from "@/lib/repair";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { AnswerCard } from "./answer-card";
@@ -50,6 +50,6 @@ export function ScarfAnswerCard({ worked, report, asked, read = [], old, actions
 /** The scarf at several values of one input. `beside` is whether the answer stands with it: only then is what that answer said not said again. */
 export function ScarfCompareCard({ compared, worked, old, read = [], beside = false, note }: { compared: ScarfCompared; worked: ScarfWorked; beside?: boolean; note?: FactorNote; old?: ReactNode; read?: string[] }) {
   const view = scarfCompareView(compared, worked.table, beside ? worked.report : null, note);
-  if (!view) return <div className="ac-gap" data-testid="scarf-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}</div>;
+  if (!view) return <div className="ac-gap" data-testid="scarf-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}{beside ? null : <p data-testid="scarf-gap-factors">{factorLine(note ?? {}, worked.table, undefined, false, "No load is worked here, so no factor of safety is counted.")}</p>}</div>;
   return <CompareCard testId="scarf-compare" view={view} old={old} folds={[valuesFold(worked, read)]} />;
 }

@@ -2,6 +2,7 @@
  * engineer or answered by the engine (ADR-0001); this file words, orders and picks, and computes nothing else. Pure, so `tests/scarf.test.ts` holds it. */
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import { shortened } from "./proposals";
+import { counted, factorsNamed, isOut, outSaid, type FactorSaid } from "./scarf-factors";
 import { shown, unitText } from "./repair";
 
 export type ScarfSide = "laminate" | "patch";
@@ -80,16 +81,13 @@ function reachWords(table: ScarfTable, first: "bond" | ScarfSide, at: Place, als
 
 /** On every answer with no factor of safety stated (ADR-0243 amendment 5). No reading of free text can be shown complete, so it says how one is counted. */
 export const FACTOR = "No factor of safety is counted here. If your message has one, state it again, such as \"with a factor of safety of 1.5\".";
-/** Where a part of the message may be one and is not counted. */
-export const UNCOUNTED = "Part of your message may be a factor of safety, and it is not counted here. To count it, state it, such as \"with a factor of safety of 1.5\".";
-/** What the conversation left out or let go of a factor of safety: a part of the message that may be one, or the one stated before that went with the scarf it was for. */
-export type FactorNote = { uncounted?: boolean; went?: number; /** every number the conversation has left out and nothing has settled */ left?: LeftOut[]; /** a factor given while one was held, until the engineer says which is meant */ over?: FactorOver };
-/** The factor of safety that counts, those it took the place of, and `both` where one is in the load and the other on top of it. */
-export type FactorOver = { said: number; before: number[]; both?: boolean };
+/** What an answer says beside its numbers (amendment 6): every factor of safety the conversation has stated, every number it has left out, and the factors that
+ * went with the scarf before this one, said once. */
+export type FactorNote = { factors?: FactorSaid[]; left?: LeftOut[]; ended?: FactorSaid[] };
 /** A part of a message with a number no value uses (amendment 6), in the engineer's words, and what the scarf's values have to be, by path, for it to be used. */
 export type LeftOut = { quote: string; needs?: Record<string, number[]> };
 /** A value of the scarf by its path: the patch's own, or the laminate's where it has none of its own. A push is kept below zero, so its size is read. */
-function valueAt(table: ScarfTable, path: string): number | null {
+export function valueAt(table: ScarfTable, path: string): number | null {
   const [of, key] = path.split("."), value = row(table, of)[key] ?? (of === "patch" ? row(table, "laminate")[key] : undefined);
   return typeof value === "number" ? Math.abs(value) : null;
 }
@@ -101,7 +99,7 @@ const met = (needs: LeftOut["needs"], table: ScarfTable): boolean => !!needs && 
  * stated anew ends what was said of the one before. A factor of safety stated later ends nothing: the lowered strength it is counted over is still not lowered. */
 export function leftOpen(unread: readonly { quote: string; reason: string; needs?: Record<string, number[]> }[], steps: readonly { tool: string; change?: unknown }[], before: readonly LeftOut[], table: ScarfTable): LeftOut[] {
   const anew = steps.some((s) => s.tool === "describe" && (s.change as { whole?: unknown } | null | undefined)?.whole === true);
-  const now = unread.filter((p) => p.reason !== "factor_again").filter((p) => p.reason === "not_used" || p.reason === "held_already" || p.reason !== "no_factor" && /\d/.test(p.quote)).map(({ quote, needs }): LeftOut => (needs ? { quote, needs } : { quote }));
+  const now = unread.filter((p) => p.reason !== "factor_stated").filter((p) => p.reason === "not_used" || p.reason === "held_already" || p.reason !== "no_factor" && /\d/.test(p.quote)).map(({ quote, needs }): LeftOut => (needs ? { quote, needs } : { quote }));
   const kept = anew ? [] : before.filter((b) => !now.some((p) => p.quote === b.quote));
   return [...kept, ...now.filter((p, k) => now.findIndex((q) => q.quote === p.quote) === k)].filter((p) => !met(p.needs, table));
 }
@@ -110,64 +108,37 @@ export function keptLeft(values: unknown): LeftOut[] {
   const left = values && typeof values === "object" ? (values as { left?: unknown }).left : null;
   return !Array.isArray(left) ? [] : left.filter((p): p is LeftOut => !!p && typeof p === "object" && typeof (p as LeftOut).quote === "string").map(({ quote, needs }) => (needs && typeof needs === "object" && Object.keys(needs).length && Object.values(needs).every(Array.isArray) ? { quote, needs } : { quote }));
 }
-const numbersOf = (text: string): number[] => (text.match(/\d+(?:\.\d+)?|\.\d+/g) ?? []).map(Number);
-const LEAVE_WORD = "(?:please\\s+|ok(?:ay)?,?\\s+|yes,?\\s+|just\\s+)*", LEAVE_IT = "(?:it|that|this|them|those|these|both|all\\s+of\\s+(?:it|them))", LEAVE_NUMBER = "(?:the\\s+|that\\s+)?\\d*\\.?\\d+\\s*(?:%|per\\s?cent)?(?:\\s+(?!and\\b|but\\b|then\\b|out\\b)[a-z-]+){0,3}?";
-const LEAVES_OUT = new RegExp(`^\\s*${LEAVE_WORD}(?:(?:leave|keep)\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER})\\s+out|leave\\s+out\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER})|ignore\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER}))(?:,?\\s+(?:please|thanks|thank you))?[\\s.!]*$`, "i");
-/** What a whole message such as "leave it out" ends of what is open: all of it, or with a number in the words the parts that hold it. Null where it is no such
- * message, or its number is in none of them: it is then read as any other. */
-export function leavesOut(message: string, left: readonly LeftOut[]): LeftOut[] | null {
-  if (!left.length || !LEAVES_OUT.test(message)) return null;
-  const said = numbersOf(message), these = said.length ? left.filter((p) => said.every((n) => numbersOf(p.quote).includes(n))) : [...left];
-  return these.length ? these : null;
+export const numbersOf = (text: string): number[] => (text.match(/\d+(?:\.\d+)?|\.\d+/g) ?? []).map(Number);
+const LEAVE_WORD = "(?:please\\s+|ok(?:ay)?,?\\s+|yes,?\\s+|just\\s+)*", LEAVE_IT = "(?:it|that|this|them|those|these|both|all\\s+of\\s+(?:it|them))", LEAVE_NUMBER = "(?:the\\s+|that\\s+)?(?:(?:safety\\s+factor|factor(?:\\s+of\\s+safety)?)\\s+(?:of\\s+)?)?\\d*\\.?\\d+\\s*(?:%|per\\s?cent)?(?:\\s+(?!and\\b|but\\b|then\\b|out\\b)[a-z-]+){0,3}?";
+/** A whole message such as "leave it out", or with a number, "leave out the 0.8". */
+export const LEAVES_OUT = new RegExp(`^\\s*${LEAVE_WORD}(?:(?:leave|keep)\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER})\\s+out|leave\\s+out\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER})|ignore\\s+(?:${LEAVE_IT}|${LEAVE_NUMBER}))(?:,?\\s+(?:please|thanks|thank you))?[\\s.!]*$`, "i");
+/** Whether every number the engineer names is among these. */
+export const allOf = (said: readonly number[], among: readonly number[]): boolean => said.every((n) => among.includes(n));
+export const quoted = (left: readonly { quote: string }[]): string => left.map((p) => `"${shortened(p.quote)}"`).join("; ");
+/** First under the words of every answer while a number is left out. */
+function openWords({ left = [] }: FactorNote): string[] {
+  return left.length ? [`Not in these values: ${quoted(left)}. If it lowers a strength, the load can read too high, and a length too short. ${left.every((p) => p.needs) ? "State the value with it counted" : "State the scarf again with it counted"}, or say "leave it out".`] : [];
 }
-const quoted = (left: readonly LeftOut[]): string => left.map((p) => `"${shortened(p.quote)}"`).join("; ");
-export const leftOutSaid = (left: readonly LeftOut[]): string => `Left out, as you said: ${quoted(left)}.`;
-/** First under the words of every answer while something is open. */
-function openWords(note: FactorNote): string[] {
-  const left = note.left ?? [];
-  if (!left.length) return [];
-  const settles = left.every((p) => p.needs) ? "State the value with it counted" : "State the scarf again with it counted", factor = left.some((p) => p.needs?.["safety.factor"]);
-  return [`Not in these values: ${quoted(left)}. If it lowers a strength, the load can read too high, and a length too short. ${left.every((p) => p.needs?.["safety.factor"]) ? "" : `${settles}, or say "leave it out".`}${factor ? " If it is a factor of safety, state it as one." : ""}`.replace(/ {2,}/g, " ")];
-}
-/** All the factors as one, what counts when each is meant on top of the others. */
-export const allFactors = (over: FactorOver): number => Number([...over.before, over.said].reduce((a, b) => a * b, 1).toPrecision(6));
-/** What a factor of safety did to the one before it, after a message: it stays open, and said under every answer, until the engineer says which is meant, states a
- * factor anew or states another scarf. All of them given as one number answers it. */
-export function factorOver(unread: readonly { over?: { held: number; said: number; both: boolean } }[], steps: readonly { tool: string; change?: unknown }[], before?: FactorOver): FactorOver | undefined {
-  const now = unread.find((p) => p.over)?.over, open = before && !before.both ? before : undefined;
-  if (now?.both) return open ?? { said: now.said, before: [now.held], both: true };
-  if (now) return open && Math.abs(now.said / allFactors(open) - 1) < 1e-3 ? undefined : { said: now.said, before: [...(open?.before ?? []), now.held] };
-  const change = steps.find((s) => s.tool === "describe")?.change as { whole?: unknown; stated?: { path?: unknown }[] } | null | undefined;
-  return change?.whole === true || change?.stated?.some((e) => e.path === "safety.factor") ? undefined : open;
-}
-/** What a conversation was kept with, read back. */
-export function keptOver(values: unknown): FactorOver | undefined {
-  const over = values && typeof values === "object" ? (values as { over?: Partial<FactorOver> | null }).over : null, is = (n: unknown): n is number => typeof n === "number" && n > 1;
-  return over && !over.both && is(over.said) && Array.isArray(over.before) && over.before.length && over.before.every(is) ? { said: over.said, before: over.before } : undefined;
-}
-function overWords({ over }: FactorNote): string[] {
-  if (!over) return [];
-  const said = shown(over.said), before = over.before.map((n) => shown(n));
-  if (over.both) return [`Both count: the load has a factor of ${said} in it, and the factor of safety of ${before[0]} is on top of it.`];
-  return [`${before.length === 1 && before[0] === said ? `One factor of safety of ${said} is counted: the one you gave again is not on top of the one before` : `The factor of safety of ${said} took the place of the ${before.join(" and the ")} before it, and is not on top of ${before.length > 1 ? "them" : "it"}`}. Are ${before.length > 1 ? "all" : "both"} meant? Then the factor is ${allFactors(over)}.`];
-}
-const isOpen = (note: FactorNote): boolean => !!note.left?.length;
-/** No yes and no margin while a number is left out, or it is open which factor is meant. */
-const unsure = (note: FactorNote): boolean => isOpen(note) || !!note.over && !note.over.both;
+/** No yes and no margin while a number or a factor of safety is left out. */
+const unsure = (note: FactorNote): boolean => !!note.left?.length || !!note.factors?.some(isOut);
 /** A lead that gives no result has nothing to hold back. */
 const NO_RESULT = /^(?:A strength needs|The length depends on|That needs the strengths)\b/;
-const without = (lead: string, note: FactorNote): string => (!isOpen(note) || NO_RESULT.test(lead) ? lead
+const without = (lead: string, note: FactorNote): string => (!unsure(note) || NO_RESULT.test(lead) ? lead
   : `Without part of what you wrote, ${lead.replace(/^(?:By|It|What|The|With|Your|A|An|Only|No|Every)\b/, (word) => word.toLowerCase())}`);
 const withFactor = (safety?: ScarfSafety | null): string => (safety ? ` with the factor of safety of ${shown(safety.factor)}` : "");
 /** The margin with the factor in it: one that is nothing is 0, not the last figure of a search. */
 const marginWords = (margin: number): string => shown(Math.abs(margin) < 1e-5 ? 0 : margin, 3).replace(/^-/, "−");
-/** What was done about a factor of safety, first under the words of every answer. */
-function factorWords(safety: ScarfSafety | undefined, worked: boolean, note: FactorNote): string[] {
-  const went = note.went ? [`The factor of safety of ${shown(note.went)} you stated was for the scarf before this one.`] : [];
-  if (!safety) return [...went, note.uncounted ? UNCOUNTED : FACTOR];
-  const is = `The factor of safety of ${shown(safety.factor)} is`;
-  return [worked ? `${is} counted on the load. The loads that parts give out at, and the bond's stress, are without it.` : `${is} not counted: that needs the load the repair carries, and so the adhesive's shear strength.`,
-    ...(note.uncounted ? ["Part of your message may be another factor of safety, and it is not counted here."] : [])];
+/** The one line of the record under every answer (amendment 6): which factors of safety are in the load, and which were stated and are not. `rows` is what a
+ * comparison of factors says of its own rows, in place of what is counted on the load. */
+export function factorLine(note: FactorNote, table: ScarfTable, safety: ScarfSafety | undefined, worked: boolean, rows?: string): string {
+  const { factors = [], ended = [] } = note, factor = safety?.factor ?? valueAt(table, "safety.factor"), has = factor !== null && factor > 1, out = outSaid(factors);
+  const within = factors.filter((f) => f.at.length && !counted(f)), now = factors.filter((f) => f.compared === "now");
+  const own = rows ?? (!has ? within.length ? "" : out.length || now.length ? "No factor of safety is counted here." : FACTOR
+    : safety && worked ? `The factor of safety of ${shown(factor)} is counted on the load. The loads that parts give out at, and the bond's stress, are without it.`
+    : `The factor of safety of ${shown(factor)} is not counted: that needs the load the repair carries, and so the adhesive's shear strength.`);
+  return [...(ended.length ? [`Stated for the scarf before this one, and not carried over: ${factorsNamed(ended)}.`] : []), ...(own ? [own] : []),
+    ...within.map((f) => `The factor of safety ${f.value === null ? "" : "of "}${factorsNamed([f])} is ${f.already ? "already " : ""}in ${listed(f.at.map((path) => (/^applied/.test(path) ? "the load" : comparedName(path, table).replace(/^(?!the )/, "the "))))}${f.already ? ", as you said" : ""}.`),
+    ...(now.length && !rows ? [`Compared, and not in this load: ${factorsNamed(now)}.`] : []), ...out, ...(!out.length && !now.length && factors.length && (!has || safety && worked) ? ["Every factor of safety read in your messages is counted."] : [])].join(" ");
 }
 /** What this method was held against and how it came out (ADR-0243 amendment 3): the limits of its use, said wherever a load or a length is. */
 const COMPARED_WITH = "This method was compared with only two published scarf repairs, a thin and a thick one from one report, both cut right across and tested hot and wet. The load worked was above the tested load every time, by enough to matter";
@@ -214,7 +185,6 @@ function strengthSaid(report: ScarfReport, table: ScarfTable, note: FactorNote):
     : load === null ? `By hand calculation it carries up to ${carries} in ${report.direction}, an upper estimate, before ${words}`
     : factored ? factoredLead(report, s, factored, table, note)
     : s.holds === false ? `It does not carry your ${own}: at ${carries} ${words}`
-    : s.holds && note.uncounted ? `The load worked is ${carries}, an upper estimate with no factor of safety in it`
     : unsure(note) ? `The load worked is ${carries}, an upper estimate${s.holds ? "" : ", and not every strength is stated"}`
     : s.holds ? `What is checked carries your ${own}, but the load worked, ${carries}, is an upper estimate`
     : `Your ${own} is below the ${carries} at which ${words}, but not every strength is stated`;
@@ -231,7 +201,7 @@ function factoredLead(report: ScarfReport, s: ScarfStrength, safety: ScarfSafety
   const unit = unitsOf(table).load, own = `${shown(report.load!)} ${unit}`, allows = `${shown(s.allows!)} ${unit}`, factor = `the factor of safety of ${shown(safety.factor)}`;
   return s.holds === false ? `It does not carry your ${own}, even without ${factor}: with it the most is ${allows}`
     : s.kept === false ? `It does not keep ${factor} at your ${own}: with it the most is ${allows}`
-    : s.kept && !note.uncounted && !unsure(note) ? `What is checked keeps ${factor} at your ${own}, but the most it allows, ${allows}, is an upper estimate`
+    : s.kept && !unsure(note) ? `What is checked keeps ${factor} at your ${own}, but the most it allows, ${allows}, is an upper estimate`
     : s.kept || unsure(note) ? `With ${factor} the most is ${allows}, an upper estimate${s.kept ? "" : ", and not every strength is stated"}`
     : `With ${factor} your ${own} is below the most worked, ${allows}, but not every strength is stated`;
 }
@@ -302,21 +272,21 @@ function pliesSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
 
 /** How far to trust the number, right under it and before anything else: what was done about a factor of safety, then, wherever a load is worked, how it
  * compared with tests, as a length where a length is what leads. */
-function trust(report: ScarfReport, asks: ScarfAsks = "outside", note: FactorNote = {}): string[] {
+function trust(report: ScarfReport, table: ScarfTable, asks: ScarfAsks = "outside", note: FactorNote = {}): string[] {
   const { lengths: { whole }, load, shape } = report, length = load !== null && !!whole && !whole.any && (asks === "length" || shape.found && (asks === "strength" || asks === "whole"));
-  return [...openWords(note), ...overWords(note), ...factorWords(report.safety, !noBond(report), note), ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING];
+  return [...openWords(note), factorLine(note, table, report.safety, !noBond(report)), ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING];
 }
 /** The words of an answer: what was asked, first and large. */
 export function scarfSaid(asks: ScarfAsks, report: ScarfReport, table: ScarfTable, note: FactorNote = {}): ScarfSaid {
   const said = saidOf(asks, report, table, note);
-  return asks === "outside" ? said : { ...said, lead: without(said.lead, note), rest: [...trust(report, asks, note), ...said.rest] };
+  return asks === "outside" ? said : { ...said, lead: without(said.lead, note), rest: [...trust(report, table, asks, note), ...said.rest] };
 }
 function saidOf(asks: ScarfAsks, report: ScarfReport, table: ScarfTable, note: FactorNote): ScarfSaid {
   switch (asks) {
     case "length": return lengthSaid(report, table, note);
     case "bond": return bondSaid(report, table);
     case "plies": return pliesSaid(report, table);
-    case "outside": return { lead: "What this assumes and leaves out", second: null, rest: [...trust(report, "outside", note), ...report.assumptions.filter((line) => !/^The factor of safety of .* is on the load alone/.test(line)), ...notChecked(report).map((line) => `Not checked: ${line}.`), "A scarf cut steeper in places than its average is not covered."] };
+    case "outside": return { lead: "What this assumes and leaves out", second: null, rest: [...trust(report, table, "outside", note), ...report.assumptions.filter((line) => !/^The factor of safety of .* is on the load alone/.test(line)), ...notChecked(report).map((line) => `Not checked: ${line}.`), "A scarf cut steeper in places than its average is not covered."] };
     case "strength": case "whole": return report.strength || !report.along ? strengthSaid(report, table, note) : bondSaid(report, table);
   }
 }
@@ -411,7 +381,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const yours = loaded || stated === null ? "your load" : `your ${shown(Math.abs(stated))} ${unit.load}`, either = (r: ScarfComparedRow[]) => r.map(at).join(" or ");
   const notCarried = none.length === rows.length ? `No scarf length looked at carries ${yours}${factors ? "" : withFactor(safety)} with any of them.`
     : `No scarf length looked at carries ${loaded ? either(none) : yours}${factors ? "" : withFactor(safety)}${loaded ? "" : ` ${factors ? "with" : "at"} ${either(none)}`}.`;
-  const rest = [...openWords(note), ...overWords(note), ...(none.length ? [notCarried] : []), ...(factors && worked ? [`Each factor of safety is counted on the load in its own row.${Number(row(table, "safety").factor) > 1 ? ` None is on top of the ${shown(Number(row(table, "safety").factor))} this scarf has.` : ""}`] : factorWords(safety, worked, note)),
+  const rest = [...openWords(note), ...(none.length ? [notCarried] : []), factorLine(note, table, safety, worked, factors && worked ? `Each factor of safety is counted on the load in its own row.${Number(row(table, "safety").factor) > 1 ? ` None is on top of the ${shown(Number(row(table, "safety").factor))} this scarf has.` : ""}` : undefined),
     ...(short.length ? [`${factors ? `${cap(yours)} is not carried with` : "The factor is not kept at your load with"} ${short.length === rows.length ? "any of them" : listed(short.map(at))}.`] : []), ...(worked ? [loads && !lengths ? UPPER : LEAST, FIRST, HOT_WET] : []), STANDING, ...(!report && worked ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
   if (!lengths && none.length) return { lead: without(notCarried.slice(0, -1), note), second: null, rest: rest.filter((line) => line !== notCarried), method: scarfMethod(report, way), graph: null, table: table_(null) };
   if (!lengths && !loads) return { lead: without(`The scarf at ${listed(rows.map(at))}`, note), second: "No load it carries can be worked without the adhesive's shear strength.", rest, method: scarfMethod(report, way), graph: null, table: table_(null) };
