@@ -110,7 +110,7 @@ from .schemas import (
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import delete_project, fetch_projectless_request, questions_answered, stage_question
-from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
+from . import planner, planner_kinds, run_rows, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, scarf_planner, size_study, specialists, tool_list
 from . import reading_setup, statement_reader
@@ -1217,7 +1217,7 @@ def import_shape(actor: Actor, request: Request, response: Response,
         check = head.get("check") if isinstance(head.get("check"), dict) else None
         return answered(_record(request, actor, receipt, error=words), state="refused", problem=words, check=check)
     changes = setup_tools.size_changes(content, {key: str(value) for key, value in dict(head.get("rows") or {}).items()})
-    out = _changes_output(content, [SetupChange(**change) for change in changes]) if changes else None
+    out = _changes_output(content, [SetupChange(**change) for change in changes], _every_test(request)) if changes else None
     if out is not None and not out.ok:  # a row of the form that does not take the size: every reason, and nothing to apply
         words = "The file's sizes cannot be set on this plate: " + "; ".join(str(refused["reason"]) for refused in out.refused) + "."
         return answered(_record(request, actor, receipt, error=words), state="refused", problem=words)
@@ -2757,9 +2757,14 @@ SETUP = "/v1/workspace/setup"
 SETUP_CHANGES = "/v1/workspace/setup-changes"
 
 
-def _changes_output(content: dict, changes: list) -> SetupChangesOutput:
-    """Typed changes worked out on a setup (`setup_tools.change_setup`): every one or none, and the setup as it then reads."""
-    changed = setup_tools.change_setup(content, [c.as_dict() for c in changes])
+def _changes_output(content: dict, changes: list, every: bool) -> SetupChangesOutput:
+    """Typed changes worked out on a setup (`setup_tools.change_setup`): every one or none, and the setup as it then reads. A change that
+    a run of that setup would not take is refused with the rest (`run_rows.refusals`, ADR-0144 amendment 43), so no reader is told that a
+    value was set and then given an answer for another; `every` says whether every test is offered to this request, so what a run takes."""
+    made = [c.as_dict() for c in changes]
+    changed = setup_tools.change_setup(content, made)
+    if changed.ok and (never := run_rows.refusals(setup_tools.form_of(changed.content), planner.run_values(changed.content, every), made)):
+        changed = setup_tools.Changed(content=content, refused=never)
     plate = setup_tools.form_of(changed.content).get("test") == setup_tools.plate_test()
     return SetupChangesOutput(ok=changed.ok, done=changed.done, refused=changed.refused, digest=setup_tools.content_digest(content),
                               setup=setup_tools.read_setup(changed.content), content=changed.content,
@@ -2774,10 +2779,10 @@ def read_setup_endpoint(problem: SetupReadRequest, actor: Actor) -> dict[str, An
 
 
 @app.post(SETUP_CHANGES, response_model=SetupChangesOutput)
-def preview_setup_changes(problem: SetupChangesRequest, actor: Actor) -> SetupChangesOutput:
+def preview_setup_changes(problem: SetupChangesRequest, actor: Actor, request: Request) -> SetupChangesOutput:
     """Typed changes to a setup the request carries, previewed (ADR-0143): every change made on a copy, or none with the reason for each
     refused one. Nothing is kept; the MCP server previews here, and a kept project is changed at `/v1/projects/{id}/setup-changes`."""
-    return _changes_output(problem.content.model_dump(), problem.changes)
+    return _changes_output(problem.content.model_dump(), problem.changes, _every_test(request))
 
 
 @app.post(PROJECTS + "/{project_id}/setup-changes", response_model=SetupChangesOutput)
@@ -2790,7 +2795,7 @@ def change_project_setup(project_id: uuid.UUID, problem: ProjectChangesRequest, 
     if row.kind != "fea":
         raise HTTPException(status_code=422, detail=f"a {row.kind} project has no setup of supports and loads; these changes are a model's")
     content = dict(row.content)
-    out = _changes_output(content, problem.changes)
+    out = _changes_output(content, problem.changes, _every_test(request))
     if not problem.apply:
         return out
     if not out.ok:
@@ -3293,7 +3298,7 @@ def _plan_on_project(request: Request, actor: str, engine, row, content: dict[st
         raise HTTPException(status_code=422, detail=f"a {row.kind} project has no model to plan on; the planner reads a model's setup")
     return _plan_and_keep(request, actor, engine, ask, kind=planner.kind_of(content), project_id=row.id,
                           base=setup_tools.content_digest(content),
-                          make=lambda assistant: planner.make_plan(assistant, ask, content, calls, cases_done), calls=calls,
+                          make=lambda assistant: planner.make_plan(assistant, ask, content, calls, cases_done, _every_test(request)), calls=calls,
                           specialist=planner.SPECIALIST)
 
 
@@ -3350,6 +3355,9 @@ def approve_a_plan(project_id: uuid.UUID, plan_id: uuid.UUID, approval: ApproveR
         changed = setup_tools.change_setup(content, changes) if changes else None
         if changed is not None and not changed.ok:  # the setup is the plan's own, so its preview stands; a refusal here is a changed model
             raise HTTPException(status_code=409, detail="The model changed since this plan was made. Ask again for a new plan.")
+        never = [] if changed is None else run_rows.refusals(setup_tools.form_of(changed.content), planner.run_values(changed.content, _every_test(request)), changes)
+        if never:  # a plan kept before plans were held to this (ADR-0144 amendment 43): nothing of it is applied
+            raise HTTPException(status_code=409, detail=f"Nothing was changed: {'; '.join(r['reason'] for r in never)}. Ask again for a new plan.")
         planner.settle(steps, planner.CHANGE_TOOLS, "done")
         try:
             kept, project, version = approve_plan(
