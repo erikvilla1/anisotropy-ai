@@ -17,6 +17,7 @@ import { applyMessage, caseLayups, isSwitchRequest, isUsUnits, readMessage, stat
 import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
+import { spelled } from "./spelled";
 import { LETTERED, otherCase, SHARE_OF_IT, type OtherCase, type SolvedCase } from "./other-case";
 import { followsShape, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
@@ -78,7 +79,7 @@ export type ChatRoute =
   | { route: "trust" }
   | { route: "other-case"; other: OtherCase } // a question of the result asked of another size, load, layup or material (ADR-0099 amendment 18)
   // a question that names a way of failing the result does not check: no yes and no no (ADR-0099 amendment 24); `other`, another case it names too
-  | { route: "way"; ways: Way[]; other: OtherCase | null }
+  | { route: "way"; ways: Way[]; rest: string; other: OtherCase | null }
   | { route: "working" } // the formula or the proof behind the answer (ADR-0103)
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
   | { route: "why-none" } // a question of why with no result (or no API) to answer from
@@ -275,15 +276,7 @@ export function resultOnceSolved(lines: UnreadLine[], asked: string | null): Unr
 
 /** Who answers a message: the first reader, in a fixed order, that claims it. The order is the page's rule, not a ranking: a fixed word
  * (a term, the working, a why) is answered before a value, a value before a failure, a question before an edit, and an edit before a guess. */
-/** The ways the words a question turns on are mistyped, read as meant (ADR-0099 amendment 4): "whcih ply fails first", "wher is the max
- * shear". Only the reading uses them; the message is kept as typed. */
-const TYPOS: [RegExp, string][] = [
-  [/\b(?:whcih|wich|whihc|whitch|wihch|hwich)\b/gi, "which"], [/\b(?:wher|whre|wehre)\b/gi, "where"], [/\b(?:waht|wht|whta|wat)\b/gi, "what"],
-  [/\b(?:fials|failes|fale)\b/gi, "fails"], [/\b(?:fial|fai|faill)\b/gi, "fail"], [/\bteh\b/gi, "the"], [/\b(?:frist|fisrt|firts)\b/gi, "first"],
-  [/\b(?:trsut|turst|tust)\b/gi, "trust"], [/\b(?:acurate|accurrate|accuarte|acurrate)\b/gi, "accurate"],
-  [/\b(?:convereged|convered|conveged)\b/gi, "converged"],
-];
-export const spelled = (text: string): string => TYPOS.reduce((out, [typo, word]) => out.replace(typo, word), text);
+export { spelled };
 
 /** Whether the model that reads a message into rows (ADR-0088) takes it: a model reads, the API is there, and the message's lengths and
  * forces are in no other unit system, which the chat's own switch handles (ADR-0061). A message whose sizes and loads mix the two systems
@@ -318,7 +311,7 @@ function wayOf(text: string, routed: ChatRoute, s: ChatState): ChatRoute | null 
   if (!MAY_ASK_A_WAY.has(routed.route) || statesSetup(text, s.form, true) || (routed.route === "ready" && /\bsetup\b|\brun\b/i.test(text))) return null;
   const held = { of: "plies" as const, modes: s.ways ?? [] }, judges = VERDICTS.has(routed.route) || (routed.route === "other-case" && asksFailure(text));
   const known = wayAsked(text, held, judges);
-  return known && { route: "way", ways: known.ways, other: otherCase(known.rest, s.form, s.solved) };
+  return known && { route: "way", ways: known.ways, rest: known.rest, other: otherCase(known.rest, s.form, s.solved) };
 }
 
 /** The routes that check, run or explain and compare no load: a level or a number a message names there is never dropped (ADR-0099 amendment
@@ -452,7 +445,7 @@ function readerOf(typed: string, s: ChatState): ChatRoute {
   if (s.readOnly) return { route: "read-only" };
   // whether the setup is ready is the setup check's answer, said as Yes or No (ADR-0121 amendment 2)
   // but beside a result, with a factor of safety or a load stated before, "is it ok?" is whether it holds (ADR-0099 amendment 22)
-  if (asksReady(text)) return { route: s.results && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text) && statedLevels(text, s.before ?? []).length ? "failure" : "ready" };
+  if (asksReady(text)) return { route: s.results && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text) && (statedLevels(text, s.before ?? []).length || /\b(?:ok|okay|good|fine)\s+to\s+(?!run|start|solve|submit|mesh|go\b(?!\s+to\b)|proceed)\w|\b(?:ok|okay|good|fine)\s+(?:in|at|for|under|with|when|if|after|on|near|against|during)\b/i.test(text)) ? "failure" : "ready" };
   // a boundary condition or a load on an edge or a face, said so the page itself reads all of it, is applied at once, with no model to
   // wait for (ADR-0101 amendment 4): on a plate into its lists; on a tension coupon the coupon is first carried over to boundary conditions
   // of the engineer's own, the test's grips kept (ADR-0089 amendment 8). The coupon's own pull ("pull it with 2 kN") stays the coupon's,

@@ -736,7 +736,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     catch { return false; } // no answer: the setup's reading says so once, as it does today
     // a way of failing the page's own readers missed is looked for again where the model reads a question of failure
     const way = reading.request?.kind === "failure" ? wayAsked(text, { of: "plies", modes: from.fields.element?.modes ?? [] }, true) : null;
-    if (way) { answerWay(text, way.ways, null, from.fields, true); return true; }
+    if (way) { answerWay(text, way, null, from.fields, true); return true; }
     if (reading.request?.kind === "failure") { answerFailure(text, from, "model", true); return true; }
     if (reading.request?.kind === "place") { await answerPlace(reading.request); return true; }
     const question = reading.request ? questionFrom(reading.request) : null;
@@ -815,8 +815,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
 
   /** A question that names a way of failing the result does not check (ADR-0099 amendment 24): not checked, neither a yes nor a no, then what
    * was. Of a pull followed to failure the page says no verdict beside it: its fields are its first solve alone. */
-  function answerWay(text: string, ways: readonly Way[], other: OtherCase | null, from: Fields | null = shown.fields, echoed = false) {
-    const said = wayAnswer(text, ways, from && failureAnswer(from, text), printed, saidBefore(live.current.entries, text), other ? otherCaseLines(other, shown.readOnly).lines[0] : firstSolveOf(from));
+  function answerWay(text: string, way: { ways: readonly Way[]; rest: string }, other: OtherCase | null, from: Fields | null = shown.fields, echoed = false) {
+    const said = wayAnswer(way.rest, way.ways, from && failureAnswer(from, text), printed, saidBefore(live.current.entries, text), other ? otherCaseLines(other, shown.readOnly).lines[0] : firstSolveOf(from));
     if (!echoed) add({ role: "user", text });
     add({ role: "assistant", kind: "text", from, title: said.title, body: (
       <div data-testid="chat-way">{said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}</div>
@@ -1070,7 +1070,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         return;
       case "trust": answerTrust(text, shown.fields); return;
       case "other-case": answerOtherCase(text, routed.other); return;
-      case "way": answerWay(text, routed.ways, routed.other); return;
+      case "way": answerWay(text, routed, routed.other); return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;

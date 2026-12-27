@@ -55,7 +55,7 @@ const KNOWN: Known[] = [
   { name: "the skin outside the spars", only: "wing", said: /(?<!\bfrom\s+the\s)\b(?:leading|trailing)[\s-]edges?\b|\bnose\b|\bskins?\s+(?:ahead|forward|in\s+front|aft|behind)\b/i },
   { name: "a hole or a notch", only: "wing", said: /\b(?:at|from|near|around|by|in|of)\s+(?:the|a|any|its)\s+(?:\w+\s+)?(?:holes?|notch(?:es)?|cut[\s-]?outs?)\b/i },
   { name: "a part not modelled", part: true, said: /\b(lugs?|hinges?|(?:\w+\s+)?fittings?|(?:\w+\s+)?inserts?|seams?|potting|brackets?|attachments?|ailerons?|fuselage|(?:pins?|splices?|coating|paint)|(?:fuselage|root|wing|glued|bonded|bolted)\s+joints?|joints?|welds?)\b(?!\s+(?:up|down|stowed|extended|value|the\s+value))/i, but: /\bjoint\s+(?:load|effect)|\binsert\s+(?:a|an|the|it|one|two|\d)\b/i },
-  { name: "any other way of failing", said: /\b(?:other|different|another)\s+(?:failure\s+)?(?:ways?|modes?|manners?|mechanisms?|kinds?\s+of\s+failure|failures?)\b|\b(?:every|all|each|any)\s+(?:the\s+|of\s+the\s+)?(?:possible\s+|known\s+|other\s+)?(?:failure\s+)?(?:ways?|modes?|mechanisms?)\b|\b(?:against|from)\s+(?:anything|everything|whatever)\b|\bfail(?:s|ing)?\s+(?:otherwise|differently)\b|\b(?:anything|something|nothing|what)\s+else\b|\ball\s+(?:possible\s+)?failures\b|\bno\s+way\s+(?:it|this|that|the\s+\w+)\s+(?:can|could|will)\b|\bin\s+(?:all\s+respects|every\s+respect)\b/i },
+  { name: "any other way of failing", but: /\bthe\s+other\s+way\b|\b(?:pull|push|load|turn|bend|press|twist)\w*\b.{0,30}\bother\s+(?:way|direction)\b/i, said: /\b(?:other|different|another)\s+(?:failure\s+)?(?:ways?|modes?|manners?|mechanisms?|kinds?\s+of\s+failure|failures?)\b|\b(?:every|all|each|any)\s+(?:the\s+|of\s+the\s+)?(?:possible\s+|known\s+|other\s+)?(?:failure\s+)?(?:ways?|modes?|mechanisms?)\b|\b(?:against|from)\s+(?:anything|everything|whatever)\b|\bfail(?:s|ing)?\s+(?:otherwise|differently)\b|\b(?:anything|something|nothing|what)\s+else\b|\ball\s+(?:possible\s+)?failures\b|\bno\s+way\s+(?:it|this|that|the\s+\w+)\s+(?:can|could|will)\b|\bin\s+(?:all\s+respects|every\s+respect)\b/i },
   { name: "warping", said: /\bwarp(?:s|ed|ing|age)?\b/i, but: /\bwarp\s+(?:direction|yarns?|tows?|fib\w+|and\s+(?:weft|fill))\b/i },
   { name: "leaking", said: /\bleak\w*/i },
   { name: "flutter", only: "wing", by: "flutter", said: /\bflutter\w*/i },
@@ -100,12 +100,11 @@ function nameOf(way: Known, clause: string, held: WaysHeld): string | null {
 /** A part named as a place: "the skin between the ribs", "at the first rib". */
 const AT_A_PART = /\b(?:between|near|at|beside|by|from|to|over|above|below|under|along|outboard\s+of|inboard\s+of|next\s+to)\s+(?:(?:the|a|an|any|each|every|two|its|both|adjacent|first|second|third|fourth|last|next|and|front|rear|main|root|tip)\s+)*(?:ribs?|spars?|stringers?|caps?|webs?)\b/gi;
 
-/** The unchecked ways a message asks this part about, or null. `judges`: whether the page would answer it with its verdict. `left`: the words
- * of it the page has not understood, where they are known; then a way counts only where its own words are among them, so that nothing the page
- * understood is said to be unchecked. */
-export function wayAsked(message: string, held: WaysHeld, judges: boolean, left: readonly string[] | null = null): WayAsked | null {
-  const text = message.replace(LEFT_ASIDE, " "), ways: Way[] = [], unread = left && new Set(left.flatMap((words) => words.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
-  const add = (way: Way, words: string[]) => { if (!unread || words.some((said) => (said.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((word) => word.length > 2 && unread.has(word)))) ways.push(way); };
+/** The unchecked ways a message asks this part about, or null. `judges`: whether the page would answer it with its verdict. What
+ * the page has not understood is the gate's to say (`leftUnread`, lib/way-pulled.ts); here only a way of the list is named. `rest` is the
+ * question with those ways out of it. */
+export function wayAsked(message: string, held: WaysHeld, judges: boolean): WayAsked | null {
+  const text = message.replace(LEFT_ASIDE, " "), ways: Way[] = [];
   let rest = text;
   for (const clause of text.split(/(?<=[.?!;])\s+/)) {
     if (!(judges && !EXPLAINS.test(clause)) && !asksOfPart(clause)) continue;
@@ -114,17 +113,17 @@ export function wayAsked(message: string, held: WaysHeld, judges: boolean, left:
     for (const way of KNOWN) {
       const name = nameOf(way, clause, held), all = new RegExp(way.said.source, "gi");
       if (name === null) continue;
-      add({ name, ...(way.many || (way.part && /[^s]s$/.test(name)) ? { many: true } : {}), ...(way.by ? { by: way.by } : {}) }, clause.match(all) ?? []);
+      ways.push({ name, ...(way.many || (way.part && /[^s]s$/.test(name)) ? { many: true } : {}), ...(way.by ? { by: way.by } : {}) });
       kept = kept.replace(all, " ");
     }
-    if (held.of === "wing" && RIB_FAILS.test(clause) && !/\bbuckl/i.test(clause)) add({ name: "a rib breaking", by: "rib" }, clause.match(/\bribs?\b/gi) ?? []);
-    if (ways.length > before) rest = rest.replace(clause, tidied(JUDGES.test(kept) ? kept : kept.replace(/\s*([?.!;]*)\s*$/, " fail$1"))); // "at twice the load does it peel?" asks at twice the load
+    if (held.of === "wing" && RIB_FAILS.test(clause) && !/\bbuckl/i.test(clause)) ways.push({ name: "a rib breaking", by: "rib" });
+    if (ways.length > before) rest = rest.replace(clause, tidied(JUDGES.test(kept) ? kept : tidied(kept).replace(/\s*([?.!;]*)\s*$/, " fail$1"))); // "at twice the load does it peel?" asks at twice the load
   }
   return ways.length ? { ways: ways.filter((way, i) => ways.findIndex((w) => w.name === way.name) === i), rest } : null;
 }
 const RIB_FAILS = /\bribs?\b(?:\s+(?!(?:do|does|is|are|will|would|can|could)\b)[\w'’-]+){0,3}?\s+(?:fail\w*|break\w*|broke\w*|crack\w*|crush\w*|hold\w*|surviv\w*|pass\w*|safe\w*|strong|strength|ok|okay|fine|margins?)\b|\b(?:margins?|strength)\s+(?:of|in|for)\s+(?:the\s+|a\s+)?ribs?\b|\b(?:fail|break|crack)\w*\s+(?:in|of)\s+(?:the\s+|a\s+|any\s+)?ribs?\b/i;
 /** What is left of a question once the ways are out of it: "does it fail in or shear?" asks "does it fail in shear?". */
-const tidied = (text: string): string => text.replace(/\b(in|by|from|against)\s+(?:(?:and|or|nor)\s+)+/gi, "$1 ").replace(/\s+(?:and|or|nor)\s+(?=[?.!,;]|$)/gi, " ").replace(/\s{2,}/g, " ");
+const tidied = (text: string): string => text.replace(/\b(in|by|from|against)\s+(?:(?:and|or|nor)\s+)+/gi, "$1 ").replace(/\s+(?:and|or|nor)\s+(?=[?.!,;]|$)/gi, " ").replace(/(?:\s+(?:in|by|from|against|to|for|of|due|because|under|with))+\s*(?=[?.!,;]|$|\s(?:at|under|when|if|with|for|on|near)\b)/gi, "").replace(/\s{2,}/g, " ");
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const listed = (words: readonly string[], last = "and"): string => (words.length > 1 ? `${words.slice(0, -1).join(", ")} ${last} ${words[words.length - 1]}` : words[0] ?? "");

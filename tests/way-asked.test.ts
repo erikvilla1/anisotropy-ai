@@ -16,7 +16,7 @@ const read = (file: string) => JSON.parse(readFileSync(`tests/fixtures/${file}`,
 const COUPON: Fields = read("studio/fields.json");
 const WING: { report: WingReport; views: WingViews; wing: WingDescription } = read("wing/example-answer.json"), CHECK: WingFeReport = read("wing/example-check.json");
 const ask = (page: string, text: string) => { const { route, said } = talk({ ask: text, after: [], kind: "yes-no", style: "plain", route: "plan", page } as never, true); return { route: route as string, heading: said.heading, lines: said.lines }; };
-const NOT_CHECKED = /\b(?:is|are) not checked(?: in this result| for this wing| by hand)?$/, JUDGES = /^(?:Yes|No)\b|\b(?:holds?|passes|fails)\b/;
+const GATED = "The question may mean another case", NOT_CHECKED = /\b(?:is|are) not checked(?: in this result| for this wing| by hand)?$/, JUDGES = /^(?:Yes|No)\b|\b(?:holds?|passes|fails)\b/;
 
 const UNCHECKED = [
   "Does it fail in mode I?", "Will it unzip?", "Does the laminate come unstuck?", "Do the plies pull apart at the edge?", "Is disbonding an issue here?", "Is it safe in salt water?", "Does it hold in a fire?",
@@ -107,13 +107,16 @@ const ORDINARY = [
 
 for (const page of ["results", "plate-results", "imported", "past", "hole-settled", "bend-settled", "wing"]) {
   test(`a way of failing the result does not check gets no yes and no no, however it is put: ${page}`, () => {
+    let gated = 0;
     for (const text of UNCHECKED) {
       const said = ask(page, text);
       if (said.route === "other-case" || said.route === "read-only" || said.heading.startsWith("This result is for")) continue; // it names another case, or the page reads no such words: no verdict either
+      for (const line of [said.heading, ...said.lines.slice(0, 3)]) assert.doesNotMatch(line.replace(/“[^”]*”|whether the \w+ fails that way|fails first/g, ""), JUDGES, `${text}: ${line}`);
+      if (said.heading === GATED) { gated++; continue; } // a word on no list: the gate gives no yes and no no, and nothing is named as unchecked
       assert.match(said.heading, NOT_CHECKED, text);
-      assert.doesNotMatch(said.heading, JUDGES, text);
       assert.match(said.lines[0], /this is not a yes and not a no\.$/, text);
     }
+    assert.ok(gated <= 10, `${gated} of the ways are on no list`);
   });
   test(`an ordinary question is never told that what it asks is not checked: ${page}`, () => {
     for (const text of ORDINARY) assert.doesNotMatch(ask(page, text).heading, /not checked (?:in this result|for this wing|by hand)$/, text);
@@ -123,15 +126,15 @@ for (const page of ["results", "plate-results", "imported", "past", "hole-settle
 test("after what is not checked stands what was, with its load, its line and the way it was judged", () => {
   const said = ask("results", "Does it fail in shear or peel?");
   assert.equal(said.heading, "Peel is not checked in this result");
-  assert.match(said.lines[1], /^In what was checked: ply 4 \(90°\) fails first, at 1\.032 × the applied load .* The coupon holds\.$/);
+  assert.match(said.lines[1], /^In what was checked: ply 4 \(90°\) fails first, at 1\.032 × the applied load \([^)]*\)\.$/);
   assert.ok(said.lines.some((line) => line.startsWith("Judged at the applied load")) && said.lines.some((line) => line.startsWith("Checked: each ply's strength")));
-  assert.match(ask("wing", "Does it fail in peel?").lines[1], /^In what was checked: passes the 34 cases run, lowest margin \+0\.061, skin strength\.$/);
+  assert.match(ask("wing", "Does it fail in peel?").lines[1], /^In what was checked: lowest margin \+0\.061, skin strength, over the 34 cases run\.$/);
 });
 
 test("a load the question names is answered for what was checked, and another case is said as one", () => {
-  assert.ok(ask("results", "Does it hold at twice the load, and does it delaminate?").lines.some((line) => /^At 2 × the load the coupon fails: margin of safety 1\.032 \/ 2 - 1/.test(line)));
+  assert.ok(ask("results", "Does it hold at twice the load, and does it delaminate?").lines.some((line) => /^At 2 × the load the margin of safety of what was checked is 1\.032 \/ 2 - 1/.test(line)));
   assert.ok(!ask("results", "Does it fail in peel at half the load?").lines.some((line) => line.startsWith("The verdict is at")), "no verdict is given at that load alone");
-  assert.ok(ask("wing", "Does it fail in peel at twice the load?").lines.some((line) => line.startsWith("What was checked fails at 2 × the load: skin strength")));
+  assert.ok(ask("wing", "Does it fail in peel at twice the load?").lines.some((line) => line.startsWith("Of what was checked, skin strength reaches the ply's strength at 1.592 × limit load")));
   assert.deepEqual(ask("results", "Does it fail in peel if it were aluminium?").lines.slice(1, 2), ["Nothing here is solved for aluminium, so no number on the page answers that."]);
   assert.equal(ask("wing", "can any of the ply changes make it pass at 9 g").heading, ask("wing", "does it pass at 9 g").heading);
 });
@@ -171,7 +174,7 @@ test("a plan's answer step says it too, and so does a question a model read", ()
   assert.equal(wayStepAnswer("Does it fail in peel?", COUPON, printed)!.heading, "Peel is not checked in this result");
   assert.equal(wayStepAnswer("Does it hold?", COUPON, printed), null);
   const way = wayAsked("Does the potting hold?", { of: "plies", modes: COUPON.element.modes }, true)!;
-  assert.equal(wayAnswer("Does the potting hold?", way.ways, failureAnswer(COUPON, "Does the potting hold?"), printed).title, "The potting is not checked in this result");
+  assert.equal(wayAnswer(way.rest, way.ways, failureAnswer(COUPON, "Does the potting hold?"), printed).title, "The potting is not checked in this result");
 });
 
 test("the preview of a change to a wing with a core names the core as not checked in shear", () => {

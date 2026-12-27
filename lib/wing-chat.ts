@@ -664,8 +664,8 @@ function wayAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: Wing
   // a load or a factor of safety the question names is answered for what was checked, as its verdict would be without the way
   const worked = g && report.cases.find((c) => c.number === g.case && c.altitude === g.altitude)?.checks[g.check];
   const v = worked && comparesLevel(ask) ? wingVerdict(ask.verdict, worked, wing) : null, at = v?.at && worked && g ? atLevel({ ...v, yes: null }, worked, g.check) : null;
-  const level = !at || other ? [] : [v!.unlike ? `${at.heading}. ${at.line}` : `What was checked ${at.heading.replace(/^it /i, "")}: ${at.line.charAt(0).toLowerCase()}${at.line.slice(1)}`];
-  const found = other && wing ? [wingOtherCaseLines(other, wing).lines[0]] : g ? [`In what was checked: ${answerWords(report).verdict.replace(/^[PF]/, (l) => l.toLowerCase())}, lowest margin ${marginText(g.margin_ultimate)}, ${CHECK_WORDS[g.check].toLowerCase()}.`] : [];
+  const level = !at || other ? [] : [v!.unlike ? `${at.heading}. ${at.line}` : `Of what was checked, ${at.line.charAt(0).toLowerCase()}${at.line.slice(1)}`];
+  const found = other && wing ? [wingOtherCaseLines(other, wing).lines[0]] : g ? [`In what was checked: lowest margin ${marginText(g.margin_ultimate)}, ${CHECK_WORDS[g.check].toLowerCase()}, over the ${report.cases.length} cases run.`] : [];
   return said("result", words.heading, [words.line, ...(ways.some((way) => way.by) ? ["The finite element check works that: start it under the results."] : []), ...found, ...level, ...(ask.decides ? [DECIDED_BY_ENGINEER] : [])],
     { topic: "way", ways: ways.map((way) => way.name), ...(g && !other ? { margin: g.margin_ultimate } : {}) });
 }

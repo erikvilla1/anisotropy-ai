@@ -651,7 +651,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
     }
     case "way": { // as answerWay in coupon-chat.tsx: not checked, then what was
       const pulled = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
-      const answer = wayAnswer(text, routed.ways, s.fields && failureAnswer(s.fields, text), printed, s.state.before, routed.other ? otherCaseLines(routed.other, s.state.readOnly).lines[0] : pulled ? firstSolveNote(pulled) : null);
+      const answer = wayAnswer(routed.rest, routed.ways, s.fields && failureAnswer(s.fields, text), printed, s.state.before, routed.other ? otherCaseLines(routed.other, s.state.readOnly).lines[0] : pulled ? firstSolveNote(pulled) : null);
       return said("way", answer.title, answer.lines, { ways: routed.ways.map((way) => way.name) });
     }
     case "pull": { // as answerPull in coupon-chat.tsx: the pull's own numbers, spoken of as a model
