@@ -18,7 +18,7 @@ const SHARE = new RegExp(String.raw`^(?:\s+(?:of\s+(?:(?:the|its|patch|panel|joi
 /** "the load per ply is 50 N/mm": the share is said before the number. */
 const SHARED = /\bloads?\s+(?:per|(?:for|in|on)\s+(?:each|every))\s+(?:ply|plies|layers?|laminas?|bolts?|fasteners?|rivets?|patch|sides?|faces?|steps?|ledges?|rows?)\b[^\d.;]*$/;
 /** After a comma only a unit is looked for: "15, tonnes". */
-const AFTER_COMMA = /^\s*,\s*(?=t(?=\s*(?:[.,;)|?!]|$))|(?:mt|te|tonf|cwt|kp|psf|ksf|atm|(?:metric|short|long|us)\s+ton\w*|#\S*|thousand|hundred|million)(?![a-z])(?!\s*(?:=|:|\d)|\s+(?:is|are|of)\b))[^\s,;:?!]*(?:\s+ton\w*)?/, A_CELL = /^\s*\|\s*([^\s|]{1,3})\s*(?:\|(?!\s*\d)|$)/;
+const AFTER_COMMA = /^\s*,\s*(?=t(?=\s*(?:[.,;)|?!]|$))|(?:mt|te|tonf|cwt|kp|psf|ksf|atm|(?:metric|short|long|us)\s+ton\w*|#\S*|thousand|hundred|million)(?![a-z])(?!\s*(?:=|:|\d)|\s+(?:is|are|of)\b))[^\s,;:?!]*(?:\s+ton\w*)?/, A_CELL = /^\s*\|\s*([^\s|]{1,3})\s*(?:\|(?!\s*\d)|[.;]|$)/;
 /** "2, in kN", "2 measured in kN": a unit after "in" that is no load per width. */
 const APART = /^\s*[,(]?\s*(?:(?:measured|given|stated|expressed|written|all|both)\s+)?in\s+/;
 const A_COUNT = /^\s*-?\s*(?:steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)\b/, A_NAME = /\b(?:steps?|ledges?|ply|plies|layers?|cases?|factors?(?: of safety)?|ratio)\s*(?:of|is|=)?\s*#?\s*$/;
