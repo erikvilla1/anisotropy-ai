@@ -931,6 +931,39 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(page.getByTestId("repair-plies-short")).toContainText("Carried with the plies damaging:");
 });
 
+test("a value nobody measured takes a low and a high, which are sent with the repair, and its load is then said from the low to the high (ADR-0141 amendment 14)", async ({ page }) => {
+  const sent = await playRepairs(page);
+  await openExample(page);
+  const id = "repair-adhesive-shear-energy", value = ANSWER.repair.adhesive.shear_energy as number;
+  await page.getByTestId(`${id}-range`).click();
+  await page.getByTestId(`${id}-low`).fill(String(value / 2));
+  await expect(page.getByTestId(`${id}-range`)).toContainText("Give both, as numbers.");
+  await page.getByTestId(`${id}-high`).fill(String(value * 0.9));
+  await expect(page.getByTestId(`${id}-range`)).toContainText("The value must be between its low and its high.");
+  await page.getByTestId(`${id}-high`).fill(String(value * 2));
+  await expect(page.getByTestId(`${id}-range`).getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => (sent.at(-1)?.repair as Record<string, unknown> | undefined)?.range).toEqual({ "adhesive.shear_energy": [value / 2, value * 2] });
+  // the run's own answer with a made-up low and high round it
+  const run = { path: null, ended: "closed", why: "held", gives: "bond", onset: 80, patch_off: { load: 600, after: 590 }, of_mesh: false, elements: 1, element_size: 1, seconds: 1 };
+  const end = { path: null, open: false, of_mesh: false };
+  const range = { values: [{ path: "adhesive.shear_energy", name: "the adhesive's fracture energy in shear", low: value / 2, stated: value, high: value * 2, unit: "N/mm" }],
+    runs: [{ ...run, which: "low", held: 700, not_held: 710 }, { ...run, which: "high", held: 1300, not_held: 1310, gives: "plies" }],
+    low: { ...end, which: "low", held: 700 }, high: { ...end, which: "high", held: 1300 }, moves: 0.52, decides: ["adhesive.shear_energy"], patch_off: { load: 600, after: 590 }, onset: 80 };
+  if (process.env.SHOTS) await page.locator("#panel-repair-adhesive").screenshot({ path: `${process.env.SHOTS}/0-fields.png` });
+  carry.looks = 0;
+  carry.done = () => ({ ...PLIES, report: { ...PLIES.report, range } });
+  await page.getByTestId("repair-plies-here").click();
+  await expect(page.getByTestId("repair-plies-short")).toContainText("this mesh gives 700 to 1,300 N/mm in this model. It rests on the adhesive's fracture energy in shear: until it is measured, go by the low load, 700 N/mm.");
+  await expect(page.getByTestId("card-verdict")).toContainText("Past its first limit at 100 N/mm.");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/1-page.png` });
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("repair-plies-range")).toContainText("at its low value");
+  await expect(page.getByTestId("repair-plies-order")).toContainText("The earliest the patch starts to come off, over the low and the high stated, is between 590 and 600 N/mm.");
+  const said = await ask(page, "what is the largest load it carries");
+  await expect(said.getByTestId("repair-chat-heading")).toHaveText("This mesh gives 700 to 1,300 N/mm in this model");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/2-details.png` });
+});
+
 test("settling a break-set load on three meshes carries it one step finer first when no such run is done, then two steps finer (ADR-0141 amendment 7)", async ({ page }) => {
   await playRepairs(page);
   await openExample(page);

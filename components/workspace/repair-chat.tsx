@@ -846,6 +846,7 @@ function Carried({ entry }: { entry: Said }) {
   return (
     <div data-testid="repair-chat-carried">
       <h4>{keepUnits(words.headline)}</h4>
+      {words.range ? <p data-testid="repair-chat-range">{keepUnits(words.range)}</p> : null}
       <p>{keepUnits(words.bracket)}</p>
       <p>{keepUnits(words.softens)}</p>
       {words.gives ? <p>{keepUnits(words.gives)}</p> : null}

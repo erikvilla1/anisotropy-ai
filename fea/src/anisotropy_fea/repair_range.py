@@ -226,9 +226,13 @@ def range_words(report: dict) -> str:
         return f"{at} it carries {'at least ' if is_open(run) else ''}{run['held']:.4g} {force}"
 
     line = f"With {names[0] if one else listed(names) + ' all'} {said('low')}, and {said('high')}."
+    off, early = found["patch_off"], ""
+    if off is not None:  # said however little the loads move: the patch may start to come off earlier than with the values as stated
+        when = f"at {off['load']:.4g}" if off["after"] is None else f"between {off['after']:.4g} and {off['load']:.4g}"
+        early = f" The earliest the patch starts to come off in any of these runs is {when} {force}."
     if found["low"] is None:
         return (f"{line} The load as stated therefore rests on {'a value' if one else 'values'} whose low was not worked: "
-                f"no low load is given, and the repair may carry less than the load above.")
+                f"no low load is given, and the repair may carry less than the load above.{early}")
     low, moves = found["low"], found["moves"]
     cut = [run for run in found["runs"] if "refused" not in run and is_open(run) and run["held"] < low["held"]]
     if cut:
@@ -236,7 +240,7 @@ def range_words(report: dict) -> str:
     if moves <= MOVES:
         sure = "refused" not in runs[("high", None)] and not is_open(runs[("high", None)])
         return (f"{line} The highest load of these runs is {moves:.1%} of the load above the lowest"
-                + (f", so {'that value does' if one else 'those values do'} not decide it." if sure else "."))
+                + (f", so {'that value does' if one else 'those values do'} not decide it." if sure else ".") + early)
     line += (f" The loads run from {low['held']:.4g} to {'at least ' if found['high']['open'] else ''}{found['high']['held']:.4g} {force}"
              + (", the lowest with the values as stated" if low["which"] == "stated" else "") + ".")
     by_path = {item["path"]: item["name"] for item in values}
@@ -246,11 +250,7 @@ def range_words(report: dict) -> str:
         line += (f" It rests most on {by_path[found['decides'][0]]}: until that is measured, go by the low load, {low['held']:.4g} {force}.")
     else:
         line += f" No one of them was seen to decide it alone: until they are measured, go by the low load, {low['held']:.4g} {force}."
-    off = found["patch_off"]
-    if off is not None:
-        when = f"at {off['load']:.4g}" if off["after"] is None else f"between {off['after']:.4g} and {off['load']:.4g}"
-        line += f" The earliest the patch starts to come off in any of these runs is {when} {force}."
-    return line
+    return line + early
 
 
 def typical_words(report: dict) -> str:

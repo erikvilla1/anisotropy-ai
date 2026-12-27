@@ -168,3 +168,12 @@ def test_the_command_carries_the_ends_beside_the_stated_repair_and_keeps_them(tm
     assert main([str(path), "--out", str(tmp_path / "finer"), "--finer", "1"]) == 0
     finer = json.loads((tmp_path / "finer" / "repair-plies.json").read_text(encoding="utf-8"))
     assert finer["range"]["runs"] == [] and "did not carry them" in finer["headline"]
+
+
+def test_an_earlier_parting_is_said_even_where_the_loads_hardly_move() -> None:
+    early = {"load": 60.0, "after": 55.0}
+    said = words(ranged(), run(100.0), [beside("low", 99.0, patch_off=early), beside("high", 101.0)])
+    assert "do not decide it" in said or "does not decide it" in said
+    assert said.endswith("The earliest the patch starts to come off in any of these runs is between 55 and 60 N/mm.")
+    said = words(ranged(), run(100.0, patch_off=early), [beside("low"), beside("high", 101.0)])  # the low refused
+    assert "no low load is given" in said and "between 55 and 60 N/mm" in said
