@@ -311,7 +311,21 @@ def test_a_strength_kept_of_one_plate_or_beside_a_word_inside_both_plates_is_ask
     assert not out.ok and "tension strength of 900 MPa" in out.asking, (out.reasons, out.steps)
 
 
-@pytest.mark.parametrize("words", ["Make both plates 45 GPa, keep their strengths.", "Make the outer plates 45 GPa. Make the middle plate 45 GPa. Keep the strengths.", "Make the two plates 45 GPa, keep everything else."])
+@pytest.mark.parametrize("words", ["Make the middle plate 45 GPa. Make the outer plates 8 mm thick. Keep their strength.", "Make the middle plate 45 GPa. Make the outer plates 8 mm thick. Their strength stays the same.",
+                                   "Make the middle plate 45 GPa. The outer plates are 8 mm thick. The rest is as before.", "Make the outer plates 8 mm thick. Make the middle plate 45 GPa. Keep its strength.",
+                                   *(f"Make the middle plate 45 GPa. Same strength{end}" for end in ("?!", "!?", " ?", "??", "?."))])
+def test_a_strength_kept_after_two_parts_named_apart_or_asked_about_with_other_signs_is_asked(words):
+    """Whose "their strength" is cannot be told where two parts are named before it, and "?!" ends a question too: the middle plate's old 900 MPa would govern."""
+    out = change(words, [alloy("load_in")[0], *([said("steps.1.load_out_thickness", 8, "mm")] if "8 mm" in words else [])], table=THIN)
+    assert not out.ok and "tension strength of 900 MPa" in out.asking, (out.reasons, out.steps)
+
+
+def test_strengths_kept_after_both_parts_are_changed_one_by_one_are_asked_for():
+    out = change("Make the outer plates 45 GPa. Make the middle plate 45 GPa. Keep the strengths.", [alloy("load_in")[0], alloy("load_out")[0]], table=THIN)
+    assert not out.ok and "tension strength of 900 MPa" in out.asking, (out.reasons, out.steps)
+
+
+@pytest.mark.parametrize("words", ["Make both plates 45 GPa, keep their strengths.", "Make both plates 45 GPa. Keep their strengths.", "Make the two plates 45 GPa, keep everything else."])
 def test_a_strength_kept_of_both_plates_is_kept_of_both(words):
     out = change(words, [alloy("load_in")[0], alloy("load_out")[0]], table=THIN)
     held = after(out, THIN)["adherends"]

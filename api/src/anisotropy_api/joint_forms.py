@@ -64,11 +64,12 @@ def _marked(message: str, spoken: list[tuple[int, int, tuple[str, ...]]]) -> str
 
 def fits(message: str, spoken: list[tuple[int, int, tuple[str, ...]]]) -> tuple[frozenset[str], dict[str, frozenset[str]]] | None:
     """What a message made of the forms alone says: the adherends that are of the other one's material, and of which adherends the "strengths" and the "rest" are kept.
-    None where any of it is left over, where a sentence that says something is a question ("Same strength?"), and where a likeness stands beside a stiffness, a strength
+    None where any of it is left over, where a sentence that says something is a question ("Same strength?"), where "their strength" follows two parts named apart, and where a likeness stands beside a stiffness, a strength
     that stays or a likeness the other way round, for the two may contradict each other. `spoken` is where it speaks of an adherend, and of which."""
     marked = _marked(message, spoken)
     sentences = re.split(r"(?<=[.?!;])\s+", marked)
-    if not marked or len(marked) > _LONGEST or not all((_ASKED if one.endswith("?") else _STATED).fullmatch(one.rstrip(".?!;").strip()) for one in sentences):
+    asks = lambda one: "?" in one[len(one.rstrip(".?!; ")):]  # noqa: E731  # "Same strength?!" is a question too
+    if not marked or len(marked) > _LONGEST or not all((_ASKED if asks(one) else _STATED).fullmatch(one.rstrip(".?!; ")) for one in sentences):
         return None
     likened = frozenset(side for side, pattern in _LIKENED.items() if pattern.search(marked))
     if likened and (len(likened) > 1 or _GIVES.search(marked) or _KEEPS["strengths"].search(marked)):
@@ -76,12 +77,14 @@ def fits(message: str, spoken: list[tuple[int, int, tuple[str, ...]]]) -> tuple[
     kept, before = {name: set() for name in _KEEPS}, set()
     for one in sentences:
         marks = set(_MARK.findall(one))
-        # what is kept is of the one part its sentence names, or, where it names none, of those named before it
-        of = set() if len(marks) > 1 else _OF[min(marks)] if marks else before or set(_PLACES)
+        if not marks and len(before) > 1 and any(pattern.search(one) for pattern in _KEEPS.values()):
+            return None  # "Make the middle plate 45 GPa. Make the outer plates 8 mm thick. Keep their strength.": whose is not said
+        # what is kept is of the one part its sentence names, or, where it names none, of the one named before it, "both plates" being one
+        of = set() if len(marks) > 1 else _OF[min(marks or before)] if marks or before else set(_PLACES)
         for name, pattern in _KEEPS.items():
             if pattern.search(one):
                 kept[name] |= of
-        before |= {side for mark in marks for side in _OF[mark]}
+        before |= marks
     return likened, {name: frozenset(sides) for name, sides in kept.items()}
 
 
