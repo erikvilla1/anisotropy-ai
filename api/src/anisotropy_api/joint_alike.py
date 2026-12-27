@@ -11,11 +11,10 @@ from typing import Any
 from anisotropy_engine.joint import joint_left_words
 
 from . import material_words
-from .joint_materials import SIDES, told_apart, vocabulary
+from .joint_materials import OF_THE_OTHER, SIDES, STUFF, told_apart, vocabulary
 from .material_words import ONE, Doubt
 
-_STUFF = r"(?:material|metal|alloy|laminate|composite|stock|grade)"
-_SURELY = re.compile(rf"\b(?:same|identical)\s+{_STUFF}\b|\b{_STUFF}\s+(?:of|as)\s+(?:the\s+)?$|^['’]s?\s+(?:own\s+)?{_STUFF}\b", re.I)
+_SURELY = re.compile(rf"\b(?:same|identical)\s+{STUFF}\b|\b{STUFF}\s+(?:of|as)\s+(?:the\s+)?$|^['’]s?\s+(?:own\s+)?{STUFF}\b", re.I)
 _NOT = re.compile(r"\b(?:not|never|no|un(?:like|matched)|other|another|different|than)\b|n['’]t\b", re.I)
 _MAYBE = re.compile(r"\b(?:like|alike|same|match\w*|identical|similar|cop(?:y|ies)|cut\s+from|made\s+from|out\s+of)\b", re.I)
 _BIG = r"(?:thick(?:ness)?|thin|long|length|wide|width|size|overlap|height|deep|depth)"
@@ -138,14 +137,11 @@ def with_the_others(cases: list[dict[str, Any]], table: dict[str, Any], sentence
     return out, None
 
 
-_PHRASE = re.compile(rf"\b(?:same|identical)\s+{_STUFF}\b(?:\s+(?:as|to))?|\b{_STUFF}\s+(?:of|as)\s+(?=the\s)|(?<=['’]s)\s+(?:own\s+)?{_STUFF}\b", re.I)
-
-
 def without(sentence: str, steps: list[Any], found: bool) -> str:
     """The sentence without the words that this module reads, so that "material" or "stock" is not asked about as a material's name: those of each joint's own
     name, and all of them where a change was read (`found`). Said anywhere else they stay, and are asked about."""
     names = [str(case.get("name") or "") for step in steps if isinstance(step, dict) and step.get("tool") in ("cases", "design") and isinstance(step.get("args"), dict)
              for case in step["args"].get("cases") or [] if isinstance(case, dict)]
-    for phrase in {match.group() for name in names for match in _PHRASE.finditer(name)}:
+    for phrase in {match.group() for name in names for match in OF_THE_OTHER.finditer(name)}:
         sentence = sentence.replace(phrase, " ")
-    return _PHRASE.sub(" ", sentence) if found else sentence
+    return OF_THE_OTHER.sub(" ", sentence) if found else sentence

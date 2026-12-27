@@ -26,7 +26,7 @@ laminate laminates adherend adherends bondline bondlines bond bonds bonded bondi
 overlap overlaps overlapped overlapping peel peels peeled peeling land lands ledge ledges cure cured cures curing cooldown cool cools cooled cooling heat heated heating cte ctes microstrain
 squeeze-out squeeze fillet fillets spew taper tapers tapered tapering scarf scarfed debond debonds debonded delaminate delamination creep creeps lag shear-lag volkersen hart-smith goland reissner
 cohesive interface interfacial doubler doublers skin skins flange flanges web webs fibre fibres fiber fibers crush crushes expand expands eccentric eccentricity void voids hardest
-pool pools pooled pooling such die dies prep finish finishes gxy
+pool pools pooled pooling laid lay lays laying layer layers stacked such die dies prep finish finishes gxy
 fly flies tau_p gamma_p gamma_e g_xy nxy nx xt xc yt yc e1 e2 g12 g13 g23 nu12 t1 t2 ta tb ti to go gi ga eta lambda 2c c x g e l
 """.split())
 _PHRASES = (re.compile(r"\[[^\]]*\]\s*\d*[sSTt]*(?!\w)"),  # a layup: `_layup_alone` reads it
@@ -62,10 +62,21 @@ def vocabulary(joint: dict[str, Any]) -> Vocabulary:
     return Vocabulary(tuple(rows), _WORDS, _PHRASES, _KINDS, (*plates, (_GLUE, ("adhesive",), "new adhesive")), frozenset({"adhesive"}))
 
 
+STUFF = r"(?:material|metal|alloy|laminate|composite|stock|grade)"
+# the words that say one adherend is of the other's material: they name none themselves
+OF_THE_OTHER = re.compile(rf"\b(?:same|identical)\s+{STUFF}\b(?:\s+(?:as|to))?|\b{STUFF}\s+(?:of|as)\s+(?=the\s)|(?<=['’]s)\s+(?:own\s+)?{STUFF}\b", re.I)
+
+
 def _names(joint: dict[str, Any]) -> dict[str, str | None]:
     """What each part is known by; None where it has no name."""
     glues = [str(row["name"]) for row in joint.get("adhesives") or [] if isinstance(row, dict) and row.get("name")]
     return {**{side: ((joint.get("adherends") or {}).get(side) or {}).get("name") for side in SIDES}, "adhesive": " ".join(glues) or None}
+
+
+def without_names(joint: dict[str, Any]) -> dict[str, Any]:
+    """The joint with no name of its parts: what one is called by where it is of another material than its name says."""
+    bare = lambda part: {key: value for key, value in part.items() if key != "name"}  # noqa: E731
+    return {**joint, "adherends": {side: bare(part) for side, part in joint["adherends"].items()}, "adhesives": [bare(one) for one in joint["adhesives"]]}
 
 
 def _changed(joint: dict[str, Any], entries: list[dict[str, Any]]) -> set[str]:
@@ -239,7 +250,7 @@ def as_materials(change: dict[str, Any], quote: str, sentence: str, joint: dict[
     if len(change["values"]) > MAX_CASES:
         return None, f"at most {MAX_CASES} materials are set side by side at once"
     return {"action": "cases", "cases": [{"name": None, "stated": [{"path": change["path"], **value}]} for value in change["values"]], "against": None, "asks": change["asks"],
-            "of": {"path": change["path"], "values": change["values"], "beside": len(change["values"]) < MAX_CASES}}, None
+            "of": {"path": change["path"], "values": change["values"], "beside": len(change["values"]) < MAX_CASES, "materials": True}}, None
 
 
 def strengths_of_a_comparison(change: dict[str, Any], joint: dict[str, Any]) -> str:
@@ -314,7 +325,7 @@ def with_own_values(cases: list[dict[str, Any]], quote: str, words: str, table: 
     out = []
     for case in cases:
         stiff = {part for entry in case["stated"] if (part := _part_of(entry["path"]))}
-        found = material_words.named(str(case["name"]), held, frozenset(), of) if case not in unnamed and case.get("name") else said_of if case in unnamed else []
+        found = material_words.named(OF_THE_OTHER.sub(" ", str(case["name"])), held, frozenset(), of) if case not in unnamed and case.get("name") else said_of if case in unnamed else []
         spoken = {part for entry in case["stated"] for part in (*SIDES, "adhesive") if part in str(entry["path"])}  # a case without a name is of the material the sentence names where it states a value of that part
         new = [(part, one.name) for one in found for part in others(one, case["stated"]) if part not in stiff and (case not in unnamed or part in spoken)]
         if new and case in unnamed and len(unnamed) > 1:

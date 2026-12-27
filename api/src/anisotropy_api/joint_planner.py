@@ -941,9 +941,9 @@ def _each_worked(change: dict[str, Any]) -> dict[str, Any] | None:
 
 def _named_by_value(change: dict[str, Any], joint: dict[str, Any], filled: bool = False) -> dict[str, Any]:
     """Joints that differ in one value, each called by it: "45 mm overlap". Those of several materials stand beside the joint as described, but where it is
-    `filled` with the first of them."""
+    `filled` with the first of them, and none is called by the name of the material there was."""
     of, unit = change["of"], UNIT_SYSTEMS[joint["units"]]
-    called = compared_name(joint, of["path"])
+    called = compared_name(joint if not of.get("materials") else joint_materials.without_names(joint), of["path"])
     kind = compared_kind(of["path"])
     path = re.sub(r"^steps\.all\.", "steps.1.", of["path"]) if len(joint["steps"]) == 1 else of["path"]  # "step 1: 45 mm long" of a joint of one step
     names = [" ".join(part for part in (f"{value['value']:g}", value["unit"] or (unit[kind][1] if kind in unit else ""), called) if part) for value in of["values"]]

@@ -3,7 +3,8 @@
 import copy
 
 import pytest
-from test_joint_new_material import FAILS, JOINT, answer, planned, said, step
+from test_joint_new_material import FAILS, JOINT, after, answer, planned, said, step
+from test_joint_planner import PATCH_ASK, patch_plan
 
 HELD = copy.deepcopy(JOINT) | {"middle": "load_in"}
 HELD["adherends"]["load_in"].update(name="aluminium 7075")
@@ -59,3 +60,38 @@ def test_a_materials_name_for_the_strap_is_not_the_adhesives():
     change = "Use a brass strap, 100 GPa, 500 MPa in tension, and the film 0.3 mm thick."
     stated = [said("adherends.load_out.modulus", 100, "GPa"), said("adherends.load_out.name", "brass"), said("adherends.load_out.tension_strength", 500, "MPa"), said("adhesives.1.thickness", 0.3, "mm")]
     assert planned(f"{change} {FAILS}", step("describe", change, stated=stated, whole=False), answer(), table=HELD).ok
+
+
+def test_a_designs_option_of_the_other_adherends_material_is_chosen_with_its_values():
+    """Two outer straps of 0.25 mm plies at 300 MPa carry 150 N/mm a ply: two plies for 300 N/mm, where the steel they were takes one."""
+    asked = "How long an overlap carries 300 N/mm with a strap of the same material as the middle plate, laid from 0.25 mm plies?"
+    option = {"name": "strap of the same material as the middle plate", "stated": [said("adherends.load_out.ply_thickness", 0.25, "mm")]}
+    out = planned(asked, step("design", asked, question=asked, stated=[said("design.load", 300, "N/mm")], cases=[option]), table=HELD)
+    assert out.ok, (out.reasons, out.asking)
+    found = next(each for each in out.steps if each["tool"] == "design")["change"]["found"]["chosen"]
+    assert found["plies"] == 2 and found["load"] == pytest.approx(300, rel=1e-3) and found["first"] == "aluminium 7075 breaking"
+    joint = after(out, HELD)["adherends"]["load_out"]
+    assert (joint["modulus"], joint["tension_strength"]) == (70000.0, 300.0)
+
+
+@pytest.mark.parametrize("name, runs", [("patch of the same material as the panel", True), ("the same material as the panel", False), ("patch like the panel", False)])
+def test_a_joint_stated_with_a_design_gives_an_option_the_panels_values_or_asks(name, runs):
+    glass = [said("adherends.load_out.modulus", "24", "GPa"), said("adherends.load_out.tension_strength", "380", "MPa")]
+    asked = PATCH_ASK.replace("either all 0°, 24 GPa and 380 MPa in tension, or half at 45°, 19 GPa and 260 MPa in tension", f"24 GPa and 380 MPa in tension, or a {name}")
+    assert asked != PATCH_ASK
+    steps = patch_plan(cases=[{"name": "wet layup glass", "stated": glass}, {"name": name, "stated": []}])["steps"]
+    out = planned(asked, *steps, table={})
+    if not runs:
+        assert not out.ok and out.asking
+        return
+    assert out.ok, (out.reasons, out.asking)
+    joint = after(out, {})["adherends"]["load_out"]
+    assert (joint["modulus"], joint["tension_strength"], joint["name"]) == (60000.0, 500.0, "carbon panel")
+
+
+def test_a_modulus_range_of_another_material_is_not_called_by_the_name_of_the_one_before():
+    asked = "Which modulus range works for a brass strap, 80 to 120 GPa?"
+    path = "adherends.load_out.modulus"
+    out = planned(asked, step("compare", asked, question=asked, stated=[said(path, 80, "GPa"), said(path, 120, "GPa")], between=True), table=HELD)
+    assert out.ok, (out.reasons, out.asking)
+    assert "80 GPa modulus of the load-out part" in out.steps[0]["line"] and "of steel" not in out.steps[0]["line"]
