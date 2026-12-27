@@ -1,0 +1,1 @@
+Fixed: On a bolted joint, a number written right before a list of sizes ("with a factor of 2, 4 bolts of 7 mm") is never taken for a second plate or bolt of that size, and is named as not counted; the sizes of a comparison ("6, 8 or 10 mm bolts") count as used whatever else in the joint has the same size (ADR-0236 amendment 7).

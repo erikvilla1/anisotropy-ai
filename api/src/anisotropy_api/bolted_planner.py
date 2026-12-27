@@ -614,8 +614,8 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
     held = None if told["whole"] else (table.get("safety") or {}).get("factor")
     factor = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), held)
     quoted = {step["quote"] for step in kept}
-    raw_steps = [step["args"] for step in steps if isinstance(step, dict) and isinstance(step.get("args"), dict) and str(step.get("quote") or "").strip() in quoted]
-    written = [entry for args in raw_steps for stated in (args.get("stated"), *(case.get("stated") for case in args.get("cases") or [] if isinstance(case, dict))) for entry in stated or [] if isinstance(entry, dict)]
+    raw_steps = [(step["args"], step.get("tool") != "describe") for step in steps if isinstance(step, dict) and isinstance(step.get("args"), dict) and str(step.get("quote") or "").strip() in quoted]
+    written = [entry | {"tried": tried_too} for args, tried_too in raw_steps for stated in (args.get("stated"), *(case.get("stated") for case in args.get("cases") or [] if isinstance(case, dict))) for entry in stated or [] if isinstance(entry, dict)]
     left = left_over(sentence, written, told["stated"], _held(table), factor, tried)
     factors = [place.start for place, reason in left if reason == NO_FACTOR]
     out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= start < at + len(part["quote"]) for start in factors)]

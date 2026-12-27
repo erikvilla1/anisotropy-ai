@@ -309,10 +309,33 @@ def test_a_load_is_the_first_said_again_only_where_the_words_say_that_it_is(more
 def test_one_value_stated_of_two_parts_uses_no_second_number_up():
     ask = "One 10 mm bolt laps two 2 mm plates in single shear, 60 mm wide. It carries 12 kN. {0}. Does it hold?"
     parts = [said("bolt.diameter", "10", "mm"), said("bolt.hole_diameter", "10", "mm"), said("members.outer.thickness", "2", "mm"), said("members.inner.thickness", "2", "mm"), said("layout.width", "60", "mm"), said("applied.force", "12", "kN")]
-    for words in ("We want 2 on it", "Packing of 2 mm sits between them", "Packing of 10 mm sits under the head"):
+    for words in ("We want 2 on it", "With a factor of 2 on that", "Keep a factor of 2, 60 mm wide as it is", "Packing of 2 mm sits between them", "Packing of 10 mm sits under the head", "With a factor of 2, 60 mm wide as it is", "Keep 2, 60 mm wide as it is"):
         assert len(left_over(read(ask.format(words)), parts, [])) == 1, words
+    assert left_over(read(ask.format("It is as drawn").replace("two 2 mm plates", "plates of 2 and 2 mm")), parts, []) == []
     for words in ("The hole is 10 mm", "The inner plate is 2 mm thick"):
         assert left_over(read(ask.format(words)), parts, []) == [], words
+
+
+@pytest.mark.parametrize("words, path, unit, sizes, left", [
+    ("Would 6, 8 or 10 mm bolts hold it?", "bolt.diameter", "mm", "6 8 10", []), ("Would 8, 6 or 12 mm bolts hold it?", "bolt.diameter", "mm", "8 6 12", []), ("Would inner plates of 4, 6 or 10 mm hold it?", "members.inner.thickness", "mm", "4 6 10", []),
+    ("Would widths of 40, 60 and 80 mm hold it?", "layout.width", "mm", "40 60 80", []), ("Would bolts of 300, 400 or 500 MPa in shear hold it?", "bolt.shear_strength", "MPa", "300 400 500", []),
+    ("With a factor of 6, 3 or 4 mm inner plates?", "members.inner.thickness", "mm", "3 4", ["6"]), ("Keep a factor of 6, 8 and 12 mm bolts are at hand.", "bolt.diameter", "mm", "8 12", ["6"])])
+def test_a_value_to_try_is_used_where_its_size_stands_elsewhere_too(words, path, unit, sizes, left):
+    """The plates are 6 mm too, the ends 40 mm away and the plates take 300 MPa in shear: only the list of the values to try says what a bare 6, 40 or 300 is."""
+    ask = read(f"One 10 mm bolt laps two 6 mm plates in single shear, 60 mm wide and 40 mm from the ends. The bolt takes 400 MPa in shear and the plates 300 MPa in shear. {words}")
+    joint = [said("bolt.diameter", "10", "mm"), said("members.outer.thickness", "6", "mm"), said("members.inner.thickness", "6", "mm"), said("layout.width", "60", "mm"), said("layout.edge_distance", "40", "mm"),
+             said("bolt.shear_strength", "400", "MPa"), said("members.all.shear_strength", "300", "MPa")]
+    over = left_over(ask, [*joint, *(said(path, size, unit) | {"tried": True} for size in sizes.split())], [])
+    assert [ask[place.start:place.stop] for place, _ in over] == left
+
+
+def test_the_plan_says_which_values_are_to_try():
+    ask = "One 10 mm bolt laps two 6 mm plates in single shear, 60 mm wide. The bolt takes 400 MPa in shear. It carries 12 kN. "
+    joint = [said("shear", "single"), said("rows.count", "one"), said("rows.all.bolts", "one"), said("bolt.diameter", "10", "mm"), said("members.all.thickness", "6", "mm"), said("layout.width", "60", "mm"),
+             said("bolt.shear_strength", "400", "MPa"), said("applied.force", "12", "kN")]
+    for words, sizes, count in (("Would 6, 8 or 10 mm bolts hold it?", ("6", "8", "10"), 0), ("With a factor of 6, would 8 or 10 mm bolts hold it?", ("8", "10"), 1)):
+        out = bp.check_bolted_plan(plan(step("describe", ask.split(". ")[0], joint, True), step("compare", words, [said("bolt.diameter", size, "mm") for size in sizes], question=words)), read(ask + words), {})
+        assert not out.reasons and len(out.unread) == count, words
 
 
 def test_a_factor_and_a_value_left_out_together_are_both_said():

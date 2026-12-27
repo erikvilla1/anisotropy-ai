@@ -546,6 +546,7 @@ class _Use:
     bare: float
     worked: bool = False
     lowers: bool = False  # a bare number of a working that comes to less than a load in it
+    tried: bool = False  # one of the values to compare or to choose from, and not the joint's own
     places: list[Written] = field(default_factory=list)
 
 
@@ -612,7 +613,7 @@ def _uses(raw: Iterable[dict[str, Any]], kept: Iterable[dict[str, Any]]) -> list
             out += [_Use(path, w.quantity, w.value, w.bare, True, down and w.quantity in ("", "share")) for w in said]
             continue
         said = _numbers_said(f"{text} {unit}".strip())
-        out += [_Use(path, w.quantity, w.value, w.bare) for w in said]
+        out += [_Use(path, w.quantity, w.value, w.bare, tried=bool(entry.get("tried"))) for w in said]
     stated = {str(entry.get("path")) for entry in raw}
     for entry in kept:
         if str(entry["path"]) not in stated and (given := _of(entry)):
@@ -630,7 +631,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     """What of a message no step uses, each with the server's reason (ADR-0236 amendment 7): no answer says that a load is carried beside any of it. Every number has to be used up,
     by its place, by one value the plan states from it. What the number may mean is not asked, so no list of names is behind it: `NO_FACTOR` is a number that may be
     a factor, `NOT_USED` a value with a unit, `HELD_ALREADY` one the joint holds, which accounts for nothing: the message may give it anew. A factor of safety
-    named with no number is left too, unless one is counted (`factor`). `raw`: the entries of the plan's steps as the model wrote them; `kept`: as they stand;
+    named with no number is left too, unless one is counted (`factor`). `raw`: the entries of the plan's steps as the model wrote them, `tried` on those of any step but the description; `kept`: as they stand;
     `tried`: a factor of safety the model stated on its first try and not on this one."""
     places, uses = _numbers_said(sentence), _uses(raw, kept)
     shear = next((str(entry.get("value")).lower() for entry in kept if entry.get("path") == "shear"), str((held or {}).get("shear")).lower())
@@ -640,13 +641,26 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     after = {w.start: sentence[w.stop:] for w in places}
     placed: dict[int, _Use] = {}
 
+    def in_list(first: Written, later: Written) -> bool:
+        """Whether a bare number opens a list with its unit at the end, "6, 8 or 10 mm", that the later number stands in."""
+        listed = None if first.quantity else _LIST_ON.match(after[first.start])
+        return bool(listed) and first.stop <= later.start < first.stop + listed.end()
+
     def shares(use: _Use, place: Written) -> bool:
         """Whether a value has its place already, as one that another path is stated from too: "two 2 mm plates" is the thickness of both, and "packing of 2 mm" of neither."""
-        if use.worked or not use.quantity or not any(v is not use and v.places and not v.worked and v.quantity == use.quantity and _alike(v.value, use.value) for v in uses):
+        same = [v for v in uses if v is not use and v.places and not v.worked and v.quantity == use.quantity and _alike(v.value, use.value)]
+        if use.worked or not use.quantity or not same:
+            return False
+        tries = [v.bare for v in uses if use.tried and v.tried and v.path == use.path and not _alike(v.bare, use.bare)]
+        to_try = lambda q: any(_alike(q.bare, bare) for bare in tries)  # noqa: E731
+        if not place.quantity:  # let off only in a list it belongs to: of values to try for one input, "6, 8 or 10 mm bolts", or of one size for each part, "5 and 5 mm"
+            rest = [q for q in places if in_list(place, q)]
+            return not (rest and all(map(to_try, rest)) or any(q in rest for v in same if v.path != use.path for q in v.places))
+        if any(in_list(q, place) and to_try(q) for q in places):  # "plates of 4, 6 or 10 mm" beside a 10 mm bolt
             return False
         words, key = sentence[max(0, place.start - 40):place.start] + " | " + after[place.start], use.path.rpartition(".")[2]
         near = _clause(sentence, place)
-        return not place.quantity and not _LIST_ON.match(after[place.start]) or bool(place.quantity) and (key == "hole_diameter" and not re.search(r"\bholes?\b", near.text or words, re.I) or key == "thickness" and not (_PLATE_NAMED.search(near.text) or re.search(r"\bthick", near.text, re.I)))
+        return key == "hole_diameter" and not re.search(r"\bholes?\b", near.text or words, re.I) or key == "thickness" and not (_PLATE_NAMED.search(near.text) or re.search(r"\bthick", near.text, re.I))
 
     def take(match) -> None:
         for place in places:
