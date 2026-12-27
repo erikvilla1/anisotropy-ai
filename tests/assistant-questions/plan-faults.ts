@@ -104,7 +104,7 @@ export function contractFaults(plan: PlanSeen): string[] {
   // (`planner_kinds.py`, ADR-0144 build step 5): its plan has no server check or QA step, so only the roles and states above hold here;
   // a bonded joint's plan describes the joint, then answers: the page works it by hand once the plan is approved (ADR-0184 amendment 2),
   // with no run step, and a bolted joint's the same, worked by the server (ADR-0236)
-  if (plan.kind === "repair" || plan.kind === "joint" || plan.kind === "bolted") return out;
+  if (plan.kind === "repair" || plan.kind === "joint" || plan.kind === "bolted" || plan.kind === "scarf") return out;
   // a part's solve is its run (ADR-0171, ADR-0172), or its layup design in the solve's place, which ends with its own solve (ADR-0174), or
   // a repair on one of its walls, which starts with one (slice 6), or a damaged part, solved in its three states (ADR-0237): the server's check before it and the page's answers after it, with no
   // QA step, since the part-result carries its own checks that it balances
