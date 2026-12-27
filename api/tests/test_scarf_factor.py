@@ -98,7 +98,8 @@ def test_a_load_that_may_have_the_factor_is_planned_either_way_and_a_factor_left
     assert [part["reason"] for part in without.unread] == ["no_factor"]
 
 
-@pytest.mark.parametrize("words, factor", [("It must carry 1.5 x 600 N/mm.", 1.5), ("It must carry 600 N/mm times 1.5.", 1.5), ("It must carry 600 N/mm, factored by 1.5.", 1.5), ("It must carry double the 600 N/mm.", 2.0)])
+@pytest.mark.parametrize("words, factor", [("It must carry 1.5 x 600 N/mm.", 1.5), ("It must carry 600 N/mm times 1.5.", 1.5), ("It must carry 600 N/mm, factored by 1.5.", 1.5), ("It must carry double the 600 N/mm.", 2.0),
+                                           ("The laminate's strength is 500 MPa and the load of 600 N/mm is multiplied by 1.5.", 1.5), ("Factored by 1.5, the load is 600 N/mm.", 1.5)])
 def test_a_number_put_on_the_load_by_a_sign_or_a_word_is_not_left_out(words, factor):
     load = said("applied.load", "600", "N/mm")
     _, _, without = asked(f"{words} Will it hold?", load)
@@ -106,6 +107,39 @@ def test_a_number_put_on_the_load_by_a_sign_or_a_word_is_not_left_out(words, fac
     _, _, counted = asked(f"{words} Will it hold?", load, said("safety.factor", str(factor)))
     assert counted.ok, counted.reasons
     assert sp.worked({}, counted.steps)["report"]["safety"]["factor"] == factor
+
+
+@pytest.mark.parametrize("words", ["The laminate's strength is factored by 0.8 for hot and wet.", "The film's strength was multiplied by 0.9 for moisture.", "The modulus is factored by 1.1.",
+                                   "The length is the thickness multiplied by 20.", "The patch's thickness is the laminate's multiplied by 1.2."])
+def test_a_number_put_on_a_strength_a_modulus_or_a_size_is_no_factor_of_safety(words):
+    load = said("applied.load", "600", "N/mm")
+    _, _, plain = asked(f"It must carry 600 N/mm. {words} Will it hold?", load)
+    assert plain.ok, plain.reasons
+    assert [part["reason"] for part in plain.unread] == ["no_factor"] and "safety" not in sp.worked({}, plain.steps)["report"]  # left out of the plan, so named
+    number = words.rstrip(".").split(" by ")[1].split()[0]
+    _, _, counted = asked(f"It must carry 600 N/mm. {words} Will it hold?", load, said("safety.factor", number))
+    assert not counted.ok
+
+
+def test_a_knock_down_worked_into_the_strength_is_not_named_as_left_out():
+    sentence = "It must carry 600 N/mm. The adhesive's shear strength, 34 MPa, is factored by 0.8. Will it hold?"
+    held = [entry for entry in VALUES if entry["path"] != "adhesive.shear_strength"]
+    whole = f"{SCARF} {sentence}"
+    raw = plan(step("describe", SCARF.partition(",")[0], [*held, said("adhesive.shear_strength", "= 34 MPa * 0.8"), said("applied.load", "600", "N/mm")], True), step("answer", "Will it hold?", question="Will it hold?", asks="strength"))
+    checked = sp.check_scarf_plan(raw, whole, {})
+    assert checked.ok, checked.reasons
+    assert not checked.unread
+
+
+@pytest.mark.parametrize("words", ["It must carry 600 N/mm with the laminate's strength factored by 1.2.", "It must carry 600 N/mm. That is multiplied by 1.2.", "The load on the 2 mm thickness is multiplied by 1.2, and it is 600 N/mm.",
+                                   "The laminate sees 600 N/mm, or a stress of 300 MPa, which over its thickness is factored by 1.2."])
+def test_a_number_that_may_be_put_on_the_load_or_on_something_else_is_named_where_it_is_not_counted(words):
+    load = said("applied.load", "600", "N/mm")
+    _, _, without = asked(f"{words} Will it hold?", load)
+    assert without.ok, without.reasons
+    assert [part["reason"] for part in without.unread] == ["no_factor"]
+    _, _, counted = asked(f"{words} Will it hold?", load, said("safety.factor", "1.2"))
+    assert counted.ok, counted.reasons
 
 
 def test_a_factor_worked_into_the_load_is_refused():

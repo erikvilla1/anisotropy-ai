@@ -467,7 +467,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
     if not out.reasons and not settling() and (unmet := factor_unmet(sentence, counted, held, loads)):
         out.reasons.append(unmet)
     if not out.reasons:
-        unsaid = factor_unsaid(sentence, counted, loads)
+        unsaid = factor_unsaid(sentence, counted, loads, [*told["stated"], *(value for step in kept if step["tool"] == "compare" for value in step["change"]["values"])])
         out.unread = [part for part in out.unread if not any(part["quote"] in said["quote"] or said["quote"] in part["quote"] for said in unsaid)] + unsaid
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
     return out

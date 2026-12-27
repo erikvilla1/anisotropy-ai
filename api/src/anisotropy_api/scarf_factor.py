@@ -33,10 +33,14 @@ _ON_THE_LOAD = re.compile(r"\b(?:loads?|forces?|carr(?:y|ies)|holds?|takes?|with
 # a load with its unit, "700 N/mm", and a number put on one with nothing else said of it: "1.5 x 700 N/mm", "700 N/mm times 1.5", "factored by 1.5"
 _A_LOAD = r"\d\s*(?:k?N|MN|lbf?s?|kips?|kgf|pli)\b(?:\s*(?:/|per)\s*(?:mm|cm|m|in|inch|ft)\b)?"
 _TIMES_A_LOAD = re.compile(rf"^\s*(?:(?:times|x|×|\*)\s*)?(?:(?:the|that|a)\s+)?(?:\d[\d,.]*)?{_A_LOAD}", re.I)
-_A_LOAD_TIMES = re.compile(rf"(?:{_A_LOAD}\s*(?:times|x|×|\*)|\b(?:factored|multiplied)\s+(?:up\s+)?by)\s*$", re.I)
+_A_LOAD_TIMES = re.compile(rf"{_A_LOAD}\s*(?:times|x|×|\*)\s*$", re.I)
+_PUT_ON_BY = re.compile(r"\b(?:factored|multiplied)\s+(?:up\s+)?by\s*$", re.I)
 
 # Whether the load stated has the factor in it. Plainly: "the load, which already includes a factor". Asked for: "a repair that has a factor". Else it cannot be told.
 _THE_LOAD = r"(?:\b(?:loads?|forces?|pull|push)\b|" + _A_LOAD + ")"
+# What "factored by" or "multiplied by" may be said of that is no load: a knock-down on a strength, a length worked out from the thickness.
+_NO_LOAD = re.compile(r"\b(?:strengths?|allowables?(?!\s+(?:loads?|forces?))|modul(?:us|i)|stiffness(?:es)?|thick(?:ness(?:es)?)?|lengths?|widths?|depths?|strains?|expansions?|slopes?|temperatures?)\b", re.I)
+_MAY_BE_LOAD = re.compile(rf"{_THE_LOAD}|\b(?:carr(?:y|ies|ied)|holds?|takes?|withstands?|supports?|survives?|resists?|sees|appl(?:y|ied)|stress(?:es)?)\b", re.I)
 _THING = r"(?:repairs?|joints?|scarfs?|patch(?:es)?|bonds?|plates?|panels?|laminates?|skins?|designs?|parts?|one|something)"
 _HAS = r"(?:has|have|had|includes?|contains?)\b(?!\s+to\b)"
 _IN_THE_LOAD = re.compile(rf"\balready\b|\b(?:is|was|are|were|been)\s+(?:included|built\s+in|in\s+(?:it|that|the\s+load))\b|\bbeen\s+(?:applied|multiplied|counted)\b"
@@ -62,6 +66,21 @@ def _part(sentence: str, place: Written) -> str:
     return next((m[0] for m in _PARTS.finditer(sentence) if m.start() <= place.start < m.end()), "")
 
 
+def _put_on_the_load(sentence: str, place: Written) -> bool | None:
+    """Whether "factored by" or "multiplied by" before a number above 1 puts it on the load, by what stands nearest before it in its own part of the sentence: a load, then it does;
+    a strength, a modulus or a size with no word of a load before it, then it does not. None where it cannot be told: a plan may count it or leave it out, and it is named."""
+    if place.quantity or not place.bare > 1 or not (by := _PUT_ON_BY.search(sentence[:place.start])):
+        return False
+    part = next(m for m in _PARTS.finditer(sentence) if m.start() <= place.start < m.end())
+    before, after = sentence[part.start():by.start()], sentence[place.stop:part.end()]
+    last = {of: max((m.end() for m in words.finditer(before)), default=-1) for of, words in (("load", re.compile(_THE_LOAD, re.I)), ("other", _NO_LOAD))}
+    if last["load"] > last["other"]:
+        return True
+    if last["other"] >= 0:
+        return None if _MAY_BE_LOAD.search(before) or re.match(rf"[\s,]*(?:(?:the|that|this|its|our)\s+)?{_THE_LOAD}", after, re.I) else False
+    return True if re.search(_THE_LOAD, after, re.I) and not _NO_LOAD.search(after) else None
+
+
 def _called(sentence: str) -> list[tuple[Written, bool]]:
     """The numbers a sentence calls a factor on the load, in order, and whether by its name or as a margin (true), or only as a share or a multiple of the
     load (false). Every number of a list is called what one of them is: "factors of safety of 1.5, 2 and 3"."""
@@ -77,7 +96,7 @@ def _called(sentence: str) -> list[tuple[Written, bool]]:
     out = []
     for w in said:
         times = (_TIMES.match(seen[w.stop:]) or _TIMES_A_LOAD.match(seen[w.stop:])) and (re.match(r"\s*(?:times|x|×|\*)", seen[w.stop:], re.I) or _TIMES_NAMED.search(seen[w.start:w.stop])) \
-            or w.quantity == "" and _A_LOAD_TIMES.search(seen[:w.start])
+            or w.quantity == "" and _A_LOAD_TIMES.search(seen[:w.start]) or _put_on_the_load(seen, w) is not False
         share = w.quantity == "share" and any(f > 1 for f in _as_factors(w, seen)) and _ON_THE_LOAD.search(_part(seen, w))
         if w.start in named or times or share:
             out.append((w, w.start in named))
@@ -126,7 +145,8 @@ def _unmet(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, An
     many times the load is met by a load worked out as that."""
     worked = " ".join(str(entry.get("worked") or "").split("=")[0] for entry in loads)
     said = [w.bare for w in _numbers_said(worked)]
-    return [(w, _has_it_already(sentence, w)) for w, named in _called(sentence)
+    seen = _scarf_blind(sentence)
+    return [(w, None if (has := _has_it_already(sentence, w)) is False and not named and _put_on_the_load(seen, w) is None else has) for w, named in _called(sentence)
             if not any(_alike(f, n) for f in _as_factors(w, sentence) for n in (*counted, 1.0)) and not (not named and any(_alike(w.bare, n) for n in said))]
 
 
@@ -142,15 +162,19 @@ def factor_unmet(sentence: str, counted: Sequence[float], held: float | None, lo
     return None
 
 
-def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]]) -> list[dict[str, str]]:
+def factor_unsaid(sentence: str, counted: Sequence[float], loads: Iterable[dict[str, Any]], values: Iterable[dict[str, Any]] = ()) -> list[dict[str, str]]:
     """The factors of safety the sentence speaks of that the plan does not count, in its own words with the server's reason: one it gives a number for, one the load
-    is said to have already, and one with no number ("with the usual safety factor"). One that is asked for ("what is the margin?") is no such."""
+    is said to have already, and one with no number ("with the usual safety factor"). One that is asked for ("what is the margin?") is no such. So is a number put on a strength or a size, "the strength is factored by 0.8",
+    that none of the `values` the plan states or compares is or was worked with."""
     left = _unmet(sentence, counted, loads)
     called = [w for w, _ in _called(sentence)]
     factored = any(n > 1 for n in counted)
     # "with 50 % in hand" may be half more than the load or half of the strength: it is no factor here, and it is said
     called += (spare := [w for w in _numbers_said(sentence) if w.quantity == "share" and _SPARE.match(sentence[w.stop:]) and not any(w.start == other.start for other in called)])
     left += [(w, False) for w in spare]
+    used = [n for entry in values for n in (*(w.bare for w in _numbers_said(str(entry.get("worked") or "").split("=")[0])), entry.get("value")) if isinstance(n, (int, float))]
+    left += [(w, False) for w in _numbers_said(_scarf_blind(sentence)) if not w.quantity and w.bare != 1 and _PUT_ON_BY.search(sentence[:w.start])
+             and not any(w.start == other.start for other in called) and not any(_alike(w.bare, n) for n in used)]
     for part in _PARTS.finditer(sentence):
         m = _MENTION.search(part[0])
         if not m or any(part.start() <= w.start < part.end() for w in called) or _ASKED.search(part[0]) or _MARGIN_ASKED.search(part[0]) or _taken_off(part[0]):

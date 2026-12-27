@@ -154,6 +154,12 @@ test("a comparison of factors names every one the load is not carried with, 1 to
   assert.equal(all.lead, "No scarf length looked at carries your 300 N/mm with any of them");
   const thickness = { ...none.compared, path: "adhesive.thickness", unit: "mm", rows: none.compared.rows.map((r: object) => ({ ...r, safety: { factor: 2, load: 300 } })) };
   assert.equal(scarfCompareView(thickness, none.scarf)!.rest[0], "No scarf length looked at carries your 300 N/mm with the factor of safety of 2 at 1.5 mm or 3 mm.");
+  // a stress over a laminate whose thickness is compared is 200, 600 and 2,400 N/mm: no one number is said of them, with a factor or without one
+  const { stress_over_thickness: over, stress_over_thickness_plain: plain } = short;
+  assert.match(scarfCompareView(over.compared, over.scarf)!.rest[0], /^No scarf length looked at carries your load with the factor of safety of 2 at /);
+  for (const report of [plain.report, null]) assert.doesNotMatch(JSON.stringify(scarfCompareView(plain.compared, plain.scarf, report)), /your [\d,.]+ N\/mm/i);
+  const bond = { ...over.compared, path: "adhesive.shear_strength", unit: "MPa", rows: over.compared.rows.map((r: { safety: object }) => ({ ...r, safety: { ...r.safety, load: 600 } })) };
+  assert.match(scarfCompareView(bond, over.scarf)!.rest[0], /carries your 600 N\/mm/);
   const unstated = { ...none.compared, rows: none.compared.rows.map((r: { not_checked: string[] }) => ({ ...r, strength: null, needed: null, not_checked: [...r.not_checked, "the load the repair carries: the adhesive's shear strength is not stated"] })) };
   assert.equal(scarfCompareView(unstated, none.scarf)!.second, "No load it carries can be worked without the adhesive's shear strength.");
 });

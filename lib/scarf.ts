@@ -326,7 +326,9 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
     rows: (compared.rows ?? []).map((r) => ({ own: r === own, cells: r.refused ? [String(r.value), r.refused, ...(compared.path === "scarf.slope" ? [] : [""]), "", "", ...(safety ? [""] : [])]
       : [factors ? shown(Number(r.value)) : compared.path === "scarf.slope" ? at(r).replace(/ /g, "\u00a0") : at(r), r.length ? shown(r.length) : "–", ...(compared.path === "scarf.slope" ? [] : [r.slope ? slopeWords(r.slope) : "–"]), r.strength ? shown(carries(r)) : "–", ...(safety ? [r.strength ? shown(r.strength.load) : "–"] : []), r.strength ? cap(reachWords(table, r.strength.first, r.strength, r.strength.also)) : "–"] })) });
   // a factor of 1 has no `kept`: its row is without a factor, so `holds` says it
-  const short = safety && !none.length ? rows.filter((r) => r.strength?.kept === false || r.strength?.holds === false) : [], stated = safety?.load ?? report?.load ?? null;
+  const short = safety && !none.length ? rows.filter((r) => r.strength?.kept === false || r.strength?.holds === false) : [], load = safety?.load ?? report?.load ?? null;
+  // a stress over a laminate whose thickness is compared is another load in each row, so no one number is "your load"
+  const each = row(table, "applied").stress !== undefined && /^(?:laminate|both)\.(?:thickness|layup|ply_thickness|library|dataset)$/.test(compared.path), stated = each || rows.some((r) => r.safety?.load !== undefined && r.safety.load !== load) ? null : load;
   const yours = loaded || stated === null ? "your load" : `your ${shown(Math.abs(stated))} ${unit.load}`, either = (r: ScarfComparedRow[]) => r.map(at).join(" or ");
   const notCarried = none.length === rows.length ? `No scarf length looked at carries ${yours}${factors ? "" : withFactor(safety)} with any of them.`
     : `No scarf length looked at carries ${loaded ? either(none) : yours}${factors ? "" : withFactor(safety)}${loaded ? "" : ` ${factors ? "with" : "at"} ${either(none)}`}.`;
