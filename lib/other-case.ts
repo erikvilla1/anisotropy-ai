@@ -2,7 +2,7 @@
  * the failure load if the width is 15 mm?"). The result on the page answers nothing asked of it, so the chat says which case the result
  * is for and how to solve the one asked about, in fixed words (ADR-0099 amendment 18). A value stated back as the result has it is no
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
-import { askedLevel, inFigures, namesLevel, unitOf } from "./asked-level";
+import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures } from "./asked-level";
 import { alike, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { asksFailure } from "./result-failure";
 import { asksWhy } from "./result-why";
@@ -152,7 +152,7 @@ function toldApart(text: string, now: number[]): string {
 /** The case a question names that is not the one solved, or null where it names none. Every number and every change in words counts, save
  * the phrases above: a value the result was not solved with is never answered from it (ADR-0099 amendment 20). */
 export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | null = null): OtherCase | null {
-  const alone = solved?.alone ?? false, now = solved?.angles.length ? solved.angles : alone ? [] : expanded(form), text = toldApart(inFigures(typed), now);
+  const alone = solved?.alone ?? false, now = solved?.angles.length ? solved.angles : alone ? [] : expanded(form), text = toldApart(unitsInFigures(levelInFigures(typed)), now);
   const unit = solved?.unit ?? unitLabels(unitsOf(form)).length, own = LENGTH_MM[unit] ?? 1, fails = asksFailure(text), about = asksWhy(text) || asksWorking(text);
   const nameOf = (id: string) => libraryOptions.find((m) => m.id === id)?.name ?? id;
   const material = solved?.material ?? (alone ? null : form.library ? nameOf(form.library) : null), loads = solved?.loads ?? [];

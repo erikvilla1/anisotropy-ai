@@ -7,12 +7,13 @@ import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveName, basisWords, combinedLines, isDouble, wholeSaid, JOINT_IS, JOINT_LEAVES_OUT, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
+  adherendName, adhesiveName, basisWords, combinedLines, isDouble, wholeSaid, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
   type JointBasis, type JointReport, type JointState, type JointTable,
 } from "@/lib/joint";
 import { asksBondlineRatio, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { cardMethod, cardAnswers, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, withFactorSaid, workedOut, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { keepUnits } from "@/lib/number-format";
+import { jointLoadTaken, type ValuesUsed } from "@/lib/load-taken";
 import { shown, unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot, useWidth, type PlotSeries } from "./card-plot";
@@ -179,14 +180,17 @@ function StepEquations({ report, index }: { report: JointReport; index: number }
   ) : null;
 }
 
-function Values({ joint, engine, read }: { joint: JointTable; engine: string; read: string[] }) {
-  return <><dl className="ac-values" data-testid="joint-card-values">{valueRows(joint).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
+function Values({ joint, engine, read, open }: { joint: JointTable; engine: string; read: string[]; open: boolean }) {
+  return <>{open ? null : <dl className="ac-values" data-testid="joint-card-values">{valueRows(joint).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>}
     {read.map((line) => <p key={line} className="ac-rest" data-testid="joint-card-read">Read from your message: {line.replace(/^State the joint(?: anew)?: /, "")}.</p>)}
     <p className="ac-rest">Worked by our joint solver, version {engine}.</p></>;
 }
 
-/** The values a joint's answer was worked with, folded under it. */
-export const jointValuesFold = (joint: JointTable, engine: string, read: string[] = []) => ({ title: "Values", testId: "joint-card-fold-values", body: <Values joint={joint} engine={engine} read={read} /> });
+/** The values a joint's answer was worked with, folded under it; `open`: they are listed in the answer's own text, and the fold holds what was read and
+ * the solver's version. */
+export const jointValuesFold = (joint: JointTable, engine: string, read: string[] = [], open = false) => ({ title: !open ? "Values" : read.length ? "Read from your message" : "Solver", testId: "joint-card-fold-values", body: <Values joint={joint} engine={engine} read={read} open={open} /> });
+/** How the joint's load was taken and, unless another card of the reply lists them, its values. */
+export const jointUsed = (joint: JointTable, report?: JointReport | null, open = true, varies?: Parameters<typeof jointLoadTaken>[2], before = false): ValuesUsed => ({ taken: jointLoadTaken(joint, report, varies), values: open ? valueRows(joint) : [], before });
 
 function Working({ report, basis }: { report: JointReport; basis: JointBasis }) {
   return <>{report.adhesives.map((a, i) => {
@@ -221,14 +225,15 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
       case "envelope": return <CardFigure key={key} title="The two loads together" note={force} wide>{report.adhesives.map((a, i) => (combinedLines(a, report).length ? <EnvelopeChart key={i} answer={a} index={i} report={report} /> : null))}</CardFigure>;
     }
   };
+  const outside = answers.every((a) => a.said.asks === "outside");
   const said = cardAnswers(answers.map((a) => a.said), report);
   if (said[0]) said[0] = { ...said[0], rest: [...said[0].rest, ...workedOut(read)] };
   if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
   return (
-    <AnswerCard testId="joint-card" answers={answers.every((a) => a.said.asks === "outside") ? said : withFactorSaid(said)} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
-      jointValuesFold(joint, worked.engine_version, read),
+    <AnswerCard testId="joint-card" answers={outside ? said : withFactorSaid(said)} used={outside ? undefined : jointUsed(joint, report)} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
+      jointValuesFold(joint, worked.engine_version, read, !outside),
       ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
       ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),
-      { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{JOINT_IS}</p>{wholeSaid(report) ? <p>{wholeSaid(report)}</p> : null}<p>Not in it:</p><ul>{JOINT_LEAVES_OUT.map((line) => <li key={line}>{line}</li>)}</ul></> }]} />
+      { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{report ? jointIs(report) : JOINT_IS}</p>{wholeSaid(report) ? <p>{wholeSaid(report)}</p> : null}<p>Not in it:</p><ul>{(report ? jointLeavesOut(report) : JOINT_LEAVES_OUT).map((line) => <li key={line}>{line}</li>)}</ul></> }]} />
   );
 }

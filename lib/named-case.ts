@@ -40,9 +40,9 @@ export type HeldCase = {
 export type OtherCase = { named: string[]; held: string[]; ask: string | null };
 
 export const LENGTH_MM: Record<string, number> = { mm: 1, millimeters: 1, millimetres: 1, cm: 10, m: 1000, in: 25.4, inch: 25.4, inches: 25.4 };
-const NUMBER_UNIT = (units: Record<string, number>): string =>
+export const NUMBER_UNIT = (units: Record<string, number>): string =>
   String.raw`(${NUMBER_SOURCE})\s*-?\s*(${Object.keys(units).sort((a, b) => b.length - a.length).map((u) => u.replace(/[/^.]/g, "\\$&")).join("|")})?(?![\w/])`;
-const IS = String.raw`(?:\s+(?:of|is|was|were|are|be|being|becomes?|equals?|to|about|only|just|exactly|at)|\s*[=:])*\s*`;
+export const IS = String.raw`(?:\s+(?:of|is|was|were|are|be|being|becomes?|equals?|to|about|only|just|exactly|at)|\s*[=:])*\s*`;
 export const same = (a: number, b: number): boolean => Math.abs(a - b) <= 0.005 * Math.max(Math.abs(a), Math.abs(b));
 export const alike = (a: number[], b: number[]): boolean => a.length === b.length && a.every((v, i) => ((v - b[i]) % 180 + 180) % 180 === 0);
 export const listed = (parts: string[]): string => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
@@ -111,7 +111,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     if (!m[2] && (!(size.bare ?? /^/).test(m[0]) || (/\d$/.test(m[0]) && OTHER_UNIT.test(rest.slice(m.index + m[0].length))))) continue; // a bare number beside a noun is no size
     read++;
     blank(m[0]);
-    const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? 1);
+    const said = readNumber(m[1]) * (size.units[(m[2] ?? size.own).toLowerCase()] ?? size.units[size.own] ?? 1);
     if (size.now.some((now) => same(now, said))) continue;
     const unit = m[2] ? (m[2].toLowerCase() in LENGTH_MM ? m[2].toLowerCase() : m[2]) : size.own, words = `${m[1].trim()}${unit ? ` ${unit}` : ""}`;
     put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words) ?? null);
@@ -160,7 +160,8 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
         if (own.some((l) => l.dimension === q.dimension && same(l.base, q.base))) continue;
         put(q.words, null, q.dimension === "force" ? `pull it with ${q.words}` : null);
       }
-      if (!same(times, 1)) put(`${Number(times.toPrecision(4))} × the load`, null, null);
+      if (level.unread !== null) put(level.words!, null, null);
+      else if (!same(times, 1)) put(`${Number(times.toPrecision(4))} × the load`, null, null);
     }
   }
   if (strict && page.loads) for (const q of level.quantities) { // compared above, or by the answer itself: no number left unread
