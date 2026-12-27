@@ -3,7 +3,7 @@
 import math
 
 import pytest
-from anisotropy_engine.bolted import Bolted, bolted_report, describe_bolted
+from anisotropy_engine.bolted import Bolted, bolted_report, describe_bolted, one_bolt
 from anisotropy_engine.joint import Joint, describe_joint, joint_report
 from anisotropy_engine.plies import plies_report
 from anisotropy_engine.plies_description import describe_plies
@@ -114,3 +114,14 @@ def test_a_strength_the_plies_go_towards_and_nobody_stated_is_said_in_the_name()
 def test_a_value_nothing_was_stated_for_gives_no_row():
     found = rows("laminate", "units mm-MPa; laminate.layup [0/90]s; laminate.ply_thickness 0.2 mm; laminate.E1 118 GPa; laminate.E2 8 GPa; laminate.nu12 0.29")
     assert "Ex" in found and "Gxy" not in found and not [key for key in found if key.startswith(("first", "section", "ply"))]
+
+
+def test_one_bolt_gives_its_own_loads_and_nothing_of_the_joint():
+    table = {"units": "US", "shear": "single", "members": {"inner": {"thickness": 0.08, "bearing_strength": 100.0}, "outer": {"thickness": 0.05, "bearing_strength": 70.0}},
+             "bolt": {"diameter": 0.25, "shear_strength": 40.0}, "applied": {"force": 7000.0}, "safety": {"factor": 1.5}}
+    rows = {row.id: row for row in rows_of("one_bolt", one_bolt(table), "s2")}
+    assert set(rows) == {"s2.bolt_shear_per_bolt", "s2.bearing_inner_per_bolt", "s2.bearing_outer_per_bolt", "s2.least_per_bolt", "s2.least_by"}
+    least = rows["s2.least_per_bolt"]
+    assert least.value == pytest.approx(0.25 * 0.05 * 70000) and (least.unit, least.of) == ("lb", BOLT)
+    assert "counting only what could be checked" in least.name and "no factor of safety" in least.name
+    assert rows["s2.least_by"].value == "bearing in the plate the load leaves through"

@@ -4,7 +4,7 @@ The direct route's AI never copies a number. It points at a row by its id, and c
 number cannot stand under another's name: the load on the whole joint, on one bolt and on each unit of width are three rows with three names. A
 report's value that has no row here is not on offer, and the reply says that part is not calculated.
 
-`rows_of` takes the engine's report (`joint_report`, `bolted_report`, `plies_report`) and computes nothing: every value is one the report holds.
+`rows_of` takes the engine's report (`joint_report`, `bolted_report`, `one_bolt`, `plies_report`) and computes nothing: every value is one the report holds.
 """
 
 from __future__ import annotations
@@ -202,6 +202,18 @@ def _bolted(report: dict, rows: _Rows) -> None:
                 rows.add(f"{key}{side}_peak", f"Peak stress at the hole's edge in {name}{of}, {when}", own.get("peak"), stress, "stress")
 
 
+def _one_bolt(found: dict, rows: _Rows) -> None:
+    """What one bolt carries, where nobody has said how many there are (`one_bolt`): never a load on the joint, a margin or what fails first in it."""
+    force, half = found["units"]["force"], ", on half of the joint" if found.get("half") else ""
+    for check in found["checks"]:
+        key = f"{check['mode']}_{check['member']}" if check["member"] else check["mode"]
+        rows.add(f"{key}_per_bolt", f"Load one bolt can carry for {check['words']}, with no factor of safety counted{half}", check["force"], force, "force", BOLT)
+    if least := found["least"]:
+        some = ", counting only what could be checked" if found["at_most"] else ""
+        rows.add("least_per_bolt", f"Least load one bolt can carry{some}, with no factor of safety counted{half}", least["force"], force, "force", BOLT)
+        rows.add("least_by", f"What limits the load on one bolt{some}", least["words"], None, "failure")
+
+
 # -------------------------------------------------------------------------------------------------------------------------- a laminate
 
 CRITERIA = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
@@ -296,7 +308,7 @@ def _plies_strength(report: dict, rows: _Rows) -> None:
         rows.add("last_load", f"Most load carried after the first ply has failed{only}, for each unit of width{over}", (last["load"] or [None])[0] or None, units["N"], "load per width", WIDTH)
 
 
-KINDS: dict[str, Callable[[dict, _Rows], None]] = {"bonded_joint": _joint, "bolted_joint": _bolted, "laminate": _plies}
+KINDS: dict[str, Callable[[dict, _Rows], None]] = {"bonded_joint": _joint, "bolted_joint": _bolted, "one_bolt": _one_bolt, "laminate": _plies}
 
 
 def rows_of(kind: str, report: dict, prefix: str) -> list[Row]:
