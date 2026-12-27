@@ -196,6 +196,10 @@ def test_a_new_load_on_each_bolt_of_a_joint_that_holds_one_is_worked_as_the_whol
     assert "= 6 * 12 kN" in " ".join(bolted(then, said("applied.force", "12", "kN"), table=held).reasons)
     made = bolted(then, said("applied.force", "= 6 * 12 kN"), table=held)
     assert made.steps and bp.worked(held, made.steps)["table"]["applied"]["force"] == 72000
+    unsaid = bolted("Now each bolt carries 12 kN.", said("applied.force", "12", "kN"), table=held)  # the 6 is the held joint's, so no working of the model may write it
+    assert "6 × 12 kN = 72 kN" in str(unsaid.steps[0]) and bp.worked(held, unsaid.steps)["table"]["applied"]["force"] == 72000
+    rows = bolted("Now each row carries 12 kN.", said("applied.force", "12", "kN"), table=held)
+    assert bp.worked(held, rows.steps)["table"]["applied"]["force"] == 36000
     pick = "Would 10 or 12 kN on every fastener hold?"
     compared = bp.check_bolted_plan(plan(step("compare", pick, [said("applied.force", "10", "kN"), said("applied.force", "12", "kN")], question=pick)), pick, held)
     assert "the load on each bolt" in " ".join(compared.reasons)

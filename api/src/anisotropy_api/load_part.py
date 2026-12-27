@@ -12,6 +12,7 @@ from typing import Any
 
 from .bolted_words import _BOLT, _METALS, Written, _clause, _places, _shown, written_in
 from .direct_loads import _PLATE, _SIDE_NOUN, _TIMES, _sentences, shared_by_all, whole
+from .worked_values import worked_entry
 
 LOADS = ("applied.force", "applied.load", "applied.shear", "applied.shear_force", "design.force", "design.load")
 
@@ -201,6 +202,16 @@ def asks_which(shown: str, bolts: int | None, straps: bool, bonded: bool = False
     return f"Is {shown} the load on the whole joint, all {f'{bolts} ' if bolts else 'the '}bolts together, or on each {'row' if row else 'bolt'}?"
 
 
+def _times(entry: dict[str, Any], count: int, sentence: str) -> bool:
+    """Works a load on each bolt or row out to the whole joint's, in its place, where the message does not write how many the held joint has and so no working of the model may: "Now each bolt carries 12 kN" on six
+    held bolts. The step's line shows it, as it shows every working. False where the model can write the working itself."""
+    if entry.get("path") not in ("applied.force", "applied.load") or not worked_entry(entry["path"], f"= {count} * {entry['value']} {entry.get('unit') or ''}".strip(), "", "force" if entry["path"].endswith("force") else "N", sentence)[1]:
+        return False
+    whole_load, unit = count * entry["value"], entry.get("unit") or ""
+    entry.update(value=whole_load, worked=f"{count} × {_shown(entry)} = {whole_load:g} {unit}".strip())
+    return True
+
+
 def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | None = None, bonded: bool = False, beside: list[dict[str, Any]] | None = None) -> Loads:
     """What the words say of each load among `entries`. `held`: the joint the plan changes, none for one stated whole; `beside`: the plan's other values of the same joint, which say how many bolts it has."""
     held, out = held or {}, Loads()
@@ -242,6 +253,8 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
         out.asking = out.asking or (None if answered(sentence, last=True) else ask)
         if len(found) > 1 or found & {"open", "open strap"}:
             out.open = True
+        elif held.get("applied") and (found == {"bolt"} and count and _times(entry, count, sentence) or found == {"row"} and rows > 1 and _times(entry, rows, sentence)):
+            continue
         elif found == {"bolt"}:
             # a joint that holds a whole load takes the new one as a whole too
             instead = f"state the whole load as a working, the number of bolts times it{f', = {count} * {shown}' if count else ''}" if held.get("applied") and count else "state it as rows.all.bolt_load, or for its own row"
