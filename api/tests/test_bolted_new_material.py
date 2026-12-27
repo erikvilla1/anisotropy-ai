@@ -628,3 +628,10 @@ def test_a_number_that_may_be_a_strength_or_inches_is_named_where_it_is_taken_fo
     name = "outer plates 1.5 mm thick, of the same alloy as the middle plate"
     out = designed(f"{name}. They hold 43 in: tension.", (name, [THIN]), table=STRONG_MIDDLE)
     assert out.asking or any("43 in" in part["quote"] for part in out.unread)
+
+
+@pytest.mark.parametrize("joiner", ["/", " / ", ",", ", ", " ,", " and ", " or ", " to ", " x ", " by ", " - ", " + ", " ; ", ": ", "\n", " \" ", " & "])
+def test_a_bare_number_joined_to_a_size_in_any_way_is_never_part_of_it(joiner):
+    for size in ("8 mm bolts", "200 mm wide", "0.25 in bolts"):
+        assert not bolted_planner._only_beside(f"tension 43.5{joiner}{size}"), (joiner, size)
+    assert bolted_planner._only_beside("1/4 in bolts") and bolted_planner._only_beside("200 mm wide") and bolted_planner._only_beside('3/8" bolts')

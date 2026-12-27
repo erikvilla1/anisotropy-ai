@@ -698,11 +698,15 @@ _A_COUNT = re.compile(rf"(?<![\w.,/]){_A_FEW}(?:\s*(?:x|by|or)\s*{_A_FEW})?\s+(?
                       rf"|\b(?:rows?|columns?)\s*[:=]\s*{_A_FEW}(?![\w/]|[.,]\d)", re.I)  # a bare number that counts something; any other may be a strength without its unit
 
 
+# One number and its unit, or a fraction of an inch: whatever else a number is joined to a size by, "43, 1.5 mm", "43 / 8 mm", "43 or 8 mm", is two.
+_ONE_SIZE = re.compile(r"(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?:\s*-?\s*[a-z]+|[\"″])(?:\s*(?:/|per)\s*[a-z]+)?|\d{1,2}\s?/\s?(?:2|4|8|16|32|64)\s*-?\s*(?:in(?:ch(?:es)?)?|\"|″)|M\s?\d{1,2}", re.I)
+
+
 def _measured(match: re.Match[str]) -> str:
     """What is left of a length or a load once it is read: nothing, or a sign where a number in it may be another thing's, as "43, 1.5 mm thick",
     "43 or 200 mm wide" and "43 in tension" may be a strength without its unit."""
     said, after = match.group(), match.string[match.end():]
-    several = re.search(r",(?!\d{3}(?!\d))|\b(?:and|or|to)\b|\d\s*x\s*\d", said, re.I)
+    several = not _ONE_SIZE.fullmatch(said)
     inches = re.search(r"\d\s*in$", said, re.I) and re.match(rf"\s+(?!(?:{_DIMENSION}|diameter|apart|bolts?|holes?|pitch|spacing|and|or)\b)[a-z]", after, re.I)
     return " = " if several or inches else " "  # a sign, which `_only_beside` never takes
 
