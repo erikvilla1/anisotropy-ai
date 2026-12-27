@@ -996,10 +996,16 @@ Of 20 wordings the builder wrote after the code and tried once, 14 were read, an
 - A load asked of a bond is along the joint (`design.load`) or a shear in its plane (`design.shear`). The engine holds it only against a limit of its own kind, and gives the kind with it.
 - A bond is refused, in the words of amendment 59, where the joint's own loads, those held on it and those asked of the bond are of both kinds, and where a message writes one number as both and the plan states it once.
 - The planner settles the kind from the words round the number and puts the load under its own path, whatever the plan said (`joint_load_kind.py`). A number with no word of its kind is along the joint, as everywhere on this page, unless a shear load is on the joint or in the message, or the load is called neither: then it is asked, "along" or "shear".
-- A shear of the adhesive itself ("the glue is loaded in shear", "the peak shear") and a shear said not to be there ("no in-plane shear", "Nxy is zero") are no load on the joint and ask nothing, unless a load's own number stands on them. A load spread over the width is no load across it.
+- Every pull shears the glue. A shear said of the adhesive, the bond or the bonded area ("the bond sees 300 N/mm in shear"), or as the way the joint gives way ("so that it doesn't shear off under 300 N/mm"), is the pull that gives it, also where the load's own number is on it. One pull, said again as the bond's shear, is one load. A shear said not to be there ("no in-plane shear", "Nxy is zero") asks nothing. A load spread over the width is no load across it.
+- A load is a shear in the plane only where plain words say so of the sheets or the panel: in the plane, a shear flow, Nxy, racking, a web's or a skin's shear. "In shear" or "a shear load" of a lap with none of these is open, and is asked; where the same sentence says that the lap is pulled, it is that pull. A shear flow through the adhesive with no panel named is asked too.
+- A load that the plan states on the joint as a shear in the plane, where the message says it of the bond or of a pull, is sent back, and the other way round.
+- A load said to come on top of an equal one ("what overlap carries another 95 N/mm?") is not held against the first one alone: its kind is asked, and of one kind the whole load is asked for.
+- Of a bond laid out for a shear, the main sentence and the yes under it say "of in-plane shear" beside the load. The line under the answer names that load once.
 - A shear asked of a joint with no load is put on the joint, so that every number of the answer is of the same load.
 - The line names the load asked by its kind. A layout kept from before, with a shear on its joint and no kind told, gets no yes and says why.
 
-**Consequence.** What the model is shown does not change. A pull asked while a shear is held is refused now, where it was laid out for the pull with a line that the shear is not used.
+**Corrected before it merged.** The first form of this amendment took any shear with a load's number on it for one in the plane. "The sheets are pulled, so the bond sees 300 N/mm in shear" was laid out at 19 mm, which a pull takes to the adhesive's strength at 276 N/mm as the lap bends; a pull needs 31 mm.
 
-**Evidence.** `engine/tests/test_joint_design.py` (closed forms of the lap's limit under each load), `api/tests/test_joint_load_kind.py`, `tests/joint-stands.test.ts`.
+**Consequence.** What the model is shown does not change. "What overlap carries 300 N/mm in shear?" costs a question, which it did not before. A pull asked while a shear is held is refused now, where it was laid out for the pull with a line that the shear is not used.
+
+**Evidence.** `engine/tests/test_joint_design.py` (closed forms of the lap's limit under each load), `api/tests/test_joint_load_kind.py`, `tests/joint-stands.test.ts`, `tests/joint-lead-peel.test.ts`. The plans are written by hand; no check with a live model yet.
