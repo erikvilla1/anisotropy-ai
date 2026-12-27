@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { readRepairAsk, type RepairAsk } from "../lib/repair-chat";
+import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld } from "../lib/repair-chat";
 import { messagesOf } from "../lib/repair-factor";
 
 const CASES = JSON.parse(readFileSync(new URL("./fixtures/repair/numbers-as-loads.json", import.meta.url), "utf8")) as { no_load: string[]; asked: string[]; load: [string, number][] };
@@ -63,4 +63,12 @@ test("a factor in a message kept only in its words counts, and so does the reply
   assert.deepEqual(messagesOf([kept(1, "user", "The factor of safety is 2."), kept(2, "assistant", "Not a message I can read yet"), { id: 3, role: "user", text: "And now?" }]), ["The factor of safety is 2.", "And now?"]);
   assert.deepEqual(messagesOf([kept(1, "assistant", "Which factor of safety?", "State it as one number."), kept(2, "user", "3")]), ["a factor of safety of 3"]);
   assert.deepEqual(messagesOf([kept(1, "assistant", "Is 4 the factor of safety?"), kept(2, "user", "yes")]), ["a factor of safety of 4"]);
+});
+test("a factor said alone that is not read is asked for, and its reply answers no question before it", () => {
+  for (const message of ["Use a load factor of 1.5", "Make the load factor 1.5", "Use a factor of 1.5 and 1.2 for heat", "a knock-down of 0.8 for heat"]) {
+    const ask = readRepairAsk(message), said = repairAnswer(ask, {} as RepairHeld);
+    assert.equal(ask.route, "repair-unread", message); // so that a model that reads here still plans it
+    assert.deepEqual([said.kind, said.heading, said.data.factor, said.data.questions], ["ask", "Which factor of safety?", null, []], message);
+  }
+  assert.equal(repairAnswer(readRepairAsk("banana"), {} as RepairHeld).kind, "redirect");
 });

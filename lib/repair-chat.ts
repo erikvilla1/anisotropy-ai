@@ -88,7 +88,8 @@ export type RepairAsk =
   /** A question of why, how or what a thing is: the reference pages answer it, beside the repair's own number on what it names. */
   | { route: "repair-reference"; topic: RepairTopic | null; safety?: FactorSaid }
   | { route: "repair-command"; command: "solve" | "bond" | "plies" | "report" | "shape" | "undo" }
-  | { route: "repair-unread"; states?: readonly RepairSetup[] }
+  /** Not read; `safety` where it speaks of a factor of safety, so that the page asks which one (amendment 14). */
+  | { route: "repair-unread"; states?: readonly RepairSetup[]; safety?: FactorSaid }
   /** A change or a sweep and, in the same sentence, a sweep, the solve, the bond or an answer: the API plans it (ADR-0144, step 5). */
   | { route: "repair-plan" }
   /** One change to try, asked for: the engine's rules offer it, worked by hand on a copy (ADR-0165 amendment 1). */
@@ -563,6 +564,7 @@ function readWithFactor(message: string, kind: RepairKind, before?: RepairAsk): 
     const { times: _, unread: __, load: loose, ...plain } = ask, load = alone.route === "repair-result" && alone.topic === ask.topic ? alone.load : loose, unread = level.unread !== null ? askForNumber(level) : null;
     return { ...plain, ...(load ? { load } : {}), ...(unread ? { unread } : times !== 1 ? { times } : {}), safety };
   }
+  if (ask.route === "repair-unread" && !ask.states) return { ...ask, safety };
   if (ask.route !== "repair-sweep") return ask;
   // the engine holds the rows to the load named times the factor; the load is read without the factor's own words, whose figure is no load
   const alone = readAsk(askedWithoutFactor(message), kind, before);
@@ -1381,7 +1383,8 @@ function answerOf(ask: RepairAsk, held: RepairHeld): RepairSaid {
         : said("said", "The STEP file is built in Report and shape", ["Every ply and the adhesive as a named solid, in millimetres."], { command: "shape" }, "repair-report");
     case "repair-reference":
       return said("reference", "Answered from our reference pages", ask.topic ? whyFacts(ask.topic, held) : [], { topic: ask.topic });
-    case "repair-unread":
+    case "repair-unread": // a factor said alone and not read answers no question before it, so the reply only settles it
+      if (recordOf(ask.safety).unread) return said("ask", WHICH_FACTOR, whichFactor(ask.safety), { factor: null, questions: [] });
       return ask.states?.length ? setupAnswer(ask.states) : said("redirect", "Not a message I can read yet", [REPAIR_EXAMPLES]);
     case "repair-search": // the page asks the API, which searches within its bounds (ADR-0209); these are its first words
       return held.report ? said("search", "Searching for better repairs…", [])
