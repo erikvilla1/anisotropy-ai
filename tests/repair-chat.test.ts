@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  asksRepairPlan, changeLine, previewPlace, previewRows, readRepairAsk, repairAnswer, STEPS_NOT_WORKED, REPAIR_EXAMPLES, REPAIR_ROUTES, routeRepairAsk, setupOf, sweepHeading, sweepLine, sweepTable,
+  asksRepairPlan, changeLine, previewPlace, previewRows, readPlannedAsk, readRepairAsk, repairAnswer, repairElsewhere, STEPS_NOT_WORKED, REPAIR_EXAMPLES, REPAIR_ROUTES, routeRepairAsk, setupOf, sweepHeading, sweepLine, sweepTable,
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairSweepAnswer,
 } from "../lib/repair-chat";
 import {
@@ -871,4 +871,27 @@ test("a load in a unit the engine has no name for is read in one it has before t
   assert.ok(!refused("Is it still elastic at 3 kN/cm?"), "judged at the load named");
   assert.ok(refused("Is it still elastic at 3 kN/cm with 8 steps?"));
   assert.ok(!refused("Is it still elastic at 2 kN?"), "the page asks for the load with its unit");
+});
+
+test("of two loads the one it is changed to is judged, else the largest, and how much a load changes is no load (ADR-0136 amendment 13)", () => {
+  const heading = (question: string) => say(question, HAND).heading;
+  assert.match(heading("Does it stay elastic if I raise the load from 200 N/mm to 300 N/mm?"), /^No, .* at 300 N\/mm/);
+  assert.match(heading("Does it stay elastic if I lower the load from 300 N/mm to 200 N/mm?"), /^Yes, .* at 200 N\/mm/);
+  assert.match(heading("Does it stay elastic from 100 N/mm to 300 N/mm?"), /^No, .* at 300 N\/mm/);
+  assert.match(heading("Does it stay elastic at 200 N/mm or 250 N/mm?"), /^No, .* at 250 N\/mm/);
+  for (const question of ["Does it stay elastic if the load grows by 200 N/mm?", "Does it stay elastic with 200 N/mm more?", "Does it stay elastic with an extra 200 N/mm?"]) {
+    assert.doesNotMatch(heading(question), /^(?:Yes|No)\b/, question);
+    assert.match(say(question, HAND).lines[0], /“200 N\/mm” is read as how much the load changes/, question);
+  }
+});
+
+test("a part said to change with no value, one left out, and what stands beside a stress that is no load are another case (ADR-0136 amendments 13 and 16)", () => {
+  for (const question of [
+    "Does it stay elastic with the overlap reduced at 200 N/mm?", "Does it stay elastic at 200 N/mm when the overlap drops?", "Does it stay elastic at 200 N/mm with the modulus lowered?", "What is the largest shear with the bondline thickened?",
+    "Is it still elastic at 20 MPa with a brittle adhesive?", "Is it elastic with a yield stress lowered to 10 MPa?", "Is it safe if it takes 200 N/mm, no cover ply?", "Is it safe if the load is 200 N/mm or the glue is brittle?",
+    "Is it safe if the load is 200 N/mm and stays there for a year?", "Is it safe if the load is 200 N/mm and I leave everything else alone but the hole?", "Is the shear still under 30 MPa now that the strength of the glue has sunk to 10 MPa?",
+  ]) assert.ok(refused(question), question);
+  assert.match(say("Is it still elastic at 20 MPa?", HAND).lines[0], /not read as a load/);
+  assert.doesNotMatch(say("How far is the shear from the strength of 30 MPa?", HAND).lines[0], /not read as a load/);
+  assert.ok(!repairElsewhere(readPlannedAsk("What is the largest shear at 1 kN/cm?"), HAND.repair), "the load worked, in a plan");
 });

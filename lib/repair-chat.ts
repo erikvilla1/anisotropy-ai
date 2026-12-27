@@ -498,10 +498,10 @@ export function repairElsewhere(ask: RepairAsk, repair: RepairDescription): Repa
   if (ask.route === "repair-result" && ask.unread) return null; // the page asks which load is meant
   const topic = ask.route === "repair-result" ? ask.topic : null, gives = topic !== null && WHAT_GIVES.has(topic);
   // "at 20 MPa": a number whose unit is no load per width, which the answer asks about (amendment 16); beside a property's name it is the property's
-  const asksUnit = ask.route === "repair-result" && ask.load?.unit !== undefined && !LOAD_UNITS.has(ask.load.unit) && !/\b(?:modulus|stiffness|strength|allowable)\b/i.test(ask.text) ? `${ask.load.value} ${ask.load.unit}`.toLowerCase() : null;
-  const read = repairOtherCase(ask.text, repair, { compared: ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed, strength: topic === "verdict" || (gives && topic !== "limit"), grows: gives || (topic === "verdict" && /^\s*(?:where|what|which|when|how)\b/i.test(ask.text)),
+  const asksUnit = ask.route === "repair-result" && ask.load?.unit !== undefined && !LOAD_UNITS.has(ask.load.unit) && !/\b(?:modulus|stiffness|strength|allowable|yield)\b/i.test(ask.text) ? new RegExp(String.raw`(?<![\d.])${ask.load.value}\s*-?\s*${ask.load.unit.replace(/[^\w]/g, "\\$&")}(?![\w/])`, "gi") : null;
+  const read = repairOtherCase(asksUnit ? ask.text.replace(asksUnit, (words) => "¤".repeat(words.length)) : ask.text, repair, { compared: ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed, strength: topic === "verdict" || (gives && topic !== "limit"), grows: gives || (topic === "verdict" && /^\s*(?:where|what|which|when|how)\b/i.test(ask.text)),
     stress: topic !== null && OF_A_STRESS.has(topic), shares: topic === "forces", sense: ask.route === "repair-result" && ask.topic === "plystress" && !/\bshe[ae]r/i.test(ask.text) });
-  const found = read && { ...read, named: read.named.filter((name) => name.toLowerCase() !== asksUnit)
+  const found = read && { ...read, named: read.named
     .map((name) => name.replace(/\d+\.\d{5,}/g, (n) => String(Number(Number(n).toPrecision(4))))) }; // a load written in another unit, "20 lb/ft", has many digits
   // where every value the reader can place is this repair's own, one it cannot place is too, and so is a change in words that was made
   if (ask.made && found?.named.every((name) => UNPLACED.test(name)) && (ask.made === "changed" || !CHANGED.test(ask.text))) return null;
@@ -527,9 +527,20 @@ export function readPlannedAsk(question: string, kind: RepairKind = "flush", cha
   if (!ask.text) return ask;
   const made = /\b(?:after|with|by|once|when|if|now\s+that)\s+(?:(?:the|you|we|i|it)\s+)?(?:(?:add|remov|chang|mak|sett|doubl)(?:e|es|ed|ing)?|added|made|set|extra|new)\b(?![^,;?.]*\d)[^,;?.]*\b(?:steps?|ledges?|change|bond\s*-?\s*line|overlap)\b/gi;
   const stated = (plain(question).match(VALUE_WITH_UNIT)?.length ?? 0) >= 3, how = changed ? "changed" : stated ? "stated" : null; // stated and asked in one sentence, which `describesRepair` calls a question
-  return { ...ask, text: describesRepair(question) ? undefined : question.replace(made, " "), ...(how ? { made: how } : {}) };
+  return { ...ask, text: describesRepair(question) ? undefined : loadsSpelled(question).replace(made, " "), ...(how ? { made: how } : {}) };
 }
 
+/** The words that lower or raise a load, right before the load it was: "lower the load from", "the load rises from". */
+const LOAD_MOVES = String.raw`(?:lower|reduc|decreas|drop|fall|fell|cut|rais|increas|ris|rose|grow|grew|go|went|chang)\w*`, THE_LOAD = String.raw`(?:(?:the|its|this|that)\s+)?(?:applied\s+)?(?:load|pull|tension|force)`;
+const LOAD_CHANGED_FROM = new RegExp(String.raw`\b(?:${LOAD_MOVES}\s+${THE_LOAD}|${THE_LOAD}\s+(?:(?:is|was|gets|got|being)\s+)?${LOAD_MOVES})\s+(?:(?:down|up)\s+)?from\s*$`, "i");
+const LOAD_MOVED_BY = new RegExp(String.raw`\b${LOAD_MOVES}\s+(?:${THE_LOAD}\s+)?(?:(?:down|up)\s+)?by\s+(?:(?:another|an\s+extra|a\s+further|about)\s+)?$|\b(?:extra|additional|further|another)\s+$`, "i");
+/** What is said of a load that is only how much the load changes; null where it is a load. */
+function movedBy(text: string, { at, end, words }: { at: number; end: number; words: string }): string | null {
+  if (!LOAD_MOVED_BY.test(text.slice(0, at)) && !/^\s*(?:more|less|higher|lower|extra)\b(?!\s+than)/i.test(text.slice(end))) return null;
+  return `“${words}” is read as how much the load changes, not as the load. Give the load it becomes, for example “at 150 N/mm”.`;
+}
+/** Whether a stress stands where a load would ("at 20 MPa"), so that the page asks for the load; beside a property's name, or as a limit, it is none. */
+const stressAsLoad = (text: string, at: number): boolean => /\b(?:at|under|carry|hold|take|load(?:ed)?(?:\s+(?:of|is|to|=))?|pull(?:ed)?(?:\s+(?:of|to))?)\s*$/i.test(text.slice(0, at)) && !/\b(?:modulus|stiffness|strength|allowable|yield)\b/i.test(text);
 /** The number a reading takes as a load, to set, to sweep at or to judge at; null where it takes none. */
 function loadTaken(ask: RepairRead): { value: number; unit?: string } | null {
   if (ask.route === "repair-change") return ask.change?.action === "set" && ask.change.quantity === "load" ? ask.change : null;
@@ -559,7 +570,7 @@ function unitLost(message: string, { value, unit }: { value: number; unit?: stri
 /** A number a sweep or a question is asked at whose unit is no load per width, "at 2 N/mm/mm", which the reading left out; null where none is. */
 function leftOut(message: string, ask: RepairRead): string | null {
   if (!(ask.route === "repair-sweep" && ask.sweep) && !(ask.route === "repair-result" && (ask.topic === "elastic" || ask.topic === "verdict") && !ask.times && !ask.unread)) return null;
-  const low = message.replace(/\s+/g, " ").toLowerCase(), v = written(low).find((w) => (w.kind === "other" || w.kind === "relative" || (w.unit === "in" && OTHER_UNIT.test(low.slice(w.end)))) && /\b(?:at|under|carry|hold|take)\s*$/.test(low.slice(0, w.at)));
+  const low = message.replace(/\s+/g, " ").toLowerCase(), v = written(low).find((w) => (w.kind === "other" || w.kind === "relative" || (w.unit === "in" && OTHER_UNIT.test(low.slice(w.end)))) && /\b(?:at|under|carry|hold|take)\s*$/.test(low.slice(0, w.at)) && (!/^(?:[gmk]?pa|[mk]?psi|[mk]si)$/i.test(w.unit ?? "") || stressAsLoad(low, w.at)));
   return v ? unitLost(message, v) : null;
 }
 const LOAD_SET = /\b(?:load|loading|pull|tension)\s*(?:to|=)\s*-?\d/;
@@ -624,11 +635,15 @@ function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairR
   }
   // the load a question names, or the multiple of the load stated ("at three times the load"), is the one it is judged at (ADR-0136
   // amendment 5); a load of another kind ("at 2 kN") keeps its unit, so it is never compared as a load per width
-  const level = askedLevel(text), loadNamed = level.quantities.find((q) => q.dimension !== "length");
+  const level = askedLevel(text), loads = level.quantities.filter((q) => q.dimension !== "length" && !(q.dimension === "pressure" && !stressAsLoad(text, q.at)));
+  // of several loads the one it is changed to, else the largest: the repair is asked to bear each ("from 200 N/mm to 300 N/mm", "at 200 or 250 N/mm")
+  const alike = loads.every((q) => q.dimension === loads[0].dimension), changedTo = loads.length === 2 && LOAD_CHANGED_FROM.test(text.slice(0, loads[0].at)) && /^\s*(?:(?:down|up)\s+)?to\s*$/.test(text.slice(loads[0].end, loads[1].at));
+  const loadNamed = changedTo ? loads[1] : alike ? loads.reduce<(typeof loads)[number] | undefined>((most, q) => (!most || Math.abs(q.base) > Math.abs(most.base) ? q : most), undefined) : loads[0];
   const named = loadNamed ? { value: loadNamed.value, unit: loadNamed.unit.replace("lbf/in", "lb/in") }
-    : level.words !== null ? undefined : written(text).find((v) => v.kind === "load" || (v.kind === null && /\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at))));
-  const load = named ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};
-  const times = level.unread !== null ? { unread: askForNumber(level)! } : level.times !== 1 ? { times: level.times } : {};
+    : level.words !== null ? undefined : written(text).find((v) => !level.quantities.some((q) => q.at < v.end && v.at < q.end) && (v.kind === "load" || (v.kind === null && /\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at)))));
+  const load = named && !(loadNamed && movedBy(text, loadNamed) && !changedTo) ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};
+  const moved = loadNamed && !changedTo ? movedBy(text, loadNamed) : null; // "grows by 200 N/mm": how much it changes, never the load
+  const times = moved ? { unread: moved } : level.unread !== null ? { unread: askForNumber(level)! } : level.times !== 1 ? { times: level.times } : {};
   if (topic === "elastic") return { route: "repair-result", topic, ...load, ...times, ...(PAST.test(text) ? { past: true } : {}) };
   if ((topic === "bond" || topic === "carries") && PUSHED_ASKED.test(text)) return { route: "repair-result", topic, pushed: true };
   if (topic === "bond") {

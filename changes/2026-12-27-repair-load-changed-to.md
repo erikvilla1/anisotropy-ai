@@ -1,0 +1,1 @@
+Fixed: the repair chat judges the load a question changes to ("raise the load from 200 N/mm to 300 N/mm"), no longer the first one it names, and asks for the whole load where only a change of it is given (ADR-0136 amendment 13).
