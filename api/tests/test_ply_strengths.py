@@ -18,19 +18,9 @@ def step(tool, quote, **given):
     return {"tool": tool, "args": {name: given.get(name) for name in planner.ARGS}, "quote": quote}
 
 
-# ten made-up wordings, each with the change a plan makes of it: (sentence, row, value, unit, the change's words, the run's words)
-WORDINGS = [
-    ("Set E1 to 60000 MPa and run it", "own_E1", "60000", "MPa", "Set E1 to 60000 MPa", "run it"),
-    ("My ply is softer than I thought, E1 is 60 GPa. Run it again.", "own_E1", "60", "GPa", "E1 is 60 GPa", "Run it again"),
-    ("make the transverse modulus E2 7 GPa, then solve it", "own_E2", "7", "GPa", "make the transverse modulus E2 7 GPa", "solve it"),
-    ("G12 should be 3000 MPa. Run the analysis.", "own_G12", "3000", "MPa", "G12 should be 3000 MPa", "Run the analysis"),
-    ("change nu12 to 0.25 and run", "own_nu12", "0.25", None, "change nu12 to 0.25", "run"),
-    ("Set E1 to 45 GPa for the new roll and run", "own_E1", "45", "GPa", "Set E1 to 45 GPa", "run"),
-    ("use a glass ply instead, E1 = 25 GPa, run it please", "own_E1", "25", "GPa", "E1 = 25 GPa", "run it"),
-    ("E1 23 Msi pls, run it", "own_E1", "23", "Msi", "E1 23 Msi", "run it"),
-    ("Swap the prepreg for one with an E1 of 230 GPa", "own_E1", "230", "GPa", "Swap the prepreg for one with an E1 of 230 GPa", None),
-    ("With E1 at 60 GPa, is it strong enough? Run it.", "own_E1", "60", "GPa", "With E1 at 60 GPa", "Run it"),
-]
+PAGE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "setup-tools" / "ply-strengths.json"
+# ten wordings that change the ply and state no strength, the page's test too: the message, its row, the value as written, the words of it, and of the run
+WORDINGS = [tuple(w[:6]) for w in json.loads(PAGE.with_name("ply-wordings.json").read_text())]
 
 
 class Writer:
@@ -144,7 +134,6 @@ def test_a_typed_change_that_cannot_be_asked_about_is_refused_until_the_strength
     assert not refused(row("library", "im7-8552"), row("own_E1", "60000"))
 
 
-PAGE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "setup-tools" / "ply-strengths.json"
 
 
 def test_the_page_reads_a_change_and_an_answer_as_this_does():

@@ -4,6 +4,7 @@ import shared from "./fixtures/setup-tools/ply-strengths.json";
 import { strengthsAnswer, strengthsKept, strengthsKeptWarning, strengthsLeft, strengthsQuestion } from "../lib/ply-strengths";
 import { blankForm, type StudioForm } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
+import { givesOtherPly } from "../lib/chat-route";
 
 const own: StudioForm = { ...blankForm(), own_E1: "165000", own_E2: "9000", own_G12: "5000", own_nu12: "0.3", own_F1t: "2501", own_F1c: "1700" };
 const you = (form: StudioForm) => ({ by: "you" as const, form });
@@ -75,4 +76,13 @@ test("the warning goes quiet once the engineer said that the strengths still hol
   // another change after it is asked about anew
   const then = { ...softer, own_E2: "7000" };
   assert.equal(strengthsKept([...with_("Set E1 to 60000 MPa. the same"), { ...said(then), why: "E2 is 7000 MPa" }], then).length, 2);
+});
+
+test("a question that gives the ply another constant or strength is no question of the result before it", () => {
+  const form = { ...own, units: "mm-MPa" };
+  for (const said of ["With E1 at 60 GPa, is it strong enough? Run it.", "Does it fail with an E1 of 60 GPa?", "what if E1 = 60000, which ply fails first?", "with F1t of 1,200 MPa does it hold?", "E1 at 23 Msi, does it fail?"]) assert.equal(givesOtherPly(said, form), true, said);
+  for (const said of ["is it strong enough at 60 GPa?", "with E1 of 165 GPa, does it fail?", "which ply fails first?", "what is the F1t of ply 2?", "does ply 2 fail at 10 kN?"]) assert.equal(givesOtherPly(said, form), false, said);
+  const library = { ...blankForm(), library: "im7-8552" }; // its E1 is 158.5 GPa
+  assert.equal(givesOtherPly("with E1 at 60 GPa, does it hold?", library), true);
+  assert.equal(givesOtherPly("with E1 at 158.5 GPa, does it hold?", library), false);
 });
