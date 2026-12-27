@@ -190,6 +190,8 @@ function judged(report: BoltedReport): { margin: number; kept: boolean; held: st
 /** A number of the message, or of one before it, that nothing in this answer uses, or a factor of safety it names and does not give: the answer then says no "it carries". */
 const UNCOUNTED = ", but part of what you wrote is not counted";
 
+/** On every bolted card (Erik, 2026-12-27), beside what an answer names itself: no reading of free words is sure to find every factor of safety. */
+export const FACTOR_MISSED = "A safety factor in your message may be missed here, so check the margin against it yourself.";
 /** The failure's words with a yes or a no, or the margin, in front where that is what was asked. The load stays as stated; with a factor of safety the answer is
  * judged by the margin with it, as on the other pages (ADR-0099 amendment 12). */
 function failureAsked(said: BoltedSaid, report: BoltedReport, question: string, uncounted: Uncounted): BoltedSaid {
@@ -339,11 +341,10 @@ export function matrixTables(report: BoltedReport): { matrix: CompareView["table
     moves: m.movement ? { caption: "How far each point moves along the load", head: ["Point", `Moves (${unit.length})`], rows: m.movement.map((v, k) => ({ own: false, cells: [names[k], shown(v)] })) } : null };
 }
 
-/** What of the message an answer does not count: "factor", a factor of safety its words name, "factor 1.5", a number that may be one, "value", all else, or "both". */
+/** What of the message an answer does not count: "factor", a margin with no number, "factor 1.5", a factor of safety its words name or a number that may be one, "value", all else, or "both". */
 export type Uncounted = false | "factor" | `factor ${number}` | "value" | "both";
-/** What this answer leaves out, or an answer before it did (`before`). A factor of safety that was named stays left out until a later message states one other than the
- * joint already holds (`held`, the lower of two named may be the one it has), and a number that may be one until that very factor is stated. All else stays left out until a
- * new joint, which ends everything: a width stated later settles no thickness, and a factor no strength that the message lowered ("reduced by 20 %"). */
+/** What this answer leaves out, or an answer before it did (`before`). A factor of safety that was named, or a number that may be one, stays left out until a later
+ * message states that very factor; a margin with no number until one states a factor other than the joint already holds (`held`). All else stays left out until a new joint, which ends everything: a width stated later settles no thickness, and a factor no strength that the message lowered ("reduced by 20 %"). */
 export function factorOpen(unread: readonly { reason: string; quote?: string; settled_by?: "factor" | number | null }[], steps: readonly { tool: string; change?: unknown }[], before: Uncounted, held?: number): Uncounted {
   const change = steps.find((s) => s.tool === "describe")?.change as { whole?: unknown; stated?: { path?: unknown; value?: unknown }[] } | undefined;
   const stated = change?.stated?.find((e) => e.path === "safety.factor" && e.value !== held)?.value;
@@ -414,7 +415,7 @@ export function boltedAnswers(asked: readonly BoltedAsks[], report: BoltedReport
     const at = out.findIndex((s) => s.lead === said.lead);
     if (at < 0) out.push(said); else if (said.rest.length > out[at].rest.length) out[at] = said;
   }
-  return out.map((s) => ({ ...s, rest: s.rest.filter((line) => !told.has(line) && !out.some((other) => other !== s && `${other.lead}.` === line) && !!told.add(line)) })); // a caution is said once
+  return out.map((s, k) => ({ ...s, rest: [...(k ? [] : [FACTOR_MISSED]), ...s.rest].filter((line) => !told.has(line) && !out.some((other) => other !== s && `${other.lead}.` === line) && !!told.add(line)) })); // a caution is said once
 }
 
 /** Every row of bolts as the engine works it. */
@@ -485,7 +486,7 @@ export function boltedCompareView(compared: BoltedCompared, report: BoltedReport
   return {
     lead: flat ? `The ${name} changes nothing ${open.length ? "in what is checked" : "here"}: ${withUnit(shown(is(best)), isUnit)} at every value` : fails ? `${cap(at(best))} carries the most${open.length ? " in what is checked" : ""}: it fails at ${most(best)}${withUnit(shown(is(best)), isUnit)}` : `${cap(at(best))} loads the bolts most evenly: at most ${shown(is(best), 3)} % on one`,
     second: flat || rows.length < 2 ? left[0] ?? null : `The least is ${withUnit(shown(is(least), fails ? undefined : 3), isUnit)}, at ${at(least)}.`,
-    rest: [...(report.safety && fails ? [`These are the loads it fails at, so the factor of safety of ${shown(report.safety.factor)} is not in them.`] : []), ...(flat ? [] : left), ...holes, ...(missed.length ? [`At ${listed(missed.map(at))} a design rule is missed: ${listed([...new Set(missed.flatMap((r) => r.rules_missed!))])}.`] : [])],
+    rest: [FACTOR_MISSED, ...(report.safety && fails ? [`These are the loads it fails at, so the factor of safety of ${shown(report.safety.factor)} is not in them.`] : []), ...(flat ? [] : left), ...holes, ...(missed.length ? [`At ${listed(missed.map(at))} a design rule is missed: ${listed([...new Set(missed.flatMap((r) => r.rules_missed!))])}.`] : [])],
     method: boltedMethod(report),
     graph: numeric && rows.length > 2 && !flat ? { title: fails ? "Load it fails at" : "Most on one bolt", note: isUnit, unit: isUnit, across: withUnit(name, of ? `(${of})` : ""), limit: null, marks: [{ x: Number(best.value), y: is(best), text: shown(is(best)) }],
       series: [{ name: cap(name), color: "#3987e5", points: sorted.map((r) => ({ x: Number(r.value), y: is(r) })) }], bounds: sorted.map((r) => ({ x: Number(r.value), label: shown(Number(r.value), 6) })), alt: `${fails ? "The load it fails at" : "The most one bolt carries"} against the ${name}` } : null,
@@ -510,6 +511,7 @@ export function boltedSizeView(size: BoltedSize, report: BoltedReport, uncounted
   return {
     lead, second: `What decides it is ${size.first}.${fewer ? ` ${fewer}` : ""}`,
     rest: [
+      FACTOR_MISSED,
       ...(size.not_checked?.length ? [`${leftOut(size.not_checked, size.asks ?? [])} It may need ${size.sense === "most" ? "less" : "more"} than this.`] : []),
       ...(now === null ? [] : [now && uncounted ? `You gave ${at(size.stated!)}. Part of what you wrote is not counted, so whether that is enough is not said.` : `The ${at(size.stated!)} you gave ${now ? `is enough${size.not_checked?.length ? " for what is checked" : ""}${withFactor(size.factor)}` : "is not enough"}.`]),
       ...(size.over !== undefined && size.bolts ? [`Across ${withUnit(shown(size.over, 4), unitText(report.units.length))} that is ${plural(size.bolts, "bolt")} in each row.`] : []),
@@ -535,6 +537,7 @@ export function boltedDesignView(design: BoltedDesign, report: BoltedReport, unc
     lead: `Use a ${size(chosen.thickness)} ${what}${chosen.name ? ` of ${chosen.name}` : ""} with ${plural(chosen.rows, "row")} of ${chosen.across === 1 ? "one bolt" : `${chosen.across} bolts`}${patch ? " on each side of the hole" : ""}: it fails at ${shown(chosen.load)} ${unit.load}`.replace("it fails at ", chosen.at_most ? "it fails at no more than " : "it fails at ") + onHalf(report),
     second: `The ${patch ? "patch" : "overlap"} is ${size(chosen.length)} long and ${size(design.width)} wide, with ${chosen.bolts} bolts of ${size(chosen.diameter)}${chosen.hole && chosen.hole > chosen.diameter ? ` in holes of ${size(chosen.hole)}` : ""}. It fails by ${chosen.first}.`,
     rest: [
+      FACTOR_MISSED,
       ...(need ? [`That is ${need.met ? "above" : "below"} ${need.factor ? `${shown(need.factor)} times ` : ""}the ${shown(need.load)} ${unit.load}${need.force === undefined ? "" : ` (${withUnit(shown(need.force), unit.force)} in all)`} you asked for${need.factor ? ", as your factor of safety needs" : NO_FACTOR_SAID.replace(" with", ", with")}${uncounted ? UNCOUNTED : ""}${need.met ? `${chosen.at_most ? ", in what is checked" : ""}.` : ": nothing on offer carries it."}`] : []),
       ...strengthsLeft(report, uncounted),
       `By the design rules: ${listed(design.layout.map((r) => `${r.words} ${shown(r.value, 3)} D (${r.limit})`))}. D is the bolt's diameter.`,
