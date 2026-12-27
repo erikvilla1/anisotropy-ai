@@ -93,10 +93,10 @@ test("a finite element check that finds the wing short leads the answer, whateve
   const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
   const short = (margin: number): WingFeReport => ({ ...check, cases: check.cases.map((c, i) => (i === 3 ? { ...c, core: margin } : c)) });
   const asked = (message: string, report: WingFeReport | null, of = wing) => { const ask = readWingAsk(message); return withCheck(wingAnswer(ask, EXAMPLE, of), ask, report, of); };
-  assert.equal(asked("does it pass?", check).heading, "Yes: passes the 34 cases run", "a check that finds nothing short changes nothing");
+  assert.equal(asked("does it pass?", check).heading, "Yes: passes the 34 cases run, at a factor of 1.5", "a check that finds nothing short changes nothing");
   const no = asked("does it pass?", short(-0.2));
   assert.equal(no.heading, "No: core shear −0.200 by the finite element check");
-  assert.equal(no.lines[0], "By hand, which does not work all the check does: passes the 34 cases run.");
+  assert.equal(no.lines[0], "By hand, which does not work all the check does: passes the 34 cases run, at a factor of 1.5.");
   assert.equal(asked("will the wing fail?", short(-0.2)).heading, "Yes: core shear −0.200 by the finite element check");
   assert.equal(asked("which part fails first", short(-0.2)).heading, "Core shear −0.200 by the finite element check");
   assert.match(asked("does the skin hold?", short(-0.2)).heading, /^No: core shear −0\.200/);
@@ -122,7 +122,7 @@ test("a question of the results is answered from the engine's report, the number
   assert.equal(which.heading, "Upper skin first: +0.061");
   assert.match(which.lines[0], /^Lowest margin \+0\.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply/);
   assert.equal(which.lines[1], "At ultimate load, on B-basis strengths, by the hand calculation of the 34 cases run.");
-  assert.equal(wingAnswer(readWingAsk("does it pass?"), EXAMPLE).heading, "Yes: passes the 34 cases run");
+  assert.equal(wingAnswer(readWingAsk("does it pass?"), EXAMPLE).heading, "Yes: passes the 34 cases run, at ultimate load");
   const web = wingAnswer(readWingAsk("what is the margin of safety of the web?"), EXAMPLE);
   assert.equal(web.heading, `Web: lowest margin +${lowestOf(EXAMPLE, "spar plies")!.margin.toFixed(3)}`);
   assert.ok(web.lines.some((l) => l.startsWith("Web buckling +")) && web.lines.some((l) => l.startsWith("Spar web strength +")), "both checks of the web");
@@ -155,7 +155,7 @@ test("the criterion and the load it fails at are answered from the report, not w
     assert.match(said.lines[1], /^Margin \+0\.061 at ultimate load/);
   }
   // a verdict and a question of the stress keep their own answers
-  assert.equal(ask("does it pass?").heading, "Yes: passes the 34 cases run");
+  assert.equal(ask("does it pass?").heading, "Yes: passes the 34 cases run, at a factor of 1.5");
   assert.match(ask("where is the max stress and how big is it?").heading, /^945\.2 MPa compression along the fibres/);
 });
 
@@ -220,9 +220,9 @@ test("the preview's table and warnings are the engine's numbers, which way each 
 test("a yes-or-no question of the wing is answered as it is asked, and at the load it names (ADR-0128 amendment 2)", () => {
   const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
   const say = (message: string) => wingAnswer(readWingAsk(message), EXAMPLE, wing).heading;
-  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.136"], ["Will the spar break?", "No: spar web strength +0.238"], ["Does the wing fail?", "No: passes the 34 cases run"],
-    ["does it pass?", "Yes: passes the 34 cases run"], ["is the web ok?", "Yes: web margin +0.238"], ["does the skin hold without buckling?", "Yes: skin buckling +0.136"], ["is the skin margin negative?", "No: skin margin +0.061"],
-    ["does it pass or fail?", "Passes the 34 cases run"], ["does the web fail first?", "No: skin strength first, +0.061"],
+  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.136, at a factor of 1.5"], ["Will the spar break?", "No: spar web strength +0.238, at a factor of 1.5"], ["Does the wing fail?", "No: passes the 34 cases run, at a factor of 1.5"],
+    ["does it pass?", "Yes: passes the 34 cases run, at a factor of 1.5"], ["is the web ok?", "Yes: web margin +0.238, at a factor of 1.5"], ["does the skin hold without buckling?", "Yes: skin buckling +0.136, at a factor of 1.5"], ["is the skin margin negative?", "No: skin margin +0.061, at a factor of 1.5"],
+    ["does it pass or fail?", "Passes the 34 cases run, at a factor of 1.5"], ["does the web fail first?", "No: skin strength first, +0.061, at a factor of 1.5"],
     // first ply failure is at 1.592 × limit load, and ultimate is 1.5 × it
     ["Does it hold at limit load?", "Yes: it holds at the limit load"], ["Does it hold at twice the limit load?", "No: it fails at 2 × the limit load"], ["does it fail at twice the limit load?", "Yes: it fails at 2 × the limit load"],
     ["does it hold at 1.2 times the ultimate load?", "No: it fails at 1.2 × the ultimate load"], ["does it hold with a safety factor of 1.5?", "Yes: it holds at a factor of safety of 1.5"],

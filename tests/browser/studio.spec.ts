@@ -756,6 +756,7 @@ test("every answer read from the result says under it which case was solved, who
     const answer = page.locator(".chat-assistant").last();
     await expect(answer.getByTestId(card)).toBeVisible();
     await expect(answer.getByTestId("chat-solved-for")).toHaveText(solved);
+    await expect(answer.getByTestId("chat-case")).toHaveText(/^In tension at 1 mm, [\d,]+ N\.$/); // its first sentence
     await expect(line).toHaveCount(++said);
     if (text.startsWith("which ply carries")) await expect(answer.getByTestId(card)).toHaveAttribute("data-reader", "model");
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/solved-for-${said}.png` });
@@ -1865,6 +1866,17 @@ test("the guided chat asks one thing at a time, checks the setup itself, reads t
   const changed = (calls.checks[1] as { values: Record<string, unknown> }).values;
   expect([changed.ply_1, changed.ply_2, changed.ply_3, changed.ply_4, changed.ply_5]).toEqual([0, 90, 0, 90, undefined]);
   await expect(page.getByTestId("chat-spec")).toContainText("[0/90/0/90]s, 8 plies");
+
+  // a check asked at another load says it judged nothing there, and is not called ready (ADR-0099 amendment 20)
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("check it at twice the load");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
+  await expect(page.getByTestId("chat-check")).toHaveCount(3);
+  await expect(page.getByTestId("chat-check").last().locator("h4")).toHaveText("The setup is checked as it stands");
+  await expect(page.getByTestId("chat-check-unused")).toContainText("Nothing is judged at 2 × the load");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("check it");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
+  await expect(page.getByTestId("chat-check")).toHaveCount(4);
+  await expect(page.getByTestId("chat-check").last().locator("h4")).toHaveText("Ready to run");
 
   await page.getByTestId("chat-run").click();
   await expect(page.getByTestId("chat-result")).toBeVisible({ timeout: 30_000 }) // the first results render compiles the shaders, slow on CI's software GL, and the missed read adds a poll interval;
@@ -2993,7 +3005,7 @@ test("a question is answered and changes nothing: the units, inches, who it is, 
   await expect(heading()).toHaveText(`Reaction: ${printed(16222.038876522856)} N`);
   await expect(page.getByTestId("chat-summary").last()).toContainText("the top grip, in tension");
   await say("does it fail?");
-  await expect(page.getByTestId("chat-failure-verdict").last()).toHaveText("No, the coupon holds");
+  await expect(page.getByTestId("chat-failure-verdict").last()).toHaveText(/^No, the coupon holds in tension at 1 mm, [\d,. ]+ N$/);
   await say("what is the margin of safety");
   await expect(page.getByTestId("chat-failure-margin").last()).toContainText("No margin of safety is worked out here");
   await say("is ply 2 above 1000 MPa in σ₁ at element 125?");
@@ -3959,7 +3971,7 @@ test("after a result one change to try is offered: R before and after from the p
   const card = page.getByTestId("suggestion-card").first(); // under the result, unasked
   await expect(card.getByTestId("suggestion-title")).toHaveText("Add two 0° plies");
   await expect(card.getByTestId("suggestion-measure")).toHaveText(`R = ${printed(held.lowest.factor)} → ${printed(held.suggestion.after.factor)}`);
-  await expect(card.getByTestId("suggestion-labels")).toHaveText("Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section");
+  await expect(card.getByTestId("suggestion-labels")).toHaveText("Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section · at the applied load, with no factor of safety");
   await expect(card.getByTestId("suggestion-details").locator("li").first()).toBeHidden(); // the reason, the rows and what else was tried are folded
   await card.getByText("Details", { exact: true }).click();
   await expect(card.getByTestId("suggestion-details")).toContainText("Ply 5: blank → 0 · Layup: [45/0/−45/90]s → [45/0/−45/90/0]s");

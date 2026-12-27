@@ -138,9 +138,9 @@ test("a plate's failure card says the plate holds or fails, never the coupon, an
   const clamped = JSON.parse(readFileSync("tests/fixtures/studio-plate-clamped/fields.json", "utf8")) as Fields;
   const governing = failureAnswer(clamped, "which ply fails first")!;
   assert.match(failureLines(governing, print).loading, /\. The plate holds\.$/);
-  assert.equal(failureVerdict("does the plate fail?", governing), "No, the plate holds");
-  assert.equal(failureVerdict("will it hold?", governing), "Yes, the plate holds");
-  assert.equal(failureVerdict("is it safe to fly?", governing), "The plate holds at the applied load");
+  assert.equal(failureVerdict("does the plate fail?", governing), "No, the plate holds at the applied loads");
+  assert.equal(failureVerdict("will it hold?", governing), "Yes, the plate holds at the applied loads");
+  assert.equal(failureVerdict("is it safe to fly?", governing), "The plate holds at the applied loads");
   // the maximum stress criterion does not govern here, but its first failure is beside the same clamped corner: its card says so too
   const other = failureAnswer(clamped, "which ply fails first by max stress")!;
   assert.deepEqual([other.row.criterion, other.row.earliest], ["max_stress", false]);
@@ -165,10 +165,10 @@ test("past the peak beside a hole its mesh is measured for, a coupon that reads 
   // a ply that fails at the applied loading fails all the same, and an ordinary coupon still holds
   const failing = failureAnswer(peaked(true), "which ply fails first?")!;
   assert.equal(failureLines(failing, print).notKnown, null);
-  assert.equal(failureVerdict("does it fail?", failing), "Yes, it fails");
+  assert.equal(failureVerdict("does it fail?", failing), "Yes, it fails in tension at 1 mm, 16,220 N");
   const plain = failureAnswer(fields, "which ply fails first?")!;
   assert.equal(failureLines(plain, print).notKnown, null);
-  assert.equal(failureVerdict("does it fail?", plain), "No, the coupon holds");
+  assert.equal(failureVerdict("does it fail?", plain), "No, the coupon holds in tension at 1 mm, 16,220 N");
 });
 
 test("a criterion named that the result does not hold is said so; Tsai-Wu says it needs f12* and where it is given (ADR-0099 amendment)", () => {
@@ -178,10 +178,12 @@ test("a criterion named that the result does not hold is said so; Tsai-Wu says i
 
 test("a verdict asked at a load, a multiple of it or a safety factor is that level's, and none where the two cannot be compared (ADR-0099 amendment 12)", () => {
   const found = failureAnswer(fields, "does it fail?")!; // holds: 1.032 × the applied 1 mm, 16,220 N
-  for (const [text, said] of [["Will it hold at 50 kN?", "No, it fails at 50 kN"], ["Will it hold at 10 kN?", "Yes, the coupon holds at 10 kN"], ["will it break at 4,000 lbf?", "Yes, it fails at 4,000 lbf"],
-    ["does it hold at 2 mm?", "No, it fails at 2 mm"], ["Does it hold at twice the load?", "No, it fails at 2 × the load"], ["if I double the load, does it fail?", "Yes, it fails at 2 × the load"],
-    ["Does it hold with a safety factor of 1.5?", "No, it fails at a factor of safety of 1.5"], ["will it hold at 1 mm?", "Yes, the coupon holds"],
-    ["is it safe at 20 kN?", "It fails at 20 kN"], ["does it hold at 100 MPa?", "Not compared at 100 MPa"], ["does it fail?", "No, the coupon holds"], ["at what load does it fail?", null]] as const) {
+  for (const [text, said] of [["Will it hold at 50 kN?", "No, it fails in tension at 50 kN"], ["Will it hold at 10 kN?", "Yes, the coupon holds in tension at 10 kN"], ["will it break at 4,000 lbf?", "Yes, it fails in tension at 4,000 lbf"],
+    ["does it hold at 2 mm?", "No, it fails in tension at 2 mm"], ["Does it hold at twice the load?", "No, it fails in tension at 2 × the load"], ["if I double the load, does it fail?", "Yes, it fails in tension at 2 × the load"],
+    ["Does it hold with a safety factor of 1.5?", "No, it fails in tension at a factor of safety of 1.5"], ["will it hold at 1 mm?", "Yes, the coupon holds in tension at 1 mm, 16,220 N"],
+    ["is it safe at 20 kN?", "It fails in tension at 20 kN"], ["does it hold at 100 MPa?", "Not compared at 100 MPa"], ["does it fail?", "No, the coupon holds in tension at 1 mm, 16,220 N"],
+    // another loading, or a level in words the page does not read: the answer still says the case it is of (amendment 20)
+    ["does it hold in compression?", "Yes, the coupon holds in tension at 1 mm, 16,220 N"], ["is it safe if you twist it hard?", "The coupon holds in tension at 1 mm, 16,220 N"], ["at what load does it fail?", null]] as const) {
     assert.equal(failureVerdict(text, found), said, text);
   }
   // the line under it says that its own verdict is at the applied load, only where the heading's is not

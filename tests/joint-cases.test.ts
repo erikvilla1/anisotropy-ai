@@ -15,7 +15,10 @@ const FIXTURE = JSON.parse(readFileSync("tests/fixtures/planner/joint-cases.json
   cases: { plan: { steps: { tool: string; change: unknown }[] }; approved: { joint: JointTable }; found: { found: JointCasesFound }[] };
   steps: { approved: { joint: JointTable; report: JointReport } }; letters: { approved: { report?: unknown } } };
 const ASKS = FIXTURE.cases.plan.steps.filter((s) => s.tool === "cases").map((s) => readCasesAsk(s.change)!);
-const [EACH, RANGE] = FIXTURE.cases.found.map((f, i) => ({ ask: ASKS[i], found: f.found }));
+// Laps that bend (ADR-0184 amendment 47): a joint and one more, worked by the engine (tests/fixtures/joint-side-by-side.json, written by scripts/joint-fixtures.py);
+// and the message's own two with nothing said of the bending, as joints it does not concern have it and an answer kept from before that amendment.
+const BENT = JSON.parse(readFileSync("tests/fixtures/joint-side-by-side.json", "utf8")) as Record<string, Parameters<typeof jointCasesView>[0]>;
+const [EACH, RANGE] = [BENT.kept, BENT["kept-range"]].map(({ found }, i) => ({ ask: ASKS[i], found }));
 const STEPS = FIXTURE.steps.approved.report;
 const changed = (from: JointCasesFound, change: (found: JointCasesFound) => void): JointCasesFound => { const found = structuredClone(from); change(found); return found; };
 const words = (view: ReturnType<typeof jointCasesView>): string => [view.lead, view.second, ...view.rest].join(" ");
@@ -35,7 +38,7 @@ test("two joints are answered with the larger load first, how many times the oth
   const view = jointCasesView(EACH), [p, q] = EACH.found.cases.map((c) => c.adhesives[0]);
   assert.equal(view.rest.filter((line) => line === FACTOR_NOT_COUNTED).length, 1);
   assert.ok(p.elastic_limit_load! > q.elastic_limit_load!);
-  assert.equal(view.lead, `The adhesive yields at ${shown(p.elastic_limit_load!)} N/mm in Joint P, ${shown(EACH.found.beside[0].elastic_limit_load![0]!, 3)} times the ${shown(q.elastic_limit_load!)} N/mm in Joint Q`);
+  assert.equal(view.lead, `The adhesive yields at ${shown(p.elastic_limit_load!)} N/mm in Joint P, ${shown(EACH.found.beside[0].elastic_limit_load![0]!, 3)} times the ${shown(q.elastic_limit_load!)} N/mm in Joint Q, with peel not checked`);
   assert.match(words(view), /Joint P yields first at both ends/);
   assert.deepEqual(view.figures.map((f) => [f.key, f.series.length]), [["shear", 2], ["forces", 2]]);
   assert.equal(view.figures[0].limit!.value, 32);
@@ -52,7 +55,7 @@ test("two joints are answered with the larger load first, how many times the oth
 
 test("joints that come to the same are said to, and one that cannot be worked says why beside the ones that can", () => {
   const same = changed(EACH.found, (found) => { found.cases[1].adhesives = structuredClone(found.cases[0].adhesives); found.beside[0].elastic_limit_load = [1, 1]; });
-  assert.match(jointCasesView({ ask: EACH.ask, found: same }).lead, /^The adhesive yields at 392\.7 N\/mm in both$/);
+  assert.match(jointCasesView({ ask: EACH.ask, found: same }).lead, /^The adhesive yields at 392\.7 N\/mm in both, with peel not checked$/);
   const refused = changed(EACH.found, (found) => { found.cases[1] = { ...found.cases[1], refused: "Step 1 needs a length above zero", joint: null, adhesives: [] }; found.beside[0].elastic_limit_load = [1, null]; });
   const view = jointCasesView({ ask: EACH.ask, found: refused });
   assert.match(words(view), /Step 1 needs a length above zero/);
@@ -61,7 +64,7 @@ test("joints that come to the same are said to, and one that cannot be worked sa
 
 test("over a range the answer says which way each joint goes, from which value to which, with a curve for each", () => {
   const view = jointCasesView(RANGE), rows = RANGE.found.against!.rows, [figure] = view.figures;
-  assert.equal(view.lead, "The elastic limit load rises with the adhesive thickness in both");
+  assert.equal(view.lead, "The elastic limit load rises with the adhesive thickness in both, with peel not checked");
   assert.ok(words(view).includes(`Joint P: from ${shown(rows[0].cases[0]![0].elastic_limit_load!)} N/mm at 0.05 mm to ${shown(rows.at(-1)!.cases[0]![0].elastic_limit_load!)} N/mm at 1 mm.`), words(view));
   assert.deepEqual([figure.series.length, figure.series[0].points.length], [2, rows.length]);
   assert.ok(view.tables[0].rows.length >= 4 && view.tables[0].rows.length < rows.length, "the table keeps the round values, the graph all of them");
@@ -85,7 +88,7 @@ test("asked what each fails at, joints that yield first are drawn at that load, 
   const found = changed(EACH.found, (f) => { for (const c of f.cases) { const a = c.adhesives[0], n = a.curve.length; a.failure_load = 900 - 100 * c.number; a.longest = 950;
     a.at_failure = { load: a.failure_load, curve: a.curve, strain_curve: a.curve.map((_, k) => 0.2 * Math.abs(1 - 2 * k / (n - 1))), yielded: [{ from: 0, to: 6, length: 6 }, { from: 24, to: 30, length: 6 }], elastic_length: 18 }; } f.beside[0].failure_load = [8 / 7, 1]; });
   const view = jointCasesView({ ask: { ...EACH.ask, asks: "failure" }, found });
-  assert.equal(view.lead, "The adhesive fails at 800 N/mm in Joint P, 1.143 times the 700 N/mm in Joint Q");
+  assert.equal(view.lead, "The adhesive fails at 800 N/mm in Joint P, 1.143 times the 700 N/mm in Joint Q, with peel not checked");
   assert.deepEqual(view.figures.map((f) => [f.key, f.note.split(", ").at(-1), f.series.length]), [["shear", "each at the load its adhesive fails at", 2], ["strain", "each at the load its adhesive fails at", 2]]);
   assert.match(words(view), /In Joint Q, the adhesive has then yielded over 6 mm at each end, and 18 mm is still elastic\. However long the overlap, the bond carries 950 N\/mm at most\./);
 });
@@ -95,7 +98,7 @@ test("values asked for along the bond stand as the table, and one joint over a r
   assert.deepEqual([along.tables[0].rows.length, along.folds.map((f) => f.title)], [4, ["The joints side by side"]]);
   const alone = changed(RANGE.found, (f) => { f.cases = f.cases.slice(0, 1); for (const row of f.against!.rows) row.cases = row.cases.slice(0, 1); });
   const view = jointCasesView({ ask: { ...RANGE.ask, cases: [{ name: null, stated: [] }] }, found: alone });
-  assert.equal(view.lead, "The elastic limit load rises with the adhesive thickness");
+  assert.equal(view.lead, "The elastic limit load rises with the adhesive thickness, with peel not checked");
   assert.match(view.second!, /^It goes from 199\.5 N\/mm at 0\.05 mm to 706\.5 N\/mm at 1 mm\.$/);
   assert.deepEqual([view.figures[0].series.length, view.tables[0].head.length], [1, 2]);
 });
@@ -192,4 +195,53 @@ test("the ratio to the answer without the adherends' shear is given with the oth
   const said = (share: number | null) => words(jointCasesView({ ask: { ...RANGE.ask, asks: "transverse" }, found: rated(share) }));
   assert.match(said(0.25), /With a quarter of each thickness instead: [^.]*0\.55/);
   assert.doesNotMatch(said(null), /each thickness instead/);
+});
+
+const bent = (name: string) => jointCasesView(BENT[name]);
+
+test("joints that differ in how far a part runs on alone are told apart by the loads with the bending in them", () => {
+  const view = bent("free");
+  assert.equal(view.lead, "The expected failure load is 211.4 N/mm in the joint as described, 2.065 times the 102.4 N/mm in Joint Q");
+  assert.match(words(view), /In Joint Q, its adhesive peels before either part breaks\./);
+  assert.match(words(view), /With the bond held flat, the load it is expected to fail at would be 600 N\/mm in both\./);
+  assert.match(words(view), /yield first at the start of the bond, where the load comes in, with the bond held flat\./);
+  assert.match(words(view), /The bending of the overlap is in these loads\./);
+  assert.doesNotMatch(words(view), /bending of a lap with one bond|fails at 750/, "neither the line that says it is not checked, nor a load the parts do not reach");
+  assert.ok(view.figures.every((f) => /bond held flat/.test(f.note)) && view.folds.some((f) => /with the bond held flat/.test(f.table.caption)));
+  assert.equal(view.method, "Hand calculation · shear lag with the overlap's bending · each joint worked on its own");
+  assert.match(bent("limit").lead, /^The adhesive yields at 133\.8 N\/mm in the joint as described/);
+  assert.equal(bent("two").rest.some((line) => line === "Paste B: The expected failure load is 141 N/mm in the joint as described, 2.443 times the 57.74 N/mm in Joint Q."), true);
+});
+
+test("asked what joints fail at, the load the first thing fails at leads, not the adhesive's own that a part or the peel does not let it reach", () => {
+  assert.match(bent("thick").lead, /^The expected failure load is 221\.9 N\/mm in the joint as described, with peel not checked$/);
+  assert.match(bent("thick").second!, /^No load is given for Joint Q\. .*one part is much stiffer than the other/);
+  assert.match(bent("soft").second!, /^The load Joint Q would fail at is not given: the adhesive is too soft there/);
+  assert.match(words(bent("past")), /Joint Q fails below the load stated\./);
+  assert.doesNotMatch(words(bent("past")), /stays? elastic/);
+});
+
+test("where only some joints bend, all are held flat, the first line says so and the loads with the bending in them stand under it", () => {
+  const view = bent("step");
+  assert.equal(view.lead, "The expected failure load is 600 N/mm in both, with the bond held flat and peel not checked");
+  assert.equal(view.second, "With the bending of the overlap: it fails at 221.9 N/mm in the joint as described.");
+  assert.match(view.tables[0].caption, /^The joints side by side, with the bond held flat\./);
+  assert.ok(view.tables[0].rows.some((row) => row[0] === "Fails at as the overlap bends, N/mm" && row[1] === "221.9" && row[2] === "–"));
+  assert.match(words(view), /A lap with one bond bends as it is pulled and fails at less\./);
+});
+
+test("over a range the loads have the bending in them, at the values the table shows", () => {
+  const view = bent("range");
+  assert.equal(view.lead, "The load it is expected to fail at rises with the overlap in both, with peel not checked");
+  assert.match(view.second!, /^As described: from 205\.8 N\/mm at 20 mm to 263\.6 N\/mm at 40 mm\.$/);
+  assert.equal(view.figures[0].series[0].points.length, view.tables[0].rows.length);
+  const flat = changed(BENT.range.found, (found) => { found.against!.bending = { loads: "flat", why: ["temperature"], peel: null, free_length: null }; });
+  assert.match(jointCasesView({ ask: BENT.range.ask, found: flat }).lead, /, with the bond held flat and peel not checked$/);
+});
+
+test("over a range led by the largest shear stress, the loads the joint fails at are still in the load's unit", () => {
+  const said = words(jointCasesView({ ...BENT.range, ask: { ...BENT.range.ask, asks: "peak" } }));
+  const line = said.match(/[^.]*is expected to fail from[^.]*\.\d[^.]*\.\d[^.]*\./)?.[0] ?? "";
+  assert.match(line, /from [\d.,]+ N\/mm at .* to [\d.,]+ N\/mm at /, said);
+  assert.doesNotMatch(line, /MPa/);
 });

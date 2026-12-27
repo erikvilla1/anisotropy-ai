@@ -32,6 +32,7 @@ export function AnswerCard({ answers, method, solvedFor, figures, folds, old, ac
         <div key={k} className={k ? "ac-more" : "ac-first"} data-testid={`${testId}-answer`}>
           <h3 data-testid={`${testId}-lead`}><Figured heading={a.lead} large={!k} /></h3>
           {a.second ? <p className="ac-second">{keepUnits(a.second)}</p> : null}
+          {!k && used?.solved ? <p className="ac-rest" data-testid={`${testId}-solved`}>{keepUnits(used.solved)}</p> : null}
           {!k && used?.taken ? <p className="ac-rest" data-testid={`${testId}-taken`}>{keepUnits(used.taken)}</p> : null}
           {a.rest.length > 4 ? <ul>{a.rest.map((line, n) => <li key={n}>{keepUnits(line)}</li>)}</ul> : a.rest.map((line, n) => <p key={n} className="ac-rest">{keepUnits(line)}</p>)}
         </div>

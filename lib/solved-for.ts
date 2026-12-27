@@ -3,6 +3,8 @@
  * number of a result can stand for another case unsaid. A page gives the parts it knows; `solvedForFields` gives those of a coupon, a plate
  * or an imported model. */
 import { formatNumber } from "./number-format";
+import { appliedLoading, loadingOf, loadWords } from "./result-failure";
+import { answerOf } from "./studio-answer";
 import type { Fields } from "./studio-api";
 
 /** The line of the parts known, in the order given; null where nothing is. */
@@ -30,4 +32,18 @@ export function solvedForFields(fields: Fields): string | null {
     thick ? `${said(thick)} ${length} thick` : null,
     load ? `${said(Math.abs(load.value))} ${load.unit} applied` : null,
   ]);
+}
+
+/** A heading that says itself what was judged and at what load, as `failureVerdict` words it. */
+const JUDGES = /^(?:(?:Yes|No), )?(?:it|the \w+) (?:fails|holds)\b.* at /i;
+
+/** The first sentence of every answer read from a result: the loading and the load of the result itself, whatever the question named and
+ * however it was said, so no value stands for another case (ADR-0099 amendment 20): "In tension at 1 mm, 16,220 N." Null under a heading
+ * that says it already, and for a result that holds no load. */
+export function caseSentence(fields: Fields, print: (value: number) => string = said, heading: string | null = null): string | null {
+  if (heading && JUDGES.test(heading)) return null;
+  const answer = answerOf(fields), { applied } = fields.summary, loading = loadingOf(fields);
+  const several = /, (?:[2-9]|\d\d+) loads$/.test(fields.coupon?.title ?? "");
+  const load = answer ? appliedLoading(answer, print) ?? loadWords(answer) : several ? "the applied loads" : applied ? `${print(Math.abs(applied.value))} ${applied.unit}` : null;
+  return load && `${loading ? `In ${loading} at` : "At"} ${load}.`;
 }

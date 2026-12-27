@@ -9,11 +9,11 @@
  */
 import { asksWhatItShouldBe } from "./compare-view";
 import {
-  ADHESIVE_FIELDS, answerWords, bondWords, elasticLimit, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, middleBreakWords,
+  ADHESIVE_FIELDS, answerWords, BENDING, bondWords, elasticLimit, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, carriedData, givesOf, givesOtherwise, LET_GO_IS_NOT_THE_STRENGTH, middleBreakWords,
   NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
-import { askedLevel } from "./asked-level";
+import { askedLevel, askForNumber } from "./asked-level";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
@@ -78,7 +78,7 @@ type RepairRead =
    * the load the repair carries asks what had failed by then, and `crack` that it asks, yes or no, whether fibres break or the matrix
    * cracks. `times` is the multiple of the load a question names, `past` a question whether the adhesive is past its limit. */
   | { route: "repair-result"; topic: RepairTopic; field?: RepairField; panel?: string; load?: { value: number; unit?: string }; onset?: boolean; plies?: "yes-no" | "which";
-      failed?: boolean; crack?: "fibre" | "matrix"; times?: number; past?: true;
+      failed?: boolean; crack?: "fibre" | "matrix"; times?: number; past?: true; /** What to ask where the multiple named is not read as one number. */ unread?: string;
       /** A question of the load the bond or the repair carries that asks it under a push: only a pull is followed (ADR-0141 amendment 11). */
       pushed?: true;
       /** The stress of the plies a question names, the part whose plies they are, and the step a shear is asked in (amendment 7). */
@@ -551,7 +551,7 @@ function readOf(message: string, kind: RepairKind = "flush", before?: RepairAsk)
   const named = loadNamed ? { value: loadNamed.value, unit: loadNamed.unit.replace("lbf/in", "lb/in") }
     : level.words !== null ? undefined : written(text).find((v) => v.kind === "load" || (v.kind === null && /\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at))));
   const load = named ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};
-  const times = level.times !== 1 ? { times: level.times } : {};
+  const times = level.unread !== null ? { unread: askForNumber(level)! } : level.times !== 1 ? { times: level.times } : {};
   if (topic === "elastic") return { route: "repair-result", topic, ...load, ...times, ...(PAST.test(text) ? { past: true } : {}) };
   if ((topic === "bond" || topic === "carries") && PUSHED_ASKED.test(text)) return { route: "repair-result", topic, pushed: true };
   if (topic === "bond") {
@@ -756,14 +756,19 @@ const CARRY_FIRST = "Carry the repair until it cannot hold the load to get it: a
  * has begun to fail, the counts being the lines under it. A question of yes or no (`crack`: do fibres break, does the matrix crack)
  * opens with the yes or the no and its count. */
 function failedHeading(plies: PliesReport, crack?: "fibre" | "matrix"): string {
-  const at = plies.at_held, at_load = `at ${shown(plies.load.held)} ${unitText(plies.units.force)}`;
+  // the counts are the stated run's at the load it held, so a repair with a low and a high says which run that is (ADR-0141 amendment 14)
+  const at = plies.at_held, at_load = `at ${shown(plies.load.held)} ${unitText(plies.units.force)}${plies.range ? ", with its values as stated," : ""}`;
+  const begun = at.plies.filter((row) => !BENDING.includes(row.crack)), split = (at.delamination?.parted ?? 0) > 0; // a ply that yields in shear has not failed
   if (crack) {
-    const count = at.plies.filter((row) => (row.crack === "matrix") === (crack === "matrix")).reduce((sum, row) => sum + row.elements, 0);
+    const count = begun.filter((row) => (row.crack === "matrix" || row.crack === "shear") === (crack === "matrix")).reduce((sum, row) => sum + row.elements, 0);
     const what = crack === "matrix" ? "the matrix is cracked" : "fibres are broken";
     return count ? `Yes: ${what} in ${count.toLocaleString("en-US")} ${count === 1 ? "element" : "elements"} ${at_load}` : `No: ${crack === "matrix" ? "no matrix is cracked" : "no fibres are broken"} ${at_load}`;
   }
   const parted = Math.abs(at.bond.parted) > 1e-9 * at.bond.length, softening = Math.abs(at.bond.softening) > 1e-9 * at.bond.length;
-  if (at.plies.length) return parted ? `${capital(at_load)} the bond and the plies have begun to fail` : `${capital(at_load)} plies have cracked and no bond has parted`;
+  if (begun.length || split) {
+    if (parted) return `${capital(at_load)} the bond and the plies have begun to fail`;
+    return `${capital(at_load)} ${split ? "the patch's plies have parted" : "plies have cracked"} and ${givesOf(plies) === "unsettled" ? "the bond is softening" : "no bond has parted"}`;
+  }
   if (parted) return `${capital(at_load)} bond has parted and no ply has failed`;
   return softening ? `${capital(at_load)} the bond is softening and nothing has parted` : `Nothing had failed ${at_load}, the largest load held`;
 }
@@ -789,22 +794,24 @@ function carriesAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held
     return said("none", heading, [held.pliesStale ? "It was carried as it was: carry it again for the repair as it stands." : CARRY_FIRST], {}, "repair-solve", "plies");
   }
   const words = pliesWords(plies, held.pliesFiner ?? null, held.pliesSettle ?? null);
-  const data = { held: plies.load.held, not_held: plies.load.not_held, onset: plies.onset.known === false ? null : plies.onset.load };
-  if (ask.failed) return said("result", failedHeading(plies, ask.crack), [...words.failed, ...(words.gives ? [words.gives] : []), `${words.headline}.${middleBreakWords(plies).replace(/^(?=.)/, " ")} ${CARRIES_IS_NOT_THE_STRENGTH}`], data, "repair-solve");
-  return said("result", words.headline, [words.bracket, words.softens, ...(words.gives ? [words.gives] : []), ...(held.pliesFiner ? [words.mesh] : []), ...(words.unsettled ? [words.unsettled] : []), CARRIES_IS_NOT_THE_STRENGTH],
+  const data = carriedData(plies);
+  if (ask.failed) return said("result", failedHeading(plies, ask.crack), [...words.failed, ...(words.gives ? [words.gives] : []), `${words.headline}.${words.warned} ${words.range ? `${words.range} ` : ""}${CARRIES_IS_NOT_THE_STRENGTH}`], data, "repair-solve");
+  return said("result", words.headline, [...(words.range ? [words.range] : []), words.bracket, words.softens, ...(words.gives ? [words.gives] : []), ...(held.pliesFiner ? [words.mesh] : []), ...(words.unsettled ? [words.unsettled] : []), CARRIES_IS_NOT_THE_STRENGTH],
     data, "repair-solve");
 }
 
 /** "Does the bond fail before the plies?" where the repair was carried with its plies damaging: what had failed at the largest load
  * held says which gives. Null when neither had begun to fail there, and the elastic runs answer as before. */
 function carriedBondOrPlies(asked: "yes-no" | "which", plies: PliesReport, finer: PliesReport | null): RepairSaid | null {
-  const words = pliesWords(plies, finer), at = plies.at_held, yes = asked === "yes-no";
-  const parted = Math.abs(at.bond.parted) > 1e-9 * at.bond.length;
-  if (!at.plies.length && !parted) return null;
-  const heading = at.plies.length && !parted ? `${yes ? "No: the" : "The"} plies give first in this model; no bond has parted`
-    : !at.plies.length ? `${yes ? "Yes: the" : "The"} bond gives first in this model; no ply has failed` : "The bond and the plies have both begun to fail";
-  return said("result", heading, [`${words.headline}. ${words.bracket}`, words.softens, ...words.failed, ...(words.unsettled ? [words.unsettled] : []), CARRIES_IS_NOT_THE_STRENGTH],
-    { held: plies.load.held, not_held: plies.load.not_held, onset: plies.onset.known === false ? null : plies.onset.load }, "repair-solve");
+  const words = pliesWords(plies, finer), gives = givesOf(plies), yes = asked === "yes-no";
+  if (gives === null) return null;
+  const heading = gives === "plies" ? `${yes ? "No: the" : "The"} plies give first in this model; no bond has parted`
+    : gives === "bond" ? `${yes ? "Yes: the" : "The"} bond gives first in this model; no ply has failed`
+    : gives === "unsettled" ? "This run does not settle which gives first"
+    : gives === "panel" ? `${yes ? "Neither: the" : "The"} whole panel gives first, across its width` : "The bond and the plies have both begun to fail";
+  const otherwise = givesOtherwise(plies); // the bond gives in one run and the plies in another: which comes first rests on the values
+  return said("result", otherwise && gives !== "unsettled" ? "Which gives first rests on values not measured" : heading, [...(otherwise || gives === "unsettled" ? [words.gives] : []), `${words.headline}. ${words.bracket}`, ...(words.range ? [words.range] : []), words.softens, ...words.failed, ...(words.unsettled ? [words.unsettled] : []), CARRIES_IS_NOT_THE_STRENGTH],
+    carriedData(plies), "repair-solve");
 }
 
 /** "Does the bond fail before the plies?": the load at which the followed bond lets go beside the load at which the solved slice's
@@ -917,6 +924,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       if (ask.load?.unit && ask.load.unit !== u.force) {
         return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [`Give the load in ${force} to compare it: the page converts no number.`, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       }
+      if (ask.unread) return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [ask.unread, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       const at = (ask.load?.value ?? lap.load ?? 0) * (ask.times ?? 1), elastic = Math.abs(at) <= limit; // a push is below zero, a limit a size
       return said("result", `${elastic === !ask.past ? "Yes" : "No"}, by hand: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
         reaches,
@@ -975,7 +983,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
         ? "It gives the adhesive's largest shear stress and the load at its elastic limit, once a load is stated."
         : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limitLoad)} ${force}. State a load for the stress it makes.`], { elastic_limit_load: limitLoad }, "repair-loads");
       const limit = answer.elastic_limit_load;
-      const lines: string[] = [];
+      const lines: string[] = ask.unread ? [ask.unread] : [];
       if (limit === undefined) lines.push(`By hand, the largest bondline shear is ${shown(Math.abs(answer.peak_shear.value))} ${stress} under ${shown(lap.load)} ${force}. The adhesive states no shear strength, so no elastic limit load is given.`);
       else {
         const sameUnit = (ask.load || ask.times) && (!ask.load?.unit || ask.load.unit === u.force);
@@ -992,7 +1000,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
         lines.push("None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
       } else if (fell) lines.push("None of these is the repair's strength: the plies are not checked for damage, and what the analysis leaves out is listed under the results.");
       else lines.push("Neither is a failure load: the adhesive yields before it fails, and what the analysis leaves out is listed under the results.");
-      return said("verdict", "This page gives no strength or verdict", lines, { elastic_limit_load: limit ?? null, let_go: fell?.load ?? null, carries: carried?.load.held ?? null }, "repair-solve",
+      return said("verdict", "This page gives no strength or verdict", lines, { elastic_limit_load: limit ?? null, let_go: fell?.load ?? null, carries: carried ? carriedData(carried).held : null }, "repair-solve",
         slice || held.needs.length ? undefined : "solve");
     }
   }
@@ -1010,7 +1018,7 @@ function analysisAnswer(held: RepairHeld, report: RepairReport): RepairSaid {
     return alone === null ? said("none", "No load stated yet", ["State a load per unit width, under Panel and load, to work the bondline."], {}, "repair-loads")
       : said("analysis", `Adhesive limit ${shown(alone)} ${unitText(report.units.force)} by hand; no load stated`, ["The load at which the adhesive reaches its elastic limit in shear.", NOT_THE_STRENGTH], { source: "hand" }, "repair-loads");
   }
-  const v = repairVerdict(report, { slice, bond, plies });
+  const v = repairVerdict(report, { slice, bond, plies, repair: held.repair ?? null });
   // the card's verdict, short enough for a heading (criterion 8): the load stated and the first limit's load; the card's own sentence
   // follows, unless the slice's limit line below says the same (the adhesive first, on the slice alone)
   const load = `${shown(report.lap.load)} ${unitText(report.units.force)}`, whole = !!(plies || bond || slice?.first);
@@ -1142,23 +1150,25 @@ function carriedFirst(plies: PliesReport, slice: SliceReport | null): RepairSaid
   const force = unitText(plies.units.force), length = unitText(plies.units.length);
   const o = plies.onset;
   const cracked = o.crack && o.crack !== "bond" && o.crack !== "delamination" ? o.place ?? null : null;
-  const heading = cracked ? `${capital(inSentence(plyName(cracked)))} ${FIRST_GIVES[o.crack as keyof typeof FIRST_GIVES]} first, at ${shown(o.load)} ${force}`
-    : o.crack === "delamination" ? `The patch plies first part from each other, at ${shown(o.load)} ${force}`
-    : `The bond softens first, at ${shown(o.load)} ${force}`;
+  const own = plies.range ? " with its values as stated" : "", early = carriedData(plies).onset; // the ply that starts is the stated run's
+  const heading = cracked ? `${capital(inSentence(plyName(cracked)))} ${FIRST_GIVES[o.crack as keyof typeof FIRST_GIVES]} first${own}, at ${shown(o.load)} ${force}`
+    : o.crack === "delamination" ? `The patch plies first part from each other${own}, at ${shown(o.load)} ${force}`
+    : `The bond softens first${own}, at ${shown(o.load)} ${force}`;
   const k = plies.levels.findIndex((l) => l.matrix_cracked > 0 || l.fibre_broken > 0);
   const worst = plies.at_held.plies;
   const lines = [
     "As the load grows, in the run carried until the slice cannot hold it.",
+    ...(plies.range && early !== null && early < o.load ? [`Over the low and the high stated, the earliest it starts to soften is at ${shown(early)} ${force}.`] : []),
     ...(cracked ? [] : k < 0 ? ["No ply cracks before the largest load held."]
       : [`The plies first crack ${k === 0 ? `by ${shown(plies.levels[0].load)}` : `between ${shown(plies.levels[k - 1].load)} and ${shown(plies.levels[k].load)}`} ${force}; the run does not keep which ply cracks first.`]),
-    ...(worst.length ? [`At the most it carries, ${shown(plies.load.held)} ${force}, ${worst.map((row) => `the worst ${DAMAGE_NOUN[row.crack]} is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle`).join("; ")}.${middleBreakWords(plies).replace(/^(?=.)/, " ")}`] : []),
+    ...(worst.length ? [`At the most it carries${own}, ${shown(plies.load.held)} ${force}, ${worst.map((row) => `the worst ${DAMAGE_NOUN[row.crack]} is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle`).join("; ")}.${middleBreakWords(plies).replace(/^(?=.)/, " ")}`] : []),
     ...(slice?.first_ply ? [`The elastic slice, which follows no damage, has ${inSentence(slice.first_ply.name)} reach a strength first, at ${shown(slice.first_ply.load)} ${force}.`] : []),
     CARRIES_IS_NOT_THE_STRENGTH,
   ];
   const most = worst.reduce<(typeof worst)[number] | null>((a, b) => (!a || b.elements > a.elements ? b : a), null);
   const place = cracked ?? most?.worst ?? null;
   const mark = place ? plyMark(place, cracked ? `First crack: ${plyName(place)}, ${shown(o.load)} ${force}` : `Worst crack at ${shown(plies.load.held)} ${force}: ${plyName(place)}`) : null;
-  const answer = said("result", heading, lines, { topic: "ply", onset: o.load, held: plies.load.held }, "repair-solve");
+  const answer = said("result", heading, lines, { topic: "ply", onset: o.load, held: carriedData(plies).held }, "repair-solve");
   return mark ? { ...answer, mark } : answer;
 }
 

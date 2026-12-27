@@ -61,6 +61,9 @@ type Entry =
 /** Whether an entry comes back as it was: a message, or a plan or a request still waiting. */
 const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "plan" && planWaits(e.flow)) || (e.role === "request" && requestWaits(e.request, e.flows));
 
+/** What the engineer said before, oldest first: a factor of safety named there is told from the one the wing was judged at. */
+const saidBefore = (entries: readonly Entry[]): string[] => entries.flatMap((e) => (e.role === "user" ? [e.text] : []));
+
 /** The answer to words that only asked for a wing: the page they opened is it. */
 const OPENED: WingSaid = { kind: "opened", heading: "Wing analysis", lines: ["Say what to change in the wing shown here, or ask about it."], data: {} };
 
@@ -169,7 +172,7 @@ export function WingChat() {
     next.current += 2;
     const id = next.current;
     setEntries((list) => [...list, { id: id - 1, role: "user", text: `Tell me about the ${asked.subject.title.charAt(0).toLowerCase()}${asked.subject.title.slice(1)}` },
-      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject) }]);
+      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject, wing, saidBefore(live.current.entries)) }]);
   }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
 
   function send(typed?: string) {
@@ -182,7 +185,7 @@ export function WingChat() {
     if (subject && !stress && !wingElsewhere({ ...read, text: message }, wing) && (pointsAtPick(message) || read.route === "wing-unread")) { // "its margin", "tell me more": the part picked
       next.current += 2;
       const id = next.current;
-      const said = subjectAnswer(subject);
+      const said = subjectAnswer(subject, wing, saidBefore(live.current.entries));
       setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said }]);
       if (said.mark) marks.show(said.mark);
       return;
@@ -203,7 +206,7 @@ export function WingChat() {
     if (!elsewhere && ask.route === "wing-suggest") { suggestFor(message, wing, true); return; } // one change to try (ADR-0165), worked by the engine
     // "show me the working" after an answer that has one is that answer's working (ADR-0160)
     const last = [...live.current.entries].reverse().find((e): e is Extract<Entry, { role: "assistant" }> => e.role === "assistant" && !!e.said.working);
-    const said = elsewhere ?? workingAgain(ask, last?.said ?? null) ?? withCheck(wingAnswer(ask, answer?.report ?? null, wing), ask,
+    const said = elsewhere ?? workingAgain(ask, last?.said ?? null, saidBefore(live.current.entries)) ?? withCheck(wingAnswer(ask, answer?.report ?? null, wing, saidBefore(live.current.entries)), ask,
       feCheck?.state === "done" && !feCheckStale ? feCheck.report : null, wing); // a check of this wing that finds it short leads
     if (said.mark) marks.show(said.mark); // the part it names, picked on the model with its numbers
     next.current += 2;
@@ -523,7 +526,7 @@ function Answer({ entry, stale, onApply, onDismiss, onPick, onShow, onSuggest }:
       <AnswerSteps steps={said.steps} />
       <h4 data-testid="wing-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
-      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{keepUnits(line)}</p>)}
+      {(said.kind === "working" ? said.lines.filter((line) => line !== said.working?.where && !said.working?.words.includes(line)) : said.lines).map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{keepUnits(line)}</p>)}
       <AnswerWorking working={said.working} open={said.kind === "working"} />
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask about a design rule, a test method or an allowable, for example “what ply drop ratio should I use?”.</p> : null}
       {first ? (

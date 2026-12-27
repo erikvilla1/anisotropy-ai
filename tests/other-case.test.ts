@@ -4,9 +4,11 @@ import { readFileSync } from "node:fs";
 import { modelAsksResults, routeMessage, type ChatState } from "../lib/chat-route";
 import { otherCase, otherCaseLines, solvedCase, type SolvedCase } from "../lib/other-case";
 import { applyMessage } from "../lib/studio-chat";
+import { failureAnswer, failureLevel, failureVerdict } from "../lib/result-failure";
 import type { Fields } from "../lib/studio-api";
 import { exampleForm } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
+import { talk, type Question } from "./assistant-questions/harness";
 
 // A question asked beside a result of another size, load, layup or material than the one solved (register VR-139, VR-140; ADR-0099
 // amendment 18). The coupon: IM7/8552 [45/0/-45/90]s, 25 mm wide, pulled 1 mm, 16,220 N.
@@ -434,4 +436,109 @@ test("a past run or an imported model is compared with its own width, length, ta
     for (const words of same) assert.equal(otherCase(`largest stress with ${words}`, elsewhere, held), null, `${name}: ${words}`);
     for (const words of other) assert.notEqual(otherCase(`largest stress with ${words}`, elsewhere, held), null, `${name}: ${words}`);
   }
+});
+
+test("a level in words is guarded as the same level in figures (ADR-0099 amendments 20 and 21)", () => {
+  const read = (text: string) => otherCase(text, form, solved)?.named ?? null;
+  for (const [words, figures] of [["does it hold with a factor of safety of two and a half?", "does it hold with a factor of safety of 2.5?"], ["does it hold if the load goes up by half?", "does it hold if the load goes up by 50%?"],
+    ["does it hold at five and a half times the tension?", "does it hold at 5.5 times the tension?"], ["does it hold at three quarters of the load?", "does it hold at 75% of the load?"],
+    ["does it hold at eleven times the load?", "does it hold at 11 times the load?"]]) { assert.equal(read(words), null, words); assert.equal(read(figures), null, figures); }
+  for (const [words, figures] of [["what is the largest stress at two and a half times the load?", "what is the largest stress at 2.5 times the load?"], ["what is the largest stress at three quarters of the load?", "what is the largest stress at 75% of the load?"],
+    ["does it hold with a width of two and a half inches?", "does it hold with a width of 2.5 inches?"]]) { assert.ok(read(words), words); assert.deepEqual(read(words), read(figures)); }
+  // a multiple that is not read as one number is never answered from the load solved
+  for (const text of ["what is the largest stress at a couple and a half times the load?", "what is the largest stress at 1.5 load?", "what is the largest stress if the width is cut in half?"]) assert.ok(read(text), text);
+});
+
+// Another kind of loading than the result's own, and a level said in more ways (ADR-0099 amendment 20). Written by the rule's author
+const OTHER_LOADINGS: Record<string, string[]> = {
+  tension: ["Does it hold in compression?", "Would it survive in bending?", "Is it safe in shear?", "Does it hold under torsion?", "Will it hold when twisted?", "Does it survive an impact?", "Will it survive a cyclic load?",
+    "Does it buckle?", "Is it ok under pressure?", "Does it hold sideways?", "Does it hold if pulled across its width?", "What about compression, does it hold?", "Can it take the same load in compression?", "Does it fail at 16 kN in compression?",
+    "Which ply fails first in bending?", "Which ply fails first under compression?", "Does it hold if I push it?", "What is the safety factor in compression?", "How strong is it in compression?", "Does it fail when bent?"],
+  compression: ["Does it hold when pulled?", "Is it safe under tension?", "What load does it take in tension?", "Does it hold in bending?", "Does it buckle?"],
+  bending: ["Does it hold in tension?", "What force does it carry if pulled?", "Is it safe in shear?"],
+  shear: ["Does it hold in tension?", "Does it hold in compression?"],
+};
+const OWN_LOADINGS: Record<string, string[]> = {
+  tension: ["Does it hold in tension?", "Is it strong enough in tension?", "Does it hold if I pull it?", "Does it fail in shear?", "Does the matrix fail in compression?", "Does ply 3 fail in shear?", "What is the largest stress in compression?", "What is the largest shear stress?",
+    "Which plies are in compression?", "Is ply 3 in compression?", "What is the shear modulus?", "Does it hold if I push the load to 30 kN?"],
+  compression: ["Does it hold in compression?", "Is it ok when compressed?", "Does it hold if I push it 2 mm?", "Which plies are in tension?"],
+  bending: ["Does it hold in bending?", "Is it safe in three-point bending?", "Does the compression side fail first?", "Does it hold if the nose is pushed 2 mm?"],
+  shear: ["Does it hold in shear?", "Does it hold if I pull it 2 mm?"],
+};
+for (const [loading, asked] of Object.entries(OTHER_LOADINGS)) for (const text of asked) test(`beside a result in ${loading}, another loading: ${text}`, () => {
+  const routed = routeMessage(text, state({ solved: { ...solved, loading } }));
+  assert.equal(routed.route, "other-case");
+  assert.deepEqual(routed.route === "other-case" && routed.other.held, [loading]);
+});
+for (const [loading, asked] of Object.entries(OWN_LOADINGS)) for (const text of asked) test(`beside a result in ${loading}, its own: ${text}`, () => assert.equal(otherCase(text, form, { ...solved, loading }), null));
+test("the loading compared is the result's own, not the setup's, and one no run is of is said to have none", () => {
+  const now = { ...form, test: "unnotched compression" };
+  assert.equal(otherCase("Does it hold in compression?", now, { ...solved, loading: "tension" })?.named[0], "compression");
+  assert.equal(otherCase("Does it hold in tension?", now, { ...solved, loading: "tension" }), null);
+  assert.equal(solvedCase(stored("studio-bending"), {})?.loading, "bending");
+  assert.match(otherCaseLines(otherCase("Does it hold under torsion?", form, solved)!, false).lines[1], /no run for torsion/);
+  assert.match(otherCaseLines(otherCase("Does it hold in bending?", form, solved)!, false).lines[1], /change the setup and run it/);
+});
+const LEVELS_READ: [string, number][] = [["Does it hold at 2 tonnes?", 1.209], ["Can it carry 2000 kg?", 1.209], ["Does it hold at 2000 daN?", 1.233], ["Would it hold with a third more load?", 4 / 3], ["Does it hold with 10% overload?", 1.1], ["Does it hold with an overload of 10%?", 1.1],
+  ["Does it hold with a 20% increase in load?", 1.2], ["Does it fail if I pull 20% harder?", 1.2], ["Assume twice the force. Is it strong enough?", 2], ["Does it hold if I pull it 2 mm?", 2], ["Will it fail when the end moves 2 mm?", 2],
+  ["What is the margin of safety with a factor of 1.5?", 1.5], ["Will it make it at 115 % load?", 1.15], ["How much more load can it take?", 1]];
+for (const [text, times] of LEVELS_READ) test(`judged at its level: ${text}`, () => {
+  assert.notEqual(routeMessage(text, state()).route, "other-case");
+  const read = failureLevel(text, failureAnswer(stored("studio"), text)!.answer).times;
+  assert.ok(read !== null && Math.abs(read - times) < 2e-3, `${read}`);
+});
+for (const text of ["Does it hold with 10% overload and 4 plies?", "Does it hold at twice the load and half the thickness?", "Does it hold if I pull it 2 mm at 15 mm wide?", "Does it hold if the thickness is doubled?", "Does it hold at 2 tonnes with a 6 mm hole?", "Assume twice the force on a wider strip. Does it hold?"])
+  test(`a level beside another case is still another case: ${text}`, () => assert.notEqual(otherCase(text, form, solved), null));
+
+// Register VR-428 to VR-433: a load per width was dropped, and the question answered at the load solved
+const PER_WIDTH: [string, number, string][] = [["Does it fail at 50 kN/cm?", 125000, "Yes, it fails in tension at 50 kN/cm (125 kN over the 25 mm width)"], ["Does it hold at 1 kN/cm?", 2500, "Yes, the coupon holds in tension at 1 kN/cm (2.5 kN over the 25 mm width)"],
+  ["Does it hold at 1 kN per cm of width?", 2500, "Yes, the coupon holds"], ["Does it hold at 1000 N/mm?", 25000, "No, it fails in tension at 1000 N/mm (25 kN over the 25 mm width)"], ["Does it hold at 1000 newtons per millimetre?", 25000, "No, it fails"], ["Does it hold at 5000 lbf/in?", 5000 * 4.4482216 / 25.4 * 25, "No, it fails"]];
+for (const [text, newtons, verdict] of PER_WIDTH) test(`a load per width is judged over the coupon's width: ${text}`, () => {
+  assert.equal(routeMessage(text, state()).route, "failure");
+  const found = failureAnswer(stored("studio"), text)!, times = failureLevel(text, found.answer).times!;
+  assert.ok(Math.abs(times * 16222.04 / newtons - 1) < 1e-3, `${times}`);
+  assert.ok(failureVerdict(text, found)!.startsWith(verdict), failureVerdict(text, found)!);
+});
+for (const text of ["Max stress at 5 kN/cm?", "What is the largest stress at 700 N/mm?", "Largest stress at 5 kN per cm?", "Does it hold at 2 kN per ply?", "Does it hold at 30 kN/foot?"])
+  test(`a load per width or per anything is never dropped: ${text}`, () => assert.equal(routeMessage(text, state()).route, "other-case"));
+test("a load per area, or per width where there is no one width, is not compared", () => {
+  for (const [name, text] of [["studio", "Does it hold at 200 N per square mm?"], ["studio", "Does it hold at 5 kN/cm2?"], ["studio-plate-clamped", "Does it hold at 1 kN/cm?"]]) {
+    const found = failureAnswer(stored(name), text)!;
+    assert.match(failureVerdict(text, found)!, /^Not compared at /, text);
+  }
+});
+
+// A level named beside a check, a run, a why or a question of trust (ADR-0099 amendment 20; register VR-475 to VR-477)
+const said = (ask: string, page = "results") => { const { route, said: answer } = talk({ page, ask, kind: "yes-no", style: "plain", route: "plan" } as Question, true); return { route, heading: answer.heading, lines: answer.lines ?? [] }; };
+const AT_A_LEVEL: [string, string, RegExp][] = [
+  ["results", "Check it at 3/4 of the load.", /^The coupon holds in tension at 0\.75 × the load$/], ["results", "Can you check it at 20 kN?", /^The coupon fails in tension at 20 kN$/],
+  ["results", "Is it ok at twice the load?", /^No, it fails in tension at 2 × the load$/], ["results", "Is it ok at half a millimetre?", /^Yes, the coupon holds in tension at 0\.5 mm$/],
+  ["plate-results", "Check it at half the load.", /^The plate holds at 0\.5 × the load$/], ["results", "Does it hold at half the pressure?", /^Yes, the coupon holds in tension at 0\.5 × the load$/],
+  ["results", "Will it hold if I use a safety factor of 2 on the load?", /^No, it fails in tension at a factor of safety of 2$/], ["results", "Is it ok with a factor of 2?", /^No, it fails in tension at a factor of safety of 2$/],
+  ["results", "Does it hold at a safety factor of 2 in tension?", /^No, it fails in tension at a factor of safety of 2$/]];
+for (const [page, ask, heading] of AT_A_LEVEL) test(`${page}: the answer names the level asked: ${ask}`, () => { const answer = said(ask, page); assert.equal(answer.route, "failure"); assert.match(answer.heading!, heading); });
+for (const ask of ["Run it at twice the load", "How far can I trust the result at half the load?", "Does it hold at nine tenths of what it carries now?", "What is the largest stress at nine tenths of what it carries now?"])
+  test(`a level nothing is solved at is said so: ${ask}`, () => assert.equal(said(ask).route, "other-case"));
+test("a check of the setup says the level or the number it judges nothing at, with no Yes and no word that it is ready", () => {
+  for (const [page, ask, line] of [["results", "Is the setup ok at twice the load?", /^Nothing is judged at 2 × the load: /], ["ready", "Is it ready at twice the load?", /^Nothing is judged at 2 × the load: /],
+    ["ready", "Check it at 3/4 of the load.", /^Nothing is judged at 0\.75 × the load: /], ["ready", "Is the setup ok at 0.75P?", /^Not used: the number in “Is the setup ok at 0\.75P”/]] as const) {
+    const answer = said(ask, page);
+    assert.equal(answer.heading, "The setup is checked as it stands", ask);
+    assert.match(answer.lines[0], line);
+  }
+  assert.equal(said("Is it ready to run?", "ready").heading, "Yes, ready to run");
+  assert.equal(said("Run it 3 times").route, "run"); // a count of runs is no load
+});
+for (const page of ["results", "plate-results"]) for (const ask of ["Does it hold at 0.75P?", "Is it ok at 0.75P?", "Check it at 0.75P.", "What is the largest stress at 0.75P?", "What is the margin at 0.75P?", "Run it at 0.75P", "How far can I trust the result at 0.75P?"])
+  test(`${page}: a load written with a letter gets no Yes and is said back: ${ask}`, () => {
+    const answer = said(ask, page);
+    assert.equal(answer.route, "other-case");
+    assert.match(answer.lines[0], /^Nothing here is solved for a load of 0\.75P/);
+  });
+test("a question of why it fails may say the load its first ply fails at; at another load or of another case it is not answered so", () => {
+  for (const ask of ["Why does it fail at 1.032 mm?", "Why does ply 4 fail at 16.74 kN?"]) assert.equal(said(ask).route, "why", ask);
+  for (const ask of ["Why is the stress so high at 1.032 mm?", "Why does it fail at 1.032 mm if it is 15 mm wide?"]) assert.equal(said(ask).route, "other-case", ask);
+  const other = said("Why does it fail at 3 mm?");
+  assert.equal(other.route, "failure");
+  assert.ok(other.lines.some((line) => line.startsWith("At 3 mm the coupon fails")), other.lines.join("\n"));
 });

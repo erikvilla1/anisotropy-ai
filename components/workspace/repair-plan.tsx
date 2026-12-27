@@ -281,6 +281,7 @@ function RepairPlanRuns({ runs, plies }: { runs: RepairRuns; plies: RepairPliesJ
       {carried ? (
         <div className="plan-run" data-testid="plan-run-plies">
           <h4>{carried.headline}</h4>
+          {carried.range ? <p>{carried.range}</p> : null}
           <p>{carried.bracket}</p>
           <p>{carried.softens}</p>
           <details className="chat-details"><summary>Details</summary>
