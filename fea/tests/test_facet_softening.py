@@ -19,7 +19,9 @@ from test_facet_ties import grid
 from anisotropy_engine.lamina import Strengths
 from anisotropy_fea.facet_shell import DOFS, FacetShell
 from anisotropy_fea.facet_damage import MODES
-from anisotropy_fea.facet_softening import LEFT, Energies, characteristic_lengths, equivalent, soften_to_failure, softened
+from anisotropy_fea.facet_softening import (
+    LEFT, Energies, Start, breaking_load, characteristic_lengths, equivalent, fallen, soften_to_failure, softened,
+)
 
 BAR, WIDE = 0.02, 0.004  # the strip, m
 G_FIBRE = 400e3  # J/m^2: long enough a softening that the 20 mm strip does not snap back (L < 2 G E1 / sigma0^2)
@@ -226,6 +228,45 @@ def test_a_centre_crack_grows_at_the_load_fracture_mechanics_gives_on_two_meshes
     for begin, end in zip(marks[:-1], marks[1:], strict=True):
         reads = np.sqrt(2 * given[begin:end].sum() / (soft[end] - soft[begin]))
         assert reads == pytest.approx(closed * np.sqrt(5e-3 / (5e-3 + 0.5 * (grown[begin] + grown[end]))), rel=0.03)
+
+
+def begun(point, element, next_ones=(), energy=1.0):
+    return Start(point=point, element=element, ply=0, energy=energy, near=1.0, next_ones=np.array(next_ones, dtype=int))
+
+
+def test_a_step_of_a_break_whose_next_element_begins_elsewhere_is_read_over_its_own_energy():
+    """Element 0 begins on its own at 1.0, 1 beside it at 1.2, and 2, near them and beside neither, at 2.0: the step from 2 takes the
+    energy of all that began with it, and its load is the one that does the same work, not its first peak nor the load of the steps
+    before. Not read where the run ends inside it."""
+    load = np.array([1.0, 0.9, 1.2, 1.1, 2.0, 1.6, 1.8, 1.0])
+    given = np.full(8, 0.5)
+    rise = 2 * given / load**2
+    middles = np.zeros((3, 3))
+    first, beside = begun(0, 0, [1]), begun(2, 1)
+    point, over = breaking_load(load, given, rise, [first, beside, begun(4, 2)], middles)
+    assert point == 4 and over * load[4] == pytest.approx(np.sqrt(2 * 1.0 / rise[4:6].sum())) and 1.6 < over * load[4] < 2.0
+    # a second ply breaks through the same element with it: twice the energy, so twice the steps
+    point, over = breaking_load(load, given, rise, [first, beside, begun(4, 2), begun(4, 2)], middles)
+    assert over * load[point] == pytest.approx(np.sqrt(2 * 2.0 / rise[4:8].sum()))
+    # more than the run took before it ended: 2.0 is not read for want of the rest
+    point, over = breaking_load(load, given, rise, [first, beside, begun(4, 2, energy=9.0)], middles)
+    assert over * load[point] < 1.3
+
+
+def test_a_tooth_far_down_that_takes_next_to_no_energy_has_not_let_the_load_fall():
+    """The load has fallen once the last steps' work says so, over the energy of a step of the break."""
+    def curve(loads):
+        return [(f, 0.0, 1.0) for f in loads]
+
+    starts = [begun(0, 0)]
+    loads, given = [1.3, 1.5, 0.4, 1.6], [0.5, 0.5, 0.001, 0.5]
+    rise = [2 * g / f**2 for f, g in zip(loads, given, strict=True)]
+    assert not fallen(curve(loads), given, rise, starts, 1.6)
+    assert not fallen(curve(loads[:3]), given[:3], rise[:3], starts, 1.5)
+    loads, given = loads + [0.9, 0.8], given + [0.5, 0.5]
+    rise = [2 * g / f**2 for f, g in zip(loads, given, strict=True)]
+    assert fallen(curve(loads), given, rise, starts, 1.6)
+    assert not fallen(curve(loads[-1:]), given[-1:], rise[-1:], starts, 1.6)  # less than a step's energy taken yet
 
 
 # A laminate pulled by a grip that moves (ADR-0205 amendment 2): a strip 60 mm by 12 mm, one end held and the other moved along it.

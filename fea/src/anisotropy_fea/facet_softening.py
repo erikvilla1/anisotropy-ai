@@ -220,6 +220,15 @@ def same_work(load: np.ndarray, given: np.ndarray, rise: np.ndarray, begin: int,
     return min(float(np.sqrt(2 * given[begin:end].sum() / softer)), most) if softer > 0 else most
 
 
+def energy_begun(starts: Sequence[Start]) -> dict[int, float]:
+    """The breaking energy (J) of all the fibre modes that began at each curve point, by point: a laminate's plies break through one
+    element together, and a plate's even ends run together, so a step of the break takes the energy of them all."""
+    own: dict[int, float] = {}
+    for start in starts:
+        own[start.point] = own.get(start.point, 0.0) + start.energy
+    return own
+
+
 def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts: Sequence[Start], centre: np.ndarray) -> tuple[int, float]:
     """The load a part breaks at, from its curve of teeth: the curve point it is read at and the load over that point's (ADR-0205
     amendment 12). `load` is each point's load (or force), `given` the energy its damage gave up (J) and `rise` the compliance it added.
@@ -227,10 +236,12 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     A break that grows needs a peak of load for each new element, and the load falls while that element softens until the next begins.
     The peaks are the mesh's and shrink with it; the load that does the same work over one step of the break is not. So a fibre break
     that begins on its own, none begun before it within its softening length, is read at the load it begins at; and every step of a
-    break is read by its work, from an element's beginning to the next one's beside it, and until the cracks have taken that element's
-    own breaking energy. However many ends run at once, a step is over when its own end has moved on by an element. A step the run
-    ends inside is not read, but where the last fibre break to begin stops and the load rises past the one it began at, that later peak
-    is read over the last of the cracks' work before it. The largest of these, and of the loads before any fibre broke, is the load."""
+    break is read by its work, from an element's beginning to the next one's beside it, and until the cracks have taken the breaking
+    energy of all that began with it (`energy_begun`). However many ends run at once, a step is over when its own end has moved on by
+    an element. The next need not begin beside it: where matrix cracks and crushing spread, the break goes on at another place, and the
+    step is over with its energy. A step the run ends inside is not read, but where the last fibre break to begin stops and the load
+    rises past the one it began at, that later peak is read over as much of the cracks' work before it. The largest of these, and of
+    the loads before any fibre broke, is the load."""
     count = len(load)
     peak = int(count - 1 - np.argmax(load[::-1]))
     if not starts:
@@ -243,24 +254,35 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     before = load[: min(start.point for start in starts) + 1]
     best = (float(before.max()), int(np.argmax(before)))
     took = np.concatenate([[0.0], np.cumsum(given)])
+    own = energy_begun(starts)
     for start in starts:
         earlier = broken[since < start.point]
         if not earlier.size or np.linalg.norm(centre[earlier] - centre[start.element], axis=1).min() > start.near:
             best = max(best, (float(load[start.point]), start.point))
         goes_on = [at for e in start.next_ones if (at := begun.get((int(e), start.ply), -1)) > start.point]
-        if not goes_on:
-            continue
-        end = max(min(goes_on), int(np.searchsorted(took, took[start.point] + start.energy)))
+        end = max(min(goes_on, default=0), int(np.searchsorted(took, took[start.point] + own[start.point])))
         if end <= len(given):
             best = max(best, (same_work(load, given, rise, start.point, end), start.point))
     last = max(starts, key=lambda start: start.point)
     if last.point + 1 < len(given):
         top = last.point + 1 + int(np.argmax(load[last.point + 1: len(given)]))
         if load[top] > load[last.point]:
-            begin = max(last.point, int(np.searchsorted(took, took[top + 1] - last.energy, side="right")) - 1)
+            begin = max(0, int(np.searchsorted(took, took[top + 1] - own[last.point], side="right")) - 1)
             best = max(best, (same_work(load, given, rise, begin, top + 1), top))
     value, point = best
     return point, value / float(load[point])
+
+
+def fallen(curve: Sequence[tuple], given: Sequence[float], rise: Sequence[float], starts: Sequence[Start], largest: float) -> bool:
+    """Whether the load has fallen under `GAVE_WAY` of its `largest` by its work: the load that does the work of the last steps, as
+    many as took the breaking energy of the last fibres to begin (`energy_begun`), all of them since the first fibre began."""
+    last = starts[-1].point
+    wanted, taken, softer, most = sum(s.energy for s in starts if s.point == last), 0.0, 0.0, 0.0
+    for at in range(len(given) - 1, starts[0].point - 1, -1):
+        taken, softer, most = taken + given[at], softer + rise[at], max(most, curve[at][0])
+        if taken >= wanted:
+            return softer > 0 and min(np.sqrt(2 * taken / softer), most) < GAVE_WAY * largest
+    return False
 
 
 def ply_strains(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.ndarray) -> np.ndarray:
@@ -544,9 +566,11 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         if not np.isfinite(factor):
             out.stopped = "every ply failed"
             break
-        if not loads_moves and factor < GAVE_WAY * largest and (tooth[:, :, :2] > 0).any():
-            # past its top with fibres breaking: a part under its loads does not follow its curve back up. Matrix cracks alone
-            # dip it too as they run across a ply, but they stop where the fibres still carry the loads, so the curve goes on
+        if not loads_moves and starts and (float(trigger[:, :, :2].min()) <= factor < GAVE_WAY * largest
+                                           or fallen(out.curve, given, rise, starts, largest)):
+            # past its top with fibres breaking: a part under its loads does not follow its curve back up. One matrix tooth far down
+            # does not say so: a ply crushed across its fibres cracks again at next to no load, for next to no energy, and the
+            # loads climb on. The matrix's teeth end it by their work, once they have taken the energy of a step of the break
             out.stopped = "gave way"
             break
         before = compliance(unit)
