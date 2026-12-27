@@ -17,13 +17,15 @@ _LENGTH = r"[\d./]+\s*-?\s*(?:mm|cm|m|in|inch(?:es)?)\b"
 _WIDTH_UNIT = r"(?:unit|mm|cm|m|metre|meter|millimet\w+|in|inch)\b"
 _PLATE = r"(?:plates?|sheets?|skins?|straps?|laminates?|lugs?|patch(?:es)?|covers?|members?|adherends?|bars?|panels?|fittings?|doublers?|webs?|flanges?|parts?)\b"
 _EACH_BARE = re.compile(rf"\b(?:each|every|apiece|individually|separately|respectively)\b(?!\s+(?:of\s+(?:the\s+)?)?(?:\w+\s+){{0,2}}(?:{_PLATE}|ends?\b))(?!\s+{_LENGTH})|\bper\b(?!\s+{_WIDTH_UNIT})"
-                        rf"|\b(?:one|any|either|both|all|some|two|three)\s+of\s+(?:them|these|those)\b", re.I)
+                        rf"|\b(?:one|any|either|both|all|some|two|three)\s+of\s+(?:them|these|those)\b|\bea\b|\ba\s*-?\s*piece\b|_(?:{_ONE}|hole\b)|\bhole\s+(?:load|force)\b|\b(?:the|at\s+the)\s+hole\s+(?:is|sees|carries|takes)\b|\b[A-Z]bolt\b|\bindividual\s+(?:load|force)|\b(?:the|a)\s+shank\b|\ba\s+single\s+one\b"
+                        rf"|\b(?:critical|worst|most\s+(?:highly\s+)?loaded|end)\s+(?:one|{_ONE})", re.I)
 _ROW = re.compile(r"\brows?\b", re.I)
 _HOLE = re.compile(r"\b(?:each|every|per|one|a|any|into\s+the|through\s+the|on\s+the)\s+(?:[\w.-]+\s+){0,2}hole\b(?!\s+(?:diam|size|of\s+\d))", re.I)
-_HALF = re.compile(r"(?<!and a )(?<!one and )\b(?:half|halves)\b", re.I)
-_SIDE_NOUN = r"(?:straps?|covers?|cover\s+plates?|splice\s+plates?|sides?|faces?|bond(?:\s*-?\s*lines?)?|bonds|glue\s*-?\s*lines?|(?:adhesive|glue|bond)\s+layers?|laps|overlaps?|(?:shear\s+)?planes?|(?:outer|outside)\s+(?:plates?|parts?|sheets?|members?|adherends?|laminates?|ones?))\b"
+_HALF = re.compile(r"(?<!and a )(?<!one and )\b(?:half|halves)\b|\b[A-Z]\w{0,3}\s*/\s*2\b|\b(?:quarter|fourth|third|\d+\s*(?:%|per\s?cent))\s+of\s+the\s+(?:load|total|whole)", re.I)
+_TIMES = re.compile(r"(?<![\w.])\d{1,2}\s*[x×*]\s*$")  # "4 x 10 kN" is the load of one of four
+_SIDE_NOUN = r"(?:straps?|covers?|cover\s+plates?|splice\s+plates?|sides?|faces?|bond(?:\s*-?\s*lines?)?|bonds|glue\s*-?\s*lines?|(?:adhesive|glue|bond)\s+layers?|films?|interfaces?|laps|overlaps?|(?:shear\s+)?planes?|(?:outer|outside)\s+(?:plates?|parts?|sheets?|members?|adherends?|laminates?|ones?))\b"
 _ONE_SIDE = re.compile(rf"\b(?:each|every|per|either|one|a\s+single|any|an?)\s+(?:of\s+(?:the\s+)?)?(?:(?!and\b|of\b|joint\b)[\w./-]+\s+){{0,3}}(?:{_SIDE_NOUN}|{_PLATE})|\b{_SIDE_NOUN}[^.,;:?]*?\b(?:each|apiece|individually|separately)\b(?!\s+{_LENGTH})"
-                       rf"|\b(?:top|bottom|upper|lower|left|right|first|second|other)\s+(?:{_SIDE_NOUN}|{_PLATE})", re.I)
+                       rf"|\b(?:top|bottom|upper|lower|left|right|first|second|other)\s+(?:{_SIDE_NOUN}|{_PLATE}|one\b)|\beach\s+one\b|\bea\b|\bapiece\b|\ba\s+piece\b|\bper\s+(?:\w+\s+)?surface\b", re.I)
 _SIDES = re.compile(rf"\b{_SIDE_NOUN}", re.I)
 
 _BEARS = r"(?:carr(?:y|ying)|tak(?:e|ing)|see(?:ing)?|hold(?:ing)?|transfer(?:ring)?|transmit(?:ting)?|bear(?:ing)?|pass(?:ing)?|resist(?:ing)?|feel|support(?:ing)?|react(?:ing)?|share)\b"  # as several of them do
@@ -95,6 +97,32 @@ def _subject(before: str) -> str:
     return min(things, default=(0, ""))[1]
 
 
+_STRICT_SIDE = re.compile(rf"\b(?:each|every|per|either|one|a\s+single|half)\s+(?:of\s+(?:the\s+)?)?(?:(?!and\b|of\b|joint\b)[\w./-]+\s+){{0,2}}(?:{_SIDE_NOUN}|{_PLATE})", re.I)
+_NO_LOAD_TOLD = re.compile(r"\b(?:torqued?|tightened|preload\w*|made\s+(?:of|from)|steel|titanium|alumini?um|I\s+(?:need|want)|looking\s+for|protrud\w+|countersunk|fills?|fits?)\b", re.I)
+_A_FORCE = re.compile(r"(?<![\w.])[\d.,]*\d\s*(?:k?N|MN|lbf?s?|kips?)\b(?!\s*[-·*]?\s*m\b)", re.I)
+_SHARE_IT = re.compile(rf"^\W*(?:(?:the|these|those|all|its)\s+)*(?:[\w-]+\s+){{0,3}}?{_BOLT}\s+(?:all\s+)?(?:share|split|divide)\s+(?:it|this|that|the\s+(?:load|force|pull))\b", re.I)
+
+
+def shared_by_all(place: Written, text: str) -> bool:
+    """Whether the next sentence says that the bolts share the load: "A bracket carries 10 kN. 4 pins share it equally." It is the whole of them all."""
+    return bool(_SHARE_IT.match(text[next((b for a, b in _sentences(text) if a <= place.start < b), len(text)):]))
+
+
+def _beside_says(spans: list[tuple[int, int]], at: int, text: str, bolts: bool, sides: bool) -> bool:
+    """Whether the sentence right before or right after a load's own says each bolt or each side, with or without a word of a load: "The joint carries 10 kN. That is per bolt."
+    A question, a size, a strength, what a thing is made of, and a sentence with a load of its own do not count."""
+    for n in (at - 1, at + 1):
+        if not 0 <= n < len(spans):
+            continue
+        one = _bare(text[slice(*spans[n])])
+        one = aside[0] if n > at and (aside := re.match(r"\s*\([^()]*\)", one)) else one  # "10 kN. (per bolt) What is the margin?"
+        if one.rstrip().endswith("?") or _ASKS.search(one) or _NO_LOAD_TOLD.search(one) or _A_FORCE.search(one) or re.search(r"\d\s*-?\s*(?:mm|cm|in|inch(?:es)?|MPa|GPa|ksi|psi|Msi)\b", one, re.I) and not re.search(rf"\b{_LOAD}\b", one, re.I):
+            continue
+        if bolts and _of_one_bolt(one) or sides and _STRICT_SIDE.search(one):
+            return True
+    return False
+
+
 def whole(place: Written, text: str, bolts: bool, sides: bool) -> bool:
     """Whether a load may be the whole joint's by its own sentence. `bolts`: the joint has more than one, or may have; `sides`: it has two shear planes or two bonds, or may have."""
     spans = _sentences(text)
@@ -109,6 +137,8 @@ def whole(place: Written, text: str, bolts: bool, sides: bool) -> bool:
     led = tie is not None and re.search(r"\b(?:on|for|at|in|through|to|into|per|with)\s+(?:each|every|a|one|any|the)\s+[^,;:()]*[,;:(]?\s*$", before[:tie.start() + 1], re.I)
     tied = tie is not None and not led and not _in_part(after, False) and not (sides and _in_part(after, True)) and not _ROW.search(clause.after) and not re.search(rf"\b(?:at|on|in|through|to|into|by)\s+(?:[\w.-]+\s+){{0,3}}{_BOLT}\b", clause.after, re.I)
     tied = tied or bool(_ON_IT.search(after)) and not _in_part(says, False) and not (sides and _in_part(says, True))
+    if _TIMES.search(before) and (bolts or sides) or (bolts or sides) and _beside_says(spans, at, text, bolts, sides):
+        return False
     if tied and not _HALF.search(clause.text):
         return True
     total = bool(_TOTAL.search(before) or _TOTAL_AFTER.search(after))
@@ -153,4 +183,4 @@ def one_bolts(place: Written, text: str) -> bool:
     return bool(_PRONOUN.search(says)) and _of_one_bolt(previous)
 
 
-__all__ = ["one_bolts", "whole"]
+__all__ = ["one_bolts", "shared_by_all", "whole"]
