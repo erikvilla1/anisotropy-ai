@@ -374,13 +374,15 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 
 **Context.** "What is the largest stress with weaker plies?" was answered with the stress of the coupon solved, and so were worse grips, voids, a lower E2 and a failed ply. Amendment 20 looks for words of change, and no list holds them all.
 
-**Options.** (1) More words of change. Left out: each new one is found by a wrong answer. (2) Chosen: read what a question may put after "with", "using", "when", "after" or "for", and take any other word there as a change.
+**Options.** (1) More words of change alone. Left out: each new one is found by a wrong answer. (2) Take every word the page does not know as a change. Tried, and left out: it refused 64 of 212 plain questions ("with my inputs", "using FEA"). (3) Chosen: read what a question puts after "with", "using", "when", "after" or "for", and refuse it where a word that is of neither the answer nor the case solved stands beside a thing of the part, or names a condition or a defect.
 
 **Decision.**
-- `supposesAChange` (`lib/changed-part.ts`) knows the words of an answer ("with its sign", "with the ply it is in") and of the case solved ("with the current mesh", "when loaded"). Any other word there names another case, which gets no number. So does a thing of the part not said to be its own: "for weaker plies", "in a cheaper material".
-- Known words put together into another case are named: "only one ply", "lower E2", "most of the load", "with the top ply failed".
+- `changeSupposed` (`lib/changed-part.ts`) knows the words of an answer ("with its sign", "with the ply it is in") and of the case solved ("with the current mesh", "with the load I gave"). Another word beside plies, resin, grips, the load or another thing of the part gets no number ("with weaker plies", "with the tabs debonded"), and so does a condition or a defect ("with voids", "after ageing").
+- Known words put together into another case are named: "only one ply", "lower E2", "with the top ply failed".
+- A word that is only unknown stops no answer. The number is given, and the case solved stands under it (amendment 19).
+- The answer says which words it could not take: "“with weaker plies” could not be read as part of a question about the case solved, so no number is given: it may describe another one."
 - It is asked last, after every value is compared, of values, whys and workings on the coupon and plate pages. A question of failure keeps its own reader.
 
-**Limits.** A question of the case solved in a word the page does not know is refused, and says that the result is for the setup as it was solved: "if I ignore the edges" is one. "The weaker plies" is read as plies of this laminate. A change said in a sentence of its own with none of these words is not seen.
+**Limits.** The class stays open: a change in a word of no list, beside no thing of the part, is answered with the case solved named under it ("in a real aircraft skin"). "The weaker plies" is read as plies of this laminate. "If I ignore the edges" is refused, as before.
 
-**Evidence.** `tests/changed-part.test.ts`: 99 changes on three results, with three setups typed, and 55 questions of the case solved. Of 16,506 readings of the banks' questions, 9 change, of two questions about another part.
+**Evidence.** `tests/changed-part.test.ts`: 174 changes on three results, with three setups typed, and 172 questions of the case solved. Of 16,506 readings of the banks' questions, 9 change, of two questions about another part.
