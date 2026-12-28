@@ -1396,14 +1396,14 @@ test("a load changed in the form holds what was said of it before, which is not 
   await playRepairs(page);
   await openExample(page);
   await expect(page.getByTestId("card-verdict")).toBeVisible();
-  await ask(page, "suppose the load is halved");
+  await ask(page, "suppose the load is doubled");
   const before = await ask(page, "is it still elastic?");
-  await expect(before.getByTestId("repair-chat-heading")).toHaveText("Yes, by hand: still elastic at 50 N/mm");
+  await expect(before.getByTestId("repair-chat-heading")).toHaveText("Yes, by hand: still elastic at 200 N/mm");
   await page.getByRole("textbox", { name: /^Load per unit width/ }).fill("200");
-  // the API played here answers every load with the example's own report, of 100 N/mm: that load as it is, and no half of it
+  // the API played here answers every load with the example's own report, of 100 N/mm: that load as it is, and not twice it
   await expect((await ask(page, "is it still elastic?")).getByTestId("repair-chat-heading")).toHaveText("Still elastic at 100 N/mm");
   // changed while the chat is hidden, it is known when the chat is back
-  await ask(page, "suppose the load is halved");
+  await ask(page, "suppose the load is doubled");
   await page.getByRole("button", { name: "Hide the chat" }).click();
   await page.getByRole("textbox", { name: /^Load per unit width/ }).fill("300");
   await page.getByRole("button", { name: "Show the chat" }).click();
