@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { ALL_ROUTES, banks, faults, KINDS, ORCHESTRATOR_ROUTES, PAGES, pageGap, PART_START_ROUTES, READING_ROUTES, REPORT_ROUTES, STUDY_ROUTES, STYLES, talk, VERIFICATION_ROUTES, type Bank, type Question } from "./assistant-questions/harness";
+import { ALL_ROUTES, banks, faults, KINDS, modelAnswer, ORCHESTRATOR_ROUTES, PAGES, pageGap, PART_START_ROUTES, READING_ROUTES, REPORT_ROUTES, STUDY_ROUTES, STYLES, talk, VERIFICATION_ROUTES, type Bank, type Question } from "./assistant-questions/harness";
 
 // The question banks of the assistant (ADR-0121), played against the page's own readers: who answers each question, and what the page
 // says when no model reads it. A question of the results is answered from the stored results the browser tests use; a question a model
@@ -97,4 +97,12 @@ test("a bank written before its feature says why it waits, and asks what a model
     assert.ok(bank.waiting!.length > 20, `${bank.feature}: why it waits`);
     for (const q of bank.questions) assert.ok(q.live?.judge || q.live?.request || q.live?.proposals, `${bank.feature}: “${q.ask}” says what a good answer holds`);
   }
+});
+
+test("a factor of safety the scarf's plan counts is not drawn as “not counted” for the judge, and one it does not count is", () => {
+  const question = all.find((bank) => bank.feature === "scarf")!.questions.find((q) => q.ask.includes("a factor of safety of 2"))!;
+  const lines = (at: string[]) => modelAnswer(question, [{ reader: "scarf-plans", response: { kind: "scarf", state: "proposed", steps: [{ n: 1, role: "Report", tool: "answer", line: "Answer: the load" }], question: null, reason: null,
+    unread: [{ quote: "with a factor of safety of 2", reason: "factor_stated", factor: { value: 2, at, compared: false } }] } }]).lines.join("\n");
+  assert.doesNotMatch(lines(["safety.factor"]), /not counted/);
+  assert.match(lines([]), /not counted/);
 });

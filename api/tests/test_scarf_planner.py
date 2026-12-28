@@ -392,7 +392,7 @@ def test_a_lowered_strength_left_out_is_said_with_the_value_it_needs_on_the_firs
     describe = step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 20 to 1", [said(v["path"], "20") if v["path"] == "scarf.slope" else v for v in ALIKE_VALUES], True)
     client, table, loads = joints_api.client, {}, []
     for name, raw, ask in (("left-out", plan(describe, asks), first), ("left-out-factor", plan(step("describe", "with a factor of safety of 1.5", [said("safety.factor", "1.5")], False), asks), second)):
-        scripted(monkeypatch, raw)
+        scripted(monkeypatch, *[raw] * (1 if table else 2))  # the lowered strength is asked for once more, and left out again (amendment 9)
         body = a_plan(client, ask, table)
         done, shown = approve(client, body, table)
         approved = done.json()

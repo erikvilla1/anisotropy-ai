@@ -42,7 +42,7 @@ const standsOn = (f: FactorSaid, table: ScarfTable, anew: readonly string[] = []
 /** Whether stating this path is stating the value `at`: said of both sides it is each one's, and a patch follows the laminate. */
 const sameValue = (path: string, at: string): boolean => { const [of, key] = at.split("."); return path === at || (of === "laminate" || of === "patch") && (path === `both.${key}` || of === "patch" && path === `laminate.${key}`); };
 
-const COUNTED = "safety.factor";
+export const COUNTED = "safety.factor";
 export const counted = (f: FactorSaid): boolean => f.at.includes(COUNTED);
 /** Stated, and in no value and no comparison of this answer. */
 export const isOut = (f: FactorSaid): boolean => !f.at.length && f.compared !== "now";

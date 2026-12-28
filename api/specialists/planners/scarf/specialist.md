@@ -46,7 +46,9 @@ sentence asks for is not one it states. applied.direction is compression where t
 A factor of safety the repair has to keep, by whatever name (1.5 times the load, 50 % more than the load, a margin of safety of 0.5), is safety.factor
 in the description, copied as the sentence writes it, and the load is stated as written, never multiplied by it. A load the sentence says already has the
 factor in it is stated alone. A sentence that takes the factor off states 1. Several factors to choose from are a compare step on safety.factor. A factor or
-margin the sentence asks for is not one it states, and a knock-down on a strength is no factor of safety: list it as not read.
+margin the sentence asks for is not one it states, and what lowers a strength is no factor of safety.
+A strength the sentence lowers by a number is stated once, lowered, as its working: 700 MPa reduced by 20 % is =700 MPa*(1-20 %), and 700 MPa knocked
+down to 90 % is =700 MPa*90 %. It goes on the side and the direction the words name, and on no other value.
 Typical or published values are taken only when the sentence asks for them, and then the view lists under typical the library's adhesives and plies
 that have them. State each one the sentence leaves out by its record, both.library, laminate.library, patch.library or adhesive.library, with the
 record's id from that list and no unit; the values the sentence does write go under their own paths beside it, and win. Where the

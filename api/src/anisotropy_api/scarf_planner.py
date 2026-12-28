@@ -33,7 +33,7 @@ from .scarf_confirm import to_confirm
 from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factors_said, numbers_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
 from .scarf_sides import misplaced, shown_anyway
-from .scarf_unused import numbers_unused, unused_needs, worked_at
+from .scarf_unused import lowers_a_strength, numbers_unused, only_lowers, unused_needs, worked_at
 from .units_kept import unit_reason as kept_reason
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
@@ -509,10 +509,46 @@ def factors_of(ask: str) -> list[dict[str, Any]]:
     return factors_said(read_sentence(ask))[0]
 
 
+def _left_by(checked: Checked, table: dict[str, Any]) -> dict[str, Any]:
+    """The scarf a plan leaves: the one its description makes, or the one that stands."""
+    told = next((step["change"] for step in checked.steps if step["tool"] == "describe"), None)
+    return describe_scarf(table or None, told["stated"], told["whole"]) if told and told["stated"] else table
+
+
 def make_scarf_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
+    """The plan for a sentence on the scarf. One that stands but leaves a strength as it was where the sentence lowers it is asked for once more, and only once. What comes back is
+    taken only where it lowers those strengths, to a value their words give, and changes nothing else (`only_lowers`): the words can be read wrongly here, or worked wrongly by the
+    model, and no second plan may read a load above the first. Else the first stands, with those words named beside it as before (amendment 9)."""
     sentence = read_sentence(sentence)
-    return plan_with(assistant, calls, view=lambda refused: scarf_view(sentence, table, refused), schema=scarf_schema(),
-                     check=lambda raw: check_scarf_plan(raw, sentence, table, shows=True), system=SPECIALIST.instructions)
+    first: dict[str, Any] = {}
+
+    def check(raw: dict[str, Any]) -> Checked:
+        checked = check_scarf_plan(raw, sentence, table, shows=True)
+        if not checked.ok or first and raw == first["raw"]:
+            return checked
+        if first:
+            compares = [step["change"] for step in checked.steps if step["tool"] == "compare"]
+            if checked.question is not None or compares != first["compares"] or not only_lowers(first["scarf"], left := _left_by(checked, table), first["needs"]) \
+                    or set(scarf_left(left)) - set(scarf_left(first["scarf"])):  # nor may it leave more to ask for
+                return Checked(reasons=["it changes more than the strengths the sentence lowers"])
+            now = [part["quote"] for part in checked.unread]
+            checked.unread += [part for part in first["unread"] if not any(part["quote"] in quote or quote in part["quote"] for quote in now)]
+            return checked
+        if checked.question is not None:
+            return checked
+        scarf = _left_by(checked, table)
+        lowered = [part for part in checked.unread if part.get("reason") == "not_used" and lowers_a_strength(part.get("needs"), scarf)]
+        if not lowered:
+            return checked
+        needs: dict[str, list[float]] = {}
+        for part in lowered:
+            for path, do in part["needs"].items():
+                needs.setdefault(path, []).extend(do)
+        first.update(raw=raw, scarf=scarf, needs=needs, compares=[step["change"] for step in checked.steps if step["tool"] == "compare"], unread=[part for part in checked.unread if part not in lowered])
+        said = " and ".join(f"“{part['quote']}”" for part in lowered)  # no value is written: which strength it is, is the model's to read and the engineer's to see
+        return Checked(reasons=[f"the sentence says {said}, and the description states the strength as it was before that. Where the sentence asks for the strength to be lowered, state it with those words worked "
+                                "in, its value a working, on the side and in the direction they name, and change nothing else. Where it says that is done already, or is not to be done, leave the strength as it is and list the words as not read"])
+    return plan_with(assistant, calls, view=lambda refused: scarf_view(sentence, table, refused), schema=scarf_schema(), check=check, system=SPECIALIST.instructions)
 
 
 def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
