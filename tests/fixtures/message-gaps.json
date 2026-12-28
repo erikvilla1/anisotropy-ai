@@ -12,6 +12,8 @@
     { "name": "many empty lines come down to two", "text": [["Load: 5 kN", 1], ["\n", 200], ["Width: 25 mm", 1]], "kept": [["Load: 5 kN", 1], ["\n", 3], ["Width: 25 mm", 1]] },
     { "name": "lines ended the Windows way", "text": [["Load: 5 kN", 1], ["\r\n", 60], ["Width: 25 mm", 1]], "kept": [["Load: 5 kN", 1], ["\n", 3], ["Width: 25 mm", 1]] },
     { "name": "a line end with a deep indent stays a line end", "text": [["a", 1], ["\n", 1], [" ", 100], ["b", 1]], "kept": [["a", 1], ["\n", 1], [" ", 40], ["b", 1]] },
-    { "name": "empty lines that hold spaces, and the next line's indent", "text": [["a", 1], ["     \n", 20], ["  ", 1], ["b", 1]], "kept": [["a", 1], ["\n", 3], ["  ", 1], ["b", 1]] }
+    { "name": "empty lines that hold spaces, and the next line's indent", "text": [["a", 1], ["     \n", 20], ["  ", 1], ["b", 1]], "kept": [["a", 1], ["\n", 3], ["  ", 1], ["b", 1]] },
+    {"name": "a row of 60 digits stays", "text": [["load ", 1], ["7", 60], [" kN", 1]], "kept": [["load ", 1], ["7", 60], [" kN", 1]]},
+    {"name": "a row of 5000 digits is cut to 60", "text": [["load ", 1], ["7", 5000], [".5 kN", 1]], "kept": [["load ", 1], ["7", 60], [".5 kN", 1]]}
   ]
 }

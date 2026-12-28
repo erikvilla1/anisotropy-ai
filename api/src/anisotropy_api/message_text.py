@@ -1,5 +1,6 @@
 """What an engineer types or pastes, as it arrives (ADR-0144 amendment 48): a long run of spaces or of empty lines is shortened, before any reader and
-before the model, so a quote of the model's is still the message's own words. Pure: it reads and changes text, and no number, word or sign of it."""
+before the model, so a quote of the model's is still the message's own words. Pure: it reads and changes text, and no number, word or sign of it, but for a row of digits too long
+to be a number."""
 
 from __future__ import annotations
 
@@ -12,6 +13,8 @@ from functools import lru_cache
 # column's gap: it comes down to this width, still the widest of the message.
 WIDEST_GAP = 40
 EMPTY_LINES = 2  # the most empty lines kept in a longer run: the message's parts stay apart
+MOST_DIGITS = 60  # a longer row of digits is no number anyone means, and is cut to so many: still far past every value a page takes
+_LONG_DIGITS = re.compile(rf"([0-9]{{{MOST_DIGITS}}})[0-9]+")
 _LONG_RUN = re.compile(rf"\s{{{WIDEST_GAP + 1},}}")
 
 
@@ -24,8 +27,9 @@ def _short(run: re.Match[str]) -> str:
 
 def gaps_shortened(text: str) -> str:
     """The message with each run of spaces, tabs and line ends longer than `WIDEST_GAP` shortened: a gap inside a line to that width, its tabs kept,
-    and a run of empty lines to `EMPTY_LINES`, with the next line's own indent. A message with no such run comes back as it is."""
-    return _LONG_RUN.sub(_short, text)
+    and a run of empty lines to `EMPTY_LINES`, with the next line's own indent. A row of more than
+    `MOST_DIGITS` digits is cut to that many. Any other message comes back as it is."""
+    return _LONG_DIGITS.sub(r"\1", _LONG_RUN.sub(_short, text))
 
 
 # ------------------------------------------------------------------- reading a long message in a time that grows no faster than it does

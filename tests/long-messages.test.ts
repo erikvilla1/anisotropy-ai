@@ -8,12 +8,15 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { statedLevels } from "../lib/stated-level";
+import { talk, type Question } from "./assistant-questions/harness";
+import { gapsShortened } from "../lib/message-text";
 import { QUICK, SIZES, TEXTS as LONG } from "./support/long-texts.mjs";
 
 const TEXTS = LONG as Record<string, string>;
 // Both are the processor's time, with room for a slower machine. A pattern that tries every split never ends, and one whose time grows with the cube of the length takes minutes.
 const TIME = 3000; // ms, for the longest message; most take under 50, and the most measured was about 1000
 const PATTERN_TIME = 10000; // ms, for one pattern on all the long texts together; the most measured was 3100
+const ANSWER_TIME = 2000; // ms, for a whole answer with one of the longest messages; the most measured was about 700
 
 /** The tests that send the page's readers their messages. A reader with a test of its own is added here. */
 const READERS = ["asked-factor", "asked-factor-plate", "asked-level", "asked-stress", "bolted-other-case", "cad-repair", "cad-shape", "cad-wing", "carried-words", "imported-model", "joint-chat", "joint-factor",
@@ -60,8 +63,23 @@ test("every reader of one text reads the longest message at once", async () => {
 });
 
 test("a row of loads or of multiples said earlier is told back, however long it is", () => {
-  for (let count = 2; count <= 12; count++) for (const between of ["/", "-", " / ", " to "]) for (const step of [10, 0.35]) {
+  for (const count of [2, 3, 5, 6, 7, 8, 12, 25, 40]) for (const between of ["/", "-", " / ", " to "]) for (const step of [10, 0.35]) {
     const row = Array.from({ length: count }, (_, i) => String(Math.round((i + 1) * step * 100) / 100)).join(between);
     for (const said of [`It must take ${row} kN.`, `Check it at ${row} tonnes.`, `It needs ${row} times the load.`]) assert.equal(statedLevels("Does it hold?", [said]).length, 1, said);
   }
+});
+
+test("a whole answer is quick beside a long message, in the question or said before it", () => { // one answer asks its readers many times, so each being quick is not enough
+  const once = (page: string, ask: string, before: string[]) => { const from = process.cpuUsage().user; talk({ page, ask, after: before, kind: "yes-no", style: "plain", route: "plan" } as Question, true); return (process.cpuUsage().user - from) / 1000; };
+  const answer = (page: string, ask: string, before: string[]) => { const took = once(page, ask, before); return took > ANSWER_TIME ? Math.min(took, once(page, ask, before)) : took; }; // a slow one is asked twice: the machine may have been busy
+  const slow: string[] = [];
+  for (const page of ["results", "plate-results", "wing-solved", "repair-solved"]) {
+    answer(page, "Does it hold?", ["It must take 20 kN."]); // the patterns are made on the first one
+    for (const [what, long] of Object.entries(TEXTS)) {
+      const typed = gapsShortened(long); // as the page sends it
+      const asked = answer(page, `${typed} Does it hold?`.slice(-5990), []), before = answer(page, "Does it hold?", [typed]), three = answer(page, "Does it hold?", [typed, `${typed}1`, `${typed}2`]);
+      if (Math.max(asked, before) > ANSWER_TIME || three > 3 * ANSWER_TIME) slow.push(`${page}: ${Math.round(asked)} ms asked with, ${Math.round(before)} after one and ${Math.round(three)} after three of ${what}`);
+    }
+  }
+  assert.deepEqual(slow, []);
 });
