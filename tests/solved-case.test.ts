@@ -34,7 +34,8 @@ const TYPED: Record<string, StudioForm> = {
 const state = (typed: StudioForm, solved: SolvedCase | null, over: Partial<ChatState> = {}): ChatState => ({ form: typed, solved, readOnly: false, results: true, facts: true, api: true, modelReads: true, onPlate: false, plates: false,
   plate: emptyPlate(), here: [], ready: true, step: null, about: null, thread: null, sections: true, kept: true, ...over });
 const fromResult = (text: string, typed: StudioForm, solved: SolvedCase | null): boolean => [{}, { modelReads: false, kept: false }].some((over) => {
-  const { route } = routeMessage(text, state(typed, solved, over));
+  const routed = routeMessage(text, state(typed, solved, over)), { route } = routed;
+  if (routed.route === "way" && routed.other) return false; // a way not checked, said with the case that is not solved and no number of this one
   return !["other-case", "plan", "unread"].includes(route) && (route !== "model" || modelAsksResults(text, typed, true, solved));
 });
 
@@ -109,7 +110,7 @@ test("a hole supposed somewhere else, or filled, patched or bolted, is another c
   const typed = { ...form, test: "open-hole tension", hole_diameter: "6", width: "36", length: "150", tab_length: "30" }, solved = solvedCase(holed);
   for (const said of ["a hole 3 mm from the edge", "a hole, 3 mm from the edge", "a hole at the edge", "a hole near the grip", "a hole in the tab", "a hole on each side", "a hole filled with resin", "a hole and a bolt in it", "a hole patched",
     "a hole which is filled", "a hole where the grip is", "a hole twice as big", "a hole off centre", "a hole of 6 mm at the edge", "a 6 mm hole 3 mm from the edge", "a 6 mm hole filled with resin", "the 6 mm hole near the grip", "the hole plugged", "the hole and a bolt in it",
-    "the hole moved to the edge", "its hole patched"])
+    "the hole moved to the edge", "its hole patched", "a pin in the hole", "a rivet in the hole", "the hole bolted"])
     for (const text of [`What load does it fail at with ${said}?`, `Does it hold with ${said}?`, `What is the largest stress with ${said}?`]) assert.equal(fromResult(text, typed, solved), false, text);
   // said of the hole in a sentence after it, or later in the same one
   for (const more of ["It is near the edge.", "It's patched.", "Off centre.", "Put it by the grip.", "And one more next to it?", "It has a pin through it.", "Drilled in the tab.", "Say 3 mm from the side."])

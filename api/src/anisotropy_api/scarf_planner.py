@@ -28,6 +28,7 @@ from .joint_planner import _BRITTLE, _NO_LOAD, _cooling, _degree_unit, _name_onl
 from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_a_value, asks_for,
                       decimal_points, left_out, only_set_out, plan_with, quotes_of, settling, shown_numbers)
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .units_kept import unit_reason as kept_reason
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
 SPECIALIST = specialists.load("scarf")
@@ -210,7 +211,7 @@ def _entry(path: str, written: str, unit: str | None, sentence: str) -> tuple[di
         return (None, f"{path}: {reason}") if reason else ({"path": path, "value": value, "unit": named}, None)
     converted, reason = _unit(unit, sentence)
     converted = converted if reason else _spelled(converted, str(kind))
-    reason = reason or _no_unit(number, converted, sentence)
+    reason = reason or _no_unit(number, converted, sentence) or kept_reason(number, converted, sentence, takes=str(kind))
     return (None, f"{path}: {reason}") if reason else ({"path": path, "value": value, "unit": converted}, None)
 
 

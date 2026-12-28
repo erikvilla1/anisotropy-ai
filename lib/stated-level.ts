@@ -2,6 +2,7 @@
  * an earlier message, and words of a requirement that are not read as a level at all ("a factor of 3 on everything", "three against
  * failure"), which are told back as they were written. The wing's, the coupon's and the plate's answers all say them. */
 import { askedLevel, askForNumber, levelWords, namesLevel, quantitiesIn, unitOf, type AskedLevel, type Quantity } from "./asked-level";
+import { changeOfLoad } from "./load-change";
 import { RUN } from "./factor-words";
 
 /** What was stated: its level, where it is read as one number, and the engineer's own words of it, which are what an answer tells back: never
@@ -33,7 +34,7 @@ const OF_A_SIZE = /\b(?:wide|width|long|length|thick\w*|diameters?|holes?|mesh|e
 const HALF_OF_STRENGTH = /\b(?:half|a\s+third|a\s+quarter|\d+\s*(?:%|per\s?cent))\s+(?:of\s+)?(?:\w+\s+){0,3}?(?:allowables?|strengths?|capacity|failure|breaking|what\s+(?:breaks|fails))\b/i;
 /** A message that sets the model's own load, which the result was then solved with: "double the load", "pull it with 2 kN". */
 const SETS = /^\s*(?:please\s+|now\s+|and\s+|then\s+|ok(?:ay)?,?\s+)*(?:(?:can|could|would)\s+you\s+)?(?:make|set|change|use|apply|add|put|pull|push|load(?!\s*(?:[:=]|(?:is|was|of|will|can)\b))|run|solve|try|doubl\w*|halv\w*|tripl\w*|increase|raise|reduce|lower|switch)\b/i;
-const DEFINES = /\bmeans?\b|^\s*what\s+is\s+an?\b|^\s*(?:why|how)\b/i;
+const DEFINES = /(?<!\bi\s+)\bmeans?\b|^\s*what\s+is\s+an?\b|^\s*(?:why|how)\b/i;
 const TAKES_BACK = /\b(?:forget|ignore|drop|remove|never\s+mind|leave\s+out|no\s+longer|without|no\s+need)\b[^.?!]*\b(?:factors?|safety|that|requirement|margin)\b|^\s*never\s+mind\b/i;
 
 const sentences = (text: string): string[] => text.split(/(?<=[.!?;])\s+(?=\S)|\n+/).map((s) => s.trim()).filter(Boolean);
@@ -71,8 +72,8 @@ const UNREAD_LOAD = [
 const NOT_A_LOAD = /\b(?:factors?|cases?|steps?|cycles?|cells?)\b/i;
 
 /** The loads a sentence states as figures, an acceleration in g among them. */
-function loadsIn(sentence: string): Quantity[] {
-  const loads = quantitiesIn(sentence).filter(({ dimension, unit }) => (dimension === "pressure" ? !OF_MATERIAL.test(sentence) && (!/^(?:[MG]Pa|ksi|k?N\/mm²)$/.test(unit) || PRESSED.test(sentence)) : dimension === "length" ? MOVEMENT.test(sentence)
+function loadsIn(sentence: string, pageReads: boolean): Quantity[] {
+  const loads = quantitiesIn(sentence).filter(({ dimension, unit, at, end }) => (pageReads || changeOfLoad(sentence, at, end) === null) && (dimension === "pressure" ? !OF_MATERIAL.test(sentence) && (!/^(?:[MG]Pa|ksi|k?N\/mm²)$/.test(unit) || PRESSED.test(sentence)) : dimension === "length" ? MOVEMENT.test(sentence)
     : dimension === "mass" ? !GRAMS.test(sentence) || AIRCRAFT.test(sentence) : unit !== "g" && !OF_MATERIAL.test(sentence)));
   if (GRAMS.test(sentence)) return loads;
   for (const m of sentence.matchAll(ACCELERATION)) {
@@ -96,13 +97,13 @@ function quoted(sentence: string): string {
 }
 
 /** The words of a message that name the level read from it: its first sentence that names one by itself, else all of it. */
-const wordsOf = (text: string): string => quoted(sentences(text).find((s) => { const l = askedLevel(s); return l.words !== null || l.unread !== null; }) ?? text);
+const wordsOf = (text: string, pageReads: boolean): string => quoted(sentences(text).find((s) => { const l = askedLevel(s, pageReads); return l.words !== null || l.unread !== null; }) ?? text);
 
 /** The last load a message states as a figure, in its own words. `sets` says that it is told to the model, which a result is then solved with. */
-function loadStated(text: string): { stated: Stated; loads: Quantity[]; sets: boolean } | null {
+function loadStated(text: string, pageReads: boolean): { stated: Stated; loads: Quantity[]; sets: boolean } | null {
   for (const sentence of sentences(text).reverse()) {
     if (DEFINES.test(sentence)) continue;
-    const loads = loadsIn(sentence), sets = SETS.test(sentence), level = askedLevel(sentence);
+    const loads = loadsIn(sentence, pageReads), sets = SETS.test(sentence), level = askedLevel(sentence, pageReads);
     if (loads.length) return { stated: { level: { ...level, quantities: loads }, words: quoted(sentence), earlier: true, load: true }, loads, sets };
     if (!sets && unreadLoad(sentence)) return { stated: { level: null, words: quoted(sentence), earlier: true, load: true }, loads, sets };
   }
@@ -113,21 +114,21 @@ function loadStated(text: string): { stated: Stated; loads: Quantity[]; sets: bo
  * reads, the newest factor of safety of the messages `before` it (oldest first) where this one names none, and their newest multiple and
  * newest load as a figure where this one names no level. A load is left out only where it is the result's `own`, or where it was told to the
  * model and another one told later is: what was said and not carried on is always named. The caller says which of them the answer was judged
- * at after all. */
-export function statedLevels(asked: string, before: readonly string[], own: OwnLoads = () => null): Stated[] {
-  const now = askedLevel(asked), found: Stated[] = [];
+ * at after all. `pageReads` is `askedLevel`'s: the page works a change of the load itself, in an earlier message as in this one. */
+export function statedLevels(asked: string, before: readonly string[], own: OwnLoads = () => null, pageReads = false): Stated[] {
+  const now = askedLevel(asked, pageReads), found: Stated[] = [];
   const here = now.words === null || (now.safety === null && now.unread === null && UNREAD_LEVEL[0].test(asked)) ? unreadLevel(asked) : null;
   if (here !== null) found.push({ level: null, words: here, earlier: false, load: false });
   const factorNamed = now.safety !== null || now.unread !== null || here !== null, levelNamed = namesLevel(now) || here !== null;
   let factor: Stated | null = null, multiple: Stated | null = null, load: Stated | null = null, dropped = false, solved = false;
   for (const text of [...before].reverse()) {
-    const level = askedLevel(text), said = loadStated(text), takesBack = TAKES_BACK.test(text) || DROPS.test(text);
+    const level = askedLevel(text, pageReads), said = loadStated(text, pageReads), takesBack = TAKES_BACK.test(text) || DROPS.test(text);
     if (takesBack && !said) { if (TAKES_BACK.test(text)) break; continue; }
     if (takesBack) { dropped = true; continue; }
     const words = level.safety === null && level.unread === null ? unreadLevel(text) : null;
-    if (level.safety !== null || level.unread !== null) factor ??= { level: { ...level, quantities: said?.loads ?? [] }, words: wordsOf(text), earlier: true, load: false };
+    if (level.safety !== null || level.unread !== null) factor ??= { level: { ...level, quantities: said?.loads ?? [] }, words: wordsOf(text, pageReads), earlier: true, load: false };
     else if (words !== null && level.times === 1 && !said) factor ??= { level: null, words, earlier: true, load: false };
-    else if (level.words !== null && !SETS.test(text)) multiple ??= { level: { ...level, quantities: said?.loads ?? [] }, words: wordsOf(text), earlier: true, load: false };
+    else if (level.words !== null && !SETS.test(text)) multiple ??= { level: { ...level, quantities: said?.loads ?? [] }, words: wordsOf(text, pageReads), earlier: true, load: false };
     if (!said || load || dropped) continue;
     const same = said.loads.length ? own(said.loads) : null;
     if (same) solved ||= said.sets;

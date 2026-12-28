@@ -1114,7 +1114,8 @@ class LoadProposal(Contract):
     """A load the engineer's words or click hold (ADR-0101): a force along a direction (1 to 3), the total over the region, or a pressure
     on an area; the value as the plate takes it, signed, and as written. `sense` says a force was stated as tension or compression, so
     its direction and sign came from the edge. `distribution` is "sine" for a pressure spread as a double half-sine, the value the one
-    at the area's middle (ADR-0101 amendment 5); a uniform pressure leaves it out."""
+    at the area's middle (ADR-0101 amendment 5); a uniform pressure leaves it out. `working` says how a load per length became the total over its edge
+    (amendment 20); a load given as a total leaves it out."""
 
     region: PlateRegion
     kind: Literal["force", "pressure"]
@@ -1126,6 +1127,7 @@ class LoadProposal(Contract):
     sense: Literal["tension", "compression", "as_signed"] | None
     quote: str
     distribution: Literal["sine"] | None = None
+    working: str | None = None
 
 
 class UnreadPart(Contract):
@@ -3700,6 +3702,35 @@ class RepairSweepAnswer(Contract):
     answer: list[str]
     cautions: list[str]
     check: dict[str, Any] | None = None
+
+
+class RepairSafetyRequest(Contract):
+    """Loads a repair reaches, held against a factor of safety (ADR-0136 amendment 14): each by its name on the page, in one unit, the
+    `factor` as stated, and in the same unit the load `stated` for the repair, null where none is."""
+
+    factor: float
+    stated: float | None = None
+    loads: Annotated[dict[Annotated[str, Field(max_length=40)], float], Field(min_length=1, max_length=24)]
+
+
+class RepairSafetyLoad(Contract):
+    """One load held against the factor: the `load` reached, the one the factor `allows` (its size over the factor) and, beside a load
+    stated, the `margin` of safety with the factor in it and whether the factor is `kept` there."""
+
+    load: float
+    allows: float
+    margin: float | None = None
+    kept: bool | None = None
+
+
+class RepairSafetyAnswer(Contract):
+    """What a factor of safety allows of each load sent, as the engine's `safety_factor.factored` works it."""
+
+    run_id: str | None = None
+    engine_version: str
+    factor: float
+    stated: float | None
+    loads: dict[str, RepairSafetyLoad]
 
 
 class RepairShapeAnswer(Contract):
