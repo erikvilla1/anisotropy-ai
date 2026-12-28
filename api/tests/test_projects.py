@@ -199,6 +199,13 @@ def test_a_model_is_a_project_of_its_own_kind_and_its_file_receipt_is_the_server
     for bad in ({"asked": asked}, {"asked": asked, "inches": "yes", "run": None}, {"asked": asked, "inches": True, "run": {"job": run["job"]}},
                 {"asked": asked, "inches": True, "run": {**run, "job": 3}}, {"asked": None, "inches": True, "run": None}, "a hole"):
         assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "damage": bad}})).status_code == 422
+    # every run that worked it, for the list of changes (ADR-0237 amendment 3): which run and on what, never a load
+    listed = {"n": 1, "asked": asked, "inches": True, "sizes": {"width_mm": 100}, "at": "2026-12-27T03:00:00Z", "ask": "work it", **run}
+    for runs in ([listed, {**listed, "n": 2, "sizes": None, "at": None, "reference": None}], [], None):
+        kept = recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "damage_runs": runs}}))
+        assert kept.status_code == 200 and kept.json()["content"]["model"]["damage_runs"] == runs
+    for bad in ([{**listed, "n": "1"}], [{**listed, "loads": [1]}], [{k: v for k, v in listed.items() if k != "job"}], [listed] * 21, listed):
+        assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "damage_runs": bad}})).status_code == 422
     # the library design its part is, by id with its named sizes (ADR-0215); anything else under `design` is refused
     design = {"id": "plate-with-holes", "sizes": {"length_mm": 200, "hole_d_mm": 6.35, "hole_count": 2, "skew_degrees": 0.0}}
     named = recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "design": design}}))
