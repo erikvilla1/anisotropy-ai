@@ -500,9 +500,29 @@ def test_two_strengths_lowered_by_one_number_are_still_asked_of(given, words, ra
     assert not checked.ok and checked.asking
 
 
-@pytest.mark.parametrize("words", ["The patch's strength falls by 60 MPa.", "The patch's strength is 60 MPa lower when wet.", "Take 60 MPa off the patch's strength.", "The patch's strength loses 60 MPa.",
+@pytest.mark.parametrize("words", ["The patch's strength falls by 60 MPa.", "The patch's strength fell 60 MPa.", "The patch's strength is 60 MPa lower when wet.", "Take 60 MPa off the patch's strength.", "The patch's strength loses 60 MPa.",
                                    "The patch loses 60 MPa of its strength."])
 def test_an_amount_taken_off_is_read_in_other_words(words):
     load, left = second_of(words, two("= 395 MPa - 60 MPa", ""))
     assert not left and load == pytest.approx(335 / 395 * second_of(words, two())[0])
     assert second_of(words, two("60", "MPa"))[1] == [words.rstrip(".")]
+
+
+def test_a_lowering_worked_the_wrong_way_round_on_both_sides_is_asked_of():
+    raised = two("= 395 MPa * (1 + 15 %)", "", laminate__tension_strength="= 560 MPa * (1 + 15 %)")
+    checked = sp.check_scarf_plan(raised, f"{TWO} Both laminates lose 15 % of their strength. {ASK}", {}, shows=True)
+    assert not checked.ok and checked.asking
+
+
+@pytest.mark.parametrize("words", ["Both laminates lose 10 % of their strength when hot and another 5 % of their strength when wet.", "Both laminates lose 10 % of their strength when hot and another 5 % of the rest when wet."])
+def test_two_shares_that_both_sides_lose_still_stand(words):
+    each = two("= 395 MPa * (1 - 10 %) * (1 - 5 %)", "", laminate__tension_strength="= 560 MPa * (1 - 10 %) * (1 - 5 %)")
+    assert sp.check_scarf_plan(each, f"{TWO} {words} {ASK}", {}, shows=True).ok
+
+
+@pytest.mark.parametrize("words", ["The patch's strength falls 20 % when wet.", "The patch's strength dropped 20 %."])
+def test_a_fall_of_a_share_is_never_a_fall_to_it(words):
+    checked = sp.check_scarf_plan(two("= 395 MPa * 20 %", ""), f"{TWO} {words} {ASK}", {}, shows=True)
+    assert not checked.ok or named(checked)
+    load, left = second_of(words, two("= 395 MPa * (1 - 20 %)", ""))
+    assert not left and load == pytest.approx(.8 * second_of(words, two())[0])

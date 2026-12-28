@@ -50,6 +50,7 @@ _UP = re.compile(r"\b(?:increas\w*|rais\w*|more|higher|plus|stiffer|stronger|thi
 _TO = re.compile(r"\b(?:to|at|only|keeps?|retains?|leaves?|leaving)\s+(?:(?:about|only|just|around)\s+)*$", re.I)
 _BY = re.compile(r"\bby\s+(?:(?:a|an|about|another|further|around)\s+)*$", re.I)
 _LOSES = re.compile(r"\b(?:los(?:e|es|t|ing)|minus)\s+(?:(?:a|an|about|another|further|around)\s+)*$", re.I)  # "loses 60 MPa", an amount as "by 60 MPa" is
+_FALLS = re.compile(r"\b(?:falls?|fell|fallen|drops?|dropped|decreases?d?|declines?d?|los(?:es?|t))\s+(?:(?:about|another|a\s+further|around)\s+)*$", re.I)  # "falls 20 %", never "to 20 %"
 _TAKEN_OFF = re.compile(r"\s*(?:lower|weaker|less|off|down)\b(?!\s+than)", re.I)  # "60 MPa lower", "60 MPa off"
 _PUT = re.compile(r"\bby\b|\btimes\b|\bfactor(?:s|ed)?\b|\bof\s+(?:the|its|that)\b", re.I)  # a number put on a value, and not the value
 # a number that counts what the message speaks of, "two plates", "3 slopes", and is no value
@@ -147,7 +148,7 @@ def _scales(place: Written, before: str, after: str) -> set[float]:
             return {n}
         if re.match(r"\s*of\b", after):  # "has lost 20 % of its strength"
             return {1 - n}
-        return {1 + n} if up and not down else {1 - n} if down and _BY.search(before) else {n, 1 - n}
+        return {1 + n} if up and not down else {1 - n} if down and (_BY.search(before) or _FALLS.search(before)) else {n, 1 - n}
     return {n, 1 - n} if down and (_BY.search(before) or not _DOWN.search(before)) else {n}
 
 
@@ -478,7 +479,7 @@ def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str
             if paths and all(quantity == p.quantity for quantity, _ in units.values()):
                 before, after = read.words(p)[:2]
                 down, up = (bool(words.search(before) or re.match(r"\W*(?:\w+\W+){0,2}?" + words.pattern, after, re.I)) for words in (_DOWN, _UP))
-                taken_off = _BY.search(before) or _LOSES.search(before) or _TAKEN_OFF.match(after)
+                taken_off = _BY.search(before) or _LOSES.search(before) or _FALLS.search(before) or _TAKEN_OFF.match(after)
                 if _TO.search(before) and not _TAKEN_OFF.match(after) or not (down or up or taken_off):
                     out[n] = {path: [p.value / size] for path, (_, size) in units.items()}
                 elif taken_off and down != up and all(_at(table, path) > p.value / size for path, (_, size) in units.items()):  # "reduced by 60 MPa" is an amount, and not the value; where it may be either, nothing is told

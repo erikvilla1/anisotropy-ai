@@ -65,7 +65,7 @@ export function ScarfConfirm({ table, seen, steps, left, again, onYes }: { table
   return (
     <div className="ac-ask" data-testid="scarf-confirm">
       <p>{again ? CONFIRM_HOW : CONFIRM}</p>
-      <div className="ac-check"><CompareTable table={check.table} />{check.follows ? <p>{check.follows}</p> : null}</div>
+      <div className="ac-check"><CompareTable table={check.table} />{check.follows ? <p>{check.follows}</p> : null}{check.called ? <p data-testid="scarf-confirm-called"><strong>{check.called}</strong></p> : null}</div>
             <dl className="ac-values" data-testid="scarf-confirm-rest">{check.rest.map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl>
       {left.length ? <div className="ac-gap" data-testid="scarf-confirm-left"><p><strong>Not used from your message</strong></p><UnreadList lines={left} /></div> : null}
       {again ? null : <div className="ac-check"><p>{CONFIRM_HOW}</p></div>}

@@ -1,0 +1,1 @@
+Changed: before the first load of a flush scarf, one plain line says which material is the laminate and which is the patch wherever they differ, and "falls 20 %" is read as a loss of 20 %, never a fall to it (ADR-0243 amendment 9).
