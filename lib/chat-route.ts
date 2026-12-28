@@ -17,9 +17,10 @@ import { applyMessage, caseLayups, isSwitchRequest, isUsUnits, readMessage, stat
 import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
+import { ownFromLibrary } from "./tension-screen";
 import { spelled } from "./spelled";
 import { LETTERED, otherCase, SHARE_OF_IT, type OtherCase, type SolvedCase } from "./other-case";
-import { followsShape, unitsOf, type StudioForm } from "./studio-form";
+import { followsShape, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
 import { modelFileAsked } from "./model-file";
@@ -224,7 +225,21 @@ export const changesRows = (form: StudioForm, text: string): boolean =>
  * page, unless the message does not open as a question and the setup's patterns read a change in it, or it names another case than the
  * one solved (ADR-0099 amendment 18). */
 export const modelAsksResults = (text: string, form: StudioForm, results: boolean, solved: SolvedCase | null = null): boolean =>
-  results && (ASKING.test(text) || !changesRows(form, text)) && otherCase(text, form, solved) === null;
+  results && !givesOtherPly(text, form) && (ASKING.test(text) || !changesRows(form, text)) && otherCase(text, form, solved) === null;
+
+const PLY_VALUE = /\b(E1|E2|G12|nu12|F1t|F1c|F2t|F2c|F6)\b(?:\s*(?:of|at|to|is|was|were|as|=|:|being|equal|equals|only|just|about|now))*\s*(\d+(?:[.,]\d+)*(?:e[+-]?\d+)?)\s*(GPa|MPa|kPa|Pa|psi|ksi|Msi)?(?![A-Za-z\d])/gi;
+const MPA: Record<string, number> = { gpa: 1e3, mpa: 1, kpa: 1e-3, pa: 1e-6, psi: 0.0068947573, ksi: 6.8947573, msi: 6894.7573 };
+/** Whether a message gives the coupon's own ply a constant or a strength other than the one it holds ("with E1 at 60 GPa, is it strong
+ * enough?"). The result on the page is another ply's, so it answers nothing asked of this one (ADR-0144 amendment 45). */
+export function givesOtherPly(text: string, form: StudioForm): boolean {
+  const ply = ownFromLibrary(form) ?? form; // a library material's own values, where the coupon holds one
+  const inForm = MPA[unitLabels(unitsOf(form)).stress.toLowerCase()] ?? 1;
+  return [...text.matchAll(PLY_VALUE)].some(([, name, number, unit]) => {
+    const key = Object.keys(ply).find((k) => k.toLowerCase() === `own_${name.toLowerCase()}`), held = Number(ply[key ?? ""] || NaN);
+    const said = Number(number.replace(/,/g, "")) * (unit ? MPA[unit.toLowerCase()] / inForm : 1);
+    return Number.isFinite(held) && Number.isFinite(said) && Math.abs(said - held) > 0.01 * Math.abs(held);
+  });
+}
 
 /** A change asked for in words, which no question of trust is: "trust me, change the width to 30 mm" changes the setup. */
 const CHANGE_ASKED = /\b(?:change|make|set|increase|decrease|reduce|raise|lower|add|remove|switch|run|solve)\b/i;
@@ -303,6 +318,8 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // left to a model is told so where it asks of a result; opened as a change, it is read as the change (`modelAsksResults`)
   if (!s.results || !(OF_RESULT.has(routed.route) || (routed.route === "ready" && /\b(?:ok|okay|good|fine)\b/i.test(text) && !/\bsetup\b|\brun\b/i.test(text)) || (routed.route === "model" && !CHANGES.test(text) && (ASKING.test(text) || asksOfAny(text))))) return routed;
   if (statesSetup(text, s.form, true)) return routed; // a problem stated whole is a new setup, read as one (ADR-0100 amendment 2)
+  // another ply than the coupon's is a change, whose strengths are asked for; the model that reads it answers nothing from the result (`modelAsksResults`)
+  if (routed.route === "model" && !s.readOnly && givesOtherPly(text, s.form)) return routed;
   const other = otherCase(text, s.form, s.solved);
   return other ? { route: "other-case", other } : routed;
 }
@@ -410,6 +427,8 @@ function readerOf(typed: string, s: ChatState): ChatRoute {
   // answered from the results shown
   const stated = statesSetup(text, s.form, s.results);
   if (stated && !s.readOnly && readsIntoRows(text, s)) return { route: "model" };
+  // a question asked of another ply than the coupon's is a change with its question, never answered from the result of the ply before
+  if (!s.readOnly && s.api && s.modelReads && givesOtherPly(text, s.form)) return s.kept ? { route: "plan", reply: false } : { route: "model" };
   // how far the result can be trusted ("how far can I trust these values?", "has the mesh converged?"): the run's own study and the model's
   // limits, said by the page with no model (ADR-0099 amendment 6), before a question of why or of a value reads its words
   // with no result yet it is said there is nothing to judge, never read as a change of the setup

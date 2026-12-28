@@ -1,11 +1,16 @@
 """What a setup holds that its run does not take (ADR-0144 amendment 43): `run_rows.not_used` against the values the page sends."""
 
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
-from anisotropy_api import planner, setup_tools
+from anisotropy_api import main, planner, setup_tools
 from anisotropy_api.main import app
-from anisotropy_api.run_rows import not_used, refusals
+from anisotropy_api.run_rows import another_case, not_used, refusals
 from anisotropy_api.settings import ALL_TESTS_VARIABLE, RECORDING_VARIABLE
 
 FORM = {"test": "unnotched tension", "units": "mm-MPa", "length": "250", "width": "25", "library": "im7-8552", "ply_1": "0", "ply_2": "90",
@@ -89,6 +94,17 @@ def test_a_whole_ply_of_your_own_takes_the_library_materials_place_and_every_val
     assert (values["own_E1"], values["own_E2"], values["own_G12"], values["own_nu12"]) == (140000, 8000, 4000, 0.31)
 
 
+def test_another_whole_ply_of_your_own_keeps_no_strength_of_the_ply_before():
+    ask = "Use my own ply, E1 40 GPa, E2 9 GPa, G12 5 GPa, nu12 0.3, and run it"
+    steps = [step("material", q, key=k, value=v, unit=u) for k, q, v, u in
+             [("own_E1", "E1 40 GPa", "40", "GPa"), ("own_E2", "E2 9 GPa", "9", "GPa"), ("own_G12", "G12 5 GPa", "5", "GPa"), ("own_nu12", "nu12 0.3", "0.3", None)]]
+    for held, left in ((OWN, ""), ({**OWN, "own_E1": "40000"}, "2400")):  # another ply; the ply it holds, said again
+        content = {"form": {**held, "own_F1t": "2400"}, "plate": None}
+        found = checked(ask, *steps, step("run", "run it"), form=content["form"])
+        assert found.ok, found.reasons
+        made = setup_tools.change_setup(content, [s["change"] for s in found.steps if s.get("change")])
+        assert made.content["form"].get("own_F1t", "") == left
+
 def test_a_row_the_run_leaves_to_the_software_is_not_offered_and_is_stopped():
     offered = {r["key"] for r in planner.offered_rows({"form": FORM, "plate": None})}
     assert not offered & {"narrow_width", "strain_length", "tab_thickness", "criteria", "grips", "mesh_nx", "hole_radial", "material_kind"}
@@ -163,3 +179,80 @@ def test_a_plates_rows_reach_its_run():
         made = setup_tools.change_setup(content, [row(offer["key"], value)])
         if made.ok:
             assert refusals(made.content["form"], planner.run_values(made.content, False), [row(offer["key"], value)]) == [], offer["key"]
+
+
+# ----------------------------------------------------------------------------------------- a whole setup the workspace does not run yet
+
+LOAD = ("Pull it at 0.5 mm and run it", ("setting", "0.5 mm", {"key": "value", "value": "0.5", "unit": "mm"}), ("run", "run it", {}))
+KEPT_FROM_BEFORE = [({"test": "four-point bending", "span": "60", "load_span": "20", "overhang": "10"}, "a four-point bending coupon", "Which test should it run"),
+                    ({"test": "unnotched compression"}, "an unnotched compression coupon", "Which test should it run"),
+                    ({"test": "in-plane shear"}, "an in-plane shear coupon", "Which test should it run"),
+                    ({"material_kind": "isotropic", "own_E": "70000", "own_nu": "0.3"}, "a coupon of one isotropic material", "Start a new coupon with its plies"),
+                    ({"narrow_width": "13", "radius": "76"}, "a dog-bone coupon", "Start a new coupon with its plies")]
+
+
+def planned(form, ask, *steps, every=False):
+    raw = {"steps": [{"tool": tool, "args": {name: given.get(name) for name in planner.ARGS}, "quote": quote} for tool, quote, given in steps], "question": None, "unread": []}
+    return planner.check_plan(raw, ask, {"form": form, "plate": None}, every=every)
+
+
+@pytest.mark.parametrize("rows, named, then", KEPT_FROM_BEFORE, ids=[k[1] for k in KEPT_FROM_BEFORE])
+def test_a_plan_does_not_run_a_plain_strip_for_a_setup_of_another_kind(rows, named, then):
+    """Changing the load alone passed every check, and the answer was a pulled strip's."""
+    held = planned({**FORM, "standard": "none", **rows}, *LOAD)
+    assert held.question and not held.steps and not held.reasons, held.reasons
+    assert f"This setup is {named}, which this workspace does not run yet" in held.question and then in held.question
+    ran = planned({**FORM, "standard": "none"}, *LOAD)
+    assert ran.question is None and [s["tool"] for s in ran.steps if s["tool"] in ("setting", "run")] == ["setting", "run"], ran.reasons
+
+
+def test_such_a_setup_runs_once_its_test_is_one_offered_or_every_test_is_on():
+    four = {**FORM, "standard": "none", **KEPT_FROM_BEFORE[0][0]}
+    ask = "Make it an unnotched tension test and run it"
+    made = planned(four, ask, ("setting", "unnotched tension", {"key": "test", "value": "unnotched tension"}), ("run", "run it", {}))
+    assert made.question is None and not made.reasons and "run" in [s["tool"] for s in made.steps]
+    assert planned(four, *LOAD, every=True).question is None
+    kept = planned(four, "Pull it at 0.5 mm", LOAD[1])
+    assert kept.question is None and not kept.reasons, "a change alone runs nothing"
+
+
+def test_only_a_setup_the_workspace_runs_has_no_other_case():
+    for test in ("", *setup_tools.coupon_tests()):
+        assert another_case({**FORM, "test": test}) is None
+    assert another_case({**FORM, "material_kind": "plies"}) is None
+
+
+def test_a_plan_kept_from_before_stops_at_its_check():
+    """An approval of a plan made before plans asked: nothing is checked or started for a pulled strip in its place."""
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=SimpleNamespace(all_tests=False))))
+    steps = [{"n": 1, "tool": "check", "state": "planned", "note": None}, {"n": 2, "tool": "run", "state": "planned", "note": None}]
+    content = {"form": {**FORM, "test": "four-point bending"}, "plate": None}
+    assert main._check_and_run(request, "studio", None, None, steps, content, None, None) == (None, None)
+    assert steps[0]["state"] == "failed" and "four-point bending coupon" in steps[0]["note"] and steps[1]["state"] == "skipped"
+
+
+# ----------------------------------------------------------------------------------------- the page's own reading is held to the same
+
+PAGE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "setup-tools" / "run-rows.json"
+
+
+def test_the_page_compares_a_setup_with_its_run_as_this_does():
+    """`tests/run-rows.test.ts` holds the page's `notUsed` to these: every row of the form, on each coupon the workspace offers and a plate."""
+    base = {k: v for k, v in FORM.items() if k not in ("filled_by", "notes")}
+    forms = {"library": base, "own": {k: v for k, v in OWN.items() if k not in ("filled_by", "notes")}, "blank test": {k: v for k, v in base.items() if k != "test"},
+             "open hole": {**base, "test": "open-hole tension", "hole_diameter": "6"}, "bending": {**base, "test": "three-point bending", "span": "100", "standard": "none"},
+             "inches": {**base, "units": "in-ksi", "length": "10", "width": "1"}, "plate": {**base, "test": "plate"}}
+    cases = []
+    for name, form in forms.items():
+        for f in setup_tools._fields():
+            for value in (f.get("words") or ["7", str(f.get("default") or "3.5")]):
+                held = {**form, f["key"]: value}
+                if f["key"] in ("test", "units") and name == "plate":
+                    continue
+                every = [n.key for n in not_used(held, planner.run_values({"form": held, "plate": None}, False))]
+                cases.append([name, f["key"], value, every])
+    ours = {"forms": forms, "cases": cases}
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        rows = ",\n".join("  " + json.dumps(c, ensure_ascii=False) for c in cases)
+        PAGE.write_text(f'{{\n "forms": {json.dumps(forms, ensure_ascii=False)},\n "cases": [\n{rows}\n ]\n}}\n', encoding="utf-8")
+    assert json.loads(PAGE.read_text(encoding="utf-8")) == ours, "run this test with ANISOTROPY_WRITE_FIXTURES=1 if the change is meant"
