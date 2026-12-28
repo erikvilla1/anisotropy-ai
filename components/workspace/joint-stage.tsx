@@ -1,5 +1,7 @@
 "use client";
 
+import { checkYours } from "@/lib/load-stands";
+import { jointLoadTaken } from "@/lib/load-taken";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
@@ -11,6 +13,7 @@ import {
 import { besideOf, cardMethod } from "@/lib/joint-card";
 import { columnWords, nearestColumn, nearestOn, type JointPlace } from "@/lib/joint-links";
 import { readSolidView } from "@/lib/joint-solid";
+import { keepUnits } from "@/lib/number-format";
 import { shown, unitText } from "@/lib/repair";
 import { standsOn } from "@/lib/joint-stands";
 import { settles, type Uncounted } from "@/lib/safety-factor";
@@ -191,6 +194,7 @@ function Answer({ answer, uncounted, stated, stale, problem, checked, basis: wor
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last joint that could be worked.</p> : null}
           <AnswerBasis lines={workedWith} />
           <h2 data-testid="joint-headline">{uncounted ? "Not judged, as part of what you wrote is not counted" : jointLead(report)}{stale ? " (updating for your last change)" : ""}</h2>
+          <p className="band-note" data-testid="joint-headline-check">{keepUnits(checkYours(jointLoadTaken(joint, report)) ?? "")}</p>
           <p className="band-note" data-testid="joint-factor">{[...(uncounted ? [settles(uncounted)] : jointLead(report) === jointHeadline(report) ? [] : [`${jointHeadline(report)}.`]), ...safetyLines(report), ...stated, standsOn({ joints: [joint], together: true }, report.safety?.factor ?? null, true)].join(" ")}</p>
           {report.adhesives.map((a, i) => (
             <dl key={i} className="band-rows" data-testid="joint-rows">
