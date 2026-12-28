@@ -112,7 +112,7 @@ export type FactorPhrase = {
 };
 const SENTENCE_END = /[.?!]\s|\n/g;
 /** The text as every reader here takes it: "SF2" as "SF 2", every gap a single one that the API's twin knows as a gap. */
-export const readable = (text: string): string => spaced(text.split(TAKEN).join(""));
+export const readable = (text: string): string => spaced(text.split(TAKEN).join("").split(LOAD_CHANGED).join(""));
 /** `readable`, with the marks of what was taken left in. */
 export const spaced = (text: string): string => text.replace(/[\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\t]/g, " ").replace(/ {2,}/g, " ").replace(/\b(fos|fs|sf)(?=[0-9])/gi, "$1 ");
 
@@ -145,3 +145,6 @@ export function factorPhrases(text: string): FactorPhrase[] {
 // ---- every number accounted for: once a factor is counted, a number is let go only where it has a reader, never because it is not known
 /** Put behind a number that a change or a plan carried out took: `messagesOf` writes it, `readable` takes it away, and only `numbersLeft` sees it. */
 export const TAKEN = "\u2063";
+/** Put at the end of the message behind which a change of the load was carried out: the load of the repair then holds what was said up to there
+ * (`talked` in `lib/repair-level.ts`). `messagesOf` writes it, and `readable` takes it away. */
+export const LOAD_CHANGED = "\u2064";

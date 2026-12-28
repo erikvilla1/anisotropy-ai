@@ -1553,6 +1553,8 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
   // Which factor is meant is asked first: nothing of a load is said there
   const bare = withoutItsLoad(put, at, held), asked = bare && put.route === "repair-result" ? { ...put, text: bare.text, unread: undefined } : put;
   const elsewhere = (held.report || ask.route !== "repair-result") && !(ofResult && answer.kind === "ask" && answer.data.factor === null) ? repairElsewhere(asked, ofResult ? held.repair : held.steps ?? held.repair, bare?.atLoad) : null;
+  // which load is meant is asked in its place, where the question's other case is a load that may be one of two (amendment 17)
+  if (elsewhere && ofResult && at?.problem) elsewhere.lines = elsewhere.lines.map((line) => (line.startsWith("The question names another case,") ? at.problem! : line));
   if (elsewhere) return ofResult && held.steps ? { ...elsewhere, lines: [...elsewhere.lines.filter((line) => !line.startsWith("To find out")), STEPS_NOT_WORKED] } : elsewhere;
   // a run asked for here is of the steps as they stand, and its numbers are read from the run the page keeps: the page says there what it was solved for
   const read = ask.route === "repair-result" || (ask.route === "repair-reference" && answer.lines.length > 0), solvedFor = read && answer.kind !== "none" && answer.kind !== "ask" ? repairSolvedFor(held.repair) : null;

@@ -7,6 +7,7 @@ import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
 import type { BoltedWorkedOut, BoltedReport, BoltedTable } from "./bolted";
+import type { ScarfCompared, ScarfReport, ScarfTable } from "./scarf";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
 import type { RepairChange, RepairChangePreview, RepairHeld, RepairSweep, RepairSweepAnswer } from "./repair-chat";
@@ -14,6 +15,7 @@ import { safetyAsked, type RepairSafety } from "./repair-factor";
 import type { FactorSaid } from "./repair-safety";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
+import { keptRuns, readRuns, type DamageRun } from "./part-changes";
 import { readDamagedPart, readKeptDamage, type DamagedStateName, type PartDamageAsk, type PartDamageJob , type KeptDamage } from "./part-damage";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
@@ -217,7 +219,7 @@ export type Fields = {
     max_ply: Record<string, Extreme>; fpf: Record<string, FirstPlyFailure>; earliest: string | null; equilibrium_residual: number; free_residual: number;
     /** The same over the gauge section alone, read past the stand-off from each tab line (`gauge_reading`, ADR-0108; before it, the Gauge elements
      * that touch no gripped node): what a test is compared with. Absent on older jobs. */
-    fpf_gauge?: Record<string, FirstPlyFailure>; earliest_gauge?: string | null; gauge_reading?: GaugeReading | null;
+    isotropic?: boolean; fpf_gauge?: Record<string, FirstPlyFailure>; earliest_gauge?: string | null; gauge_reading?: GaugeReading | null;
     /** The gauge-centre element (ADR-0099 amendment 3): the one the hand check and the Verification table read, which a question that names
      * no place is answered at. Null for a model without a gauge section or with a hole at its centre; absent on a result solved before it. */
     gauge_centre?: { element: number; label: string; xy: number[]; basis: string } | null;
@@ -776,7 +778,7 @@ export async function getProject(apiBase: string, id: string, signal?: AbortSign
 }
 
 const CONVERSATIONS = "/v1/conversations";
-const CONVERSATION_KINDS: readonly string[] = ["chat", "joint", "repair", "bolted", "fea", "laminate", "wing", "model"];
+const CONVERSATION_KINDS: readonly string[] = ["chat", "joint", "repair", "bolted", "scarf", "fea", "laminate", "wing", "model"];
 
 function readListedConversation(payload: unknown): ConversationListed {
   if (!isObject(payload) || typeof payload.id !== "string" || !CONVERSATION_KINDS.includes(String(payload.kind)) || typeof payload.name !== "string"
@@ -1543,7 +1545,7 @@ export function readGeneralAnswer(payload: unknown): GeneralAnswer {
 }
 
 /** A question asked in FEA before anything is set up, answered from our theory pages (ADR-0124); `kinds` are those the page offers. */
-export async function answerGeneral(apiBase: string, question: string, kinds: string[], signal?: AbortSignal, about?: "repair"): Promise<GeneralAnswer> {
+export async function answerGeneral(apiBase: string, question: string, kinds: string[], signal?: AbortSignal, about?: "repair" | "scarf"): Promise<GeneralAnswer> {
   const payload = await call(`${base(apiBase)}/v1/workspace/questions`, { method: "POST", headers, body: JSON.stringify({ question, kinds, ...(about ? { about } : {}) }), signal }, "the answer");
   return readGeneralAnswer(payload);
 }
@@ -1627,7 +1629,7 @@ export type PlanProgressive = { setup: Record<string, unknown>; shown_in: { forc
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
-export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted"] as const;
+export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted", "scarf"] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export type Plan = {
   id: string;
@@ -1686,10 +1688,10 @@ function readPlanStep(value: unknown): PlanStep | null {
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
- * a bonded or a bolted joint or is a draft; a step the page cannot read is left out. */
+ * a bonded or a bolted joint or a scarf or is a draft; a step the page cannot read is left out. */
 export function readPlanOutput(payload: unknown): Plan {
   const kind = isObject(payload) && (PLAN_KINDS as readonly unknown[]).includes(payload.kind) ? payload.kind as PlanKind : null;
-  const projectless = kind === "repair" || kind === "draft" || kind === "part" || kind === "joint" || kind === "bolted";
+  const projectless = kind === "repair" || kind === "draft" || kind === "part" || kind === "joint" || kind === "bolted" || kind === "scarf";
   if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || (projectless && payload.project === null)) || !isText(payload.ask)
     || !(PLAN_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the plan");
   const steps = (Array.isArray(payload.steps) ? payload.steps : []).map(readPlanStep).filter((s): s is PlanStep => s !== null).sort((a, b) => a.n - b.n);
@@ -1932,6 +1934,26 @@ export async function askBoltedPlan(apiBase: string, ask: string, bolted: Bolted
 
 export async function approveBoltedPlan(apiBase: string, plan: string, bolted: BoltedTable, digest: string | null, signal?: AbortSignal): Promise<BoltedApproval> {
   return readBoltedApproval(await call(`${base(apiBase)}${BOLTED_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ bolted, base: digest }), signal }, "working the joint"));
+}
+
+/** A flush scarf's plans (ADR-0243 amendment 2), as a bolted joint's: planned with the values the conversation holds and approved once with them. The
+ * report is null where a value is missing, and where a comparison is the whole answer. */
+const SCARF_PLANS = "/v1/workspace/scarf-plans";
+export type ScarfApproval = { plan: Plan; scarf: ScarfTable; report: ScarfReport | null; missing: string[]; question: string | null; compared: Record<string, ScarfCompared>; engine_version: string };
+
+export function readScarfApproval(payload: unknown): ScarfApproval {
+  if (!isObject(payload) || !isObject(payload.scarf) || payload.report !== null && (!isObject(payload.report) || !isObject(payload.report.shape) || !isObject(payload.report.lengths) || !Array.isArray(payload.report.not_checked))) throw unreadable("the answer");
+  return { plan: readPlanOutput(payload.plan), scarf: payload.scarf as ScarfTable, report: payload.report as unknown as ScarfReport | null,
+    missing: Array.isArray(payload.missing) ? payload.missing.filter(isText) : [], question: isText(payload.question) ? payload.question : null,
+    compared: isObject(payload.compared) ? payload.compared as Record<string, ScarfCompared> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
+}
+
+export async function askScarfPlan(apiBase: string, ask: string, scarf: ScarfTable, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${SCARF_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, scarf }), signal }, "the plan"));
+}
+
+export async function approveScarfPlan(apiBase: string, plan: string, scarf: ScarfTable, digest: string | null, signal?: AbortSignal): Promise<ScarfApproval> {
+  return readScarfApproval(await call(`${base(apiBase)}${SCARF_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ scarf, base: digest }), signal }, "working the scarf"));
 }
 
 /** Any part brought in as a STEP file (ADR-0167 to ADR-0172): read into its map with a light drawing beside it, planned from a sentence
@@ -2386,6 +2408,8 @@ export type KeptModel = { id: string; name: string; partMap: PartMap; setup: Par
   solve: KeptSolve | null;
   /** the damage the part has, with the run that works it, followed again when the model is opened (ADR-0237 amendment 2), or null */
   damage: KeptDamage | null;
+  /** every run that worked the damage, in order, for the list of changes (ADR-0237 amendment 3): which run, never its loads */
+  runs: DamageRun[];
   /** the description the part is drawn from (`anisotropy.drawn-part.v1` or `.v2`), or null for a part known by its file alone */
   drawn: Record<string, unknown> | null;
   /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
@@ -2410,7 +2434,7 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
   const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
     ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
   const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
-  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved, damage: readKeptDamage(model.damage),
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved, damage: readKeptDamage(model.damage), runs: readRuns(model.damage_runs),
     drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
 }
 
@@ -2428,8 +2452,8 @@ export function readModelDesign(value: unknown): ModelDesign | null {
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
-export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; damage?: KeptDamage | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
-  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null, damage: model.damage ?? null } };
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; damage?: KeptDamage | null; runs?: readonly DamageRun[]; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null, damage: model.damage ?? null, damage_runs: keptRuns(model.runs ?? []) } };
   return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
 }
 

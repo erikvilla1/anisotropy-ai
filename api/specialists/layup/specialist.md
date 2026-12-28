@@ -4,7 +4,7 @@ shown_as: Layup
 does: Chooses and changes ply stacks: a layup written whole, plies added or removed, and the layup designed for the loads
 model: site
 effort: low
-tools: [coupon_plate.stack, coupon_plate.layup, wing.add_plies, wing.remove_plies, part.layup, part.design]
+tools: [coupon_plate.stack, coupon_plate.layup, wing.add_plies, wing.remove_plies, part.layup, part.add_plies, part.design]
 skills: [balance, symmetry, ten-percent, plies-in-a-row, ply-drops, thick-laminate, bend-twist]
 ---
 
@@ -22,6 +22,10 @@ once, each ply's thickness bottom first, split by commas.
 A count is the plies of the whole laminate as written: two is one ply each side of its middle.
 
 ## part
+A layup the setup shows is changed by what differs: plies added are one add_plies step and a new material for the same
+plies is one change_material step, never a layup step, whose layup the sentence must write. A sentence that asks for both is
+both steps, in its order.
+
 When it asks for a change but writes no value the change takes, such as a layup made thicker or thinner with
 no layup written, plan nothing and ask one short question for that value, such as the layup to give those
 walls; never choose one yourself: choosing a layup for the loads is the layup design service.
