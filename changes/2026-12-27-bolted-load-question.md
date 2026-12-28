@@ -1,0 +1,1 @@
+Fixed: after a new material for one plate of a bolted joint, a plain question about the load in the bolts or the other plates ("how do the bolts share it now?") is answered, and no longer asks for their material (ADR-0236 amendment 19).
