@@ -459,6 +459,8 @@
 .part-tree-rows[data-testid=part-tree-regions] dd, .part-tree-rows [data-proposed=true] dd { white-space: normal; overflow-wrap: anywhere; }
 /* a damaged part (ADR-0237): its three states side by side with a second value under the first, what gives first, the damage's key, and
    the patch cut through its middle with its steps */
+.part-damage-files .studio-buttons { margin: 2px 0; }
+.part-damage-files th { vertical-align: middle; }
 .part-damage-table td { font-variant-numeric: tabular-nums; vertical-align: top; }
 .part-damage-table td small { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
 .part-damage-table tbody th { font-weight: 500; }

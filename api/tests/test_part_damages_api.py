@@ -20,10 +20,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from anisotropy_api import access, coupon_jobs
+from anisotropy_api import access, coupon_jobs, main
 from anisotropy_api.coupon_jobs import PART_INPUT, PART_KINDS, PART_SOLVE_ENVIRONMENT, CouponJobs, Job, part_damage_command
 from anisotropy_api.live import STEP_ENVIRONMENT, LiveSolver
-from anisotropy_api.main import (DAMAGE_NOT_READ, NO_SUCH_RESULTS, PART_DAMAGE_FIELD_GONE, PART_DAMAGE_NOT_STARTED, PART_DAMAGE_STOPPED,
+from anisotropy_api.main import (DAMAGE_NOT_READ, NO_SUCH_RESULTS, PART_DAMAGE_FIELD_GONE, PART_DAMAGE_MODEL_GONE, PART_DAMAGE_NOT_STARTED, PART_DAMAGE_STOPPED,
                                  PART_DAMAGE_TOO_LARGE, app, job_recorder)
 from anisotropy_api.records import fetch_job, fetch_run
 from anisotropy_api.schemas import STEP_LIMIT_BYTES
@@ -103,6 +103,12 @@ outputs = {"part_damage": str((out / "damaged-part.json").resolve())}
 for state in ("undamaged", "damaged", *(["repaired"] if request.get("repaired", True) else [])):
     (out / f"{state}-field.json").write_text(json.dumps({"schema": "anisotropy.part-field.v1", "shows": {"state": state}}))
     outputs[f"field_{state}"] = str((out / f"{state}-field.json").resolve())
+    for program, ending in (("abaqus", "inp"), ("ansys", "cdb")):
+        (out / f"{state}-{program}.{ending}").write_text(f"the {state} part for {program}")
+        outputs[f"{program}_{state}"] = str((out / f"{state}-{program}.{ending}").resolve())
+if request.get("repaired", True):
+    (out / "patch.step").write_text("the patch")
+    outputs["patch_step"] = str((out / "patch.step").resolve())
 progress.write_text(json.dumps({"stage": None, "step": None, "done": STAGES, "stages": STAGES, "outputs": {}}))
 result.write_text(json.dumps({"status": "done", "message": "The damaged part is worked", "coupon": None, "attempt": None, "outputs": outputs,
                               "seconds": 2.5, "summary": {"state": "worked", "patched": request.get("repaired", True), "elements": 5000, "seconds": 2.1}}))
@@ -181,11 +187,29 @@ def test_a_damaged_part_runs_in_the_background_and_its_answer_and_fields_come_ba
                           "setup_sha256": job.inputs["setup_sha256"], "element_size_mm": None, "damage_sha256": digest, "walls": 2, "regions": 1}
 
 
+def test_each_states_model_files_and_the_patchs_step_file_come_back_as_the_job_wrote_them(here, monkeypatch):
+    job = ended(client.post(DAMAGES, json=sent(patch=PATCH)).json()["job_id"])["job_id"]
+    address = f"{DAMAGES}/{job}/model"
+    for state in ("undamaged", "damaged", "repaired"):
+        for program, ending in (("abaqus", "inp"), ("ansys", "cdb")):
+            file = client.get(address, params={"program": program, "state": state})
+            assert file.status_code == 200 and file.text == f"the {state} part for {program}"
+            assert file.headers["Content-Disposition"] == f'attachment; filename="{state}-{program}.{ending}"'
+    patch = client.get(address, params={"program": "step"})
+    assert patch.status_code == 200 and patch.text == "the patch" and patch.headers["Content-Disposition"] == 'attachment; filename="patch.step"'
+    assert client.get(address, params={"program": "abaqus"}).status_code == 422 and client.get(address, params={"program": "nastran", "state": "damaged"}).status_code == 422
+    monkeypatch.setattr(main, "_ansys_model", lambda request: False)
+    assert client.get(address, params={"program": "ansys", "state": "damaged"}).status_code == 403
+
+
 def test_the_damaged_part_alone_has_no_field_of_a_repaired_one(here):
     status = ended(client.post(DAMAGES, json=sent(repaired=False)).json()["job_id"])
     assert status["result"]["seen"]["repaired"] is False and status["result"]["seen"]["patch"] is None
     gone = client.get(f"{DAMAGES}/{status['job_id']}/field", params={"state": "repaired"})
     assert gone.status_code == 404 and gone.json()["detail"] == PART_DAMAGE_FIELD_GONE
+    for asked in ({"program": "step"}, {"program": "abaqus", "state": "repaired"}):  # no patch, so no file of one
+        gone = client.get(f"{DAMAGES}/{status['job_id']}/model", params=asked)
+        assert gone.status_code == 404 and gone.json()["detail"] == PART_DAMAGE_MODEL_GONE
 
 
 def test_the_job_is_given_none_of_the_services_keys(here, monkeypatch):
@@ -208,8 +232,11 @@ def test_the_file_and_the_request_are_removed_once_the_run_ends_however_it_ends(
     assert refused["problem"] == refused["message"] == AT_THE_EDGE and stopped["message"] == PART_DAMAGE_STOPPED
     assert "/srv/jobs" not in json.dumps([done, refused, stopped])
     assert client.get(f"{DAMAGES}/{refused['job_id']}/field", params={"state": "damaged"}).status_code == 409
+    assert client.get(f"{DAMAGES}/{refused['job_id']}/model", params={"program": "step"}).status_code == 409
     for job in jobs.jobs.values():
-        assert not (job.folder / PART_INPUT).exists() and not any(job.folder.rglob("*.step"))
+        # the person's file is gone, and the only STEP file left is the patch's own, which the run wrote
+        assert not (job.folder / PART_INPUT).exists() and {p.name for p in job.folder.rglob("*.step")} <= {"patch.step"}
+        assert not any(STEP in p.read_bytes() for p in job.folder.rglob("*") if p.is_file())
 
 
 def test_a_setup_not_ready_or_a_damage_the_reader_refuses_is_422_and_no_job_starts(here):
@@ -263,7 +290,7 @@ def test_a_person_sees_only_their_own(here, monkeypatch):
     mine = {access.HEADER: token(email="engineer@example.com")}
     theirs = {access.HEADER: token(email="someone.else@example.com")}
     job = ended(client.post(DAMAGES, json=sent(), headers=mine).json()["job_id"], **mine)["job_id"]
-    for address in (f"{DAMAGES}/{job}", f"{DAMAGES}/{job}/field?state=damaged"):
+    for address in (f"{DAMAGES}/{job}", f"{DAMAGES}/{job}/field?state=damaged", f"{DAMAGES}/{job}/model?program=step"):
         assert client.get(address, headers=mine).status_code == 200
         stranger = client.get(address, headers=theirs)
         assert stranger.status_code == 404 and stranger.json()["detail"] == NO_SUCH_RESULTS
@@ -290,7 +317,9 @@ def test_through_the_queue_its_file_waits_in_the_store_and_its_record_holds_no_l
         assert time.monotonic() < deadline, f"the job is {job.state} after 30 s"
         time.sleep(0.02)
     assert set(store.objects) == {job_output_key(str(job_id), name) for name in
-                                  ("damaged-part.json", "undamaged-field.json", "damaged-field.json", "repaired-field.json")}
+                                  ("damaged-part.json", "patch.step", *(f"{state}-{what}" for state in ("undamaged", "damaged", "repaired")
+                                                                     for what in ("field.json", "abaqus.inp", "ansys.cdb")))}
+    assert client.get(f"{DAMAGES}/{job_id}/model", params={"program": "ansys", "state": "repaired"}).text == "the repaired part for ansys"
     status = client.get(f"{DAMAGES}/{job_id}").json()
     assert status["state"] == "done" and client.get(f"{DAMAGES}/{job_id}/field?state=repaired").json()["shows"] == {"state": "repaired"}
     run = fetch_run(empty_runs, uuid.UUID(status["run_id"]))
@@ -340,3 +369,7 @@ def test_a_public_panel_is_damaged_and_patched_as_a_job_by_the_real_tools(tmp_pa
     assert damaged < 0.95 * undamaged and repaired > damaged and result["patch"]["plies"] == 8
     field = client.get(f"{DAMAGES}/{status['job_id']}/field", params={"state": "repaired"}).json()
     assert field["schema"] == "anisotropy.part-field.v1" and field["shows"]["state"] == "repaired"
+    patch = client.get(f"{DAMAGES}/{status['job_id']}/model", params={"program": "step"})
+    assert patch.status_code == 200 and patch.text.count("MANIFOLD_SOLID_BREP") == 8 and "Ply 8, " in patch.text
+    for program, says in (("abaqus", "*Element, type=S4"), ("ansys", "ET,1,181")):
+        assert says in client.get(f"{DAMAGES}/{status['job_id']}/model", params={"program": program, "state": "repaired"}).text

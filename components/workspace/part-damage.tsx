@@ -11,6 +11,7 @@ import { readField, type PartField } from "@/lib/part-field";
 import { partDamageField, StudioError, type PartMap } from "@/lib/studio-api";
 import { shown } from "@/lib/wing";
 import { DetailsToggle, useCanvasSlots } from "./canvas-slots";
+import { DamageFiles } from "./part-damage-files";
 import { PartReportButton } from "./part-report";
 import { ToolGroup } from "./stage-tools";
 
@@ -181,6 +182,7 @@ export function DamageDetails({ result, map, said: words }: { result: DamagedPar
           {hand ? <p className="studio-muted" data-testid="part-damage-hand">{hand}</p> : null}
         </section>
       ) : null}
+      <DamageFiles result={result} />
       <section className="studio-panel">
         <h3>What this rests on</h3>
         <ul className="plan-reasons" data-testid="part-damage-rests">{[answer.material, ...result.basis].map((line) => <li key={line}>{line}</li>)}</ul>

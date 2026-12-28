@@ -49,7 +49,7 @@ export type DamagedPart = {
   /** the load where the damage is, in the undamaged part at the loads as stated: a running load in N/mm, or a bending moment per width */
   there: { running: number; bending: boolean; sense: string; direction: number; strain: number | null };
   loads: DamagedLoad[]; states: DamagedState[]; criterion: string | null; heldByMatrix: boolean; pointDistance: number | null; /** the plies' materials: the library's by name, the setup's own with none */ materials: PlyMaterial[];
-  patch: DamagePatch | null; noPatch: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
+  patch: DamagePatch | null; noPatch: string | null; /** why this part's states have no model files, where they have none */ noFiles?: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
   /** whether the elements where a step ends followed its plies: an answer worked before they did reads those loads high */ fineSteps: boolean;
 };
 /** The damage a kept part has (ADR-0237 amendment 2): what was asked, and the run that works it, with the setup it was started on and how
@@ -157,6 +157,7 @@ export function readDamagedPart(d: unknown): DamagedPart | null {
     loads: readLoads(d.loads), states, criterion: isText(d.criterion) ? d.criterion : null, heldByMatrix: d.held_by_matrix === true, pointDistance: num(d.point_distance_mm),
     materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null, values: isObject(m.values_MPa) ? m.values_MPa as Record<string, unknown> : null, nu12: num(m.nu12),
       assumed: Array.isArray(m.assumed) ? m.assumed.filter(isText) : [], source: isText(m.source) ? m.source : null, strengthBasis: isObject(m.strength_basis) ? Object.fromEntries(Object.entries(m.strength_basis).filter((e): e is [string, string] => isText(e[1]))) : {} }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null,
+    noFiles: isText(d.no_files) ? d.no_files : null,
     fineSteps: isText(d.step_rows), basis: texts(d.basis), notWorked: texts(d.not_worked), seconds: num(d.seconds),
   };
 }

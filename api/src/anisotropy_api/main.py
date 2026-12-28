@@ -1895,6 +1895,7 @@ PART_DAMAGE_TOO_LARGE = (f"A damaged part takes a STEP file of at most {STEP_LIM
                          f"damage of at most {PART_SETUP_LIMIT_BYTES} bytes")
 PART_DAMAGE_REFUSED = "damage refused"  # a 422's state when the setup is ready and the damage or the patch is not one the reader reads
 PART_DAMAGE_FIELD_GONE = "This run kept no values by element for that state. Run it again to see them."
+PART_DAMAGE_MODEL_GONE = "This run kept no such file. Work the damage again to get one."
 DAMAGE_NOT_READ = "The damage could not be read here"  # a 503: the setup's check answered with no reading of the damage
 
 
@@ -2365,6 +2366,33 @@ def part_damage_field(job_id: uuid.UUID, request: Request, state: Literal["undam
         print(f"damaged part {job_id}: no field of the {state} part: {exc}", flush=True)
         raise HTTPException(status_code=404, detail=PART_DAMAGE_FIELD_GONE) from exc
     return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get(PART_DAMAGES + "/{job_id}/model", response_model=None,
+         responses={200: {"content": {"text/plain": {}}, "description": "The model file, or the patch's STEP file"}})
+def part_damage_model(job_id: uuid.UUID, request: Request, program: Literal["abaqus", "ansys", "step"],
+                      state: Literal["undamaged", "damaged", "repaired"] | None = None) -> Response:
+    """A done damaged part's files for the engineer's own programs (ADR-0237 amendment 5), as its job wrote them beside its answer
+    (`anisotropy_fea.damaged_files`): `program=abaqus` or `ansys` with the `state` it is of, that state's mesh, plies, adhesive, supports
+    and loads at the load it carries; `program=step` the patch, one solid a ply. Nothing is solved here. 422 for a model file with no
+    state, 403 for the Ansys file where it is not offered (`_ansys_model`, ADR-0129), 409 while the run has not ended done, 404 when it
+    kept no such file (a run of before this amendment, one with no patch, or a part these files cannot state); the cause goes to the log."""
+    if program != "step" and state is None:
+        raise HTTPException(status_code=422, detail="Say which state the model file is of: undamaged, damaged or repaired.")
+    if program == "ansys" and not _ansys_model(request):
+        raise HTTPException(status_code=403, detail="The Ansys model is not offered yet.")
+    jobs = _coupon_jobs(request)
+    job = _part_damage_job(request, jobs, job_id)
+    if job.state != "done":
+        raise HTTPException(status_code=409, detail="The files are written once the run is done.")
+    key = "patch_step" if program == "step" else f"{program}_{state}"
+    try:
+        content = jobs.output_file(job, key).read_bytes()
+    except (KeyError, OSError, PermissionError) as exc:
+        print(f"damaged part {job_id}: no file {key}: {exc}", flush=True)
+        raise HTTPException(status_code=404, detail=PART_DAMAGE_MODEL_GONE) from exc
+    name = "patch.step" if program == "step" else f"{state}-{program}.{'inp' if program == 'abaqus' else 'cdb'}"
+    return Response(content, media_type="text/plain", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get(PART_TOOLS)

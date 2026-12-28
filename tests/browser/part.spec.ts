@@ -117,6 +117,12 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       asked.states.push(state);
       return kept ? json(kept) : json({ detail: "This run kept no values of that state." }, 404);
     }
+    if (damages && path === `/v1/part-damages/${damageJob}/model`) {
+      const program = new URL(request.url()).searchParams.get("program"), state = new URL(request.url()).searchParams.get("state");
+      asked.models.push([program, state].filter(Boolean).join(" "));
+      if (state === "undamaged") return json({ detail: "This run kept no such file. Work the damage again to get one." }, 404);
+      return route.fulfill({ status: 200, contentType: "text/plain", body: `${program} ${state ?? "patch"}` });
+    }
     if (path === "/v1/repairs/analyze" && repair?.analyze) { asked.analyzed.push(request.postDataJSON()); return json(repair.analyze); }
     if (path === "/v1/workspace/theory-sections" && request.method() === "POST") {
       const body = request.postDataJSON() as { question: string };
@@ -1302,6 +1308,18 @@ test("damage on a part: drawn before it is approved, solved in stages, its three
   await expect(page.getByTestId("part-damage-section")).toBeVisible();
   await expect(page.getByTestId("part-damage-steps").locator("tbody tr")).toHaveCount(4);
   await expect(page.getByTestId("part-damage-rests")).toContainText("Beside a hole the fibres are read 0.75 mm from its edge");
+  // the patch and each state's model as files, under the part's own name and the state's; a file the run did not keep is said (amendment 5)
+  const files = page.getByTestId("part-damage-files");
+  await expect(files.getByRole("row")).toHaveText(["PatchCAD (STEP)", "UndamagedAbaqus (.inp)Ansys (.cdb)", "DamagedAbaqus (.inp)Ansys (.cdb)", "With the patchAbaqus (.inp)Ansys (.cdb)"]);
+  for (const [key, name, holds] of [["patch", "panel-patch.step", "step patch"], ["abaqus-repaired", "panel-repaired-abaqus.inp", "abaqus repaired"], ["ansys-damaged", "panel-damaged-ansys.cdb", "ansys damaged"]]) {
+    const [saved] = await Promise.all([page.waitForEvent("download"), page.getByTestId(`part-damage-file-${key}`).click()]);
+    expect(saved.suggestedFilename()).toBe(name);
+    expect(readFileSync(await saved.path(), "utf8")).toBe(holds);
+    await expect(page.getByTestId("part-damage-file-saved")).toContainText(`Saved ${name}.`);
+  }
+  await page.getByTestId("part-damage-file-abaqus-undamaged").click();
+  await expect(page.getByTestId("part-damage-file-problem")).toHaveText("This run kept no such file. Work the damage again to get one.");
+  await expect(page.getByTestId("part-damage-file-saved")).toHaveCount(0);
   await page.getByTestId("details-close").click();
   await expect(page.getByTestId("part-tree-damage")).toContainText("4 steps, 60 mm across");
   for (const word of ["CalculiX", "max_stress", "MITC4"]) await expect(page.locator("body")).not.toContainText(word);

@@ -138,20 +138,9 @@ def ansys_offset(region) -> str:
     return f"SECOFFSET,USER,{number(-region.offset_m / MM)}"
 
 
-def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's surfaces") -> str:
-    """The solved model as an Abaqus/Standard input file, in mm, N and MPa (see the module)."""
-    mesh = model.mesh
-    names = material_names(setup)
-    out = ["*Heading", f" {ascii_text(title)[:200]}"]
-    out += _abaqus_comment("Written by Anisotropy from the part's solve (ADR-0180): the mesh, plies, supports and loads CalculiX solved. "
-                           "Units: mm, N, MPa. Run it as it is (abaqus job=part-abaqus), or open it with File > Import > Model.")
-    out += _abaqus_comment(f"{mesh.elements.shape[0]} S8R shells at {model.element_size_mm:g} mm; each element's normal points out of its wall's "
-                           "side A, and each section lists its plies from side B up, each with its angle about that normal.")
-    out.append("*Node, nset=NALL")
-    out += [f"{k + 1}, {number(x / MM)}, {number(y / MM)}, {number(z / MM)}" for k, (x, y, z) in enumerate(mesh.nodes)]
-    out.append("*Element, type=S8R, elset=EALL")
-    out += [f"{k + 1}, " + ", ".join(str(n + 1) for n in nodes) for k, nodes in enumerate(mesh.elements.tolist())]
-    out += _abaqus_comment("Ply materials, with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3, or as the setup's own material "
+def abaqus_materials(setup: Setup, names: dict[str, str]) -> list[str]:
+    """Each ply material's lines in the Abaqus file."""
+    out = _abaqus_comment("Ply materials, with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3, or as the setup's own material "
                            "states them.")
     shear = _shear_moduli(setup)
     for key, lamina in _laminae(setup).items():
@@ -159,7 +148,13 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
         out += _abaqus_comment(f"{names[key]}: {_what(key)}")
         out += [f"*Material, name={names[key]}", "*Elastic, type=LAMINA",
                 ", ".join(number(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.nu12, lamina.G12 / MPA, G13 / MPA, G23 / MPA))]
-    for group in model.groups:
+    return out
+
+
+def abaqus_sections(groups, setup: Setup, names: dict[str, str]) -> list[str]:
+    """Each orientation group's elements, directions and plies, side B's first, in the Abaqus file."""
+    out: list[str] = []
+    for group in groups:
         region = setup.regions[group.section]
         side = np.cross(group.normal, group.reference)
         out += _abaqus_comment(f"{group.name}: region {region.id}'s elements whose normals point one way; 1 is its 0 degree direction, 3 the "
@@ -173,6 +168,23 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
         out.append(f"*Shell Section, elset={group.name}, composite, orientation=ORI-{group.name}{shifted}")
         for k, ply in reversed(list(enumerate(region.plies))):  # side B first: Abaqus stacks from the negative-normal face
             out.append(f"{number(ply.thickness_m / MM)}, {SECTION_POINTS}, {names[ply.material]}, {number(ply.angle_deg)}, {region.id}-P{k + 1}")
+    return out
+
+
+def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's surfaces") -> str:
+    """The solved model as an Abaqus/Standard input file, in mm, N and MPa (see the module)."""
+    mesh = model.mesh
+    names = material_names(setup)
+    out = ["*Heading", f" {ascii_text(title)[:200]}"]
+    out += _abaqus_comment("Written by Anisotropy from the part's solve (ADR-0180): the mesh, plies, supports and loads CalculiX solved. "
+                           "Units: mm, N, MPa. Run it as it is (abaqus job=part-abaqus), or open it with File > Import > Model.")
+    out += _abaqus_comment(f"{mesh.elements.shape[0]} S8R shells at {model.element_size_mm:g} mm; each element's normal points out of its wall's "
+                           "side A, and each section lists its plies from side B up, each with its angle about that normal.")
+    out.append("*Node, nset=NALL")
+    out += [f"{k + 1}, {number(x / MM)}, {number(y / MM)}, {number(z / MM)}" for k, (x, y, z) in enumerate(mesh.nodes)]
+    out.append("*Element, type=S8R, elset=EALL")
+    out += [f"{k + 1}, " + ", ".join(str(n + 1) for n in nodes) for k, nodes in enumerate(mesh.elements.tolist())]
+    out += abaqus_materials(setup, names) + abaqus_sections(model.groups, setup, names)
     owned, holds = held_nodes(model, setup)
     for k, support in enumerate(setup.supports, start=1):
         out += _abaqus_comment(f"SUPPORT{k}: support {support.id}, {support.holds}")
@@ -234,6 +246,42 @@ def system_axes(thxy: float, thyz: float, thzx: float) -> np.ndarray:
     return rz @ rx @ ry
 
 
+def ansys_systems(groups) -> list[str]:
+    """One local system for each orientation group: x its 0 degree direction, z the normal out of side A."""
+    out: list[str] = []
+    for k, group in enumerate(groups):
+        a, b, c = system_angles(group.reference, group.normal)
+        out.append(f"LOCAL,{FIRST_SYSTEM + k},0,0.,0.,0.,{number(a)},{number(b)},{number(c)}")
+    out.append("CSYS,0")
+    return out
+
+
+def ansys_materials(setup: Setup, names: dict[str, str]) -> list[str]:
+    """Each ply material's nine constants in the Ansys file, numbered in the order the plies first name them."""
+    out = _comment("Ply materials: x the fibre, z the thickness, with the out-of-plane rule of the solve: EZ = EY, PRYZ = PRXZ = 0, GXZ = GXY, "
+                    "GYZ = EY / 3, or GXZ and GYZ as the setup's own material states them.")
+    shear = _shear_moduli(setup)
+    for n, (key, lamina) in enumerate(_laminae(setup).items(), start=1):
+        G13, G23 = shear[key]
+        out += _comment(f"Material {n}: {names[key]}, {_what(key)}")
+        for label, value in (("EX", lamina.E1 / MPA), ("EY", lamina.E2 / MPA), ("EZ", lamina.E2 / MPA), ("PRXY", lamina.nu12), ("PRYZ", 0.0),
+                             ("PRXZ", 0.0), ("GXY", lamina.G12 / MPA), ("GYZ", G23 / MPA), ("GXZ", G13 / MPA)):
+            out.append(f"MP,{label},{n},{number(value)}")
+    return out
+
+
+def ansys_sections(setup: Setup, numbers: dict[str, int]) -> list[str]:
+    """Each region's layered section in the Ansys file, its plies from side B up; `numbers`: each material's."""
+    out: list[str] = []
+    for k, region in enumerate(setup.regions, start=1):
+        out += _comment(f"Section {k}: region {region.id}, every ply from the bottom face (side B) up: thickness, material, angle, integration points.")
+        out.append(f"SECTYPE,{k},SHELL,,{region.id}")
+        for ply in reversed(region.plies):
+            out.append(f"SECDATA,{number(ply.thickness_m / MM)},{numbers[ply.material]},{number(ply.angle_deg)},{SECTION_POINTS}")
+        out.append(ansys_offset(region))
+    return out
+
+
 def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's surfaces", table: str = ANSYS_TABLE) -> str:
     """The solved model as an Ansys Mechanical APDL input file, in mm, N and MPa: read it with /INPUT, or run it in batch. It builds the
     model, solves it and writes `<table>.txt`: one line for each node, its number and its displacement along x, y and z (see the module)."""
@@ -260,26 +308,7 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
     out += _comment("One coordinate system for each orientation group, the elements of a region whose normals point one way: x is the region's "
                     "0 degree direction projected onto the group's plane and z the normal out of side A. Each element takes its group's system as "
                     "its element system (ESYS), so a layer's angle is the ply's.")
-    for k, group in enumerate(model.groups):
-        a, b, c = system_angles(group.reference, group.normal)
-        out.append(f"LOCAL,{FIRST_SYSTEM + k},0,0.,0.,0.,{number(a)},{number(b)},{number(c)}")
-    out.append("CSYS,0")
-    out += _comment("Ply materials: x the fibre, z the thickness, with the out-of-plane rule of the solve: EZ = EY, PRYZ = PRXZ = 0, GXZ = GXY, "
-                    "GYZ = EY / 3, or GXZ and GYZ as the setup's own material states them.")
-    shear = _shear_moduli(setup)
-    for key, lamina in laminae.items():
-        n = numbers[key]
-        G13, G23 = shear[key]
-        out += _comment(f"Material {n}: {names[key]}, {_what(key)}")
-        for label, value in (("EX", lamina.E1 / MPA), ("EY", lamina.E2 / MPA), ("EZ", lamina.E2 / MPA), ("PRXY", lamina.nu12), ("PRYZ", 0.0),
-                             ("PRXZ", 0.0), ("GXY", lamina.G12 / MPA), ("GYZ", G23 / MPA), ("GXZ", G13 / MPA)):
-            out.append(f"MP,{label},{n},{number(value)}")
-    for k, region in enumerate(setup.regions, start=1):
-        out += _comment(f"Section {k}: region {region.id}, every ply from the bottom face (side B) up: thickness, material, angle, integration points.")
-        out.append(f"SECTYPE,{k},SHELL,,{region.id}")
-        for ply in reversed(region.plies):
-            out.append(f"SECDATA,{number(ply.thickness_m / MM)},{numbers[ply.material]},{number(ply.angle_deg)},{SECTION_POINTS}")
-        out.append(ansys_offset(region))
+    out += ansys_systems(model.groups) + ansys_materials(setup, names) + ansys_sections(setup, numbers)
     out += _comment("Elements: material, type, real constant, section, element system, birth, solid model, shape, node count, unused, number, nodes.")
     out.append(f"EBLOCK,19,SOLID,{mesh.elements.shape[0]:10d},{mesh.elements.shape[0]:10d}")
     out.append("(19i10)")

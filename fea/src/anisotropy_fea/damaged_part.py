@@ -65,6 +65,7 @@ from anisotropy_engine.repair.step_lap import Step, elastic_limit_load, step_lap
 from anisotropy_engine.response import ply_surface_arrays
 from anisotropy_engine.units import PSI
 
+from .damaged_files import PATCH_FILE, DamagedFilesError, Posed, patch_plies, write_model_files, write_patch_step
 from .facet_modes import assemble_geometric, buckling_modes
 from .facet_shell import at_middle, facet_ply_faces, facet_pressure_loads, facet_strength_ratios, glue_stresses, solve_facet
 from .mesh import KernelError
@@ -635,8 +636,10 @@ class State:
     buckles: float | None  # the buckling factor, where the walls buckle before the fibres break
     moves_m: float = 0.0  # how far the damaged wall leaves its own plane at the load the state carries
     pushed_across: bool = False  # whether the loads push the damaged wall across its plane, not only along it
+    posed: Posed | None = None  # what the solve was given, for the model files
     glue_used: np.ndarray | None = None  # each element of the patch, the most the adhesive under it uses, percent of its shear strength; NaN elsewhere
     linear: dict = field(default_factory=dict)  # `starts`, `carries` and `glue` as its linear solve reads them, for `settle_check`
+    first: np.ndarray | None = None  # its linear solve's displacements at the loads as stated, for the model files
 
 
 @dataclass(frozen=True)
@@ -798,7 +801,7 @@ def solve_state(name: str, model: PartModel, stated: Setup, part_map: dict, dama
                 "centre_mm": centre_m / MM, "nodes": round_it[far < damage.diameter_mm / 2 * MM * (1 + 1e-6)]}
     ours = our_shell(site.model, site.setup)
     loads = our_loads(loaded, site.setup, ours)
-    _, held, axes = our_holds(site.model, site.setup, ours)
+    owned, held, axes = our_holds(site.model, site.setup, ours)
     forces = loads.forces + facet_pressure_loads(ours.shell, loads.pressure)
 
     def solved(added=None):
@@ -837,7 +840,7 @@ def solve_state(name: str, model: PartModel, stated: Setup, part_map: dict, dama
     carried = found["carries"].get("factor") or 0.0
     moves = 0.0 if buckles is not None or not math.isfinite(carried) else carried * out_of_plane(site.model.mesh.nodes[mine], solution.displacement[mine, :3], normal)
     return State(name, site, solution, ours, found["starts"], found["carries"], found["glue"], found["near"], found["lowest"], buckles,
-                 moves, pushed, found["glue_used"], linear=read_first)
+                 moves, pushed, Posed(owned, held, axes, forces), found["glue_used"], linear=read_first, first=first.displacement)
 
 
 def settle_check(state: State, again: Callable[[], State]) -> dict | None:
@@ -1398,7 +1401,9 @@ def patch_answer(patch: Patch, damage: Damage) -> dict:
     return {"cut_from": patch.cut_from, "steps": patch.steps, "plies_per_step": per[0] if len(per) == 1 else list(patch.groups),
             "step_length_mm": _round(patch.step_length_mm), "across_mm": _round(2 * patch.cut_radius_mm(1, damage)),
             "with_cover_mm": _round(2 * patch.reach_mm(damage)), "plies": sum(patch.groups), "depth_mm": _round(depth), "adhesive": patch.adhesive,
-            "cover": None if not patch.cover_angles else {"angles_degrees": list(patch.cover_angles), "overlap_mm": patch.cover_overlap_mm},
+            "cover": None if not patch.cover_angles else {"angles_degrees": list(patch.cover_angles), "overlap_mm": patch.cover_overlap_mm,
+                                                                "ply_thickness_mm": _round(cover_plies(patch, damage)[0].thickness_m / MM),
+                                                                "material": cover_plies(patch, damage)[0].material},
             "each_step": steps, "suggested": patch.why, "taper": _round(patch.step_length_mm * max(patch.steps - 1, 1) / depth)}
 
 
@@ -1455,6 +1460,30 @@ STAGES = ("check", "mesh", "undamaged", "damaged", "patch", "repaired")
 REPORT = "damaged-part.json"
 OUTPUT_KEY = "part_damage"  # the key the job lists its answer under; each state's field is under `field_undamaged` and so on
 FIELD_KEY = "field_{state}"
+MODEL_KEY = "{program}_{state}"  # a state's model file: `abaqus_damaged`, `ansys_repaired` and so on (`damaged_files`)
+PATCH_KEY = "patch_step"  # the patch as a STEP file
+
+
+def files_of(answer: dict, states: dict[str, State], part_map: dict, folder: Path) -> dict[str, str]:
+    """Each state's model files and the patch's STEP file (`damaged_files`), by output key. One that cannot be written is left out with
+    its cause on the console: the answer stands without it, and where the part is one these files cannot state, says so (`no_files`)."""
+    folder.mkdir(parents=True, exist_ok=True)  # the job's first writer: nothing has made its folder yet
+    out: dict[str, str] = {}
+    for name, state in states.items():
+        try:
+            out |= {MODEL_KEY.format(program=program, state=name): str(path.resolve()) for program, path in write_model_files(state, folder).items()}
+        except DamagedFilesError as refused:
+            answer["no_files"] = str(refused)
+        except Exception as error:
+            print(f"no model files of the {name} part: {error}", flush=True)
+    if "repaired" in states:
+        wall = next(w for w in part_map["walls"] if w["id"] == answer["damage"]["wall"])
+        try:
+            plies = patch_plies(answer["patch"], answer["damage"]["wall_thickness_mm"])
+            out[PATCH_KEY] = str(write_patch_step(plies, answer["damage"]["at_mm"], wall["normal"], folder / PATCH_FILE).resolve())
+        except Exception as error:
+            print(f"no STEP file of the patch: {error}", flush=True)
+    return out
 
 
 def read_request(path: Path) -> dict:
@@ -1479,7 +1508,7 @@ def read_request(path: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     """`python -m anisotropy_fea.damaged_part request.json --out DIR --result outcome.json --progress progress.json`: a damaged part as a
     job, as a repair on a wall runs (`part_repair.main`): the request as `read_request` reads it. DIR/damaged-part.json is the answer and
-    DIR/<state>-field.json each state's field; the progress is written after every stage and the outcome at the end: `done` with the
+    DIR/<state>-field.json each state's field, beside them each state's model files and the patch's STEP file (`files_of`); the progress is written after every stage and the outcome at the end: `done` with the
     files, `refused` with the reader's or the solve's own sentence, or `stopped` when this machine could not run it."""
     import argparse
     import traceback
@@ -1533,9 +1562,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:  # a fault of ours or the machine's: the cause goes to the console, the outcome names no folder
         traceback.print_exc()
         return end("stopped", f"The damaged part could not be worked: it stopped on a fault of its own ({type(error).__name__})")
+    files = files_of(answer, states, asked["part_map"], args.out)
     report = args.out / REPORT
     _write(report, answer)
-    outputs = {OUTPUT_KEY: str(report.resolve())}
+    outputs = {OUTPUT_KEY: str(report.resolve()), **files}
     shown_at = field_load(answer)
     for name, state in states.items():
         path = args.out / f"{name}-field.json"
