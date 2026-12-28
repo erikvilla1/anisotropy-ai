@@ -225,7 +225,7 @@ function changeOf(text: string): WingAsk | null {
 }
 
 const RULE_WORDS: [WingRuleName, RegExp][] = [
-  ["ten_percent", /\b(?:10|ten)\s*(?:%|percent|per cent)(?:\s*rule)?|\bpercentage rule\b|\beach direction\b/],
+  ["ten_percent", /(?<!\bby\s+(?:(?:about|up\s+to)\s+)?)\b(?:10|ten)\s*(?:%|percent|per cent)(?:\s*rule)?|\bpercentage rule\b|\beach direction\b/],
   ["in_a_row", /\bin a row\b|\bconsecutive\b|\bstack(?:ed)? together\b|\bgroup(?:ed|ing)?\b|\bcluster(?:ed|ing)?\b|\bblock(?:ed|ing)?\b|\bnext to each other\b/],
   ["balance", /\bbalanc/],
   ["symmetry", /\bsymmetr/],
@@ -419,13 +419,16 @@ const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|bef
 const CORE = /\b(?:core|honeycomb|foam)\b/; // a part of the wing only its finite element check works (ADR-0117 amendment 4)
 const SO_HOLDS = /\b(?:hold|pass|surviv|withst|resist|stay|meet)\w*|\b(?:ok|okay|fine|safe|safely|strong|enough|positive|adequate|sufficient|good|carry|take|bear)\b/;
 
+/** "Does it need twice the load to fail?" asks which load breaks it, not whether that load does. */
+const TAKES_TO_FAIL = /\b(?:needs?|requires?|takes?|took|needed|required)\b/;
+
 /** What a yes-or-no question asks to be so: "will the spar break?" that it fails, "does the skin hold without buckling?" that it holds,
  * "does it pass or fail?" neither. */
 function soAsked(text: string, ofPart: boolean): AskedVerdict["so"] {
   if (!ofPart && SO_FIRST.test(text)) return "first"; // what a question of a part compares is read in `orderAsked`
   const plainly = text.replace(NOT_FAILS, " hold ");
   const holds = SO_HOLDS.test(plainly), fails = SO_FAILS.test(plainly);
-  return holds === fails ? null : holds ? "holds" : "fails";
+  return holds === fails || (fails && TAKES_TO_FAIL.test(plainly)) ? null : holds ? "holds" : "fails";
 }
 
 const DEFINING = /^(?:what's|whats|what is|what are)\s+(?:a |an )?(?:b-basis|a-basis|b-estimates?|allowables?|basis values?|design values?|ply drops?|run-?outs?|margins? of safety|buckling|shear flow|spar caps?|10 ?% rule|balance|symmetry)\b/;

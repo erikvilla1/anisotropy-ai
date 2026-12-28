@@ -34,6 +34,8 @@ const JOINED = String.raw`(?:\s+(?:is|are|was|were|gets?|got|goes|comes?|came|be
 
 const COMPARED = /(?:^|[,.;:?!])\W*(?:(?:and|so|but|then|ok(?:ay)?)\W+)*(?:is|are|was|would|will|does)\s+(?:(?:a|an|the)\s+)?(?:(?:load|pull|push|force)\s+of\s+)?$/i;
 const OF_IT = new RegExp(String.raw`^\s+(?:to|from|off|of|on|onto|than|above|below|over|under)\s+${ITS}\b`, "i");
+/** What stands before an amount a load may be off by, "the load ± 5 kN", "12 kN plus or minus 1 kN", "off by 5 kN": how far off, and no load. */
+export const OFF_BY = String.raw`(?:±|\+\s*/?\s*[-−–]|\+\s*or\s*[-−–]?|[-−–]\s*(?:/|or)\s*\+|\bplus\s*(?:or|and|/|-)?\s*minus\b|\bgive\s+or\s+take\b|\b(?:to\s+)?within\b(?!\s+the\b)|\b(?:tolerance|error|scatter|spread|uncertainty|band)\s+of\b|\b(?:off|out|either\s+way|(?:either|any|each)\s+direction|up\s+(?:or|and)\s+down|more\s+or\s+less|var(?:y|ies|ied|ying)|fluctuat\w+|swings?|swinging)(?:\s+by)?(?=\s+[a-z]*\s*\d))`;
 /** A reader of changes of the load for the amounts given: the source of a pattern for a number with its unit, without a capturing group. */
 export function changesOfLoad(figure: string): (text: string) => LoadChange | null {
   const AMOUNT = `${BEFORE}(?<amount>(?:(?:load|push|pull|force)\\s+of\\s+)?${figure})`;
@@ -56,6 +58,7 @@ export function changesOfLoad(figure: string): (text: string) => LoadChange | nu
     String.raw`(?<!\bor\s+)${AMOUNT}${JOINED}\s+(?:of\s+(?:(?:(?:the|its|that)\s+)?(?:applied\s+|stated\s+)?(?:load|pull|push|tension|force)\b\s*|it\s+|that\s+)?)?${JOINED}\s*(?:(?:taken|knocked|removed|shaved|cut|trimmed|dropped|subtracted|deducted|shed|lifted|relieved|unloaded|gone|lost|goes|comes)\s*)?(?<than>off|away|out\s+of|less(?!\s+(?:the|its|a)\s+(?:cover|ply|patch|step|adhesive|glue))|lower|lighter|smaller|softer|gentler|down|below|beneath|under|short(?:\s+of)?|shy(?:\s+of)?|fewer|removed|subtracted|deducted|taken|dropped|shed|gone|lost)\b`,
     String.raw`\b${TAKES}\s+${AMOUNT}(?:\s+(?:of\s+(?:load|pull|tension|it|that)))?(?<than>\s+(?:from|off|away|out(?:\s+of)?))\b`,
   ];
+  const band = new RegExp(String.raw`${OFF_BY}\s*${AMOUNT}`, "i");
   const read = [...adds.map((p) => [new RegExp(p, "i"), 1] as const), ...takes.map((p) => [new RegExp(p, "i"), -1] as const)];
   return (text) => {
     const found = read.flatMap(([pattern, sign]) => {
@@ -70,6 +73,9 @@ export function changesOfLoad(figure: string): (text: string) => LoadChange | nu
       if (from === null || (from === "other" && COMPARED.test(text.slice(0, start)))) return []; // "is 5 kN more than it can take?": the load, held against another
       return [{ words, sign, from, sure: from === "load" && whole(text.slice(0, m.index), cue, m[0].slice(m[0].indexOf(words) + words.length), rest, word), start, end, phrase: m[0] + (OF_IT.exec(rest)?.[0] ?? "") } as LoadChange];
     }).sort((a, b) => a.start - b.start || b.phrase.length - a.phrase.length); // the longest of one amount's readings holds its verb too
+    // "off by 5 kN" said of how far it may be off, but not "we back the load off by 5 kN", which is a change read above
+    const off = band.exec(text);
+    if (off && (!found.length || /^(?:[^a-z]|plus|give|up\s+(?:or|and)|either|any|each)/i.test(off[0]))) { const words = off.groups!.amount.trim(), start = off.index + off[0].lastIndexOf(words); return { words, sign: 1, from: "load", sure: false, start, end: start + words.length, phrase: off[0] }; }
     // "lower the load to 40 N/mm more than ...": two readings of one amount that do not agree give no load
     return found.length ? { ...found[0], sure: found.some((f) => f.start === found[0].start && f.sure), from: found.some((f) => f.start === found[0].start && f.sign !== found[0].sign && !found[0].phrase.includes(f.phrase.trim())) ? "other" : found.filter((f) => f.start === found[0].start).some((f) => f.from === "other") ? "other" : "load" } : null;
   };

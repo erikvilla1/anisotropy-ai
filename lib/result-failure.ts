@@ -105,13 +105,29 @@ export function failureAnswer(fields: Fields, text: string): FailureAnswer | nul
  * table of the largest stresses (ADR-0099 amendment 4). */
 export const namesCriterion = (text: string): boolean => criterionNamed(text) !== null;
 
-const ASKS_FAILS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample)|any\s+ply|anything)\s+(?:going\s+to\s+)?(?:fail|break|crack|give\s+way)\b/i;
+const ASKS_FAILS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample)|any\s+ply|anything)\s+(?:going\s+to\s+)?(?:fail|break|crack|give\s+way)\b(?!\s+to\s+(?:fail|break|crack|give)\b)/i;
 const ASKS_HOLDS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample))\s+(?:still\s+)?(?:going\s+to\s+)?(?:be\s+)?(?:hold|survive|pass|safe|strong\s+enough|ok|okay|fine|good|all\s*right|adequate|acceptable|enough|make\s+it(?=\s*(?:[?.!,;]|$|(?:at|with|under|to|if)\b)))\b/i;
 
 /** Whether it bears a load it names ("can it take twice the load?"), and whether it has a factor of safety it names ("does it meet a safety
  * factor of 1.5?", "is the safety factor at least 2?"): questions of holding, at that level alone. */
 const BEARS = /^\s*(?:does|do|did|will|would|can|could|is)\s+(?:it|this|that|we|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample))\s+(?:still\s+)?(?:able\s+to\s+)?(?:take|carry|bear|support|withstand|stand|handle|resist|cope)\b/i;
 const MEETS = /^\s*(?:does|do|did|will|would|can|could|is|are|has|have)\b(?!.*(?:\b(?:below|under|less|lower|smaller|not|never)\b|n['’]t\b)).*\b(?:meets?|met|ha(?:ve|s)|reach(?:es|ed)?|achieve[sd]?|keeps?|kept|satisf\w+|gives?|at\s+least|above|over|more\s+than|greater\s+than|higher\s+than)\b/i;
+/** The words of failing that a question of holding may carry: the other half of it ("or does it fail?"), what must not come ("without breaking"),
+ * and the name of a criterion or of a first failure it is asked before. */
+const FAILS_BESIDE = new RegExp([String.raw`\b(?:without|and\s+not|but\s+not|not)\s+(?:(?:it|the|a|any|ever|first|ply|coupon|plate|part|matrix|fib(?:re|er)|to)\s+)*${FAILS}`,
+  String.raw`(?:\bor|[,;:.?!])\s+(?:(?:does|do|will|would|is|can|could)\s+(?:${IT}|any\s+ply)\s+(?:(?:going|about)\s+to\s+)?)?${FAILS}`, String.raw`\bbefore\s+(?:(?:it|the|a|any|first|ply|coupon|plate|part|laminate|specimen)\s+)*${FAILS}`,
+  String.raw`\bfailure\s+(?:criteri\w*|theor\w*|ind(?:ex|ices))`].map((p) => `(?:${p})`).join("|"), "gi");
+const FAILS_IN = new RegExp(String.raw`\b${FAILS}\b`, "i");
+/** "Does it take 5 kN to break it?" asks which load breaks it, and "is it enough to make it fail?" whether that load does: neither asks whether it
+ * holds, and a yes to one is a no to the other. So a question of holding that speaks of failing in any other way gets no yes and no no, and so
+ * does "does it take" a load "to" do something, or "before" it fails, which may be either. */
+const TAKES_TO = new RegExp(String.raw`^\s*(?:does|do|did|will|would)\s+${IT}\s+(?:still\s+)?take\b[^]*(?:\bto\s+(?!(?:the|its|an?|each|both|either|one|\d)\b)[a-z]|\bbefore\b)`, "i");
+/** Another question asked behind it, "does it hold, and which ply fails first?". */
+const ASKED_NEXT = new RegExp(String.raw`(?:\s*[,;:.?!]\s*(?:(?:and|or|but)\s+)?|\s+(?:and|or|but)\s+)(?:if\s+(?:not|so)\b|(?:which|what)\b(?!\s+${FAILS})|how\b|where\b|when\s+(?:does|do|will|would)\b|(?:does|do|will|would|is|are|can|could)\b(?!\s+(?:it|that|this)\s+(?:what|enough|the)\b))[^]*$`, "i");
+const breaksIt = (clause: string): boolean => {
+  const asks = clause.replace(ASKED_NEXT, " ");
+  return FAILS_IN.test(asks.replace(FAILS_BESIDE, " ")) || TAKES_TO.test(asks);
+};
 const asksHolds = (clause: string, level: AskedLevel): boolean => ASKS_HOLDS.test(clause) || (namesLevel(level) && BEARS.test(clause)) || (level.safety !== null && !level.quantities.length && !OF_A_VALUE.test(clause) && MEETS.test(clause));
 
 /** What a question puts first, before what it asks: "if I double the load, does it fail?", "at 50 kN will it hold?". */
@@ -175,9 +191,10 @@ export function failureVerdict(message: string, found: FailureAnswer, print: (va
   const verdict = plainVerdict(message, found, print);
   return verdict !== null && leftOf(message, found).length ? "The question may mean another case" : verdict;
 }
+const solvedAs = (found: FailureAnswer) => ({ ...(found.loading ? { kinds: [found.loading.toLowerCase()] } : found.own ?? { kinds: [] }), hole: found.hole });
 /** The words of a question that name neither the case solved nor a level the page judges ("harder", "widthwise"): beside one no yes, no no and no
  * "holds" is said (ADR-0099 amendment 20). A question that asks no yes or no may speak of the failure itself. */
-const leftOf = (message: string, found: FailureAnswer, verdict = plainVerdict(message, found) !== null): string[] => leftUnread(message, { ...(found.loading ? { kinds: [found.loading.toLowerCase()] } : found.own ?? { kinds: [] }), hole: found.hole }, verdict);
+const leftOf = (message: string, found: FailureAnswer, verdict = plainVerdict(message, found) !== null): string[] => leftUnread(message, solvedAs(found), verdict);
 /** What is said in place of a verdict beside such words: the load solved and its margin. */
 function mayMeanAnother(asked: string, left: string[], found: FailureAnswer, print: (value: number) => string): string {
   const { answer, row } = found, at = appliedLoading(answer, print) ?? loadWords(answer);
@@ -202,6 +219,8 @@ function plainVerdict(message: string, found: FailureAnswer, print: (value: numb
   if (DECIDES.test(text)) return unknown ? `Whether it holds is not known from this ${from}` : fails ? `It fails${at}` : `The ${noun} holds${at}`; // no Yes: see decidesNote
   if (checked) return unknown ? `Whether it holds is not known from this ${from}` : fails ? `The ${noun} fails${at}` : `The ${noun} holds${at}`;
   if (ASKS_FAILS.test(text)) return unknown ? `Not known from this ${from}` : fails ? `Yes, it fails${at}` : `No, the ${noun} holds${at}`;
+  // beside words the page does not read it asks back, as any question of holding does (leftOf)
+  if (breaksIt(text) && !leftUnread(message, solvedAs(found), true).length) return null;
   if (asksHolds(text, level.asked)) return unknown ? `Not known from this ${from}` : fails ? `No, it fails${at}` : `Yes, the ${noun} holds${at}`;
   return null;
 }

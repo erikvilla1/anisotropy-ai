@@ -438,3 +438,19 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 **Limits.** The class stays open: a change in a word of no list, beside no thing of the part, is answered with the case solved named under it ("in a real aircraft skin"). "The weaker plies" is read as plies of this laminate. "If I ignore the edges" is refused, as before.
 
 **Evidence.** `tests/changed-part.test.ts`: 174 changes on three results, with three setups typed, and 172 questions of the case solved. Of 16,506 readings of the banks' questions, 9 change, of two questions about another part.
+
+## Amendment 27, 2026-12-28 (the load it takes to break a part, a load give or take, and a strain too high get no yes and no no; follows the founder's rule that a serious wrong answer that nobody notices blocks the feature; not yet confirmed by the founder)
+
+**Context.** Beside a coupon that breaks at 16.7 kN, "does it take 5 kN to break it?" was answered "Yes, the coupon holds in tension at 5 kN", a yes to a load that does not break it. "Does it hold at the load ± 5 kN?" was judged at 5 kN alone, on the repair page too. "Is the strain too much at twice the load?" was answered "Yes: the solve is linear".
+
+**Options.** (1) Refuse those wordings. Left out: each new one would be found by a wrong answer. (2) Send every such question to the model. Left out: the numbers are on the page, and an engineer can read them without a model. (3) Chosen: say yes or no only where the whole question is one the page answers, and give the numbers with neither for the rest.
+
+**Decision.**
+- A question of holding that speaks of failing gets a yes or a no only where the failing is what must not come ("without breaking"), the other half of the question ("or does it fail?"), what it is asked before ("can it take 12 kN before it breaks?"), the name of a criterion, or a second question ("which ply fails first?"). Any other ("does it take 5 kN to break it?", "is it ok to break at 5 kN?") is told which ply fails first, at which load, and the margin at the load named. "Does it take" a load "to" do something, or "before" it breaks, is one of these. The wing reads "does it need twice the load to fail?" the same way.
+- An amount behind "±", "plus or minus", "give or take", "off by" or "within" is how far a load may be off (`OFF_BY` in `lib/load-change.ts`). No page judges at it. The coupon and the plate ask for the load it comes to, and the repair says it may be the whole load or a change of it.
+- "Yes: the solve is linear" answers only the forms listed in `scalingAsked` (`lib/followed-ask.ts`): whether a value doubles, scales, is proportional or goes up with the load, with the same multiple on both sides. Any other question of a value at a multiple of the load is told that the solve is linear, without a yes, and that whether the part holds there is asked on its own. With nonlinear geometry the no is kept to the same forms.
+- On the wing "10 %" behind "by" is an amount and no longer the 10 % rule of the plies.
+
+**Limits.** "Does it take 5 kN before it fails?" may mean either, so it gets neither. A few questions of scaling that are in no form of the list lose their yes and keep the same line below ("is scaling allowed at twice the load?"). On the repair page a question of a load in words of no list ("40 N/mm on either side of it") may still be judged at the amount.
+
+**Evidence.** `tests/load-questions.test.ts`. On about 7,000 wordings, asked of seven results before and after, no ordinary question of holding, failing or scaling lost a right yes or no except those named under Limits; the lists were written by the builder.
