@@ -455,6 +455,8 @@ Built as decided, with these additions and differences.
 
 **Fifth review.** Held at d71c67cc on two of 69 fresh talks: a stress in ksi, and a statement that opens like a question ("what matters is the 350 N/mm load"), were not named. Both are mended, and a message is now left out as a search only where it opens by asking for one.
 
-**Sixth review.** Held at a5eb60d6 on one form in 68 fresh talks: "will see 350 N/mm in a crash" opens like a question and was not named. Only a sentence that ends in a question mark is now passed over as one.
+**Sixth review.** Held at a5eb60d6 on one form in 68 fresh talks: "will see 350 N/mm in a crash" opens like a question and was not named. Only a sentence that ends in a question mark was then passed over as one.
+
+**Seventh review.** Held at f272b8a6: "the skin takes 350 N/mm, right?" states a load with a question mark. No sentence is passed over as a question any more, so a load asked about earlier ("is it elastic at 150 N/mm?") is named beside later answers too. That is the cost, and it is taken on purpose.
 
 **Evidence.** `tests/fracture-energy.test.ts`, `tests/repair-level.test.ts`, `tests/site-check.test.ts`, the question bank `tests/assistant-questions/repair.json`. The 666 pairs give no Yes and no No below 300 N/mm, nor do 2,500 talks of two or three earlier messages drawn from the same lists. Both sets were written by the builder; wordings written by someone else are the review's.
