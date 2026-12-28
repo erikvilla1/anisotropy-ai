@@ -487,6 +487,18 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-plate.png", fullPage: true });
+  // the pressure typed since is no pressure solved: an answer is of the plate solved and says so, and one asked of the new pressure gives no number (ADR-0144 amendment 47)
+  const box = page.getByLabel("Message the coupon assistant", { exact: true }), last = page.locator(".chat-assistant").last();
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); await expect(page.locator(".chat-user").last()).toContainText(text); };
+  await page.getByLabel("Load 1 pressure", { exact: true }).fill("-0.02");
+  for (const text of ["What is the largest deflection at a pressure of 0.02 MPa?", "What is the largest deflection now?"]) {
+    await say(text);
+    await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
+    await expect(last).not.toContainText(/\d mm\b/);
+  }
+  await say("What is the largest deflection?");
+  await expect(last.getByTestId("chat-solved-for")).toBeVisible();
+  await expect(last.getByTestId("chat-not-run")).toContainText("That has not been run.");
   expect(browserErrors).toEqual([]);
 });
 
@@ -784,7 +796,7 @@ test("a hole said and not run is never answered from the coupon without it, and 
   await expect(last.getByTestId("chat-failure")).toBeVisible();
   await expect(last.getByTestId("chat-not-run")).toHaveCount(0);
   await say("use a 6 mm hole");
-  await expect(page.locator(".chat-user").last()).toHaveText(/use a 6 mm hole/);
+  await expect(last.getByTestId("chat-dropped")).toContainText("Hole diameter: a run of this coupon does not use it"); // never set (ADR-0144 amendment 44)
   for (const text of ["Does it hold with the 6 mm hole?", "What load does it fail at with a 6 mm hole?", "Does it hold with the hole?", "Does it hold now?"]) {
     await say(text);
     await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
@@ -794,50 +806,219 @@ test("a hole said and not run is never answered from the coupon without it, and 
   await say("What load does it fail at?"); // names no case: the coupon solved, said, and what was not run
   await expect(last.getByTestId("chat-failure")).toBeVisible();
   await expect(last.getByTestId("chat-solved-for")).toContainText("25 mm wide, 250 mm long.");
-  await expect(last.getByTestId("chat-not-run")).toHaveText("The setup on the page now says a hole of 6 mm. That has not been run.");
+  await expect(last.getByTestId("chat-refused")).toHaveText("Your message also stated the hole diameter, which was not applied. No answer here is for it.");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-not-run-plain.png` });
   await say("Does it hold with no hole?");
   await expect(last.getByTestId("chat-failure")).toBeVisible();
+  await say("make it 30 mm wide"); // a change the setup takes, whose preview does not come
+  await expect(page.locator(".chat-user").last()).toHaveText(/30 mm wide/);
+  await say("What load does it fail at?");
+  await expect(last.getByTestId("chat-not-run")).toHaveText("The setup on the page now says a width of 30 mm. That has not been run.");
+  await say("Does it hold now?");
+  await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
 });
 
-test("an own ply's E1 changed in words keeps its strengths, and the page says so until they are stated, after a reload too", async ({ page }) => {
-  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
-  await mockApi(page, calls, { allTests: false });
-  const take = (key: string, value: string, quote: string) => ({ key, label: `Own material: ${key.slice(4)} (MPa)`, value, unit: "MPa", written_value: value, written_unit: "MPa", quote });
-  await page.route(API, async (route) => { // a model behind the API that reads the one row each message speaks of
+/** A model behind the API that reads of each message the rows given for it; anything else it reads nothing in. */
+type Read = [key: string, value: string, quote: string, unit?: string | null, written?: string];
+async function readsPly(page: Page, reads: (said: string) => Read[], question: (said: string) => string | null = () => null) {
+  await page.route(API, async (route) => {
     const request = route.request(), path = new URL(request.url()).pathname;
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
     if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
     const said = String((request.postDataJSON() as Record<string, unknown>).message);
-    return json({ run_id: "run-1", writer: "anthropic", model: "claude-stand-in", conditions: [], reason: null, dropped: [], question: null, supports: [], loads: [], unread: [],
-      proposals: said.includes("60000") ? [take("own_E1", "60000", "E1 of 60000 MPa")] : [take("own_F1t", "1200", "F1t of 1200 MPa")] });
+    return json({ run_id: "run-1", writer: "anthropic", model: "claude-stand-in", conditions: [], reason: null, dropped: [], question: question(said), supports: [], loads: [], unread: [],
+      proposals: reads(said).map(([key, value, quote, unit = "MPa", written = value]) => ({ key, label: key, value, unit: key === "own_nu12" ? null : key === "width" ? "mm" : "MPa", written_value: written, written_unit: unit, quote })) });
   });
+}
+const OWN_PLY = { own_name: "PREPREG-01", own_E1: "165000", own_E2: "9000", own_G12: "5000", own_nu12: "0.3", own_F1t: "2501", own_F1c: "1700", own_F2t: "64", own_F2c: "286", own_F6: "92" };
+const PLY_STRENGTHS = ["own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6"];
+/** A coupon of the engineer's own ply, kept by the browser, with the versions given: the page opens on it. */
+async function ownPlyCoupon(page: Page, now: Record<string, string> = {}, versions: { by: string; why: string | null; form: Record<string, string> }[] = []) {
+  const at = "2026-12-01T00:00:00.000Z", plate = { supports: [], loads: [], regions: [] };
+  const form = { units: "mm-MPa", input: "tension", ply_1: "45", ply_2: "0", ply_3: "-45", ply_4: "90", symmetric: "yes", ply_thickness: "0.18", ...OWN_PLY };
+  await page.addInitScript(([project, list]) => {
+    if (window.sessionStorage.getItem("seeded")) return; // once: a reload keeps what the page wrote since
+    window.sessionStorage.setItem("seeded", "yes");
+    window.localStorage.setItem("anisotropy.projects.v1", project);
+    if (list) window.localStorage.setItem("anisotropy.versions.local-own-ply", list);
+  }, [JSON.stringify([{ id: "local-own-ply", kind: "fea", name: "Own ply", form: { ...form, ...now }, plate, specimens: [], analysis: "coupon", created: at, updated: at }]),
+    versions.length ? JSON.stringify(versions.map((v, n) => ({ n: n + 1, at, by: v.by, why: v.why, changes: ["Setup"], form: { ...form, ...v.form }, plate }))) : ""]);
+  // the page asks the service whether a model reads its messages; one sent before the answer is read by the page's own words, as on a slow machine
+  const told = page.waitForResponse((response) => response.url().endsWith("/v1/workspace/assistant"));
   await page.goto("/workspace/fea?for=coupon");
-  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
-  await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
-  await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
-  await page.getByTestId("edit-library-values").click();
-  const warning = page.getByTestId("ply-strengths-warning"), message = page.getByLabel("Message the coupon assistant", { exact: true });
-  await expect(warning).toHaveCount(0);
-  await page.waitForTimeout(1500); // the ply as edited is a version of its own
-  await message.fill("My ply is softer than I thought, with an E1 of 60000 MPa");
+  await (await told).finished();
+}
+const ownRow = (page: Page, key: string) => page.locator(`#studio-${key}`);
+const say = async (page: Page, words: string) => {
+  const message = page.getByLabel("Message the coupon assistant", { exact: true });
+  await message.fill(words);
   await message.press("Enter");
-  await page.getByTestId("proposal-card").first().getByTestId("proposal-apply").click();
-  await expect(page.getByLabel("Own material: E1 (MPa)", { exact: true })).toHaveValue("60000");
+};
+const lastSent = (calls: { solves: unknown[] }) => (calls.solves.at(-1) as { values: Record<string, unknown> }).values;
+
+test("a setup that already holds the strengths of the ply before says so until they are stated, after a reload too (ADR-0144 amendment 45)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  await readsPly(page, () => [["own_F1t", "1200", "F1t of 1200 MPa"]]);
+  // the change was made in words before the page asked for the strengths
+  await ownPlyCoupon(page, { own_E1: "60000" }, [{ by: "you", why: null, form: {} }, { by: "assistant", why: "E1 of 60000 MPa", form: { own_E1: "60000" } }]);
+  const warning = page.getByTestId("ply-strengths-warning");
   await expect(warning).toContainText("Your own ply changed, but the F1t (2501 MPa)");
   await expect(warning).toContainText("may be wrong and too high");
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await page.reload();
   await expect(warning).toContainText("F1t (2501 MPa)");
-  // a strength stated for it is no longer among them, and the ply put back leaves none
-  await message.fill("My ply has an F1t of 1200 MPa");
-  await message.press("Enter");
-  await page.getByTestId("proposal-card").first().getByTestId("proposal-apply").click();
+  // a strength stated for it is no longer among them, and a library material leaves none
+  await say(page, "My ply has an F1t of 1200 MPa");
+  await page.getByTestId("proposal-apply").last().click();
   await expect(warning).not.toContainText("F1t");
   await expect(warning).toContainText("F1c");
   await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
   await expect(warning).toHaveCount(0);
+});
+
+for (const [n, [ask, key, written, unit, quote, , value]] of (fixture("ply-wordings", "setup-tools") as string[][]).entries()) {
+  test(`wording ${n + 1} of ten: an own ply changed in words waits for its strengths, kept or left out as answered (ADR-0144 amendment 45)`, async ({ page }) => {
+    for (const answer of ["the same", "not known"]) {
+      const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await mockApi(page, calls, { allTests: false });
+      await readsPly(page, (said) => (said === ask ? [[key, value, quote, unit, written]] : []));
+      await page.goto("/404"); // a page of the site that runs nothing: the browser's storage is this site's
+      await page.evaluate(() => { window.sessionStorage.clear(); window.localStorage.clear(); });
+      await ownPlyCoupon(page);
+      await say(page, ask);
+      const question = page.getByTestId("chat-ply-strengths");
+      await expect(question).toContainText("F1t of 2501 MPa");
+      await expect(ownRow(page, key)).toHaveValue(OWN_PLY[key as keyof typeof OWN_PLY]); // nothing set, nothing run
+      expect(calls.solves).toEqual([]);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n + 1}-asked.png` });
+      await say(page, answer);
+      await expect(page.getByTestId("chat-ply-settled")).toContainText(answer === "the same" ? "kept, as you said they still hold" : "are left blank for the new ply, so no failure load is given");
+      await expect(ownRow(page, key)).toHaveValue(value);
+      await expect(page.getByTestId("ply-strengths-warning")).toHaveCount(0);
+      if (process.env.SHOT) await page.getByTestId("chat-ply-settled").scrollIntoViewIfNeeded();
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n + 1}-${answer.replace(" ", "-")}.png` });
+      if (!calls.solves.length) await page.getByTestId("build-button").click();
+      await expect.poll(() => calls.solves.length).toBe(1);
+      const sent = lastSent(calls);
+      expect(String(sent[key])).toBe(value);
+      expect(PLY_STRENGTHS.map((row) => sent[row])).toEqual(answer === "the same" ? [2501, 1700, 64, 286, 92] : PLY_STRENGTHS.map(() => undefined));
+    }
+  });
+}
+
+test("a question of now while a new ply waits for its strengths is not answered from the ply before (ADR-0144 amendment 45)", async ({ page }) => {
+  await mockApi(page, { checks: [], solves: [] }, { allTests: false });
+  await readsPly(page, (said) => (said.includes("60000") ? [["own_E1", "60000", "E1 to 60000 MPa"]] : []));
+  await ownPlyCoupon(page);
+  await page.getByTestId("build-button").click();
+  await solvedBesideTree(page);
+  await say(page, "Set E1 to 60000 MPa");
+  await expect(page.getByTestId("chat-ply-strengths")).toBeVisible();
+  await say(page, "Does it hold now?");
+  const last = page.locator(".chat-assistant").last();
+  await expect(page.locator(".chat-assistant").getByTestId("chat-other-case").last()).toContainText("Your message stated the E1, which the setup did not take, so no number on the page answers that.");
+  await expect(last).not.toContainText(/\d N\b/);
+});
+
+test("a check that comes back after the ply is asked about goes above the question, which the next message still answers (ADR-0144 amendment 45)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  await readsPly(page, (said) => (said.includes("60000") ? [["own_E1", "60000", "E1 to 60000 MPa"]] : []));
+  let comes = () => {};
+  const late = new Promise<void>((resolve) => { comes = resolve; });
+  await page.route(/\/v1\/coupon-jobs\/check$/, async (route) => { await late; return route.fallback(); });
+  await ownPlyCoupon(page);
+  await say(page, "Set E1 to 60000 MPa and run it");
+  const question = page.getByTestId("chat-ply-strengths");
+  await expect(question).toBeVisible();
+  await expect(page.getByText("Ready to run", { exact: true })).toHaveCount(0);
+  comes();
+  const check = page.getByRole("heading", { name: "Ready to run", exact: true }).first();
+  await expect(check).toBeVisible();
+  const above = async () => (await check.boundingBox())!.y < (await question.boundingBox())!.y;
+  expect(await above()).toBe(true);
+  await say(page, "not known");
+  await expect(page.getByTestId("chat-ply-settled")).toContainText("are left blank for the new ply");
+  await expect(ownRow(page, "own_E1")).toHaveValue("60000");
+  for (const key of PLY_STRENGTHS) await expect(ownRow(page, key)).toHaveValue("");
+});
+
+test("the new ply's own strengths, given in the reply, go in with it on one card, and those of the ply before are left blank (ADR-0144 amendment 45)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  await readsPly(page, (said) => (said.includes("1200") ? [["own_F1t", "1200", "F1t 1200 MPa"], ["own_F1c", "800", "F1c 800 MPa"]] : said.includes("60000") ? [["own_E1", "60000", "E1 to 60000 MPa"]] : []));
+  await ownPlyCoupon(page);
+  await say(page, "Set E1 to 60000 MPa");
+  await expect(page.getByTestId("chat-ply-strengths")).toBeVisible();
+  await say(page, "F1t 1200 MPa and F1c 800 MPa");
+  const card = page.getByTestId("proposal-card").last();
+  await expect(card).toContainText("60000");
+  await expect(card).toContainText("1200");
+  await expect(card.getByTestId("proposal-note")).toHaveText("F2t, F2c and F6 are left blank for the new ply, so no failure load is given.");
+  await expect(ownRow(page, "own_E1")).toHaveValue("165000");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/new-strengths.png` });
+  await card.getByTestId("proposal-apply").click();
+  for (const [key, value] of [["own_E1", "60000"], ["own_F1t", "1200"], ["own_F1c", "800"], ["own_F2t", ""], ["own_F2c", ""], ["own_F6", ""]]) await expect(ownRow(page, key)).toHaveValue(value);
+  await expect(page.getByTestId("ply-strengths-warning")).toHaveCount(0);
+});
+
+test("another change of the message is applied while the ply waits, and the question comes again for the next message to answer (ADR-0144 amendment 45)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  await readsPly(page, (said) => (said.includes("60000") ? [["layup", "[0/90]s", "layup [0/90]s", null], ["own_E1", "60000", "E1 is 60000 MPa"]] : []));
+  await ownPlyCoupon(page);
+  await say(page, "Use the layup [0/90]s, and E1 is 60000 MPa");
+  const question = page.getByTestId("chat-ply-strengths");
+  await expect(question).toHaveCount(1);
+  await page.getByTestId("proposal-apply").last().click();
+  await expect(page.getByLabel("Layup, bottom ply first", { exact: true })).toHaveValue("[0/90]s");
+  await expect(ownRow(page, "own_E1")).toHaveValue("165000");
+  await expect(question).toHaveCount(2);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/with-layup.png` });
+  await say(page, "the same");
+  await expect(ownRow(page, "own_E1")).toHaveValue("60000");
+  await expect(ownRow(page, "own_F1t")).toHaveValue("2501");
+  await expect(page.getByTestId("ply-strengths-warning")).toHaveCount(0);
+  await page.waitForTimeout(1500); // the setup settles into a version, with the words that keep the strengths
+  await page.reload();
+  await expect(ownRow(page, "own_E1")).toHaveValue("60000");
+  await expect(page.getByTestId("ply-strengths-warning")).toHaveCount(0);
+});
+
+test("only an answer to the question itself keeps the strengths: run it asks again, and a yes to something later keeps none (ADR-0144 amendment 45)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  await readsPly(page, (said) => (said.includes("60000") ? [["own_E1", "60000", "E1 to 60000 MPa"]] : []), (said) => (said.includes("wider") ? "Do you want a width of 30 mm?" : null));
+  await ownPlyCoupon(page);
+  await say(page, "Set E1 to 60000 MPa");
+  const question = page.getByTestId("chat-ply-strengths");
+  await expect(question).toHaveCount(1);
+  await say(page, "run it");
+  await expect(question).toHaveCount(2);
+  expect(calls.solves).toEqual([]);
+  await say(page, "make it wider");
+  await expect(page.getByTestId("proposal-question")).toHaveText("Do you want a width of 30 mm?");
+  await say(page, "yes");
+  await expect(page.locator(".message-user, .chat-user").last()).toContainText("yes");
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("chat-ply-settled")).toHaveCount(0);
+  await expect(ownRow(page, "own_E1")).toHaveValue("165000");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/later-yes.png` });
+});
+
+test("a question that gives the ply another stiffness is not answered from the result of the ply before (ADR-0144 amendment 45)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  await readsPly(page, (said) => (said.includes("60 GPa") ? [["own_E1", "60000", "E1 of 60 GPa", "GPa", "60"]] : []));
+  await ownPlyCoupon(page);
+  await page.getByTestId("build-button").click();
+  await solvedBesideTree(page);
+  await say(page, "Does it fail with an E1 of 60 GPa?");
+  await expect(page.getByTestId("chat-ply-strengths")).toContainText("F1t of 2501 MPa");
+  await expect(page.getByTestId("chat-failure")).toHaveCount(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/solved-asked.png` });
 });
 
 test("the tension screen takes the material and the layup, builds the model, says how it chose the rest, and lists the files (ADR-0089, ADR-0090)", async ({ page }) => {
@@ -1273,6 +1454,40 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
+  test("one strength of your own beside a library material is stopped on the card with why, and the run is checked without it (ADR-0144 amendment 44)", async ({ page }) => {
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true });
+    const asked: Record<string, unknown>[] = [];
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string) => ({ key, label, value, unit, written_value: value, written_unit: unit, quote });
+    await page.route(API, async (route) => { // a model behind the API that reads the strength into the row it is offered
+      const request = route.request(), path = new URL(request.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+      asked.push(request.postDataJSON() as Record<string, unknown>);
+      return json({ run_id: "run-1", writer: "anthropic", model: "claude-stand-in", conditions: [], reason: null, dropped: [], question: null, supports: [], loads: [], unread: [],
+        proposals: [take("library", "Library material", "im7-8552", null, "IM7/8552"), take("layup", "Layup", "[45/0/-45/90]s", null, "[45/0/-45/90]s"),
+          take("own_F1t", "Own material: F1t (MPa)", "1800", "MPa", "F1t of 1800 MPa")] });
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await hydrated(message);
+    await message.fill("An IM7/8552 coupon, [45/0/-45/90]s, with an F1t of 1800 MPa");
+    await message.press("Enter");
+    const card = page.getByTestId("proposal-card").first(), strength = card.locator("li[data-key='own_F1t']");
+    await expect(strength).toContainText("a run uses the library's own values for it");
+    await expect(strength.getByRole("checkbox")).toBeDisabled();
+    await expect(strength.getByRole("checkbox")).not.toBeChecked();
+    const keys = (asked[0].rows as { key: string }[]).map((r) => r.key);
+    expect(keys).not.toContain("strain_device");
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await card.getByTestId("proposal-apply").click();
+    await expect.poll(() => calls.checks.length).toBeGreaterThan(0);
+    const values = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect([values.library, "own_F1t" in values]).toEqual(["im7-8552", false]);
+    await expect(page.getByTestId("old-values-warning")).toHaveCount(0);
+  });
+
   test("a plate is solved with nonlinear geometry: the switch by the chat and on the tree, the run's own wording, and the load against deflection curve (ADR-0142)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
@@ -1635,12 +1850,43 @@ test.describe("the model tree", () => {
     await expect(note).toHaveText("Open-hole tension, no standard");
     const chat = page.locator(".chat-assistant");
     await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(1);
+    // a run asked with a change to the test waits for it: the change is read and said, and nothing is solved
+    await message.fill("run a tension test");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(2);
+    await message.fill("run a plain tension test and see which ply fails in compression");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
+    expect(calls.solves).toHaveLength(0);
+    await message.fill("open-hole tension");
+    await message.press("Enter");
+    await expect.poll(() => sent().hole_diameter).toBe(6);
     // a message that names the plain test changes it, and says that the hole is left out
     await message.fill("use ASTM D3039");
     await message.press("Enter");
     await expect(note).toContainText("Unnotched tension");
-    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(2);
     await expect.poll(() => sent().hole_diameter).toBeUndefined();
+    // and the setup check and the page's status say it before every run (ADR-0144 amendment 47)
+    await expect(page.getByTestId("chat-left-out").last()).toContainText("Hole diameter, 6 mm: the unnotched tension test takes none. The open-hole tension test does.");
+    await expect(page.getByTestId("project-status")).toContainText("Left out of the run: Hole diameter, 6 mm.");
+    // words the page cannot read are said, and the setup said back is run
+    await message.fill("run it wet");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "Not read: “run it wet”. The setup is checked as it stands." })).toHaveCount(1);
+    expect(calls.solves).toHaveLength(0);
+    await message.fill("run it with the current setup");
+    await message.press("Enter");
+    await expect.poll(() => calls.solves.length).toBe(1);
+    // the hole the setup holds and the change it refused are two things, each said once
+    await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 });
+    await message.fill("use an 8 mm hole");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-dropped").last()).toContainText("Hole diameter: a run of this coupon does not use it");
+    await message.fill("What load does it fail at?");
+    await message.press("Enter");
+    await expect(chat.last().getByTestId("chat-refused")).toHaveText("Your message also stated the hole diameter, which was not applied. No answer here is for it.");
+    await expect(chat.last().getByTestId("chat-not-run")).toHaveText("The setup on the page now says a hole of 6 mm. That has not been run.");
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-kept.png` });
   });
 

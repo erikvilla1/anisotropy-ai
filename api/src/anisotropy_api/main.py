@@ -67,7 +67,7 @@ from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_
 from .result_questions import model_view, question_guard, question_schema
 from .meaning import model as meaning_model
 from .missed import topic_of
-from .theory import find as find_theory, find_for_chat, find_on_shelf, find_worked_repairs, worked_repair_cited, part_sections, repair_sections, wing_sections
+from .theory import find as find_theory, find_for_chat, find_on_shelf, find_worked_repairs, worked_repair_cited, part_sections, repair_sections, scarf_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
@@ -111,7 +111,7 @@ from .schemas import (
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import delete_project, fetch_projectless_request, questions_answered, stage_question
-from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
+from . import planner, planner_kinds, ply_strengths, run_rows, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, scarf_planner, size_study, specialists, tool_list
 from . import reading_setup, statement_reader
@@ -1218,7 +1218,7 @@ def import_shape(actor: Actor, request: Request, response: Response,
         check = head.get("check") if isinstance(head.get("check"), dict) else None
         return answered(_record(request, actor, receipt, error=words), state="refused", problem=words, check=check)
     changes = setup_tools.size_changes(content, {key: str(value) for key, value in dict(head.get("rows") or {}).items()})
-    out = _changes_output(content, [SetupChange(**change) for change in changes]) if changes else None
+    out = _changes_output(content, [SetupChange(**change) for change in changes], _every_test(request)) if changes else None
     if out is not None and not out.ok:  # a row of the form that does not take the size: every reason, and nothing to apply
         words = "The file's sizes cannot be set on this plate: " + "; ".join(str(refused["reason"]) for refused in out.refused) + "."
         return answered(_record(request, actor, receipt, error=words), state="refused", problem=words)
@@ -1895,6 +1895,7 @@ PART_DAMAGE_TOO_LARGE = (f"A damaged part takes a STEP file of at most {STEP_LIM
                          f"damage of at most {PART_SETUP_LIMIT_BYTES} bytes")
 PART_DAMAGE_REFUSED = "damage refused"  # a 422's state when the setup is ready and the damage or the patch is not one the reader reads
 PART_DAMAGE_FIELD_GONE = "This run kept no values by element for that state. Run it again to see them."
+PART_DAMAGE_MODEL_GONE = "This run kept no such file. Work the damage again to get one."
 DAMAGE_NOT_READ = "The damage could not be read here"  # a 503: the setup's check answered with no reading of the damage
 
 
@@ -2367,6 +2368,33 @@ def part_damage_field(job_id: uuid.UUID, request: Request, state: Literal["undam
     return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 
 
+@app.get(PART_DAMAGES + "/{job_id}/model", response_model=None,
+         responses={200: {"content": {"text/plain": {}}, "description": "The model file, or the patch's STEP file"}})
+def part_damage_model(job_id: uuid.UUID, request: Request, program: Literal["abaqus", "ansys", "step"],
+                      state: Literal["undamaged", "damaged", "repaired"] | None = None) -> Response:
+    """A done damaged part's files for the engineer's own programs (ADR-0237 amendment 5), as its job wrote them beside its answer
+    (`anisotropy_fea.damaged_files`): `program=abaqus` or `ansys` with the `state` it is of, that state's mesh, plies, adhesive, supports
+    and loads at the load it carries; `program=step` the patch, one solid a ply. Nothing is solved here. 422 for a model file with no
+    state, 403 for the Ansys file where it is not offered (`_ansys_model`, ADR-0129), 409 while the run has not ended done, 404 when it
+    kept no such file (a run of before this amendment, one with no patch, or a part these files cannot state); the cause goes to the log."""
+    if program != "step" and state is None:
+        raise HTTPException(status_code=422, detail="Say which state the model file is of: undamaged, damaged or repaired.")
+    if program == "ansys" and not _ansys_model(request):
+        raise HTTPException(status_code=403, detail="The Ansys model is not offered yet.")
+    jobs = _coupon_jobs(request)
+    job = _part_damage_job(request, jobs, job_id)
+    if job.state != "done":
+        raise HTTPException(status_code=409, detail="The files are written once the run is done.")
+    key = "patch_step" if program == "step" else f"{program}_{state}"
+    try:
+        content = jobs.output_file(job, key).read_bytes()
+    except (KeyError, OSError, PermissionError) as exc:
+        print(f"damaged part {job_id}: no file {key}: {exc}", flush=True)
+        raise HTTPException(status_code=404, detail=PART_DAMAGE_MODEL_GONE) from exc
+    name = "patch.step" if program == "step" else f"{state}-{program}.{'inp' if program == 'abaqus' else 'cdb'}"
+    return Response(content, media_type="text/plain", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.get(PART_TOOLS)
 def part_tool_list() -> dict[str, Any]:
     """The part agent's tools, each with its words, its input, the route it calls and how that route's body is made from the input
@@ -2759,9 +2787,21 @@ SETUP = "/v1/workspace/setup"
 SETUP_CHANGES = "/v1/workspace/setup-changes"
 
 
-def _changes_output(content: dict, changes: list) -> SetupChangesOutput:
-    """Typed changes worked out on a setup (`setup_tools.change_setup`): every one or none, and the setup as it then reads."""
-    changed = setup_tools.change_setup(content, [c.as_dict() for c in changes])
+def _never_as_set(before: dict, after: dict, changes: list[dict], every: bool) -> list[dict[str, Any]]:
+    """The changes refused though each row takes its value: a run would not take it (ADR-0144 amendment 43), or it makes an own ply another and
+    leaves it the strengths of the one before (amendment 45)."""
+    form = setup_tools.form_of(after)
+    return run_rows.refusals(form, planner.run_values(after, every), changes) or ply_strengths.refusals(setup_tools.form_of(before), form, changes)
+
+
+def _changes_output(content: dict, changes: list, every: bool) -> SetupChangesOutput:
+    """Typed changes worked out on a setup (`setup_tools.change_setup`): every one or none, and the setup as it then reads. A change that
+    a run of that setup would not take is refused with the rest (`run_rows.refusals`, ADR-0144 amendment 43), so no reader is told that a
+    value was set and then given an answer for another; `every` says whether every test is offered to this request, so what a run takes."""
+    made = [c.as_dict() for c in changes]
+    changed = setup_tools.change_setup(content, made)
+    if changed.ok and (never := _never_as_set(content, changed.content, made, every)):
+        changed = setup_tools.Changed(content=content, refused=never)
     plate = setup_tools.form_of(changed.content).get("test") == setup_tools.plate_test()
     return SetupChangesOutput(ok=changed.ok, done=changed.done, refused=changed.refused, digest=setup_tools.content_digest(content),
                               setup=setup_tools.read_setup(changed.content), content=changed.content,
@@ -2776,10 +2816,10 @@ def read_setup_endpoint(problem: SetupReadRequest, actor: Actor) -> dict[str, An
 
 
 @app.post(SETUP_CHANGES, response_model=SetupChangesOutput)
-def preview_setup_changes(problem: SetupChangesRequest, actor: Actor) -> SetupChangesOutput:
+def preview_setup_changes(problem: SetupChangesRequest, actor: Actor, request: Request) -> SetupChangesOutput:
     """Typed changes to a setup the request carries, previewed (ADR-0143): every change made on a copy, or none with the reason for each
     refused one. Nothing is kept; the MCP server previews here, and a kept project is changed at `/v1/projects/{id}/setup-changes`."""
-    return _changes_output(problem.content.model_dump(), problem.changes)
+    return _changes_output(problem.content.model_dump(), problem.changes, _every_test(request))
 
 
 @app.post(PROJECTS + "/{project_id}/setup-changes", response_model=SetupChangesOutput)
@@ -2792,7 +2832,7 @@ def change_project_setup(project_id: uuid.UUID, problem: ProjectChangesRequest, 
     if row.kind != "fea":
         raise HTTPException(status_code=422, detail=f"a {row.kind} project has no setup of supports and loads; these changes are a model's")
     content = dict(row.content)
-    out = _changes_output(content, problem.changes)
+    out = _changes_output(content, problem.changes, _every_test(request))
     if not problem.apply:
         return out
     if not out.ok:
@@ -3292,9 +3332,13 @@ def _plan_on_project(request: Request, actor: str, engine, row, content: dict[st
                               specialist=planner_kinds.WING)
     if row.kind != "fea":
         raise HTTPException(status_code=422, detail=f"a {row.kind} project has no model to plan on; the planner reads a model's setup")
+    try:  # where they cannot be read nothing is taken for an answer, and what is in doubt is asked again
+        asked = questions_answered(engine, planner.kind_of(content), _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, ask)
+    except SQLAlchemyError:
+        asked = []
     return _plan_and_keep(request, actor, engine, ask, kind=planner.kind_of(content), project_id=row.id,
                           base=setup_tools.content_digest(content),
-                          make=lambda assistant: planner.make_plan(assistant, ask, content, calls, cases_done), calls=calls,
+                          make=lambda assistant: planner.make_plan(assistant, ask, content, calls, cases_done, _every_test(request), asked), calls=calls,
                           specialist=planner.SPECIALIST)
 
 
@@ -3351,6 +3395,9 @@ def approve_a_plan(project_id: uuid.UUID, plan_id: uuid.UUID, approval: ApproveR
         changed = setup_tools.change_setup(content, changes) if changes else None
         if changed is not None and not changed.ok:  # the setup is the plan's own, so its preview stands; a refusal here is a changed model
             raise HTTPException(status_code=409, detail="The model changed since this plan was made. Ask again for a new plan.")
+        never = [] if changed is None else _never_as_set(content, changed.content, changes, _every_test(request))
+        if never:  # a plan kept before plans were held to this (ADR-0144 amendments 43 and 45): nothing of it is applied
+            raise HTTPException(status_code=409, detail=f"Nothing was changed: {'; '.join(r['reason'] for r in never)}. Ask again for a new plan.")
         planner.settle(steps, planner.CHANGE_TOOLS, "done")
         try:
             kept, project, version = approve_plan(
@@ -3401,6 +3448,10 @@ def _check_and_run(request: Request, actor: str, jobs: CouponJobs, response: Res
     exist; the changes stand as the version they were kept as, and the engineer asks for the run again."""
     check_n = planner.step_of(steps, "check")["n"]
     run_n = planner.step_of(steps, "run")["n"]
+    another = None if _every_test(request) or planner.is_plate(content) else planner.not_run_here(content)
+    if another:  # a plan kept before plans asked about it: its run would answer for a plain pulled strip (ADR-0144 amendment 45)
+        planner.stop_at(steps, check_n, another)
+        return None, None
     values = planner.run_values(content, _every_test(request))
     try:
         asked = CouponCheckRequest(values=values, project_id=str(project_id))
@@ -8001,7 +8052,8 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
     the question and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     kinds = list(dict.fromkeys(asked.kinds))
-    of_page = find_theory(asked.question, among=repair_sections(), limit=SECTIONS_SHOWN) if asked.about == "repair" else []  # a bolted joint's own theory (ADR-0236)
+    pages = {"repair": repair_sections, "scarf": scarf_sections}.get(asked.about)  # a bolted joint's own theory (ADR-0236), a flush scarf's (ADR-0243)
+    of_page = find_theory(asked.question, among=pages(), limit=SECTIONS_SHOWN) if pages else []
     airfoil_library.keep_level(getattr(request.app.state, "records", None))  # the shelf's private airfoils, as they are now (ADR-0218 am. 1)
     found = [section for section, _ in find_for_chat(asked.question, limit=SECTIONS_SHOWN, first=of_page)]  # the shelf beside the pages (ADR-0242)
     calls: list[ModelCall] = []

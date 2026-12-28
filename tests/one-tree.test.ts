@@ -161,3 +161,13 @@ test("walls bonded to each other are rows of their own group, between the layups
     ["J2", "Rear doubler", "W6 on W4", "No adhesive stated: the walls move as one", "agent"]]);
   assert.equal(group(partTree(bare), "connections"), undefined, "no bond, no group");
 });
+
+test("a layup whose plies a later sentence changed carries both sentences, and one the agent changed is the agent's (ADR-0237 amendment 4)", () => {
+  const step = (action: string, quote: string | null, effect: object) => ({ n: 1, tool: "setup", line: "", quote, change: { action, effect } });
+  const after = (before: Parameters<typeof sourcesAfter>[0], ...steps: object[]) => sourcesAfter(before, { steps } as unknown as Parameters<typeof sourcesAfter>[1]);
+  const laid = after({}, step("layup", "lay it up [0/90]s", { made: ["R1"], changed: [] }));
+  const more = after(laid, step("add_plies", "add two more plies", { made: [], changed: ["R1"] }), step("change_material", "add two more plies", { made: [], changed: ["R1"] }));
+  assert.deepEqual(more.R1, { source: "said", quote: "lay it up [0/90]s”, then “add two more plies" });
+  assert.deepEqual(after(laid, step("change_material", null, { made: [], changed: ["R1"] })).R1, { source: "agent", quote: null });
+  assert.deepEqual(after(laid, step("hold", "clamp it", { made: ["S1"], changed: ["R1"] })).R1, laid.R1);
+});

@@ -13,7 +13,7 @@ const preview = process.env.PREVIEW_URL?.trim();
 
 export default defineConfig({
   ...base,
-  testMatch: "studio-live.spec.ts",
+  testMatch: ["studio-live.spec.ts", "strengths-live.spec.ts"],
   timeout: 600_000,
   use: { ...base.use, ...(preview ? { baseURL: preview } : {}) },
   webServer: preview ? undefined : [

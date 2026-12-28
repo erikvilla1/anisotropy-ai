@@ -16,7 +16,7 @@ import { TEST_CHOICES } from "@/lib/studio-chat";
 import { wingAbout, wingMaterial } from "@/lib/wing";
 import { letGo, WORK_KEPT } from "@/lib/work-kept";
 import { asChat } from "@/lib/work-view";
-import { BOLTED_HREF, JOINT_HREF, PART_HREF, REPAIR_HREF, WING_HREF, workspace, WORKSPACE_ROOT } from "@/lib/workspaces";
+import { BOLTED_HREF, JOINT_HREF, PART_HREF, REPAIR_HREF, SCARF_HREF, WING_HREF, workspace, WORKSPACE_ROOT } from "@/lib/workspaces";
 import { useOwnConversation, WRITER } from "./conversation";
 import { legacyJoint } from "./joint-context";
 import { legacyRepair } from "./repair-context";
@@ -52,7 +52,7 @@ function modelAbout(record: ProjectRecord): string {
 export const hrefOf = (project: Project): string => (project.kind === "wing" ? WING_HREF : workspace(project.kind === "laminate" ? "laminate" : "fea").href);
 
 /** What each kind of work is called in the list. */
-const KIND_WORDS = { chat: "Chat", joint: "Joint", repair: "Patch", bolted: "Bolted", fea: "Coupon", laminate: "Laminate", wing: "Wing", model: "Part" } as const;
+const KIND_WORDS = { chat: "Chat", joint: "Joint", repair: "Patch", bolted: "Bolted", scarf: "Scarf", fea: "Coupon", laminate: "Laminate", wing: "Wing", model: "Part" } as const;
 type EarlierKind = keyof typeof KIND_WORDS;
 type EarlierItem = { id: string; kind: EarlierKind; word: string; name: string; about: string; updated: string; open: () => string; deletes: boolean };
 
@@ -66,7 +66,7 @@ const SOURCE_WORDS: Record<Source, string> = {
   down: "Saved projects could not be loaded. Showing the ones in this browser. Reload to try again.",
 };
 
-const TALKS: readonly string[] = ["chat", "joint", "repair", "bolted"];
+const TALKS: readonly string[] = ["chat", "joint", "repair", "bolted", "scarf"];
 
 type EarlierTalk = Pick<ConversationListed, "id" | "kind" | "name" | "updated_at">;
 
@@ -138,7 +138,7 @@ function useEarlier(apiBaseUrl: string) {
       catch (error) { if (!(error instanceof StoreError) || (error.fault !== "gone" && error.fault !== "off")) return false; }
       const store = browserStorage();
       dropCopy(store, id);
-      for (const kind of ["chat", "joint", "repair", "bolted"] as const) if (lastOf(store, kind) === id) setLast(store, kind, null);
+      for (const kind of ["chat", "joint", "repair", "bolted", "scarf"] as const) if (lastOf(store, kind) === id) setLast(store, kind, null);
     }
     account.current.listed = account.current.listed.filter((c) => c.id !== id);
     setTalks((now) => now.filter((c) => c.id !== id));
@@ -147,9 +147,9 @@ function useEarlier(apiBaseUrl: string) {
 
   const items: EarlierItem[] = [
     ...talks.map((c): EarlierItem => {
-      const kind = c.kind as "chat" | "joint" | "repair" | "bolted";
-      const page = kind === "chat" ? WORKSPACE_ROOT : kind === "bolted" ? BOLTED_HREF : asChat(kind === "joint" ? JOINT_HREF : REPAIR_HREF);
-      return { id: c.id, kind, word: KIND_WORDS[kind], name: c.name || (kind === "chat" ? "New conversation" : kind === "bolted" ? "Untitled bolted joint" : `Untitled ${kind}`), about: "", updated: c.updated_at,
+      const kind = c.kind as "chat" | "joint" | "repair" | "bolted" | "scarf";
+      const page = kind === "chat" ? WORKSPACE_ROOT : kind === "bolted" ? BOLTED_HREF : kind === "scarf" ? SCARF_HREF : asChat(kind === "joint" ? JOINT_HREF : REPAIR_HREF);
+      return { id: c.id, kind, word: KIND_WORDS[kind], name: c.name || (kind === "chat" ? "New conversation" : kind === "bolted" ? "Untitled bolted joint" : kind === "scarf" ? "Untitled scarf repair" : `Untitled ${kind}`), about: "", updated: c.updated_at,
         open: () => `${page}${page.includes("?") ? "&" : "?"}c=${encodeURIComponent(c.id)}`, deletes: true };
     }),
     ...projects.map((p): EarlierItem => ({ id: p.id, kind: p.kind, word: p.kind === "fea" && p.analysis === "none" ? "FEA" : KIND_WORDS[p.kind], name: projectTitle(p),

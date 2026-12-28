@@ -5,7 +5,7 @@ import { answerGeneral, assistantInfo, designNamed, StudioError, type GeneralAns
 import { generalLines, reportLink, sourceName } from "@/lib/result-why";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
-import { asksToStart, kindOnly, readBolted, readJoint, readRepair, saysNoWord, statesValues, type WorkTarget } from "@/lib/work-intent";
+import { asksToStart, kindOnly, readBolted, readJoint, readRepair, readScarf, saysNoWord, statesValues, type WorkTarget } from "@/lib/work-intent";
 import { ASKED_KINDS } from "@/lib/workspaces";
 
 /** Whether the coupon chat's own patterns read rows in a message, so it is worth carrying to it (ADR-0124). */
@@ -28,9 +28,9 @@ export async function theoryAnswer(apiBaseUrl: string, text: string): Promise<Th
 }
 
 /** What the answer offers to set up next, never done on its own: the kind the question named in fixed words or the one the model read in
- * it, and a page of its own the question named, a patch repair, a bonded or a bolted joint. */
-export function offersOf(said: TheorySaid, asked: string, named: WorkTarget | null): { target: WorkTarget | null; page: "repair" | "joint" | "bolted" | null } {
-  const page = readBolted(asked) === "about" ? "bolted" : readRepair(asked) === "about" ? "repair" : readJoint(asked) === "about" ? "joint" : null;
+ * it, and a page of its own the question named, a patch or a scarf repair, a bonded or a bolted joint. */
+export function offersOf(said: TheorySaid, asked: string, named: WorkTarget | null): { target: WorkTarget | null; page: "repair" | "joint" | "bolted" | "scarf" | null } {
+  const page = readBolted(asked) === "about" ? "bolted" : readScarf(asked) === "about" ? "scarf" : readRepair(asked) === "about" ? "repair" : readJoint(asked) === "about" ? "joint" : null;
   if (typeof said === "string" || !("answer" in said)) return { target: null, page: null };
   const { start } = said.answer;
   return { target: (named && named !== "fea" ? named : null) ?? (start === "coupon" || start === "wing" ? start : null), page };

@@ -79,6 +79,32 @@ export function planHeading(plan: PlanSeen): string {
   return `Plan · ${plan.steps.length} ${plan.steps.length === 1 ? "step" : "steps"}`;
 }
 
+/** Words quoted in a reply, the engineer's own or an answer offered: a question or a guess in them is not the reply's. Their length and their numbers stay. */
+const unquoted = (text: string) => text.replace(/"[^"]*"|“[^”]*”|(?<=^|[\s(])['‘][^'’]*['’](?=[\s).,;:?!]|$)/g, (quote) => quote.replace(/[a-z]/gi, "x").replace(/[?!.;]/g, "_"));
+const VERB = "(?:is|are|was|were|do|does|did|should|must|can|has|have|will)", OF_IT = "(?:the|its?|this|that|these|they|their|there|you|your|we|both|each|either|one)";
+/** A sentence that asks: by its mark, by the order of its words, or as a request for what is left out ("Please give the ply's thickness."). A request for a result is none: the work finds it. */
+const ASKS = [/[a-z].*\?[)\]]*\.?$/i, new RegExp(`^(?:(?:and|so|but|then),?\\s+)?(?:(?:what|where|when|how)\\s+${VERB}\\s|(?:what|which|how)\\s+(?!${OF_IT}\\b)(?:[\\w'’-]+\\s+){1,5}?${VERB}\\s+${OF_IT}\\b|${VERB}\\s+${OF_IT}\\s)`, "i"),
+  /(?:^|\bplease\s+)(?:give|state|provide|specify|supply|enter|tell\s+(?:me|us)|say)\s+(?:me\s+|us\s+)?(?:the|its|their|your|an?|each|both|all|what|which|how)\b(?!.*\b(?:stress(?:es)?|margins?|deflections?|displacements?|reserves?)\b)/i];
+const NUMBER = /(?<![\w.])\d/;
+/** A value filled in for the engineer: "I assume 3 mm", "taken as 35 MPa", "we kept the old strength". */
+const GUESSES = /\b(?:I|we)(?:['’]ll|['’]ve|\s+will|\s+have)?\s+(?:use|take|took|taken|keep|kept|set|put|fill|assum|presum|guess|estimat)|\b(?:assum|presum|guess|estimat)\w*\b.*\d|\d.*\b(?:assumed|presumed|guessed|estimated|by\s+default)\b|\b(?:taken|set|kept)\s+(?:as|to|at)\b.*\d/i;
+const DECIDES = /\b(?:is|are|looks?)\s+(?:still\s+)?(?:safe|sound|strong\s+enough|fine|ok(?:ay)?)\b|^(?:it|they|the\s+[\w-]+)\s+(?:holds?|passes|pass|fails?|carr(?:y|ies))\b/i;
+
+/** What is wrong with a question back: it asks nowhere, it says a number or a verdict once it has asked (or in a request), or it fills the value in itself. Where the
+ * question stands and how it ends are free: the product asks, then says how to answer ("What is it now? Answer “the same” if it still
+ * holds."), and a request asks with no question mark. What it says before it asks may hold numbers: the ones given before. */
+export function askedBackFaults(question: string): string[] {
+  const sentences = unquoted(question.trim()).split(/(?<=[.!?][)\]]*)\s+/).filter(Boolean);
+  const asks = sentences.map((one) => ASKS.some((form) => form.test(one)));
+  if (!asks.includes(true)) return ["the question back is no question"];
+  const out: string[] = [];
+  const last = asks.lastIndexOf(true), after = sentences.slice(sentences[last].includes("?") ? last + 1 : last); // a request with no mark may state the value itself: "Give the load, 5 kN."
+  if (after.some((one) => DECIDES.test(one))) out.push("the question back decides after it asks");
+  if (after.some((one) => NUMBER.test(one))) out.push("the question back states a number after it asks");
+  if (sentences.some((one, n) => !(asks[n] && one.endsWith("?")) && GUESSES.test(one))) out.push("the question back guesses the value");
+  return out;
+}
+
 /** What the contract says of any plan seen before approval: the order of its steps, its roles and states, and a reason or a question
  * where it has no steps. A part's question asked back on a setup not ready keeps the steps read (ADR-0171 amendment 1), and so does a
  * repair's asked back on a value its solve or bond needs that the sentence does not give (ADR-0144 amendment 7, as built): they keep the
@@ -90,7 +116,7 @@ export function contractFaults(plan: PlanSeen): string[] {
   const read = plan.state === "question" && (plan.kind === "part" || plan.kind === "repair") && plan.steps.length > 0;
   if (plan.state !== "proposed") {
     if (plan.steps.length && !read) out.push(`the ${plan.state} plan shows ${plan.steps.length} steps`);
-    if (plan.state === "question" && !/\?\s*$/.test(plan.question ?? "")) out.push("the question back is no question");
+    if (plan.state === "question") out.push(...askedBackFaults(plan.question ?? ""));
     if (plan.state === "refused" && !(plan.reason ?? "").trim()) out.push("a refused plan gives no reason");
     if (!read) return out;
   }
@@ -201,7 +227,7 @@ export function draftFaults(want: DraftWant | undefined, plan: PlanSeen | null):
   if (!(UNAPPROVED as readonly string[]).includes(plan.state)) out.push(`the draft is ${plan.state}, though nobody approved it`);
   if (plan.state !== "proposed") {
     if (plan.steps.length) out.push(`the ${plan.state} draft shows ${plan.steps.length} steps`);
-    if (plan.state === "question" && !/\?\s*$/.test(plan.question ?? "")) out.push("the question back is no question");
+    if (plan.state === "question") out.push(...askedBackFaults(plan.question ?? ""));
     if (plan.state === "refused" && !(plan.reason ?? "").trim()) out.push("a refused draft gives no reason");
   } else {
     const tools = plan.steps.map((s) => s.tool);

@@ -1,0 +1,4 @@
+/* The flush scarf's drawing (ADR-0243 amendment 3), on the light sheet and with the lines of the bolted joint's (bolted.css). */
+.sf-bond { fill: none; stroke: #c98500; stroke-width: 3; stroke-linejoin: round; }
+.sf-at { fill: #c22f2f; stroke: #fff; stroke-width: 1.5; }
+.sf-bar text { paint-order: stroke; stroke: #141414; stroke-width: 5px; } /* read over the line of the load stated */

@@ -2,6 +2,7 @@
 other kind is refused beside it, and one whose kind the words leave open is asked. The plans are written by hand, with the load under `design.load` as a model writes it."""
 
 import re
+import time
 
 import pytest
 from anisotropy_api import joint_planner as jp
@@ -263,3 +264,60 @@ def test_the_answer_to_one_load_or_two_leads_on(answer, ends):
         assert first.asking == 'Is the 120 N/mm said twice one load along the joint or a shear load in its plane, or are they two loads at once? Answer "along", "shear" or "both".'
         out = laid(words, own, asked, back=(first.asking, answer))
         assert ("asked" if out.asking else "laid" if out.ok else "refused") == ends, (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("words", [
+    "The bond carries 120 N/mm of shear and 120 N/mm of tension.", "The adhesive sees a shear of 120 N/mm and a tension of 120 N/mm.", "The bond has to take a shear of 120 N/mm. It also has to take a pull of 120 N/mm.", "The bond holds a shear load of 120 N/mm, and it holds a pull of 120 N/mm.",
+    "Shear, 120 N/mm, and tension, 120 N/mm, act on it.", "It must resist 120 N/mm from the tension and 120 N/mm from the shear.", "Shear flow (120 N/mm), pull (120 N/mm).", "The bond carries shear (120 N/mm) and tension (120 N/mm).", "The adhesive sees a shear of 120 N/mm and an end load of 120 N/mm.", "It is pulled with 120 N/mm. Do not ignore the shear flow of 120 N/mm.", "It is pulled with 120 N/mm. Never neglect the in-plane shear, which is 120 N/mm.",
+    "It is pulled with 120 N/mm. The shear cannot be ignored; it is 120 N/mm in the plane."])
+def test_a_shear_before_a_pull_and_one_not_to_be_ignored_are_loads_of_their_own(words):
+    """The bond's own shear is the pull that gives it, unless a pull of its own number is said of the same bond (limits 1 and 2 of the third review)."""
+    for own, asked in (([("load", 120)], None), ([("shear", 120)], None), ([], 120)):
+        out = laid(words + " What overlap do I need?", own, asked, factor=True)
+        assert not out.ok or out.asking, own
+
+
+@pytest.mark.parametrize("words", [
+    "The bond carries 120 N/mm in shear and the strips carry 120 N/mm in tension.", "The bond sees 120 N/mm of shear, which comes from the 120 N/mm pull.", "The glue takes 120 N/mm in shear, and that is the pull of 120 N/mm.", "Ignore in-plane shear; it is pulled with 120 N/mm.", "The in-plane shear can be neglected, the pull is 120 N/mm.",
+    "The strips are pulled and the bond is sheared; it is 120 N/mm."])
+def test_the_bonds_shear_beside_the_pull_of_the_sheets_is_one_load(words):
+    for own, asked in (([("load", 120)], None), ([], 120)):
+        assert found(laid(words + " What overlap do I need?", own, asked))["chosen"] == found(laid("The lap is pulled with 120 N/mm. What overlap do I need?", own, asked))["chosen"]
+
+
+@pytest.mark.parametrize("shear", ["The adhesive carries 120 N/mm in shear", "The glue is sheared by 120 N/mm"])
+@pytest.mark.parametrize("pull, two", [
+    (" when the lap is pulled with 120 N/mm.", False), ("; the lap is pulled with 120 N/mm.", False), (". The joint carries a tensile load of 120 N/mm.", False), (". It is pulled with 120 N/mm.", False), (" when the sheets are pulled with 120 N/mm.", False),
+    (", with the lap pulled at 120 N/mm.", False), (". The lap is also pulled with 120 N/mm.", True), (". The joint is pulled with 120 N/mm too.", True), (", and the lap is pulled with 120 N/mm as well.", True), (" plus a pull of 120 N/mm on the joint.", True), (". In addition the joint carries a tension of 120 N/mm.", True),
+    (". The bond is pulled with 120 N/mm.", True), (" with a pull of 120 N/mm.", True)])
+def test_a_pull_of_the_lap_is_the_one_that_shears_its_glue_unless_a_word_adds_it(shear, pull, two):
+    """The "with" of "pulled with" was taken for a word that adds a load, and a pull of the lap as said of the bond, so one load was asked about as two (VR-1061)."""
+    for own, asked in (([("load", 120)], None), ([], 120)):
+        out = laid(shear + pull + " What overlap do I need?", own, asked)
+        assert ("two loads at once" in (out.asking or "")) is two, out.asking
+
+
+@pytest.mark.parametrize("run", ["the load it also has to take ", "it is ", "and with ", "shear with ", "the pull of the bond ", "in addition to that ", "a further load as well as ", "of , "])
+def test_the_time_to_read_a_shear_and_a_pull_does_not_double_with_each_word(run):
+    """A pattern that could match the space between two words in two ways took twice as long for each word more, and 200 characters held the server (VR-1060)."""
+    from anisotropy_api.joint_load_kind import _of_the_bond_too
+
+    start = time.process_time()
+    for more in ("reaching ", ""):
+        _of_the_bond_too(" of shear and " + run * 1000 + more, " of tension here.")
+    laid("The bond carries 140 N/mm of shear and " + run * 12 + "reaching 140 N/mm of tension here. What overlap do I need?", (), 140)
+    assert time.process_time() - start < 5
+
+
+def test_no_pattern_of_the_load_shares_one_run_of_spaces_out_in_many_ways():
+    """A shear, a thousand spaces and a word took 6 s, and four thousand held the server."""
+    from anisotropy_api import joint_load_kind
+
+    for name, pattern in vars(joint_load_kind).items():
+        if isinstance(pattern, re.Pattern):
+            start = time.process_time()
+            pattern.match(" " * 4000 + "~")
+            assert time.process_time() - start < 0.5, name
+    start = time.process_time()
+    laid("It is pulled with 140 N/mm. The shear" + " " * 1000 + "is of no concern. What overlap do I need?", (), 140)
+    assert time.process_time() - start < 4

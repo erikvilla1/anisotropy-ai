@@ -1,0 +1,1 @@
+Added: a report of a damaged part, from its card and its list of changes: the last solved run and every run before it, each number with the run it is read from, what nobody stated and what is not worked; and the part's tree names every library material by its name (ADR-0237 amendment 4, proposed).

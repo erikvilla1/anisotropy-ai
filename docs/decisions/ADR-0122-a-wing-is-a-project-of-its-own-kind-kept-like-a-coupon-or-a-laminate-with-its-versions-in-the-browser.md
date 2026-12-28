@@ -5,6 +5,7 @@
 - Decided by: Founder, 2026-11-19 ("Finish step 4: saved wing + chat", his choice on what to build after the wing's finite element check; and "Plan order: project, rules, caps, chat", his choice on the order of the wing chat's plan, whose first step is this) | Drafted by: Claude Code
 - Related: [ADR-0062](ADR-0062-the-chat-becomes-a-workspace-product-a-solver-independent-project-three-columns-one-panel-per-step-the-assistant-beside-it.md), [ADR-0113](ADR-0113-each-settled-change-to-a-setup-is-kept-as-a-version-in-the-browser-with-who-made-it-why-and-its-runs-answer-and-going-back-is-a-new-version.md), [ADR-0118](ADR-0118-the-wing-workspace-works-the-engines-hand-calculation-through-the-api-on-every-settled-change-draws-what-the-engine-returns-and-keeps-the-wing-as-its-wing-file.md), [ADR-0119](ADR-0119-a-wings-finite-element-check-runs-from-the-wing-workspace-as-a-background-job-like-a-coupon-run-and-sets-the-model-beside-the-hand-calculation.md), [ADR-0104](ADR-0104-behind-the-sign-in-a-run-a-job-its-files-and-a-coupon-are-their-owners-alone-a-stranger-is-answered-as-if-there-were-none-and-the-local-api-narrows-nothing.md), `api/alembic/versions/0014_wing_project_kind.py`, `api/src/anisotropy_api/records.py` (`PROJECT_KINDS`), `api/src/anisotropy_api/schemas.py` (`ProjectInput`, `WingCheckRequest`), `lib/project-store.ts` (`WingProject`), `lib/wing-versions.ts`, `components/workspace/wing-context.tsx`, `components/workspace/use-wing-versions.ts`, `components/workspace/wing-history.tsx`, `components/workspace/chooser.tsx`
 - Area: website, api, data
+- Index: A wing is a project of kind `wing` in the projects table, listed and synced like a coupon or a laminate, its name its title, its versions kept in the browser, and its finite element check listed with it (proposed; the word on who made a change kept for that change, as a coupon's is, amendment 1)
 
 ## Context
 
@@ -65,3 +66,13 @@ Options 1(a), 2(a), 3(a), 4(a) and 5(a).
 - A person reports a wing lost across machines or after clearing site data, or two wings that should differ showing the same description.
 - A wing description grows past the projects' content limit (`VALUES_LIMIT_BYTES`), for example once zones along the span are added: then the description or the limit must change.
 - People ask for a wing's history on another machine: then versions move to the server, for every kind at once.
+
+## Amendment 1, 2026-12-28 (the word on who made a change is kept for the change made with it, as a coupon's is; drafted, not yet confirmed by the founder)
+
+**Context.** A wing's version says who made it, taken from a word said just before the change (`attribute`). A timer still running from before, the page's opening or a value just typed, could fire after the word and before the changed wing was drawn. It took the word for no change, and the assistant's change was then kept as the engineer's. A person would read that they had made a change the assistant made. The browser scenario of a wing's plan failed now and then on this. A coupon's versions had the same fault and were mended by [ADR-0113](ADR-0113-each-settled-change-to-a-setup-is-kept-as-a-version-in-the-browser-with-who-made-it-why-and-its-runs-answer-and-going-back-is-a-new-version.md) amendment 1, which left the wing's as they were.
+
+**Options.** Clear the word only when a settle makes a version: mends the timer, but a word whose caller changed nothing then stays for the engineer's next edit. Wait longer in the browser scenario: the page stays wrong. Use the coupon's rule for the wing: chosen.
+
+**Decision.** `use-wing-versions.ts` asks `saidFor`, `seenChanged` and `afterTurn` of `lib/model-versions.ts`, as the coupon's hook does. The wing kept by a settle is the one that stood when it settled, not the one React holds when it adds the version.
+
+**Evidence.** `tests/wing-versions-hook.test.ts` runs the hook under React with the test's clock: a timer that fires between the word and its change, a change that settles nine seconds late, a word for no change, and going back. The first three fail on the hook as it was, and all four pass now. The browser scenario passed 100 times of 100, 60 of them with twelve workers on four processors. UNVERIFIED: the old hook was not seen to fail in the browser here, only in the hook's own test.
