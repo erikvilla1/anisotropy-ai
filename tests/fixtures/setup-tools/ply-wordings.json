@@ -1,0 +1,12 @@
+[
+ ["Set E1 to 60000 MPa and run it", "own_E1", "60000", "MPa", "Set E1 to 60000 MPa", "run it", "60000"],
+ ["My ply is softer than I thought, E1 is 60 GPa. Run it again.", "own_E1", "60", "GPa", "E1 is 60 GPa", "Run it again", "60000"],
+ ["make the transverse modulus E2 7 GPa, then solve it", "own_E2", "7", "GPa", "make the transverse modulus E2 7 GPa", "solve it", "7000"],
+ ["G12 should be 3000 MPa. Run the analysis.", "own_G12", "3000", "MPa", "G12 should be 3000 MPa", "Run the analysis", "3000"],
+ ["change nu12 to 0.25 and run", "own_nu12", "0.25", null, "change nu12 to 0.25", "run", "0.25"],
+ ["Set E1 to 45 GPa for the new roll and run", "own_E1", "45", "GPa", "Set E1 to 45 GPa", "run", "45000"],
+ ["use a glass ply instead, E1 = 25 GPa, run it please", "own_E1", "25", "GPa", "E1 = 25 GPa", "run it", "25000"],
+ ["E1 23 Msi pls, run it", "own_E1", "23", "Msi", "E1 23 Msi", "run it", "158579.4"],
+ ["Swap the prepreg for one with an E1 of 230 GPa", "own_E1", "230", "GPa", "Swap the prepreg for one with an E1 of 230 GPa", null, "230000"],
+ ["With E1 at 60 GPa, is it strong enough? Run it.", "own_E1", "60", "GPa", "With E1 at 60 GPa", "Run it", "60000"]
+]
