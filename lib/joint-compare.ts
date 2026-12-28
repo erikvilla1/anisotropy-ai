@@ -1,8 +1,10 @@
 /** One value of a bonded joint compared at several, in its conversation (ADR-0184 amendment 32): what is asked of the engine, and its answer in
  * words, a graph and a table. Every number is the engine's (ADR-0001). Pure, so `tests/joint-compare.test.ts` holds it. */
 import { asksWhatItShouldBe, cap, listed, runsWords, withUnit, type CompareView } from "./compare-view";
-import { adhesiveName, comparedLeavesOut, FACTOR_NOT_COUNTED, loadIsOf, isDouble, WHY_NOT_BENT, type JointTable, type LoadsOf } from "./joint";
+import { adhesiveName, comparedLeavesOut, loadIsOf, isDouble, WHY_NOT_BENT, type JointSafety, type JointTable, type LoadsOf } from "./joint";
 import { asksSeveral } from "./joint-chat";
+import { factorRows, withFactorLines } from "./joint-factor";
+import type { Uncounted } from "./safety-factor";
 import { CATEGORICAL } from "./studio-colors";
 import { shown, unitText } from "./repair";
 
@@ -12,15 +14,15 @@ export type CompareAsks = (typeof COMPARE_ASKS)[number];
 export type JointCompareAsk = { path: string; values: { value: number; unit: string | null }[]; between: boolean; asks: CompareAsks };
 type Measure = "peak_shear" | "elastic_limit_load" | "failure_load";
 export type JointComparedRow = { value: number; current: boolean; refused: string | null; typed?: string;
-  adhesives: { name: string | null; peak_shear: number | null; least_shear: number | null; elastic_limit_load: number | null; elastic: boolean | null; failure_load: number | null;
+  adhesives: { name: string | null; peak_shear: number | null; least_shear: number | null; elastic_limit_load: number | null; elastic: boolean | null; failure_load: number | null; /** the loads held against the factor of safety (amendment 50) */ safety?: JointSafety;
     /** what fails first at that load, where an adherend's strength is stated (amendment 28) */ first?: "load_in" | "load_out" | "adhesive" | "peel" | null;
     /** why it has no loads beside the others' with the bending in them (amendment 47); past the load it fails at, no stress */ no_load?: string | null; past_failure?: boolean;
-    /** beside loads of the bond held flat, the ones with the bending in them */ bent?: { elastic_limit_load: number | null; failure_load: number | null } | null }[] };
+    /** beside loads of the bond held flat, the ones with the bending in them */ bent?: { elastic_limit_load: number | null; failure_load: number | null; safety?: JointSafety } | null }[] };
 export type JointComparison = {
   path: string; name: string; unit: string; present: number | null; stated: boolean; rows: JointComparedRow[];
   line: { value: number; adhesives: Record<Measure, number | null>[] }[]; flat: Record<Measure, { from: number; every_row: boolean } | null>[];
   units: { force: string; stress: string; length: string; modulus: string }; adhesives: (string | null)[];
-  /** which loads these are; not in an answer kept from before amendment 47 did them */ bending?: LoadsOf | null;
+  /** which loads these are; not in an answer kept from before amendment 47 did them */ bending?: LoadsOf | null; /** the factor of safety stated */ safety?: { factor: number };
 };
 /** A comparison as it is kept with its answer: the joint it was worked on, the engine's version, what was asked. */
 export type JointCompared = { ask: JointCompareAsk; joint: JointTable; comparison: JointComparison; engine_version: string };
@@ -59,7 +61,7 @@ function leads(c: JointComparison, asks: CompareAsks): Measure | null {
 }
 
 /** The comparison as its card shows it. */
-export function jointCompareView({ ask, joint, comparison: c }: JointCompared): CompareView {
+export function jointCompareView({ ask, joint, comparison: c }: JointCompared, uncounted: Uncounted = false): CompareView {
   const stress = unitText(c.units.stress), force = unitText(c.units.force), unit = unitText(c.unit), several = c.adhesives.length > 1;
   const worked = c.rows.filter((r) => !r.refused), measure = leads(c, ask.asks), is = measure === "peak_shear" ? stress : force;
   const at = (r: JointComparedRow) => shown(r.value, 6), called = (k: number) => adhesiveName({ name: c.adhesives[k] }, k);
@@ -118,7 +120,8 @@ export function jointCompareView({ ask, joint, comparison: c }: JointCompared): 
     limit: typeof strength === "number" ? { value: strength, label: `adhesive yields, ${shown(strength, 6)} ${stress}` } : null,
     alt: `The ${MEASURES[measure].what} in ${is} against the ${c.name}, from ${withUnit(at(worked[0]), unit)} to ${withUnit(at(last), unit)}`,
   };
-  return { lead, second, rest: [FACTOR_NOT_COUNTED, ...rest], method: comparedMethod(c.bending, "each value worked on its own"), graph, table };
+  const its_own = c.path === "safety.factor", factors = c.adhesives.flatMap((_, k) => factorRows(worked.map((r) => ({ at: `at ${withUnit(at(r), unit)}`, factor: its_own ? (r.value > 1 ? r.value : null) : c.safety?.factor ?? null, held: r.adhesives[k].bent?.safety ?? r.adhesives[k].safety })), force, several ? called(k) : null));
+  return { ...withFactorLines({ lead, second, rest }, factors, measure !== "peak_shear" && measure !== null, uncounted), method: comparedMethod(c.bending, "each value worked on its own"), graph, table };
 }
 
 const partSaid = (joint: JointTable, side: "load_in" | "load_out"): string => (joint.adherends[side].name ? `the ${joint.adherends[side].name}`.replace(/^the the /i, "the ") : `the part the load ${side === "load_out" ? "leaves" : "comes in"} through`);

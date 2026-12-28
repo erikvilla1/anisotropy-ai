@@ -13,6 +13,8 @@ the joint has now is always among the rows (`current`), and one written in anoth
 - `flat`: from which row on the largest shear stress, the elastic limit load and the load it fails at each stay within `FLAT_WITHIN` of
   their value at the largest row: where a larger value stops mattering. It is the hand calculation's answer: that model has no creep, which a longer
   overlap or a thicker bond is also chosen for.
+- With a factor of safety stated (amendment 50), `safety` gives it, and each row's holds the row's loads against it (`row_factored`); `elastic` is still whether
+  the adhesive is elastic at the load stated, with no factor in it.
 - `bending`: which loads the rows give (`loads_of`, amendment 47). "bent": a pulled lap of one bond, each row's largest stress and loads with the
   bending of the overlap in them, and none (`no_load`, why) at a value it can't be worked at, or at one too soft for its peel where the peel counts at
   the others. "flat": the bond held flat at every row, with the bent loads beside them (`bent`) where there are any. None: a joint this does not concern.
@@ -20,7 +22,7 @@ the joint has now is always among the rows (`current`), and one written in anoth
 
 import math
 
-from .joint import ADHEREND_KEYS, ADHESIVE_KEYS, NOT_WORKED, STEP_KEYS, _as_typed, _tidy, _value, describe_joint, joint_from_dict, joint_report, not_bent, peel_of, side_by_side, stated_path, with_bending
+from .joint import ADHEREND_KEYS, ADHESIVE_KEYS, NOT_WORKED, STEP_KEYS, _as_typed, _tidy, _value, describe_joint, joint_from_dict, joint_report, not_bent, peel_of, row_factored, side_by_side, stated_path, with_bending
 from .repair.sweeps import FLAT_SHARE, FLAT_WITHIN, round_increment
 from .units import UNIT_SYSTEMS
 
@@ -98,10 +100,10 @@ def _worked(data: dict, path: str, value: float, current: bool, bending: bool = 
     """The joint worked with the value at the path, or the reason it is refused; `answers`, the report's own, until the rows are read (`_read`)."""
     row = {"value": value, "current": current, "refused": None}
     try:
-        report = joint_report(joint_from_dict(describe_joint(data, [{"path": path, "value": value, "unit": None}])), bending=bending)
+        report = joint_report(joint_from_dict(describe_joint(data, [{"path": path, "value": value, "unit": None}], keep=True)), bending=bending)
     except (ValueError, ArithmeticError) as error:
         return {**row, "refused": str(error) or "It gives no solvable joint", "answers": []}
-    return {**row, "answers": report["adhesives"]}
+    return {**row, "answers": report["adhesives"], "safety": report.get("safety")}
 
 
 def _loads(answer: dict) -> dict:
@@ -133,6 +135,12 @@ def _read(answer: dict, loads: str | None, peels: bool) -> dict:
     soft = peels and peel_of(answer) == "soft"
     return out | {"peak_shear": None if at is None else at["peak_shear"], "past_failure": answer["bent"].get("past_failure") is not None} | bent \
         | ({"failure_load": None, "first": None, "no_load": "soft"} if soft else {"no_load": None})
+
+
+def _factored(row: dict, safety: dict | None) -> dict:
+    """A row's loads held against a factor of safety, and those with the bending in them beside them."""
+    names = {"limit": "elastic_limit_load", "failure": "failure_load"}
+    return row_factored(row, safety, names) | ({"bent": row_factored(row["bent"], safety, names)} if row.get("bent") else {})
 
 
 def _flat(rows: list[dict], index: int, of: str) -> dict | None:
@@ -208,7 +216,8 @@ def compare_joint(data: dict, path: str, values: list[dict] | None = None, betwe
     if bending and found[2] in ONLY_BENDING:
         only_bending(found, name, loads, answers, peels, len(peels))
     for row in rows:
-        row["adhesives"] = [_read(answer, loads, peels[k]) for k, answer in enumerate(row.pop("answers"))]
+        safety = row.pop("safety", None)  # each row's own: the load it is held against may be what is compared
+        row["adhesives"] = [_factored(_read(answer, loads, peels[k]), safety) for k, answer in enumerate(row.pop("answers"))]
     low, high = kept[0], kept[-1]
     wide = low > 0 and high / low > 20  # a wide range is stepped by ratios, so its small end is drawn as closely as its large one
     drawn = [_tidy(low * (high / low) ** (k / LINE_POINTS) if wide else low + (high - low) * k / LINE_POINTS) for k in range(1, LINE_POINTS)]
@@ -219,4 +228,5 @@ def compare_joint(data: dict, path: str, values: list[dict] | None = None, betwe
     line = sorted((row for row in [*rows, *more] if row["refused"] is None), key=lambda row: row["value"])
     return {"path": path, "name": name, "unit": unit, "present": present, "stated": bool(given), "rows": rows,
             "line": [{"value": row["value"], "adhesives": [{key: a[key] for key in _ANSWERS} for a in row["adhesives"]]} for row in line],
-            "flat": [{of: _flat(rows, k, of) for of in _ANSWERS} for k in range(len(data["adhesives"]))], "units": report["units"], "adhesives": [a["name"] for a in report["adhesives"]], "bending": said}
+            "flat": [{of: _flat(rows, k, of) for of in _ANSWERS} for k in range(len(data["adhesives"]))], "units": report["units"], "adhesives": [a["name"] for a in report["adhesives"]], "bending": said,
+            **({"safety": report["safety"]} if "safety" in report else {})}

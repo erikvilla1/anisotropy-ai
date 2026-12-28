@@ -606,6 +606,17 @@ test("each modulus is listed in its own unit, and a strength in the strengths', 
   assert.equal(listed("US")["Bolts: shear strength"], "95 ksi");
 });
 
+test("each modulus is listed in its own unit, and a strength in the strengths', in every set of units", () => {
+  const listed = (units: string) => Object.fromEntries(boltedValues({ ...ROWS.bolted, units, bolt: { ...ROWS.bolted.bolt as object, shear_strength: 95 } }, ROWS.report!).map((r) => [r.is, r.value]));
+  for (const [units, unit] of [["US", "Msi"], ["SI", "GPa"], ["mm-MPa", "MPa"], ["psi", "psi"]]) {
+    const values = listed(units), moduli = Object.keys(values).filter((is) => is.endsWith(": modulus"));
+    assert.equal(moduli.length, 3); // the bolts' and both plates'
+    for (const is of moduli) assert.match(values[is], new RegExp(`^[\\d.,]+ ${unit}$`), `${is}: ${values[is]}`);
+  }
+  assert.equal(listed("US")["Bolts: modulus"], "29 Msi"); // was "29 ksi", a thousandth of it
+  assert.equal(listed("US")["Bolts: shear strength"], "95 ksi");
+});
+
 test("every bolted answer says what it takes for granted, so a wording that is missed is never silent", () => {
   const views = [DESIGN.report!, FORCE.report!].map(boltedMethod);
   for (const said of views) for (const words of ["one steady pull", "applied once", "every bolt in place and whole", "not staggered", "plain shank, not their thread", "round holes", "each plate of one thickness and one strength", "plates that touch", "room temperature"]) assert.ok(said.includes(words), words);
