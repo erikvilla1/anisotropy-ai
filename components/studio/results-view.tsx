@@ -733,7 +733,7 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
       <div className="band-answer" data-testid="answer-short">
         <h2 data-testid="answer-short-verdict">Reaction {printed(Math.abs(s.reaction.value))} {lab.force}</h2>
         {rows([["Largest displacement", `${printed(s.max_displacement.value)} ${lab.length}`],
-          s.followed ? ["The same, linear", `${printed(Math.abs(s.followed.linear.largest))} ${lab.length}`] : null, ["Failure criterion", "none chosen"]])}
+          s.followed ? ["The same, linear", `${printed(Math.abs(s.followed.linear.largest))} ${lab.length}`] : null, ["Failure load", "not worked out"]])}
         {hole ? (
           <p className={hole.notKnown ? "band-note studio-alert" : "band-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
             Peak stress at the hole {hole.value} {hole.unit}, along its edge.{hole.line ? ` ${hole.line}` : ""}

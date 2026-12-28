@@ -52,7 +52,7 @@ test("a scarf stated in the opening chat goes to its page and is worked after on
   await expect(cards(page)).toContainText("Check each value under Values: one read for the wrong part");
   await expect(cards(page)).toContainText("plies coming apart");
   // which side and which way each value was used for, never folded (ADR-0243 amendment 7)
-  await expect(page.getByTestId("scarf-card-taken")).toHaveText(/^Worked with: the laminate \(skin\), 2\.08\smm thick, its plies' own strengths; the patch, 2\.08\smm thick, its plies' own strengths; the adhesive, 0\.2\smm thick, 34\sMPa in shear\.$/);
+  await expect(page.getByTestId("scarf-card-solved")).toHaveText(/^Worked with: the laminate \(skin\), 2\.08\smm thick, its plies' own strengths; the patch, 2\.08\smm thick, its plies' own strengths; the adhesive, 0\.2\smm thick, 34\sMPa in shear\.$/);
   await expect(page.getByTestId("scarf-card-values")).toContainText("The laminate (skin): strength along the fibres, compression");
   await expect(page.getByTestId("scarf-card-values")).toContainText("The patchwhat was removed, put back");
   await expect(page.getByTestId("scarf-drawing")).toBeVisible();

@@ -357,7 +357,7 @@ export function PartChat() {
         const before = live.current.entries.flatMap((e) => (e.id === id && stageN === undefined ? []
           : (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.entries(e.flows).filter(([n]) => e.id !== id || Number(n) !== stageN).map(([, f]) => f) : []))
           .filter((f) => f.stage === "approved").map((f) => f.plan));
-        const job = await startDamage(approved.setup, asked, damageSaidIn([...before, { ...approved.plan, ask: `${entry?.role === "request" ? entry.request.ask : ""} ${plan.ask}` }]));
+        const job = await startDamage(approved.setup, asked, damageSaidIn([...before, { ...approved.plan, ask: `${entry?.role === "request" ? entry.request.ask : ""} ${plan.ask}` }]), entry?.role === "request" ? entry.request.ask : plan.ask);
         updateFlow(id, (f) => ({ ...f, damage: job }));
       } catch (error) {
         updateFlow(id, (f) => ({ ...f, damageProblem: error instanceof StudioError ? error.message : "The damaged part could not be started. Try again." }));

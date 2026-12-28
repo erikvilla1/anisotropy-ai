@@ -41,7 +41,8 @@ export type HeldCase = {
  * request with a run, where the page can word it. */
 export type OtherCase = { /** Asked beside a plate or an imported model. */ plate?: boolean; named: string[]; held: string[]; ask: string | null;
   /** The words that could not be read as part of a question of the case solved, where nothing else names another one. */ unread?: string[];
-  /** What the setup on the page says that was not run; the same list as `named` where the question asks only of that ("does it hold now?"). */ waiting?: string[] };
+  /** What the setup on the page says that was not run; the same list as `named` where the question asks only of that ("does it hold now?"). */ waiting?: string[];
+  /** What a message stated and the setup did not take ("hole diameter"); the same list as `named` where the question asks only of that. */ refused?: string[] };
 
 export const LENGTH_MM: Record<string, number> = { mm: 1, millimeters: 1, millimetres: 1, cm: 10, m: 1000, in: 25.4, inch: 25.4, inches: 25.4 };
 export const NUMBER_UNIT = (units: Record<string, number>): string =>

@@ -1,5 +1,6 @@
 /** A bolted joint's or patch's answer in words, rows and bars (ADR-0236), from the engine's report. Every number is stated by the engineer
  * or answered by the engine (ADR-0001); this file words, orders and picks, and computes nothing else. Pure, so `tests/bolted.test.ts` holds it. */
+import type { Checks } from "./load-stands";
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import type { Improved } from "./improve";
 import { REPAIR_UNIT_LABELS, shown, unitText, type RepairUnits } from "./repair";
@@ -89,10 +90,13 @@ export const asksOf = (value: unknown): BoltedAsks => (ASKS.includes(String(valu
 export type BoltedWorked = { table: BoltedTable; report: BoltedReport; engine_version: string };
 export type BoltedSaid = { lead: string; second: string | null; rest: string[] };
 /** What leaves for the page: with the strengths it was worked with, named under its lead and never folded, or null where nothing in it rests on one (amendment 16). Every way out ends in `withStrengths`. */
-export type Named<T> = T & { check: string | null };
+export type Named<T> = T & { check: Pick<Checks, "width" | "strengths"> | null };
 
 export const boltedEmpty = (table: BoltedTable): boolean => Object.keys(table).length === 0;
 export const sameBolted = (a: BoltedTable, b: BoltedTable): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Its rows and, where they are counted over the whole width, its bolts: null on one line of them. */
+export const boltedParts = ({ rows, strip, one_line }: BoltedReport): { row: number; bolt: number | null } => ({ row: rows.length, bolt: !one_line && (strip.width === null || strip.whole) ? rows.reduce((sum, r) => sum + r.bolts, 0) : null });
 
 /** The joint a conversation holds, or an empty one. */
 export function keptBolted(values: unknown): BoltedTable {
@@ -267,7 +271,7 @@ function withStrengths<T extends BoltedSaid>(said: T, report: BoltedReport, { ta
   const alike = first.filter((s) => all.every((o) => o.strengths.some((t) => key(t) === key(s)))), same = new Set(alike.map(key));
   const others = [...new Set(all.map((o) => ({ name: o.name, list: strengthsSaid(report, o.strengths.filter((s) => !same.has(key(s))), false) })).flatMap((o) => (o.list.length ? [`with ${o.name || "the values stated"}, ${listed(o.list)}`] : [])))];
   const list = [...strengthsSaid(report, alike), ...others], on = wideSaid(report, wide), holds = [said, ...also].some((s) => [s.lead, s.second ?? "", ...s.rest].some((line) => line.includes(on))) && !on.endsWith("no width is used");
-  return { ...said, check: list.length ? `Check that ${holds ? "this width and " : ""}these strengths are yours: ${list.join("; ")}.` : holds ? "Check that this width is yours." : null };
+  return { ...said, check: list.length || holds ? { width: holds, strengths: list } : null };
 }
 /** What a yes stands under, in the yes itself (amendment 14): the width with its bolts, and what every answer here takes for granted. A word of the message
  * that was missed then never leaves a bare yes. */
@@ -647,7 +651,7 @@ export const BOLTED_EXAMPLES: { title: string; say: string }[] = [
 /** A report as its cards take it: one kept from before with the strengths its table holds. */
 export const keptStrengths = ({ table, report }: BoltedWorked): BoltedReport => (report.parts ? report : { ...report, strengths: strengthsOf(report, table) });
 /** The strengths of what would help, whose words are not a bolted joint's own: the joint's, before the ones tried. */
-export const boltedImproveCheck = (found: Improved, report: BoltedReport, table: BoltedTable): string | null => (found.refused || found.goal !== "failure" ? null : withStrengths({ lead: "", second: null, rest: [] }, report, { table }).check);
+export const boltedImproveCheck = (found: Improved, report: BoltedReport, table: BoltedTable): Pick<Checks, "width" | "strengths"> | null => (found.refused || found.goal !== "failure" ? null : withStrengths({ lead: "", second: null, rest: [] }, report, { table }).check);
 
 /** What a conversation is called in the list of earlier ones. */
 export function boltedTitle(report: BoltedReport): string {

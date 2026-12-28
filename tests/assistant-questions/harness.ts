@@ -74,7 +74,7 @@ export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", 
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-middle-whole", "repair-wide-hole", "repair-unbalanced", "repair-range", "repair-pushed", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
-  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
+  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "own-ply", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
@@ -525,6 +525,8 @@ const PLATE_RESULTS = { fields: clamped("fields.json") as Fields, facts: !!clamp
 const followed = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}`, "utf8"));
 const PLATE_LINEAR = { fields: followed("linear-fields.json") as Fields, facts: !!followed("linear-explanation.json").facts, explanation: followed("linear-explanation.json") };
 const PLATE_FOLLOWED = { fields: followed("fields.json") as Fields, facts: !!followed("explanation.json").facts, explanation: followed("explanation.json") };
+/** A coupon of the engineer's own ply with its strengths (page "own-ply", ADR-0144 amendment 45): the example's layup, a made-up ply. */
+const OWN_PLY = { library: "", own_name: "PREPREG-01", own_E1: "165000", own_E2: "9000", own_G12: "5000", own_nu12: "0.3", own_F1t: "2501", own_F1c: "1700", own_F2t: "64", own_F2c: "286", own_F6: "92", ply_thickness: "0.18" };
 /** The plate's page in inches and ksi (page "plate-ksi", ADR-0101 amendment 13): the example's plies on a plate 14 by 9 in. */
 const PLATE_KSI = { units: "in-ksi", test: PLATE_TEST, length: "9", width: "14", tab_length: "", overhang: "", G13: "", G23: "", element_size: "0.25" };
 const plateToSetUp = (page: string) => page === "plate" || page === "plate-ksi";
@@ -575,6 +577,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     : question.page === "plate-settled" || question.page === "plate-corner" ? { ...example, test: PLATE_TEST, length: "200", width: "200" } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
     : question.page === "bend-settled" || question.page === "bend-unsettled" ? { ...example, ...BEND_FORM }
     : question.page === "bend-unsymmetric" ? { ...example, ...BEND_UNSYMMETRIC_FORM }
+    : question.page === "own-ply" ? { ...example, ...OWN_PLY }
     : question.page === "hole-results" ? { ...example, test: "open-hole tension", length: "150", width: "36", hole_diameter: "6" }
     : solved ? { ...example, test: PLATE_TEST, length: "200", width: "200", ...followedRow(question.page === "plate-followed") } : example;
   const fields = results?.fields ?? null;

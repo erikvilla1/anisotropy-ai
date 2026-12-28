@@ -15,6 +15,7 @@ import { safetyAsked, type RepairSafety } from "./repair-factor";
 import type { FactorSaid } from "./repair-safety";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
+import { keptRuns, readRuns, type DamageRun } from "./part-changes";
 import { readDamagedPart, readKeptDamage, type DamagedStateName, type PartDamageAsk, type PartDamageJob , type KeptDamage } from "./part-damage";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
@@ -218,7 +219,7 @@ export type Fields = {
     max_ply: Record<string, Extreme>; fpf: Record<string, FirstPlyFailure>; earliest: string | null; equilibrium_residual: number; free_residual: number;
     /** The same over the gauge section alone, read past the stand-off from each tab line (`gauge_reading`, ADR-0108; before it, the Gauge elements
      * that touch no gripped node): what a test is compared with. Absent on older jobs. */
-    fpf_gauge?: Record<string, FirstPlyFailure>; earliest_gauge?: string | null; gauge_reading?: GaugeReading | null;
+    isotropic?: boolean; fpf_gauge?: Record<string, FirstPlyFailure>; earliest_gauge?: string | null; gauge_reading?: GaugeReading | null;
     /** The gauge-centre element (ADR-0099 amendment 3): the one the hand check and the Verification table read, which a question that names
      * no place is answered at. Null for a model without a gauge section or with a hole at its centre; absent on a result solved before it. */
     gauge_centre?: { element: number; label: string; xy: number[]; basis: string } | null;
@@ -2414,6 +2415,8 @@ export type KeptModel = { id: string; name: string; partMap: PartMap; setup: Par
   solve: KeptSolve | null;
   /** the damage the part has, with the run that works it, followed again when the model is opened (ADR-0237 amendment 2), or null */
   damage: KeptDamage | null;
+  /** every run that worked the damage, in order, for the list of changes (ADR-0237 amendment 3): which run, never its loads */
+  runs: DamageRun[];
   /** the description the part is drawn from (`anisotropy.drawn-part.v1` or `.v2`), or null for a part known by its file alone */
   drawn: Record<string, unknown> | null;
   /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
@@ -2438,7 +2441,7 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
   const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
     ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
   const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
-  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved, damage: readKeptDamage(model.damage),
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved, damage: readKeptDamage(model.damage), runs: readRuns(model.damage_runs),
     drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
 }
 
@@ -2456,8 +2459,8 @@ export function readModelDesign(value: unknown): ModelDesign | null {
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
-export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; damage?: KeptDamage | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
-  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null, damage: model.damage ?? null } };
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; damage?: KeptDamage | null; runs?: readonly DamageRun[]; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null, damage: model.damage ?? null, damage_runs: keptRuns(model.runs ?? []) } };
   return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
 }
 

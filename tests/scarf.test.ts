@@ -797,20 +797,20 @@ test("a question why that only asks is answered whole, and any other stays on th
 });
 
 test("every answer names the side and the way each value was used for, from the scarf that was worked (ADR-0243 amendment 7)", () => {
-  assert.equal(scarfUsed(HELD.scarf, HELD.report).taken, "Worked with: the laminate, 3 mm thick, 500 MPa in tension; the patch, 3 mm thick, 500 MPa in tension; the adhesive, 0.15 mm thick, 35 MPa in shear.");
-  assert.equal(scarfUsed(PLATES.scarf, PLATES.report).taken, "Worked with: the laminate (aluminium), 0.12 in thick, 66 ksi in tension; the patch (titanium), 0.12 in thick, 130 ksi in tension; the adhesive, 0.008 in thick, 4.5 ksi in shear.");
-  assert.match(scarfUsed(SLOPE.scarf, SLOPE.report).taken!, /the laminate \(skin\), 2\.08 mm thick, its plies' own strengths; the patch, 2\.08 mm thick, its plies' own strengths/);
+  assert.equal(scarfUsed(HELD.scarf, HELD.report).solved, "Worked with: the laminate, 3 mm thick, 500 MPa in tension; the patch, 3 mm thick, 500 MPa in tension; the adhesive, 0.15 mm thick, 35 MPa in shear.");
+  assert.equal(scarfUsed(PLATES.scarf, PLATES.report).solved, "Worked with: the laminate (aluminium), 0.12 in thick, 66 ksi in tension; the patch (titanium), 0.12 in thick, 130 ksi in tension; the adhesive, 0.008 in thick, 4.5 ksi in shear.");
+  assert.match(scarfUsed(SLOPE.scarf, SLOPE.report).solved!, /the laminate \(skin\), 2\.08 mm thick, its plies' own strengths; the patch, 2\.08 mm thick, its plies' own strengths/);
   // "the patch is 4 mm thick" put on both sides, and "the compression strength is 700 MPa" taken as the one in tension: each is seen
   const thick = change(HELD.report!, (r) => { r.shape.thickness = 4; r.shape.patch_thickness = 4; }), lam = HELD.scarf.laminate as Record<string, unknown>;
-  assert.match(scarfUsed({ ...HELD.scarf, laminate: { ...lam, thickness: 4 } }, thick).taken!, /the laminate, 4 mm thick, .*; the patch, 4 mm thick/);
-  assert.match(scarfUsed({ ...HELD.scarf, laminate: { ...lam, tension_strength: 700 } }, HELD.report).taken!, /the laminate, 3 mm thick, 700 MPa in tension; the patch, 3 mm thick, 700 MPa in tension/);
+  assert.match(scarfUsed({ ...HELD.scarf, laminate: { ...lam, thickness: 4 } }, thick).solved!, /the laminate, 4 mm thick, .*; the patch, 4 mm thick/);
+  assert.match(scarfUsed({ ...HELD.scarf, laminate: { ...lam, tension_strength: 700 } }, HELD.report).solved!, /the laminate, 3 mm thick, 700 MPa in tension; the patch, 3 mm thick, 700 MPa in tension/);
   // a patch of its own strength, and one of its own modulus alone, which keeps the laminate's strength
-  assert.match(scarfUsed({ ...HELD.scarf, patch: { as_laminate: true, tension_strength: 700 } }, HELD.report).taken!, /the laminate, 3 mm thick, 500 MPa in tension; the patch, 3 mm thick, 700 MPa in tension/);
-  assert.match(scarfUsed({ ...HELD.scarf, patch: { as_laminate: true, modulus: 70000 } }, HELD.report).taken!, /the patch, 3 mm thick, 500 MPa in tension/);
-  assert.match(scarfUsed({ ...HELD.scarf, patch: { modulus: 70000, thickness: 3 } }, HELD.report).taken!, /the patch, 3 mm thick, no strength in tension stated/);
+  assert.match(scarfUsed({ ...HELD.scarf, patch: { as_laminate: true, tension_strength: 700 } }, HELD.report).solved!, /the laminate, 3 mm thick, 500 MPa in tension; the patch, 3 mm thick, 700 MPa in tension/);
+  assert.match(scarfUsed({ ...HELD.scarf, patch: { as_laminate: true, modulus: 70000 } }, HELD.report).solved!, /the patch, 3 mm thick, 500 MPa in tension/);
+  assert.match(scarfUsed({ ...HELD.scarf, patch: { modulus: 70000, thickness: 3 } }, HELD.report).solved!, /the patch, 3 mm thick, no strength in tension stated/);
   // what is there and not used is said to be so
   const pushed = change(HELD.report!, (r) => { r.direction = "compression"; });
-  assert.match(scarfUsed(HELD.scarf, pushed).taken!, /the laminate, 3 mm thick, no strength in compression stated/);
+  assert.match(scarfUsed(HELD.scarf, pushed).solved!, /the laminate, 3 mm thick, no strength in compression stated/);
   assert.ok(scarfUsed(HELD.scarf, pushed).values.some((v) => v.is === "The laminate: strength in tension" && v.value === "500 MPa, not used in compression"));
   // two sides of one name are told apart
   const same = scarfUsed({ ...PLATES.scarf, patch: { ...(PLATES.scarf.patch as object), name: "aluminium" } }, PLATES.report);
@@ -825,7 +825,7 @@ test("whatever the two sides are called, every line that names one says laminate
     assert.match(own.laminate, /^the (?:laminate\b|carbon laminate$)/); assert.match(own.patch, /^the (?:patch\b|carbon patch$)/); assert.notEqual(own.laminate.toLowerCase(), own.patch.toLowerCase());
     // one comparison planned on one side and on the other reads apart in every line it is told by
     for (const key of ["thickness", "tension_strength", "modulus"]) {
-      const told = (["laminate", "patch"] as const).map((side) => { const path = `${side}.${key}`; return [comparedName(path, table), scarfUsed(table, null, path).taken!]; });
+      const told = (["laminate", "patch"] as const).map((side) => { const path = `${side}.${key}`; return [comparedName(path, table), scarfUsed(table, null, path).solved!]; });
       for (const [n, side] of (["laminate", "patch"] as const).entries()) for (const line of told[n]) assert.ok(line.includes(own[side]) && !line.includes(` of ${own[side === "patch" ? "laminate" : "patch"]}`), line);
     }
     for (const asks of ["strength", "bond", "plies"] as const) for (const line of [scarfSaid(asks, PLATES.report!, table)].flatMap((s) => [s.lead, ...s.rest])) if (one === "carbon") assert.doesNotMatch(line, /\bthe carbon\b/i);
@@ -835,11 +835,11 @@ test("whatever the two sides are called, every line that names one says laminate
 
 test("a comparison says which side its values are taken for, and what the other side does", () => {
   const of = (path: string, table = HELD.scarf) => scarfUsed(table, null, path);
-  assert.equal(of("both.tension_strength").taken, "Each value compared is taken as the strength in tension of the laminate and the patch.");
-  assert.equal(of("patch.tension_strength").taken, "Each value compared is taken as the strength in tension of the patch.");
-  assert.equal(of("laminate.tension_strength").taken, "Each value compared is taken as the strength in tension of the laminate. The patch keeps 500 MPa.");
-  assert.equal(of("laminate.tension_strength", { ...HELD.scarf, both: [] }).taken, "Each value compared is taken as the strength in tension of the laminate, and the patch, put back as it, goes with it.");
-  assert.equal(of("adhesive.shear_strength").taken, "Each value compared is taken as the adhesive's shear strength.");
+  assert.equal(of("both.tension_strength").solved, "Each value compared is taken as the strength in tension of the laminate and the patch.");
+  assert.equal(of("patch.tension_strength").solved, "Each value compared is taken as the strength in tension of the patch.");
+  assert.equal(of("laminate.tension_strength").solved, "Each value compared is taken as the strength in tension of the laminate. The patch keeps 500 MPa.");
+  assert.equal(of("laminate.tension_strength", { ...HELD.scarf, both: [] }).solved, "Each value compared is taken as the strength in tension of the laminate, and the patch, put back as it, goes with it.");
+  assert.equal(of("adhesive.shear_strength").solved, "Each value compared is taken as the adhesive's shear strength.");
   assert.equal(usedTitle(of("scarf.slope")), "Your scarf's values, before the ones tried here");
   assert.deepEqual(scarfUsed(HELD.scarf, HELD.report, "scarf.slope", false).values, []); // the answer beside it lists them
 });

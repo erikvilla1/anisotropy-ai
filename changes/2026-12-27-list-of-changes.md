@@ -1,0 +1,1 @@
+Added: a damaged part lists its changes under Details, each run with its time, what differs from the run before and the loads of both, and says when the suggested patch was made another way (ADR-0237 amendment 3, proposed).

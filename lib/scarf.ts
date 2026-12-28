@@ -393,7 +393,7 @@ export const confirmSaid = (message: string): "yes" | "no" | "words" => (YES.tes
  * message, so it holds however the message was worded. `compared`: the input an answer goes through values of. `alone`: whether no other card beside it lists the values. */
 export function scarfUsed(table: ScarfTable, report: ScarfReport | null, compared: string | null = null, alone = true): ValuesUsed {
   const values = alone ? scarfValues(table, report) : [];
-  return { taken: compared ? comparedTaken(compared, table) : report ? workedWith(table, report) : null, values, ...(compared ? { before: true, of: "scarf" } : {}) };
+  return { taken: null, from: [], solved: compared ? comparedTaken(compared, table) : report ? workedWith(table, report) : undefined, values, ...(compared ? { before: true, of: "scarf" } : {}) };
 }
 const PLIED = ["layup", "library", "F1t", "F1c", "F2t", "F2c", "F6"], ownSide = (patch: Record<string, unknown>): boolean => Object.keys(patch).some((k) => k !== "name" && k !== "thickness" && k !== "as_laminate");
 function workedWith(table: ScarfTable, report: ScarfReport): string {
