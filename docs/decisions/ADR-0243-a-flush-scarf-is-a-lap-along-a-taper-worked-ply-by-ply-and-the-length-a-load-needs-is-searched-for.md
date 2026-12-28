@@ -235,11 +235,10 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 **Decision.**
 
 - The values shown before the yes say what each side is called, in one plain line, wherever the two names differ: "The laminate is “titanium” and the patch is “carbon”. Check that these are not the other way round." It is written from the plan and never from the message, and nothing is asked back for it.
-- "Falls 20 %" is a loss of 20 %, never "to 20 %", and "fell 60 MPa" an amount taken off.
-- One number said of both sides (amendment 9) no longer settles which side is which where the message's words lower a value and the working raises it.
+- "Falls 20 %" is a loss of 20 %, never "to 20 %", and "fell 60 MPa" an amount taken off. "After the drop 300 MPa is left" is the value itself.
 
 **Alternatives.** Telling the exchange from the message's wording was tried three times. Each asked back right plans in some wordings and missed the exchange in others (VR-1119, VR-1121, VR-1123). A list of materials would know only those on it.
 
-**What it leaves out.** A short name, "Ti" for titanium, is not taken as the side's, so values stated plainly by it are asked of again.
+**What it leaves out.** A short name, "Ti" for titanium, is not taken as the side's, so values stated plainly by it are asked of again. "Both laminates lose 15 %" worked as a rise on both sides is not asked of: the working is shown before the yes.
 
 **Evidence.** `tests/scarf.test.ts` and `tests/browser/scarf.spec.ts` for the line, `api/tests/test_scarf_unused.py` for the words.

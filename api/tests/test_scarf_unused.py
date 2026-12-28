@@ -508,21 +508,22 @@ def test_an_amount_taken_off_is_read_in_other_words(words):
     assert second_of(words, two("60", "MPa"))[1] == [words.rstrip(".")]
 
 
-def test_a_lowering_worked_the_wrong_way_round_on_both_sides_is_asked_of():
-    raised = two("= 395 MPa * (1 + 15 %)", "", laminate__tension_strength="= 560 MPa * (1 + 15 %)")
-    checked = sp.check_scarf_plan(raised, f"{TWO} Both laminates lose 15 % of their strength. {ASK}", {}, shows=True)
-    assert not checked.ok and checked.asking
-
-
-@pytest.mark.parametrize("words", ["Both laminates lose 10 % of their strength when hot and another 5 % of their strength when wet.", "Both laminates lose 10 % of their strength when hot and another 5 % of the rest when wet."])
-def test_two_shares_that_both_sides_lose_still_stand(words):
-    each = two("= 395 MPa * (1 - 10 %) * (1 - 5 %)", "", laminate__tension_strength="= 560 MPa * (1 - 10 %) * (1 - 5 %)")
-    assert sp.check_scarf_plan(each, f"{TWO} {words} {ASK}", {}, shows=True).ok
-
-
 @pytest.mark.parametrize("words", ["The patch's strength falls 20 % when wet.", "The patch's strength dropped 20 %."])
 def test_a_fall_of_a_share_is_never_a_fall_to_it(words):
     checked = sp.check_scarf_plan(two("= 395 MPa * 20 %", ""), f"{TWO} {words} {ASK}", {}, shows=True)
     assert not checked.ok or named(checked)
     load, left = second_of(words, two("= 395 MPa * (1 - 20 %)", ""))
     assert not left and load == pytest.approx(.8 * second_of(words, two())[0])
+
+
+@pytest.mark.parametrize("words", ["After the drop 300 MPa of the patch's strength is left.", "When the temperature drops 300 MPa of the patch's strength is left.", "Once it has dropped 300 MPa is the patch's strength."])
+def test_what_is_left_after_a_fall_is_no_amount_taken_off(words):
+    who = Tries(two(), two("= 395 MPa - 300 MPa", ""))
+    made = sp.make_scarf_plan(who, f"{TWO} {words} {ASK}", {}, [])
+    assert len(who.reasons) == 1 and named(made) == [words.rstrip(".")]
+
+
+@pytest.mark.parametrize("words", ["Both laminates' strengths are 10 % better at lower temperature.", "Both laminates' strengths improve by 10 % once the moisture drops."])
+def test_a_rise_of_both_sides_beside_a_word_that_lowers_still_stands(words):
+    each = two("= 395 MPa * (1 + 10 %)", "", laminate__tension_strength="= 560 MPa * (1 + 10 %)")
+    assert sp.check_scarf_plan(each, f"{TWO} {words} {ASK}", {}, shows=True).ok

@@ -22,7 +22,7 @@ from anisotropy_engine.scarf_description import describe_scarf, scarf_path
 
 from .bolted_words import _PARTS, Written
 from .scarf_factor import _scarf_numbers
-from .scarf_unused import _ALL, _DOWN, _KINDS, _ONE_WAY, _UP, _kind, _measured, _near, _Read
+from .scarf_unused import _ALL, _KINDS, _ONE_WAY, _kind, _measured, _near, _Read
 
 _PLATES = frozenset({"laminate", "patch"})
 _OF = {"laminate": frozenset({"laminate"}), "patch": frozenset({"patch"}), "both": _PLATES, "adhesive": frozenset({"adhesive"})}
@@ -703,13 +703,7 @@ def _before_one_number(sentence: str, stated: list[dict[str, Any]], pairs: list[
         return bool(puts) and all(any((_near(n, put) or _near(1 - n, put)) and _kind(one) in kinds and (sides <= of if of else _ALL.search(words)) and not _ONE_WAY.search(words) for n, of, kinds, words in said) for put in puts)
 
     were = {id(entry): base(entry) for entry in stated}
-    def rises(entry: dict[str, Any], was: dict[str, Any]) -> bool:
-        """Whether a working raises a value where the message's words for its number only lower one: "lose 15 %" worked as × (1 + 15%) is asked of."""
-        now, before = (_measured(str(e["unit"]), float(e["value"]))[1] for e in (entry, was))
-        parts = [read.words(p)[2] for p in read.places if p.quantity in ("", "share") and _kind(entry["path"]) in read.subject(p)[1]]
-        return now > before and any(_DOWN.search(part) for part in parts) and not any(_UP.search(part) for part in parts)
-
-    held = [pair for pair in unsettled if (one := were[id(pair[0])]) and (two := were[id(pair[1])]) and one[1] == two[1] and _kind(pair[0]["path"]) == _kind(pair[1]["path"]) and of_both(one[1], pair[0]["path"], pair[1]["path"]) and not rises(pair[0], one[0])]
+    held = [pair for pair in unsettled if (one := were[id(pair[0])]) and (two := were[id(pair[1])]) and one[1] == two[1] and _kind(pair[0]["path"]) == _kind(pair[1]["path"]) and of_both(one[1], pair[0]["path"], pair[1]["path"])]
     if not held:
         return None
     lowered = {id(entry) for pair in held for entry in pair}
