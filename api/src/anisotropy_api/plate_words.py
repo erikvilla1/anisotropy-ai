@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
+from functools import lru_cache
 from typing import NamedTuple
 
+from .message_text import REACH, ends_at
 from .proposals import _NUMBER, number_of
 from .units_kept import _LENGTH, _LINE, _STRESS, Unit, _tidy, _unit_beside, places, read_unit
 
@@ -125,7 +127,7 @@ _OTHER_MATTER = re.compile(  # a piece that says something else than how the loa
 _OF_THE_LOAD = re.compile(r"\b(?:it|load|loads|loading|force|forces|tension|pull|push|that|this|which)\b", re.I)
 
 # numbers beside a load that say nothing of where it lies: a temperature, a time, a rate, a count of steps
-_PASSED = re.compile(r"[-+]?\d[\d.,]*\s*(?:°\s*[CF]?|deg(?:rees?|s)?\b(?:\s*[CF]\b)?|[CFK]\b|s\b|sec(?:onds?)?\b|min(?:utes?)?\b|h(?:ours?|rs?)?\b|mm/min\b|(?:\w+\s+)?(?:steps?|increments?|cycles?|times\s+faster|plies|ply|layers?)\b)", re.I)
+_PASSED = re.compile(r"(?:[-+]|(?<!\d)(?<!\d[.,])(?<!\d[.,]{2})(?=\d))\d[\d.,]*+\s*(?:°\s*[CF]?|deg(?:rees?|s)?\b(?:\s*[CF]\b)?|[CFK]\b|s\b|sec(?:onds?)?\b|min(?:utes?)?\b|h(?:ours?|rs?)?\b|mm/min\b|(?:\w+\s+)?(?:steps?|increments?|cycles?|times\s+faster|plies|ply|layers?)\b)", re.I)
 _SHARE = re.compile(  # a percent, a fraction, a side of a coordinate or a factor: the load is not the one written, or not on the whole edge
     r"\d\s*(?:%|pct\b|percent\b|per\s+cent\b)|[½¼¾⅓⅔⅛]|\d\s+of\s+(?:the|its|it)\b|(?<![\w./])\d+\s*/\s*\d+(?![\w/])|\b[xyz]\s*(?:[<>≤≥]=?|=)\s*[-+]?\d|(?:[x×*]|\btimes|\bmultiplied\s+by|\bdivided\s+by|\bfactor(?:ed)?(?:\s+(?:of|by|is|=))?|\bscaled(?:\s+(?:by|to))?)\s*\d[\d.,]*(?![\d.,])(?!\s*(?:mm|cm|m|in|inch(?:es)?|ft)\b)"
     r"|\b(?:twice|doubled?|halved|tripled?|factored|multiplied|scaled)\b|\b(?:plus|minus|less|\+/-|±)\s*\d", re.I)
@@ -184,11 +186,11 @@ def _of_a_hole(text: str, pieces: list[_Piece], at: int) -> bool:
     return False
 
 
-_L = r"\d[\d.,]*\s*(?:mm|cm|m|in|inch(?:es)?|ft)\b"
+_L = r"(?<!\d)(?<!\d[.,])\d[\d.,]*\s*(?:mm|cm|m|in|inch(?:es)?|ft)\b"  # with no `*+`: the page reads it too
 _BODY = r"(?:plate|laminate|panel|coupon|specimen)"
 _SIZE_SAID = re.compile(  # a number bound to the size of something that is no load: "2 mm thick", "a 20 mm hole", "200 x 100 mm", "3 mm elements", "5 mm from the hole"
     rf"{_L}\s*(?:[-\s]*(?:thick(?:ness)?|plies|ply|layers?|holes?|dia(?:meter)?|radius|elements?|mesh|(?:central|circular|round|open)\s+hole)\b)(?:\s+(?:diameter\s+)?holes?\b)?|\b(?:thickness|diameter|dia|radius|mesh|(?:element|mesh)\s+size)(?:\s+(?:of|is|to|at|=))?\s*[=:]?\s*{_L}"
-    rf"|\bhole\s+(?:of|is|=)\s*{_L}|\b(?:ply|plies)\s*\.?{_L}|\bin\s+(?:ply|layer)\s+\d+\b|{_L}\s+square\b|{_L}\s+(?:away\s+)?from\s+the\s+hole(?:\s+edge)?\b|\bat\s+the\s+hole(?:\s+edge)?\b|\b(?:at|to)\s+(?:0|zero)(?:\s*mm)?\s*$|\b(?:is|are)\s+the\s+(?:factor\s+of\s+safety|safety\s+factor|margin(?:\s+of\s+safety)?)\s+(?:above|below|over|under|at\s+least|(?:more|less|greater|higher|lower)\s+than)\s+\d[\d.]*|\d[\d.]*\s*(?:mm)?\s*(?:x|×|by)\s*{_L}", re.I)
+    rf"|\bhole\s+(?:of|is|=)\s*{_L}|\b(?:ply|plies)\s*\.?{_L}|\bin\s+(?:ply|layer)\s+\d+\b|{_L}\s+square\b|{_L}\s+(?:away\s+)?from\s+the\s+hole(?:\s+edge)?\b|\bat\s+the\s+hole(?:\s+edge)?\b|\b(?:at|to)\s+(?:0|zero)(?:\s*mm)?\s*$|\b(?:is|are)\s+the\s+(?:factor\s+of\s+safety|safety\s+factor|margin(?:\s+of\s+safety)?)\s+(?:above|below|over|under|at\s+least|(?:more|less|greater|higher|lower)\s+than)\s+\d[\d.]*|(?<!\d)(?<!\d\.)\d[\d.]*\s*(?:mm)?\s*(?:x|×|by)\s*{_L}", re.I)
 _LONG_OR_WIDE = re.compile(rf"{_L}\s*(?:long|wide|tall|high|in\s+[xy]|(?:in\s+)?(?:width|length))\b|\b(?:width|length)(?:\s+(?:of|is|to|=))?\s*{_L}", re.I)
 _MIDDLE = re.compile(rf"\b(?:at|in|on|near|around|by|next\s+to|along)\s+(?:(?:its|the|each|every)\s+)?(?:(?:cent(?:re|er)|middle|mid-?span)(?:\s*-?line)?|holes?(?:'s)?(?:\s+edge)?|edge\s+of\s+the\s+hole|fib(?:re|er)s?|ply|plies|layers?|[xyz])\b(?:\s+of\s+the\s+{_BODY}\b)?", re.I)
 _WHOLE_EDGES = re.compile(r"\b(?:the\s+)?(?:left|right|top|bottom)(?:\s+(?:and|or)\s+(?:left|right|top|bottom))*(?:[-\s]*hand)?\s+(?:edges?|sides?|ends?)\b|\bEdge-(?:Left|Right|Top|Bottom)\b|\b(?:along|on|at)\s+(?:all|both)\s+(?:the\s+)?(?:two\s+|four\s+)?(?:edges|sides|ends)\b|\b(?:at|on)\s+(?:the\s+)?(?:left|right|top|bottom)\b(?=\W*$|\s+(?:and|or)\b)|\b(?:left|right|top|bottom)(?:\s+(?:and|or)\s+(?:left|right|top|bottom))?\s+(?:ones?\s+)?(?=(?:is\s+|are\s+)?(?:held|clamped|fixed|pinned|free|supported)\b)", re.I)
@@ -261,7 +263,9 @@ def _by_number(text: str, piece: _Piece, region: str, line: bool, own_at: int, s
             if line and (m["what"] or "").lower() in ("edge", "side", "tab") and _names(m.group()) != {region} and region in _names(named or words[:m.start()]):
                 return True
     layups = [m.span() for m in _LAYUP.finditer(text, piece.start, piece.end)]
-    clear = "".join(" " if any(a <= piece.start + i < b for a, b in layups) else c for i, c in enumerate(words))
+    clear = words
+    for a, b in layups:
+        clear = clear[:a - piece.start] + " " * (b - a) + clear[b - piece.start:]
     for m in _PASSED.finditer(clear):
         clear = clear[:m.start()] + " " * (m.end() - m.start()) + clear[m.end():]
     if own_at >= piece.start and own_at < piece.end:  # the load's own number and unit are no share
@@ -345,7 +349,8 @@ def _unread(words: str, line: bool) -> list[str]:
 _ASIDE = re.compile(r"\s*/\s*(?=[A-Za-z])")
 
 
-def _around(text: str, start: int, end: int, region: str, line: bool, own_at: int = -1) -> tuple[str, list[Unit | None]]:
+@lru_cache(maxsize=256)
+def _around(text: str, start: int, end: int, region: str, line: bool, own_at: int = -1) -> tuple[str, tuple[Unit | None, ...]]:
     """A piece without its numbers, their units and the names of its regions, and the numbers in it that are not a size of the plate or a rate."""
     rest, at = "", start
     others: list[Unit | None] = []
@@ -355,7 +360,7 @@ def _around(text: str, start: int, end: int, region: str, line: bool, own_at: in
             continue
         unit = _unit_beside(text, m.end())
         stop = min(unit[1], end) if unit else m.end()
-        size = unit is not None and unit[0].dims == _LENGTH and (_DESCRIBES.match(text, stop) or _DESCRIBED.search(text[start:m.start()]))
+        size = unit is not None and unit[0].dims == _LENGTH and (_DESCRIBES.match(text, stop) or _DESCRIBED.search(text, max(start, m.start() - REACH), m.start()))
         if not size and m.start() != own_at:
             others.append(unit[0] if unit else None)
         if unit and m.start() != own_at and unit[0].dims in (_LENGTH, _STRESS) and (slash := _ASIDE.match(text, stop, end)):
@@ -370,10 +375,11 @@ def _around(text: str, start: int, end: int, region: str, line: bool, own_at: in
     if not line:  # "towards the bottom" is the way a total acts; of a load per length it may be where it lies
         rest = re.sub(rf"\b(?:towards?|to|from)\s+(?:the\s+)?{_SIDE}\b", " ", rest, flags=re.I)
     rest = _NOT_A_LINE.sub(" ", _NAMES_A_PLACE.sub(" ", _PAPER.sub(" ", _WHOLE.sub(" each ", rest))))
-    return re.sub(rf"\b(?:and/or|x/y|{_SIDE}/{_SIDE})\b", " ", rest, flags=re.I), others
+    return re.sub(rf"\b(?:and/or|x/y|{_SIDE}/{_SIDE})\b", " ", rest, flags=re.I), tuple(others)
 
 
-def _hinted(rest: str, others: list[Unit | None], line: bool) -> str | None:
+@lru_cache(maxsize=256)
+def _hinted(rest: str, others: tuple[Unit | None, ...], line: bool) -> str | None:
     """ "length" where a length, a "per" or a "/" is left beside a total, "part" where words or a distance say a part of the edge or a change."""
     if not line and (re.search(r"\bper\b|/ ?[a-z]", rest, re.I) or _LENGTH_WORD.search(rest)):
         return "length"
@@ -571,6 +577,9 @@ def _one_slip(word: str) -> bool:
     return any(word != side and (sorted(word) == sorted(side) or word in cut(side) or side in cut(word)) for side in ("left", "right", "top", "bottom"))
 
 
+_ITS_AXIS = re.compile(r"\b[xyz]\s*=?\s*$")
+
+
 def _left_over(words: str, region: str, kind: str, first: bool) -> str | None:
     """The first word or number of a clause that this does not know to leave a hold, a move, a turn or a pressure on the whole of its region."""
     if kind != "hold" and region in _names(words) and (side := _AT_A_SIDE.search(words)):
@@ -594,10 +603,10 @@ def _left_over(words: str, region: str, kind: str, first: bool) -> str | None:
     words = re.sub(r"\b[a-z]+(?=\s+(?:edges?|sides?|tabs?)\b)", lambda m: " " * len(m.group()) if _one_slip(m.group().lower()) else m.group(), words, flags=re.I)
     sizes = 0
     for m in _NUMBER.finditer(words):
-        if re.search(r"\b[xyz]\s*=?\s*$", words[:m.start()]):
+        if ends_at(_ITS_AXIS, words, m.start()):
             continue
         unit = _unit_beside(words, m.end())
-        if unit is None or unit[0].dims != _LENGTH or not _GRIPPED.search(words[:m.start()]) and ((said := _A_SIZE_OF.match(words, unit[1])) and said["thing"] is None or _SIZE_OF.search(words[:m.start()])):
+        if unit is None or unit[0].dims != _LENGTH or not ends_at(_GRIPPED, words, m.start()) and ((said := _A_SIZE_OF.match(words, unit[1])) and said["thing"] is None or ends_at(_SIZE_OF, words, m.start())):
             continue
         sizes += 1
         if kind != "move" or sizes > 1 and not re.search(r"\bfrom\b|\binstead\b", words, re.I):
@@ -618,8 +627,25 @@ def _along(region: str, axis: str) -> bool:
 _SOME = r"(?:last|first|upper|lower|top|bottom|left|right|rest|remainder|half|third|quarter|corners?|ends?|middle|cent(?:re|er)|parts?|\d[\d.]*\s*(?:mm|cm|m|in|%|percent))"
 _LEFT_FREE = r"(?:free|bare|loose|open|unloaded|unheld|clear|uncovered|untouched|alone|out)"
 _ANOTHER_PART = re.compile(  # another clause that leaves a part of the region out, or says where the hold or the load is
-    rf"\b{_LEFT_FREE}\s+(?:above|below|beyond|past)\b|\b(?:corners?|ends?|tips?)\s+(?:stays?|remains?|is|are)\s+(?:put|still|fixed|held|where)\b|\b{_SOME}\b.*\b{_LEFT_FREE}\b|\b{_LEFT_FREE}\b.*\b{_SOME}\b|^\s*(?:only|just|not|more|less|most(?:ly)?|mainly|chiefly)\b(?!\s+(?:in|along)\s+[xyz]\b|\s+(?:than|but)\b).*\b(?:{_SOME}|near|hole|all|it)\b"
+    rf"\b{_LEFT_FREE}\s+(?:above|below|beyond|past)\b|\b(?:corners?|ends?|tips?)\s+(?:stays?|remains?|is|are)\s+(?:put|still|fixed|held|where)\b|^\s*(?:only|just|not|more|less|most(?:ly)?|mainly|chiefly)\b(?!\s+(?:in|along)\s+[xyz]\b|\s+(?:than|but)\b).*\b(?:{_SOME}|near|hole|all|it)\b"
     r"|^\s*(?:where\s+)?(?:the|its)\s+(?:holes?|tabs?|corners?|clamps?)\s+(?:is|are)\s*$", re.I)
+
+
+_A_PART, _IS_FREE = re.compile(rf"\b{_SOME}\b", re.I), re.compile(rf"\b{_LEFT_FREE}\b", re.I)
+
+
+def _leaves_a_part_out(words: str) -> bool:
+    """Whether a clause leaves a part of the region out: by `_ANOTHER_PART`, or a part and "free" in one line of it, either one first. Looked for once a line."""
+    def beside(one: re.Pattern[str], other: re.Pattern[str]) -> bool:
+        line = -1  # where the last line looked at ends
+        for found in one.finditer(words):
+            if found.end() > line:
+                line = end if (end := words.find("\n", found.end())) >= 0 else len(words)
+                after = other.search(words, found.end())
+                if after is None or after.start() <= line:
+                    return after is not None
+        return False
+    return bool(_ANOTHER_PART.search(words)) or beside(_A_PART, _IS_FREE) or beside(_IS_FREE, _A_PART)
 
 
 _RESULT_ASKED = re.compile(r"\b(?:sigma\w*|tau\w*|epsilon\w*|stress(?:es)?|strains?|deflections?|displacements?|fails?|failure|margin|find|report|tell|plot|show|how|what|which)\b", re.I)
@@ -634,12 +660,16 @@ def _another_part(text: str, pieces: list[_Piece], run: list[int], region: str, 
         part = _WITH_NO_PLACE.sub(" ", text[pieces[i].start:pieces[i].end])
         if _RESULT_ASKED.search(part) or kind == "hold" and _LOADED.search(part) and _NUMBER.search(part):
             continue
-        if (later := _own_patterns(region).get("later")) and re.search(later, part, re.I) or _ANOTHER_PART.search(_REST_FREE.sub(" ", _blank(_WHOLE_EDGES, part))):
+        if (later := _own_patterns(region).get("later")) and re.search(later, part, re.I) or _leaves_a_part_out(_REST_FREE.sub(" ", _blank(_WHOLE_EDGES, part))):
             return text[pieces[i].start:pieces[i].end].strip()[:60]
     return None
 
 
-_A_LENGTH = re.compile(r"\(?\s*(?P<n>\d[\d.,]*)\s*-?\s*(?P<u>mm|cm|m|in|inch(?:es)?|ft)\b(?:[- ]+long)?\s*\)?", re.I)
+_A_LENGTH = re.compile(r"\(?\s*(?<!\d)(?<!\d[.,])(?P<n>\d[\d.,]*+)\s*-?\s*(?P<u>mm|cm|m|in|inch(?:es)?|ft)\b(?:[- ]+long)?\s*\)?", re.I)
+
+
+_OF_OTHER_EDGES = re.compile(r"\b(?:short|shorter|long|longer|other)\s+(?:edges|sides|ends)\s*,?\s*$", re.I)
+_IS_A_PLACE = re.compile(r"(?:=|\b(?:at|to|from|between|and))\s*$", re.I)
 
 
 def _without_own_length(text: str, region: str, sizes: dict[str, float] | None) -> str:
@@ -647,9 +677,9 @@ def _without_own_length(text: str, region: str, sizes: dict[str, float] | None) 
     if not sizes or not region.startswith("Edge-"):
         return text
     for m in reversed(list(_A_LENGTH.finditer(text))):
-        own = _own_sizes(sizes, region, not (re.match(r"\s*(?:edges|sides|ends)\b", text[m.end():], re.I) or re.search(r"\b(?:short|shorter|long|longer|other)\s+(?:edges|sides|ends)\s*,?\s*$", text[:m.start()], re.I)))
+        own = _own_sizes(sizes, region, not (re.match(r"\s*(?:edges|sides|ends)\b", text[m.end():], re.I) or ends_at(_OF_OTHER_EDGES, text, m.start())))
         unit, number = read_unit(m["u"]), number_of(m["n"])
-        if unit and number is not None and not re.search(r"(?:=|\b(?:at|to|from|between|and))\s*$", text[:m.start()], re.I) and any(abs(float(number) * unit.size / size - 1) < 1e-6 for size in own if size):
+        if unit and number is not None and not ends_at(_IS_A_PLACE, text, m.start()) and any(abs(float(number) * unit.size / size - 1) < 1e-6 for size in own if size):
             text = text[:m.start()] + " " + text[m.end():]
     return text
 

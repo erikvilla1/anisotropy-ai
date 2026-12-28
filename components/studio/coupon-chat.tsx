@@ -69,6 +69,7 @@ import { resultsOnPage } from "./use-imported-model";
 import { runWhen } from "@/lib/run-history";
 import { TOW_TEST } from "@/lib/studio-tow";
 import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWithout, withoutHidden } from "@/lib/enabled-tests";
+import { typedMessage } from "@/lib/message-text";
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
 import { ANALYSIS_UNAVAILABLE, checkShownOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
 import { Slot } from "@/components/workspace/canvas-slots";
@@ -1052,7 +1053,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
 
   /** `usual` when the planner is not to read it: it said it has none here, or the engineer asked for the message to be read as before. */
   function send(value = input, usual = false) {
-    const text = value.trim();
+    const text = typedMessage(value);
     if (!text) return;
     setInput("");
     if (changing) { void changeFor(text, changing); return; }

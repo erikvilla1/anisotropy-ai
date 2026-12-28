@@ -1,8 +1,9 @@
 /** The level a question of a verdict names: "does it hold at 50 kN?", "at twice the load?", "with a safety factor of 1.5?", "at limit
  * load?". A result is solved at one load, and its Yes or No is that load's; a question that names another level is answered at that
  * level or gets no Yes and no No. The page compares what the result already holds and computes no result. */
-import { factorPhrases, readable, RUN, SAFETY_NAME, type FactorPhrase } from "./factor-words";
+import { factorPhrases, readable, SHORT_RUN, SAFETY_NAME, type FactorPhrase } from "./factor-words";
 import { changeOfLoad, loadOffBy, shareOffBy } from "./load-change";
+import { readOnce } from "./message-text";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, SHARE_WORDS_SOURCE, WORDED_SOURCE } from "./numbers";
 
 /** What a unit measures, as far as a load or a movement is stated in one. */
@@ -142,10 +143,16 @@ function shareAt(text: string, at: number, end: number): "share" | "unread" | "n
   return /^\s*(?:[?.!,;]|$)/.test(after) && !PUT_AT.test(before) ? "none" : "share";
 }
 
-/** The words of a number that is not read, with what they are of: "a couple and a half times the load". */
 /** A range of multiples written with a dash, "1.5-2 times". */
 const DASHED = /(?<![\w./,^-])(\d+(?:\.\d+)?)\s*[-–]\s*(?=\d+(?:\.\d+)?\s*(?:times\b|[x×](?!\s*\d)))/gi;
-const unreadWords = (text: string, at: number, end: number): string => ((/(?:[^\s.,;:?!]+[\s-]+){0,3}$/.exec(text.slice(0, at))?.[0] ?? "") + text.slice(at, end)).trim();
+/** One word with the space or dash behind it, as the last thing said. */
+const LAST_WORD = /(?<![^\s.,;:?!])[^\s.,;:?!]+[\s-]+$/;
+/** The words of a number that is not read, with what they are of: "a couple and a half times the load". */
+const unreadWords = (text: string, at: number, end: number): string => {
+  let from = at;
+  for (let words = 0; words < 3; words++) from -= LAST_WORD.exec(text.slice(0, from))?.[0].length ?? 0; // one by one: a pattern of all three tries every split of a row of dashes
+  return text.slice(from, end).trim();
+};
 
 /** A text with the numbers of a level in figures, "two and a half" as "2.5", and "half again as much" as "1.5 times as much", so that no
  * "half" that belongs to a number is left to be read as half the load; `unread`, where one is said of the load and cannot be read. */
@@ -178,7 +185,7 @@ const factorsNamed = (question: string): string => { const text = readable(quest
 const factorsIn = (text: string): FactorPhrase[] => factorPhrases(text).filter((phrase) => A_SAFETY_FACTOR.test(phrase.name)
   && (phrase.value !== null || phrase.before || !COUNT_OR_UNIT.test(text.slice(phrase.end)) && !quantitiesIn(text).some((q) => q.at >= phrase.start && q.at < phrase.end)));
 /** Another number put in the place of the factor in a sentence of its own: "a safety factor of 2. No, 3." */
-const PUT_RIGHT = new RegExp(String.raw`(?:^|[.;?!,]\s*)(?:no|sorry|actually|i\s+mean|rather|or\s+rather|make\s+(?:it|that))\b[\s,:]*(?:${RUN})\s*(?:[.;?!,]|$)`, "i");
+const PUT_RIGHT = new RegExp(String.raw`(?:^|[.;?!,]\s*)(?:no|sorry|actually|i\s+mean|rather|or\s+rather|make\s+(?:it|that))\b[\s,:]*(?:${SHORT_RUN})\s*(?:[.;?!,]|$)`, "i");
 /** The text without its factors of safety; the factor stated, where it is read as one number; and its words where it is not: a range, two
  * factors, a factor below one. */
 function factorOf(question: string): { rest: string; safety: number | null; unread: string | null } {
@@ -511,14 +518,16 @@ function marginAsked(text: string, figured: string): string | null {
 
 /** An amount that is how far a load may be off, "the load ± 5 kN", "5 kN either way", with the amount written "¤". */
 const OFF = loadOffBy("¤");
+/** What says so stands beside the amount: only so many characters round it are read, so that a table of loads is not read whole for each of its numbers. */
+const NEAR = 240;
 /** `pageReads` is for a page that reads a change of the load, a second load and a margin by itself, and asks back in its own words (`levelNamed`). */
-export function askedLevel(question: string, pageReads = false): AskedLevel {
+function levelOf(question: string, pageReads: boolean): AskedLevel {
   const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
   const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, stated = quantitiesIn(rest);
   // "raise the load by 5 kN" states no load: 5 kN is what is added to one (`lib/load-change.ts`)
   const steady = unitsInFigures(rest).replace(HOLDS_UP, (words) => "-".repeat(words.length)); // the "up" of "hold up" raises no load
   const changes = stated.map((q) => (pageReads ? null : changeOfLoad(steady, q.at, q.end))), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
-  const off = stated.map((q) => OFF(`${steady.slice(0, q.at)}¤${steady.slice(q.end)}`)), share = pageReads ? shareOffBy(steady) : null, out = off.find((o) => o?.sure);
+  const off = stated.map((q) => OFF(`${steady.slice(Math.max(0, q.at - NEAR), q.at)}¤${steady.slice(q.end, q.end + NEAR)}`)), share = pageReads ? shareOffBy(steady) : null, out = off.find((o) => o?.sure);
   const changed = pageReads ? share?.phrase ?? out?.phrase.replace("¤", stated[off.indexOf(out)].words) ?? null : i < 0 ? null : off[i] ? `± ${stated[i].words}` : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
   const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !stated.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
   const unread = changed ?? factor.unread ?? figures.unread ?? (pageReads ? null : marginAsked(factor.rest, rest)) ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found && !pageReads ? moreAgain(rest) ?? countedOn(question) ?? secondLoad(changesInFigures(rest), factor.safety !== null) : null);
@@ -529,6 +538,9 @@ export function askedLevel(question: string, pageReads = false): AskedLevel {
   const also = found && "value" in found && found.also !== undefined ? { also: found.also * (held ?? 1) } : {};
   return { times: (times ?? 1) * (held ?? 1), ...also, of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
 }
+
+/** The level a question names. One answer asks it many times. */
+export const askedLevel = readOnce(levelOf, (level) => ({ ...level, quantities: [...level.quantities] }));
 
 /** The level as the repair page takes it. It works a changed load from the load held and names two loads itself (`lib/repair-level.ts`, ADR-0136
  * amendment 15), so neither makes the level unread here. */

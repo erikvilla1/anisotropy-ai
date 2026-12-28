@@ -32,7 +32,7 @@ _ANOTHER = re.compile(r"\b(?:if|twice|doubled|doubling|halved?|halving|instead|t
 # How a problem is to be solved, which asks nothing beside what is asked of it: "solve numerically", "analyze half of the joint by symmetry"
 _HOW = re.compile(r"(?:solve|analy[sz]e|work|model|treat|consider|find)\b(?=.*\b(?:numerically|analytically|exactly|iterat\w*|by\s+hand|symmetr\w*|half|1/2|closed[\s-]form)(?!\w))", re.I | re.S)
 _ANSWERED = re.compile(r"\b(?:ratio|compar\w+|plot|loads?|stress\w*|strains?|strengths?|values?|sizes?|lengths?)\b", re.I)
-_PLACES = re.compile(r"\d*\.?\d+\s*[<≤]=?\s*x\s*[<≤]=?\s*\d*\.?\d+|(?<![\d.])1/2(?![\d.])", re.I)  # "0 < x < 80", "1/2 of the joint": no value of the joint's
+_PLACES = re.compile(r"(?<!\d)(?:\d++(?:\.\d++)?+|\.\d++)\s*[<≤]=?\s*x\s*[<≤]=?\s*\d*\.?\d+|(?<![\d.])1/2(?![\d.])", re.I)  # "0 < x < 80", "1/2 of the joint": no value of the joint's
 _UNKNOWNS = re.compile(r"\bunknowns?\b", re.I)
 _MODE = re.compile(r"\bmodes?\s+of\s+failure\b|\bfailure\s+modes?\b|\b(?:fails|breaks)\s+first\b", re.I)
 # What asks of a joint what it comes to, and nothing in particular: "what would a fourth step give", "and what about Lap N"

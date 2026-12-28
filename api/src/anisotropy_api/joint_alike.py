@@ -21,14 +21,14 @@ _MAYBE = re.compile(r"\b(?:like|alike|same|match\w*|identical|similar|cop(?:y|ie
 _BIG = r"(?:thick(?:ness)?|thin|long|length|wide|width|size|overlap|height|deep|depth)"
 # a size or a place that one adherend is given by the other: no word of what it is made of
 _SIZED = re.compile(rf"\b(?:the\s+)?same\s+(?:{STUFF}\s+)?{_BIG}(?:\s+as)?\b|\b(?:(?:as|twice|half|\w+\s+times|equally)\s+)+(?:as\s+)?{_BIG}(?:\s+as)?\b|\b(?:(?:half|twice|double)\s+)?(?:the\s+)?{_BIG}\s+of\b"
-                    rf"|\b(?:thick|thinn?|long|short|wid|narrow)e?r\s+than\b|\b{_BIG}\b|[\d.]+\s*(?:mm|cm|in|inch(?:es)?|plies|ply)\b", re.I)
+                    rf"|\b(?:thick|thinn?|long|short|wid|narrow)e?r\s+than\b|\b{_BIG}\b|(?<![\d.])[\d.]++\s*(?:mm|cm|in|inch(?:es)?|plies|ply)\b", re.I)
 _PLACED = re.compile(r"\b(?:(?:bonded|glued|lapped|stepped|joined|laid)\s+)?(?:on|onto|over|under|beside|between|against)\b(?:\s+(?:each|both|one|either|top)\s+(?:(?:sides?|faces?)\s+)?of\b)?"
                      r"|\b(?:bonded|glued|lapped|stepped|joined)\s+(?:on)?to\b", re.I)
 _BESIDE = re.compile(r"\b(?:adjacent|next|nearest|closest|facing|touching)\b(?:\s+(?:to|of))?(?:\s+(?:the|its)\b)?(?:\s+(?!(?:like|alike|same|match\w*|identical|similar|as|made)\b)[\w-]+)?\s*$", re.I)  # "adjacent to the cracked skin"
 _A_PLY = re.compile(r"\b(?:\d+(?:st|nd|rd|th)|first|last|top|bottom|outer\w*|inner\w*)\s+(?:ply|plies|layers?)\b", re.I)
 _HAS = frozenset("has have had do does".split())
 _AS_IT_IS = re.compile(r"\bas\s+(?:it|they)\s+(?:is|are|was|were|stands?)\b|\bas\s+well(?:\s+as)?\b", re.I)
-_ALL_ALIKE = re.compile(rf"\b(?:(?:all|both|each|the|two|three)\s+)+{_PLATE}(?:e?s)?\s+(?:are\s+|be\s+)?(?:alike|identical|matching|(?:of\s+)?the\s+same\b(?!\s+(?:{STUFF}\s+)?{_BIG}))|\botherwise\s+(?:the\s+same|alike|identical)\b", re.I)
+_ALL_ALIKE = re.compile(rf"\b(?:(?:all|both|each|the|two|three)\s+){{1,12}}{_PLATE}(?:e?s)?\s+(?:are\s+|be\s+)?(?:alike|identical|matching|(?:of\s+)?the\s+same\b(?!\s+(?:{STUFF}\s+)?{_BIG}))|\botherwise\s+(?:the\s+same|alike|identical)\b", re.I)
 _EXCHANGED = re.compile(rf"\b(?:swap|exchange|interchange|switch|trade|reverse|flip)\b(?!\s+to\b)[^.?!;]*?\b(?:{STUFF}s?|{_PLATE}(?:e?s)?)\b", re.I)
 _STIFF = re.compile(r"(?:modulus|\.E1|\.layup|\.library)$")
 _NEXT = re.compile(r"[.?!;](?=\s|$)|(?:,|\band\b|\bor\b|\bversus\b|\bvs\b)\s*(?:and\s+)?(?=(?:with|for|as|what|which|how|where|is|does|do|then|compare|an?|the)\b)|\bcompare", re.I)

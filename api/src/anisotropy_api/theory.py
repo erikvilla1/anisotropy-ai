@@ -697,6 +697,9 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
     return fused(question, by_words(question, among), among)[:limit]
 
 
+MANY_WORDS = 60  # a question of more different words than this is held to those the sections hold before it is scored
+
+
 def by_words(question: str, among: tuple[Section, ...], counted_in: tuple[Section, ...] | None = None) -> list[tuple[Section, float]]:
     """Every section of `among` that shares a word with the question, best first, by the words alone (BM25). How rare a word is and how
     long a section is on average are counted over `counted_in`, by default the sections searched, so the scores of two sets counted over
@@ -712,13 +715,14 @@ def by_words(question: str, among: tuple[Section, ...], counted_in: tuple[Sectio
     # amendment 1), so holding them moves no other section's rank: they are scored by the same counts as every other
     counted = [section.words for section in others if section.id not in _stored_ids] or bags
     average = sum(len(bag) for bag in counted) / len(counted)
-    holding = {word: sum(word in bag for bag in map(set, counted)) for word in asked}
+    sought = asked & set().union(*bags) if len(asked) > MANY_WORDS else asked  # a word that no section holds adds nothing to any
+    holding = {word: sum(word in bag for bag in map(set, counted)) for word in sought}
     found: list[tuple[Section, float]] = []
     for section, bag in zip(among, bags):
         if section.id in _stored_ids and not asked & _stored_ids[section.id]:
             continue  # a stored airfoil is found by its name alone, never by the words every airfoil shares
         score = 0.0
-        for word in asked:
+        for word in sought:
             count = bag.count(word)
             if not count:
                 continue

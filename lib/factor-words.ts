@@ -21,9 +21,18 @@ export const WORD = String.raw`\b(?:(?:${TENS.join("|")})(?:[\s-]+(?:${SMALL.sli
 const PART = String.raw`\b(?:an?[\s-]+)?(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b`;
 const UNREAD = String.raw`\b(?:zero|nought|hundreds?|thousands?|dozens?|couple|twice|thrice|double|triple|quadruple|[a-z]+fold|squared|cubed|a\s+(?:bit|fraction|little))\b|[√²³]`;
 const ATOM = `(?:${FIGURE}|${WORD}|${PART}|${UNREAD})`;
-const JOIN = String.raw`(?:[\s-]+and[\s-]+(?=${PART}|${GLYPH}|[0-9]+\s*/\s*[0-9]|a\s+(?:bit|fraction|little)\b|${WORD}[\s-]+(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b)|\s*-?\s*\b(?:to|times|x|point)\b\s*-?\s*|\s*[-–−:/x×*·+^]+\s*|\s+|)`;
+const JOIN = String.raw`(?:[\s-]+and[\s-]+(?=${PART}|${GLYPH}|[0-9]+\s*/\s*[0-9]|a\s+(?:bit|fraction|little)\b|${WORD}[\s-]+(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b)|\s*(?:-\s*)?\b(?:to|times|x|point)\b\s*(?:-\s*)?|\s*[-–−:/x×*·+^]+\s*|\s+|(?<![0-9])|(?![0-9]))`; // nothing between them, but never inside one row of digits
+const SHARE = String.raw`(?:\s*%|\s*per\s?cent\b|\s*[x×](?![a-z0-9])|\s*-?fold\b)?`;
+const runOf = (more: string): string => String.raw`${ATOM}(?:${JOIN}${ATOM})${more}${SHARE}`;
 /** The number words and signs that stand together; the last group is a sign or word of a share, or of so many times. */
-export const RUN = String.raw`${ATOM}(?:${JOIN}${ATOM})*(?:\s*%|\s*per\s?cent\b|\s*[x×](?![a-z0-9])|\s*-?fold\b)?`;
+export const RUN = runOf("*");
+/** One number of a long row, and what stands between two: each written so that a row can be read in one way only. */
+const ONE = SMALL.slice(0, 9).join("|");
+const IN_ROW = String.raw`(?:[0-9]{1,3}(?:,[0-9]{3})+(?!,?[0-9])(?:\.[0-9]+)?|[0-9]+,(?:[0-9]{1,2}|[0-9]{4,})(?!,?[0-9])|[0-9]*\.[0-9]+(?![0-9])|[0-9]+(?![0-9])(?:\s?${GLYPH})?|\b(?:(?:${TENS.join("|")})(?:[\s-]+(?:${ONE})|(?![\s-]+(?:${ONE})\b))|${[...SMALL].reverse().join("|")})\b)`;
+const BETWEEN = String.raw`(?:\s*[-–−:/x×*·+^]+\s*|\s+(?![-–−:/x×*·+^])|\s*(?:-\s*)?\b(?:to|times|point)\b\s*(?:-\s*)?)`;
+/** The same inside a longer pattern. "1.5" can be read as "1.5" or as "1" and ".5", so a pattern that fails behind a row of n numbers tries 2^n ways of `RUN`: here a run is a row of 6 to
+ * 40 numbers, "10/20/30/40/50/60", or five numbers and words of any kind. 40 is so many that a pasted table is not read to its end from each of its numbers. */
+export const SHORT_RUN = String.raw`(?:${IN_ROW}(?:${BETWEEN}${IN_ROW}){5,39}${SHARE}|${runOf("{0,4}")})`;
 
 const digits = (word: string): string => { const at = SMALL.indexOf(word); return at >= 0 && at < 9 ? String(at + 1) : /^[0-9]+$/.test(word) ? word : ""; };
 function plain(text: string): number | null {

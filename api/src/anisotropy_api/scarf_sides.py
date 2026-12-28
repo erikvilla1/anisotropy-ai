@@ -13,14 +13,18 @@ they only keep a question from being asked. So a wording this cannot read passes
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
+from itertools import accumulate
 from typing import Any
 
 from anisotropy_engine.scarf import KEY_WORDS, UNSTATED, patch_row
 from anisotropy_engine.scarf_description import describe_scarf, scarf_path
 
 from .bolted_words import _PARTS, Written
+from .message_text import REACH, Taken, ends_at, next_start
 from .scarf_factor import _scarf_numbers
 from .scarf_unused import _ALL, _KINDS, _ONE_WAY, _kind, _measured, _near, _Read
 
@@ -44,6 +48,7 @@ _KIND_WORDS = r"(?:strengths?|allowables?|modul(?:us|i)|stiffness(?:es)?|thick(?
 _WAY_WORDS = r"(?:tens(?:ion|ile)|compress(?:ion|ive|ed)|shear|along|across|longitudinal|transverse|fib(?:re|er)s?|matrix|ultimate|failure|breaking|direction)"
 _PLAIN = rf"(?:is|are|was|be|of|has|have|had|a|an|the|to|at|now|about|only|just|really|as|for|in|on|its|both|same|s|one|equals?|holds?|takes?|comes?|out|set|makes?|good|{_KIND_WORDS}|{_WAY_WORDS})"
 _ONLY_PLAIN = re.compile(rf"(?:[\s,:=(’'-]*\b{_PLAIN}\b)*[\s,:=(’'-]*", re.I)
+_NOT_PLAIN = re.compile(rf"[^\w\s,:=(’'-]|\b(?!{_PLAIN}\b)\w+", re.I)  # the first thing that is more than that
 _BESIDE = re.compile(rf"(?:[\s-]+(?!{_FUNCTION}\b)[\w/%-]+){{0,3}}[\s-]+", re.I)  # "4 mm thick carbon patch"
 _SAID_OF = re.compile(rf"(?:[\s,(-]*\b(?!(?:to|has|have|had|takes?|holds?|out)\b){_PLAIN}\b)*?[\s,(-]*\b(?:for|on|in|of|at|is|as|under|when|if|once)\s+(?:(?:the|a|an|our|my|your|its|this|that)\s+)?(?!{_FUNCTION}\b)(?:[\w-]+\s+)?", re.I)  # "4 mm for the patch"
 _CALLED = re.compile(rf"\s+(?:(?!{_FUNCTION}\b)[\w-]+\s+)?", re.I)  # "the carbon patch", "the T800 fabric patch"
@@ -54,6 +59,7 @@ _STANDS_FOR = re.compile(r"\b(?:it|its|itself|they|their|themselves)\b|(?:,|\ban
 _ON_THE_SAME = re.compile(r"\s*(?:[,;.]|\band\b|\bwhile\b|\bso\b)+\s*(?:(?:and|the|its|our)\s+)*", re.I), re.compile(r"\s+(?:[\w-]+\s+){0,4}(?:it|them|that|this|too|also|so|suit|likewise|same)\b", re.I)  # "and the patch goes with it"
 _WHERE = re.compile(r"\b(?:under|below|beneath|beside|near|around|outside|behind|above|over|next\s+to|away\s+from)\s+(?:(?:the|a|an|our|its)\s+)?$", re.I)  # "under the patch, the skin is"
 _BULLET = re.compile(r"[ \t]*(?:[-–—*•·+]|\(?\d+[.)])[ \t]+")
+_A_BULLET = re.compile(rf"(?<![ \t]){_BULLET.pattern}")  # the same looked for anywhere in a line
 _GOES_ON = re.compile(rf"[ \t]*(?:[()/,;&]|(?:{_FUNCTION}|thick|long|deep|wide)\b)")  # a line broken in the middle of its sentence
 _UNENDED = re.compile(rf"(?:,|\b(?:{_FUNCTION}))[ \t]*\n[ \t]*$", re.I)
 _TO_A_COMMA = re.compile(r"\s*[a-z][^\n,\d]{0,30}?(?:[,.;)(]|\s(?=(?:with|of|on|over|in)\b))")
@@ -76,7 +82,7 @@ _PLATE_BEFORE = re.compile(rf"\b(?:{_PLATE}|{_LAMINATE})\s+$", re.I)
 _IN_A_PHRASE = re.compile(rf"(?:[GMk]Pa|Msi|Poisson|S|{'|'.join(('F[126][tc]?', '[XY][tc]?', 'E[12]?', 'G(?:12|13|23)?', 'T[0-9]+', 'AS4', 'IM[0-9]+'))})\b")
 _OPENS = re.compile(r"\s*[^\W\d][^\n,\d]{0,30}?(?:[,.;)(]|\s(?=(?:with|of|on|over|in)\b))")
 _A_VALUE = re.compile(r"(?<![\w./-])\d[\d.]*(?![\w-]*[A-Za-z\d]|\s*(?:plies|layers)\b)[^\n]*(?<!:)\s*$")  # a number on a line that is no heading: "slope 30 to 1", but not "Plate 1:", "7075-T6 skin" or "Skin (24 plies)"
-_DASHED = re.compile(r"[ \t]+[-–—][ \t]+(?=[^\W\d])")  # the bullets of a list that was put on one line
+_DASHED = re.compile(r"(?<![ \t])[ \t]+[-–—][ \t]+(?=[^\W\d])")  # the bullets of a list that was put on one line
 _NAMES_OF_A_LIST = re.compile(r"(?:[^,;()\d]{0,30}?\bin|[\s,(]*\b(?:for|are|as|is))\s+(?:the\s+)?(.+?)(?:,?\s*\b(?:respectively|in\s+(?:that|this)\s+order))?[\s,)]*(?:\.(?:\s.*)?)?", re.I | re.S)
 _ONE_NAME = re.compile(r"(?:^|\s*(?:,\s*and\b|,|/|\band\b)\s*)((?:(?!\s*,|\s+and\b|\s*/).)+)", re.S)
 _NAMES_BEFORE = re.compile(r"(?:\s+(?:thickness(?:es)?|modul(?:us|i)|strengths?))?\s*(?:[:=]|\b(?:are|is|of|at)\b)(?:\s+now)?\s*$|\s+(?:thickness(?:es)?|modul(?:us|i)|strengths?)\s*$", re.I)
@@ -168,6 +174,17 @@ class _Sides:
         return [(start + a, start + b, sides, sure) for a, b, sides, sure in kept]
 
 
+@lru_cache(maxsize=8192)
+def _at_a_place(text: str, start: int, stop: int) -> bool:
+    """Whether a number is where something is, "at station 120", by the words before it on its line."""
+    return _A_PLACE.search(text, max(text.rfind("\n", 0, start) + 1, stop - REACH // 2), stop) is not None
+
+
+def _from(starts: list[int], a: int, b: int) -> bool:
+    """Whether one of these, in order, stands from `a` to before `b`."""
+    return bisect_left(starts, a) < bisect_left(starts, b)
+
+
 class _Reader:
     """What each number of a message is said of, where `named(start, stop)` finds the things looked for: the sides, or the ways of a strength."""
 
@@ -181,7 +198,9 @@ class _Reader:
         for _, b in self.spans:  # "13e-6 per °F for the skin": the rest of a value's unit
             if m := _PER_DEGREE.match(self.text, b):
                 self.text = f"{self.text[:b]}{' ' * len(m[0])}{self.text[m.end():]}"
-        self.values = [one for one in self.spans if self.unit(one) or not _A_PLACE.search(self.text[self.text.rfind("\n", 0, one[0]) + 1:one[1]])]
+        self.values = [one for one in self.spans if self.unit(one) or not _at_a_place(self.text, *one)]
+        self.begins, self.begun = [a for a, _ in self.spans], [a for a, _ in self.values]
+        self.outside = Taken(self.text, ((a + 1, b) for a, b in self.spans))  # the places that stand in no value
         self.parts = [line for m in _PARTS.finditer(self.text) for line in self.lines(m.start(), m.end())]
 
     def lines(self, start: int, stop: int) -> list[tuple[int, int]]:
@@ -189,22 +208,22 @@ class _Reader:
         out, begun, counted = [], start, False
         for m in re.finditer(r"[^\n]*(?:\n|$)", self.text[start:stop]):
             a, b = start + m.start(), start + m.end()
-            if counted and self.text[a:b].strip() and (_BULLET.match(self.text, a, b) and not any(s[0] < a < s[1] for s in self.spans) or not self.goes_on(begun, a, b)):
+            if counted and self.text[a:b].strip() and (_BULLET.match(self.text, a, b) and not not self.outside.free(a, a + 1) or not self.goes_on(begun, a, b)):
                 out, begun, counted = [*out, (begun, a)], a, False
-            counted = counted or any(a <= s[0] < b for s in self.spans) or self.a_value(a, b)
+            counted = counted or _from(self.begins, a, b) or self.a_value(a, b)
         return [cut for one in [*out, (begun, stop)] for cut in self.dashed(*one)]
 
     def a_value(self, a: int, b: int) -> bool:
         """Whether a line has a number of its own. A place, a year or how it was cured beside a side's name is none: "Skin at station 120", "Patch, cured at 120 C"."""
-        if any(a <= s[0] < b for s in self.values):
+        if _from(self.begun, a, b):
             return True
-        text = re.sub(r"\([^()]*\)", "", _BULLET.sub("", self.text[a:b], count=1))
+        text = re.sub(r"\([^()]*\)", "", _A_BULLET.sub("", self.text[a:b], count=1))
         return _A_VALUE.search(text) is not None and not (_A_PLACE.search(text) and self.named(a, b))
 
     def goes_on(self, begun: int, a: int, b: int) -> bool:
         """Whether a line without a bullet is the rest of the sentence above it, broken for width: "54 GPa and" before it, or it opens with "thick" or, where the sentence did not open so, with
         "skin,". Never a line that heads the ones after it, nor one that opens with a side's name after a bullet, with a capital or where it is a name alone and had room on the line above."""
-        if any(s[0] < a < s[1] for s in self.spans):  # inside a value: "700\nMPa"
+        if not self.outside.free(a, a + 1):  # inside a value: "700\nMPa"
             return True
         if not self.a_value(a, b) and (re.search(r":\W*$", self.text[a:b]) or _BULLET.match(self.text, b)) or not self.text[self.text.rfind("\n", 0, a - 1) + 1:a].strip():
             return False
@@ -219,7 +238,7 @@ class _Reader:
         """The same for a list whose line ends were lost, "skin 2 mm - patch 3 mm - slope 20 to 1": cut at its dashes where each stands between a number and a name with its own number, and not where only the first names a thing: "Skin: 2 mm - modulus 60 GPa"."""
         cuts = [m.start() for m in _DASHED.finditer(self.text, start, stop)]
         pieces = list(zip([start, *cuts], [*cuts, stop]))
-        own = [[s for s in self.spans if a <= s[0] < b] for a, b in pieces]
+        own = [self.spans[bisect_left(self.begins, a):bisect_left(self.begins, b)] for a, b in pieces]
         whole = all(re.match(r"[^,;(\d]*(?<![\d.])\d" if n else r"[^,;(]*\s\d", self.text[a:b]) and (b == stop or not n or not self.text[n[-1][1]:b].strip()) for (a, b), n in list(zip(pieces, own))[1:])
         return pieces if len(cuts) > 1 and whole and own[0] and any(self.named(a, b) for a, b in pieces[1:]) and not self.text[own[0][-1][1]:cuts[0]].strip() else [(start, stop)]
 
@@ -229,13 +248,13 @@ class _Reader:
             return any(sides == {"adhesive"} for _, _, sides, _ in self.sides(*self.parts[n]))
         def under(n: int) -> bool:  # the next line, or one after "The skin." on a line of its own
             (a, b), top = self.parts[n - 1], self.parts[n][0]
-            return b == top or self.text[b:top] == "." and "\n" in self.text[top:top + 2] and len(self.text[a:b].split()) <= 3 and not any(a <= s[0] < b for s in self.spans)
+            return b == top or self.text[b:top] == "." and "\n" in self.text[top:top + 2] and len(self.text[a:b].split()) <= 3 and not _from(self.begins, a, b)
         while n and under(n):
             if glue(n) and not glue(n - 1):  # "Modulus" over the sides' is not over "Adhesive: G = 540 MPa"
                 return None
             n -= 1
             a, b = self.parts[n]
-            top = self.text.rfind("\n", a, min([b, *(s[0] for s in self.values if a <= s[0])])) + 1
+            top = self.text.rfind("\n", a, min([b, *self.begun[(first := bisect_left(self.begun, a)):first + 1]])) + 1
             on_it, over_it = self.named(max(a, top), b), self.named(a, top) if top > a else []
             if on_it:
                 return [(c, d, sides, False) for c, d, sides, _ in on_it]
@@ -249,9 +268,9 @@ class _Reader:
     def gaps(self, span: tuple[int, int]) -> tuple[list[tuple[int, int]], tuple[int, int]]:
         """The words before a number, back to the one before it and so on to its sentence's start, nearest first; and those after it, up to the next."""
         start, stop = self.part(span[0])
-        before = [s for s in self.spans if start <= s[0] and s[1] <= span[0]]
+        before = [s for s in self.spans[bisect_left(self.begins, start):bisect_left(self.begins, span[0])] if s[1] <= span[0]]
         edges = [start, *(s[1] for s in before)], [*(s[0] for s in before), span[0]]
-        after = min([stop, *(s[0] for s in self.spans if s[0] >= span[1])])
+        after = min([stop, *self.begins[(first := bisect_left(self.begins, span[1])):first + 1]])
         return list(zip(*edges))[::-1], (span[1], after)
 
     def attached(self, start: int, stop: int) -> tuple[set[str], int, bool]:
@@ -269,12 +288,12 @@ class _Reader:
             return set(), start, False
         out, end = set(found[0][2]), found[0][1]
         for a, b, sides, _ in found[1:]:
-            if re.search(r"[,;]", self.text[end:a]) and any(s[0] == stop for s in self.spans) and re.fullmatch(rf"(?:\s+{_KIND_WORDS})?{_NEXT_ONE.pattern}", self.text[b:stop], re.I):  # "185 MPa in compression, shear strength 79 MPa"
+            if re.search(r"[,;]", self.text[end:a]) and _from(self.begins, stop, stop + 1) and re.fullmatch(rf"(?:\s+{_KIND_WORDS})?{_NEXT_ONE.pattern}", self.text[b:stop], re.I):  # "185 MPa in compression, shear strength 79 MPa"
                 break
             if not _AND.fullmatch(self.text[end:a]) and not (out == {"laminate"} and sides == _PLATES and re.fullmatch(r"\s+(?:on|at|in|for)\s+", self.text[end:a])):  # "a 700 MPa laminate on both sides"
                 break
             out, end = out | sides, b
-        if re.search(r"[,;]", between) and stop > end and any(s[0] == stop for s in self.spans) and _NEXT_ONE.fullmatch(self.text[end:stop]):  # "210 MPa, in shear 86 MPa": it is the next number's
+        if re.search(r"[,;]", between) and stop > end and _from(self.begins, stop, stop + 1) and _NEXT_ONE.fullmatch(self.text[end:stop]):  # "210 MPa, in shear 86 MPa": it is the next number's
             return set(), start, False
         return out, end, beside
 
@@ -287,7 +306,7 @@ class _Reader:
     def row(self, span: tuple[int, int]) -> list[tuple[int, int]]:
         """The numbers of the list a number stands in, with nothing but marks between them."""
         begin, stop = self.part(span[0])
-        within = [s for s in self.spans if begin <= s[0] and s[1] <= stop]
+        within = [s for s in self.spans[bisect_left(self.begins, begin):bisect_left(self.begins, stop)] if s[1] <= stop]
         if span not in within:
             return [span]
         first = last = within.index(span)
@@ -349,7 +368,7 @@ class _Reader:
             cells = [(top + m.start(), top + m.end()) for m in _CELL.finditer(self.text[top:stop])]
             named = [cell for cell in cells if self.named(*cell)]
             if named:
-                return named if len(named) == len(row) and not any(top <= s[0] < stop for s in self.spans) else []
+                return named if len(named) == len(row) and not _from(self.begins, top, stop) else []
             if not self.text[top:stop].strip():
                 return []
         return []
@@ -452,6 +471,7 @@ def _alone(text: str) -> bool:
     return not re.search(r"\w", words) and len(text.split()) <= 14
 
 
+@lru_cache(maxsize=4096)
 def _picks(text: str, key: str) -> bool:
     """Whether an answer names this very value: by its letters, or by every way its words say of it, "tension along the fibres" for F1t. The question offered it in such words, so it settles it."""
     letters = {one for one, written in _LETTERS.items() if re.search(rf"\b(?:{written})\b", text)} | ({"F6"} if re.search(r"\bS\b", text) else set())
@@ -485,6 +505,10 @@ _GROUPS: list[dict[str, tuple[str, frozenset[str]]]] = [
     {"along": (r"(?:along(?:\s+(?:the\s+)?fib(?:re|er)s?)?|longitudinal|fib(?:re|er)(?:[\s-]direction)?s?(?!\s+(?:laminate|plate|skin|patch|pl(?:y|ies)|tape|fabric|reinforced|composite|volume)))", frozenset({"F1t", "F1c", "E1", "alpha1", "tension_strength", "compression_strength", "modulus"})),
      "across": (r"(?:across(?:\s+(?:the\s+)?fib(?:re|er)s?)?|transverse|matrix)", frozenset({"F2t", "F2c", "E2", "alpha2"}))},
     {key: (rf"(?:{written})", frozenset({key})) for key, written in _LETTERS.items()}]
+_A_STRENGTH = re.compile(rf"\b{_STRENGTH}\b", re.I)
+_STRENGTH_THEN = re.compile(rf"\b{_STRENGTH}\s*,\s*$", re.I)
+_LEADS = re.compile(r"\b(?:in|under|for|on|when|if|once)\s+$", re.I)
+_A_WORD = re.compile(r"\w")
 _MADE_OF = re.compile(r"\b(?:carbon|glass|aramid|natural|basalt|boron)[\s-]+$", re.I)
 _LOADED = re.compile(r"\b(?:load(?:ed|s|ing)?|forces?|pull(?:s|ed|ing)?|push(?:ed|es|ing)?|carr(?:y|ies)|test(?:ed)?|joint|scarf|repair)\b", re.I)
 
@@ -497,27 +521,36 @@ class _Ways:
         letters = "F1t" in group
         self.words = [(way, re.compile(rf"\b{words}\b", 0 if letters else re.I)) for way, (words, _) in group.items()]
         self.letters = letters
+        self.known: dict[tuple[int, int], list[tuple[int, int, frozenset[str], bool]]] = {}  # what was found where, as each number asks of the same words
 
     def all(self, start: int, stop: int) -> list[tuple[int, int, frozenset[str], bool]]:
+        if (start, stop) not in self.known:
+            self.known[start, stop] = self._all(start, stop)
+        return self.known[start, stop]
+
+    def _all(self, start: int, stop: int) -> list[tuple[int, int, frozenset[str], bool]]:
         text = self.sentence[start:stop]
-        found = sorted((m.start(), m.end(), way) for way, words in self.words for m in words.finditer(text) if not _MADE_OF.search(text[:m.start()]))
-        found = [one for one in found if not any(other is not one and other[0] <= one[0] and one[1] <= other[1] for other in found)]  # the "fibres" of "across the fibres" are not "along" them
+        found = sorted((m.start(), m.end(), way) for way, words in self.words for m in words.finditer(text) if not ends_at(_MADE_OF, text, m.start()))
+        furthest = [0, *accumulate((b for _, b, _ in found), max)]
+        found = [one for n, one in enumerate(found) if furthest[n] < one[1] and not (n + 1 < len(found) and found[n + 1][0] == one[0])]  # the "fibres" of "across the fibres" are not "along" them
         return [(start + a, start + b, frozenset({way}), self.letters or self.of_a_strength(start, a, b, stop)) for a, b, way in found]
 
     def of_a_strength(self, start: int, a: int, b: int, stop: int) -> bool:
         """Whether a way's word is said of a strength, and not of the load: "compressive strength", "the strength in compression", "in compression it holds", "compression: 700 MPa"."""
-        before, after = self.sentence[start:start + a], self.sentence[start + b:stop]
+        at, after = start + a, self.sentence[start + b:stop]
+        of_strength = next_start(_A_STRENGTH, self.sentence, max(start, self.sentence.rfind(",", start, at) + 1, self.sentence.rfind(";", start, at) + 1))  # with no comma after it
+        of_strength = of_strength if of_strength < at else None
+        loaded, loaded_after = next_start(_LOADED, self.sentence, start) < at, next_start(_LOADED, self.sentence, start + b) < stop
         if re.match(rf"(?:[\s-]+(?!{_FUNCTION}\b)[\w-]+){{0,2}}[\s-]+{_STRENGTH}\b|\s*(?:,|and|or|/)\s*(?:tens|compress|shear|transverse|along|across)", after, re.I):
             return True
-        lead = re.search(r"\b(?:in|under|for|on|when|if|once)\s+$", before, re.I)
-        if lead and re.search(rf"\b{_STRENGTH}\s*,\s*$", before[:lead.start()], re.I) and re.match(r"\s*,", after):  # "the strength, in compression, is"
+        lead = _LEADS.search(self.sentence, max(start, at - REACH), at)
+        if lead and _STRENGTH_THEN.search(self.sentence, max(start, lead.start() - REACH), lead.start()) and re.match(r"\s*,", after):  # "the strength, in compression, is"
             return True
-        if lead and not _LOADED.search(before) and _IT_TAKES.fullmatch(after):  # "in compression it takes 1420 MPa along the fibres and 225 MPa across"
+        if lead and not loaded and _IT_TAKES.fullmatch(after):  # "in compression it takes 1420 MPa along the fibres and 225 MPa across"
             return True
         if lead:
-            return bool(re.search(rf"\b{_STRENGTH}\b[^,;]*$", before, re.I) and not _LOADED.search(before[re.search(rf"\b{_STRENGTH}\b[^,;]*$", before, re.I).start():])) \
-                or not re.search(r"\w", before[:lead.start()]) and not _LOADED.search(after)
-        return bool(re.search(rf"\b{_STRENGTH}\b[^,;]*$", before, re.I)) or not _LOADED.search(before) and _ONLY_PLAIN.fullmatch(after) is not None or not re.search(r"\w", before) and not _LOADED.search(after)
+            return of_strength is not None and not next_start(_LOADED, self.sentence, of_strength) < at or not _A_WORD.search(self.sentence, start, lead.start()) and not loaded_after
+        return of_strength is not None or not loaded and next_start(_NOT_PLAIN, self.sentence, start + b) >= stop or not _A_WORD.search(self.sentence, start, at) and not loaded_after
 
 
 _TENSION_OR_NOT = re.compile(r"\b(?:tens|compress|pull|push)\w*", re.I)
@@ -795,8 +828,9 @@ def _read_with_lists(sentence: str, values: Iterable[dict[str, Any]], held: dict
         unit = next((part[2] for part in reversed(parts) if part[2]), None)
         if unit and not (unit == "in" and "." not in m[0]):  # "1/8 in" is one number
             found += [Written(part.start(), part.end(), *_measured(part[2] or unit, float(part[1])), float(part[1])) for part in parts]
-    places = [p for p in read.places if not any(p.start < one.stop and one.start < p.stop for one in found) and not (re.fullmatch(r"[a-z]+|[12]", read.sentence[p.start:p.stop], re.I) and _PLATE_BEFORE.search(read.sentence[:p.start]))]
-    found += [Written(m.start(), m.end(), *_measured(m[2], float(m[1])), float(m[1])) for m in _WITH_A_UNIT.finditer(read.sentence) if m[2] and not any(m.start() < p.stop and p.start < m.end() for p in (*places, *found))]
+    places = [p for p in read.places if not any(p.start < one.stop and one.start < p.stop for one in found) and not (re.fullmatch(r"[a-z]+|[12]", read.sentence[p.start:p.stop], re.I) and ends_at(_PLATE_BEFORE, read.sentence, p.start))]
+    taken = Taken(read.sentence, ((p.start, p.stop) for p in (*places, *found)))
+    found += [Written(m.start(), m.end(), *_measured(m[2], float(m[1])), float(m[1])) for m in _WITH_A_UNIT.finditer(read.sentence) if m[2] and taken.free(m.start(), m.end())]
     read.places = sorted([*places, *found], key=lambda p: p.start)
     return read
 

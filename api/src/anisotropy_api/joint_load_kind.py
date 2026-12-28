@@ -6,10 +6,12 @@ sheets make one; a "shear load" with none of them is open, and the engineer is a
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any, NamedTuple
 
 from . import joint_words
 from .bolted_words import Written, written_in
+from .message_text import ends_at, found_in, last_end, next_start
 
 ALONG, SHEAR = "design.load", "design.shear"
 OPEN, OTHER, GLUE = "open", "other", "glue"  # a shear whose words do not say of what, a load that is neither kind, and a shear that is the glue's own or the way the joint gives way
@@ -22,7 +24,7 @@ _PANEL = r"(?:panels?|skins?|webs?|walls?|spars?|ribs?|fuselages?|bulkheads?|box
 _A_VALUE = re.compile(r"\b(?:single|double|over|half)?[\s-]*lap[\s-]+shear(?:\s+(?:loads?|forces?))?\b|\b(?:single|double)[\s-]+shear\b|\b(?:transverse|interlaminar|inter-laminar|out-of-plane|through[\s-]+(?:the[\s-]+)?thickness)\s+shear(?:\s+(?:loads?|forces?))?\b"
                       r"|\b(?:in-?\s?plane\s+)?shear[\s-]+(?:lag|laps?|joints?|connections?|bonds?|tests?|specimens?|coupons?|strengths?|stress(?:es)?|strains?|modul(?:us|i)|stiffness|deformations?|allowables?|yield\w*|failures?|(?:elastic\s+)?limits?(?!\s+loads?))\b"
                       r"|\b(?:strengths?|stress(?:es)?|modul(?:us|i)|strains?)\s+in\s+(?:in-?plane\s+)?shear\b"
-                      rf"|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+|of\s+)?(?:in-?plane\s+)?shear\b|\b(?:in-?plane\s+)?shear\s*(?:(?:of|is|=|at|:)\s*)?\d[\d.,]*\s*{_STRESS}"
+                      rf"|(?<!\d)(?<!\d[.,])\d[\d.,]*+\s*{_STRESS}\s+(?:in\s+|of\s+)?(?:in-?plane\s+)?shear\b|\b(?:in-?plane\s+)?shear\s*(?:(?:of|is|=|at|:)\s*)?\d[\d.,]*\s*{_STRESS}"
                       rf"|\b(?:peak|max(?:imum)?|largest|highest|greatest|average|mean)\s+shear\b(?!\s+{_LOADS}|\s*(?:(?:of|is|=|:)\s*)?\d)", re.I)
 _A_THING = re.compile(r"\brack(?:ing|ed)?\s+(?:systems?|frames?|units?|shel(?:f|ves|ving)|uprights?|beams?|structures?|makers?|suppliers?|bays?)\b|\b(?:storage|pallet|roof|bike|luggage|equipment)\s+racks?\b", re.I)  # racks are things too
 # the way a joint gives way, not what loads it
@@ -43,7 +45,7 @@ _NOT_ITS_DIRECTION = re.compile(r"\b(?:uniform|constant|even|equal|spread|distri
                                 r"|\b(?:no|not|never|without(?:\s+any)?|n['’]t)\s+(?:twist\w*|torsion\w*|torque\w*|sideways|lateral|transverse)\b", re.I)
 # a pull that is a value of the material, or that is said not to be there
 _PULL = r"(?:pull\w*|push\w*|tensi(?:on|le)|compressi\w+|axial(?:ly)?|N\s?_?xx?\b(?!y))"
-_NO_PULL = re.compile(rf"\b(?:tensile|compressive|tension|compression)\s+(?:strengths?|modul(?:us|i)|allowables?|stress(?:es)?|failures?|tests?)\b|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+)?(?:tension|compression)\b|\b(?:fail|break|yield)\w*\s+in\s+(?:tension|compression)\b|\b(?:strengths?|modul(?:us|i)|stiffness|allowables?)\s+(?:in\s+(?:tension|compression)|along\s+(?:the\s+)?\w+)\b"
+_NO_PULL = re.compile(rf"\b(?:tensile|compressive|tension|compression)\s+(?:strengths?|modul(?:us|i)|allowables?|stress(?:es)?|failures?|tests?)\b|(?<!\d)(?<!\d[.,])\d[\d.,]*+\s*{_STRESS}\s+(?:in\s+)?(?:tension|compression)\b|\b(?:fail|break|yield)\w*\s+in\s+(?:tension|compression)\b|\b(?:strengths?|modul(?:us|i)|stiffness|allowables?)\s+(?:in\s+(?:tension|compression)|along\s+(?:the\s+)?\w+)\b"
                       rf"|\b(?:no|not|nothing|nobody|never|without(?:\s+any)?|zero|nor|rather\s+than|instead\s+of)\s+(?!only|just)(?:(?:in|an?|any|being|under|along)\s+)?{_PULL}(?:\s+(?:loads?|forces?))?|n['’]t\s+(?:being\s+)?{_PULL}|\b{_PULL}(?:\s+loads?)?\s*(?:(?:is|=|:)\s*)?(?:none|nil|zero|absent|0(?![.,]?\d))\b", re.I)
 # a load in the plane of the sheets, and nothing else
 _IN_PLANE = re.compile(rf"\bin[\s-]?plane\s+(?:shear(?:ing|ed)?|loads?\s+in\s+shear)\b|\bshear(?:s|ed|ing)?\b(?:\s+(?:loads?|forces?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:it\s+|them\s+|{_THE}{_PANEL}\s+)?in\s+(?:the\s+|its\s+|their\s+)(?:own\s+)?plane\b|\bshear(?:ing)?[\s-]+flows?\b"
@@ -114,7 +116,7 @@ def _blank(pattern: re.Pattern[str], text: str) -> str:
 
 def _clause(text: str, start: int, stop: int) -> tuple[int, int]:
     """Where the clause round a word begins and ends."""
-    return max((m.end() for m in _CLAUSE.finditer(text, 0, start)), default=0), (m.start() if (m := _CLAUSE.search(text, stop)) else len(text))
+    return last_end(_CLAUSE, text, start), next_start(_CLAUSE, text, stop)
 
 
 def _read(text: str) -> list[Said]:
@@ -152,9 +154,14 @@ def _read(text: str) -> list[Said]:
     return sorted(found)
 
 
+@lru_cache(maxsize=256)
+def _without_parts(clause: str) -> str:
+    return _blank(_NO_PART, clause)
+
+
 def _part_in(clause: str) -> bool:
     """Whether a clause names the glue or the bond as a part, not as the thing to be sized or a thickness of the lap."""
-    return bool(_A_GLUE.search(_blank(_NO_PART, clause)))
+    return found_in(_A_GLUE, _without_parts(clause)) is not None
 
 
 def _is_load(place: Written) -> bool:
@@ -164,7 +171,7 @@ def _is_load(place: Written) -> bool:
 def _reach(sentence: str, place: Written, written: list[Written]) -> tuple[int, int]:
     """The part of its sentence a load has to itself: up to the loads written before and after it. "Shear flow: 95 N/mm" is one sentence."""
     opens = max((m.end() for m in _BOUNDARY.finditer(sentence, 0, place.start) if m[0] != ":" or sentence[m.end():place.start].strip()), default=0)
-    closes = m.start() if (m := _BOUNDARY.search(sentence, place.stop)) else len(sentence)
+    closes = next_start(_BOUNDARY, sentence, place.stop)
     others = [p for p in written if p is not place and _is_load(p)]
     return max([opens, *(p.stop for p in others if p.stop <= place.start)]), min([closes, *(p.start for p in others if p.start >= place.stop)])
 
@@ -279,13 +286,13 @@ def _written_as(entry: dict[str, Any], sentence: str, said: list[Said]) -> list[
         if not isinstance(entry.get("value"), int | float) or abs(place.bare - abs(entry["value"])) > 1e-9 * max(1.0, abs(entry["value"])) or not (_is_load(place) or place.quantity == ""):
             continue
         end = _BOUNDARY.search(sentence, place.stop)
-        opens, closes = max((m.end() for m in _BOUNDARY.finditer(sentence, 0, place.start)), default=0), end.start() if end else len(sentence)
+        opens, closes = last_end(_BOUNDARY, sentence, place.start), end.start() if end else len(sentence)
         tied = _SECOND_LEADS.search(sentence[opens:place.start]) or _SECOND_FOLLOWS.search(sentence[place.stop:closes])
         kinds = _kind_at(sentence, place, written, said)
         near = _BESIDE.search(sentence[opens:closes]) or _BOTH_OF.search(sentence)
-        if not kinds and (_THROUGH_FOLLOWS.match(sentence, place.stop) or _THROUGH_LEADS.search(sentence[:place.start])):
+        if not kinds and (_THROUGH_FOLLOWS.match(sentence, place.stop) or ends_at(_THROUGH_LEADS, sentence, place.start)):
             kinds = {OTHER}
-        if not kinds and _IT_IS.search(sentence[:place.start]) and (named := [one for one in said if one.stop <= place.start]):
+        if not kinds and ends_at(_IT_IS, sentence, place.start) and (named := [one for one in said if one.stop <= place.start]):
             kinds = {named[-1].kind}  # "the shear cannot be ignored; it is 95 N/mm"
         if out and out[-1].glue and kinds == {ALONG} and _of_the_bond_too(sentence[last:place.start], sentence[place.stop:place.stop + 60]):
             out[-1] = out[-1]._replace(kinds={OPEN}, glue=False)
@@ -296,7 +303,7 @@ def _written_as(entry: dict[str, Any], sentence: str, said: list[Said]) -> list[
         named_before = re.search(r"\b(?:the|that|this|these|those|same|its)\s*$", sentence[:place.start], re.I)
         asked = bool(end and sentence[end.start()] == "?")
         out.append(Mention(kinds - {GLUE}, kinds == {GLUE}, asked, "tied" if tied else "near" if near else "", paired, not kinds and not tied and not named_before and bool(near or not asked), {one.kind for one in _near(sentence, place, written, said)} & {ALONG, OPEN, SHEAR} == {OPEN}))
-        if kinds == {ALONG} and any(one.kind in (OPEN, SHEAR) and (_AS_LARGE.search(sentence[:one.start]) or _IS_AS_LARGE.match(sentence, one.stop)) for one in said):
+        if kinds == {ALONG} and any(one.kind in (OPEN, SHEAR) and (ends_at(_AS_LARGE, sentence, one.start) or _IS_AS_LARGE.match(sentence, one.stop)) for one in said):
             out.append(Mention({OPEN}, False, False, "near", False, False))  # the same number again, in a word
     return out
 

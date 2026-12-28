@@ -246,7 +246,7 @@ export function givesOtherPly(text: string, form: StudioForm): boolean {
 const CHANGE_ASKED = /\b(?:change|make|set|increase|decrease|reduce|raise|lower|add|remove|switch|run|solve)\b/i;
 
 /** A value with its unit as an engineer writes one: "300 mm", "2.5 kN", "70 GPa", "0.25 in", "45°". */
-const VALUE_WITH_UNIT = /\d(?:[\d,]*\d)?(?:\.\d+)?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|kN|N|lbf?|lbs|kips?|MPa|GPa|kPa|Pa|psi|ksi|Msi|°|deg(?:rees?)?)(?![A-Za-z])/g;
+const VALUE_WITH_UNIT = /(?<!\d)(?<!\d,)\d(?:[\d,]*\d)?(?:\.\d+)?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|kN|N|lbf?|lbs|kips?|MPa|GPa|kPa|Pa|psi|ksi|Msi|°|deg(?:rees?)?)(?![A-Za-z])/g;
 
 /** Whether a message states a setup: three values or more with their units, or three rows or more the setup's patterns read ("a 300 mm by
  * 36 mm coupon of IM7/8552, [0/90]2s, pulled with 10 kN; what is the largest stress?"). With results on the page a question of them may

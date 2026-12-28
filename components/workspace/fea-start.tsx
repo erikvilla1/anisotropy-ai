@@ -11,6 +11,7 @@ import { MAX_MESSAGE } from "@/lib/studio-api";
 import { carriedTo, offerCarries, routeStart, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { putPartStart } from "@/lib/part-start";
 import { privateAnswerOnStart } from "@/lib/chat-private";
+import { typedMessage } from "@/lib/message-text";
 import { BOLTED_HREF, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, SCARF_HREF, type FeaKind } from "@/lib/workspaces";
 import { inThisView } from "@/lib/work-view";
 import { tabStorage, useProject } from "@/components/studio/project-context";
@@ -155,7 +156,7 @@ export function FeaStartChat() {
   }
 
   async function send(value = input) {
-    const text = value.trim();
+    const text = typedMessage(value);
     if (!text || busy.current) return;
     setInput("");
     add({ role: "user", text });

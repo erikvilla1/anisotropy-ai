@@ -33,6 +33,7 @@ import { FactorRecordShown, flowsWords, flowWords, type Reply } from "./joint-re
 import { cardAnswers } from "@/lib/joint-card";
 import { jointCasesView } from "@/lib/joint-cases";
 import { jointCompareView } from "@/lib/joint-compare";
+import { typedMessage } from "@/lib/message-text";
 import { answerWithMiddle, askAtPlace, JointCasesCard, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
 import { Doing, explained, OldAnswer, StandingWarning } from "./talk-parts";
 import { useJoint } from "./joint-context";
@@ -185,7 +186,7 @@ export function JointChat() {
   useEffect(() => { if (early && modelKnown && opened) { setHeld(false); send(); } }, [early, modelKnown, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function send(typed?: string) {
-    const message = (typed ?? input).trim();
+    const message = typedMessage(typed ?? input);
     if (!message) return;
     if (!modelKnown || !opened) { setInput(message); setHeld(true); return; } // stays in the box until the page can take it
     if (typed === undefined) setInput("");

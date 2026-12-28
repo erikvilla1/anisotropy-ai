@@ -29,6 +29,7 @@ const DEGREES = "(?:\\s*(?:°|º|-?\\s*deg(?:ree)?s?\\b\\.?))";
 const ONE = `${SIGN}\\d{1,2}(?:\\.\\d+)?`;
 /** "the 90 degree plies", "the 0° ply", "the ±45 plies", "the 0s and the 90s", "plies at 45°". A bare number is an angle only where
  * engineers write one so: 0, 30, 45, 60 or 90. */
+const NAMES_PLIES = new RegExp(PLY_WORD);
 const ANGLED = new RegExp(`(?<![\\w.])((?:${ONE}${DEGREES}?\\s*(?:/|,|and|or|&)\\s*)*${ONE})(${DEGREES})?\\s*-?\\s*(?:\\w+\\s+)?${PLY_WORD}\\b`, "g");
 const PLIES_AT = new RegExp(`\\b${PLY_WORD}\\s+(?:(?:at|of|with(?:\\s+fib(?:re|er)s\\s+at)?)\\s+)?(${ONE})${DEGREES}`, "g");
 const PLURAL = /(?<![\w.])(0|45|90)'?s\b/g;
@@ -44,7 +45,7 @@ function anglesOf(written: string): number[] {
 
 function anglesIn(text: string): number[] {
   const found: number[] = [];
-  for (const m of text.matchAll(ANGLED)) {
+  if (NAMES_PLIES.test(text)) for (const m of text.matchAll(ANGLED)) { // looked for first: a long list of numbers is read again from each of them
     const each = m[1].match(new RegExp(ONE, "g")) ?? [];
     const degrees = !!m[2] || /[°º]|deg|[±]|[-+−]\d|\//.test(m[1]);
     if (degrees || each.every((one) => BARE.has(Number(one)))) found.push(...each.flatMap(anglesOf));

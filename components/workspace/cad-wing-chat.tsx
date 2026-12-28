@@ -9,6 +9,7 @@ import { routeWingCadAsk, wingCadAnswer, wingCadExamples, type WingCadSaid } fro
 import { takeDraft, type Draft } from "@/lib/draft";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
+import { typedMessage } from "@/lib/message-text";
 import { readWingAsk } from "@/lib/wing-chat";
 import { besidesFea, saysMore } from "@/lib/work-intent";
 import { WING_HREF } from "@/lib/workspaces";
@@ -91,7 +92,7 @@ export function WingCadChat() {
   }, [cad.reading, cad.shape, cad.problem]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(value = input) {
-    const text = value.trim();
+    const text = typedMessage(value);
     if (!text) return;
     setInput("");
     add({ role: "user", text });

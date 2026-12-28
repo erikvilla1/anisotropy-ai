@@ -18,6 +18,8 @@ const DOWN = String.raw`(?<!${ITS_OWN})(?:drop(?:s|ped|ping)?|fall(?:s|en|ing)?|
 const PUTS = String.raw`(?:add(?:s|ed|ing)?|put(?:s|ting)?|pil(?:e|es|ed|ing)|appl(?:y|ies|ied|ying)|hang(?:s|ing)?|hung|stack(?:s|ed|ing)?|throw(?:s|n|ing)?|threw|give[sn]?|gave|have|has|had|with|get|gets|got|carr(?:y|ies|ied|ying))`;
 const TAKES = String.raw`(?:tak(?:e|es|en|ing)|took|knock(?:s|ed|ing)?|shav(?:e|es|ed|ing)|cut(?:s|ting)?|trim(?:s|med|ming)?|remov(?:e|es|ed|ing)|subtract(?:s|ed|ing)?|deduct(?:s|ed|ing)?|drop(?:s|ped|ping)?|shed(?:s|ding)?|strip(?:s|ped|ping)?|lift(?:s|ed|ing)?|let|bleed(?:s|ing)?|bled|chop(?:s|ped)?|slic(?:e|es|ed)|discount(?:s|ed)?|reliev(?:e|es|ed|ing)|unload(?:s|ed|ing)?|get|gets|got|lose[sn]?|lost|bring|brought)`;
 const BEFORE = String.raw`(?:(?:a|an|the|about|around|roughly|some|just|only|say|maybe|another|extra|additional|added|further|exactly|nearly|almost|as\s+much\s+as|at\s+least|at\s+most|(?<=\bby\s+)up\s+to)\s+)*`;
+/** No amount begins behind 20 digits in a row: a long run of digits was read again from each of them. */
+const NOT_FAR_IN = String.raw`(?<!\d{20})`;
 const MORE = String.raw`(?:another|(?:an?\s+|the\s+|some\s+)?(?:extra|additional|added|further|second|more))`;
 const HELD = String.raw`(?:(?:(?:the|its|our|my|this|that)\s+)?(?:(?:stated|applied|present|current|existing|given|original|same|held|worked)\s+)*(?:load(?:ing)?|pull|push|tension|value|one|figure)(?:\s+(?:stated|applied|held|given|here|now))?(?!\s+(?:at|of|that|where|when|to|it)\b)|(?:that|this|it)(?!\s+(?!(?:is|was|has|now|today|does|will|would|and|or|then|stay\w*|hold\w*)\b)[a-z])|here|now|today|before|what\s+(?:it\s+is|we\s+have|is\s+(?:stated|applied|there|on\s+it))(?:\s+now)?|(?:it|is)\s+(?:is|was|stated|now)|is\s+stated|stated|usual|at\s+present|currently)\b`;
 /** What an amount is measured from where it is neither the load held nor a place: a limit, a strength, another load. */
@@ -42,16 +44,19 @@ const OFF_WORDS = String.raw`(?:\b(?:(?:to\s+)?within|${SPREAD}\s+(?:is|of|in\s+
 const OFF_BEHIND = String.raw`\s*,?\s*(?:(?:in\s+|on\s+|to\s+)?(?:either|any)\s+(?:way|direction|side)\b|(?:in\s+)?one\s+way\s+or\s+(?:the\s+other|another)\b|here\s+or\s+there\b|(?:±|\+\s*/\s*[-−–])(?!\s*\d)|give\s+or\s+take\b|(?:up|over|above|higher|plus)\s*(?:or|and|/)\s*(?:down|under|below|lower|minus)\b|(?:down|less|under|below|lower|minus)\s*(?:or|and|/)\s*(?:up|more|over|above|higher|plus)\b|(?:of\s+|for\s+)?(?:(?:the|an?)\s+)?(?:load\s+|possible\s+)?${SPREAD}\b|of\s+(?!(?:the\s+|its\s+)?(?:applied\s+|stated\s+|design\s+)?(?:load|pull|push|tension|force|compression)\b)[a-z]+\s+(?:in|on|of|around|about)\s+(?:the|its)\s+(?:load|pull|push|force)\b(?!\s+(?:cells?|path|line|case|step|frame|pins?|introduction|direction)\b))`;
 /** "At the load, 40 N/mm each way": how far off. "With 40 N/mm each way" is a load in two directions. */
 const A_LOAD = String.raw`\b(?:load|pull|push|force)\b(?!\s+of\b)`, BOTH_WAYS = String.raw`\s*,?\s*(?:each\s+way|(?:in\s+)?both\s+(?:ways|directions))\b`;
+const SAYS_BOTH_WAYS = new RegExp(BOTH_WAYS, "i");
 const IS_OFF = [String.raw`\b(?:is|are|was|were|be|been|being|gets?|turns\s+out|maybe|perhaps|possibly)\s+`, String.raw`\s+(?:off|out|wrong|different)\b(?!\s+(?:of|the)\b)`];
 
 /** Where a text gives an amount as how far a load may be off; `figure` as in `changesOfLoad`. `sure` where no other reading is left: "back the load
  * off by 5 kN" is a load made less. */
 export function loadOffBy(figure: string): (text: string) => { words: string; start: number; end: number; phrase: string; sure: boolean } | null {
-  const AMOUNT = `${BEFORE}(?<amount>${figure})`;
+  const AMOUNT = `${BEFORE}${NOT_FAR_IN}(?<amount>${figure})`;
   const forms = [[`${SIGNS}\\s*${AMOUNT}`, true], [`${AMOUNT}${OFF_BEHIND}`, true], [IS_OFF[0] + AMOUNT + IS_OFF[1], true], [`(?:\\bby\\s+|${A_LOAD}[^.;:?!]*?)${AMOUNT}${BOTH_WAYS}`, true], [String.raw`${AMOUNT}\s+(?:more|higher|up|over|above)\s+(?:or|and)\s+${figure}\s+(?:less|lower|down|under|below)\b`, true], [`${OFF_WORDS}\\s*${AMOUNT}`, false]] as const;
-  const read = forms.map(([form, sure]) => [new RegExp(form, "i"), sure] as const);
+  const read = forms.map(([form, sure]) => [new RegExp(form, "i"), sure, form.endsWith(BOTH_WAYS)] as const);
   return (text) => {
-    for (const [pattern, sure] of read) {
+    const bothWays = SAYS_BOTH_WAYS.test(text);
+    for (const [pattern, sure, ways] of read) {
+      if (ways && !bothWays) continue; // looked for first: the form reads on from each "load" to the end of its clause
       const m = pattern.exec(text);
       if (!m) continue;
       const words = m.groups!.amount.trim(), start = m.index + m[0].lastIndexOf(words);
@@ -65,7 +70,7 @@ export function loadOffBy(figure: string): (text: string) => { words: string; st
  * what the load is. */
 const THE_LOAD = String.raw`\b(?:the|its|this|that|my|our)\s+(?:(?:applied|stated|present|design|total|real|actual|whole)\s+)?(?:load|pull|push|tension|force)\b`;
 function apartFromTheLoad(figure: string): (text: string) => { start: number; end: number; words: string; phrase: string } | null {
-  const before = new RegExp(String.raw`${THE_LOAD}(?<between>[^.;:?!]*?)(?<said>${BEFORE}(?<amount>${figure}))`, "i"), behind = new RegExp(String.raw`(?<amount>${figure})(?:\s+(?!(?:on|in|of|at|to|by|and|or|instead|under)\b)[a-z]+){1,3}\s+(?:in|of|around|about)\s+${THE_LOAD}(?!\s+(?:cells?|path|line|case|step|frame|pins?|introduction|direction)\b)`, "i");
+  const before = new RegExp(String.raw`${THE_LOAD}(?<between>[^.;:?!]*?)(?<said>${BEFORE}${NOT_FAR_IN}(?<amount>${figure}))`, "i"), behind = new RegExp(String.raw`${NOT_FAR_IN}(?<amount>${figure})(?:\s+(?!(?:on|in|of|at|to|by|and|or|instead|under)\b)[a-z]+){1,3}\s+(?:in|of|around|about)\s+${THE_LOAD}(?!\s+(?:cells?|path|line|case|step|frame|pins?|introduction|direction)\b)`, "i");
   return (text) => {
     const m = before.exec(text), between = m?.groups?.between ?? "", named = /\b(?:with(?:\s+up\s+to)?|allowing(?:\s+for)?|including)\s*$/i.test(between), at = named ? m : behind.exec(text);
     if (!at?.groups) return null;
@@ -77,7 +82,7 @@ function apartFromTheLoad(figure: string): (text: string) => { start: number; en
 export const shareOffBy = loadOffBy(String.raw`[0-9]+(?:\.[0-9]+)?\s*(?:%|per\s?cent\b)`);
 /** A reader of changes of the load for the amounts given: the source of a pattern for a number with its unit, without a capturing group. */
 export function changesOfLoad(figure: string, onlyTied = false): (text: string) => LoadChange | null {
-  const AMOUNT = `${BEFORE}(?<amount>(?:(?:load|push|pull|force)\\s+of\\s+)?${figure})`;
+  const AMOUNT = `${BEFORE}${NOT_FAR_IN}(?<amount>(?:(?:load|push|pull|force)\\s+of\\s+)?${figure})`;
   // "is a lower load of 5 kN fine", "at the lower 5 kN load": the load
   const ALONE = String.raw`(?!${BEFORE}(?:load|push|pull|force)\s+of\b)(?!${BEFORE}${figure}\s+(?:load|push|pull|force)\b)`;
   const adds = [
@@ -99,7 +104,9 @@ export function changesOfLoad(figure: string, onlyTied = false): (text: string) 
   ];
   const offBy = loadOffBy(figure), apart = onlyTied ? apartFromTheLoad(figure) : () => null;
   const read = [...adds.map((p) => [new RegExp(p, "i"), 1] as const), ...takes.map((p) => [new RegExp(p, "i"), -1] as const)];
+  const amount = new RegExp(figure, "i");
   return (text) => {
+    if (!amount.test(text)) return null; // every form below holds the amount, so a text of none is read once and not once for each
     const found = read.flatMap(([pattern, sign]) => {
       const m = pattern.exec(text);
       if (!m) return [];

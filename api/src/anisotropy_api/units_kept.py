@@ -12,11 +12,13 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
+from functools import lru_cache
 from typing import NamedTuple
 
 from anisotropy_engine.units import INCH, LBF
 
-from .proposals import _NUMBER, number_of
+from .message_text import ends_at
+from .proposals import _NUMBER, TEXTS_KEPT, number_of
 from .repair_load import _A_COUNT, _A_NAME, _DOT
 
 _NEAR = 1e-9
@@ -197,6 +199,7 @@ def _name_at(text: str, at: int, over: bool = False) -> tuple[tuple[Dims, float]
     return _powered(*named, power * (2 if square else 1)), end, below
 
 
+@lru_cache(maxsize=8192)
 def _unit_at(text: str, at: int) -> tuple[Unit, int] | None:
     """The unit written at a place, read to its end, and where that is; None where the words there are no unit."""
     if mark := re.compile(r"\"|''|'(?!\w*[A-Za-z])").match(text, at):
@@ -282,6 +285,7 @@ def _barred(line: re.Match[str]) -> str:
     return row
 
 
+@lru_cache(maxsize=TEXTS_KEPT)
 def _tidy(text: str) -> str:
     """The message in one kind of each mark, its powers in plain digits; the case is kept. A line's end is marked "¦" and a tab "|", as a table's cells
     are, for the unit of a number is not looked for past them (`_unit_beside`)."""
@@ -437,6 +441,7 @@ def _named_in(text: str, end: int) -> tuple[Unit, int] | None:
     return found if len(word) > 1 or _ENDS.match(text, found[1]) and not _VALUE_NEXT.match(text, found[1]) else None
 
 
+@lru_cache(maxsize=8192)
 def _unit_beside(text: str, end: int, begin: int | None = None) -> tuple[Unit, int] | None:
     """The unit right after a number, also in brackets ("120 (kN/m)"), after a comma, or named after "in" ("120 in N/mm"). A line's end or a tab ends the
     number: past one, only a unit that stands there alone counts ("0.15 | mm"). `begin`: where the number begins."""
@@ -499,7 +504,7 @@ def _after_number(before: str, names: bool = False) -> bool:
 def _slashed(before: str, slash: re.Match[str], unit: Unit, end: int, takes: str | None) -> Unit | None:
     """The unit of a heading with a slash: the mm of "t / mm", but the whole of "Load kN/cm", and an unknown one for a load's "Load te/m"."""
     word = re.compile(r"[^\s|¦,;:()\[\]/]+$").search(before[:slash.start()])
-    if not word or word[0][0].isdigit() and not _IN_A_NAME.search(before[:word.end()]) or _after_number(before[:word.start()], True) and not (_atom(word[0]) is None or ("soft", 1) in _atom(word[0])[0]):  # type: ignore[index]
+    if not word or word[0][0].isdigit() and not ends_at(_IN_A_NAME, before, word.end()) or _after_number(before[:word.start()], True) and not (_atom(word[0]) is None or ("soft", 1) in _atom(word[0])[0]):  # type: ignore[index]
         return None
     if re.search(r"[(\[]", slash[0]):
         return unit if _CLOSES.match(before, end) else None
@@ -600,7 +605,22 @@ def _another_kind(unit: Unit, takes: str | None) -> bool:
     return takes in _KINDS and unit.dims not in _KINDS[takes] and unit.dims in (_LENGTH, _FORCE, _LINE, _STRESS)
 
 
+_A_TOP, _WHOLE_TOP = re.compile(r"\d\s*/\s*$"), re.compile(r"\d+\s*/\s*$")  # the 3 of "3/8", before its 8
 _TENTH = re.compile(r"[-+]?((?:\d+(?:\.\d*)?|\.\d+))\s*[x×*·]\s*10")  # "6×10³ psi"
+
+
+@lru_cache(maxsize=64)
+def _numbers_of(text: str) -> tuple[tuple[re.Match[str], Decimal | None, Decimal | None], ...]:
+    """Each number a text writes, with its size, and the 6 of a "6×10³"."""
+    return tuple((match, None if (number := number_of(match.group())) is None else abs(number), Decimal(ten[1]) if (ten := _TENTH.match(match.group())) else None)
+                 for match in _NUMBER.finditer(text))
+
+
+@lru_cache(maxsize=256)
+def _quoted_at(text: str, quote: str) -> tuple[tuple[int, int], ...]:
+    """Where the message, as tidied, has a quote of it, which is copied with a space where the message has a line's end."""
+    words = [re.escape(word) for word in re.split(r"[\s|¦]+", _tidy(quote)) if word]
+    return tuple(m.span() for m in re.finditer(r"[\s|¦]+".join(words), text, re.I)) if words else ()
 
 
 def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = None, words: Mapping[str, int] | None = None) -> list[Place]:
@@ -609,19 +629,22 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
     text, count = _tidy(sentence), takes == "count"
     plies: list[Place] = []
     found: list[tuple[int, Place]] = []
-    for match in _NUMBER.finditer(text):
-        number, start = number_of(match.group()), match.end()
-        if number is not None and abs(number) != abs(value) and takes in _KINDS and (ten := _TENTH.match(match.group())) and Decimal(ten[1]) == abs(value):
+    size = abs(value)
+    for match, number, tenth in _numbers_of(text):
+        if number is not None and number != size and tenth != size:
+            continue
+        start = match.end()
+        if number is not None and number != size and takes in _KINDS and tenth == size:
             beside = _unit_beside(text, start)  # "6×10³ psi" given as 6
             found.append((match.start(), Place(Unit((("a part", 1),), 1.0, ((("a part", 1),), 1.0), "a part"), text[match.start():beside[1] if beside else start])))
             continue
-        if number is None or abs(number) != abs(value) or text[match.start() - 1:match.start()] == "^":  # a power is no value
+        if number is None or number != size or text[match.start() - 1:match.start()] == "^":  # a power is no value
             continue
         digits = match.group().lstrip("+-")
-        if re.search(r"\d\s*/\s*$", text[:match.start()]) and _DIVIDED.fullmatch("/" + digits) or not count and (_DIVIDED.match(text, start)):
+        if ends_at(_A_TOP, text, match.start()) and _DIVIDED.fullmatch("/" + digits) or not count and (_DIVIDED.match(text, start)):
             stop = _DIVIDED.match(text, start).end() if _DIVIDED.match(text, start) else start  # type: ignore[union-attr]
             if beside := _unit_beside(text, stop):  # "3/8 in" writes no 3 and no 8 of anything
-                begin = re.search(r"(?:\d+\s*/\s*)?$", text[:match.start()]).start()  # type: ignore[union-attr]
+                begin = top.start() if (top := ends_at(_WHOLE_TOP, text, match.start())) else match.start()
                 found.append((match.start(), Place(Unit((("a part", 1),), 1.0, ((("a part", 1),), 1.0), ""), text[begin:beside[1]].strip())))
                 continue
         if not count and takes in _KINDS and (part := _PARTLY.match(text, start)):  # the plan's number is a part of what is written, whatever its unit
@@ -642,7 +665,7 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
         if unit is None and takes in _LOADS and not _A_COUNT.match(text, start) and not match.group().endswith(".") and (word := _UNKNOWN_WORD.match(text, start)):  # "6 foo": no unit known here, so ask
             unit, own = Unit(((word[1].lower(), 1),), 1.0, (((word[1].lower(), 1),), 1.0), word[1]), True
             said = f"{digits} {word[1]}"
-        if unit is None and not count and (_A_COUNT.match(text, start) or _A_NAME.search(text[:match.start()]) or _FACTOR.search(text[:match.start()])):
+        if unit is None and not count and (_A_COUNT.match(text, start) or ends_at(_A_NAME, text, match.start()) or ends_at(_FACTOR, text, match.start())):
             continue
         found.append((match.start(), Place(unit, said + (")" if "(" in said and ")" not in said else ""), own)))
     for word in (name for name, number in (words or {}).items() if number == value):
@@ -654,17 +677,16 @@ def places(value: Decimal, sentence: str, quote: str = "", takes: str | None = N
     if plies:
         return plies
     numbered = re.compile(r"(?:^|[¦;|])\s*\(?$")
-    if values := [one for one in found if not (numbered.search(text[:one[0]]) and re.compile(r"\d{1,2}[.)]\s+[^¦\d][^¦\d]*¦?\s*\d").match(text, one[0]))]:  # the "2." before a line
+    if values := [one for one in found if not (ends_at(numbered, text, one[0]) and re.compile(r"\d{1,2}[.)]\s+[^¦\d][^¦\d]*¦?\s*\d").match(text, one[0]))]:  # the "2." before a line
         found = values
-    words_of = [re.escape(word) for word in re.split(r"[\s|¦]+", _tidy(quote)) if word]  # a quote is copied with a space where the message has a line's end
-    within = [m.span() for m in re.finditer(r"[\s|¦]+".join(words_of), text, re.I)] if words_of else []
+    within = _quoted_at(text, quote)
     inside = [place for at, place in found if any(a <= at < b for a, b in within)]
     return inside or [place for _, place in found]
 
 
 def _heads(text: str, given: Unit) -> bool:
     """Whether the message writes a unit apart from any number: "in N/mm: 120", "(mm)", "units: mm, N, MPa"."""
-    return any((found := _unit_at(text, head.end())) and found[0].same(given) and not _A_NUMBER_BEFORE.search(text[:head.start()])
+    return any((found := _unit_at(text, head.end())) and found[0].same(given) and not ends_at(_A_NUMBER_BEFORE, text, head.start())
                for head in re.finditer(r"\bin\s+|[(\[:=|]\s*|,\s*|\bunits?\s+(?:are\s+|is\s+)?", text, re.I))
 
 

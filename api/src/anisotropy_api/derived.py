@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Any
 
+from .message_text import ends_at
 from .proposals import _NUMBER, MAX_QUOTE, _plain, number_of, unit_named
 
 # The relations and the inputs each takes, by the name the model gives each quote.
@@ -208,11 +209,11 @@ class _Reader:
         if unit is None:
             raise NotDerived(f"{number.written} in \"{text}\" is written with no unit the sizes take: say its unit", ask=True)
         names: list[str] = []
-        chain = NAMED_BEFORE.search(text[:number.start])
+        chain = ends_at(NAMED_BEFORE, text, number.start)
         if chain:
             names += [n.strip() for n in re.split(r"\s*(?:=|:)\s*", chain.group(1)) if n.strip()]
         else:
-            word = WORD_BEFORE.search(text[:number.start])
+            word = ends_at(WORD_BEFORE, text, number.start)
             if word:
                 names.append(word.group(1))
         after = WORD_AFTER.match(text[unit_end:])
@@ -237,7 +238,7 @@ class _Reader:
         if size_words is not None:  # "40 times as long as it is thick": length over thickness
             top, bottom = SIZE_WORDS[size_words.group(1).lower()], SIZE_WORDS[size_words.group(2).lower()]
         elif times is not None:  # "a length 40 times its thickness": the size before the number over the size after "times"
-            before = TIMES_BEFORE.search(text[:number.start])
+            before = ends_at(TIMES_BEFORE, text, number.start)
             if before is None or before.group(1).lower() in NO_SIZE_WORDS:
                 raise NotDerived(f"\"{text}\" does not say which size is {number.written} times the {times.group(1)}: say which", ask=True)
             top, bottom = before.group(1), times.group(1)

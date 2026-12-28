@@ -67,7 +67,7 @@ def change_sign(value: float, sentence: str) -> int | None:
 
 def _acts(sentence: str, way: str, adjective: str, verb: str) -> bool:
     """Whether the load is said to act one way, and not only a strength to be one in it: "strengths 2300 and 1400 MPa in compression" is no push."""
-    line_load = r"\d[\d.,]*\s*(?:k?N|lbf?|kips?)\b(?:\s*(?:/|per)\s*(?:mm|m|in(?:ch)?)\b)?"
+    line_load = r"(?<!\d)(?<!\d[.,])\d[\d.,]*+\s*(?:k?N|lbf?|kips?)\b(?:\s*(?:/|per)\s*(?:mm|m|in(?:ch)?)\b)?"
     return bool(re.search(rf"\b{adjective}\s+(?:load|force)|\bload(?:ed|ing|s)?\s+(?:is\s+|it\s+|acts\s+)?(?:in\s+{way}|{adjective})\b|{line_load}\s+(?:(?:in|of|under)\s+{way}|{adjective})\b"
                           rf"|\b{verb}\s+(?:it\s+|on\s+it\s+|the\s+(?:\w+\s+)?\w+\s+)?(?:with|by|at|of)\s+{line_load}|\b(?:how\s+much|under)\s+{way}\b(?!\s+(?:in|during)\s+the\s+cur)"
                           rf"|\b(?:carr(?:y|ies)|hold|take|fail)s?\b[^.;?!\d]{{0,40}}\bin\s+{way}\b", sentence, re.I))

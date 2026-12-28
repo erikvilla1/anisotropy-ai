@@ -20,6 +20,7 @@ import { useLaminate } from "./laminate-context";
 import { workspace } from "@/lib/workspaces";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "@/components/workspace/conversation";
 import { takeHandoff } from "@/lib/handoff";
+import { typedMessage } from "@/lib/message-text";
 import { hasWork } from "@/lib/project-store";
 import { readIntent, saysMore, type WorkTarget } from "@/lib/work-intent";
 import { SwitchAsk } from "@/components/workspace/switch-ask";
@@ -190,7 +191,7 @@ export function LaminateChat({ onBack, onSwitch }: {
   }
 
   function send(value = input) {
-    const text = value.trim();
+    const text = typedMessage(value);
     if (!text) return;
     setInput("");
     if (/^(start over|reset|new problem|restart)\b/i.test(text)) { startOver(); return; }

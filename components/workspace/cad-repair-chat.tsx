@@ -8,6 +8,7 @@ import { repairApplicable, repairJudgedWords, type RepairShapePreview } from "@/
 import { repairCadAnswer, repairCadExamples, routeRepairCadAsk, type RepairCadSaid } from "@/lib/cad-repair-chat";
 import { takeDraft, type Draft } from "@/lib/draft";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
+import { typedMessage } from "@/lib/message-text";
 import { EXAMPLE_REPAIR, EXTERNAL_REPAIR, sameRepair } from "@/lib/repair";
 import { readRepairAsk } from "@/lib/repair-chat";
 import { besidesFea, saysMore } from "@/lib/work-intent";
@@ -98,7 +99,7 @@ export function RepairCadChat() {
   }, [cad.reading, cad.shape, cad.problem]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(value = input) {
-    const text = value.trim();
+    const text = typedMessage(value);
     if (!text) return;
     setInput("");
     add({ role: "user", text });

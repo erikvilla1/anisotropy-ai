@@ -9,6 +9,7 @@ import { applicable, judgedWords, type ShapePreview } from "@/lib/cad-shape";
 import { takeDraft, type Draft } from "@/lib/draft";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
+import { typedMessage } from "@/lib/message-text";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm, PLATE_TEST } from "@/lib/studio-form";
 import { carriedTo, besidesFea, saysMore } from "@/lib/work-intent";
@@ -104,7 +105,7 @@ export function CadChat() {
   }, [cad.reading, cad.shape, cad.problem]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(value = input) {
-    const text = value.trim();
+    const text = typedMessage(value);
     if (!text) return;
     setInput("");
     add({ role: "user", text });

@@ -8,7 +8,7 @@ import math
 import uuid
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import (BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, SerializerFunctionWrapHandler, Tag,
+from pydantic import (AfterValidator, BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, SerializerFunctionWrapHandler, Tag,
                       field_validator, model_serializer, model_validator)
 
 from anisotropy_engine.lamina import Lamina
@@ -20,11 +20,15 @@ from anisotropy_engine.repair import RepairChange, RepairSweep
 from anisotropy_engine.wing.changes import PlyChange
 from anisotropy_engine.wing.shape_changes import MAX_SHAPE_CHANGES as MAX_WING_SHAPE_CHANGES, WingShapeChange
 
+from .message_text import gaps_shortened
+
 
 # The most characters of what an engineer types to the model in one message: a sentence for the planner (ADR-0144 amendment 4), a message
 # read into rows, a question of a result or of the FEA section. A problem stated whole, with its geometry, materials and load, runs to a few
 # thousand; the model's answer is capped by each call's own output limit and the calls by the day's caps per person (ADR-0139).
 MAX_MESSAGE = 6000
+# Such a message as it is read: its length is counted as it was sent, then its long runs of spaces are shortened (ADR-0144 amendment 48).
+Message = Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE), AfterValidator(gaps_shortened)]
 
 
 class Contract(BaseModel):
@@ -1053,7 +1057,7 @@ class ProposalRequest(Contract):
     and the place clicked (ADR-0101)."""
 
     product: Literal["coupon", "laminate"]
-    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    message: Message
     rows: Annotated[list[OfferedRow], Field(min_length=1, max_length=200)]
     conditions: Annotated[list[OfferedCondition], Field(max_length=20)] = []
     form: Annotated[dict[str, Annotated[str, Field(max_length=400)]], Field(max_length=400)] = {}
@@ -1189,7 +1193,7 @@ class ResultQuestionRequest(Contract):
     table, the plies from the bottom face with their angles, whether the model has a gauge section, and whether an element is clicked.
     The model sees these and never a result, a file, a name or a note (R-11)."""
 
-    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    message: Message
     quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=19)]
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
@@ -1247,7 +1251,7 @@ class ResultAnswerRequest(Contract):
     numbers our engine computed for it (a job's `explanation.json`, or a live solve's). The model sees the sheet without a name, a note,
     a date or a record name (R-11), beside the theory sections the question finds."""
 
-    question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    question: Message
     facts: Annotated[dict[str, FactValue], Field(min_length=1, max_length=400)]
 
     @model_validator(mode="after")
@@ -1286,7 +1290,7 @@ class GeneralQuestionRequest(Contract):
     set up, which the model may name. `about` is the subject of the page that asks, whose own theory is searched first: "repair" for a
     bolted joint's (ADR-0236), "scarf" for a flush scarf's (ADR-0243). No result, no rows and no name go with it."""
 
-    question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    question: Message
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
     about: Literal["repair", "scarf"] | None = None
 
@@ -1326,7 +1330,7 @@ class ResultAnswerResponse(Contract):
 class TheorySectionsRequest(Contract):
     """A question whose words find sections of our theory pages (ADR-0107): the question alone, no result with it."""
 
-    question: Annotated[str, Field(min_length=1, max_length=2000)]
+    question: Annotated[str, Field(min_length=1, max_length=2000), AfterValidator(gaps_shortened)]
     limit: Annotated[int, Field(ge=1, le=5)] = 3
     # what the question is about: a coupon's result searches the theory pages as before; a wing searches the wing's theory and the three
     # reference pages of design rules, test methods and allowables (ADR-0127, ADR-0128); a repair searches the repair's theory and the page
@@ -2449,7 +2453,7 @@ ShapeChangesOutput.model_rebuild()
 class PlanRequest(Contract):
     """An engineer's sentence for the planner (ADR-0144): one call to the model reads it into a plan of typed tool steps."""
 
-    ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    ask: Message
     # a sentence of several cases is planned one case at a time: the words of each case planned before, as their plans gave them
     # (ADR-0144 amendment 5); empty for the first
     cases_done: Annotated[list[Annotated[str, Field(min_length=1, max_length=400)]], Field(max_length=8)] = []
@@ -2552,7 +2556,7 @@ class ReadingRequest(Contract):
     """A stated problem to read into fields before anything is set up (ADR-0233), with the words the engineer added after seeing a
     reading of it, oldest first."""
 
-    statement: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    statement: Message
     added: Annotated[list[Annotated[str, Field(min_length=1, max_length=600)]], Field(max_length=8)] = []
 
     @model_validator(mode="after")
@@ -2738,7 +2742,7 @@ class JointAdvanceIn(Contract):
 class JointStageChangeIn(JointAdvanceIn):
     """What the engineer wants changed in a joint's stage that waits for approval, with the table as the page holds it now."""
 
-    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    change: Message
 
 
 class JointApproveRequest(Contract):
@@ -2999,7 +3003,7 @@ class PartStageRoundIn(PartAdvanceIn):
 class PartStageChangeIn(PartAdvanceIn):
     """A part's waiting stage planned again: what the engineer wants changed, in their words, with the map and the setup."""
 
-    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    change: Message
 
 
 class PartPlanReceipt(Contract):
@@ -3772,7 +3776,7 @@ class ReportRequest(Contract):
     """A report asked of a kept project (ADR-0192): the project is the route's, and the report is written of it as it stands; `ask` is
     what the engineer asked of the report in their own words, if anything (its reader, its length, what it dwells on)."""
 
-    ask: Annotated[str | None, Field(max_length=MAX_REPORT_ASK)] = None
+    ask: Annotated[str, Field(max_length=MAX_REPORT_ASK), AfterValidator(gaps_shortened)] | None = None
 
 
 class ReportReceipt(Contract):
@@ -3850,13 +3854,13 @@ class ReportSummary(Contract):
 class AgentRequestIn(Contract):
     """An engineer's sentence for the orchestrator (ADR-0191): one call to the model lists the stages, each the work of the agents it names."""
 
-    ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    ask: Message
 
 
 class StageChangeIn(Contract):
     """What the engineer wants changed in a stage that waits for their approval (ADR-0191 amendment 7), in their own words."""
 
-    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    change: Message
 
 
 class RepairAdvanceIn(Contract):
@@ -3874,7 +3878,7 @@ class RepairAdvanceIn(Contract):
 class RepairStageChangeIn(RepairAdvanceIn):
     """What the engineer wants changed in a repair's stage that waits for approval, with the description as the page holds it now."""
 
-    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    change: Message
 
 
 class AdvanceReceipt(Contract):
@@ -3996,7 +4000,7 @@ class LibraryDesignListed(Contract):
 class DesignFindRequest(Contract):
     """What `POST /v1/designs/find` is asked (ADR-0214): the engineer's words, a part map our reader made, or both."""
 
-    words: str | None = Field(default=None, min_length=1, max_length=4000)
+    words: Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(gaps_shortened)] | None = None
     part_map: dict[str, Any] | None = None
     limit: int = Field(default=3, ge=1, le=8)
 
@@ -4028,7 +4032,7 @@ class LibraryFound(Contract):
 class PastJobsFindRequest(Contract):
     """What `POST /v1/past-jobs/find` is asked (ADR-0222 amendment 3): the engineer's words, a part map our reader made, or both."""
 
-    words: str | None = Field(default=None, min_length=1, max_length=4000)
+    words: Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(gaps_shortened)] | None = None
     part_map: dict[str, Any] | None = None
     limit: int = Field(default=3, ge=1, le=5)
 
@@ -4071,7 +4075,7 @@ class PartVerificationRequest(Contract):
     """A sentence that states what a part's result should read (ADR-0221): `ask`, the engineer's words with the target; `job_id`, a done
     solve of theirs; and `part_map` and `setup` as that solve was given them, unchanged (their digest is held against the solve's)."""
 
-    ask: Annotated[str, Field(min_length=1, max_length=2000)]  # `verification.MAX_ASK`; the test holds the two equal
+    ask: Annotated[str, Field(min_length=1, max_length=2000), AfterValidator(gaps_shortened)]  # `verification.MAX_ASK`; the test holds the two equal
     job_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")]
     part_map: dict[str, Any]
     setup: dict[str, Any]
