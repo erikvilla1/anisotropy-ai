@@ -280,3 +280,13 @@ test("words that put another load or cause to the load are quoted and asked abou
   // what is quoted hides no other repair
   for (const words of ["at 200 N/mm in a gust with 8 steps", "with 200 N/mm from heat as well with 8 steps"]) assert.equal(ask("repair-solved", `Is it still elastic ${words}?`).kind, "other-case", words);
 });
+
+test("a change of the load said in an earlier message is worked as one in this message is (register VR-637)", () => {
+  assert.match(ask("repair-solved", "suppose the load goes up by 200 N/mm", "is the adhesive still elastic?").heading, /^No, by hand: past its elastic limit at 300 N\/mm$/);
+  assert.match(ask("repair-external", "raise the load by 50 N/mm", "is the adhesive still elastic?").heading, /^No\b.* at 150 N\/mm$/);
+  assert.equal(ask("repair-plies", "what if the load goes up by 50 N/mm?", "does it hold?").heading, "Yes: the repair carries 150 N/mm");
+  const shear = ask("repair-solved", "suppose the load goes up by 200 N/mm", "what is the peak shear?");
+  assert.match(shear.heading, /^Worked at 100 N\/mm, not at 300 N\/mm$/);
+  const half = ask("repair-solved", "say the load is 200 N/mm and then half of that", "is the adhesive still elastic?");
+  assert.ok(!`${half.heading} ${half.lines.join(" ")}`.includes("100 N/mm more"), half.lines.join(" "));
+});

@@ -55,6 +55,22 @@ const SCALES = any(
 /** A question of whether it holds or fails at another load is the verdict's, not a question of scaling: "does it hold at twice the load?"
  * is never answered with a Yes that the answer scales (ADR-0099 amendment 12). */
 const VERDICT = /\b(?:hold(?:s|ing)?|fail(?:s|ed|ure|ing)?|break(?:s|ing)?|crack(?:s|ed)?|surviv\w*|safe(?:ly)?|pass(?:es)?|strong\s+enough|margins?|ok(?:ay)?|good|fine|enough|adequate|acceptable|alright|all\s+right|take|carry|bear|support|handle|withstand\w*|cope\w*)\b/i;
+/** What scales, or is asked of as if it did: a verdict asked in any verb ("does it make it to twice the load?") names none of these. */
+const SCALING = /\b(?:scal\w*|bend(?:s|ing)?|proportional|linear\w*|stress\w*|strain\w*|deflect\w*|displacements?|mov\w*|sag\w*|stretch\w*|reactions?|failure\s+ind(?:ex|ices)|results?|answers?|numbers?|values?|everything|all|chang\w*|increas\w*|grow\w*|go(?:es)?\s+up|ris(?:e|es|ing)|same|happens?|mean|too|also|(?:doubl|halv|tripl)\w*\b[^]*\b(?:doubl|halv|tripl|twice|half)\w*|matters?|differences?|worse)\b/i;
+/** A multiple of the load that gives a multiple of something is scaling, whatever the verb: "does twice the load bend it twice as far?". The second
+ * is no level or margin of its own, "at twice the load with double to breaking". */
+const GIVES_A_MULTIPLE = new RegExp(String.raw`(?<!(?<!\bout\s)\b(?:with|at|to|by|and|or|under|for|of|leaving|least|a|an)\s+)(?<![\d.,])\b(?:twice|half|halv\w*|doubl\w*|tripl\w*|(?:\d+(?:\.\d+)?|two|three|four)\s*(?:times|x|×)(?![\w]))(?!\s*(?:(?:of|the|this|that|its|my)\s+)*(?:applied\s+)?(?:load|pressure))`, "i");
+/** Whether the part gives in, or makes it, in any other word: a question of holding, which the solve's being linear is no answer to. "Yield" with
+ * what it gives behind it ("yield twice the stress") is to give. */
+const GIVES_IN = /\b(?:give(?:s|n)?\s+(?:way|out|in)|mak(?:e|es)\s+it(?!\s+(?:bend|move|sag|stretch|deflect|worse|grow|twice|double|half|\d))|last(?:s|ed)?|resist\w*|endur\w*|toler\w*|sustain\w*|snap\w*|ruptur\w*|crush\w*|shatter\w*|splinter\w*|split\w*|tear\w*|collaps\w*|buckl\w*|delaminat\w*|damag\w*|destroy\w*|ruin\w*|kill\w*|yield(?:s|ed|ing)?(?!\s+(?:twice|double|half|triple|\d|(?:two|three|four)\s+times|linear|proportional|the\s+same|an?\s+(?!lot|bit|little)))|too\s+much|overload\w*|allowed|permitted|stand(?:s)?(?:\s+up)?|up\s+to\s+(?=twice|double)|separat\w*|(?:leav|keep|hav)\w*\b[^]*\bstrength|in\s+hand|(?:to\s+)?spare)\b/i;
+/** What scales, by name: scaling itself, or a value of the result. A question that names one is of scaling, and the words above are then of that
+ * value ("does the stress split evenly at twice the load?"), unless the part itself is what gives in. */
+const NAMES_SCALING = /\b(?:scal(?:e[ds]?|ing)|proportional\w*|linear\w*|stress\w*|strain\w*|deflect\w*|displacements?|reactions?|ind(?:ex|ices)|ratios?|results?|answers?|numbers?|values?|patterns?|strength\s+(?:stay|remain|chang|the\s+same)\w*)\b/i;
+const PART_GIVES_IN = /\b(?:it|(?:the|this|my|our)\s+(?:part|coupon|plate|specimen|laminate|strip|wing|skin|spar)|(?:a|the|any|every)\s+pl(?:y|ies)|load)\s+(?:(?:still|ever|just|then|really|simply)\s+)?(?:give(?:s)?\s+(?:way|out|in)|make(?:s)?\s+it|snap|ruptur|crush|shatter|splinter|split|tear|collaps|buckl|delaminat|destroy|ruin|kill|separat)/i;
+const scaling = (text: string): boolean => {
+  const said = text.replace(/\b(?:the\s+)?applied\s+displacement\b/gi, "the load"), named = NAMES_SCALING.test(said.replace(SCALES, " "));
+  return !(named ? PART_GIVES_IN : GIVES_IN).test(said) && (SCALING.test(said) || GIVES_A_MULTIPLE.test(said.replace(SCALES, " the load ")));
+};
 /** A value asked for at another load ("what is the largest stress with double the load?") is not a question of scaling either, unless it asks
  * what happens or how much a value goes up (ADR-0099 amendment 22). */
 const VALUE_ASKED = /\b(?:what(?!\s+(?:happens?|if|about|would\s+happen|changes?)\b)|which|where|how\s+(?:much|big|large|high|far))\b/i;
@@ -77,7 +93,7 @@ export function levelAsked(text: string): number | null {
 export function followedAsked(text: string, question: boolean, followed = false): FollowedAsk | null {
   const named = NAMED.test(text);
   if (question) {
-    if (SCALES.test(text) && !VERDICT.test(text) && !(VALUE_ASKED.test(text) && !GROWS.test(text))) return "scales";
+    if (SCALES.test(text) && scaling(text) && !VERDICT.test(text) && !(VALUE_ASKED.test(text) && !GROWS.test(text))) return "scales";
     if (followed && levelAsked(text) !== null) return "level";
     if (!named && !LINEAR_NAMED.test(text)) return null;
     if (ADVICE.test(text)) return named ? "advice" : null;

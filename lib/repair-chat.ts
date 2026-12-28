@@ -13,7 +13,7 @@ import {
   NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
-import { askedLevel, askForNumber, quantitiesIn } from "./asked-level";
+import { levelNamed, askForNumber, quantitiesIn } from "./asked-level";
 import { amountOnLoad, LOAD_FIGURE } from "./load-multiple";
 import { factorPhrases, spaced } from "./factor-words";
 import { numbersLeft } from "./numbers-left";
@@ -729,7 +729,7 @@ function readWithFactor(message: string, kind: RepairKind, before?: RepairAsk): 
     if (bare.route === "repair-result" && !["verdict", "elastic"].includes(bare.topic)) return { ...bare, safety };
     if (!["verdict", "elastic"].includes(ask.topic)) return { ...ask, safety };
     // the load judged is read without the factor's words, so that none of them is ever a multiple or a load; a factor that is not read is not in it
-    const left = askedWithoutFactor(message), alone = readAsk(left, kind, before), level = askedLevel(left), times = level.times * (typeof safety === "number" ? safety : 1);
+    const left = askedWithoutFactor(message), alone = readAsk(left, kind, before), level = levelNamed(left), times = level.times * (typeof safety === "number" ? safety : 1);
     // a multiple of the load that is not read is asked for, and then no load is judged with the factor alone
     const { times: _, unread: __, load: loose, ...plain } = ask, load = alone.route === "repair-result" && alone.topic === ask.topic ? alone.load : loose, unread = level.unread !== null ? askForNumber(level) : null;
     return { ...plain, ...(load ? { load } : {}), ...(unread ? { unread } : times !== 1 ? { times } : {}), safety };
@@ -795,7 +795,7 @@ function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairR
   }
   // the load a question names, or the multiple of the load stated ("at three times the load"), is the one it is judged at (ADR-0136
   // amendment 5); a load of another kind ("at 2 kN") keeps its unit, so it is never compared as a load per width
-  const level = askedLevel(text), loadNamed = level.quantities.find((q) => q.dimension !== "length");
+  const level = levelNamed(text), loadNamed = level.quantities.find((q) => q.dimension !== "length");
   const named = loadNamed ? { value: loadNamed.value, unit: loadNamed.unit.replace("lbf/in", "lb/in") }
     : level.words !== null ? undefined : written(text).find((v) => v.kind === "load" || (v.kind === null && (/\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at)) || saidAsLoad(text, v.at, v.end))));
   const load = named ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};

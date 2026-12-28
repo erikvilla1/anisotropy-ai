@@ -88,6 +88,7 @@ export function WingChat() {
   // a result is said of the wing it was worked from: the steps may state another since, refused or still being worked
   const behind = stale && answer !== null && answered !== null && wingKey(answered) !== wingKey(wing), worked = behind ? answered : wing;
   const ofWorked = (said: WingSaid): WingSaid => (behind ? beforeTheChange(said) : said);
+  const freshCheck = feCheck?.state === "done" && !feCheckStale && !behind ? feCheck.report : null; // a check of this wing, not of one before it
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -175,7 +176,7 @@ export function WingChat() {
     next.current += 2;
     const id = next.current;
     setEntries((list) => [...list, { id: id - 1, role: "user", text: `Tell me about the ${asked.subject.title.charAt(0).toLowerCase()}${asked.subject.title.slice(1)}` },
-      { id, role: "assistant", message: asked.subject.title, said: ofWorked(subjectAnswer(asked.subject, worked, saidBefore(live.current.entries))) }]);
+      { id, role: "assistant", message: asked.subject.title, said: ofWorked(subjectAnswer(asked.subject, worked, saidBefore(live.current.entries), answer?.report ?? null, freshCheck)) }]);
   }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
 
   function send(typed?: string) {
@@ -188,7 +189,7 @@ export function WingChat() {
     if (subject && !stress && !wingElsewhere({ ...read, text: message }, worked) && (pointsAtPick(message) || read.route === "wing-unread")) { // "its margin", "tell me more": the part picked
       next.current += 2;
       const id = next.current;
-      const said = ofWorked(subjectAnswer(subject, worked, saidBefore(live.current.entries)));
+      const said = ofWorked(subjectAnswer(subject, worked, saidBefore(live.current.entries), answer?.report ?? null, freshCheck));
       setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said }]);
       if (said.mark) marks.show(said.mark);
       return;
@@ -211,7 +212,7 @@ export function WingChat() {
     // "show me the working" after an answer that has one is that answer's working (ADR-0160)
     const last = [...live.current.entries].reverse().find((e): e is Extract<Entry, { role: "assistant" }> => e.role === "assistant" && !!e.said.working);
     const said = (ofSteps ? (as: WingSaid) => as : ofWorked)(elsewhere ?? workingAgain(ask, last?.said ?? null, saidBefore(live.current.entries)) ?? withCheck(wingAnswer(ask, answer?.report ?? null, worked, saidBefore(live.current.entries)), ask,
-      feCheck?.state === "done" && !feCheckStale && !behind ? feCheck.report : null, worked)); // a check of this wing that finds it short leads
+      freshCheck, worked, answer?.report ?? null)); // a check of this wing that finds it short leads
     if (said.mark) marks.show(said.mark); // the part it names, picked on the model with its numbers
     next.current += 2;
     const id = next.current;
