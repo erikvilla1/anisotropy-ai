@@ -91,6 +91,11 @@ async function main() {
   for (const [i, step] of steps.entries()) {
     const from = at();
     try {
+      if (step.say) { // each sentence is paid with the testing key or not sent at all
+        const testing = await page.evaluate(() => document.documentElement.dataset.testing ?? "off");
+        note({ testing, before: i });
+        if (testing !== "on") { console.log("stopped: the tab does not ask with the testing key"); save(); break; }
+      }
       if (step.need) { // nothing more is asked of the model where the panel, its damage and its patch were never worked
         const there = (await page.locator("[data-testid=part-tools] button").filter({ visible: true }).allInnerTexts()).some((t) => t.trim() === step.need);
         note({ need: step.need, there, picture: await shot("need") });
