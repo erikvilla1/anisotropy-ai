@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { afterTurn, saidFor, seenChanged, type SaidChange } from "@/lib/model-versions";
 import type { WingDescription } from "@/lib/wing";
 import { readWingVersions, wingKey, withWingCheck, withWingCheckResult, withWingVersion, writeWingVersions, type WingVersion } from "@/lib/wing-versions";
 import { browserStorage } from "@/components/studio/project-context";
@@ -23,7 +24,8 @@ export type WingVersions = {
 export function useWingVersions(project: string, active: boolean, wing: WingDescription, replace: (wing: WingDescription) => void): WingVersions {
   const [list, setList] = useState<WingVersion[]>([]);
   const loaded = useRef<string | null>(null);
-  const next = useRef<{ by: WingVersion["by"]; why: string | null; at: number } | null>(null);
+  const next = useRef<SaidChange | null>(null);
+  const [turn, setTurn] = useState(0); // one more for every word said, so the page is drawn again with what its caller set in the same turn
   const current = useRef(wing);
   current.current = wing;
 
@@ -37,27 +39,36 @@ export function useWingVersions(project: string, active: boolean, wing: WingDesc
   useEffect(() => { if (loaded.current === project && list.length) writeWingVersions(browserStorage(), project, list); }, [list, project]);
 
   const settle = useCallback(() => {
-    // a word on who made the change holds for the change it was said for, not for one made long after
-    const said = next.current && Date.now() - next.current.at < 5 * WING_SETTLE_VERSION_MS ? next.current : null;
-    next.current = null;
-    setList((l) => (l.length ? withWingVersion(l, current.current, said?.by ?? "you", said?.why ?? null, new Date().toISOString()) : l));
+    // a word on who made the change is for the change made with it: a timer still running from before, the page's opening or a value just
+    // typed, can fire before that change is drawn, and leaves the word there (`saidFor`, ADR-0113 amendment 1)
+    const now = current.current; // the wing as it stands at this settle, not as it is when React comes to add the version
+    const { by, why, keep } = saidFor(next.current, wingKey(now), Date.now(), 5 * WING_SETTLE_VERSION_MS, WING_SETTLE_VERSION_MS);
+    if (!keep) next.current = null;
+    const at = new Date().toISOString();
+    setList((l) => (l.length ? withWingVersion(l, now, by, why, at) : l));
   }, []);
   const key = wingKey(wing);
   useEffect(() => {
     if (loaded.current !== project) return;
+    next.current = seenChanged(next.current, key, Date.now()); // the change the word was said for is made now, whenever it settles
     const timer = setTimeout(settle, WING_SETTLE_VERSION_MS);
     return () => clearTimeout(timer);
   }, [key, project, settle]);
+  // the page drawn after a word shows its change; with none, the word is dropped, so an edit made afterwards is the engineer's
+  useEffect(() => { next.current = afterTurn(next.current, wingKey(current.current), Date.now()); }, [turn]);
 
   // a change still settling is kept as it stands first, so the engineer's typing is never put down to the assistant's message
-  const attribute = useCallback((by: WingVersion["by"], why: string | null) => { settle(); next.current = { by, why, at: Date.now() }; }, [settle]);
+  const attribute = useCallback((by: WingVersion["by"], why: string | null) => {
+    settle();
+    next.current = { by, why, at: Date.now(), key: wingKey(current.current) };
+    setTurn((n) => n + 1);
+  }, [settle]);
   const restore = useCallback((n: number) => {
     const version = list.find((v) => v.n === n);
     if (!version || wingKey(version.wing) === wingKey(current.current)) return;
-    settle();
-    next.current = { by: "you", why: `Back to version ${n}`, at: Date.now() };
+    attribute("you", `Back to version ${n}`);
     replace(version.wing);
-  }, [list, replace, settle]);
+  }, [list, replace, attribute]);
   const checked = useCallback((job: string, headline?: string | null) => {
     if (headline) { setList((l) => withWingCheckResult(l, job, headline)); return; }
     settle(); // the check is of the wing as it stands
