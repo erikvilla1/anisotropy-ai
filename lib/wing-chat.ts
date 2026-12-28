@@ -415,7 +415,7 @@ const DECIDES = /\b(?:un)?safe(?:ly)?\b|\bairworth|\bcertif|\bstrong enough\b|\b
 const FAILING = String.raw`(?:fail|buckl|break|broke|crack|crush|collaps|snap|ruptur|cripp?l|wrinkl)\w*`;
 const SO_FIRST = /\bfirst\b|\bgovern|\bcritical\b|\bweakest\b|\bworst\b|\blowest\b/;
 const SO_FAILS = new RegExp(String.raw`\b${FAILING}|\bnegative\b|\bbelow (?:zero|0)\b|\bunsafe\b|\boverload|\btoo (?:thin|weak)\b`);
-const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|before|resists?)|n't)\s+(?:\w+\s+)?${FAILING}`, "g");
+const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|before|resists?|fail(?:s|ed)?\s+to)|n't)\s+(?:\w+\s+)?${FAILING}`, "g");
 const CORE = /\b(?:core|honeycomb|foam)\b/; // a part of the wing only its finite element check works (ADR-0117 amendment 4)
 const SO_HOLDS = /\b(?:hold|pass|surviv|withst|resist|stay|meet)\w*|\b(?:ok|okay|fine|safe|safely|strong|enough|positive|adequate|sufficient|good|carry|take|bear)\b/;
 

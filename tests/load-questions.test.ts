@@ -56,6 +56,7 @@ test("the angles of a layup are no load that is off, and a load stated alone is 
 test("the wing: the load it needs to fail gets no yes, and a load up by 10 % is not the 10 % rule", () => {
   for (const words of ["Does it require twice the load to fail it?", "Does the skin need twice the load to fail?"]) assert.doesNotMatch(heading(words, "wing") ?? "", YES_NO, words);
   assert.match(heading("Does it fail at twice the load?", "wing")!, /^Yes: it fails/);
+  assert.doesNotMatch(heading("Does it fail to break at twice the load?", "wing") ?? "", /^Yes/); // it asks whether it stays whole
   assert.doesNotMatch(heading("Does it hold at the load varying by 10%?", "wing") ?? "", YES_NO);
   assert.match(heading("Does it meet the 10% rule?", "wing")!, YES_NO);
 });
