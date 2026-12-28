@@ -164,6 +164,7 @@ solver. (c) A problem of a set that carries a setup. Rejected for now: the set d
 people, with the word that no model is asked, and one plate runs after the other. It shares the Batch workflow's place, so the two never
 run together. The plates are made up, and the log says only times and the answers' own words.
 
-**Evidence.** `tests/plate-times.test.ts` (which edge is held and which is loaded, and the line it prints). On the live site: none yet.
+**Evidence.** `tests/plate-times.test.ts` (which edge is held and which is loaded, and the line it prints). On the live site: the first run (52235739698) was
+refused with 422, since the script did not say who sends the request; mended, and tried whole against the API on another machine.
 The two plates took 103 s and 337 s on two processors of another machine with a limit of 360 s; the second took 369 s with the limit of
 300 s, on the rings.

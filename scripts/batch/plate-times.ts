@@ -46,6 +46,10 @@ export function lineOf(name: string, job: Job, waited: number, ran: number): str
   return `${name}: waited ${Math.round(waited)} s, ran ${Math.round(ran)} s; ${said}`;
 }
 
+/** What every request carries: the sign-in, the made-up person, the word that no model is asked, and who sends it, which the API requires. */
+export const headersOf = (token: Record<string, string>, person: string): Record<string, string> =>
+  ({ "Content-Type": "application/json", "X-Anisotropy-Actor": "test", ...token, ...MODELS_OFF, [BATCH_HEADER]: person });
+
 async function main(): Promise<void> {
   const at = process.argv.indexOf("--site"), site = at > 0 ? process.argv[at + 1] : "https://anisotropy.dev";
   const token = tokenHeaders(process.env.CF_ACCESS_CLIENT_ID, process.env.CF_ACCESS_CLIENT_SECRET);
@@ -53,7 +57,7 @@ async function main(): Promise<void> {
   const run = runName();
   let missed = 0;
   for (const [i, plate] of PLATES.entries()) {
-    const headers = { "Content-Type": "application/json", ...token, ...MODELS_OFF, [BATCH_HEADER]: personOf(run, i) };
+    const headers = headersOf(token, personOf(run, i));
     // only the path and the status of a refusal are said, never the request, whose headers are the sign-in
     const ask = async (path: string, body?: unknown): Promise<unknown> => {
       const answer = await fetch(`${site}/api/v1/${path}`, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, redirect: "manual", signal: AbortSignal.timeout(100_000) })
