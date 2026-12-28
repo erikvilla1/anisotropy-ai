@@ -495,7 +495,7 @@ function mostSaid(before: readonly string[], held: RepairHeld, than: number): { 
 const PER_WIDTH_UNIT = /(?:\b|\d)(?:[kmg]?n|(?:kilo)?newtons?|lbs?|lbf|pounds?|kips?)\s*(?:\/|per\b|\ba\b)\s*(?:mm|cm|m|in|inch|millimet(?:er|re)|met(?:er|re)|centimet(?:er|re))\b(?!\s*(?:²|\^?2))|\bpli\b/i;
 const SCALES_LOAD = /\b(?:twice|thrice|doubl\w*|tripl\w*|quadrupl\w*|times|half|halv\w*|per\s*cent|percent|fold)\b|\d\s*(?:%|x\b|×)/i;
 /** A whole force or a stress, which may be the load told another way: "35 kN over the width", "700 MPa in the skin"; not a value of a material. */
-const WHOLE_FORCE = /\d\s*-?\s*(?:[kmg]?n|(?:kilo)?newtons?|lbs?|lbf|pounds?|kips?|kgf?|tonnes?|tons?)\b/i, STRESS = /\d\s*-?\s*(?:[kmg]pa|[km]?psi|n\s*\/\s*mm\s*(?:²|\^?2)|bar)(?![a-z])/i;
+const WHOLE_FORCE = /\d\s*-?\s*(?:[kmg]?n|(?:kilo)?newtons?|lbs?|lbf|pounds?|kips?|kgf?|tonnes?|tons?)\b/i, STRESS = /\d\s*-?\s*(?:[kmg]pa|[km]?psi|[km]si|n\s*\/\s*mm\s*(?:²|\^?2)|bar)(?![a-z])/i;
 const MATERIALS_VALUE = /\b(?:modul\w+|stiffness\w*|strengths?|allowables?|poisson\w*|e\d*|g\d*|yields?|adhesive|glue|film|resin|epoxy|prepreg)\b/i;
 /** A number beside a word of the load, with no unit or a whole force's, "the ultimate load is 400", "a pull of 60 kN", or in words. */
 const BARE_NUMBER = /(?<![\w./-])\d[\d.,]*(?![\d.,]*\s*-?\s*(?:mm|cm|m\b|in\b|inch|mils?\b|°|deg|steps?|pl(?:y|ies)|[kmg]?pa\b|[km]?psi|[km]si\b|c\b|f\b|hours?|cycles?|days?|years?|repairs?|ledges?))|\b(?:hundred|thousand)\b/i;
@@ -512,7 +512,7 @@ export function loadsLeftOut(ask: RepairAsk, held: RepairHeld, at: RepairAt | nu
     for (const { written, asks } of sentencesOf(message.replace(LOAD_CHANGED, " "), unit)) {
       if (takesBack(written)) { left = []; continue; }
       const text = withoutEnergies(written), figure = PER_WIDTH_UNIT.test(text) || WHOLE_FORCE.test(text) || (STRESS.test(text) && (LOAD_WORD.test(text) || LOAD_KIND.test(text) || !MATERIALS_VALUE.test(text))) || (LOAD_WORD.test(text) && BARE_NUMBER.test(text)), scaled = SCALES_LOAD.test(text) && LOAD_WORD.test(text);
-      if (!(figure || scaled) || (asks && /^\W*(?:and\s+|so\s+|but\s+|ok(?:ay)?\W+)*(?:is|are|does|do|did|will|would|can|could|has|have|what|which|when|where|why|how|at)\b/i.test(written) && !STATES.test(written))) continue;
+      if (!(figure || scaled) || (asks && (/\?$/.test(written) || /^\W*(?:(?:and|so|but|then|ok(?:ay)?)\W+)*(?:is|are|does|do|did|will|would|can|could|has|have)\b/i.test(written)) && !STATES.test(written))) continue;
       const figures = quantitiesIn(text).filter((q) => q.dimension === "running load").map((q) => loadIn(q.value, q.unit, unit));
       const same_ = !scaled && figures.length > 0 && figures.length === (text.match(new RegExp(PER_WIDTH_UNIT.source, "gi")) ?? []).length && !/\b(?:between|from|to|and|or|add\w*|more|less|plus|minus)\b|\d\s*[-–]\s*\d/i.test(text) && judged !== undefined && figures.every((n) => n !== null && same(Math.abs(n), Math.abs(judged)));
       const words = quote(written, 90);

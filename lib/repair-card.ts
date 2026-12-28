@@ -37,8 +37,9 @@ export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, 
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
 export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid, before: readonly string[] = []): RepairCardAnswer | RepairSaid =>
   cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit", ...(safety !== undefined ? { safety } : {}), level: { question: "", before } }, held, "number", "");
-/** The words that ask for a search. Without one a message states a load, though a range of it can also be swept: "the panel sees between 300 and 400 N/mm". */
-const SEARCHES = /\b(?:find|search\w*|sweep\w*|which|what|small\w*|short\w*|thin\w*|few\w*|largest|longest|best|try|compare|vary|scan|optimi[sz]e|minimi[sz]e)\b/i;
+/** A message that asks for a search, by how it opens. Any other states what it says, though a range of it can also be swept: "the panel sees
+ * between 300 and 400 N/mm", "the best patch must hold 350 N/mm", "the sweep showed a load of 350 N/mm". */
+const SEARCHES = /^\W*(?:(?:please|and|now|then|so|ok(?:ay)?|can|could|would|will|you|we|i|let|us|want|need|like|to|me|just|also|d|s|ll)\W+)*(?:(?:find|search|sweep|which|what|how|try|compare|vary|scan|optimi[sz]e|minimi[sz]e|look|list|rank|(?:the\s+|a\s+)?(?:smallest|shortest|thinnest|fewest|best|largest|longest)(?!.*\b(?:must|needs?|ha(?:s|ve)\s+to|should|sees?|is|was)\b))\b|(?:run|do|make|start|show|give|get|suggest|pick|choose|design|size)\b.*\b(?:sweep|search|smallest|shortest|thinnest|fewest|best|largest|longest)\b)/i;
 /** A sentence that says what the load is stands, whatever else it holds: "the best estimate of the load is 350 N/mm". */
 const STATES_LOAD = /\b(?:loads?|loading|pull|push|tension|compression)\b[^?.;]*(?:\b(?:is|are|was|were|will\s+be|equals?|reaches)\b|[=:])\s*[^?;]*\d|\d[^?.;]*\b(?:is|are|was)\s+(?:[\w'’]+\s+){0,4}(?:loads?|pull|push|tension|compression)\b/i;
 /** What was said before a question, with the searches left out: the load of "the smallest repair that stays elastic at 60 N/mm" is what other

@@ -453,4 +453,6 @@ Built as decided, with these additions and differences.
 
 **Fourth review.** Held at a5299799 on two points in 228 fresh talks: a whole force or a stress was not named, and "the best estimate of the load is 350 N/mm" was dropped as a search. Both are mended.
 
+**Fifth review.** Held at d71c67cc on two of 69 fresh talks: a stress in ksi, and a statement that opens like a question ("what matters is the 350 N/mm load"), were not named. Both are mended, and a message is now left out as a search only where it opens by asking for one.
+
 **Evidence.** `tests/fracture-energy.test.ts`, `tests/repair-level.test.ts`, `tests/site-check.test.ts`, the question bank `tests/assistant-questions/repair.json`. The 666 pairs give no Yes and no No below 300 N/mm, nor do 2,500 talks of two or three earlier messages drawn from the same lists. Both sets were written by the builder; wordings written by someone else are the review's.

@@ -31,6 +31,7 @@ const MODE_BEHIND = new RegExp(String.raw`^\s*\(?${MODE}\b`, "i");
 const NAMED_BEHIND = new RegExp(String.raw`^\s*\(?(?:of\s+|as\s+(?:the\s+|its\s+)?)?(?:(?:the|its|adhesive|bond|glue|critical|strain|total|cohesive|interlaminar|delamination|mode\s+\w+|peel|shear|opening|sliding|fracture)(?:['’]s)?\s+)*${NAME}(?=\s*(?:$|[?!.,;:)])|\s+(?:in|for|of|and|or|is|does|do|will|would|with|it|the|at|to|on|instead|now)\b)`, "i");
 /** A mode is a crack's: "0.4 N/mm in mode I" is its energy, whatever it is called. "In shear" may be a load's. */
 const OF_A_MODE = /^\s*\(?(?:(?:(?:in|for)\s+)?mode\s+(?:i{1,3}|1|2|3|one|two|three)\b|for\s+(?:the\s+|a\s+)?crack\w*)/i;
+const MODE_BEFORE = /\bmode\s+(?:i{1,3}|1|2|3|one|two|three)\s*(?:(?:is|was)\s+)?(?:(?:at|of|about)\s+|[=:]\s*)?$/i;
 const LOAD_BEHIND = /^\s*(?:of\s+)?(?:(?:the|applied|design|limit|ultimate|steady)\s+)*(?:loads?|pull|push|tension|compression)\b/i;
 
 export type EnergySpan = { start: number; end: number };
@@ -50,7 +51,7 @@ export function energyFigures(text: string): EnergySpan[] {
       const gap = text.slice(last.end, start), next = NEXT.exec(gap);
       own = REPLACED.test(gap) || (next !== null && (several || next[2] !== undefined || (next[1] !== undefined && MODE_BEHIND.test(after))));
     }
-    if (own || NAMED_BEHIND.test(after) || OF_A_MODE.test(after)) { last = { start, end }; found.push(last); }
+    if (own || NAMED_BEHIND.test(after) || OF_A_MODE.test(after) || MODE_BEFORE.test(text.slice(Math.max(0, start - 40), start))) { last = { start, end }; found.push(last); }
     else last = null;
   }
   return found;
