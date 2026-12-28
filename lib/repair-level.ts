@@ -5,6 +5,7 @@
 import { readable } from "./factor-words";
 import { askedOf, notJudged, otherLoading, YES_NO } from "./asked-of";
 import { levelNamed, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
+import { withoutEnergies } from "./fracture-energy";
 import { FRAMED } from "./load-change";
 import { bareChange, commands, compares, goesOn, ofOther, ofSize, signedAmount, onceMore, percentStep, speaksOfLoad, turnsAway, mayTakeBack, takesBack, takesPlace, unreadStep, type SaidStep } from "./load-steps";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
@@ -284,7 +285,7 @@ export function withoutLoadAsked(text: string, quoted: readonly string[], loads 
 /** The sentences of a message, each as the reader takes it and as it was written, and whether it asks for an answer or a run. */
 const sentencesOf = (message: string, unit: string): { read: string; written: string; asks: boolean }[] => readable(message).replace(/\bi\.\s?e\.?(?!\w)/gi, "ie").replace(MEANT_BEHIND, ", ").split(SENTENCES).flatMap((sentence) => {
   const written = sentence.trim();
-  return written ? [{ read: multipliedOut(withUnits(withoutFactor(written), unit)), written, asks: (/\?$/.test(written) || ASKS.test(written)) && !SUPPOSES.test(written) }] : [];
+  return written ? [{ read: multipliedOut(withUnits(withoutFactor(withoutEnergies(written)), unit)), written, asks: (/\?$/.test(written) || ASKS.test(written)) && !SUPPOSES.test(written) }] : [];
 });
 /** What the person said before that may state a level, message by message, with each sentence as the reader takes it and as it was written. */
 function sayings(before: readonly string[], held: RepairHeld, counts?: number): { read: string; written: string }[][] {
@@ -405,10 +406,70 @@ function toldBack(at: RepairAt & { stated: Stated }): string {
   return aside.length ? `${saidBefore(at.stated)} Not counted in the load: ${aside.slice(0, 2).map((words) => `“${quote(words)}”`).join(more > 0 ? ", " : " and ")}${more > 0 ? ` and ${more} more` : ""}.` : saidBefore(at.stated);
 }
 
-/** The level an answer is asked at: the question's own, else what the talk states before it. Null where neither names one. */
+/** Words that point back to a load said before: "is it elastic at that load?", "does it hold then?". */
+const POINTS_BACK = new RegExp(String.raw`\b(?:at|with|under|for|by|to|carry|carries|takes?|holds?|withstands?|bears?|supports?)\s+(?:that|those|such\s+an?)\s+(?:(?:same|new|lower|higher|other|last)\s+)?(?:loads?|pull|push|tension|value|level|figure|number|one)\b|\b(?:at|with|under|for|by|to|carry|carries|takes?|holds?|withstands?|bears?|supports?)\s+the\s+(?:same|last|previous|earlier|other|new)\s+(?:loads?|pull|push|value|level|figure|one)\b`
+  + String.raw`|\b(?:load|pull|push|value|figure|one)\s+(?:(?:that|which)\s+)?(?:i|we)\s+(?:(?:have|had|['’]ve|just)\s+)*(?:said|say|named|gave|given|mention(?:ed)?|asked|told|wrote|typed)\b|\b(?:at|with|under|for|by|carry|take|hold|withstand)\s+(?:that|those)(?=\s*(?:$|[?!.,;]|(?:now|too|then|please|instead|as\s+well)\b))`
+  + String.raw`|\bin\s+that\s+case\b|\b(?<!\bby\s+)(?:then|there)\s*[?!.]*\s*$`, "i");
+export const pointsBack = (question: string): boolean => POINTS_BACK.test(question);
+/** A question whose answer is a load: "when does the bond let go?", behind which "that load" is the page's answer and none the person said. */
+const ASKS_A_LOAD = /\b(?:what|which|how\s+(?:much|high|big|large|hard))\b[^?]*\b(?:loads?|limit|carr(?:y|ies)|hold|take)\b|\bwhen\b|\b(?:largest|biggest|highest|maximum|max|elastic|breaking|failure)\s+(?:load|limit)\b/i;
+/** "And at 200?", "what about 300 N/mm?", "and at twice the load?": a load and nothing else. */
+const ONLY_A_LOAD = new RegExp(String.raw`^\W*(?:(?:and|so|then|but|ok(?:ay)?|now|or|(?:what|how)\s+about|what\s+if\s+it\s+(?:is|were|was))\W+)*((?:at|with|under|for)\s+)?((${LOAD_FIGURE})|${MULTIPLE}\s+(?:of\s+)?(?:the|that|its|this)(?:\s+load)?|(${NUMBER_SOURCE}))\s*(?:instead|then|now|too|as\s+well)?\W*$`, "i");
+/** The question before such a message, asked again at its load: "is it still elastic?", "and at 200 N/mm?". Null where the message says more, or where
+ * what stands before it is no question answered yes or no. A bare number needs its "at", and one up to 20 may be a multiple, so it is left. */
+export function askedAt(message: string, talk: readonly string[]): string | null {
+  const m = ONLY_A_LOAD.exec(message), [, at, words, figure, bare] = m ?? [];
+  if (!m || !(/\?\s*$/.test(message) || /^\W*(?:and|(?:what|how)\s+about)\b/i.test(message)) || (bare !== undefined && (!at || readNumber(bare) <= 20))) return null;
+  const said = (talk.at(-1) === message ? talk.slice(0, -1) : talk).map((text) => text.replace(LOAD_CHANGED, "").trim()), last = said.findLast((text) => !ONLY_A_LOAD.test(text));
+  const asked = last === undefined ? undefined : readable(last).split(SENTENCES).map((s) => s.trim()).filter(Boolean).at(-1);
+  if (!asked || !/\?$/.test(asked) || !YES_NO.test(asked)) return null;
+  const question = asked.replace(/[\s?.!,;]+$/, ""), named = new RegExp(LOAD_FIGURE, "i").exec(question), before = new RegExp(String.raw`\s+(?:at|under|with|for)\s+(?:${LOAD_FIGURE}|${NUMBER_SOURCE}(?!\s*[\w%°/])|${MULTIPLE}\s+(?:of\s+)?(?:the|its|this)\s+load|(?:that|this|the|the\s+same)\s+(?:\w+\s+)?load|that)(?=\s|$)`, "i").exec(question);
+  const unit = figure === undefined && bare !== undefined && named ? ` ${/[a-z].*$/i.exec(named[0].replace(/^(?:a\s+)?(?:load|push|pull)\s+of\s+/i, ""))![0]}` : "", load = `${words}${unit}`;
+  if (before) return `${question.slice(0, before.index)} at ${load}${question.slice(before.index + before[0].length)}?`;
+  if (named) return `${question.slice(0, named.index)}${load}${question.slice(named.index + named[0].length)}?`; // "does it carry 300 N/mm?"
+  return `${question} at ${load}?`;
+}
+/** The load a question points back to where the talk stated none: the one an earlier question was asked at, "does it hold at 900 N/mm?"; or a question
+ * back. Null where only the load solved was named, or where nothing was said before. */
+function pointedAt(before: readonly string[], held: RepairHeld): { found: Read; words: string } | null {
+  const report = held.report!, unit = report.units.force, which = { plain: null, times: 1, named: null, problem: `Which load do you mean? Give it as one number, in ${unitText(unit)}.` };
+  for (const message of [...before].reverse()) {
+    for (const { read, written } of sentencesOf(message, unit).reverse()) {
+      const level = levelNamed(read);
+      if (level.words !== null || loadsOf(level, read).length) return { found: against(level, read, held) ?? which, words: quote(written) };
+      if (ASKS_A_LOAD.test(written)) return { found: which, words: quote(written) };
+    }
+    if (message.includes(LOAD_CHANGED)) return null; // the load solved is the one set there
+  }
+  return null;
+}
+
+/** The level an answer is judged at: the question's own; else the repair's own load. What the talk said of the load before counts in the place of the
+ * repair's own only where the question points back to it, or where it asks more of the repair ("it must take 1,400 N/mm"), so that no warning is lost:
+ * a load below the repair's own never gives it a Yes that the repair's own load does not have (amendment 18). It is then named as not judged at. */
 export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
+  const at = levelSaid(ask, held), own = held.report?.lap.load;
+  if (own === undefined || (ask.route !== "repair-result" && ask.route !== "repair-reference") || !ask.level || (at && !at.stated)) return at;
+  const { counts } = recordOf(ask.safety), force = unitText(held.report!.units.force), back = POINTS_BACK.test(ask.level.question);
+  const words = (load: number, times: readonly number[], of: number): string => `${shown(load)} ${force}${times.length ? ` (${times.map((n) => `${shown(n)} times `).join("")}${shown(of)} ${force})` : ""}`;
+  if (back) {
+    const said = pointedAt(ask.level.before, held);
+    if (said && !(at?.plain != null && said.found.plain !== null && same(at.plain, said.found.plain)) && !(at?.stated && at.stated.words.includes(said.words))) {
+      const { plain, times, named } = said.found, load = plain === null ? null : plain * (counts ?? 1);
+      return { ...said.found, load, words: load === null ? "" : words(load, [...(counts === undefined ? [] : [counts]), ...(times === 1 ? [] : [times])], named ?? own), stated: { level: null, words: said.words, earlier: true, load: true }, others: [] };
+    }
+    return at;
+  }
+  if (!at || at.plain === null || Math.abs(at.plain) > Math.abs(own) || same(Math.abs(at.plain), Math.abs(own))) return at;
+  const load = own * (counts ?? 1);
+  return { load, plain: own, times: 1, named: null, problem: null, words: words(load, counts === undefined ? [] : [counts], own), stated: null, others: [at.stated!, ...at.others] };
+}
+
+/** The level the question or the talk before it names, whatever load the repair has: the question's own, else what was said last. Null where neither
+ * names one. */
+function levelSaid(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   if ((ask.route !== "repair-result" && ask.route !== "repair-reference" && ask.route !== "repair-command") || !ask.level || !held.report) return null;
-  const { question, before } = ask.level, report = held.report, force = unitText(report.units.force);
+  const { before } = ask.level, question = withoutEnergies(ask.level.question), report = held.report, force = unitText(report.units.force);
   const { counts } = recordOf("safety" in ask ? ask.safety : undefined);
   const worded = (found: Read, stated: Stated | null, others: Stated[]): RepairAt => {
     const load = found.plain === null ? null : found.plain * (counts ?? 1), over = [counts, found.times === 1 ? undefined : found.times].filter((n) => n !== undefined);
@@ -645,8 +706,15 @@ export function atLevel(ask: RepairAsk, as: RepairSaid, held: RepairHeld, at: Re
   const withBuckling = (lines: string[]): string[] => (at.load !== null && at.load < 0 && !lines.some((line) => /\bbuckle/.test(line)) ? [...lines, BUCKLING] : lines);
   // an earlier message is told back in the person's words, before the line that judges at it
   const wrap = (heading: string, first: string[], rest: readonly string[], more: Partial<RepairSaid> = {}): RepairSaid => {
-    const [lead, ...others] = at.stated ? [[toldBack({ ...at, stated: at.stated }), ...first.slice(0, 1)].join(" "), ...first.slice(1)] : first;
-    return { ...answer, ...more, heading, lines: withBuckling([...(lead ? [lead] : []), ...others, ...rest, ...at.others.map(notJudgedAt)]) };
+    const [lead, ...others] = at.stated ? [[toldBack({ ...at, stated: at.stated }), ...first.slice(0, 1)].join(" "), ...first.slice(1)] : first, kept = !at.stated && at.others.length > 0; // the repair's own load kept: what was said is named first
+    return { ...answer, ...more, heading, lines: withBuckling([...(kept ? at.others.map(notJudgedAt) : []), ...(lead ? [lead] : []), ...(/^(?:Yes|No)\b|elastic (?:at|limit)/.test(heading) ? ownLine() : []), ...others, ...rest, ...(kept ? [] : at.others.map(notJudgedAt))]) };
+  };
+  /** The repair's own load, and what has become of it there, under an answer judged at another (amendment 18). */
+  const ownLine = (): string[] => {
+    const factor = at.load !== null && at.plain ? at.load / at.plain : 1;
+    if (own === undefined || at.load === null || at.plain === null || same(at.plain, own) || (ask.route !== "repair-result" && ask.route !== "repair-reference")) return [];
+    const load = own * factor, there = judge(ask.topic === "elastic" || ask.topic === "verdict" ? { ...ask, topic: "limit" } : ask, held, load);
+    return [`The repair's own load is ${shown(own)} ${force}${same(factor, 1) ? "" : `, and ${shown(factor)} times that is ${shown(load)} ${force}`}${there ? `: ${there.words}` : ""}.`];
   };
   if (answer.kind === "none" && at.stated && at.load !== null && at.load < 0 && ask.route === "repair-result" && ask.pushed) return wrap(answer.heading, [], answer.lines);
   // it gives no value, so none is of another load; a load asked at that is not read whole is still named
@@ -667,7 +735,7 @@ export function atLevel(ask: RepairAsk, as: RepairSaid, held: RepairHeld, at: Re
   const judged = { ...answer.data, judged: at.words, level: true, ...(doubt.length ? { doubt: true } : {}) };
   if (ask.topic === "elastic" || ask.topic === "verdict") {
     const heading = over && answer.data.elastic === true ? capital(`the repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${size}`) : answer.heading;
-    if (!first.length && !aside.length && !at.stated) return { ...answer, lines: withBuckling([...answer.lines, ...basis]) };
+    if (!first.length && !aside.length && !at.stated && !at.others.length) return { ...answer, lines: withBuckling([...ownLine(), ...answer.lines, ...basis]) };
     if (named) return wrap(capital(heading.replace(/^(?:Yes|No)(?:, |: )/, "")), [...aside, ...first], heading === answer.heading ? answer.lines : [`${answer.heading}.`, ...answer.lines], { data: { ...answer.data, level: true } });
     return wrap(heading, [...doubt, ...first], [...(heading === answer.heading ? [] : [`${answer.heading}.`]), ...answer.lines, ...basis], { data: { ...answer.data, level: true } });
   }
@@ -675,7 +743,7 @@ export function atLevel(ask: RepairAsk, as: RepairSaid, held: RepairHeld, at: Re
   const value = ask.topic !== null && VALUES.has(ask.topic) && !((ask.topic === "peel" || ask.topic === "shear") && YES_NO.test(question) && !(result?.step !== undefined));
   if (value || ask.topic === null) { // a value at the load solved, which rests on no load carried: its lines as they stand
     const answer = as;
-    if (own !== undefined && same(at.plain, own)) return first.length ? wrap(answer.heading, first, answer.lines, { data: { ...answer.data, level: true } }) : answer;
+    if (own !== undefined && same(at.plain, own)) return first.length || at.others.length ? wrap(answer.heading, first, answer.lines, { data: { ...answer.data, level: true } }) : answer;
     if (own === undefined) return wrap(answer.heading, [...first, `Not worked at ${shown(at.plain)} ${force}. Set the load to it to have it worked there.`], answer.lines, { ...(set ? { suggest: set } : {}) });
     const led = `At ${shown(own)} ${force}: ${answer.heading}`, short = led.length <= 60 && ask.route === "repair-result" && answer.kind === "result";
     const line = `Worked at the ${shown(own)} ${force} stated, not at ${shown(at.plain)} ${force}. Set the load to ${shown(at.plain)} ${force} to have it worked there.`;

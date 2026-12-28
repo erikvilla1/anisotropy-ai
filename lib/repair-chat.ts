@@ -20,7 +20,8 @@ import { numbersLeft } from "./numbers-left";
 import { askedAgain, askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, withoutUnread, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { TURNED, YES_NO } from "./asked-of";
-import { atLevel, levelOf, PULL, PUSH, putIn, STAYS_ELASTIC, withoutLoadAsked, type LevelSaid, type RepairAt } from "./repair-level";
+import { askedAt, atLevel, levelOf, PULL, PUSH, putIn, STAYS_ELASTIC, withoutLoadAsked, type LevelSaid, type RepairAt } from "./repair-level";
+import { energyFigures, isEnergy } from "./fracture-energy";
 import { askApart, CHANGES_IT, ELASTIC_AT, loadIn, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, shareAfter, sharedBefore, SPEAKS_OF_FACTOR, unfinished, unitApart } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -150,13 +151,13 @@ type Written = { value: number; unit?: string; kind: "length" | "load" | "relati
 
 /** Every number a message writes, each with the unit that follows it and where it stands. */
 function written(text: string): Written[] {
-  const found: Written[] = [];
+  const found: Written[] = [], energies = energyFigures(text);
   for (const m of text.matchAll(VALUE)) {
     const value = readNumber(m[1]);
     if (!Number.isFinite(value)) continue;
     const word = m[2];
     const unit = word === undefined ? undefined : ENGINE_UNIT[word] ?? word;
-    const more = word !== undefined && LOAD_UNITS.has(unit!) && MORE_BEHIND.test(text.slice((m.index ?? 0) + m[0].length)); // "2 kN/m2", "2 N/mm/mm": no load per width
+    const more = word !== undefined && LOAD_UNITS.has(unit!) && (MORE_BEHIND.test(text.slice((m.index ?? 0) + m[0].length)) || isEnergy(energies, m.index ?? 0)); // "2 kN/m2", "2 N/mm/mm", "a toughness of 0.3 N/mm": no load per width
     const kind = more ? "other" : unit === undefined ? null : unit === "%" || unit === "percent" ? "relative" : LENGTH_UNITS.has(unit) ? "length" : LOAD_UNITS.has(unit) ? "load" : "other";
     found.push({ value, ...(unit === undefined ? {} : { unit }), kind, at: m.index ?? 0, end: (m.index ?? 0) + m[0].length });
   }
@@ -650,7 +651,7 @@ function leftOut(message: string, ask: RepairRead): string | null {
  * load only where the message says so (lib/repair-load.ts): else what the message asks beside it is answered, or the page asks what it is.
  * `talk` is the person's messages of the conversation, where the caller has them: with none that speaks of a factor, "elastic at 200" is a load. */
 export function readRepairAsk(typed: string, kind: RepairKind = "flush", before?: RepairAsk, talk?: readonly string[]): RepairAsk {
-  const said = (talk && askedAgain(typed, talk)) ?? typed; // "with a factor of safety of 2?" goes on from the question before it
+  const said = (talk && (askedAgain(typed, talk) ?? askedAt(typed, talk))) ?? typed; // "with a factor of safety of 2?" and "and at 200 N/mm?" go on from the question before them
   const ask = readUnsigned(said, kind, before, talk);
   // "set the load to −150 N/mm": the sign is no part of a number the patterns read
   const read = ask.route === "repair-change" && !ask.change && MINUS_LOAD.test(said) ? readUnsigned(said.replace(MINUS_LOAD, "$1"), kind, before, talk) : ask;

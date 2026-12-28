@@ -303,7 +303,7 @@ export function statedFactors(own: string, talk: readonly string[]): FactorSaid 
 const print = (value: number): string => String(Number(value.toPrecision(6)));
 /** How many statements beside the factor its line quotes, the newest ones. */
 const SHOWN = 3;
-const NOT_READ = "You name a factor or a margin that is not counted here", NAMED_TOO = "Another factor or margin you name is not in it";
+export const NOT_READ = "You name a factor or a margin that is not counted here", NAMED_TOO = "Another factor or margin you name is not in it";
 const STATE_ONE = "State one as “a factor of safety of 2”.";
 /** The end of every line on a factor stated: a wording the reader does not know is never listed, so the line never says that there is no other. It
  * says that only the one is counted, and that the person has to look for another. */

@@ -156,7 +156,7 @@ test("a message that says only the factor asks the question before it again, at 
     [[asked, "With a factor of safety of 2?"], 240], [[asked, "And with a safety factor of 1.5?"], 180], [[asked, "Use a factor of safety of 2."], 240],
     [[asked, "With a factor of safety of 2 on the bond?"], 240], [[asked, "Is it still elastic with a factor of safety of 2?"], 240],
     [[asked, "The laminate is flat.", "With a factor of safety of 2?"], 240], [[asked, "Make the steps 15 mm long", "With a factor of safety of 2?"], 240],
-    [[asked, "With a factor of safety of 1.2?", "With a factor of safety of 2?"], 240], [[asked, "The panel sees 90 N/mm.", "With a factor of safety of 2?"], 180],
+    [[asked, "With a factor of safety of 1.2?", "With a factor of safety of 2?"], 240], [[asked, "The panel sees 90 N/mm.", "With a factor of safety of 2?"], 200], // the repair's own 100 N/mm, for a load said below it gives no Yes (amendment 18)
     [["With a factor of safety of 2?"], 200],
   ] as [string[], number][]) assert.ok(whole(ask("repair-solved", ...talk)).includes(`${load} N/mm`), `${talk.join(" / ")}: ${whole(ask("repair-solved", ...talk))}`);
   assert.doesNotMatch(whole(ask("repair-plies", "How much load can this repair take?", "With a factor of safety of 2?")), /The patch carries/);
@@ -289,4 +289,36 @@ test("a change of the load said in an earlier message is worked as one in this m
   assert.match(shear.heading, /^Worked at 100 N\/mm, not at 300 N\/mm$/);
   const half = ask("repair-solved", "say the load is 200 N/mm and then half of that", "is the adhesive still elastic?");
   assert.ok(!`${half.heading} ${half.lines.join(" ")}`.includes("100 N/mm more"), half.lines.join(" "));
+});
+
+// the example held at 300 N/mm, past the 237.1 N/mm its adhesive stays elastic to: any Yes below 300 N/mm would hide it (amendment 18)
+const SAID_BEFORE = ["set the peel fracture energy to 0.3 N/mm", "GIc is 0.3 N/mm and GIIc is 1.2 N/mm", "peel strength 5 N/mm", "is it still elastic at 100 N/mm?", "find the smallest repair for 60 N/mm", "which overlap stays elastic at 60 N/mm?",
+  "the load was 50 N/mm before", "in service the panel carries 100 N/mm", "reduce the load to 50 N/mm", "suppose 50 N/mm", "half the load", "what happens at 40 N/mm?", "a hoist pulls 20 N/mm", "the limit load is 100 N/mm and the ultimate load is 150 N/mm", "our last repair held 90 N/mm"];
+
+test("whatever was said before, a plain question is judged at the repair's own load or above it", () => {
+  for (const before of SAID_BEFORE) for (const question of ["is it still elastic?", "does it yield?", "does the bond let go?", "does a ply break?"]) {
+    const { heading } = ask("repair-past-limit", before, question), at = /at (−?[\d,.]+) N\/mm/.exec(heading), words = `${before} / ${question}: ${heading}`;
+    if (/^(?:Yes|No)\b/.test(heading)) assert.ok(at && Math.abs(Number(at[1].replace(/,/g, "").replace("−", "-"))) >= 300, words);
+  }
+  assert.equal(ask("repair-past-limit", "reduce the load to 50 N/mm", "is it still elastic?").heading, "No, by hand: past its elastic limit at 300 N/mm");
+});
+
+test("an earlier load the answer is not judged at is named, and one that asks more of the repair still counts", () => {
+  const less = whole(ask("repair-past-limit", "the load is 50 N/mm", "is it still elastic?"));
+  assert.match(less, /50 N\/mm/);
+  assert.match(less, /not judged at that/);
+  assert.match(ask("repair-solved", "it must take 1,400 N/mm", "is it still elastic?").heading, /^No, by hand: past its elastic limit at 1,400 N\/mm$/);
+});
+
+test("a question that points back is judged at the load said, and says what the repair's own load does", () => {
+  for (const words of [["the load is 200 N/mm", "is it still elastic at that load?"], ["is it still elastic?", "and at 200?"], ["is it still elastic at 300 N/mm?", "what about 200 N/mm?"], ["is it still elastic at 200 N/mm?"]]) {
+    const said = ask("repair-past-limit", ...words);
+    assert.equal(said.heading, "Yes, by hand: still elastic at 200 N/mm", words.join(" / "));
+    assert.match(whole(said), /The repair's own load is 300 N\/mm: .*237\.1/, words.join(" / "));
+  }
+  assert.match(ask("repair-past-limit", "the load is 200 N/mm", "what had failed by then?").heading, /^(?!Yes|No)|300/);
+});
+
+test("a fracture energy is offered as no change of the load", () => {
+  for (const words of [["with GIc = 0.3 N/mm, is it still elastic?"], ["the toughness is 0.3 N/mm", "is it still elastic?"]]) assert.doesNotMatch(whole(ask("repair-past-limit", ...words)), /(?:at|to) 0\.3 N\/mm/, words.join(" / "));
 });

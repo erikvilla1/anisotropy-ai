@@ -6,9 +6,10 @@ import type { CardPlan } from "../scripts/site-check/chat";
 import { fixedChecks, fixedVerdict, planChecks, repairClaims, type Seen } from "../scripts/site-check/grade";
 import { failureText } from "../scripts/site-check/issue";
 import { NumberPool, numbersIn, untraced } from "../scripts/site-check/numbers";
-import { moves, NOT_OFFERED, plan, PLAN_PAGES, PLANS_PER_RUN } from "../scripts/site-check/plan";
+import { moves, ownChat, NOT_OFFERED, plan, PLAN_PAGES, PLANS_PER_RUN } from "../scripts/site-check/plan";
 import { modelHeader, modelsNow, MODELS_OFF, NO_APPROVAL, NO_PROJECTS, planOutcome, refusal } from "../scripts/site-check/routes";
 import { combine, html, markdown, stillFailing } from "../scripts/site-check/report";
+import { NOR_ANY, NOT_ONE_FACTOR, NOT_READ, ONLY_ONE } from "../lib/repair-safety";
 import { countOf, nothingSetUp, runFailed, sameCommit, SCHEMA, verdictOf, type QuestionResult } from "../scripts/site-check/record";
 import { scrub, scrubbed } from "../scripts/site-check/scrub";
 import { banks, pageGap, type Question } from "./assistant-questions/harness";
@@ -132,6 +133,10 @@ test("a repair's answer never calls the repair strong enough, safe or a margin u
   assert.deepEqual(repairClaims("The repair is strong enough for 230 N/mm."), ["strong enough"]);
   assert.deepEqual(repairClaims("Not the repair's strength: the adhesive yields before it fails. Neither is a margin."), []);
   assert.deepEqual(repairClaims("It stays elastic at 230 N/mm. It is safe."), ["safe"]);
+  for (const caution of [ONLY_ONE, NOR_ANY, NOT_ONE_FACTOR, NOT_READ]) { // a caution about the message is no claim, and hides none beside it
+    assert.deepEqual(repairClaims(`The factor of safety of 2 is in the 400 N/mm judged here. ${caution} The adhesive yields.`), [], caution);
+    assert.deepEqual(repairClaims(`${caution} The repair has a margin.`), ["margin"], caution);
+  }
   const checks = fixedChecks(question({ page: "repair", kind: "yes-no" }), seen({ heading: "Yes", shown: "Yes. The repair carries the load." }), pool(), false);
   assert.deepEqual(checks.map((c) => c.name), ["repair"]);
 });
@@ -139,6 +144,11 @@ test("a repair's answer never calls the repair strong enough, safe or a margin u
 test("the same question back twice in a row fails", () => {
   const checks = fixedChecks(question({ after: ["stress at ply 7"] }), seen({ heading: "Which element?", shown: "Which element?", before: "Which element?" }), pool(), false);
   assert.deepEqual(checks.map((c) => `${c.name}:${c.criterion}`), ["asked-twice:11"]);
+});
+
+test("each question of a repair's page is asked in a chat of its own, for that chat goes by what was said before", () => {
+  const pages = [...new Set(plan("full", [], banks()).asked.map((p) => p.question.page))];
+  assert.deepEqual(pages.filter(ownChat).sort(), ["repair", "repair-bond", "repair-external", "repair-new", "repair-solved"]);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------- the plan

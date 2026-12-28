@@ -23,7 +23,7 @@ import { ask, chatPane, pageText, type Asked } from "./chat";
 import { fixedChecks } from "./grade";
 import { NumberPool, untraced } from "./numbers";
 import { setUp, stillOn } from "./pages";
-import { moves, NOT_OFFERED, plan, type Mode, type Planned } from "./plan";
+import { moves, ownChat, NOT_OFFERED, plan, type Mode, type Planned } from "./plan";
 import { nothingSetUp, sameCommit, type PageResult, type QuestionResult } from "./record";
 import { MODEL_PATHS, modelHeader, modelsNow, NO_APPROVAL, NO_PROJECTS, PLAN_PATHS, planOutcome, PROJECT_PATHS, refusal, type Models } from "./routes";
 import { runSecrets, scrub, scrubbed } from "./scrub";
@@ -280,7 +280,9 @@ async function main(): Promise<number> {
           else if (Date.now() - quietSince >= SETTLE.quiet) return;
         }
       };
+      let used = false; // whether the chat open now has been asked something
       const open = async (): Promise<boolean> => {
+        used = false;
         await ctx?.close().catch(() => undefined);
         ctx = await context(browser, a.site, how);
         page = await ctx.newPage();
@@ -294,7 +296,9 @@ async function main(): Promise<number> {
         try {
           await setUp(page, which as never);
           listening.pool.addText(await pageText(page));
-          if (!pages.some((x) => x.page === which)) pages.push({ page: which, state: "set-up", seconds: (Date.now() - t0) / 1000, reason: null, picture: null });
+          const before = pages.find((x) => x.page === which);
+          if (before) Object.assign(before, { state: "set-up", reason: null, picture: null }); // it came up when tried again
+          else pages.push({ page: which, state: "set-up", seconds: (Date.now() - t0) / 1000, reason: null, picture: null });
           return true;
         } catch (error) {
           const picture = join(a.work, "pictures", `page-${which}.jpg`);
@@ -318,7 +322,8 @@ async function main(): Promise<number> {
           result.reason = "left for the next run: the run's cap was reached";
           continue;
         }
-        if (!(await stillOn(page!, which as never))) ready = await open();
+        if (used && ownChat(which)) ready = (await open()) || (await open()); // set up for every question, so one slow start is tried again
+        else if (!(await stillOn(page!, which as never))) ready = await open();
         if (!ready) { result.reason = `the ${which} page could not be set up again`; continue; }
         const q = p.question;
         const words = [q.ask, ...(q.after ?? [])].join("\n");
@@ -329,6 +334,7 @@ async function main(): Promise<number> {
         Object.assign(refusals, { model: 0, analysis: 0, approve: 0 });
         let seen: Asked;
         asking = p;
+        used = true;
         try {
           previous = undefined;
           for (const earlier of q.after ?? []) {

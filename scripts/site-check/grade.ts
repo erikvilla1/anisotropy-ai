@@ -1,6 +1,7 @@
 /** The fixed checks of the site check (ADR-0138): what can be told of an answer on the live site without a model. Each check that does
  * not hold says why, with the criterion of the `chat-answer-quality` skill it fails. The model judge grades the rest afterwards, and
  * only answers that pass every check here. */
+import { NOR_ANY, NOT_ONE_FACTOR, NOT_READ, ONLY_ONE } from "../../lib/repair-safety";
 import { bannedIn } from "../../lib/studio-copy";
 import { FEA_KINDS, PART_HREF, PART_TITLE, workspace } from "../../lib/workspaces";
 import type { Question } from "../../tests/assistant-questions/harness";
@@ -83,10 +84,13 @@ const PROSE = /^(chat-why|chat-general|fea-start-answer)/;
 const REPAIR_WORDS = /\b(strong enough|margin|safe|carries the load|restores)\b/i;
 const NEGATION = /\b(not|no|never|neither|nor|cannot|isn['’]t|aren['’]t|doesn['’]t|without)\b/i;
 
+/** The page's own words that a factor or a margin the person may name is not counted: a caution about their message, and no claim of the repair's. */
+const CAUTIONS = [ONLY_ONE, NOR_ANY, NOT_ONE_FACTOR, NOT_READ];
+
 /** The repair words a text uses without a negation before them in the same sentence. */
 export function repairClaims(text: string): string[] {
-  const out: string[] = [];
-  for (const sentence of text.split(/(?<=[.!?:])\s+|\n+/)) {
+  const out: string[] = [], said = CAUTIONS.reduce((left, caution) => left.replaceAll(caution, " "), text.replace(/\s+(?=\S)/g, (gap) => (gap.includes("\n") ? "\n" : " ")));
+  for (const sentence of said.split(/(?<=[.!?:])\s+|\n+/)) {
     const found = REPAIR_WORDS.exec(sentence);
     if (found && !NEGATION.test(sentence.slice(0, found.index))) out.push(found[0]);
   }
