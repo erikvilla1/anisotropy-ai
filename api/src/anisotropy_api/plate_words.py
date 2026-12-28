@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from .proposals import _NUMBER, number_of
-from .units_kept import _LENGTH, _LINE, Unit, _tidy, _unit_beside, places, read_unit
+from .units_kept import _LENGTH, _LINE, _STRESS, Unit, _tidy, _unit_beside, places, read_unit
 
 _SIDE = r"(?:left|right|top|bottom|upper|lower)"
 _JOIN = r"(?:\s*,\s*(?:and\s+)?|\s+(?:and|or)\s+|\s*[&+/]\s*)"
@@ -342,6 +342,9 @@ def _unread(words: str, line: bool) -> list[str]:
     return [w for w in found if w not in known and not all(part in known for part in re.split(r"[-']", w))]
 
 
+_ASIDE = re.compile(r"\s*/\s*(?=[A-Za-z])")
+
+
 def _around(text: str, start: int, end: int, region: str, line: bool, own_at: int = -1) -> tuple[str, list[Unit | None]]:
     """A piece without its numbers, their units and the names of its regions, and the numbers in it that are not a size of the plate or a rate."""
     rest, at = "", start
@@ -355,6 +358,8 @@ def _around(text: str, start: int, end: int, region: str, line: bool, own_at: in
         size = unit is not None and unit[0].dims == _LENGTH and (_DESCRIBES.match(text, stop) or _DESCRIBED.search(text[start:m.start()]))
         if not size and m.start() != own_at:
             others.append(unit[0] if unit else None)
+        if unit and m.start() != own_at and unit[0].dims in (_LENGTH, _STRESS) and (slash := _ASIDE.match(text, stop, end)):
+            stop = slash.end()  # "E = 70 GPa / nu = 0.3": the slash parts two values, and is no "per" of the load
         rest, at = rest + text[at:m.start()] + " ", stop
     rest = rest + text[at:end]
     own = region.split("-")[-1].lower()

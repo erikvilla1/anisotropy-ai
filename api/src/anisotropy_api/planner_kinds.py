@@ -42,6 +42,7 @@ from .planner import (ASK_WORDS, MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
 from .repair_load import LoadRead, LoadReason, load_read
+from .units_kept import asked_as, unit_reason as kept_reason
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
 REFUSALS = (ValueError, TypeError, KeyError, ArithmeticError)
@@ -240,6 +241,38 @@ def _places(words: str) -> list[tuple[Decimal, str | None, bool]]:
     return [(Decimal(m.group("number")), kind, bool(m.group("far") or m.group("tip"))) for m, kind in zip(found, kinds)]
 
 
+# A number stands for a percentage of the half span with no unit written only where nothing but the end, a stop or a word a sentence goes on with
+# follows it, and no part of the wing is named or counted by it. "1/2 of the span", "2 thirds", "3 bays", "rib 3", "2 chords" and "20 degrees" are asked for.
+_PLACE_ENDS = re.compile(
+    r"\s*(?:$|[;!?)\]]|[.,:](?!\s*\d)|\.\s|,\s|(?:%|percent\b|pct\b)|-\s*(?=[\d.])|(?:of|times|x)\s+(?:the\s+|its\s+)?(?:(?:wing|half|semi|full)(?:'s)?[\s-]*)*span\b"
+    r"|out\b(?!\s+of\b)|(?:and|or|to|through|until|up|then|with|so|but|from|on|at|in|for|by|while|where|when|as|is|past|beyond|before|after|along|across|over|only|instead|please|"
+    r"inclusive|measured|counted|outward|(?:out|in)board(?=\s*(?:$|[.,;]|(?:of|from|and|on)\b))|spanwise|span|half[\s-]span|semi[\s-]?span|b/2|run|check)\b)")
+_LEADS = (r"to|from|first|last|inner|outer|inboard|outboard|outermost|innermost|and|or|between|until|till|through|about|around|approximately|roughly|nearly|some|at|is|be|are|as|up|within|over|past|beyond|"
+          r"of|near|by|the|its|than|only|just|exactly|not|out|then|for|plus|minus|span|eta|x|y|z|location|percent|percentage|place|range|end|ends|start|starts|stop|stops")
+_SPAN_SAID = re.compile(r"\s*(?:of|times|x)\s+(?:the\s+|its\s+)?(?:(?:(?:wing|half|semi)(?:'s)?[\s-]*)*span|way)\b|\s*(?:out|outboard)\s+from\s+the\s+root\b")
+_PART_NAMED = re.compile(  # what stands before the number, where that is a name ("rib 3", "zone 3", "rib no. 3", "ribs 2 to 5") or the top of a fraction
+    rf"(?:\d\s*[/:]\s*|\b(?!(?:{_LEADS})\b)[a-z]+(?:\s+(?:station|position|location|number|no|nr)\b)*\.?\s*[-(#]*\s*(?:\d+\s*(?:to|and|through|-|,)\s*)?|\b(?:rib|bay|frame|panel|station|zone)s?\s*[:=(]\s*)$")
+# A share of something else than the half span the wing is stated by ("20 % of the chord", "20 % of the full span")
+_SHARE_OF = re.compile(rf"(?P<number>{_NUM})\s*(?:%|percent\b|per\s+cent\b|pct\b)?\s*of\s+(?:(?:the|its)\s+)?(?:(?:wing|local|root|tip|mean)(?:'s)?\s+)?(?:chord|(?:full|whole|entire|total|overall|tip[\s-]to[\s-]tip)\s+(?:wing\s*)?span)\b")
+_PLIES_AFTER = re.compile(r"\s+(?:(?:more|extra|new|additional|off|single|carbon|glass|cap|[±+-]*[\d.]+[\s-]?(?:°|deg(?:rees?)?|mm|in)?)[\s-]+){0,4}?(?:pl(?:y|ies)|layers?)\b")
+
+
+def _no_place(number: Decimal, words: str) -> str | None:
+    """What the words write where the number is no place along the span; None where they write it as one anywhere, or only as a count of plies."""
+    plain, other = _plain(words), None
+    for m in re.finditer(_NUM, plain):
+        if Decimal(m.group()) != number:
+            continue
+        if _PLIES_AFTER.match(plain, m.end()):  # "add 2 0-degree plies"
+            continue
+        before = _PART_NAMED.search(plain[:m.start()]) if not 0 < number < 1 else None  # no rib and no count is a share
+        if _SPAN_SAID.match(plain, m.end()) or not before and _PLACE_ENDS.match(plain, m.end()):
+            return None
+        after = re.compile(r"\s*[^\s.,;!?]+(?:\s+(?!and\b|to\b|run\b)[^\s.,;!?]+)?").match(plain, m.end())
+        other = other or (before.group() + m.group() if before else m.group() + (after.group() if after else ""))
+    return other
+
+
 def _span(text: Any, sentence: str, end: str, quote: str = "", wing: dict[str, Any] | None = None) -> tuple[Decimal | None, str | None]:
     """Where along the half span, as a percentage from the root: `root` or `tip` by the word, else a number the sentence writes, read by
     what it is written as: a percentage, a share of the span ("0.2 of the half span") or a length ("1 m"), which is worked out on the
@@ -259,6 +292,13 @@ def _span(text: Any, sentence: str, end: str, quote: str = "", wing: dict[str, A
         ways = {w for w in ways if w[0] is not None} or ways
         if ways:
             break
+    if not {kind for kind, _ in ways} - {None, "share"} and (reason := asked_as(
+            kept_reason(number, None, sentence, quote=quote, takes="length"), "Where is that along the half span, as a percentage or in the wing's own unit?")):
+        return None, f"its {what} {text!r}: {reason}"  # 20" and 2' are lengths, and no 20 % or 2 %
+    if other := next((m for m in _SHARE_OF.finditer(_plain(sentence)) if Decimal(m["number"]) == number), None):
+        return None, f"its {what} {text!r}: the sentence writes “{other.group()}”, which is no share of the half span: plan nothing and ask where that is, as a percentage of the half span"
+    if {kind for kind, _ in ways} <= {None, "share"} and (other := _no_place(number, sentence)):
+        return None, f"its {what} {text!r}: the sentence writes “{other}”, which is no percentage of the half span and no length: plan nothing and ask where that is, as a percentage of the half span"
     if not ways:
         return number, None
     if len(ways) > 1:
@@ -310,6 +350,7 @@ def _ply_change(tool: str, args: dict[str, Any], sentence: str, parts: list[str]
     if reason:
         reasons.append(reason)
     count, reason = _count(args.get("count"), sentence, "count of plies")
+    reason = reason or asked_as(kept_reason(Decimal(count or 0), None, sentence, quote=quote, takes="count", words=COUNT_WORDS), "How many plies is that?")  # "2 mm of plies" is no 2 plies
     if reason:
         reasons.append(reason)
     start, reason = _span(args.get("from"), sentence, "from", quote, wing)
