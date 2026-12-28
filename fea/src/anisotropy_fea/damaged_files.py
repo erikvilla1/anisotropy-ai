@@ -15,7 +15,7 @@ so these do not claim one.
   nodes are put at its plies' middle, each on a rigid link to the drawn surface's node, and it states no offset. An offset says the same to
   a linear step; with large displacement on, one of many thicknesses can stop the step part of the way.
 - A row of elements beside the end of a step can be thousands of times longer than it is wide, which the programs refuse. Such a row is drawn
-  as wide as `LONGEST` lets it be and the widest row of the same step gives up as much, so no step's end moves; the head says it.
+  as wide as `LONGEST` lets it be and the widest row of the same step gives up as much, so no step's end moves, and the adhesive's springs hold the area of the rows as drawn; the head says it.
 - The load is the one the state carries, stated in the file's head, applied in one static step with large displacement on, because the
   walls straighten or bend as they are pulled (`damaged_part`, the solve). Our solve holds that pull to the walls' own w alone and takes
   the rest linearly, so the program's answer is not to be the same number. Where the walls buckle at that load the step is linear, and the head says so: a static
@@ -157,6 +157,26 @@ def _wide_enough(site, nodes: np.ndarray, elements: np.ndarray) -> tuple[np.ndar
     return nodes, (rows, narrowest / MM, drawn / MM)
 
 
+def _held_by(site, glued: Sequence, solved: np.ndarray, nodes: np.ndarray, elements: np.ndarray) -> list:
+    """The adhesive's nodes with the area each holds on the rows as drawn: a node of a wider row holds more of the bond, or the edge would
+    be stated softer than it is and open further."""
+    glued, rings = list(glued), np.asarray(site.ring_of)
+    if nodes is solved:
+        return glued
+
+    def share(of: np.ndarray, own: np.ndarray) -> np.ndarray:
+        a, b, c, d = (of[own[:, k]] for k in range(4))
+        out = np.zeros(len(of))
+        np.add.at(out, own, (np.linalg.norm(np.cross(c - a, d - b), axis=1) / 8)[:, None])
+        return out
+
+    for ring, part in site.glue_of.items():
+        own = elements[(rings == ring) & np.asarray(site.patch)]
+        before, now = share(solved, own), share(nodes, own)
+        glued[part] = [replace(one, area=one.area * float(now[one.node] / before[one.node])) for one in glued[part]]
+    return glued
+
+
 def _own_middles(site, nodes: np.ndarray, elements: np.ndarray, regions: tuple) -> tuple[np.ndarray, np.ndarray, list[tuple[int, int]], tuple]:
     """Where a shell of the place has its plies further from its nodes than half its thickness, every shell of the place that states an
     offset gets nodes of its own at its plies' middle: the elements, those nodes (m), their links and the regions without the offset."""
@@ -224,7 +244,8 @@ def stated(state) -> Stated:
         raise DamagedFilesError("The part's walls are bonded face to face, which a damaged part's model files do not state yet")
     corners = state.ours.corners
     regions = state.site.setup.regions
-    nodes, widened = _wide_enough(state.site, np.asarray(model.mesh.nodes[:corners], dtype=float), np.asarray(model.mesh.elements[:, :4]))
+    solved = np.asarray(model.mesh.nodes[:corners], dtype=float)
+    nodes, widened = _wide_enough(state.site, solved, np.asarray(model.mesh.elements[:, :4]))
     elements, middles, links, plain = _own_middles(state.site, nodes, np.asarray(model.mesh.elements[:, :4]), regions)
     setup = replace(state.site.setup, regions=tuple(replace(region, id=f"R{k}") for k, region in enumerate(plain, start=1)))
     groups, group_of = orientation_groups(model.normals, model.region_of, model.wall_of, setup.regions)
@@ -236,7 +257,7 @@ def stated(state) -> Stated:
         forces[node] = np.concatenate([own @ forces[node, :3], own @ forces[node, 3:]])
     moved = np.linalg.norm(np.asarray(state.solution.displacement)[:corners, :3], axis=1).max()
     return Stated(state.name, nodes, middles, links, elements, np.asarray(model.region_of), group_of, groups, setup,
-                  tuple(region.id for region in regions), _glue_of(model.glued, np.vstack([nodes, middles])), posed.supports, _held_groups(posed, factor), forces,
+                  tuple(region.id for region in regions), _glue_of(_held_by(state.site, model.glued, solved, nodes, model.mesh.elements[:, :4]), np.vstack([nodes, middles])), posed.supports, _held_groups(posed, factor), forces,
                   factor, state.buckles is not None, factor * float(moved) / MM, widened)
 
 
@@ -249,7 +270,7 @@ def _head(this: Stated) -> list[str]:
         rows, solved, drawn = this.widened
         out.append(f"{rows} {'row' if rows == 1 else 'rows'} of elements beside the ends of steps {'is' if rows == 1 else 'are'} wider here than Anisotropy solved "
                    f"{'it' if rows == 1 else 'them'}, the narrowest {drawn:.3g} mm in place of {solved:.3g} mm: an element over 1,000 times longer than wide is refused. "
-                   "The stresses right at those ends can differ for it.")
+                   "The adhesive holds the area of the rows as drawn. The stresses right at those ends can differ by a few percent for it.")
     return out
 
 

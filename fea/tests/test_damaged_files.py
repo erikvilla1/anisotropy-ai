@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply
 from anisotropy_fea.damaged_files import DamagedFilesError, patch_plies, stated, write_model_files, write_patch_step
 from anisotropy_fea.damaged_part import files_of, work_damage
-from anisotropy_fea.facet_shell import FacetShell, Tie, solve_facet
+from anisotropy_fea.facet_shell import FacetShell, Tie, glue_stresses, solve_facet
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_shell import section_of
@@ -206,7 +207,21 @@ def read_ansys(text: str) -> Read:
 
 
 def solved_again(read: Read, drawn: int) -> np.ndarray:
-    """Nodes 1 to `drawn`'s displacement (mm), from what the file says alone: a linear solve on our shell, the adhesive its own springs.
+    """Nodes 1 to `drawn`'s displacement (mm), from what the file says alone."""
+    moved = _solved(read)
+    return np.array([moved(n) for n in range(1, drawn + 1)]) / MM
+
+
+def adhesive_opens(read: Read) -> np.ndarray:
+    """How far the adhesive's two faces move apart at each of its places (mm): along the wall and across it."""
+    moved = _solved(read)
+    pairs = dict.fromkeys((a, b) for a, b, *_ in read.springs)
+    apart = np.array([read.spring_axes @ (moved(a) - moved(b)) for a, b in pairs]) / MM
+    return np.column_stack([np.hypot(apart[:, 0], apart[:, 1]), apart[:, 2]])
+
+
+def _solved(read: Read):
+    """Each node's displacement (m) from a linear solve of the file on our shell, the adhesive its own springs.
     Nodes joined by rigid links move as one body: one of them that a shell stands on carries it, and the rest follow it by their levers."""
     of_shells = sorted({n for nodes in read.elements.values() for n in nodes})
     row = {n: k for k, n in enumerate(of_shells)}
@@ -219,7 +234,6 @@ def solved_again(read: Read, drawn: int) -> np.ndarray:
     for body in bodies.values():
         carrier = next(n for n in body if n in row)
         on |= dict.fromkeys(body, carrier)
-    assert set(range(1, drawn + 1)) <= set(on)
     lever = lambda n: (read.nodes[n] - read.nodes[on[n]]) * MM  # noqa: E731
     count = len(of_shells)
     laminates, which, seen = [], [], {}
@@ -261,7 +275,7 @@ def solved_again(read: Read, drawn: int) -> np.ndarray:
             forces[row[on[n]], 3:] += np.cross(lever(n), way)
     ties = [Tie(row[n], (row[on[n]],) * 4, (1.0, 0.0, 0.0, 0.0), tuple(lever(n))) for n in of_shells if on[n] != n]
     moves = solve_facet(shell, held, forces, ties=ties, axes={row[n]: np.asarray(a) for n, a in read.axes.items()}, added=added).displacement
-    return np.array([moves[row[on[n]], :3] + np.cross(moves[row[on[n]], 3:], lever(n)) for n in range(1, drawn + 1)]) / MM
+    return lambda n: moves[row[on[n]], :3] + np.cross(moves[row[on[n]], 3:], lever(n))
 
 
 def read_words(folder: Path, program: str) -> list[str]:
@@ -308,6 +322,15 @@ def holds_the_state(state, folder: Path, load_N: float | None = None) -> dict[st
             assert np.allclose(stand, region.offset_m / MM if far and rings[e] >= 0 else 0.0, atol=1e-6)
             assert np.allclose(stand - np.array(read.nodes_off[e + 1]), region.offset_m / MM, atol=1e-6)
         assert len(read.springs) == 3 * len(model.glued)
+        holds, bonded = defaultdict(float), defaultdict(float)  # mm2 of the bond at each node of the patch: by its springs, by the shells drawn
+        for a, _, freedom, stiffness in read.springs:
+            if freedom == 3:
+                holds[corner_of.get(a, a)] += stiffness / (model.glued[0].peel / 1e9)
+        for e in np.flatnonzero(np.asarray(state.site.patch) & np.isin(rings, list(state.site.glue_of))).tolist():  # not over the hole
+            p = [read.nodes[n] for n in drawn_on[e]]
+            for n in drawn_on[e]:
+                bonded[n] += float(np.linalg.norm(np.cross(p[2] - p[0], p[3] - p[1]))) / 8
+        assert bonded == pytest.approx(dict(holds), rel=1e-5)
         ours, theirs = ours_linear(state), solved_again(read, corners)
         near = 2e-3 if far else 1e-3  # our drilling tie (facet_shell) reads a turn at the shell's own nodes: moved ones turn a little otherwise
         assert np.linalg.norm(theirs - ours, axis=1).max() < near * np.linalg.norm(ours, axis=1).max()
@@ -425,7 +448,14 @@ def test_a_patch_over_a_thin_rest_of_the_wall_stands_its_shells_at_their_own_mid
     assert "wider here than Anisotropy solved" in " ".join(read_words(tmp_path, "abaqus")) and "wider here than Anisotropy solved" in " ".join(read_words(tmp_path, "ansys"))
     own = {n for nodes in read.elements.values() for n in nodes if n > corners}
     assert own and own <= {added for _, added in read.links} and set(found["ansys"].nodes) == set(read.nodes)
-    ours = ours_linear(state)
+    ours, model, posed = ours_linear(state), state.site.model, state.posed
+    opens = np.abs(adhesive_opens(read)).max(axis=0)
+    solved = solve_facet(state.ours.shell, posed.held, posed.forces, glued=model.glued, axes=posed.axes).displacement
+    normal, stress = np.asarray(model.glued[0].normal), state.carries["factor"] * glue_stresses(solved, model.glued)
+    peel = stress @ normal
+    shear = np.linalg.norm(stress - np.outer(peel, normal), axis=1)
+    assert opens[0] * MM * model.glued[0].shear == pytest.approx(shear.max(), rel=0.01)
+    assert opens[1] * MM * model.glued[0].peel == pytest.approx(np.abs(peel).max(), rel=0.01)
     at = dict((added, node) for node, added in read.links)
     read.nodes |= {n: 2 * read.nodes[at[n]] - read.nodes[n] for n in own}
     assert np.linalg.norm(solved_again(read, corners) - ours, axis=1).max() > 1e-2 * np.linalg.norm(ours, axis=1).max()
