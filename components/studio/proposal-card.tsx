@@ -93,8 +93,9 @@ export type SuggestionStatus = "shown" | "applied" | "ignored" | "stale";
 /** One change to try after a result (ADR-0152), as the chat's answers are shaped: the change as the heading, R before and after in one
  * bold line, the lowest margin's labels in one muted line, the rest under Details. Apply sets its rows on the model tree; Ignore leaves the
  * setup as it is. Nothing changes until Apply, and every number on it is the preview solves'. */
-export function SuggestionCard({ lines, status, onApply, onIgnore }: {
-  lines: SuggestionLines; status: SuggestionStatus; onApply: () => void; onIgnore: () => void;
+export function SuggestionCard({ lines, checked, status, onApply, onIgnore }: {
+  /** what the result beside it checked, said under its margins (ADR-0099 amendment 23) */
+  lines: SuggestionLines; checked: string | null; status: SuggestionStatus; onApply: () => void; onIgnore: () => void;
 }) {
   return (
     <div className="proposal-card" data-testid="suggestion-card" data-state={status} data-applies={lines.applies}>
@@ -102,6 +103,7 @@ export function SuggestionCard({ lines, status, onApply, onIgnore }: {
       {lines.measure ? <p data-testid="suggestion-measure"><strong>{lines.measure}</strong></p> : null}
       {lines.labels ? <p className="chat-note" data-testid="suggestion-labels">{lines.labels}</p> : null}
       {lines.lines.map((line) => <p key={line} data-testid="suggestion-reason">{line}</p>)}
+      {lines.measure && checked ? <p className="chat-note" data-testid="chat-checked">{checked}</p> : null}
       {lines.details.length ? (
         <details className="chat-details" data-testid="suggestion-details"><summary>Details</summary>
           <ul className="suggestion-details">{lines.details.map((line) => <li key={line}>{line}</li>)}</ul>

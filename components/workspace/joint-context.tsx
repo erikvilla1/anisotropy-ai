@@ -1,11 +1,11 @@
 "use client";
 
+import type { Uncounted } from "@/lib/safety-factor";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { analyzeJoint, StudioError } from "@/lib/studio-api";
 import {
   EMPTY_JOINT, EXAMPLE_JOINT, JOINT_STORAGE_KEY, jointEmpty, keptJoint, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
-  type CheckedWidth, type JointAnswer, type JointCheck, type JointTable, type JointValue,
-} from "@/lib/joint";
+  type CheckedWidth, type JointAnswer, type JointCheck, type JointTable, type JointValue, type StatedKept } from "@/lib/joint";
 import { exampleJointSaid, unchangedSaid } from "@/lib/worked-with";
 import { browserStorage } from "@/components/studio/project-context";
 import { useConversation } from "./conversation";
@@ -49,6 +49,12 @@ export type JointContextValue = {
   removeAdhesive(index: number): void;
   /** The example joint again, in place of this one. */
   restart(): void;
+  /** What of the messages so far the joint does not count, as a factor of safety named and not taken (ADR-0184 amendment 50). */
+  uncounted: Uncounted;
+  setUncounted(left: Uncounted): void;
+  /** What the conversation states of a factor of safety and the joint does not count, in words, and whether it is open. */
+  stated: StatedKept | null;
+  setStated(stated: StatedKept | null): void;
   /** A whole joint in place of this one: the joint a plan's approval leaves (ADR-0184 amendment 2). */
   replace(joint: JointTable): void;
   /** The engine's answer to the table as it stands, or to the last table it could work. */
@@ -97,6 +103,8 @@ export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseU
   const setChecked = useCallback((check: JointCheck, on: JointTable) => { lastChecked = { check, on: JSON.stringify(on) }; setCheckedState(lastChecked);
     setWidth({ value: check.report.stated.width, units: on.units }); }, []);
   const [width, setWidth] = useState<CheckedWidth | null>(null);
+  const [uncounted, setUncounted] = useState<Uncounted>(false);
+  const [stated, setStated] = useState<StatedKept | null>(null);
   const [setInCad, setSetInCad] = useState<JointSetInCad | null>(null);
   const saidFromCad = useCallback(() => setSetInCad(null), []);
 
@@ -106,14 +114,14 @@ export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseU
     if (!opened) return;
     const kept = keptJoint(opened.values);
     if (kept) { if (lastChecked?.on === JSON.stringify(kept.joint)) setCheckedState(lastChecked);
-      setJointState(kept.joint); setTitleState(kept.title); setKeep(true); setWidth(kept.width ?? null);
+      setJointState(kept.joint); setTitleState(kept.title); setKeep(true); setWidth(kept.width ?? null); setUncounted(kept.uncounted ?? false); setStated(kept.stated ?? null);
       setExample(kept.example ?? !jointEmpty(kept.joint)); } // one kept before a joint could start empty started from the example
     setRevision((r) => r + 1);
     setReady(true);
     loaded.current = true;
   }, [opened]);
   // a talk before any value is stated is one about a joint too: it is kept with the empty one
-  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint, example, ...(width ? { width } : {}) }, title); }, [joint, title, example, width, ready, keep, begun, keepValues]);
+  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint, example, ...(width ? { width } : {}), ...(uncounted ? { uncounted } : {}), ...(stated ? { stated } : {}) }, title); }, [joint, title, example, width, uncounted, stated, ready, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -144,12 +152,16 @@ export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseU
     stale: answer !== null && answered !== joint,
     basis: [unchangedOn === joint ? unchangedSaid("joint") : null, example ? exampleJointSaid(joint) : null], setUnchanged,
     setTitle: (next) => { setTitleState(next); setKeep(true); },
-    setValue: (path, v) => change((j) => withValue(j, path, v)),
+    setValue: (path, v) => {
+      if (path === "safety.factor" && v !== undefined) setUncounted((left) => (left === "both" ? "value" : left === "factor" ? false : left)); // stated here, it settles the one a message left out
+      change((j) => withValue(j, path, v));
+    },
     addStep: () => change(withStepAdded, true),
     removeStep: (index) => change((j) => withStepRemoved(j, index), true),
     addAdhesive: () => change(withAdhesiveAdded, true),
     removeAdhesive: (index) => change((j) => withAdhesiveRemoved(j, index), true),
-    restart: () => { change(() => EXAMPLE_JOINT, true); setTitleState(""); setExample(true); setWidth(null); },
+    restart: () => { change(() => EXAMPLE_JOINT, true); setTitleState(""); setExample(true); setWidth(null); setUncounted(false); },
+    uncounted, setUncounted, stated, setStated,
     replace: (next) => change(() => next, true),
     setInCad, saidFromCad,
     applyFromCad: (next, text) => { change(() => next, true); setSetInCad({ text, before: joint }); },

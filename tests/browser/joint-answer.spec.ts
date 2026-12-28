@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
 import { shown } from "../../lib/repair";
+import { hydrated } from "./hydrated";
 import { pageErrors } from "./page-errors";
 
 /** A bonded joint answered in its conversation (ADR-0184 amendment 31). The planner's and the solver's answers are the API's own
@@ -67,7 +68,7 @@ async function play(page: Page, turns: { plan: unknown; approved?: unknown }[]):
   return sent;
 }
 const open = async (page: Page) => { await page.goto("/workspace/joint?view=chat"); await expect(page.getByTestId("joint-chat-start")).toBeVisible(); };
-const say = async (page: Page, words: string) => { const box = page.getByLabel("Message the joint assistant"); await box.fill(words); await box.press("Enter"); };
+const say = async (page: Page, words: string) => { const box = page.getByLabel("Message the joint assistant"); await hydrated(box); await box.fill(words); await box.press("Enter"); };
 const peakOf = (turn: Turn) => `${shown(Math.abs(turn.approved.report.adhesives[0].at_load.peak_shear.value))} MPa`;
 const space = (text: string) => text.replace(/\s+/g, " ");
 
@@ -95,7 +96,6 @@ test("a joint stated in the conversation: a value left out is asked for, then th
   expect(sent.asked[1].ask).toMatch(/0\.2 mm$/);
   await expect(chat.getByTestId("plan-approve")).toHaveCount(0);
   expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(TALK.stated)}, at both ends of the overlap`);
-  await expect(card).toContainText("No factor of safety is in these numbers unless the answer names one.");
   await expect(card).toContainText(`past its elastic limit at 300 N/mm: the limit is ${shown(TALK.stated.approved.report.adhesives[0].bent.elastic_limit_load)}`);
   await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
   await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);
@@ -164,7 +164,7 @@ test("Check with a 3D model asks for what the solid needs, with nothing assumed 
   expect(sent.asked).toHaveLength(1);
   await say(page, "20 mm wide, 0.28, 0.33 and 0.4 for the adhesive");
   const checked = chat.getByTestId("joint-check-card");
-  await expect(checked).toContainText("No factor of safety is in these numbers unless the answer names one.");
+  await expect(checked).toContainText("No factor of safety is in these numbers.");
   await expect(checked).toContainText("Checked by a solid model: inside the steps within", { timeout: 15_000 });
   expect(sent.asked[1].ask).toBe("Check the hand answer with a 3D solid model. 20 mm wide, 0.28, 0.33 and 0.4 for the adhesive");
   expect(sent.checked).toEqual([{ joint: APPROVED_CHECK.joint, adhesive: 1, width: 20, poisson_load_in: 0.28, poisson_load_out: 0.33, poisson_adhesive: 0.4 }]);
@@ -190,6 +190,23 @@ test("beside the model the same sentence still waits for Approve", async ({ page
   expect(sent.approved).toEqual([]);
   await card.getByTestId("plan-approve").click();
   await expect(card.getByTestId("plan-answer-heading")).toContainText(peakOf(TALK.stated));
+  await expect(card.getByTestId("joint-plan-values")).toBeVisible(); // under the answer, with nothing pressed
+  await expect(card.getByTestId("joint-plan-values")).toContainText("0.2 mm");
+  await expect(card.getByLabel("Values used")).toHaveCount(1);
+});
+
+test("beside the model a comparison and joints side by side list their values under the answer too, with nothing pressed (ADR-0184 amendment 49)", async ({ page }) => {
+  await play(page, [TALK.compared, SIDE.cases]);
+  await page.route("**/v1/workspace/assistant", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ proposes: true, provider: "anthropic", model: "claude-stand-in" }) }));
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-example")).toBeVisible();
+  const card = page.getByTestId("joint-chat").getByTestId("plan-card").last();
+  await say(page, TALK.compared.plan.ask);
+  await card.getByTestId("plan-approve").click();
+  await expect(card.getByLabel("Your joint's values, before the ones tried here")).toBeVisible();
+  await say(page, SIDE.cases.plan.ask);
+  await card.getByTestId("plan-approve").click();
+  await expect(card.getByRole("table").filter({ hasText: "Values each joint was worked with" })).toBeVisible();
 });
 
 test("on a phone the answer fits the screen and its figures stack", async ({ page }) => {
@@ -274,7 +291,7 @@ test("a double lap told in one message is drawn and answered whole, checked in 3
   await chat.getByTestId("joint-next-check").click();
   await say(page, "25 mm wide, Poisson's ratio 0.33 for the plates and 0.35 for the adhesive");
   const checked = chat.getByTestId("joint-check-card");
-  await expect(checked).toContainText("No factor of safety is in these numbers unless the answer names one.");
+  await expect(checked).toContainText("No factor of safety is in these numbers.");
   await expect(checked).toContainText("Checked by a solid model", { timeout: 15_000 });
   expect(sent.checked).toEqual([{ joint: DOUBLE.stated.approved.joint, adhesive: 1, width: 25, poisson_load_in: 0.33, poisson_load_out: 0.33, poisson_adhesive: 0.35 }]);
   // the hand answer is drawn as the curve it is, not through the few places the check sets side by side
@@ -378,7 +395,7 @@ test("a ratio that needs no modulus, overlap or load is answered from the values
   await say(page, EFFECT.proposed.ask);
   const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-formula-card");
   await expect(card.getByTestId("joint-formula-card-lead")).toContainText(/falls to 0\.\d+ of what it is without the adherends' shear: a factor of \d\.\d+, or \d+(\.\d+)?\s% lower/);
-  await expect(card).toContainText("No factor of safety is in these numbers unless the answer names one."); // worked with the values stated
+  await expect(card).toContainText("No factor of safety is in these numbers."); // worked with the values stated
   await expect(card).toContainText("of a long bond, from the values stated");
   await expect(card.getByTestId("joint-formulas")).toContainText("With a quarter of each thickness");
   await expect(card.locator(".katex-error")).toHaveCount(0);
@@ -407,6 +424,13 @@ test("two joints told in one message are answered side by side: their loads, the
   await expect(cards.first().getByTestId("cases-shear").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("cases-forces").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("compare-table").first()).toContainText("Joint Q");
+  // every value each joint was worked with stands open under the answer, by name (ADR-0184 amendment 49)
+  for (const card of [cards.first(), cards.last()]) {
+    const own = card.getByTestId("compare-table").filter({ hasText: "Values each joint was worked with" }), same = card.getByTestId("compare-table").filter({ hasText: "The same in every joint" });
+    await expect(own).toBeVisible();
+    await expect(own.locator("thead")).toContainText("Joint Q");
+    await expect(same).toContainText("shear strength");
+  }
   await expect(cards.last().getByTestId("cases-against").locator("polyline")).toHaveCount(2);
   for (const row of over.against!.rows.filter((r) => r.round)) await expect(cards.last().getByTestId("compare-table").first()).toContainText(shown(row.cases[1][0].elastic_limit_load));
   // each is asked of the engine once, on the joint the plan left, with what differs in it
@@ -487,7 +511,7 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   await say(page, made.design.plan.ask);
   const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-design");
   await expect(card).toContainText("on each side of the damage");
-  await expect(card).toContainText("That is above the 150 N/mm asked for, in what is checked.");
+  await expect(card).toContainText("N/mm is above the 150 N/mm asked for, in what is checked, with no factor of safety applied.");
   await expect(chat.getByTestId("joint-card")).toHaveCount(1); // the patch chosen is the joint on the page, answered as any other
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -496,7 +520,7 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   await page.setViewportSize({ width: 1280, height: 900 });
   await say(page, made.improve.plan.ask);
   await expect(chat.getByTestId("improve-card")).toContainText("helps most");
-  await expect(chat.getByTestId("improve-card")).toContainText("No factor of safety is in these numbers unless the answer names one.");
+  await expect(chat.getByTestId("improve-card")).toContainText("The numbers here have no factor of safety in them.");
   await expect(chat.getByTestId("improve-card")).toContainText("shear lag with the overlap's bending"); // not the bond held flat's loads
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
@@ -535,18 +559,74 @@ test("a question of another joint is told which joint was worked, and one of thi
   await expect(chat.getByText(/^Solved for: /)).toHaveCount(0); // and it is not said twice
 });
 
-test("what would help keeps to its own joint's values, called the joint's own, and drops them once another joint is on the page (ADR-0184 amendment 54)", async ({ page }) => {
-  const { improve } = JSON.parse(readFileSync("tests/fixtures/planner/joint-design.json", "utf-8")), alone = structuredClone(improve);
-  for (const plan of [alone.plan, alone.approved.plan]) plan.steps = plan.steps.filter((s: { tool: string }) => s.tool !== "answer"); // no answer card beside it
-  await play(page, [alone, DOUBLE.stated]);
+for (const [tool, testId, told] of [["improve", "improve-card", "values"], ["design", "joint-design", "tables"], ["design", "joint-design", "values"]] as const) {
+  test(`the ${tool} card with its ${told}, with no answer card beside it, keeps its own joint's values once another joint is on the page (ADR-0184 amendment 49)`, async ({ page }) => {
+    const alone = JSON.parse(readFileSync("tests/fixtures/planner/joint-design.json", "utf-8"))[tool];
+    for (const plan of [alone.plan, alone.approved.plan]) plan.steps = plan.steps.filter((s: { tool: string }) => s.tool !== "answer"); // no answer card beside it
+    if (tool === "design" && told === "values") for (const step of alone.approved.plan.steps) delete step.change?.found?.each; // a design that names no joint for each option
+    await play(page, [alone, DOUBLE.stated]);
+    await open(page);
+    await say(page, alone.plan.ask);
+    const card = page.getByTestId(testId);
+    if (told === "values") await expect(card.getByTestId(`${testId}-values`)).toBeVisible(); // open, with nothing pressed
+    else await expect(card.getByRole("table").filter({ hasText: "strength in tension" }).first()).toBeVisible();
+    if (tool === "improve") await expect(card.getByLabel("Your joint's values, before the ones tried here")).toBeVisible();
+    const before = space(await card.innerText());
+    await say(page, "Now a double lap instead, both straps of steel.");
+    await expect(page.getByTestId("joint-card-taken")).toBeVisible();
+    expect(space(await card.innerText())).toBe(before); // its own values and method still, none of the new joint's
+    await expect(card.getByTestId(`${testId}-taken`)).toHaveCount(0);
+  });
+}
+
+// A lap that bends, asked about its bending: the answer is of the kind that once went without its values (ADR-0184 amendment 49)
+const LAP_BENDS = JSON.parse(readFileSync("tests/fixtures/joint/lap-bends.json", "utf-8")) as { joint: Record<string, unknown>; report: Report };
+const bendingTurn = (question: string, asks = "outside"): Turn => {
+  const steps = [{ ...(TALK.stated.plan as unknown as { steps: { tool: string }[] }).steps.find((s) => s.tool === "describe")!, n: 1 }, { n: 2, kind: "result", tool: "answer", line: "Answer from the result", question, change: { asks, form: "number" }, state: "planned", note: null }];
+  return { plan: { ...TALK.stated.plan, ask: question, steps } as unknown as Turn["plan"],
+    approved: { ...TALK.stated.approved, ...LAP_BENDS, plan: { ...(TALK.stated.approved.plan as object), ask: question, steps: steps.map((s) => (s.tool === "describe" ? { ...s, state: "done" } : s)) } } };
+};
+const TOLD = "Two plates bonded over 60 mm, a single lap, 3 mm thick each, pulled by 100 N/mm.";
+const bends = (page: Page) => page.route("**/v1/joints/analyze", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...LOADED, report: LAP_BENDS.report, joint: (route.request().postDataJSON() as { joint: unknown }).joint }) }));
+const PLANNED_BESIDE = { status: 200, contentType: "application/json", body: JSON.stringify({ proposes: true, provider: "anthropic", model: "claude-stand-in" }) };
+
+for (const question of ["What is the peel stress?", "How large is the bending moment?", "How much does the overlap bend?", "What load does it fail at, with the bending counted?"]) {
+  test(`the values stand open under an answer on the bending: ${question} (ADR-0184 amendment 49)`, async ({ page }) => {
+    await play(page, [bendingTurn(question), bendingTurn(question)]);
+    await bends(page);
+    await open(page);
+    await say(page, `${TOLD} ${question}`);
+    const talk = page.getByTestId("joint-card").last();
+    await expect(talk).toContainText("fail at");
+    await expect(talk.locator("section").filter({ hasText: "Values used" })).toBeVisible();
+    await page.route("**/v1/workspace/assistant", (route) => route.fulfill(PLANNED_BESIDE));
+    await page.goto("/workspace/joint");
+    const card = page.getByTestId("joint-chat").getByTestId("plan-card").last();
+    await say(page, `${TOLD} ${question}`);
+    await card.getByTestId("plan-approve").click();
+    await expect(card.getByTestId("joint-plan-values")).toBeVisible();
+    await expect(card.getByTestId("joint-plan-values")).toContainText("modulus");
+  });
+}
+
+test("what the joint's calculation leaves out tells no load, and stands without the values", async ({ page }) => {
+  await play(page, [bendingTurn("What does it leave out?")]);
+  await bends(page);
   await open(page);
-  await say(page, improve.plan.ask);
-  const card = page.getByTestId("improve-card"), values = card.getByTestId("improve-card-values");
-  await expect(values).toBeVisible();
-  await expect(card.getByLabel("Your joint's values, before the ones tried here")).toBeVisible();
-  await say(page, "Now a double lap instead, both straps of steel.");
-  await expect(page.getByTestId("joint-card-taken")).toBeVisible();
-  await expect(card).toBeVisible();
-  await expect(values).toHaveCount(0); // never the new joint's values under the old answer
-  await expect(card.getByTestId("improve-card-taken")).toHaveCount(0);
+  await say(page, `${TOLD} What does it leave out?`);
+  const talk = page.getByTestId("joint-card").last();
+  await expect(talk).toContainText("Not in this calculation");
+  await expect(talk.locator("section").filter({ hasText: "Values used" })).toHaveCount(0);
+});
+
+test("a question at a place answered in text beside the model ends with the values (ADR-0184 amendment 49)", async ({ page }) => {
+  await play(page, []);
+  await page.route("**/v1/workspace/assistant", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ proposes: false, provider: null, model: null }) }));
+  const at = JSON.parse(readFileSync("tests/fixtures/joint/example-at.json", "utf-8"));
+  await page.route("**/v1/joints/analyze", (route) => { const { joint } = route.request().postDataJSON() as { joint: { stations?: unknown } }; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...(joint.stations ? at : LOADED), joint }) }); });
+  await page.goto("/workspace/joint");
+  await page.getByTestId("joint-example").click();
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await say(page, "What is the shear stress at 5 mm?");
+  await expect(page.getByTestId("joint-chat-answer").last()).toContainText("Values used.");
 });

@@ -121,6 +121,12 @@ export function comparedWarning(table: unknown, cases: string[][], joints = fals
   });
 }
 
+/** The values of a joint that one set beside it does not have, by path: given for another material, they were left behind (ADR-0184 amendment 49), so its row uses none of them. */
+export function leftBehind(table: unknown, beside: unknown): string[] {
+  const held = places(beside);
+  return [...places(table)].flatMap(([place, row]) => { const other = held.get(place); return other ? valuesHeld(place).filter((key) => typeof row[key] === "number" && typeof other[key] !== "number").map((key) => `${place}.${key}`) : []; });
+}
+
 /** The warning, a line for each material; empty where nothing stays. */
 export function keptWarning(kept: KeptValue[], table: unknown): string[] {
   const still = stillKept(kept, table);

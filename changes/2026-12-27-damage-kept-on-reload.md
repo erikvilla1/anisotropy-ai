@@ -1,0 +1,1 @@
+Fixed: A damaged part opened again keeps its damage, its patch and its answer, and a sentence such as "make the patch 90 mm across" changes them; an answer that cannot be read again says so in place of its loads (ADR-0237 amendment 2, proposed).

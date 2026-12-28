@@ -1,0 +1,1 @@
+Fixed: "does it hold at 20 kN? And at half that?" and "at twice the load, and at twice that?" are no longer answered with a yes at one of the loads or at their product: the page asks which load is meant (ADR-0099 amendment 20).

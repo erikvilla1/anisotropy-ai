@@ -751,6 +751,7 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
       <h2 data-testid="answer-short-verdict">
         {stat.verdict}: {(100 * e.index).toFixed(1)} % of its strength used, in ply {e.ply} ({e.angle}°){e.face ? `, ${e.face} face` : ""}.
       </h2>
+      <p className="band-note" data-testid="answer-short-checked">{stat.checked}</p>
       {rows([
         a.appliedNow ? [control, `${printed(a.appliedNow.applied)} ${a.appliedUnit}`] : ["Loads", "all scaled together by R"],
         a.appliedNow ? ["Load it carries", `${printed(Math.abs(a.appliedNow.reaction))} ${a.forceUnit}`] : null,
