@@ -22,9 +22,9 @@ const PUT_RIGHT = /\b(?:instead|rather|i\s+mean|i\s+meant|meant|sorry|correction
 const IN_ALL = /\b(?:in\s+(?:all|total)|altogether|overall|total(?:ly|s|ling)?|all\s+told|both\s+together|combined|so\s+far|by\s+now)\b/i;
 /** The whole sentences that take back what was said of the load: "forget that", "undo the last change", "back to the stated load". One that says
  * "before" or "drop" of anything else, "keep the steps as before", takes nothing back. */
-const LEAD_OFF = String.raw`^\W*(?:(?:no|ok(?:ay)?|sorry|actually|and|now|then|so|please|well|just|let['’]?s|let\s+us|we|i|you|can|could)\W+)*`, SHUT_OFF = String.raw`(?:[\s,;.!]+(?:please|again|then|now|for\s+now|instead|thanks?|thank\s+you|altogether))*\W*$`;
+const LEAD_OFF = String.raw`^\W*(?:(?:no|ok(?:ay)?|sorry|actually|and|now|then|so|please|well|just|let['’]?s|let\s+us|we|i|you|can|could|never\s*mind)\W+)*`, SHUT_OFF = String.raw`(?:[\s,;.!]+(?:please|again|then|now|for\s+now|instead|thanks?|thank\s+you|altogether))*\W*$`;
 const TAKES_BACK = [
-  new RegExp(String.raw`${LEAD_OFF}(?:never\s*mind|(?:forget|ignore|disregard|scrap|drop)\s+(?:(?:my|the|that|this)\s+)?(?:(?:last|previous|earlier)\s+)?(?:message|sentence|idea|thought|remark|request))${SHUT_OFF}`, "i"),
+  new RegExp(String.raw`${LEAD_OFF}(?:never\s*mind|(?:forget|ignore|disregard|scrap|drop)\s+(?:(?:my|the|that|this)\s+)?(?:(?:last|previous|earlier)\s+)?(?:message|sentence|idea|thought|remark|request)|(?:forget|ignore|disregard)\s+what\s+(?:i|we)\s+(?:just\s+)?said)${SHUT_OFF}`, "i"),
   new RegExp(String.raw`${LEAD_OFF}(?:forget|ignore|never\s*mind|disregard|scrap|drop)(?:\s+about)?(?:\s+(?:it|this|that|all\s+(?:of\s+)?that|(?:(?:the|that|this|my)\s+)?(?:(?:last|load|extra|added|earlier|previous)\s+)*(?:change|increase|decrease|rise|addition|doubling)))${SHUT_OFF}`, "i"),
   new RegExp(String.raw`${LEAD_OFF}(?:(?:go|going|come|put\s+(?:it|the\s+load)|take\s+(?:it|the\s+load)|set\s+(?:it|the\s+load)|it\s+(?:is|goes)|the\s+load\s+(?:is|goes))\s+)?(?:back|return|revert|reset)(?:\s+(?:it|the\s+load))?\s+to\s+(?:the\s+)?(?:(?:stated|original|first|old|initial|solved)(?:\s+(?:load|one|value|pull))?|load\s+(?:stated|solved|we\s+had))${SHUT_OFF}`, "i"),
 ];

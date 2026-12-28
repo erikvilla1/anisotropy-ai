@@ -82,14 +82,14 @@ function markTook(messages: string[], at: readonly number[], { values, counts }:
  * message was kept with another load, the load was changed since by some hand, the form, its slider, a card or an undo, also while the chat was
  * hidden: the load then holds, and nothing said of it before is put on it again. A card that made the change is known by itself, whatever unit
  * its number was typed in: it holds what was said up to the card, and not what was said behind it before it was tapped. Another load offered
- * behind it on a card that was passed over is no longer meant. The same list where nothing changed. */
+ * behind it on a card that was passed over is no longer meant; a talk of an older version, where no message keeps a load, does not tell which came last. The same list where nothing changed. */
 export function loadKept<E extends TalkEntry>(entries: E[], load: string, unit: string): E[] {
   const at = entries.findLastIndex((e) => e.role === "user" || keptWords(e)?.role === "user");
   if (at < 0) return entries;
   const was = entries[at].loadAt, same = was?.load === load && was.unit === unit, changed = !!was && was.unit === unit && !same;
   const taken = entries.flatMap((e, i) => (!e.loadTaken && tookOf(e).load ? [i] : []));
   if (same && !taken.length) return entries;
-  const over = taken.length ? entries.findLastIndex((e, i) => i > taken.at(-1)! && offersLoad(e)) : -1;
+  const over = was && taken.length ? entries.findLastIndex((e, i) => i > taken.at(-1)! && offersLoad(e)) : -1;
   return entries.map((e, i) => {
     const marks = { ...(i === at && !same ? { loadAt: { load, unit } } : {}), ...(taken.includes(i) ? { loadTaken: true } : {}), ...(i === over || (i === at && changed && !taken.length) ? { loadSet: true } : {}) };
     return Object.keys(marks).length ? { ...e, ...marks } : e;
@@ -97,7 +97,7 @@ export function loadKept<E extends TalkEntry>(entries: E[], load: string, unit: 
 }
 /** Whether an entry is a card that offers another load and was not applied. */
 function offersLoad(entry: TalkEntry): boolean {
-  const change = entry.role === "assistant" && entry.outcome === undefined ? ((entry.said as RepairSaid).data.change as { quantity?: unknown } | undefined) : undefined;
+  const change = entry.role === "assistant" && entry.outcome !== "applied" ? ((entry.said as RepairSaid).data.change as { quantity?: unknown } | undefined) : undefined;
   return change?.quantity === "load";
 }
 /** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.

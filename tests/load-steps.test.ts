@@ -105,8 +105,9 @@ test("a load said is thrown away only by a sentence that takes it back", () => {
   assert.equal(judged("the load is 300 N/mm", "remove 50 N/mm"), "asks");
   assert.equal(judged("the load is 300 N/mm", "go back to the original load", "double it"), 200);
   // what may drop the subject, or go back to either load, is asked about
-  for (const words of ["never mind", "nevermind", "drop it", "back to the first one"]) assert.equal(judged("the load is 300 N/mm", words), "asks", words);
+  for (const words of ["never mind", "nevermind", "drop it", "back to the first one", "never mind, forget it"]) assert.equal(judged("the load is 300 N/mm", words), "asks", words);
   assert.equal(judged("raise the load by 200 N/mm", "forget it, thanks"), 100);
+  assert.equal(judged("raise the load by 200 N/mm", "forget what I said"), 100);
   assert.equal(judged("the load is 300 N/mm", "what is peel?", "forget it"), "asks");
 });
 
@@ -143,6 +144,9 @@ test("a load changed on the page by any hand starts the talk again, also while t
   // of two cards the first is tapped: the load offered on the second is no longer meant
   const two: E[] = [{ id: 1, role: "user", text: "set the load to 300 N/mm" }, { ...card }, { id: 3, role: "user", text: "set the load to 150 N/mm" }, { ...card, id: 4 }, { id: 5, role: "user", text: "add 50 N/mm" }];
   assert.deepEqual(marks(loadKept(loadKept(two, "100", "mm-MPa").map((e) => (e.id === 2 ? { ...e, outcome: "applied" } : e)), "300", "mm-MPa")), [false, true, false]);
+  assert.deepEqual(marks(loadKept(loadKept(two.map((e) => (e.id === 4 ? { ...e, outcome: "dismissed" } : e)), "100", "mm-MPa").map((e) => (e.id === 2 ? { ...e, outcome: "applied" } : e)), "300", "mm-MPa")), [false, true, false]);
+  // a talk of an older version, opened now with its first card applied before: the load said last still counts
+  assert.deepEqual(marks(loadKept(two.map((e) => (e.id === 2 ? { ...e, outcome: "applied" } : e)), "300", "mm-MPa")), [true, false, false]);
   // a card that gave the load the repair had: a later change back to that load is the form's
   const again = loadKept<E>([{ id: 1, role: "user", text: "the load is 200 N/mm" }, { ...card, outcome: "applied" }], "200", "mm-MPa");
   const lower = loadKept<E>(loadKept<E>([...again, { id: 3, role: "user", text: "halve the load" }], "150", "mm-MPa"), "200", "mm-MPa");
