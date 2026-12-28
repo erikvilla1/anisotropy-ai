@@ -676,14 +676,14 @@ def _part_of_a_name(sentence: str, p: Written) -> bool:
     return bool(_LISTED_BY.search(sentence[:at])) and re.match(r"(?!\.\d|\s*[x×*%])", after) is not None and not _PUTS_ON.search(part)
 
 
-def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, Any]], questions: Iterable[str], held: Any, factor: float | None, tried: str | None, listed: Iterable[float] = ()) -> list[tuple[Written, str]]:
+def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, Any]], questions: Iterable[str], held: Any, factor: float | None, tried: str | None, listed: Iterable[float] = (), counted: Iterable[str] = ()) -> list[tuple[Written, str]]:
     """What of the message may be a factor of safety and is not counted, by the bolted joint's own rule (`left_over`), or lowers a strength the plan uses whole. A value
     with its unit is `unused`'s; every other number is named here, whatever its size. `listed`: the numbers the plan's steps hold, its options' and its comparison's too."""
     said, sentence, questions = sentence, _as_read(sentence), [_as_read(text) for text in questions if text]
     raw = [{**entry, **{key: _as_read(entry[key]).rstrip(" .") if key == "unit" else _as_read(entry[key]) for key in ("value", "unit") if isinstance(entry.get(key), str)}} for entry in raw]
     named = {w.start for w in words.named_factors(sentence)}
     left = []
-    for place, reason in words.left_over(sentence, raw, kept, held, factor, tried, _of_bonds(sentence, questions, factor)):
+    for place, reason in words.left_over(sentence, raw, kept, held, factor, tried, _of_bonds(sentence, questions, factor), frozenset(counted)):
         if place.quantity not in ("", "share"):
             continue
         if place.bare and place.start not in named and (_is_a_size(sentence, place) or reason != words.NO_FACTOR and (_in_a_list(sentence, place, listed) or _OTHER_UNIT.match(sentence[place.stop:]) or _A_LETTER.search(sentence[:place.start]))):
