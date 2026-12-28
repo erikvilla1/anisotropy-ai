@@ -15,7 +15,8 @@ type Reached = { name: string; load: number; at: string; /** the load the page's
 
 /** An entry of a repair's talk, as far as the factor of safety goes by it. */
 type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown; kept?: unknown;
-  outcome?: string; change?: unknown; flows?: unknown; /** the load of the repair was changed behind it, by any hand (`loadChangedAfter`) */ loadSet?: boolean };
+  outcome?: string; change?: unknown; flows?: unknown; /** the load of the repair was changed behind it, by any hand (`loadKept`) */ loadSet?: boolean;
+  /** the load the repair had when the message was the last one */ loadAt?: { load: string; unit: string } };
 /** An entry kept in the words it had (an older form, or another page's): who said it, and what it said. */
 function keptWords(entry: TalkEntry | undefined): { role: string; text: string } | null {
   if (entry?.role !== "kept") return null;
@@ -77,11 +78,18 @@ function markTook(messages: string[], at: readonly number[], { values, counts }:
       || (counts.includes(run.value) && COUNTED_BY.test(`${/(?:[^,.;\n](?!\band\b))*$/i.exec(text.slice(0, run.start))![0]}${/^(?:(?!\band\b)[^,.;\n])*/i.exec(text.slice(run.end))![0]}`))));
   }
 }
-/** The entries once the load of the repair was changed on the page, in the form, by its slider, from the chat or by an undo: the message sent
- * last is marked, for the load holds from here on, and nothing said of it up to there is put on it again (amendment 17). */
-export function loadChangedAfter<E extends TalkEntry>(entries: E[]): E[] {
+/** The entries with the load the repair has now, `load` as written with its `unit`, kept on the message sent last (amendment 17). Where that
+ * message was kept with another load, the load was changed since by some hand, the form, its slider, a card or an undo, also while the chat was
+ * hidden: the load then holds, and nothing said of it before is put on it again. A card that made the change holds what was said up to the
+ * card, and not what was said behind it before it was tapped. The same list where nothing changed. */
+export function loadKept<E extends TalkEntry>(entries: E[], load: string, unit: string): E[] {
   const at = entries.findLastIndex((e) => e.role === "user" || keptWords(e)?.role === "user");
-  return at < 0 || entries[at].loadSet ? entries : entries.map((e, i) => (i === at ? { ...e, loadSet: true } : e));
+  if (at < 0) return entries;
+  const was = entries[at].loadAt, now = { load, unit };
+  if (was?.load === load && was.unit === unit) return entries;
+  if (!was || was.unit !== unit) return entries.map((e, i) => (i === at ? { ...e, loadAt: now } : e));
+  const card = entries.findLastIndex((e) => { const took = tookOf(e); return !!took.load && !e.loadSet && took.values.some((v) => String(v) === load.replace(/^-/, "")); });
+  return entries.map((e, i) => (i === (card < 0 ? at : card) ? { ...e, loadSet: true, ...(i === at ? { loadAt: now } : {}) } : i === at ? { ...e, loadAt: now } : e));
 }
 /** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.
  * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. A message that got no
@@ -104,7 +112,7 @@ export function messagesOf(entries: readonly TalkEntry[], id?: number): string[]
     const said = asked === undefined ? null : factorReply(asked, text), before = messages.length - 1;
     if (typeof asked === "number" && said === null && before >= 0 && saysNotFactor(text)) messages[before] = markTaken(messages[before], (run) => run.value === asked);
     messages.push(said ?? text); own.push(said === null);
-    if (e.loadSet) changed = messages.length - 1;
+    if (e.loadSet || (e.kept as { state?: { loadSet?: boolean } } | undefined)?.state?.loadSet) changed = messages.length - 1;
   });
   return messages.map((message, n) => (n === changed ? `${message}\n${LOAD_CHANGED}` : message));
 }

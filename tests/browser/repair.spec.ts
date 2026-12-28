@@ -1402,6 +1402,12 @@ test("a load changed in the form holds what was said of it before, which is not 
   await page.getByRole("textbox", { name: /^Load per unit width/ }).fill("200");
   // the API played here answers every load with the example's own report, of 100 N/mm: that load as it is, and no half of it
   await expect((await ask(page, "is it still elastic?")).getByTestId("repair-chat-heading")).toHaveText("Still elastic at 100 N/mm");
+  // changed while the chat is hidden, it is known when the chat is back
+  await ask(page, "suppose the load is halved");
+  await page.getByRole("button", { name: "Hide the chat" }).click();
+  await page.getByRole("textbox", { name: /^Load per unit width/ }).fill("300");
+  await page.getByRole("button", { name: "Show the chat" }).click();
+  await expect((await ask(page, "is it still elastic?")).getByTestId("repair-chat-heading")).toHaveText("Still elastic at 100 N/mm");
 });
 
 test("the chat answers a question from the page's own results, gives no verdict, takes why from our pages and says what it cannot read (ADR-0136)", async ({ page }) => {
