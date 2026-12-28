@@ -116,7 +116,7 @@ const MEETS = /^\s*(?:does|do|did|will|would|can|could|is|are|has|have)\b(?!.*(?
  * and the name of a criterion or of a first failure it is asked before. */
 const FAILS_BESIDE = new RegExp([String.raw`\b(?:without|and\s+not|but\s+not|not)\s+(?:(?:it|the|a|any|ever|first|ply|coupon|plate|part|matrix|fib(?:re|er)|to)\s+)*${FAILS}`,
   String.raw`(?:\bor|[,;:.?!])\s+(?:(?:does|do|will|would|is|can|could)\s+(?:${IT}|any\s+ply)\s+(?:(?:going|about)\s+to\s+)?)?${FAILS}`, String.raw`\bbefore\s+(?:(?:it|the|a|any|first|ply|coupon|plate|part|laminate|specimen)\s+)*${FAILS}`,
-  String.raw`\bfailure\s+(?:criteri\w*|theor\w*|ind(?:ex|ices))`].map((p) => `(?:${p})`).join("|"), "gi");
+  String.raw`\bagainst\s+(?:(?:the|a|any|first|ply)\s+)*${FAILS}`, String.raw`\bfailure\s+(?:criteri\w*|theor\w*|ind(?:ex|ices))`].map((p) => `(?:${p})`).join("|"), "gi");
 const FAILS_IN = new RegExp(String.raw`\b${FAILS}\b`, "i");
 /** "Does it take 5 kN to break it?" asks which load breaks it, and "is it enough to make it fail?" whether that load does: neither asks whether it
  * holds, and a yes to one is a no to the other. So a question of holding that speaks of failing in any other way gets no yes and no no, and so

@@ -12,6 +12,7 @@ import {
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
 import { askedLevel, askForNumber, levelWords, namesLevel, unitOf, type AskedLevel } from "./asked-level";
+import { shareOffBy } from "./load-change";
 import { notJudgedAt, saidBefore, statedLevels, type OwnLoads } from "./stated-level";
 import { changeChecked, wingChecked } from "./ways-of-failing";
 import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
@@ -225,7 +226,7 @@ function changeOf(text: string): WingAsk | null {
 }
 
 const RULE_WORDS: [WingRuleName, RegExp][] = [
-  ["ten_percent", /(?<!\bby\s+(?:(?:about|up\s+to)\s+)?)\b(?:10|ten)\s*(?:%|percent|per cent)(?:\s*rule)?|\bpercentage rule\b|\beach direction\b/],
+  ["ten_percent", /\b(?:10|ten)\s*(?:%|percent|per cent)(?:\s*rule)?|\bpercentage rule\b|\beach direction\b/],
   ["in_a_row", /\bin a row\b|\bconsecutive\b|\bstack(?:ed)? together\b|\bgroup(?:ed|ing)?\b|\bcluster(?:ed|ing)?\b|\bblock(?:ed|ing)?\b|\bnext to each other\b/],
   ["balance", /\bbalanc/],
   ["symmetry", /\bsymmetr/],
@@ -341,7 +342,9 @@ function readOf(message: string): WingRead {
   if (/\ballowables?\b|\b[ab][\s-]?basis\b|\bbasis\b|\bdesign values?\b|\bstrengths? (?:do|did|are|were) (?:you|we) us|\b(?:which|what) strengths?\b|\bmaterial (?:values|data|properties)\b/.test(text)) {
     return { route: "wing-strengths", part: rulePart(text) };
   }
-  const rules = RULE_WORDS.filter(([, pattern]) => pattern.test(text)).map(([rule]) => rule);
+  // "with a 10% tolerance", "10% either way": how far the load may be off, and no rule of the plies
+  const off = shareOffBy(text), ruled = off && !/\brules?\b/.test(text) ? `${text.slice(0, off.start)} ${text.slice(off.end)}` : text;
+  const rules = RULE_WORDS.filter(([rule, pattern]) => pattern.test(ruled) && !(rule === "ten_percent" && SAYS_A_LOAD.test(ruled) && !OF_PLIES.test(ruled))).map(([rule]) => rule);
   const allRules = /\bdesign rules?\b|\b(?:the|all) rules\b/.test(text);
   if (rules.length || allRules) {
     const limit = /^(?:what|how many|how much|how long|how steep|which)\b|\b(?:max(?:imum)?|min(?:imum)?|limit|should i use|allowed|can i)\b/.test(text)
@@ -418,6 +421,9 @@ const SO_FAILS = new RegExp(String.raw`\b${FAILING}|\bnegative\b|\bbelow (?:zero
 const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|before|resists?|fail(?:s|ed)?\s+to)|n't)\s+(?:\w+\s+)?${FAILING}`, "g");
 const CORE = /\b(?:core|honeycomb|foam)\b/; // a part of the wing only its finite element check works (ADR-0117 amendment 4)
 const SO_HOLDS = /\b(?:hold|pass|surviv|withst|resist|stay|meet)\w*|\b(?:ok|okay|fine|safe|safely|strong|enough|positive|adequate|sufficient|good|carry|take|bear)\b/;
+
+/** What a question of the 10 % rule speaks of beside it. A 10 % beside a load alone is the load's. */
+const OF_PLIES = /\b(?:rules?|pl(?:y|ies)|directions?|angles?|orientations?|layups?|laminates?|stack\w*|fib(?:re|er)s?|meets?|satisf\w+|compl(?:y|ies))\b|°|\bdeg/, SAYS_A_LOAD = /\b(?:loads?|loading|pull\w*|push\w*|lift|weight|gusts?|pressure|force)\b/;
 
 /** "Does it need twice the load to fail?" asks which load breaks it, not whether that load does. */
 const TAKES_TO_FAIL = /\b(?:needs?|requires?|takes?|took|needed|required)\b/;

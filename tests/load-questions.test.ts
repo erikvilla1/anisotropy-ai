@@ -30,7 +30,7 @@ test("the answer gives the ply that fails first and the margin at the load named
 
 test("a question of holding keeps its yes and its no beside a word of failing that is no part of what is asked", () => {
   for (const words of ["Does it take 12 kN without breaking?", "Can it take 12 kN before it breaks?", "Can it take 12 kN or does it fail?", "Is it ok at 12 kN or will it break?", "Can it carry 12 kN before first ply failure?", "Does it hold at 12 kN by the max stress failure criterion?", "Can it take 12 kN?", "Does it take 12 kN?",
-    "Does it hold at 12 kN, and which ply fails first?", "Does it hold at 12 kN? Which ply fails first?", "Does it hold at 12 kN, and if not, which ply fails?", "Does it hold at 12 kN, and how close is it to failing?", "Does it hold at 12 kN, and what load would break it?"]) assert.equal(heading(words), "Yes, the coupon holds in tension at 12 kN", words);
+    "Does it hold at 12 kN, and which ply fails first?", "Does it hold at 12 kN? Which ply fails first?", "Does it hold at 12 kN, and if not, which ply fails?", "Does it hold at 12 kN, and how close is it to failing?", "Does it hold at 12 kN, and what load would break it?", "Does it hold at 12 kN against failure?"]) assert.equal(heading(words), "Yes, the coupon holds in tension at 12 kN", words);
   assert.match(heading("Can it take 20 kN without breaking?")!, /^No, it fails/);
   assert.match(heading("Does it fail at 20 kN?")!, /^Yes, it fails/);
   assert.match(heading("Does it fail to hold 5 kN?")!, /^No, the coupon holds/);
@@ -44,6 +44,16 @@ test("an amount a load may be off by is no load, on every page that judges at on
   }
   assert.equal(askedLevel("Does it hold at the load ± 5 kN?").unread, "± 5 kN");
   assert.match(said("Does it hold at the load ± 5 kN?", "results").lines.join(" "), /“± 5 kN” is how far the load may be off\. Give the load it comes to/);
+});
+
+test("the words may stand behind the amount, and the amount may be a share of the load (repair and wing)", () => {
+  for (const amount of ["40 N/mm", "10%"]) for (const off of [`at the load, ${amount} either way`, `at the load, ${amount} each way`, `at the load, ${amount} give or take`, `at the load, ${amount} on either side`, `at the load with a ${amount} tolerance`, `at the load with ${amount} error`, `with ${amount} of scatter in the load`,
+    `if the load changes by ${amount}`, `if the load changes by ${amount} in either direction`, `if the load is ${amount} off`, `at the load, ${amount} up or down`, `within ${amount} of the load`, `at ±${amount}`, `when the load is uncertain by ${amount}`]) {
+    for (const words of [`Is the adhesive still elastic ${off}?`, `Does the repair hold ${off}?`]) assert.doesNotMatch(heading(words, "repair-plies") ?? "", /^(?:Yes|No)\b|repair carries/, words);
+    if (amount === "10%") assert.doesNotMatch(heading(`Does the wing hold ${off}?`, "wing") ?? "", /^(?:Yes|No)\b|miss/, off);
+  }
+  for (const words of ["Does the skin meet the 10% rule?", "Does every part have 10% in each direction?", "Does the spar have 10%?"]) assert.match(heading(words, "wing")!, YES_NO, words);
+  for (const words of ["Is it still elastic at 40 N/mm on each side?", "Is it still elastic at 40 N/mm more or less?"]) assert.match(heading(words, "repair-plies")!, /^Yes, by hand/, words);
 });
 
 test("the angles of a layup are no load that is off, and a load stated alone is still judged", () => {

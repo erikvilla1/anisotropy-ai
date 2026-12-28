@@ -34,8 +34,32 @@ const JOINED = String.raw`(?:\s+(?:is|are|was|were|gets?|got|goes|comes?|came|be
 
 const COMPARED = /(?:^|[,.;:?!])\W*(?:(?:and|so|but|then|ok(?:ay)?)\W+)*(?:is|are|was|would|will|does)\s+(?:(?:a|an|the)\s+)?(?:(?:load|pull|push|force)\s+of\s+)?$/i;
 const OF_IT = new RegExp(String.raw`^\s+(?:to|from|off|of|on|onto|than|above|below|over|under)\s+${ITS}\b`, "i");
-/** What stands before an amount a load may be off by, "the load ± 5 kN", "12 kN plus or minus 1 kN", "off by 5 kN": how far off, and no load. */
-export const OFF_BY = String.raw`(?:±|\+\s*/?\s*[-−–]|\+\s*or\s*[-−–]?|[-−–]\s*(?:/|or)\s*\+|\bplus\s*(?:or|and|/|-)?\s*minus\b|\bgive\s+or\s+take\b|\b(?:to\s+)?within\b(?!\s+the\b)|\b(?:tolerance|error|scatter|spread|uncertainty|band)\s+of\b|\b(?:off|out|either\s+way|(?:either|any|each)\s+direction|up\s+(?:or|and)\s+down|more\s+or\s+less|var(?:y|ies|ied|ying)|fluctuat\w+|swings?|swinging)(?:\s+by)?(?=\s+[a-z]*\s*\d))`;
+/** What says that an amount is how far a load may be off, "the load ± 5 kN", "off by 5 kN", "if it changes by 5 kN": no load, and neither more nor less.
+ * It stands before the amount or behind it ("5 kN either way", "with a 5 kN tolerance"). "10 % in each direction" is a rule of the plies. */
+const SPREAD = String.raw`(?:toleranc\w*|errors?|scatter|spread|uncertaint\w*|variations?|variability|deviations?|swings?|band|leeway|inaccurac\w*|fluctuations?)`;
+const SIGNS = String.raw`(?:±|\+\s*/?\s*[-−–]|\+\s*or\s*[-−–]?|[-−–]\s*(?:/|or)\s*\+|\bplus\s*(?:or|and|/|-)?\s*minus\b|\bgive\s+or\s+take\b|\b(?:up|more|over|above|higher|either|any|both)\s+(?:or|and|way|ways|directions?|sides?)(?:\s+(?:down|less|under|below|lower))?\s+by\b)`;
+const OFF_WORDS = String.raw`(?:\b(?:(?:to\s+)?within|${SPREAD}\s+(?:is|of|in\s+it\s+of)(?:\s+up\s+to)?|(?:off|out|wrong|chang\w*|drift\w*|differ\w*|deviat\w*|var(?:y|ies|ied|ying)|fluctuat\w*|swing\w*|wander\w*|alter\w*|uncertain|unsure|unknown|inexact|inaccurate)\s+by(?:\s+up\s+to)?|(?:known|good|accurate|exact|right|correct|true)\s+to|(?:var(?:y|ies|ied|ying)|fluctuat\w*)(?=\s+(?:[a-z]+\s+)?\d))|(?<=\b(?:load|pull|push|force)\s+(?:[a-z]+\s+)?)(?:mov(?:es?|ed|ing)|shift\w*)(?:\s+by)?)`;
+const OFF_BEHIND = String.raw`\s*,?\s*(?:(?:in\s+|on\s+|to\s+)?(?:either|any)\s+(?:way|direction|side)\b|each\s+way\b|(?:in\s+)?both\s+(?:ways|directions)\b|give\s+or\s+take\b|(?:up|over|above|higher|plus)\s*(?:or|and|/)\s*(?:down|under|below|lower|minus)\b|(?:down|less|under|below|lower|minus)\s*(?:or|and|/)\s*(?:up|more|over|above|higher|plus)\b|(?:of\s+|for\s+)?(?:(?:the|an?)\s+)?(?:load\s+|possible\s+)?${SPREAD}\b|of\s+(?!(?:the\s+|its\s+)?(?:applied\s+|stated\s+|design\s+)?(?:load|pull|push|tension|force|compression)\b)[a-z]+\s+(?:in|on|of|around|about)\s+(?:the|its)\s+(?:load|pull|push|force)\b)`;
+const IS_OFF = [String.raw`\b(?:is|are|was|were|be|been|being|gets?|turns\s+out)\s+`, String.raw`\s+(?:off|out|wrong)\b(?!\s+(?:of|the)\b)`];
+
+/** Where a text gives an amount as how far a load may be off; `figure` as in `changesOfLoad`. `sure` where no other reading is left: "back the load
+ * off by 5 kN" is a load made less. */
+export function loadOffBy(figure: string): (text: string) => { words: string; start: number; end: number; phrase: string; sure: boolean } | null {
+  const AMOUNT = `${BEFORE}(?<amount>${figure})`;
+  const forms = [[`${SIGNS}\\s*${AMOUNT}`, true], [`${AMOUNT}${OFF_BEHIND}`, true], [IS_OFF[0] + AMOUNT + IS_OFF[1], true], [`${OFF_WORDS}\\s*${AMOUNT}`, false]] as const;
+  const read = forms.map(([form, sure]) => [new RegExp(form, "i"), sure] as const);
+  return (text) => {
+    for (const [pattern, sure] of read) {
+      const m = pattern.exec(text);
+      if (!m) continue;
+      const words = m.groups!.amount.trim(), start = m.index + m[0].lastIndexOf(words);
+      return { words, start, end: start + words.length, phrase: m[0].trim(), sure };
+    }
+    return null;
+  };
+}
+/** The same of a share of the load: "± 10%", "within 10% of the load", "with a 10% tolerance". */
+export const shareOffBy = loadOffBy(String.raw`[0-9]+(?:\.[0-9]+)?\s*(?:%|per\s?cent\b)`);
 /** A reader of changes of the load for the amounts given: the source of a pattern for a number with its unit, without a capturing group. */
 export function changesOfLoad(figure: string): (text: string) => LoadChange | null {
   const AMOUNT = `${BEFORE}(?<amount>(?:(?:load|push|pull|force)\\s+of\\s+)?${figure})`;
@@ -58,7 +82,7 @@ export function changesOfLoad(figure: string): (text: string) => LoadChange | nu
     String.raw`(?<!\bor\s+)${AMOUNT}${JOINED}\s+(?:of\s+(?:(?:(?:the|its|that)\s+)?(?:applied\s+|stated\s+)?(?:load|pull|push|tension|force)\b\s*|it\s+|that\s+)?)?${JOINED}\s*(?:(?:taken|knocked|removed|shaved|cut|trimmed|dropped|subtracted|deducted|shed|lifted|relieved|unloaded|gone|lost|goes|comes)\s*)?(?<than>off|away|out\s+of|less(?!\s+(?:the|its|a)\s+(?:cover|ply|patch|step|adhesive|glue))|lower|lighter|smaller|softer|gentler|down|below|beneath|under|short(?:\s+of)?|shy(?:\s+of)?|fewer|removed|subtracted|deducted|taken|dropped|shed|gone|lost)\b`,
     String.raw`\b${TAKES}\s+${AMOUNT}(?:\s+(?:of\s+(?:load|pull|tension|it|that)))?(?<than>\s+(?:from|off|away|out(?:\s+of)?))\b`,
   ];
-  const band = new RegExp(String.raw`${OFF_BY}\s*${AMOUNT}`, "i");
+  const offBy = loadOffBy(figure);
   const read = [...adds.map((p) => [new RegExp(p, "i"), 1] as const), ...takes.map((p) => [new RegExp(p, "i"), -1] as const)];
   return (text) => {
     const found = read.flatMap(([pattern, sign]) => {
@@ -73,9 +97,8 @@ export function changesOfLoad(figure: string): (text: string) => LoadChange | nu
       if (from === null || (from === "other" && COMPARED.test(text.slice(0, start)))) return []; // "is 5 kN more than it can take?": the load, held against another
       return [{ words, sign, from, sure: from === "load" && whole(text.slice(0, m.index), cue, m[0].slice(m[0].indexOf(words) + words.length), rest, word), start, end, phrase: m[0] + (OF_IT.exec(rest)?.[0] ?? "") } as LoadChange];
     }).sort((a, b) => a.start - b.start || b.phrase.length - a.phrase.length); // the longest of one amount's readings holds its verb too
-    // "off by 5 kN" said of how far it may be off, but not "we back the load off by 5 kN", which is a change read above
-    const off = band.exec(text);
-    if (off && (!found.length || /^(?:[^a-z]|plus|give|up\s+(?:or|and)|either|any|each)/i.test(off[0]))) { const words = off.groups!.amount.trim(), start = off.index + off[0].lastIndexOf(words); return { words, sign: 1, from: "load", sure: false, start, end: start + words.length, phrase: off[0] }; }
+    const off = offBy(text);
+    if (off && (off.sure || !found.length)) return { words: off.words, sign: 1, from: "load", sure: false, start: off.start, end: off.end, phrase: off.phrase };
     // "lower the load to 40 N/mm more than ...": two readings of one amount that do not agree give no load
     return found.length ? { ...found[0], sure: found.some((f) => f.start === found[0].start && f.sure), from: found.some((f) => f.start === found[0].start && f.sign !== found[0].sign && !found[0].phrase.includes(f.phrase.trim())) ? "other" : found.filter((f) => f.start === found[0].start).some((f) => f.from === "other") ? "other" : "load" } : null;
   };
