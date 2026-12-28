@@ -449,13 +449,17 @@ def test_an_amount_taken_off_is_not_the_strength():
     assert load == pytest.approx(second_of(words, two())[0]) and left == [words.rstrip(".")]
 
 
+EACH = two("= 395 MPa * (1 - 15 %)", "", laminate__tension_strength="= 560 MPa * (1 - 15 %)")
+
+
 @pytest.mark.parametrize("sides", ["Both laminates lose", "The laminates lose", "The skins lose", "Both plates lose", "The adherends lose", "Both parts lose"])
 def test_a_lowering_of_both_sides_worked_into_one_is_named(sides):
     words, one = f"{sides} 15 % of their strength.", two(laminate__tension_strength="= 560 MPa * (1 - 15 %)")
     checked = sp.check_scarf_plan(one, f"{TWO} {words} {ASK}", {}, shows=True)
     assert checked.ok and named(checked) == [words.rstrip(".")]
     assert second_of(words, one)[1] == [words.rstrip(".")]
-    assert second_of(words, two("= 395 MPa * (1 - 15 %)", "", laminate__tension_strength="= 560 MPa * (1 - 15 %)"))[1] == [words.rstrip(".")]  # which is which is asked of then, so the first stands, named
+    load, left = second_of(words, EACH)
+    assert not left and load == pytest.approx(.85 * second_of(words, two())[0])
 
 
 def test_a_patch_lowered_beside_values_stated_for_both_sides_is_taken():
@@ -479,3 +483,26 @@ def test_a_thickness_of_the_patchs_own_is_told_from_the_cuts():
     own = {**whole, "patch": {"thickness": 6.0, "modulus": 57000.0, "tension_strength": 476.0}}
     needs = {"patch.tension_strength": [476.0]}
     assert only_lowers(whole, {**own, "both": ["thickness"]}, needs) and not only_lowers(whole, own, needs)
+
+
+SWAPPED = two("= 560 MPa * (1 - 15 %)", "", laminate__tension_strength="= 395 MPa * (1 - 15 %)")
+UNTOLD = TWO.replace("57 GPa and 560 MPa has", "57 GPa has").replace("74 GPa and 395 MPa", "74 GPa") + " The strengths are 560 MPa and 395 MPa."
+
+
+@pytest.mark.parametrize("given, words, raw", [
+    (TWO, "Both laminates lose 15 % of their strength.", SWAPPED),  # the wrong way round
+    (UNTOLD, "Both laminates lose 15 % of their strength.", EACH),  # nothing says which is which, lowered or not
+])
+def test_two_strengths_lowered_by_one_number_are_still_asked_of(given, words, raw):
+    raw = copy.deepcopy(raw)
+    raw["steps"][0]["quote"] = given.partition(",")[0]
+    checked = sp.check_scarf_plan(raw, f"{given} {words} {ASK}", {}, shows=True)
+    assert not checked.ok and checked.asking
+
+
+@pytest.mark.parametrize("words", ["The patch's strength falls by 60 MPa.", "The patch's strength is 60 MPa lower when wet.", "Take 60 MPa off the patch's strength.", "The patch's strength loses 60 MPa.",
+                                   "The patch loses 60 MPa of its strength."])
+def test_an_amount_taken_off_is_read_in_other_words(words):
+    load, left = second_of(words, two("= 395 MPa - 60 MPa", ""))
+    assert not left and load == pytest.approx(335 / 395 * second_of(words, two())[0])
+    assert second_of(words, two("60", "MPa"))[1] == [words.rstrip(".")]

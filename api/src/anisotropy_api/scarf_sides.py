@@ -21,7 +21,8 @@ from anisotropy_engine.scarf import KEY_WORDS, UNSTATED, patch_row
 from anisotropy_engine.scarf_description import describe_scarf, scarf_path
 
 from .bolted_words import _PARTS, Written
-from .scarf_unused import _KINDS, _kind, _measured, _near, _Read
+from .scarf_factor import _scarf_numbers
+from .scarf_unused import _ALL, _KINDS, _ONE_WAY, _kind, _measured, _near, _Read
 
 _PLATES = frozenset({"laminate", "patch"})
 _OF = {"laminate": frozenset({"laminate"}), "patch": frozenset({"patch"}), "both": _PLATES, "adhesive": frozenset({"adhesive"})}
@@ -662,6 +663,12 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
     if answers and _against_the_words(without, stated, compared, table, whole):  # the first answer was to the question that comes before this one
         answers, without = answers[1:], sentence
     unsettled = _unsettled(without, stated, compared, table, whole, pairs, told)  # an answer is of one value, and leaves the words of the others as they are
+    if unsettled and (before := _before_one_number(without, stated, pairs, unsettled)):  # "both lose 15 %": which is which is as plain as it is of the values they were
+        were, of_these = before
+        if not _against_the_words(without, were, compared, table, whole):
+            still = _unsettled(without, were, compared, table, whole, [pair for _, pair in of_these], {id(entry): None for entry in were})
+            settled = [id(pair) for pair, was in of_these if not any(was[0] is one and was[1] is two for one, two in still)]
+            unsettled = [pair for pair in unsettled if id(pair) not in settled]
     if not unsettled:
         unsaid = [entry for entry in stated if entry["path"].endswith(".compression_strength") and entry["path"] not in {f"{side}.compression_strength" for side, own in table.items() if isinstance(own, dict) and own.get("compression_strength")}]
         if unsaid and not re.search(_COMPRESSED, sentence, re.I):  # "strength 410 MPa" is in tension to most, and nothing says otherwise
@@ -677,6 +684,31 @@ def misplaced(sentence: str, stated: list[dict[str, Any]], compared: list[dict[s
     else:
         question = _all_of(sentence, stated, pairs, unsettled)
     return f"{_WHICH} of {', '.join(map(_value, entries))}, and exchanged they make another scarf", question
+
+
+def _before_one_number(sentence: str, stated: list[dict[str, Any]], pairs: list[tuple[dict[str, Any], dict[str, Any]]], unsettled: list[tuple[dict[str, Any], dict[str, Any]]]
+                       ) -> tuple[list[dict[str, Any]], list[tuple[tuple[dict[str, Any], dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]]]] | None:
+    """The values as they were before one number of the message was put on both of a pair, "= 560 MPa × (1 − 15%)" and "= 395 MPa × (1 − 15%)", and those pairs of the unsettled beside what they were. Only where
+    the message says that number of both: a number said of one side and put on two is left as the plan has it."""
+    read = _read_with_lists(sentence, stated, {})
+
+    def base(entry: dict[str, Any]) -> tuple[dict[str, Any], str] | None:
+        told = re.fullmatch(r"\s*([\d.]+)\s*([A-Za-z][\w/^²³·]*)\s*([×*/].+?)\s*=[^=]*", str(entry.get("worked") or ""))
+        return ({**{key: value for key, value in entry.items() if key != "worked"}, "value": float(told[1]), "unit": told[2]}, re.sub(r"\s", "", told[3])) if told else None
+
+    def of_both(tail: str, one: str, two: str) -> bool:
+        puts = [n.bare / 100 if n.quantity == "share" else n.bare for n in _scarf_numbers(tail.replace("×", "*").replace("−", "-")) if n.bare != 1 or n.quantity == "share"]
+        said = [(p.bare / 100 if p.quantity == "share" else p.bare, *read.subject(p)) for p in read.places if p.quantity in ("", "share")]
+        sides = {one.partition(".")[0], two.partition(".")[0]}
+        return bool(puts) and all(any((_near(n, put) or _near(1 - n, put)) and _kind(one) in kinds and (sides <= of if of else _ALL.search(words)) and not _ONE_WAY.search(words) for n, of, kinds, words in said) for put in puts)
+
+    were = {id(entry): base(entry) for entry in stated}
+    held = [pair for pair in unsettled if (one := were[id(pair[0])]) and (two := were[id(pair[1])]) and one[1] == two[1] and _kind(pair[0]["path"]) == _kind(pair[1]["path"]) and of_both(one[1], pair[0]["path"], pair[1]["path"])]
+    if not held:
+        return None
+    lowered = {id(entry) for pair in held for entry in pair}
+    now = {id(entry): were[id(entry)][0] if id(entry) in lowered else entry for entry in stated}
+    return [now[id(entry)] for entry in stated], [(pair, (now[id(pair[0])], now[id(pair[1])])) for pair in held]
 
 
 def _unbroken(text: str, spans: list[tuple[int, int]]) -> str:

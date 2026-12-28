@@ -45,10 +45,12 @@ _WAYS = [[(re.compile(r"\btens(?:ion|ile)\b", re.I), {"tension_strength", "F1t",
          [(re.compile(rf"\b{key}\b"), {key}) for key in ("F1t", "F1c", "F2t", "F2c", "F6", "E1", "E2", "G12")]]
 _OF_KIND = {"strength": re.compile(r"\b(?:weak|strong)er\b", re.I), "modulus": re.compile(r"\b(?:soft|stiff)er\b", re.I), "thickness": re.compile(r"\bthi(?:nn|ck)er\b", re.I)}  # "the adhesive 20 % weaker"
 _ALL = re.compile(r"\b(?:strengths|allowables|moduli|stiffnesses|thicknesses|all|every|each|both)\b", re.I)
-_DOWN = re.compile(r"\b(?:reduc\w*|lower\w*|los(?:e|es|t|ing|s)|less|drop\w*|decreas\w*|degrad\w*|cut|minus|knock\w*|weak\w*|derat\w*|down|divided|below|off)\b", re.I)
+_DOWN = re.compile(r"\b(?:reduc\w*|lower\w*|los(?:e|es|t|ing|s)|less|drop\w*|fall(?:s|en|ing)?|fell|declin\w*|decreas\w*|degrad\w*|cut|minus|knock\w*|weak\w*|derat\w*|down|divided|below|off)\b", re.I)
 _UP = re.compile(r"\b(?:increas\w*|rais\w*|more|higher|plus|stiffer|stronger|thicker|above|extra|gain\w*)\b", re.I)
 _TO = re.compile(r"\b(?:to|at|only|keeps?|retains?|leaves?|leaving)\s+(?:(?:about|only|just|around)\s+)*$", re.I)
 _BY = re.compile(r"\bby\s+(?:(?:a|an|about|another|further|around)\s+)*$", re.I)
+_LOSES = re.compile(r"\b(?:los(?:e|es|t|ing)|minus)\s+(?:(?:a|an|about|another|further|around)\s+)*$", re.I)  # "loses 60 MPa", an amount as "by 60 MPa" is
+_TAKEN_OFF = re.compile(r"\s*(?:lower|weaker|less|off|down)\b(?!\s+than)", re.I)  # "60 MPa lower", "60 MPa off"
 _PUT = re.compile(r"\bby\b|\btimes\b|\bfactor(?:s|ed)?\b|\bof\s+(?:the|its|that)\b", re.I)  # a number put on a value, and not the value
 # a number that counts what the message speaks of, "two plates", "3 slopes", and is no value
 _COUNTS = re.compile(r"^[\s-]*(?:[\d.]+\s*in\s+|(?!(?:for|on|of|to|in|at|and|or|by|times|x)\b)[\w.]+\s+){0,3}(?:plates?|sides?|halves|laminates?|skins?|panels?|slopes?|repairs?|parts?|lengths?|joints?|scarfs?|cases?|ways?|steps?|materials?|values?|sided|answers?|questions?|options?|films?|adhesives?|patch(?:es)?)\b", re.I)
@@ -476,9 +478,10 @@ def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str
             if paths and all(quantity == p.quantity for quantity, _ in units.values()):
                 before, after = read.words(p)[:2]
                 down, up = (bool(words.search(before) or re.match(r"\W*(?:\w+\W+){0,2}?" + words.pattern, after, re.I)) for words in (_DOWN, _UP))
-                if _TO.search(before) or not (down or up or _BY.search(before)):
+                taken_off = _BY.search(before) or _LOSES.search(before) or _TAKEN_OFF.match(after)
+                if _TO.search(before) and not _TAKEN_OFF.match(after) or not (down or up or taken_off):
                     out[n] = {path: [p.value / size] for path, (_, size) in units.items()}
-                elif _BY.search(before) and down != up and all(_at(table, path) > p.value / size for path, (_, size) in units.items()):  # "reduced by 60 MPa" is an amount, and not the value; where it may be either, nothing is told
+                elif taken_off and down != up and all(_at(table, path) > p.value / size for path, (_, size) in units.items()):  # "reduced by 60 MPa" is an amount, and not the value; where it may be either, nothing is told
                     out[n] = {path: [_at(table, path) + (p.value if up else -p.value) / size] for path, (_, size) in units.items()}
             continue
         if any(read.of_side(path, {key.partition(".")[0]}) and path.partition(".")[2] == key.partition(".")[2] for path in worked for key in paths):
