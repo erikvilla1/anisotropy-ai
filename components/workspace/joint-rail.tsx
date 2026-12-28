@@ -294,6 +294,9 @@ export function JointRail() {
         {load !== undefined ? <OptionalSet title="Width" unit={units.length} values={[valueAt(joint, "applied.width")]} testId="joint-width">
           <Grid fields={[{ path: "applied.width", label: "Width the load acts on", unit: "length", optional: true,
             hint: "Left empty, loads are per unit width only. With a width, each load is also given as a total on it." }]} /></OptionalSet> : null}
+        <OptionalSet title="Factor of safety" values={[valueAt(joint, "safety.factor")]} testId="joint-safety">
+          <Grid fields={[{ path: "safety.factor", label: "Factor of safety on the load", optional: true,
+            hint: "From 1 to 20. Left empty, none is applied. A temperature change is not multiplied." }]} /></OptionalSet>
         <OptionalSet title="Temperature" unit={degreesOf(joint.units)} testId="joint-temperature-set"
           values={[change ?? (cured ? `${textOf(valueAt(joint, "temperature.cure"))} to ${textOf(valueAt(joint, "temperature.service"))}` : undefined)]}>
           <Grid fields={[...(change === undefined ? [{ path: "temperature.cure", label: "Cure temperature", unit: "degrees" as const, optional: true, hint: "Where the adhesive sets, with no stress in it." },

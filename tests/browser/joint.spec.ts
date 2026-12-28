@@ -78,7 +78,8 @@ test("a bonded joint is picked at the FEA start and opens with none stated; the 
   expect(sent).toEqual([]);
   await page.getByTestId("joint-example").click();
   await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive stays elastic at 250 N/mm: its elastic limit is 386.1 N/mm");
-  await expect(page.getByTestId("joint-no-factor")).toHaveText("No factor of safety is in these numbers. To count yours, multiply the load you apply by it.");
+  await expect(page.getByTestId("joint-factor")).toContainText("No factor of safety is applied.");
+  await expect(page.getByTestId("joint-factor")).toContainText("No other lowering of a strength or raising of a load is counted.");
   await expect(page.getByTestId("joint-rows").locator("dt")).toHaveText(["Largest shear, by hand", "Where", "Elastic limit"]);
   await expect(page.getByTestId("joint-rows").locator("dd")).toHaveText(["22.66 MPa", "start of step 1 (0 mm)", "386.1 N/mm"]);
   await expect(page.getByTestId("joint-not-strength")).toContainText("It is not the joint's strength");
@@ -353,6 +354,29 @@ test("a place is answered for the joint last worked, and says so where the page'
   await say("what is the peak shear stress?");
   await expect(last).toContainText(/load 250\sN\/mm/);
   await expect(last).toContainText(SINCE);
+});
+
+test("a factor of safety set on the page and not worked yet is in no answer of the joint last worked, and a factor written before it stays not counted there (ADR-0184 amendments 50 and 61)", async ({ page }) => {
+  await page.route(/\/v1\/.*/, async (route: Route) => {
+    const path = new URL(route.request().url()).pathname, reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: false, provider: null, model: null });
+    if (path !== "/v1/joints/analyze") return reply(404, { detail: "not in this scenario" });
+    const { joint } = route.request().postDataJSON() as { joint: { safety?: { factor?: number } } };
+    return joint.safety?.factor ? reply(503, { detail: "The service is busy." }) : reply(200, { ...LOADED, joint });
+  });
+  await openExample(page);
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  const chat = page.getByTestId("joint-chat"), box = chat.getByLabel("Message the joint assistant"), last = chat.getByTestId("joint-chat-answer").last();
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  await say("Does it stay elastic?");
+  await expect(last).toContainText("Yes, it stays elastic at 250 N/mm, with no factor of safety");
+  await say("Use a factor of safety of 2 on the load."); // nobody reads it here, so it is counted nowhere
+  await page.locator("#joint-safety-factor").fill("2");
+  await expect(page.getByTestId("joint-headline")).toContainText("updating for your last change");
+  await say("Does it stay elastic?");
+  await expect(last).toContainText("The joint on the page has been changed since, and this is not an answer for it.");
+  await expect(last).not.toContainText("Yes");
+  await expect(last).toContainText(/factor of safety/i);
 });
 
 test("a question at a place is worked out there by hand on the joint the page holds, which stays as it was; a place off the joint says so (ADR-0184 amendment 4)", async ({ page }) => {

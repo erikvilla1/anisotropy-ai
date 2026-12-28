@@ -182,8 +182,10 @@ def test_a_sentence_states_the_shear_moduli_the_two_loads_and_a_load_held():
     assert describe_joint(table, [said("applied.shear", 0)])["applied"] == {"load": 150, "width": 25}
     with pytest.raises(ValueError, match="must not be zero"):
         describe_joint(joint(applied={"shear": 5}), [said("applied.shear", 0)])
-    # a modulus on its own changes that value; with a name it is another material, whose shear modulus is stated too
-    assert describe_joint(table, [said("adherends.load_in.modulus", 50000)])["adherends"]["load_in"]["shear_modulus"] == pytest.approx(37921, rel=1e-4)
+    # a modulus is another material's, with a name or on its own (amendment 49), and its shear modulus is stated too; varied on purpose it changes that value alone
+    with pytest.raises(ValueError, match="missing: shear_modulus"):
+        describe_joint(table, [said("adherends.load_in.modulus", 50000)])
+    assert describe_joint(table, [said("adherends.load_in.modulus", 50000)], keep=True)["adherends"]["load_in"]["shear_modulus"] == pytest.approx(37921, rel=1e-4)
     with pytest.raises(ValueError, match="missing: shear_modulus"):
         describe_joint(table, [said("adherends.load_in.modulus", 50000), said("adherends.load_in.name", "steel")])
     turned = describe_joint(table, [said("units", "psi")])

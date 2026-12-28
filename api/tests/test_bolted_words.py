@@ -430,7 +430,7 @@ def test_a_number_the_joint_holds_accounts_for_nothing():
     thin = [said("members.all.thickness", "1.5", "mm") if e["path"] == "members.all.thickness" else e for e in ONE_IS]
     held = worked(checked(ONE.format(" with a safety factor of 1.1").replace("two 5 mm", "two 1.5 mm"), [*thin, said(SF, "1.1")]))["table"]
     then = lambda ask: bp.check_bolted_plan(plan(step("answer", "Does it hold?", question="Does it hold?", asks="failure")), f"{ask} Does it hold?", held)  # noqa: E731
-    for ask, reason in (("Now with 1.5 on it.", NO_FACTOR), ("We want 2 on it now.", NO_FACTOR), ("And with an impact factor of 1.05.", NO_FACTOR), ("And 25 kN from the lug too.", HELD_ALREADY)):
+    for ask, reason in (("Now with 1.5 on it.", NO_FACTOR), ("We want 2 on it now.", NO_FACTOR), ("And with an impact factor of 1.05.", NO_FACTOR), ("And 25 kN from the other side too.", HELD_ALREADY)):
         assert [p["reason"] for p in then(ask).unread] == [reason], ask
     assert then("").unread == []
 

@@ -1,0 +1,2 @@
+Fixed: asked what makes a bonded joint stronger, a value at which the temperature change alone takes the adhesive past its elastic limit is listed with no load and that reason, where the question stopped with a program error (ADR-0184).
+Fixed: a bond to be laid out under a load along the joint and a shear load in its plane at once is refused in words that say what is worked, where it stopped with a program error or gave the load along the joint alone (ADR-0184).

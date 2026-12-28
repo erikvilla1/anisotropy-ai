@@ -23,7 +23,7 @@ const NOTICE = /^Not checked: /;
 const sheared = (k: Kept) => k.report.loading === "shear", checked = (k: Kept) => k.report.adhesives.every((a) => a.bending?.peel?.checked);
 
 function answers(k: Kept): { asks: JointQuestion | undefined; question: string; said: JointSaid }[] {
-  return PLAIN.flatMap((question) => [undefined, askedOf(question, undefined), ...(Object.keys(KINDS) as JointQuestion[])].map((asks) => ({ asks, question, said: jointAnswer(asks, k.report, question, k.joint) })));
+  return PLAIN.flatMap((question) => [undefined, askedOf(question, undefined), ...(Object.keys(KINDS) as JointQuestion[])].map((asks) => ({ asks, question, said: jointAnswer(asks, k.report, question, false, k.joint) })));
 }
 
 test("no answer that gives a load of a pulled lap, single, double or a doubler, leaves without saying its peel is not checked", () => {
@@ -45,15 +45,15 @@ test("it is not said where the peel is checked, where the lap is sheared alone, 
   for (const k of KEPT.filter((one) => sheared(one) || checked(one))) for (const { asks, question, said } of answers(k)) assert.ok(!said.lines.some((line) => /^Not checked: [^.]*\bpeel\b/.test(line) && checked(k)), `${k.name}, ${asks}, ${question}`);
   assert.ok(KEPT.some(checked) && KEPT.some(sheared));
   const lap = KEPT.find((k) => k.name === "double-lap.json")!;
-  assert.equal(saysPeel(jointAnswer("peak", lap.report, "What is the largest shear stress?", lap.joint)), 0);
+  assert.equal(saysPeel(jointAnswer("peak", lap.report, "What is the largest shear stress?", false, lap.joint)), 0);
 });
 
 test("it stands right under the first load, and the answer is otherwise as it was", () => {
-  const lap = KEPT.find((k) => k.name === "double-lap-breaks.json")!, said = jointAnswer(undefined, lap.report, "Does it hold?", lap.joint);
+  const lap = KEPT.find((k) => k.name === "double-lap-breaks.json")!, said = jointAnswer(undefined, lap.report, "Does it hold?", false, lap.joint);
   assert.match(said.heading, /^The joint is expected to fail at 1,500 N\/mm/);
   assert.equal(said.lines[0], "Not checked: peel. It can make the joint fail at less.");
   assert.match(said.lines[1], /^Adhesive 1: largest shear stress/);
-  assert.equal(said.lines.length, 2);
+  assert.deepEqual(said.lines.slice(2), ["No factor of safety is applied."]); // amendment 50
 });
 
 test("a stress at a place, asked of the engine apart, says it where its load is one the joint yields at", () => {
@@ -67,7 +67,7 @@ test("a stress at a place, asked of the engine apart, says it where its load is 
 });
 
 test("the load a card puts under a largest stress brings the line with it, once on a card of several answers", () => {
-  const lap = KEPT.find((k) => k.name === "double-lap.json")!, peak = jointAnswer("peak", lap.report, "What is the largest shear stress?", lap.joint);
+  const lap = KEPT.find((k) => k.name === "double-lap.json")!, peak = jointAnswer("peak", lap.report, "What is the largest shear stress?", false, lap.joint);
   const [alone] = cardAnswers([peak], lap.report);
   assert.match(alone.second ?? "", /its elastic limit is 716\.7 N\/mm/);
   assert.equal(alone.rest.filter((line) => /^Not checked: peel and whether either part breaks\./.test(line)).length, 1);
