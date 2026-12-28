@@ -49,7 +49,7 @@ MATRIX_TEETH_HIGH = 0.03
 ONE_PLACE_HIGH = 0.43
 # And where the elements lie along the plies' fibres (`part_along`, amendment 13), so that a split runs between two rows of them, on the
 # plates of holes and slots pressed along their fibres that were held against that calculation: a measurement too
-ALONG_HIGH = 0.03
+ALONG_HIGH = 0.05
 EVEN = 1e-3  # a wall is loaded evenly where its elements' forces and bending lie within this share of its largest
 
 

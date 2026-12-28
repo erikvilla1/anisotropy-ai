@@ -20,7 +20,7 @@ from anisotropy_engine.lamina import Strengths
 from anisotropy_fea.facet_shell import DOFS, FacetShell, solve_facet
 from anisotropy_fea.facet_damage import MODES
 from anisotropy_fea.facet_softening import (
-    LEFT, Energies, Start, _sections, breaking_load, characteristic_lengths, equivalent, fallen, soften_to_failure, softened, steps_over,
+    LEFT, Energies, Start, _sections, breaking_load, characteristic_lengths, equivalent, fallen, soften_to_failure, softened, steps_over, worked_at,
 )
 
 BAR, WIDE = 0.02, 0.004  # the strip, m
@@ -342,6 +342,14 @@ def test_a_break_that_begins_far_off_is_read_at_that_load_only_once_no_other_end
     # half a joule: over before the second begins, which is then read at its own load
     point, over = breaking_load(load, given, rise, [begun(0, 0, energy=0.5), begun(2, 1, energy=2.0)], far)
     assert (point, over) == (2, 1.0)
+
+
+def test_the_load_of_the_last_steps_is_read_by_their_work_and_only_once_there_are_so_many():
+    """At a held load P a step that adds the compliance c gives up P^2 c / 2, whatever the peaks between."""
+    rise = [0.2, 0.1, 0.3]
+    given = [0.5 * 4.0 * rise[0], 0.5 * 1.0 * rise[1], 0.5 * 1.0 * rise[2]]
+    assert worked_at(given, rise, 2) == pytest.approx(1.0)
+    assert worked_at(given, rise, 4) == np.inf and worked_at([0.1, 0.1], [0.0, 0.0], 2) == np.inf
 
 
 def test_a_tooth_far_down_that_takes_next_to_no_energy_has_not_let_the_load_fall():

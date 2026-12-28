@@ -96,6 +96,8 @@ SPLIT_TOOTH, SPLIT_TOGETHER = 0.6, 0.01  # the matrix modes' where the elements 
 # their strength within a per cent or two of each other beside a hole, and the split is to run in the one it runs in at the least load. With the
 # coarse teeth the row that is taken first loses 70 % of its stiffness at once and the split runs on there, whichever it is
 COLLAPSE = 10.0  # the part has given way once it is this many times softer under its loads than at the start
+RUN_OFF, RUN_STEPS = 0.7, 100  # under loads, on elements laid along the fibres, the splits have run off with it once the load that does the work
+# of so many steps, and the load now, are under this share of the largest: the rest of the fall is the splits' running on, not read
 GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once its load falls below this share of its largest
 BESIDE = 1.05  # a fibre mode begins at this many times its strength where the same ply's has begun on the same fibres near it (`on_its_fibres`)
 ALONG = np.cos(np.radians(10.0))  # two elements' plies whose fibres lie within 10 degrees are one ply, the same place in the stack and material
@@ -380,6 +382,12 @@ def fallen(load: Sequence[float], given: Sequence[float], rise: Sequence[float],
         if taken >= wanted:
             return softer > 0 and min(np.sqrt(2 * taken / softer), most) < under
     return False
+
+
+def worked_at(given: Sequence[float], rise: Sequence[float], steps: int) -> float:
+    """The one load that does the work of the last `steps` steps, or no limit where there are fewer or the part grew no softer."""
+    softer = sum(rise[-steps:])
+    return float(np.sqrt(2 * sum(given[-steps:]) / softer)) if len(given) >= steps and softer > 0 else np.inf
 
 
 def members_of(base: np.ndarray, count: int) -> list[np.ndarray | slice]:
@@ -678,6 +686,9 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             # past its top with fibres breaking: a part under its loads does not follow its curve back up. One matrix tooth far down
             # does not say so: a ply crushed across its fibres cracks again at next to no load, for next to no energy, and the
             # loads climb on. The matrix's teeth end it by their work, once they have taken the energy of a step of the break
+            out.stopped = "gave way"
+            break
+        if not loads_moves and splits is not None and factor < RUN_OFF * largest and worked_at(given, rise, RUN_STEPS) < RUN_OFF * largest:
             out.stopped = "gave way"
             break
         before = compliance(unit)
