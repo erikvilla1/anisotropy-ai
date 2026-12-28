@@ -204,7 +204,7 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 **Decision.**
 
 - **The start** (`drawsAPanel`, `damagedPanel` in `lib/part-start.ts`, used by `startWay` and `readsAsPlate`): two kinds of sentence go to the part's page where the agents work in stages. One asks for a flat panel to be made by the two sizes of its face and says nothing of a load, a support, a layup, a strength, a study or a test. The other states a flat panel's two sizes and that it is damaged, or asks what it still carries with a hole in it, with the damage's own size. Every other plate sentence keeps its page. ADR-0206 amendment 16's switch, which sends every plate there, stays off.
-- A repair stated by its bond's values, a bolted patch, a coupon, a wing, and damage that is asked after ("where does damage start") or that parts the plies keep their pages.
+- A repair stated by its bond's values, a bolted patch, a flush scarf (ADR-0243), a coupon, a wing, and damage that is asked after ("where does damage start") or that parts the plies keep their pages.
 - **An open question** (`lib/own-request.ts`): a message goes alone when it opens with a word of change, says something is otherwise now, or asks something, and every thing it names (patch, damage, material, plies, load, support, adhesive, mesh, report) is one that neither the question nor its sentence names. Otherwise it is joined, as before. With no part drawn yet it is always joined.
 - The question a request went by stays above the message box, "Still open", through a reload, with "Leave it". A later message is joined to it only if it looks like its answer: about what the question asks, or short and about nothing else.
 
