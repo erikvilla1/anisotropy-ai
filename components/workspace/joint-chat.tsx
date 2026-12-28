@@ -211,10 +211,10 @@ export function JointChat() {
     return true;
   }
   function compare(ask: JointCompareAsk | JointCasesAsk, message?: string) {
-    const cases = "cases" in ask;
+    const cases = "cases" in ask, on = live.current.joint; // the joint compared, which may be changed on the page while it is worked
     setPlacing(cases ? "Working each joint" : "Working the joint at each value");
-    void (cases ? casesJoint(apiBaseUrl, live.current.joint, ask).then((cased): Entry => ({ id: nextId(), role: "cased", cased, uncounted: openNow(message) }))
-      : compareJoint(apiBaseUrl, live.current.joint, ask).then((compared): Entry => ({ id: nextId(), role: "compared", compared, uncounted: openNow(message) })))
+    void (cases ? casesJoint(apiBaseUrl, on, ask).then((cased): Entry => ({ id: nextId(), role: "cased", cased, uncounted: openNow(message, on) }))
+      : compareJoint(apiBaseUrl, on, ask).then((compared): Entry => ({ id: nextId(), role: "compared", compared, uncounted: openNow(message, on) })))
       .catch((error: unknown): Entry => ({ id: nextId(), role: "problem", title: "Not compared", text: error instanceof StudioError ? error.message : "The comparison could not be worked. Try again." }))
       .then((entry) => { setPlacing(null); setEntries((list) => [...list, entry]); });
   }

@@ -263,3 +263,22 @@ def test_the_answer_to_one_load_or_two_leads_on(answer, ends):
         assert first.asking == 'Is the 120 N/mm said twice one load along the joint or a shear load in its plane, or are they two loads at once? Answer "along", "shear" or "both".'
         out = laid(words, own, asked, back=(first.asking, answer))
         assert ("asked" if out.asking else "laid" if out.ok else "refused") == ends, (out.reasons, out.asking)
+
+
+@pytest.mark.parametrize("words", [
+    "The bond carries 120 N/mm of shear and 120 N/mm of tension.", "The adhesive sees a shear of 120 N/mm and a tension of 120 N/mm.", "The bond has to take a shear of 120 N/mm. It also has to take a pull of 120 N/mm.", "The bond holds a shear load of 120 N/mm, and it holds a pull of 120 N/mm.",
+    "Shear, 120 N/mm, and tension, 120 N/mm, act on it.", "It must resist 120 N/mm from the tension and 120 N/mm from the shear.", "Shear flow (120 N/mm), pull (120 N/mm).", "The bond carries shear (120 N/mm) and tension (120 N/mm).", "The adhesive sees a shear of 120 N/mm and an end load of 120 N/mm.", "It is pulled with 120 N/mm. Do not ignore the shear flow of 120 N/mm.", "It is pulled with 120 N/mm. Never neglect the in-plane shear, which is 120 N/mm.",
+    "It is pulled with 120 N/mm. The shear cannot be ignored; it is 120 N/mm in the plane."])
+def test_a_shear_before_a_pull_and_one_not_to_be_ignored_are_loads_of_their_own(words):
+    """The bond's own shear is the pull that gives it, unless a pull of its own number is said of the same bond (limits 1 and 2 of the third review)."""
+    for own, asked in (([("load", 120)], None), ([("shear", 120)], None), ([], 120)):
+        out = laid(words + " What overlap do I need?", own, asked, factor=True)
+        assert not out.ok or out.asking, own
+
+
+@pytest.mark.parametrize("words", [
+    "The bond carries 120 N/mm in shear and the strips carry 120 N/mm in tension.", "The bond sees 120 N/mm of shear, which comes from the 120 N/mm pull.", "The glue takes 120 N/mm in shear, and that is the pull of 120 N/mm.", "Ignore in-plane shear; it is pulled with 120 N/mm.", "The in-plane shear can be neglected, the pull is 120 N/mm.",
+    "The strips are pulled and the bond is sheared; it is 120 N/mm."])
+def test_the_bonds_shear_beside_the_pull_of_the_sheets_is_one_load(words):
+    for own, asked in (([("load", 120)], None), ([], 120)):
+        assert found(laid(words + " What overlap do I need?", own, asked))["chosen"] == found(laid("The lap is pulled with 120 N/mm. What overlap do I need?", own, asked))["chosen"]
