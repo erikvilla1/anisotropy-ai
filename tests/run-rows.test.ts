@@ -13,7 +13,7 @@ const kept = JSON.parse(readFileSync("tests/fixtures/setup-tools/run-rows.json",
 const COUPON: StudioForm = { ...blankForm(), ...kept.forms.library };
 const OWN = { own_E1: "140000", own_E2: "8000", own_G12: "4000", own_nu12: "0.31" };
 const run = (form: StudioForm) => workspaceValues(form, LISTS, false);
-const read = (form: StudioForm, rows: StudioForm) => rowsThatRun(form, rows, LISTS, false);
+const read = (form: StudioForm, rows: StudioForm) => { const { rows: taken, stopped } = rowsThatRun(form, rows, LISTS, false); return { rows: taken, stopped }; };
 
 test("the page finds the rows a run does not take as the API finds them, for every row of the form (ADR-0144 amendment 44)", () => {
   const wrong = kept.cases.flatMap(([name, key, value, theirs]) => {
@@ -62,6 +62,27 @@ test("a row another test takes names that test, and goes in with it; a row no ru
 test("a standard said before a test is picked brings the tension test with it, as the screen's two choices do", () => {
   const { rows, stopped } = read({ ...COUPON, test: "", standard: "" }, { standard: "none" });
   assert.deepEqual([stopped, run(mergeRows({ ...COUPON, test: "", standard: "" }, rows)).standard], [[], "none"]);
+});
+
+test("a ply of your own made another waits for its strengths, and the rest of the message goes in (ADR-0144 amendment 45)", () => {
+  const own: StudioForm = { ...COUPON, library: "", ...OWN, own_F1t: "2400", own_F1c: "1500" };
+  const ask = (rows: StudioForm, strengths: "kept" | "gone" | null = null) => rowsThatRun(own, rows, LISTS, false, undefined, strengths);
+  for (const [key, value] of [["own_E1", "60000"], ["own_E2", "7000"], ["own_G12", "3000"], ["own_nu12", "0.25"]]) {
+    const { rows, stopped, held } = ask({ [key]: value, width: "30" });
+    assert.deepEqual([rows, stopped.map((s) => s.key), held!.rows], [{ width: "30" }, [key], { [key]: value }], key);
+    assert.match(held!.question, /its F1t of 2400 MPa and F1c of 1500 MPa were given for the ply before/);
+    assert.deepEqual(bannedIn(stopped[0].reason), []);
+    assert.deepEqual(ask({ [key]: value }, "kept").rows, { [key]: value });
+    const gone = ask({ [key]: value }, "gone");
+    assert.deepEqual([gone.rows, gone.blank], [{ [key]: value, own_F1t: "", own_F1c: "" }, ["own_F1t", "own_F1c"]]);
+    const sent = run(mergeRows(own, gone.rows));
+    assert.deepEqual([sent.own_F1t, sent.own_F1c], [undefined, undefined], "the run is sent no strength of the ply before");
+  }
+  // one new strength waits with the stiffness it belongs to, and never goes on the ply before
+  assert.deepEqual(ask({ own_E1: "60000", own_F1t: "1200" }).rows, {});
+  assert.deepEqual(ask({ own_E1: "60000", own_F1t: "1200" }, "gone").rows, { own_E1: "60000", own_F1t: "1200", own_F1c: "" });
+  // nothing is asked where nothing is left, or the ply stays
+  for (const rows of [{ own_E1: "60000", own_F1t: "1200", own_F1c: "800" }, { own_E1: "140000.0" }, { own_F1t: "1200" }, { width: "30" }] as StudioForm[]) assert.deepEqual([ask(rows).held, ask(rows).rows], [null, rows]);
 });
 
 test("a change the setup did not take is not answered from the result before it, and every answer says so (ADR-0144 amendment 44)", () => {

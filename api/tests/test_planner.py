@@ -795,6 +795,31 @@ def test_a_plan_kept_before_its_changes_were_held_to_the_run_is_not_applied(plan
 
 
 @needs_test_database
+def test_an_own_plys_old_strengths_are_asked_about_and_kept_only_when_said(planning, monkeypatch):
+    """ADR-0144 amendment 45, through the routes: the question, the answer sent after the sentence, an approval that cannot ask, and typed changes."""
+    own = {"test": "unnotched tension", "units": "mm-MPa", "length": "250", "width": "25", "ply_1": "0", "symmetric": "yes", "control": "displacement", "value": "1",
+           "own_E1": "165000", "own_E2": "9000", "own_G12": "5000", "own_nu12": "0.3", "own_F1t": "2501"}
+    ask, change = "Set E1 to 60 GPa", {"tool": "material", "args": {**dict.fromkeys(planner.ARGS), "key": "own_E1", "value": "60", "unit": "GPa"}, "quote": "Set E1 to 60 GPa"}
+    plan = {"question": None, "unread": [], "steps": [change]}
+    scripted(monkeypatch, plan, plan, plan)
+    pid = project(planning.client, {"form": own, "plate": {"supports": [], "loads": [], "regions": []}})
+    first = a_plan(planning.client, pid, ask).json()
+    assert first["state"] == "question" and "F1t of 2501 MPa was given for the ply before" in first["question"], first
+    kept, gone = (a_plan(planning.client, pid, f"{ask}. {said}").json() for said in ("the same", "not known"))
+    rows = lambda made: {s["change"]["key"]: s["change"]["value"] for s in made["steps"]}  # noqa: E731
+    assert rows(kept) == {"own_E1": "60", "own_F1t": "2501"} and rows(gone) == {"own_E1": "60", "own_F1t": ""}, (kept, gone)
+    typed = {"changes": [{"action": "row", "key": "own_E1", "value": "60000"}], "apply": False}
+    refused = planning.client.post(f"/v1/projects/{pid}/setup-changes", json=typed).json()
+    assert not refused["ok"] and "ask the engineer" in refused["refused"][0]["reason"], refused
+    old = [s for s in kept["steps"] if s["change"]["key"] == "own_E1"]  # a plan kept from before plans were held to this
+    update_plan(planning.engine, uuid.UUID(kept["id"]), state="proposed", steps=old)
+    stopped = planning.client.post(f"/v1/projects/{pid}/plans/{kept['id']}/approve", json={"base": kept["base"]})
+    assert stopped.status_code == 409 and "F1t of 2501 MPa was given for the ply before" in stopped.json()["detail"], stopped.text
+    done = planning.client.post(f"/v1/projects/{pid}/plans/{gone['id']}/approve", json={"base": gone["base"]})
+    assert done.status_code == 200 and not done.json()["project"]["content"]["form"].get("own_F1t"), done.text
+
+
+@needs_test_database
 def test_a_setup_check_that_does_not_pass_stops_the_plan_before_its_run(planning, monkeypatch):
     sentence = "free the bottom edge and run it"
     scripted(monkeypatch, plan(step("free", "free the bottom edge", region="Edge-Bottom"), step("run", "run it")))
