@@ -897,7 +897,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       if (view) { last = { route: "joint-view", said: said("said", `Opens ${view === "chat" ? "the chat" : view.toUpperCase()}`), routed: routeJointAsk(text, modelReads) }; continue; }
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
-        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text, JOINT_HELD.joint)
+        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text, false, JOINT_HELD.joint)
           : routed.route === "joint-place" ? jointAtPlace(text) : jointHelp();
       last = { route: routed.route, said: said(shown.kind, shown.heading, shown.lines, { asks: (shown as { asks?: string }).asks }), routed };
       continue;
