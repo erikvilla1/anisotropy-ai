@@ -14,7 +14,8 @@ not positive definite raises RuntimeError from either.
 
 A repair's run solves one matrix after another whose entries sit in the same places, a turn at a time (`ply_damage.Holder`):
 `SamePlaces` solves those, finding CHOLMOD's order of elimination once and only the numbers at each turn (ADR-0141 amendment 9).
-`ANISOTROPY_REPAIR_FACTOR` names the library for these runs alone; where it is not set, `ANISOTROPY_FACTOR` does."""
+`ANISOTROPY_REPAIR_FACTOR` names the library for the runs of hundreds of solves alone, a repair's and a part's plies followed to failure
+(`facet_steps.SteppedShell`, ADR-0205 amendment 13); where it is not set, `ANISOTROPY_FACTOR` does."""
 
 from __future__ import annotations
 
@@ -43,8 +44,8 @@ def cholmod_module():
 
 
 def chosen(repairs: bool = False) -> str:
-    """The library a factor is taken by now: CHOLMOD only where the switch asks for it (for `repairs`, their own where it is set)
-    and it is installed."""
+    """The library a factor is taken by now: CHOLMOD only where the switch asks for it (for `repairs` and the other runs of hundreds of
+    solves, their own where it is set) and it is installed."""
     asked = ((os.environ.get(REPAIR_SWITCH) if repairs else None) or os.environ.get(SWITCH) or SUPERLU).strip().lower()
     return CHOLMOD if asked == CHOLMOD and cholmod_module() is not None else SUPERLU
 
@@ -91,9 +92,9 @@ class CholeskyFactor:
         return np.asarray(self.factor.L.diagonal(), dtype=float) ** 2
 
 
-def factor(K):
-    """The factors of K by the chosen library."""
-    return CholeskyFactor(K) if chosen() == CHOLMOD else LUFactor(K)
+def factor(K, repairs: bool = False):
+    """The factors of K by the chosen library (`chosen`)."""
+    return CholeskyFactor(K) if chosen(repairs) == CHOLMOD else LUFactor(K)
 
 
 def positive_definite(K) -> bool:

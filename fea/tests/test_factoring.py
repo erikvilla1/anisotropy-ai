@@ -81,6 +81,7 @@ def test_a_repairs_runs_have_a_switch_of_their_own(monkeypatch):
     monkeypatch.setenv(REPAIR_SWITCH, SUPERLU)
     monkeypatch.setenv(SWITCH, CHOLMOD)
     assert chosen(repairs=True) == SUPERLU and chosen() == CHOLMOD
+    assert factor(grid_stiffness(3), repairs=True).library == SUPERLU
     monkeypatch.delenv(REPAIR_SWITCH)
     assert chosen(repairs=True) == CHOLMOD
 

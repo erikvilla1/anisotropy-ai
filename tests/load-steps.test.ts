@@ -17,7 +17,7 @@ const whole = (said: { heading: string; lines: string[] }) => [said.heading, ...
 /** The load the page judges at behind the talk, or "asks" where it gives no Yes and no No and asks for the load. */
 const judged = (...talked: string[]): number | "asks" => {
   const said = ask(...talked, ELASTIC), at = /^(Yes|No), by hand: .* at ([\d,.]+) N\/mm$/.exec(said.heading);
-  if (!at) { assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, talked.join(" / ")); assert.match(whole(said), /Give (?:the load asked for|it) as one number|at a time/, talked.join(" / ")); return "asks"; }
+  if (!at) { assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, talked.join(" / ")); assert.match(whole(said), /Give (?:the load asked for|it) as one number|at a time|Give the load it comes to/, talked.join(" / ")); return "asks"; }
   const load = Number(at[2].replace(/,/g, ""));
   assert.equal(at[1], load <= 237.1 ? "Yes" : "No", talked.join(" / "));
   return load;
@@ -52,7 +52,7 @@ test("a step that may count from another load is asked about, with both loads na
 });
 
 test("an amount behind a load takes its place only where the sentence says that it is the load", () => {
-  for (const words of ["there is also a gust of 50 N/mm", "50 N/mm in addition for the flap", "the spar passes 60 N/mm into it", "it was 300 N/mm before the redesign", "or 230 N/mm", "give or take 50 N/mm", "230 N/mm at the edge"])
+  for (const words of ["there is also a gust of 50 N/mm", "50 N/mm in addition for the flap", "the spar passes 60 N/mm into it", "it was 300 N/mm before the redesign", "or 230 N/mm", "give or take 50 N/mm", "± 50 N/mm", "50 N/mm up or down", "± 10%", "230 N/mm at the edge"])
     assert.equal(judged("the load is 200 N/mm", words), "asks", words);
 });
 

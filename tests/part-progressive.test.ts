@@ -46,7 +46,7 @@ test("a pull's answer leads with the largest force and the first ply failure, th
 test("a largest force that has not settled is never said as settled: the heading, the card and the lines under it say so and why", () => {
   const words = progressiveWords(clamped);
   assert.ok(words && !words.settled);
-  assert.match(words.unsettled ?? "", /may read high, by about 70 % on one plate checked and maybe more on others.*has not settled: the largest force read .* within 0\.14 % of one another.*free to narrow/);
+  assert.match(words.unsettled ?? "", /may read high, by about 70 % on one plate checked and maybe more on others.*has not settled: the largest force read .* within 0\.29 % of one another.*free to narrow/);
   const answer = partPlanAnswer("what is the ultimate load?", clamped, map);
   assert.match(answer.heading ?? "", /^Largest force on S2 .* N at a move of .* mm, on this mesh: not settled$/);
   assert.ok(answer.more.includes(words.unsettled!));
@@ -177,8 +177,8 @@ test("the laminate is drawn ply by ply from the setup solved: each ply sound, fa
   assert.deepEqual(stack.plies.map((q) => q.degrees), setup.regions[0].plies.map((q) => q.angle_degrees));
   assert.equal(stack.says, "8 of 8 plies failed: 4 in their fibres, 4 in their matrix alone.");
   const ninety = stack.plies[1], zero = stack.plies[0];
-  assert.match(ninety.said, /^Ply 2, 90°: matrix tension from a move of 1\.42 mm, before the largest force$/);
-  assert.match(zero.said, /^Ply 1, 0°: fibre tension from a move of 3\.131 mm, at the largest force; matrix tension from a move of .* mm, after the largest force$/);
+  assert.match(ninety.said, /^Ply 2, 90°: matrix tension from a move of 1\.409 mm, before the largest force$/);
+  assert.match(zero.said, /^Ply 1, 0°: fibre tension from a move of 3\.124 mm, at the largest force; matrix tension from a move of .* mm, after the largest force$/);
   // a ply no event names did not fail, and is drawn as such: here a region on a wall the events never touch
   const other = pullStacks(clamped, { ...setup, regions: [{ ...setup.regions[0], id: "R2", walls: ["W9"] }] })[0];
   assert.ok(other.plies.every((q) => q.state === "sound" && q.said.endsWith("did not fail")));
@@ -198,7 +198,7 @@ test("a pull's moved support is labelled with the largest force it reaches, and 
   const linear = Math.hypot(...(clamped.supports[1].force_N as number[]));
   assert.ok(linear > pulled.largest_force_n);
   const answer = partPlanAnswer("what are the reactions at the supports?", clamped, map);
-  assert.match(answer.note ?? "", /^These are the reactions at the whole move stated with no ply failed\. The largest force S2 reaches is 36,510 N at a move of 3\.131 mm\.$/);
+  assert.match(answer.note ?? "", /^These are the reactions at the whole move stated with no ply failed\. The largest force S2 reaches is 36,420 N at a move of 3\.124 mm\.$/);
 });
 
 test("asked of the first failure alone, the lead gives where it begins and where it has spread over half of a ply", () => {

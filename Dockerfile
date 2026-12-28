@@ -104,8 +104,8 @@ COPY --chown=app:app . .
 RUN --mount=type=cache,target=/home/app/.cache/uv,uid=1001,gid=1001 \
     uv sync --locked --no-dev --project api && uv sync --locked --extra mesh --project fea
 
-# CHOLMOD beside the locked packages, for a repair's plies run and nothing else (ADR-0141 amendment 9): `ANISOTROPY_FACTOR`, which a part's
-# solve reads, stays unset. The build stops here if it cannot be loaded, since a run would otherwise fall back to SuperLU without a word.
+# CHOLMOD beside the locked packages, for the runs of hundreds of solves, a repair's plies and a part's followed to failure, and nothing
+# else (ADR-0141 amendment 9, ADR-0205 amendment 13): `ANISOTROPY_FACTOR`, which a part's one solve reads, stays unset. The build stops here if it cannot be loaded, since a run would otherwise fall back to SuperLU without a word.
 COPY --from=cholmod /wheels /tmp/wheels
 RUN uv pip install --no-deps --python fea/.venv /tmp/wheels/*.whl
 ENV ANISOTROPY_REPAIR_FACTOR=cholmod

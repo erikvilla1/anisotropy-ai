@@ -1,0 +1,1 @@
+Fixed: the breaking load of a part with a hole, a notch or a cut-out no longer reads high because its break was charged too much energy, was read at a peak of the mesh's own, or was held shut by elements already broken (ADR-0205 amendment 12, proposed).

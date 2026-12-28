@@ -248,7 +248,9 @@ def test_matrix_energies_stated_by_mode_are_matrix_tensions_whatever_its_shear()
         energies = Energies(400e3, 400e3, 300.0, 800.0, by_mode=by_mode)
         found = soften_to_failure(shell, stacks, [[energies] * 4, [energies] * 4], held)
         assert found.stopped == "traced"
-        took[by_mode] = found.dissipated / (float(characteristic_lengths(shell).sum()) * 4 * PLY)  # per unit of crack area
+        # per unit of crack area: a crack at 60 degrees through a square's middle opens over 2 / (cos 60 + sin 60 + sin 60 - cos 60)
+        # of its side (Oliver's length), so each square carries sin 60 of its side of crack
+        took[by_mode] = found.dissipated / (np.sin(np.radians(60)) * float(characteristic_lengths(shell).sum()) * 4 * PLY)
     assert took[True] == pytest.approx(300.0, rel=0.02)
     assert 1.5 * 300.0 < took[False] < 800.0
 

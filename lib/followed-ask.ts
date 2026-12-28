@@ -105,6 +105,32 @@ export function followedAsked(text: string, question: boolean, followed = false)
   return null;
 }
 
+/** Whether a question of a load changed asks for just what a linear solve decides. A page that says "Yes: the solve is linear" to "is the strain too much
+ * at twice the load?" says yes to the strain being too much, so a yes or a no is said only where the whole question is one of the forms here,
+ * and any other question is told that the solve is linear with neither. "exact" asks whether a value goes as the load does, "grows" only
+ * whether it moves the way the load does, which is so of a followed shape too. */
+const MANY = String.raw`(?:twice|double|half|triple|\d+(?:\.\d+)?\s*(?:times|x|×)|(?:two|three|four|five|ten)\s+times)`, CHANGES_IT = String.raw`(?:doubl|halv|tripl)(?:e[sd]?|ing)`;
+const ITS_LOAD = String.raw`(?:${LOAD}|(?:the\s+)?pull)`, A_VALUE = String.raw`(?:(?:the|its|every|each|all|my|largest|highest|biggest|peak|maximum|max|ply|total|tip|end|grip|tsai-hill|other)\s+)*(?:it|everything|stress(?:es)?|strains?|deflections?|displacements?|movements?|reactions?(?:\s+force)?|force|peak|failure\s+ind(?:ex|ices)|index|results?|answers?|values?|numbers?)(?:\s+(?:in\s+(?:the\s+|each\s+|every\s+)?(?:pl(?:y|ies)(?:\s+\d+)?|coupon|plate|fib(?:re|er)s?|matrix)|and\s+(?:the\s+)?(?:strains?|stress(?:es)?|displacements?|deflections?)))*`;
+const LOAD_CHANGED = String.raw`(?:(?:(?:i|we|you)\s+)?(?:(?:use|apply|pull\s+with|put|have)\s+(?:on\s+)?)?${MANY}\s+${ITS_LOAD}|(?:i|we|you)\s+${CHANGES_IT}\s+${ITS_LOAD}|${ITS_LOAD}\s+(?:is\s+|were\s+|was\s+|gets\s+)?${CHANGES_IT}|${CHANGES_IT}\s+${ITS_LOAD})`;
+const TAIL = String.raw`(?:\s+(?:too|as\s+well|also|linearly|exactly|then|please|with\s+it|accordingly|by\s+the\s+same(?:\s+(?:factor|amount|ratio))?|in\s+the\s+same\s+(?:way|ratio|proportion)))*`;
+const WHEN = String.raw`(?:if|when|at|with|under|for|by|up\s+to|once)\s+`, ASKS = String.raw`(?:(?:and|so|then|now|ok|okay|please)\s+)*(?:does|do|did|will|would|is|are|should|can|could)\s+`;
+const EXACT = String.raw`(?:(?:be\s+)?${CHANGES_IT}|(?:be\s+)?${MANY}(?:\s+(?:as\s+(?:much|high|large|big|far)|the\s+(?:size|value)))?|scale(?:s|d)?(?:\s+(?:up|down|linearly))*(?:\s+to(?=\s+${MANY}))?(?:\s+with\s+${ITS_LOAD})?|(?:be\s+)?(?:(?:directly|linearly)\s+)?proportional(?:\s+to\s+${ITS_LOAD})?|(?:be\s+|still\s+)?linear(?:\s+(?:in|with)\s+${ITS_LOAD})?)`;
+const GROWS_TOO = String.raw`(?:go(?:es)?\s+up|increases?|rises?|grows?|get\s+(?:bigger|larger|higher)|be\s+(?:bigger|larger|higher)|change|make\s+(?:a|any)\s+difference)`, FALLS_TOO = String.raw`(?:go(?:es)?\s+down|decreases?|falls?|drops?|get\s+(?:smaller|lower)|be\s+(?:smaller|lower)|change|make\s+(?:a|any)\s+difference)`;
+const GIVES = String.raw`(?:gives?|means?|causes?|makes?|produces?|yields?|comes?\s+out\s+at|leads?\s+to|brings?)\s+${MANY}(?:\s+(?:as\s+(?:much|high|large|big)|${A_VALUE}))?|${CHANGES_IT}\s+${A_VALUE}|(?:bend|move|stretch|strain|stress|deflect)s?\s+(?:it|the\s+(?:coupon|plate|strip|part))\s+${MANY}\s+as\s+(?:much|far)`;
+const forms = (asks: string): RegExp => new RegExp(String.raw`^\s*(?:${ASKS}${A_VALUE}\s+${asks}${TAIL}(?:\s*,?\s*(?:${WHEN})?${LOAD_CHANGED})?|(?:${WHEN})?${LOAD_CHANGED}\s*,?\s*${ASKS}${A_VALUE}\s+${asks}${TAIL})\s*(?:,?\s*(?:please|then|too))?\s*[?.!]*\s*$`, "i");
+const EXACT_ASKED = forms(EXACT), GROWS_ASKED = forms(GROWS_TOO), FALLS_ASKED = forms(FALLS_TOO), MATTERS = new RegExp(String.raw`^\s*${ASKS}it\s+matter\s+(?:${WHEN})?${LOAD_CHANGED}\s*[?.!]*\s*$`, "i"), BENDS_MORE = new RegExp(String.raw`^\s*${ASKS}${LOAD_CHANGED}\s+(?:make\s+(?:it|the\s+(?:coupon|plate|strip|part))\s+)?(?:bend|move|stretch|strain|stress|deflect)s?\s+(?:it\s+)?more${TAIL}\s*[?.!]*\s*$`, "i"), GIVES_ASKED = new RegExp(String.raw`^\s*${ASKS}${LOAD_CHANGED}\s+(?:${GIVES})${TAIL}\s*[?.!]*\s*$`, "i");
+/** By how much each multiple a question names changes a value, in the order they stand. */
+const multiples = (text: string): number[] => [...text.matchAll(/\b(twice|doubl\w*|half|halv\w*|tripl\w*|(\d+(?:\.\d+)?|two|three|four|five|ten)\s*(?:times|x|×))/gi)].map(([, said, count]) => (
+  count ? { two: 2, three: 3, four: 4, five: 5, ten: 10 }[count.toLowerCase()] ?? Number(count) : /^(?:twice|doubl)/i.test(said) ? 2 : /^hal/i.test(said) ? 0.5 : 3));
+export function scalingAsked(text: string): "exact" | "grows" | null {
+  const named = multiples(text), same = named.every((value) => value === named[0]);
+  if (!same) return null; // "does the stress triple if I double the load?"
+  if (EXACT_ASKED.test(text) || GIVES_ASKED.test(text)) return "exact";
+  if (MATTERS.test(text)) return "grows";
+  const by = named[0] ?? 1;
+  return (by > 1 && (GROWS_ASKED.test(text) || BENDS_MORE.test(text))) || (by < 1 && FALLS_ASKED.test(text)) ? "grows" : null;
+}
+
 /** What the chat answers, and what the switch becomes (null when the message changes nothing). */
 export type FollowedAnswer = { title: string; lines: string[]; set: boolean | null; problem?: boolean };
 
@@ -115,9 +141,10 @@ const HOW = "Say “turn on nonlinear geometry”, or tick it in the Analysis st
 export function followedAnswer(ask: FollowedAsk, form: StudioForm, fields: Fields | null, print: (value: number) => string, text = ""): FollowedAnswer {
   const plate = form.test === PLATE_TEST, on = followsShape(form);
   if (ask === "scales") { // whether the answer scales with the load: yes for a linear solve, no once the shape is followed
-    return plate && on ? { title: "No: with nonlinear geometry it does not scale", set: null,
+    const asked = scalingAsked(text), another = asked === null && !/^\s*how\b/i.test(text) ? ["This says nothing of whether the part holds there. For that, ask whether it holds at that load."] : [];
+    return plate && on ? { title: asked === "exact" ? "No: with nonlinear geometry it does not scale" : "With nonlinear geometry it does not scale", set: null,
       lines: ["The plate stiffens as it deflects, so doubling the load does not double a displacement or a stress. Change the load and run again for its answer."] }
-      : { title: "Yes: the solve is linear", lines: ["Every displacement and stress scales with the load, and the failure index with it."], set: null };
+      : { title: asked === null ? "The solve is linear" : "Yes: the solve is linear", lines: ["Every displacement and stress scales with the load, and the failure index with it.", ...another], set: null };
   }
   if (ask === "level") {
     const curve = fields?.summary.followed, asked = levelAsked(text);

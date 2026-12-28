@@ -2,7 +2,7 @@
  * load?". A result is solved at one load, and its Yes or No is that load's; a question that names another level is answered at that
  * level or gets no Yes and no No. The page compares what the result already holds and computes no result. */
 import { factorPhrases, readable, RUN, SAFETY_NAME, type FactorPhrase } from "./factor-words";
-import { changeOfLoad } from "./load-change";
+import { changeOfLoad, loadOffBy, shareOffBy } from "./load-change";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, SHARE_WORDS_SOURCE, WORDED_SOURCE } from "./numbers";
 
 /** What a unit measures, as far as a load or a movement is stated in one. */
@@ -509,6 +509,8 @@ function marginAsked(text: string, figured: string): string | null {
   return null;
 }
 
+/** An amount that is how far a load may be off, "the load ± 5 kN", "5 kN either way", with the amount written "¤". */
+const OFF = loadOffBy("¤");
 /** `pageReads` is for a page that reads a change of the load, a second load and a margin by itself, and asks back in its own words (`levelNamed`). */
 export function askedLevel(question: string, pageReads = false): AskedLevel {
   const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
@@ -516,7 +518,8 @@ export function askedLevel(question: string, pageReads = false): AskedLevel {
   // "raise the load by 5 kN" states no load: 5 kN is what is added to one (`lib/load-change.ts`)
   const steady = unitsInFigures(rest).replace(HOLDS_UP, (words) => "-".repeat(words.length)); // the "up" of "hold up" raises no load
   const changes = stated.map((q) => (pageReads ? null : changeOfLoad(steady, q.at, q.end))), quantities = stated.filter((_, i) => changes[i] === null), i = changes.findIndex((sign) => sign !== null);
-  const changed = i < 0 ? null : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
+  const off = stated.map((q) => OFF(`${steady.slice(0, q.at)}¤${steady.slice(q.end)}`)), share = pageReads ? shareOffBy(steady) : null, out = off.find((o) => o?.sure);
+  const changed = pageReads ? share?.phrase ?? out?.phrase.replace("¤", stated[off.indexOf(out)].words) ?? null : i < 0 ? null : off[i] ? `± ${stated[i].words}` : `${stated[i].words} ${changes[i]! > 0 ? "more" : "less"}`;
   const left = figures.mixed.find((value) => !same(value, times ?? NaN) && !stated.some((q) => same(q.value, value)) && LEFT_OF_LOAD(value).test(rest) && !OF_A_RATIO.test(rest.slice(0, LEFT_OF_LOAD(value).exec(rest)!.index)));
   const unread = changed ?? factor.unread ?? figures.unread ?? (pageReads ? null : marginAsked(factor.rest, rest)) ?? (found && "unread" in found ? found.unread : left !== undefined ? print(left) : found && !pageReads ? moreAgain(rest) ?? countedOn(question) ?? secondLoad(changesInFigures(rest), factor.safety !== null) : null);
   const of = /\bultimate\b(?!\s+(?:strength|stress|tensile))/i.test(rest) ? "ultimate" : /\bproof\b/i.test(rest) ? "proof" : /\blimit\s+loads?\b|\bthe\s+limit\b/i.test(rest) ? "limit" : null;
@@ -537,7 +540,7 @@ export const namesLevel = (level: AskedLevel): boolean => level.words !== null |
 const NAMES_A_FACTOR = new RegExp(`${SAFETY_NAME}|\\b${MARGIN_WORD}\\b`, "i");
 /** What a page asks where the multiple of a question is not read as one number, or null where it is. */
 export const askForNumber = (level: AskedLevel): string | null => (level.unread === null ? null
-  : level.change ? `“${level.unread}” is a change of the load. Give the load it comes to, such as 12 kN, or the multiple of it, such as 1.2 times the load.`
+  : level.change ? `“${level.unread}” is ${/ (?:more|less)$/.test(level.unread) ? "a change of the load" : "how far the load may be off"}. Give the load it comes to${level.unread.includes("%") ? "" : ", such as 12 kN"}, or the multiple of it, such as 1.2 times the load.`
   : NAMES_A_FACTOR.test(level.unread) ? `Which factor of safety do you mean by “${level.unread}”? Give one number, such as a factor of safety of 2.`
   : `Which load do you mean by “${level.unread}”? Give it in figures, such as 2.5 times the load or a factor of safety of 2.5.`);
 

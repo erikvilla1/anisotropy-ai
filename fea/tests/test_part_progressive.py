@@ -128,10 +128,10 @@ def test_an_ultimate_load_that_gathered_into_some_elements_is_said_not_settled()
     assert "not settled" in said and "The first ply failure, 1.2 times the loads, is the number to use." in said
 
 
-def plate_cut(tmp_path, shape: str, moved: bool) -> tuple:
-    """A made-up 60 by 40 mm ply with a 10 mm hole, or a half-round notch in each long edge, alike both ways, held at its left edge: (its file, its map, its setup)."""
+def plate_cut(tmp_path, shape: str, moved: bool, radius: float = 5.0) -> tuple:
+    """A made-up 60 by 40 mm ply with a hole of `radius` mm, or a half-round notch in each long edge, alike both ways, held at its left edge: (its file, its map, its setup)."""
     at = [0] if shape == "hole" else [-20, 20]
-    path = Drawn(tmp_path).write(lambda occ: occ.cut([(2, occ.addRectangle(-30, -20, 0, 60, 40))], [(2, occ.addDisk(0, y, 0, 5, 5)) for y in at]))
+    path = Drawn(tmp_path).write(lambda occ: occ.cut([(2, occ.addRectangle(-30, -20, 0, 60, 40))], [(2, occ.addDisk(0, y, 0, radius, radius)) for y in at]))
     mapped = part_map.read_part_map(path)
     ends = [[{"wall": "W1", "edge": edge_at(mapped, x)["id"]}] for x in (-30.0, 30.0)]
     strengths = {"F1t": 1000, "F1c": 9000, "F2t": 9000, "F2c": 9000, "F6": 9000}
@@ -162,6 +162,36 @@ def test_a_breaking_load_whose_break_starts_at_one_place_says_it_may_read_high_a
     for said in (found["says"], check["says"], headline(answer), standing["opening"]):
         assert "may read high, by about 70 % on one plate checked and maybe more on others" in said and "had settled" not in said and "does not hang on the mesh" not in said, said
     assert next(c for c in standing["checks"] if c["name"] == "ultimate load")["verdict"] == "warn"
+
+
+def test_a_pressed_laminate_breaks_at_the_load_its_plies_split_along_the_fibres_at(tmp_path):
+    """ADR-0205 amendment 13: a made-up [0/90/90/0] plate, 60 by 40 mm with a 24 mm hole, pressed. Its plies split along the load from the
+    hole's side, and the strip behind the hole carries no more. An independent calculation with the split as a line that slides gives 100.6
+    MPa. Rings of elements round the hole lie across the split's path and read 102 to 119."""
+    path, mapped, made = plate_cut(tmp_path, "hole", False, radius=12.0)
+    made["materials"][0].update(E1_MPa=140000, E2_MPa=9000, G12_MPa=5000, strengths_MPa={"F1t": 2000, "F1c": 1200, "F2t": 60, "F2c": 200, "F6": 90})
+    made["fracture_energies"][0].update(fibre_tension_kj_m2=80, fibre_compression_kj_m2=60, matrix_mode_one_kj_m2=0.3, matrix_mode_two_kj_m2=1.0)
+    made["regions"][0]["plies"] = [{"material": "M1", "angle_degrees": a, "thickness_mm": 0.15} for a in (0, 90, 90, 0)]
+    made["loads"][0]["force_N"] = [-2400.0, 0.0, 0.0]  # 100 MPa on the whole section
+    found = part_solve.solve(path, mapped, made, element_size_mm=1.2).answer["progressive"]
+    assert found["stopped"] == "gave way" and 0.87 * 100.6 < 100 * found["ultimate_factor"] < 1.03 * 100.6
+    assert found["elements_along_fibres"] and found["not_along_fibres_because"] is None and found["may_read_high_measured_percent"] == 5
+    assert {e["mode"] for e in found["events"]} == {"fibre compression", "matrix compression"}  # and no mode that never began is listed
+
+
+def test_a_plate_read_at_the_load_its_first_ply_breaks_at_is_not_said_to_have_settled(tmp_path):
+    """Brittle fibres beside a hole: the load falls from the first break on, so the part is read at the curve's first point, before which no
+    mode began. The break starts beside the hole all the same, and the answer says so."""
+    path, mapped, made = plate_cut(tmp_path, "hole", False, radius=8.0)
+    made["materials"][0].update(E1_MPa=140000, E2_MPa=9000, G12_MPa=5000, strengths_MPa={"F1t": 2000, "F1c": 1200, "F2t": 9000, "F2c": 9000, "F6": 9000})
+    made["fracture_energies"][0].update(fibre_tension_kj_m2=5, fibre_compression_kj_m2=5, matrix_mode_one_kj_m2=100, matrix_mode_two_kj_m2=100)
+    made["regions"][0]["plies"] = [{"material": "M1", "angle_degrees": a, "thickness_mm": 0.15} for a in (0, 90, 90, 0)]
+    made["loads"][0]["force_N"] = [-2400.0, 0.0, 0.0]
+    answer = part_solve.solve(path, mapped, made, element_size_mm=2.0).answer
+    found, check = answer["progressive"], next(c for c in answer["checks"] if c["name"] == "ultimate load")
+    assert found["curve"][0]["factor"] == pytest.approx(found["ultimate_factor"], rel=1e-6)
+    assert found["break_starts_at_one_place"] and found["may_read_high_measured_percent"] == 70
+    assert not found["ultimate_settled"] and not check["settled"] and "does not hang on the mesh" not in found["says"] + check["says"]
 
 
 def test_three_meshes_that_agree_settle_nothing_where_the_break_starts_at_one_place():
@@ -297,11 +327,13 @@ def pulled_by_its_end(mapped: dict, move_mm: float = 4.0, **more) -> dict:
     return made | more
 
 
-@pytest.mark.parametrize("size", [5.0, 2.5])
+@pytest.mark.parametrize("size", [5.0, 10.0 / 3, 2.5])
 def test_a_strip_pulled_by_a_moved_support_answers_its_curve_its_stiffness_and_its_largest_force_as_laminate_theory(strip, size):  # noqa: F811
     """Free to narrow, the strip is in one state all over, so laminate theory worked by hand gives the curve: the stiffness it
     starts at, the move and the force at which the 90 degree plies crack, and the largest force, where the 0 degree fibres break.
-    The moved end shares a corner with the edge on rollers, listed before it: that node moves with the end."""
+    The moved end shares a corner with the edge on rollers, listed before it: that node moves with the end. At 5 mm the elements are
+    longer along the fibres than they can soften in (2 G E1 / X^2, 4.13 mm): they fail at once, at the same largest force, and the
+    answer names the length they need."""
     path, mapped = strip
     solved = part_solve.solve(path, mapped, pulled_by_its_end(mapped), element_size_mm=size)
     found = solved.answer["progressive"]
@@ -317,8 +349,14 @@ def test_a_strip_pulled_by_a_moved_support_answers_its_curve_its_stiffness_and_i
     assert pull["largest_force_n"] == pytest.approx(last[1] * WIDTH * 1e-3, rel=2e-3)
     assert pull["at_move_mm"] == pytest.approx(last[0] * LENGTH, rel=2e-3)
     assert found["ultimate_factor"] == pytest.approx(pull["at_move_mm"] / 4.0, rel=1e-5)
+    curve, lamina = pull["curve"], library_material(MATERIAL).lamina
+    if size == 5.0:
+        snaps = 2 * found["fracture_energies"][0]["fibre_tension_kj_m2"] * 1e3 * lamina.E1 / lamina.strengths.F1t**2 * 1e3  # mm
+        assert found["element_needed_mm"] == pytest.approx(snaps, rel=0.01) and found["ultimate_settled"] is False
+        check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+        assert f"it needs elements of at most {snaps:.3g} mm" in check["says"]
+        return
     # the curve starts at rest, rises to the largest force and is followed down to under half of it, its move turning back
-    curve = pull["curve"]
     assert curve[0] == {"move_mm": 0.0, "force_n": 0.0}
     top = max(range(len(curve)), key=lambda i: curve[i]["force_n"])
     assert curve[top] == {"move_mm": pull["at_move_mm"], "force_n": pull["largest_force_n"]}
@@ -569,14 +607,15 @@ def test_a_pull_pushed_the_other_way_presses_the_strip_to_failure(strip):  # noq
 
 def test_a_pull_free_to_narrow_reads_one_largest_force_on_three_meshes_and_says_it_settled(strip):  # noqa: F811
     """The study of a pull's meshes (ADR-0205 amendment 4): in one state all over, the strip breaks at laminate theory's force on
-    every mesh whose elements are short enough to soften, so the three read the same and the largest force has settled. The
-    coarsest mesh tried fails its fibres at once, its elements longer than their energy allows: it is left out and said."""
+    every mesh whose elements are short enough to soften, so the three read the same and the largest force has settled. Its 5 mm along
+    the fibres are longer than the 4.13 mm the fibres can soften in (2 G E1 / X^2), so three finer meshes are judged, and the coarser
+    ones, which fail their fibres at once, are left out and said."""
     path, mapped = strip
     made = pulled_by_its_end(mapped)
     solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
     found = solved.answer["progressive"]
     by_hand = laminate_by_hand(list(reversed(CROSS_PLY)), library_material(MATERIAL).lamina, PLY_MM * 1e-3)
-    assert [m["size_mm"] for m in found["meshes"]] == pytest.approx([7.5, 5.0, 5.0 / 1.5], rel=1e-5)
+    assert [m["size_mm"] for m in found["meshes"]] == pytest.approx([5.0 / 1.5, 5.0 / 1.5**2, 5.0 / 1.5**3], rel=1e-5)
     assert [m["largest_force_n"] for m in found["meshes"]] == pytest.approx([by_hand[-1][1] * WIDTH * 1e-3] * 3, rel=2e-3)
     assert found["meshes_settled"] is True and found["ultimate_settled"] is True
     check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
@@ -589,16 +628,52 @@ def test_a_pull_free_to_narrow_reads_one_largest_force_on_three_meshes_and_says_
     assert verdicts["linear"] == "pass"  # stretched 4 mm in its own plane, 2.7 times its thickness: it does not stiffen for that
 
 
+def test_a_finer_mesh_the_jobs_time_does_not_hold_is_not_begun_and_one_it_stops_has_no_load(strip, monkeypatch):  # noqa: F811
+    """The queue stops a job after 12 minutes: a finer mesh that is not expected to end in time is not started, and one that runs past
+    it is stopped. Neither is a mesh of the study, no load of theirs is in the answer, and the answer is not settled and says why."""
+    path, mapped = strip
+    made, asked, late = pulled_by_its_end(mapped), [], [0.0]
+    clock = part_settle.time.perf_counter
+    monkeypatch.setattr(part_settle.time, "perf_counter", lambda: clock() + late[0])
+
+    def solve_at(*args, **more):
+        asked.append(args[3])
+        if len(asked) == 6:  # the third finer mesh: the clock passes the job's time while it is solved
+            late[0] = part_settle.PULL_STOP_S
+        return part_solve.solve(*args, **more)
+
+    def read(words):
+        answer = part_settle.settle(path, mapped, made, element_size_mm=5.0, solve_at=solve_at).answer
+        found, check = answer["progressive"], next(c for c in answer["checks"] if c["name"] == "ultimate load")
+        assert [m["size_mm"] for m in found["meshes"]] == pytest.approx([5.0 / 1.5, 5.0 / 1.5**2], rel=1e-5)
+        assert found["ultimate_settled"] is False and check["settled"] is False and check["left"] is None
+        assert words in found["says"] and words in check["says"] and "had settled" not in check["says"]
+
+    read("a finer mesh of 1.48 mm was stopped, since it ran past the time of a job, and has no load")
+    assert len(asked) == 6
+    asked.clear()
+    late[0] = 0.0
+    monkeypatch.setattr(part_settle, "PULL_START_S", 0.0)
+    answer = part_settle.settle(path, mapped, made, element_size_mm=5.0, solve_at=solve_at).answer["progressive"]
+    assert len(asked) == 3 and len(answer["meshes"]) == 1 and not answer["ultimate_settled"]
+    assert "a finer mesh of 3.33 mm was not started, since the time of a job would not have held it" in answer["says"]
+
+
 def test_a_pull_held_by_clamped_grips_says_its_largest_force_has_not_settled_and_where_its_fibres_first_break(strip):  # noqa: F811
     """Clamped grips hold the strip's width, so its fibres first break at a grip's corner, a point whose stress has no value in the
     model: the largest force falls a little on each finer mesh by steps that do not shrink. The answer says not settled, how far
-    apart the three lie, and names the corner and the grip that would take it away."""
+    apart the three lie, and names the corner and the grip that would take it away. Stated at 10/3 mm: the fibres soften in at most
+    4.13 mm here, so 5 mm along them is not one of the three; and a break at one place has no third finer mesh tried, yet still names
+    its corner where fewer than three soften."""
     path, mapped = strip
     made = pulled_by_its_end(mapped)
     made["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "clamped"},
                         {"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped",
                          "moves_mm": [4.0, 0.0, 0.0]}]
-    solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
+    coarse = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer["progressive"]
+    assert [m["size_mm"] for m in coarse["meshes"]] == pytest.approx([5.0 / 1.5, 5.0 / 1.5**2], rel=1e-5) and not coarse["ultimate_settled"]
+    assert "too few meshes" in coarse["says"] and "an end of the clamped edge" in coarse["says"] and "free to narrow" in coarse["says"]
+    solved = part_settle.settle(path, mapped, made, element_size_mm=10.0 / 3)
     found = solved.answer["progressive"]
     forces = [m["largest_force_n"] for m in found["meshes"]]
     assert forces[0] > forces[1] > forces[2] and (forces[0] - forces[2]) / forces[2] < 0.005  # falling, within half a per cent
@@ -648,12 +723,16 @@ def test_a_pull_with_no_size_given_takes_elements_its_fibre_cracks_can_soften_ov
 
 def test_a_break_that_spreads_over_many_rows_is_not_followed_for_ever(monkeypatch):
     """Elements far shorter than a fibre crack's snap-back length let the break spread, and the force hangs just under its largest.
-    The run ends once it has gone as long again without a new largest force, and says the largest is at least that."""
+    The run ends once it has gone as long again without a new largest force, and says the largest is at least that. A force that falls
+    in that time is not said to hang: it is followed until it is under `GAVE_WAY` of its largest, and the part has broken."""
     from test_facet_softening import pulled
 
     whole, _ = pulled((0, 90, 90, 0), 1e-3, narrowing=False)
-    monkeypatch.setattr(facet_softening, "FELL", 0.0)  # a force that never falls far enough
-    monkeypatch.setattr(facet_softening, "PATIENCE", 20)  # and the wait shorter, for the test
+    monkeypatch.setattr(facet_softening, "PATIENCE", 20)  # the wait shorter, for the test: the force has fallen by a fifth in it
+    fell, _ = pulled((0, 90, 90, 0), 1e-3, narrowing=False)
+    assert fell.stopped == "gave way" and fell.fell_to == facet_softening.GAVE_WAY and whole.fell_to == facet_softening.FELL
+    assert fell.solves < whole.solves and fell.ultimate_factor == pytest.approx(whole.ultimate_factor, rel=1e-9)
+    monkeypatch.setattr(facet_softening, "PATIENCE", 5)  # and shorter still: the force is within a tenth of its largest yet
     hung, _ = pulled((0, 90, 90, 0), 1e-3, narrowing=False)
     assert hung.stopped == "solves" and hung.ultimate_factor == pytest.approx(whole.ultimate_factor, rel=1e-9)
 
@@ -719,7 +798,8 @@ def test_the_pages_fixture_of_a_pull_is_what_the_solve_answers_today(strip):  # 
                       "fea/tests/test_part_progressive.py.",
              "read": {"map": mapped, "drawing": part_map.read_part(path)[1]}}
     for name, made in (("clamped", clamped), ("free", free)):
-        answer = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer
+        # 10/3 mm: the fibres soften in 4.13 mm at most, and a break at a grip's corner has no third finer mesh tried
+        answer = part_settle.settle(path, mapped, made, element_size_mm=10.0 / 3).answer
         today[name] = {"setup": made, "result": answer | {"standing": standing_of(answer, mapped, made)}}
     if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
         PULLED_PAGE.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
