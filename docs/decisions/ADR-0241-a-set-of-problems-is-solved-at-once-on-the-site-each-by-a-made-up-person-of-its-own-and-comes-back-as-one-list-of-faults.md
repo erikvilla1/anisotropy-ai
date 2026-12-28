@@ -3,9 +3,9 @@
 - Status: Proposed
 - Date: 2026-12-26
 - Decided by: Erik Villa (the goal, the size, the limits: the brief of 2026-12-25) | Drafted by: Claude (AI-assisted)
-- Related: ADR-0056 amendments 20 and 21 (the setup checks and the pool), ADR-0141 amendment 9 (the repair solves), ADR-0138 amendments 7 and 8 (what our checks spend, the testing key), ADR-0179 (the benchmark run); `scripts/batch/`, `.github/workflows/batch.yml`, `api/src/anisotropy_api/access.py`, `tests/batch.test.ts`, `api/tests/test_batch_people.py`
+- Related: ADR-0056 amendments 20 and 21 (the setup checks and the pool), ADR-0141 amendment 9 (the repair solves), ADR-0138 amendments 7 and 8 (what our checks spend, the testing key), ADR-0179 (the benchmark run); `scripts/batch/`, `.github/workflows/batch.yml`, `.github/workflows/plate-times.yml`, `api/src/anisotropy_api/access.py`, `tests/batch.test.ts`, `api/tests/test_batch_people.py`
 - Area: process, api, hosting
-- Index: A set of problems is solved at once on the site, each by a made-up person of its own that our service token names, and comes back as one list of faults with the misses asked again (proposed; the token on every request, the list in the log and a page told what answers it, amendment 1; a set wakes its solvers before its first problem, amendment 2)
+- Index: A set of problems is solved at once on the site, each by a made-up person of its own that our service token names, and comes back as one list of faults with the misses asked again (proposed; the token on every request, the list in the log and a page told what answers it, amendment 1; a set wakes its solvers before its first problem, amendment 2; two ready plates are timed to failure, amendment 3)
 
 ## Context
 
@@ -149,3 +149,21 @@ where the set began with those it had (99 s by its own clock, the last ask being
 showed 20 instances. The platform therefore takes about a minute and a half to ready solvers beyond the five it keeps, and that wait
 now stands once at the head of a set and no longer in the middle of its problems. Not changed: people who arrive together each wake
 one solver, and meet the wait this set no longer does.
+
+## Amendment 3, 2026-12-28 (two ready plates are followed to failure on the live site, and timed)
+
+**Context.** A plate followed to failure is given 300 s on the mesh along its fibres and goes back to the rings past that (ADR-0205
+amendment 13), and a job has 720 s in all. Both were set on another machine: the hosted solver was never timed. A set with the AI off
+cannot ask for such a solve, since only a plan of the model sets one up.
+
+**Options.** (a) A script that sends two made-up plates to the same routes the part page calls, each with its setup ready, and prints how
+long each waited and ran and which mesh it answered on. (b) A set with the AI on. Rejected: it spends money on a model to time a
+solver. (c) A problem of a set that carries a setup. Rejected for now: the set drives pages, and the page takes no setup from outside.
+
+**Decision.** (a), `scripts/batch/plate-times.ts`, started by hand by the workflow Plate times. It signs in as a set does, as made-up
+people, with the word that no model is asked, and one plate runs after the other. It shares the Batch workflow's place, so the two never
+run together. The plates are made up, and the log says only times and the answers' own words.
+
+**Evidence.** `tests/plate-times.test.ts` (which edge is held and which is loaded, and the line it prints). On the live site: none yet.
+The two plates took 103 s and 337 s on two processors of another machine with a limit of 360 s; the second took 369 s with the limit of
+300 s, on the rings.

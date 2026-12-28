@@ -57,3 +57,13 @@ refused.
 `free-set.json` holds twenty problems the site answers with no model: seven coupons, seven repairs, three bonded joints, two wings and a
 laminate. Its values are the load put on each coupon, which its supports must give back, the stiffness of the laminate by lamination
 theory, and those our tests hold for the example joint and repairs.
+
+## Two plates, timed
+
+The workflow **Plate times** (`plate-times.ts`) follows two made-up plates with a hole to failure on the live site, one after the other, and
+prints how long each waited and ran and which mesh it answered on. It asks no model. Run it after a change to that solve or to the
+solvers' machine:
+
+```sh
+gh api -X POST repos/erikvilla1/anisotropy-ai/actions/workflows/plate-times.yml/dispatches -f ref=main
+```
