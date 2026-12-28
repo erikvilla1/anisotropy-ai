@@ -224,14 +224,15 @@ def test_strengths_leave_every_other_number_as_it_was_and_a_shear_load_leaves_th
     assert answered(sheared)["breaks"]["not_worked"] == "shear"
 
 
-def test_a_description_states_the_strengths_and_a_new_modulus_leaves_them():
+def test_a_description_states_the_strengths_and_a_new_modulus_leaves_them_behind():
     entry = lambda path, value, unit=None: {"path": path, "value": value, "unit": unit}  # noqa: E731
     entries = [entry("adherends.load_in.tension_strength", 60, "ksi"), entry("adherends.load_out.compression_strength", 250, "MPa")]
     out = describe_joint(table(), entries)
     assert out["adherends"]["load_in"]["tension_strength"] == pytest.approx(413.6854376) and out["adherends"]["load_out"]["compression_strength"] == 250
     words = "; ".join(described_words(out, entries))
     assert "the load-in adherend: tension strength 60 ksi (413.685 MPa)" in words and "the load-out adherend: compression strength 250 MPa" in words
-    again = describe_joint(out, [entry("adherends.load_in.modulus", 72, "GPa")])
+    assert describe_joint(out, [entry("adherends.load_in.modulus", 72, "GPa")])["adherends"]["load_in"] == {"modulus": 72000}  # they were the old material's (amendment 49)
+    again = describe_joint(out, [entry("adherends.load_in.modulus", 72, "GPa")], keep=True)
     assert again["adherends"]["load_in"] == out["adherends"]["load_in"] | {"modulus": 72000}
     named = describe_joint(out, [entry("adherends.load_in.modulus", 72, "GPa"), entry("adherends.load_in.name", "another metal")])
     assert named["adherends"]["load_in"] == {"modulus": 72000, "name": "another metal"}  # another material keeps nothing of the one before

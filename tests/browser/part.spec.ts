@@ -1549,7 +1549,8 @@ test("a part whose setup bonds walls is offered the joint's hand calculation: th
   const worked = page.getByTestId("part-joint-worked");
   await expect(worked).toBeVisible();
   await expect(worked.getByTestId("part-joint-headline")).toContainText("its elastic limit is");
-  await expect(worked.getByTestId("part-joint-no-factor")).toHaveText("No factor of safety is in these numbers. To count yours, multiply the load you apply by it.");
+  await expect(worked.getByTestId("part-joint-factor")).toContainText("No factor of safety is applied.");
+  await expect(worked.getByTestId("part-joint-factor")).toContainText("No other lowering of a strength or raising of a load is counted.");
   await expect(worked.getByTestId("part-joint-line")).toHaveCount(1);
   await expect(worked.getByTestId("part-joint-left-out")).toContainText("Poisson's ratio");
   // the page sent the model and its setup as it holds them, then the server's table unchanged to the joint's own route

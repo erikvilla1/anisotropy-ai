@@ -62,6 +62,8 @@
 .ac-ask ul { margin: 8px 0 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.55; color: #a0a0a0; }
 .cv-chat .ac-gap { margin-top: 14px; padding-left: 12px; border-left: 2px solid #6b5023; }
 .cv-chat .ac-gap p:first-child { margin-top: 0; }
+.cv-chat .ac-record { margin-top: 10px; font-size: 13px; color: var(--muted, #a0a0a0); }
+.cv-chat .ac-record p { margin: 4px 0 0; }
 .ac + .ac { margin-top: 18px; padding-top: 18px; border-top: 1px solid #262626; }
 .cv-chat .ac-doing .plan-spin { color: #a0a0a0; }
 .ac + .ac-doing { margin-top: 14px; }

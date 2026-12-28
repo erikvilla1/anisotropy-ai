@@ -350,11 +350,11 @@ test("a question of this joint, or one that states its own values back, is answe
 });
 
 test("the page's answer is the refusal where it is given the joint, and the case is named with what was worked", () => {
-  const answer = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", LAP.joint);
+  const answer = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", false, LAP.joint);
   assert.equal(answer.heading, "This result is for an overlap of 32 mm");
   assert.equal(answer.lines[0], "Nothing here is worked for an overlap of 64 mm, so no number on the page answers that.");
-  assert.equal(jointAnswer("limit", LAP.report, "What is the elastic limit load with six steps?", LAP.joint).heading, "This result is for 4 steps");
-  assert.match(jointAnswer("peak", LAP.report, "What is the peak shear stress?", LAP.joint).heading, /^22\.66 MPa/);
+  assert.equal(jointAnswer("limit", LAP.report, "What is the elastic limit load with six steps?", false, LAP.joint).heading, "This result is for 4 steps");
+  assert.match(jointAnswer("peak", LAP.report, "What is the peak shear stress?", false, LAP.joint).heading, /^22\.66 MPa/);
 });
 
 test("a double lap and a doubler know their own kind", () => {
@@ -373,9 +373,9 @@ test("a plan that only answers is held to the message; one that changes the join
 });
 
 test("every answer read from the result says which joint was solved; a refusal and what is left out say nothing of it", () => {
-  const line = "Solved for: a single lap of 4 steps, overlap 32 mm, bondline 0.15 mm, load 250 N/mm.", answer = jointAnswer("limit", LAP.report, "What is the elastic limit load?", LAP.joint);
+  const line = "Solved for: a single lap of 4 steps, overlap 32 mm, bondline 0.15 mm, load 250 N/mm.", answer = jointAnswer("limit", LAP.report, "What is the elastic limit load?", false, LAP.joint);
   assert.equal(withSolved(answer, LAP.joint).lines.at(-1), line);
-  const refused = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", LAP.joint), outside = jointAnswer("outside", LAP.report, "What is the peel stress?", LAP.joint);
+  const refused = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", false, LAP.joint), outside = jointAnswer("outside", LAP.report, "What is the peel stress?", false, LAP.joint);
   assert.equal(withSolved(refused, LAP.joint), refused);
   assert.equal(withSolved(outside, LAP.joint), outside);
   assert.equal(withSolved(answer, undefined), answer);
@@ -534,13 +534,13 @@ const BENT_HERE = [
   "What is the peel stress for the single lap?",
 ];
 test("the peel and the bending of another joint are not answered from the one worked, and those of the one worked are", () => {
-  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, BENT.joint);
+  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, false, BENT.joint);
   for (const question of BENT_ELSEWHERE) { const found = ask(question); assert.equal(found.kind, "help", question); assert.doesNotMatch(`${found.heading} ${found.lines.join(" ")}`, /66\.63|317\.3|318\.2|298\.7|54\.1/, question); }
   for (const question of BENT_HERE) assert.equal(ask(question).kind, "answer", question);
 });
 
 test("what a bent lap leaves out, and a part's own stress, give no length or stress of it for another size", () => {
-  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, BENT.joint).kind;
+  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, false, BENT.joint).kind;
   for (const question of ["What assumptions does it make if the overlap is 50 mm?", "What is the peak tensile stress in the upper adherend if the overlap is 50 mm?"]) assert.equal(ask(question), "help", question);
   for (const question of ["What does it leave out?", "Is fatigue included?", "What are its limitations?", "What is the largest tensile stress in the lower plate?"]) assert.equal(ask(question), "answer", question);
 });
@@ -558,12 +558,12 @@ test("a stress, a peel, a strain or a force asked for at a multiple of the load 
   const asked = [["peak", "what is the peak shear at twice the load?"], ["outside", "what is the largest peel at twice the load?"], ["yielded", "how much has yielded at 3 times the load?"], ["yielded", "what is the largest shear strain at 3 times the load?"],
     ["stations", "what is the shear stress at every station at twice the load?"], ["forces", "what force does each plate carry at twice the load?"]] as const;
   for (const [asks, question] of asked) for (const kind of new Set([asks, jointQuestion(question)])) {
-    const said = jointAnswer(kind, report, question, joint);
+    const said = jointAnswer(kind, report, question, false, joint);
     const lines = [said.heading, ...said.lines].join(" ");
     assert.equal(said.kind, "help", `${question}: ${said.heading}`);
     assert.doesNotMatch(lines, /19\.82|44\.75|0\.0248|Nothing has yielded/, question);
   }
-  assert.match(jointAnswer("peak", report, "what is the peak shear?", joint).heading, /^19\.82 MPa/);
+  assert.match(jointAnswer("peak", report, "what is the peak shear?", false, joint).heading, /^19\.82 MPa/);
 });
 
 /** The bending or the peel asked to be counted: whether it holds, then a load beside the question it is without that, then what stays as it was, then other joints. */
@@ -730,7 +730,7 @@ const COUNTED_ELSEWHERE = [
 ];
 test("the bending asked to be counted is answered with the loads that have it in them, and with no load where the result has none", () => {
   const lap = held;
-  const ask = (at: { joint: JointTable; report: JointReport }, question: string, asks = jointQuestion(question)) => jointAnswer(asks, at.report, question, at.joint);
+  const ask = (at: { joint: JointTable; report: JointReport }, question: string, asks = jointQuestion(question)) => jointAnswer(asks, at.report, question, false, at.joint);
   for (const at of [BENT, lap("lap-bends-peel")]) {
     for (const question of COUNTED_HOLDS) assert.deepEqual(ask(at, question), ask(at, "Will the joint fail?"), question);
     for (const [question, plain] of COUNTED_LOADS) { assert.equal(ask(at, plain).kind, "answer", plain); assert.deepEqual(ask(at, question), ask(at, plain), question); }
