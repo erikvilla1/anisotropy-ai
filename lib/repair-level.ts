@@ -272,6 +272,10 @@ const TIMES_IT = new RegExp(String.raw`(?<![\w.,/^#-])${MULTIPLE}(?:\s+(?:of\s+)
 /** The words of a question the page answers at the load it names, with that load as one plain figure: its multiple, its sense and what the page
  * quotes as not read are the load reader's, and name no other repair (amendment 13). */
 export function withoutLoadAsked(text: string, quoted: readonly string[], loads = true): string {
+  const kept: string[] = [], hidden = energyFigures(text).reduceRight((left, { start, end }) => `${left.slice(0, start)}⟦${"x".repeat(kept.push(text.slice(start, end)))}⟧${left.slice(end)}`, text); // a fracture energy is no load, and keeps its number
+  return withoutLoads(hidden, quoted, loads).replace(/⟦(x+)⟧/g, (_, n: string) => kept[n.length - 1]);
+}
+function withoutLoads(text: string, quoted: readonly string[], loads: boolean): string {
   let out = loadsSpelled(text);
   const change = amountOnLoad(out);
   if (change) out = out.replace(change.phrase, `at ${change.words}`);
@@ -444,28 +448,49 @@ function pointedAt(before: readonly string[], held: RepairHeld): { found: Read; 
   return null;
 }
 
+/** What a crack is spoken of with, where no energy is named: "when mode I gives 0.3 N/mm", "0.3 N/mm to open the crack". */
+const OF_A_CRACK = /\bmode\s+(?:i{1,3}|1|2|3|one|two|three)\b|\bcrack\w*|\bpeel\w*|\bfractur\w*|\bdelaminat\w*|\b(?:dcb|enf|elf|mmb)\b|\btear\w*|\btough\w*|\bcohesive\b/i;
+const PLAIN_LOAD = new RegExp(String.raw`\b(?:at|under|carr(?:y|ies)|takes?|holds?|sees?|loads?(?:ed)?\s+(?:of|to|is|at|with|by)|(?:pull|push|tension|compression)(?:ed)?\s+(?:of|at|with|by))\s+(?:only\s+|just\s+|about\s+)?$`, "i");
+/** The figure of a question that may be a fracture energy by its size: under a tenth of the repair's own load, beside a crack's words, or in no
+ * place a load has. Null where it is plainly a load, "at 5 N/mm". */
+function smallFigure(question: string, own: number): string | null {
+  for (const m of question.matchAll(new RegExp(LOAD_FIGURE, "gi"))) {
+    const before = question.slice(0, m.index), after = question.slice(m.index + m[0].length), crack = OF_A_CRACK.test(question);
+    const value = NUMBER_AT.exec(m[0]), small = value !== null && readNumber(value[0]) < own / 10;
+    if (small && (crack || /^\s+to\s+[a-z]/i.test(after) || !(PLAIN_LOAD.test(before) || /^\s*(?:loads?|pull|push|tension|compression)\b/i.test(after) || /^\s*(?:a\s+)?(?:load|pull|push)\s+of\b/i.test(m[0])))) return m[0];
+  }
+  return null;
+}
+const NUMBER_AT = new RegExp(NUMBER_SOURCE, "i");
 /** What a load is of, where its words say: two loads of two kinds stand side by side, and the later takes nothing from the earlier. */
 const LOAD_KIND = /\b(ultimate|limit|proof|design|crash|gust|landing|cruise|service|fatigue|burst|peak|max(?:imum)?|worst|emergency|static|must|has\s+to|have\s+to|needs?|requires?|required|requirement)\b/i;
+const OF_A_KIND = /\b(?:ultimate|limit|proof|design|crash|gust|landing|cruise|service|fatigue|burst|peak|max(?:imum)?|other|last|first|previous)\s+(?:load|one|case|pull|push)\b(?![^.;]*\b(?:is|are|was|=)\b)/i;
+const MORE_THAN = /\b(?:higher|larger|greater|bigger|more|above|over|beyond)\b(?:\s+than)?\s+(?:the|that|this|its|it)\b/i;
+const PUTS_RIGHT = /\b(?:sorry|oops|i\s+mean(?:t)?|actually|correction|rather|instead|wrong|scratch)\b|^\W*no\b/i;
 /** The largest load the talk stated of the repair over `than`, since a load was last set or taken back. It still stands behind a later one where it is
  * of a kind of its own, "the ultimate load is 400 N/mm", "the limit load is 90 N/mm"; behind "the load is 400", "the load is 200" it is one put
  * right, which the answer names (amendment 18). Null where none is larger. */
-function mostSaid(before: readonly string[], held: RepairHeld, than: number): { plain: number; words: string; stands: boolean } | null {
+function mostSaid(before: readonly string[], held: RepairHeld, than: number): { plain: number; words: string; stands: boolean; asks: boolean } | null {
   const unit = held.report!.units.force;
-  let all: { plain: number; words: string; kind: string | null }[] = [];
+  let all: { plain: number; words: string; kind: string | null; asks: boolean }[] = [];
   for (const message of before) {
     for (const { read, written, asks } of sentencesOf(message, unit)) {
       if (takesBack(written)) { all = []; continue; }
       const level = levelNamed(read);
-      if (asks || amountOnLoad(read) || level.times !== 1 || !loadsOf(level, read).some((q) => q.dimension === "running load")) continue;
-      const found = against(level, read, held);
-      if (found?.plain != null && found.problem === null) all.push({ plain: found.plain, words: quote(written, 110), kind: LOAD_KIND.exec(written)?.[1].toLowerCase() ?? null });
+      const kind = LOAD_KIND.exec(written)?.[1].toLowerCase() ?? null, loads = loadsOf(level, read).filter((q) => q.dimension === "running load"), multiple = level.times !== 1 || level.also !== undefined || UNREAD_MULTIPLE.test(read) || amountOnLoad(read) !== null || MORE_THAN.test(read);
+      if (asks || (kind === null && amountOnLoad(read) !== null) || (!loads.length && !(multiple && kind !== null))) continue; // a change of the load, or a multiple of no kind, is worked where the talk is (amendment 17)
+      const found = against(level, read, held), plain = found?.problem === null ? found.plain : null;
+      // a multiple of another load than the repair's own ("3 times the limit load"), a range or two loads give none that is known: asked about
+      const sure = plain !== null && !(multiple && OF_A_KIND.test(read)), sizes = loads.map((q) => Math.abs(loadIn(q.value, q.unit, unit) ?? 0));
+      const size = sure ? plain! : Math.max(...sizes, multiple ? Number.MAX_VALUE : 0);
+      all.push({ plain: size, words: quote(written, 110), kind, asks: !sure });
     }
     if (message.includes(LOAD_CHANGED)) all = [];
   }
   const most = all.reduce<(typeof all)[number] | null>((a, b) => (Math.abs(b.plain) > (a ? Math.abs(a.plain) : than) && !same(Math.abs(b.plain), than) ? b : a), null);
   if (!most) return null;
   const later = all.slice(all.indexOf(most) + 1);
-  return { plain: most.plain, words: most.words, stands: !later.length || (most.kind !== null && !later.some((one) => one.kind === most.kind)) };
+  return { plain: most.plain, words: most.words, asks: most.asks, stands: !later.some((one) => one.kind === most.kind || PUTS_RIGHT.test(one.words)) };
 }
 /** The figures of the talk and the question that were taken for a fracture energy and not for a load, told with the answer so that none is left
  * out in silence. Null where there is none. */
@@ -498,6 +523,7 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
   const most = at?.plain === null ? null : mostSaid(ask.level.before, held, Math.max(Math.abs(own), Math.abs(at?.plain ?? 0)));
   if (most && !at?.stated?.words.includes(quote(most.words, 110))) {
     const load = most.plain * (counts ?? 1), stated = { level: null, words: most.words, earlier: true, load: true }, rest = [...(at?.stated ? [at.stated] : []), ...(at?.others ?? [])].filter((s) => !s.words.includes(most.words));
+    if (most.stands && most.asks) return { load: null, plain: null, times: 1, named: null, words: "", stated, others: rest, problem: `Which load do you mean by “${quote(most.words)}”? Give it as one number, in ${force}.` };
     if (most.stands) return { load, plain: most.plain, times: 1, named: most.plain, problem: null, words: words(load, counts === undefined ? [] : [counts], most.plain), stated, others: rest };
     if (at && !at.others.some((s) => s.words.includes(most.words))) at = { ...at, others: [...at.others, stated] };
   }
@@ -534,7 +560,7 @@ function levelSaid(ask: RepairAsk, held: RepairHeld): RepairAt | null {
         : `${shown(own.times)} times which load: ${stated}, which makes ${times(report.lap.load)}, or ${other}, which makes ${times(talk.load)}? ${one}` }, null, []);
     }
   }
-  const doubtful = own?.plain != null && report.lap.load !== undefined && Math.abs(own.plain) < Math.abs(report.lap.load) ? mayBeEnergy(question) : null;
+  const doubtful = own?.plain != null && report.lap.load !== undefined && Math.abs(own.plain) < Math.abs(report.lap.load) ? mayBeEnergy(question) ?? smallFigure(question, Math.abs(report.lap.load)) : null;
   if (doubtful) return worded({ plain: null, times: 1, named: null, problem: `Is ${doubtful.trim()} a load or a fracture energy? Give the load asked for as one number, in ${force}.` }, null, []);
   if (own) return worded(own, null, []);
   const unread = topic === null && ask.route === "repair-reference" ? null : UNREAD_MULTIPLE.exec(asked);

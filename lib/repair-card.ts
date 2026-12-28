@@ -37,6 +37,8 @@ export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, 
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
 export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid, before: readonly string[] = []): RepairCardAnswer | RepairSaid =>
   cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit", ...(safety !== undefined ? { safety } : {}), level: { question: "", before } }, held, "number", "");
+/** "The load is between 300 and 400 N/mm" states the load, though a range of it can also be swept. */
+const STATES_LOAD = /\b(?:loads?|pull|tension)\s+(?:is|are|was|will\s+be|lies|ranges|varies|goes|sits)\b/i, SEARCHES = /\b(?:find|search|sweep|which|what|smallest|largest|best|try|compare)\b/i;
 /** What was said before a question, with the searches left out: the load of "the smallest repair that stays elastic at 60 N/mm" is what other
  * repairs are held to, and says nothing of this one's (amendment 18). Kept where the question points back to a load said before. */
 function withoutSearches(before: readonly string[], question: string): string[] {
@@ -45,7 +47,7 @@ function withoutSearches(before: readonly string[], question: string): string[] 
     if (!/\d/.test(message)) return message;
     const [text] = message.split(LOAD_CHANGED);
     last = readRepairAsk(text.trim(), "flush", last?.route === "repair-sweep" ? last : undefined);
-    return (last.route === "repair-sweep" || last.route === "repair-search") && !pointsBack(question) ? (message.includes(LOAD_CHANGED) ? LOAD_CHANGED : "") : message;
+    return (last.route === "repair-sweep" || last.route === "repair-search") && !pointsBack(question) && !(STATES_LOAD.test(text) && !SEARCHES.test(text)) ? (message.includes(LOAD_CHANGED) ? LOAD_CHANGED : "") : message;
   });
 }
 /** A question read, with the record of the factors of safety the person stated: the question's own, else the last one of `talk`, their messages up

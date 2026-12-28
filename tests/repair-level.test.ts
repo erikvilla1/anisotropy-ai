@@ -340,3 +340,26 @@ test("the largest load said stands behind a smaller one of another kind, and one
   assert.match(whole(right), /“the load is 400 N\/mm”\. This answer is not judged at that/);
   assert.doesNotMatch(whole(ask("repair-solved", "the ultimate load is 400 N/mm", "forget that", "is it still elastic?")), /400/);
 });
+
+test("a larger load said as a multiple, a change or a range is judged at, asked about or named, never passed over", () => {
+  const limit = "the limit load is 90 N/mm", then = "is it still elastic?";
+  assert.equal(ask("repair-solved", "the ultimate load is 4 times the load", limit, then).heading, "No, by hand: past its elastic limit at 400 N/mm");
+  assert.equal(ask("repair-solved", "the ultimate load is 300 N/mm more than the load", limit, then).heading, "No, by hand: past its elastic limit at 400 N/mm");
+  for (const said of ["the ultimate load is 3 times the limit load", "the ultimate load is between 300 and 400 N/mm", "the design load is several times the load", "the ultimate load is much higher than the load"]) {
+    const found = ask("repair-solved", said, limit, then);
+    assert.doesNotMatch(found.heading, /^(?:Yes|No)\b/, said);
+    assert.ok(whole(found).includes(`Which load do you mean by “${said}”?`), said);
+  }
+  assert.match(whole(ask("repair-solved", "the load is between 300 and 400 N/mm", "the load is 150 N/mm", then)), /between 300 and 400 N\/mm”\. This answer is not judged at that/);
+  assert.equal(ask("repair-solved", "the panel sees 350 N/mm", limit, then).heading, "No, by hand: past its elastic limit at 350 N/mm");
+});
+
+test("a small figure beside a crack's words is asked about, and an energy keeps its own number", () => {
+  for (const question of ["is it still elastic when mode I gives 0.3 N/mm?", "does it stay elastic with 0.3 N/mm to open the crack?", "is it still elastic if it takes 0.3 N/mm to split it?"]) {
+    const found = ask("repair-past-limit", question);
+    assert.doesNotMatch(found.heading, /^(?:Yes|No)\b/, question);
+    assert.match(whole(found), /Is 0\.3 N\/mm a load or a fracture energy\?/, question);
+  }
+  assert.equal(ask("repair-past-limit", "is it still elastic at 5 N/mm?").heading, "Yes, by hand: still elastic at 5 N/mm");
+  assert.match(whole(ask("repair-solved", "is it still elastic at 0.3 N/mm fracture energy?")), /a fracture energy of 0\.3 N\/mm/);
+});

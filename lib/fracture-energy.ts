@@ -21,7 +21,7 @@ const HEDGE = String.raw`(?:(?:about|around|roughly|approximately|only|just|now|
  * fracture energy of the film went from 0.3 to 0.2 N/mm". */
 const GIVEN = new RegExp(String.raw`^\s*\)?\s*(?:\(?G(?:_?i{1,3})?c?\)?\s*)?(?:\(?${MODE}\)?\s*|(?:of|for)\s+(?:the|our|this|its|that)\s+(?:\w+\s+)?(?:adhesive|glue|bond(?:\s*line)?|film|resin|epoxy|paste|interface|laminate|plies)\s*)*`
   + String.raw`(?:(?:values?\s+)?(?:(?:is|are|was|were|be|being|of|=|:|≈|~|equals?|equal\s+to|to|from|by|becomes?|(?:went|goes|going|drop(?:s|ped)?|f[ae]ll(?:s|en)?|ros?e?s?|change[sd]?|reduced|raised|lowered|increased|set|taken|given|measured|came\s+out|comes?\s+out)\s+(?:from|to|as|at|by|down\s+to|up\s+to)|(?:is|are|was|were)\s+(?:set|taken|given|measured|reduced|raised|lowered|changed)\s+(?:to|as|at|from))\s*)?)`
-  + String.raw`${HEDGE}(?:${NUMBER_SOURCE}\s*(?:,|and|or|to|-|–)\s*)*$`, "i");
+  + String.raw`${HEDGE}(?:${NUMBER_SOURCE}\s*(?:and|or|to|-|–)\s*)*$`, "i");
 /** One figure put in the place of another: "from 0.3 N/mm to 0.5 N/mm", "0.3 N/mm, not 0.5 N/mm". */
 const REPLACED = /^\s*,?\s*(?:to|down\s+to|up\s+to|or|not|instead\s+of|rather\s+than)\s+$/i;
 /** The next of a list, which needs the mode it is of, or a name of more than one: "0.3 N/mm in peel and 1.2 N/mm in shear", "GIc and GIIc are 0.3 N/mm and 1.2 N/mm". */

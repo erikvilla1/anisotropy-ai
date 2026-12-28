@@ -39,6 +39,7 @@ test("a load beside a fracture energy stays a load", () => {
     ["loaded to 300 N/mm for toughness", []],
     ["a 300 N/mm toughness panel", []],
     ["GIc 0.3 N/mm, 300 N/mm", ["0.3 N/mm"]],
+    ["GIc=0.3, GIIc=1.2, 300 N/mm", []],
     ["GIc 0.3 N/mm and 300 N/mm on the skin", ["0.3 N/mm"]],
   ] as const) assert.deepEqual(claimed(text), figures, text);
   assert.equal(withoutEnergies("with GIc = 0.3 N/mm, is it elastic at 200 N/mm?"), "with GIc = , is it elastic at 200 N/mm?");
