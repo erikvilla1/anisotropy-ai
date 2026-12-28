@@ -339,10 +339,11 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
     one_place = starts_at_one_place(reached.any(axis=(1, 2)), walls, shell, before)
     mesh_settled = ultimate is not None and not short.any() and not one_place
     settled = mesh_settled and not coarse
-    # pressed along its fibres by loads, as the plates checked were; pulled, or moved, none has been held against another calculation
+    # pressed along its fibres by loads until fibres are crushed, and of a kind checked (`part_along.Rows.checked`): a plate that is pulled, or
+    # moved, or only splits, keeps the larger figure
     pressed = pulls is None and any(e["mode"] == MODES[1] for e in events) and not any(e["mode"] == MODES[0] for e in events)
     along = getattr(model, "along", None) or {}
-    beside = bool(events) and any(wall in along and part_along.beside_a_tip(along[wall], events[0]["at_mm"]) for wall in events[0]["walls"])
+    beside = bool(events) and any(wall in along and along[wall].checked and part_along.beside_a_tip(along[wall], events[0]["at_mm"]) for wall in events[0]["walls"])
     high = round(100 * (ALONG_HIGH if beside and pressed else ONE_PLACE_HIGH))
     not_along = getattr(model, "not_along", None)
     if pulls is not None and found.stopped in NOT_ENDED:

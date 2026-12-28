@@ -41,6 +41,9 @@ HIGHER, GROWTH = 0.15, 0.1  # away from the holes each row is higher than the on
 FAR = 1.5  # up to the solve's element size, or this many times what a split softens over where that is less: a split that runs there is under way
 SLIM = 12.0  # and no element is longer than this many times the lowest row's height
 CORNER = 0.25  # a line across a corner of the wall's outline, this share of a strip or less from it, is moved to it: no element is squeezed between
+# The longest walls, mm along the rows, whose breaking loads were held against an independent calculation, pressed, with one hole or two
+# slots opposite: with plies across the load, and with every ply along it. A plate of 200 mm with every ply along it read 24 % high
+LONGEST_CHECKED = (200.0, 100.0)
 
 ODD_STRIP = "the wall's outline leaves a strip between the rows that is not four-sided"
 
@@ -65,6 +68,7 @@ class Rows:
     tips: tuple[Tip, ...] = ()
     places: tuple[tuple[float, float], ...] = ()
     high: float = 0.0  # the rows' height beside a tip
+    checked: bool = False  # whether the wall is of a kind whose breaking load was held against an independent calculation (`LONGEST_CHECKED`)
 
     def long(self, at: float) -> float:
         """The elements' length at a place along the rows."""
@@ -274,7 +278,9 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
         even.append((low - 2 * long * math.ceil((low - tip.spans[0] + margin) / (2 * long)),
                      top + 2 * long * math.ceil((tip.spans[1] + margin - top) / (2 * long))))
     places = _lengths(even, long, max(long, min(size_mm, FAR * softens_mm / finer, SLIM * high)), reach)
-    return Rows(wall["id"], origin, along, across, np.array(lines), long, reach, tuple(tips), places, high)
+    one_way = int(np.ptp([ply.angle_deg % 180.0 for ply in plies]) < SAME)
+    checked = bool(len(tips) == 2 and abs(float(along @ pull)) > 0.99 * float(np.linalg.norm(pull)) and float(np.ptp(corners @ along)) <= LONGEST_CHECKED[one_way] + 1e-6)
+    return Rows(wall["id"], origin, along, across, np.array(lines), long, reach, tuple(tips), places, high, checked)
 
 
 def _lengths(even: list[tuple[float, float]], first: float, most: float, reach: float) -> tuple[tuple[float, float], ...]:

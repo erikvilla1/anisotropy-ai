@@ -274,3 +274,14 @@ class _Shell:
     def __init__(self, model):
         self.nodes, self.elements = model.mesh.nodes, model.mesh.elements[:, :4]
         self.element_count = len(self.elements)
+
+
+@pytest.mark.parametrize(("cut", "angles", "half", "checked"), [
+    (hole(5.0), (0, 90, 90, 0), (100.0, 20.0), True), (hole(5.0), (0, 90, 90, 0), (110.0, 20.0), False),
+    (hole(5.0), (0, 0, 0, 0), (50.0, 20.0), True), (hole(5.0), (0, 0, 0, 0), (60.0, 20.0), False),
+    (hole(5.0), (90, 90, 90, 90), (30.0, 20.0), False), (slot, (0, 90, 90, 0), (30.0, 20.0), False),
+    (lambda occ: hole(4.0, x=-20.0)(occ) + hole(4.0, x=20.0)(occ), (0, 90, 90, 0), (50.0, 20.0), False)])
+def test_only_the_kinds_of_plate_held_against_a_calculation_are_said_to_read_so_close(tmp_path, cut, angles, half, checked):
+    path, found, setup = plate(tmp_path, cut, angles=angles, half=half)
+    rows = model_of(path, found, setup).along
+    assert len(rows) == 1 and next(iter(rows.values())).checked is checked
