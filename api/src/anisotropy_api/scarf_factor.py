@@ -15,17 +15,19 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
 from .bolted_words import _FACTOR_WORDS, _MARGIN, _MARGIN_AFTER, _MENTION, _NAMED, _NOT, _OFF, _PARTS, _POSITIVE, _SPARE, _TENS, NO_FACTOR, NOT_USED, Written, _alike, _as_factors, _numbers_said, _taken_off, factor_written, \
     named_factors, said_left
+from .message_text import ends_at, span_at
 
 FACTOR_STATED = "factor_stated"  # the server's own reason: a factor of safety the message states, for the page's record of all of them
 
 # a slope as engineers write it: "20 to 1", "20:1", "20-to-1", "20 in 1", "1:20", "1 in 20", "1/20", "20h:1v", "twenty to one", "20 times the depth"
 SLOPE_TO = r"\s*(?:h(?:oriz(?:ontal)?)?\.?)?\s*(?:[-\s]*to[-\s]*|:|/|[-\s]+in[-\s]+)\s*"
 SLOPE_ONE = r"(?:1(?:\.0+)?(?![\d.]*\d)|one\b)"
-_A_NUMBER = rf"(?:\d+(?:\.\d+)?|\b(?:{'|'.join([*(w for w in _FACTOR_WORDS if ' ' not in w), 'twelve', 'fifteen', 'twenty(?:[-\\s]five)?', 'thirty', 'forty', 'fifty', 'sixty', 'eighty', 'hundred'])})\b)"
+_A_NUMBER = rf"(?:(?<!\d)(?>\d+(?:\.\d+)?)|\b(?:{'|'.join([*(w for w in _FACTOR_WORDS if ' ' not in w), 'twelve', 'fifteen', 'twenty(?:[-\\s]five)?', 'thirty', 'forty', 'fifty', 'sixty', 'eighty', 'hundred'])})\b)"
 _OTHER = re.compile(rf"(?<![\d.]){_A_NUMBER}{SLOPE_TO}{SLOPE_ONE}|(?<![\d.]){SLOPE_ONE}{SLOPE_TO}{_A_NUMBER}(?![\d.]*\d)|{_A_NUMBER}\s*(?:times|x|×)\s+(?:the\s+|its\s+|as\s+)?(?:\w+\s+){{0,2}}?(?:thick|depth|deep)\w*"
                     rf"|{_A_NUMBER}\s*-?\s*(?:pl(?:y|ies)\b|layers?\b|deg\w*|°|º)", re.I)
 _CALLS_IT = re.compile(rf"(?:{_NAMED.pattern})\s*(?:(?:of|is|=|:|at\s+least|about)\s*)*$")
@@ -63,7 +65,7 @@ _BETWEEN = frozenset("""is are was be s the its it that this me us we do does di
     lowest least smallest minimum allowable failure breaking resulting actual overall real current remaining available margin margins reserve reserves safety factor factors""".split())
 _OUR_STRENGTH = r"(?:strengths?|allowables?)\b(?!\s+(?:loads?|forces?))"
 _ITS_NAME = rf"(?:{_NAMED.pattern}|(?i:\b(?:safety\s+)?margins?(?:\s+of\s+safety)?\b))"
-_LOAD_SAID = re.compile(rf"([\d.,]*{_A_LOAD})(?!\s*(?:/|per\b)|[\^²2])", re.I)
+_LOAD_SAID = re.compile(rf"(?<![\d.,])([\d.,]*{_A_LOAD})(?!\s*(?:/|per\b)|[\^²2])", re.I)
 _SAID_LOOSELY = re.compile(rf"{_THE_LOAD}|\b{_OUR_STRENGTH}|\balready\s+(?:includ|contain|ha(?:s|ve|d)\b|in\b|been\b|applied|counted|multiplied|factored)|\b(?:has|have|had|includes?|contains?)\s+already\b", re.I)
 
 
@@ -73,9 +75,10 @@ def _scarf_numbers(sentence: str) -> list[Written]:
     return sorted([*said, *(Written(m.start(), m.end(), "", .5, .5) for m in _HALVE.finditer(sentence) if not any(w.start < m.end() and m.start() < w.stop for w in said))], key=lambda w: w.start)
 
 
+@lru_cache(maxsize=64)
 def _scarf_blind(sentence: str) -> str:
     """The sentence with its slopes, counts of plies and angles blanked, each place kept: none of them is a factor, but for a "2 to 1" its own words call one."""
-    return _OTHER.sub(lambda m: m[0] if _CALLS_IT.search(sentence[:m.start()]) else "~" * len(m[0]), sentence)
+    return _OTHER.sub(lambda m: m[0] if ends_at(_CALLS_IT, sentence, m.start()) else "~" * len(m[0]), sentence)
 
 
 # A number that is only a piece of a longer one, by what touches it: "two hundred" is no 2, "2 and a half" no 2, "twenty five" neither 20 nor 5, "2 100" no 2, "1.5 squared" no 1.5 (VR-289).
@@ -89,6 +92,7 @@ _PIECE_BEFORE = re.compile(rf"^(?:[\s-]*(?:a[\s-]+)?{_LARGE}\b|[\s-]+point[\s-]+
 # only after a whole number: "2 and a half", "2 1/2", "2-½", "2 thirds", "2 100"; "2 and half the load" is two things
 _WHOLE_BEFORE = re.compile(rf"^(?:[\s-]+and[\s-]+(?:an?|one|two|three|four|five|six|seven)[\s-]+{_SHARES}\b|[\s-]+and[\s-]+(?:half|quarter)\b(?!\s+(?:the|of|that|this|these|those|its|our|as|a|an)\b)|[\s-]*{_SHARES}\b|\s*(?:and|&|\+|plus)\s*[1-5]\s?/\s?[2-6](?!\d)|[\s-]+\d+\s?/\s?\d+|{_AND}[{_VULGARS}]|\s\d{{3}}(?![\d]|\s?(?:pl(?:y|ies)|layers?)\b))", re.I)
 _PIECE_AFTER = re.compile(rf"(?:\b{_LARGE}[\s-]+(?:and[\s-]+)?|(?:\b{_WORD_NUMBER}|\d|\bof|\bis|\bby|\bat)[\s-]+point[\s-]+|\broot\s+(?:of\s+)?|\bminus\s+|\bnegative\s+)$", re.I)
+_WORD_NUMBER_AFTER = re.compile(rf"\b{_WORD_NUMBER}[\s-]+$", re.I)
 _WHOLE_AFTER = re.compile(rf"(?:(?<![\d.,/])\b\d+|\b{_WORD_NUMBER})[\s-]+and[\s-]+$", re.I)  # "2 and" before "a half"
 _HUNDRED_BEFORE = re.compile(rf"^[\s-]+(?:and[\s-]+)?(?:{_WORD_NUMBER}|\d{{1,2}}(?![\d.]))\b", re.I)  # "a hundred and two"
 _THOUSANDS_AFTER = re.compile(r"(?<![\d.,/])\d{1,3}(?:\s\d{3})*\s$")
@@ -96,19 +100,20 @@ _A_SHARE = re.compile(rf"^(?:an?|one|two|three|four|five|six|seven)[\s-]+{_SHARE
 _IN_WORDS = re.compile(rf"^(?:an?\s+)?{_WORD_NUMBER}\b", re.I)
 
 
-def _pieces(sentence: str) -> list[tuple[Written, int]]:
+@lru_cache(maxsize=16)
+def _pieces(sentence: str) -> tuple[tuple[Written, int], ...]:
     """The numbers of a sentence that are not read whole: each is a piece of a longer number, and its own value is not what the sentence says. With each, where
     the words that go on with it end. Its slopes are no numbers here, but the words beside a number are read as they are written: "2 1/2" is no slope of 1 to 2."""
     out = []
     for w in _scarf_numbers(_scarf_blind(sentence)):
-        text, before, after = sentence[w.start:w.stop].strip(), sentence[:w.start], sentence[w.stop:]
+        text, after = sentence[w.start:w.stop].strip(), sentence[w.stop:]
         whole = w.quantity == "" and bool(re.fullmatch(r"\d+", text) or re.fullmatch(_WORD_NUMBER, text, re.I))
         words = bool(_IN_WORDS.match(text))
         goes_on = _PIECE_BEFORE.match(after) or whole and _WHOLE_BEFORE.match(after) or words and re.match(rf"[\s-]+{_WORD_NUMBER}\b", after, re.I) or re.fullmatch(r"(?:a|one)\s+hundred", text, re.I) and _HUNDRED_BEFORE.match(after)
-        if goes_on or words and re.search(rf"\b{_WORD_NUMBER}[\s-]+$", before, re.I) or re.match(r"\d{3}(?!\d)", text) and _THOUSANDS_AFTER.search(before) \
-                or _PIECE_AFTER.search(before) or _A_SHARE.match(text) and _WHOLE_AFTER.search(before):
+        if goes_on or words and ends_at(_WORD_NUMBER_AFTER, sentence, w.start) or re.match(r"\d{3}(?!\d)", text) and ends_at(_THOUSANDS_AFTER, sentence, w.start) \
+                or ends_at(_PIECE_AFTER, sentence, w.start, 120) or _A_SHARE.match(text) and ends_at(_WHOLE_AFTER, sentence, w.start):
             out.append((w, w.stop + goes_on.end() if goes_on else w.stop))
-    return out
+    return tuple(out)
 
 
 def number_pieces(sentence: str) -> list[Written]:
@@ -126,17 +131,17 @@ def _factor_blind(sentence: str) -> str:
 
 
 def _part(sentence: str, place: Written) -> str:
-    return next((m[0] for m in _PARTS.finditer(sentence) if m.start() <= place.start < m.end()), "")
+    return sentence[at[0]:at[1]] if (at := span_at(_PARTS, sentence, place.start)) else ""
 
 
 def _start(sentence: str, place: Written) -> int:
-    return next((m.start() for m in _PARTS.finditer(sentence) if m.start() <= place.start < m.end()), 0)
+    return at[0] if (at := span_at(_PARTS, sentence, place.start)) else 0
 
 
 def _put_on_the_load(sentence: str, place: Written) -> bool | None:
     """Whether "factored by" or "multiplied by" before a number above 1 puts it on the load, by what stands nearest before it in its own part of the sentence: a load, then it does;
     a strength, a modulus or a size with no word of a load before it, then it does not. None where it cannot be told: a plan may count it or leave it out, and it is named."""
-    if place.quantity or not place.bare > 1 or not (by := _PUT_ON_BY.search(sentence[:place.start])):
+    if place.quantity or not place.bare > 1 or not (by := ends_at(_PUT_ON_BY, sentence, place.start)):
         return False
     part = next(m for m in _PARTS.finditer(sentence) if m.start() <= place.start < m.end())
     before, after = sentence[part.start():by.start()], sentence[place.stop:part.end()]
@@ -153,7 +158,7 @@ def _called(sentence: str) -> list[tuple[Written, bool]]:
     load (false). Every number of a list is called what one of them is: "factors of safety of 1.5, 2 and 3"."""
     seen = _factor_blind(sentence)
     said = [w for w in _scarf_numbers(seen) if w.quantity in ("", "share")]
-    named = {w.start for w in named_factors(seen)} | {w.start for w in said if (_MARGIN.search(seen[:w.start]) or _MARGIN_AFTER.match(seen[w.stop:])) and any(f > 1 for f in _as_factors(w, seen))}
+    named = {w.start for w in named_factors(seen)} | {w.start for w in said if (ends_at(_MARGIN, seen, w.start) or _MARGIN_AFTER.match(seen[w.stop:])) and any(f > 1 for f in _as_factors(w, seen))}
     for one, following in zip(said, said[1:], strict=False):
         if one.start in named and re.fullmatch(r"\s*(?:,\s*(?:and|or)?|and|or|to|vs\.?|versus|against|/)\s*(?:with\s+|of\s+)?", seen[one.stop:following.start], re.I):
             named.add(following.start)
@@ -163,7 +168,7 @@ def _called(sentence: str) -> list[tuple[Written, bool]]:
     out = []
     for w in said:
         times = (_TIMES.match(seen[w.stop:]) or _TIMES_A_LOAD.match(seen[w.stop:])) and (re.match(r"\s*(?:times|x|×|\*)", seen[w.stop:], re.I) or _TIMES_NAMED.search(seen[w.start:w.stop])) \
-            or w.quantity == "" and _A_LOAD_TIMES.search(seen[:w.start]) or _put_on_the_load(seen, w) is not False
+            or w.quantity == "" and ends_at(_A_LOAD_TIMES, seen, w.start) or _put_on_the_load(seen, w) is not False
         share = w.quantity == "share" and any(f > 1 for f in _as_factors(w, seen)) and _ON_THE_LOAD.search(_part(seen, w))
         if w.start in named or times or share:
             out.append((w, w.start in named))
@@ -318,8 +323,7 @@ _ELSE_DONE = re.compile(r"\b(?:what|which|how|find|give|show|tell|compare|check|
 def _more_than_once(sentence: str, place: Written, places: Sequence[Written]) -> tuple[int, int] | None:
     """Where the words stand that may ask for one factor more than once, or none. Its own part of the sentence is read up to the next number, a load's left aside, and the
     words before it; and the next part, where that is short, holds no number and is no question. What another number belongs to, "and another 1.25 for heat", is that number's."""
-    part = next((m for m in _PARTS.finditer(sentence) if m.start() <= place.start < m.end()), None)
-    if part is None:
+    if (at := span_at(_PARTS, sentence, place.start)) is None or (part := _PARTS.match(sentence, at[0])) is None:
         return None
     loads = [m.span() for m in _LOAD_SAID.finditer(sentence)]
     numbers = [w for w in _scarf_numbers(sentence) if not any(a <= w.start < b for a, b in loads)]

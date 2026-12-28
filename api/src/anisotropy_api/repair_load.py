@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from anisotropy_engine.units import INCH, LBF
 
+from .message_text import ends_at
 from .proposals import _NUMBER, _written, number_of
 
 Line = tuple[str, str]  # a force's name and a width's: ("kN", "cm")
@@ -217,7 +218,7 @@ def places(value: Decimal, sentence: str) -> list[Place]:
             beyond, after = _at(text, listed.end())
             if beyond is not None and beyond not in ("other", "unknown"):  # "2 and 10 mm" gives the 2 no length
                 unit, start, end = beyond, listed.end(), after
-        if unit in (None, "unknown") and (_A_NAME.search(text[:match.start()]) or _FACTOR.search(text[:match.start()])):
+        if unit in (None, "unknown") and (ends_at(_A_NAME, text, match.start()) or ends_at(_FACTOR, text, match.start())):
             continue
         unit = "other" if unit == "unknown" else unit
         if re.search(r"\d\s*/\s*$", text[:match.start()]):  # "1/2 kN/cm" writes no 2
@@ -225,7 +226,7 @@ def places(value: Decimal, sentence: str) -> list[Place]:
         if _SHARED.search(text[:match.start()]):
             unit = "other"
         written = text[start:end].rstrip(".").replace(" | ", " ")
-        found.append(Place(unit, match.group() + written + (")" if "(" in written and ")" not in written else ""), bool(_LOADED.search(text[:match.start()])), apart))
+        found.append(Place(unit, match.group() + written + (")" if "(" in written and ")" not in written else ""), bool(ends_at(_LOADED, text, match.start())), apart))
     return found
 
 
@@ -233,7 +234,7 @@ def _load_in(sentence: str) -> tuple[Line | str, str] | None:
     """The unit the sentence states its load in apart from the number, and as written: "the load in kN/cm is 2"; None where it states none so."""
     text = _clean(sentence)
     for match in re.finditer(r"\bin\s+|[(\[]\s*", text, re.I):
-        if _LOAD_IN.search(text[:match.end()]):
+        if ends_at(_LOAD_IN, text, match.end()):
             if (found := _LINE.match(text, match.end())) and (line := _line(found)):
                 return line, found.group()
             if found := _FORCE_ALONE.match(text, match.end()):
@@ -264,7 +265,7 @@ def _apart(value: Decimal, sentence: str) -> str | None:
         clause = between[max((m.end() for m in _MARK.finditer(between)), default=0):]
         if not _ONLY.fullmatch(clause):  # "toughness units: lbf/in"
             continue
-        if any(since <= m.start() < match.start() and not _HAS_UNIT.match(text, m.end()) and not _A_PLACE.search(text[:m.start()]) for m in numbers):
+        if any(since <= m.start() < match.start() and not _HAS_UNIT.match(text, m.end()) and not ends_at(_A_PLACE, text, m.start()) for m in numbers):
             continue  # "peel strength 4, unit: N/cm"
         return found.group()
     return None

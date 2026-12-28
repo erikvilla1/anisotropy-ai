@@ -1,0 +1,17 @@
+{
+  "note": "What a message is after its long gaps are shortened (ADR-0144 amendment 48). The page (lib/message-text.ts) and the API (api/src/anisotropy_api/message_text.py) are both held to it. \"text\" and \"kept\" are lists of [part, times].",
+  "cases": [
+    { "name": "a message as typed", "text": [["The skin carries 140 N/mm.\n\nWill it hold?", 1]], "kept": [["The skin carries 140 N/mm.\n\nWill it hold?", 1]] },
+    { "name": "a gap of 40 spaces stays", "text": [["a", 1], [" ", 40], ["b", 1]], "kept": [["a", 1], [" ", 40], ["b", 1]] },
+    { "name": "a gap of 41 spaces comes down to 40", "text": [["a", 1], [" ", 41], ["b", 1]], "kept": [["a", 1], [" ", 40], ["b", 1]] },
+    { "name": "a gap of 5000 spaces comes down to 40", "text": [["12", 1], [" ", 5000], ["kN", 1]], "kept": [["12", 1], [" ", 40], ["kN", 1]] },
+    { "name": "a table with its tabs, one cell empty", "text": [["Ply\tAngle\tThickness\n1\t45\t0.125\n2\t\t0.125\n", 60]], "kept": [["Ply\tAngle\tThickness\n1\t45\t0.125\n2\t\t0.125\n", 60]] },
+    { "name": "a table with wide columns", "text": [["Ply", 1], [" ", 30], ["45", 1], [" ", 30], ["0.125\n", 1]], "kept": [["Ply", 1], [" ", 30], ["45", 1], [" ", 30], ["0.125\n", 1]] },
+    { "name": "tabs with spaces round them keep the tabs", "text": [["1", 1], [" ", 30], ["\t", 2], [" ", 30], ["0.125", 1]], "kept": [["1", 1], ["\t", 2], ["0.125", 1]] },
+    { "name": "many tabs", "text": [["1", 1], ["\t", 300], ["2", 1]], "kept": [["1", 1], ["\t", 40], ["2", 1]] },
+    { "name": "many empty lines come down to two", "text": [["Load: 5 kN", 1], ["\n", 200], ["Width: 25 mm", 1]], "kept": [["Load: 5 kN", 1], ["\n", 3], ["Width: 25 mm", 1]] },
+    { "name": "lines ended the Windows way", "text": [["Load: 5 kN", 1], ["\r\n", 60], ["Width: 25 mm", 1]], "kept": [["Load: 5 kN", 1], ["\n", 3], ["Width: 25 mm", 1]] },
+    { "name": "a line end with a deep indent stays a line end", "text": [["a", 1], ["\n", 1], [" ", 100], ["b", 1]], "kept": [["a", 1], ["\n", 1], [" ", 40], ["b", 1]] },
+    { "name": "empty lines that hold spaces, and the next line's indent", "text": [["a", 1], ["     \n", 20], ["  ", 1], ["b", 1]], "kept": [["a", 1], ["\n", 3], ["  ", 1], ["b", 1]] }
+  ]
+}

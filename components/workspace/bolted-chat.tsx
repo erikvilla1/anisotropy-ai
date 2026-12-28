@@ -8,6 +8,7 @@ import { unitsAsked } from "@/lib/bolted-units";
 import { takeHandoff } from "@/lib/handoff";
 import { workedOut } from "@/lib/joint-card";
 import { fromMessage, keptStands, standsAfter, type LoadStands } from "@/lib/load-stands";
+import { typedMessage } from "@/lib/message-text";
 import { keepUnits } from "@/lib/number-format";
 import { keptAfter, keptWarning, type KeptValue } from "@/lib/old-values";
 import { refusalLines } from "@/lib/plan-kinds";
@@ -90,7 +91,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
   useEffect(() => { if (early && known && opened) { setEarly(false); void send(); } }, [early, known, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(typed?: string) {
-    const message = (typed ?? input).trim();
+    const message = typedMessage(typed ?? input);
     if (!message || doing) return;
     if (!known || !opened) { setInput(message); setEarly(true); return; }
     if (typed === undefined || typed === input) setInput("");

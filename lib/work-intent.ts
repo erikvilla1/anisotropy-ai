@@ -49,7 +49,7 @@ const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean)
  * stiffness. At the start, where nothing is set up yet, such a message asks for the work it names though it ends by asking what to
  * expect: "a strip 80 mm long on supports 60 mm apart, pushed with 50 N: how far does it deflect?" is a problem to set up, not a question
  * about bending. A section's own chat keeps `readIntent`'s rule, so a question there with numbers in it opens nothing. */
-const STATED_VALUE = /\d(?:[\d.,]*\d)?\s*(?:mm|cm|m|in|inch(?:es)?|"|n|kn|lbf?|kip|kpa|mpa|gpa|pa|psi|ksi|msi)\b/gi;
+const STATED_VALUE = /(?<!\d)\d(?:[\d.,]*\d)?\s*(?:mm|cm|m|in|inch(?:es)?|"|n|kn|lbf?|kip|kpa|mpa|gpa|pa|psi|ksi|msi)\b/gi;
 export const statesValues = (text: string): boolean => (text.match(STATED_VALUE) ?? []).length >= 2;
 
 /** A stepped patch repair's own words (ADR-0135): a patch, bonded, scarf or step-lap repair, a repair patch, a stepped or scarf patch,
@@ -352,7 +352,7 @@ const TO_FEA = /\b(?:please\s+)?(?:send|take|move|open|put|bring|carry|pass|hand
 export function besidesFea(text: string): string {
   return text.replace(TO_FEA, " ").replace(/\s+/g, " ")
     .replace(/^[\s,;:.!-]*(?:(?:and|then|and then|also|so|to)\b[\s,;:]*)*/i, "")
-    .replace(/[\s,;:-]*(?:\b(?:and|then|and then)\b)?[\s,;:-]*$/i, "").trim();
+    .replace(/(?<![\s,;:-])[\s,;:-]+$/, "").replace(/(?:(?<![\s,;:-])[\s,;:-]+)?\b(?:and then|and|then)$/i, "").trim(); // the marks first, then the word: one pattern of both tries every split of a long run of marks
 }
 
 /** Each target's name as the page says it: on a button, a question and a card. */

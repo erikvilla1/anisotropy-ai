@@ -116,7 +116,7 @@ const SIZED = /^\s*\S*(?:width|length|thickness|span|size|diameter)/i;
 
 // ------------------------------------------------------- the phrases with a number, or a word of change, that name no case of a coupon
 
-const N = String.raw`[-+−±]?(?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d+)*`, LIST = String.raw`${N}(?:\s*(?:,|and|or|&)\s*(?:and\s+)?${N})*`, LEN = String.raw`(?:mm|cm|m|millimet(?:er|re)s?|in|inch(?:es)?)\b`;
+const N = String.raw`[-+−±]?(?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d+)*`, LIST = String.raw`${N}(?:\s*(?:(?<=\d),(?=\D|\d{1,3}\s\d{3})|(?<!\d),|and|or|&)\s*(?:and\s+)?${N})*`, LEN = String.raw`(?:mm|cm|m|millimet(?:er|re)s?|in|inch(?:es)?)\b`;
 /** The units an answer is given in: a stress, a strain, a force, a length, a share. */
 const ANSWER_UNIT = String.raw`(?:[kmg]?pa|[km]?si|k?n(?:\/mm(?:²|\^?2)?)?|lbf?s?|kips?|mm|cm|in(?:ch(?:es)?)?|%|percent|per\s+cent|microstrain|µε|με)(?![\w/])`;
 const SIZE_WORD = String.raw`(?:width|length|long|wide|thick(?:ness)?|diameter|span|hole|tabs?|size)`;
@@ -274,7 +274,7 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     strict: { gap: "¤", materials: [material ?? "", ...(material ? [/7781|glass/i.test(material) ? "glass" : "carbon"] : [])],
       // the level first, then what stands around it, before any other plain word is taken out and could hide what was left
       plain: [...(solved?.noHole ? [new RegExp(NO_HOLE.source, "gi")] : solved?.sizes.hole_diameter !== undefined && plainlyAHole(text) ? [THE_HOLE] : []), ...(fails || about ? [...(namesLevel(level) ? LEVELS : []), ...(way ? [plate?.axis ? pullingAlong(plate) : PULLING] : [])] : []), ...(plate?.axis ? [withOwnAxis(plate)] : []), ...PLAIN, ...(leavesOut(text, kinds, flat) ? [/\bwithout\s+the\s+\w+/gi] : []), ...(fails || NO_PLACE.test(text) ? [] : [SHARED_PLACE]),
-        ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*${angle})*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
+        ...(angles.length ? [new RegExp(String.raw`(?<![\w./])${angle}(?:\s*(?:,|\/|and|or|vs\.?|&)\s*(?:(?:[-+−±](?:\+\/-)?|\+\/-)\s*)?(?:${angles.join("|")})(?:\s*(?:°|deg(?:ree)?s?\b))?)*\s*-?\s*(?:pl(?:y|ies)|layers?|laminas?|laminae|directions?|fib(?:er|re)s?|orientations?|ones)\b`, "gi"),
           new RegExp(String.raw`(?<![\w./])[-+−±]?(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b|['’]?s\b)(?!\s*[cf]\b)`, "gi"),
           new RegExp(String.raw`\b(?:the|a|which|worst|every|each|any|all)\s+[-+−±]?(?:${angles.join("|")})(?=\s*(?:[?.,;]|$|and\b|or\b|is\b|are\b|fails?\b|cracks?\b|at\b|near\b))`, "gi")] : []),
         ...(counts ? [new RegExp(String.raw`\b(?:the|these|those|which|all|both|in|of|its)\s+(?:${counts})\s+(?:pl(?:y|ies)|layers?)\b`, "gi"), new RegExp(String.raw`\b${now.length}[\s-]*(?:pl(?:y|ies)|layers?)\b`, "gi")] : [])] },

@@ -27,6 +27,7 @@ import { WingPlanCard } from "./wing-plan";
 import { StageCard } from "./stage-card";
 import { wingProposals, type WingProposal } from "@/lib/wing-proposal";
 import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
+import { typedMessage } from "@/lib/message-text";
 import { openPanel } from "./panels/step-panel";
 import { useEarlyWords } from "@/components/use-early-words";
 
@@ -180,7 +181,7 @@ export function WingChat() {
   }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
 
   function send(typed?: string) {
-    const message = (typed ?? input).trim();
+    const message = typedMessage(typed ?? input);
     if (!message) return;
     if (typed === undefined) setInput("");
     if (changing) { void changeFor(message, changing); return; }

@@ -80,6 +80,7 @@ from anisotropy_engine.units import INCH, LBF, PSI
 
 from . import derived, part_services, part_stack, planner, ply_thickness, specialists, tool_list
 from .layup_asked import LAYUP_BRACKET, thicker_question
+from .message_text import ends_at, last_end
 from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       asked_unplanned, decimal_points, plan_with, quotes_of, run_leaves_out, shown, shown_numbers, units_beside)
@@ -1621,7 +1622,7 @@ def stated_strengths(sentence: str, roles: tuple[str, ...] | list[str]) -> tuple
             unit = unit_named(after.group(1)) if after else None
             if value is None or unit not in STRESS_UNITS:
                 # the value before its label: "use 70 MPa for the in-plane shear strength" (ADR-0171 amendment 23)
-                value = _VALUE_BEFORE.search(plain[:label.start()])
+                value = ends_at(_VALUE_BEFORE, plain, label.start())
                 unit = unit_named(value.group(2)) if value else None
             if value is None or unit not in STRESS_UNITS or not Decimal(value.group(1)) > 0:
                 continue
@@ -3419,7 +3420,7 @@ def _said_unit(what: str, number: Decimal, sentence: str) -> str:
 def _unit_of_list(plain: str, start: int, end: int, named: Callable[[str], str | None], about: re.Pattern) -> str | None:
     """The unit said once for a list in the sentence that holds what stands from `start` to `end`: the last one said before it, else the
     first after it, else the one in the list's own heading, which says what it is `about` ("Strengths (MPa): fibre ...; matrix ...")."""
-    begins = max((m.end() for m in _SENTENCE_END.finditer(plain, 0, start)), default=0)
+    begins = last_end(_SENTENCE_END, plain, start)
     ends = next((m.start() for m in _SENTENCE_END.finditer(plain, end)), len(plain))
     heading = [u for m in _UNIT_SAID.finditer(plain, begins, start) if (u := named(m.group(1)))]
     after = [u for m in _UNIT_SAID.finditer(plain, end, ends) if (u := named(m.group(1)))]
@@ -3626,7 +3627,7 @@ def stated_ratios(sentence: str) -> list[Decimal]:
     found: list[Decimal] = []
     for words in STRENGTH_RATIO.finditer(text):
         after = RATIO_AFTER.match(text, words.end())
-        before = RATIO_BEFORE.search(text[:words.start()])
+        before = ends_at(RATIO_BEFORE, text, words.start())
         for match in (before, after):
             if match is not None and Decimal(match.group(1)) not in found:
                 found.append(Decimal(match.group(1)))

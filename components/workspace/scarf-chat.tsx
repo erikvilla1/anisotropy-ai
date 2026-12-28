@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { answeredAsk } from "@/lib/bolted";
 import { takeHandoff } from "@/lib/handoff";
+import { typedMessage } from "@/lib/message-text";
 import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
@@ -91,7 +92,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   useEffect(() => { if (early && known && opened) { setEarly(false); void send(); } }, [early, known, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(typed?: string) {
-    const message = (typed ?? input).trim();
+    const message = typedMessage(typed ?? input);
     if (!message || doing) return;
     if (!known || !opened) { setInput(message); setEarly(true); return; }
     if (typed === undefined || typed === input) setInput("");

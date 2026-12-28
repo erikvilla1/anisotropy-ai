@@ -6,7 +6,7 @@
  * Pure: it reads words. */
 import { askedLevel, levelInFigures, namesLevel } from "./asked-level";
 import { spelled } from "./spelled";
-import { ASKING, countsElse, readerOfWords, TIMES, wordsLeft, type Phrases, type Reader } from "./way-pulled";
+import { ASKING, countsElse, IN_A_ROW, readerOfWords, TIMES, wordsLeft, type Phrases, type Reader } from "./way-pulled";
 
 /** What the answer is about: the whole wing, its skins or its spar webs; whether it was found to hold, which is then so in every case run
  * and at every place, while one that fails is known to fail in one case, at one place, in one wall (`member`) alone; and whether the wing has
@@ -40,7 +40,7 @@ const NEVER = [
   String.raw`(?:stays?|staying|remains?|remaining|kept|keeps?|left|leave)\s+(?:(?:it|(?:the|these|those)\s+loads?)\s+)?(?:on|there|applied|loaded|in\s+place)\b`, String.raw`(?:while|whilst|as\s+long\s+as)\s+(?:(?:the|this|that|these|those|my)\s+)?loads?\s+(?:is|are|stays?|remains?)\s*(?:on|there|applied)?(?=\s*(?:[?.!,;]|$))`,
   String.raw`(?:holds?|safe|ok|okay|fine|enough|pass(?:es)?)\s+(?:up\s+)?(?:here|there)\b`, String.raw`to\s+be\s+an?\b`, String.raw`(?:hold|carr|support|bear|tak)[a-z]*\s+(?:the|an?|my)\s+(?:part|structure|design)\b`, String.raw`(?:i|we|you)\s+hold\b`, String.raw`(?:i|we|you|it|loads?)\s+[a-z]+n['’]t\b`, String.raw`as\s+(?:an?|part)\b`, String.raw`and\s+(?:(?:will|would|does|can)\s+it\s+)?last\b`,
   String.raw`(?:holds?|survives?|fails?|breaks?|safe|ok|okay|fine|enough)\s+(?:how|whichever|whatever|wherever|however)\b(?!\s+(?:much|close|far|near|soon|many)\b)`,
-  String.raw`(?:with|on|by|under|to|from|without|using)\s+(?:(?:only|just|all|both|each|any|every|the|an?|one|its|no|more|fewer)\s+)*(?:(?:${NUM}\s*${TURN}|outer|inner|middle|first|last)\s*-?\s*)*${PLIES}\b`,
+  String.raw`(?:with|on|by|under|to|from|without|using)\s+(?:(?:only|just|all|both|each|any|every|the|an?|one|its|no|more|fewer)\s+)*${IN_A_ROW("outer|inner|middle|first|last")}*${PLIES}\b`,
   String.raw`(?:with|by|into|through|under|on|against|to)\s+(?:(?:an?|the|my|its|another|one|both|only)\s+)*(?:${SIDES}\s+)?${PARTS}\b(?!['’]s|\s+(?:buckling|failure|failing))`,
   String.raw`(?:hold|carr|support|bear|tak|resist)[a-z]*\s+(?:up\s+)?(?:the|an?|my|this|its)\s+(?:${SIDES}\s+)?${PARTS}\b`,
   String.raw`(?:in|by)\s+(?:any|every|all|another|(?:a|some)\s+(?:other|different))\s+(?:other\s+)?(?:ways?|modes?|respects?)\b`, String.raw`(?:any|every|all|other|another)\s+(?:other\s+)?(?:failure\s+)?(?:modes?|ways?|failures)\b`,

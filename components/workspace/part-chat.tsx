@@ -21,6 +21,7 @@ import { canCarry, putHandoff } from "@/lib/handoff";
 import { JOINT_HREF } from "@/lib/workspaces";
 import { carriedTo, TARGET_TITLES } from "@/lib/work-intent";
 import { askedBack, planWaits, requestWaits } from "@/lib/kept-plans";
+import { typedMessage } from "@/lib/message-text";
 import { inThisView } from "@/lib/work-view";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
@@ -201,7 +202,7 @@ export function PartChat() {
   const stillOpen = wentBy ? { id: wentBy.id, ...questionOf(wentBy)! } : null;
 
   function send() {
-    const message = input.trim();
+    const message = typedMessage(input);
     if (!message) return;
     setInput("");
     if (changing) { void changeFor(message, changing); return; }

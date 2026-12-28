@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Iterable
 
+from .message_text import ends_at
 from .proposals import _plain, _written, number_of
 
 _INCH = Decimal("25.4")
@@ -24,7 +25,7 @@ _SPELT = {"millimeter": "mm", "millimeters": "mm", "millimetre": "mm", "millimet
           "micron": "µm", "microns": "µm", "micrometer": "µm", "micrometers": "µm", "micrometre": "µm", "micrometres": "µm"}
 TAKEN = ("mm", "in")  # the units a layup step takes a ply's thickness in (`part_planner.THICKNESS_UNITS`)
 
-_N = r"(?P<n>(?:\d+(?:\.\d*)?|\.\d+)(?:e-?\d+)?)"
+_N = r"(?P<n>(?>\d+(?:\.\d*)?|\.\d+)(?:e-?\d+)?)"
 _U = (r"\s*-?\s*(?P<u>millimet(?:er|re)s?|centimet(?:er|re)s?|micromet(?:er|re)s?|microns?|inch(?:es)?|mils?|thou|mm|cm|[uµμ]m|in\.(?=\s|,|$)|in|m|\")"
       r"(?![a-z0-9²³^]|\s*/\s*(?!ply|lamina))")
 _PLY = r"(?:pl(?:y|ies)|lamina(?:e|s)?|layers?)"
@@ -35,7 +36,7 @@ _RUN = r"(?:(?!\bstep|\badhesive|\bbond|\bglue|\bpaste|\bhole|\bbolt|\btab|\bloa
 _AMONG = rf"(?:\]\s*_?\d*[a-z]?\d*|\b{_PLY}\b){_RUN}(?<![\d.])"
 _PATTERNS = (
     # "0.25 mm plies", "0.005-in-thick plies", "a 0.2 mm ply", "0.15 mm IM7/8552 plies"
-    re.compile(_N + _U + rf"[\s-]*(?:thick\s*)?(?:(?!and\b|or\b)[a-z0-9]*[0-9/][a-z0-9/-]*\s+|carbon\s+|glass\s+|tape\s+|prepreg\s+)?{_PLY}\b"),
+    re.compile(r"(?<!\d)" + _N + _U + rf"[\s-]*(?:thick\s*)?(?:(?!and\b|or\b)[a-z0-9]*[0-9/][a-z0-9/-]*\s+|carbon\s+|glass\s+|tape\s+|prepreg\s+)?{_PLY}\b"),
     # "plies of 0.15 mm", "ply thickness = 0.15 mm", "ply t=.131 mm", "each ply is 0.25 mm thick", "plies at 0.0075 in"
     re.compile(rf"\b{_PLY}\s*(?:{_THICK}\s*)?[,(]?\s*{_JOIN}{{0,5}}(?:{_THICK}\s*{_JOIN}{{0,3}})?" + _N + _U),
     # "a ply thickness changed from 0.18 mm to 0.15 mm"
@@ -43,7 +44,7 @@ _PATTERNS = (
     # "a thickness per ply of 0.13 mm", "a thickness of each ply of 0.13 mm"
     re.compile(rf"\bthickness\s+(?:per|of|for)\s+(?:a|an|each|every|one|the)?\s*{_PLY}\s*{_JOIN}{{0,3}}" + _N + _U),
     # "0.3 mm a ply", "0.2 mm per ply", "0.2 mm/ply", "0.0075 in thick for every ply"
-    re.compile(_N + _U + rf"\s*(?:thick\s*)?(?:/|(?:a|per|each|for\s+each|for\s+every|for\s+a|in\s+a|in\s+each)\s)\s*{_PLY}\b"),
+    re.compile(r"(?<!\d)" + _N + _U + rf"\s*(?:thick\s*)?(?:/|(?:a|per|each|for\s+each|for\s+every|for\s+a|in\s+a|in\s+each)\s)\s*{_PLY}\b"),
     # "[0/90]s, 0.15 mm each"; "plies 0, 90, 90, 0 bottom first, each 0.25 mm"; "plies are E1 = 150 GPa, ..., 0.125 mm thick"
     re.compile(_AMONG + _N + _U + r"\s*(?:thick\s*)?each\b(?!\s+(?!thick|ply)[a-z])"),
     re.compile(_AMONG + r"\beach\s+(?:is\s+|of\s+|being\s+)?" + _N + _U),
@@ -136,7 +137,7 @@ def stated(sentence: str, after: int = 0) -> list[Stated]:
             if _ELSE.match(plain[end:]) or _GLUE.search(plain[max(0, match.start() - 30):match.start()]) or _GLUE.search(before):
                 continue
             if not thick and (_NUMBERED.search(before) and "." not in match.group("n") or
-                              _STEPS_OF.search(plain[:match.start()]) and not re.search(r"\b(?:of|at|thickness)\s*$", before)):
+                              ends_at(_STEPS_OF, plain, match.start()) and not re.search(r"\b(?:of|at|thickness)\s*$", before)):
                 continue
             if _ASIDE.search(plain[max(0, start - 40):start]) and not re.search(r"\bto\s+(?:be\s+)?$", before):
                 continue

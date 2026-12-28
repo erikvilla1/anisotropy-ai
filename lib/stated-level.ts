@@ -3,7 +3,7 @@
  * failure"), which are told back as they were written. The wing's, the coupon's and the plate's answers all say them. */
 import { askedLevel, askForNumber, levelWords, namesLevel, quantitiesIn, unitOf, type AskedLevel, type Quantity } from "./asked-level";
 import { changeOfLoad } from "./load-change";
-import { RUN } from "./factor-words";
+import { SHORT_RUN } from "./factor-words";
 
 /** What was stated: its level, where it is read as one number, and the engineer's own words of it, which are what an answer tells back: never
  * our reading of them. `earlier` says it is an earlier message's, and `load` that it states a load as a figure, which may be the one solved. */
@@ -12,7 +12,7 @@ export type Stated = { level: AskedLevel | null; words: string; earlier: boolean
 export type OwnLoads = (loads: readonly Quantity[]) => boolean | null;
 
 const NOT_ONE = String.raw`(?!(?:one|an?)\b(?![\s-]+(?:and|point|hundred|half|third|quarter)))`;
-const NUMBER = String.raw`(?<![\w./,^#-])${NOT_ONE}(?:${RUN}|twice|double|triple|thrice)(?![\w])`;
+const NUMBER = String.raw`(?<![\w./,^#-])${NOT_ONE}(?:${SHORT_RUN}|twice|double|triple|thrice)(?![\w])`;
 /** A number that counts, sizes or labels something, and so states no level. */
 const COUNTS = String.raw`(?!\s*-?\s*(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|cases?|elements?|ribs?|spars?|nodes?|coupons?|specimens?|parts?|criteri\w*|times\s+the\s+(?:width|length|thickness|diameter|span)|mm|cm|m|in(?!\s+[a-z])|inch(?:es)?|ft|deg\w*|°|k?n|lbf?|[kmg]?pa|psi|ksi|kg|g|radii|diameters?)\b)`;
 const SAID_OF = String.raw`\b(?:factors?|reserves?|margins?|safety|overload|knock-?\s?downs?|strength\s+ratio|fos|sf)\b`;

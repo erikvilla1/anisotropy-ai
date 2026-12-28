@@ -16,6 +16,7 @@ from .bolted_words import written_in
 from .joint_materials import _A_GLUE, _AGAINST, _BEARS, _ENDED, _GLUE, _LAYUP, _PLATE, JOINT, SIDES, _part_of, as_a_material, vocabulary
 from .joint_words import answer_text, told
 from .material_words import ONE, Doubt
+from .message_text import last_end, next_start
 
 _ANOTHER = re.compile(rf"\b(?:second|third|2nd|3rd|other|others|another|next|alternative|different|new|same|similar|identical|like)\s+(?:(?!(?:plate|sheet|strap|side|end|adherend)s?\b)[\w-]+\s+){{0,2}}?{JOINT}\b", re.I)
 # where the words turn from the joint described to another; one that comes too early costs nothing, for the materials are then counted
@@ -62,13 +63,21 @@ def _reply(one: str) -> str:
     return answer_text(told(re.compile(rf"“{re.escape(one)}”.*{_ASKED}", re.S)))
 
 
+def _all_said(message: str, numbers: set[float]) -> int:
+    """Where the last of these numbers is first written, before the message where there are none and its end where one is not in it."""
+    first: dict[float, int] = {}
+    for one in written_in(message):
+        first.setdefault(one.bare, one.start)
+    return max((first.get(number, len(message)) for number in numbers), default=-1)
+
+
 def _region(message: str, described: list[dict[str, Any]]) -> tuple[int, bool]:
     """Where the words turn to another joint, and whether the joint described is told before that, all its numbers with it."""
     numbers = {float(entry["value"]) for entry in described if isinstance(entry["value"], (int, float)) and not isinstance(entry["value"], bool) and not entry.get("worked")}
-    first = None
+    first, last = None, _all_said(message, numbers)
     for match in _TURNS.finditer(message):
         first = match.start() if first is None else first
-        if numbers <= {one.bare for one in written_in(message[:match.start()])}:
+        if last < match.start():
             return match.start(), True
     return (len(message) if first is None else first), False
 
@@ -88,8 +97,9 @@ _LEFT = re.compile(r"\s+(?:too|also|again|please|rather|like|plus|fib(?:re|er)s?
 def _told(message: str, described: list[dict[str, Any]]) -> int:
     """The end of the sentence by which every number of the joint described is told; the message's own end where one is not found in it."""
     numbers = {float(entry["value"]) for entry in described if isinstance(entry["value"], (int, float)) and not isinstance(entry["value"], bool) and not entry.get("worked")}
+    last = _all_said(message, numbers)
     for match in _ENDS.finditer(message) if numbers else ():
-        if numbers <= {one.bare for one in written_in(message[:match.end()])}:
+        if last < match.end():
             return match.end()
     return len(message)
 
@@ -97,8 +107,8 @@ def _told(message: str, described: list[dict[str, Any]]) -> int:
 def _of_another(message: str, at: int, name: str) -> bool:
     """Whether a word past the joint's own statement names the material of another joint, whatever words lead to it: it stands as a material does, and its sentence is not
     one that only says what a part of the joint is ("The plates are 4130.")."""
-    start = max((match.end() for match in _ENDS.finditer(message, 0, at)), default=0)
-    end = match.start() if (match := _ENDS.search(message, at)) else len(message)
+    start = last_end(_ENDS, message, at)
+    end = next_start(_ENDS, message, at)
     ahead, sentence, stop = message[start:at], message[start:end], at - start + len(name)
     question, ended = message[end:end + 1] == "?", _ENDED.match(sentence, stop) or _LEFT.match(sentence, stop)
     if ahead.count("(") > ahead.count(")") or _AGAINST.search(ahead) or _A_FORMULA.match(name):
@@ -126,7 +136,7 @@ def _other_loads(message: str, start: int, joints: list[tuple[str, list[dict[str
         return []
     out = []
     for match in _OTHER_LOAD.finditer(message, start):
-        opens = max((end.end() for end in _ENDS.finditer(message, 0, match.start())), default=0)
+        opens = last_end(_ENDS, message, match.start())
         asked = message[match.end():].lstrip().startswith("?") and not re.search(r"%|per", match.group())
         if not (_CARRIES_IT.match(message[opens:match.start()]) or asked and _JUDGED_THERE.match(message[opens:match.start()])):
             out.append(match.group())
@@ -155,7 +165,7 @@ def _parts(one: material_words.Named) -> tuple[str, ...]:
 
 def _turned(message: str, at: int) -> bool:
     """Whether the words of its own sentence before a place turn to another joint: only there does a long statement say that a material differs."""
-    start = max((match.end() for match in _ENDS.finditer(message, 0, at)), default=0)
+    start = last_end(_ENDS, message, at)
     return _TURNS.search(message, start, at) is not None
 
 

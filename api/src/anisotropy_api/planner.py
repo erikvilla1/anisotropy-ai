@@ -36,10 +36,12 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any
 
 from . import ply_strengths, run_rows, setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
+from .message_text import last_end, next_start
 from .numbers_read import whole_numbers
 from .plate_loads import each_along, load_question, load_reason, sizes_of
 from .plate_words import part_reason
@@ -530,9 +532,8 @@ def _list_unit(text: str, at: int) -> str | None:
     or more than one."""
     if not _CONSTANT.search(text, max(0, at - 24), at):
         return None
-    start = max((m.end() for m in _SENTENCE_END.finditer(text, 0, at)), default=0)
-    ended = _SENTENCE_END.search(text, at)
-    stop = ended.start() if ended else len(text)
+    start = last_end(_SENTENCE_END, text, at)
+    stop = next_start(_SENTENCE_END, text, at)
     said = [m.group(1) or m.group(2) for m in _LIST_UNIT.finditer(text, start, at)] + [m.group(1) for m in _ALL_IN.finditer(text, start, stop)]
     named = {u for word in said if (u := _unit_word(word, False)) and COUPON_UNITS.get(u, ("",))[0] == "stress"}
     return named.pop() if len(named) == 1 else None
@@ -541,18 +542,24 @@ def _list_unit(text: str, at: int) -> str | None:
 def units_beside(sentence: str, number: Decimal, angle: bool = False) -> list[str | None]:
     """The unit the sentence writes right after each place it writes the number (as `numbers_written` reads it), or in the head of the
     table column it stands alone in, or over the list of constants it stands in; None where it writes none."""
+    return list(_units_beside_each(sentence, angle).get(abs(number), []))
+
+
+@lru_cache(maxsize=256)
+def _units_beside_each(sentence: str, angle: bool) -> dict[Decimal, list[str | None]]:
+    """The same for every number the sentence writes, by its size."""
     text = _plain(sentence)
     table = _table_units(sentence) if "|" in sentence else {}
-    found: list[str | None] = []
+    found: dict[Decimal, list[str | None]] = {}
     for match in _NUMBER.finditer(text):
         value = _decimal(match.group())
-        if value is None or abs(value) != abs(number):
+        if value is None:
             continue
         line = None if angle else line_load_unit(text[match.end():])  # "4 N per mm of width": a load per unit of width, not a force
         after = _UNIT_AFTER.match(text, match.end())
         headed = table.get(match.start())
         unit = f"{line[0]}/{line[1]}" if line else _unit_word(after.group(1), angle) if after else _unit_word(headed, angle) if headed else None
-        found.append(unit or (None if angle else _list_unit(text, match.start())))
+        found.setdefault(abs(value), []).append(unit or (None if angle else _list_unit(text, match.start())))
     return found
 
 
@@ -716,7 +723,7 @@ def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
     f = setup_tools._field(str(key)) or {}
     words = list(f.get("words") or [])
     forced = key == "control" and text == "force" and any(COUPON_UNITS.get(unit or "", ("",))[0] == "force" or line_load_unit(unit or "")
-                                                          for number in numbers_written(sentence) for unit in units_beside(sentence, number))
+                                                          for number in set(numbers_written(sentence)) for unit in units_beside(sentence, number))
     travelled = key == "control" and text == "displacement" and travel_written(sentence)
     if words and set(words) != {"yes", "no"} and text in words and not forced and not travelled and not choice_named(text, words, sentence):
         return f"the sentence does not name {text} for {f.get('label', key)}; a choice is set only when the sentence names it"
@@ -922,8 +929,11 @@ def _asked_words(question: str) -> list[str]:
 def hands_back(question: str, sentence: str) -> bool:
     """Whether a question asked back is one the sentence itself asks, in the same words."""
     words = _asked_words(question)
-    return len(words) >= MIN_ASKED_WORDS and any(
-        difflib.SequenceMatcher(None, words, _asked_words(asked), autojunk=False).ratio() >= SAME_QUESTION for asked in _ASKED.findall(sentence))
+    if len(words) < MIN_ASKED_WORDS:
+        return False
+    others = (_asked_words(asked) for asked in _ASKED.findall(sentence))
+    return any(2 * min(len(words), len(other)) >= SAME_QUESTION * (len(words) + len(other))  # one far longer or shorter can share no such part
+               and difflib.SequenceMatcher(None, words, other, autojunk=False).ratio() >= SAME_QUESTION for other in others)
 
 
 def _change(tool: str, args: dict[str, Any]) -> dict[str, Any]:

@@ -40,6 +40,8 @@ from typing import Any
 
 from anisotropy_engine.units import INCH, LBF, UNITS
 
+from .message_text import REACH
+
 # What the model never sees of a form (R-11): who filled it in, notes, sources and names, the team's model and data.
 HIDDEN_KEYS = frozenset({"filled_by", "date", "notes", "size_from", "team_model", "test_data", "material_code", "layup_code", "tab_material",
                          "title", "name", "source"})
@@ -138,6 +140,7 @@ _POWER = re.compile(r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*[x×*·]\s*10\s*(?:\^|\*\
 _TEN_ALONE = re.compile(r"([-+]?)10\s*(?:\^|\*\*)\s*\(?\s*([-+−]?\d{1,3})\s*\)?")
 
 
+@lru_cache(maxsize=TEXTS_KEPT)
 def number_of(token: str) -> Decimal | None:
     """A number as written: plain digits, with an exponent (2e6), times a power of ten ("18.2 x 10^6"), or a power of ten alone ("10^7"); None when it is none."""
     t = token.strip()
@@ -186,6 +189,7 @@ def temperature_unit(text: str) -> str | None:
     return {"c": "degC", "celsius": "degC", "f": "degF", "fahrenheit": "degF", "k": "K", "kelvin": "K"}.get(s)
 
 
+@lru_cache(maxsize=1024)
 def unit_named(text: str) -> str | None:
     """The canonical name of a unit as typed, from the engine's table and the coupon's forces; None when the text names no unit."""
     t = re.sub(r"(?<=[a-z])\.(?=$|[\s/*·-])", "", _plain(text))  # "in.", "lb./in."
@@ -358,7 +362,7 @@ _LINE_LOAD = re.compile(r"^\s*([a-z]+)\s*(?:/|per\s+(?:unit\s+of\s+)?|for\s+(?:e
 def line_load_unit(text: str) -> tuple[str, str] | None:
     """A load per unit of width as typed: its force unit and its length unit, by their names; None for any other unit. "5 kN
     each in the first row" is a force."""
-    match = _LINE_LOAD.match(_plain(text))
+    match = _LINE_LOAD.match(_plain(text[:REACH]))
     if not match:
         return None
     force, length = unit_named(match.group(1)), unit_named(match.group(2))

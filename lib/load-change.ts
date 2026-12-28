@@ -99,7 +99,9 @@ export function changesOfLoad(figure: string, onlyTied = false): (text: string) 
   ];
   const offBy = loadOffBy(figure), apart = onlyTied ? apartFromTheLoad(figure) : () => null;
   const read = [...adds.map((p) => [new RegExp(p, "i"), 1] as const), ...takes.map((p) => [new RegExp(p, "i"), -1] as const)];
+  const amount = new RegExp(figure, "i");
   return (text) => {
+    if (!amount.test(text)) return null; // every form below holds the amount, so a text of none is read once and not once for each
     const found = read.flatMap(([pattern, sign]) => {
       const m = pattern.exec(text);
       if (!m) return [];

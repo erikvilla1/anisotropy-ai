@@ -17,6 +17,7 @@ from .bolted_words import written_in
 from .joint_forms import STUFF, fits
 from .joint_words import answer_text, told
 from .material_words import ONE, Doubt, Vocabulary
+from .message_text import ends_at
 
 SIDES = ("load_in", "load_out")
 _GLUE = re.compile(r"\b(?:adhesives?|glues?|glued|pastes?|films?|bond\s*lines?|glue\s*lines?|bond(?:ed|ing)?\s+(?:it\s+|them\s+)?with)\b", re.I)
@@ -35,7 +36,7 @@ fly flies temperature temperatures hot hotter warm warmer cold colder meant mesh
 type types stepped non-stepped unstepped nonstepped step-lap stepped-lap single-step geometry geometries profile profiles tip tips i.e e.g ii iii iv vi sinh cosh tanh coth exp sqrt simplification simplifications expression expressions hint hints pmax pmin tmax resultant resultants adjacent
 """.split())
 _PHRASES = (re.compile(r"\[[^\]]*\]\s*\d*[sSTt]*(?!\w)"),  # a layup: `_layup_alone` reads it
-            re.compile(r"(?<![\w.])\d*\.?\d+(?:e[+-]?\d+|\s*x\s*10\s*\^?\s*[-−]?\d+)", re.I),
+            re.compile(r"(?<![\w.])(?:\d++(?:\.\d++)?+|\.\d++)(?:e[+-]?\d+|\s*x\s*10\s*\^?\s*[-−]?\d+)", re.I),
             re.compile(r"\bplastic\s+(?:shear\s+)?(?:strains?|zones?|regions?|parts?|ranges?|one|flow|deformation)\b|(?<![\w.])\d[tc]\b", re.I),  # "2t thick"
             re.compile(r"\b(?:joint|case|option|design|version|variant)\s+[A-Z0-9]\b"),
             re.compile(r"\b\d+-step(?:s|ped)?(?:-lap)?\b", re.I), re.compile(r"(?<!\w)[A-Za-z]{0,3}\.?[α-ωΑ-Ω][\w.]*|\b[A-Z][a-z]?\.\w+"),  # "a 4-step lap"; "γe", "Nx.fail" are symbols
@@ -140,7 +141,7 @@ def _missed(sentence: str, joint: dict[str, Any], entries: list[dict[str, Any]],
             continue
         at = sentence.find(one.name)
         parts = one.parts or (("adhesive",) if _A_GLUE.search(one.name) and "/" not in one.name else ())
-        there = not _OTHER.match(one.name) and (one.which or _NOUN.search(sentence[:at]) is not None and not re.search(r"\binstead\b(?!\s+of)", sentence))
+        there = not _OTHER.match(one.name) and (one.which or ends_at(_NOUN, sentence, at) is not None and not re.search(r"\binstead\b(?!\s+of)", sentence))
         if there and (any(material_words.is_named(one.name, name) for name in held.values()) or all(held[part] is None for part in ((*SIDES, "adhesive") if not parts or ONE in parts else parts))):
             continue
         if not parts or given and not one.parts:
