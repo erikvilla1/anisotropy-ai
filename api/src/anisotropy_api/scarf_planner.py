@@ -528,7 +528,8 @@ def make_scarf_plan(assistant: Any, sentence: str, table: dict[str, Any], calls:
             return checked
         if first:
             compares = [step["change"] for step in checked.steps if step["tool"] == "compare"]
-            if checked.question is not None or compares != first["compares"] or not only_lowers(first["scarf"], _left_by(checked, table), first["needs"]):
+            if checked.question is not None or compares != first["compares"] or not only_lowers(first["scarf"], left := _left_by(checked, table), first["needs"]) \
+                    or set(scarf_left(left)) - set(scarf_left(first["scarf"])):  # nor may it leave more to ask for
                 return Checked(reasons=["it changes more than the strengths the sentence lowers"])
             now = [part["quote"] for part in checked.unread]
             checked.unread += [part for part in first["unread"] if not any(part["quote"] in quote or quote in part["quote"] for quote in now)]

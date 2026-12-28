@@ -1,6 +1,7 @@
 """Every number of a message about a scarf is found in a value its plan uses, or is named (ADR-0243 amendment 6): a strength the message lowers and the plan does
 not reads high, whatever words lower it. The model is played by plans written here: nothing calls one."""
 
+import copy
 import json
 import re
 from pathlib import Path
@@ -9,7 +10,7 @@ import pytest
 
 from anisotropy_api import scarf_planner as sp
 from anisotropy_api.assistant import Reading
-from anisotropy_api.scarf_unused import _kind
+from anisotropy_api.scarf_unused import _kind, only_lowers
 
 from test_scarf_planner import ALIKE, ALIKE_VALUES, PLY, PLY_SAID, plan, said, step
 
@@ -431,3 +432,50 @@ def test_what_goes_back_leaves_it_open_whether_the_strength_is_lowered_already()
     who = Tries(two(), two())
     made = sp.make_scarf_plan(who, f"{TWO} The patch's strength is already knocked down to 85 %. {ASK}", {}, [])
     assert "Where it says that is done already" in who.reasons[1][0] and made.state == "proposed" and len(named(made)) == 1
+
+
+@pytest.mark.parametrize("words, raw, right", [
+    ("The adhesive's shear strength drops by 40 % when wet.", two(adhesive__shear_strength="= 37 MPa * (1 - 40 %)"), None),
+    ("The patch's strength is reduced by 60 MPa.", two("= 395 MPa - 60 MPa", ""), 335 / 395)])
+def test_a_lowered_adhesive_and_an_amount_taken_off_are_taken(words, raw, right):
+    """Two kinds of right second plan the reviewer's second look found refused, or not asked for."""
+    load, left = second_of(words, raw)
+    assert not left and load == pytest.approx(second_of(words, two())[0] * (right or 1))
+
+
+def test_an_amount_taken_off_is_not_the_strength():
+    words = "The patch's strength is reduced by 60 MPa."
+    load, left = second_of(words, two("60", "MPa"))
+    assert load == pytest.approx(second_of(words, two())[0]) and left == [words.rstrip(".")]
+
+
+@pytest.mark.parametrize("sides", ["Both laminates lose", "The laminates lose", "The skins lose", "Both plates lose", "The adherends lose", "Both parts lose"])
+def test_a_lowering_of_both_sides_worked_into_one_is_named(sides):
+    words, one = f"{sides} 15 % of their strength.", two(laminate__tension_strength="= 560 MPa * (1 - 15 %)")
+    checked = sp.check_scarf_plan(one, f"{TWO} {words} {ASK}", {}, shows=True)
+    assert checked.ok and named(checked) == [words.rstrip(".")]
+    assert second_of(words, one)[1] == [words.rstrip(".")]
+    assert second_of(words, two("= 395 MPa * (1 - 15 %)", "", laminate__tension_strength="= 560 MPa * (1 - 15 %)"))[1] == [words.rstrip(".")]  # which is which is asked of then, so the first stands, named
+
+
+def test_a_patch_lowered_beside_values_stated_for_both_sides_is_taken():
+    """The values said of both sides become the patch's own, equal ones, and are no change."""
+    given = "The laminate is 2.5 mm thick, 57 GPa and 560 MPa in tension, and the patch is the same. The scarf is 45 to 1. The adhesive is 0.21 mm thick, with a shear modulus of 610 MPa and a shear strength of 37 MPa."
+    words = "Reduce the patch's strength by 15 %."
+    sentence = f"{given} {words} {ASK}"
+    both = [said("both.thickness", "2.5", "mm"), said("both.modulus", "57", "GPa"), said("both.tension_strength", "560", "MPa"), said("scarf.slope", "45"), said("adhesive.thickness", "0.21", "mm"),
+            said("adhesive.shear_modulus", "610", "MPa"), said("adhesive.shear_strength", "37", "MPa")]
+    first = plan(step("describe", given.partition(",")[0], both, True), step("answer", ASK, question=ASK, asks="strength"))
+    second = copy.deepcopy(first)
+    second["steps"][0]["args"]["stated"].append(said("patch.tension_strength", "= 560 MPa * (1 - 15 %)"))
+    model = Tries(first, second)
+    made = sp.make_scarf_plan(model, sentence, {}, [])
+    assert made.state == "proposed" and len(model.reasons) == 2
+    assert sp.worked({}, made.steps)["report"]["strength"]["load"] == pytest.approx(0.85 * 1400, rel=1e-3)
+
+
+def test_a_thickness_of_the_patchs_own_is_told_from_the_cuts():
+    whole = {"units": "mm-MPa", "laminate": {"thickness": 6.0, "modulus": 57000.0, "tension_strength": 560.0}, "scarf": {"slope": 45.0, "depth": 2.0}}
+    own = {**whole, "patch": {"thickness": 6.0, "modulus": 57000.0, "tension_strength": 476.0}}
+    needs = {"patch.tension_strength": [476.0]}
+    assert only_lowers(whole, {**own, "both": ["thickness"]}, needs) and not only_lowers(whole, own, needs)

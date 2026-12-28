@@ -21,7 +21,7 @@ from itertools import combinations, product
 from math import prod
 from typing import Any
 
-from anisotropy_engine.scarf import patch_row
+from anisotropy_engine.scarf import UNSTATED, patch_row
 from anisotropy_engine.scarf_description import scarf_kind, scarf_path
 from anisotropy_engine.units import UNIT_SYSTEMS
 
@@ -29,8 +29,9 @@ from .bolted_words import _LIST_ON, _NAMED, _PARTS, HELD_ALREADY, NO_FACTOR, NOT
 from .scarf_factor import _CALLS_IT, _ON_A_STRENGTH, _OTHER, _scarf_blind, _scarf_numbers, number_pieces
 from .worked_values import layup_angles
 
-_SIDES = {"adhesive": re.compile(r"\b(?:adhesives?|glues?|films?|bond(?:line|s)?|epoxy|cement)\b", re.I), "laminate": re.compile(r"\b(?:laminates?|skins?|plates?|panels?|parent|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I),
-          "patch": re.compile(r"\b(?:patch(?:es)?|plug|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I)}
+_BOTH = r"(?:both|each|the two)\s+(?:of\s+)?(?:(?:the|these|those|its)\s+)?(?:parts?|pieces?|hal(?:f|ves)|sides?|members?|sheets?|materials?)"  # "both parts lose 15 %"
+_SIDES = {"adhesive": re.compile(r"\b(?:adhesives?|glues?|films?|bond(?:line|s)?|epoxy|cement)\b", re.I), "laminate": re.compile(rf"\b(?:{_BOTH}|laminates?|skins?|plates?|panels?|parent|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I),
+          "patch": re.compile(rf"\b(?:{_BOTH}|patch(?:es)?|plug|laminates|skins|plates|panels|adherends?|pl(?:y|ies)|fib(?:re|er)s?)\b", re.I)}
 _KINDS = {"strength": re.compile(r"\b(?:strengths?|allowables?|F[126][tc]?)\b", re.I), "modulus": re.compile(r"\b(?:modul(?:us|i)|stiffness(?:es)?|E[12]?|G(?:12)?)\b"), "thickness": re.compile(r"\bthick(?:ness(?:es)?)?\b", re.I),
           "strain": re.compile(r"\bstrains?\b", re.I), "nu": re.compile(r"\b(?:poisson\S*|nu\w*|v12)\b|ν", re.I), "expansion": re.compile(r"\bexpansions?\b", re.I), "load": re.compile(r"\b(?:loads?|forces?|stress(?:es)?|pull|push)\b", re.I),
           "slope": re.compile(r"\b(?:slopes?|tapers?|scarfs?)\b", re.I), "length": re.compile(r"\b(?:lengths?|long)\b", re.I)}
@@ -373,25 +374,33 @@ def lowers_a_strength(needs: dict[str, list[float]] | None, table: dict[str, Any
     return bool(needs) and all(_kind(path) == "strength" and do and max(do) < _at(table, path) for path, do in needs.items())
 
 
+def _worked_values(table: dict[str, Any]) -> dict[str, Any]:
+    """Every value the scarf is worked with, by path: the patch's own, or the laminate's where it is what was removed, however the table keeps them. A thickness or a layup of the
+    patch that is not the whole laminate's is marked where the scarf goes only part of the way through: it is not the cut's then."""
+    laminate, patch, scarf = (dict(table.get(name) or {}) for name in ("laminate", "patch", "scarf"))
+    if set(patch) - UNSTATED:
+        own = patch_row(table)
+        of_its_own = {key for key in ("thickness", "layup") if key in patch and key not in table.get("both", [])} if {"depth", "plies_removed"} & set(scarf) else set()
+        if "thickness" not in of_its_own and own.get("thickness") == laminate.get("thickness"):
+            own = {key: value for key, value in own.items() if key != "thickness"}  # as thick as what was removed
+        own |= {f"{key} of its own": True for key in of_its_own}
+    else:
+        own = {key: value for key, value in laminate.items() if key not in UNSTATED} | {key: value for key, value in patch.items() if key != "as_laminate"}
+    rows = {key: row if isinstance(row, dict) else {"": row} for key, row in table.items() if key != "both"} | {"laminate": laminate, "patch": own}
+    return {f"{of}.{key}": value for of, row in rows.items() for key, value in row.items() if key != "as_laminate"}
+
+
 def only_lowers(first: dict[str, Any], second: dict[str, Any], needs: dict[str, list[float]]) -> bool:
-    """Whether a second plan's scarf is the first's in everything but the strengths `needs` names, each as it was or at a value that would do. A patch with no value of its own has
-    the laminate's, so where the laminate's strength is lowered such a patch may have either written as its own."""
-    named = {path.partition(".")[2] for path in needs}
-    if any(first.get(key) != second.get(key) for key in {*first, *second} - {"laminate", "patch", "both"}):
-        return False
-    if ({*(first.get("both") or [])} ^ {*(second.get("both") or [])}) - named:
-        return False
-    for side in ("laminate", "patch"):
-        was, now = first.get(side) or {}, second.get(side) or {}
-        for key in {*was, *now}:
-            if was.get(key) == now.get(key) or key == "as_laminate" and not was:
-                continue
-            path = f"{side}.{key}"
-            would_do = needs.get(path) or []
-            if side == "patch" and key not in was and f"laminate.{key}" in needs:
-                would_do = [*would_do, *needs[f"laminate.{key}"], _at(first, path)]
-            if not isinstance(now.get(key), (int, float)) or not any(_near(abs(now[key]), value) for value in would_do):
-                return False
+    """Whether a second plan's scarf is worked with the first's values in everything but the strengths `needs` names, each as it was or at a value that would do. The strength of
+    a patch that is what was removed may go with the laminate's."""
+    was, now = _worked_values(first), _worked_values(second)
+    follows = not set(first.get("patch") or {}) - UNSTATED
+    for path in {*was, *now}:
+        if was.get(path) == now.get(path):
+            continue
+        would_do = [*needs.get(path, []), *(needs.get(path.replace("patch.", "laminate."), []) if follows else [])]
+        if not isinstance(now.get(path), (int, float)) or not any(_near(abs(now[path]), value) for value in would_do):
+            return False
     return True
 
 
@@ -465,7 +474,12 @@ def unused_needs(sentence: str, values: Iterable[dict[str, Any]], held: dict[str
                 paths = ["applied.load" if p.quantity == "line" else "applied.stress"]
             units = {path: _measured(str(system[kind][1]), 1.0) if (kind := scarf_kind(path)) in system else ("", 1.0) for path in paths}
             if paths and all(quantity == p.quantity for quantity, _ in units.values()):
-                out[n] = {path: [p.value / size] for path, (_, size) in units.items()}
+                before, after = read.words(p)[:2]
+                down, up = (bool(words.search(before) or re.match(r"\W*(?:\w+\W+){0,2}?" + words.pattern, after, re.I)) for words in (_DOWN, _UP))
+                if _TO.search(before) or not (down or up or _BY.search(before)):
+                    out[n] = {path: [p.value / size] for path, (_, size) in units.items()}
+                elif _BY.search(before) and down != up and all(_at(table, path) > p.value / size for path, (_, size) in units.items()):  # "reduced by 60 MPa" is an amount, and not the value; where it may be either, nothing is told
+                    out[n] = {path: [_at(table, path) + (p.value if up else -p.value) / size] for path, (_, size) in units.items()}
             continue
         if any(read.of_side(path, {key.partition(".")[0]}) and path.partition(".")[2] == key.partition(".")[2] for path in worked for key in paths):
             continue  # what it was worked from is not in the scarf any more
