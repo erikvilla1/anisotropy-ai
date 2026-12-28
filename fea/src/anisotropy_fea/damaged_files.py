@@ -40,6 +40,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .facet_shell import glue_stresses, solve_facet
 from .part_files import (
     FIRST_SYSTEM, FREEDOM_LABELS, _abaqus_comment, _labels, _laminae, abaqus_materials, abaqus_sections, ansys_materials, ansys_sections,
     ansys_systems, material_names, system_angles,
@@ -52,6 +53,7 @@ from .write_ansys import _block, _comment, _real, ascii_text
 ENDINGS = {"abaqus": "abaqus.inp", "ansys": "ansys.cdb"}
 PATCH_FILE = "patch.step"
 LONGEST = 800  # an element's length over its width at most: the programs refuse one past 1,000
+ONE_CIRCLE_M = 5e-8  # nodes round the place lie on one circle where their distances from its middle agree within this
 NO_LEVER_M = 1e-9  # a lever shorter than this is none: a rigid link of no length has no direction
 SAYS = {"undamaged": "the undamaged part", "damaged": "the damaged part with nothing done about it", "repaired": "the part with its patch"}
 
@@ -87,7 +89,7 @@ class Stated:
     """One state ready to be written: the drawn surface's nodes, the nodes at shells' own middles numbered on from them with their rigid
     links (drawn node, own node), elements, setup with plain region names, orientation groups, adhesive, held groups, nodal forces at the
     load carried, that load, whether the step takes large displacement, and the rows drawn wider: how many, the narrowest as solved and
-    as drawn (mm)."""
+    as drawn (mm), with what that does to the adhesive's stresses."""
 
     name: str
     nodes: np.ndarray
@@ -107,11 +109,13 @@ class Stated:
     buckles: bool
     largest_mm: float
     widened: tuple[int, float, float] | None
+    adhesive_moves: tuple[float, float, float] | None
 
 
 def _wide_enough(site, nodes: np.ndarray, elements: np.ndarray) -> tuple[np.ndarray, tuple[int, float, float] | None]:
     """The nodes (m) with each row of the place no narrower than its length over `LONGEST`, the widest row of its ring giving up what a
-    narrow one takes, so each ring's ends stay; and how many rows that is, the narrowest as solved and as drawn (mm). None where none is."""
+    narrow one takes, so each ring's ends stay; and how many rows that is, the narrowest as solved and as drawn (mm). None where none is.
+    A ring too narrow for its rows at that width is refused."""
     rings = np.asarray(site.ring_of)
     if not (rings >= 0).any():
         return nodes, None
@@ -123,35 +127,43 @@ def _wide_enough(site, nodes: np.ndarray, elements: np.ndarray) -> tuple[np.ndar
     arm -= (arm @ normal)[:, None] * normal
     radius = np.zeros(len(nodes))
     radius[on_place] = np.linalg.norm(arm, axis=1)
-    same = lambda r: np.round(r / 1e-8).astype(np.int64)  # noqa: E731
+    order = on_place[np.argsort(radius[on_place])]  # the circles, inner to outer: nodes whose radii part by more than `ONE_CIRCLE_M`
+    circle = np.zeros(len(nodes), dtype=np.int64)
+    circle[order] = np.cumsum(np.diff(radius[order], prepend=radius[order[0]]) > ONE_CIRCLE_M)
+    of_circle = np.bincount(circle[on_place], radius[on_place]) / np.bincount(circle[on_place])
     moved, rows, narrowest, drawn = {}, 0, math.inf, math.inf
     for k in range(int(rings.max()) + 1):
-        a, b, c, d = same(radius[elements[rings == k]]).T
+        a, b, c, d = circle[elements[rings == k]].T
         cells = np.column_stack([a, b])[(a == d) & (b == c) & (a < b)]
         found, times = np.unique(cells, axis=0, return_counts=True)
         found = found[times >= site.around]  # whole rows round the place, not the core's cells
         if not len(found):
             continue
         ends = np.unique(found)
-        width = np.diff(ends) * 1e-8
-        least = 2 * ends[1:] * 1e-8 * math.sin(math.pi / site.around) / LONGEST
+        width = np.diff(of_circle[ends])
+        least = 2 * of_circle[ends[1:]] * math.sin(math.pi / site.around) / LONGEST
+        if (width < least).any() and least.sum() >= width.sum():
+            raise DamagedFilesError(f"A step of {width.sum() / MM:.3g} mm is too narrow for the model's rows of elements round so wide a place: they "
+                                    "would be over 1,000 times longer than wide, which these programs refuse. Longer steps have files")
         solved = width.copy()
         for j in np.flatnonzero(width < least):
-            widest = int(np.argmax(width))
-            if width[widest] - (least[j] - width[j]) <= least[widest]:
-                break  # a ring with no row to spare is left as it is
-            width[widest] -= least[j] - width[j]
-            width[j] = least[j]
+            need, width[j] = least[j] - width[j], least[j]
+            while need > 1e-15:
+                spare = width - least
+                widest = int(np.argmax(spare))
+                gives = min(need, spare[widest] if spare.sum() <= 1.001 * need else spare[widest] / 2)
+                width[widest] -= gives
+                need -= gives
         raised = width > solved * (1 + 1e-9)
         if raised.any():
             rows += int(raised.sum())
             narrowest, drawn = min(narrowest, solved[raised].min()), min(drawn, width[raised].min())
-            moved |= dict(zip(ends[1:-1].tolist(), (ends[0] * 1e-8 + np.cumsum(width))[:-1].tolist(), strict=True))
+            moved |= dict(zip(ends[1:-1].tolist(), (of_circle[ends[0]] + np.cumsum(width))[:-1].tolist(), strict=True))
     if not rows:
         return nodes, None
     nodes = nodes.copy()
     for node, way in zip(on_place.tolist(), arm, strict=True):
-        new = moved.get(int(same(radius[node])))
+        new = moved.get(int(circle[node]))
         if new is not None:
             nodes[node] += (new / radius[node] - 1) * way
     return nodes, (rows, narrowest / MM, drawn / MM)
@@ -175,6 +187,27 @@ def _held_by(site, glued: Sequence, solved: np.ndarray, nodes: np.ndarray, eleme
         before, now = share(solved, own), share(nodes, own)
         glued[part] = [replace(one, area=one.area * float(now[one.node] / before[one.node])) for one in glued[part]]
     return glued
+
+
+def _adhesive_moves(state, nodes: np.ndarray, glued: Sequence) -> tuple[float, float, float] | None:
+    """What the wider rows do to the adhesive's stresses, by a linear solve on them beside the state's own: the change of its largest shear
+    and of its largest peel, and the most either changes at any one step, all as shares of the largest. None without an adhesive."""
+    if not state.site.glue_of or state.first is None:
+        return None
+    posed = state.posed
+    drawn = solve_facet(replace(state.ours.shell, nodes=nodes), posed.held, posed.forces, ties=state.site.model.ties, glued=glued, axes=posed.axes).displacement
+    normal, largest = np.asarray(glued[0].normal), []
+    for moves, bond in ((state.first, state.site.model.glued), (drawn, glued)):
+        stress = glue_stresses(moves, bond)
+        across = stress @ normal
+        shear = np.linalg.norm(stress - np.outer(across, normal), axis=1)
+        largest.append([[float(np.abs(part[s]).max()) for s in state.site.glue_of.values()] for part in (shear, across)])
+    ours, theirs = (np.array(both) for both in largest)
+    most = ours.max(axis=1)
+    if not (most > 0).all():
+        return None
+    shear, peel = theirs.max(axis=1) / most - 1
+    return float(shear), float(peel), float((np.abs(theirs - ours) / most[:, None]).max())
 
 
 def _own_middles(site, nodes: np.ndarray, elements: np.ndarray, regions: tuple) -> tuple[np.ndarray, np.ndarray, list[tuple[int, int]], tuple]:
@@ -246,6 +279,7 @@ def stated(state) -> Stated:
     regions = state.site.setup.regions
     solved = np.asarray(model.mesh.nodes[:corners], dtype=float)
     nodes, widened = _wide_enough(state.site, solved, np.asarray(model.mesh.elements[:, :4]))
+    glued = _held_by(state.site, model.glued, solved, nodes, model.mesh.elements[:, :4])
     elements, middles, links, plain = _own_middles(state.site, nodes, np.asarray(model.mesh.elements[:, :4]), regions)
     setup = replace(state.site.setup, regions=tuple(replace(region, id=f"R{k}") for k, region in enumerate(plain, start=1)))
     groups, group_of = orientation_groups(model.normals, model.region_of, model.wall_of, setup.regions)
@@ -257,8 +291,9 @@ def stated(state) -> Stated:
         forces[node] = np.concatenate([own @ forces[node, :3], own @ forces[node, 3:]])
     moved = np.linalg.norm(np.asarray(state.solution.displacement)[:corners, :3], axis=1).max()
     return Stated(state.name, nodes, middles, links, elements, np.asarray(model.region_of), group_of, groups, setup,
-                  tuple(region.id for region in regions), _glue_of(_held_by(state.site, model.glued, solved, nodes, model.mesh.elements[:, :4]), np.vstack([nodes, middles])), posed.supports, _held_groups(posed, factor), forces,
-                  factor, state.buckles is not None, factor * float(moved) / MM, widened)
+                  tuple(region.id for region in regions), _glue_of(glued, np.vstack([nodes, middles])), posed.supports, _held_groups(posed, factor), forces,
+                  factor, state.buckles is not None, factor * float(moved) / MM, widened,
+                  None if widened is None else _adhesive_moves(state, nodes, glued))
 
 
 def _head(this: Stated) -> list[str]:
@@ -270,8 +305,16 @@ def _head(this: Stated) -> list[str]:
         rows, solved, drawn = this.widened
         out.append(f"{rows} {'row' if rows == 1 else 'rows'} of elements beside the ends of steps {'is' if rows == 1 else 'are'} wider here than Anisotropy solved "
                    f"{'it' if rows == 1 else 'them'}, the narrowest {drawn:.3g} mm in place of {solved:.3g} mm: an element over 1,000 times longer than wide is refused. "
-                   "The adhesive holds the area of the rows as drawn. The stresses right at those ends can differ by a few percent for it.")
+                   "The adhesive holds the area of the rows as drawn. The stresses right at those ends can differ for it.")
+        if this.adhesive_moves is not None:
+            shear, peel, step = (100 * share for share in this.adhesive_moves)
+            out.append(f"By Anisotropy's own solve of both, without large displacement, the adhesive's largest shear reads {_moved(shear)} on these rows and its "
+                       f"largest peel {_moved(peel)}; at any one step its largest stress changes by at most {max(step, 0.1):.2g} % of the largest.")
     return out
+
+
+def _moved(percent: float) -> str:
+    return "within 0.1 %" if abs(percent) < 0.1 else f"{abs(percent):.2g} % {'higher' if percent > 0 else 'lower'}"
 
 
 MIDDLES = ("The nodes of the shells round the damage at their own plies' middle, each on a rigid {} to the drawn surface's node it stands off, so "

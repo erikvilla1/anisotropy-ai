@@ -10,6 +10,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -19,7 +20,7 @@ from test_plate_step import Drawn
 
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply
-from anisotropy_fea.damaged_files import DamagedFilesError, patch_plies, stated, write_model_files, write_patch_step
+from anisotropy_fea.damaged_files import DamagedFilesError, _wide_enough, patch_plies, stated, write_model_files, write_patch_step
 from anisotropy_fea.damaged_part import files_of, work_damage
 from anisotropy_fea.facet_shell import FacetShell, Tie, glue_stresses, solve_facet
 from anisotropy_fea.mesher import gmsh_available
@@ -456,9 +457,50 @@ def test_a_patch_over_a_thin_rest_of_the_wall_stands_its_shells_at_their_own_mid
     shear = np.linalg.norm(stress - np.outer(peel, normal), axis=1)
     assert opens[0] * MM * model.glued[0].shear == pytest.approx(shear.max(), rel=0.01)
     assert opens[1] * MM * model.glued[0].peel == pytest.approx(np.abs(peel).max(), rel=0.01)
+    words = " ".join(read_words(tmp_path, "abaqus"))
+    said = [-float(n) if way == "lower" else float(n) for n, way in re.findall(r"largest (?:shear reads|peel) (?:within )?([\d.e-]+) % ?(higher|lower|)", words)]
+    drawn = [100 * (opens[0] * MM * model.glued[0].shear / shear.max() - 1), 100 * (opens[1] * MM * model.glued[0].peel / np.abs(peel).max() - 1)]
+    assert len(said) == 2 and said == pytest.approx(drawn, abs=0.35)  # the shells' own middles move them by a third of a percent at most
     at = dict((added, node) for node, added in read.links)
     read.nodes |= {n: 2 * read.nodes[at[n]] - read.nodes[n] for n in own}
     assert np.linalg.norm(solved_again(read, corners) - ours, axis=1).max() > 1e-2 * np.linalg.norm(ours, axis=1).max()
+
+
+def _round_place(rings: list[list[float]], around: int = 32, uneven_mm: float = 0.0):
+    """A place of whole rings, each given by the radii (mm) its rows end at: what `_wide_enough` reads of a site, its nodes and elements.
+    Every other node of a circle lies `uneven_mm` further out."""
+    radii = sorted({r for ring in rings for r in ring})
+    turn = 2 * np.pi * np.arange(around) / around
+    nodes = np.array([[(r + uneven_mm * (k % 2)) * math.cos(t), (r + uneven_mm * (k % 2)) * math.sin(t), 0.0] for r in radii for k, t in enumerate(turn)]) * MM
+    elements, ring_of = [], []
+    for which, ring in enumerate(rings):
+        for a, b in zip(ring[:-1], ring[1:], strict=True):
+            i, o = radii.index(a) * around, radii.index(b) * around
+            elements += [[i + k, o + k, o + (k + 1) % around, i + (k + 1) % around] for k in range(around)]
+            ring_of += [which] * around
+    site = SimpleNamespace(ring_of=np.array(ring_of), around=around, model=SimpleNamespace(normals=np.tile([0.0, 0.0, 1.0], (len(elements), 1))))
+    return site, nodes, np.array(elements)
+
+
+def _radii_mm(nodes: np.ndarray) -> np.ndarray:
+    return np.linalg.norm(nodes, axis=1).reshape(-1, 32) / MM
+
+
+def test_thin_rows_take_their_width_from_as_many_rows_as_it_needs_and_a_ring_without_room_is_refused():
+    least = 2 * 101 * math.sin(math.pi / 32) / 800  # about 0.025 mm
+    site, nodes, elements = _round_place([[100, 100.002, 100.005, 100.07, 100.135, 100.2, 100.205, 100.21], [100.21, 103, 106]])
+    drawn, (rows, solved, wide) = _wide_enough(site, nodes, elements)
+    ends = _radii_mm(drawn)[:, 0]
+    assert rows == 4 and solved == pytest.approx(0.002, rel=1e-3) and wide == pytest.approx(least, rel=0.02)
+    assert (np.diff(ends) > 0.98 * least).all() and ends[[0, 7, 8, 9]] == pytest.approx([100, 100.21, 103, 106])
+    with pytest.raises(DamagedFilesError, match="A step of 0.1 mm is too narrow"):
+        _wide_enough(*_round_place([[100, 100.002, 100.03, 100.05, 100.07, 100.1], [100.1, 103]]))
+
+
+def test_a_circles_nodes_a_hair_apart_are_one_circle():
+    even, hair = (_wide_enough(*_round_place([[130.000005, 130.004, 132, 134]], uneven_mm=uneven)) for uneven in (0.0, 1e-6))
+    assert even[1][0] == hair[1][0] == 1 and hair[1][2] == pytest.approx(even[1][2], rel=1e-3)
+    assert np.abs(_radii_mm(hair[0]) - _radii_mm(even[0])).max() < 2e-6
 
 
 def test_the_patchs_step_file_measures_as_the_answer_states(worked, tmp_path):

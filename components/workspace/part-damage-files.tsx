@@ -52,7 +52,7 @@ export function DamageFiles({ result }: { result: DamagedPart }) {
       {result.patch ? <p className="studio-muted">The patch is one solid for each ply, named by its number, angle and material, where it sits on the part.
         Each ply lies {result.patch.adhesive.thickness === null ? "the adhesive's thickness" : `${result.patch.adhesive.thickness} mm`} off its step, the room its adhesive takes.</p> : null}
       {result.noFiles ? <p className="studio-muted" data-testid="part-damage-no-files">No Abaqus or Ansys file: {result.noFiles.charAt(0).toLowerCase()}{result.noFiles.slice(1)}.</p> : <p className="studio-muted">Each model holds the mesh, plies{result.patch ? ", adhesive" : ""}, supports and loads that state was solved with, at the load it carries.
-        {result.patch ? " At the ends of the patch's steps it can draw the thinnest rows of elements wider, which each file says, so stresses right there can differ by a few percent." : ""}{" "}
+        {result.patch ? " At the ends of the patch's steps it can draw the thinnest rows of elements wider. Stresses right there can differ for it: the file says how much the adhesive's do." : ""}{" "}
         Your program works large movements in its own way, so its answer will not be the same number.</p>}
     </section>
   );
