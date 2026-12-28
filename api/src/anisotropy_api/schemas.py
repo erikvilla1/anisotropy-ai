@@ -1268,11 +1268,11 @@ class LibrarySource(TheorySource):
 class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
     set up, which the model may name. `about` is the subject of the page that asks, whose own theory is searched first: "repair" for a
-    bolted joint's (ADR-0236). No result, no rows and no name go with it."""
+    bolted joint's (ADR-0236), "scarf" for a flush scarf's (ADR-0243). No result, no rows and no name go with it."""
 
     question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
-    about: Literal["repair"] | None = None
+    about: Literal["repair", "scarf"] | None = None
 
 
 class GeneralAnswerResponse(Contract):
@@ -1385,7 +1385,8 @@ class CouponSummary(Contract):
 
 PROJECT_KINDS = ("fea", "laminate")
 MODEL_SCHEMA = "anisotropy.model.v1"
-MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve")
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve", "damage", "damage_runs")
+MODEL_DAMAGE_RUNS = 20
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
 MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees", "_percent")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2; _percent ADR-0215 am. 4)
@@ -1449,6 +1450,24 @@ def model_problem(content: dict[str, Any]) -> None:
     solve = model.get("solve")
     if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
         raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
+    damage = model.get("damage")
+    if damage is not None:
+        run = damage.get("run") if isinstance(damage, dict) else None
+        if not (isinstance(damage, dict) and set(damage) == {"asked", "inches", "run"} and isinstance(damage["asked"], dict)
+                and isinstance(damage["inches"], bool) and (run is None or (
+                    isinstance(run, dict) and set(run) == {"job", "setup", "reference"} and isinstance(run["job"], str)
+                    and isinstance(run["setup"], dict) and isinstance(run["reference"], (dict, type(None)))))):
+            raise ValueError("a model's `damage` is the damage its part has: `asked` as the run takes it, whether its sentence was in `inches`, and the "
+                             "`run` that works it (its `job`, the `setup` it was started on and the `reference` load it was asked for, or null), or null (ADR-0237 amendment 2)")
+    runs = model.get("damage_runs")
+    if runs is not None and not (isinstance(runs, list) and len(runs) <= MODEL_DAMAGE_RUNS and all(
+            isinstance(r, dict) and set(r) == {"n", "job", "asked", "inches", "reference", "setup", "sizes", "at", "ask"} and type(r["n"]) is int
+            and isinstance(r["job"], str) and isinstance(r["asked"], dict) and isinstance(r["inches"], bool) and isinstance(r["reference"], (dict, type(None)))
+            and isinstance(r["setup"], dict) and isinstance(r["sizes"], (dict, type(None))) and isinstance(r["at"], (str, type(None))) and isinstance(r["ask"], str)
+            for r in runs)):
+        raise ValueError(f"a model's `damage_runs` are the last runs that worked its damage, at most {MODEL_DAMAGE_RUNS}: each its number `n`, its `job`, what was "
+                         "`asked` in `inches` or not, the `reference` load or null, the `setup`, the drawn `sizes` or null, when (`at`, or null) and the sentence `ask` "
+                         "(ADR-0237 amendment 3)")
 
 
 class ModelFileInput(Contract):
@@ -2449,7 +2468,7 @@ class PlanStep(Contract):
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
                   # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave; a bonded joint's `cases`, several of them side by side (ADR-0238)
-                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "progressive", "gauge", "weave",
+                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "change_material", "study", "cases", "buckling", "progressive", "gauge", "weave",
                   "damage",  # a damaged part worked undamaged, damaged and with a step patch (ADR-0237)
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
@@ -2492,7 +2511,7 @@ class PlanStep(Contract):
 
 PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped"]
 # The tools whose steps change the model, the wing or the repair: their lines are a plan's `done`. A run's `change` is its own request.
-CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "material", "size", "stack", "setting", "add_plies", "remove_plies", "describe", "set", "add_steps",
+CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "material", "size", "stack", "setting", "add_plies", "remove_plies", "change_material", "describe", "set", "add_steps",
                             "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick", "scale", "add", "feature", "add_rib",
                             "remove_rib", "move_rib", "layup", "criterion"})
 

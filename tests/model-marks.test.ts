@@ -9,6 +9,7 @@ import { bondValues, partWords as repairPartWords, peakPart, peakSpots, repairFr
 import { EXAMPLE_REPAIR, repairVerdict, shown, type RepairAnswer, type RepairBond, type RepairSolve } from "../lib/repair";
 import type { WingAnswer } from "../lib/wing";
 import { bannedIn } from "../lib/studio-copy";
+import { wingChecked } from "../lib/ways-of-failing";
 
 // Answers that mark the model (results plan, slice 5; ADR-0159): the founder's questions of the wing and the repair answered from the
 // engine's reports, with the steps the page took, where the answer is on the 3D model and one next step; and a part picked on the model
@@ -28,7 +29,7 @@ test("the founder's question of the spar is the web ply's stress nearest its str
   const c = WING.report.cases.find((x) => x.number === 6)!.checks["spar plies"];
   assert.equal(said.kind, "result");
   // the governing ply's stresses at limit load, as the engine keeps them: τ12 −42.58, σ1 −76.22, σ2 16.02 MPa in the front web's 45° ply
-  assert.deepEqual(said.data, { topic: "stress", check: "spar plies", mode: "in-plane shear", value: Math.abs(c.ply_stress![2]), margin: c.margin_ultimate, judged_at: 1.5 });
+  assert.deepEqual(said.data, { topic: "stress", check: "spar plies", mode: "in-plane shear", value: Math.abs(c.ply_stress![2]), margin: c.margin_ultimate, judged_at: 1.5, checked: wingChecked(WING.report) });
   assert.equal(said.heading, `${shown(Math.abs(c.ply_stress![2]))} MPa in-plane shear, front spar at the root`);
   assert.equal(said.heading, "42.58 MPa in-plane shear, front spar at the root");
   const lines = said.lines.join(" ");

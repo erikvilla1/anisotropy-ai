@@ -17,7 +17,8 @@ import { bytesOf, DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
 import { gapChange, type GapChange } from "@/lib/part-bond-gap";
 import { REBUILT_DESIGN, REBUILT_NAME, sizeRole, sizeUnit } from "@/lib/rebuilt-part";
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
-import { changedSince, type DamageApart, type DamageSaid, type PartDamageAsk, type PartDamageJob } from "@/lib/part-damage";
+import { changedSince, notReadAgain, type DamageApart, type DamageSaid, type KeptDamage, type PartDamageAsk, type PartDamageJob } from "@/lib/part-damage";
+import { withRun, type DamageRun, type RunRead } from "@/lib/part-changes";
 import { heldBack, type SizeLimits } from "@/lib/size-limits";
 
 /** How often a solve under way is read again. */
@@ -83,6 +84,8 @@ export type PartState = {
    * before, as the others do. `asked` is what it was started with, kept for as long as the part is: a later sentence changes it */
   damage: { job: PartDamageJob; asked: PartDamageAsk; said: DamageSaid; setup: string } | null;
   damaged: PartDamageAsk | null;
+  /** every run of the part's damage, in order, each with its job as last read (ADR-0237 amendment 3) */
+  runs: readonly RunRead[];
   /** what stands between that damage and what the page shows (ADR-0237 amendment 1); null when the answer shown is the damaged part's as
    * it is set up now, or the part has no damage */
   damageApart: DamageApart | null;
@@ -133,8 +136,9 @@ export type PartState = {
    * then read again until it ends; the job as it starts, or the words of a refusal */
   startRepair(setup: PartSetup, repair: PartRepairAsk): Promise<PartRepairJob>;
   /** the damaged part worked on the file, the map and the setup given, as the plan's damage step asks (`asked`, sent as the server wrote
-   * it), then read again until it ends; `said` is how the engineer wrote the loads, for the answer's units */
-  startDamage(setup: PartSetup, asked: PartDamageAsk, said: DamageSaid): Promise<PartDamageJob>;
+   * it), then read again until it ends; `said` is how the engineer wrote the loads, for the answer's units, and `ask` the sentence, for the
+   * list of changes */
+  startDamage(setup: PartSetup, asked: PartDamageAsk, said: DamageSaid, ask?: string): Promise<PartDamageJob>;
   /** the design's layup made the part's: the setup becomes the designed one, the tree's regions with it, and the walls are coloured by
    * its verifying solve. Nothing else changes */
   applyDesign(job: PartDesignJob): void;
@@ -164,7 +168,7 @@ export function usePart(): PartState {
 }
 
 /** The part's page as it holds a part (ADR-0172): nothing of it is kept by the service or in the browser's storage. The file, the map,
- * the setup and the result live in this page's memory, and a reload starts again from the file. */
+ * the setup and the result live in this page's memory; what a kept model brings back is `openWith`'s. */
 export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const [file, setFile] = useState<File | null>(null);
   const [reading, setReading] = useState(false);
@@ -193,6 +197,8 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [held, setHeld] = useState<{ asked: PartDamageAsk; inches: boolean } | null>(null);
   const [lost, setLost] = useState<{ asked: PartDamageAsk; inches: boolean } | null>(null);
   const damaged = held?.asked ?? null;
+  const [listed, setListed] = useState<readonly RunRead[]>([]); // the runs of the damage; the one worked now is read by `damage`
+  const runs = useMemo(() => listed.map((r) => (r.job === damage?.job.job_id ? { ...r, now: damage.job } : r)), [listed, damage]);
   const [repairedOn, setRepairedOn] = useState<string | null>(null);
   // what each move of the model's description became (ADR-0213), by the description it was drawn from and the map it names
   const [drawnFeatures, setDrawnFeatures] = useState<{ drawn: string; map: PartMap | null; features: PartFeatures | null } | null>(null);
@@ -200,12 +206,34 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const live = useRef({ file, read });
   live.current = { file, read };
   const polling = useRef<number | null>(null);
+  const followed = useRef(0); // how many jobs were started or followed: an answer read back never replaces one started since
   const opened = useRef(0); // the file each answer is for: a file dropped since puts an answer for the one before away
   useEffect(() => () => { if (polling.current !== null) window.clearTimeout(polling.current); }, []);
 
+  /** A job of the part's (a solve, a design or a repair) read again every POLL_MS until it ends; one followed at a time, the latest started. */
+  const follow = useCallback(<J extends { job_id: string; state: string; message: string | null }>(started: J, n: number,
+    readAgain: (job: string) => Promise<J>, set: (job: J) => void) => {
+    followed.current += 1;
+    if (polling.current !== null) window.clearTimeout(polling.current);
+    const poll = (job: J) => {
+      if (ENDED.has(job.state)) return;
+      polling.current = window.setTimeout(() => {
+        readAgain(job.job_id)
+          .then((next) => { if (n === opened.current) { set(next); poll(next); } })
+          .catch((error) => {
+            if (n !== opened.current) return;
+            const gone = error instanceof StudioError && error.status === 404;
+            if (gone) set({ ...job, state: "stopped", message: error.message });
+            else poll(job); // a read that did not go through is tried again
+          });
+      }, POLL_MS);
+    };
+    poll(started);
+  }, []);
+
   /** A file read into the page. `kept` is the model it is opened from again: its setup and sources are taken as they were kept, and
    * nothing new is made on the server. A file brought fresh is kept as a new model once it is read, when the API keeps projects. */
-  const openWith = useCallback(async (next: File, kept: { id: string; setup: PartSetup; sources: Sources; solve: KeptSolve | null;
+  const openWith = useCallback(async (next: File, kept: { id: string; setup: PartSetup; sources: Sources; solve: KeptSolve | null; damage: KeptDamage | null; runs: DamageRun[];
     design: ModelDesign | null; drawn: Record<string, unknown> | null } | null, stated: StatedDesign | null = null) => {
     const n = ++opened.current;
     setProblem(null);
@@ -214,7 +242,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null); setSolve(null); setSolvedSetup(null);
     setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null); setHeld(null); setLost(null); setMatch(null); setNamed(null); setNotCarried([]);
-    setLimitsNow(null);
+    setLimitsNow(null); setListed([]);
     setReading(true);
     try {
       const found = await readPartFile(apiBaseUrl, next);
@@ -245,6 +273,21 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
             void readDesignNames(apiBaseUrl, library.id).then(shown, () => shown(null));
           }
         }
+        // the damage is the part's at once, and its run is read again and followed if it still works (ADR-0237 amendment 2); an answer that
+        // cannot be read is said, never passed over
+        const hurt = kept.damage, before = followed.current;
+        if (hurt) setHeld({ asked: hurt.asked, inches: hurt.inches });
+        // a model kept before the list was starts it at the run it has
+        setListed((kept.runs.length || !hurt?.run ? kept.runs : withRun<DamageRun>([], { job: hurt.run.job, asked: hurt.asked, inches: hurt.inches, reference: hurt.run.reference,
+          setup: hurt.run.setup, sizes: null, at: null, ask: "" })).map((r) => ({ ...r, now: null })));
+        if (hurt?.run) {
+          const run = hurt.run, about = { asked: hurt.asked, said: { reference: run.reference, inches: hurt.inches }, setup: JSON.stringify(run.setup) };
+          void readPartDamageState(apiBaseUrl, run.job).catch(() => notReadAgain(run.job)).then((job) => {
+            if (n !== opened.current || before !== followed.current) return;
+            setDamage({ job, ...about });
+            follow(job, n, (id) => readPartDamageState(apiBaseUrl, id), (next) => setDamage({ job: next, ...about }));
+          });
+        }
         // the last solve that ended done is read again and shown on the setup it was solved on; one no longer kept is left out
         const last = kept.solve;
         if (last) {
@@ -274,7 +317,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     } finally {
       if (n === opened.current) setReading(false);
     }
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, follow]);
   const open = useCallback((next: File, stated: StatedDesign | null = null) => openWith(next, null, stated), [openWith]);
 
   const keptNow = useRef<string | null>(null);
@@ -374,7 +417,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
         const model = readKeptModel(await getProject(apiBaseUrl, id));
         if (!model || !model.file) throw new StudioError("This project keeps no part to open.");
         const file = await readModelFile(apiBaseUrl, id);
-        if (current) await openWith(file, { id, setup: model.setup, sources: model.sources, solve: model.solve, design: model.design, drawn: model.drawn });
+        if (current) await openWith(file, { id, setup: model.setup, sources: model.sources, solve: model.solve, damage: model.damage, runs: model.runs, design: model.design, drawn: model.drawn });
       } catch (error) {
         if (!current) return;
         setReading(false);
@@ -392,12 +435,13 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     const solved: KeptSolve | null = solve?.state === "done" && solvedSetup ? { job: solve.job_id, setup: JSON.parse(solvedSetup) as PartSetup } : null;
     const library: ModelDesign | null = named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])),
       ...(limits ? { may_change: limits } : {}) } : null;
-    const now = JSON.stringify([setup, sources, solved, library]);
+    const hurt: KeptDamage | null = held ? { ...held, run: damage ? { job: damage.job.job_id, setup: JSON.parse(damage.setup) as PartSetup, reference: damage.said.reference } : null } : null;
+    const now = JSON.stringify([setup, sources, solved, library, hurt, listed.map((r) => r.job)]);
     if (savedOnce.current === null || savedOnce.current.startsWith(`${keptAs}:`) === false) { savedOnce.current = `${keptAs}:${now}`; return; } // as it was kept or opened
     if (savedOnce.current === `${keptAs}:${now}`) return;
     savedOnce.current = `${keptAs}:${now}`;
-    void saveModel(apiBaseUrl, keptAs, file.name, { partMap: read.map, setup, sources, solve: solved, design: library, drawn: named?.drawn ?? null }).catch(() => undefined);
-  }, [apiBaseUrl, keptAs, read, file, setup, sources, solve, solvedSetup, named, limits]);
+    void saveModel(apiBaseUrl, keptAs, file.name, { partMap: read.map, setup, sources, solve: solved, damage: hurt, runs: listed, design: library, drawn: named?.drawn ?? null }).catch(() => undefined);
+  }, [apiBaseUrl, keptAs, read, file, setup, sources, solve, solvedSetup, held, damage, listed, named, limits]);
 
   const takeDesign = useCallback(async () => {
     if (!match) return;
@@ -443,7 +487,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(null); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null);
     setSolve(null); setSolvedSetup(null); setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null); setHeld(null); setLost(null); setProblem(null);
-    setMatch(null); setNamed(null); setNotCarried([]); setLimitsNow(null);
+    setMatch(null); setNamed(null); setNotCarried([]); setLimitsNow(null); setListed([]);
     showProject(null);
     return null;
   }, [apiBaseUrl, keptAs]);
@@ -457,26 +501,6 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   /** the same plans by their ids and states are the same proposals: the chat tells them on every change of its own */
   const propose = useCallback((plans: readonly Plan[]) => {
     setProposals((before) => (before.length === plans.length && before.every((p, i) => p.id === plans[i].id && p.steps === plans[i].steps) ? before : plans));
-  }, []);
-
-  /** A job of the part's (a solve, a design or a repair) read again every POLL_MS until it ends; one followed at a time, the latest started. */
-  const follow = useCallback(<J extends { job_id: string; state: string; message: string | null }>(started: J, n: number,
-    readAgain: (job: string) => Promise<J>, set: (job: J) => void) => {
-    if (polling.current !== null) window.clearTimeout(polling.current);
-    const poll = (job: J) => {
-      if (ENDED.has(job.state)) return;
-      polling.current = window.setTimeout(() => {
-        readAgain(job.job_id)
-          .then((next) => { if (n === opened.current) { set(next); poll(next); } })
-          .catch((error) => {
-            if (n !== opened.current) return;
-            const gone = error instanceof StudioError && error.status === 404;
-            if (gone) set({ ...job, state: "stopped", message: error.message });
-            else poll(job); // a read that did not go through is tried again
-          });
-      }, POLL_MS);
-    };
-    poll(started);
   }, []);
 
   const startSolve = useCallback(async (now: PartSetup, meshStudy = false, sweep?: PartSweep, units: ShownIn = null): Promise<PartSolve> => {
@@ -520,20 +544,36 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     return started;
   }, [apiBaseUrl, follow]);
 
-  const startDamage = useCallback(async (now: PartSetup, asked: PartDamageAsk, said: DamageSaid): Promise<PartDamageJob> => {
+  const startDamage = useCallback(async (now: PartSetup, asked: PartDamageAsk, said: DamageSaid, ask = ""): Promise<PartDamageJob> => {
     const { file: held, read: part } = live.current;
     if (!held || !part) throw new StudioError("Bring the part's STEP file first.");
     const n = opened.current;
     const started = await startPartDamage(apiBaseUrl, held, part.map, now, asked);
     if (n !== opened.current) return started;
-    const about = { asked, said, setup: JSON.stringify(now) };
+    const about = { asked, said, setup: JSON.stringify(now) }, drawnAs = fitting.current.named;
     setDamage({ job: started, ...about });
+    setListed((before) => withRun<RunRead>(before, { job: started.job_id, asked, inches: said.inches, reference: said.reference, setup: now, at: new Date().toISOString(), ask,
+      sizes: drawnAs ? Object.fromEntries(drawnAs.sizes.map((s) => [s.name, s.value])) : null, now: started }));
     setHeld({ asked, inches: said.inches }); setLost(null);
     setSolve(null); setSolvedSetup(null); setRepair(null);
     setDesign(null); setDesignedOn(null); setApplied(null); setKept(null);
     follow(started, n, (job) => readPartDamageState(apiBaseUrl, job), (job) => setDamage({ job, ...about }));
     return started;
   }, [apiBaseUrl, follow]);
+
+  // the runs of the list that are not the one followed: each read until it ends, once as the part is opened again
+  const followedNow = damage?.job.job_id ?? null;
+  useEffect(() => {
+    const open = listed.filter((r) => r.job !== followedNow && (!r.now || !ENDED.has(r.now.state)));
+    if (!open.length) return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void Promise.all(open.map((r) => readPartDamageState(apiBaseUrl, r.job).catch(() => notReadAgain(r.job)))).then((read) => {
+        if (current) setListed((before) => before.map((r) => { const now = read.find((j) => j.job_id === r.job); return now ? { ...r, now } : r; }));
+      });
+    }, open.some((r) => !r.now) ? 0 : 2 * POLL_MS);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [apiBaseUrl, listed, followedNow]);
 
   const applyDesign = useCallback((job: PartDesignJob) => {
     const designed = job.state === "done" ? job.result : null;
@@ -577,9 +617,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
 
   const value = useMemo<PartState>(() => ({
     apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup, solvedIn,
-    design, designedOn, applied, kept, repair, repairedOn, damage, damaged, damageApart, shownResult, open, adopt, startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign,
+    design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, shownResult, open, adopt, startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign,
     features, featuresRead, designSizes, readFeatures,
-  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, repairedOn, damage, damaged, damageApart, shownResult, open, adopt,
+  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, shownResult, open, adopt,
     startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

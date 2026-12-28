@@ -5,6 +5,7 @@
  * with why. Pure: it reads the form and the values, and converts nothing.
  */
 import { ENABLED } from "./enabled-tests";
+import { ofThePly, strengthNames, strengthsLeft, strengthsQuestion } from "./ply-strengths";
 import { fieldByKey, formDefinition, libraryOptions, mergeRows, PLATE_TEST, unitLabels, unitsOf, type StudioForm, type StudioValues } from "./studio-form";
 import type { PlateLists } from "./studio-plate";
 import { workspaceValues } from "./tension-screen";
@@ -63,20 +64,37 @@ export function ownPlyClears(form: StudioForm, rows: StudioForm): StudioForm {
 }
 
 export type Stopped = { key: string; reason: string };
+/** A ply the message makes another, held until the engineer says what its strengths are (ADR-0144 amendment 45): its rows and what to ask. */
+export type HeldPly = { rows: StudioForm; question: string };
 /** The rows read from a message as they may go in: with what a whole own ply clears, and a standard's own test on a coupon that names
- * none; without each row that a run of the setup they make would not take, given apart with why. `make` builds that setup. */
+ * none; without each row that a run of the setup they make would not take, given apart with why. An own ply that becomes another while
+ * strengths of the one before would stay is taken out whole (`held`), unless `strengths` says what they are: "kept", or "gone", which
+ * leaves blank (`blank`) those the rows do not give. `make` builds that setup. */
 export function rowsThatRun(form: StudioForm, read: StudioForm, lists: PlateLists, allTests: boolean,
-  make: (rows: StudioForm) => StudioForm = (rows) => mergeRows(form, rows)): { rows: StudioForm; stopped: Stopped[] } {
+  make: (rows: StudioForm) => StudioForm = (rows) => mergeRows(form, rows), strengths: "kept" | "gone" | null = null):
+  { rows: StudioForm; stopped: Stopped[]; held: HeldPly | null; blank: string[] } {
   const stopped: Stopped[] = [];
-  let left = { ...read };
+  let left = { ...read }, held: HeldPly | null = null;
   for (;;) {
     // the screen's two standards are the tension coupon's, and it writes the test with either
     const test: StudioForm = text(left.standard) && !text(left.test) && !text(form.test) ? { test: UNSAID.test } : {};
     const rows = { ...test, ...left, ...ownPlyClears(form, left) }, next = make(rows);
     const never = notUsed(next, workspaceValues(next, lists, allTests), Object.keys(left));
-    if (!never.length) return { rows, stopped };
-    stopped.push(...never.map((key) => ({ key, reason: whyNotUsed(key, next) })));
-    left = Object.fromEntries(Object.entries(left).filter(([key]) => !never.includes(key)));
+    let out = never.map((key) => ({ key, reason: whyNotUsed(key, next) }));
+    if (!out.length) {
+      const kept = strengthsLeft(form, next, Object.keys(rows));
+      if (!kept.length || strengths) {
+        const blank = strengths === "gone" ? kept : [];
+        return { rows: { ...rows, ...Object.fromEntries(blank.map((key) => [key, ""])) }, stopped, held, blank };
+      }
+      // with another unit system every number of the message is in it, so the whole message waits
+      const waits = Object.keys(left).filter((key) => ofThePly(key) || (left.units !== undefined && text(left.units) !== unitsOf(form)));
+      held = { rows: Object.fromEntries(waits.map((key) => [key, left[key]])), question: strengthsQuestion(kept, next) };
+      const reason = `not set yet: the ${strengthNames(kept)} your ply holds ${kept.length > 1 ? "were" : "was"} given for the ply before. Say what ${kept.length > 1 ? "they are" : "it is"} for the new one`;
+      out = waits.map((key) => ({ key, reason }));
+    }
+    stopped.push(...out);
+    left = Object.fromEntries(Object.entries(left).filter(([key]) => !out.some((s) => s.key === key)));
   }
 }
 

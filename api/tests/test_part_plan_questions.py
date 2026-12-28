@@ -593,6 +593,14 @@ ANSWERS: dict[str, dict | None] = {
         plan(step("damage", "what if the damage was 30 mm wide and went right through", walls=["W1"],
                   quantities=said(damage="30 mm wide", depth="right through")), service="repair"),
     PULL_FIRST: plan(*PULL_FIRST_STEPS),
+    "Add two more 45 degree plies, one on each face, and change the material to AS4/8552 with 0.19 mm plies. Then work out what the damaged panel carries now":
+        plan(step("add_plies", "Add two more 45 degree plies, one on each face", walls=["W1"], layup="45 degree", place="each_face",
+                  quantities=said(plies_added="two more", plies_each_face="one on each face")),
+             step("change_material", "change the material to AS4/8552 with 0.19 mm plies", walls=["W1"], material="as4-8552", value="0.19", unit="mm"),
+             step("damage", "Then work out what the damaged panel carries now", walls=["W1"]), service="repair"),
+    "could we try AS4/8552 instead?": plan(step("change_material", "could we try AS4/8552 instead?", walls=["W1"], material="as4-8552"), service=None),
+    "put another pair of 45s on it": plan(step("add_plies", "put another pair of 45s on it", walls=["W1"], layup="45s",
+                                               quantities=said(plies_added="another pair")), service=None),
 }
 
 

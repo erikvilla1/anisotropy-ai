@@ -7,7 +7,7 @@ clauses and values nothing used is shared here. By code, from the sentence alone
 - `bare_values`: the values with no unit that nothing says the unit of, asked for.
 - `material_unclear`: a change to another modulus beside a material's name, where the strengths held may be the old material's: asked about.
 - `rare_values`: a value few materials have, such as a plate of 70 MPa: asked about, and taken once the engineer says so or names a soft material.
-- `unused`: the values the sentence writes that no step uses, which the page lists.
+- `unused`: the values the sentence writes that no step uses, which the page lists; `factors_left`: what may be a factor of safety and is not counted.
 
 A word of the sentence never changes a value, a sign or what the joint holds. Where a word and a sign of the plan disagree the engineer is asked at once. Text is
 an answer only where the page asked (`answers_to`: each question kept with the text sent after it), and a strength once stated is kept, and said to be, until the
@@ -82,6 +82,11 @@ def answers_to(asked: list[tuple[str, str]] | None) -> Iterator[None]:
 def told(about: re.Pattern[str] | str) -> str:
     """The engineer's last answer to a question the page asked: that very question, or one that matches; empty where none was asked."""
     return next((answer for question, answer in reversed(_ASKED.get()) if (question == about if isinstance(about, str) else about.search(question))), "")
+
+
+def told_all() -> tuple[tuple[str, str], ...]:
+    """Every question the page asked of this message, with its answer, in their order."""
+    return _ASKED.get()
 
 
 def answer_text(answer: str) -> str:
@@ -494,74 +499,6 @@ def whose_width(entries: list[dict[str, Any]], sentence: str, held: dict[str, An
     return entries
 
 
-# --------------------------------------------------------------------------------------------------------------- another material
-
-_MATERIAL = re.compile(r"\b(?:alumini?um|steel|titanium|magnesium|carbon|glass|graphite|boron|kevlar|aramid|inconel|invar|cfrp|gfrp)\b", re.I)
-
-
-_THE_REST = re.compile(r"\b(?:everything|anything|nothing|all)\s+else\b|\bno\s+other\b|\bthe\s+(?:rest|others)\b|\b(?:leave|keep|same|(?:not|n['’]t)\s+drop)\b[^.;?!]{0,20}\bstrengths?\b", re.I)  # the message itself says what becomes of the other values
-_RIGHT_STILL = re.compile(r"^(?:Is|Are) the .+ given before still right with the new modulus\?")
-_IT = r"(?:(?:it|they|that)(?:'s| is| are|'re) )?"
-_KEPT = re.compile(rf"yes(?:\W+(?:it is|they are))?|(?:yes\W+)?(?:{_IT}(?:still )?(?:right|correct|the same|unchanged)(?: with the new modulus)?|(?:leave|keep) (?:it|them|the strengths?)(?: as (?:it|they) (?:was|is|were|are))?|no change)")
-_GONE = re.compile(rf"no|not|nope|no\W+(?:it|they) (?:is not|isn't|are not|aren't)|(?:no\W+)?(?:{_IT}(?:not (?:still )?(?:right|known|correct)|no longer (?:known|right|correct)|unknown)(?: any ?more)?|(?:i )?(?:do not|don't) know(?: it| them)?|drop (?:it|them))")
-_OF_A_MATERIAL = ("tension_strength", "compression_strength", "shear_modulus", "transverse_shear_modulus", "thermal_expansion")
-
-
-def _of_the_old(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> dict[str, tuple[str, list[str]]]:
-    """For each adherend a change gives another modulus beside a material's name it does not have: that name, and the other values it holds that the change does
-    not state. They are the old material's where the name is of a new one, and not where it is this adherend's own."""
-    named, stated = {found.group() for found in _MATERIAL.finditer(sentence)}, {entry["path"]: entry for entry in entries}
-    out: dict[str, tuple[str, list[str]]] = {}
-    if whole or not named:
-        return out
-    for side in ("load_in", "load_out"):
-        row, new = (held.get("adherends") or {}).get(side) or {}, stated.get(f"adherends.{side}.modulus")
-        name = str(row.get("name") or "").lower().replace("aluminum", "aluminium")
-        left = [key for key in _OF_A_MATERIAL if key in row and f"adherends.{side}.{key}" not in stated]
-        if new and left and f"adherends.{side}.name" not in stated and (new_to_it := [word for word in sorted(named) if word.lower().replace("aluminum", "aluminium") not in name]):
-            out[side] = (new_to_it[0], left)  # "aluminium in place of the steel" names the old one as well
-    return out
-
-
-def _strength_told() -> str | None:
-    """What the engineer, asked whether a value given before is still right, has answered: "kept", "gone", or "unread" where the text is no such answer, so it is
-    asked again and the value is not used; None where it was not asked."""
-    if not (answer := answer_text(told(_RIGHT_STILL))):
-        return None
-    return "kept" if _KEPT.fullmatch(answer) else "gone" if _GONE.fullmatch(answer) else "unread"
-
-
-def material_unclear(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> tuple[str, str] | None:
-    """Why it is asked whether an adherend's strength is still its own, and the question; None where nothing is in doubt or the engineer has said."""
-    old, said = _of_the_old(entries, sentence, whole, held), _strength_told()
-    if not old or said in ("kept", "gone") or said is None and _THE_REST.search(sentence):
-        return None
-    kept = list(dict.fromkeys(key.replace("_", " ") for _, left in old.values() for key in left))
-    said = kept[0] if len(kept) == 1 else f"{', '.join(kept[:-1])} and {kept[-1]}"
-    return (f"the sentence names a material beside a new modulus, and the {said} held may be the old one's: state the new ones where it writes them, or ask",
-            f"{'Is' if len(kept) == 1 else 'Are'} the {said} given before still right with the new modulus? Answer \"yes\" to keep {'it' if len(kept) == 1 else 'them'}, \"no\" if no longer known, or give the new value.")
-
-
-def without_the_old(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> list[dict[str, Any]]:
-    """The entries with the new material's name, which drops the old one's values, only where the engineer, asked, has answered that they are not known any more."""
-    if _strength_told() != "gone":
-        return entries
-    return [*entries, *({"path": f"adherends.{side}.name", "value": name, "unit": None} for side, (name, _) in _of_the_old(entries, sentence, whole, held).items())]
-
-
-def kept_values(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> list[str]:
-    """What the step says of the values given before that stand on beside a new modulus: which, and of which material."""
-    if _strength_told() == "gone":
-        return []
-    unit = {"tension_strength": "stress", "compression_strength": "stress", "shear_modulus": "modulus", "transverse_shear_modulus": "modulus"}
-    system, out = UNIT_SYSTEMS[held.get("units", "mm-MPa")], []
-    for side, (name, left) in _of_the_old(entries, sentence, whole, held).items():
-        row = held["adherends"][side]
-        values = [f"{key.replace('_', ' ')} of {row[key]:g} {system[unit[key]][1]}" if key in unit else key.replace("_", " ") for key in left]
-        out.append(f"the {side.replace('_', '-')} adherend keeps the {' and the '.join(values)} given before, now for the {name.lower()}")
-    return out
-
-
 # ------------------------------------------------------------------------------------------------------------------ values few materials have
 
 _SOFT = re.compile(r"\b(?:foams?|balsa|cork|rubber\w*|elastomer\w*|honeycomb|cores?|polyurethane|polyethylene|LDPE|HDPE|PTFE|wood|gel)\b", re.I)
@@ -604,13 +541,181 @@ def _ends(steps: Any) -> list[float]:
     return out
 
 
-# as the bolted joint's first reading had it (ADR-0236 amendment 7), before `left_over` took its place there
-_FACTOR = re.compile(r"\b(?:factors?\s+of\s+safety|safety\s+factors?|load\s+factors?|fitting\s+factors?|knock-?down(?:\s+factors?)?|scatter\s+factors?|FoS|FS|SF)\b(?:\s*(?:of|is|=|:|at\s+least|against|on|to|must|be|a|minimum)\b){0,4}\s*(\d+(?:\.\d+)?)", re.I)
-_FACTOR_AFTER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s+(?:as\s+(?:a|the)\s+)?(?:factor\s+of\s+safety|safety\s+factor|load\s+factor|fitting\s+factor)\b", re.I)
+# ---- what may be a factor of safety (amendment 50): `bolted_words.left_over`, told what a bonded joint counts
+
+_COUNTS = r"(?:steps?|pl(?:y|ies)|layers?|adhesives?|glues?|adherends?|plates?|sheets?|skins?|straps?|laminates?|doublers?|patch(?:es)?|panels?|bars?|metals?|members?|faces?|surfaces?|sides?|halves|laps?|overlaps?|joints?" \
+          r"|bonds?|bondlines?|specimens?|coupons?|materials?|places?|points?|positions?|stations?|ends?|tips?|parts?|pieces|cases?|options?|choices|designs?|thicknesses|lengths|questions?|decimals?|significant|digits|figures|dimensions?|times\s+(?:the|as)\s+(?:stiff|thick|long|wide))"
+_FORCES = r"(?:loads|stresses|strengths|limits|forces|allowables|values)"  # so many of them are a multiple ("2 design loads"), but where they are told apart ("at 3 loads")
+_COUNTED = re.compile(rf"^[\s-]+(?:(?!(?:on|for|in|to|at|of|with|the|and|times|x|over|against|by|per|as|its|their|our|my|your|that|this|{_FORCES}|safety|factors?|margin)\b)(?:[\d.]+[\s-]?(?:mm|cm|m|in(?:ch)?)(?:\s+(?:thick|wide|long|deep))?,?|[\w./%-]*[\w%])\s+){{0,4}}{_COUNTS}\b(?!\s+(?:loads?|stress|strength|limit|force|allowable|value|{_FORCES})\b)", re.I)
+_LABELLED = re.compile(r"\b(?:steps?|pl(?:y|ies)|adhesives?|glues?|adherends?|plates?|cases?|options?|joints?|points?|stations?|parts?|figures?|tables?|questions?|problems?|equations?|types?|modes?)\s*(?:no\.?\s*|#\s*)?(?:\d+\s*(?:,|and|or|of|to|-|–)\s*)*$", re.I)
+_TOLD_APART = re.compile(rf"^[\s-]+(?:(?:different|separate|given|stated|other|more|new|such|load|strength|material|known|measured)\s+)?{_FORCES}\b", re.I)
+_THE_SEVERAL = re.compile(r"\b(?:the|these|those|both|all)\s+$", re.I)  # "the ratio of the two failure loads"
+_SEVERAL = re.compile(rf"^[\s-]+(?:[a-z-]+\s+){{0,2}}?{_FORCES}\b", re.I)
+_HELD = re.compile(r"\b(?:hold|carry|carries|take|withstand|stand|reach|survive|resist|bear|support|sustain|see|least|times|at\s+least|up\s+to|for|to)s?\s+$", re.I)
+_PART_SIZES = re.compile(r"^[\s-]+(?:[\w-]+\s+){0,2}?(?:thicknesses|lengths|widths|times\s+(?:the|as)\s+(?:stiff|thick|long|wide))\b", re.I)  # what may be counted in halves
+_NUMBERED = re.compile(r"\b(?:figures?|tables?|questions?|problems?|equations?)\s*(?:no\.?\s*|#\s*)?$", re.I)
+_ON_THE_LOAD = re.compile(r"^\s*(?:times|x|×|on|against|over)\s+(?:(?:the|its|that|this|our|yield|ultimate|design|limit)\s+){0,2}(?:loads?|strengths?|yield|ultimate|limit|failure|it|that|top)\b", re.I)
+_SYMBOL = re.compile(r"\b(?:E|G|nu|v|F|t|L|l|h|eta|tau|sigma|alpha|gamma|lambda|T|D)_?\d{1,2}[tcuyk]?\b|[νητσαγλ]_?\d{1,2}\b|\b10\s?(?:\^|\*\*)\s?[({]?\s?[-+−]?\s?\d+|\b10[⁻⁺]?[⁰¹²³⁴-⁹]+|(?<=[\d.])\s?[eE][-+]?\d+\b|(?<=[a-z])\s?\^\s?[-−]?\d")
+_RATIO = re.compile(r"(?:\bpoisson|\bnu\w{0,3}\b|ν|\bv\d\d\b|\bstrains?\b)(?:[^\d.;?!]|\.(?!\d)|0?\.\d+(?!\s?(?:%|[kMG]?Pa|[mk]?si|mm|in\b|k?N)))*$", re.I)
+_IN_A_LIST = re.compile(rf"\d\s+{_COUNTS}\s*(?:,\s*)?(?:(?:and|or|then|to|and\s+then)\s+)?$", re.I)
+_MARGIN_SAID = re.compile(r"\b(?:margins?|reserves?|safety|factors?)\b", re.I)
+_OF_A_SIZE = re.compile(r"^[\s-]*(?:of\s+)?(?:(?:the|its|their|each|every|that)\s+)?(?:\w+\s+)?(?:lengths?|thickness(?:es)?|overlaps?|laps?|widths?|(?:joint|bond)\s+(?:lengths?|area\s+of)|bond(?:lines?|lengths?)|steps?|way|strains?|plastic|pl(?:y|ies)|as\s+(?:thick|long|wide|stiff))\b(?!['’]|\s+(?:loads?|strengths?|limits?|force|capacity|carries|takes|has|must)|\s+(?:[\w'’-]+\s+){1,2}(?:loads?|strengths?|limits?|force|capacity)\b)", re.I)
+_OF_THE_LOAD = re.compile(r"^\s*(?:times|x|×)?\s*(?:(?:the|that|this|its|my|our|as\s+much)\s+)?(?:(?:stated|applied|given|design|elastic|limit|same)\s+){0,2}(?:loads?|limits?|force|pull|much)\b", re.I)
+_COUNT_KEYS = ("count", "divisions", "plies", "plies_per_step", "load_in_plies", "load_out_plies")
+
+
+def _counts_parts(p: Written, sentence: str) -> bool:
+    """Whether the words beside a bare number make it a count of parts, a label or one of a list. Only a whole number counts parts: one and a half is no number of loads,
+    strengths or steps. So many design loads are a multiple of the load, and no count of it (amendment 50)."""
+    head, tail = sentence[:p.start], sentence[p.stop:]
+    if abs(p.bare - round(p.bare)) > 1e-9:
+        return bool(_PART_SIZES.match(tail) or _NUMBERED.search(head))
+    return bool(_COUNTED.match(tail) or _TOLD_APART.match(tail) and not _HELD.search(head) or _THE_SEVERAL.search(head) and _SEVERAL.match(tail) or _LABELLED.search(head) or _IN_A_LIST.search(head) and not _ON_THE_LOAD.match(tail)
+                or re.match(r"(?:st|nd|rd|th|[a-wyz])\b", tail))
+
+
+_THE_FACTOR = re.compile(r"\b(?:the|that|this|our|its|same)\s+(?:same\s+)?factor\s*(?:(?:of|is|=|:)\s*)?$", re.I)
+
+
+def _of_bonds(sentence: str, questions: Iterable[str], factor: float | None) -> words.Counting:
+    """What a bonded joint counts and names with a number: steps, plies, adhesives and plates, a place along the bond, a Poisson's ratio, a symbol's index. A question's own
+    multiple of the load is no factor left out, where no safety is spoken of beside it: the page works the question at it and says so. A number beside the name of a
+    factor of safety is that and nothing else, and one the joint is already held to is counted."""
+    named = {w.start for w in words.named_factors(sentence)}
+    symbols = [(m.start(), m.end()) for m in _SYMBOL.finditer(sentence)]
+    beside_the_factor = factor is not None and any(_alike(f, factor) for w in words._numbers_said(sentence) if w.start in named for f in words._as_factors(w, sentence))
+    asked = [(at, at + len(text)) for text in questions if text and (at := sentence.find(text)) >= 0]
+
+    def counted(p: Written) -> bool:
+        if p.quantity not in ("", "share"):
+            return False
+        if p.start in named:
+            return factor is not None and factor > 1 and any(_alike(f, factor) for f in words._as_factors(p, sentence))
+        head, tail = sentence[:p.start], sentence[p.stop:]
+        if any(a <= p.start < b for a, b in symbols) or p.quantity == "" and (
+                _counts_parts(p, sentence) or p.bare == 1 and re.search(r"=\s*$", head) and not _MARGIN_SAID.search(_clause(sentence, p).text)):
+            return True
+        clause = _clause(sentence, p)
+        return any(a <= p.start < b for a, b in asked) and bool(_OF_THE_LOAD.match(tail)) and not words._MENTION.search(clause.text)
+
+    def takes(path: str, p: Written) -> bool:
+        if p.start in named:
+            return path == "safety.factor"
+        if path == "safety.factor" and beside_the_factor and not _THE_FACTOR.search(sentence[:p.start]):
+            return False  # "Shock multiplies the load by 1.5" beside a factor of safety of 1.5 is a second one, and not that one said again
+        return path.rpartition(".")[2] not in _COUNT_KEYS or not p.quantity and bool(_COUNTED.match(tail := sentence[p.stop:]) or re.match(r"\s*(?:x|×)\s*\d", tail) or re.search(rf"\b{_COUNTS}\s*(?:is|are|=|:|of|into)?\s*$", sentence[:p.start], re.I))
+
+    return words.Counting(counted, takes)
+
+
+_SIZE_CHANGED = re.compile(r"\b(?:thickness(?:es)?|overlaps?|lengths?|widths?|modul(?:us|i)|stiffness|bondlines?|taper)\s+(?:(?:is|are|was|were|be|gets?|has|have|been|only)\s+){0,2}$", re.I)  # "if the bond thickness is doubled"
+
+
+# A half is of a size only where one is named beside it; in doubt it is of the strength or the load, and asks (amendment 50)
+_A_LENGTH = r"(?:lengths?|thickness(?:es)?|overlaps?|laps?|widths?|bond\s*-?lines?|bondlengths?|steps?|way|strains?|spans?|gaps?|depths?|heights?|wavelengths?)"
+_BY_STRENGTH = r"(?!['’]|\s+(?:[\w'’-]+\s+){0,3}?(?:loads?|strengths?|limits?|force|capacity|carr(?:y|ies)|takes?|has|must|holds?|works?|counts?)\b)"
+_HALF_A_SIZE = re.compile(rf"^[\s-]*(?:of\s+)?(?:(?:the|its|their|each|every|that|an?|one)\s+)?(?:[\w'’-]+\s+){{0,2}}?{_A_LENGTH}\b{_BY_STRENGTH}|^\s+as\s+(?:thick|long|wide|deep|stiff)\b"
+                          r"|^\s+(?:of\s+)?(?:(?:the|its|them|their)\s+)?(?:pl(?:y|ies)\b|(?:pl(?:y|ies)\s+)?(?:(?:are|is|at|in)\s+)*[±+−-]*\s?\d+\s*(?:°|º|deg))", re.I)  # and "half at 45°" is of the plies
+_SIZE_HALVED = re.compile(rf"\b(?:{_A_LENGTH}|modul(?:us|i)|stiffness|taper)\s+(?:(?:is|are|was|were|be|gets?|cut|reduced|only|by|to|in|about)\s+){{0,3}}(?:an?\s+)?$", re.I)
+_OTHER_UNIT = re.compile(r"\s*-?\s*(?:[°º]|deg(?:rees?)?\b|(?:C|K|F)\b(?=\s*(?:[,.;?!)]|$))|(?:µm|μm|um|microns?|hours?|hrs?|days?|minutes?|years?|cycles?|Hz|kg|grit)\b)", re.I)  # an angle, a temperature, a time: no strength and no load
+_A_LETTER = re.compile(r"(?<![\w.])[a-eg-moruvx-z]\s*=\s*$")  # "with k = 36.4": a letter of a formula, and none that a load or a strength goes by
+_BY_SYMMETRY = re.compile(r"\bsymmetr\w+", re.I)  # "analyze half of the joint by symmetry"
+_A_SIDE = re.compile(r"\b(?:left|right|upper|lower|top|bottom|first|second|middle|other|one|each)[\s-]+(?:hand[\s-]+)?$", re.I)  # "the left half of the bond"
+
+
+def _is_a_size(sentence: str, p: Written) -> bool:
+    """Whether the words beside a number nothing used say it is a Poisson's ratio, a strain or a part of a length, which raises no load. Asked last: such a number may be
+    a value the plan states, and one put aside first would leave that value free to stand for another number. The size stands on the number's own line: a new line may open
+    a new sentence."""
+    head, tail = sentence[:p.start].rpartition("\n")[2], sentence[p.stop:].partition("\n")[0]
+    if p.quantity == "" and p.bare < 1 and (near := _RATIO.search(head)) and not _MARGIN_SAID.search(near[0] + " | " + tail[:30]):
+        return True
+    if p.quantity == "" and _SIZE_CHANGED.search(head):
+        return True
+    if p.quantity == "" and p.bare == 0.5 and re.match(r"half|1\s*/\s*2|½", sentence[p.start:p.stop], re.I):
+        return bool(_HALF_A_SIZE.match(tail) or _BY_SYMMETRY.search(_clause(sentence, p).text) or _SIZE_HALVED.search(head) or _A_SIDE.search(head) and not re.match(rf"[^.;?!]*{words._OF_STRENGTH.pattern}|[^.;?!]*\b(?:loads?|limits?|capacity|force)\b", tail, re.I))
+    if (p.bare <= 1 or p.quantity == "share" and p.bare < 100) and _OF_A_SIZE.match(tail) or p.bare == 2 and re.fullmatch(r"twice|double|two\s+times", sentence[p.start:p.stop], re.I) and _OF_A_SIZE.match(tail):
+        return True
+    return False
+
+
+_HALVES = re.compile(r"\bhalv(?:e|es|ing)\b(?!\s+(?:(?:the|its|their|each|both)\s+)?(?:[\w'’-]+\s+){0,2}?(?:overlaps?|laps?|lengths?|widths?|thickness(?:es)?|bondlines?|steps?)\b)", re.I)
+_OF_THE_LOAD_SAID = re.compile(r"\b(?:margins?|reserves?|overload|utili[sz]ations?|headroom)\b", re.I)
+
+
+def _lowers_a_strength(sentence: str, p: Written) -> bool:
+    """Whether a number nothing used may be put on a strength or another value of the joint, and not on the load: "the strength is reduced by 20 %", "it keeps 80 % when wet".
+    A factor of safety stated later does not settle that, since the value would stay as high as it was. In doubt it is taken as put on the value, which asks for more."""
+    part = next((m[0] for m in words._PARTS.finditer(sentence) if m.start() <= p.start < m.end()), "")
+    if words._OF_STRENGTH.search(part):
+        return p.bare > 0 or not words._NAMED.search(part)
+    head, tail = sentence[:p.start], sentence[p.stop:]
+    below = 0 < p.bare < (100 if p.quantity == "share" else 1)
+    return below and not (words._ADDED.match(tail) or words._ADDED_BEFORE.search(head) or words._SPARE.match(tail) or _OF_THE_LOAD_SAID.search(part))
+
+
+_PUTS_ON = re.compile(r"\b(?:factor\w*|safety|loads?|loaded|strengths?|strong\w*|weak\w*|margins?|reserves?|times|twice|double\w*|triple\w*|halv\w*|half|rais\w*|lower\w*|increas\w*|decreas\w*|reduc\w*|multipl\w*|"
+                      r"keeps?|kept|los(?:es|t|ing)|drops?|falls?|knock\w*|gust\w*|impact\w*|shock\w*|wet|hot|percent)\b|[%×*]", re.I)
+_LISTED_BY = re.compile(r"\b(?:lab|labs|table|figure|fig\.|eq\.|equation|section|problem|question|chapter|ref\.|homework|appendix)\s*\Z", re.I)
+
+
+def _part_of_a_name(sentence: str, p: Written) -> bool:
+    """Whether a whole number nothing used is only a digit of a name: a symbol's that the sentence gives a value ("to1 = 0.12 in"; the value is a number of its own), a
+    lab's or a table's, or an item's own of a list. In doubt it is none: a part that speaks of a load, a strength or a factor, or that raises or lowers anything, names it."""
+    if p.quantity != "" or not re.fullmatch(r"\d{1,2}", digits := sentence[p.start:p.stop].strip()):
+        return False
+    at = sentence.find(digits, p.start)
+    after = sentence[at + len(digits):]
+    if (head := re.search(r"(?<![\w.])[A-Za-zνητσαγλ]{1,3}_?\Z", sentence[:at])) and (rest := re.match(r"[A-Za-z]{0,3}(?!\w)", after)):
+        name = head[0] + digits + rest[0]
+        return not re.fullmatch(r"(?:x|sf|fs|fos|lf|kf|kt|kdf)", head[0].strip("_"), re.I) and bool(re.search(rf"(?<!\w){re.escape(name)}\s*=", sentence))
+    line = sentence[:at].rpartition("\n")[2]
+    if not line.strip() and re.match(r"[.)]\s+[A-Z]", after):  # an item's number stands with the one before it or after it, each at the start of a line
+        return any(re.search(rf"(?:^|\n)\s*{int(digits) + step}[.)]\s", sentence) for step in (-1, 1))
+    part = next((m[0] for m in words._PARTS.finditer(sentence) if m.start() <= p.start < m.end()), "")
+    return bool(_LISTED_BY.search(sentence[:at])) and re.match(r"(?!\.\d|\s*[x×*%])", after) is not None and not _PUTS_ON.search(part)
+
+
+def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, Any]], questions: Iterable[str], held: Any, factor: float | None, tried: str | None, listed: Iterable[float] = (), counted: Iterable[str] = ()) -> list[tuple[Written, str]]:
+    """What of the message may be a factor of safety and is not counted, by the bolted joint's own rule (`left_over`), or lowers a strength the plan uses whole. A value
+    with its unit is `unused`'s; every other number is named here, whatever its size. `listed`: the numbers the plan's steps hold, its options' and its comparison's too."""
+    said, sentence, questions = sentence, _as_read(sentence), [_as_read(text) for text in questions if text]
+    raw = [{**entry, **{key: _as_read(entry[key]).rstrip(" .") if key == "unit" else _as_read(entry[key]) for key in ("value", "unit") if isinstance(entry.get(key), str)}} for entry in raw]
+    named = {w.start for w in words.named_factors(sentence)}
+    left = []
+    for place, reason in words.left_over(sentence, raw, kept, held, factor, tried, _of_bonds(sentence, questions, factor), frozenset(counted)):
+        if place.quantity not in ("", "share"):
+            continue
+        if place.bare and place.start not in named and (_is_a_size(sentence, place) or reason != words.NO_FACTOR and (_in_a_list(sentence, place, listed) or _OTHER_UNIT.match(sentence[place.stop:]) or _A_LETTER.search(sentence[:place.start]))):
+            continue
+        if place.start not in named and _part_of_a_name(sentence, place):
+            continue
+        # a bare number above 20 is no factor on a load: a strength that "falls to 22", or a load that "reaches 190", in no unit
+        left.append((place, NOT_USED if reason != words.NO_FACTOR or place.start not in named and _lowers_a_strength(sentence, place) else reason))
+    if not any(entry.get("worked") for entry in kept):
+        left += [(Written(m.start(), m.end(), "", 0.5, 0.5), NOT_USED) for m in _HALVES.finditer(said)]
+    return left
+
+
+_SAME_LENGTH = ((re.compile(r"\b(?:per\s?cent|pct)\b", re.I), lambda m: "%".ljust(len(m[0]))), (re.compile(r"\b(tripl|trebl|quadrupl)es\b", re.I), lambda m: f"{m[1]}ed"),
+                (re.compile(r"\bquintupl(?:es|ed)\b", re.I), lambda m: "quintuple "))
+
+
+def _as_read(text: str) -> str:
+    """A text with "percent" as its sign and a verb that multiplies as the word the numbers are read by, each place where it was: "60 percent", "triples". A full stop
+    after it stays, so that a sentence ends where it did: "it keeps 60 percent. The overlap is clean" is no share of the overlap."""
+    for pattern, by in _SAME_LENGTH:
+        text = pattern.sub(by, text)
+    return text
+
+
+def _in_a_list(sentence: str, place: Written, listed: Iterable[float]) -> bool:
+    """Whether a bare number is one of a list whose last one has the unit ("at 20, 30 and 40 mm") and the plan states it."""
+    return bool((row := words._LIST_ON.match(sentence[place.stop:])) and words._UNIT.match(sentence, place.stop + row.end())) and any(_alike(place.bare, value) for value in listed)
 
 
 def _values_unused(sentence: str, steps: list[dict[str, Any]], held: Any, listed: Iterable[str]) -> list[str]:
-    """The values the sentence writes that no step uses, each as the words round it, in order and once: a number with a unit, or a factor of safety. A
+    """The values the sentence writes that no step uses, each as the words round it, in order and once: a number with a unit. A
     value the joint already holds (`held`, as the model is shown it) is used; one in `listed`, the words already said to be unread, is said."""
     used: list[Written] = []
 
@@ -638,13 +743,10 @@ def _values_unused(sentence: str, steps: list[dict[str, Any]], held: Any, listed
                    or place.quantity == "share" and _alike(u.bare, place.bare / 100) for u in used)
 
     found = [w for w in written_in(sentence) if w.quantity]
-    factors = [Written(m.start(1), m.end(1), "factor", float(m[1]), float(m[1])) for pattern in (_FACTOR, _FACTOR_AFTER) for m in pattern.finditer(sentence)]
-    for place in sorted([*found, *factors], key=lambda w: w.start):
-        if place.quantity == "factor" and any(w.start == place.start for w in found):  # "a safety factor of 2 mm" is none
-            continue
+    for place in found:
         if any(a <= place.start < b for a, b in spans) or any(q == place.quantity and _alike(v, place.value) for q, v in seen):
             continue
-        if place.quantity == "factor" and any(not u.quantity and _alike(u.bare, place.bare) for u in used) or place.quantity != "factor" and is_used(place):
+        if is_used(place):
             continue
         seen.append((place.quantity, place.value))
         quote = _quoted(sentence, place.start, place.stop)
@@ -655,7 +757,7 @@ def _values_unused(sentence: str, steps: list[dict[str, Any]], held: Any, listed
 
 def unused(sentence: str, stated: list[Any], questions: list[str], table: dict[str, Any], held: Any, listed: list[str]) -> list[str]:
     """The values the sentence writes that no step uses, each as the words round it. A question's own lengths and loads say where it is asked, and are
-    used; a factor of safety, a strength or a temperature in it is not. A peeling load or a moment left out on the engineer's word is said too."""
+    used; a strength or a temperature in it is not. A factor of safety is `factors_left`'s. A peeling load or a moment left out on the engineer's word is said too."""
     asked = [{"value": w.value, "unit": {"length": "mm", "force": "N", "line": "N/mm"}[w.quantity]} for text in questions for w in written_in(text) if w.quantity in ("length", "force", "line")]
     asked += [{"value": w.value, "unit": "d"} for w in written_in(sentence) if w.quantity == "diameters"]  # "a 3D model": a bonded joint has no bolt to be so many diameters of
     unit = UNIT_SYSTEMS.get(table.get("units") or "", UNIT_SYSTEMS["mm-MPa"])["length"][1]
@@ -666,4 +768,4 @@ def unused(sentence: str, stated: list[Any], questions: list[str], table: dict[s
     return [*([opening[0]] if opening else []), *out]
 
 
-__all__ = ["NOT_USED", "PUSH_ASKED", "SENSE", "SENSE_ASKED", "answers_to", "bare_values", "kept_values", "material_unclear", "misread", "not_worked", "push_unstated", "pushed", "rare_values", "sense_told", "told", "units_asked", "unused", "whose_width", "without_the_old"]
+__all__ = ["NOT_USED", "PUSH_ASKED", "SENSE", "SENSE_ASKED", "answers_to", "bare_values", "factors_left", "misread", "not_worked", "push_unstated", "pushed", "rare_values", "sense_told", "told", "told_all", "units_asked", "unused", "whose_width"]

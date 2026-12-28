@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { followedAsked } from "../lib/followed-ask";
-import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading, failureStepAnswer, failureVerdict, marginNote, missingLine } from "../lib/result-failure";
+import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading, failureStepAnswer, failureVerdict, marginNote, missingLine, noFailureLine } from "../lib/result-failure";
 import { readResultQuestion, questionFrom } from "../lib/result-question";
 import { asksWhy } from "../lib/result-why";
 import { asksWorking } from "../lib/result-working";
@@ -182,8 +182,8 @@ test("a verdict asked at a load, a multiple of it or a safety factor is that lev
     ["does it hold at 2 mm?", "No, it fails in tension at 2 mm"], ["Does it hold at twice the load?", "No, it fails in tension at 2 × the load"], ["if I double the load, does it fail?", "Yes, it fails in tension at 2 × the load"],
     ["Does it hold with a safety factor of 1.5?", "No, it fails in tension at a factor of safety of 1.5"], ["will it hold at 1 mm?", "Yes, the coupon holds in tension at 1 mm, 16,220 N"],
     ["is it safe at 20 kN?", "It fails in tension at 20 kN"], ["does it hold at 100 MPa?", "Not compared at 100 MPa"], ["does it fail?", "No, the coupon holds in tension at 1 mm, 16,220 N"],
-    // another loading, or a level in words the page does not read: the answer still says the case it is of (amendment 20)
-    ["does it hold in compression?", "Yes, the coupon holds in tension at 1 mm, 16,220 N"], ["is it safe if you twist it hard?", "The coupon holds in tension at 1 mm, 16,220 N"], ["at what load does it fail?", null]] as const) {
+    // another loading, or words the page does not read: no yes and no no (amendment 20)
+    ["does it hold in compression?", "The question may mean another case"], ["is it safe if you twist it hard?", "The question may mean another case"], ["at what load does it fail?", null]] as const) {
     assert.equal(failureVerdict(text, found), said, text);
   }
   // the line under it says that its own verdict is at the applied load, only where the heading's is not
@@ -230,4 +230,12 @@ test("a margin of safety asked at a stated factor is worked, and without one is 
   const found = failureAnswer(fields, "what is the margin of safety?")!;
   assert.match(marginNote("what is the margin of safety with a factor of safety of 1.5?", found, print)!, /^Margin of safety at a factor of safety of 1\.5: /);
   assert.match(marginNote("what is the margin of safety?", found, print)!, /^No margin of safety is worked out here/);
+});
+
+test("a result solved with no strengths says why it holds no failure load and what gives one, never to run it again as it is (ADR-0144 amendment 45)", () => {
+  const without = (more: object) => ({ ...fields, summary: { ...fields.summary, fpf: {}, fpf_gauge: {}, earliest: null, verdict: null, ...more } }) as unknown as Fields;
+  assert.equal(failureAnswer(without({}), "What is the failure load?"), null);
+  assert.match(noFailureLine(without({}))!, /^This result cannot say whether a ply fails, or at what load: it was solved without ply strengths .* Give F1t, F1c, F2t, F2c and F6 /);
+  assert.match(noFailureLine(without({ isotropic: true }))!, /isotropic material are not worked out/);
+  assert.equal(noFailureLine(fields), null);
 });

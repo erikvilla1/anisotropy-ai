@@ -7,13 +7,14 @@ import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, without
 import { alike, asksOfNow, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
 import { ownLoading, type OwnLoading } from "./plate-loading";
 import { leavesOut, noRunLine, otherDirection, otherLoading } from "./other-loading";
-import { asksAtLevel, asksFailure, loadingOf } from "./result-failure";
+import { asksAtLevel, asksFailure, asksVerdict, holeOf, loadingOf } from "./result-failure";
 import { answerOf } from "./studio-answer";
 import { asksWhy } from "./result-why";
 import { asksWorking } from "./result-working";
 import { IMPORTED_KIND, type Fields } from "./studio-api";
 import { libraryOptions, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 import { parseLayup, readMessage } from "./studio-chat";
+import { leftUnread } from "./way-pulled";
 
 /** What the result on the page was solved with, as far as the result itself says it: a size by its row in `unit` (the coupon's own length unit
  * where none is given), each ply's angle, the material as the result names it (null where it names none), and the applied value and its
@@ -48,7 +49,7 @@ export function solvedCase(fields: Fields | null): SolvedCase | null {
     if (read) sizes[key] = Number(read[1]);
   }
   const grips = /\b([a-z]+) grips\b/.exec(title ?? "")?.[1];
-  const noHole = title !== null && sizes.hole_diameter === undefined, meshed = elementsOf(fields, !noHole);
+  const noHole = holeOf(fields) === false, meshed = elementsOf(fields, !noHole);
   if (meshed) sizes.element_size = meshed.size;
   const inBase = (stated: [unknown, unknown][]) => stated.flatMap(([value, unit]): SolvedCase["loads"] => {
     const read = unitOf(String(unit));
@@ -279,12 +280,15 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
         ...(counts ? [new RegExp(String.raw`\b(?:the|these|those|which|all|both|in|of|its)\s+(?:${counts})\s+(?:pl(?:y|ies)|layers?)\b`, "gi"), new RegExp(String.raw`\b${now.length}[\s-]*(?:pl(?:y|ies)|layers?)\b`, "gi")] : [])] },
   });
   const unread = (): OtherCase | null => { const words = solved && (!fails || ONCE_FAILED.test(text)) ? changeSupposed(typed, `${material ?? ""} ${solved.grips ?? ""}`) : null; return words && { named: ["another case"], held: [], ask: null, unread: words }; };
-  const found = compare() ?? unread();
+  // a change said in words the page knows, "with a force of 12 kN", "if 12 kN is put on it", is the load it judges and no other case; on a page
+  // that says no loading of its own a pull with a load is left to the answer, which compares it or says it cannot tell
+  const apart = compare(), unsure = apart !== null && (fails || asksVerdict(text)) && /^(?:another case|[\d.,]+ (?:x|×|times))$/i.test(apart.named.join());
+  const read = apart === null ? unread() : unsure && !leftUnread(typed, { ...(kinds.length ? { kinds, axis: plate?.axis, sign: plate?.sign } : { kinds: namesLevel(level) ? ["tension"] : [] }), hole: solved?.noHole ? false : solved?.sizes.hole_diameter === undefined ? null : true }).length ? null : apart;
   // "does it hold now?" after a change that was not run asks of the change, whatever else it leaves unsaid
-  const vague = !found || found.named.every((name) => name === "another case" || name === "another size" || name === "another layup" || name === "another load");
+  const vague = !read || read.named.every((name) => name === "another case" || name === "another size" || name === "another layup" || name === "another load");
   const waiting = solved?.notRun?.length ? solved.notRun : undefined;
   const refused = solved?.refused?.length ? solved.refused : undefined, asks = vague && asksOfNow(text) ? waiting ?? refused : undefined;
-  const other = asks ? { named: asks, held: [], ask: null, waiting, refused } : found && (waiting || refused) ? { ...found, waiting, refused } : found;
+  const other = asks ? { named: asks, held: [], ask: null, waiting, refused } : read && (waiting || refused) ? { ...read, waiting, refused } : read;
   return other && plate ? { ...other, plate: true } : other;
 }
 const CUT = /\b(?:hole[sd]?|notch(?:es|ed)?|cut-?\s?outs?|slots?|slotted|openings?)\b/i;
@@ -316,7 +320,7 @@ export const refusedLine = (names: string[]): string | null => (names.length ? `
 /** What the chat says of a question asked of another case: what the result is for, and the change to say, where the setup can be changed. */
 export function otherCaseLines(c: OtherCase, readOnly: boolean): { title: string; lines: string[] } {
   if (c.waiting && c.named === c.waiting) return { title: "The change has not been run", lines: [`The result on the page was solved before the setup said ${listed(c.waiting)}, so no number on the page answers that.`, "Run the setup, then ask again.", ...(c.refused ? [refusedLine(c.refused)!] : [])] };
-  if (c.refused && c.named === c.refused) return { title: "The change was not applied", lines: [`Your message stated ${listed(c.refused.map((name) => `the ${name}`))}, which the setup did not take, so no number on the page answers that.`, "Why is said above, under “Read, but not applied”. To ask of the case solved, leave the change out of the question."] };
+  if (c.refused && c.named === c.refused) return { title: "The change was not applied", lines: [`Your message stated ${listed(c.refused.map((name) => `the ${name}`))}, which the setup did not take, so no number on the page answers that.`, "The chat above says why. To ask of the case solved, leave the change out of the question."] };
   if (c.unread) return { title: "Is this about the case solved?", lines: [`${listed(c.unread.slice(0, 3).map((words) => `“${words}”`))} could not be read as part of a question about the case solved, so no number is given: it may describe another one.`,
     `If you mean the case solved, ask again without those words. For another one, ${readOnly ? "set it up as a new run" : "change the setup and run it"}, then ask again.`, ...(c.waiting ? [notRunLine(c.waiting)!] : []), ...(c.refused ? [refusedLine(c.refused)!] : [])] };
   const none = noRunLine(c.named, c.plate);

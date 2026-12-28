@@ -5,12 +5,17 @@
 
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { checkYours, type Checks } from "@/lib/load-stands";
 import { usedTitle, type ValuesUsed } from "@/lib/load-taken";
 import { keepUnits } from "@/lib/number-format";
 import { Figured } from "./answer-steps";
 
-export type CardAnswer = { lead: string; second: string | null; rest: string[]; /** what the reader is asked to check, right under the lead and never folded */ check?: string | null };
+export type CardAnswer = { lead: string; second: string | null; rest: string[]; /** what else of it the reader is asked to check, beside the load */ check?: Pick<Checks, "width" | "strengths"> | null };
 export type CardFold = { title: string; body: ReactNode; testId?: string };
+
+/** The values an answer was worked with, by name and never folded; nothing where another card of the reply lists them. */
+export const ValuesShown = ({ used, testId }: { used: ValuesUsed; testId: string }) => (used.values.length
+  ? <section className="ac-used" aria-label={usedTitle(used)}><p>{usedTitle(used)}</p><dl className="ac-values" data-testid={`${testId}-values`}>{used.values.map((r, n) => <div key={n}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl></section> : null);
 
 export function AnswerCard({ answers, method, solvedFor, figures, folds, old, actions, used, testId = "answer-card" }: {
   /** one for each thing asked, in the order asked; the first leads */
@@ -18,7 +23,7 @@ export function AnswerCard({ answers, method, solvedFor, figures, folds, old, ac
   method: string; /** the case the answers were read from, said by code (ADR-0099 amendment 19) */ solvedFor?: string | null;
   figures: ReactNode;
   folds: CardFold[];
-  /** how the load was taken and every value used, by name: in the answer's own text, never folded */
+  /** how the load was taken, right under the lead; what the message's numbers were worked out to, and every value used, by name: in the answer's own text, never folded */
   used?: ValuesUsed;
   /** what to say, and what to offer, where the values have changed since */
   old?: ReactNode;
@@ -31,14 +36,14 @@ export function AnswerCard({ answers, method, solvedFor, figures, folds, old, ac
       {answers.map((a, k) => (
         <div key={k} className={k ? "ac-more" : "ac-first"} data-testid={`${testId}-answer`}>
           <h3 data-testid={`${testId}-lead`}><Figured heading={a.lead} large={!k} /></h3>
-          {a.check ? <p className="ac-rest" data-testid={`${testId}-check`}>{keepUnits(a.check)}</p> : null}
+          {k || !(used?.taken || a.check) ? null : <p className="ac-rest" data-testid={`${testId}-check`}>{keepUnits(checkYours({ ...used?.taken, ...a.check }) ?? "")}</p>}
           {a.second ? <p className="ac-second">{keepUnits(a.second)}</p> : null}
+          {k ? null : used?.from.map((line) => <p key={line} className="ac-rest" data-testid={`${testId}-from`}>{keepUnits(line)}</p>)}
           {!k && used?.solved ? <p className="ac-rest" data-testid={`${testId}-solved`}>{keepUnits(used.solved)}</p> : null}
-          {!k && used?.taken ? <p className="ac-rest" data-testid={`${testId}-taken`}>{keepUnits(used.taken)}</p> : null}
           {a.rest.length > 4 ? <ul>{a.rest.map((line, n) => <li key={n}>{keepUnits(line)}</li>)}</ul> : a.rest.map((line, n) => <p key={n} className="ac-rest">{keepUnits(line)}</p>)}
         </div>
       ))}
-      {used?.values.length ? <section className="ac-used" aria-label={usedTitle(used)}><p>{usedTitle(used)}</p><dl className="ac-values" data-testid={`${testId}-values`}>{used.values.map((r, n) => <div key={n}><dt>{r.is}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl></section> : null}
+      {used ? <ValuesShown used={used} testId={testId} /> : null}
       <p className="ac-method">{method}</p>
       {solvedFor ? <p className="ac-method" data-testid="card-solved-for">{keepUnits(solvedFor)}</p> : null}
       {figures ? <div className="ac-figs">{figures}</div> : null}

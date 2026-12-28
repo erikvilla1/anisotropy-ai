@@ -238,8 +238,10 @@ def test_a_sentence_states_the_transverse_moduli_the_share_and_the_thicknesses()
     assert table["transverse"] == {"share": 0.25} and table["bondline"] == {"from": 0.0508, "to": 1}
     assert described_words(table, entries) == ["the load-in adherend: transverse shear modulus 0.6 Msi (4136.85 MPa)", "the load-out adherend: transverse shear modulus 3.9 GPa (3900 MPa)",
                                                "1/4 of each adherend's thickness shears with the bond", "worked at 25 bondline thicknesses from 0.002 in (0.0508 mm) to 1 mm"]
-    # a modulus stated on its own keeps the shear moduli beside it, and another unit system the same joint
-    assert describe_joint(table, [said("adherends.load_in.modulus", 70, "GPa")])["adherends"]["load_in"]["transverse_shear_modulus"] == pytest.approx(4136.854)
+    # a modulus stated on its own is another material's, whose shear modulus is stated too (amendment 49); varied on purpose it keeps the one beside it, and another unit system the same joint
+    with pytest.raises(ValueError, match="missing: transverse_shear_modulus"):
+        describe_joint(table, [said("adherends.load_in.modulus", 70, "GPa")])
+    assert describe_joint(table, [said("adherends.load_in.modulus", 70, "GPa")], keep=True)["adherends"]["load_in"]["transverse_shear_modulus"] == pytest.approx(4136.854)
     assert describe_joint(table, [said("units", "US")])["bondline"]["from"] == pytest.approx(0.002)
     assert describe_joint(table, [said("transverse.share", 30, "%")])["transverse"] == {"share": 0.3}
     for bad, words in ((said("transverse.divisor", 0.5), "1 or more"), (said("transverse.share", 0.3, "mm"), "share of the thickness")):

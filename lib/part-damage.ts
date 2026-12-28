@@ -52,6 +52,9 @@ export type DamagedPart = {
   patch: DamagePatch | null; noPatch: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
   /** whether the elements where a step ends followed its plies: an answer worked before they did reads those loads high */ fineSteps: boolean;
 };
+/** The damage a kept part has (ADR-0237 amendment 2): what was asked, and the run that works it, with the setup it was started on and how
+ * its loads were written. `run` is null when the last thing run on the part left the damage out. The answer itself stays the run's. */
+export type KeptDamage = { asked: PartDamageAsk; inches: boolean; run: { job: string; setup: PartSetup; reference: ReferenceLoad | null } | null };
 /** A damaged part as it stands (`/v1/part-damages`): a job as a part's solve is, its result the answer once done. */
 export type PartDamageJob = Omit<PartSolve, "result"> & { result: DamagedPart | null };
 
@@ -74,6 +77,26 @@ export function readDamageAsk(raw: unknown): PartDamageAsk | null {
   if (!depth) return null;
   return { damage: { wall: d.wall, at_mm: at, diameter_mm: diameter, depth }, ...(isObject(raw.patch) ? { patch: raw.patch } : {}), repaired: raw.repaired !== false };
 }
+
+/** A reference load as it was kept, or null for none or one that does not read. */
+export function readReference(r: unknown): ReferenceLoad | null {
+  return isObject(r) && num(r.value) !== null && isText(r.unit) && typeof r.per_length === "boolean"
+    ? { value: r.value as number, unit: r.unit, per_length: r.per_length, ...(num(r.count) !== null ? { count: r.count as number } : {}) } : null;
+}
+
+/** The damage of a kept model, or null for none or one that does not read. A run that does not read leaves the damage without its answer. */
+export function readKeptDamage(raw: unknown): KeptDamage | null {
+  const asked = isObject(raw) ? readDamageAsk(raw.asked) : null;
+  if (!isObject(raw) || !asked) return null;
+  const run = isObject(raw.run) && isText(raw.run.job) && isObject(raw.run.setup) ? raw.run : null;
+  const reference = readReference(run?.reference);
+  if (run && run.reference != null && !reference) return { asked, inches: raw.inches === true, run: null }; // its loads could be written wrong
+  return { asked, inches: raw.inches === true, run: run ? { job: run.job as string, setup: run.setup as unknown as PartSetup, reference } : null };
+}
+
+/** What stands in place of an answer that could not be read again: the damage stays, with no load beside it. */
+export const DAMAGE_NOT_READ = "The damaged part's answer could not be read again. Ask to work the damage again.";
+export const notReadAgain = (job: string): PartDamageJob => ({ job_id: job, state: "stopped", stage: null, stages_done: [], stages: [], message: DAMAGE_NOT_READ, result: null, problem: null });
 
 function readLoads(v: unknown): DamagedLoad[] {
   return (Array.isArray(v) ? v : []).filter(isObject).flatMap((l) => (isText(l.id) && isText(l.is) ? [{ id: l.id, is: l.is,
@@ -153,8 +176,8 @@ export function damageRefusedWords(job: Pick<PartDamageJob, "state" | "problem" 
   return customerText(job.message) ?? "The run stopped before it finished. Approve the plan again to start it again.";
 }
 
-/** Where the run stands, for the model's key: a refusal is said once, in the chat. */
-export const damageStands = (job: PartDamageJob): string => (job.state === "failed" || job.state === "stopped" ? "Not solved: the chat says why" : damageWords(job));
+/** Where the run stands, for the model's key: a refusal is said once, in the chat; an answer not read back is said here, the chat knows nothing of it. */
+export const damageStands = (job: PartDamageJob): string => (job.message === DAMAGE_NOT_READ ? DAMAGE_NOT_READ.slice(0, -1) : job.state === "failed" || job.state === "stopped" ? "Not solved: the chat says why" : damageWords(job));
 
 /** Where the run stands, in a few words. */
 export function damageWords(job: PartDamageJob): string {
@@ -316,7 +339,7 @@ export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | n
 const plyWords = (limit: DamagedLimit): string => (limit.ply === null ? "a ply"
   : `ply ${limit.ply}${limit.plies ? ` of ${limit.plies}` : ""}${limit.angle === null ? "" : ` (${degrees(limit.angle)})`}`);
 const whereWords = (limit: DamagedLimit): string => (limit.in ? `, ${limit.in}` : "");
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What gives at a limit and where, in one clause: "Ply 3 of 19 (90°) cracks, wall W1, away from the damage". */
 export function limitWords(limit: DamagedLimit): string {
@@ -354,7 +377,8 @@ export const lowered = (result: DamagedPart): boolean => (stateOf(result, "damag
 /** Whether a state's load holds only while the adhesive does, which has yielded before it. */
 const whileBonded = (s: DamagedState): boolean => s.adhesive?.factor != null && s.carries.factor !== null && s.adhesive.factor < s.carries.factor;
 const about = (limit: DamagedLimit, load: Shown): Shown => (limit.besideStep && limit.factor !== null ? { value: `about ${load.value}`, beside: load.beside } : load);
-const upTo = (s: DamagedState, load: Shown): Shown => (whileBonded(s) ? { value: `up to ${load.value}`, beside: load.beside } : about(s.carries, load));
+/** The load a state carries as every place writes it: "up to" where it holds only while the bond does, "about" where it is read beside a step's end. */
+export const upTo = (s: DamagedState, load: Shown): Shown => (whileBonded(s) ? { value: `up to ${load.value}`, beside: load.beside } : about(s.carries, load));
 
 export type DamageRow = { id: string; name: string; cells: { state: DamagedStateName; shown: Shown }[] };
 /** The answer side by side, one column a state: the first ply's crack, the adhesive's elastic limit, the load carried, the share of the

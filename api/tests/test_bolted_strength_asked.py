@@ -34,6 +34,18 @@ def test_a_question_about_strength_names_no_other_part(words):
     assert planned(f"{words} The load is 250 N/mm.", LOAD).ok
 
 
+@pytest.mark.parametrize("words", ["Lay out the bolts.", "The overlap is 60 mm.", "The gust load is higher.", "The dynamic load is higher.", "A slot is cut in the plate.", "The notch sits at the edge.", "The plate has a groove.", "The plates taper to the end.",
+                                   "The load is offset by 20 mm.", "The load is 9 kN, with a spacer plate 60 mm wide.", "Each bolt is preloaded to 12 kN.", "The bolt nearest the end carries 12 kN.", "Does the row nearest to the free edge fail first?", "Lay the bolts out again.", "The bolts are laid out in 2 rows.", "The bolts carry 9 kN apiece."])
+def test_a_cut_a_taper_a_layout_or_a_kind_of_load_names_no_material(words):
+    assert not material_words.named(words)
+
+
+@pytest.mark.parametrize("words", ["Take the slotted plate, 5 mm.", "The middle plate is now the notched one, 5 mm.", "Swap the outer plate for the tapered one, 5 mm.", "Use the slot plate, 5 mm.", "Replace the middle plate with a spacer.", "Replace the middle plate, with a spacer 5 mm thick.",
+                                   "Make the middle plate from the spacer, 5 mm.", "Use the overlap material for the middle plate.", "The outer plates are hand laid now, 5 mm thick.", "The outer plates are laid up, 5 mm thick.", "The middle plate is a hand lay-up now.", "The outer plates are the nearest we have, 5 mm thick.", "Use a taper stock."])
+def test_another_plate_called_by_its_shape_is_still_asked_about(words):
+    assert material_words.named(words)
+
+
 @pytest.mark.parametrize(("change", "stated"), [("The outer plates have a lower bearing strength, 300 MPa.", said("members.outer.bearing_strength", 300, "MPa")), ("Use bolts of higher strength, 700 MPa in shear.", said("bolt.shear_strength", 700, "MPa"))])
 def test_a_strength_given_with_its_value_is_taken_and_not_asked_about(change, stated):
     assert planned(change, [stated]).ok

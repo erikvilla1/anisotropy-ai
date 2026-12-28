@@ -12,10 +12,11 @@ export type ProposalLine = { id: string; label: string; value: string; unit: str
 /** The model's reading of a message, for the engineer to confirm (ADR-0088): every value ticked by default except one that cannot go in,
  * the conditions it would turn on, a question when it asks one, what the source guard did not take, with why, and the words nothing
  * was proposed for (amendment 1). Nothing enters the problem until Apply; the card then keeps what was applied. */
-export function ProposalCard({ lines, conditions, question, dropped, unread = [], onApply }: {
+export function ProposalCard({ lines, conditions, question, note, dropped, unread = [], onApply }: {
   lines: ProposalLine[];
   conditions: { id: string; title: string; quote: string }[];
   question: string | null;
+  note?: string; // what applying it does besides its lines
   dropped: { key: string; reason: string }[];
   unread?: UnreadLine[];
   onApply: (ids: Set<string>) => void;
@@ -44,6 +45,7 @@ export function ProposalCard({ lines, conditions, question, dropped, unread = []
           {conditions.map((c) => row(`condition:${c.id}`, `Add a ${c.title.toLowerCase()}`, null, c.quote))}
         </ul>
       ) : null}
+      {note ? <p className="chat-note" data-testid="proposal-note">{note}</p> : null}
       {question ? <p className="proposal-question" data-testid="proposal-question">{question}</p> : null}
       <UnreadList lines={unread} />
       {dropped.length ? (
@@ -91,8 +93,9 @@ export type SuggestionStatus = "shown" | "applied" | "ignored" | "stale";
 /** One change to try after a result (ADR-0152), as the chat's answers are shaped: the change as the heading, R before and after in one
  * bold line, the lowest margin's labels in one muted line, the rest under Details. Apply sets its rows on the model tree; Ignore leaves the
  * setup as it is. Nothing changes until Apply, and every number on it is the preview solves'. */
-export function SuggestionCard({ lines, status, onApply, onIgnore }: {
-  lines: SuggestionLines; status: SuggestionStatus; onApply: () => void; onIgnore: () => void;
+export function SuggestionCard({ lines, checked, status, onApply, onIgnore }: {
+  /** what the result beside it checked, said under its margins (ADR-0099 amendment 23) */
+  lines: SuggestionLines; checked: string | null; status: SuggestionStatus; onApply: () => void; onIgnore: () => void;
 }) {
   return (
     <div className="proposal-card" data-testid="suggestion-card" data-state={status} data-applies={lines.applies}>
@@ -100,6 +103,7 @@ export function SuggestionCard({ lines, status, onApply, onIgnore }: {
       {lines.measure ? <p data-testid="suggestion-measure"><strong>{lines.measure}</strong></p> : null}
       {lines.labels ? <p className="chat-note" data-testid="suggestion-labels">{lines.labels}</p> : null}
       {lines.lines.map((line) => <p key={line} data-testid="suggestion-reason">{line}</p>)}
+      {lines.measure && checked ? <p className="chat-note" data-testid="chat-checked">{checked}</p> : null}
       {lines.details.length ? (
         <details className="chat-details" data-testid="suggestion-details"><summary>Details</summary>
           <ul className="suggestion-details">{lines.details.map((line) => <li key={line}>{line}</li>)}</ul>

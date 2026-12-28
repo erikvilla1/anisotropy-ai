@@ -27,9 +27,11 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import joint_words, material_words, specialists, tool_list, typical_values
-from .bolted_words import NO_FACTOR, change_of_strength, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor
+from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, Both, another_width, both_stated, design_width, each_width, own_width, strip_of_a_part, superseded, whole_width
+from .bolted_words import NO_FACTOR, change_of_strength, factor_tried, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor, written_in
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
+from .load_part import loads, worked_from_a_part
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
 from .planner import MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, settling, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, only_set_out, plan_with, quotes_of, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
@@ -337,8 +339,6 @@ def _holes_too(entries: list[dict[str, Any]], sentence: str, table: dict[str, An
     return [*rest, {"path": "bolt.holes", "value": "open", "unit": None}] if sized or said is not None or "bolt.diameter" in at else rest
 
 
-_WIDE_PARTS = r"(?:joint|lap|plate|sheet|strap|skin|panel|splice|laminate|bar|patch|doubler|web|flange)s?"
-_PIECES = r"(?:sections?|pieces?|portions?|stretch(?:es)?|parts?|lengths?|regions?|segments?|slices?|modules?|zones?|samples?|specimens?)"
 # A sentence that is an answer to whose width a force is on, and nothing else: a word in any other sentence is said of something of its own.
 _IT_IS = r"(?:(?:it|that|this|the\s+(?:whole\s+|total\s+)?(?:load|force))(?:\s+is|\s+acts|['’]s)?\s+)?(?:(?:the\s+|all\s+)?[\d.,]+\s*(?:k?N|MN|lbf?s?|kips?)(?:\s+is|\s+acts)?\s+)?(?:all\s+)?"
 _ANSWERS = (("strip", re.compile(rf"{_IT_IS}(?:(?:on|per|for|over|in)\s+)?(?:(?:each|every|per|a)\s+(?:strip|bay|(?P<strip>[\d.]+)\s*(?:mm|cm|m|in(?:ch(?:es)?)?))|each)(?:\s+(?:of\s+)?(?:its|the|it)(?:\s+(?:joint['’]s\s+)?width)?|\s+of\s+width)?", re.I)),
@@ -397,6 +397,13 @@ def _width_is(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any
     doubt = re.search(rf"\b(?:strips?|bays?|unit|representative|typical|segments?|slices?|modules?|(?:(?:on|in|to|by|for|over|across|through)\s+(?:each|every)|per|any)(?!\s+(?:row|line|column|hole|end|side)s?))\b"
                       rf"|\b(?:each|every)\s+{number}\s*-?\s*wide\s+{_WIDE_PARTS}\b|/\s*{number}|{number}\s*(?:of|along)\b|\b{_PIECES}\s+of\b|{number}\s*-?\s*(?:wide\s+|long\s+)?(?:\w+\s+)?{_PIECES}\b", clause, re.I)
     whole = re.search(rf"{number}\s*-?\s*(?:wide\s+(?:(?!of\b|{_PIECES}\b)\w+\s+){{0,2}}?)?{_WIDE_PARTS}\b(?!\s+width)|\b{_WIDE_PARTS}\s+(?:\w+\s+){{0,3}}?{number}\s*-?\s*wide\b|\b(?:its|whole|full|total|{_WIDE_PARTS}(?:'s)?)\s+(?:whole\s+|full\s+)?width\s*(?:of|is|=|:)?\s*{number}", sentence, re.I)
+    alike = on is not None and own is not None and (own["value"], own["unit"]) == (on["value"], on["unit"])
+    places = [place for place in written_in(sentence) if place.quantity and abs(place.bare - width["value"]) <= 1e-6 * width["value"]]
+    if (alike or on is None or own is None) and any(whole_width(sentence, place) for place in places):
+        if alike or on is not None and (strip or doubt) or any(each_width(sentence, place) for place in places):
+            strip, doubt, whole, told = None, None, True, "joint"  # a load on each so much width of a joint just that wide is all of its load
+        elif strip or doubt:
+            strip, doubt, whole = None, None, True  # "the joint's whole 80 mm of width"
     # the number itself is said to be the force's, not only a word of its clause
     few, of_part = r"(?:(?!and\b)\w+\s+){0,2}?", rf"(?:strips?|bays?|unit|{_PIECES})"
     laid = re.search(rf"\b(?:on|over|across|for)\s+(?:an?\s+|the\s+)?{number}", sentence, re.I)
@@ -846,11 +853,16 @@ def _tied(name: str, after: str, own: str, held: str | None) -> str | None:
     return None
 
 
+_LAY_OUT = re.compile(r"\b(?:lay(?:ing)?\s+(?:it\s+)?out|(?:bolt\s+)?layout|please|that(?=\s+(?:carr(?:y|ies)|holds?)\b)|carrying|under|over|across|strips?|\d[\d.]*\s+or\s+(?=\d[\d.]*\s*mm\s+bolts?\b))", re.I)  # what a request for a layout says beside the words of `_BESIDE`
+
+
 def _as_another_part(option: dict[str, Any], table: dict[str, Any], sentence: str, more: str, written: str, after: str, stated_whole: bool = False) -> tuple[dict[str, Any], material_words.Doubt | None]:
     """A design's option whose name as the plan has it (`written`), the words `after` it, or `more`, the sentence's words of it, speak of a part it does
     not state. Of that part's material: it has that one's values. Of its size or its place: nothing of the material is said. Of anything else: the
     engineer is asked, since the plate's old values may not be the option's."""
     name, stated = f"{option['name']} {more}".strip(), option["stated"]
+    if not name and not written and stated and all(entry["path"].startswith(("layout.", "applied.")) or entry["path"] == "bolt.diameter" for entry in stated) and not _TIED.search(sentence) and _only_beside(_LAY_OUT.sub(" , ", sentence)):
+        return option, None  # "Lay out the bolts for an 80 mm wide joint.": only sizes, and the message says nothing of what a plate or a bolt is made of
     text = f"{written}{after}" + (f" {more}" if more and more.lower() not in f"{written}{after}".lower() else "")
     spoken = {part for part in ("inner", "outer", "bolt") if any(_which(match.group()) == part for match in re.finditer(_A_PART, written, re.I))}
     own = tuple(sorted(_plates_or_bolts([entry["path"] for entry in stated]))) or (("inner",) if spoken == {"outer"} else ("outer",))
@@ -1434,6 +1446,55 @@ def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]
     return entries, stands, material_words.said(left) + (_strengths_that_stay(table, stands, entries, sentence, left) if entries else ""), None
 
 
+def _raw(place: Any, sentence: str) -> tuple[str, str]:
+    """A number of the sentence and its unit, as an entry of a plan writes them."""
+    written = sentence[place.start:place.stop]
+    at = re.search(r"\s?-?\s?(?=[A-Za-z\"])", written)
+    return (written[:at.start()], written[at.end():]) if at else (written, "")
+
+
+def _with_both(entries: list[dict[str, Any]], both: Both, sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries with the joint's width and the whole load on it as one sentence of the message states them, whatever the plan makes of the numbers before it (amendment 15)."""
+    (width, wide), (force, unit) = _raw(both.width, sentence), _raw(both.force, sentence)
+    two, wrong = _stated([{"path": "layout.width", "value": width, "unit": wide}, {"path": "applied.force", "value": force, "unit": unit}], sentence)
+    if wrong:  # a unit written in a way the steps do not take: the same values in millimetres and newtons
+        two = [{"path": "layout.width", "value": round(both.width.value, 9), "unit": "mm"}, {"path": "applied.force", "value": round(both.force.value, 9), "unit": "N"}]
+    half = (table.get("applied") or {}).get("on") == "half" or any(entry["path"] == "applied.on" for entry in entries)  # "in all" is the whole joint's
+    return [*(entry for entry in entries if entry["path"] != "layout.width" and not entry["path"].startswith("applied.")), *two,
+            {"path": "applied.width_is", "value": "joint", "unit": None}, *([{"path": "applied.on", "value": "whole", "unit": None}] if half else [])]
+
+
+def _steps_with_both(steps: list[Any], both: Both, sentence: str) -> list[Any]:
+    """The plan's steps with one that describes the joint, and a design held to the whole load that the sentence states, in every option of it."""
+    force, unit = _raw(both.force, sentence)
+    out = []
+    for step in steps:
+        if isinstance(step, dict) and step.get("tool") == "design" and isinstance(step.get("args"), dict):
+            held = [entry for entry in step["args"].get("stated") or [] if isinstance(entry, dict)]
+            if any(entry.get("path") in ("design.load", "design.force") for entry in held):
+                held = [*(entry for entry in held if entry.get("path") not in ("design.load", "design.force")), {"path": "design.force", "value": force, "unit": unit}]
+            cases = [{**case, "stated": [entry for entry in case.get("stated") or [] if not (isinstance(entry, dict) and (entry.get("path") == "layout.width" or str(entry.get("path")).startswith("applied.")))]} if isinstance(case, dict) else case
+                     for case in step["args"].get("cases") or []]  # an option laid out for the width or the load of an earlier sentence would read stronger than it is
+            step = {**step, "args": {**step["args"], "stated": held, "cases": [case for case in cases if not isinstance(case, dict) or case["stated"]]}}
+        elif isinstance(step, dict) and step.get("tool") == "describe" and isinstance(step.get("args"), dict):  # what the plan makes of the joint's width and its load gives way, and is not counted as used
+            step = {**step, "args": {**step["args"], "stated": [entry for entry in step["args"].get("stated") or [] if not isinstance(entry, dict) or entry.get("path") != "layout.width" and not str(entry.get("path")).startswith("applied.")]}}
+        out.append(step)
+    if not any(isinstance(step, dict) and step.get("tool") == "describe" for step in out):
+        out.insert(0, {"tool": "describe", "quote": both.quote, "args": {"stated": [], "whole": False}})
+    return out
+
+
+def _tried_elsewhere(steps: list[Any]) -> list[dict[str, Any]]:
+    """The values that the plan's comparisons and designs take from the message, as numbers."""
+    stated = [entry for step in steps if isinstance(step, dict) and step.get("tool") in ("compare", "design") and isinstance(step.get("args"), dict)
+              for part in (step["args"].get("stated"), *(case.get("stated") for case in step["args"].get("cases") or [] if isinstance(case, dict))) for entry in part or [] if isinstance(entry, dict)]
+    out = []
+    for entry in stated:
+        text = str(entry.get("value") or "")
+        out.append({"path": entry.get("path"), "worked": text} if is_working(text) else {"path": entry.get("path"), "value": float(text), "unit": entry.get("unit")} if re.fullmatch(r"\d+(?:\.\d+)?", text) else {"path": entry.get("path")})
+    return out
+
+
 def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], tried: str | None = None) -> Checked:
     """A plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the sentence; one
     description at most, first, every value in it the sentence's; then the answers and the comparisons; at most `MAX_STEPS` steps. Then the
@@ -1444,10 +1505,19 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
         if out.question and not settling() and asks_a_value(out.question, sentence):
             out.question, out.reasons = None, [VALUES_FIRST]
         return out
+    # one sentence with the joint's width and the whole load on it is worked as it stands, never for a joint described anew or one whose width was not told (amendment 15)
+    anew = any(isinstance(step, dict) and step.get("tool") == "describe" and isinstance(step.get("args"), dict) and step["args"].get("whole") is True for step in steps)
+    sizes_said = material_words.without_answer(sentence)  # 'The same.', sent after that sentence, takes nothing of it back
+    both = both_stated(sizes_said) if table and not anew and own_width(table) is not None else None
+    if both:
+        steps = _steps_with_both(steps, both, sentence)
     kept: list[dict[str, Any]] = []
     seen: set[str] = set()
     stands, stated_whole = table, False
     kind_said: dict[str, Any] | None = None
+    unsettled: str | None = None  # the question on what a load is on, where its words leave that open (amendment 12)
+    counted: set[str] = set()  # the loads whose working is held to be one part's times the number of parts, of the entries read last; and of any
+    parts_counted: set[str] = set()
     alike = _like_the_skin(sentence)
     # where one of the materials on offer has values of its own, the skin's go to the one that has none, not to the description they all start from
     offers_own = any(str(entry.get("path") if isinstance(entry, dict) else "").startswith("members.outer.") and str(entry["path"]).rpartition(".")[2] in _OF_A_MATERIAL[:4]
@@ -1456,6 +1526,15 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
+
+        def one_parts(entries: list[dict[str, Any]], beside: list[dict[str, Any]] | None = None, held: dict[str, Any] = stands) -> list[str]:
+            """Why a load among the entries is not the whole joint's by its own words; what its words leave open is asked at the end."""
+            nonlocal unsettled, counted, parts_counted
+            found = loads(entries, sizes_said, held, beside=beside)
+            counted, parts_counted = found.counted, parts_counted | found.counted
+            out.asking = found.asking or out.asking
+            unsettled = unsettled or (found.asking if found.open else None)
+            return found.reasons
 
         if not isinstance(step, dict):
             refuse("it is not a step")
@@ -1481,11 +1560,12 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             continue
         if tool == "design":
             held, reasons = _stated(args.get("stated"), sentence, design=True) if args.get("stated") else ([], [])
+            reasons += one_parts(held)
             options, written, first = [], [], len(_options(steps[:index - 1]))
             for n, case in enumerate(args.get("cases") or [], start=1):
                 name = str((case if isinstance(case, dict) else {}).get("name") or "").strip()
                 entries, wrong = _stated(case.get("stated"), sentence) if isinstance(case, dict) and case.get("stated") else ([], [])
-                reasons += [f"option {n}: {reason}" for reason in wrong]
+                reasons += [f"option {n}: {reason}" for reason in [*wrong, *one_parts(entries, held)]]
                 if alike and offers_own:  # the one with no value of its own is the skin's in all it leaves out, which the engine fills in and the answer says
                     said = {entry["path"] for entry in entries}
                     if said.isdisjoint(f"members.outer.{key}" for key in _OF_A_MATERIAL[:4]):
@@ -1498,6 +1578,10 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
                 if not left_out(quote):
                     for reason in reasons:
                         refuse(reason)
+                continue
+            if (wide := design_width(options, sizes_said, stands or {})):
+                out.reasons.append(f"step {index}: the design's options give another width than the joint has, and the message does not say that it is the joint's, or gives several: ask for the joint's width and the whole load on it")
+                out.asking = wide
                 continue
             if stands:
                 # a name the joint held before this message is the part's place; a joint this message states whole has `_only_a_part`
@@ -1541,7 +1625,7 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             reason = _question_reason(args.get("question"), sentence)
             if not reasons and (len(entries) < 2 or len({entry["path"] for entry in entries}) > 1):
                 reasons = ["a comparison has two values or more, all under the one path that is varied"]
-            reasons = [*([reason] if reason else []), *reasons]
+            reasons = [*([reason] if reason else []), *reasons, *one_parts(entries)]
             if reasons:
                 if not left_out(quote):
                     for reason in reasons:
@@ -1564,12 +1648,18 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             refuse("the joint is described once, in one step, before any answer or comparison")
             continue
         whole = args.get("whole") is True or not table
-        entries, reasons = ([], []) if not whole and not args.get("stated") and any(one.sure for one in _alike(_by_place(sentence, table).text, table)) else _stated(args.get("stated"), sentence)
+        said = args.get("stated")
+        entries, reasons = ([], []) if not said and (both or not whole and any(one.sure for one in _alike(_by_place(sentence, table).text, table))) else _stated(said, sentence)
         if reasons:
             for reason in reasons:
                 refuse(reason)
             continue
-        against = misread(entries, sentence)  # a value the sentence writes, under a path its own words speak against (amendment 7)
+        parts = one_parts(entries, held={} if whole else table)
+        against = [*parts, *(reason for reason in misread(entries, sentence, counted) if not (parts and "written as the load on each bolt" in reason))]  # a value the sentence writes, under a path its own words speak against (amendment 7)
+        if (parts or unsettled or any(worked_from_a_part(entry) for entry in entries)) and not whole and not both and (which := another_width(entries, sizes_said, table, _tried_elsewhere(steps))[1] or strip_of_a_part(entries, sizes_said, table)):  # it asks for the whole load too, and is asked before any other question on that load
+            refuse("the message gives another width than the joint has, and does not say for certain whose it is: ask for the joint's width and the whole load on it")
+            out.asking = which
+            continue
         if against:
             for reason in against:
                 refuse(reason)
@@ -1581,10 +1671,16 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             kind_said = next((entry for entry in entries if entry["path"] == "members.outer.material"), None)
             entries = [entry for entry in entries if entry is not kind_said]
         entries = _holes_too(entries, sentence, {} if whole else table)
-        if not entries and args.get("stated"):
+        if not entries and args.get("stated") and not both:
             refuse("a description states at least one value")
             continue
-        entries = _width_is(entries, sentence, {} if whole else table)
+        # another width than the joint has is asked about, unless the message says for certain what it is the width of (amendment 15)
+        entries, which, settled = (_with_both(entries, both, sentence, table), None, True) if both else another_width(entries, sizes_said, {} if whole else table, _tried_elsewhere(steps))
+        if which:
+            out.reasons.append(f"step {index}: the message gives another width than the joint has, and does not say for certain whose it is: ask for the joint's width and the whole load on it")
+            out.asking = which
+            continue
+        entries = entries if settled else _width_is(entries, sentence, {} if whole else table)
         entries = _with_units(_constants_said(entries, sentence, {} if whole else table), table, whole)
         bare = _bare(entries) if whole else []
         if bare and not any(entry["path"] == "units" for entry in entries):
@@ -1630,6 +1726,9 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
             kept.insert(0, _step(0, "Setup", "describe", f"Change the joint: {'; '.join(bolted_words(stands, entries))}{note}", quote=kept[0]["quote"], change={"action": "describe", "stated": entries, "whole": False}))
     if len(kept) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(kept)} steps; a plan has at most {MAX_STEPS}")
+    if table and not out.reasons and "describe" not in seen and (which := another_width([], sizes_said, table, _tried_elsewhere(steps))[1]):  # a width that no step takes (amendment 15)
+        out.reasons.append("the message gives another width than the joint has, which no step takes: ask for the joint's width and the whole load on it")
+        out.asking = which
     if not table and kept and "describe" not in seen:
         out.reasons.append("no bolted joint is stated yet, so there is no result to answer from: describe the one the sentence states")
         out.asking = asks_for(bolted_missing({}))
@@ -1639,6 +1738,9 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
         out.reasons.append(outside[0])
         out.asking = outside[1]
     if out.reasons:
+        return out
+    if unsettled:  # asked at once: no second try of the model settles what the message leaves open
+        out.question = unsettled
         return out
     if table and stands:  # an answer worked with the strengths there are says so, of the plates and bolts its question speaks of
         line = " ".join(step["line"] for step in kept if step["tool"] == "describe")
@@ -1657,18 +1759,13 @@ def _check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]
     quoted = {step["quote"] for step in kept}
     raw_steps = [step["args"] for step in steps if isinstance(step, dict) and isinstance(step.get("args"), dict) and str(step.get("quote") or "").strip() in quoted]
     written = [entry for args in raw_steps for stated in (args.get("stated"), *(case.get("stated") for case in args.get("cases") or [] if isinstance(case, dict))) for entry in stated or [] if isinstance(entry, dict)]
-    left = left_over(sentence, written, told["stated"], _held(table), factor, tried)
+    left = left_over(sentence, written, told["stated"], _held(table), factor, tried, counted=parts_counted)
+    if both:
+        left = [(place, reason) for place, reason in left if not superseded(sentence, both, place, table)]
     factors = [place.start for place, reason in left if reason == NO_FACTOR]
     out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= start < at + len(part["quote"]) for start in factors)]
     out.unread += said_left(sentence, left, [part["quote"] for part in out.unread], factor is not None)
     return out
-
-
-def _factor_tried(raw: Any) -> str | None:
-    """The factor of safety a plan states, as the model wrote it, whether or not the plan stands."""
-    steps = raw.get("steps") if isinstance(raw, dict) else None
-    entries = [entry for step in steps or [] if isinstance(step, dict) for entry in ((step.get("args") or step).get("stated") or []) if isinstance(entry, dict) and entry.get("path") == "safety.factor"] if isinstance(steps, list) else []
-    return next((f"{entry.get('value')} {entry.get('unit') or ''}".strip() for entry in entries if str(entry.get("value") or "").strip() not in ("", "1")), None)
 
 
 def _sized(stated: Any) -> bool:
@@ -1689,7 +1786,7 @@ def _design_line(options: list[dict[str, Any]], held: list[dict[str, Any]]) -> s
     named = []
     for option in options:
         sizes = []
-        for path, words in (("members.outer.thickness", "{} thick"), ("members.inner.thickness", "{} thick"), ("bolt.diameter", "{} bolts")):
+        for path, words in (("layout.width", "{} wide"), ("members.outer.thickness", "{} thick"), ("members.inner.thickness", "{} thick"), ("bolt.diameter", "{} bolts")):
             values = [entry for entry in option["stated"] if entry["path"] == path]
             if values:
                 numbers = [f"{entry['value']:g}" if entry["unit"] == values[-1]["unit"] else f"{entry['value']:g} {entry['unit']}" for entry in values]
@@ -1716,7 +1813,7 @@ def make_bolted_plan(assistant: Any, sentence: str, table: dict[str, Any], calls
 
     def check(raw: dict[str, Any]) -> Checked:
         out = check_bolted_plan(raw, sentence, table, asked, tried[0] if tried else None)
-        tried.extend(filter(None, [_factor_tried(raw)]))
+        tried.extend(filter(None, [factor_tried(raw)]))
         return out
 
     return plan_with(assistant, calls, view=lambda refused: bolted_view(sentence, table, refused), schema=bolted_schema(), check=check, system=SPECIALIST.instructions)

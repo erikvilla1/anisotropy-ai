@@ -1,0 +1,1 @@
+Fixed: "does it fail in peel?" and other questions of a way of failing that the result of a coupon, a plate or a wing does not check are answered "not checked", neither yes nor no, followed by what was checked (ADR-0099 amendment 24).

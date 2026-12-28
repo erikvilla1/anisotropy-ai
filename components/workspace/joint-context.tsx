@@ -1,11 +1,12 @@
 "use client";
 
+import type { Uncounted } from "@/lib/safety-factor";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { analyzeJoint, StudioError } from "@/lib/studio-api";
 import {
   EMPTY_JOINT, EXAMPLE_JOINT, JOINT_STORAGE_KEY, jointEmpty, keptJoint, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
-  type CheckedWidth, type JointAnswer, type JointCheck, type JointTable, type JointValue,
-} from "@/lib/joint";
+  type CheckedWidth, type JointAnswer, type JointCheck, type JointTable, type JointValue, type StatedKept } from "@/lib/joint";
+import type { LoadStands } from "@/lib/load-stands";
 import { exampleJointSaid, unchangedSaid } from "@/lib/worked-with";
 import { browserStorage } from "@/components/studio/project-context";
 import { useConversation } from "./conversation";
@@ -49,8 +50,16 @@ export type JointContextValue = {
   removeAdhesive(index: number): void;
   /** The example joint again, in place of this one. */
   restart(): void;
-  /** A whole joint in place of this one: the joint a plan's approval leaves (ADR-0184 amendment 2). */
-  replace(joint: JointTable): void;
+  /** What of the messages so far the joint does not count, as a factor of safety named and not taken (ADR-0184 amendment 50). */
+  uncounted: Uncounted;
+  setUncounted(left: Uncounted): void;
+  /** What the conversation states of a factor of safety and the joint does not count, in words, and whether it is open. */
+  stated: StatedKept | null;
+  setStated(stated: StatedKept | null): void;
+  /** A whole joint in place of this one: the joint a plan's approval leaves (ADR-0184 amendment 2), with what its load was worked out from, left as it is where not given. */
+  replace(joint: JointTable, stands?: LoadStands | null): void;
+  /** What the joint's load was worked out from in the conversation, kept with it. */
+  stands: LoadStands | null;
   /** The engine's answer to the table as it stands, or to the last table it could work. */
   answer: JointAnswer | null;
   /** The answer is for an earlier table: the newest one is being worked, or was refused. */
@@ -75,13 +84,14 @@ export type JointContextValue = {
   saidFromCad(): void;
 };
 
-const JointContext = createContext<JointContextValue | null>(null);
+export const JointContext = createContext<JointContextValue | null>(null);
 
 /** The joint the page edits and the engine's answer to it (ADR-0184), shared by the model tree, the drawing and the words beside them.
  * The joint is its conversation's (ADR-0235): read from it once it is open and kept with it on every change. Every change is worked by hand again once the typing settles, and an answer that comes back for an
  * older table than the newest is dropped. */
 export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseUrl: string; here?: "cad" | "fea"; children: ReactNode }) {
   const [joint, setJointState] = useState<JointTable>(EMPTY_JOINT);
+  const [stands, setStands] = useState<LoadStands | null>(null);
   const [title, setTitleState] = useState("");
   const [example, setExample] = useState(false); // the example was put in
   const [keep, setKeep] = useState(false); // kept once found in the conversation or changed
@@ -97,6 +107,8 @@ export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseU
   const setChecked = useCallback((check: JointCheck, on: JointTable) => { lastChecked = { check, on: JSON.stringify(on) }; setCheckedState(lastChecked);
     setWidth({ value: check.report.stated.width, units: on.units }); }, []);
   const [width, setWidth] = useState<CheckedWidth | null>(null);
+  const [uncounted, setUncounted] = useState<Uncounted>(false);
+  const [stated, setStated] = useState<StatedKept | null>(null);
   const [setInCad, setSetInCad] = useState<JointSetInCad | null>(null);
   const saidFromCad = useCallback(() => setSetInCad(null), []);
 
@@ -106,14 +118,14 @@ export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseU
     if (!opened) return;
     const kept = keptJoint(opened.values);
     if (kept) { if (lastChecked?.on === JSON.stringify(kept.joint)) setCheckedState(lastChecked);
-      setJointState(kept.joint); setTitleState(kept.title); setKeep(true); setWidth(kept.width ?? null);
+      setJointState(kept.joint); setStands(kept.stands ?? null); setTitleState(kept.title); setKeep(true); setWidth(kept.width ?? null); setUncounted(kept.uncounted ?? false); setStated(kept.stated ?? null);
       setExample(kept.example ?? !jointEmpty(kept.joint)); } // one kept before a joint could start empty started from the example
     setRevision((r) => r + 1);
     setReady(true);
     loaded.current = true;
   }, [opened]);
   // a talk before any value is stated is one about a joint too: it is kept with the empty one
-  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint, example, ...(width ? { width } : {}) }, title); }, [joint, title, example, width, ready, keep, begun, keepValues]);
+  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint, example, ...(width ? { width } : {}), ...(stands ? { stands } : {}), ...(uncounted ? { uncounted } : {}), ...(stated ? { stated } : {}) }, title); }, [joint, title, example, width, stands, uncounted, stated, ready, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -144,13 +156,17 @@ export function JointProvider({ apiBaseUrl, here = "fea", children }: { apiBaseU
     stale: answer !== null && answered !== joint,
     basis: [unchangedOn === joint ? unchangedSaid("joint") : null, example ? exampleJointSaid(joint) : null], setUnchanged,
     setTitle: (next) => { setTitleState(next); setKeep(true); },
-    setValue: (path, v) => change((j) => withValue(j, path, v)),
+    setValue: (path, v) => {
+      if (path === "safety.factor" && v !== undefined) setUncounted((left) => (left === "both" ? "value" : left === "factor" ? false : left)); // stated here, it settles the one a message left out
+      change((j) => withValue(j, path, v));
+    },
     addStep: () => change(withStepAdded, true),
     removeStep: (index) => change((j) => withStepRemoved(j, index), true),
     addAdhesive: () => change(withAdhesiveAdded, true),
     removeAdhesive: (index) => change((j) => withAdhesiveRemoved(j, index), true),
-    restart: () => { change(() => EXAMPLE_JOINT, true); setTitleState(""); setExample(true); setWidth(null); },
-    replace: (next) => change(() => next, true),
+    restart: () => { change(() => EXAMPLE_JOINT, true); setStands(null); setTitleState(""); setExample(true); setWidth(null); setUncounted(false); },
+    uncounted, setUncounted, stated, setStated,
+    replace: (next, on) => { change(() => next, true); if (on !== undefined) setStands(on); }, stands,
     setInCad, saidFromCad,
     applyFromCad: (next, text) => { change(() => next, true); setSetInCad({ text, before: joint }); },
   };

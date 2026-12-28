@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import run_rows, setup_tools, specialists, tool_list
+from . import ply_strengths, run_rows, setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
 from .numbers_read import whole_numbers
 from .plate_loads import each_along, load_question, load_reason, sizes_of
@@ -1390,6 +1390,32 @@ def _own_ply_rows(planned: dict[str, dict[str, Any]], content: dict[str, Any]) -
     return [*(["library"] if library_held else []), *(key for key in OWN_STRENGTHS if (form.get(key) or "").strip() and key not in planned)]
 
 
+# What a step's line says of a strength of the ply before, by the engineer's answer: they hold, are not known, or others were given
+SETTLED = {"kept": "you said it still holds", "gone": "not known for your changed ply, so no failure load is given", None: "not given for your changed ply"}
+_SPEAKS_OF_STRENGTH = re.compile(r"\b(?:strength|strong|F\s?_?(?:1t|1c|2t|2c|6|12)\b|[XY]_?[tc]\b|allowable)", re.I)
+
+
+def _strengths_of_the_ply_before(planned: list[tuple[int, str, dict[str, Any] | None, str, str | None]], content: dict[str, Any],
+                                 answer: str | None) -> tuple[list[str], list[tuple[int, str, dict[str, Any] | None, str, str | None]]]:
+    """The strengths of an own ply that a plan makes another and says nothing of (`ply_strengths.left`): those the engineer is to be asked for, or
+    the changes that carry out the `answer` already given. "The same" states each again, "not known" leaves each blank, and beside new
+    ones the plan sets, those it does not give are left blank."""
+    changes = {str(p[2].get("key")): p for p in planned if p[1] in ROW_TOOLS and p[2] is not None}
+    told = [key for key in (*ply_strengths.PLY, "units", "library") if key in changes]
+    before = setup_tools.form_of(content)
+    if not told:
+        return [], []
+    made = setup_tools.change_setup(content, [changes[key][2] for key in told])
+    after = setup_tools.form_of(made.content) if made.ok else before  # one that cannot be made is refused by the checks below
+    held = ply_strengths.left(before, after, changes)
+    says = ply_strengths.answered(answer or "")
+    if not held or not says and not (answer and any(key in changes for key in ply_strengths.STRENGTHS)):
+        return held, []
+    quote, index = next(changes[key][3] for key in told), max(p[0] for p in planned)
+    return [], [(index + n, row_tool(key), {"action": "row", "key": key, "value": after[key] if says == "kept" else "", "unit": None}, quote, None)
+                for n, key in enumerate(held, start=1)]
+
+
 def _never_run(after: dict[str, Any], changes: list[tuple[int, dict[str, Any]]], every: bool) -> tuple[list[str], str | None]:
     """Why a plan's changes cannot stand because a run of the setup they make would not take them (ADR-0144 amendment 43): a reason for
     each, by its step, and what to ask the engineer when a constant of their own is given beside a library material. A plan with such a
@@ -1411,11 +1437,26 @@ def _never_run(after: dict[str, Any], changes: list[tuple[int, dict[str, Any]]],
                      "be used. To use your own ply, what are its E1, E2, G12 and nu12, and its five strengths (F1t, F1c, F2t, F2c and F6) if you want failure loads?")
 
 
-def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None, every: bool = False) -> Checked:
+def not_run_here(content: dict[str, Any]) -> str | None:
+    """What a run of a coupon the workspace does not offer yet comes back with, in place of the answer for a plain pulled strip
+    (`run_rows.another_case`), and what to do instead; None for a coupon it runs."""
+    form = setup_tools.form_of(content)
+    another = run_rows.another_case(form)
+    if another is None:
+        return None
+    *first, last = tests = setup_tools.coupon_tests()
+    now = (f"Which test should it run: {', '.join(first)} or {last}?" if (form.get("test") or "").strip() not in ("", *tests)
+           else "Start a new coupon with its plies to run one here.")
+    return f"This setup is {another}, which this workspace does not run yet: a run would pull a plain strip of plies instead and answer for that. {now}"
+
+
+def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None, every: bool = False,
+               strengths: str | None = None) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
     step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why. A sentence of
     several cases is planned one case at a time (`read_cases`): its steps read their own case's words and those every case shares. A change
-    that a run of the setup would not take is refused (`_never_run`, amendment 43); `every` says that every test is offered here."""
+    that a run of the setup would not take is refused (`_never_run`, amendment 43); `every` says that every test is offered here. `strengths` is
+    the engineer's answer to the question for the strengths of an own ply that becomes another (`ply_strengths`, amendment 45)."""
     out = Checked()
     steps = raw.get("steps")
     steps = steps if isinstance(steps, list) else []
@@ -1657,6 +1698,11 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         planned.insert(at, (index, row_tool(key), {"action": "row", "key": key, "value": "", "unit": None}, planned[at][3], None))
         assumed[index] = "the ply is your own" if key == "library" else "not given for your own ply"
 
+    ply_before, settled = _strengths_of_the_ply_before(planned, content, strengths)
+    at = next((n for n, p in enumerate(planned) if p[2] is None), len(planned))  # with the other changes, before the run
+    planned = [*planned[:at], *settled, *planned[at:]]
+    assumed.update({row[0]: SETTLED[ply_strengths.answered(strengths or "")] for row in settled})
+
     set_here = _sizes_unstated(planned, own, content) if ran_at is not None and not plate else []  # the software's own, so not of the most steps a plan may have
     for index, tool, change, quote, why in set_here:
         planned.insert(next(n for n, p in enumerate(planned) if p[1] == "run"), (index, tool, change, quote, None))
@@ -1670,7 +1716,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if not planned:
             out.reasons.append(no_step_reason(out.unread))
     left = None if out.reasons else asked_unplanned(own, list(out.quotes.values()), out.unread)
-    total = len(planned) - len(set_here) - len(own_ply) - bool(implied) + (len(SERVER_TOOLS) if ran_at is not None else 0)
+    total = len(planned) - len(set_here) - len(own_ply) - len(settled) - bool(implied) + (len(SERVER_TOOLS) if ran_at is not None else 0)
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the checks the software adds; a plan has at most {MAX_STEPS}")
     out.reasons += run_leaves_out(out.unread, ran=ran_at is not None, changes=any(change is not None for _, _, change, _, _ in planned),
@@ -1695,6 +1741,23 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if never_run:
             out.reasons += [*never_run, *([left] if left else [])]
             return out
+    if ran_at is not None and not every and not plate and (another := not_run_here(after)):
+        out.question = another  # its run would pull a plain strip and answer for that (amendment 45)
+        return out
+    named = next((u["quote"] for u in out.unread if ply_strengths.names_another(u["quote"]) and not _says_the_ply_is_own_only(u["quote"])), None)
+    if named and ply_strengths.answered(strengths or "") is None and not any(change.get("key") in (*ply_strengths.PLY, "library") for _, change in changes):
+        # another ply in words no step can take, such as its name alone: the run would answer for the ply before (amendment 45)
+        form = setup_tools.form_of(after)
+        if not (form.get("library") or "").strip() and (held := [key for key in ply_strengths.STRENGTHS if (form.get(key) or "").strip()]):
+            out.question = ply_strengths.question_of_a_name(named, held, form)
+            return out
+    if ply_before:  # asked at once, but where the sentence speaks of a strength, which the model may have missed: it is told once
+        asks = ply_strengths.question(ply_before, setup_tools.form_of(after))
+        if _SPEAKS_OF_STRENGTH.search(own):
+            out.reasons, out.asking = [ply_strengths.reason(ply_before), *([left] if left else [])], asks
+        else:
+            out.question = asks
+        return out
     if left:
         out.reasons.append(left)
         return out
@@ -2164,12 +2227,15 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
                    cases=checked.cases, case=checked.case)
 
 
-def make_plan(assistant: Any, sentence: str, content: dict[str, Any], calls: list, cases_done: list[str] | None = None, every: bool = False) -> Planned:
+def make_plan(assistant: Any, sentence: str, content: dict[str, Any], calls: list, cases_done: list[str] | None = None, every: bool = False,
+              asked: list[tuple[str, str]] | None = None) -> Planned:
     """The plan for a sentence on a coupon's or a plate's setup: `plan_with` this module's view, schema and checks; a sentence of several
-    cases, the next case after `cases_done`. `every`: whether every test is offered to this request, so what its run takes (`run_values`)."""
+    cases, the next case after `cases_done`. `every`: whether every test is offered to this request, so what its run takes (`run_values`); `asked`: the
+    questions asked back of this sentence, each with its answer."""
+    sentence, strengths = ply_strengths.told(sentence, asked)
     sentence = decimal_points(sentence)
     return plan_with(assistant, calls, view=lambda refused: plan_view(sentence, content, refused, cases_done, every), schema=plan_schema(content, every),
-                     check=lambda raw: check_plan(raw, sentence, content, cases_done, every))
+                     check=lambda raw: check_plan(raw, sentence, content, cases_done, every, strengths))
 
 
 # ----------------------------------------------------------------------------------------------- the values a run takes

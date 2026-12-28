@@ -13,7 +13,8 @@ import { caseSentence, solvedForFields } from "../../lib/solved-for";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine } from "../../lib/result-failure";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine, wayAnswer } from "../../lib/result-failure";
+import { answerOf as heldAnswerOf } from "../../lib/studio-answer";
 import { summaryAnswer } from "../../lib/result-summary";
 import { readQa } from "../../lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "../../lib/trust-answer";
@@ -39,6 +40,7 @@ import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type Repai
 import { jointAnswer, jointHelp, jointPlaceAnswer, JOINT_ROUTES, routeJointAsk, withPlaceAsked, type JointAsk } from "../../lib/joint-chat";
 import type { JointReport, JointTable } from "../../lib/joint";
 import { asksWhy, type BoltedTable } from "../../lib/bolted";
+import { asksWhy as scarfAsksWhy, type ScarfTable } from "../../lib/scarf";
 import { NO_JOINT } from "../../lib/joint-card";
 import { viewAsked } from "../../lib/work-view";
 import { NO_REPAIR, withStated } from "../../lib/repair-card";
@@ -72,7 +74,7 @@ export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", 
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-middle-whole", "repair-wide-hole", "repair-unbalanced", "repair-range", "repair-pushed", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
-  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
+  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "own-ply", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
@@ -99,8 +101,8 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * one opens (amendment 31), and page "repair-new" the repair's with no repair stated (ADR-0136 amendment 10). Page "bolted", the
  * bolted joint's conversation holding four rows of bolts, and "bolted-new" with none stated (ADR-0236), plan every sentence with the API where a
  * model reads (`bolted-plan`) but a question of why, which our pages answer; with no model they say that nothing is read (`bolted-unread`).
- * Pages "scarf" and "scarf-new" are the flush scarf's, with one held and with none (ADR-0243 amendment 2): no page shows one yet, so these ask the API's
- * planner alone (`scarf-plan`), and `scarf-unread` is what is said with no model. */
+ * Pages "scarf" and "scarf-new" are the flush scarf's, with one held and with none (ADR-0243 amendment 3): the bolted joint's way, `scarf-plan`
+ * and `scarf-unread`. */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
   ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES, "joint-view", "bolted-plan", "bolted-unread", "scarf-plan", "scarf-unread"] as const;
 /** The orchestrator's two calls (ADR-0191 amendment 1): a sentence listed as stages of agents ("stages"), and what a stage that waited
@@ -374,9 +376,9 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
 type BoltedAsk = { route: "general" | "bolted-plan" | "bolted-unread" };
 /** The bolted joint's page (ADR-0236): the values its conversation holds, as the API left them. */
 const BOLTED_HELD: Record<string, BoltedTable> = { "bolted-new": {}, bolted: JSON.parse(readFileSync("tests/fixtures/planner/bolted-rows.json", "utf8")).approved.bolted };
-type ScarfAsk = { route: "scarf-plan" | "scarf-unread" };
-/** A flush scarf's conversation (ADR-0243 amendment 2): the values it holds, as the API left them. */
-const SCARF_HELD: Record<string, Record<string, unknown>> = { "scarf-new": {}, scarf: JSON.parse(readFileSync("tests/fixtures/planner/scarf-slope.json", "utf8")).approved.scarf };
+type ScarfAsk = { route: "general" | "scarf-plan" | "scarf-unread" };
+/** A flush scarf's conversation (scarf-chat.tsx, ADR-0243 amendment 3): the values it holds, as the API left them. */
+const SCARF_HELD: Record<string, ScarfTable> = { "scarf-new": {}, scarf: JSON.parse(readFileSync("tests/fixtures/planner/scarf-slope.json", "utf8")).approved.scarf };
 /** The bonded joint's page (ADR-0184): the engine's answer to the example joint, as the page holds it when a message is answered. */
 const JOINT_HELD: { joint: JointTable; report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8"));
 /** The engine's answers to the example with a place asked for (amendment 4, `scripts/joint-fixtures.py`): a question at one of these
@@ -523,6 +525,8 @@ const PLATE_RESULTS = { fields: clamped("fields.json") as Fields, facts: !!clamp
 const followed = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}`, "utf8"));
 const PLATE_LINEAR = { fields: followed("linear-fields.json") as Fields, facts: !!followed("linear-explanation.json").facts, explanation: followed("linear-explanation.json") };
 const PLATE_FOLLOWED = { fields: followed("fields.json") as Fields, facts: !!followed("explanation.json").facts, explanation: followed("explanation.json") };
+/** A coupon of the engineer's own ply with its strengths (page "own-ply", ADR-0144 amendment 45): the example's layup, a made-up ply. */
+const OWN_PLY = { library: "", own_name: "PREPREG-01", own_E1: "165000", own_E2: "9000", own_G12: "5000", own_nu12: "0.3", own_F1t: "2501", own_F1c: "1700", own_F2t: "64", own_F2c: "286", own_F6: "92", ply_thickness: "0.18" };
 /** The plate's page in inches and ksi (page "plate-ksi", ADR-0101 amendment 13): the example's plies on a plate 14 by 9 in. */
 const PLATE_KSI = { units: "in-ksi", test: PLATE_TEST, length: "9", width: "14", tab_length: "", overhang: "", G13: "", G23: "", element_size: "0.25" };
 const plateToSetUp = (page: string) => page === "plate" || page === "plate-ksi";
@@ -542,8 +546,10 @@ const PLATE_CORNER = plateStudied("corner");
  * fea/tests/test_transverse_shear.py), with no fact sheet. Its 0° plies run along y, so their τ₁₃ is τyz and their τ₂₃ is −τxz. */
 const PLATE_SHEAR = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-plate-shear/fields.json.gz")).toString("utf8")) as Fields, facts: false,
   explanation: null };
-const HOLE_RESULTS = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields, facts: false,
-  explanation: null };
+const HOLE_FIELDS = JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields;
+/** The fixture holds no title and no test, so it is given those the package writes for its sizes: with none, the page cannot tell that it has a hole. */
+const HOLE_RESULTS = { fields: { ...HOLE_FIELDS, coupon: { ...HOLE_FIELDS.coupon, kind: "open_hole_tension", test: "open-hole tension", title: `IM7-OHT-L1, open-hole tension: IM7 / 8552 [${HOLE_FIELDS.mesh.angles?.join("/")}], 6 mm hole in 36 mm, coupled grips on 30 mm tabs, 1 mm pull` } } as Fields,
+  facts: false, explanation: null };
 
 /** The API's answer for one change to try after a result (ADR-0152), for the setups of the pages that show one: the example coupon under
  * its set travel ("results") and the plate held at one end and pulled at the other ("plate-results"). `api/tests/test_suggestions.py`
@@ -571,6 +577,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     : question.page === "plate-settled" || question.page === "plate-corner" ? { ...example, test: PLATE_TEST, length: "200", width: "200" } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
     : question.page === "bend-settled" || question.page === "bend-unsettled" ? { ...example, ...BEND_FORM }
     : question.page === "bend-unsymmetric" ? { ...example, ...BEND_UNSYMMETRIC_FORM }
+    : question.page === "own-ply" ? { ...example, ...OWN_PLY }
     : question.page === "hole-results" ? { ...example, test: "open-hole tension", length: "150", width: "36", hole_diameter: "6" }
     : solved ? { ...example, test: PLATE_TEST, length: "200", width: "200", ...followedRow(question.page === "plate-followed") } : example;
   const fields = results?.fields ?? null;
@@ -581,7 +588,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: brought, pull, picked: picked >= 0 ? picked : null,
     ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
-      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields), facts: !!results?.facts, api: true, modelReads,
+      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields), ways: fields?.element?.modes ?? [], facts: !!results?.facts, api: true, modelReads,
       onPlate: (plateToSetUp(question.page) || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
       about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
@@ -646,7 +653,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
   return line ? { ...answer, lines: [...answer.lines, line], ...(opening ? { opening } : {}) } : answer; // as render in coupon-chat.tsx (ADR-0099 amendments 19 and 20)
 }
 /** The answers that hold the result they were read from, under which the chat says the case it was solved for. */
-const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place"]);
+const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place", "way"]);
 
 function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
   switch (routed.route) {
@@ -667,6 +674,11 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
     case "other-case": { // as answerOtherCase in coupon-chat.tsx: what the result is for, and the change to say
       const answer = otherCaseLines(routed.other, s.state.readOnly);
       return said("said", answer.title, answer.lines);
+    }
+    case "way": { // as answerWay in coupon-chat.tsx: not checked, then what was
+      const pulled = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
+      const answer = wayAnswer(routed.rest, routed.ways, s.fields && failureAnswer(s.fields, text), printed, s.state.before, routed.other ? otherCaseLines(routed.other, s.state.readOnly).lines[0] : pulled ? firstSolveNote(pulled) : null);
+      return said("way", answer.title, answer.lines, { ways: routed.ways.map((way) => way.name) });
     }
     case "pull": { // as answerPull in coupon-chat.tsx: the pull's own numbers, spoken of as a model
       const words = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
@@ -695,7 +707,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       if (!s.fields || !found) return said("none", "No working to show yet");
       if (found.kind === "not-worked") return said("refused", "No working for that criterion yet", [`The working of ${found.name} is not written yet. Ask for ${found.others.join(" or ")}.`]);
       // as workingMessage in coupon-chat.tsx: one step asked by its quantity is headed by its title (ADR-0103 amendment 1)
-      return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`], { criterion: found.criterion, step: found.step?.id ?? "all" });
+      return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`, ...(heldAnswerOf(s.fields)?.checked ? [heldAnswerOf(s.fields)!.checked] : [])], { criterion: found.criterion, step: found.step?.id ?? "all" });
     }
     // as askPlace in coupon-chat.tsx: the model reads the place first, and the API's reader answers it (ADR-0181 amendment 1)
     case "place": return said("place", "Read at the place by the model", [], { asksResults: true });
@@ -703,7 +715,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       if (!s.fields) return said("none", NO_RESULT_YET.heading, [NO_RESULT_YET.line]);
       if (!s.suggestion) return said("none", "No suggestion stored for this page");
       const card = suggestionLines(s.suggestion, printed);
-      return said("suggestion", card.heading, [card.measure, card.labels, ...card.lines, ...card.details].filter((l): l is string => !!l),
+      return said("suggestion", card.heading, [card.measure, card.labels, ...card.lines, card.measure ? heldAnswerOf(s.fields)?.checked : null, ...card.details].filter((l): l is string => !!l),
         { state: s.suggestion.state, rows: Object.fromEntries((s.suggestion.suggestion?.rows ?? []).map((r) => [r.key, r.value])), applies: card.applies });
     }
     case "why": return said("why", "Answered in words from the results", [], {});
@@ -727,7 +739,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       // and an answer beside a hole that is not known from its mesh says why, under the held edge (ADR-0030 amendments 12 and 13)
       // a criterion asked that the result does not hold is said so under the card (coupon-chat.tsx, `chat-failure-missing`)
       const missing = found.missing ? [missingLine(found.missing)] : [];
-      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(level.basis ? [level.basis] : []), ...(decides ? [decides] : []), ...missing];
+      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(level.basis ? [level.basis] : []), level.checked, ...(decides ? [decides] : []), ...missing];
       if (confirmed) return said("failure", "Yes", [...level.first, lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No
       if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [...level.first, lines.confirmed, ...facts], data);
@@ -794,6 +806,7 @@ export function startAnswer(routed: StartRoute): Said {
       : routed.kind === "repair" ? said("said", "Opens Patch repair", ["The repair's own page under FEA, with the repair this browser holds or the example."], { kind: "repair" })
       : routed.kind === "joint" ? said("said", "Opens Bonded joint", ["The joint's own page under FEA; a sentence that states the joint is planned there."], { kind: "joint" })
       : routed.kind === "bolted" ? said("said", "Opens Bolted joint", ["The bolted joint's own conversation; a sentence that states the joint is worked there."], { kind: "bolted" })
+      : routed.kind === "scarf" ? said("said", "Opens Scarf repair", ["The scarf's own conversation; a sentence that states the scarf is worked there."], { kind: "scarf" })
       : said("said", "Coupon test set up", ["The model tree now holds a coupon's tabs."], { kind: routed.kind });
     case "library-part": return said("said", `Opens ${PART_TITLE}`, ["The part's page, with the sentence: its agents start from the library's design."]);
     case "not-here": return said("said", "You are in FEA", ["Say what to analyse, or ask a question about it."]);
@@ -870,9 +883,9 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
         : said("said", "Not read", ["Sentences can't be read here right now, so nothing was worked. Try again later."]) };
       continue;
     }
-    if (question.page in SCARF_HELD) { // a flush scarf's conversation (ADR-0243 amendment 2)
-      const routed: ScarfAsk = { route: modelReads ? "scarf-plan" : "scarf-unread" };
-      last = { route: routed.route, routed, said: modelReads ? said("plan", "Planned with the scarf of the conversation")
+    if (question.page in SCARF_HELD) { // a flush scarf's conversation (scarf-chat.tsx, ADR-0243 amendment 3)
+      const route: ScarfAsk["route"] = scarfAsksWhy(text) ? "general" : modelReads ? "scarf-plan" : "scarf-unread", routed: ScarfAsk = { route };
+      last = { route, routed, said: route === "general" ? said("said", "Answered from our pages") : modelReads ? said("plan", "Planned with the scarf of the conversation")
         : said("said", "Not read", ["Sentences can't be read here right now, so nothing was worked. Try again later."]) };
       continue;
     }
@@ -887,7 +900,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       if (view) { last = { route: "joint-view", said: said("said", `Opens ${view === "chat" ? "the chat" : view.toUpperCase()}`), routed: routeJointAsk(text, modelReads) }; continue; }
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
-        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text, JOINT_HELD.joint)
+        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text, false, JOINT_HELD.joint)
           : routed.route === "joint-place" ? jointAtPlace(text) : jointHelp();
       last = { route: routed.route, said: said(shown.kind, shown.heading, shown.lines, { asks: (shown as { asks?: string }).asks }), routed };
       continue;
