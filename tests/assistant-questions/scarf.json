@@ -11,6 +11,8 @@
   "engine/src/anisotropy_engine/scarf.py",
   "engine/src/anisotropy_engine/scarf_description.py",
   "api/src/anisotropy_api/scarf_planner.py",
+  "api/src/anisotropy_api/scarf_factor.py",
+  "api/src/anisotropy_api/scarf_sides.py",
   "api/specialists/planners/scarf/specialist.md"
  ],
  "questions": [
@@ -115,16 +117,7 @@
    "route": "scarf-plan",
    "offline": "scarf-unread",
    "source": "a flush scarf in the chat, ADR-0243 amendment 2, 2026-12-26",
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "has": [
-      "describe",
-      "answer"
-     ]
-    },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: two sides, each with its own thickness, modulus, tension strength and expansion, titanium the laminate and carbon the patch; the slope 25; the adhesive with a plastic strain of 0 since it is brittle; the cure at 175 °C and the service at 20 °C as two temperatures and not as a change. Then an answer whose asks is bond. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
-   }
+   "live": {"plan": {"state": "question"}, "judge": "No plan yet: one question back on whose expansion is whose, since the message gives 8.8e-6 and 2.4e-6 per °C and does not say which is the titanium's. It names a value and the two sides. Nothing else the message states is asked for again, and no value is made up."}
   },
   {
    "ask": "the skarf is 1.5 inchs long now, whats the peek shear stres in the glue at 280 N/mm",
@@ -198,6 +191,101 @@
      ]
     },
     "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the layup, the length for each ply half an inch (0.5 in, written as a number or worked from the sentence) and compression as the direction, and no ply, glue or thickness value, since none is given. Then an answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+   }
+  },
+  {
+   "ask": "A 2.4 mm skin, 58 GPa and 460 MPa along the load, gets a flush scarf at 18:1 with the same material put back. Film 0.13 mm, G 650 MPa, 38 MPa in shear, plastic strain 0.35. What is the largest load we can allow with a factor of safety of 2?",
+   "kind": "change",
+   "style": "plain",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a stated factor of safety on a flush scarf, ADR-0243 amendment 5, 2026-12-27",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin, the slope 18, the adhesive's four values and safety.factor 2, stated once; no load is stated, for the question asks for it. Then an answer whose asks is strength. No strength or load is divided or multiplied by the factor."
+   }
+  },
+  {
+   "ask": "Will a 1 in 22 flush scarf in a 3.6 mm laminate (64 GPa, 520 MPa) take 50% more than its load of 720 N/mm? Same laminate in the patch, adhesive 0.18 mm, 720 MPa shear modulus, 33 MPa, plastic strain 0.45.",
+   "kind": "change",
+   "style": "loose",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a stated factor of safety on a flush scarf, ADR-0243 amendment 5, 2026-12-27",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the laminate, the slope 22, the load 720 N/mm as written, the adhesive's four values, and the 50 % more as safety.factor, 50 % or 1.5. The load is not multiplied. A plan that leaves the 50 % out without listing it as not read is wrong. Then an answer whose asks is strength."
+   }
+  },
+  {
+   "ask": "Flush scarf, 0.14 in plate each side, 10 Msi and 68 ksi, glue 0.006 in thick, 80 ksi shear modulus, 5 ksi, plastic strain 0.3. The load is 4200 lb/in, which already includes our 1.5 safety factor. How long must it be?",
+   "kind": "change",
+   "style": "units",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a stated factor of safety on a flush scarf, ADR-0243 amendment 5, 2026-12-27",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step in US units with the plates, scarf.find as the length, the load 4200 lb/in as written and the adhesive's four values. The factor is already in the load, so safety.factor is not stated and the load is not changed; the plan may list the factor as not counted. Then an answer whose asks is length."
+   }
+  },
+  {
+   "ask": "Flush scarf at 24:1 in a 2.8 mm skin, 62 GPa and 540 MPa along the load, same skin put back. Film 0.14 mm, G 690 MPa, 36 MPa in shear, plastic strain 0.38. Knock the skin's strength down to 85 % for hot and wet. What load does it carry?",
+   "kind": "change",
+   "style": "plain",
+   "page": "scarf-new",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a strength the message lowers, ADR-0243 amendment 6, 2026-12-27",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin, the slope 24 and the adhesive's four values, in which the skin's strength is worked down to 85 %, 459 MPa, and the adhesive's strength stays 36 MPa. 540 MPa used as it stands is wrong. No factor of safety is stated. Then an answer whose asks is strength."
+   }
+  },
+  {
+   "ask": "the patch prepreg is thinner than we thought, 0.11 mm a ply. does that change what it carries?",
+   "kind": "change",
+   "style": "loose",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a value said of one side, ADR-0243 amendment 7, 2026-12-27",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the ply thickness, 0.11 mm, of the patch alone: never of the laminate and never of both. Then an answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
    }
   }
  ]

@@ -34,12 +34,13 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   not_used: "not used in this answer",
   held_already: "taken as what the joint already has",
   no_factor: "not counted in this answer",
+  factor_stated: "a factor of safety, not counted",
   not_planned: "this plan does not answer it; ask it on its own once this is worked",
 };
 export type UnreadLine = { quote: string; words: string };
 /** The most of an unread quote a card shows: a whole paragraph is known by its opening (ADR-0144 amendment 33). */
 const QUOTE_SHOWN = 160;
-const shortened = (quote: string) => quote.length <= QUOTE_SHOWN ? quote : `${quote.slice(0, QUOTE_SHOWN).replace(/\s+\S*$/, "")} …`;
+export const shortened = (quote: string) => quote.length <= QUOTE_SHOWN ? quote : `${quote.slice(0, QUOTE_SHOWN).replace(/\s+\S*$/, "")} …`;
 /** A result asked for that no page works out yet: "what load does it fail at, and how?", or the result named with no value beside it. */
 const asksResult = (p: UnreadPart): boolean => p.reason === "not_offered" && (asksOfStatement(p.quote) || !/\d/.test(p.quote));
 /** What was asked and a plan does not answer, which its card keeps saying once it is approved and done: the answer beside it is not all

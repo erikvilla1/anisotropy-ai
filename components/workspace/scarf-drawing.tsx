@@ -22,6 +22,7 @@ export function ScarfDrawing({ report, table }: { report: ScarfReport; table: Sc
   const arrow = (x: number, way: 1 | -1) => { const out = report.direction === "tension" ? way : -way, from = report.direction === "tension" ? x : x + way * 24, y = (top + bottom) / 2; return <path d={`M${from} ${y}h${out * 24}m${out * -7} -4.5l${out * 7} 4.5l${out * -7} 4.5`} className="bd-load" />; };
   const at = strength ? Math.min(strength.x, whole) : null, atY = at === null ? 0 : top + Math.min(1, at / L) * (cut - top);
   const names = { laminate: sideName(table, "laminate").replace(/^the /, ""), patch: sideName(table, "patch").replace(/^the /, "") };
+  const long = names.laminate.length + names.patch.length > 34; // the two names stand on one line over the drawing, and the answer above gives them in full
   const says = `${names.patch} in ${names.laminate} on a slope of ${shown(shape.slope ?? 0, 3)} to 1, ${shown(L, 4)} ${unit} long and ${shown(shape.depth, 4)} ${unit} deep${shape.full ? ", through the whole thickness" : ""}`;
   return (
     <div className="ac-plot bd" ref={box}>
@@ -30,8 +31,8 @@ export function ScarfDrawing({ report, table }: { report: ScarfReport; table: Sc
         <polygon points={pts(patch)} fill={PATCH} className="bd-edge" data-part="patch" />
         <polyline points={pts([[X(0), top], [X(L), cut], ...(shape.full ? [] : [[end, cut]] as [number, number][])])} className="sf-bond" />
         {arrow(30, -1)}{arrow(W - 30, 1)}
-        <text x={34} y={Math.min(top, face) - 12} className="bd-name">{`${names.laminate}, ${shown(shape.thickness, 4)} ${unit}`}</text>
-        <text x={end} y={Math.min(top, face) - 12} textAnchor="end" className="bd-name">{`${names.patch}, ${shown(shape.patch_thickness, 4)} ${unit}`}</text>
+        <text x={34} y={Math.min(top, face) - 12} className="bd-name">{`${long ? "laminate" : names.laminate}, ${shown(shape.thickness, 4)} ${unit}`}</text>
+        <text x={end} y={Math.min(top, face) - 12} textAnchor="end" className="bd-name">{`${long ? "patch" : names.patch}, ${shown(shape.patch_thickness, 4)} ${unit}`}</text>
         {at === null ? null : <circle cx={X(at)} cy={atY} r={5} className="sf-at" data-testid="scarf-first" />}
         <path d={`M${X(0)} ${bottom + 10}v8M${X(L)} ${bottom + 10}v8M${X(0)} ${bottom + 14}H${X(L)}`} className="bd-size" />
         <text x={(X(0) + X(L)) / 2} y={bottom + 31} textAnchor="middle">{`${shown(L, 4)} ${unit}, ${shown(shape.slope ?? 0, 3)} to 1`}</text>
@@ -41,15 +42,15 @@ export function ScarfDrawing({ report, table }: { report: ScarfReport; table: Sc
   );
 }
 
-/** The load each thing checked gives out at, the lowest first, with the load stated held against them. */
+/** The load each thing checked gives out at, the lowest first, with the load stated held against them, times the factor of safety where one is: the bars are without it. */
 export function ScarfLoads({ report, table }: { report: ScarfReport; table: ScarfTable }) {
   const [box, W] = useWidth();
-  const rows = loadBars(report, table), unit = unitsOf(table).load, stated = report.load;
+  const rows = loadBars(report, table), unit = unitsOf(table).load, needs = report.safety?.needs, stated = needs ?? report.load;
   const each = 40, T = stated === null ? 4 : 22, H = T + rows.length * each + 4, most = Math.max(...rows.map((r) => r.load), stated ?? 0), X = (v: number) => (v / most) * (W - 74);
   return (
     <div className="ac-plot" ref={box}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid="scarf-loads" aria-label={`The load each gives out at, in ${unit}. ${rows.map((r) => `${r.words}: ${shown(r.load)}`).join(". ")}.`}>
-        {stated === null ? null : <g><line x1={X(stated)} x2={X(stated)} y1={16} y2={H} className="ac-limit" /><text x={Math.min(Math.max(X(stated), 46), W - 46)} y={11} textAnchor="middle" className="ac-strong">{`your load, ${shown(stated)}`}</text></g>}
+        {stated === null ? null : <g><line x1={X(stated)} x2={X(stated)} y1={16} y2={H} className="ac-limit" /><text x={Math.min(Math.max(X(stated), 46), W - 46)} y={11} textAnchor="middle" className="ac-strong">{needs === undefined ? `your load, ${shown(stated)}` : `your load × ${shown(report.safety!.factor)}, ${shown(stated)}`}</text></g>}
         {rows.map((r, k) => {
           const y = T + k * each, long = Math.max(1, X(r.load)), c = Math.min(4, long);
           return <g key={r.words} data-strong={r.strong} className="sf-bar"><text x={0} y={y + 13} className={r.strong ? "ac-strong" : undefined}>{r.words}</text>

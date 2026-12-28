@@ -25,7 +25,7 @@ from conftest import instructions, needs_test_database
 from schema_limits import assert_within_limits
 from test_joint_planner import joints_api  # noqa: F401
 from test_planner import calls, scripted
-from test_planner_kinds import contract, run_of
+from test_planner_kinds import FIXTURES, contract, run_of
 
 
 def said(path: str, value: str, unit: str = "") -> dict:
@@ -54,7 +54,7 @@ LENGTH_ASK = f"How long must a scarf in a [45/0/-45/90]2s laminate be to carry 3
 LENGTH_PLAN = plan(step("describe", "a scarf in a [45/0/-45/90]2s laminate", [LAYUP, said("scarf.find", "length"), said("applied.load", "380", "N/mm"), *PLY], True),
                    step("answer", "How long must a scarf in a [45/0/-45/90]2s laminate be to carry 380 N/mm?", question="How long must the scarf be?", asks="length"))
 PLATE_ASK = ("Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and "
-             "4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 and 4.9e-6 per °F. Where does the bond's stress peak?")
+             "4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 per °F for the aluminium and 4.9e-6 per °F for the titanium. Where does the bond's stress peak?")
 PLATE = [said("laminate.name", "aluminium"), said("patch.name", "titanium"), said("laminate.thickness", "0.12", "in"), said("patch.thickness", "0.12", "in"), said("laminate.modulus", "10.3", "Msi"),
          said("laminate.tension_strength", "66", "ksi"), said("patch.modulus", "16", "Msi"), said("patch.tension_strength", "130", "ksi"), said("scarf.slope", "1:20"),
          said("adhesive.thickness", "0.008", "in"), said("adhesive.shear_modulus", "90", "ksi"), said("adhesive.shear_strength", "4.5", "ksi"), said("adhesive.plastic_strain", "0"),
@@ -64,6 +64,23 @@ PLATE_PLAN = plan(step("describe", "Two 0.12 in plates, aluminium at 10.3 Msi an
 COMPARE_ASK = f"Compare scarfs of 10, 20 and 40 to 1 in a [45/0/-45/90]2s laminate. {PLY_SAID}"
 COMPARE_PLAN = plan(step("describe", "a [45/0/-45/90]2s laminate", [LAYUP, *PLY], True),
                     step("compare", "Compare scarfs of 10, 20 and 40 to 1", [said("scarf.slope", n) for n in ("10", "20", "40")], question="How do the three slopes compare?"))
+# Two alike plates of 3 mm: by hand the bond carries 35 MPa over 30 mm, 1050 N/mm, and the plate 500 MPa over 3 mm, 1500 N/mm.
+ALIKE = ("A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 10 to 1, the same plate put back. The adhesive is 0.15 mm thick, 800 MPa in shear modulus, 35 MPa in shear strength, "
+         "with a plastic strain of 0.4.")
+ALIKE_VALUES = [said("both.thickness", "3", "mm"), said("both.modulus", "60", "GPa"), said("both.tension_strength", "500", "MPa"), said("scarf.slope", "10"), said("adhesive.thickness", "0.15", "mm"),
+          said("adhesive.shear_modulus", "800", "MPa"), said("adhesive.shear_strength", "35", "MPa"), said("adhesive.plastic_strain", "0.4")]
+FACTOR_ASK = f"{ALIKE} What is the largest load it can carry with a factor of safety of 2?"
+FACTOR_PLAN = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 10 to 1", [*ALIKE_VALUES, said("safety.factor", "2")], True),
+                   step("answer", "What is the largest load it can carry with a factor of safety of 2?", question="What is the largest load it can carry?", asks="strength"))
+FACTOR_HELD_ASK = f"{ALIKE} The load is 600 N/mm. The factor of safety is 2. Will it hold?"
+FACTOR_HELD_PLAN = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 10 to 1", [*ALIKE_VALUES, said("applied.load", "600", "N/mm"), said("safety.factor", "2")], True),
+                        step("answer", "Will it hold?", question="Will it hold?", asks="strength"))
+FACTOR_LENGTH_ASK = f"{ALIKE.replace(' of 10 to 1', '')} How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?"
+FACTOR_LENGTH_PLAN = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf", [*(v for v in ALIKE_VALUES if v["path"] != "scarf.slope"), said("scarf.find", "length"), said("applied.load", "600", "N/mm"), said("safety.factor", "1.5")], True),
+                          step("answer", "How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?", question="How long must the scarf be?", asks="length"))
+FACTOR_COMPARE_ASK = f"{ALIKE.replace(' of 10 to 1', '')} The load is 600 N/mm with a factor of safety of 2. Compare slopes of 8, 10 and 12 to 1."
+FACTOR_COMPARE_PLAN = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf", [*(v for v in ALIKE_VALUES if v["path"] != "scarf.slope"), said("applied.load", "600", "N/mm"), said("safety.factor", "2")], True),
+                           step("compare", "Compare slopes of 8, 10 and 12 to 1", [said("scarf.slope", n) for n in ("8", "10", "12")], question="How do the slopes compare?"))
 
 
 def without(raw: dict, *paths: str) -> dict:
@@ -304,9 +321,38 @@ def a_plan(client, ask: str, table: dict | None = None) -> dict:
     return asked.json()
 
 
+def factors_said(body: dict) -> list[tuple]:
+    """Every factor of safety the answer says the message states: the words, the number and the scarf's values it is in."""
+    return [(part["quote"], part["factor"]["value"], part["factor"]["at"]) for part in body["unread"] if part["reason"] == "factor_stated"]
+
+
+# What the four messages that state one say, written from the messages and not from an answer: a message whose factor is not listed looks to the page like one that states none.
+FACTOR_SAID = {"factor": ("What is the largest load it can carry with a factor of safety of 2", 2), "factor-held": ("The factor of safety is 2", 2),
+               "factor-length": ("with a factor of safety of 1.5", 1.5), "factor-compare": ("with a factor of safety of 2", 2)}
+
+
+def approve(client, body, table=None, headers=None):
+    """A plan approved as the page does it: a new statement's first answer is its values with no result, and the same plan is approved again with the engineer's yes (amendment 8).
+    Returns the answer and what was shown for the yes, None where nothing was."""
+    at, sent = f"{SCARF_PLANS}/{body['id']}/approve", {"scarf": table or {}, "base": body["base"]}
+    done = client.post(at, json=sent)
+    assert done.status_code == 200, done.text
+    shown = done.json()
+    if shown["confirm"] is None:
+        return done, None
+    assert (shown["report"], shown["compared"], shown["missing"], shown["question"], shown["plan"]["state"]) == (None, {}, [], None, "proposed")
+    assert client.post(at, json=sent).json()["confirm"] == shown["confirm"], "asked again, it still waits for the yes"
+    done = client.post(at, json=sent | {"confirmed": True})
+    assert done.status_code == 200, done.text
+    assert done.json()["confirm"] is None and done.json()["scarf"] == shown["scarf"], "the yes works the values that were shown"
+    return done, shown
+
+
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("slope", SLOPE_PLAN, SLOPE_ASK), ("length", LENGTH_PLAN, LENGTH_ASK), ("plates", PLATE_PLAN, PLATE_ASK), ("compare", COMPARE_PLAN, COMPARE_ASK),
-                                            ("missing", without(SLOPE_PLAN, "scarf.slope", "adhesive.thickness"), SLOPE_ASK)])
+                                            ("missing", without(SLOPE_PLAN, "scarf.slope", "adhesive.thickness"), SLOPE_ASK),
+                                            ("factor", FACTOR_PLAN, FACTOR_ASK), ("factor-held", FACTOR_HELD_PLAN, FACTOR_HELD_ASK), ("factor-length", FACTOR_LENGTH_PLAN, FACTOR_LENGTH_ASK),
+                                            ("factor-compare", FACTOR_COMPARE_PLAN, FACTOR_COMPARE_ASK)])
 def test_a_scarf_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client
@@ -318,19 +364,89 @@ def test_a_scarf_is_planned_approved_and_worked(joints_api, monkeypatch, name, r
     assert named == "scarf"
     at = f"{SCARF_PLANS}/{body['id']}/approve"
     assert client.post(at, json={"scarf": {}, "base": body["base"]}, headers={access.HEADER: token(email="other@example.com")}).status_code == 404
-    done = client.post(at, json={"scarf": {}, "base": body["base"]})
-    assert done.status_code == 200, done.text
+    done, shown = approve(client, body)
     approved = done.json()
-    contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
+    contract(f"scarf-{name}.json", {"proposed": body, **({"shown": shown} if shown else {}), "approved": approved})
+    assert (shown is None) is (name == "missing"), "a value still missing is asked for first"
+    if name == "length":
+        assert shown["confirm"]["shape"].keys() == {"thickness", "patch_thickness", "depth"}, "the length that was searched for is an answer"
+    assert factors_said(body) == ([(FACTOR_SAID[name][0], FACTOR_SAID[name][1], ["safety.factor"])] if name in FACTOR_SAID else [])
     assert approved["plan"]["state"] == "done" and {s["state"] for s in approved["plan"]["steps"]} == {"done"}
     if name == "missing":
         assert approved["report"] is None and approved["question"].endswith("?") and approved["scarf"]["laminate"]["E1"] == 150000
-    elif name == "compare":
-        assert approved["report"] is None and approved["missing"] == [] and len(approved["compared"]["2"]["rows"]) == 3
+    elif name in ("compare", "factor-compare"):
+        assert (approved["report"] is None) is (name == "compare") and approved["missing"] == [] and len(approved["compared"]["2"]["rows"]) == 3
     else:
         assert approved["report"] == json.loads(json.dumps(scarf_report(Scarf(approved["scarf"])))) and approved["missing"] == []
     assert client.post(at, json={"scarf": {}, "base": body["base"]}).status_code == 409, "approved once"
     assert run_of(joints_api.engine, done.headers[RUN_ID_HEADER]).endpoint == f"{SCARF_PLANS}/{{plan_id}}/approve"
+
+
+@needs_test_database
+def test_a_lowered_strength_left_out_is_said_with_the_value_it_needs_on_the_first_answer_and_a_factor_stated_next_is_counted_over_the_same_strength(joints_api, monkeypatch):  # noqa: F811
+    """The page's browser test plays these two: the number the first plan leaves out has to stay named beside the second answer, which is worked with 500 MPa where the message has 400."""
+    lowered, load = "The laminate's strength is factored by 0.8 for hot and wet.", "What is the largest load it can carry?"
+    alike = ALIKE.replace("10 to 1", "20 to 1")
+    first, second = f"{alike} {lowered} {load}", f"Now with a factor of safety of 1.5. {load}"
+    asks = step("answer", load, question=load, asks="strength")
+    describe = step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 20 to 1", [said(v["path"], "20") if v["path"] == "scarf.slope" else v for v in ALIKE_VALUES], True)
+    client, table, loads = joints_api.client, {}, []
+    for name, raw, ask in (("left-out", plan(describe, asks), first), ("left-out-factor", plan(step("describe", "with a factor of safety of 1.5", [said("safety.factor", "1.5")], False), asks), second)):
+        scripted(monkeypatch, raw)
+        body = a_plan(client, ask, table)
+        done, shown = approve(client, body, table)
+        approved = done.json()
+        contract(f"scarf-{name}.json", {"proposed": body, **({"shown": shown} if shown else {}), "approved": approved})
+        assert (shown is None) is bool(table), "a factor said of a scarf that was said yes to is worked at once"
+        assert [(part["reason"], part.get("needs")) for part in body["unread"]] == ([("not_used", {"laminate.tension_strength": [400]})] if name == "left-out" else [("factor_stated", None)])
+        assert factors_said(body) == ([] if name == "left-out" else [("Now with a factor of safety of 1.5", 1.5, ["safety.factor"])])
+        table = approved["scarf"]
+        loads.append((approved["report"]["strength"]["load"], approved["report"]["strength"].get("allows")))
+    assert loads[0][0] == pytest.approx(1500) and loads[1] == (pytest.approx(1500), pytest.approx(1000)), "the factor alone: with the lowered strength 1200 and 800"
+
+
+@needs_test_database
+def test_every_factor_of_safety_stated_is_listed_with_the_value_it_is_in_a_second_left_out_is_in_none_and_both_as_one_factor_lower_the_load(joints_api, monkeypatch):  # noqa: F811
+    """The page's browser test plays these three: 1.5, then a second 1.5 that the plan leaves out, listed as in no value though the scarf already holds the same number, then both as 2.25 in the words of the page's button."""
+    load, alike = "What is the largest load it can carry?", ALIKE.replace("10 to 1", "20 to 1")
+    asks = step("answer", load, question=load, asks="strength")
+    scarf = [said(v["path"], "20") if v["path"] == "scarf.slope" else v for v in ALIKE_VALUES]
+    first = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 20 to 1", [*scarf, said("safety.factor", "1.5")], True), asks)
+    client, table, loads = joints_api.client, {}, []
+    second, both = "Use a second factor of safety of 1.5 for heat", "Use a factor of safety of 2.25 for all of them"
+    for name, raw, ask, listed in (
+            ("over-first", first, f"{alike} The factor of safety is 1.5. {load}", ("The factor of safety is 1.5", 1.5, ["safety.factor"])),
+            ("over-again", plan(asks), f"{second}. {load}", (second, 1.5, [])),
+            ("over-both", plan(step("describe", both, [said("safety.factor", "2.25")], False)), both, (both, 2.25, ["safety.factor"]))):
+        scripted(monkeypatch, raw)
+        body = a_plan(client, ask, table)
+        done, shown = approve(client, body, table)
+        approved = done.json()
+        contract(f"scarf-{name}.json", {"proposed": body, **({"shown": shown} if shown else {}), "approved": approved})
+        assert (shown is None) is bool(table), "a factor said of a scarf that was said yes to is worked at once"
+        assert factors_said(body) == [listed] and len(body["unread"]) == 1
+        table = approved["scarf"]
+        loads.append(approved["report"]["strength"]["allows"])
+    assert loads == [pytest.approx(1000), pytest.approx(1000), pytest.approx(1500 / 2.25)]
+
+
+@needs_test_database
+def test_strengths_compared_and_a_slope_changed_beside_a_factor_said_to_be_in_a_strength(joints_api, monkeypatch):  # noqa: F811
+    """The page's browser test plays these two after `scarf-over-again.json`: two strengths compared, each stated anew, and a slope changed, which is then undone."""
+    client, table = joints_api.client, json.loads((FIXTURES / "scarf-over-again.json").read_text(encoding="utf-8"))["approved"]["scarf"]
+    compare, slope, load = "Compare strengths of 500 and 700 MPa", "Make the slope 25 to 1", "What is the largest load it can carry?"
+    for name, raw, ask in (
+            ("over-compare", plan(step("compare", compare, [said("both.tension_strength", "500", "MPa"), said("both.tension_strength", "700", "MPa")], question=f"{compare}.")), f"{compare}."),
+            ("over-slope", plan(step("describe", slope, [said("scarf.slope", "25")], False), step("answer", load, question=load, asks="strength")), f"{slope}. {load}")):
+        scripted(monkeypatch, raw)
+        body = a_plan(client, ask, table)
+        done, shown = approve(client, body, table)
+        contract(f"scarf-{name}.json", {"proposed": body, **({"shown": shown} if shown else {}), "approved": done.json()})
+        assert (shown is None) is (name == "over-slope"), "strengths compared are the sides' own values"
+        assert not body["unread"]
+        if name == "over-compare":
+            (compared,) = done.json()["compared"].values()
+            assert compared["path"] == "both.tension_strength" and [row["value"] for row in compared["rows"]] == [500, 700] and done.json()["scarf"] == table
 
 
 @needs_test_database

@@ -43,6 +43,10 @@ A cure temperature is temperature.cure and the temperature it is used or tested 
 Only a change the sentence gives as one is temperature.change. A load per unit width is applied.load; a stress in the laminate is applied.stress; a
 total force is applied.force, with applied.width. A strain the laminate must carry is not one of these and is asked back about. A load the
 sentence asks for is not one it states. applied.direction is compression where the repair is pushed.
+A factor of safety the repair has to keep, by whatever name (1.5 times the load, 50 % more than the load, a margin of safety of 0.5), is safety.factor
+in the description, copied as the sentence writes it, and the load is stated as written, never multiplied by it. A load the sentence says already has the
+factor in it is stated alone. A sentence that takes the factor off states 1. Several factors to choose from are a compare step on safety.factor. A factor or
+margin the sentence asks for is not one it states, and a knock-down on a strength is no factor of safety: list it as not read.
 Typical or published values are taken only when the sentence asks for them, and then the view lists under typical the library's adhesives and plies
 that have them. State each one the sentence leaves out by its record, both.library, laminate.library, patch.library or adhesive.library, with the
 record's id from that list and no unit; the values the sentence does write go under their own paths beside it, and win. Where the

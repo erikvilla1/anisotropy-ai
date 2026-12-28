@@ -23,12 +23,17 @@ from anisotropy_engine.scarf_description import ANGLE_UNITS, compare_scarf, desc
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
+from .bolted_words import factored_values
 from .joint_parts import asked_in
 from .joint_planner import _BRITTLE, _NO_LOAD, _degree_unit, _name_only, _percent_left, _spelled, _written_word
 from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_a_value, asks_for,
                       decimal_points, left_out, only_set_out, plan_with, quotes_of, settling, shown_numbers)
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .scarf_confirm import to_confirm
+from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factors_said, numbers_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
+from .scarf_sides import misplaced, shown_anyway
+from .scarf_unused import numbers_unused, unused_needs, worked_at
 from .units_kept import unit_reason as kept_reason
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
@@ -63,6 +68,7 @@ PATH_WORDS: dict[str, str] = {
     "temperature.change": "how much the temperature has changed since the cure, below zero where it cooled, where the sentence gives that and not the two temperatures",
     "applied.load": "the load per unit width; 0 to take the load off", "applied.stress": "the load as a stress over the laminate's whole thickness",
     "applied.force": "a total force", "applied.width": "the width that force acts on", "applied.direction": "tension or compression, where the sentence says it",
+    "safety.factor": "the factor of safety the repair has to keep on its load, by whatever name, as a number of 1 or more; 1 to take it off. It is kept with the scarf",
     "check.criterion": "what the plies are checked by, only where the sentence names it: max_stress, tsai_hill or tsai_wu", "check.f12_star": "Tsai-Wu's F12*, a number with no unit",
 }
 # Offered only where the sentence asks for typical or published values (ADR-0240): each names a record of the library, and code fills in its values.
@@ -104,9 +110,6 @@ def scarf_schema() -> dict[str, Any]:
                                        "asks": _nullable({"type": "string", "enum": list(SCARF_ASKS)})})
 
 
-# a slope as engineers write it: "20 to 1", "20:1", "20-to-1", "20 in 1", "1:20", "1 in 20", "1/20", "20h:1v", "twenty to one", "20 times the depth"
-_TO = r"\s*(?:h(?:oriz(?:ontal)?)?\.?)?\s*(?:[-\s]*to[-\s]*|:|/|[-\s]+in[-\s]+)\s*"
-_ONE = r"(?:1(?:\.0+)?(?![\d.]*\d)|one\b)"
 _TENS = {"ten": 10, "twelve": 12, "fifteen": 15, "twenty": 20, "twenty-five": 25, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "eighty": 80, "hundred": 100}
 _OTHER_AFTER = re.compile(r"\s*-?\s*(?:pl(?:y|ies)\b|layers?\b|deg|°|º|%|per\s?cent\b)", re.I)
 
@@ -116,14 +119,14 @@ def _slope_written(value: float, sentence: str) -> bool:
     number = rf"(?<![\d.]){re.escape(f'{value:g}')}(?:\.0+)?(?![\d.]*\d)"
     words = "|".join(word.replace("-", r"[-\s]") for word, tens in _TENS.items() if tens == value)
     number = rf"(?:{number}|\b(?:{words})\b)" if words else number
-    return bool(re.search(rf"{number}{_TO}{_ONE}", sentence, re.I) or re.search(rf"(?<![\d.]){_ONE}{_TO}{number}", sentence, re.I)
+    return bool(re.search(rf"{number}{SLOPE_TO}{SLOPE_ONE}", sentence, re.I) or re.search(rf"(?<![\d.]){SLOPE_ONE}{SLOPE_TO}{number}", sentence, re.I)
                 or re.search(rf"{number}\s*(?:times|x|×)\s+(?:the\s+|its\s+|as\s+)?(?:\w+\s+){{0,2}}?(?:thick|depth|deep)", sentence, re.I))
 
 
 def _slope(written: str, unit: str | None, sentence: str) -> tuple[float | None, str | None]:
     """A slope as the engine takes it, the length over the depth, from the ways it is copied; or why it is not the sentence's: a number the sentence
     gives to something else ("16 plies", "3 degrees", "20 mm"), or one the wrong way up."""
-    copied = re.fullmatch(rf"(?P<a>\d+(?:\.\d+)?){_TO}1(?:\.0+)?|1(?:\.0+)?{_TO}(?P<b>\d+(?:\.\d+)?)|(?P<c>\d+(?:\.\d+)?)", written.strip(), re.I)
+    copied = re.fullmatch(rf"(?P<a>\d+(?:\.\d+)?){SLOPE_TO}1(?:\.0+)?|1(?:\.0+)?{SLOPE_TO}(?P<b>\d+(?:\.\d+)?)|(?P<c>\d+(?:\.\d+)?)", written.strip(), re.I)
     if unit is not None and not re.fullmatch(r"(?:to|:|in)\s*1|to\s+one", unit, re.I) or copied is None:
         return None, f"scarf.slope is a number with no unit, 20 for 20 to 1, not {written!r}{'' if unit is None else f' {unit}'}"
     value = float(next(part for part in copied.groups() if part))
@@ -180,9 +183,13 @@ def _bare_load(entries: list[dict[str, Any]]) -> str | None:
     return f"Which unit is the load of {', '.join(f'{value:g}' for value in bare)} in, for example N/mm or kN on a width?" if bare else None
 
 
-def _entry(path: str, written: str, unit: str | None, sentence: str) -> tuple[dict[str, Any] | None, str | None]:
-    """One value in the engine's form, the sentence's with its unit as written, or why it is not; neither where it is left out."""
+def _entry(path: str, written: str, unit: str | None, sentence: str, held: float | None = None) -> tuple[dict[str, Any] | None, str | None]:
+    """One value in the engine's form, the sentence's with its unit as written, or why it is not; neither where it is left out. `held`: the factor of
+    safety the scarf has."""
     kind = scarf_kind(path)
+    if path == "safety.factor":
+        factor, reason = factor_stated(written, unit, sentence, held)
+        return (None, reason) if reason else ({"path": path, "value": factor, "unit": None}, None)
     if path == "scarf.length_per_ply" and unit is not None:
         unit = _PER_PLY.sub("", unit) or None
     if kind in (None, "layup") or isinstance(kind, tuple):
@@ -236,7 +243,7 @@ def _entry(path: str, written: str, unit: str | None, sentence: str) -> tuple[di
     return (None, f"{path}: {reason}") if reason else ({"path": path, "value": value, "unit": converted}, None)
 
 
-def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
+def _stated(entries: Any, sentence: str, held: float | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     """A description's or a comparison's entries in the engine's form, or why not."""
     if not isinstance(entries, list) or not entries:
         return [], ["a description states at least one value"]
@@ -249,7 +256,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
         if scarf_path(path) is None or path.endswith((".library", ".dataset")):
             reasons.append(f"{path!r} is not a path a description states")
             continue
-        found, reason = _entry(path, written, unit, sentence)
+        found, reason = _entry(path, written, unit, sentence, held)
         if reason:
             reasons.append(reason)
         elif found:
@@ -310,7 +317,8 @@ def _bare(entries: list[dict[str, Any]]) -> list[str]:
 
 
 def _compared_words(path: str) -> str:
-    words = {"scarf.slope": "the slope", "scarf.angle": "the scarf's angle", "scarf.length": "the scarf's length", "scarf.length_per_ply": "the length for each ply", "adhesive.thickness": "the bond line's thickness"}
+    words = {"scarf.slope": "the slope", "scarf.angle": "the scarf's angle", "scarf.length": "the scarf's length", "scarf.length_per_ply": "the length for each ply", "adhesive.thickness": "the bond line's thickness",
+             "safety.factor": "the factor of safety"}
     side, _, key = path.partition(".")
     said = key.replace("_", " ")
     return words.get(path) or (f"{said} of both" if side == "both" else f"the load's {said}" if side == "applied" and key != "load" else "the load" if side == "applied" else f"the {side}'s {said}")
@@ -333,10 +341,11 @@ def _is_pushed(table: dict[str, Any]) -> bool:
     return held.get("direction") == "compression" or min(held.get("load") or 0, held.get("stress") or 0) < 0
 
 
-def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) -> Checked:
+def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], shows: bool = False) -> Checked:
     """A plan judged against the sentence and the scarf it was worked out on: only the tools on offer; every quote words of the sentence; one
     description at most, first, every value in it the sentence's; then the answers and the comparisons; at most `MAX_STEPS` steps. Then the
-    description made by the engine, which refuses it in its words. Values it leaves out do not refuse it (`worked`)."""
+    description made by the engine, which refuses it in its words. Values it leaves out do not refuse it (`worked`). `shows`: whether a new statement's
+    values are shown for the engineer's yes after this, so that a question that would only list them is not asked before it (amendment 8)."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(scarf_view(sentence, table)))
     if steps is None:
         if out.question and not settling() and asks_a_value(out.question, sentence):
@@ -344,6 +353,8 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         return out
     kept: list[dict[str, Any]] = []
     seen: set[str] = set()
+    held = (table.get("safety") or {}).get("factor")  # the factor of safety the scarf has
+    loads: list[dict[str, Any]] = []
     for index, step in enumerate(steps, start=1):
         def refuse(*reasons: str, index: int = index) -> None:
             out.reasons.extend(f"step {index}: {reason}" for reason in reasons)
@@ -372,7 +383,8 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
                                   change={"asks": args["asks"]}))
             continue
         if tool == "compare":
-            entries, reasons = _stated(args.get("stated"), sentence)
+            entries, reasons = _stated(args.get("stated"), sentence, held)
+            reasons += factored_values(entries, sentence)
             if not reasons and (len(entries) < 2 or len({entry["path"] for entry in entries}) > 1):
                 reasons = ["a comparison has two values or more, all under the one path that is varied"]
             if reason := _question_reason(args.get("question"), sentence):
@@ -386,6 +398,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
                     refuse(*reasons)
                 continue
             path = entries[0]["path"]
+            loads += entries
             kept.append(_step(0, "Solver", tool, f"Compare {_compared_words(path)}: {', '.join(map(_value_said, entries))}{workings_said(entries)}", quote=quote, question=args["question"].strip(),
                               change={"action": "compare", "path": path, "values": [{"value": entry["value"], "unit": entry["unit"]} for entry in entries]}))
             continue
@@ -397,7 +410,8 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
             continue
         whole = args.get("whole") is True or not table
         written, typical, notes, reasons = _typical(args.get("stated"), sentence)
-        entries, wrong = _stated(written, sentence) if written or not typical else ([], [])
+        entries, wrong = _stated(written, sentence, held) if written or not typical else ([], [])
+        wrong = wrong + factored_values(entries, sentence)
         if reasons or wrong:
             if any(_WHICH_WAY in reason for reason in wrong):
                 out.asking = COLDER_OR_WARMER
@@ -439,7 +453,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
     questions = [step["question"] for step in kept if step.get("question")]
     several = any(step["tool"] == "compare" for step in kept) or len(questions) > 1
     left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True,
-                                                    given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], several))
+                                                    given=lambda start, stop: asked_in(sentence[start:stop], questions) or only_set_out(sentence[start:stop], several) or only_a_factor(sentence, start, stop + 1))
     if left:
         out.reasons.append(left)
     if len(kept) > MAX_STEPS:
@@ -451,7 +465,27 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         out.asking = asks_for(scarf_left({}))
     if not kept and not out.reasons:
         out.reasons.append("no step of the plan stands")
+    told = next((step["change"] for step in kept if step["tool"] == "describe"), {"stated": [], "whole": False})
+    now = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None if told["whole"] else held)
+    counted = [n for n in (now, *(value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"])) if n]
+    compared_with = loads
+    values = [*told["stated"], *loads]  # as the plan states them and compares them, with what each was worked from
+    if not out.reasons and (elsewhere := misplaced(sentence, told["stated"], compared_with, {} if told["whole"] else table, bool(told["whole"]))) \
+            and not (shows and shown_anyway(elsewhere) and to_confirm(table, kept)):  # a value on a side, or in a way, that its words do not name (amendment 7)
+        out.reasons.append(elsewhere[0])
+        out.asking, out.ask_now = elsewhere[1], True  # the words may be read wrongly here, and a second plan that did what the reason says would pass: only the engineer settles it
+    loads = [entry for entry in values if entry["path"].startswith("applied.")]
+    worked_into = worked_at(sentence, values, _held(table)) if not out.reasons else {}
+    if not out.reasons and not settling() and (unmet := factor_unmet(sentence, counted, held, loads, worked_into)):
+        out.reasons.append(unmet)
     if not out.reasons:
+        after = describe_scarf(table or None, told["stated"], told["whole"]) if told["stated"] else table
+        compared = [value["value"] for step in kept if step["tool"] == "compare" and step["change"]["path"] == "safety.factor" for value in step["change"]["values"]]
+        stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None)
+        factors, places = factors_said(sentence, stated, compared, [entry for entry in told["stated"] if entry["path"].startswith("applied.")], worked_into, after)
+        unsaid = numbers_unsaid(sentence, places, lambda these: numbers_unused(sentence, values, _held(table), these), lambda left: unused_needs(sentence, values, _held(table), after, left))
+        said = [*(part for part in unsaid if part.get("needs") != {}), *factors]  # a value the scarf has, said again, is in the answer; every factor stated goes on the page's record, counted or not
+        out.unread = [part for part in out.unread if not any(part["quote"] in one["quote"] or one["quote"] in part["quote"] for one in said)] + said
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
     return out
 
@@ -470,10 +504,15 @@ def read_sentence(sentence: str) -> str:
     return decimal_points(_PART_OF_AN_INCH.sub(lambda found: f"{'0.5' if found['h'] else '0.75' if found['t'] else '0.25'} inch", sentence))
 
 
+def factors_of(ask: str) -> list[dict[str, Any]]:
+    """The factors of safety a message states that is not worked, as `unread` holds them: each is in no value, and the page's record keeps it."""
+    return factors_said(read_sentence(ask))[0]
+
+
 def make_scarf_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
     sentence = read_sentence(sentence)
     return plan_with(assistant, calls, view=lambda refused: scarf_view(sentence, table, refused), schema=scarf_schema(),
-                     check=lambda raw: check_scarf_plan(raw, sentence, table), system=SPECIALIST.instructions)
+                     check=lambda raw: check_scarf_plan(raw, sentence, table, shows=True), system=SPECIALIST.instructions)
 
 
 def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:

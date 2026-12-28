@@ -1130,16 +1130,32 @@ class LoadProposal(Contract):
     working: str | None = None
 
 
+class FactorStated(Contract):
+    """A factor of safety a message about a scarf states, for the page's record of all of them (ADR-0243 amendment 6)."""
+
+    value: float | None  # none where the words give no number, or leave open what it comes to
+    at: list[str]  # the values of the scarf it is in, by path; none where it is not counted
+    compared: bool  # in a comparison alone, in its own row
+    repeats: bool = False  # no factor of its own: words that may ask for the one listed before it more than once, "1.5 each for heat and for the fitting"
+
+    @model_serializer(mode="wrap")
+    def _only_a_repeat_says_so(self, handler: Any) -> dict[str, Any]:
+        return {key: value for key, value in handler(self).items() if value or key != "repeats"}
+
+
 class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated"]
     settled_by: Literal["factor"] | float | None = None  # for no_factor: this very factor of safety stated later, or any one; None, only the whole joint stated anew
+    needs: dict[str, list[float]] | None = None  # what the scarf's values have to be for the number to be used (ADR-0243 amendment 6)
+    factor: FactorStated | None = None  # with `factor_stated` alone: what it comes to and where it is counted
 
     @model_serializer(mode="wrap")
-    def _settled_by_only_where_it_is(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        return {key: value for key, value in handler(self).items() if key != "settled_by" or value is not None}
+    def _only_what_is_told(self, handler: Any) -> dict[str, Any]:
+        """No `needs`, no `factor` and no `settled_by` where none is told, so every other plan's words stay as they were."""
+        return {key: value for key, value in handler(self).items() if value is not None or key not in ("needs", "factor", "settled_by")}
 
 
 class ProposalResponse(Contract):
@@ -2799,10 +2815,12 @@ class ScarfPlanRequest(PlanRequest):
 
 
 class ScarfApproveRequest(Contract):
-    """A flush scarf's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+    """A flush scarf's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`. `confirmed` is
+    the engineer's yes to the values the plan would work, which a new statement waits for (ADR-0243 amendment 8)."""
 
     scarf: dict[str, Any]
     base: Annotated[str, Field(min_length=64, max_length=64)]
+    confirmed: bool = False
 
     @model_validator(mode="after")
     def stated(self) -> Self:
@@ -2813,7 +2831,9 @@ class ScarfApproveRequest(Contract):
 class ScarfApproveOutput(Contract):
     """What the approval did: the plan as it then stands; the table its description leaves, which the page takes as the scarf it holds; the
     scarf worked by hand (`scarf_report`), or null with what is still `missing` and the one `question` that asks for it, or null with nothing
-    missing where the one input left open is the one compared; and each comparison by its step's number (`compare_scarf`, or why it was refused)."""
+    missing where the one input left open is the one compared; and each comparison by its step's number (`compare_scarf`, or why it was refused).
+    With `confirm` nothing was approved and no result is given: it is what the page shows of the plan's values (`scarf_confirm.shown_first`), with
+    `scarf` the table they make, for the engineer's yes (ADR-0243 amendment 8)."""
 
     plan: PlanOutput
     scarf: dict[str, Any]
@@ -2821,6 +2841,7 @@ class ScarfApproveOutput(Contract):
     missing: list[str]
     question: str | None
     compared: dict[int, dict[str, Any]]
+    confirm: dict[str, Any] | None = None
     engine_version: str
     run_id: str | None = None
 

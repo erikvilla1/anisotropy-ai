@@ -3,7 +3,7 @@
   "id": "5d1f2c3a-7777-4888-9999-000000000001",
   "kind": "scarf",
   "project": null,
-  "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 and 4.9e-6 per °F. Where does the bond's stress peak?",
+  "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 per °F for the aluminium and 4.9e-6 per °F for the titanium. Where does the bond's stress peak?",
   "state": "proposed",
   "steps": [
    {
@@ -147,12 +147,216 @@
   "cases": [],
   "case": null
  },
+ "shown": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "scarf",
+   "project": null,
+   "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 per °F for the aluminium and 4.9e-6 per °F for the titanium. Where does the bond's stress peak?",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3 × 10⁻⁵ per °F; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9 × 10⁻⁶ per °F; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 °F, service 70 °F",
+     "quote": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "US"
+       },
+       {
+        "path": "laminate.name",
+        "unit": null,
+        "value": "aluminium"
+       },
+       {
+        "path": "patch.name",
+        "unit": null,
+        "value": "titanium"
+       },
+       {
+        "path": "laminate.thickness",
+        "unit": "in",
+        "value": 0.12
+       },
+       {
+        "path": "patch.thickness",
+        "unit": "in",
+        "value": 0.12
+       },
+       {
+        "path": "laminate.modulus",
+        "unit": "Msi",
+        "value": 10.3
+       },
+       {
+        "path": "laminate.tension_strength",
+        "unit": "ksi",
+        "value": 66.0
+       },
+       {
+        "path": "patch.modulus",
+        "unit": "Msi",
+        "value": 16.0
+       },
+       {
+        "path": "patch.tension_strength",
+        "unit": "ksi",
+        "value": 130.0
+       },
+       {
+        "path": "scarf.slope",
+        "unit": null,
+        "value": 20.0
+       },
+       {
+        "path": "adhesive.thickness",
+        "unit": "in",
+        "value": 0.008
+       },
+       {
+        "path": "adhesive.shear_modulus",
+        "unit": "ksi",
+        "value": 90.0
+       },
+       {
+        "path": "adhesive.shear_strength",
+        "unit": "ksi",
+        "value": 4.5
+       },
+       {
+        "path": "adhesive.plastic_strain",
+        "unit": null,
+        "value": 0.0
+       },
+       {
+        "path": "temperature.cure",
+        "unit": "degF",
+        "value": 250.0
+       },
+       {
+        "path": "temperature.service",
+        "unit": "degF",
+        "value": 70.0
+       },
+       {
+        "path": "laminate.thermal_expansion",
+        "unit": "1/degF",
+        "value": 1.3e-05
+       },
+       {
+        "path": "patch.thermal_expansion",
+        "unit": "1/degF",
+        "value": 4.9e-06
+       }
+      ]
+     },
+     "question": null,
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: where does the bond's stress peak? (read as: the shear stress in the bond along the scarf)",
+     "quote": "Where does the bond's stress peak?",
+     "regions": [],
+     "change": {
+      "asks": "bond"
+     },
+     "question": "Where does the bond's stress peak?",
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3 × 10⁻⁵ per °F; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9 × 10⁻⁶ per °F; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 °F, service 70 °F"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "scarf": {
+   "units": "US",
+   "laminate": {
+    "name": "aluminium",
+    "thickness": 0.12,
+    "modulus": 10.3,
+    "tension_strength": 66.0,
+    "thermal_expansion": 1.3e-05
+   },
+   "patch": {
+    "name": "titanium",
+    "thickness": 0.12,
+    "modulus": 16.0,
+    "tension_strength": 130.0,
+    "thermal_expansion": 4.9e-06
+   },
+   "scarf": {
+    "slope": 20.0
+   },
+   "adhesive": {
+    "thickness": 0.008,
+    "shear_modulus": 90.0,
+    "shear_strength": 4.5,
+    "plastic_strain": 0.0
+   },
+   "temperature": {
+    "cure": 250.0,
+    "service": 70.0
+   }
+  },
+  "report": null,
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "confirm": {
+   "direction": "tension",
+   "patch": {
+    "name": "titanium",
+    "thickness": 0.12,
+    "modulus": 16.0,
+    "tension_strength": 130.0,
+    "thermal_expansion": 4.9e-06
+   },
+   "shape": {
+    "thickness": 0.12,
+    "patch_thickness": 0.12,
+    "depth": 0.12,
+    "length": 2.4,
+    "slope": 20.0,
+    "angle": 2.8624052261117474
+   }
+  },
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ },
  "approved": {
   "plan": {
    "id": "5d1f2c3a-7777-4888-9999-000000000001",
    "kind": "scarf",
    "project": null,
-   "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 and 4.9e-6 per °F. Where does the bond's stress peak?",
+   "ask": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and 4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 per °F for the aluminium and 4.9e-6 per °F for the titanium. Where does the bond's stress peak?",
    "state": "done",
    "steps": [
     {
@@ -834,7 +1038,8 @@
   "missing": [],
   "question": null,
   "compared": {},
+  "confirm": null,
   "engine_version": "0.1.0",
-  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000004"
  }
 }

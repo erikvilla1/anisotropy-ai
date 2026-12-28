@@ -59,6 +59,8 @@
 .ac-actions button:hover { background: #202020; }
 
 .cv-chat .chat-assistant .ac-ask > p { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.5; color: var(--text); }
+.ac-check { margin: 8px 0; }
+.cv-chat .chat-assistant .ac-check > p { margin: 6px 0; font-size: 13px; line-height: 1.55; color: #a0a0a0; }
 .ac-ask ul { margin: 8px 0 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.55; color: #a0a0a0; }
 .cv-chat .ac-gap { margin-top: 14px; padding-left: 12px; border-left: 2px solid #6b5023; }
 .cv-chat .ac-gap p:first-child { margin-top: 0; }
@@ -76,6 +78,11 @@
 .ac-next .ac-next-first { border-color: #ececec; background: #ececec; color: #111111; font-weight: 500; }
 .ac-next .ac-next-first:hover { background: #ffffff; color: #111111; }
 .cv-shell:not([data-view=chat]) .ac-next { flex-wrap: wrap; }
+/* one line for each thing the engineer has to settle, its own words and its own buttons */
+.ac-settle { display: grid; gap: 8px; max-height: 32vh; margin: 0; padding: 2px 0 8px; overflow-y: auto; list-style: none; }
+.ac-settle li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 13px; color: #cfcfcf; }
+.ac-settle li > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.ac-settle .ac-next { flex-wrap: wrap; padding: 0; }
 :is(.ac-next, .ac-actions, .ac-old) button:focus-visible, .ac-link:focus-visible, .ac-fold summary:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
 
 @container (max-width: 480px) { .ac-values > div { grid-template-columns: minmax(0, 1fr); gap: 0; } .ac-fold > div { padding-left: 0; } }

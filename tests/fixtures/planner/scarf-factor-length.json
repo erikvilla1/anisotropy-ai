@@ -1,0 +1,989 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "scarf",
+  "project": null,
+  "ask": "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf, the same plate put back. The adhesive is 0.15 mm thick, 800 MPa in shear modulus, 35 MPa in shear strength, with a plastic strain of 0.4. How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the scarf: in mm-MPa; the laminate and the patch: thickness 3 mm, modulus 60 GPa (60000 MPa), tension strength 500 MPa; the adhesive: thickness 0.15 mm, shear modulus 800 MPa, shear strength 35 MPa, plastic strain 0.4; the scarf: length to be found from the load; the load: 600 N/mm in tension; a factor of safety of 1.5 on the load",
+    "quote": "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "both.thickness",
+       "value": 3.0,
+       "unit": "mm"
+      },
+      {
+       "path": "both.modulus",
+       "value": 60.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "both.tension_strength",
+       "value": 500.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "adhesive.thickness",
+       "value": 0.15,
+       "unit": "mm"
+      },
+      {
+       "path": "adhesive.shear_modulus",
+       "value": 800.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "adhesive.shear_strength",
+       "value": 35.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "adhesive.plastic_strain",
+       "value": 0.4,
+       "unit": null
+      },
+      {
+       "path": "scarf.find",
+       "value": "length",
+       "unit": null
+      },
+      {
+       "path": "applied.load",
+       "value": 600.0,
+       "unit": "N/mm"
+      },
+      {
+       "path": "safety.factor",
+       "value": 1.5,
+       "unit": null
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: how long must the scarf be? (read as: the scarf length the load needs)",
+    "quote": "How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?",
+    "regions": [],
+    "change": {
+     "asks": "length"
+    },
+    "question": "How long must the scarf be?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the scarf: in mm-MPa; the laminate and the patch: thickness 3 mm, modulus 60 GPa (60000 MPa), tension strength 500 MPa; the adhesive: thickness 0.15 mm, shear modulus 800 MPa, shear strength 35 MPa, plastic strain 0.4; the scarf: length to be found from the load; the load: 600 N/mm in tension; a factor of safety of 1.5 on the load"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [
+   {
+    "quote": "with a factor of safety of 1.5",
+    "reason": "factor_stated",
+    "factor": {
+     "value": 1.5,
+     "at": [
+      "safety.factor"
+     ],
+     "compared": false
+    }
+   }
+  ],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "shown": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "scarf",
+   "project": null,
+   "ask": "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf, the same plate put back. The adhesive is 0.15 mm thick, 800 MPa in shear modulus, 35 MPa in shear strength, with a plastic strain of 0.4. How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the scarf: in mm-MPa; the laminate and the patch: thickness 3 mm, modulus 60 GPa (60000 MPa), tension strength 500 MPa; the adhesive: thickness 0.15 mm, shear modulus 800 MPa, shear strength 35 MPa, plastic strain 0.4; the scarf: length to be found from the load; the load: 600 N/mm in tension; a factor of safety of 1.5 on the load",
+     "quote": "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "both.thickness",
+        "unit": "mm",
+        "value": 3.0
+       },
+       {
+        "path": "both.modulus",
+        "unit": "GPa",
+        "value": 60.0
+       },
+       {
+        "path": "both.tension_strength",
+        "unit": "MPa",
+        "value": 500.0
+       },
+       {
+        "path": "adhesive.thickness",
+        "unit": "mm",
+        "value": 0.15
+       },
+       {
+        "path": "adhesive.shear_modulus",
+        "unit": "MPa",
+        "value": 800.0
+       },
+       {
+        "path": "adhesive.shear_strength",
+        "unit": "MPa",
+        "value": 35.0
+       },
+       {
+        "path": "adhesive.plastic_strain",
+        "unit": null,
+        "value": 0.4
+       },
+       {
+        "path": "scarf.find",
+        "unit": null,
+        "value": "length"
+       },
+       {
+        "path": "applied.load",
+        "unit": "N/mm",
+        "value": 600.0
+       },
+       {
+        "path": "safety.factor",
+        "unit": null,
+        "value": 1.5
+       }
+      ]
+     },
+     "question": null,
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: how long must the scarf be? (read as: the scarf length the load needs)",
+     "quote": "How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?",
+     "regions": [],
+     "change": {
+      "asks": "length"
+     },
+     "question": "How long must the scarf be?",
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the scarf: in mm-MPa; the laminate and the patch: thickness 3 mm, modulus 60 GPa (60000 MPa), tension strength 500 MPa; the adhesive: thickness 0.15 mm, shear modulus 800 MPa, shear strength 35 MPa, plastic strain 0.4; the scarf: length to be found from the load; the load: 600 N/mm in tension; a factor of safety of 1.5 on the load"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [
+    {
+     "quote": "with a factor of safety of 1.5",
+     "reason": "factor_stated",
+     "factor": {
+      "value": 1.5,
+      "at": [
+       "safety.factor"
+      ],
+      "compared": false
+     }
+    }
+   ],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "scarf": {
+   "units": "mm-MPa",
+   "laminate": {
+    "thickness": 3.0,
+    "modulus": 60000.0,
+    "tension_strength": 500.0
+   },
+   "both": [
+    "modulus",
+    "tension_strength",
+    "thickness"
+   ],
+   "applied": {
+    "load": 600.0
+   },
+   "adhesive": {
+    "thickness": 0.15,
+    "shear_modulus": 800.0,
+    "shear_strength": 35.0,
+    "plastic_strain": 0.4
+   },
+   "safety": {
+    "factor": 1.5
+   }
+  },
+  "report": null,
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "confirm": {
+   "direction": "tension",
+   "patch": {
+    "modulus": 60000.0,
+    "tension_strength": 500.0
+   },
+   "shape": {
+    "thickness": 3.0,
+    "patch_thickness": 3.0,
+    "depth": 3.0
+   }
+  },
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "scarf",
+   "project": null,
+   "ask": "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf, the same plate put back. The adhesive is 0.15 mm thick, 800 MPa in shear modulus, 35 MPa in shear strength, with a plastic strain of 0.4. How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the scarf: in mm-MPa; the laminate and the patch: thickness 3 mm, modulus 60 GPa (60000 MPa), tension strength 500 MPa; the adhesive: thickness 0.15 mm, shear modulus 800 MPa, shear strength 35 MPa, plastic strain 0.4; the scarf: length to be found from the load; the load: 600 N/mm in tension; a factor of safety of 1.5 on the load",
+     "quote": "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "both.thickness",
+        "unit": "mm",
+        "value": 3.0
+       },
+       {
+        "path": "both.modulus",
+        "unit": "GPa",
+        "value": 60.0
+       },
+       {
+        "path": "both.tension_strength",
+        "unit": "MPa",
+        "value": 500.0
+       },
+       {
+        "path": "adhesive.thickness",
+        "unit": "mm",
+        "value": 0.15
+       },
+       {
+        "path": "adhesive.shear_modulus",
+        "unit": "MPa",
+        "value": 800.0
+       },
+       {
+        "path": "adhesive.shear_strength",
+        "unit": "MPa",
+        "value": 35.0
+       },
+       {
+        "path": "adhesive.plastic_strain",
+        "unit": null,
+        "value": 0.4
+       },
+       {
+        "path": "scarf.find",
+        "unit": null,
+        "value": "length"
+       },
+       {
+        "path": "applied.load",
+        "unit": "N/mm",
+        "value": 600.0
+       },
+       {
+        "path": "safety.factor",
+        "unit": null,
+        "value": 1.5
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: how long must the scarf be? (read as: the scarf length the load needs)",
+     "quote": "How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?",
+     "regions": [],
+     "change": {
+      "asks": "length"
+     },
+     "question": "How long must the scarf be?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the scarf: in mm-MPa; the laminate and the patch: thickness 3 mm, modulus 60 GPa (60000 MPa), tension strength 500 MPa; the adhesive: thickness 0.15 mm, shear modulus 800 MPa, shear strength 35 MPa, plastic strain 0.4; the scarf: length to be found from the load; the load: 600 N/mm in tension; a factor of safety of 1.5 on the load"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [
+    {
+     "quote": "with a factor of safety of 1.5",
+     "reason": "factor_stated",
+     "factor": {
+      "value": 1.5,
+      "at": [
+       "safety.factor"
+      ],
+      "compared": false
+     }
+    }
+   ],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "scarf": {
+   "units": "mm-MPa",
+   "laminate": {
+    "thickness": 3.0,
+    "modulus": 60000.0,
+    "tension_strength": 500.0
+   },
+   "both": [
+    "modulus",
+    "tension_strength",
+    "thickness"
+   ],
+   "applied": {
+    "load": 600.0
+   },
+   "adhesive": {
+    "thickness": 0.15,
+    "shear_modulus": 800.0,
+    "shear_strength": 35.0,
+    "plastic_strain": 0.4
+   },
+   "safety": {
+    "factor": 1.5
+   }
+  },
+  "report": {
+   "direction": "tension",
+   "load": 600.0,
+   "shape": {
+    "length": 25.714298031428562,
+    "found": true,
+    "slope": 8.571432677142854,
+    "angle": 6.654421887124856,
+    "depth": 3.0,
+    "plies_removed": null,
+    "length_per_ply": null,
+    "full": true,
+    "floor": null,
+    "thickness": 3.0,
+    "patch_thickness": 3.0
+   },
+   "undamaged": {
+    "first": 1500.0,
+    "fibres": null
+   },
+   "lengths": {
+    "whole": {
+     "length": 25.714298031428562,
+     "slope": 8.571432677142854,
+     "angle": 6.654421887124856,
+     "any": false
+    },
+    "failure": {
+     "length": 25.714298031428562,
+     "slope": 8.571432677142854,
+     "angle": 6.654421887124856,
+     "any": false
+    },
+    "elastic": {
+     "length": 25.714298031428562,
+     "slope": 8.571432677142854,
+     "angle": 6.654421887124856,
+     "any": false
+    },
+    "adherend": {
+     "length": 42.85716134556836,
+     "slope": 14.285720448522785,
+     "angle": 4.004171218942496,
+     "any": false
+    },
+    "fibres": null
+   },
+   "strength": {
+    "load": 900.0004310999842,
+    "stress": 300.00014369999474,
+    "first": "bond",
+    "x": 0.0,
+    "ply": null,
+    "angle": null,
+    "mode": "adhesive failure",
+    "also": [],
+    "of_undamaged": 0.6000002873999895,
+    "reserve": 1.5000007184999737,
+    "holds": true,
+    "allows": 600.0002873999895,
+    "margin": 4.789999825671742e-07,
+    "kept": true
+   },
+   "bond": {
+    "elastic_limit": 900.0004311000257,
+    "failure": 900.0004310999842,
+    "x": 0.0,
+    "yielded_by_cure": false,
+    "followed_to": 900.0004310999842,
+    "safety": {
+     "limit": {
+      "allows": 600.0002874000171,
+      "margin": 4.790000285304075e-07,
+      "kept": true
+     },
+     "failure": {
+      "allows": 600.0002873999895,
+      "margin": 4.789999825671742e-07,
+      "kept": true
+     }
+    }
+   },
+   "adherends": {
+    "laminate": {
+     "first": null,
+     "fibres": null,
+     "plied": false
+    },
+    "patch": {
+     "first": null,
+     "fibres": null,
+     "plied": false
+    }
+   },
+   "along": {
+    "load": 600.0,
+    "x": [
+     0.0,
+     0.2571429803142856,
+     0.5142859606285712,
+     0.7714289409428569,
+     1.0285719212571425,
+     1.285714901571428,
+     1.5428578818857137,
+     1.8000008621999992,
+     2.057143842514285,
+     2.3142868228285707,
+     2.571429803142856,
+     2.8285727834571417,
+     3.0857157637714274,
+     3.3428587440857127,
+     3.6000017243999984,
+     3.857144704714284,
+     4.11428768502857,
+     4.371430665342856,
+     4.628573645657141,
+     4.885716625971426,
+     5.142859606285712,
+     5.400002586599998,
+     5.657145566914283,
+     5.914288547228569,
+     6.171431527542855,
+     6.428574507857141,
+     6.685717488171425,
+     6.942860468485711,
+     7.200003448799997,
+     7.457146429114283,
+     7.714289409428568,
+     7.971432389742853,
+     8.22857537005714,
+     8.485718350371426,
+     8.742861330685711,
+     9.000004310999996,
+     9.257147291314283,
+     9.514290271628568,
+     9.771433251942852,
+     10.028576232257137,
+     10.285719212571424,
+     10.54286219288571,
+     10.800005173199995,
+     11.05714815351428,
+     11.314291133828567,
+     11.571434114142853,
+     11.828577094457138,
+     12.085720074771423,
+     12.34286305508571,
+     12.600006035399996,
+     12.857149015714281,
+     13.114291996028564,
+     13.37143497634285,
+     13.628577956657137,
+     13.885720936971422,
+     14.142863917285707,
+     14.400006897599994,
+     14.65714987791428,
+     14.914292858228565,
+     15.17143583854285,
+     15.428578818857137,
+     15.685721799171423,
+     15.942864779485706,
+     16.20000775979999,
+     16.45715074011428,
+     16.714293720428564,
+     16.971436700742853,
+     17.228579681057134,
+     17.485722661371423,
+     17.742865641685707,
+     18.000008621999992,
+     18.257151602314277,
+     18.514294582628565,
+     18.77143756294285,
+     19.028580543257135,
+     19.28572352357142,
+     19.542866503885705,
+     19.800009484199993,
+     20.057152464514274,
+     20.314295444828563,
+     20.571438425142848,
+     20.828581405457136,
+     21.08572438577142,
+     21.342867366085706,
+     21.60001034639999,
+     21.85715332671428,
+     22.11429630702856,
+     22.371439287342845,
+     22.628582267657134,
+     22.88572524797142,
+     23.142868228285707,
+     23.400011208599988,
+     23.657154188914276,
+     23.91429716922856,
+     24.171440149542846,
+     24.42858312985713,
+     24.68572611017142,
+     24.942869090485704,
+     25.200012070799993,
+     25.457155051114274,
+     25.714298031428562
+    ],
+    "shear_stress": [
+     23.333322156670935,
+     23.3333221566708,
+     23.3333221566708,
+     23.333322156670864,
+     23.3333221566708,
+     23.333322156670896,
+     23.333322156671027,
+     23.33332215667116,
+     23.333322156671205,
+     23.333322156671244,
+     23.33332215667128,
+     23.3333221566713,
+     23.3333221566713,
+     23.3333221566713,
+     23.3333221566713,
+     23.3333221566713,
+     23.33332215667129,
+     23.33332215667126,
+     23.333322156671237,
+     23.333322156671226,
+     23.333322156671226,
+     23.333322156671226,
+     23.333322156671226,
+     23.333322156671212,
+     23.333322156671194,
+     23.333322156671176,
+     23.33332215667116,
+     23.33332215667117,
+     23.333322156671187,
+     23.333322156671205,
+     23.333322156671223,
+     23.333322156671237,
+     23.333322156671255,
+     23.333322156671276,
+     23.33332215667129,
+     23.3333221566713,
+     23.3333221566713,
+     23.3333221566713,
+     23.3333221566713,
+     23.33332215667129,
+     23.33332215667126,
+     23.333322156671237,
+     23.333322156671212,
+     23.33332215667118,
+     23.33332215667113,
+     23.333322156671077,
+     23.333322156671024,
+     23.333322156670974,
+     23.333322156670963,
+     23.333322156670953,
+     23.333322156670945,
+     23.333322156670935,
+     23.333322156670928,
+     23.33332215667092,
+     23.33332215667091,
+     23.333322156670903,
+     23.333322156670885,
+     23.333322156670853,
+     23.33332215667083,
+     23.333322156670803,
+     23.33332215667079,
+     23.33332215667079,
+     23.33332215667079,
+     23.33332215667079,
+     23.333322156670803,
+     23.33332215667082,
+     23.333322156670835,
+     23.33332215667085,
+     23.333322156670853,
+     23.333322156670857,
+     23.333322156670864,
+     23.333322156670853,
+     23.33332215667084,
+     23.333322156670825,
+     23.333322156670814,
+     23.333322156670828,
+     23.333322156670842,
+     23.333322156670853,
+     23.333322156670864,
+     23.333322156670874,
+     23.33332215667089,
+     23.333322156670896,
+     23.33332215667091,
+     23.33332215667092,
+     23.33332215667094,
+     23.33332215667095,
+     23.333322156670963,
+     23.33332215667097,
+     23.333322156670974,
+     23.333322156670974,
+     23.333322156670977,
+     23.333322156670985,
+     23.33332215667098,
+     23.333322156670956,
+     23.33332215667094,
+     23.333322156670917,
+     23.33332215667089,
+     23.33332215667085,
+     23.333322156670828,
+     23.33332215667082,
+     23.33332215667085
+    ],
+    "shear_strain": [
+     0.02916665269583867,
+     0.029166652695838503,
+     0.029166652695838503,
+     0.02916665269583858,
+     0.029166652695838503,
+     0.029166652695838617,
+     0.029166652695838787,
+     0.02916665269583895,
+     0.029166652695839006,
+     0.029166652695839058,
+     0.0291666526958391,
+     0.029166652695839124,
+     0.029166652695839124,
+     0.029166652695839124,
+     0.029166652695839124,
+     0.029166652695839124,
+     0.02916665269583911,
+     0.02916665269583908,
+     0.029166652695839047,
+     0.029166652695839033,
+     0.029166652695839033,
+     0.029166652695839033,
+     0.029166652695839033,
+     0.029166652695839016,
+     0.029166652695838992,
+     0.02916665269583897,
+     0.029166652695838947,
+     0.02916665269583896,
+     0.029166652695838985,
+     0.029166652695839006,
+     0.029166652695839027,
+     0.029166652695839047,
+     0.02916665269583907,
+     0.029166652695839092,
+     0.029166652695839113,
+     0.029166652695839124,
+     0.029166652695839124,
+     0.029166652695839124,
+     0.029166652695839124,
+     0.029166652695839113,
+     0.02916665269583908,
+     0.029166652695839047,
+     0.029166652695839016,
+     0.029166652695838974,
+     0.029166652695838912,
+     0.029166652695838846,
+     0.02916665269583878,
+     0.029166652695838714,
+     0.029166652695838704,
+     0.029166652695838693,
+     0.029166652695838683,
+     0.02916665269583867,
+     0.02916665269583866,
+     0.02916665269583865,
+     0.029166652695838638,
+     0.029166652695838628,
+     0.029166652695838603,
+     0.02916665269583857,
+     0.029166652695838537,
+     0.029166652695838506,
+     0.02916665269583849,
+     0.02916665269583849,
+     0.02916665269583849,
+     0.02916665269583849,
+     0.029166652695838506,
+     0.029166652695838527,
+     0.029166652695838544,
+     0.02916665269583856,
+     0.029166652695838565,
+     0.029166652695838572,
+     0.02916665269583858,
+     0.029166652695838565,
+     0.029166652695838548,
+     0.02916665269583853,
+     0.029166652695838517,
+     0.029166652695838534,
+     0.02916665269583855,
+     0.029166652695838565,
+     0.029166652695838582,
+     0.029166652695838593,
+     0.029166652695838607,
+     0.029166652695838617,
+     0.029166652695838634,
+     0.029166652695838652,
+     0.029166652695838673,
+     0.02916665269583869,
+     0.0291666526958387,
+     0.02916665269583871,
+     0.029166652695838714,
+     0.029166652695838714,
+     0.02916665269583872,
+     0.02916665269583873,
+     0.029166652695838725,
+     0.029166652695838697,
+     0.029166652695838673,
+     0.029166652695838645,
+     0.029166652695838607,
+     0.02916665269583856,
+     0.029166652695838534,
+     0.029166652695838523,
+     0.02916665269583856
+    ],
+    "patch_load": [
+     0.0,
+     6.00000000000007,
+     11.999999999999249,
+     17.999999999998938,
+     23.999999999998497,
+     29.999999999998664,
+     35.99999999999861,
+     41.99999999999895,
+     47.999999999999446,
+     53.99999999999855,
+     59.99999999999839,
+     65.99999999999822,
+     71.99999999999808,
+     77.99999999999744,
+     83.99999999999687,
+     89.9999999999964,
+     95.99999999999598,
+     101.99999999999564,
+     107.99999999999531,
+     113.99999999999504,
+     119.99999999999504,
+     125.99999999999514,
+     131.99999999999525,
+     137.99999999999542,
+     143.99999999999565,
+     149.99999999999588,
+     155.99999999999528,
+     161.99999999999434,
+     167.99999999999386,
+     173.99999999999343,
+     179.99999999999295,
+     185.99999999999264,
+     191.99999999999244,
+     197.99999999999224,
+     203.99999999999153,
+     209.99999999999037,
+     215.99999999998965,
+     221.9999999999893,
+     227.99999999998892,
+     233.99999999998846,
+     239.99999999998798,
+     245.9999999999875,
+     251.99999999998695,
+     257.99999999998664,
+     263.99999999998636,
+     269.99999999998636,
+     275.9999999999863,
+     281.99999999998624,
+     287.9999999999861,
+     293.9999999999859,
+     299.9999999999857,
+     305.9999999999854,
+     311.9999999999851,
+     317.9999999999849,
+     323.99999999998454,
+     329.9999999999842,
+     335.9999999999838,
+     341.99999999998334,
+     347.99999999998283,
+     353.99999999998295,
+     359.99999999998397,
+     365.9999999999841,
+     371.99999999998374,
+     377.9999999999835,
+     383.999999999983,
+     389.9999999999825,
+     395.99999999998187,
+     401.99999999998045,
+     407.9999999999797,
+     413.9999999999794,
+     419.999999999979,
+     425.9999999999785,
+     431.99999999997794,
+     437.99999999997743,
+     443.9999999999781,
+     449.99999999997846,
+     455.99999999997806,
+     461.9999999999776,
+     467.9999999999772,
+     473.99999999997686,
+     479.99999999997664,
+     485.9999999999762,
+     491.9999999999752,
+     497.99999999997493,
+     503.99999999997493,
+     509.99999999997476,
+     515.9999999999743,
+     521.9999999999739,
+     527.9999999999732,
+     533.9999999999728,
+     539.9999999999725,
+     545.9999999999721,
+     551.9999999999708,
+     557.9999999999704,
+     563.9999999999701,
+     569.9999999999686,
+     575.9999999999679,
+     581.999999999967,
+     587.9999999999678,
+     593.9999999999682,
+     599.1371287010389
+    ],
+    "peak": {
+     "x": 0.0,
+     "shear_strain": 0.029166652695839124,
+     "shear_stress": 23.3333221566713
+    }
+   },
+   "pull_across": 2.685664767793132,
+   "assumptions": [
+    "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+    "The patch is of the laminate's own material.",
+    "The factor of safety of 1.5 is on the load alone: the shear along the bond is at the load stated, and what each part gives out at is without it."
+   ],
+   "not_checked": [
+    "the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names",
+    "the pull across the bond, whose average is given",
+    "cover plies",
+    "moisture and heat in service, beyond the values stated",
+    "fatigue",
+    "load that goes round a patch in a wide panel"
+   ],
+   "safety": {
+    "factor": 1.5,
+    "load": 600.0,
+    "needs": 900.0
+   }
+  },
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "confirm": null,
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000004"
+ }
+}

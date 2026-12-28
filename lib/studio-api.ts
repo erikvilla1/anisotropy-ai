@@ -7,7 +7,7 @@ import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
 import type { BoltedWorkedOut, BoltedReport, BoltedTable } from "./bolted";
-import type { ScarfCompared, ScarfReport, ScarfTable } from "./scarf";
+import type { ScarfCompared, ScarfReport, ScarfShown, ScarfTable } from "./scarf";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
 import type { RepairChange, RepairChangePreview, RepairHeld, RepairSweep, RepairSweepAnswer } from "./repair-chat";
@@ -1383,14 +1383,19 @@ export type Proposal = { key: string; label: string; value: string; unit: string
  * `past_job` (ADR-0222 amendment 8), words that lean on a past job, of which nothing is copied onto a part;
  * `not_planned` (ADR-0144 amendment 33), a result asked for that no step of the plan answers;
  * `check_values` (ADR-0184 amendment 39), a finite element check asked for without a value the solid needs;
- * `not_used` (ADR-0236 amendment 7), a value the message gives that no step of the plan uses; `held_already`, one the joint holds that no step states anew; `no_factor`, a factor it names that no step states, or a number that may be one. */
-export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor"] as const;
+ * `not_used` (ADR-0236 amendment 7), a value the message gives that no step of the plan uses; `held_already`, one the joint holds that no step states anew; `no_factor`, a factor it names that no step states, or a number that may be one;
+ * `factor_stated` (ADR-0243 amendment 6), a factor of safety a message about a scarf states, counted or not. */
+export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
  * (`DAILY_LIMIT_REASON` in api/src/anisotropy_api/assistant.py): the page then reads with its own patterns until midnight UTC. */
 export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for this sign-in is reached";
 export type UnreadPart = { quote: string; reason: (typeof UNREAD_REASONS)[number];
   /** what a later message may state that settles a `no_factor`: any factor of safety, or this one alone; absent, only the whole joint stated anew */
-  settled_by?: "factor" | number | null };
+  settled_by?: "factor" | number | null;
+  /** what a scarf's values have to be, by path and in its own units, for a number left out to be used (ADR-0243 amendment 6); not there where that cannot be told */ needs?: Record<string, number[]>;
+  /** with `factor_stated` alone: what it comes to, the scarf's values it is in, by path, and whether it is only compared or the message says it was there already */
+  factor?: { value: number | null; at: string[]; compared: boolean;
+    /** no factor of its own: its words may ask for the factor listed just before it more than once, "1.5 each for heat and for the fitting"; not there on any other */ repeats?: true } };
 export type ProposalAnswer = {
   run_id: string | null; writer: string; model: string | null; proposals: Proposal[];
   conditions: { id: string; title: string; quote: string }[]; question: string | null; dropped: { key: string; reason: string }[]; reason: string | null;
@@ -1937,23 +1942,25 @@ export async function approveBoltedPlan(apiBase: string, plan: string, bolted: B
 }
 
 /** A flush scarf's plans (ADR-0243 amendment 2), as a bolted joint's: planned with the values the conversation holds and approved once with them. The
- * report is null where a value is missing, and where a comparison is the whole answer. */
+ * report is null where a value is missing, and where a comparison is the whole answer. With `confirm` nothing was worked yet: `scarf` holds the values a new
+ * statement would be worked with, for the engineer's yes, which the same plan is then approved with (amendment 8). */
 const SCARF_PLANS = "/v1/workspace/scarf-plans";
-export type ScarfApproval = { plan: Plan; scarf: ScarfTable; report: ScarfReport | null; missing: string[]; question: string | null; compared: Record<string, ScarfCompared>; engine_version: string };
+export type ScarfApproval = { plan: Plan; scarf: ScarfTable; report: ScarfReport | null; missing: string[]; question: string | null; compared: Record<string, ScarfCompared>; confirm: ScarfShown | null; engine_version: string };
 
 export function readScarfApproval(payload: unknown): ScarfApproval {
   if (!isObject(payload) || !isObject(payload.scarf) || payload.report !== null && (!isObject(payload.report) || !isObject(payload.report.shape) || !isObject(payload.report.lengths) || !Array.isArray(payload.report.not_checked))) throw unreadable("the answer");
   return { plan: readPlanOutput(payload.plan), scarf: payload.scarf as ScarfTable, report: payload.report as unknown as ScarfReport | null,
     missing: Array.isArray(payload.missing) ? payload.missing.filter(isText) : [], question: isText(payload.question) ? payload.question : null,
-    compared: isObject(payload.compared) ? payload.compared as Record<string, ScarfCompared> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
+    compared: isObject(payload.compared) ? payload.compared as Record<string, ScarfCompared> : {},
+    confirm: isObject(payload.confirm) && isObject(payload.confirm.patch) ? payload.confirm as ScarfShown : null, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
 }
 
 export async function askScarfPlan(apiBase: string, ask: string, scarf: ScarfTable, signal?: AbortSignal): Promise<Plan> {
   return readPlanOutput(await call(`${base(apiBase)}${SCARF_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, scarf }), signal }, "the plan"));
 }
 
-export async function approveScarfPlan(apiBase: string, plan: string, scarf: ScarfTable, digest: string | null, signal?: AbortSignal): Promise<ScarfApproval> {
-  return readScarfApproval(await call(`${base(apiBase)}${SCARF_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ scarf, base: digest }), signal }, "working the scarf"));
+export async function approveScarfPlan(apiBase: string, plan: string, scarf: ScarfTable, digest: string | null, confirmed = false, signal?: AbortSignal): Promise<ScarfApproval> {
+  return readScarfApproval(await call(`${base(apiBase)}${SCARF_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ scarf, base: digest, ...(confirmed ? { confirmed } : {}) }), signal }, "working the scarf"));
 }
 
 /** Any part brought in as a STEP file (ADR-0167 to ADR-0172): read into its map with a light drawing beside it, planned from a sentence
