@@ -381,10 +381,30 @@ NOT_A_STRENGTH = ("The load at the adhesive's elastic limit is where the adhesiv
                   "yields before it fails, and the hand calculation has no peel stress.")
 LET_GO_NOT_A_STRENGTH = ("The load at which the bond lets go is what the slice carries in this model, not the repair's strength: the plies are "
                          "not checked for damage, and the load follows the fracture energies stated.")
+STUDY_CUT_SHORT = "not known: a mesh's run did not finish, so its load is not known, nor how far the load may still move with the mesh"
 PLIES_NOT_A_STRENGTH = ("The largest load held is what the slice carries in this model, not the repair's strength: plies parting from each "
                         "other are not followed, and the load follows the strengths and fracture energies stated. Give it with the spread a "
                         "finer run shows.")
 JOB_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")  # a job's id as the API gives it
+
+
+def study_shown(study: Any) -> Any:
+    """A repair's study on several meshes as the client's model reads it: its spread and how far the load may still move (ADR-0141
+    amendment 7), said as the page says them. Where a mesh's run was stopped before it found its mesh's load, what it held is not set
+    beside the other meshes' loads, whatever an older report says (amendment 16)."""
+    if not isinstance(study, dict):
+        return study
+    if any((mesh.get("ended") or "closed") != "closed" for mesh in study.get("meshes") or []):
+        return {**study, "spread": STUDY_CUT_SHORT, "estimate": STUDY_CUT_SHORT}
+    if isinstance(study.get("spread"), (int, float)):
+        study = {**study, "spread": f"{100 * study['spread']:.2g} % of the load across the meshes"}
+    estimate = study.get("estimate")
+    if isinstance(estimate, dict):
+        left = estimate.get("left")
+        study = {**study, "estimate": (f"about {100 * left:.2g} % of the load on the finest mesh may still move with the mesh"
+                                       if isinstance(left, (int, float)) else
+                                       "the meshes do not close one way, so how far the load may still move is not known from them")}
+    return study
 
 
 def repair_text(repair: str) -> str:
@@ -1185,17 +1205,9 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
             apart = load.pop("spread", None)  # a fraction of the load held: said as a percentage, as the page says it
             if isinstance(apart, (int, float)):
                 load["apart"] = f"{100 * apart:.2g} % of the load held"
-            if isinstance(study, dict) and isinstance(study.get("spread"), (int, float)):
-                study = {**study, "spread": f"{100 * study['spread']:.2g} % of the load across the meshes"}
-            estimate = study.get("estimate") if isinstance(study, dict) else None
-            if isinstance(estimate, dict):  # how far the load may still move (ADR-0141 amendment 7), said as the page says it
-                left = estimate.get("left")
-                study = {**study, "estimate": (f"about {100 * left:.2g} % of the load on the finest mesh may still move with the mesh"
-                                               if isinstance(left, (int, float)) else
-                                               "the meshes do not close one way, so how far the load may still move is not known from them")}
             shown |= four({"headline": found.get("headline"), "units": report.get("units"), "load": load, "onset": report.get("onset"),
                            "failed": report.get("failed"), "bond_at_held": (report.get("at_held") or {}).get("bond"), "ended": report.get("ended"),
-                           "study": study, "checks": report.get("checks"),
+                           "study": study_shown(study), "checks": report.get("checks"),
                            "model": {key: model.get(key) for key in ("elements", "element_size", "seconds")},
                            "basis": (f"Our own solver of the slice through the repair's middle, on one mesh of {model.get('elements')} "
                                      "elements: each ply breaks across its fibres or cracks along them over its fracture energy, beside a "
