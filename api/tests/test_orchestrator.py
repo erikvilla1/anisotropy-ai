@@ -1590,11 +1590,12 @@ def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_en
 
     monkeypatch.setattr("anisotropy_api.main.draw_a_part", draw)
     # the statement states the shape and, in the words the part's planner is scripted for, the rest
-    ask = f"{PANEL} {WING_ASK}"
+    # (without the panel's own ply thickness, which no step of the wing's plan takes: a plan that leaves one out stops, ADR-0171 am. 36)
+    ask = f"{PANEL.replace(' plies 0.125 mm thick', '')} {WING_ASK}"
     shape = stage(["cad"], SHAPE_LINE, ["panel 320 mm long and 48 mm wide", "8 mm diameter hole at its centre"])
     # (every quantity of the statement stands in a stage, amendment 16: the shape's own layup and load go with the work on the part)
     rest = stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve",
-                 [*(step["quote"] for step in WING_PLAN["steps"]), "layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick", "pulled with 12 kN at the other"])
+                 [*(step["quote"] for step in WING_PLAN["steps"]), "layup [45/0/-45/90]s of IM7/8552", "pulled with 12 kN at the other"])
     model = scripted(monkeypatch, listed(shape, rest), PANEL_GOOD, WING_PLAN)
     client = parts_api.client
     at = "/v1/part-requests"

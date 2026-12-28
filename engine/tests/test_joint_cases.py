@@ -210,7 +210,7 @@ def test_a_joint_whose_bending_cannot_be_worked_has_no_load_beside_one_that_bend
 
 
 def test_a_joint_whose_peel_is_not_worked_has_no_failure_load_beside_one_that_peels():
-    found = joint_cases(bent(free=(None, None), thick=2, shear_modulus=310, peel_strength=5), [{"stated": []}, {"stated": [state("adhesives.1.shear_modulus", 290)]}])
+    found = joint_cases(bent(free=(None, None), thick=2, shear_modulus=310, peel_strength=5), [{"stated": []}, {"stated": [state("adhesives.1.shear_modulus", 290), state("adhesives.1.shear_strength", 40), state("adhesives.1.peel_strength", 5)]}])
     peels, soft = (case["adhesives"][0] for case in found["cases"])
     assert peels["first"] == "peel" and peels["expected_load"] == peels["peel_load"] and found["bending"]["peel"] == ["checked"]
     assert soft["no_load"] == "soft" and soft["expected_load"] is None and soft["failure_load"] is None and soft["elastic_limit_load"] > 0

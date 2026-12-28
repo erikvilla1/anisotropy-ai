@@ -2479,6 +2479,7 @@ test("the working behind an answer is shown when asked: each formula with the so
   await expect(first).toHaveAttribute("data-criterion", "tsai_hill");
   await expect(first).toHaveAttribute("data-source", "run");
   const hill = working.criteria.tsai_hill;
+  await expect(first.getByTestId("chat-checked")).toHaveText(/^Checked: each ply's strength in the gauge section/); // it says which ply fails first and at what load (ADR-0099 amendment 23)
   await expect(first.getByTestId("chat-working-where")).toHaveText(`The first ply to fail in the gauge section: ply 4 (90°), element ${hill.element}, at ${printed(hill.factor)} times the applied loading.`);
   await expect(first.getByTestId("chat-working-step")).toHaveCount(4);
   await expect(first.getByTestId("chat-working-step").nth(0)).toHaveAttribute("data-step", "strain");
@@ -3165,6 +3166,17 @@ test("a question is answered and changes nothing: the units, inches, who it is, 
   await expect(page.getByTestId("chat-summary").last()).toContainText("the top grip, in tension");
   await say("does it fail?");
   await expect(page.getByTestId("chat-failure-verdict").last()).toHaveText(/^No, the coupon holds in tension at 1 mm, [\d,. ]+ N$/);
+  // what the result checked stands under the verdict, under the run's message and under the model (ADR-0099 amendment 23)
+  const checked = /^Checked: each ply's strength in the gauge section, .* Not checked: any other way of failing, such as plies coming apart \(delamination\), peel, /;
+  for (const line of [page.getByTestId("chat-failure").last().getByTestId("chat-checked"), page.getByTestId("chat-result").getByTestId("chat-checked"), page.getByTestId("answer-short-checked")]) {
+    await expect(line).toHaveText(checked);
+  }
+  // a way of failing nothing here checks gets neither yes nor no (ADR-0099 amendment 24)
+  await say("does it fail in peel?");
+  await expect(page.getByTestId("chat-way").last()).toContainText("this is not a yes and not a no");
+  await expect(page.getByTestId("chat-way").last()).toContainText("In what was checked: ply 4 (90°) fails first");
+  await expect(page.getByText("Peel is not checked in this result", { exact: true }).last()).toBeVisible();
+  await say("does it fail?");
   await say("what is the margin of safety");
   await expect(page.getByTestId("chat-failure-margin").last()).toContainText("No margin of safety is worked out here");
   await say("is ply 2 above 1000 MPa in σ₁ at element 125?");

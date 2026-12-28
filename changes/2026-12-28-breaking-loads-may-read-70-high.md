@@ -1,0 +1,1 @@
+Fixed: the warning on a breaking load by fracture energies whose break starts at one place, as at a hole, now says that it may read high by about 70 % on one plate checked and maybe more on others, in place of "by up to 43 %", and answers kept from before say it too (ADR-0205 amendment 10).

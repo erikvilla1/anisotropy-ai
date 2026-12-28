@@ -103,7 +103,7 @@ const unbuckledWords = (result: Followed): { line: string; short: string; first:
 
 /** An answer kept from before it said whether its break starts at one place: read from its check of the stress at holes and from the
  * modes that began in part of its elements, so that it is never shown as settled (ADR-0205 amendment 10). */
-const ONE_PLACE_WARNING = "The break starts at one place, as at a hole, a notch, a corner or a grip, where the largest load may read high, by up to 43 % on the plates checked, so it is not settled.";
+const ONE_PLACE_WARNING = "The break starts at one place, as at a hole, a notch, a corner or a grip, where the largest load may read high, by about 70 % on one plate checked and maybe more on others, so it is not settled.";
 const keptUneven = (result: Followed, found: PartProgressive): boolean =>
   found.law === "crack band" && found.break_starts_at_one_place === undefined
   && (result.checks.some((c) => c.name === "stress at holes") || (found.events_not_listed ?? 0) > 0 || found.events.some((e) => result.mesh !== undefined && e.elements !== undefined && e.elements < result.mesh.elements));
