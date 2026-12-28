@@ -102,7 +102,7 @@ export function jointCompareView({ ask, joint, comparison: c }: JointCompared, u
     rest.push(several ? "The load it fails at is where the first part fails, the adhesive or an adherend whose strength is stated." : same ? first[0] === "peel" ? `At every value ${told.length < worked.length ? "with a load " : ""}the adhesive peels first.` : `At every value ${told.length < worked.length ? "with a load " : ""}${what(first[0])} fails first.`
       : `What fails first changes: ${told.map((r) => `${what(r.adhesives[0].first)} at ${withUnit(at(r), unit)}`).join(", ")}.`);
   }
-  if (c.path === "applied.load") c.adhesives.forEach((_, k) => { // a load past the one it fails at is not carried, whatever stress is given at it
+  if (c.path === "applied.load" || (c.path === "applied.shear" && typeof joint.applied?.load !== "number")) c.adhesives.forEach((_, k) => { // a load past the one it fails at is not carried, whatever stress is given at it
     const past = worked.filter((r) => typeof r.adhesives[k].failure_load === "number" && Math.abs(r.value) > r.adhesives[k].failure_load!);
     if (past.length) rest.unshift(`${several ? `${cap(called(k))}: the` : "The"} joint fails at ${withUnit(shown(past[0].adhesives[k].failure_load!), force)}, before ${withUnit(listed(past.map(at)), unit)}.`); });
   const failed = c.path.startsWith("applied.") ? worked.filter((r) => r.adhesives.some((a) => a.past_failure)) : [];

@@ -113,5 +113,6 @@ test("the joint's own shear is compared with the bond laid out for it, in words 
   const under = (load: number, met: boolean) => { const view = bondDesignView({ ...found, need: { load, kind: "shear", met, any: met, stated: true, factor: 2, needs: 2 * load } }); return [view.lead, view.second, ...view.rest].join(" "); };
   const past = Math.ceil(found.chosen.load);
   assert.match(under(past, false), new RegExp(`is below the ${shown(2 * past)} N/mm of in-plane shear needed, the ${shown(past)} N/mm stated with the factor of safety of 2: nothing tried carries it`));
+  assert.match(under(1, true), /Whether either part breaks under a shear load in its plane is not checked\./);
   assert.match(under(1, true), /is above the 2 N\/mm of in-plane shear needed, the 1 N\/mm stated with the factor of safety of 2/);
 });

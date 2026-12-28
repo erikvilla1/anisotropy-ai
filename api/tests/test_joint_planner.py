@@ -2063,3 +2063,12 @@ def test_how_an_answer_is_set_out_is_no_result_left_out():
     ask = INDIRECT_ASK + " Put both in a small table with units, to three significant figures."
     assert checked(indirect(OVERLAP, STRESSED), ask, {}).reasons == []
     assert checked(indirect(OVERLAP, STRESSED), INDIRECT_ASK + " Report the elastic limit load too.", {}).reasons != []
+
+
+@pytest.mark.parametrize("path", ["applied.load", "applied.force", "applied.shear"])
+def test_a_joint_is_loaded_whichever_way_its_load_is_stated(path):
+    """A graph is drawn at the load stated: under a shear or a total force it was taken for one with no load."""
+    from anisotropy_api.joint_parts import Parts
+
+    steps = [{"tool": "describe", "quote": "It carries 90.", "args": {"stated": [{"path": path, "value": "90", "unit": "N/mm"}]}}]
+    assert Parts(steps, "It carries 90. Plot the shear along the bond.").loaded and not Parts([], "It carries 90.").loaded
