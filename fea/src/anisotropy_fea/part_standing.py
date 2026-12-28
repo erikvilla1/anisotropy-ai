@@ -70,6 +70,7 @@ from typing import Any
 
 import numpy as np
 
+from .part_damage import reads_high_by
 from .part_reading import SITUATIONS, THICK_SPAN, edge_points, held_line, nameless, pieces_of, read_part_model
 
 SCHEMA = "anisotropy.part-standing.v1"
@@ -493,7 +494,7 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
         else:
             first += f"; ultimate load {_num(float(ultimate), 4)} times them on this mesh, not settled."
     if isinstance(found, dict) and found.get("break_starts_at_one_place") and found.get("ultimate_factor") is not None:  # ADR-0205 amendment 10
-        first += f" That load may read high, by up to {_num(float(found['may_read_high_measured_percent']), 3)} % on the plates checked, since the break starts at one place."
+        first += f" That load may read high, {reads_high_by(float(found['may_read_high_measured_percent']))}, since the break starts at one place."
     held = [{WHOLE_SAYS: WHOLE_SHORT, MOVED_SAYS: MOVED_SHORT}.get(c["says"], SHORT[c["name"]])
             for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
     out = [first]

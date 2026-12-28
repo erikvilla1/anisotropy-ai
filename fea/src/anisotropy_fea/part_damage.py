@@ -44,26 +44,32 @@ MATRIX_TEETH_HIGH = 0.03
 # Where a break starts at one place (a hole, a notch, a corner, a grip) the ultimate load reads high, on every mesh alike: the
 # elements there can be longer across the crack than the crack band takes them for, so the break is charged more than its energy, and
 # elements that lie across a ply's fibres hold back the split that would run along them from a hole's side.
-# Up to this much on the plates held against an independent calculation (ADR-0205 amendment 10): a measurement, never a bound or a
-# margin
-ONE_PLACE_HIGH = 0.43
+# This much on the worst plate two independent calculations agree on (ADR-0205 amendment 10, the figure raised twice): a measurement,
+# never a bound or a margin, so the words say that others may read further off
+ONE_PLACE_HIGH = 0.70
+ONE_PLACE_BY = "by about {:g} % on one plate checked and maybe more on others"
 # And where the elements lie along the plies' fibres (`part_along`, amendment 13), so that a split runs between two rows of them, on the
 # plates of holes and slots pressed along their fibres that were held against that calculation: a measurement too
 ALONG_HIGH = 0.05
 EVEN = 1e-3  # a wall is loaded evenly where its elements' forces and bending lie within this share of its largest
 
 
+def reads_high_by(percent: float) -> str:
+    """How far off such a load may read, in words: the plates laid along the fibres were all held to their figure, the others were not."""
+    return ONE_PLACE_BY.format(percent) if percent >= round(100 * ONE_PLACE_HIGH) else f"by up to {percent:g} % on the plates checked"
+
+
 def one_place_says(what: str, percent: float = round(100 * ONE_PLACE_HIGH), not_along: str | None = None) -> str:
     """The warning of a break that starts at one place, in a sentence: `percent` the most it has read high by on the plates checked, and
     `not_along` why the elements there do not lie along the plies' fibres, where that is so."""
-    return (f"The break starts at one place, as at a hole, a notch, a corner or a grip, where the {what} may read high, by up to "
-            f"{percent:g} % on the plates checked, so it is not settled." + (f" {across_the_fibres(not_along)}." if not_along else ""))
+    return (f"The break starts at one place, as at a hole, a notch, a corner or a grip, where the {what} may read high, "
+            f"{reads_high_by(percent)}, so it is not settled." + (f" {across_the_fibres(not_along)}." if not_along else ""))
 
 
 def one_place_reads_high(percent: float = round(100 * ONE_PLACE_HIGH), not_along: str | None = None) -> str:
     """The same, as a clause of the result's check."""
-    return ("the break starts at one place, as at a hole, a notch, a corner or a grip, where this load may read high, by up to "
-            f"{percent:g} % on the plates checked, and meshes that agree with one another do not show it"
+    return ("the break starts at one place, as at a hole, a notch, a corner or a grip, where this load may read high, "
+            f"{reads_high_by(percent)}, and meshes that agree with one another do not show it"
             + (f". {across_the_fibres(not_along)}" if not_along else ""))
 
 

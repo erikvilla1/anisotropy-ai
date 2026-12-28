@@ -150,7 +150,7 @@ def test_two_holes_near_each_other_share_their_even_rows_and_far_ones_do_not():
 def test_where_the_layup_has_no_one_direction_the_answer_says_so(tmp_path, angles, why):
     model = model_of(*plate(tmp_path, hole(5.0), angles))
     assert model.along == {} and why in model.not_along
-    said = part_damage.one_place_says("ultimate load", 43, model.not_along)
+    said = part_damage.one_place_says("ultimate load", 70, model.not_along)
     assert "do not lie along the plies' fibres" in said and "may carry less" in said
 
 
@@ -223,7 +223,7 @@ def test_a_job_of_several_solves_takes_rings_and_says_so_only_where_the_elements
     stated = part_solve.read_setup(found, setup)
     rings = part_solve.build_model(path, found, stated, 1.2, in_rings=part_solve.IN_TURN)
     assert rings.along == {} and rings.not_along == part_solve.IN_TURN
-    said = part_damage.one_place_says("ultimate load", 43, rings.not_along)
+    said = part_damage.one_place_says("ultimate load", 70, rings.not_along)
     assert "since a job that solves the part several times over does not have the time for it, so a split along the fibres is held back" in said
     whole = plate(tmp_path, lambda occ: [])
     assert part_solve.build_model(whole[0], whole[1], part_solve.read_setup(*whole[1:]), 4.0, in_rings=part_solve.IN_TURN).not_along is None
@@ -233,7 +233,7 @@ def a_pull(size, along, not_along, force=1000.0):
     """What a pull's study asks of a solve: its model, its setup and its answer, on a mesh of this size."""
     model = SimpleNamespace(element_size_mm=size, across=0, round_a_hole=64, along=along, not_along=not_along, laid_across={})
     found = {"raised": "moves", "moved": [{"largest_force_n": force, "at_move_mm": 1.0}], "stopped": "gave way", "element_needed_mm": None, "break_starts_at_one_place": True,
-             "may_read_high_measured_percent": 43, "law": "crack band"}
+             "may_read_high_measured_percent": 70, "law": "crack band"}
     region = SimpleNamespace(walls=("W1",), plies=(1, 2, 2, 1))
     return SimpleNamespace(model=model, setup=SimpleNamespace(regions=(region,), analysis="progressive"),
                            answer={"seconds": 1.0, "mesh": {"elements": 100, "element": part_settle.OUR_ELEMENT}, "progressive": found, "checks": [{"name": "ultimate load", "says": "", "settled": False}]})
