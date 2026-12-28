@@ -68,7 +68,7 @@ export type Change = {
 };
 
 const LOADS: readonly [DamagedStateName | "adhesive", string][] = [["undamaged", "Undamaged"], ["damaged", "Damaged"], ["repaired", "With the patch"], ["adhesive", "Adhesive yields at"]];
-const list = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+export const list = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const mostPerStep = (p: DamagePatch): number => (typeof p.pliesPerStep === "number" ? p.pliesPerStep : Math.max(...p.pliesPerStep));
 const stepsWords = (p: DamagePatch): string => {
   const most = mostPerStep(p), least = typeof p.pliesPerStep === "number" ? most : Math.min(...p.pliesPerStep);
@@ -121,7 +121,7 @@ function notesOf(before: DamageRun, now: DamageRun, was: DamagedPart, is: Damage
   const a = was.patch, b = is.patch;
   if (a && b && stepsWords(a) !== stepsWords(b) && b.suggested.steps) {
     notes.push(`Nobody stated the patch's steps, so they were chosen again: ${stepsWords(a)} became ${stepsWords(b)} (${b.suggested.steps}).`
-      + `${mostPerStep(b) > mostPerStep(a) ? " Thicker steps put more load on each ledge, so the patched load can fall even where the panel is stronger." : ""}`);
+      + `${mostPerStep(b) > mostPerStep(a) ? " Thicker steps put more load on each ledge, which can lower the patched load." : ""}`);
   }
   if (a && b) {
     const glue = (p: DamagePatch) => JSON.stringify(p.adhesive), cover = (p: DamagePatch) => JSON.stringify(p.cover);
@@ -130,6 +130,15 @@ function notesOf(before: DamageRun, now: DamageRun, was: DamagedPart, is: Damage
     if (also.length) notes.push(`The patch's ${list(also)}.`);
   }
   return notes;
+}
+
+/** One solved run by itself, for the report's columns: what it was worked on and its loads, each a line, as its own answer says them;
+ * null while it has no answer. */
+export function asSolved(run: RunRead): { sizes: ChangeRow[]; loads: ChangeRow[] } | null {
+  const result = run.now?.state === "done" ? run.now.result : null;
+  if (!result) return null;
+  const loads = loadsOf(result, { reference: run.reference, inches: run.inches });
+  return { sizes: Object.entries(sizesOf(result, run.inches)).map(([id, s]) => ({ id, ...s, was: null })), loads: LOADS.flatMap(([id, name]) => (loads[id] ? [{ id, name, was: null, is: loads[id] }] : [])) };
 }
 
 /** The list as the page shows it, the first run first. Loads stand only on a run that was solved, each held against the last solved run
